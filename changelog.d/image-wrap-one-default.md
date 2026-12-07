@@ -1,6 +1,0 @@
----
-section: Fixed
-commits:
-  - "fix(asset): an image that does not say how it wraps repeats on every upload path - it repeated on the WebGL upload and clamped on the engine's, so a tiling picture drew as stripes on WebGPU, on a native host, and on WebGL once a size limit applied"
----
-**A tiling picture tiles on every backend.** An image whose import settings did not say what it does past its edge was repeated by the WebGL upload and clamped by the engine's own, so the same picture tiled in a WebGL build and drew its last row of texels out into stripes on WebGPU and on a native host. On WebGL itself it changed from one to the other when a size limit (a texture budget, a platform's maximum) sent it through the engine's upload, and a compressed texture clamped where its uncompressed twin repeated. It repeats now, by every path, which is what the editor's import settings have always shown as the default and what a WebGL build already drew. A texture that says `wrapMode: "clamp"` or `"mirror"` does as it says, and the textures the engine makes for itself (lookup tables, shadow and probe maps) are not images and still clamp. On WebGPU and native builds a sprite that fills its picture to the edge and is drawn filtered can now show a faint line of its opposite edge, as it already did on WebGL: give such a picture `wrapMode: "clamp"`.

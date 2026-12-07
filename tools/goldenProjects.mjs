@@ -1802,6 +1802,48 @@ export const SHIPPED = {
     { notCertifiable: "Where a build writes its files is packaging, not a game act. pipeline/tests/export-minigame-remote-urls.test.ts and pipeline/tests/export-cli-manifest.test.ts hold the CDN output the panel shares with the CLI; the panel itself was not driven in a check." },
   "The WeChat CLI can export CDN assets separately.":
     { notCertifiable: "Where a build writes its files is packaging, not a game act. pipeline/tests/export-cli-manifest.test.ts holds --cdn-out and pipeline/tests/export-minigame-remote-urls.test.ts the paths the game requests from the CDN." },
+  "A sound or a piece of music made from a recipe can be played out by the build.":
+    { notCertifiable: "What a build writes for a recipe is packaging, not a game act. pipeline/tests/cook-audio-recipe-built.test.ts and pipeline/tests/cook-recipe-built.test.ts hold the recording the build plays out and the import setting that asks for it, and sdk/tests/audio-recipe.test.ts the recipe played on the device." },
+  "`estella bake-model` writes a fractured model whole.":
+    { notCertifiable: "Baking a model from the command line is authoring, not a game act. pipeline/tests/modeling-files-pieces.test.ts holds the pieces and the prefab the command writes." },
+  "Contact Shadows march at a size of their own.":
+    { notCertifiable: "How large an effect marches is a quality setting and a look, not a game act. sdk/tests/postfx-effect-resolution.test.ts holds the setting reaching the effect, and the contact-shadow-convex-half criterion in tools/renderScenes.mjs draws it at half size." },
+  "3D views on WebGPU and native builds cull what their own previous frames show is hidden, with no occluder placed.":
+    { notCertifiable: "What the renderer leaves undrawn is not a game act: the picture is the same. tests/renderer/test_occlusion_view.cpp holds the test against the reduced depth, and the depth-occlusion, depth-occlusion-mover and depth-occlusion-off criteria in tools/renderScenes.mjs count what was culled on WebGPU." },
+  "A game can hide the system mouse pointer.":
+    { notCertifiable: "Whether the system pointer is drawn is the host's, and no headless run has one to look at. sdk/tests/device.test.ts holds the request on the web and native backends and the state it reports; the pointer itself was not looked at in a browser or a native window." },
+  "2D emitters show in the viewport.":
+    { notCertifiable: "An outline in the editor's viewport is an editor aid, not a game act. tools/check-gizmo-coverage.mjs holds that the component has a gizmo; the outline itself was not driven in a check." },
+  "Walls give back light in the 2D global illumination.":
+    { notCertifiable: "How light gathers in a 2D scene is a look, not a game act. The radiance2d-bounce and radiance2d-nobounce criteria in tools/renderScenes.mjs read the light a wall gives back, with and without it." },
+  "Lights just off screen still light the 2D scene.":
+    { notCertifiable: "How light gathers in a 2D scene is a look, not a game act. The radiance2d-offscreen and radiance2d-onscreen-only criteria in tools/renderScenes.mjs read the light of an emitter past the view's edge, with the margin and without." },
+  "Normal-mapped sprites turn toward the 2D global illumination's light.":
+    { notCertifiable: "How a sprite is lit is a look, not a game act. The radiance2d-normal criterion in tools/renderScenes.mjs reads a normal-mapped sprite brighter on the side that faces the light." },
+  "A smooth merge for the 2D global illumination.":
+    { notCertifiable: "How light gathers in a 2D scene is a look, not a game act. The radiance2d-smooth criterion in tools/renderScenes.mjs reads the merged cascades." },
+  "2D global illumination.":
+    { notCertifiable: "How light gathers in a 2D scene is a look, not a game act. The radiance2d and radiance2d-off criteria in tools/renderScenes.mjs read an emitter's light on what is near it and its shadow behind a caster, on WebGL2 and WebGPU." },
+  "A Local Exposure effect, so a dim room and the bright window in it are both readable.":
+    { notCertifiable: "How a frame is exposed is a look, not a game act. sdk/tests/shader-twins.test.ts holds the effect's shaders on both backends, and tools/render-lab/le_oracle.py compares it with a reference; that tool does not run in CI." },
+  "A picture made from a recipe can be drawn by the build.":
+    { notCertifiable: "What a build writes for a recipe is packaging, not a game act. pipeline/tests/cook-recipe-built.test.ts holds the picture the build draws and the import setting that asks for it." },
+  "Play can hide the mouse pointer over the running game.":
+    { notCertifiable: "A preview option of the editor is not a game act. desktop/tests/play-realm-warm.test.ts holds the editor telling the running game to hide the pointer and to give it back; the pointer itself was not looked at in a window." },
+  "The `rock` step makes rock one stone cannot be.":
+    { notCertifiable: "Modeling a rock is authoring, not a game act. pipeline/tests/modeling-rock.test.ts holds the pile, the arch, the overhang, the column and the wall as closed meshes of the size asked for." },
+  "A rock comes with the grain of its stone.":
+    { notCertifiable: "Modeling a rock is authoring, not a game act. pipeline/tests/modeling-rock.test.ts holds the grain picture repeating without a seam for each kind of stone, and pipeline/tests/modeling-files.test.ts the files written beside the model." },
+  "The `rock` step makes a whole stone.":
+    { notCertifiable: "Modeling a rock is authoring, not a game act. pipeline/tests/modeling-rock.test.ts holds each kind of stone, its four details and its size." },
+  "An agent making music asks whether to download real instruments, and the editor fetches them.":
+    { notCertifiable: "Fetching instruments through MCP is an editor workflow, not a game act. pipeline/tests/soundfont-library.test.ts holds the library, the pinned files and the credit an instrument carries, and desktop/tests/editor-mcp-tools.test.ts the tools an agent sees; no check downloads a SoundFont." },
+  "A wood is still a wood past its trees' reach.":
+    { notCertifiable: "How a far tree is drawn is a look, not a game act. pipeline/tests/modeling-tree.test.ts holds the far cards a tree is written with, and desktop/tests/placed-plants.test.ts the plants placed with them." },
+  "The `tree` step grows a tree by how its kind branches.":
+    { notCertifiable: "Modeling a tree is authoring, not a game act. pipeline/tests/modeling-tree.test.ts holds each species and a tree given by its own levels." },
+  "A tree grown by `species` or `levels` sways in the wind.":
+    { notCertifiable: "How a tree moves in the wind is a look, not a game act. sdk/tests/wgsl-transpile.test.ts holds the Tree shader on both backends, pipeline/tests/modeling-tree.test.ts the sway a tree is written with, and the tree-sway criterion in tools/renderScenes.mjs draws it moving." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

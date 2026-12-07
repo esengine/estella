@@ -10748,4 +10748,314 @@ export const NOTED = {
     { note: "A loading terrain only holds up world generation where it reaches." },
   "fix(terrain): match baked texture tiling to orthographic views":
     { note: "Baked terrain keeps its texture scale in orthographic views." },
+  "fix(render): filter ambient occlusion along the surface a pixel is on, so a floor or a wall seen at a glance carries no ripples":
+    { note: "Ambient occlusion no longer draws ripples on a floor or streaks on a wall seen at a glance." },
+  "feat(audio): a build plays out a sound or music recipe whose import settings ask it to":
+    { note: "A sound or a piece of music made from a recipe can be played out by the build." },
+  "perf(audio): leave behind the recordings a sound recipe the build played out was made from":
+    { note: "A sound or a piece of music made from a recipe can be played out by the build." },
+  "fix(render): meter black shadows in auto exposure":
+    { note: "Auto Exposure keeps fully shaded surfaces in its light measurement." },
+  "fix(render): stabilize automatic exposure over repeating highlights":
+    { note: "Automatic exposure stays steadier across repeated bands of light and shadow." },
+  "feat(modeling): bake-model writes a fractured model's pieces and the prefab that lets them go":
+    { note: "`estella bake-model` writes a fractured model whole." },
+  "fix(render): keep the bloom composite within the HDR target range":
+    { note: "Intense Bloom keeps its colour through highlight compression and tone mapping." },
+  "feat(render): contact shadows and GTAO draw their samples from a spatiotemporal blue-noise mask, and hold them still where nothing averages frames":
+    { note: "Contact shadows no longer shimmer on a still camera without TAA, and their grain has no pattern." },
+  "fix(build): show the files contributing to each exceeded package budget":
+    { note: "Package budget failures name the files to inspect." },
+  "fix(render): honor the cloud shadow cutoff in height fog":
+    { note: "Height Fog now stops receiving cloud shadows when the sky stops casting them." },
+  "feat(render): march contact shadows at a size of their own, set per quality level":
+    { note: "Contact Shadows march at a size of their own." },
+  "perf(render): march contact shadows in clip space, with soft rays per quality level":
+    { note: "Contact Shadows cost less." },
+  "fix(water): refresh custom water shapes after mesh edits":
+    { note: "Editing the mesh of a custom water body updates its shoreline." },
+  "fix(export): measure each declared mini-game subpackage separately":
+    { note: "Mini-game exports use each declared subpackage root when enforcing per-package limits." },
+  "feat(render): hide what stands behind a view's previous frames on WebGPU":
+    { note: "3D views on WebGPU and native builds cull what their own previous frames show is hidden, with no occluder placed." },
+  "fix(render): build the depth occlusion grid on Windows hosts":
+    { note: "3D views on WebGPU and native builds cull what their own previous frames show is hidden, with no occluder placed." },
+  "feat(device): a game can hide the system mouse pointer - Device.cursorVisible, in a browser and in the desktop native host":
+    { note: "A game can hide the system mouse pointer." },
+  "fix(render): a box's distance in the dynamic GI is its own, so a room keeps its walls beside a far larger box":
+    { note: "Dynamic GI no longer swells a room's walls and blackens its crates when the scene also holds something far larger." },
+  "fix(render): dynamic GI with no cell size follows the camera at 10 cm where one field over the scene would be coarser":
+    { note: "Dynamic GI left at its defaults no longer traces a large scene through cells wider than its walls." },
+  "fix(render): a dynamic GI hit reads the face of a body it is nearer, not only the one the ray could have come in by":
+    { note: "A dynamic GI ray that leaves a thin wall can no longer bring back the light on the wall's other side." },
+  "fix(render): a dynamic GI probe on a wall thinner than the field's cell is no longer turned to face out through it":
+    { note: "Dynamic GI no longer draws a white band round a wall that is thinner than the cell of the field it is in." },
+  "fix(render): a dynamic GI ray starts on its own line through the surface point, so a floor no longer sees over a sill":
+    { note: "Dynamic GI no longer moves the edge of an indirect shadow toward what casts it." },
+  "fix(render): weigh each dynamic GI ray by the solid angle it stands for, and ask the sun at sixteen places of a surface cache pixel":
+    { note: "Dynamic GI no longer leaves a sunlit room a fifth too dark, with the light in the wrong places." },
+  "fix(render): the dynamic GI grows only the side of a box thinner than a cell, starts a ray half a cell off, and takes a pixel's normal from the pixels beside it where two surfaces share it":
+    { note: "Dynamic GI no longer darkens what stands beside something else, and the edge two walls share loses its dashed line." },
+  "feat(viewport): outline 2D emitters and trace their shape from the sprite":
+    { note: "2D emitters show in the viewport." },
+  "refactor(render): one table of the samplers the engine injects, read by the shader tools":
+    { internal: "The samplers the engine injects are one table in EngineTextureUnits.hpp that the shader tools read, and a gate counts the textures each built-in shader reads; nothing a project draws changes." },
+  "fix(export): honor excluded engine modules in bundled scripts":
+    { note: "Mini-game and playable exports honor engine module exclusions." },
+  "fix(render): meter the full HDR luminance range in auto exposure":
+    { note: "Auto Exposure accounts for very bright skies and highlights." },
+  "fix(render): preserve terrain heights at clipped page edges":
+    { note: "Sloped terrain keeps its authored height at the edges of its area." },
+  "fix(render): respect finite terrain bounds in shadow passes":
+    { note: "Finite terrain now casts shadows only from its visible surface." },
+  "fix(render): honor the cloud shadow switch in volumetric fog":
+    { note: "Volumetric fog follows the sky's cloud shadow switch." },
+  "fix(foliage): respect the coverage and footprint of colour maps":
+    { note: "Foliage colour maps stay within their intended area." },
+  "fix(foliage): inherit colour maps and palettes from the material":
+    { note: "Foliage keeps the colour settings authored in its material." },
+  "fix(foliage): align plant interaction with transformed cells":
+    { note: "Transformed plants are found and felled where they are drawn." },
+  "fix(foliage): keep colour maps aligned after world origin rebasing":
+    { note: "Foliage keeps its colour map far from the world origin." },
+  "fix(foliage): sample rotated fields where plants are drawn":
+    { note: "Rotated and mirrored foliage fields follow the ground and their maps." },
+  "fix(foliage): keep plants inside scaled field cells":
+    { note: "Rectangular and scaled foliage fields scatter plants within their bounds." },
+  "fix(foliage): apply weather wind without overwriting material strength":
+    { note: "Weather wind preserves the strength authored in foliage materials." },
+  "fix(modeling): a fractured model's pieces read the whole's baked maps where the whole does":
+    { note: "The pieces of a fractured model that has a normal bake look like the model they came from." },
+  "fix(render): darken only indirect light with screen-space occlusion, read from a screen-layer array":
+    { note: "Lit sprites merge across all eight texture slots, and lit materials have a texture more to spend." },
+  "feat(render): walls give back light in the 2D global illumination":
+    { note: "Walls give back light in the 2D global illumination." },
+  "feat(render): the 2D global illumination gathers past the view's edges":
+    { note: "Lights just off screen still light the 2D scene." },
+  "feat(render): normal-mapped sprites turn toward the 2D global illumination's light":
+    { note: "Normal-mapped sprites turn toward the 2D global illumination's light." },
+  "feat(render): a smooth merge for the 2D global illumination":
+    { note: "A smooth merge for the 2D global illumination." },
+  "feat(render): 2D global illumination from Emitter2D shapes, by radiance cascades":
+    { note: "2D global illumination." },
+  "fix(render): the wind moves grass as far in metres whatever a world unit is - a Foliage material's strength, flutter and the most a wake or a contact moves a plant are lengths, and so is what culling allows for":
+    { note: "The wind moves grass as far in metres at any world scale." },
+  "fix(editor): a land's mesh plants are written with their sway in the project's own units":
+    { note: "The wind moves grass as far in metres at any world scale." },
+  "fix(render): keep height fog's falloff at a high altitude on Apple GPUs":
+    { note: "Height fog keeps its vertical falloff far above the origin on Apple GPUs." },
+  "fix(render): preserve manually aimed height fog under the clock":
+    { note: "Height fog keeps its manually set glow direction when Follow Scene Sun is off." },
+  "perf(render): march height fog edge pixels at a quarter of the steps":
+    { note: "Volumetric height fog costs far less around foliage." },
+  "fix(asset): draw a picture's recipe a mini-game package staged under another suffix":
+    { note: "A picture drawn from a recipe loads in a mini-game package." },
+  "fix(asset): an image that does not say how it wraps repeats on every upload path - it repeated on the WebGL upload and clamped on the engine's, so a tiling picture drew as stripes on WebGPU, on a native host, and on WebGL once a size limit applied":
+    { note: "A tiling picture tiles on every backend." },
+  "fix(terrain): retain coverage while smaller terrain roots load":
+    { note: "Infinite terrain stays visible while its detail changes." },
+  "fix(scene): omit generated landscape meshes from snapshots":
+    { note: "Scene snapshots keep the sources of foliage, planets, and water." },
+  "fix(render): preserve HDR colour through lens flare and exposure":
+    { note: "Bright lens flares and positive exposure keep their colour." },
+  "fix(render): attenuate expanded lens flare ghosts":
+    { note: "A bright source at the centre of the screen no longer produces a full-frame flash when lens flare ghosts spread out." },
+  "fix(render): follow scene sunlight in screen-space shafts":
+    { note: "Light Shafts fade with the scene sun." },
+  "fix(render): preserve black in linear color grade contrast":
+    { note: "Reducing Color Grade contrast in a linear project preserves black." },
+  "feat(render): a Local Exposure effect exposes each part of the picture for itself, so a dim room and the window in it are both seen":
+    { note: "A Local Exposure effect, so a dim room and the bright window in it are both readable." },
+  "fix(render): drive shared atmosphere from the main camera":
+    { note: "The main camera now drives scene-wide sky lighting, cloud wind, and rain." },
+  "fix(material): separate temporary weather inputs from authored uniforms":
+    { note: "Temporary wind no longer masks material edits in saved or restored settings." },
+  "fix(export): keep mini-game engine runtime artifacts paired":
+    { note: "Mini-game exports keep their runtime files together." },
+  "fix(export): retain mini-game runtime support for render modules":
+    { note: "Mini-game exports preserve the project's rendering features and display colors." },
+  "fix(export): weigh mini-game budgets from their staged package layout":
+    { note: "Mini-game budgets now match the files staged for upload." },
+  "perf(modeling): a baked model's surface map carries its occlusion and its glow":
+    { note: "A baked model has three maps where it had five." },
+  "perf(modeling): a model's material reads the occlusion and the glow its surface map carries":
+    { note: "A baked model has three maps where it had five." },
+  "fix(editor): give model_write's tree guide a topic of its own, so the tool's description fits what a client hands a model whole":
+    { internal: "The model_write tool's guide is arranged differently for the assistant that reads it; no model, project or editor panel changes." },
+  "fix(editor): keep model_write's op list word for word what the build describes, with the tree's op pointing at its guide":
+    { internal: "The model_write tool's guide is arranged differently for the assistant that reads it; no model, project or editor panel changes." },
+  "fix(render): use the correct ray origins for orthographic clouds":
+    { note: "Cloud layers stay visible where an orthographic view looks through them." },
+  "fix(render): a canvas of the screen overlay is kept when a material is set to what it holds or a texture is written whole":
+    { note: "A screen canvas that did not change is kept from the frame before, where a game's ordinary frame had every canvas built again." },
+  "fix(physics): a project that sets its 3D world out has one in a scene that holds no body yet":
+    { note: "Bodies spawned as a scene plays fall into a 3D world." },
+  "feat(image): a build draws a picture recipe whose import settings ask it to":
+    { note: "A picture made from a recipe can be drawn by the build." },
+  "fix(foliage): stream hand-placed plants in their rotated bounds":
+    { note: "Hand-placed plants stream at their positions after a horizontal rotation or mirror." },
+  "feat(editor): Play can hide the mouse pointer over the running game, the way a game that takes the pointer for itself looks":
+    { note: "Play can hide the mouse pointer over the running game." },
+  "fix(render): keep the clock sun moving at polar latitudes":
+    { note: "The daytime sun follows its course at polar latitudes." },
+  "fix(render): stabilize wet ground highlights as the camera moves":
+    { note: "Wet ground highlights stay steadier as the camera moves." },
+  "fix(render): filter wet highlights across the perspective pixel":
+    { note: "Smooth wet ground and rivulets produce steadier highlights as the camera moves." },
+  "fix(render): preserve height fog gradients after world origin rebasing":
+    { note: "Height fog keeps its vertical gradient far from the world origin." },
+  "feat(modeling): rock keeps its edges and shows its weather - an outcrop's skin is put where its faces meet, a stone is pale along its arrises and dark in its hollows, a wall's flats are one face each, and its grain says it repeats":
+    { note: "Rock keeps its edges and shows its weather." },
+  "feat(editor): a rock's grain is imported as a picture that repeats, and the rock guide says what an outcrop's edges and a stone's weathering are":
+    { note: "Rock keeps its edges and shows its weather." },
+  "feat(modeling): rock of several stones - a `form` on the rock step heaps a pile, opens an arch, hangs a cap over its foot, stacks a column or runs a wall of cliff, and a stone is a part an organic body can take":
+    { note: "The `rock` step makes rock one stone cannot be." },
+  "feat(editor): the rock guide teaches a pile, an arch, an overhang, a stack and a wall, and a stone as a part of an organic body":
+    { note: "The `rock` step makes rock one stone cannot be." },
+  "feat(modeling): a rock comes with the grain of its stone - a grey picture that repeats with no seam, speckled, cracked or laminated by its kind, which its material lays over it from three sides":
+    { note: "A rock comes with the grain of its stone." },
+  "feat(editor): a rock's grain is written beside it as numbers and named by its material, and the rock guide says what it is":
+    { note: "A rock comes with the grain of its stone." },
+  "feat(modeling): a rock is one step - a block broken along flat cuts, its edges worn, chipped, bedded and mossed, the same stone at four details and one size":
+    { note: "The `rock` step makes a whole stone." },
+  "feat(editor): model_write offers the rock step, with a guide to a stone's kind, its cuts and wear, and the thinned one a game draws":
+    { note: "The `rock` step makes a whole stone." },
+  "feat(modeling): a wall of rock is a face of cliff - buttresses parted by wandering joints, beds stepping out as ledges, a flat top, fallen blocks at its foot and ends that turn back into the hill":
+    { note: "The `rock` step's `wall` is a face of cliff." },
+  "feat(editor): the rock guide says what a wall of cliff is made of and which numbers shape it":
+    { note: "The `rock` step's `wall` is a face of cliff." },
+  "fix(water): keep scaled lake shores in world units":
+    { note: "Scaled lakes keep their shoreline extension and wave fade at the intended distances." },
+  "fix(render): darken only indirect light with screen-space occlusion, read from a screen-layer array":
+    { note: "SSAO and GTAO no longer darken sunlight." },
+  "perf(render): a mesh that casts no shadow no longer has the shadows drawn again when it moves":
+    { note: "A mesh that casts no shadow no longer has the shadow casters looked over again when it moves." },
+  "fix(render): a mesh that casts no shadow still counts as moving for the caustic receiver maps, which draw it":
+    { note: "A mesh that casts no shadow no longer has the shadow casters looked over again when it moves." },
+  "perf(render): a quality level's answer about a pass is worked out once, not for every pass of every frame":
+    { note: "A mesh that casts no shadow no longer has the shadow casters looked over again when it moves." },
+  "fix(render): show stars down to the high-altitude horizon":
+    { note: "Stars stay visible above the horizon when viewed from high altitude." },
+  "feat(editor): a SoundFont download shows how far it has come":
+    { note: "An agent making music asks whether to download real instruments, and the editor fetches them." },
+  "feat(music): a library of SoundFonts a person can be asked to fetch, each pinned to one file, and the credit an instrument taken out of one carries":
+    { note: "An agent making music asks whether to download real instruments, and the editor fetches them." },
+  "feat(editor): soundfont_fetch asks the person before downloading a SoundFont of the library, and soundfont_read takes its instruments out with their credit":
+    { note: "An agent making music asks whether to download real instruments, and the editor fetches them." },
+  "feat(render): occlude reflections by how much of their lobe the occlusion covers":
+    { note: "Reflections in occluded places keep what a smooth surface still sees." },
+  "fix(render): reject stale reflections on newly visible surfaces":
+    { note: "Newly revealed surfaces pick up the right screen-space reflection." },
+  "fix(render): keep resolved reflections on their own surface":
+    { note: "Screen-space reflections retain their colour across surface boundaries." },
+  "fix(terrain): use the pixel footprint for area maps":
+    { note: "Distant terrain retains stable colour and shading from area maps." },
+  "fix(terrain): preserve highlights in baked terrain colour":
+    { note: "Baked terrain keeps its brightest material details." },
+  "fix(terrain): refresh baked surfaces after material edits":
+    { note: "Baked terrain follows edits to its material." },
+  "fix(terrain): refresh baked material maps after texture updates":
+    { note: "Baked terrain follows updates to material-bound maps." },
+  "fix(terrain): fade randomized tiles into distant terrain":
+    { note: "Terrain and planet surfaces transition smoothly out of randomized tiling." },
+  "fix(terrain): retain texture detail when reducing layer resolution":
+    { note: "Terrain layers keep fine material detail at smaller texture sizes." },
+  "fix(terrain): resample layer colours in linear light":
+    { note: "Resized terrain textures keep the brightness of their original colours." },
+  "fix(terrain): keep component and material map areas separate":
+    { note: "Terrain maps retain their own coverage." },
+  "fix(terrain): preserve authored slopes in layer normal maps":
+    { note: "Terrain normal maps retain their authored relief." },
+  "fix(terrain): preserve normal directions when resizing layer textures":
+    { note: "Resized terrain normal maps keep their relief." },
+  "fix(terrain): keep area maps aligned after world origin rebasing":
+    { note: "Colour and occlusion maps keep their coverage on rebased terrain." },
+  "fix(terrain): restore inherited area maps when overrides are removed":
+    { note: "Removing a terrain area-map override restores the material's map." },
+  "fix(terrain): reuse resident roots when returning to a finer view":
+    { note: "Terrain stays visible when the camera returns to an area at a finer detail level." },
+  "fix(example): keep distant ridges clearer in terrain mist":
+    { note: "The Terrain & Water example keeps more detail in distant slopes during mist." },
+  "fix(example): split Terrain and Water assets for WeChat delivery":
+    { note: "The Terrain & Water example can fit WeChat Mini Game package budgets." },
+  "fix(render): preserve opacity in very thin height fog":
+    { note: "Very thin Height Fog keeps its gradual change with distance." },
+  "fix(render): keep below-black HDR values dark in tone mapping":
+    { note: "ACES and PBR Neutral tone mapping keep below-black HDR values from turning into bright or tinted pixels." },
+  "feat(modeling): a tree's bark is bark from beside it - laid along a stem and round it without turning back, drawn as ridges, dashes or pores that meet themselves both ways, with a relief for the bark and for each leaf, and leaves that have begun to turn":
+    { note: "A tree's bark is bark from beside it." },
+  "feat(editor): a tree is written with its larger picture and the relief that goes with it, and the tree guide says what its bark and its leaves show":
+    { note: "A tree's bark is bark from beside it." },
+  "feat(modeling): a far tree is seen from the air and has its shadow - a third card lies across its crown with the tree drawn from above, the light baked into the picture is the sky's from straight overhead, a bare tree has far cards too, and bake-model writes a tree whole":
+    { note: "A wood is still a wood past its trees' reach." },
+  "feat(editor): a far tree's cards cast its shadow, and a bare tree is written with its picture and its far cards":
+    { note: "A wood is still a wood past its trees' reach." },
+  "feat(modeling): a far tree is lit by the sun on the side the sun is on - its cards carry a normal map of which way the tree faces at every pixel and a material of their own that reads it, each upright card is two faces drawn from their own sides, and a plant names only the far mesh":
+    { note: "A wood is still a wood past its trees' reach." },
+  "feat(editor): a tree's far cards are written with their normal map and their material, and a plant finds both beside its far mesh":
+    { note: "A wood is still a wood past its trees' reach." },
+  "feat(modeling): a tree is also made as it stands far off - two cards crossed through its trunk and the picture of the tree they show, drawn from the front and the side with its leaves cut out, and a land's or a rules graph's plant names them as `far` and `farTexture`":
+    { note: "A wood is still a wood past its trees' reach." },
+  "feat(editor): a model of a tree answers its far cards, a plant past its reach is those cards, and a wood without them is its cheapest meshes as it was said to be":
+    { note: "A wood is still a wood past its trees' reach." },
+  "feat(modeling): a tree grown by shape reads its bark as one grown by its branches does - along each limb past the picture's side and three times round it, face by face, with the relief that goes with its picture":
+    { note: "A tree grown by `shape` has bark from beside it too." },
+  "feat(editor): any tree that reads its own picture is written with its relief":
+    { note: "A tree grown by `shape` has bark from beside it too." },
+  "feat(modeling): a tree grows by how its kind branches - `species` or `levels` grow limbs, branches and twigs each by a rule of its own, wood as tubes that take the bark, leaves as tufts on a twig or needles, fronds and sprays along it, and the three details of a tree are one tree in one place":
+    { note: "The `tree` step grows a tree by how its kind branches." },
+  "feat(editor): the tree step's guide teaches growing a tree by species and by levels, and a tree's picture shows its own leaf":
+    { note: "The `tree` step grows a tree by how its kind branches." },
+  "fix(render): a tree's limbs swing with the wind and bob a little, its leaves flutter faster than its limbs ride, and each tree keeps a time of its own at any scale of world":
+    { note: "A tree grown by `species` or `levels` sways in the wind." },
+  "feat(render): a tree stands in the wind - the Tree shader leans the whole of it with a gust, rides each limb in its own time and flutters its leaves by what its mesh says of each vertex, the `tree` step writes that for a tree grown by species or levels, and a material says how far its own hook reaches":
+    { note: "A tree grown by `species` or `levels` sways in the wind." },
+  "feat(editor): a model's tree is written with its sway, and the tree guide says how a tree takes the wind":
+    { note: "A tree grown by `species` or `levels` sways in the wind." },
+  "fix(render): end underwater fog where a ray leaves the water":
+    { note: "Standalone underwater volumes keep above-water scenery clearer." },
+  "fix(water): keep the waterline smooth after world origin rebasing":
+    { note: "The edge of the underwater effect stays smooth far from the world origin." },
+  "fix(render): respect targeted water exclusions in underwater lighting":
+    { note: "Underwater lighting now respects exclusions where water bodies overlap." },
+  "fix(render): match upper cloud extinction in sky and lighting":
+    { note: "Upper clouds now filter sunlight consistently in overcast scenes." },
+  "fix(render): filter water reflections across the perspective pixel":
+    { note: "Smooth water keeps a steadier sun reflection when the view moves." },
+  "fix(render): keep water reflection colours on their hit surface":
+    { note: "Water reflections no longer pull bright streaks from neighbouring foreground objects." },
+  "fix(render): filter dry bank pixels out of water refraction":
+    { note: "Water refraction keeps dry banks from bleeding into the water." },
+  "fix(render): match water refraction colour to receiver depth":
+    { note: "Underwater shelves keep clean colour edges through refracting water." },
+  "fix(render): trace reflections using the water surface record":
+    { note: "Screen-space reflections follow distant ocean waves and keep the water material's roughness when the ground is wet." },
+  "fix(render): preserve underwater refraction through tilted waves":
+    { note: "Water seen from below refracts through tilted waves at the edge of the viewing window." },
+  "perf(weather): skip material scans while wind is steady":
+    { note: "Steady weather does less work in scenes with many materials." },
+  "fix(weather): restore material wind settings when weather stops":
+    { note: "Sprite and foliage materials recover their wind settings when the weather ends." },
+  "fix(export): count retained CDN files in WeChat package budgets":
+    { note: "WeChat package budgets count files in the upload directory." },
+  "perf(export): a WeChat package keeps its script bundle in the engine's subpackage":
+    { note: "A WeChat package with the engine in a subpackage keeps its scripts there too." },
+  "fix(render): a gust over plants is as long in metres whatever a world unit is - the gust scale of Foliage and of Tree is a rate per length, three metres over grass and thirty through a wood":
+    { note: "A gust of wind over plants is the same length in metres at any world scale." },
+  "fix(editor): a land's mesh plants are written with a gust thirty metres long in the project's own units":
+    { note: "A gust of wind over plants is the same length in metres at any world scale." },
+  "fix(ui): follow the main screen camera for world anchors":
+    { note: "World-space UI markers follow the main screen camera." },
+  "fix(ui): keep edge markers inside narrow viewports":
+    { note: "World markers stay inside narrow viewports." },
+  "fix(ui): isolate world anchor visibility by scene":
+    { note: "World anchors restore only the markers they hid." },
+  "fix(render): prepare terrain and water from the main camera":
+    { note: "Terrain, planets, and water follow the main view in scenes with multiple cameras." },
+  "fix(sdk): keep the terrain plugin out of a blank mini-game package":
+    { note: "Terrain, planets, and water follow the main view in scenes with multiple cameras." },
+  "fix(sdk): declare only the shared chunks the build still makes as side-effectful":
+    { note: "Terrain, planets, and water follow the main view in scenes with multiple cameras." },
+  "perf(ecs): store the draft World.update was handed, without completing it from the defaults again":
+    { note: "`World.update` on an engine component costs about half what it did." },
 };
