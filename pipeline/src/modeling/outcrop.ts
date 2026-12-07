@@ -13,6 +13,7 @@
 import { hash3 } from './hash';
 import { organic, type OrganicPart } from './organic';
 import { cross, normalize, type Face, type PolyMesh, type Vec3 } from './polyMesh';
+import { gradientNoise } from './displace';
 import { ROCK_KINDS, stoneTone, type RockKind, type RockParams } from './rock';
 
 export const OUTCROP_FORMS = ['pile', 'arch', 'overhang', 'stack', 'wall'] as const;
@@ -68,11 +69,109 @@ export const OUTCROP_HABITS: Record<OutcropForm, Form> = {
     arch: { build: [1, 0.72, 0.4], kind: 'crag', count: 1, most: 1, merge: 0.5, says: 'a wall of rock the weather has gone through' },
     overhang: { build: [1, 0.8, 0.7], kind: 'crag', count: 1, most: 1, merge: 0.5, says: 'a cap of rock reaching out past the foot it stands on' },
     stack: { build: [0.42, 1, 0.42], kind: 'crag', count: 5, most: 8, merge: 0.3, says: 'stones one on another, waisted where the soft bed wore' },
-    wall: { build: [1, 0.6, 0.3], kind: 'crag', count: 6, most: 10, merge: 0.3, says: 'a length of cliff in buttresses, ledged along its beds' },
+    wall: { build: [1, 0.62, 0.3], kind: 'crag', count: 6, most: 10, merge: 0.3, says: 'a face of cliff with its back to the hill: buttresses parted by joints, ledged along its beds, flat on top, with what fell from it at its foot' },
 };
 
 /** Cells along the longest side by `detail`. */
 const RESOLUTION = [28, 48, 88, 144] as const;
+
+const WALL = { wear: 0.2, strata: 0.6, layers: 9, tilt: 5, lumps: 0.5, rough: 0.5, chips: 0.5 };
+
+/** How far out of the hill a wall's face stands at a place along it and up it, which bed that place is in, and how high the wall is there. */
+function cliffShape(p: OutcropParams, [w, h, d]: Vec3): { face: (x: number, y: number) => number; top: (x: number, z: number) => number; bed: (x: number, y: number) => number } {
+    const seed = p.seed ?? 1, count = Math.round(p.count ?? OUTCROP_HABITS.wall.count);
+    const dice = (i: number, k: number): number => hash3(i, k, 23, seed) * 0.5 + 0.5;
+    const span = (i: number, k: number, lo: number, hi: number): number => lo + (hi - lo) * dice(i, k);
+    const strata = p.strata ?? WALL.strata, layers = p.layers ?? WALL.layers, lumps = p.lumps ?? WALL.lumps, rough = p.rough ?? WALL.rough, chips = p.chips ?? WALL.chips;
+    const tilt = Math.tan(((p.tilt ?? WALL.tilt) * Math.PI) / 180), thick = h / layers;
+    // The joints that stand it in buttresses: where each begins along the wall, and all of them leaning one way a little.
+    const edges = [-w / 2];
+    for (let i = 1; i < count; i++) edges.push(-w / 2 + (w * (i + span(i, 1, -0.28, 0.28))) / count);
+    edges.push(w / 2);
+    const lean = Math.tan((span(0, 2, -7, 7) * Math.PI) / 180);
+    // A buttress stands out its own distance, faces a little to one side, and ends at its own height: lower toward the wall's ends.
+    const out: number[] = [], turn: number[] = [], tall: number[] = [], slip: number[] = [];
+    for (let i = 0; i < count; i++) {
+        // Along a joint the rock has slipped: the beds of one buttress do not quite meet those of the next.
+        slip.push(span(i, 6, -0.45, 0.45));
+        out.push(d * span(i, 3, 0.04, 0.34));
+        turn.push(Math.tan((span(i, 4, -14, 14) * Math.PI) / 180));
+        const end = count >= 4 && (i === 0 || i === count - 1) ? 0.72 : 1;
+        tall.push(h * span(i, 5, 0.84, 1) * end);
+    }
+    const which = (xs: number): number => {
+        let i = 0;
+        while (i < count - 1 && xs > edges[i + 1]!) i++;
+        return i;
+    };
+    const groove = (w / count) * 0.1;
+    // A joint is not ruled: it wanders as it climbs, and the buttresses with it.
+    const along = (x: number, y: number): number => x - (y - h / 2) * lean + (w / count) * 0.16 * gradientNoise(x / (h * 0.9), y / (h * 0.3), 7.1, seed + 24);
+    const bedOf = (x: number, y: number): number => {
+        // Beds of uneven thickness, their faces wandering along the wall.
+        const up = (y + x * tilt) / thick + slip[which(along(x, y))]!;
+        const s = up + 0.5 * gradientNoise(x / (h * 0.6), y / (h * 0.6), 3.7, seed + 31) + 0.6 * gradientNoise(up * 0.41, 0.5, 9.9, seed + 33);
+        const j = Math.floor(s), f = s - j;
+        const t = Math.max(0, Math.min(1, (f - 0.84) / 0.16)), step = t * t * (3 - 2 * t);
+        const here = hash3(j, 3, 5, seed + 32), above = hash3(j + 1, 3, 5, seed + 32);
+        return here + (above - here) * step;
+    };
+    return {
+        bed: bedOf,
+        face(x, y) {
+            const xs = along(x, y), i = which(xs);
+            let z = -d * 0.08 + out[i]! + turn[i]! * (xs - (edges[i]! + edges[i + 1]!) / 2);
+            // A joint is a cleft between two buttresses, deepest where they part.
+            const toEdge = Math.min(i > 0 ? xs - edges[i]! : Infinity, i < count - 1 ? edges[i + 1]! - xs : Infinity);
+            if (toEdge < groove) {
+                // Open in places and closed in others, as a crack is.
+                const open = 0.06 + 0.94 * Math.max(0, Math.min(1, 0.45 + 1.6 * gradientNoise(i * 3.3 + (xs > (edges[i]! + edges[i + 1]!) / 2 ? 3.3 : 0), y / (h * 0.28), 4.4, seed + 25)));
+                z -= d * 0.17 * open * (1 - toEdge / groove) ** 2;
+            }
+            // It leans back as it rises and spreads at its foot, where what fell from it has lain longest.
+            z -= d * 0.16 * (y / h);
+            z += d * 0.07 * Math.max(0, 1 - y / (h * 0.1)) ** 2;
+            // A hard bed stands out over the soft one under it: ledges, and under each a little roof.
+            z += strata * d * 0.1 * bedOf(x, y);
+            // The face is not a plane: it bellies out and falls back in bays wider than a buttress.
+            z += lumps * d * (0.16 * gradientNoise(x / (h * 0.7), y / (h * 0.9), 1.3, seed + 21) + 0.06 * gradientNoise(x / (h * 0.25), y / (h * 0.25), 2.9, seed + 27));
+            const flake = Math.abs(gradientNoise(x / (h * 0.09), y / (h * 0.13), 5.1, seed + 22));
+            z += chips * d * 0.05 * (flake - 0.35);
+            z += rough * d * 0.014 * gradientNoise(x / (h * 0.03), y / (h * 0.03), 8.9, seed + 41);
+            // At its ends it turns back into the hill, so a length of it stands alone without a sawn end.
+            const e = w * 0.16, t = Math.max(0, (Math.abs(x) - (w / 2 - e)) / e);
+            return z - (z + d * 0.56) * t * t;
+        },
+        top(x, z) {
+            // Each buttress ends at its own height, the step between two worn to a slope a quarter of a buttress wide.
+            const i = which(x), wide = edges[i + 1]! - edges[i]!, soft = wide * 0.25;
+            let top = tall[i]!;
+            if (i > 0 && x - edges[i]! < soft) top += (tall[i - 1]! - top) * 0.5 * (1 - (x - edges[i]!) / soft);
+            if (i < count - 1 && edges[i + 1]! - x < soft) top += (tall[i + 1]! - top) * 0.5 * (1 - (edges[i + 1]! - x) / soft);
+            return top + h * 0.05 * gradientNoise(x / (h * 0.5), z / (h * 0.5), 2.2, seed + 23) + h * 0.015 * gradientNoise(x / (h * 0.12), z / (h * 0.12), 6.2, seed + 26);
+        },
+    };
+}
+
+/** A wall of cliff as a volume: its face, its top, the ground it goes into and the hill it has its back to. */
+function cliffFace(p: OutcropParams, [w, h, d]: Vec3): NonNullable<OrganicPart['custom']> & { bed: (x: number, y: number) => number } {
+    const shape = cliffShape(p, [w, h, d]);
+    // How softly the face turns into the top: a lip weather has rounded, or one that broke off last winter.
+    const k = h * 0.05 * (p.wear ?? WALL.wear) + 1e-6;
+    return {
+        bed: shape.bed,
+        field: (x, y, z) => {
+            const a = z - shape.face(x, y), b = y - shape.top(x, z);
+            const t = Math.max(0, Math.min(1, 0.5 + (0.5 * (a - b)) / k));
+            const front = b + (a - b) * t + k * t * (1 - t);
+            // Halved: along a ledge the face steps out faster than it rises, and a distance measured straight out says too much there.
+            return Math.max(front, -z - d / 2, Math.abs(x) - w / 2, -y - h * 0.1) * 0.5;
+        },
+        min: [-w / 2, -h * 0.1, -d / 2],
+        max: [w / 2, h * 1.06, d * 0.62],
+        thinnest: Math.min(w, h, d) / 2,
+    };
+}
 
 /** The stones and hollows of a form, in a box [-w/2..w/2] x [0..h] x [-d/2..d/2]. */
 function layOut(p: OutcropParams, form: Form, [w, h, d]: Vec3): OrganicPart[] {
@@ -130,15 +229,12 @@ function layOut(p: OutcropParams, form: Form, [w, h, d]: Vec3): OrganicPart[] {
             return parts;
         }
         case 'wall': {
-            // Buttresses side by side with their backs to the hill, uneven in height and in how far they stand out, with a ledge or two run along them.
-            const parts: OrganicPart[] = [], each = w / count;
-            for (let i = 0; i < count; i++) {
-                const tall = h * span(i, 1, 0.7, 1), deep = d * span(i, 2, 0.6, 1);
-                parts.push(stone([each * span(i, 3, 1.7, 2.2), tall, deep], [-w / 2 + each * (i + 0.5), tall / 2, (deep - d) / 2], [0, span(i, 5, -12, 12), span(i, 6, -4, 4)]));
-            }
-            for (let i = 0; i < Math.max(1, Math.round(count / 3)); i++) {
-                const long = w * span(i, 7, 0.2, 0.32);
-                parts.push(stone([long, h * 0.2, d * 0.8], [span(i, 8, -0.5, 0.5) * (w - long), h * span(i, 9, 0.2, 0.55), d * 0.1], [0, 0, span(i, 10, -4, 4)], 'slab'));
+            const face = cliffFace(p, [w, h, d]);
+            // What has come off it lies at its foot, the larger pieces further out.
+            const parts: OrganicPart[] = [{ shape: 'field', custom: face, blend: 0 }];
+            for (let i = 0; i < 2 + Math.round(count / 2); i++) {
+                const s = h * span(i, 1, 0.09, 0.2);
+                parts.push({ ...stone([s * span(i, 2, 1, 1.5), s, s * span(i, 3, 0.8, 1.2)], [span(i, 4, -0.46, 0.46) * w, s * 0.3, d * span(i, 5, 0.12, 0.34)], [span(i, 6, -25, 25), span(i, 7, 0, 360), span(i, 8, -25, 25)], 'boulder'), blend: blend * 0.15 });
             }
             return parts;
         }
@@ -185,15 +281,18 @@ export function outcrop(mesh: PolyMesh, p: OutcropParams): PolyMesh {
 
     const tag = p.tag ?? 'rock';
     let mossed = 0;
+    const beds = p.form === 'wall' ? cliffShape(p, box).bed : null;
     const faces: Face[] = skin.faces.map((face) => {
         const [pa, pb, pc] = [positions[face.v[0]!]!, positions[face.v[1]!]!, positions[face.v[face.v.length - 1]!]!];
+        const raw = skin.positions[face.v[0]!]!;
         const n = normalize(cross([pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]]));
         const mid: Vec3 = [(pa[0] - at[0]) / longest, (pa[1] - at[1]) / longest, (pa[2] - at[2]) / longest];
-        const { color, grown } = stoneTone(p, n, mid);
+        const { color, grown } = stoneTone(p, n, mid, 0, beds ? beds(raw[0], raw[1]) : 0);
         if (grown > 0.5) mossed++;
         return { v: face.v.map((v) => v + start), tag: grown > 0.5 ? 'moss' : tag, color, smooth: true, ...(grown > 0.5 ? { roughness: 1 } : {}) };
     });
     const out: PolyMesh = { positions: [...mesh.positions, ...positions], faces: [...mesh.faces, ...faces] };
     const stones = parts.filter((part) => part.shape === 'rock').length;
-    return { ...out, notes: [`rock: a ${p.form} is ${form.says}; ${stones} stone${stones === 1 ? '' : 's'} of ${p.kind ?? form.kind}${parts.length > stones ? `, ${parts.length - stones} hollow carved` : ''}, ${out.faces.length - mesh.faces.length} faces${mossed ? `, ${mossed} of them moss` : ''}`] };
+    const made = p.form === 'wall' ? `${Math.round(p.count ?? form.count)} buttresses and ${stones} fallen blocks` : `${stones} stone${stones === 1 ? '' : 's'} of ${p.kind ?? form.kind}${parts.length > stones ? `, ${parts.length - stones} hollow carved` : ''}`;
+    return { ...out, notes: [`rock: a ${p.form} is ${form.says}; ${made}, ${out.faces.length - mesh.faces.length} faces${mossed ? `, ${mossed} of them moss` : ''}`] };
 }

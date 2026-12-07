@@ -21,7 +21,7 @@ import { curveThrough } from './surfaces';
 import { hash3 } from './hash';
 import { rockField, type RockKind, type RockParams } from './rock';
 
-export type OrganicShape = 'sphere' | 'ellipsoid' | 'box' | 'torus' | 'chain' | 'outline' | 'limb' | 'rock';
+export type OrganicShape = 'sphere' | 'ellipsoid' | 'box' | 'torus' | 'chain' | 'outline' | 'limb' | 'rock' | 'field';
 
 /** One cross-section of a limb: an oval standing square to the line it is on. */
 export interface LimbSection {
@@ -59,6 +59,11 @@ export interface OrganicPart {
     seed?: number;
     /** rock: the rest of what a `rock` step takes, for a step that builds with stones (outcrop.ts). */
     stone?: Partial<RockParams>;
+    /**
+     * field: a volume a step describes itself, under 0 inside and never further from 0 than the surface is, with the box that holds
+     * it: a face of cliff (outcrop.ts). Not turned by `rotate`, and not something a source can write.
+     */
+    custom?: { field: (x: number, y: number, z: number) => number; min: Vec3; max: Vec3; thinnest: number };
     /** box's corners. */
     rounding?: number;
     /** torus's thickness. */
@@ -172,6 +177,11 @@ export function shapeField(part: OrganicPart, cell = Infinity): { field: (x: num
         if (part[name] === undefined) throw new Error(`a ${part.shape} part needs \`${name}\``);
     };
     switch (part.shape) {
+        case 'field': {
+            need('custom');
+            const { field, min, max, thinnest } = part.custom!;
+            return { field, reach: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, thinnest };
+        }
         case 'rock': {
             // A stone with its cuts, chips and bedding, as the `rock` step makes it: joined to others it is a pile, carved it is an arch.
             need('size');
@@ -434,7 +444,7 @@ function compilePart(part: OrganicPart, index: number, params: OrganicParams, ce
     const { field, reach, thinnest } = shapeField(part, cell);
     const at = part.at ?? [0, 0, 0];
     const noise = part.noise ? noiseField(part.noise) : null;
-    const rotate = part.rotate && part.shape !== 'sphere' && part.shape !== 'chain' && part.shape !== 'limb' ? inverseRotation(part.rotate) : null;
+    const rotate = part.rotate && part.shape !== 'sphere' && part.shape !== 'chain' && part.shape !== 'limb' && part.shape !== 'field' ? inverseRotation(part.rotate) : null;
     const local = [0, 0, 0];
     const axis = part.mirror === undefined ? -1 : { x: 0, y: 1, z: 2 }[part.mirror];
     const label = part.tag ? `"${part.tag}"` : `${index}`;
@@ -466,6 +476,9 @@ function compilePart(part: OrganicPart, index: number, params: OrganicParams, ce
         const radius = (s: LimbSection): number => Math.max(s.across, s.front, s.back ?? s.front) * 1.2;
         min = [0, 1, 2].map((k) => Math.min(...sections.map((s) => s.at[k as 0] - radius(s))) + at[k]! - margin) as unknown as Vec3;
         max = [0, 1, 2].map((k) => Math.max(...sections.map((s) => s.at[k as 0] + radius(s))) + at[k]! + margin) as unknown as Vec3;
+    } else if (part.shape === 'field') {
+        min = [part.custom!.min[0] + at[0] - margin, part.custom!.min[1] + at[1] - margin, part.custom!.min[2] + at[2] - margin];
+        max = [part.custom!.max[0] + at[0] + margin, part.custom!.max[1] + at[1] + margin, part.custom!.max[2] + at[2] + margin];
     } else if (part.shape === 'outline') {
         // Round what is drawn and not round `at`: a drawing is traced where it lies, far from the origin, and a ball about the origin would spend the grid on nothing.
         const pts = part.points!;
@@ -493,7 +506,7 @@ function compilePart(part: OrganicPart, index: number, params: OrganicParams, ce
     if (blend < 0) throw new Error(`part ${label}: blend ${blend} must not be negative`);
     return {
         distance, blend, subtract: part.subtract === true, tag: part.tag ?? params.tag ?? '',
-        color: toColor(part.color), min, max, thinnest, label, costly: part.shape === 'limb' || part.shape === 'outline' || part.shape === 'rock',
+        color: toColor(part.color), min, max, thinnest, label, costly: part.shape === 'limb' || part.shape === 'outline' || part.shape === 'rock' || part.shape === 'field',
     };
 }
 

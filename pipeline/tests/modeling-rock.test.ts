@@ -183,3 +183,48 @@ describe('rock of several stones', () => {
         expect(() => bakeModel({ version: 1, steps: [{ op: 'rock', size: 2, count: 4 }] })).toThrow(/goes with `form`/);
     });
 });
+
+describe('a wall of cliff', () => {
+    const [w, h, d] = [800, 600, 240];
+    const wall = (fields: Record<string, unknown> = {}) => bakeModel({ version: 1, steps: [{ op: 'rock', form: 'wall', size: [w, h, d], seed: 4, detail: 1, sink: 0, ...fields }] });
+    /** How far forward the rock reaches at a place along the wall and up it: the furthest vertex near that place. */
+    const front = (m: ReturnType<typeof wall>, x: number, y: number, within = 30): number => {
+        let most = -Infinity;
+        for (const p of m.poly.positions) if (Math.abs(p[0] - x) < within && Math.abs(p[1] - y) < within) most = Math.max(most, p[2]);
+        return most;
+    };
+
+    it('is a face with its back flat to the hill, as tall as asked along its middle and turned back at its ends', () => {
+        const m = wall();
+        expect(m.report.openEdges).toBe(0);
+        const P = m.poly.positions, back = m.report.bounds.min[2];
+        // The back is one plane: a good share of its points lie on it.
+        expect(P.filter((p) => p[2] - back < 2).length).toBeGreaterThan(P.length * 0.1);
+        // The face stands well forward of that in the middle, and has come back to it by the ends.
+        expect(front(m, 0, h * 0.5) - back).toBeGreaterThan(d * 0.3);
+        expect(front(m, w * 0.49, h * 0.3, 12) - back).toBeLessThan(d * 0.25);
+        // It keeps its height along the wall: no dome, as a single stone would be.
+        const top = (x: number) => Math.max(...P.filter((p) => Math.abs(p[0] - x) < 30).map((p) => p[1]));
+        for (const x of [-w * 0.25, 0, w * 0.25]) expect(top(x)).toBeGreaterThan(h * 0.72);
+    });
+
+    it('steps out and back along its beds, more the stronger they are', () => {
+        // Up one line of the face, how much it moves in and out from one height to the next.
+        const steps = (m: ReturnType<typeof wall>): number => {
+            let sum = 0, last = NaN;
+            for (let y = h * 0.2; y < h * 0.7; y += 12) {
+                const z = front(m, 40, y, 14);
+                if (Number.isFinite(last) && Number.isFinite(z)) sum += Math.abs(z - last);
+                last = z;
+            }
+            return sum;
+        };
+        const plain = { lumps: 0, chips: 0, rough: 0 };
+        expect(steps(wall({ ...plain, strata: 1 }))).toBeGreaterThan(steps(wall({ ...plain, strata: 0 })) * 1.8);
+    });
+
+    it('leaves what fell from it at its foot', () => {
+        expect(wall().report.warnings.join(' ')).toMatch(/6 buttresses and 5 fallen blocks/);
+        expect(wall({ count: 10 }).report.warnings.join(' ')).toMatch(/10 buttresses and 7 fallen blocks/);
+    });
+});
