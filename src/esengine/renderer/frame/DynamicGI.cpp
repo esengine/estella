@@ -222,7 +222,7 @@ fn unpackColour(w : u32) -> vec3f {
 // What the cards of one instance say a ray brings back from the surface it hit at point, travelling along dir: the cards nearest it,
 // blended by how squarely the ray meets each, from the pixel whose surface is within the tolerance of the point. w is how far that pixel is (and
 // the tolerance more where the point is beside the face, not on it), or -1 when no card of the instance holds the point.
-fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
+fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32, slack : f32) -> vec4f {
     let b = instBase(i);
     let wmin = insts[b + 7u];
     let wmax = insts[b + 8u];
@@ -259,10 +259,16 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
             let face = axis * 2u + select(entered, 1u - entered, side == 1u);
             let f = insts[b + 11u + face];
             let idx = u32(f.z) + u32(floor(fu * f.x)) + u32(floor(fv * f.y)) * u32(f.x);
-            let depth16 = cardPix[idx].x & 0xffffu;
+            let pix = cardPix[idx];
+            let depth16 = pix.x & 0xffffu;
             if (depth16 == 65535u) { continue; }
             let pointDepth = select(la - comp(lmin, axis), comp(lmax, axis) - la, face % 2u == 0u);
-            let faceOff = abs(f32(depth16) / 65534.0 * ext - pointDepth) * scale;
+            let under = (pointDepth - f32(depth16) / 65534.0 * ext) * scale;
+            let faceOff = abs(under);
+            // A hit is on a face or short of it, never under it; and met from behind, a face answers only for the ray that has just left
+            // it. (The cards are drawn from outside and hold no inner face: a ray inside a room that is one mesh is nearest the OUTER
+            // face of the wall it meets and a hand under the roof, both in the sun.) `slack` is what a hit may be off by.
+            if (under > slack || (faceOff > slack && dot(unpackNormal(pix.x, pix.y), d) > 0.0)) { continue; }
             if (faceOff < off) { off = faceOff; at = idx; }
         }
         if (off > tol) { continue; }
@@ -302,13 +308,13 @@ fn lookup(point : vec3f, dir : vec3f) -> vec3f {
     let tol = max(gi.trace.y, cell * 1.5);
     let owner = ownerAt(l, vec3i(floor(point / cell)));
     if (owner > 0u && owner < 127u && owner <= gi.counts.x) {
-        let r = lookupIn(owner - 1u, point, dir, tol);
+        let r = lookupIn(owner - 1u, point, dir, tol, 0.5 * cell + gi.misc.w);
         if (r.w >= 0.0 && r.w <= cell + gi.misc.w) { return r.xyz; }
     }
     var best = vec3f(0.0);
     var bestError = 1e30;
     for (var i = 0u; i < gi.counts.x; i = i + 1u) {
-        let r = lookupIn(i, point, dir, tol);
+        let r = lookupIn(i, point, dir, tol, 0.5 * cell + gi.misc.w);
         if (r.w >= 0.0 && r.w < bestError) { bestError = r.w; best = r.xyz; }
     }
     return best;
