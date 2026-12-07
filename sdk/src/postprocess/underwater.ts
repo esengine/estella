@@ -13,7 +13,9 @@
  *          and carries none of it.
  */
 import type { World } from '../ecs/world';
+import { worldUnitScale } from '../ecs/worldUnits';
 import { Material } from '../render/material';
+import { getEffectDef, uniformInUnits } from './effects';
 import type { Vec3 } from '../types';
 import { runtimeTextureRef } from './runtimeTextures';
 import type { OpticalField, CausticBodies } from '../water/opticalField';
@@ -121,6 +123,13 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
     effect.uniforms.set('u_planeNz', state.plane[2]);
     effect.uniforms.set('u_planeD', state.plane[3]);
     effect.uniforms.set('u_band', state.band);
+    // The effect is added here, after the volumes were blended, so the step that gives a blended effect's lengths in the project's
+    // units has already run: without this a metre project walked its shafts two kilometres, a hundred times what was meant.
+    if (worldUnitScale() !== 1) {
+        for (const u of getEffectDef('underwater')?.uniforms ?? []) {
+            if (u.worldUnits && !effect.uniforms.has(u.name)) effect.uniforms.set(u.name, uniformInUnits(u).defaultValue);
+        }
+    }
 }
 
 /**

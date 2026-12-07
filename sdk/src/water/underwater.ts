@@ -37,13 +37,13 @@ export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
 #pragma param u_density float default(${WATER_DENSITY}) range(0,0.04)
 #pragma param u_amount float default(1) range(0,1)
 #pragma param u_cameraDepth float default(0) range(0,100000)
-#pragma param u_lightFalloff float default(0.004) range(0,1)
-#pragma param u_range float default(4000) range(10,100000)
+#pragma param u_lightFalloff float default(0.004) range(0,1) unit(perLength)
+#pragma param u_range float default(4000) range(10,100000) unit(length)
 #pragma param u_planeNx float default(0) range(-1,1)
 #pragma param u_planeNy float default(1) range(-1,1)
 #pragma param u_planeNz float default(0) range(-1,1)
 #pragma param u_planeD float default(0) range(-1000000,1000000)
-#pragma param u_band float default(0.25) range(0,1000)
+#pragma param u_band float default(0.25) range(0,1000) unit(length)
 ${CAUSTIC_PARAMS}
 ${CAUSTIC_FIELD_PARAMS}
 #pragma param u_zoneSurfaceData texture default(white) texel(data)
@@ -51,7 +51,7 @@ ${CAUSTIC_FIELD_PARAMS}
 #pragma param u_lensSurface texture default(black) texel(data)
 #pragma param u_managedSurface float default(0)
 #pragma param u_shaftStrength float default(0.5) range(0,4)
-#pragma param u_shaftRange float default(2000) range(10,100000)
+#pragma param u_shaftRange float default(2000) range(10,100000) unit(length)
 #pragma param u_shaftSteps float default(${MOST_WATER_SHAFT_STEPS}) range(1,${MOST_WATER_SHAFT_STEPS})
 #pragma param u_causticLayers float default(${MOST_WATER_CAUSTIC_LAYERS}) range(1,${MOST_WATER_CAUSTIC_LAYERS})
 #pragma lights
@@ -166,8 +166,25 @@ void main() {
     vec3 col = colour * transmit + scatter * (1.0 - transmit);
 
     // Shafts: the sun scattered toward the eye by the water along the ray, wherever the shadow map says it gets in and in the pattern the waves throw.
+    // The light of open, even water has an answer without walking the ray: what reaches a point s along it came down through
+    // (depth + s * descent) / slant of water and comes back through s of it, colour by colour, so the sum is one exponential's
+    // integral. The walk is only asked how much of that the shadows and the waves' pattern leave (the same weights with and without
+    // them), so water with nothing in it has no grain from the walk's jitter, and the light goes blue with depth as the rest of the
+    // water does: summed with one extinction for all three colours it stayed the sun's own colour, and deep water looked brown.
     if (sunny && u_shaftStrength > 0.0) {
         float span = min(len, u_shaftRange);
+        vec3 sigma = u_absorption.rgb * u_density;
+        float descent = -dot(lightUp, dir);
+        float depth0 = lightSurface - dot(lightUp, entry);
+        // The stretch of the ray that is under the surface, within the shafts' range.
+        float s0 = depth0 < 0.0 && descent > 0.0 ? -depth0 / descent : 0.0;
+        float s1 = descent < 0.0 ? min(span, max(depth0, 0.0) / -descent) : span;
+        s1 = depth0 < 0.0 && descent <= 0.0 ? s0 : max(s1, s0);
+        vec3 k = sigma * (descent / slant + 1.0);
+        vec3 steep = step(vec3(1e-5), abs(k));
+        vec3 open = exp(-sigma * (max(depth0, 0.0) / slant))
+            * (steep * (exp(-k * s0) - exp(-k * s1)) / (k * steep + (1.0 - steep)) + (1.0 - steep) * (s1 - s0));
+        float phase = phaseHG(dot(dir, sunWater));
         // The step a ray through the whole range takes: a shorter ray (the bed a metre off) takes as many of them as it needs, not all of
         // them, so the water near the eye is sampled as finely as far off and the pixels that see something close are cheap.
         float most = clamp(floor(u_shaftSteps + 0.5), 1.0, float(SHAFT_STEPS));
@@ -175,7 +192,7 @@ void main() {
         float ds = span / steps;
         float jitter = ign(gl_FragCoord.xy);
         float through = 1.0;
-        float lit = 0.0;
+        float lit = 0.0, even = 0.0;
         for (int i = 0; i < SHAFT_STEPS; ++i) {
             if (float(i) >= steps) break;
             vec3 p = entry + dir * ((float(i) + jitter) * ds);
@@ -185,17 +202,23 @@ void main() {
                 vec3 beam;
                 float travel, focus;
                 bool visible = waterSunBundle(absolute, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
-                float shaft = 0.3 + min(focus, 3.0) * 0.7;
+                // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
+                // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
+                // further off the water has the light the pattern holds on average, which is all of it.
+                float near = exp(-(float(i) + jitter) * ds / max(0.25 * u_shaftRange, 1e-4));
+                float shaft = mix(1.0, 0.3 + min(focus, 3.0) * 0.7, near);
+                float weight = through * exp(-extinction * travel);
+                even += weight * phase;
                 if (visible) {
                     float visibility = shadowStrength > 0.0 ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
-                    lit += through * ds * mix(1.0, visibility, shadowStrength) * exp(-extinction * travel)
-                         * shaft * phaseHG(dot(dir, beam));
+                    lit += weight * mix(1.0, visibility, shadowStrength) * shaft * phaseHG(dot(dir, beam));
                 }
             }
             through *= exp(-extinction * ds);
         }
+        float kept = even > 1e-6 ? lit / even : 1.0;
         vec3 sunTint = sunColor.rgb / max(max(sunColor.r, sunColor.g), max(sunColor.b, 1e-3));
-        col += sunTint * lit * extinction * 0.5 * waterSunFlux(max(cosUp, 0.0), slant) * u_shaftStrength * clamp(sunColor.a, 0.0, 8.0) * 8.0;
+        col += sunTint * open * (phase * kept) * extinction * 0.5 * waterSunFlux(max(cosUp, 0.0), slant) * u_shaftStrength * clamp(sunColor.a, 0.0, 8.0) * 8.0;
     }
     fragColor = vec4(mix(src.rgb, col, u_amount * wet), src.a);
 }
@@ -220,12 +243,14 @@ export function registerUnderwaterEffect(): void {
             // Per WORLD unit of water: how much of the light a unit takes out (times each colour's absorption). The Water shader's own default.
             { name: 'u_density', label: 'Density', min: 0, max: 0.04, step: 0.0001, defaultValue: WATER_DENSITY, neutralValue: 0 },
             { name: 'u_amount', label: 'Amount', min: 0, max: 1, step: 0.01, defaultValue: 1, neutralValue: 0 },
+            // The lengths below are in the reference's centimetres and follow the project's unit, as the Water material's do: in a metre
+            // project they stayed as written, so the shafts were walked two kilometres in 24 steps and the sky was fogged by four.
             // How far under the surface the camera is; the water module sets it.
             { name: 'u_cameraDepth', label: 'Camera Depth', min: 0, max: 100000, step: 1, defaultValue: 0 },
             // How fast the water's own light dims with the camera's depth, per world unit.
-            { name: 'u_lightFalloff', label: 'Light Falloff', min: 0, max: 1, step: 0.0005, defaultValue: 0.004 },
+            { name: 'u_lightFalloff', label: 'Light Falloff', min: 0, max: 1, step: 0.0005, defaultValue: 0.004, worldUnits: -1 },
             // The longest the water is seen through: what the sky, which has no surface, is fogged by.
-            { name: 'u_range', label: 'Range', min: 10, max: 100000, step: 10, defaultValue: 4000 },
+            { name: 'u_range', label: 'Range', min: 10, max: 100000, step: 10, defaultValue: 4000, worldUnits: 1 },
             // The surface at the camera, which the water module sets: its normal and offset, and how soft the line it makes across the lens is.
             { name: 'u_planeNx', label: 'Surface Normal X', min: -1, max: 1, step: 0.01, defaultValue: 0 },
             { name: 'u_planeNy', label: 'Surface Normal Y', min: -1, max: 1, step: 0.01, defaultValue: 1 },
@@ -238,7 +263,7 @@ export function registerUnderwaterEffect(): void {
             { name: 'u_causticSpeed', label: 'Fine Caustic Speed', min: 0, max: WATER_CAUSTICS.speed.max, step: 0.01, defaultValue: WATER_CAUSTICS.speed.value },
             // The sun scattered toward the camera by the water along each ray: how strong the shafts are, and how far from the camera they are walked.
             { name: 'u_shaftStrength', label: 'Light Shafts', min: 0, max: 4, step: 0.01, defaultValue: 0.5, neutralValue: 0 },
-            { name: 'u_shaftRange', label: 'Shaft Range', min: 10, max: 100000, step: 10, defaultValue: 2000 },
+            { name: 'u_shaftRange', label: 'Shaft Range', min: 10, max: 100000, step: 10, defaultValue: 2000, worldUnits: 1 },
         ],
         colors: [
             { name: 'u_absorption', label: 'Absorption', defaultValue: { r: 0.45, g: 0.09, b: 0.05, a: 1 } },

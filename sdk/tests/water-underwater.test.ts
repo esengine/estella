@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { applyUnderwaterToEffects, setUnderwaterResolver, underwaterAt, lensReach, type UnderwaterState } from '../src/postprocess/underwater';
 import { World } from '../src/ecs/world';
+import { setWorldUnitsPerMeter } from '../src/ecs/worldUnits';
+import { registerUnderwaterEffect } from '../src/water/underwater';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
 
 const state = (extra: Partial<UnderwaterState> = {}): UnderwaterState => ({
@@ -98,5 +100,38 @@ describe('the water query', () => {
         expect(underwaterAt(other, eye, 0.1)).toBeNull();
         setUnderwaterResolver(world, null);
         expect(underwaterAt(world, eye, 0.1)).toBeNull();
+    });
+});
+
+describe('the lengths of the underwater effect', () => {
+    afterEach(() => setWorldUnitsPerMeter(100));
+
+    it('are left to the shader at the reference of 100 units a metre', () => {
+        registerUnderwaterEffect();
+        const effects = new Map<string, BlendedEffect>();
+        applyUnderwaterToEffects(effects, state());
+        const under = effects.get('underwater')!;
+        for (const name of ['u_range', 'u_shaftRange', 'u_lightFalloff']) expect(under.uniforms.has(name)).toBe(false);
+    });
+
+    it('follow a metre project, though the effect is added after the volumes were blended: shafts walked 20 m, not 2000', () => {
+        registerUnderwaterEffect();
+        setWorldUnitsPerMeter(1);
+        const effects = new Map<string, BlendedEffect>();
+        applyUnderwaterToEffects(effects, state());
+        const under = effects.get('underwater')!;
+        expect(under.uniforms.get('u_shaftRange')).toBeCloseTo(20, 9);
+        expect(under.uniforms.get('u_range')).toBeCloseTo(40, 9);
+        expect(under.uniforms.get('u_lightFalloff')).toBeCloseTo(0.4, 9);
+    });
+
+    it('leave a length a volume stated as it was stated', () => {
+        registerUnderwaterEffect();
+        setWorldUnitsPerMeter(1);
+        const authored = blank();
+        authored.uniforms.set('u_shaftRange', 7);
+        applyUnderwaterToEffects(new Map([['underwater', authored]]), state());
+        expect(authored.uniforms.get('u_shaftRange')).toBe(7);
+        expect(authored.uniforms.get('u_range')).toBeCloseTo(40, 9);
     });
 });
