@@ -150,6 +150,13 @@ const WATER_SURF_GLSL = `vec3 waterSurf(float phase, float shore, float height, 
     // x how high it stands here, y how white it is, z how much of that white is water the breaking has churned (a bore's, which is
     // foam through and through, where a crest about to break is white only along its lip).
     return vec3(crest * g * g * env, max(max(white, bore), swash * steep * env * 0.74), smoothstep(0.05, 0.5, broken));
+}
+// The most the surf's sheet ever stands over the ground at shore (below zero: past the waterline), whatever its phase: the surface is
+// held there, so that when the water has run back the ground it wetted is still under it and can be drawn wet (the fragment tells
+// water from the film it leaves).
+float waterSwashLift(float shore, float height, float depth) {
+    if (height <= 0.0 || u_surfLength <= 0.0 || shore >= 0.0) return 0.0;
+    return (depth < u_zoneRange.w * 0.99 ? 0.18 : 1.0) * height * (1.0 - smoothstep(0.0, 1.0, -shore / (u_surfLength * 0.2)));
 }`;
 const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, time : f32, depth : f32) -> vec3f {
     if (height <= 0.0 || mc.u_surfLength <= 0.0) { return vec3f(0.0); }
@@ -178,6 +185,12 @@ const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, ti
     let bore = steep * smoothstep(0.05, 0.5, broken) * (0.1 + 0.9 * exp(-5.0 * u)) * env;
     let swash = (1.0 - smoothstep(0.0, 0.18 * mc.u_surfLength, shore)) * (1.0 - smoothstep(0.22, 0.65, u));
     return vec3f(crest * g * g * env, max(max(white, bore), swash * steep * env * 0.74), smoothstep(0.05, 0.5, broken));
+}
+fn waterSwashLift(shore : f32, height : f32, depth : f32) -> f32 {
+    if (height <= 0.0 || mc.u_surfLength <= 0.0 || shore >= 0.0) { return 0.0; }
+    var share = 1.0;
+    if (depth < mc.u_zoneRange.w * 0.99) { share = 0.18; }
+    return share * height * (1.0 - smoothstep(0.0, 1.0, -shore / (mc.u_surfLength * 0.2)));
 }`;
 export const WATER_BEND_GLSL = `vec4 waterBend(vec2 p, float span) {
     vec2 q = p / span;
@@ -845,6 +858,8 @@ ${CAUSTIC_PARAMS}
 // ask for thins out through the texture's own pattern instead of dimming evenly; the default white keeps the foam exactly as computed.
 // Declared after every other texture, on purpose: the material units above it were full, and this one takes a unit the water never reads.
 #pragma param u_foamMap texture default(white) texel(data) group(Foam)
+// How wet the surf leaves the ground it runs up: 1 darkens it and lays a film that mirrors the sky until it drains; 0 leaves the ground dry.
+#pragma param u_wetSand float default(1) range(0,1) ui(slider) group(Foam)
 #pragma param u_foamTile float default(3) range(0.01,100000) ui(slider) group(Foam)
 #pragma param u_foamFlow vec2 default(0.04,0.03) group(Foam)
 
@@ -897,7 +912,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec4 zone = u_zoneOn > 0.5 ? waterZoneAt(p) : vec4(0.0, 0.0, 1.0, 1.0);
     vec4 field = u_zoneOn > 0.5 ? waterZoneField(p) : vec4(1e6, 0.0, 0.0, 1.0);
     float still = u_zoneOn > 0.5 ? waterZoneStill(p) : 1.0;
-    float surf = waterSurf(u_zoneOn > 0.5 ? waterZoneSurf(p) : 1e6, field.x, u_surfHeight * u_waveHeight * zone.z * zone.w * still, u_time.x, zone.y).x;
+    float surfMost = u_surfHeight * u_waveHeight * zone.z * zone.w * still;
+    float surf = max(waterSurf(u_zoneOn > 0.5 ? waterZoneSurf(p) : 1e6, field.x, surfMost, u_time.x, zone.y).x, waterSwashLift(field.x, surfMost, zone.y));
     // The apron past the rings (green 0, see waterMesh.ts) is the open sea out to the horizon: an edge vertex that stands over a river on a
     // cliff, or on the land beside one, would lift a strip of sea eighty kilometres long to the river's height.
     float rest = es_vertexColor.g < 0.5 && u_oceanOn > 0.5 ? u_oceanLevel : zone.x;
@@ -1007,7 +1023,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     if (mc.u_zoneOn > 0.5) { still = waterZoneStill(p); }
     var surfAt = 1e6;
     if (mc.u_zoneOn > 0.5) { surfAt = waterZoneSurf(p); }
-    let surf = waterSurf(surfAt, field.x, mc.u_surfHeight * mc.u_waveHeight * zone.z * zone.w * still, tc.u_time.x, zone.y).x;
+    let surfMost = mc.u_surfHeight * mc.u_waveHeight * zone.z * zone.w * still;
+    let surf = max(waterSurf(surfAt, field.x, surfMost, tc.u_time.x, zone.y).x, waterSwashLift(field.x, surfMost, zone.y));
     var rest = zone.x;
     if (es_vertexColor.g < 0.5 && mc.u_oceanOn > 0.5) { rest = mc.u_oceanLevel; }
     let lifted = mc.u_geoWaves * select(1.0,0.0,es_vertexColor.g < 0.5 || mc.u_waterMeshView > 1.5);
@@ -1371,12 +1388,16 @@ void main() {
     // Past the shore only the surf's film is water: over ground no lower than the water, within its height of the rest level (further off
     // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
     // waves and the light are worked out for it: a shader that may discard late is not let test depth early, and what leaves here does not pay for them.
-    bool film = abs(P.y + u_renderOrigin.y - zone.x) <= surf.x + u_waveHeight * zone.z + 1e-3;
+    // The surface is held as high as the surf's sheet ever stands there (waterSwashLift): swashLift is that height, surf.x the sheet's now.
+    float swashLift = shoreDist < 0.0 && zoneRead ? waterSwashLift(shoreDist, u_surfHeight * u_waveHeight * zone.z * zone.w * waterZoneStill(wp), zone.y) : 0.0;
+    float sheetMost = max(surf.x, swashLift);
+    bool film = abs(P.y + u_renderOrigin.y - zone.x) <= sheetMost + u_waveHeight * zone.z + 1e-3;
     // Ground lower than the water there (a dry basin) takes no film. The picture's depth says it of this very pixel; the baked depth only
     // of whole texels (dry is 0 and any wet one beside it raises the blend), which would cut the film in the texels' steps.
-    float under = haveDepth ? column0 * abs(viewDir.y) - 2.0 * (surf.x + u_waveHeight * zone.z) - 1.0 : shoreDepth - 1e-3;
+    float under = haveDepth ? column0 * abs(viewDir.y) - 2.0 * (sheetMost + u_waveHeight * zone.z) - 1.0 : shoreDepth - 1e-3;
     if (shoreDist < 0.0) {
-        if (surf.x <= 0.0 || !film) discard;
+        // Without the picture's depth there is no telling the water from the ground it has left: only the sheet itself is drawn.
+        if ((haveDepth ? sheetMost : surf.x) <= 0.0 || !film) discard;
         // On a surveyed beach an oblique eye ray may see past an entire breaker. Use the ground
         // under this water column; the distant receiver on that ray cannot decide if the beach is wet.
         vec2 ground = zoneRead ? waterZoneLayer(zoneUv, 2.0).ba : vec2(0.0);
@@ -1488,6 +1509,15 @@ void main() {
     // Foam: along the shore, where the water is shallow, broken by noise that moves; and on the crests of the waves.
     // Foam and edge softness belong to this surface point, before refraction.
     float vertical = column0 * max(incidence, 0.15);
+    // On the ground the surf runs up, the surface drawn is the sheet at its highest and the water may stand lower: what is under this
+    // pixel is the ground, as far under it as the picture's depth says, and the sheet covers it only if it stands that high now. bare is
+    // how far the water has fallen below this ground as a share of how high it ever comes: nothing while it is covered.
+    float bare = 0.0;
+    if (shoreDist < 0.0 && swashLift > 0.0 && haveDepth) {
+        float gap = max(swashLift - surf.x, 0.0);
+        bare = clamp((gap - vertical) / max(swashLift, 1e-4), 0.0, 1.0);
+        vertical = max(vertical - gap, 0.0);
+    }
     float baked = haveDepth ? shoreDist : min(shoreDist, shoreDepth);
     // Most of a sea has none of the foam below, and the noise that breaks it up need not be worked out to find that: the shore's asks for less water than
     // its width (pulse is 1 at most), a crest's for a crest past the line.
@@ -1529,7 +1559,9 @@ void main() {
             // A bore's white water is foam as the swell's is: a sheet behind its front, thinning into bands and clumps of bubbles
             // toward the next one, not an even white.
             if (surf.z > 0.0) {
-                surfFoam = mix(surfFoam, waterFoamLace(wp, time, u_rippleLength * 0.8, max(length(dFdx(wp)), length(dFdy(wp))),
+                // Its bubbles are the surf's own size, a twentieth of a breaker's length: the swell's, sized by the sea's ripples, are
+                // blots a stride across to someone standing in the surf.
+                surfFoam = mix(surfFoam, waterFoamLace(wp, time, min(u_rippleLength * 0.8, u_surfLength * 0.05), max(length(dFdx(wp)), length(dFdy(wp))),
                     surf.y * (0.75 + 0.25 * breakup)), surf.z);
             }
             // On the beach the moving front is where a real layer of water meets the ground.
@@ -1560,6 +1592,8 @@ void main() {
     }
     // Foam floats on top: from under the water it is a thin shadow on the light, not a white sheet.
     if (below) foam *= 0.2;
+    // Ground the sheet has left has no water on it to foam (its waterline is where the sheet stands now, not here).
+    if (bare > 0.0) { foam = 0.0; surfFoam = 0.0; }
 
     // Two layers, as water is: the body, lit as what is under the surface (its light does not turn with every ripple, so the ripples do not
     // shade it in dark spots), and the surface over it, a coat of water's own reflectance that mirrors by the ripples' normal.
@@ -1628,7 +1662,16 @@ void main() {
     // water meets the shore along a soft line and not the zone's texel steps. The surf's white stays, riding up the sand.
     if (!below && haveColor && haveDepth && u_edgeSoftness > 0.0) {
         float thin = max(smoothstep(0.0, u_edgeSoftness, vertical), surfFoam);
-        color = mix(textureLod(u_sceneColor, straightUv, 0.0).rgb, color, thin);
+        vec3 ground = textureLod(u_sceneColor, straightUv, 0.0).rgb;
+        // Sand the surf has just left is wet: darker, and for a moment under a film of water that mirrors the sky, which drains as the
+        // water falls away from it and is back with the next wave. Toward the top of the run-up, where the sheet barely comes, less of both.
+        if (swashLift > 0.0 && shoreDist < 0.0) {
+            float reached = smoothstep(0.0, 0.25, swashLift / max(0.18 * u_surfHeight * u_waveHeight * zone.z * zone.w, 1e-4));
+            float glaze = 1.0 - smoothstep(0.0, 0.85, bare);
+            vec3 wetGround = ground * (1.0 - u_wetSand * 0.3 * reached);
+            ground = mix(wetGround, color, clamp(fresnel * (0.25 + 0.75 * glaze * glaze), 0.0, 1.0) * reached * u_wetSand);
+        }
+        color = mix(ground, color, thin);
     }
     fragColor = vec4(color, haveColor ? 1.0 : 0.85);
 #ifdef ES_GBUFFER
