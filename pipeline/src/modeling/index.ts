@@ -11,6 +11,7 @@ export {
 export { organic, ORGANIC_DEFAULT_RESOLUTION, ORGANIC_MAX_RESOLUTION, type OrganicParams, type OrganicPart } from './organic';
 export { needsPreparing, prepareModeling } from './booleans';
 export { tree, treeLeafPicture, treeLook, treeParts, TREE_BARKS, TREE_SHAPES, type TreeBark, type TreeParams, type TreeShape } from './tree';
+export { rock, describeRock, ROCK_HABITS, ROCK_KINDS, type RockKind, type RockParams } from './rock';
 export { bakeTreeFar, type TreeFarCards } from './treeFar';
 export { SPECIES as TREE_HABITS, TREE_LEAVES, TREE_SPECIES, describeSpecies, type TreeHabit, type TreeLeaf, type TreeLevel, type TreeSpecies } from './treeGrowth';
 export { piecesPrefabOf, type FractureParams } from './fracture';

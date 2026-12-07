@@ -69,7 +69,7 @@ const unit = (x: number, y: number, z: number, seed: number): number => hash3(x,
  * Gradient noise, near -1..1. Not organic's value noise: where this one crosses zero it draws a line that wanders
  * freely, and those lines are what a wrinkle is. Value noise's run along its grid.
  */
-function gradientNoise(x: number, y: number, z: number, seed: number): number {
+export function gradientNoise(x: number, y: number, z: number, seed: number): number {
     const [ix, iy, iz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
     const [fx, fy, fz] = [x - ix, y - iy, z - iz];
     const corner = (dx: number, dy: number, dz: number): number => {
