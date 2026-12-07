@@ -15,7 +15,7 @@
  *   node tools/terrain-water-cost.mjs --dir <package> --view 2 --w 2560 --h 1440 --out cost.json
  *   node tools/terrain-water-cost.mjs --view sun --only base,lensflare-off,bloom-off,fog-off --shots output/sun
  *
- * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, 5 and 6 for views that are mostly sea, or `sun` for the backlit horizon.
+ * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, 5 and 6 for views that are mostly sea, 7 and 8 for a low view and a step on from it, or `sun` for the backlit horizon.
  * The package's `?headless` hook uses WebGL2.
  */
 import { chromium } from 'playwright';
@@ -55,6 +55,9 @@ const VIEWS = [
   // Mostly water, for what the sea costs: from out on it towards the island (near sea, the far shore), and out to the open horizon.
   { pos: [0, 400, 12500], yaw: 0, pitch: -0.08 },
   { pos: [0, 400, 12500], yaw: Math.PI, pitch: -0.08 },
+  // Low over the ground and nearly level, then a step on: what changes between two frames of a walk is what shimmers.
+  { pos: [-3350, 1070, -1000], yaw: -1.5, pitch: -0.08 },
+  { pos: [-3355, 1070, -1000.35], yaw: -1.5, pitch: -0.08 },
 ];
 const SUN_VIEW = { pos: [-6300, 1175, 3000], yaw: 4.818006534586112, pitch: 0.05600120029316738 };
 if (VIEW !== 'sun' && !Object.hasOwn(VIEWS, VIEW)) throw new Error(`Unknown view: ${ARGS.view}`);
@@ -91,6 +94,8 @@ const VARIANTS = [
   // The ground drawn from its virtual texture (baked surface pages): from level 1 (the default), from level 0, and with no plants over it.
   { id: 'terrain-detail-50', label: 'the ground split at half the distance (about a quarter of its triangles)', scene: (d) => { for (const t of comp(d, 'Terrain')) t.data.detail = (t.data.detail ?? 1) * 0.5; } },
   { id: 'terrain-detail-200', label: 'the ground split at twice the distance (about four times its triangles)', scene: (d) => { for (const t of comp(d, 'Terrain')) t.data.detail = (t.data.detail ?? 1) * 2; } },
+  { id: 'ground-only', label: 'the ground alone: no water, no plants', scene: dropEntities(...WATER, ...PLANTS) },
+  { id: 'ground-only-vt', label: 'the ground alone, virtual texture on', scene: (d) => { dropEntities(...WATER, ...PLANTS)(d); for (const t of comp(d, 'Terrain')) t.data.virtualTexture = true; } },
   { id: 'vt', label: 'terrain virtual texture on', scene: (d) => { for (const t of comp(d, 'Terrain')) t.data.virtualTexture = true; } },
   { id: 'vt-from0', label: 'terrain virtual texture on, the nearest level too', scene: (d) => { for (const t of comp(d, 'Terrain')) Object.assign(t.data, { virtualTexture: true, virtualTextureFrom: 0 }); } },
   // The scene written back unchanged: what a variant that edits the scene costs before its edit does anything.
