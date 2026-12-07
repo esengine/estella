@@ -24,7 +24,9 @@ OUT = os.path.join(ROOT, 'output', 'render-lab', 'local-exposure')
 REFERENCE = os.path.join(HERE, 'le_reference.json')
 # Where each region is in the 1280 x 720 picture (the camera is the scene's own), and the band its share of Cycles' light is held to.
 REGIONS = {'right wall': (1050, 300), 'left wall': (150, 300), 'ceiling': (640, 60), 'floor': (640, 620), 'back wall': (440, 300),
-           'red crate front': (880, 580), 'blue crate front': (350, 660), 'shelf front': (390, 430)}
+           'red crate front': (880, 580), 'blue crate front': (350, 660), 'shelf front': (390, 430),
+           # On the edge of the sill's shadow, 62 cm from the far wall: 1.35 of Cycles while a ray started above its point and saw over the sill.
+           'floor by the sill': (640, 540)}
 BAND = (0.65, 1.20)
 # A 33 cm cell is coarser than the crates are apart from the walls and gathers less behind them; what it is held to is the top, which
 # the white band broke by tens of times.
