@@ -82,3 +82,46 @@ describe('a picture recipe the build draws', () => {
     expect(readFileSync(path.join(dir, 'sketched.esimage'), 'utf8')).toBe(DOT);
   });
 });
+
+describe('the recordings a sound recipe is made from', () => {
+  let sampled: string;
+  const tone = (frames: number): Uint8Array => {
+    const out = new Uint8Array(44 + frames * 2), view = new DataView(out.buffer);
+    const text = (at: number, t: string): void => { for (let i = 0; i < t.length; i++) out[at + i] = t.charCodeAt(i); };
+    text(0, 'RIFF'); view.setUint32(4, out.length - 8, true); text(8, 'WAVE'); text(12, 'fmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 22050, true); view.setUint32(28, 44100, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    text(36, 'data'); view.setUint32(40, frames * 2, true);
+    for (let n = 0; n < frames; n++) view.setInt16(44 + n * 2, Math.round(9000 * Math.sin((2 * Math.PI * 440 * n) / 22050)), true);
+    return out;
+  };
+  const plays = (file: string): string => JSON.stringify({ version: 1, duration: 0.3, gain: 1, layers: [{ id: 'note', source: 'sample', file, gain: 1 }] });
+  const put = (rel: string, type: string, uuid: string, body: string | Uint8Array, importer: Record<string, unknown> = {}): void => {
+    const abs = path.join(sampled, rel);
+    mkdirSync(path.dirname(abs), { recursive: true });
+    writeFileSync(abs, body);
+    writeFileSync(`${abs}.meta`, JSON.stringify({ uuid, version: '2.0', type, importer }));
+  };
+
+  beforeAll(() => {
+    sampled = mkdtempSync(path.join(tmpdir(), 'estella-cook-sampled-'));
+    put('assets/audio/notes/built-note.wav', 'audio', '55555555-5555-4555-8555-555555555555', tone(11025));
+    put('assets/audio/notes/device-note.wav', 'audio', '66666666-6666-4666-8666-666666666666', tone(11025));
+    put('assets/audio/built.essound', 'soundSource', BUILT, plays('assets/audio/notes/built-note.wav'), { bake: 'build' });
+    put('assets/audio/device.essound', 'soundSource', ON_DEVICE, plays('assets/audio/notes/device-note.wav'));
+    put('assets/scenes/main.esscene', 'scene', SCENE, JSON.stringify({ version: '1.0', name: 's', entities: [
+      { id: 1, name: 'A', parent: null, children: [], components: [{ type: 'AudioSource', data: { clip: `@uuid:${BUILT}` } }] },
+      { id: 2, name: 'B', parent: null, children: [], components: [{ type: 'AudioSource', data: { clip: `@uuid:${ON_DEVICE}` } }] },
+    ] }));
+  });
+  afterAll(() => { if (sampled) rmSync(sampled, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
+
+  it('stay behind when the build plays the recipe out, and ship with one the device plays out', async () => {
+    const res = await cookAssets(sampled, { entryScenes: ['assets/scenes/main.esscene'], outDir: 'build' });
+    expect(res.ok).toBe(true);
+    expect(readdirSync(path.join(res.outDir, 'assets/audio')).sort()).toEqual(['built.wav', 'device.essound', 'notes']);
+    // The device still has to play its recipe out, and needs the note for it; the build's needed its own only here.
+    expect(readdirSync(path.join(res.outDir, 'assets/audio/notes'))).toEqual(['device-note.wav']);
+    expect(readFileSync(path.join(res.outDir, 'assets/audio/built.wav')).byteLength).toBeGreaterThan(8000);
+  });
+});

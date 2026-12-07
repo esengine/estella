@@ -226,6 +226,10 @@ export function groupRoot(name: string, delivery: GroupDelivery): string | null 
 
 /** Content-addressed base dir for a group's delivery: main → `assets`,
  *  lazy → `subpackages/<name>/assets`, remote → `remote/<name>/assets`. */
+/** Whether the build plays this sound or music recipe out (its import settings' `bake: 'build'`) and ships the recording. */
+const playedOutByBuild = (entry: { type: string; importer?: Record<string, unknown> }): boolean =>
+  (entry.type === 'soundSource' || entry.type === 'musicSource') && entry.importer?.bake === 'build';
+
 function caBaseFor(name: string, delivery: GroupDelivery): string {
   const root = groupRoot(name, delivery);
   return root ? `${root}/assets` : 'assets';
@@ -698,7 +702,11 @@ export async function cookAssets(
   // …then take the transitive closure over the dependency graph.
   // Map keys iterate in insertion order and include discoveries appended during the walk.
   for (const uuid of reachable.keys()) {
-    const from = byUuid.get(uuid)?.path;
+    const entry = byUuid.get(uuid);
+    // A sound the build plays out ships as the recording it makes: the recordings it was made from (a sampled
+    // instrument's notes) are not played by the game, and stay behind unless something else asks for them.
+    if (entry && playedOutByBuild(entry)) continue;
+    const from = entry?.path;
     for (const dep of index.deps[uuid] ?? []) seed(dep, { reason: 'dependency', via: from });
   }
 
@@ -946,7 +954,7 @@ export async function cookAssets(
       // A sound or a piece of music whose import settings have the build play it out (`bake: 'build'`) ships as the clip it
       // makes, where its source would be played out on the device each first run: a theme is seconds of a desktop's
       // processor and far longer of a phone's. It is a `.wav` from here on, and is compressed as any recording is.
-      if ((entry.type === 'soundSource' || entry.type === 'musicSource') && entry.importer?.bake === 'build') {
+      if (playedOutByBuild(entry)) {
         const { makeSound, soundNeeds } = await import('../../../sdk/src/sound/soundWorker');
         const text = source.toString('utf8');
         const files: Record<string, ArrayBuffer> = {};
