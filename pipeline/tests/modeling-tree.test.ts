@@ -23,7 +23,11 @@ describe('the tree step', () => {
         // the grain runs along a limb and round it.
         const bark = tagged(m, 'bark').flatMap((f) => [...(f.cornerUvs ?? [])]);
         expect(bark.length).toBeGreaterThan(150);
-        expect(bark.every((uv) => uv[0] >= 0 && uv[0] <= 1 && uv[1] > 0.88 && uv[1] < 1)).toBe(true);
+        // Along a limb the bark runs on past the picture's side, where it comes round; round it, it stays in its band.
+        expect(bark.every((uv) => uv[0] >= 0 && uv[1] > 0.88 && uv[1] < 1)).toBe(true);
+        expect(Math.max(...bark.map((uv) => uv[0]))).toBeGreaterThan(1.5);
+        // And it holds the frame the relief of its picture is read in.
+        expect(m.relief).toBe(true);
         expect(Math.max(...bark.map((uv) => uv[0])) - Math.min(...bark.map((uv) => uv[0]))).toBeGreaterThan(0.5);
         expect(Math.max(...bark.map((uv) => uv[1])) - Math.min(...bark.map((uv) => uv[1]))).toBeGreaterThan(0.07);
         // A card shows the square under it, and nothing of the bark.

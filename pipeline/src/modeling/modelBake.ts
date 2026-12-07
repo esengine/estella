@@ -89,6 +89,8 @@ export interface BakedModel {
     leaves?: boolean;
     /** A tree with no leaves at all: its wood reads the same picture, and its far cards are cut out by theirs. */
     bare?: boolean;
+    /** The tree's mesh holds the frame its picture's relief is read in: the caller writes that relief beside the picture and names it in the material. */
+    relief?: true;
     /** What the bark of a tree with leaf cards is, for whoever draws its picture. */
     bark?: TreeBark;
     /**
@@ -454,8 +456,7 @@ export function bakeModel(raw: unknown): BakedModel {
         // Cards are read from a strand texture by the frame it runs in, and nobody bakes light onto hair.
         unwrapped = withTangents(baked);
     } else if (sways) {
-        // Its second uv is the wind's. Reading its own picture it reads that picture's relief too, in the frame its uv lays out.
-        if (!source.material?.texture && !bake) unwrapped = withTangents(baked);
+        // Its second uv is the wind's.
     } else if (!rig && !shapes) {
         // This is optional, and costs minutes past a point where nobody would bake light onto the model anyway. Nothing else needs it.
         layoutNote = 'it has no lightmap UV: baked light will not land on it, and is not worth it at this density';
@@ -468,7 +469,11 @@ export function bakeModel(raw: unknown): BakedModel {
             }
         }
     }
-    if (bake) unwrapped = withTangents(unwrapped);
+    // A tree that reads its own picture reads that picture's relief too (its bark's ridges, each leaf's fold), and holds the frame
+    // a normal map is read in, laid out by its uv.
+    const carded = mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals), barked = mesh.faces.some((f) => f.tag === 'bark' && f.cornerUvs);
+    const relief = source.steps.some((s) => s.op === 'tree') && barked && (carded || !mesh.faces.some((f) => f.tag === 'leaf')) && !source.material?.texture && !bake;
+    if (bake || relief) unwrapped = withTangents(unwrapped);
     const lowColors = bake?.color ? whitenVertexColors(unwrapped) : undefined;
 
     const edges = [...collectEdges(mesh).values()];
@@ -576,6 +581,7 @@ export function bakeModel(raw: unknown): BakedModel {
         ...(rig ? { rig } : {}),
         ...(shapes ? { shapes } : {}),
         ...(look ? { ...(leafy ? { leaves: true } : { bare: true }), ...look } : {}),
+        ...(relief ? { relief: true as const } : {}),
         ...(far ? { far } : {}),
         ...(sways ? { sway: { height: Math.max(...mesh.positions.map((q) => q[1])), wind: source.material?.wind ?? 1 } } : {}),
         ...(shards.length ? { shards, cut: { poly: cut, triangles: cut.faces.flatMap((f, face) => triangulateFace(cut, f).map((v) => ({ v, face }))) } } : {}),

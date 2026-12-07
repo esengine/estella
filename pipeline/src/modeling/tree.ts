@@ -15,8 +15,8 @@ import { organic, type OrganicPart } from './organic';
 import { repeating, scattered } from './tiling';
 import { append, paint } from './modelOps';
 import { stain } from './stain';
-import type { PolyMesh, Vec3 } from './polyMesh';
-import { BARK_AT, BARK_INSET, SOLID, SOLID_AT, TUFT, dice, fold, reads } from './treeLayout';
+import type { Face, PolyMesh, Vec3 } from './polyMesh';
+import { BARK_AT, BARK_INSET, SOLID, SOLID_AT, TUFT, dice, reads } from './treeLayout';
 import { SPECIES, TREE_LEAVES, TREE_SPECIES, growBranching, leafLiesAlong, type TreeLeaf, type TreeLevel, type TreeSpecies } from './treeGrowth';
 
 export const TREE_SHAPES = ['round', 'tall', 'flat', 'bush', 'cone'] as const;
@@ -285,28 +285,40 @@ function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readonly numb
         }
     }
     if (limbs.length === 0) return mesh;
-    // One turn of the picture to a sixth of the tree's height along a limb, and four times round it: bark about as wide as it is long.
-    const along = h * 0.16, inset = BARK_INSET;
-    const at = new Map<number, readonly [number, number]>();
-    const place = (v: number): readonly [number, number] => {
-        const known = at.get(v);
-        if (known) return known;
-        const q = mesh.positions[v]!;
-        let best = Infinity, run = 0, turn = 0;
-        for (const limb of limbs) {
-            const d: Vec3 = [limb.b[0] - limb.a[0], limb.b[1] - limb.a[1], limb.b[2] - limb.a[2]], len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            const s = Math.min(Math.max(((q[0] - limb.a[0]) * d[0] + (q[1] - limb.a[1]) * d[1] + (q[2] - limb.a[2]) * d[2]) / len2, 0), 1);
-            const o: Vec3 = [q[0] - limb.a[0] - d[0] * s, q[1] - limb.a[1] - d[1] * s, q[2] - limb.a[2] - d[2] * s], far = o[0] * o[0] + o[1] * o[1] + o[2] * o[2];
-            if (far >= best) continue;
-            best = far;
-            run = limb.from + Math.sqrt(len2) * s;
-            turn = Math.atan2(o[0] * limb.over[0] + o[1] * limb.over[1] + o[2] * limb.over[2], o[0] * limb.side[0] + o[1] * limb.side[1] + o[2] * limb.side[2]) / (Math.PI * 2);
-        }
-        const uv = reads(BARK_AT[0] + inset + fold(run / along) * (BARK_AT[2] - inset * 2), BARK_AT[1] + inset + fold(turn * 2) * (BARK_AT[3] - inset * 2));
-        at.set(v, uv);
-        return uv;
+    // The picture's width to a fifth of the tree's height along a limb, running on past the picture's side where it comes round
+    // again, and its band three times round: the way a tree grown by its branches reads the same bark (treeGrowth.ts). A face is laid by
+    // the limb its middle is nearest, all its corners by that one limb, so no face is drawn out between two limbs' measures; and
+    // every corner is kept in the one crossing of the band its middle is in, so no face reaches across the band's edge.
+    const along = h * 0.2, inset = BARK_INSET, ROUND = 3;
+    const measure = (q: Vec3, limb: typeof limbs[number]): { run: number; turn: number; far: number } => {
+        const d: Vec3 = [limb.b[0] - limb.a[0], limb.b[1] - limb.a[1], limb.b[2] - limb.a[2]], len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        const s = Math.min(Math.max(((q[0] - limb.a[0]) * d[0] + (q[1] - limb.a[1]) * d[1] + (q[2] - limb.a[2]) * d[2]) / len2, 0), 1);
+        const o: Vec3 = [q[0] - limb.a[0] - d[0] * s, q[1] - limb.a[1] - d[1] * s, q[2] - limb.a[2] - d[2] * s];
+        return {
+            run: limb.from + Math.sqrt(len2) * s,
+            turn: Math.atan2(o[0] * limb.over[0] + o[1] * limb.over[1] + o[2] * limb.over[2], o[0] * limb.side[0] + o[1] * limb.side[1] + o[2] * limb.side[2]) / (Math.PI * 2),
+            far: o[0] * o[0] + o[1] * o[1] + o[2] * o[2],
+        };
     };
-    return { ...mesh, faces: mesh.faces.map((f) => (f.tag === 'bark' ? { ...f, cornerUvs: f.v.map(place) } : f)) };
+    const laid = (f: Face): Face => {
+        const mid: Vec3 = [0, 1, 2].map((k) => f.v.reduce((sum, v) => sum + mesh.positions[v]![k]!, 0) / f.v.length) as unknown as Vec3;
+        let limb = limbs[0]!, here = measure(mid, limb);
+        for (const other of limbs) {
+            const m = measure(mid, other);
+            if (m.far < here.far) { limb = other; here = m; }
+        }
+        const crossing = Math.floor(here.turn * ROUND);
+        return {
+            ...f,
+            cornerUvs: f.v.map((v) => {
+                const m = measure(mesh.positions[v]!, limb);
+                // The same way round as the face's middle: a corner just past where the turn starts again is beside it, not a turn away.
+                const turn = m.turn - here.turn > 0.5 ? m.turn - 1 : m.turn - here.turn < -0.5 ? m.turn + 1 : m.turn;
+                return reads(m.run / along, BARK_AT[1] + inset + Math.min(Math.max(turn * ROUND - crossing, 0), 1) * (BARK_AT[3] - inset * 2));
+            }),
+        };
+    };
+    return { ...mesh, faces: mesh.faces.map((f) => (f.tag === 'bark' ? laid(f) : f)) };
 }
 
 /**

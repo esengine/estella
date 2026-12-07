@@ -76,8 +76,8 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     // A rock reads the grain of its stone from a picture written beside it.
     const grain = `${stem}_grain.png`;
     const dressed = treed ? treeMaterialSource(source, baked) : baked.grain ? rockMaterialSource(source, baked.grain, grain) : source;
-    // A tree that sways holds the frame its picture's relief is read in: the bark's ridges and cracks, and each leaf's fold.
-    const relief = treed && baked.sway ? `${stem}_leaves_normal.png` : null;
+    // A tree holds the frame its picture's relief is read in: the bark's ridges and cracks, and each leaf's fold.
+    const relief = treed && baked.relief ? `${stem}_leaves_normal.png` : null;
     const material = modelMaterialDoc(dressed, closed, relief ? { ...names, normal: relief } : names);
     const files: ModelFile[] = [{ name: names.mesh, bytes: encodeMesh(baked.data) }];
     if (normal && names.normal) files.push({ name: names.normal, bytes: encodeRgbaPng(normal.size, normal.size, normal.rgba), importer: dataMap(normal.size) });
