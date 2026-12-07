@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { bakeLand, landHeightAt, landInWorldUnits, probeLand, renderLandSheet, type LandSource, type LandStep } from '../src/land';
 import { wornNoise } from '../src/land/landBake';
+import { erodeHeightfield } from '../../sdk/src/terrain/heightfield';
 import { floodOrder, gatherWater, growGrid, landHollow, landHorizon, landSky, landWater, shrinkGrid, wearLand, workSide } from '../src/land/landDrainage';
 
 // A valley running along z and falling toward +z, with a pit dug in one slope.
@@ -297,6 +298,36 @@ describe('a land that is worn, and laid by its water', () => {
         const [bed] = probeLand(l, [[(i / (l.n - 1) - 0.5) * 1024, (j / (l.n - 1) - 0.5) * 1024]]);
         expect(bed!.water).toBeGreaterThan(0.5);
         expect(bed!.shaded).toBeGreaterThanOrEqual(0);
+    });
+});
+
+describe('rain on a land of any resolution', () => {
+    const hills: LandStep[] = [{ op: 'fill', height: 20 }, { op: 'noise', amplitude: 300, scale: 700, seed: 7, ridged: 0.3 }];
+    const at = (resolution: number, more: LandStep[]) => bakeLand({ version: 1, size: [2048, 2048], resolution, steps: [...hills, ...more] });
+    // How far erode moved the ground, read at the same places whatever the grid.
+    const moved = (resolution: number): number => {
+        const raw = at(resolution, []), worn = at(resolution, [{ op: 'erode', amount: 1, seed: 2 }]);
+        let sum = 0;
+        for (let j = 0; j < 60; j++) for (let i = 0; i < 60; i++) { const x = -1000 + i * 33.3, z = -1000 + j * 33.3; sum += Math.abs(landHeightAt(worn, x, z) - landHeightAt(raw, x, z)); }
+        return sum / 3600;
+    };
+
+    it('wears a land raised to a finer grid as it was worn when it was shaped', { timeout: 60_000 }, () => {
+        const shaped = moved(513), raised = moved(1025);
+        expect(shaped).toBeGreaterThan(2);
+        // Twice the samples to a side must not thin the rain: the two grids are worn alike.
+        expect(raised).toBeGreaterThan(shaped * 0.8);
+        expect(raised).toBeLessThan(shaped * 1.2);
+    });
+
+    it('leaves a land of 513 samples or fewer worn exactly as before', () => {
+        const worn = at(257, [{ op: 'erode', amount: 0.5, seed: 4 }]), raw = at(257, []);
+        let lo = Infinity, hi = -Infinity;
+        for (const v of raw.heights) { if (v < lo) lo = v; if (v > hi) hi = v; }
+        const span = hi - lo, data = new Float32Array(raw.heights.length);
+        for (let k = 0; k < data.length; k++) data[k] = (raw.heights[k]! - lo) / span;
+        const direct = erodeHeightfield({ width: 257, height: 257, data }, { amount: 0.5, seed: 4 + 2 * 101, sizeX: 2048, sizeZ: 2048, height: span });
+        for (const k of [1000, 20000, 40000, 66000]) expect(worn.heights[k]!).toBeCloseTo(lo + direct.field.data[k]! * span, 3);
     });
 });
 

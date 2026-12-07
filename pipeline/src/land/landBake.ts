@@ -9,7 +9,7 @@
  * laid by. Nothing here knows an engine: it is arithmetic, so a test or a tool can run it anywhere.
  */
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
-import { landHollow, landHorizon, landRivers, landSky, landWater, wearLand, type LandHorizon } from './landDrainage';
+import { growGrid, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
 
 export interface BakedRiver {
@@ -93,6 +93,9 @@ export interface BakedLand {
     fields: { river: Float32Array | null; road: Float32Array | null; lake: Float32Array | null; coast: Float32Array | null };
     report: LandReport;
 }
+
+/** The most samples a side `erode` lets its rain fall on: the grid a land is shaped at, so raising its resolution leaves its gullies where they were. */
+const ERODE_SIDE = 513;
 
 // ---- noise ---------------------------------------------------------------------
 function hash(ix: number, iz: number, seed: number): number {
@@ -789,12 +792,22 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'erode': {
+            // Rain is counted in drops a sample and a drop runs forty samples, so on a finer grid the same rain wears far less
+            // ground. A land larger than the grid it is shaped on is worn on that grid, and what was cut is laid over the whole.
+            const side = n > ERODE_SIDE ? workSide(n, ERODE_SIDE) : n, ground = side === n ? h : shrinkGrid(h, n, side);
             let lo = Infinity, hi = -Infinity;
-            for (const v of h) { if (v < lo) lo = v; if (v > hi) hi = v; }
-            const span = Math.max(hi - lo, 1e-6), data = new Float32Array(n * n);
-            for (let k = 0; k < data.length; k++) data[k] = (h[k]! - lo) / span;
-            const worn = erodeHeightfield({ width: n, height: n, data }, { amount: clamp(step.amount, 0, 4), seed, sizeX: g.sx, sizeZ: g.sz, height: span });
-            each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, lo + worn.field.data[k]! * span, m); });
+            for (const v of ground) { if (v < lo) lo = v; if (v > hi) hi = v; }
+            const span = Math.max(hi - lo, 1e-6), data = new Float32Array(side * side);
+            for (let k = 0; k < data.length; k++) data[k] = (ground[k]! - lo) / span;
+            const worn = erodeHeightfield({ width: side, height: side, data }, { amount: clamp(step.amount, 0, 4), seed, sizeX: g.sx, sizeZ: g.sz, height: span });
+            if (side === n) {
+                each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, lo + worn.field.data[k]! * span, m); });
+                return;
+            }
+            const cut = new Float32Array(side * side);
+            for (let k = 0; k < cut.length; k++) cut[k] = lo + worn.field.data[k]! * span - ground[k]!;
+            const laid = growGrid(cut, side, n);
+            each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = h[k]! + laid[k]! * m; });
             return;
         }
         case 'wear': {
