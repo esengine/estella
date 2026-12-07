@@ -553,9 +553,12 @@ async function readRuntimeScene(
     // The 3D world gates itself the same way, on its own components and its own
     // module: the two never share a solver, so a scene wanting one is not asking
     // for the other.
-    if (hasSceneComponent(sceneData, uses3DPhysics, 'spawned')) {
+    // A project that sets its 3D world out (features.physics.world3d) has one in every scene, as one that declares 2D
+    // physics has: a scene whose bodies are all spawned as it plays (a thing's broken pieces, a wave of crates) holds no
+    // physics component to be found here, and its bodies fell into no world and stood where they were put.
+    if (options.physics3dWorld !== undefined || hasSceneComponent(sceneData, uses3DPhysics, 'spawned')) {
         const physics = physics3dSupport();
-        if (!physics) log.warn('physics3d', 'scene has 3D physics components but this build ships without the 3D physics runtime');
+        if (!physics) log.warn('physics3d', 'the project or the scene asks for 3D physics but this build ships without the 3D physics runtime');
         else {
             await prepareScenePhysics(app, attempt, physics3dModuleId(options.physics3dBackend), options.physics3dModule,
                 physicsInstalls, physics, module3d => {
