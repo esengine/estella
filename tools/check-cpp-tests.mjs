@@ -16,6 +16,9 @@
  * `esengine` (the engine needs emscripten's headers); those stay CI's to judge,
  * and this says which ones it skipped rather than implying it checked them.
  *
+ * A few harnesses are declared only OFF emscripten (CPP_TESTS_NATIVE): CI's Windows host job builds and runs those, and so
+ * does this, through ctest.
+ *
  * Skips itself, loudly, where there is no cmake or no compiler: it is a
  * shift-left convenience, not a claim about the machine it did not run on.
  */
@@ -35,6 +38,16 @@ function harnessTargets() {
     const block = workflow.match(/CPP_TESTS:\s*>-\s*\n((?:\s{4}.*\n)+)/);
     if (!block) throw new Error('build.yml no longer declares CPP_TESTS — this gate reads it');
     return block[1].split(/\s+/).filter(Boolean);
+}
+
+/**
+ * The harnesses CI's native job builds: the ones the tree declares only off emscripten, which the list above cannot name
+ * (its configure has no such target).
+ */
+function nativeTargets() {
+    const workflow = readFileSync(path.join(ROOT, '.github', 'workflows', 'build.yml'), 'utf8');
+    const line = workflow.match(/^\s*CPP_TESTS_NATIVE:\s*(.+?)\s*$/m);
+    return line ? line[1].split(/\s+/).filter(Boolean) : [];
 }
 
 /** Every harness the test tree declares — the set CI's list has to cover. */
@@ -135,10 +148,18 @@ if (unowned.length) {
     process.exit(1);
 }
 
-const uncovered = declaredHarnesses().filter((t) => !targets.includes(t));
+const nativeOnes = nativeTargets();
+const declared = declaredHarnesses();
+const uncovered = declared.filter((t) => !targets.includes(t) && !nativeOnes.includes(t));
 if (uncovered.length) {
     console.error(`check-cpp-tests: tests/CMakeLists.txt declares ${uncovered.join(', ')},`
-        + " which build.yml's CPP_TESTS does not name — CI builds and runs neither.");
+        + " which build.yml names in neither CPP_TESTS nor CPP_TESTS_NATIVE — CI builds and runs neither.");
+    process.exit(1);
+}
+const stray = nativeOnes.filter((t) => !declared.includes(t) || targets.includes(t));
+if (stray.length) {
+    console.error(`check-cpp-tests: build.yml's CPP_TESTS_NATIVE names ${stray.join(', ')},`
+        + ' which tests/CMakeLists.txt does not declare or CPP_TESTS already names.');
     process.exit(1);
 }
 
@@ -239,6 +260,28 @@ for (const target of buildable) {
     process.exit(1);
 }
 
+// The native-only ones are this machine's to build whole, the engine with them: a plain configure is the one they exist in.
+// Run through ctest, which hands each the arguments its declaration gives it (a fixture's path).
+for (const target of nativeOnes) {
+    const run = spawnSync('cmake', ['--build', BUILD, '--config', 'Release', '-j', '8', '--target', target], { encoding: 'utf8' });
+    const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
+    if (run.status !== 0) {
+        if (/No rule to make target|unknown target|does not exist|MSB1009/i.test(out)) { absent.push(target); continue; }
+        console.error(`check-cpp-tests: ${target} does not build.\n`);
+        console.error(out.split('\n').filter((l) => /error|Undefined|undefined symbol/i.test(l)).slice(0, 12).join('\n'));
+        process.exit(1);
+    }
+    const ran = spawnSync('ctest', ['--test-dir', BUILD, '-C', 'Release', '--output-on-failure', '-R', `^${target}$`], { encoding: 'utf8' });
+    const report = `${ran.stdout ?? ''}${ran.stderr ?? ''}`;
+    if (ran.status !== 0 || /No tests were found/i.test(report)) {
+        console.error(`check-cpp-tests: ${target} builds but does not pass.\n`);
+        console.error(report.split('\n').slice(-20).join('\n'));
+        process.exit(1);
+    }
+    built.push(target);
+}
+
+const emscriptenOnly = [...skip].filter((t) => !nativeOnes.includes(t));
 console.log(`check-cpp-tests: ${built.length} harness(es) build and pass`
     + `${absent.length ? `; ${absent.length} not configured here (${absent.join(', ')})` : ''}`
-    + `; ${skip.size} link the engine and are CI's to judge (${[...skip].join(', ')}).`);
+    + `; ${emscriptenOnly.length} link the engine and are CI's to judge (${emscriptenOnly.join(', ')}).`);

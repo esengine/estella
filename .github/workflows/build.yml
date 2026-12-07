@@ -43,6 +43,9 @@ env:
     test_frame_lifecycle test_overlay_segments test_caster_cache
     test_particle_stretch test_particle_speed_limit test_particle_bursts
     test_record_table test_change_stamps
+  # The harnesses the test tree declares only off emscripten: a native compiler builds them, so the Windows host job does,
+  # and tools/check-cpp-tests.mjs holds this list and the one above to every harness the tree declares.
+  CPP_TESTS_NATIVE: test_native_ktx2_sampling test_mesh_bounds
 
 jobs:
   playable-runtime:
@@ -1079,6 +1082,15 @@ jobs:
         run: |
           cmake --build build/cmake/native-windows --target test_native_renderer --parallel 4
           ./build/cmake/native-windows/test_native_renderer.exe
+
+      # The test tree's native-only harnesses (CPP_TESTS_NATIVE), from a plain configure of it: ctest hands each the
+      # arguments its declaration gives it.
+      - name: Run the harnesses only a native compiler builds
+        shell: bash
+        run: |
+          cmake -S . -B build/cmake/native-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DES_ENABLE_BOX2D=ON
+          cmake --build build/cmake/native-tests --target $CPP_TESTS_NATIVE --parallel 4
+          ctest --test-dir build/cmake/native-tests --output-on-failure -R "^($(echo $CPP_TESTS_NATIVE | tr ' ' '|'))\$"
 
       - name: The native socket speaks wss and refuses a certificate it cannot trust
         shell: bash
