@@ -1,6 +1,6 @@
 #!/bin/bash
 # The engine's picture of the local-exposure lab scene: <out>/le_<name>.png.
-# usage: le-run.sh <name>     env: PROJECT (the scene: le_project.py, or noise_project.py)  BACKEND (webgl2|webgpu)  HEADLESS_GPU=1  EFFECTS (json list)  Q  SUN_INTENSITY  BAKE=1  OUT  WAIT_MS
+# usage: le-run.sh <name>     env: PROJECT (the scene: le_project.py, or noise_project.py)  BACKEND (webgl2|webgpu)  HEADLESS_GPU=1  EFFECTS (json list)  Q  SUN_INTENSITY  BAKE=1  OUT  WAIT_MS  WAIT_FRAMES
 set -e
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)"
 ROOT="$(cd "$HERE/../.." && pwd -W)"

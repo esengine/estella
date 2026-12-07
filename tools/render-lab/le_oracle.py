@@ -6,8 +6,8 @@ python tools/render-lab/le_oracle.py --reference    rebuild le_reference.json fr
 gi_oracle.py's rooms are a few metres across and nothing else: every box is of a size with the rest. Here a room four metres wide stands
 beside a yard 24 m wide under a sky panel 36 m wide, which is the scene that drew its walls 70 cm thick and its crates black while every
 room of gi_oracle.py passed (a box's field was sampled at a sixtieth of the LARGEST box's side). What is asserted is each region's linear
-green as a share of Cycles', in a band about what was measured 2026-12-07 with the field following the camera at a 10 cm cell: 0.60 to
-0.82 (before, 0.00 to 2.15).
+green as a share of Cycles', in a band about what was measured 2026-12-07 with the field following the camera at a 10 cm cell: 0.79 to
+0.90 (0.60 to 0.82 while every body was grown half a cell and a ray started 1.6 cells off; 0.00 to 2.15 before that).
 """
 import json
 import os
@@ -25,10 +25,10 @@ REFERENCE = os.path.join(HERE, 'le_reference.json')
 # Where each region is in the 1280 x 720 picture (the camera is the scene's own), and the band its share of Cycles' light is held to.
 REGIONS = {'right wall': (1050, 300), 'left wall': (150, 300), 'ceiling': (640, 60), 'floor': (640, 620), 'back wall': (440, 300),
            'red crate front': (880, 580), 'blue crate front': (350, 660), 'shelf front': (390, 430)}
-BAND = (0.45, 1.30)
-# One field over the scene is coarser than the crates are apart from the walls and gathers less (0.40 to 0.83 measured); what it is held to
-# is the top, which the white band broke by tens of times.
-COARSE_BAND = (0.30, 1.30)
+BAND = (0.65, 1.20)
+# A 33 cm cell is coarser than the crates are apart from the walls and gathers less behind them; what it is held to is the top, which
+# the white band broke by tens of times.
+COARSE_BAND = (0.45, 1.30)
 RADIUS = 10
 
 
@@ -46,9 +46,9 @@ def main():
         return 0
     reference = json.load(open(REFERENCE))['regions']
     failures = []
-    # Twice: the field that follows the camera at a 10 cm cell, and the one field over the whole scene (33 cm here, three times a wall's
-    # thickness), where a probe on a wall was turned to face out through it and drew a white band round the window (2026-12-06).
-    for cell, name, band in ((10, 'oracle', BAND), (0, 'oracle_one', COARSE_BAND)):
+    # Twice: as the effect comes (no cell size: a scene this large is followed at 10 cm), and at a 33 cm cell, three times a wall's
+    # thickness, where a probe on a wall was turned to face out through it and drew a white band round the window (2026-12-06).
+    for cell, name, band in ((0, 'oracle', BAND), (33, 'oracle_coarse', COARSE_BAND)):
         picture = os.path.join(OUT, 'le_%s.png' % name)
         if os.path.exists(picture):
             os.remove(picture)
@@ -56,7 +56,10 @@ def main():
                    EFFECTS=json.dumps([{'type': 'dynamicGI', 'enabled': True, 'uniforms': {'u_cellSize': cell}}]))
         for key in ('PROJECT', 'SUN_INTENSITY', 'SUN_ELEV', 'SUN_AZIM'):
             env.pop(key, None)
-        result = subprocess.run([shutil.which('bash') or 'bash', os.path.join(HERE, 'le-run.sh'), name], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
+        for attempt in range(2):  # an export now and then fails outright (a locked folder); once more is enough
+            result = subprocess.run([shutil.which('bash') or 'bash', os.path.join(HERE, 'le-run.sh'), name], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
+            if result.returncode == 0 and os.path.exists(picture):
+                break
         if result.returncode != 0 or not os.path.exists(picture):
             raise SystemExit('no picture: ' + (result.stdout + result.stderr)[-600:])
         engine = read(picture)

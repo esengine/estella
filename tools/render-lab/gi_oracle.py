@@ -46,7 +46,8 @@ BANDS = {
     ('gi_leak', 'baked'): ('zero', 0.004),
     ('gi_room', 'vgi'): (0.10, 1.70),
     ('gi_away', 'vgi'): (0.25, 0.75),
-    ('gi_emissive', 'vgi'): (0.05, 0.70),
+    # Measured again 2026-12-06, once it has settled (600 frames; at 300 it reads a third of this): 0.83 to 1.05, the block's top 0.44.
+    ('gi_emissive', 'vgi'): (0.35, 1.20),
     ('gi_room', 'dgi'): (0.58, 1.05),
     ('gi_away', 'dgi'): (0.70, 1.05),
     ('gi_leak', 'dgi'): ('zero', 0.0005),
@@ -114,7 +115,10 @@ def run_engine(lab, method):
     # the one on the PATH, by its full name: on Windows a bare `bash` is found in System32 first, which is the WSL launcher and runs nothing here.
     if os.path.exists(path):
         os.remove(path)
-    result = subprocess.run([shutil.which('bash') or 'bash', os.path.join(HERE, 'gi-run.sh'), lab, name], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
+    for attempt in range(2):  # an export now and then fails outright (a locked folder); once more is enough
+        result = subprocess.run([shutil.which('bash') or 'bash', os.path.join(HERE, 'gi-run.sh'), lab, name], env=env, cwd=ROOT, capture_output=True, text=True, encoding='utf8', errors='replace')
+        if result.returncode == 0 and os.path.exists(path):
+            break
     if result.returncode != 0 or not os.path.exists(path):
         raise SystemExit('%s: no picture\n%s' % (name, (result.stdout + result.stderr)[-600:]))
     return path
