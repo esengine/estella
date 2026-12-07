@@ -27,6 +27,25 @@ export interface PersonShape {
     origin?: { african?: number; asian?: number; caucasian?: number };
     /** Sliders by name, -1..1: `nose/nose-hump-decr-incr`, `eyes/l-eye-scale-decr-incr`. A name with no side sets both. */
     details?: Readonly<Record<string, number>>;
+    /**
+     * Brush strokes on the shaped body, in order, for what no slider says: the turn of a lid, the corner of a mouth. Places are
+     * in metres on the body as the sliders leave it, standing on y 0. They move the template's own vertices and add none, so
+     * the texture, the bones and the next person all still fit.
+     */
+    strokes?: readonly PersonStroke[];
+}
+
+export interface PersonStroke {
+    /** `move` carries the surface by `by`; `inflate` swells it along its own outward way by `amount`, or hollows it; `smooth` evens it. */
+    brush: 'move' | 'inflate' | 'smooth';
+    at: readonly [number, number, number];
+    radius: number;
+    by?: readonly [number, number, number];
+    amount?: number;
+    /** `smooth`: how many times over. Default 3. */
+    passes?: number;
+    /** Also on the other side of the body, reflected. Default true away from the middle; a stroke on the middle is one stroke. */
+    mirror?: boolean;
 }
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -138,7 +157,94 @@ export function shapePositions(data: MakeHumanData, shape: PersonShape = {}): Fl
         y /= ground.length;
         for (let i = 1; i < out.length; i += 3) out[i] = out[i]! - y;
     }
+    if (shape.strokes && shape.strokes.length > 0) applyStrokes(base, out, shape.strokes);
     return out;
+}
+
+const fade = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+/** Which vertices each vertex shares a face with: the skin and what rides in it, eyes and teeth, each among their own. */
+const neighboursOf = new WeakMap<BaseMesh, Uint32Array[]>();
+function neighbours(base: BaseMesh): Uint32Array[] {
+    let made = neighboursOf.get(base);
+    if (made) return made;
+    const sets: Set<number>[] = Array.from({ length: base.positions.length / 3 }, () => new Set());
+    for (const face of base.faces) {
+        if (face.group.startsWith('joint-')) continue;
+        for (let i = 0; i < face.v.length; i++) {
+            const a = face.v[i]!, b = face.v[(i + 1) % face.v.length]!;
+            sets[a]!.add(b); sets[b]!.add(a);
+        }
+    }
+    made = sets.map((set) => Uint32Array.from(set));
+    neighboursOf.set(base, made);
+    return made;
+}
+
+function outwardAt(base: BaseMesh, positions: Float32Array): Float32Array {
+    const n = new Float32Array(positions.length);
+    for (const face of base.faces) {
+        if (face.group.startsWith('joint-')) continue;
+        let nx = 0, ny = 0, nz = 0;
+        for (let i = 0; i < face.v.length; i++) {
+            const a = face.v[i]! * 3, b = face.v[(i + 1) % face.v.length]! * 3;
+            nx += positions[a + 1]! * positions[b + 2]! - positions[a + 2]! * positions[b + 1]!;
+            ny += positions[a + 2]! * positions[b]! - positions[a]! * positions[b + 2]!;
+            nz += positions[a]! * positions[b + 1]! - positions[a + 1]! * positions[b]!;
+        }
+        for (const v of face.v) { n[v * 3] = n[v * 3]! + nx; n[v * 3 + 1] = n[v * 3 + 1]! + ny; n[v * 3 + 2] = n[v * 3 + 2]! + nz; }
+    }
+    for (let i = 0; i < n.length; i += 3) {
+        const l = Math.hypot(n[i]!, n[i + 1]!, n[i + 2]!) || 1;
+        n[i] = n[i]! / l; n[i + 1] = n[i + 1]! / l; n[i + 2] = n[i + 2]! / l;
+    }
+    return n;
+}
+
+/** Works @p strokes into @p positions, each on what the ones before it left. */
+export function applyStrokes(base: BaseMesh, positions: Float32Array, strokes: readonly PersonStroke[]): void {
+    const count = positions.length / 3;
+    strokes.forEach((stroke, index) => {
+        const say = (what: string): never => { throw new Error(`strokes[${index}] (${stroke.brush}): ${what}`); };
+        if (!(stroke.radius > 0)) say(`radius ${stroke.radius} must be positive`);
+        if (stroke.brush === 'move' && !stroke.by) say('a move needs `by`');
+        if (stroke.brush === 'inflate' && typeof stroke.amount !== 'number') say('an inflate needs `amount`');
+        if (stroke.brush !== 'move' && stroke.brush !== 'inflate' && stroke.brush !== 'smooth') say('the brushes are move, inflate and smooth');
+        const sides = (stroke.mirror ?? Math.abs(stroke.at[0]) > 1e-6) && Math.abs(stroke.at[0]) > 1e-6 ? [1, -1] : [1];
+        for (const side of sides) {
+            const cx = stroke.at[0] * side, cy = stroke.at[1], cz = stroke.at[2];
+            const reach: number[] = [], weight: number[] = [];
+            for (let v = 0; v < count; v++) {
+                const d = Math.hypot(positions[v * 3]! - cx, positions[v * 3 + 1]! - cy, positions[v * 3 + 2]! - cz);
+                if (d < stroke.radius) { reach.push(v); weight.push(fade(1 - d / stroke.radius)); }
+            }
+            if (reach.length === 0) say(`no part of the body is within ${stroke.radius} of [${stroke.at.join(', ')}]`);
+            if (stroke.brush === 'move') {
+                const by = stroke.by!;
+                reach.forEach((v, k) => {
+                    positions[v * 3] = positions[v * 3]! + by[0] * side * weight[k]!;
+                    positions[v * 3 + 1] = positions[v * 3 + 1]! + by[1] * weight[k]!;
+                    positions[v * 3 + 2] = positions[v * 3 + 2]! + by[2] * weight[k]!;
+                });
+            } else if (stroke.brush === 'inflate') {
+                const out = outwardAt(base, positions);
+                reach.forEach((v, k) => { for (let a = 0; a < 3; a++) positions[v * 3 + a] = positions[v * 3 + a]! + out[v * 3 + a]! * stroke.amount! * weight[k]!; });
+            } else {
+                const near = neighbours(base);
+                for (let pass = 0; pass < (stroke.passes ?? 3); pass++) {
+                    const next = reach.map((v, k) => {
+                        const ring = near[v]!;
+                        if (ring.length === 0) return [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!];
+                        let x = 0, y = 0, z = 0;
+                        for (const u of ring) { x += positions[u * 3]!; y += positions[u * 3 + 1]!; z += positions[u * 3 + 2]!; }
+                        const w = weight[k]! * 0.5;
+                        return [positions[v * 3]! * (1 - w) + (x / ring.length) * w, positions[v * 3 + 1]! * (1 - w) + (y / ring.length) * w, positions[v * 3 + 2]! * (1 - w) + (z / ring.length) * w];
+                    });
+                    reach.forEach((v, k) => { positions[v * 3] = next[k]![0]!; positions[v * 3 + 1] = next[k]![1]!; positions[v * 3 + 2] = next[k]![2]!; });
+                }
+            }
+        }
+    });
 }
 
 export function addTarget(positions: Float32Array, indices: Uint32Array, deltas: Float32Array, weight: number): void {

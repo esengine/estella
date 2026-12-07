@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file  facePaint.ts — a person's skin as a picture: its tone, and what is put on a face — brows, a line along the lids,
+ *        shadow, blush, the lips.
+ *
+ *        The picture is laid out as the template's own mapping lays it, so it is painted once for any person. Each texel
+ *        asks where on the shaped body it is, and everything on the face is drawn there from the person's own landmarks:
+ *        brows follow the brow they are on, the lips are the mouth's width whatever the mouth, a wider-set eye carries its
+ *        line with it. Each thing drawn is a layer of its own colour and strength, which is what makes it something to
+ *        choose and change rather than a picture to repaint.
+ */
+import { FACE_LANDMARKS } from './faceFit';
+import type { BaseMesh } from './makehumanData';
+
+/** Colours here are as a picture stores them (sRGB), 0..1. */
+type Rgb = readonly [number, number, number];
+
+export interface FaceLayer {
+    color?: Rgb;
+    /** How much of it shows, 0..1. 0 leaves it off. */
+    strength?: number;
+}
+
+export interface SkinPaint {
+    /** Pixels along a side. Default 2048. */
+    size?: number;
+    skin?: Rgb;
+    /** How much the tone varies over the body, 0..1. Default 0.5. */
+    variation?: number;
+    brows?: FaceLayer & { /** Millimetres thick where it starts; it thins to its tail. Default 3.4. */ thickness?: number; /** How far the tail runs past the corner of the eye, in millimetres. Default 7. */ tail?: number; /** How much it arches, in millimetres. Default 1. */ arch?: number; /** How far above the corner of the eye it starts, in millimetres. Default 11. */ height?: number };
+    liner?: FaceLayer & { /** Millimetres. Default 0.9. */ thickness?: number; /** How far the line runs out past the corner, in millimetres. Default 3. */ wing?: number };
+    shadow?: FaceLayer;
+    blush?: FaceLayer;
+    lips?: FaceLayer & { /** How much darker the lips are where they meet, 0..1. Default 0.35. */ depth?: number };
+}
+
+const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
+const smooth = (a: number, b: number, x: number): number => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+/** A repeatable value in 0..1 for a place, smooth between the corners of a grid `cell` across. */
+function valueNoise(x: number, y: number, z: number, cell: number): number {
+    const hash = (i: number, j: number, k: number): number => {
+        let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 2147483647);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+    };
+    const fx = x / cell, fy = y / cell, fz = z / cell;
+    const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
+    const tx = fx - ix, ty = fy - iy, tz = fz - iz;
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty), sz = tz * tz * (3 - 2 * tz);
+    let out = 0;
+    for (let k = 0; k < 2; k++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+        out += hash(ix + i, iy + j, iz + k) * (i ? sx : 1 - sx) * (j ? sy : 1 - sy) * (k ? sz : 1 - sz);
+    }
+    return out;
+}
+
+/** How far [x, y] is from the curve through three points (a quadratic that passes through the middle one), and how far along it, 0..1. */
+function nearCurve(x: number, y: number, a: readonly number[], m: readonly number[], b: readonly number[]): [number, number] {
+    // The control point that makes the curve pass through m at its middle.
+    const cx = 2 * m[0]! - (a[0]! + b[0]!) / 2, cy = 2 * m[1]! - (a[1]! + b[1]!) / 2;
+    let best = Infinity, at = 0;
+    for (let i = 0; i <= 32; i++) {
+        const t = i / 32;
+        const px = (1 - t) * (1 - t) * a[0]! + 2 * t * (1 - t) * cx + t * t * b[0]!;
+        const py = (1 - t) * (1 - t) * a[1]! + 2 * t * (1 - t) * cy + t * t * b[1]!;
+        const d = Math.hypot(x - px, y - py);
+        if (d < best) { best = d; at = t; }
+    }
+    return [best, at];
+}
+
+/**
+ * The skin's picture for the body @p positions gives the template: RGBA, `size` square, rows from the top. Where the
+ * template maps nothing the picture is the skin's own tone, so a seam never shows an empty texel.
+ */
+export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPaint = {}): { size: number; rgba: Uint8Array } {
+    const size = paint.size ?? 2048;
+    if (!Number.isInteger(size) || size < 64 || size > 8192) throw new Error(`size ${size} must be a whole number, 64..8192`);
+    const skin = paint.skin ?? [0.86, 0.72, 0.65];
+    const variation = paint.variation ?? 0.5;
+    const mark = (name: string): [number, number, number] => {
+        const v = FACE_LANDMARKS[name]!;
+        return [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!];
+    };
+    const mm = 0.001;
+    const [lipTop, lipMid, lipLow, corner] = [mark('upperLipTop'), mark('lipsMid'), mark('lowerLipBottom'), mark('mouthCornerL')];
+    const [eyeIn, eyeOut, lidUp, lidLow] = [mark('eyeInnerL'), mark('eyeOuterL'), mark('lidUpperL'), mark('lidLowerL')];
+    const cheek = mark('cheekL'), nose = mark('noseTip'), chin = mark('chinBottom'), forehead = mark('forehead');
+    const faceDepth = nose[2] - 0.075;
+
+    const brows = { color: [0.2, 0.17, 0.16] as Rgb, strength: 0.85, thickness: 3.4, tail: 7, arch: 1, height: 11, ...paint.brows };
+    const liner = { color: [0.1, 0.07, 0.07] as Rgb, strength: 0.85, thickness: 0.9, wing: 3, ...paint.liner };
+    const shadow = { color: [0.62, 0.38, 0.36] as Rgb, strength: 0.3, ...paint.shadow };
+    const blush = { color: [0.9, 0.52, 0.5] as Rgb, strength: 0.16, ...paint.blush };
+    const lips = { color: [0.74, 0.36, 0.38] as Rgb, strength: 0.9, depth: 0.35, ...paint.lips };
+
+    /** The colour of the skin at a place on the body. */
+    const shade = (px: number, py: number, pz: number, out: Float32Array): void => {
+        // Tone: broad patches a little warmer or cooler, and a finer mottle, which is what keeps skin from reading as plastic.
+        const broad = valueNoise(px, py, pz, 0.06) - 0.5, fine = valueNoise(px, py, pz, 0.004) - 0.5;
+        const warm = 1 + broad * 0.07 * variation, mottle = 1 + fine * 0.035 * variation;
+        let r = skin[0] * warm * mottle, g = skin[1] * (1 + broad * 0.02 * variation) * mottle, b = skin[2] * (1 - broad * 0.04 * variation) * mottle;
+        const lay = (c: Rgb, a: number): void => { r += (c[0] - r) * a; g += (c[1] - g) * a; b += (c[2] - b) * a; };
+        const x = Math.abs(px);
+        // Everything below is on the front of the head, between the chin and the top of the forehead.
+        const onFace = pz > faceDepth && py > chin[1] - 0.01 && py < forehead[1] + 0.05 ? 1 : 0;
+        if (onFace) {
+            // Blush over the cheek, and a little of it on the tip of the nose.
+            if (blush.strength > 0) {
+                const cx = cheek[0] * 0.62, cy = lidLow[1] - 0.026;
+                lay(blush.color, blush.strength * Math.exp(-(((x - cx) / 0.02) ** 2 + ((py - cy) / 0.016) ** 2)));
+                lay(blush.color, blush.strength * 0.5 * Math.exp(-((px / 0.008) ** 2 + ((py - nose[1]) / 0.007) ** 2)));
+            }
+            // Shadow on the lid: from the lash line up toward the brow, fading, and out past the corner.
+            if (shadow.strength > 0) {
+                const [d, t] = nearCurve(x, py, eyeIn, [lidUp[0], lidUp[1] + 1.5 * mm], [eyeOut[0] + 4 * mm, eyeOut[1] + 2.5 * mm]);
+                const above = py > lidLow[1] ? 1 : 0;
+                lay(shadow.color, shadow.strength * above * (1 - smooth(1 * mm, 6.5 * mm, d)) * (0.45 + 0.55 * t));
+            }
+            // The line along the upper lid, thickening outward and running on into a wing.
+            if (liner.strength > 0) {
+                const end = [eyeOut[0] + liner.wing * mm, eyeOut[1] + liner.wing * 0.55 * mm];
+                const [d, t] = nearCurve(x, py, [eyeIn[0], eyeIn[1] + 0.4 * mm], [lidUp[0], lidUp[1] + 0.3 * mm], end);
+                const thick = liner.thickness * mm * (0.45 + 0.75 * t) * (t > 0.92 ? (1 - t) / 0.08 : 1);
+                lay(liner.color, liner.strength * (1 - smooth(thick * 0.6, thick * 1.5, d)));
+                // And faintly under the outer third of the eye.
+                const [dl, tl] = nearCurve(x, py, eyeIn, [lidLow[0], lidLow[1] - 0.3 * mm], eyeOut);
+                lay(liner.color, liner.strength * 0.35 * smooth(0.55, 0.9, tl) * (1 - smooth(0.3 * mm, 1.1 * mm, dl)));
+            }
+            // A brow: from above the inner corner, over the arch, to a tail past the brow bone. Its hairs are streaks along it.
+            if (brows.strength > 0) {
+                // Placed from the eye it is over: a brow sits a finger's width above the lid, whatever the brow bone does.
+                const rise = brows.height * mm;
+                const a = [eyeIn[0] - 1.5 * mm, eyeIn[1] + rise - 1 * mm], m = [lidUp[0] + 3 * mm, lidUp[1] + rise * 0.72 + brows.arch * mm];
+                const b = [eyeOut[0] + brows.tail * mm, eyeOut[1] + rise * 0.7];
+                const [d, t] = nearCurve(x, py, a, m, b);
+                const thick = brows.thickness * mm * (t < 0.12 ? 0.55 + 0.45 * (t / 0.12) : 1 - 0.62 * smooth(0.35, 1, t)) * 0.5;
+                const hairs = 0.72 + 0.28 * valueNoise(x * 9 + py * 5, py * 9 - x * 5, 0, 0.0035);
+                lay(brows.color, brows.strength * hairs * (1 - smooth(thick * 0.55, thick * 1.35, d)) * (t >= 0.999 || t <= 0.001 ? 0 : 1));
+            }
+            // The lips: the mouth's own width, a bow in the upper, fuller below, darker where they meet.
+            if (lips.strength > 0) {
+                const w = corner[0] * 1.02, u = x / w;
+                // Behind the lips is the inside of the mouth, which is dark: left the skin's colour, it shows as a pale line where they part.
+                // The lips' own surface falls back toward the corners, so how far behind counts is measured from where it is at this width.
+                if (u < 0.95 && Math.abs(py - lipMid[1]) < 3 * mm && pz < lipMid[2] - (lipMid[2] - corner[2]) * u * u - 3 * mm && pz > lipMid[2] - 0.03) lay([0.2, 0.07, 0.07], 1);
+                else if (u < 1) {
+                    const up = (lipTop[1] - lipMid[1]) * (1 - u ** 2.4) * (1 - 0.2 * Math.exp(-((u / 0.2) ** 2)));
+                    const low = (lipMid[1] - lipLow[1]) * 0.92 * (1 - u ** 2) ** 0.75;
+                    const dy = py - lipMid[1];
+                    const edge = 0.5 * mm;
+                    const inside = dy >= 0 ? 1 - smooth(up - edge, up + edge, dy) : 1 - smooth(low - edge, low + edge, -dy);
+                    const meet = 1 - lips.depth * Math.exp(-((dy / (1.1 * mm)) ** 2));
+                    lay([lips.color[0] * meet, lips.color[1] * meet, lips.color[2] * meet], lips.strength * inside * (1 - smooth(0.9, 1, u)));
+                }
+            }
+        }
+        out[0] = clamp01(r); out[1] = clamp01(g); out[2] = clamp01(b);
+    };
+
+    const rgba = new Uint8Array(size * size * 4);
+    const done = new Uint8Array(size * size);
+    const color = new Float32Array(3);
+    for (let i = 0; i < size * size; i++) { rgba[i * 4] = Math.round(skin[0] * 255); rgba[i * 4 + 1] = Math.round(skin[1] * 255); rgba[i * 4 + 2] = Math.round(skin[2] * 255); rgba[i * 4 + 3] = 255; }
+    for (const face of base.faces) {
+        if (face.group !== 'body' || face.uv.length !== face.v.length) continue;
+        for (let k = 1; k + 1 < face.v.length; k++) {
+            const tri = [0, k, k + 1];
+            const u = tri.map((c) => base.uvs[face.uv[c]! * 2]! * size), v = tri.map((c) => (1 - base.uvs[face.uv[c]! * 2 + 1]!) * size);
+            const p = tri.map((c) => face.v[c]! * 3);
+            const area = (u[1]! - u[0]!) * (v[2]! - v[0]!) - (u[2]! - u[0]!) * (v[1]! - v[0]!);
+            if (Math.abs(area) < 1e-9) continue;
+            const x0 = Math.max(0, Math.floor(Math.min(u[0]!, u[1]!, u[2]!)) - 1), x1 = Math.min(size - 1, Math.ceil(Math.max(u[0]!, u[1]!, u[2]!)) + 1);
+            const y0 = Math.max(0, Math.floor(Math.min(v[0]!, v[1]!, v[2]!)) - 1), y1 = Math.min(size - 1, Math.ceil(Math.max(v[0]!, v[1]!, v[2]!)) + 1);
+            for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+                const cx = x + 0.5, cy = y + 0.5;
+                const w0 = ((u[1]! - cx) * (v[2]! - cy) - (u[2]! - cx) * (v[1]! - cy)) / area;
+                const w1 = ((u[2]! - cx) * (v[0]! - cy) - (u[0]! - cx) * (v[2]! - cy)) / area;
+                const w2 = 1 - w0 - w1;
+                // A texel just outside the triangle is painted too, unless a triangle that holds it has painted it: the
+                // mapping's seams then read their own side's colour and not the page's.
+                const within = w0 >= 0 && w1 >= 0 && w2 >= 0;
+                if (!within && (done[y * size + x] || w0 < -0.6 || w1 < -0.6 || w2 < -0.6)) continue;
+                shade(
+                    w0 * positions[p[0]!]! + w1 * positions[p[1]!]! + w2 * positions[p[2]!]!,
+                    w0 * positions[p[0]! + 1]! + w1 * positions[p[1]! + 1]! + w2 * positions[p[2]! + 1]!,
+                    w0 * positions[p[0]! + 2]! + w1 * positions[p[1]! + 2]! + w2 * positions[p[2]! + 2]!, color);
+                const at = (y * size + x) * 4;
+                rgba[at] = Math.round(color[0]! * 255); rgba[at + 1] = Math.round(color[1]! * 255); rgba[at + 2] = Math.round(color[2]! * 255);
+                if (within) done[y * size + x] = 1;
+            }
+        }
+    }
+    return { size, rgba };
+}

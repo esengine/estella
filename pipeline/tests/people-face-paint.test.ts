@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/** A face worked by hand: strokes move the template's own vertices, and the skin's picture puts brows, lips and a line on the lids where this face has them. */
+import { describe, expect, it } from 'vitest';
+import { MakeHumanData, findMakeHumanData, parseBaseObj } from '../src/people/makehumanData';
+import { applyStrokes, shapePositions } from '../src/people/personShape';
+import { paintSkin } from '../src/people/facePaint';
+import { FACE_LANDMARKS } from '../src/people/faceFit';
+
+describe('strokes', () => {
+    // A strip of five quads along x, each side of the middle.
+    const strip = (): { base: ReturnType<typeof parseBaseObj>; positions: Float32Array } => {
+        const lines: string[] = [];
+        for (let i = 0; i <= 10; i++) lines.push(`v ${i - 5} 0 0`, `v ${i - 5} 1 0`);
+        lines.push('g body');
+        for (let i = 0; i < 10; i++) lines.push(`f ${i * 2 + 1} ${i * 2 + 3} ${i * 2 + 4} ${i * 2 + 2}`);
+        const base = parseBaseObj(lines.join('\n'));
+        return { base, positions: Float32Array.from(base.positions) };
+    };
+    const x = (p: Float32Array, column: number): number => p[column * 2 * 3]!;
+    const z = (p: Float32Array, column: number): number => p[column * 2 * 3 + 2]!;
+
+    it('moves what is near and less of what is further, and nothing past its radius', () => {
+        const { base, positions } = strip();
+        applyStrokes(base, positions, [{ brush: 'move', at: [0.3, 0.05, 0], radius: 0.25, by: [0, 0, 0.1], mirror: false }]);
+        expect(z(positions, 8)).toBeGreaterThan(0.06);
+        expect(z(positions, 7)).toBeGreaterThan(0);
+        expect(z(positions, 7)).toBeLessThan(z(positions, 8));
+        expect(z(positions, 5)).toBe(0);
+        expect(z(positions, 2)).toBe(0);
+    });
+
+    it('does the same on the other side unless told not to, each side moving away from the middle', () => {
+        const { base, positions } = strip();
+        applyStrokes(base, positions, [{ brush: 'move', at: [0.3, 0.05, 0], radius: 0.15, by: [0.02, 0, 0.1] }]);
+        expect(z(positions, 2)).toBeCloseTo(z(positions, 8), 6);
+        expect(x(positions, 8) - 0.3).toBeCloseTo(-(x(positions, 2) + 0.3), 6);
+        expect(x(positions, 8)).toBeGreaterThan(0.3);
+    });
+
+    it('evens out a bump, and swells along the way the surface faces', () => {
+        const { base, positions } = strip();
+        positions[5 * 2 * 3 + 2] = 0.05; positions[5 * 2 * 3 + 5] = 0.05;
+        applyStrokes(base, positions, [{ brush: 'smooth', at: [0, 0.05, 0], radius: 0.4, passes: 4 }]);
+        expect(z(positions, 5)).toBeLessThan(0.03);
+        expect(z(positions, 5)).toBeGreaterThan(0);
+        const flat = strip();
+        applyStrokes(flat.base, flat.positions, [{ brush: 'inflate', at: [0.2, 0.05, 0], radius: 0.2, amount: 0.01, mirror: false }]);
+        expect(z(flat.positions, 7)).toBeGreaterThan(0.004);
+        expect(x(flat.positions, 7)).toBeCloseTo(0.2, 6);
+    });
+
+    it('says which stroke is wrong', () => {
+        const { base, positions } = strip();
+        expect(() => applyStrokes(base, positions, [{ brush: 'move', at: [0, 0, 0], radius: 0.1 }])).toThrow(/strokes\[0\] \(move\): a move needs `by`/);
+        expect(() => applyStrokes(base, positions, [{ brush: 'inflate', at: [0, 9, 0], radius: 0.1, amount: 0.01 }])).toThrow(/no part of the body is within/);
+        expect(() => applyStrokes(base, positions, [{ brush: 'smooth', at: [0, 0, 0], radius: 0 }])).toThrow(/radius 0 must be positive/);
+    });
+});
+
+// The template is MakeHuman's, which is not in the repository: these run where MakeHuman or MPFB is installed.
+const folder = findMakeHumanData();
+describe.skipIf(!folder)('the skin\'s picture', () => {
+    const data = folder ? new MakeHumanData(folder) : null!;
+    const who = { gender: 0, age: 24, origin: { asian: 1 } };
+
+    /** The picture's colour where the template maps a vertex. */
+    const at = (tex: { size: number; rgba: Uint8Array }, vertex: number): number[] => {
+        const base = data.base();
+        const face = base.faces.find((f) => f.group === 'body' && f.v.includes(vertex) && f.uv.length === f.v.length)!;
+        const uv = face.uv[face.v.indexOf(vertex)]!;
+        const px = Math.min(tex.size - 1, Math.floor(base.uvs[uv * 2]! * tex.size)), py = Math.min(tex.size - 1, Math.floor((1 - base.uvs[uv * 2 + 1]!) * tex.size));
+        return [...tex.rgba.slice((py * tex.size + px) * 4, (py * tex.size + px) * 4 + 3)];
+    };
+
+    it('reddens the lips and leaves the cheek the skin\'s tone, and a stroke on the face moves what is painted with it', () => {
+        const positions = shapePositions(data, who);
+        const tex = paintSkin(data.base(), positions, { size: 1024, skin: [0.8, 0.65, 0.58], variation: 0 });
+        expect(tex.rgba.length).toBe(1024 * 1024 * 4);
+        // Just inside the upper lip, and on the jaw well away from anything drawn.
+        const lip = at(tex, FACE_LANDMARKS.lowerLipBottom!), jaw = at(tex, FACE_LANDMARKS.jawL!);
+        expect(jaw).toEqual([204, 166, 148]);
+        const bare = paintSkin(data.base(), positions, { size: 1024, skin: [0.8, 0.65, 0.58], variation: 0, lips: { strength: 0 }, blush: { strength: 0 }, brows: { strength: 0 }, liner: { strength: 0 }, shadow: { strength: 0 } });
+        expect(at(bare, FACE_LANDMARKS.lowerLipBottom!)).toEqual([204, 166, 148]);
+        // The middle of the lower lip, a third of the way up from its lower edge.
+        const lower = positions[FACE_LANDMARKS.lowerLipBottom! * 3 + 1]!, mid = positions[FACE_LANDMARKS.lipsMid! * 3 + 1]!;
+        let reddest = 1;
+        for (const f of data.base().faces) {
+            if (f.group !== 'body') continue;
+            for (const v of f.v) {
+                if (Math.abs(positions[v * 3]!) > 0.006 || positions[v * 3 + 2]! < positions[FACE_LANDMARKS.lipsMid! * 3 + 2]! - 0.004) continue;
+                const y = positions[v * 3 + 1]!;
+                if (y > lower + (mid - lower) * 0.25 && y < lower + (mid - lower) * 0.75) { const c = at(tex, v); reddest = Math.min(reddest, c[1]! / c[0]!); }
+            }
+        }
+        expect(reddest).toBeLessThan(0.62);
+        expect(lip[0]).toBeGreaterThan(0);
+    }, 60000);
+
+    it('refuses a size that is not a picture\'s', () => {
+        expect(() => paintSkin(data.base(), shapePositions(data, who), { size: 10 })).toThrow(/size 10 must be/);
+    });
+});

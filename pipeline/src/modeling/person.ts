@@ -25,11 +25,13 @@ export interface PersonParams extends Omit<PersonShape, 'origin'> {
     sclera?: readonly number[];
     iris?: readonly number[];
     lips?: readonly number[];
+    /** The skin takes its colour from a picture laid out as the template maps it (people/facePaint.ts), and is white under it. */
+    painted?: boolean;
     tag?: string;
 }
 
 /** The tags a person's own body carries: what it wears is everything else. */
-export const PERSON_TAGS: readonly string[] = ['torso', 'arm', 'hand', 'leg', 'foot', 'neck', 'face', 'scalp', 'ear', 'eye', 'iris', 'pupil', 'teeth', 'tongue', 'lashes'];
+export const PERSON_TAGS: readonly string[] = ['torso', 'arm', 'hand', 'leg', 'foot', 'neck', 'face', 'scalp', 'ear', 'eye', 'iris', 'pupil', 'teeth', 'tongue', 'lashes', 'lowerLashes'];
 
 const SKIN = [0.62, 0.42, 0.34] as const;
 const SCLERA = [0.82, 0.82, 0.8] as const;
@@ -53,7 +55,7 @@ export function personData(named?: string): MakeHumanData {
 }
 
 export function personShapeOf(p: PersonParams): PersonShape {
-    const { data: _data, african, asian, caucasian, skin: _skin, sclera: _sclera, iris: _iris, lips: _lips, tag: _tag, ...shape } = p;
+    const { data: _data, african, asian, caucasian, skin: _skin, sclera: _sclera, iris: _iris, lips: _lips, painted: _painted, tag: _tag, ...shape } = p;
     const origin = african !== undefined || asian !== undefined || caucasian !== undefined ? { origin: { african: african ?? 0, asian: asian ?? 0, caucasian: caucasian ?? 0 } } : {};
     return { ...shape, ...origin };
 }
@@ -116,8 +118,8 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
         const v = c ?? fallback;
         return [v[0]!, v[1]!, v[2]!, v[3] ?? 1];
     };
-    const skin = colour(p.skin, SKIN);
-    const lips = colour(p.lips, [skin[0] * 0.94, skin[1] * 0.7, skin[2] * 0.72]);
+    const skin = p.painted ? ([1, 1, 1, 1] as const) : colour(p.skin, SKIN);
+    const lips = p.painted ? skin : colour(p.lips, [skin[0] * 0.94, skin[1] * 0.7, skin[2] * 0.72]);
     const sclera = colour(p.sclera, SCLERA), iris = colour(p.iris, IRIS);
 
     const out: PolyMesh = { positions: [...mesh.positions], faces: [...mesh.faces] };
@@ -156,10 +158,12 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
             const votes = new Map<string, number>();
             for (const v of face.v) votes.set(PART_NAMES[parts[v]!]!, (votes.get(PART_NAMES[parts[v]!]!) ?? 0) + 1);
             for (const [name, n] of votes) if (n > (votes.get(part) ?? 0)) part = name;
-            if (part !== 'head') { put(face.v, part, skin); continue; }
+            // Where the template maps its skin's picture, at each corner.
+            const mapped: Partial<Face> = face.uv.length === face.v.length ? { cornerUvs: face.uv.map((u) => [base.uvs[u * 2]!, base.uvs[u * 2 + 1]!] as const) } : {};
+            if (part !== 'head') { put(face.v, part, skin, mapped); continue; }
             const m = centre(neutral, face.v);
             const tag = headTag(m[0], m[1], m[2]);
-            put(face.v, tag, tag === 'face' && onLips(m[0], m[1], m[2]) ? lips : skin);
+            put(face.v, tag, tag === 'face' && onLips(m[0], m[1], m[2]) ? lips : skin, mapped);
         } else if (eyes.has(face.group)) {
             const eye = eyes.get(face.group)!;
             const m = centre(positions, face.v);
@@ -171,7 +175,8 @@ export function person(mesh: PolyMesh, p: PersonParams): PolyMesh {
             else put(face.v, 'eye', sclera, { roughness: 0.2 });
         } else if (face.group === 'helper-upper-teeth' || face.group === 'helper-lower-teeth') put(face.v, 'teeth', colour(undefined, TEETH), { roughness: 0.25 });
         else if (face.group === 'helper-tongue') put(face.v, 'tongue', colour(undefined, TONGUE));
-        else if (face.group.includes('eyelashes')) put(face.v, 'lashes', colour(undefined, LASHES));
+        // The lower lashes are their own tag: drawn solid, with no picture to cut them into hairs, they are a dark rim under the eye.
+        else if (face.group.includes('eyelashes')) put(face.v, face.group.endsWith('-1') ? 'lowerLashes' : 'lashes', colour(undefined, LASHES));
     }
     const top = out.positions.slice(mesh.positions.length).reduce((h, q) => Math.max(h, q[1]), 0);
     out.notes = [`person: ${top.toFixed(3)} m tall`];
