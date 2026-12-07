@@ -174,8 +174,23 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
         });
 
         // Least squares: the asks, a plate's resistance to bending, and a little against moving at all. Solved by conjugate gradients.
-        const spread = (u: Float64Array): void => { for (const v of options.region) { const k = slot[v]! * 3; d[v * 3] = u[k]! * sign[v]!; d[v * 3 + 1] = u[k + 1]!; d[v * 3 + 2] = u[k + 2]!; } };
-        const gather = (out: Float64Array): void => { out.fill(0); for (const v of options.region) { const k = slot[v]! * 3; out[k] = out[k]! + g[v * 3]! * sign[v]!; out[k + 1] = out[k + 1]! + g[v * 3 + 1]!; out[k + 2] = out[k + 2]! + g[v * 3 + 2]!; } };
+        const spread = (u: Float64Array): void => {
+            for (const v of options.region) {
+                const k = slot[v]! * 3;
+                d[v * 3] = u[k]! * sign[v]!;
+                d[v * 3 + 1] = u[k + 1]!;
+                d[v * 3 + 2] = u[k + 2]!;
+            }
+        };
+        const gather = (out: Float64Array): void => {
+            out.fill(0);
+            for (const v of options.region) {
+                const k = slot[v]! * 3;
+                out[k] = out[k]! + g[v * 3]! * sign[v]!;
+                out[k + 1] = out[k + 1]! + g[v * 3 + 1]!;
+                out[k + 2] = out[k + 2]! + g[v * 3 + 2]!;
+            }
+        };
         const lambda = stiffness * 6, sheet = stiffness * 0.05, mu = 1e-3;
         const apply = (u: Float64Array, out: Float64Array): void => {
             spread(u);
@@ -215,7 +230,12 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
         };
         const rhs = new Float64Array(unknowns * 3);
         g.fill(0);
-        for (const a of asks) { const w = a.weight * a.weight; a.vertices.forEach((v, i) => { for (let k = 0; k < 3; k++) g[v * 3 + k] = g[v * 3 + k]! + w * a.shares[i]! * (a.rows[k]! * a.target[0] + a.rows[3 + k]! * a.target[1]); }); }
+        for (const a of asks) {
+            const w = a.weight * a.weight;
+            a.vertices.forEach((v, i) => {
+                for (let k = 0; k < 3; k++) g[v * 3 + k] = g[v * 3 + k]! + w * a.shares[i]! * (a.rows[k]! * a.target[0] + a.rows[3 + k]! * a.target[1]);
+            });
+        }
         gather(rhs);
         const u = new Float64Array(unknowns * 3), r = Float64Array.from(rhs), p = Float64Array.from(rhs), ap = new Float64Array(unknowns * 3);
         let rr = 0;

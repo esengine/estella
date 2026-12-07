@@ -612,7 +612,13 @@ export function cloth(mesh: PolyMesh, p: ClothParams): PolyMesh {
     }
     // Sewn points become one.
     const root = Array.from({ length: count }, (_, i) => i);
-    const find = (i: number): number => { while (root[i] !== i) { root[i] = root[root[i]!]!; i = root[i]!; } return i; };
+    const find = (i: number): number => {
+        while (root[i] !== i) {
+            root[i] = root[root[i]!]!;
+            i = root[i]!;
+        }
+        return i;
+    };
     for (let k = 0; k < pairs.length; k += 2) root[find(pairs[k]!)] = find(pairs[k + 1]!);
     const sum = new Float64Array(count * 4);
     for (let i = 0; i < count; i++) {
