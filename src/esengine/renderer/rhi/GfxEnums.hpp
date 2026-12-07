@@ -455,9 +455,6 @@ struct TextureDesc {
  */
 struct FramebufferDesc {
     TextureHandle color0 = TextureHandle::Invalid;
-    /// When `color0` is a 2D array: the one layer drawn into. Every pass on this target writes that layer alone, and the
-    /// array is sampled whole (TextureDesc::layers). Zero, and unread, for any other texture.
-    u32 color0Layer = 0;
     TextureHandle depthStencil = TextureHandle::Invalid;
     /// Single-sample attachments a multisampled target resolves into. Set them
     /// and the device resolves whenever the target is left, so nothing above the
@@ -478,6 +475,10 @@ struct FramebufferDesc {
     /// attachment handle carries no dimensions.
     u32 width = 0;
     u32 height = 0;
+    /// Last, so a target written as its attachments in order ({color, depthStencil}) keeps meaning what it says.
+    /// When `color0` is a 2D array: the one layer drawn into. Every pass on this target writes that layer alone, and the
+    /// array is sampled whole (TextureDesc::layers). Zero, and unread, for any other texture.
+    u32 color0Layer = 0;
 };
 
 /**

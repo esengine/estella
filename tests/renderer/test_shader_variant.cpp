@@ -293,36 +293,43 @@ static void testMaterialOverflowUnits() {
           wgsl.find("@group(1) @binding(15) var u_m7_s : sampler;") != std::string::npos &&
           wgsl.find("@group(1) @binding(6) var u_m8 : texture_2d<f32>;") != std::string::npos,
           "WGSL declares a low unit at the batch range's bindings");
+    // A batch unit is declared where the shader's own text reaches it, and this one reaches none: each declared texture counts
+    // against the sixteen a fragment stage may read, whether it is sampled or not.
     CHECK(wgsl.find("var t7 :") == std::string::npos && wgsl.find("var s7 :") == std::string::npos &&
-          wgsl.find("var t6 :") == std::string::npos && wgsl.find("var t5 :") != std::string::npos,
-          "the batch declarations leave out exactly the units a material took");
+          wgsl.find("var t6 :") == std::string::npos && wgsl.find("var t5 :") == std::string::npos &&
+          wgsl.find("var t0 :") == std::string::npos,
+          "no batch unit is declared that the shader does not reach");
 
-    // Lit reads the shadow map, reflections, morph, bake and both 2D masks (2..7): only 1 and 0 are left.
+    // Lit reads the shadow map, reflections, morph and bake (2..5): 7, 6, 1 and 0 are left. The 2D masks it once kept 6 and 7
+    // for are layers of the frame's screen array, above the base.
     ParsedShader lit = ShaderParser::parse(manyTextures("Lit", 9));
-    CHECK(lit.valid && unitOf(lit, "u_m7") == 1 && unitOf(lit, "u_m8") == 0, "a Lit shader overflows into units 1 and 0");
+    CHECK(lit.valid && unitOf(lit, "u_m7") == 7 && unitOf(lit, "u_m8") == 6, "a Lit shader overflows into units 7 and 6");
     // Names the shader makes its own are not units: the stock Terrain kept three colours in s0..s3, and its eighth texture found none.
-    ParsedShader litLocals = ShaderParser::parse(manyTextures("Lit", 9, "", "    var s0 = vec3f(0.0);\n    let s1 = s0;\n    let t0 : f32 = s1.x;\n    c += vec4f(t0);\n"));
-    CHECK(litLocals.valid && unitOf(litLocals, "u_m7") == 1 && unitOf(litLocals, "u_m8") == 0, "locals named s0, s1 and t0 take no unit from a material");
-    ParsedShader litReads = ShaderParser::parse(manyTextures("Lit", 9, "", "    c += textureSample(t1, s1, v.v_texCoord);\n"));
-    CHECK(unitOf(litReads, "u_m7") == 0 && unitOf(litReads, "u_m8") == -1, "a shader that samples t1 keeps unit 1 and has one left");
-    ParsedShader litFull = ShaderParser::parse(manyTextures("Lit", 10));
-    CHECK(unitOf(litFull, "u_m9") == -1, "a Lit shader's tenth texture finds no unit");
+    ParsedShader litLocals = ShaderParser::parse(manyTextures("Lit", 11, "", "    var s0 = vec3f(0.0);\n    let s1 = s0;\n    let t0 : f32 = s1.x;\n    c += vec4f(t0);\n"));
+    CHECK(litLocals.valid && unitOf(litLocals, "u_m9") == 1 && unitOf(litLocals, "u_m10") == 0, "locals named s0, s1 and t0 take no unit from a material");
+    ParsedShader litReads = ShaderParser::parse(manyTextures("Lit", 11, "", "    c += textureSample(t1, s1, v.v_texCoord);\n"));
+    CHECK(unitOf(litReads, "u_m8") == 6 && unitOf(litReads, "u_m9") == 0 && unitOf(litReads, "u_m10") == -1,
+          "a shader that samples t1 keeps unit 1 and has three left");
+    ParsedShader litFull = ShaderParser::parse(manyTextures("Lit", 12));
+    CHECK(unitOf(litFull, "u_m10") == 0 && unitOf(litFull, "u_m11") == -1, "a Lit shader's twelfth texture finds no unit");
 
     // What the shader's own text reads is not free, in either language.
     // The batch textures: one read by a literal index is that unit alone (a mesh's base texture), and an index worked out is
     // every one of 0..7 (a merged run of sprites).
     ParsedShader readsBase = ShaderParser::parse(manyTextures("Unlit", 9, "    c += texture(u_textures[0], v_texCoord);\n"));
     CHECK(unitOf(readsBase, "u_m7") == 7 && unitOf(readsBase, "u_m8") == 6, "a shader that reads u_textures[0] keeps unit 0 only");
-    ParsedShader litBase = ShaderParser::parse(manyTextures("Lit", 9, "    c += texture(u_textures[0], v_texCoord);\n"));
-    CHECK(unitOf(litBase, "u_m7") == 1 && unitOf(litBase, "u_m8") == -1, "a Lit shader that reads its base texture has unit 1 left");
+    ParsedShader litBase = ShaderParser::parse(manyTextures("Lit", 11, "    c += texture(u_textures[0], v_texCoord);\n"));
+    CHECK(unitOf(litBase, "u_m9") == 1 && unitOf(litBase, "u_m10") == -1, "a Lit shader that reads its base texture keeps unit 0");
     ParsedShader readsRun = ShaderParser::parse(manyTextures("Unlit", 8, "    c += texture(u_textures[int(v_texCoord.x)], v_texCoord);\n"));
     CHECK(unitOf(readsRun, "u_m7") == -1, "a shader that indexes the batch textures keeps all of 0..7");
     ParsedShader readsT7 = ShaderParser::parse(manyTextures("Unlit", 8, "", "    c += textureSample(t7, s7, v.v_texCoord);\n"));
     CHECK(unitOf(readsT7, "u_m7") == 6, "a WGSL twin that reads t7 leaves unit 7 alone");
-    ParsedShader readsShape = ShaderParser::parse(manyTextures("Unlit", 8, "    c += texture(u_lightShape2D, v_texCoord);\n"));
-    CHECK(unitOf(readsShape, "u_m7") == 7, "u_lightShape2D (unit 6) does not stop unit 7");
-    ParsedShader readsShadow2D = ShaderParser::parse(manyTextures("Unlit", 8, "    c += texture(u_shadow2D, v_texCoord);\n"));
-    CHECK(unitOf(readsShadow2D, "u_m7") == 6, "u_shadow2D keeps unit 7 for the engine");
+    // An engine sampler the text names keeps its unit: an Unlit shader's free units run 7, 6, 5, 3, 2, 1, 0, and one that reads
+    // the shadow map skips 2. The frame's screen array is above the base and stops nothing below it.
+    ParsedShader readsShadowMap = ShaderParser::parse(manyTextures("Unlit", 12, "    c += vec4(texture(u_shadowMap, vec4(v_texCoord, 0.0, 0.5)));\n"));
+    CHECK(unitOf(readsShadowMap, "u_m10") == 3 && unitOf(readsShadowMap, "u_m11") == 1, "u_shadowMap keeps unit 2 for the engine");
+    ParsedShader readsScreen = ShaderParser::parse(manyTextures("Unlit", 8, "    c += texelFetch(u_frameScreen, ivec3(0), 0);\n"));
+    CHECK(unitOf(readsScreen, "u_m7") == 7, "u_frameScreen, above the base, does not stop unit 7");
 
     // A fullscreen pass reaches its low units through its own conventions.
     ParsedShader post = ShaderParser::parse(manyTextures("PostProcess", 8));
@@ -352,8 +359,9 @@ static void testWGSLEmission() {
     const std::string fs = wgsl(p, ShaderStage::Fragment);
     CHECK(fs.find("struct VSOut") != std::string::npos, "canonical varying interface injected");
     CHECK(fs.find("@group(1) @binding(0) var t0 : texture_2d<f32>;") != std::string::npos &&
-          fs.find("@group(1) @binding(15) var s7 : sampler;") != std::string::npos,
-          "batch texture contract (t0..t7 / s0..s7) injected");
+          fs.find("@group(1) @binding(8) var s0 : sampler;") != std::string::npos &&
+          fs.find("var t1 :") == std::string::npos && fs.find("var s7 :") == std::string::npos,
+          "the batch unit the shader reads (t0 / s0) is declared, and no other");
     CHECK(fs.find("@group(0) @binding(3) var<uniform> tc : TimeConstants;") != std::string::npos,
           "TimeConstants twin injected at binding 3");
     CHECK(fs.find("u_quality : vec4f") != std::string::npos, "the WGSL twin carries u_quality where the GLSL block does");
