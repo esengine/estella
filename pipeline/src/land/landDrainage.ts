@@ -73,32 +73,38 @@ export function floodOrder(h: Float32Array, n: number, sea: number, seed = 1): {
     // What a level stretch is taken to rise by from one sample to the next: far under anything a height can show.
     const rise = Math.max(high - low, 1) * 1e-7;
     const level = new Float64Array(total), out = new Int32Array(total).fill(-1), rank = new Int32Array(total), order = new Int32Array(total);
-    const seen = new Uint8Array(total), heap = new Int32Array(total), turn = new Int32Array(total);
+    const seen = new Uint8Array(total), heap = new Int32Array(total), keys = new Float64Array(total), turn = new Int32Array(total);
     let size = 0, turns = 0;
     // Of two samples at one level the one found first goes first: across the flat of a filled hollow the water then takes the
-    // shortest way to the rim, where any other order would send it wandering.
-    const before = (a: number, b: number): boolean => level[a]! < level[b]! || (level[a]! === level[b]! && turn[a]! < turn[b]!);
+    // shortest way to the rim, where any other order would send it wandering. A sample's level and its turn are kept in the heap
+    // beside it, so sifting reads three arrays in step and never the grid.
     const push = (c: number): void => {
+        const key = level[c]!, mine = turns++;
         let at = size++;
-        turn[c] = turns++;
         while (at > 0) {
-            const up = (at - 1) >> 1, other = heap[up]!;
-            if (!before(c, other)) break;
-            heap[at] = other; at = up;
+            const up = (at - 1) >> 1, other = keys[up]!;
+            if (other < key || (other === key && turn[up]! < mine)) break;
+            heap[at] = heap[up]!; keys[at] = other; turn[at] = turn[up]!; at = up;
         }
-        heap[at] = c;
+        heap[at] = c; keys[at] = key; turn[at] = mine;
     };
     const pop = (): number => {
-        const top = heap[0]!, last = heap[--size]!;
+        const top = heap[0]!;
+        size--;
+        const last = heap[size]!, key = keys[size]!, mine = turn[size]!;
         let at = 0;
         for (;;) {
             let child = at * 2 + 1;
             if (child >= size) break;
-            if (child + 1 < size && before(heap[child + 1]!, heap[child]!)) child++;
-            if (!before(heap[child]!, last)) break;
-            heap[at] = heap[child]!; at = child;
+            let low = keys[child]!, first = turn[child]!;
+            if (child + 1 < size) {
+                const other = keys[child + 1]!, next = turn[child + 1]!;
+                if (other < low || (other === low && next < first)) { child++; low = other; first = next; }
+            }
+            if (key < low || (key === low && mine < first)) break;
+            heap[at] = heap[child]!; keys[at] = low; turn[at] = first; at = child;
         }
-        heap[at] = last;
+        heap[at] = last; keys[at] = key; turn[at] = mine;
         return top;
     };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
