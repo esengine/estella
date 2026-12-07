@@ -75,7 +75,7 @@ export type LinePoint = readonly [number, number] | readonly [number, number, nu
 
 export type LandStep = StepBase & (
     | { op: 'fill'; height: number }
-    | { op: 'noise'; amplitude: number; scale: number; octaves?: number; seed?: number; ridged?: number; warp?: number }
+    | { op: 'noise'; amplitude: number; scale: number; octaves?: number; seed?: number; ridged?: number; warp?: number; worn?: number }
     | { op: 'hill'; at: Point2; radius: number; height: number; flat?: number }
     | { op: 'ridge'; path: readonly Point2[]; height: number; width: number; peaks?: number; spurs?: number; straight?: boolean; seed?: number }
     | { op: 'plateau'; at?: Point2; radius?: number; outline?: readonly Point2[]; height: number; edge: number; ragged?: number; ledges?: number; tilt?: readonly [number, number]; seed?: number }
@@ -227,7 +227,7 @@ export interface LandSource {
 /** What each op does, in the words the tool's description gives. */
 export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>> = {
     fill: { fields: 'height', does: 'sets the ground to one height: where a land starts' },
-    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes' },
+    noise: { fields: 'amplitude, scale, octaves?, seed?, ridged?, warp?, worn?', does: 'adds rolling ground, hills `scale` across and `amplitude` high from trough to crest; `ridged` 0..1 turns hills to sharp crests, `warp` 0..1 bends them into winding shapes, `worn` 0..1 lays the finer hills thinner where the broader ones stand steep, so slopes run cleaner than the crests and the flats, as on ground water has run over (mountains: 0.6 to 1; it is another noise, so the same seed gives other hills)' },
     hill: { fields: 'at, radius, height, flat?', does: 'adds one hill (or with a negative height a hollow), level over `flat` at its top' },
     ridge: { fields: 'path, height, width, peaks?, spurs?, seed?', does: 'raises a range along a line, `width` to each side, its crest broken into peaks (`peaks` 0..1) and its flanks into side ridges (`spurs` 0..1)' },
     plateau: { fields: 'at + radius | outline, height, edge, ragged?, ledges?, tilt?, seed?', does: 'sets a level top at `height` with a cliff `edge` wide round it; `ragged` world units bends the rim, `ledges` cuts the face into that many steps, `tilt` [per x, per z] slopes the top' },

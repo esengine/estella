@@ -114,6 +114,41 @@ export function landNoise(x: number, z: number, seed: number, octaves = 4): numb
     }
     return sum / norm;
 }
+/** One lattice of slopes: its value at a place, about -1 to 1, and how fast it changes along x and z. No grain along the grid, as a lattice of heights has. */
+function slopeNoise(x: number, z: number, seed: number): [number, number, number] {
+    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+    const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10), v = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+    const du = 30 * fx * fx * (fx * (fx - 2) + 1), dv = 30 * fz * fz * (fz * (fz - 2) + 1);
+    const turn = (a: number, b: number): [number, number] => { const t = hash(a, b, seed) * Math.PI * 2; return [Math.cos(t), Math.sin(t)]; };
+    const [ax, az] = turn(ix, iz), [bx, bz] = turn(ix + 1, iz), [cx, cz] = turn(ix, iz + 1), [dx, dz] = turn(ix + 1, iz + 1);
+    const a = ax * fx + az * fz, b = bx * (fx - 1) + bz * fz, c = cx * fx + cz * (fz - 1), d = dx * (fx - 1) + dz * (fz - 1), k = a - b - c + d;
+    return [
+        (a + u * (b - a) + v * (c - a) + u * v * k) * 1.41,
+        (ax + u * (bx - ax) + v * (cx - ax) + u * v * (ax - bx - cx + dx) + du * (b - a + v * k)) * 1.41,
+        (az + u * (bz - az) + v * (cz - az) + u * v * (az - bz - cz + dz) + dv * (c - a + u * k)) * 1.41,
+    ];
+}
+/**
+ * Fractal noise, 0 to 1, as ground that water has run over: each finer fold is laid thinner where the broader ones already stand
+ * steep, by `worn` (0..1), so a slope runs cleaner from crest to foot than the crests and the flats lie. Each fold
+ * is turned against the one before, so none lines up with the grid.
+ */
+export function wornNoise(x: number, z: number, seed: number, octaves: number, worn: number): number {
+    let sum = 0, amp = 0.5, norm = 0, gx = 0, gz = 0, cos = 1, sin = 0, px = x, pz = z, freq = 1;
+    for (let i = 0; i < octaves; i++) {
+        const [n, dx, dz] = slopeNoise(px, pz, seed + i * 17);
+        // A fold is held off by the slope of those broader than it, in the land's own frame and at its own scale: the broadest is whole.
+        sum += (amp * n) / (1 + worn * WORN_HOLD * (gx * gx + gz * gz));
+        gx += amp * freq * (dx * cos + dz * sin); gz += amp * freq * (dz * cos - dx * sin);
+        norm += amp;
+        const rx = px * 0.8 - pz * 0.6, rz = px * 0.6 + pz * 0.8, c = cos * 0.8 - sin * 0.6;
+        sin = sin * 0.8 + cos * 0.6; cos = c;
+        px = rx * 2.03 + 11.7; pz = rz * 2.03 - 5.3; amp *= 0.5; freq *= 2.03;
+    }
+    return clamp(0.5 + (0.5 * sum) / norm, 0, 1);
+}
+/** How hard a slope holds the finer folds off it when `worn` is 1. */
+const WORN_HOLD = 1.6;
 const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x));
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const smooth = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -351,13 +386,13 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             each(whole, (i, j, k) => { h[k] = mix(h[k]!, step.height, mask(i, j)); });
             return;
         case 'noise': {
-            const warp = clamp(step.warp ?? 0, 0, 1), rg = clamp(step.ridged ?? 0, 0, 1), oct = step.octaves ?? 5;
+            const warp = clamp(step.warp ?? 0, 0, 1), rg = clamp(step.ridged ?? 0, 0, 1), oct = step.octaves ?? 5, worn = clamp(step.worn ?? 0, 0, 1);
             each(whole, (i, j, k, x, z) => {
                 const m = mask(i, j);
                 if (m <= 0) return;
                 let u = x / step.scale, v = z / step.scale;
                 if (warp > 0) { u += warp * 1.6 * (landNoise(u + 3.1, v, seed + 5, 3) - 0.5); v += warp * 1.6 * (landNoise(u, v + 7.7, seed + 6, 3) - 0.5); }
-                const val = landNoise(u, v, seed, oct);
+                const val = worn > 0 ? wornNoise(u, v, seed, oct, worn) : landNoise(u, v, seed, oct);
                 h[k] = h[k]! + step.amplitude * mix(val - 0.5, ridged(val) - 0.5, rg) * 2 * m;
             });
             return;

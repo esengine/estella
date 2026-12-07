@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { bakeLand, landHeightAt, landInWorldUnits, probeLand, renderLandSheet, type LandSource, type LandStep } from '../src/land';
+import { wornNoise } from '../src/land/landBake';
 import { floodOrder, gatherWater, growGrid, landHollow, landSky, landWater, shrinkGrid, wearLand, workSide } from '../src/land/landDrainage';
 
 // A valley running along z and falling toward +z, with a pit dug in one slope.
@@ -229,5 +230,36 @@ describe('a land that is worn, and laid by its water', () => {
         const [bed] = probeLand(l, [[(i / (l.n - 1) - 0.5) * 1024, (j / (l.n - 1) - 0.5) * 1024]]);
         expect(bed!.water).toBeGreaterThan(0.5);
         expect(bed!.shaded).toBeGreaterThanOrEqual(0);
+    });
+});
+
+describe('noise as worn ground', () => {
+    // How rough the ground is at a place: how far it stands from the mean of the ground a fine fold to each side.
+    const rough = (worn: number, steep: boolean): number => {
+        let sum = 0, count = 0;
+        const at = (x: number, z: number): number => wornNoise(x, z, 5, 6, worn), d = 0.04;
+        for (let j = 0; j < 120; j++) for (let i = 0; i < 120; i++) {
+            const x = i * 0.05, z = j * 0.05;
+            // The lie of the broad hills alone says where the slopes are, the same for either noise.
+            const slope = Math.hypot(wornNoise(x + 0.2, z, 5, 1, 0) - wornNoise(x - 0.2, z, 5, 1, 0), wornNoise(x, z + 0.2, 5, 1, 0) - wornNoise(x, z - 0.2, 5, 1, 0));
+            if (steep ? slope < 0.25 : slope > 0.08) continue;
+            sum += Math.abs(at(x, z) - (at(x + d, z) + at(x - d, z) + at(x, z + d) + at(x, z - d)) / 4);
+            count++;
+        }
+        return sum / count;
+    };
+
+    it('lays the fine folds thinner on the slopes and leaves them on the flats', () => {
+        expect(rough(1, true)).toBeLessThan(rough(0, true) * 0.6);
+        // The flats lose some too (their own smaller hills have slopes), but less: the slopes are the smoother of the two.
+        expect(rough(1, true) / rough(1, false)).toBeLessThan((rough(0, true) / rough(0, false)) * 0.85);
+    });
+
+    it('is what the noise step runs when asked, the same every time, and the old noise when not', () => {
+        const hills = (more: object) => land([{ op: 'fill', height: 0 }, { op: 'noise', amplitude: 200, scale: 300, seed: 4, ...more } as LandStep]);
+        expect(Array.from(hills({ worn: 0.8 }).heights)).toEqual(Array.from(hills({ worn: 0.8 }).heights));
+        expect(Array.from(hills({ worn: 0 }).heights)).toEqual(Array.from(hills({}).heights));
+        expect(Array.from(hills({ worn: 0.8 }).heights)).not.toEqual(Array.from(hills({}).heights));
+        for (const v of hills({ worn: 1 }).heights) expect(Math.abs(v)).toBeLessThanOrEqual(200);
     });
 });
