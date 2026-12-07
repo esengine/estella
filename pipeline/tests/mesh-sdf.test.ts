@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { MeshChannel, MeshChannelType, type MeshData } from 'esengine';
-import { bakeMeshSdf, decodeMeshSdf, encodeMeshSdf, sampleMeshSdf, toHalf, fromHalf } from '../src/assets/meshSdf';
+import { bakeMeshSdf, decodeMeshSdf, encodeMeshSdf, sampleMeshSdf, toHalf, fromHalf, type MeshSdf } from '../src/assets/meshSdf';
 
 function meshOf(positions: number[], indices: number[]): MeshData {
     const vertexCount = positions.length / 3, vertices = new Uint8Array(vertexCount * 12), view = new DataView(vertices.buffer);
@@ -55,13 +55,23 @@ function boxDistance(p: readonly [number, number, number], h: readonly [number, 
     return Math.hypot(Math.max(q[0]!, 0), Math.max(q[1]!, 0), Math.max(q[2]!, 0)) + Math.min(Math.max(q[0]!, q[1]!, q[2]!), 0);
 }
 
+const inGrid = (sdf: MeshSdf, p: readonly number[]) => p.every((v, k) => v >= sdf.origin[k]! + 0.5 * sdf.cell && v <= sdf.origin[k]! + (sdf.dims[k]! - 0.5) * sdf.cell);
+// Beyond the grid the field says the most that is sure, which a trace may step: never more than the distance (a sum of the way to the grid
+// and the grid's edge value was, and a ray from outside stepped through the first sheet it came to), and within two cells of it (the box the surface lies in is a cell out on each axis).
+function beyond(sdf: MeshSdf, p: readonly [number, number, number], truth: number): void {
+    const v = sampleMeshSdf(sdf, p);
+    expect(v, `at ${p}`).toBeLessThanOrEqual(truth + 0.05 * sdf.cell);
+    expect(v, `at ${p}`).toBeGreaterThan(truth - 2 * sdf.cell);
+}
+
 describe('a mesh distance field', () => {
     it('matches the distance to a sphere, inside and out, to a fraction of a cell', () => {
         const r = 1, sdf = bakeMeshSdf(sphere(r), { cellSize: 0.1, inflate: 0 })!;
         let worst = 0;
         for (const p of [[0, 0, 0], [0.5, 0, 0], [0, -0.8, 0.3], [1.3, 0, 0], [0, 0, -1.6], [0.9, 0.9, 0.9], [-1.4, 0.4, 0.2]] as const) {
             const truth = Math.hypot(...p) - r;
-            // Within half a cell of the surface exactly; further out the sweep that fills the field is a chamfer, a few percent long.
+            if (!inGrid(sdf, p)) { beyond(sdf, p, truth); continue; }
+            // Within half a cell of the surface exactly; further out a cell has the surface point of a neighbour, which is near the nearest.
             worst = Math.max(worst, Math.abs(sampleMeshSdf(sdf, p) - truth) - 0.1 * Math.abs(truth));
         }
         expect(worst).toBeLessThan(0.5 * sdf.cell);
@@ -71,6 +81,7 @@ describe('a mesh distance field', () => {
         const h = [0.6, 0.4, 0.5] as const, sdf = bakeMeshSdf(box([...h]), { cellSize: 0.05, inflate: 0 })!;
         let worst = 0;
         for (const p of [[0, 0, 0], [0.3, 0.1, -0.2], [0.9, 0, 0], [0, 0.7, 0], [0.9, 0.7, 0.8], [-0.7, -0.5, 0.6], [0, 0, -0.45]] as const) {
+            if (!inGrid(sdf, p)) { beyond(sdf, p, boxDistance(p, h)); continue; }
             worst = Math.max(worst, Math.abs(sampleMeshSdf(sdf, p) - boxDistance(p, h)) - 0.1 * Math.abs(boxDistance(p, h)));
         }
         expect(worst).toBeLessThan(0.6 * sdf.cell);
@@ -108,7 +119,8 @@ describe('a mesh distance field', () => {
     it('measures an open surface exactly on the side its faces look at', () => {
         const plane = meshOf([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], [0, 2, 1, 0, 3, 2]);
         const sdf = bakeMeshSdf(plane, { cellSize: 0.1, inflate: 0 })!;
-        expect(sampleMeshSdf(sdf, [0, 0.5, 0])).toBeCloseTo(0.5, 1);
+        expect(sampleMeshSdf(sdf, [0, 0.15, 0])).toBeCloseTo(0.15, 2);
+        beyond(sdf, [0, 0.5, 0], 0.5);
     });
 
     it('never needs more cells than it is allowed along its longest side', () => {

@@ -39,6 +39,8 @@ export type { MeshSdf } from '../../../sdk/src/gi/meshSdfFormat';
 export { encodeMeshSdf, decodeMeshSdf, sampleMeshSdf, toHalf, fromHalf } from '../../../sdk/src/gi/meshSdfFormat';
 
 const BAND = 3;
+/** What a straight distance is at least of a chamfered one: see `chamfer`. */
+const CHAMFER_FLOOR = 0.886;
 const INF = 1e30;
 
 /** The positions of a mesh as a flat float array, or null where it has no float position channel. */
@@ -101,6 +103,7 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
     const dist = new Float32Array(total).fill(INF);
     const sign = new Int8Array(total);  // -1 inside by a face normal, +1 outside, 0 unknown
     const near = new Uint8Array(total);
+    const nearest = new Float32Array(total * 3);  // the surface point a cell's distance is to
 
     const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], p = [0, 0, 0], q = [0, 0, 0];
     for (let t = 0; t < data.indices.length; t += 3) {
@@ -125,6 +128,7 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
                     if (d >= dist[i]!) continue;
                     dist[i] = d;
                     near[i] = 1;
+                    nearest[i * 3] = q[0]!; nearest[i * 3 + 1] = q[1]!; nearest[i * 3 + 2] = q[2]!;
                     // Which side of the face the cell is on; a cell on the surface itself keeps the last known side.
                     const side = dx * fx + dy * fy + dz * fz;
                     if (Math.abs(side) > 1e-6 * cell) sign[i] = side > 0 ? 1 : -1;
@@ -133,8 +137,9 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
         }
     }
 
-    // Cells the band missed: a chamfer sweep over the 13 forward then the 13 backward neighbours.
-    chamfer(dist, near, dims, cell);
+    // Cells the band missed take the surface point of a neighbour and their own straight distance to it, in two sweeps, twice: a sum of
+    // steps from cell to cell is up to 12.8% longer than the straight way, and a trace that steps what the field says goes through a sheet.
+    spread(dist, nearest, near, dims, origin, cell);
 
     // Far cells: outside when the border reaches them without crossing a banded cell, inside otherwise.
     const outside = new Uint8Array(total);
@@ -167,13 +172,41 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
     return { dims, cell, origin, distance: out, inflate };
 }
 
-/** Fills the cells of `values` that `fixed` does not hold with the least a neighbour holds plus the way to it: two sweeps, twice. */
-function chamfer(values: Float32Array, fixed: Uint8Array, dims: readonly [number, number, number], cell: number): void {
+/** Gives each cell `fixed` does not hold the surface point of whichever neighbour's is nearest to it, and its straight distance to that. */
+function spread(dist: Float32Array, nearest: Float32Array, fixed: Uint8Array, dims: readonly [number, number, number], origin: readonly number[], cell: number): void {
+    const [nx, ny, nz] = dims, total = nx * ny * nz;
+    const known = Uint8Array.from(fixed);
+    const sweep = (forward: boolean) => {
+        for (let n = 0; n < total; n++) {
+            const idx = forward ? n : total - 1 - n;
+            if (fixed[idx]) continue;
+            const x = idx % nx, y = Math.floor(idx / nx) % ny, z = Math.floor(idx / (nx * ny));
+            const px = origin[0]! + (x + 0.5) * cell, py = origin[1]! + (y + 0.5) * cell, pz = origin[2]! + (z + 0.5) * cell;
+            for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                const X = x + dx, Y = y + dy, Z = z + dz;
+                if ((dx === 0 && dy === 0 && dz === 0) || X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+                const j = X + Y * nx + Z * nx * ny;
+                if (!known[j]) continue;
+                const d = Math.hypot(px - nearest[j * 3]!, py - nearest[j * 3 + 1]!, pz - nearest[j * 3 + 2]!);
+                if (d >= dist[idx]!) continue;
+                dist[idx] = d; known[idx] = 1;
+                nearest[idx * 3] = nearest[j * 3]!; nearest[idx * 3 + 1] = nearest[j * 3 + 1]!; nearest[idx * 3 + 2] = nearest[j * 3 + 2]!;
+            }
+        }
+    };
+    sweep(true); sweep(false); sweep(true); sweep(false);
+}
+
+/**
+ * Fills the cells of `values` that `fixed` does not hold with the least a neighbour holds plus the way to it: two sweeps, twice. A way
+ * made of such steps is up to 12.8% longer than the straight one; `scale` CHAMFER_FLOOR makes each count for less, so the sum is never over.
+ */
+function chamfer(values: Float32Array, fixed: Uint8Array, dims: readonly [number, number, number], cell: number, scale = 1): void {
     const [nx, ny, nz] = dims, total = nx * ny * nz;
     const offsets: Array<[number, number, number, number]> = [];
     for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (dx === 0 && dy === 0 && dz === 0) continue;
-        offsets.push([dx, dy, dz, Math.hypot(dx, dy, dz) * cell]);
+        offsets.push([dx, dy, dz, Math.hypot(dx, dy, dz) * cell * scale]);
     }
     const sweep = (forward: boolean) => {
         const relevant = offsets.filter(([dx, dy, dz]) => {
@@ -216,11 +249,11 @@ function growThin(field: Float32Array, dims: readonly [number, number, number], 
     let any = false;
     for (let i = 0; i < total; i++) {
         const d = field[i]!;
-        seed[i] = Math.abs(d) < 2 * cell && core[i]! - worn - d > 0.5 * cell ? 1 : 0;
+        seed[i] = Math.abs(d) < 2 * cell && core[i]! - worn - d > 0.25 * cell ? 1 : 0;
         thin[i] = seed[i] ? Math.abs(d) : INF;
         if (seed[i]) any = true;
     }
     if (!any) return;
-    chamfer(thin, seed, dims, cell);
+    chamfer(thin, seed, dims, cell, CHAMFER_FLOOR);
     for (let i = 0; i < total; i++) field[i] = Math.min(field[i]!, thin[i]! - inflate);
 }

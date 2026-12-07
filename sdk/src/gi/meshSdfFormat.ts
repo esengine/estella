@@ -81,8 +81,31 @@ export function decodeMeshSdf(bytes: Uint8Array): MeshSdf {
 }
 
 /**
- * The field's value at a point: trilinear between cell centres inside the grid, and beyond its edge the edge value plus how far the point
- * is from the grid (the nearest surface is at least that much further, so a trace may step that far).
+/** The box the surface of a field lies in: round the cells that read within their own half diagonal of it. Worked out once a field. */
+const surfaceBoxes = new WeakMap<Float32Array, { min: [number, number, number]; max: [number, number, number] }>();
+function surfaceBox(sdf: MeshSdf): { min: [number, number, number]; max: [number, number, number] } {
+    let box = surfaceBoxes.get(sdf.distance);
+    if (box) return box;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], reach = sdf.cell * 0.8661 + sdf.inflate;
+    const [nx, ny, nz] = sdf.dims;
+    for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) {
+        if (Math.abs(sdf.distance[i]!) > reach) continue;
+        if (x < lo[0]!) lo[0] = x; if (x > hi[0]!) hi[0] = x;
+        if (y < lo[1]!) lo[1] = y; if (y > hi[1]!) hi[1] = y;
+        if (z < lo[2]!) lo[2] = z; if (z > hi[2]!) hi[2] = z;
+    }
+    box = lo[0] === Infinity
+        ? { min: [...sdf.origin] as [number, number, number], max: sdf.origin.map((o, k) => o + sdf.dims[k]! * sdf.cell) as [number, number, number] }
+        : { min: lo.map((v, k) => sdf.origin[k]! + v * sdf.cell) as [number, number, number], max: hi.map((v, k) => sdf.origin[k]! + (v + 1) * sdf.cell) as [number, number, number] };
+    surfaceBoxes.set(sdf.distance, box);
+    return box;
+}
+
+/**
+ * The field's value at a point: trilinear between cell centres inside the grid. Beyond its edge, the most that is sure: what the edge
+ * value and the way to the grid make as two sides of a right angle (the surface is in the grid, whose nearest point to this one the edge
+ * point is), or the way to the box the surface lies in. Their sum, which it was, is farther than the surface may be (3 cells and 3 make
+ * 4.2, not 6), and a trace that steps the sum goes through a sheet.
  */
 export function sampleMeshSdf(sdf: MeshSdf, point: readonly [number, number, number]): number {
     if (sdf.box) {
@@ -99,5 +122,8 @@ export function sampleMeshSdf(sdf: MeshSdf, point: readonly [number, number, num
         const w = (dx ? f[0]! : 1 - f[0]!) * (dy ? f[1]! : 1 - f[1]!) * (dz ? f[2]! : 1 - f[2]!);
         sum += w * at(i0[0]! + dx, i0[1]! + dy, i0[2]! + dz);
     }
-    return sum + beyond;
+    if (beyond <= 0) return sum;
+    const box = surfaceBox(sdf);
+    const outside = Math.hypot(...[0, 1, 2].map((k) => Math.max(box.min[k]! - point[k]!, point[k]! - box.max[k]!, 0)));
+    return Math.max(Math.hypot(beyond, Math.max(sum, 0)) + Math.min(sum, 0), outside - sdf.inflate);
 }

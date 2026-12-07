@@ -28,8 +28,11 @@ describe('the scene distance field', () => {
         g.update(instance(1, sphereSdf(1, 0.1), [5, 0, 0], 2));  // radius 2 in the world
         for (const p of [[5, 0, 0], [6, 0.5, 0], [7.4, 0, 0], [5, 3, 0.5]] as const) {
             const truth = Math.hypot(p[0] - 5, p[1], p[2]) - 2;
-            // A cell remembers a surface only to +-6 cells (1.5 here), the rest reads as that far.
-            expect(Math.abs(g.sample(p)! - Math.min(Math.max(truth, -1.5), 1.5))).toBeLessThan(0.15);
+            // A cell remembers a surface only to +-6 cells (1.5 here), the rest reads as that far. Past the sphere's own grid (0.4 off it) the
+            // field says the most that is sure, two cells of the sphere's (0.2 each here) short at worst and never over.
+            const clamped = Math.min(Math.max(truth, -1.5), 1.5);
+            expect(g.sample(p)!).toBeLessThan(clamped + 0.15);
+            expect(g.sample(p)!).toBeGreaterThan(clamped - (truth > 0.4 ? 0.4 : 0.15));
         }
     });
 
