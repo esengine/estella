@@ -10,8 +10,9 @@ project(estella_native_host C CXX)
 # The compiler cache the web build uses (cmake/CompilerCache.cmake), before any target is made: a target takes its
 # launcher when it is created. A host build compiles some thousand files, and more than half are Jolt, PhysX, Spine,
 # Yoga and Box2D, which a change to the engine does not touch. Xcode runs the compiler itself and takes no launcher.
-# Not under MSVC yet: its debug information goes to a file the objects share, which a cache has to be told about.
-if(NOT CMAKE_GENERATOR STREQUAL "Xcode" AND NOT MSVC)
+# MSVC is cached too: the host is built Release, with no debug information, so no object writes to a .pdb the others
+# share (the one thing a cache cannot keep under cl.exe).
+if(NOT CMAKE_GENERATOR STREQUAL "Xcode")
     include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/CompilerCache.cmake")
 endif()
 

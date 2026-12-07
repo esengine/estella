@@ -1100,8 +1100,18 @@ jobs:
       - name: Fetch Dawn + QuickJS + SDL at their pinned commits
         run: node build-tools/cli.js native --fetch-deps
 
+      # As the Linux host has (756 s to 53 s there on a push that changed no C++): the objects are kept between
+      # builds, under a key of their own. cl.exe is hashed by content, so a runner image with the same compiler hits.
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: native-windows
+          max-size: 2G
+
       - name: Build the Windows host and its runtime template
         run: node build-tools/cli.js native --target windows
+        env:
+          CCACHE_COMPILERCHECK: content
 
       - name: Run native renderer regressions
         shell: bash
