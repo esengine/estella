@@ -697,7 +697,7 @@ ${TERRAIN_AREA_MAP_GLSL}
 // Broad variation can lift a white layer as high as 1.3 before lighting.
 const float TN_BAKED_ALBEDO_RANGE = 1.5;
 struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
-TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye) {
+TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye) {
     // How much of each plane a slope is seen from: the top alone on gentle ground, the sides too from u_triplanarFrom.
     float side = smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
     vec3 planes = vec3(0.0, 1.0, 0.0);
@@ -710,7 +710,7 @@ TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 
     if (u_strataWarp > 0.0 && (planes.x > 0.0 || planes.z > 0.0)) {
         bedY += (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
     }
-    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye);
+    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye, toEye);
     TnGround g;
     g.colour = layers.albedo;
     // Broad variation follows the layers that made this surface, including
@@ -827,7 +827,8 @@ void main() {
             }
             paintA = textureLod(u_paintPages, paintUV, 0.0);
         }
-        g = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(P - u_camera.xyz) : 0.0);
+        g = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(P - u_camera.xyz) : 0.0,
+                     perspective ? normalize(u_camera.xyz - P) : vec3(0.0));
     }
     SurfaceExt ext = surfaceExtNone(g.N);
     ext.horizon = tnHorizon(localXZ, dpx, dpy);
@@ -891,7 +892,7 @@ void main() {
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
     float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
-    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye);
+    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0));
     // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
     if (u_bakeA.w < 0.5) {
         fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);

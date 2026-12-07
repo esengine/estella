@@ -130,6 +130,9 @@ export function layerParams(d: LayerParamDefaults): string {
 // whole, a hundred tiles of it at once, and its sides are read plain (no hex tiling, which would turn a rock's beds), so the same tile
 // stands in rows and columns up a face unless a second, wider reading breaks it. 0 leaves a wall one tile repeated.
 #pragma param u_wallBreak float default(0.4) range(0,1) ui(slider)
+// How deep the layers' relief stands near the eye, as a share of a layer's repeat: each layer is read where the eye's line meets its
+// height (its mask's blue), so stones stand out of the ground and hide what lies behind them. 0 reads the layers flat.
+#pragma param u_layerRelief float default(0) range(0,0.2) ui(slider)
 `;
 }
 
@@ -219,6 +222,29 @@ ${tnHexWeightsGLSL('h')}
     if (significant.z > 0.0) tnHexAccumulate(c3, layer, gx, gy, significant.z, t);
     return t;
 }
+// Where the eye's line meets a layer's relief: uv moved back along the line, five steps down from the layer's top, to where the
+// layer first stands as high as the line. lean: how far the line runs across the layer, in repeats, as it sinks the whole depth.
+// Under hex tiling the height is the nearest cell's, turned and shifted as that cell is: one read a step.
+vec2 tnRelief(vec2 uv, float layer, vec2 gx, vec2 gy, bool hex, vec2 lean) {
+    mat2 turn = mat2(1.0, 0.0, 0.0, 1.0);
+    vec2 shift = vec2(0.0);
+    if (hex) {
+${TN_HEX_CELLS_GLSL}
+        vec2 cell = base + (w.x >= w.y && w.x >= w.z ? vec2(s, s) : (w.y >= w.z ? vec2(s, 1.0 - s) : vec2(1.0 - s, s)));
+        shift = tnHash2(cell);
+        float a = shift.x * 6.2831853 * u_antiTileTurn;
+        turn = tnHexTurn(vec2(cos(a), sin(a)));
+    }
+    vec2 hx = turn * gx, hy = turn * gy;
+    float reached = 0.0, over = 1.0 - textureGrad(u_maskLayers, vec3(turn * uv + shift, layer), hx, hy).b;
+    for (int n = 1; n <= 5; n++) {
+        float next = float(n) * 0.2;
+        float gap = (1.0 - next) - textureGrad(u_maskLayers, vec3(turn * (uv - lean * next) + shift, layer), hx, hy).b;
+        if (gap <= 0.0) return uv - lean * mix(reached, next, over / max(over - gap, 1e-4));
+        reached = next; over = gap;
+    }
+    return uv - lean;
+}
 // Project the texture-plane slope onto the surface. An axis pointing out of
 // the surface contributes less as its projected length shrinks.
 vec3 tnBend(vec2 slope, vec3 T, vec3 B, vec3 N) {
@@ -234,8 +260,9 @@ vec2 tnNearFar(float eye, float scale) {
 struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
 // paintA / paintB: the weights of layers 1 to 4 and 5 to 8. at: where the ground is, as its layers are laid (the top plane reads at.xz,
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
-// plane is read (x, top, z), with the sampled planes' weights summing to one. eye: distance used to soften each layer's repeat.
-TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye) {
+// plane is read (x, top, z), their weights summing to one. eye: distance used to soften each layer's repeat. toEye: the unit way
+// from the ground to the eye, for the top plane's relief (zero where there is no eye to lean toward).
+TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye) {
     int count = int(u_layerCount + 0.5);
     // Each painted layer's say, broken up by noise of its own so where two meet the edge is ragged, not the paint's gradient. Three
     // octaves: the slow one moves where the edge runs, the two finer break it up at the size of a paint texel and below. The four with
@@ -295,6 +322,11 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         if (planes.y > 0.0) {
             vec2 uv = at.xz / tile, gx = dpx.xz / tile, gy = dpy.xz / tile;
             float hexBlend = tnHexBlend(nearFar.x);
+            // Relief is for the ground at your feet: past a dozen repeats it is under a pixel, and a line that only grazes the
+            // ground is held to three times its depth across, or it would smear. The line leans as the ground itself faces it, slope and all.
+            float relief = u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * 14.0, eye));
+            float facing = dot(N, toEye);
+            if (relief > 0.0 && facing > 0.0) uv = tnRelief(uv, layer, gx, gy, hexBlend > 0.5, (toEye - N * facing).xz / max(facing, 0.35) * relief);
             TnTap top;
             if (hexBlend > 0.0) {
                 top = tnHex(uv, layer, gx, gy, nearFar.x);
@@ -456,6 +488,30 @@ ${tnHexWeightsWGSL('h')}
     if (significant.z > 0.0) { tnHexAccumulate(c3, layer, gx, gy, significant.z, &t); }
     return t;
 }
+fn tnRelief(uv : vec2f, layer : i32, gx : vec2f, gy : vec2f, hex : bool, lean : vec2f) -> vec2f {
+    var turn = mat2x2f(1.0, 0.0, 0.0, 1.0);
+    var shift = vec2f(0.0);
+    if (hex) {
+${TN_HEX_CELLS_WGSL}
+        var cell = base + vec2f(1.0 - s, s);
+        if (w.x >= w.y && w.x >= w.z) { cell = base + vec2f(s, s); } else if (w.y >= w.z) { cell = base + vec2f(s, 1.0 - s); }
+        shift = tnHash2(cell);
+        let a = shift.x * 6.2831853 * mc.u_antiTileTurn;
+        turn = tnHexTurn(vec2f(cos(a), sin(a)));
+    }
+    let hx = turn * gx;
+    let hy = turn * gy;
+    var reached = 0.0;
+    var over = 1.0 - textureSampleGrad(u_maskLayers, u_maskLayers_s, turn * uv + shift, layer, hx, hy).b;
+    for (var n = 1; n <= 5; n = n + 1) {
+        let next = f32(n) * 0.2;
+        let gap = (1.0 - next) - textureSampleGrad(u_maskLayers, u_maskLayers_s, turn * (uv - lean * next) + shift, layer, hx, hy).b;
+        if (gap <= 0.0) { return uv - lean * mix(reached, next, over / max(over - gap, 1e-4)); }
+        reached = next;
+        over = gap;
+    }
+    return uv - lean;
+}
 fn tnBend(slope : vec2f, T : vec3f, B : vec3f, N : vec3f) -> vec3f {
     let detail = slope.x * T + slope.y * B;
     return detail - N * dot(N, detail);
@@ -464,7 +520,7 @@ fn tnNearFar(eye : f32, scale : f32) -> vec2f {
     return vec2f((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * mc.u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
 }
 struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f, tileScale : f32 };
-fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32) -> TnSurface {
+fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32, toEye : vec3f) -> TnSurface {
     let count = i32(mc.u_layerCount + 0.5);
     var wt = vec4f(0.0);
     var id = vec4i(0);
@@ -519,10 +575,13 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         tileSizes[k] = tile;
         let nearFar = tnNearFar(eye, tile);
         if (planes.y > 0.0) {
-            let uv = at.xz / tile;
+            var uv = at.xz / tile;
             let gx = dpx.xz / tile;
             let gy = dpy.xz / tile;
             let hexBlend = tnHexBlend(nearFar.x);
+            let relief = mc.u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * 14.0, eye));
+            let facing = dot(N, toEye);
+            if (relief > 0.0 && facing > 0.0) { uv = tnRelief(uv, i, gx, gy, hexBlend > 0.5, (toEye - N * facing).xz / max(facing, 0.35) * relief); }
             var top : TnTap;
             if (hexBlend > 0.0) {
                 top = tnHex(uv, i, gx, gy, nearFar.x);

@@ -19,6 +19,24 @@ function dynamicVectorIndexes(glsl: string): string[] {
 }
 
 describe('the ground\'s layers are one piece of shader code', () => {
+    it('reads a layer where the eye\'s line meets its relief, in both languages, and flat by default', () => {
+        expect(TERRAIN_LAYERS_SHADER_TEMPLATE.source).toContain('#pragma param u_layerRelief float default(0)');
+        for (const code of [LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL]) {
+            // The line leans as the ground faces it, not as the world's up does: a slope has its relief too.
+            expect(code).toMatch(/\(toEye - N \* facing\)\.xz \/ max\(facing, 0\.35\) \* relief/);
+            // Under hex tiling a step reads the one cell it stands in, turned and shifted as that cell is.
+            expect(code.split('tnRelief(')[1]!.split('tnBend(')[0]).toMatch(/turn \* \(uv - lean \* next\) \+ shift/);
+            expect(code.match(/u_maskLayers[^;]*turn \* \(uv - lean \* next\)/g)).toHaveLength(1);
+        }
+        // A page is baked for every eye, and a planet's ground is not read this way: neither leans.
+        const bake = TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source;
+        expect(bake).toMatch(/tnGround\([^;]*, vec3\(0\.0\)\);/);
+        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\)\);/);
+        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\)\);/);
+        const twin = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1]!;
+        expect(twin).toContain('fn tnRelief(');
+    });
+
     it('draws a page only where a pixel is given enough of its texels, in both languages, and every page by default', () => {
         const code = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source);
         expect(code).toContain('#pragma param u_surfaceSharp float default(0)');

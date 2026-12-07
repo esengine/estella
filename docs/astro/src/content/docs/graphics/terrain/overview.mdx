@@ -153,6 +153,7 @@ The **Terrain Layers** shader (`builtin:terrain-layers`) draws layered ground:
 | `u_strataWarp`, `u_strataSpan` | Side-projected layers are read by height, so a cliff texture's beds lie level. `u_strataWarp` is how far the beds wander up and down, by slow noise `u_strataSpan` wide (0, the default, keeps them straight). |
 | `u_antiTileTurn` | How far a cell of the no-repeat sampling may be rotated. A layer with directional grain (rippled sand) shows the hexagonal cells when rotated; 0 offsets cells without rotating them. |
 | `u_surfaceUp` | Steepest ground (as the up component of the normal, default 0.65, about 50°) drawn from the virtual texture; steeper ground is shaded live. |
+| `u_layerRelief` | How deep the layers' relief stands near the eye, as a share of a layer's repeat (default 0, flat; 0.02 to 0.05 is stones and ruts). Each layer is read where the eye's line meets its height (the blue of its mask), so what stands up hides what lies behind it. Terrain Layers only, on ground that faces up, within a dozen repeats of the eye; it costs a read of the mask for each of six steps there. |
 | `u_surfaceSharp` | Fewest texels of its page a pixel may be given and still be drawn from the virtual texture (default 0, every page). At 0.7, ground seen so close that a page would be spread over more pixels than it has texels is shaded live, so the middle distance keeps its detail and less of the ground is drawn from pages. |
 
 **Texture requirements.** Per layer: three square, power-of-two, seamlessly tiling textures. Layers are packed into
