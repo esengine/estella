@@ -116,6 +116,12 @@ function sendScene(m: NonNullable<ReturnType<typeof marshallingCore>>, field: { 
 
 const HIGHEST_LEVEL = qualitySettingDefaults('high');
 const AUTHORED_FIELD_SIZE = 128;
+/** The finest cell of the field that follows the camera where the effect names no size (see `oneFieldCell`). */
+const AUTO_CELL_METRES = 0.1;
+/** The cell of one field of `dim` cells a side over a scene `extent` across, with the border a trace needs. */
+export function oneFieldCell(extent: number, dim: number): number {
+    return (extent * 1.15) / (dim - 4);
+}
 
 export function dynamicGISystem(app: App) {
     let cube = 0, loading = false, lastKey = '', submitted = false;
@@ -124,7 +130,7 @@ export function dynamicGISystem(app: App) {
     const bakes = new MeshGIBakes();
     // The field that follows the camera, kept between frames so that a camera that moves rebuilds only the slabs that came into view.
     let field: { sdf: GlobalSdf; sceneKey: string; cell: number; dim: number; sent: number[] | null } | null = null;
-    let built: { sceneKey: string; instances: GIInstance[] } | null = null;
+    let built: { sceneKey: string; instances: GIInstance[]; extent: number } | null = null;
     // A camera that moved while the field is still being rebuilt for the last move: what is waiting to be packed and sent when it is done.
     let waiting: { instances: GIInstance[]; light: GILight | null; lights: PointLight[]; work: number; full: boolean; build: number } | null = null;
     const core = () => marshallingCore(app.wasmModule ?? nativeEngineApi());
@@ -211,13 +217,22 @@ export function dynamicGISystem(app: App) {
             const instancesKey = instanceKey(entries, cube, p => bakes.get(p));
             if (!instancesKey) { withdraw(); return; }
             const sceneKey = instancesKey + '#' + bakes.revision;
+            // The boxes are built when the scene changes, not when only the eye did: a camera that walks changes the key every few steps.
+            if (!built || built.sceneKey !== sceneKey) {
+                const made = buildInstances(entries, cube, p => bakes.get(p)).instances;
+                const { min, max } = made.length > 0 ? instanceBounds(made) : { min: [0, 0, 0], max: [0, 0, 0] };
+                built = { sceneKey, instances: made, extent: Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) };
+            }
             // A cell size asks for the field that follows the eye: three levels, each four times the last, around the camera. Without one the
-            // field is a single window that holds the whole scene.
-            const following = effect.cellSize > 0 && eye !== null;
+            // field is a single window that holds the whole scene, where that is no coarser than the following field would be at AUTO_CELL_METRES;
+            // a scene larger than that (some 12 m at 128 cells) is followed at that size, or a room in it is traced through cells wider than its walls.
             const coarser = AUTHORED_FIELD_SIZE / dim;
-            const snap = following ? effect.cellSize * coarser * 8 : 1;
+            const autoCell = AUTO_CELL_METRES * worldUnitsPerMeter();
+            const cellSize = effect.cellSize > 0 ? effect.cellSize : oneFieldCell(built.extent, dim) > autoCell * coarser ? autoCell : 0;
+            const following = cellSize > 0 && eye !== null;
+            const snap = following ? cellSize * coarser * 8 : 1;
             const eyeKey = following ? eye!.map((v) => Math.floor(v / snap)).join(',') : '';
-            const key = (light ? `${light.toLight.join(',')}|${light.radiance.join(',')}` : 'dark') + sceneKey + '#' + lightKey + '#' + effect.cellSize + '#' + dim + eyeKey;
+            const key = (light ? `${light.toLight.join(',')}|${light.radiance.join(',')}` : 'dark') + sceneKey + '#' + lightKey + '#' + cellSize + '#' + dim + eyeKey;
             // The rebuild a camera move asked for goes on a few milliseconds a frame, and is handed to the engine when it is whole: until then
             // the engine traces the field as it was, which is a window a little behind the eye and nothing worse.
             if (field?.sceneKey === sceneKey && waiting) {
@@ -238,11 +253,9 @@ export function dynamicGISystem(app: App) {
             if (key === lastKey) return;
             lastKey = key;
             const t0 = performance.now();
-            // The boxes are built when the scene changes, not when only the eye did: a camera that walks changes the key every few steps.
-            if (!built || built.sceneKey !== sceneKey) built = { sceneKey, instances: buildInstances(entries, cube, p => bakes.get(p)).instances };
             const instances = built.instances;
             if (instances.length === 0) return;
-            const cell = following ? effect.cellSize * coarser : 0;
+            const cell = following ? cellSize * coarser : 0;
             if (!field || field.sceneKey !== sceneKey || field.cell !== cell || field.dim !== dim) {
                 // A scene the field has not seen: a new field, over the frames that follow, and the whole of it sent when it is done.
                 let sdf: GlobalSdf;
@@ -251,8 +264,7 @@ export function dynamicGISystem(app: App) {
                     sdf.setCenter(eye!);
                 } else {
                     const { min, max } = instanceBounds(instances);
-                    const extent = Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!);
-                    sdf = new GlobalSdf([{ dim, cell: (extent * 1.15) / (dim - 4) }]);
+                    sdf = new GlobalSdf([{ dim, cell: oneFieldCell(built.extent, dim) }]);
                     sdf.setCenter([(min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2]);
                 }
                 instances.forEach((inst, id) => sdf.update({ id, sdf: inst.sdf, worldFromLocal: inst.worldFromLocal }, true));

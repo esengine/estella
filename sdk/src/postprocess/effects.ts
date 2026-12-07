@@ -728,8 +728,6 @@ registerEffect({
         { name: 'u_cardSlices', label: 'Card Update Frames', min: 1, max: 16, step: 1, defaultValue: 4 },
         // One in this many of a probe's 64 rays is traced each frame, alternating; the history fills the rest in.
         { name: 'u_probeStride', label: 'Probe Ray Stride', min: 1, max: 8, step: 1, defaultValue: 2 },
-        // 0 fits one field to the whole scene. A size (world units) makes three levels, each four times the last, that follow the camera: the
-        // finest holds what is near the eye at this resolution and the others carry the far scene, so a world larger than one window works.
         // Measuring: skip the cards (1), the probes (2), the apply (4), declare nothing (8), or stop before the apply (16), to read what the rest costs.
         // Pixels between probes; 0 keeps about 160 x 90 of them whatever the size of the picture.
         { name: 'u_probeSpacing', label: 'Probe Spacing', min: 0, max: 64, step: 1, defaultValue: 0 },
@@ -738,6 +736,8 @@ registerEffect({
         { name: 'u_halfRes', label: 'Half Resolution', min: 0, max: 1, step: 1, defaultValue: 0 },
         // How many of the rows of probes are kept where Probe Spacing is 0: fewer cost less and blur the light more.
         { name: 'u_probeDensity', label: 'Probe Density', min: 0.25, max: 1, step: 0.01, defaultValue: 1 },
+        // Field Cell Size makes three levels, each four times the last, that follow the camera. 0 is one field over the whole scene where
+        // that comes out no coarser than 10 cm cells, and 10 cm following the camera where it would (a scene over some 12 m across).
         { name: 'u_cellSize', label: 'Field Cell Size', min: 0, max: 1000, step: 0.1, defaultValue: 0, worldUnits: 1 },
     ],
 });
