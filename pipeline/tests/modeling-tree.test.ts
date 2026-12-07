@@ -217,7 +217,8 @@ describe('a tree grown by how it branches', () => {
 
     it('follows its levels: counts, a cone by lengths, droop that hangs and lifts, rings, and leaves where a level says', () => {
         const said = (m: ReturnType<typeof grow>) => m.report.warnings.find((w) => w.includes('branches by level'))!;
-        expect(said(grow({ levels: [{ count: 5, length: 0.3 }, { count: 2 }] }))).toContain('a trunk and 5 + 10 branches');
+        // Two on each of the five, and one on the leader the trunk goes on as: it bears as a limb does, a little less.
+        expect(said(grow({ levels: [{ count: 5, length: 0.3 }, { count: 2 }] }))).toContain('a trunk and 5 + 11 branches');
         expect(said(grow({ levels: [{ count: 5 }], limbs: 9 }))).toContain('a trunk and 9 branches');
         // A short parent carries fewer: a cone's upper limbs have less on them than its lower.
         expect(said(grow({ fork: 1, levels: [{ count: 10, length: [0.3, 0.03] }, { count: 8 }] }))).toMatch(/10 \+ (3\d|4\d|5\d) branches/);
@@ -287,9 +288,10 @@ describe('what a tree tells the wind', () => {
         expect(leaf.every(([up]) => up >= 2 && up <= 3)).toBe(true);
         expect(Math.min(...bark.map(([up]) => up))).toBe(0);
         expect(Math.max(...leaf.map(([up]) => up))).toBeGreaterThan(2.95);
-        // The trunk is limb 0 and swings with none; every other stem is on one of the six limbs, further along the further out it is.
+        // The trunk is limb 0 and swings with none; every other stem is on one of the six limbs or on the leader the trunk goes on
+        // as, which is a seventh, further along the further out it is.
         const limbs = new Set([...bark, ...leaf].map(([, code]) => Math.floor(code)));
-        expect([...limbs].sort((x, y) => x - y)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+        expect([...limbs].sort((x, y) => x - y)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
         expect(bark.filter(([, code]) => code < 1).every(([, code]) => code === 0)).toBe(true);
         const swing = (list: (readonly [number, number])[]) => list.map(([, code]) => code - Math.floor(code));
         expect(Math.max(...swing(bark))).toBeLessThan(1);

@@ -53,7 +53,7 @@ export interface BranchingParams {
     height: number;
     species?: TreeSpecies;
     levels?: readonly TreeLevel[];
-    /** The share of the height where the trunk ends and its limbs take over: 1 is a leader to the top. */
+    /** The share of the height where the trunk gives way to its limbs: 1 is a leader to the top. Between 0.2 and 0.8 the trunk goes on above it as a thinner leader, which bears branches as a limb does. */
     fork?: number;
     /** The share of its girth a trunk has lost by its top. */
     taper?: number;
@@ -253,6 +253,24 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         }
     };
     sprout(trunk, 0);
+    // A trunk that forks below the crown's top does not stop there: it goes on as the leader, which carries the middle of the
+    // crown, thinning to a point as any limb does and bearing what a limb bears. Without it the trunk ended in a stump among its
+    // limbs, closed by a point. It is drawn as the same stem as the trunk, one skin and one run of bark, so there is no place
+    // where one ends and the other starts. A trunk that reaches the top has thinned to a twig by then, and one that forks at the
+    // ground (a bush, a fern) or carries its crown as one head (a palm) has no leader.
+    if (levels.length > 0 && fork > 0.2 && fork < 0.8) {
+        const end = trunk.pts.length - 1, long = pair(levels[0]!.length, 0.5), wander = (levels[0]!.wander ?? 8) * Math.PI / 180;
+        const len = Math.min(h * (p.spread ?? 1) * Math.max(long[0], long[1]), (h - top) * 0.8), thick = trunk.rad[end]!, segments = 6;
+        let way = normalize(sub(trunk.pts[end]!, trunk.pts[end - 1]!));
+        const leader: Stem = { pts: [trunk.pts[end]!], rad: [thick], len, level: 0, share: 0.6, limb: 1 + (stems.filter((stem) => stem.level === 0).length % 30), rides: 0 };
+        for (let s = 1; s <= segments; s++) {
+            way = normalize([way[0] + (r() - 0.5) * wander, way[1] + (r() - 0.5) * wander * 0.3, way[2] + (r() - 0.5) * wander]);
+            leader.pts.push(add(leader.pts[s - 1]!, scale(way, len / segments)));
+            leader.rad.push(thick * (1 - 0.85 * s / segments));
+        }
+        sprout(leader, 1);
+        stems[0] = { ...trunk, pts: [...trunk.pts, ...leader.pts.slice(1)], rad: [...trunk.rad, ...leader.rad.slice(1)], len: trunk.len + len };
+    }
 
     // Wood. A far tree is its trunk; a tree at the middle distance has lost its last level, which was a few pixels of twig.
     const bare = p.leaves === 'none';
@@ -308,11 +326,12 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         }
         // A stem ends in a point, not in a hole: the way it was going, as far again as it is thick.
         const tipRing = base + (keep.length - 1) * n, wayOut = normalize(sub(stem.pts[last]!, stem.pts[last - 1]!));
-        positions.push(add(stem.pts[last]!, scale(wayOut, stem.rad[last]! * 1.5)));
+        // A trunk still thick where it ends (a palm's, under its head) is closed nearly flat: a point there is a spike.
+        positions.push(add(stem.pts[last]!, scale(wayOut, stem.rad[last]! * (stem.level < 0 ? 0.4 : 1.5))));
         held.push([stem.limb + swings(stem, 1), 0]);
         for (let k = 0; k < n; k++) {
             const { time, step, of } = across(n, stem.level, k);
-            faces.push({ v: [tipRing + k, tipRing + (k + 1) % n, positions.length - 1], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(run, step, of, time), barkAt(run, step + 1, of, time), barkAt(run + stem.rad[last]!, step + 0.5, of, time)] });
+            faces.push({ v: [tipRing + k, tipRing + (k + 1) % n, positions.length - 1], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(run, step, of, time), barkAt(run, step + 1, of, time), barkAt(run + stem.rad[last]! * (stem.level < 0 ? 0.4 : 1), step + 0.5, of, time)] });
         }
     }
     const woodFaces = faces.length;
