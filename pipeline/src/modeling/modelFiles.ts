@@ -4,7 +4,6 @@ import { createRequire } from 'node:module';
 import { encodeMesh } from 'esengine';
 import { encodeRgbaPng } from '../assets/png';
 import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_IMPORT, ROCK_GRAIN_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
-import { piecesPrefabOf } from './fracture';
 import { startNormalBake, type NormalMap } from './normalBake';
 import { openProbeCache } from './probeCache';
 import { probeCount, runBakeAcross, shadeAcross } from './probeWorkers';
@@ -29,8 +28,6 @@ export interface ModelFileOptions {
     sheet?: boolean;
     jobs?: number;
     cacheDir?: string;
-    /** Where in the project the files will lie (`assets/models`): a fractured model's prefab names its pieces' meshes from there. */
-    assetDir?: string;
 }
 
 const dataMap = (size: number): Record<string, unknown> => ({ sRGB: false, maxSize: size });
@@ -39,7 +36,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     const source = validateModelSource(raw);
     if (needsPreparing(source.steps)) await prepareModeling(createRequire(import.meta.url).resolve('manifold-3d/manifold.wasm'));
     const baked = bakeModel(source);
-    for (const [what, has] of [['a rig', baked.rig], ['shapes', baked.shapes], ['hair cards', baked.hair]] as const) {
+    for (const [what, has] of [['a rig', baked.rig], ['shapes', baked.shapes], ['hair cards', baked.hair], ['fractured pieces', baked.shards]] as const) {
         if (has) throw new Error(`bake-model writes a still model's mesh, maps and material; this one has ${what}, which the editor writes`);
     }
     let normal: NormalMap | null = null;
@@ -103,18 +100,6 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
         opaque: !blended,
         cullBackfaces: closed && !dressed.material?.alpha,
     };
-    // A fractured model's pieces, as the editor writes them: a mesh each and the prefab a `Breakable` lets go, which
-    // names its files as it is told they will lie (`assetDir`), since a prefab finds a mesh by its place in the project.
-    const shards = baked.shards ?? [];
-    const placed = (name: string): string => `${options.assetDir ? `${options.assetDir.replace(/\/+$/, '')}/` : ''}${name}`;
-    shards.forEach((shard, k) => files.push({ name: `${stem}_piece_${k + 1}.esmesh`, bytes: encodeMesh(shard.data) }));
-    if (shards.length) {
-        const prefab = piecesPrefabOf(stem, shards.map((shard, k) => ({ mesh: placed(`${stem}_piece_${k + 1}.esmesh`), center: shard.center })), {
-            material: material ? placed(names.material) : null, texture: source.material?.texture ?? null,
-        });
-        files.push({ name: `${stem}_pieces.esprefab`, bytes: new TextEncoder().encode(`${JSON.stringify(prefab, null, 2)}
-`) });
-    }
     if (!options.sheet) return { report: baked.report, files, renderer, ...(far ? { far } : {}), ...(probes ? { probes } : {}) };
     const sheet = renderModelSheet(baked, ['front', 'right', 'top', 'iso'], 512);
     return { report: baked.report, files, renderer, ...(far ? { far } : {}), sheet: encodeRgbaPng(sheet.width, sheet.height, sheet.rgba), ...(probes ? { probes } : {}) };
