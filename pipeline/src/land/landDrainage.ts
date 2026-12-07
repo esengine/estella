@@ -445,23 +445,26 @@ export function landRivers(h: Float32Array, n: number, cellX: number, cellZ: num
 
 /** How far the horizon is looked for, in samples of the grid it is worked on, along each ray: out to two fifths of the land. */
 const SKY_STEPS = [1, 2, 3, 5, 8, 12, 18, 27, 40, 60, 90, 135, 200];
-/** The rays the horizon is looked along: sixteen round the compass, four to each quarter (east +x, south +z, west -x, north -z). */
+/** The rays the horizon is looked along: sixteen round the compass, two to each of eight ways (east +x, south +z, west -x, north -z, and between). */
 const SKY_RAYS = 16;
+/** The ways a horizon is kept for, in the order its numbers are held: east, south-east, south, south-west, west, north-west, north, north-east. */
+export const HORIZON_WAYS = 8;
 
-/** A land's horizon: how high the ground about each sample stands into the sky, as the sine of its angle, toward each quarter. */
-export interface LandHorizon { east: Float32Array; south: Float32Array; west: Float32Array; north: Float32Array }
+/** A land's horizon: how high the ground about each sample stands into the sky, as the sine of its angle, toward each of {@link HORIZON_WAYS} ways. */
+export type LandHorizon = Float32Array[];
 
 /**
- * How high the horizon stands at each sample toward east, south, west and north: the sine of the angle the ground that way rises to
- * (0 on open ground, 0.5 under a ridge that stands 30 degrees up), the mean of four rays across each quarter. A sun lower than the
- * horizon toward it is hidden: the shadow a range throws across a valley, further than any shadow map reaches.
+ * How high the horizon stands at each sample toward eight ways round the compass: the sine of the angle the ground that way rises
+ * to (0 on open ground, 0.5 under a ridge that stands 30 degrees up), the mean of two rays a way. A sun lower than the horizon
+ * toward it is hidden: the shadow a range throws across a valley, further than any shadow map reaches.
  */
 export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: number): LandHorizon {
     const side = workSide(n, 513), f = (n - 1) / (side - 1), H = shrinkGrid(h, n, side), cx = cellX * f, cz = cellZ * f;
-    const quarters = [0, 1, 2, 3].map(() => new Float32Array(side * side));
+    const ways = Array.from({ length: HORIZON_WAYS }, () => new Float32Array(side * side)), each = SKY_RAYS / HORIZON_WAYS;
     for (let r = 0; r < SKY_RAYS; r++) {
-        const turn = ((r + 0.5) / SKY_RAYS) * Math.PI * 2 - Math.PI / 4, dx = Math.cos(turn), dz = Math.sin(turn), run = Math.hypot(dx * cx, dz * cz);
-        const into = quarters[Math.floor(r / (SKY_RAYS / 4))]!;
+        // The two rays of a way stand a sixteenth of a turn either side of it.
+        const turn = ((r + 0.5) / SKY_RAYS) * Math.PI * 2 - Math.PI / HORIZON_WAYS, dx = Math.cos(turn), dz = Math.sin(turn), run = Math.hypot(dx * cx, dz * cz);
+        const into = ways[Math.floor(r / each)]!;
         for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
             const here = H[j * side + i]!;
             let rise = 0;
@@ -471,11 +474,10 @@ export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: nu
                 const t = (H[b * side + a]! - here) / (run * s);
                 if (t > rise) rise = t;
             }
-            into[j * side + i] = into[j * side + i]! + rise / Math.sqrt(1 + rise * rise) / (SKY_RAYS / 4);
+            into[j * side + i] = into[j * side + i]! + rise / Math.sqrt(1 + rise * rise) / each;
         }
     }
-    const [east, south, west, north] = quarters.map((q) => growGrid(q, side, n)) as [Float32Array, Float32Array, Float32Array, Float32Array];
-    return { east, south, west, north };
+    return ways.map((way) => growGrid(way, side, n));
 }
 
 /**
@@ -484,7 +486,7 @@ export function landHorizon(h: Float32Array, n: number, cellX: number, cellZ: nu
  * red of a Terrain's occlusion map holds.
  */
 export function landSky(horizon: LandHorizon): Float32Array {
-    const sky = new Float32Array(horizon.east.length);
-    for (let k = 0; k < sky.length; k++) sky[k] = 1 - (horizon.east[k]! + horizon.south[k]! + horizon.west[k]! + horizon.north[k]!) / 4;
+    const sky = new Float32Array(horizon[0]!.length);
+    for (let k = 0; k < sky.length; k++) { let sum = 0; for (const way of horizon) sum += way[k]!; sky[k] = 1 - sum / horizon.length; }
     return sky;
 }

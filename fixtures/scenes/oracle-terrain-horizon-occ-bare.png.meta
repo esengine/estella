@@ -1,0 +1,19 @@
+{
+  "uuid": "adfb4b1e-23f1-4f04-af73-6ec462a6b781",
+  "version": "2.0",
+  "type": "texture",
+  "importer": {
+    "maxSize": 2048,
+    "compress": false,
+    "compressFormat": "uastc",
+    "filterMode": "linear",
+    "wrapMode": "clamp",
+    "sRGB": false,
+    "sliceBorder": {
+      "left": 0,
+      "right": 0,
+      "top": 0,
+      "bottom": 0
+    }
+  }
+}

@@ -21,9 +21,11 @@ import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
 // Component maps cover the terrain's bounds, while material maps keep their authored rectangle.
 const TERRAIN_COMPONENT_MAP_PARAMS = `// Which maps the component lays over the terrain bounds (x colour, y occlusion).
 #pragma param u_componentAreaMaps vec2 default(0,0)
-// How much the occlusion map's horizon hides the sun (the Terrain's horizonShadow): its green, blue and alpha are how high the ground
-// stands toward east, south and west, as the sine of the angle, and north is what its red leaves over.
+// How much the ground's horizon hides the sun (the Terrain's horizonShadow). The occlusion map's green, blue and alpha are how high
+// the ground stands toward east, south-east and south, as the sine of the angle; the horizon map holds south-west, west, north-west
+// and north, and north-east is what the occlusion's red leaves over.
 #pragma param u_horizonShadow float default(0) range(0,1)
+#pragma param u_horizonMap texture default(black) texel(data)
 `;
 const TERRAIN_AREA_MAP_GLSL = `${AREA_MAP_GLSL}
 AreaMapProjection tnAreaMap(vec2 localXZ, vec3 dpx, vec3 dpy, float componentMap) {
@@ -46,13 +48,16 @@ vec4 tnApplyAreaMaps(vec3 colour, vec2 localXZ, vec3 dpx, vec3 dpy) {
     }
     return vec4(colour, open);
 }
-// The horizon at a place (east, south, west, north), for the light to hide a sun lower than it; none where the map says none.
-vec4 tnHorizon(vec2 localXZ, vec3 dpx, vec3 dpy) {
-    if (u_horizonShadow <= 0.0 || u_occlusionStrength <= 0.0) return vec4(0.0);
+// The horizon at a place, for the light to hide a sun lower than it: east, south-east, south, south-west, then (rest) west,
+// north-west, north, north-east. None where the map says none.
+struct TnHorizon { vec4 first; vec4 rest; };
+TnHorizon tnHorizon(vec2 localXZ, vec3 dpx, vec3 dpy) {
+    if (u_horizonShadow <= 0.0 || u_occlusionStrength <= 0.0) return TnHorizon(vec4(0.0), vec4(0.0));
     AreaMapProjection area = tnAreaMap(localXZ, dpx, dpy, u_componentAreaMaps.y);
-    if (!area.inside) return vec4(0.0);
-    vec4 t = textureGrad(u_occlusionMap, area.uv, area.dx, area.dy);
-    return vec4(t.g, t.b, t.a, clamp(4.0 * (1.0 - t.r) - t.g - t.b - t.a, 0.0, 1.0)) * u_horizonShadow;
+    if (!area.inside) return TnHorizon(vec4(0.0), vec4(0.0));
+    vec4 a = textureGrad(u_occlusionMap, area.uv, area.dx, area.dy), b = textureGrad(u_horizonMap, area.uv, area.dx, area.dy);
+    float last = clamp(8.0 * (1.0 - a.r) - a.g - a.b - a.a - b.r - b.g - b.b - b.a, 0.0, 1.0);
+    return TnHorizon(vec4(a.g, a.b, a.a, b.r) * u_horizonShadow, vec4(b.g, b.b, b.a, last) * u_horizonShadow);
 }
 `;
 const TERRAIN_AREA_MAP_WGSL = `${AREA_MAP_WGSL}
@@ -79,11 +84,14 @@ fn tnApplyAreaMaps(colour : vec3f, localXZ : vec2f, dpx : vec3f, dpy : vec3f) ->
     }
     return vec4f(result, open);
 }
-fn tnHorizon(localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> vec4f {
+struct TnHorizon { first : vec4f, rest : vec4f };
+fn tnHorizon(localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> TnHorizon {
     let area = tnAreaMap(localXZ, dpx, dpy, mc.u_componentAreaMaps.y);
-    let t = textureSampleGrad(u_occlusionMap, u_occlusionMap_s, area.uv, area.dx, area.dy);
-    if (mc.u_horizonShadow <= 0.0 || mc.u_occlusionStrength <= 0.0 || !area.inside) { return vec4f(0.0); }
-    return vec4f(t.g, t.b, t.a, clamp(4.0 * (1.0 - t.r) - t.g - t.b - t.a, 0.0, 1.0)) * mc.u_horizonShadow;
+    let a = textureSampleGrad(u_occlusionMap, u_occlusionMap_s, area.uv, area.dx, area.dy);
+    let b = textureSampleGrad(u_horizonMap, u_horizonMap_s, area.uv, area.dx, area.dy);
+    if (mc.u_horizonShadow <= 0.0 || mc.u_occlusionStrength <= 0.0 || !area.inside) { return TnHorizon(vec4f(0.0), vec4f(0.0)); }
+    let last = clamp(8.0 * (1.0 - a.r) - a.g - a.b - a.a - b.r - b.g - b.b - b.a, 0.0, 1.0);
+    return TnHorizon(vec4f(a.g, a.b, a.a, b.r) * mc.u_horizonShadow, vec4f(b.g, b.b, b.a, last) * mc.u_horizonShadow);
 }
 `;
 
@@ -454,7 +462,8 @@ void main() {
     float roughness = mix(u_roughness, 0.3, wet);
 
     SurfaceExt ext = surfaceExtNone(N);
-    ext.horizon = tnHorizon(localXZ, dpx, dpy);
+    TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
+    ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
     vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext);
     fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);
@@ -607,7 +616,9 @@ ${PACK_NORMAL_WGSL}
     let roughness = mix(mc.u_roughness, 0.3, wet);
 
     var ext = surfaceExtNone(Ns);
-    ext.horizon = tnHorizon(localXZ, dpx, dpy);
+    let horizon = tnHorizon(localXZ, dpx, dpy);
+    ext.horizon = horizon.first;
+    ext.horizonRest = horizon.rest;
     let viewDir = viewDirection(P);
     let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext), Pw.xz);
 #ifdef ES_GBUFFER
@@ -831,7 +842,8 @@ void main() {
                      perspective ? normalize(u_camera.xyz - P) : vec3(0.0));
     }
     SurfaceExt ext = surfaceExtNone(g.N);
-    ext.horizon = tnHorizon(localXZ, dpx, dpy);
+    TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
+    ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
     vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(g.colour, g.N, P, viewDir, 0.0, g.roughness, 0.5, g.ao, ext);
     fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);

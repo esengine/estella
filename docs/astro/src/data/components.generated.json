@@ -9729,8 +9729,14 @@
           "key": "horizonShadow",
           "type": "number",
           "default": "0",
-          "doc": "How much the occlusion map's horizon hides the sun: the shadow a range throws across a valley, further than a shadow map reaches. For a map a land baked (its green, blue and alpha hold the horizon); leave 0 for a grey one.",
+          "doc": "How much the ground's horizon hides the sun: the shadow a range throws across a valley, further than a shadow map reaches. Wants the occlusion map and the horizon map a land baked together; leave 0 for a grey occlusion map.",
           "range": "0–1, step 0.01"
+        },
+        {
+          "key": "horizonMap",
+          "type": "Asset<texture>",
+          "default": "none",
+          "doc": "The rest of the horizon a land bakes beside its occlusion map: how high the ground stands toward south-west, west, north-west and north. Its Use is Data."
         },
         {
           "key": "colorMap",
@@ -9967,6 +9973,7 @@
         "generatorVersion",
         "heightmapFormat",
         "horizonShadow",
+        "horizonMap",
         "colorMap",
         "colorMapStrength",
         "occlusionMap",

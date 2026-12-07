@@ -55,10 +55,10 @@
        "z": 0
       },
       "rotation": {
-       "w": -0.6921889954894721,
-       "x": 0.14447973741419762,
-       "y": 0.6921889954894722,
-       "z": 0.14447973741419765
+       "w": -0.6989146318699075,
+       "x": 0.10732351726509717,
+       "y": 0.6989146318699077,
+       "z": 0.1073235172650972
       }
      }
     },
@@ -79,7 +79,7 @@
   },
   {
    "id": 2,
-   "name": "Horizon east",
+   "name": "Horizon occ-east rest-none",
    "parent": null,
    "children": [],
    "visible": true,
@@ -88,7 +88,7 @@
      "type": "Transform",
      "data": {
       "position": {
-       "x": -80,
+       "x": -85,
        "y": 0,
        "z": 0
       }
@@ -97,7 +97,7 @@
     {
      "type": "Terrain",
      "data": {
-      "sizeX": 30,
+      "sizeX": 26,
       "sizeZ": 52,
       "height": 0,
       "cellSize": 3,
@@ -107,8 +107,9 @@
       "layers": [
        "/scenes/terrain-layer-occlusion/open.esterrainlayer"
       ],
-      "occlusionMap": "/scenes/oracle-terrain-horizon-east.png",
+      "occlusionMap": "/scenes/oracle-terrain-horizon-occ-east.png",
       "occlusionStrength": 1,
+      "horizonMap": "/scenes/oracle-terrain-horizon-rest-none.png",
       "horizonShadow": 1
      }
     }
@@ -116,7 +117,7 @@
   },
   {
    "id": 3,
-   "name": "Horizon west",
+   "name": "Horizon occ-bare rest-west",
    "parent": null,
    "children": [],
    "visible": true,
@@ -125,7 +126,7 @@
      "type": "Transform",
      "data": {
       "position": {
-       "x": -40,
+       "x": -51,
        "y": 0,
        "z": 0
       }
@@ -134,7 +135,7 @@
     {
      "type": "Terrain",
      "data": {
-      "sizeX": 30,
+      "sizeX": 26,
       "sizeZ": 52,
       "height": 0,
       "cellSize": 3,
@@ -144,8 +145,9 @@
       "layers": [
        "/scenes/terrain-layer-occlusion/open.esterrainlayer"
       ],
-      "occlusionMap": "/scenes/oracle-terrain-horizon-west.png",
+      "occlusionMap": "/scenes/oracle-terrain-horizon-occ-bare.png",
       "occlusionStrength": 1,
+      "horizonMap": "/scenes/oracle-terrain-horizon-rest-west.png",
       "horizonShadow": 1
      }
     }
@@ -153,7 +155,7 @@
   },
   {
    "id": 4,
-   "name": "Horizon north",
+   "name": "Horizon occ-bare rest-north",
    "parent": null,
    "children": [],
    "visible": true,
@@ -162,7 +164,7 @@
      "type": "Transform",
      "data": {
       "position": {
-       "x": 0,
+       "x": -17,
        "y": 0,
        "z": 0
       }
@@ -171,7 +173,7 @@
     {
      "type": "Terrain",
      "data": {
-      "sizeX": 30,
+      "sizeX": 26,
       "sizeZ": 52,
       "height": 0,
       "cellSize": 3,
@@ -181,8 +183,9 @@
       "layers": [
        "/scenes/terrain-layer-occlusion/open.esterrainlayer"
       ],
-      "occlusionMap": "/scenes/oracle-terrain-horizon-north.png",
+      "occlusionMap": "/scenes/oracle-terrain-horizon-occ-bare.png",
       "occlusionStrength": 1,
+      "horizonMap": "/scenes/oracle-terrain-horizon-rest-north.png",
       "horizonShadow": 1
      }
     }
@@ -190,7 +193,7 @@
   },
   {
    "id": 5,
-   "name": "Horizon open",
+   "name": "Horizon occ-bare rest-none",
    "parent": null,
    "children": [],
    "visible": true,
@@ -199,7 +202,7 @@
      "type": "Transform",
      "data": {
       "position": {
-       "x": 40,
+       "x": 17,
        "y": 0,
        "z": 0
       }
@@ -208,7 +211,7 @@
     {
      "type": "Terrain",
      "data": {
-      "sizeX": 30,
+      "sizeX": 26,
       "sizeZ": 52,
       "height": 0,
       "cellSize": 3,
@@ -218,8 +221,9 @@
       "layers": [
        "/scenes/terrain-layer-occlusion/open.esterrainlayer"
       ],
-      "occlusionMap": "/scenes/oracle-terrain-horizon-open.png",
+      "occlusionMap": "/scenes/oracle-terrain-horizon-occ-bare.png",
       "occlusionStrength": 1,
+      "horizonMap": "/scenes/oracle-terrain-horizon-rest-none.png",
       "horizonShadow": 1
      }
     }
@@ -227,7 +231,7 @@
   },
   {
    "id": 6,
-   "name": "Horizon east off",
+   "name": "Horizon occ-open rest-none",
    "parent": null,
    "children": [],
    "visible": true,
@@ -236,7 +240,7 @@
      "type": "Transform",
      "data": {
       "position": {
-       "x": 80,
+       "x": 51,
        "y": 0,
        "z": 0
       }
@@ -245,7 +249,7 @@
     {
      "type": "Terrain",
      "data": {
-      "sizeX": 30,
+      "sizeX": 26,
       "sizeZ": 52,
       "height": 0,
       "cellSize": 3,
@@ -255,8 +259,47 @@
       "layers": [
        "/scenes/terrain-layer-occlusion/open.esterrainlayer"
       ],
-      "occlusionMap": "/scenes/oracle-terrain-horizon-east.png",
+      "occlusionMap": "/scenes/oracle-terrain-horizon-occ-open.png",
       "occlusionStrength": 1,
+      "horizonMap": "/scenes/oracle-terrain-horizon-rest-none.png",
+      "horizonShadow": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Horizon occ-east rest-none off",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 85,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 26,
+      "sizeZ": 52,
+      "height": 0,
+      "cellSize": 3,
+      "detail": 1,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "layers": [
+       "/scenes/terrain-layer-occlusion/open.esterrainlayer"
+      ],
+      "occlusionMap": "/scenes/oracle-terrain-horizon-occ-east.png",
+      "occlusionStrength": 1,
+      "horizonMap": "/scenes/oracle-terrain-horizon-rest-none.png",
       "horizonShadow": 0
      }
     }

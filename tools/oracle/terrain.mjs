@@ -936,31 +936,33 @@ for (const layered of [false, true]) {
   });
 }
 
-// A Terrain hides a sun lower than the horizon its occlusion map holds toward it (green east, blue south, alpha west, north what
-// red leaves). Five level plots under one sun: sin 0.5 to the east, west and north, none, and the eastern one with horizonShadow off.
-// Lit by albedo x N.L where the sun stands above the horizon weighed toward it, black below.
-for (const [name, pitch, yaw] of [['east-low', 23.58, 90], ['east-high', 38.3, 90], ['north-low', 23.58, 180], ['west-low', 23.58, 270]]) {
+// A Terrain hides a sun lower than the horizon its occlusion and horizon maps hold toward it (eight ways: east, south-east, south in
+// the first's green, blue, alpha; south-west, west, north-west, north in the second; north-east what the first's red leaves). Level
+// plots under one sun, each with sin 0.5 one way; lit by albedo x N.L where the sun stands above the horizon weighed toward it.
+for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 90], ['north-low', 17.46, 180], ['west-low', 17.46, 270], ['north-east-low', 17.46, 135]]) {
   const id = `oracle-terrain-horizon-${name}`;
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
-  // [x, the map, horizonShadow, its horizon as east, south, west, north]
-  const plots = [[-80, 'east', 1, [0.502, 0, 0, 0]], [-40, 'west', 1, [0, 0, 0.502, 0]], [0, 'north', 1, [0, 0, 0, 0.502]],
-    [40, 'open', 1, [0, 0, 0, 0]], [80, 'east', 0, [0, 0, 0, 0]]];
+  // [x, the occlusion map, the horizon map, horizonShadow, the way its horizon stands (0 east, then round by south), or none]
+  const plots = [[-85, 'occ-east', 'rest-none', 1, 0], [-51, 'occ-bare', 'rest-west', 1, 4], [-17, 'occ-bare', 'rest-north', 1, 6],
+    [17, 'occ-bare', 'rest-none', 1, 7], [51, 'occ-open', 'rest-none', 1, -1], [85, 'occ-east', 'rest-none', 0, -1]];
   const aim = sunAim(pitch, yaw);
   const doc = scene(id, () => [camera({ clearFlags: 3 }), sun(aim, 1),
-    ...plots.map(([x, map, horizonShadow]) => entity(`Horizon ${map}${horizonShadow ? '' : ' off'}`, [
+    ...plots.map(([x, occlusion, rest, horizonShadow]) => entity(`Horizon ${occlusion} ${rest}${horizonShadow ? '' : ' off'}`, [
       transform([x, 0, 0]), { type: 'Terrain', data: {
-        sizeX: 30, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false, heightmap: '/scenes/terrain-paint/height.png', layers: [soil],
-        occlusionMap: `/scenes/oracle-terrain-horizon-${map}.png`, occlusionStrength: 1, horizonShadow,
+        sizeX: 26, sizeZ: 52, height: 0, cellSize: 3, detail: 1, collision: false, heightmap: '/scenes/terrain-paint/height.png', layers: [soil],
+        occlusionMap: `/scenes/oracle-terrain-horizon-${occlusion}.png`, occlusionStrength: 1,
+        horizonMap: `/scenes/oracle-terrain-horizon-${rest}.png`, horizonShadow,
       } },
     ])),
   ]);
   const [lx, ly, lz] = aim.toLight, flat = Math.hypot(lx, lz), d = [lx / flat, lz / flat];
-  const weights = [Math.max(d[0], 0), Math.max(d[1], 0), Math.max(-d[0], 0), Math.max(-d[1], 0)].map(w => w * w);
+  const weights = Array.from({ length: 8 }, (_, way) => Math.max(d[0] * Math.cos(way * Math.PI / 4) + d[1] * Math.sin(way * Math.PI / 4), 0) ** 8);
+  const all = weights.reduce((sum, w) => sum + w, 0);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 12,
-    expect: plots.map(([x, , , horizon]) => {
-      const rise = horizon.reduce((sum, h, k) => sum + h * weights[k], 0);
+    expect: plots.map(([x, , , , way]) => {
+      const rise = way < 0 ? 0 : 0.502 * weights[way] / all;
       const light = ly > rise + 0.03 ? ly : 0;
       return { ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 6 };
     }),
-    about: 'A terrain hides a sun lower than the horizon its occlusion map holds toward it, and no other' });
+    about: 'A terrain hides a sun lower than the horizon its maps hold toward it, of eight ways, and no other' });
 }

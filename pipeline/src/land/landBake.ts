@@ -81,10 +81,15 @@ export interface BakedLand {
     tint: Uint8Array | null;
     /**
      * The land's occlusion picture, m * m RGBA bytes, where the source asks for occlusion: red how much of the sky each place sees
-     * (255 all of it), green, blue and alpha how high its horizon stands toward east (+x), south (+z) and west (255 straight up, as
-     * the sine of the angle). North's is what is left: four times what red hides, less the other three.
+     * (255 all of it), green, blue and alpha how high its horizon stands toward east (+x), south-east and south (+z), 255 straight up,
+     * as the sine of the angle.
      */
     occlusion: Uint8Array | null;
+    /**
+     * The rest of its horizon, written with the occlusion picture: red, green, blue and alpha toward south-west, west, north-west
+     * and north. North-east is what is left: eight times what the occlusion's red hides, less the other seven.
+     */
+    horizon: Uint8Array | null;
     /** What stands on the land, each place in the world: where its foot is, which model, how large, turned (degrees about upright) and leant (a unit axis in the ground and degrees about it). */
     stands: BakedStand[];
     /** The plants that are placed one by one (those with `lods`), a grove for each. */
@@ -1211,15 +1216,21 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
             tint[o] = toSrgb(rgb[k * 3]!); tint[o + 1] = toSrgb(rgb[k * 3 + 1]!); tint[o + 2] = toSrgb(rgb[k * 3 + 2]!); tint[o + 3] = Math.round(clamp(laid[k]!, 0, 1) * 255);
         }
     }
-    let occlusion: Uint8Array | null = null;
+    let occlusion: Uint8Array | null = null, horizonRest: Uint8Array | null = null;
     if ((source.occlusion ?? 0) > 0) {
         const horizon = g.horizon(), byte = (v: number): number => Math.round(clamp(v, 0, 1) * 255);
         occlusion = new Uint8Array(m * m * 4);
+        horizonRest = new Uint8Array(m * m * 4);
         for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
             const k = j * n + i, o = (j * m + i) * 4;
-            const east = byte(horizon.east[k]!), south = byte(horizon.south[k]!), west = byte(horizon.west[k]!), north = byte(horizon.north[k]!);
-            // Red is worked from the bytes written, so north read back from the four is the north that was meant.
-            occlusion[o] = 255 - Math.round((east + south + west + north) / 4); occlusion[o + 1] = east; occlusion[o + 2] = south; occlusion[o + 3] = west;
+            let sum = 0;
+            for (let way = 0; way < 8; way++) {
+                const v = byte(horizon[way]![k]!);
+                sum += v;
+                if (way < 3) occlusion[o + 1 + way] = v; else if (way < 7) horizonRest[o + way - 3] = v;
+            }
+            // Red is worked from the bytes written, so north-east read back from the eight is the north-east that was meant.
+            occlusion[o] = 255 - Math.round(sum / 8);
         }
     }
     const cover = weights.map((w) => { let sum = 0; for (const v of w.values) sum += v; return { name: w.name, cover: +(sum / 255 / (m * m)).toFixed(3) }; });
@@ -1231,7 +1242,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
         }
     }
     return {
-        source, n, size: [source.size[0], source.size[1]], center: [center[0], center[1]], heights: g.h, m, weights, maps, tint, occlusion, stands, groves,
+        source, n, size: [source.size[0], source.size[1]], center: [center[0], center[1]], heights: g.h, m, weights, maps, tint, occlusion, horizon: horizonRest, stands, groves,
         fields: { river: g.riverD, road: g.roadD, lake: g.lakeD, coast: g.coastD },
         report: {
             resolution: n, cell: +g.cellX.toFixed(3), min: +min.toFixed(2), max: +max.toFixed(2), sea: source.sea ?? null,
