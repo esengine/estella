@@ -959,6 +959,8 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
   const weights = Array.from({ length: 8 }, (_, way) => Math.max(d[0] * Math.cos(way * Math.PI / 4) + d[1] * Math.sin(way * Math.PI / 4), 0) ** 8);
   const all = weights.reduce((sum, w) => sum + w, 0);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 12,
+    // Six layered plots: past the 45 s a scene is given on CI's software WebGL.
+    softwareWatchdogMs: 240_000,
     expect: plots.map(([x, , , , way]) => {
       const rise = way < 0 ? 0 : 0.502 * weights[way] / all;
       const light = ly > rise + 0.03 ? ly : 0;
