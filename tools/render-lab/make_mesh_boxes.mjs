@@ -22,7 +22,7 @@ await build({
         contents: `
             export { builtinMeshTemplate } from ${JSON.stringify(path.join(root, 'sdk/src/asset/builtinMeshes.ts'))};
             export { encodeMesh } from ${JSON.stringify(path.join(root, 'sdk/src/asset/meshFormat.ts'))};
-            export { bakeMeshSdf, encodeMeshSdf } from ${JSON.stringify(path.join(root, 'pipeline/src/assets/meshSdf.ts'))};
+            export { bakeMeshSdf, encodeMeshSdf } from ${JSON.stringify(process.env.MESHSDF_SRC ? path.resolve(process.env.MESHSDF_SRC) : path.join(root, 'pipeline/src/assets/meshSdf.ts'))};
             export { bakeMeshCards } from ${JSON.stringify(path.join(root, 'pipeline/src/assets/meshCards.ts'))};
             export { encodeMeshCards } from ${JSON.stringify(path.join(root, 'sdk/src/gi/cardFormat.ts'))};
         `,
@@ -32,6 +32,35 @@ await build({
 });
 const T = await import(pathToFileURL(out).href);
 rmSync(out, { force: true });
+
+/**
+ * Makes a box mesh a closed room: its vertices again, drawn in by `inner` (a factor an axis), their normals turned and their triangles
+ * wound the other way, so the second surface faces into the room. One mesh, two shells, a wall's thickness between them.
+ */
+function hollow(mesh, inner) {
+    const n = mesh.vertexCount, stride = mesh.vertexStride;
+    const vertices = new Uint8Array(mesh.vertices.byteLength * 2);
+    vertices.set(mesh.vertices, 0);
+    vertices.set(mesh.vertices, mesh.vertices.byteLength);
+    const view = new DataView(vertices.buffer);
+    const position = mesh.channels.find((c) => c.semantic === 0), normal = mesh.channels.find((c) => c.semantic === 3);
+    for (let v = n; v < 2 * n; v++) {
+        for (let k = 0; k < 3; k++) {
+            const at = v * stride + position.offset + k * 4;
+            view.setFloat32(at, view.getFloat32(at, true) * inner[k], true);
+            if (normal) { const nat = v * stride + normal.offset + k * 4; view.setFloat32(nat, -view.getFloat32(nat, true), true); }
+        }
+    }
+    const indices = new mesh.indices.constructor(mesh.indices.length * 2);
+    indices.set(mesh.indices, 0);
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+        indices[mesh.indices.length + t] = mesh.indices[t] + n;
+        indices[mesh.indices.length + t + 1] = mesh.indices[t + 2] + n;
+        indices[mesh.indices.length + t + 2] = mesh.indices[t + 1] + n;
+    }
+    mesh.vertices = vertices; mesh.indices = indices; mesh.vertexCount = 2 * n;
+    if (mesh.submeshes?.length) mesh.submeshes = [{ ...mesh.submeshes[0], indexCount: indices.length }];
+}
 
 const dir = path.join(project, 'assets', 'meshes');
 mkdirSync(dir, { recursive: true });
@@ -48,6 +77,7 @@ boxes.forEach((b, i) => {
     }
     cube.aabbMin = b.size.map((s) => -s / 2);
     cube.aabbMax = b.size.map((s) => s / 2);
+    if (b.shell) hollow(cube, b.size.map((s) => (s - 2 * b.shell) / s));
     const name = `box_${i}`;
     writeFileSync(path.join(dir, `${name}.esmesh`), T.encodeMesh(cube));
     writeFileSync(path.join(dir, `${name}.esmeshsdf`), T.encodeMeshSdf(T.bakeMeshSdf(cube, { cellSize: 10 })));

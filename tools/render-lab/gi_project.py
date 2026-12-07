@@ -40,7 +40,8 @@ MESH_BOXES = os.environ.get('MESH_BOXES') == '1'
 if MESH_BOXES:
     # Each box a mesh with the files the dynamic GI reads beside it, as an import with `dynamicGI` on would write them.
     import subprocess
-    boxes = [{'size': list(b[2]), 'colour': list(b[3]), 'emissive': [spec.get('emission', 0)] * 3 if b[0] == 'panel' else [0, 0, 0]} for b in spec['boxes']]
+    boxes = [{'size': list(b[2]), 'colour': list(b[3]), 'emissive': [spec.get('emission', 0)] * 3 if b[0] == 'panel' else [0, 0, 0],
+              **({'shell': spec['shell']} if b[0] == 'shell' else {})} for b in spec['boxes']]
     json.dump(boxes, open(proj + '/boxes.json', 'w'))
     subprocess.check_call(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'make_mesh_boxes.mjs'), proj, proj + '/boxes.json'])
 
