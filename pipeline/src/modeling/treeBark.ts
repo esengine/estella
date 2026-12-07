@@ -14,16 +14,16 @@
  */
 import type { OrganicPart } from './organic';
 import type { Face, PolyMesh, Vec3 } from './polyMesh';
-import { BARK_AT, BARK_INSET, reads } from './treeLayout';
+import { BARK_AT, BARK_INSET, BARK_STEP, reads } from './treeLayout';
 
 /** A stretch of a limb between two of its chain's points, with the frame the way round it is measured in. */
 interface Stretch { a: Vec3; d: Vec3; len2: number; len: number; ra: number; rb: number; from: number; side: Vec3; over: Vec3 }
 
 /**
- * How many times the band goes round the trunk: the way a tree grown by its branches reads the same bark (treeGrowth.ts). A limb
- * takes it fewer times as it is thinner, so its bark stays near the trunk's size, and a twig once.
+ * How many times the band goes round the trunk, and round anything thinner: the way a tree grown by its branches reads the same
+ * bark (treeGrowth.ts). Each time round it is read a third of the picture further along (BARK_STEP), so both are multiples of three.
  */
-const ROUND = 6;
+const ROUND = 6, ROUND_THIN = 3;
 /** A face is cut by which limb it lies on this many times at most: where three limbs meet, and no deeper. */
 const DEEPEST = 3;
 
@@ -58,7 +58,7 @@ export function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readon
         // The trunk is measured above its foot, where it has stopped flaring; a limb where it leaves.
         const thick = limbs.length === 0 ? (pts[1] ?? pts[0]!)[3]! : pts[0]![3]!;
         if (limbs.length === 0) trunk = thick;
-        rounds.push(Math.min(Math.max(Math.round(ROUND * thick / trunk), 1), ROUND));
+        rounds.push(thick > trunk * 0.75 ? ROUND : ROUND_THIN);
         limbs.push(limb);
     }
     if (limbs.length === 0) return mesh;
@@ -193,13 +193,15 @@ export function barked(mesh: PolyMesh, wood: readonly OrganicPart[], off: readon
     };
     const lay = (piece: typeof laid[number]): Face => {
         const limb = limbs[piece.limb]!, loop = closed(piece.loop);
+        // Which time round this is, counted from where the turn starts: as many times on as the band goes round is the first again.
+        const times = rounds[piece.limb]!, time = ((piece.crossing % times) + times) % times;
         return {
             ...piece.face,
             v: loop,
             cornerUvs: loop.map((v) => {
                 const m = measure(positions[v]!, limb);
                 const turn = m.turn - piece.about > 0.5 ? m.turn - 1 : m.turn - piece.about < -0.5 ? m.turn + 1 : m.turn;
-                return reads(m.run / along, BARK_AT[1] + BARK_INSET + Math.min(Math.max(turn * rounds[piece.limb]! - piece.crossing, 0), 1) * band);
+                return reads(m.run / along + time * BARK_STEP, BARK_AT[1] + BARK_INSET + Math.min(Math.max(turn * rounds[piece.limb]! - piece.crossing, 0), 1) * band);
             }),
         };
     };

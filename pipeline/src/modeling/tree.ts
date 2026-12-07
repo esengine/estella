@@ -17,7 +17,7 @@ import { append, paint } from './modelOps';
 import { stain } from './stain';
 import type { PolyMesh, Vec3 } from './polyMesh';
 import { barked } from './treeBark';
-import { BARK_AT, BARK_INSET, SOLID, SOLID_AT, TUFT, dice, reads } from './treeLayout';
+import { BARK_AT, BARK_INSET, BARK_STEP, SOLID, SOLID_AT, TUFT, dice, reads } from './treeLayout';
 import { SPECIES, TREE_LEAVES, TREE_SPECIES, growBranching, leafLiesAlong, type TreeLeaf, type TreeLevel, type TreeSpecies } from './treeGrowth';
 
 export const TREE_SHAPES = ['round', 'tall', 'flat', 'bush', 'cone'] as const;
@@ -389,26 +389,29 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
     // outside those is the bark carried on round, so a filtered texel at the edge takes its neighbour's and not the picture's.
     const MARGIN = BARK_INSET / BARK_AT[3];
     const round = (v: number): number => (v - MARGIN) / (1 - 2 * MARGIN);
-    const noise = (u: number, y: number, fx: number, fy: number, seed: number): number => repeating(u * fx, y * fy, fx, fy, seed);
+    // Round the stem it comes round out of step, a third of the band's length on (BARK_STEP): every count of cells along the band
+    // is a multiple of three, so that step is a whole number of them.
+    const noise = (u: number, y: number, fx: number, fy: number, seed: number): number => repeating(u * fx, y * fy, fx, fy, seed, fx * BARK_STEP);
+    const dots = (x: number, yy: number, fx: number, fy: number, seed: number): { f1: number; f2: number; which: number } => scattered(x, yy, fx, fy, seed, fx * BARK_STEP);
     fill(BARK_AT, bark === 'smooth'
         // A skin with little on it: a slow mottle, a fine grain along the stem, and the pores it breathes by.
         ? (u, v) => {
-            const y = round(v), pore = scattered(u * 24, y * 9, 24, 9, 61);
-            return 0.9 + 0.045 * noise(u, y, 4, 3, 62) + 0.025 * noise(u, y, 30, 22, 63) - (pore.f1 < 0.14 && pore.which > 0.3 ? 0.18 * (1 - pore.f1 / 0.14) : 0);
+            const y = round(v), pore = dots(u * 24, y * 9, 24, 9, 61);
+            return 0.9 + 0.045 * noise(u, y, 3, 3, 62) + 0.025 * noise(u, y, 30, 22, 63) - (pore.f1 < 0.14 && pore.which > 0.3 ? 0.18 * (1 - pore.f1 / 0.14) : 0);
         }
         : bark === 'banded'
-        // Pale bark with dark marks lying round the stem: each a short dash, and the hairlines where it peels. Both are read from
-        // how far along the stem a place is and hardly at all from how far round, so a mark lies level and meets itself where the
-        // band comes round; and nothing here is a thing to be counted, a scar or a knot, since the band is seen six times round a trunk.
+        // Pale bark with dark marks lying round the stem: each a short dash, and the hairlines where it peels. A mark lies level:
+        // it is read from how far along the stem a place is, and so cannot cross to the band's next laying, which is out of step
+        // with this one; each ends inside the band. And nothing here is a thing to be counted, a scar or a knot.
         ? (u, v) => {
-            const y = round(v), level = u + 0.004 * noise(u, y, 5, 2, 66);
-            let tone = 0.94 + 0.03 * noise(u, y, 40, 2, 64) + 0.02 * noise(u, y, 5, 3, 65);
+            const y = round(v), level = u + 0.004 * noise(u, y, 6, 2, 66), inside = Math.min(Math.max(Math.min(y, 1 - y) / 0.12, 0), 1);
+            let tone = 0.94 + 0.02 * noise(u, y, 39, 7, 64) + 0.02 * noise(u, y, 6, 3, 65);
             // Dashes: thin lines round the stem where one noise crosses nothing, kept only where another is high, so each is short.
-            const line = Math.abs(repeating(level * 28, 0.5, 28, 1, 68)), kept = noise(u, y, 9, 3, 69);
-            if (line < 0.05 && kept > 0.25) tone = Math.min(tone, 0.3 + 0.6 * (line / 0.05));
+            const line = Math.abs(repeating(level * 27, 0.5, 27, 1, 68)), kept = noise(u, y, 9, 3, 69) * inside;
+            if (line < 0.05 && kept > 0.25) tone = Math.min(tone, 0.3 + 0.7 * (line / 0.05));
             // Where it peels: hairlines round the stem, a few of them, darker than the skin.
-            const peel = Math.abs(repeating(level * 13, 0.5, 13, 1, 70));
-            if (peel < 0.02 && noise(u, y, 4, 2, 72) > -0.2) tone -= 0.1 * (1 - peel / 0.02);
+            const peel = Math.abs(repeating(level * 12, 0.5, 12, 1, 70));
+            if (peel < 0.02 && noise(u, y, 3, 2, 72) * inside > 0.1) tone -= 0.1 * (1 - peel / 0.02) * inside;
             return tone * (0.97 + 0.03 * noise(u, y, 60, 40, 71));
         }
         // Furrowed bark is ridges with furrows between them, and the furrows are what is seen: wide, deep and dark, running with
@@ -419,14 +422,14 @@ function drawTreePictures(size: number, bark: TreeBark, shape: TreeLeaf): { rgba
             const wander = 0.5 * noise(u, y, 3, 2, 66) + 0.22 * noise(u, y, 9, 3, 67);
             // A furrow lies where a slow noise, drawn out along the stem, passes nothing: such lines close on themselves and meet.
             // A finer one under it parts the broad ridges that leaves into narrow ones.
-            const net = Math.abs(repeating(u * 5 + 0.4 * noise(u, y, 2, 3, 72), y * 6 + wander, 5, 6, 73) + 0.5 * repeating(u * 9, y * 13 + wander * 2, 9, 13, 75));
-            const wide = 0.42 + 0.12 * noise(u, y, 4, 3, 74);
+            const net = Math.abs(repeating(u * 6 + 0.4 * noise(u, y, 3, 3, 72), y * 6 + wander, 6, 6, 73, 2) + 0.5 * repeating(u * 9, y * 13 + wander * 2, 9, 13, 75, 3));
+            const wide = 0.42 + 0.12 * noise(u, y, 3, 3, 74);
             // A ridge rises from its furrow all the way to its crown: no flat top, as a plate has.
             const t = Math.max(0, Math.min(1, net / wide)), up = t * (2 - t);
             // A ridge is in blocks: cracked across where the stem has grown under it, each block a little its own shade.
-            const block = scattered(u * 14 + 0.5 * noise(u, y, 5, 4, 76), y * 4, 14, 4, 77), gap = block.f2 - block.f1;
+            const block = dots(u * 15 + 0.5 * noise(u, y, 6, 4, 76), y * 4, 15, 4, 77), gap = block.f2 - block.f1;
             const broken = gap < 0.12 ? (1 - gap / 0.12) * up : 0;
-            const fibre = 0.06 * noise(u, y, 10, 36, 68) + 0.05 * noise(u, y, 34, 22, 69);
+            const fibre = 0.06 * noise(u, y, 9, 36, 68) + 0.05 * noise(u, y, 33, 22, 69);
             return 0.16 + up * (0.66 * (0.88 + 0.07 * block.which + 0.08 * noise(u, y, 3, 4, 78)) + fibre) * (1 - 0.3 * broken);
         }, bark === 'smooth' ? 0.3 : bark === 'banded' ? 0.45 : 0.6);
     return { rgba, normal };

@@ -85,6 +85,20 @@ describe('the tree step', () => {
             const top = 1 - 0.012, foot = 1 - 0.12 + 0.012;
             const onEdge = bark.filter((f) => f.cornerUvs!.some((uv) => Math.abs(uv[1] - top) < 1e-9) || f.cornerUvs!.some((uv) => Math.abs(uv[1] - foot) < 1e-9));
             expect(onEdge.length, shape).toBeGreaterThan(40);
+            // Each time round, the band is read a third of the picture further along: across a line where it comes round, the two
+            // faces on a shared edge read places a third apart (or a whole number of thirds: three bands on it is back in step).
+            const sideAt = new Map<string, number>();
+            for (const f of bark) for (let i = 0; i < f.v.length; i++) { const j = (i + 1) % f.v.length; if (Math.abs(f.cornerUvs![i]![1] - foot) < 2e-3 && Math.abs(f.cornerUvs![j]![1] - foot) < 2e-3) sideAt.set(`${f.v[i]}>${f.v[j]}`, f.cornerUvs![i]![0]); }
+            let stepped = 0, met = 0;
+            for (const f of bark) for (let i = 0; i < f.v.length; i++) {
+                const j = (i + 1) % f.v.length, other = sideAt.get(`${f.v[j]}>${f.v[i]}`);
+                if (other === undefined || Math.abs(f.cornerUvs![i]![1] - top) > 2e-3 || Math.abs(f.cornerUvs![j]![1] - top) > 2e-3) continue;
+                met++;
+                const thirds = (f.cornerUvs![j]![0] - other) * 3;
+                if (Math.abs(thirds - Math.round(thirds)) < 0.05 && Math.abs(Math.round(thirds) - 1) % 3 === 0) stepped++;
+            }
+            expect(met, shape).toBeGreaterThan(20);
+            expect(stepped, shape).toBeGreaterThan(met * 0.9);
             for (const f of bark) {
                 const round = f.cornerUvs!.map((uv) => uv[1]), flat = Math.max(...round) - Math.min(...round) < 1e-9;
                 // A face with the whole band's edge for every corner has been pressed flat against it.
@@ -111,13 +125,19 @@ describe('the tree step', () => {
         for (let y = 0; y < size * 0.12 - 1; y++) for (let x = 0; x < size; x++) { expect(at(x, y, 3)).toBe(255); tones.add(at(x, y, 0)); }
         expect(Math.max(...tones) - Math.min(...tones)).toBeGreaterThan(100);
         for (let y = Math.ceil(size * 0.12) + 1; y < size * 0.2 - 1; y++) for (let x = 0; x < size; x++) expect(at(x, y, 0) + at(x, y, 3)).toBe(510);
-        // The bark meets itself from one side of the picture to the other and from the foot of its band to the top, as it is laid
-        // along a stem and round it again and again: the step over either edge is no larger than a step beside it.
+        // The bark meets itself from one side of the picture to the other, and from the foot of its band to the top a third of the
+        // picture further along: it is laid along a stem and round it again and again, each time round moved on by that, so no
+        // ridge lies beside itself. The step over either edge is no larger than a step beside it, and in step it is far larger.
         const inset = Math.round(size * 0.012), top = inset, foot = Math.round(size * 0.12) - inset;
         let over = 0, beside = 0;
         for (let y = top; y < foot; y++) { over += Math.abs(at(size - 1, y, 0) - at(0, y, 0)); beside += Math.abs(at(40, y, 0) - at(41, y, 0)); }
-        for (let x = 0; x < size; x++) { over += Math.abs(at(x, foot - 1, 0) - at(x, top, 0)); beside += Math.abs(at(x, top + 20, 0) - at(x, top + 21, 0)); }
         expect(over).toBeLessThan(beside * 2.5 + size);
+        // Round the stem, on a picture whose side divides by three, so the step is a whole number of its pixels.
+        const wide = 768, big = treeLeafPicture(wide), from = Math.round(wide * 0.012), to = Math.round(wide * 0.12) - from, grey = (x: number, y: number): number => big[(y * wide + x % wide) * 4]!;
+        let moved = 0, inStep = 0, next = 0;
+        for (let x = 0; x < wide; x++) { moved += Math.abs(grey(x, to - 1) - grey(x + wide / 3, from)); inStep += Math.abs(grey(x, to - 1) - grey(x, from)); next += Math.abs(grey(x, from + 20) - grey(x, from + 21)); }
+        expect(moved).toBeLessThan(next * 1.5 + wide);
+        expect(inStep).toBeGreaterThan(moved * 2);
         // A birch's bark is pale with dark marks; smooth bark is one tone.
         const tone = (bark: 'banded' | 'smooth') => { const q = treeLeafPicture(size, bark), all: number[] = []; for (let y = 2; y < 34; y++) for (let x = 2; x < 170; x++) all.push(q[(y * size + x) * 4]!); return all; };
         const banded = tone('banded'), smooth = tone('smooth');

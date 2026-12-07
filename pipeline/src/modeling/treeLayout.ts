@@ -22,6 +22,12 @@ export const TREE_PICTURE_SIZE = 1024;
 /** A place in the picture, x from its left and y from its top as it is drawn, as the UV that reads it: a mesh's v runs up from the picture's foot. */
 export const reads = (x: number, y: number): readonly [number, number] => [x, 1 - y];
 export const SOLID_AT = reads(SOLID[0] + SOLID[2] / 2, SOLID[1] + SOLID[3] / 2);
+/**
+ * How far along the picture the bark is moved on each time its band is laid again round a stem, as a share of the picture's width:
+ * the band's upper edge is drawn as its lower edge moved on by this, so the bark still meets itself, and the same ridge is never
+ * beside itself. Three bands on, half way round a trunk, it is back in step. A stem takes the band a multiple of three times round, or once.
+ */
+export const BARK_STEP = 1 / 3;
 /** How far inside the bark's block a face reads, so no corner takes the picture beside it. */
 export const BARK_INSET = 0.012;
 
