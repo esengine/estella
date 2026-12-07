@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { encodeMesh } from 'esengine';
 import { encodeRgbaPng } from '../assets/png';
-import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
+import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, validateModelSource, type ModelReport } from './index';
 import { startNormalBake, type NormalMap } from './normalBake';
 import { openProbeCache } from './probeCache';
 import { probeCount, runBakeAcross, shadeAcross } from './probeWorkers';
@@ -18,8 +18,8 @@ export interface ModelFiles {
     report: ModelReport;
     files: ModelFile[];
     renderer: Record<string, unknown>;
-    /** A tree as it is drawn past a plant's reach: the names of its cards' mesh and of the picture they show. */
-    far?: { mesh: string; texture: string };
+    /** A tree as it is drawn past a plant's reach: the names of its cards' mesh, of the picture they show and of the material that draws them. */
+    far?: { mesh: string; texture: string; material: string };
     sheet?: Uint8Array;
     probes?: { computed: number; reused: number; jobs: number };
 }
@@ -78,12 +78,14 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     if (normal?.surfaceRgba && names.surface) files.push({ name: names.surface, bytes: encodeRgbaPng(normal.size, normal.size, normal.surfaceRgba), importer: dataMap(normal.size) });
     if (normal?.emissiveRgba && names.emissive) files.push({ name: names.emissive, bytes: encodeRgbaPng(normal.size, normal.size, normal.emissiveRgba), importer: dataMap(normal.size) });
     if (normal?.occlusion && names.occlusion) files.push({ name: names.occlusion, bytes: encodeRgbaPng(normal.occlusion.size, normal.occlusion.size, normal.occlusion.rgba), importer: dataMap(normal.occlusion.size) });
-    const leaves = `${stem}_leaves.png`, far = treed && baked.far ? { mesh: `${stem}_far.esmesh`, texture: `${stem}_far.png` } : null;
+    const leaves = `${stem}_leaves.png`, far = treed && baked.far ? { mesh: `${stem}_far.esmesh`, texture: `${stem}_far.png`, material: `${stem}_far.esmaterial` } : null;
     if (treed) files.push({ name: leaves, bytes: encodeRgbaPng(256, 256, treeLeafPicture(256, baked.bark, baked.leafShape)) });
     if (far) {
         files.push({ name: far.mesh, bytes: encodeMesh(baked.far!.data) });
         // Colours as the material multiplies them, linear: read as numbers.
         files.push({ name: far.texture, bytes: encodeRgbaPng(baked.far!.width, baked.far!.height, baked.far!.rgba), importer: { sRGB: false } });
+        files.push({ name: `${stem}_far_normal.png`, bytes: encodeRgbaPng(baked.far!.width, baked.far!.height, baked.far!.normal), importer: { sRGB: false } });
+        files.push({ name: far.material, bytes: new TextEncoder().encode(`${JSON.stringify(treeFarMaterialDoc(source, baked, `${stem}_far_normal.png`), null, 2)}\n`) });
     }
     if (material) files.push({ name: names.material, bytes: new TextEncoder().encode(`${JSON.stringify(material, null, 2)}\n`) });
     const blended = dressed.material?.alpha === 'blend';

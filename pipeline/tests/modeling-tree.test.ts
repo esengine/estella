@@ -250,10 +250,12 @@ describe('what a tree tells the wind', () => {
 });
 
 describe('a tree for the far distance', () => {
-    it('is two cards crossed through the trunk and one level across the crown, as tall and as wide as the tree, told to the wind', () => {
+    it('is two cards crossed through the trunk, each with two sides, and one level across the crown, as tall and as wide as the tree, told to the wind', () => {
         const m = grow({ species: 'oak' }), far = m.far!;
-        expect(far.data.indices.length / 3).toBe(14);
+        expect(far.data.indices.length / 3).toBe(26);
         expect(far.data.channels.some((c) => c.semantic === MeshChannel.TexCoord1)).toBe(true);
+        // The frame its normal map is read in.
+        expect(far.data.channels.some((c) => c.semantic === MeshChannel.Tangent)).toBe(true);
         // As tall as the tree, and as wide as its widest reach from the trunk, in both planes.
         expect(far.data.aabbMax[1]).toBeCloseTo(m.report.bounds.max[1], 3);
         expect(far.data.aabbMin[1]).toBeCloseTo(m.report.bounds.min[1], 3);
@@ -294,6 +296,29 @@ describe('a tree for the far distance', () => {
         let fringed = 0;
         for (let y = 1; y < 255; y++) for (let x = 1; x < 255; x++) if (alpha(x, y) === 0 && alpha(x + 1, y) > 200 && rgba[(y * width + x) * 4 + 1]! > 0) fringed++;
         expect(fringed).toBeGreaterThan(50);
+    });
+
+    it('says which way the tree faces at every pixel, so the sun lights the side it is on', () => {
+        const { width, rgba, normal } = grow({ species: 'oak' }).far!;
+        const at = (x: number, y: number) => (y * width + x) * 4, way = (k: number) => [normal[k]! / 127.5 - 1, normal[k + 1]! / 127.5 - 1, normal[k + 2]! / 127.5 - 1];
+        // Nothing drawn is flat, and every pixel faces out of its card.
+        expect([...normal.subarray(at(2, 2), at(2, 2) + 4)]).toEqual([128, 128, 255, 255]);
+        const sides = { left: [0, 0, 0], right: [0, 0, 0], top: [0, 0, 0], foot: [0, 0, 0] }, counts = { left: 0, right: 0, top: 0, foot: 0 };
+        for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+            if (rgba[at(x, y) + 3]! < 200) continue;
+            const n = way(at(x, y));
+            expect(n[2]).toBeGreaterThan(0.1);
+            expect(Math.hypot(n[0]!, n[1]!, n[2]!)).toBeCloseTo(1, 1);
+            // The crown only: above its lowest boughs.
+            if (y > 150) continue;
+            const side = x < 96 ? 'left' : x >= 160 ? 'right' : null, level = y < 50 ? 'top' : y > 110 ? 'foot' : null;
+            if (side) { counts[side]++; for (let k = 0; k < 3; k++) sides[side][k]! += n[k]!; }
+            if (level) { counts[level]++; for (let k = 0; k < 3; k++) sides[level][k]! += n[k]!; }
+        }
+        // The left of the crown faces left and its right faces right; its top faces the sky more than its underside does.
+        expect(sides.left[0]! / counts.left).toBeLessThan(-0.2);
+        expect(sides.right[0]! / counts.right).toBeGreaterThan(0.2);
+        expect(sides.top[1]! / counts.top).toBeGreaterThan(sides.foot[1]! / counts.foot + 0.3);
     });
 
     it('is made for every species and for a bare tree, the same for the same numbers, and not for a solid crown', () => {

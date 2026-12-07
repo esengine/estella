@@ -32,7 +32,7 @@ export interface ModelProducts {
     leafShape?: TreeLeaf;
     sway?: { height: number; wind: number };
     /** A tree as it is drawn far off: its two cards' `.esmesh` bytes and the picture they show, linear RGBA from the top. */
-    far?: { mesh: Uint8Array; width: number; height: number; rgba: Uint8Array };
+    far?: { mesh: Uint8Array; width: number; height: number; rgba: Uint8Array; normal: Uint8Array };
     /** A fractured model's pieces: each one's `.esmesh` bytes, and where its middle is in the model. */
     shards?: { center: Vec3; mesh: Uint8Array }[];
 }
@@ -55,7 +55,7 @@ export function modelProductsOf(baked: BakedModel, normal: NormalMap | null): Mo
         ...(baked.bark ? { bark: baked.bark } : {}),
         ...(baked.leafShape ? { leafShape: baked.leafShape } : {}),
         ...(baked.sway ? { sway: baked.sway } : {}),
-        ...(baked.far ? { far: { mesh: encodeMesh(baked.far.data), width: baked.far.width, height: baked.far.height, rgba: baked.far.rgba } } : {}),
+        ...(baked.far ? { far: { mesh: encodeMesh(baked.far.data), width: baked.far.width, height: baked.far.height, rgba: baked.far.rgba, normal: baked.far.normal } } : {}),
         ...(baked.shards ? { shards: baked.shards.map((shard) => ({ center: shard.center, mesh: encodeMesh(shard.data) })) } : {}),
     };
 }

@@ -67,8 +67,13 @@ describe('the files a still model bakes to', () => {
 
     it('writes a tree whole: its picture, a material cut out by it that sways, and the cards that stand for it far off', async () => {
         const { files, renderer, far } = await bakeModelFiles({ version: 1, steps: [{ op: 'tree', height: 12, species: 'birch', seed: 2 }] }, 'birch');
-        expect(files.map((f) => f.name).sort()).toEqual(['birch.esmaterial', 'birch.esmesh', 'birch_far.esmesh', 'birch_far.png', 'birch_leaves.png']);
-        expect(far).toEqual({ mesh: 'birch_far.esmesh', texture: 'birch_far.png' });
+        expect(files.map((f) => f.name).sort()).toEqual(['birch.esmaterial', 'birch.esmesh', 'birch_far.esmaterial', 'birch_far.esmesh', 'birch_far.png', 'birch_far_normal.png', 'birch_leaves.png']);
+        expect(far).toEqual({ mesh: 'birch_far.esmesh', texture: 'birch_far.png', material: 'birch_far.esmaterial' });
+        // The cards' own material: the tree's, with their normal map, each face drawn from its own side.
+        const cards = JSON.parse(new TextDecoder().decode(files.find((f) => f.name === 'birch_far.esmaterial')!.bytes));
+        expect(cards).toMatchObject({ shader: 'builtin:tree', cull: 1 });
+        expect(cards.properties).toMatchObject({ u_normalMap: 'birch_far_normal.png', u_alphaCutoff: 0.35, u_treeHeight: 12 });
+        expect(files.find((f) => f.name === 'birch_far_normal.png')!.importer).toEqual({ sRGB: false });
         expect(files.find((f) => f.name === 'birch_far.png')!.importer).toEqual({ sRGB: false });
         const material = JSON.parse(new TextDecoder().decode(files.find((f) => f.name === 'birch.esmaterial')!.bytes));
         expect(material.shader).toBe('builtin:tree');
@@ -79,7 +84,7 @@ describe('the files a still model bakes to', () => {
         const wood = JSON.parse(new TextDecoder().decode(bare.files.find((f) => f.name === 'snag.esmaterial')!.bytes));
         expect(wood.properties.u_alphaCutoff).toBe(0.35);
         expect(wood.properties.u_translucency).toBeUndefined();
-        expect(bare.far).toEqual({ mesh: 'snag_far.esmesh', texture: 'snag_far.png' });
+        expect(bare.far).toMatchObject({ mesh: 'snag_far.esmesh', texture: 'snag_far.png' });
     });
 
     it('leaves a model with a rig to the editor, and says so', async () => {

@@ -147,12 +147,13 @@ export interface LandPlant {
      */
     lods?: string[];
     /**
-     * The plant as it is drawn past its `reach`, out to three times as far: a tree's far cards (the `far.mesh` a model of a tree
-     * answers) and the picture they show (its `far.texture`), drawn with the plant's `material`. Without them a far wood is its
-     * cheapest mesh.
+     * The plant as it is drawn past its `reach`, out to three times as far: a tree's far cards, the `far.mesh` a model of a tree
+     * answers. The picture they show and the material that draws them are the files written beside that mesh, unless named here.
+     * Without cards a far wood is its cheapest mesh.
      */
     far?: string;
     farTexture?: string;
+    farMaterial?: string;
     /** How far it is sunk in the ground, so it stands in a slope. */
     sink?: number;
     /** The picture a mesh's colours are in (a model's colour map). */

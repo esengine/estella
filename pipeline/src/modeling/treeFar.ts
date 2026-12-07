@@ -7,19 +7,27 @@
  * @details A wood a kilometre off is thousands of trees a few pixels tall, and the cheapest mesh of each is still dozens of triangles
  *          with a crown that is one smooth body. Here the tree itself is drawn from the front, from the side and from above into one
  *          picture, its leaves cut out as the engine cuts them. Two upright cards crossed at the trunk show the first two, and a
- *          level card across the crown the third: fourteen triangles with the tree's own outline, branches and sky between them,
+ *          level card across the crown the third: twenty-six triangles with the tree's own outline, branches and sky between them,
  *          from along the ground and from the air.
  *
- *          The picture holds the tree's colours as its material would multiply them (the leaf's own green, the bark's grain) with the
- *          sky's light baked in, from straight above, so a crown reads as a rounded thing on a flat card whichever way the sun
- *          stands; the scene's own light then falls on the card as on any surface. The cards carry what the wind reads, so a far wood leans with the near one.
+ *          The picture holds the tree's colours as its material would multiply them (the leaf's own green, the bark's grain), a little
+ *          darker where the sky does not reach. A second picture holds which way the tree faces at every pixel, as a normal map in
+ *          each card's own frame, so the scene's sun lights a crown on its sunward side and leaves the other in shade, as it does
+ *          the tree the card stands for. An upright card is two faces back to back, each drawn from its own side: the tree seen
+ *          from behind is the same picture, lit as its far side. The cards carry what the wind reads, so a far wood leans with the near one.
  */
 import { cross, normalize, sub, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 
 /** Pixels a side of one view, and how many times finer it is drawn before it is brought down to that. */
 const CELL = 256, FINER = 2;
-/** How dark what the sky does not reach is drawn, against what faces it: the depth a crown is given on a flat card. */
-const SHADE = 0.62;
+/** How dark what the sky does not reach is drawn, against what faces it: the hollows of a crown, which the sun's light alone leaves flat. */
+const SHADE = 0.82;
+/** What a crown's own leaves keep from one another: a card takes no shadow from itself, and without this a far wood is lighter than the near. */
+const SELF_SHADE = 0.9;
+/** The least a pixel's facing leans toward its card's own: a leaf turned away from the view still shows, and is lit as one seen edge on. */
+const LEAST_FACING = 0.15;
+/** Each view's frame, as its card has it: the way its picture's u runs, the way its v runs, and the way it faces. */
+const FRAMES: readonly (readonly [Vec3, Vec3, Vec3])[] = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]]];
 /** How many bands a card has up its height: what lets it bend as a trunk does. */
 const ROWS = 3;
 
@@ -30,6 +38,8 @@ export interface TreeFarCards {
     height: number;
     /** Linear RGBA, row by row from the top: the view from +z upper left, from +x upper right, from above lower left. */
     rgba: Uint8Array;
+    /** Which way the tree faces at each pixel of the same picture, in its card's frame: a normal map, x and y in red and green. */
+    normal: Uint8Array;
 }
 
 const decode = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -43,6 +53,9 @@ export function bakeTreeFar(poly: PolyMesh, triangles: readonly (readonly [numbe
     for (const q of poly.positions) { reach = Math.max(reach, Math.abs(q[0]), Math.abs(q[2])); lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); }
     if (!(reach > 0) || !(hi > lo)) return null;
     const fine = CELL * FINER, width = CELL * 2, height = CELL * 2, rgba = new Uint8Array(width * height * 4);
+    // Flat wherever nothing is drawn: a filtered edge then leans toward the card's own facing.
+    const normal = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) normal.set([128, 128, 255, 255], i * 4);
     const hole = cutoff * 255;
     const sample = (u: number, v: number): number => {
         const x = Math.min(Math.max(Math.floor(u * pictureSize), 0), pictureSize - 1), y = Math.min(Math.max(Math.floor((1 - v) * pictureSize), 0), pictureSize - 1);
@@ -54,7 +67,8 @@ export function bakeTreeFar(poly: PolyMesh, triangles: readonly (readonly [numbe
         const down = (q: Vec3): number => (view === 2 ? (q[2] + reach) / (2 * reach) : (hi - q[1]) / (hi - lo));
         const screen = poly.positions.map((q): Vec3 => [(across(q) + reach) / (2 * reach) * fine, down(q) * fine, toward(q)]);
         const cellAt = (Math.floor(view / 2) * CELL * width + (view % 2) * CELL) * 4;
-        const colour = new Float32Array(fine * fine * 3), depth = new Float32Array(fine * fine).fill(-Infinity), solid = new Uint8Array(fine * fine);
+        const colour = new Float32Array(fine * fine * 3), facing = new Float32Array(fine * fine * 3), depth = new Float32Array(fine * fine).fill(-Infinity), solid = new Uint8Array(fine * fine);
+        const [alongU, alongV, faced] = FRAMES[view]!;
         triangles.forEach((tris, f) => {
             const face = poly.faces[f]!, tint = face.color ?? [1, 1, 1, 1];
             for (const v of tris) {
@@ -86,24 +100,32 @@ export function bakeTreeFar(poly: PolyMesh, triangles: readonly (readonly [numbe
                     const shade = SHADE + (1 - SHADE) * (cut ? Math.max(up, 0) : Math.abs(up));
                     depth[at] = z;
                     solid[at] = 1;
-                    for (let k = 0; k < 3; k++) colour[at * 3 + k] = tint[k]! * tone * shade;
+                    for (let k = 0; k < 3; k++) colour[at * 3 + k] = tint[k]! * tone * shade * SELF_SHADE;
+                    const n = [0, 1, 2].map((k) => w0 * lit[0]![k]! + w1 * lit[1]![k]! + w2 * lit[2]![k]!);
+                    // Wood seen from its other side faces the view; a leaf card is lit as its crown is, whichever way it lies.
+                    const turned = !cut && n[0]! * faced[0] + n[1]! * faced[1] + n[2]! * faced[2] < 0 ? -1 : 1;
+                    facing[at * 3] = turned * (n[0]! * alongU[0] + n[1]! * alongU[1] + n[2]! * alongU[2]);
+                    facing[at * 3 + 1] = turned * (n[0]! * alongV[0] + n[1]! * alongV[1] + n[2]! * alongV[2]);
+                    facing[at * 3 + 2] = Math.max(turned * (n[0]! * faced[0] + n[1]! * faced[1] + n[2]! * faced[2]), LEAST_FACING);
                 }
             }
         });
         // Brought down to the cell: a pixel's alpha is the share of it the tree covers, its colour that of what covers it.
         for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) {
-            const sum = [0, 0, 0];
+            const sum = [0, 0, 0], faces = [0, 0, 0];
             let covered = 0;
             for (let j = 0; j < FINER; j++) for (let i = 0; i < FINER; i++) {
                 const at = (y * FINER + j) * fine + x * FINER + i;
                 if (!solid[at]) continue;
                 covered++;
-                for (let k = 0; k < 3; k++) sum[k]! += colour[at * 3 + k]!;
+                for (let k = 0; k < 3; k++) { sum[k]! += colour[at * 3 + k]!; faces[k]! += facing[at * 3 + k]!; }
             }
             const out = cellAt + (y * width + x) * 4;
             if (covered === 0) continue;
             for (let k = 0; k < 3; k++) rgba[out + k] = Math.round(Math.min(sum[k]! / covered, 1) * 255);
             rgba[out + 3] = Math.round(covered / (FINER * FINER) * 255);
+            const long = Math.hypot(faces[0]!, faces[1]!, faces[2]!) || 1;
+            for (let k = 0; k < 3; k++) normal[out + k] = Math.round((faces[k]! / long * 0.5 + 0.5) * 255);
         }
         // What is clear takes the colour of the tree beside it: a filtered edge then fades to the tree's colour and not to black.
         for (let pass = 0; pass < 3; pass++) {
@@ -138,7 +160,8 @@ export function bakeTreeFar(poly: PolyMesh, triangles: readonly (readonly [numbe
         }
         for (let row = 0; row < ROWS; row++) {
             const v = [row * 2, row * 2 + 1, row * 2 + 3, row * 2 + 2];
-            faces.push({ v: v.map((i) => base + i), tag: 'far', color: [1, 1, 1, 1], cornerUvs: v.map((i) => corners[i]!), cornerSway: v.map((i) => rides[i]!) });
+            // And its other side, the same corners the other way round: each is drawn from where it faces.
+            for (const loop of [v, [...v].reverse()]) faces.push({ v: loop.map((i) => base + i), tag: 'far', color: [1, 1, 1, 1], cornerUvs: loop.map((i) => corners[i]!), cornerSway: loop.map((i) => rides[i]!) });
         }
     }
     const leaves = poly.faces.filter((f) => f.tag === 'leaf').flatMap((f) => f.v.map((i) => poly.positions[i]![1]));
@@ -150,5 +173,5 @@ export function bakeTreeFar(poly: PolyMesh, triangles: readonly (readonly [numbe
         cornerUvs: level.map(([x, z]) => [x < 0 ? edge : 0.5 - edge, z < 0 ? 0.5 - edge : edge]),
         cornerSway: level.map(() => [Math.min(Math.max(crown / hi, 0), 1), 0]),
     });
-    return { poly: { positions, faces }, width, height, rgba };
+    return { poly: { positions, faces }, width, height, rgba, normal };
 }

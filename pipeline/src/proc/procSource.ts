@@ -94,7 +94,7 @@ export interface ProcSurface { material?: string; texture?: string; tile?: numbe
 export interface ProcModel { mesh: string; material?: string; texture?: string; shadows?: boolean }
 
 /** A plant a graph stands: its mesh, its cheaper meshes nearest first, the material and texture they share, whole to `near` and drawn to `reach`. */
-export interface ProcPlant { mesh: string; lods?: string[]; far?: string; farTexture?: string; material?: string; texture?: string; near?: number; reach?: number; shadows?: boolean }
+export interface ProcPlant { mesh: string; lods?: string[]; far?: string; farTexture?: string; farMaterial?: string; material?: string; texture?: string; near?: number; reach?: number; shadows?: boolean }
 
 /** A source that cannot be built: what is wrong and where. */
 export class ProcBuildError extends Error {
@@ -203,12 +203,13 @@ export function validateProcSource(raw: unknown): ProcSource {
     if (raw.unit !== undefined && !(typeof raw.unit === 'number' && raw.unit > 0)) throw new ProcBuildError('`unit` must be a positive number');
     if (raw.land !== undefined && typeof raw.land !== 'string') throw new ProcBuildError('`land` is a project path to a .esland');
     if (raw.plants !== undefined) {
-        if (!isObj(raw.plants)) throw new ProcBuildError('`plants` is { name: { mesh, lods?, far?, farTexture?, material?, texture?, near?, reach?, shadows? } }');
+        if (!isObj(raw.plants)) throw new ProcBuildError('`plants` is { name: { mesh, lods?, far?, material?, texture?, near?, reach?, shadows? } }');
         for (const [k, v] of Object.entries(raw.plants)) {
             if (!isObj(v) || typeof v.mesh !== 'string') throw new ProcBuildError(`plant "${k}" wants a \`mesh\`: a project path to its .esmesh`);
-            for (const f of Object.keys(v)) if (!['mesh', 'lods', 'far', 'farTexture', 'material', 'texture', 'near', 'reach', 'shadows'].includes(f)) throw new ProcBuildError(`plant "${k}" has no field "${f}"`);
+            for (const f of Object.keys(v)) if (!['mesh', 'lods', 'far', 'farTexture', 'farMaterial', 'material', 'texture', 'near', 'reach', 'shadows'].includes(f)) throw new ProcBuildError(`plant "${k}" has no field "${f}"`);
             if (v.lods !== undefined && !(Array.isArray(v.lods) && v.lods.every((l) => typeof l === 'string'))) throw new ProcBuildError(`plant "${k}": lods is a list of mesh paths, nearest first`);
-            if ((v.far === undefined) !== (v.farTexture === undefined) || (v.far !== undefined && (typeof v.far !== 'string' || typeof v.farTexture !== 'string'))) throw new ProcBuildError(`plant "${k}": \`far\` and \`farTexture\` go together, the far.mesh and far.texture a model of a tree answers`);
+            for (const f of ['far', 'farTexture', 'farMaterial'] as const) if (v[f] !== undefined && typeof v[f] !== 'string') throw new ProcBuildError(`plant "${k}": ${f} is a project path`);
+            if (v.far === undefined && (v.farTexture !== undefined || v.farMaterial !== undefined)) throw new ProcBuildError(`plant "${k}": farTexture and farMaterial go with \`far\`, the far.mesh a model of a tree answers`);
             for (const f of ['near', 'reach'] as const) if (v[f] !== undefined && !(typeof v[f] === 'number' && (v[f] as number) > 0)) throw new ProcBuildError(`plant "${k}": ${f} is a length above 0`);
         }
     }

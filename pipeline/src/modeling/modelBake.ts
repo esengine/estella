@@ -93,7 +93,7 @@ export interface BakedModel {
      * A tree with leaf cards as it is drawn far off: two cards crossed through its trunk, and the picture of the tree they show
      * (linear RGBA, from the top). Drawn with the tree's own material and this picture in place of its leaves'.
      */
-    far?: { data: MeshData; width: number; height: number; rgba: Uint8Array };
+    far?: { data: MeshData; width: number; height: number; rgba: Uint8Array; normal: Uint8Array };
     /** Its mesh holds what the wind reads, and this is how tall it stands and how much of the wind it takes: its material is a Tree's. */
     sway?: { height: number; wind: number };
     /** What its leaf cards show, for the same. */
@@ -324,6 +324,14 @@ export function treeMaterialSource(source: ModelSource, tree: { bare?: boolean }
     return { ...source, material: { ...source.material, alpha: 'cutout', cutoff: source.material?.cutoff ?? 0.35, translucency: source.material?.translucency ?? (tree.bare ? 0 : 0.6) } };
 }
 
+/**
+ * The material a tree's far cards are drawn with: the tree's own, with the cards' normal map (@p normalMap, as the material names it)
+ * and one side of each face drawn, since a card is two faces back to back and each is lit as the side it shows.
+ */
+export function treeFarMaterialDoc(source: ModelSource, tree: { bare?: boolean; sway?: { height: number; wind: number } }, normalMap: string): Record<string, unknown> {
+    return { ...modelMaterialDoc(treeMaterialSource(source, tree), false, { sway: tree.sway ?? null, normal: normalMap })!, cull: CullMode.Back };
+}
+
 /** The furthest a tree's vertex is moved by the wind, as a share of its height: what the Tree shader stops at. */
 export const TREE_SWAY_REACH = 0.15;
 
@@ -545,7 +553,7 @@ export function bakeModel(raw: unknown): BakedModel {
     const leafy = wooded && mesh.faces.some((f) => f.tag === 'leaf' && f.cornerNormals), bare = wooded && !mesh.faces.some((f) => f.tag === 'leaf');
     const look = leafy || bare ? treeLook(treeStep as Record<string, unknown>) : null;
     const crossed = look && !source.material?.texture && !bake ? bakeTreeFar(mesh, triangles, treeLeafPicture(256, look.bark, look.leafShape), 256, source.material?.cutoff ?? 0.35) : null;
-    const far = crossed ? { data: toMeshData(crossed.poly, crossed.poly.faces.map((f) => triangulateFace(crossed.poly, f)), { version: 1, steps: [] }, undefined, undefined, sways), width: crossed.width, height: crossed.height, rgba: crossed.rgba } : null;
+    const far = crossed ? { data: withTangents(toMeshData(crossed.poly, crossed.poly.faces.map((f) => triangulateFace(crossed.poly, f)), { version: 1, steps: [], smoothAngle: 0 }, undefined, undefined, sways)), width: crossed.width, height: crossed.height, rgba: crossed.rgba, normal: crossed.normal } : null;
     return {
         poly: mesh,
         data: unwrapped,
