@@ -116,6 +116,31 @@ describe('a mesh distance field', () => {
         expect(sampleMeshSdf(sheet, [0, 0, 0.12])).toBeGreaterThan(0.03);
     });
 
+    // A room modelled as one closed mesh: an outer box facing out and an inner one facing in. The border of the grid does not reach its
+    // air, which was taken for the inside of a solid: from three cells off the walls the room was full, and no ray of the dynamic GI lit it.
+    it('leaves the air of a closed room empty and its walls solid', () => {
+        const positions: number[] = [], indices: number[] = [];
+        const shell = (h: number[], inward: boolean) => {
+            const base = positions.length / 3;
+            for (let i = 0; i < 8; i++) positions.push(i & 1 ? h[0]! : -h[0]!, i & 2 ? h[1]! : -h[1]!, i & 4 ? h[2]! : -h[2]!);
+            for (const [a, b, c, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) {
+                for (const t of inward ? [a, c, b, a, d, c] : [a, b, c, a, c, d]) indices.push(base + t!);
+            }
+        };
+        shell([2.3, 1.8, 2.8], false);
+        shell([2, 1.5, 2.5], true);
+        const sdf = bakeMeshSdf(meshOf(positions, indices), { cellSize: 0.1, inflate: 0 })!;
+        expect(sampleMeshSdf(sdf, [2.15, 0, 0])).toBeCloseTo(-0.15, 1);
+        expect(sampleMeshSdf(sdf, [1.8, 0, 0])).toBeCloseTo(0.2, 1);
+        // Past the band of exact distances, where the sign is the region's.
+        expect(sampleMeshSdf(sdf, [1.5, 0, 0])).toBeCloseTo(0.5, 1);
+        expect(sampleMeshSdf(sdf, [0, 0, 0])).toBeGreaterThan(1.3);
+        expect(sampleMeshSdf(sdf, [0.5, -0.5, 1])).toBeCloseTo(1, 1);
+        // And a solid as thick stays one: the middle of a box that size is as deep as it is.
+        const solid = bakeMeshSdf(box([2.3, 1.8, 2.8]), { cellSize: 0.1, inflate: 0 })!;
+        expect(sampleMeshSdf(solid, [0, 0, 0])).toBeLessThan(-1.5);
+    });
+
     it('measures an open surface exactly on the side its faces look at', () => {
         const plane = meshOf([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], [0, 2, 1, 0, 3, 2]);
         const sdf = bakeMeshSdf(plane, { cellSize: 0.1, inflate: 0 })!;

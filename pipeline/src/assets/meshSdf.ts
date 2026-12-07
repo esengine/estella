@@ -12,8 +12,9 @@
  *               smallest, and the sign of the face it is closest to;
  *            2. the cells the band missed take their distance from a two-direction sweep over their neighbours (a chamfer: the
  *               true distance to within a few percent, which is plenty for a ray that only needs to know how far it may step);
- *            3. the sign of those cells comes from a flood fill from the grid's border: what the border can reach is outside,
- *               the rest is inside. The band's own sign (from the face normal) is what keeps a wall thinner than a cell
+ *            3. the sign of those cells is found a connected region at a time: one the grid's border reaches is outside, and one it
+ *               does not reach is what the banded cells round it are, the backs of faces (a solid's middle) or their fronts (the
+ *               air of a closed room). The band's own sign (from the face normal) is what keeps a wall thinner than a cell
  *               negative at its centre.
  *
  *          What is thinner than the grid is then grown by `inflate` cells (default half a cell) so that it still blocks a ray: a
@@ -141,25 +142,32 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
     // steps from cell to cell is up to 12.8% longer than the straight way, and a trace that steps what the field says goes through a sheet.
     spread(dist, nearest, near, dims, origin, cell);
 
-    // Far cells: outside when the border reaches them without crossing a banded cell, inside otherwise.
+    // Far cells, a region of them at a time. One the grid's border reaches is outside. One it does not reach is what the banded cells round
+    // it say, whose sign is their face's: the middle of a solid has the backs of faces round it, the air of a closed room their fronts.
+    // (Taken as inside for being unreached, a room modelled as one mesh was solid from three cells off its walls, and no ray lit it.)
     const outside = new Uint8Array(total);
+    const region = new Int32Array(total).fill(-1);
     const stack: number[] = [];
-    const seed = (x: number, y: number, z: number) => {
-        const i = x + y * nx + z * nx * ny;
-        if (!near[i] && !outside[i]) { outside[i] = 1; stack.push(i); }
-    };
-    for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
-        if (x === 0 || y === 0 || z === 0 || x === nx - 1 || y === ny - 1 || z === nz - 1) seed(x, y, z);
-    }
-    while (stack.length > 0) {
-        const i = stack.pop()!;
-        const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
-        if (x > 0) seed(x - 1, y, z);
-        if (x < nx - 1) seed(x + 1, y, z);
-        if (y > 0) seed(x, y - 1, z);
-        if (y < ny - 1) seed(x, y + 1, z);
-        if (z > 0) seed(x, y, z - 1);
-        if (z < nz - 1) seed(x, y, z + 1);
+    for (let start = 0, regions = 0; start < total; start++) {
+        if (near[start] || region[start] >= 0) continue;
+        const members: number[] = [];
+        let border = false, fronts = 0, backs = 0;
+        region[start] = regions; stack.push(start);
+        while (stack.length > 0) {
+            const i = stack.pop()!;
+            members.push(i);
+            const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+            if (x === 0 || y === 0 || z === 0 || x === nx - 1 || y === ny - 1 || z === nz - 1) border = true;
+            for (let k = 0; k < 6; k++) {
+                const X = x + (k === 0 ? -1 : k === 1 ? 1 : 0), Y = y + (k === 2 ? -1 : k === 3 ? 1 : 0), Z = z + (k === 4 ? -1 : k === 5 ? 1 : 0);
+                if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+                const j = X + Y * nx + Z * nx * ny;
+                if (near[j]) { if (sign[j]! > 0) fronts++; else if (sign[j]! < 0) backs++; continue; }
+                if (region[j] < 0) { region[j] = regions; stack.push(j); }
+            }
+        }
+        if (border || fronts > backs) for (const i of members) outside[i] = 1;
+        regions++;
     }
 
     const inflate = inflateCells * cell;
@@ -168,8 +176,36 @@ export function bakeMeshSdf(data: MeshData, options: MeshSdfOptions): MeshSdf | 
         const negative = near[i] ? sign[i]! < 0 : !outside[i];
         out[i] = negative ? -dist[i]! : dist[i]!;
     }
-    if (inflate > 0) growThin(out, dims, cell, inflate);
+    const sheet = peelUnbounded(out, dims, cell);
+    if (inflate > 0) growThin(out, dims, cell, inflate, sheet);
     return { dims, cell, origin, distance: out, inflate };
+}
+
+/**
+ * Takes back the inside that no surface bounds, in place, and returns the cells it left inside. Behind a face with nothing behind it (a
+ * sheet, a wall with no back) the band is inside three cells deep and the cells past it are outside: neighbours of opposite sign, each
+ * most of a cell from any surface. The inside one becomes outside, and so on until a cell is within a cell of the face: the sheet stays
+ * a cell thick, for `growThin` to grow. A closed body is untouched: its sign turns only where a surface is.
+ */
+function peelUnbounded(field: Float32Array, dims: readonly [number, number, number], cell: number): Uint8Array {
+    const [nx, ny, nz] = dims, total = nx * ny * nz, clear = 0.9 * cell;
+    // The cells left inside where the peeling stopped: what is one cell thick, however deep in it the cell happens to lie.
+    const sheet = new Uint8Array(total), peeled = new Uint8Array(total);
+    const queue: number[] = [];
+    for (let i = 0; i < total; i++) if (field[i]! > clear) queue.push(i);
+    for (let head = 0; head < queue.length; head++) {
+        const i = queue[head]!, x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+        for (let k = 0; k < 6; k++) {
+            const X = x + (k === 0 ? -1 : k === 1 ? 1 : 0), Y = y + (k === 2 ? -1 : k === 3 ? 1 : 0), Z = z + (k === 4 ? -1 : k === 5 ? 1 : 0);
+            if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+            const j = X + Y * nx + Z * nx * ny;
+            if (field[j]! >= -clear) { if (peeled[i] && field[j]! < 0) sheet[j] = 1; continue; }
+            field[j] = -field[j]!;
+            peeled[j] = 1;
+            queue.push(j);
+        }
+    }
+    return sheet;
 }
 
 /** Gives each cell `fixed` does not hold the surface point of whichever neighbour's is nearest to it, and its straight distance to that. */
@@ -231,13 +267,11 @@ function chamfer(values: Float32Array, fixed: Uint8Array, dims: readonly [number
 }
 
 /**
- * Grows by `inflate` the parts of a signed field thinner than its grid, in place, and nothing else.
- *
- * The body is worn down by a quarter of a cell and grown back by as much: what is left out is what had no cell centre that deep in it
- * (a sheet under half a cell thick never has one; one a cell and a half thick always has). The surface cells the result stands more than
- * half a cell off are the thin part, and the field becomes the nearer of the body and that part grown: two distances, so still one.
+ * Grows by `inflate` the parts of a signed field thinner than its grid, in place: the cells `sheet` names, and whatever is left out
+ * when the body is worn down a quarter of a cell and grown back (what had no cell centre that deep: a sheet under half a cell thick
+ * never has one, one a cell and a half thick always has). The field becomes the nearer of the body and those parts grown.
  */
-function growThin(field: Float32Array, dims: readonly [number, number, number], cell: number, inflate: number): void {
+function growThin(field: Float32Array, dims: readonly [number, number, number], cell: number, inflate: number, sheet: Uint8Array): void {
     const total = field.length, worn = 0.25 * cell;
     const core = new Float32Array(total), deep = new Uint8Array(total);
     for (let i = 0; i < total; i++) {
@@ -249,7 +283,7 @@ function growThin(field: Float32Array, dims: readonly [number, number, number], 
     let any = false;
     for (let i = 0; i < total; i++) {
         const d = field[i]!;
-        seed[i] = Math.abs(d) < 2 * cell && core[i]! - worn - d > 0.25 * cell ? 1 : 0;
+        seed[i] = sheet[i] || (Math.abs(d) < 2 * cell && core[i]! - worn - d > 0.25 * cell) ? 1 : 0;
         thin[i] = seed[i] ? Math.abs(d) : INF;
         if (seed[i]) any = true;
     }
