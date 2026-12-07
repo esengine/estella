@@ -170,10 +170,9 @@ fn sdfClear(p : vec3f) -> bool {
     if (li < 0) { return true; }
     return sdfSample(u32(li), p) >= gi.levelB[u32(li)].x * gi.trace.w;
 }
-// Where the ray from the surface point pos (facing n) along d starts: as high off the surface as the lifted point `origin`, but on the
-// ray's own line and not above pos. From above pos a floor sees over a sill what it does not see, and the edge of every shadow moves by
-// the lift. A ray too shallow to be that high within four lifts keeps the lifted point (lower, it meets its own wall at once and is
-// answered by the wall's far face, the sunlit one of a sealed room), and so does one with anything by the way there but its own surface.
+// Where the ray from the surface point pos (facing n) along d starts: as high off it as the lifted point `origin`, but on the ray's own
+// line. From above pos a floor sees over a sill and every shadow's edge moves by the lift. The lifted point is kept by a ray too shallow
+// to be that high within four lifts (lower, it meets its own wall at once) and by one with anything but its own surface by the way.
 fn rayStart(pos : vec3f, n : vec3f, origin : vec3f, lift : f32, d : vec3f) -> vec3f {
     let rise = dot(d, n);
     if (rise < 0.25 || !sdfClear(origin)) { return origin; }
@@ -217,8 +216,8 @@ fn unpackColour(w : u32) -> vec3f {
     return vec3f(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
 }
 
-// What the cards of one instance say a ray brings back from the surface it hit at point, travelling along dir: the cards that face it,
-// blended by how squarely each does, from the pixel whose surface is within the tolerance of the point. w is how far that pixel is (and
+// What the cards of one instance say a ray brings back from the surface it hit at point, travelling along dir: the cards nearest it,
+// blended by how squarely the ray meets each, from the pixel whose surface is within the tolerance of the point. w is how far that pixel is (and
 // the tolerance more where the point is beside the face, not on it), or -1 when no card of the instance holds the point.
 fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
     let b = instBase(i);
@@ -233,9 +232,9 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
     let lmax = insts[b + 10u].xyz;
     let scale = wmin.w;
     let cell = wmax.w;
-    // The faces the ray could have come in by, each with how far the point is off it. Only those about as near as the nearest are read: a
-    // hit found in a coarse level is half a metre off its surface, and within that of a wall's face is also the face of its end, which the
-    // ray never met (a lintel's underside, lit by the sky, read for a hit on the wall above it).
+    // Along each axis the ray has a share of, the face the point is nearer, and the one the ray came in by where it is no farther. A ray
+    // that leaves a thin wall and is said to meet it at once has only its far face to have come in by: in a sealed room, the sunlit one.
+    // Only the axes about as near as the nearest are read: a lintel's underside is within reach of a hit on the wall above it.
     var offs = array<f32, 3>(1e30, 1e30, 1e30);
     var lights = array<vec3f, 3>(vec3f(0.0), vec3f(0.0), vec3f(0.0));
     var weights = array<f32, 3>(0.0, 0.0, 0.0);
@@ -243,31 +242,32 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32) -> vec4f {
         let da = comp(d, axis);
         let weight = abs(da);
         if (weight < 0.05) { continue; }
-        let face = axis * 2u + select(0u, 1u, da > 0.0);
-        let uv = faceAxes(face);
+        let uv = faceAxes(axis * 2u);
         let lu = comp(local, uv.x); let lv = comp(local, uv.y);
         if (lu < comp(lmin, uv.x) - cell || lu > comp(lmax, uv.x) + cell || lv < comp(lmin, uv.y) - cell || lv > comp(lmax, uv.y) + cell) { continue; }
-        let f = insts[b + 11u + face];
         let fu = clamp((lu - comp(lmin, uv.x)) / max(comp(lmax, uv.x) - comp(lmin, uv.x), 1e-9), 0.0, 0.99999);
         let fv = clamp((lv - comp(lmin, uv.y)) / max(comp(lmax, uv.y) - comp(lmin, uv.y), 1e-9), 0.0, 0.99999);
-        let px = u32(floor(fu * f.x));
-        let py = u32(floor(fv * f.y));
-        let idx = u32(f.z) + px + py * u32(f.x);
-        let pix = cardPix[idx];
-        let depth16 = pix.x & 0xffffu;
-        if (depth16 == 65535u) { continue; }
         let ext = comp(lmax, axis) - comp(lmin, axis);
-        let sgn = face % 2u == 0u;
         let la = comp(local, axis);
-        let pointDepth = select(la - comp(lmin, axis), comp(lmax, axis) - la, sgn);
-        let cardDepth = f32(depth16) / 65534.0 * ext;
-        let off = abs(cardDepth - pointDepth) * scale;
+        let entered = select(0u, 1u, da > 0.0);
+        var off = 1e30;
+        var at = 0u;
+        for (var side = 0u; side < 2u; side = side + 1u) {
+            let face = axis * 2u + select(entered, 1u - entered, side == 1u);
+            let f = insts[b + 11u + face];
+            let idx = u32(f.z) + u32(floor(fu * f.x)) + u32(floor(fv * f.y)) * u32(f.x);
+            let depth16 = cardPix[idx].x & 0xffffu;
+            if (depth16 == 65535u) { continue; }
+            let pointDepth = select(la - comp(lmin, axis), comp(lmax, axis) - la, face % 2u == 0u);
+            let faceOff = abs(f32(depth16) / 65534.0 * ext - pointDepth) * scale;
+            if (faceOff < off) { off = faceOff; at = idx; }
+        }
         if (off > tol) { continue; }
         // Beside the face and not on it (a ray that passes a quarter of a cell from a body's edge is a hit): it answers only where nothing
         // has the point within its outline, or a lamp on a wall is as much wider as the cell is coarse and the room that much brighter.
         let beside = lu < comp(lmin, uv.x) || lu > comp(lmax, uv.x) || lv < comp(lmin, uv.y) || lv > comp(lmax, uv.y);
         offs[axis] = off + select(0.0, tol, beside);
-        lights[axis] = radIn[idx].xyz;
+        lights[axis] = radIn[at].xyz;
         weights[axis] = weight;
     }
     let nearest = min(offs[0], min(offs[1], offs[2]));
