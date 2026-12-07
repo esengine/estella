@@ -930,9 +930,10 @@ if (opts.command === 'bake-model') {
     const dir = path.dirname(opts.source);
     const stem = path.basename(opts.source).replace(/\.esmodel$/i, '');
     const started = Date.now();
-    const root = opts.cache ? projectRootOf(dir) : null;
+    const project = projectRootOf(dir), root = opts.cache ? project : null;
     const baked = await files.bakeModelFiles(JSON.parse(readFileSync(opts.source, 'utf8')), stem, {
       sheet: !!opts.sheet, jobs: opts.jobs, ...(root ? { cacheDir: path.join(root, '.esengine', 'cache', 'model-bake') } : {}),
+      ...(project ? { assetDir: path.relative(project, path.resolve(dir)).split(path.sep).join('/') } : {}),
     });
     for (const file of baked.files) {
       const out = path.join(dir, file.name);
