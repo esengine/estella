@@ -25,8 +25,12 @@ const PARAMS = `// The wind: how much of it the tree takes, how fast it moves, w
 #pragma param u_gustScale float default(0.02) range(0.001,0.5) ui(slider) group(Wind)
 // How far the top leans in a full gust, how far a limb's tip rides, and how far a leaf flutters, each as a share of the tree's height.
 #pragma param u_trunkSway float default(0.02) range(0,0.2) ui(slider) group(Wind)
-#pragma param u_branchSway float default(0.018) range(0,0.2) ui(slider) group(Wind)
+#pragma param u_branchSway float default(0.012) range(0,0.2) ui(slider) group(Wind)
+// How much of a limb's ride is up and down, against along the wind: a limb swings with the wind and bobs a little.
+#pragma param u_branchLift float default(0.35) range(0,1) ui(slider) group(Wind)
 #pragma param u_leafFlutter float default(0.004) range(0,0.05) ui(slider) group(Wind)
+// How fast the leaves flutter against how fast the limbs ride.
+#pragma param u_flutterSpeed float default(1.8) range(0,6) ui(slider) group(Wind)
 // How tall the tree stands, in its mesh's own units (0 holds it still), and the furthest any vertex of it is moved, which is also what
 // culling grows its box by. A model's bake writes both.
 #pragma param u_treeHeight float default(0) range(0,1000000) group(Wind)
@@ -41,19 +45,21 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float rides = fract(held.y);
     float own = floor(held.y) * 2.39996;
     highp mat4 placed = esInstanceModel();
-    // Where the tree stands in the world gives it a time of its own.
+    // Where the tree stands in the world gives it a time of its own, at whatever scale the world is built.
     highp vec3 foot = placed[3].xyz + u_renderOrigin.xyz;
+    float self = fract(sin(dot(foot.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
     float angle = radians(u_windDirection);
     vec2 dir = vec2(sin(angle), cos(angle));
     float t = u_time.x * u_windSpeed;
     float gust = sin(dot(foot.xz, dir) * u_gustScale - t * 1.3) * 0.5 + 0.5;
-    float lean = (0.35 + 0.65 * gust + 0.15 * sin(t * 0.9 + foot.x * 0.13 + foot.z * 0.07)) * up * up * u_trunkSway;
-    float ride = sin(t * 1.7 + own + foot.x * 0.31) * rides * u_branchSway * (0.5 + 0.5 * gust);
-    vec3 push = vec3(dir.x * (lean + ride * 0.6), ride, dir.y * (lean + ride * 0.6));
+    float lean = (0.35 + 0.65 * gust + 0.15 * sin(t * 0.9 + self)) * up * up * u_trunkSway;
+    float ride = sin(t * 1.7 + own + self) * rides * u_branchSway * (0.5 + 0.5 * gust);
+    vec3 push = vec3(dir.x * (lean + ride), ride * u_branchLift, dir.y * (lean + ride));
     // A leaf's own place on the tree gives it its own flutter, the same wherever the tree is put.
     vec3 spot = local / u_treeHeight * 37.0;
+    float quick = t * u_flutterSpeed + self;
     push += leafy * u_leafFlutter * (0.4 + 0.6 * gust)
-        * vec3(sin(t * 5.3 + spot.x + own), sin(t * 6.1 + spot.z), sin(t * 4.7 + spot.y + own));
+        * vec3(sin(quick * 5.3 + spot.x + own), sin(quick * 6.1 + spot.z), sin(quick * 4.7 + spot.y + own));
     vec3 moved = push * wind * u_treeHeight;
     float gone = length(moved);
     if (gone > u_vertexReach) moved *= u_vertexReach / max(gone, 1e-6);
