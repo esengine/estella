@@ -33,7 +33,7 @@ import { Assets } from '../asset/AssetPlugin';
 import type { Assets as AssetStore } from '../asset/Assets';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../render/material';
-import { holdShaderWarmup } from '../render/shaderWarmup';
+import { holdShaderWarmup, pendingShaders } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
@@ -1769,7 +1769,13 @@ export class WaterPlugin implements Plugin {
         let wavelets: WaveletInput | null = null;
         let foam = false;
         if (plan && s.instance) {
-            if (this.waters_.quality.wavelets) {
+            // Where shaders compile in the background the grids wait for their programs: a step queued before then draws nothing and is
+            // counted all the same, and a zone that took its settling steps that way stood still for good (a sea with no swell in it, and
+            // Waters.sample reading nothing where the waves were).
+            const compiling = this.waters_.quality.wavelets && this.wavelets_.prepare() && this.settled_.prepare() && pendingShaders(module) > 0;
+            if (compiling) {
+                // Nothing this frame: the summed waves, as before the zone has settled.
+            } else if (this.waters_.quality.wavelets) {
                 const settled = this.settle(s, zoneData, length, module);
                 // The live grid started before the zone settled holds the open sea: start it again from the settled one, which a
                 // shadow far up the swell would otherwise take minutes to cross the window from.

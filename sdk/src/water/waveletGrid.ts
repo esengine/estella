@@ -608,6 +608,19 @@ export class WaveletGrid {
         }
     }
 
+    /**
+     * Asks for the programs the grid draws with (its step, and the pack a settling grid is read back through), so whoever steps it can
+     * wait for them: where shaders compile in the background a pass queued before its program is ready draws nothing, and a step that
+     * drew nothing still counts as taken. False if the grid cannot be made.
+     */
+    prepare(): boolean {
+        if (this.failed) return false;
+        if (!this.shader) this.shader = Material.compileShader(WAVELET_STEP_SHADER, this.mode === 'settling' ? ['WAVELET_SETTLING'] : []);
+        if (!this.shader) { this.failed = true; return false; }
+        if (this.mode === 'settling' && !this.packShader) this.packShader = Material.compileShader(WAVELET_PACK_SHADER);
+        return true;
+    }
+
     /** Starts again from the boundary state. A valid grid can overwrite its existing targets. */
     restart(): void {
         if (this.failed) this.release();
