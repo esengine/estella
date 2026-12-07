@@ -172,6 +172,29 @@ describe('a tree grown by how it branches', () => {
         expect(grow({ species: 'birch', barkStyle: 'smooth', leafShape: 'lobed' })).toMatchObject({ bark: 'smooth', leafShape: 'lobed' });
     });
 
+    it('lays the bark round every stem in step: where the band comes round, a third of the picture on, and nowhere else a break', () => {
+        for (const species of ['oak', 'spruce'] as const) for (const detail of [0, 1, 2]) {
+            const sides = new Map<string, readonly (readonly [number, number])[]>(), quads = tagged(grow({ species, detail }), 'bark').filter((f) => f.v.length === 4);
+            for (const f of quads) for (let i = 0; i < 4; i++) sides.set(`${f.v[i]}>${f.v[(i + 1) % 4]}`, [f.cornerUvs![i]!, f.cornerUvs![(i + 1) % 4]!]);
+            let joined = 0, comesRound = 0;
+            for (const [side, [a, b]] of sides) {
+                const [from, to] = side.split('>'), other = sides.get(`${to}>${from}`);
+                if (!other) continue;
+                // The face across this side has the same two corners the other way about.
+                for (const [mine, theirs] of [[a!, other[1]!], [b!, other[0]!]] as const) {
+                    const thirds = (mine[0] - theirs[0]) * 3, whole = Math.round(thirds);
+                    expect(Math.abs(thirds - whole), `${species} ${detail}`).toBeLessThan(1e-6);
+                    // The same place in the band is the same place along it; the band's other edge is a third on, or two, never none.
+                    if (Math.abs(mine[1] - theirs[1]) < 1e-9) expect(whole, `${species} ${detail}`).toBe(0);
+                    else { expect(((whole % 3) + 3) % 3, `${species} ${detail}`).not.toBe(0); comesRound++; }
+                    joined++;
+                }
+            }
+            expect(joined, `${species} ${detail}`).toBeGreaterThan(30);
+            expect(comesRound, `${species} ${detail}`).toBeGreaterThan(8);
+        }
+    });
+
     it('is the same tree at every detail: the trunk in one place, half the cards at 1, one solid body at 0', () => {
         const full = grow({ species: 'oak' }), mid = grow({ species: 'oak', detail: 1 }), far = grow({ species: 'oak', detail: 0 });
         expect(grow({ species: 'oak' }).poly.positions).toEqual(full.poly.positions);

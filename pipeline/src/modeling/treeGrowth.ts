@@ -268,14 +268,18 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
     // its neighbour: bark that turned back on itself, as it once did, was a smear from ring to ring and the same shape twice round.
     const bark = rgba(p.bark ?? habit.bark ?? BARK), grain = h * 0.2;
     /**
-     * How many faces cross the band once, for a stem of @p n sides at @p level: the band goes six times round a trunk and three round
-     * anything off it, so a thinner stem's bark stays near the trunk's size. Each time round it is read a third of the picture
-     * further along (BARK_STEP), which comes out even only for a multiple of three: a stem whose sides do not divide so takes the
-     * band once, and its bark is out of step along one line of it. That is a stem of four sides, a small branch or a far tree's.
+     * Where a stem's face @p k of @p n lies in the band: which time round it is, and its place among the faces that cross the band
+     * that time. The band goes six times round a trunk and three round anything off it, so a thinner stem's bark stays near the
+     * trunk's size; each time round it is read a third of the picture further along (BARK_STEP), which comes out even only for a
+     * multiple of three. So every stem takes three, or six: where its sides do not divide so, the times are not as wide as each
+     * other (a stem of four sides gives them one face, two and one), and its bark is a little broader on some faces than on others,
+     * which on a small branch is not seen, where a line of bark out of step was.
      */
-    const across = (n: number, level: number): number => {
-        for (const times of level < 0 ? [6, 3] : [3]) if (n % times === 0) return n / times;
-        return n;
+    const across = (n: number, level: number, k: number): { time: number; step: number; of: number } => {
+        const times = level < 0 && n % 6 === 0 ? 6 : 3, starts = (time: number): number => Math.round(time * n / times);
+        let time = 0;
+        while (starts(time + 1) <= k) time++;
+        return { time, step: k - starts(time), of: starts(time + 1) - starts(time) };
     };
     const barkAt = (run: number, step: number, of: number, time: number): readonly [number, number] =>
         reads(run / grain + time * BARK_STEP, BARK_AT[1] + BARK_INSET + (step / of) * (BARK_AT[3] - BARK_INSET * 2));
@@ -299,7 +303,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
             }
         });
         for (let row = 0; row + 1 < keep.length; row++) for (let k = 0; k < n; k++) {
-            const k1 = (k + 1) % n, a = base + row * n, b = a + n, of = across(n, stem.level), step = k % of, time = Math.floor(k / of);
+            const k1 = (k + 1) % n, a = base + row * n, b = a + n, { time, step, of } = across(n, stem.level, k);
             faces.push({ v: [a + k, a + k1, b + k1, b + k], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(runs[row]!, step, of, time), barkAt(runs[row]!, step + 1, of, time), barkAt(runs[row + 1]!, step + 1, of, time), barkAt(runs[row + 1]!, step, of, time)] });
         }
         // A stem ends in a point, not in a hole: the way it was going, as far again as it is thick.
@@ -307,7 +311,7 @@ export function growBranching(mesh: PolyMesh, p: BranchingParams): PolyMesh {
         positions.push(add(stem.pts[last]!, scale(wayOut, stem.rad[last]! * 1.5)));
         held.push([stem.limb + swings(stem, 1), 0]);
         for (let k = 0; k < n; k++) {
-            const of = across(n, stem.level), step = k % of, time = Math.floor(k / of);
+            const { time, step, of } = across(n, stem.level, k);
             faces.push({ v: [tipRing + k, tipRing + (k + 1) % n, positions.length - 1], tag: 'bark', color: bark, smooth: true, cornerUvs: [barkAt(run, step, of, time), barkAt(run, step + 1, of, time), barkAt(run + stem.rad[last]!, step + 0.5, of, time)] });
         }
     }
