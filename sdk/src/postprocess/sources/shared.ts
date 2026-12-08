@@ -349,8 +349,15 @@ float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
     vec3 colour = centre.rgb / centre.a;
     float depth = 1.0;
     float best = 0.25;
-    for (int i = 0; i < 4; ++i) {
-        ivec2 offset = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5);
+    for (int i = 0; i < 8; ++i) {
+        // A narrow diagonal silhouette may only have depth in a texel across the corner.
+        if (i == 4 && depth < 1.0) break;
+        ivec2 offset;
+        if (i < 4) {
+            offset = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5);
+        } else {
+            offset = ivec2(i % 2, (i - 4) / 2) * 2 - 1;
+        }
         ivec2 tap = clamp(pixel + offset, ivec2(0), size - 1);
         float candidate = texelFetch(u_sceneDepth, tap, 0).r;
         if (candidate <= rayStartDepth() || candidate >= 1.0) continue;
