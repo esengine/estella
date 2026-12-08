@@ -13,7 +13,7 @@
  *   node tools/terrain-water-cost.mjs                       # export, then measure every variant
  *   node tools/terrain-water-cost.mjs --only base,fog-off   # a few
  *   node tools/terrain-water-cost.mjs --dir <package> --view 2 --w 2560 --h 1440 --out cost.json
- *   node tools/terrain-water-cost.mjs --view sun --only base,sun-disc-off,sky-haze-low,fog-off,base-again --shots output/sun
+ *   node tools/terrain-water-cost.mjs --view sun --only base,sky-haze-original,sun-disc-off,fog-off --shots output/sun
  *
  * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, 5 and 6 for views that are mostly sea, 7 and 8 for a low view and a step on from it, 9 for the ground at your feet, or `sun` for the backlit horizon.
  * The package's `?headless` hook uses WebGL2.
@@ -113,6 +113,7 @@ const VARIANTS = [
   { id: 'fog-first', label: 'height fog before the sky in the chain', scene: (d) => { const v = volume(d); const f = effect(d, 'heightFog'); v.effects = [f, ...v.effects.filter((e) => e !== f)]; } },
   { id: 'sun-disc-off', label: 'sun disc off, with atmospheric scattering and scene lighting retained', scene: (d) => { effect(d, 'skyAtmosphere').uniforms.u_sunBrightness = 0; } },
   { id: 'sky-haze-low', label: 'atmosphere haze set to 0.08, with height fog retained', scene: (d) => { effect(d, 'skyAtmosphere').uniforms.u_haze = 0.08; } },
+  { id: 'sky-haze-original', label: 'original clear-sky haze 0.30, with height fog retained', scene: (d) => { effect(d, 'skyAtmosphere').uniforms.u_haze = 0.30; } },
   { id: 'clouds-0', label: 'sky without clouds', scene: (d) => { effect(d, 'skyAtmosphere').uniforms.u_clouds = 0; } },
   { id: 'stars-0', label: 'sky without stars and moon', scene: (d) => { const u = effect(d, 'skyAtmosphere').uniforms; u.u_stars = 0; u.u_moon = 0; } },
   { id: 'shade-0', label: 'fog on, cloud shafts 0', scene: (d) => { effect(d, 'heightFog').uniforms.u_cloudShade = 0; } },
