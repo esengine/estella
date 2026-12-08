@@ -82,7 +82,10 @@ export function stillSkyKey(type: string, sky: BlendedEffect, suns: string): str
 }
 
 function bakeStrip(b: Baker, sky: BlendedEffect): void {
-    if (b.last && Renderer.bakeState(b.last) < 0) { b.failed = true; return; }
+    // A strip waits in the renderer while its program compiles: the next is asked for, and counted, only once it has drawn.
+    const state = b.last ? Renderer.bakeState(b.last) : 1;
+    if (state < 0) { b.failed = true; return; }
+    if (state === 0) return;
     for (const [name, value] of sky.uniforms) if (!UNBAKED.has(name)) Material.setUniform(b.material, name, value);
     for (const [name, c] of sky.colors) Material.setUniform(b.material, name, { x: c.r, y: c.g, z: c.b, w: c.a });
     const h = SKY_STILL_HEIGHT / SKY_STILL_STRIPS;

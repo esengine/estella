@@ -95,7 +95,10 @@ function ready(): Baker | null {
 }
 
 function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number]): void {
-    if (b.last && Renderer.bakeState(b.last) < 0) { b.failed = true; return; }
+    // A strip waits in the renderer while its program compiles: the next is asked for, and counted, only once it has drawn.
+    const state = b.last ? Renderer.bakeState(b.last) : 1;
+    if (state < 0) { b.failed = true; return; }
+    if (state === 0) return;
     const def = getEffectDef('skyAtmosphere');
     const params = skyParamsOf(sky);
     for (const u of def?.uniforms ?? []) Material.setUniform(b.material, u.name, params(u.name));

@@ -23,6 +23,7 @@ import { Assets } from '../asset/AssetPlugin';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { RenderTexture, type RenderTextureHandle } from './renderTexture';
 import { setCameraClearColor } from '../camera/cameraClear';
+import { pendingShaders } from './shaderWarmup';
 import type { Entity } from '../types';
 import type { ImpostorData } from '../ecs/component.generated';
 
@@ -194,9 +195,13 @@ export class ImpostorPlugin implements Plugin {
             frame++;
             const def = getComponent('Impostor');
             if (!def) return;
-            // Pictures set up two frames ago have been drawn: the cameras go, and the atlas is the kind's.
+            // Pictures set up two frames ago have been drawn: the cameras go, and the atlas is the kind's. Not while a shader compiles,
+            // when the draws it is for are left out or stood in for: the atlas is taken once, so the cameras stay until it is done.
+            const compiling = pendingShaders(app.wasmModule) > 0;
             for (const kind of state.kinds.values()) {
-                if (!kind.ready && kind.since >= 0 && frame - kind.since >= 2) finish(kind);
+                if (kind.ready || kind.since < 0) continue;
+                if (compiling) kind.since = frame;
+                else if (frame - kind.since >= 2) finish(kind);
             }
             const seen = new Set<Entity>();
             for (const e of world.getEntitiesWithComponents([def, MeshRenderer])) {
