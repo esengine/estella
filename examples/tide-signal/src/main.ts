@@ -1,10 +1,11 @@
 import {
-    addPlugin, addSystemToSchedule, defineSystem, Mut, Playthrough, Query,
+    addPlugin, addSystemToSchedule, Camera, defineSystem, Mut, Playthrough, Query,
     Res, ResMut, Schedule, Sprite, Storage, Text, Transform,
 } from 'esengine';
 import { chase, controls, director, skate } from './actors';
 import { sound } from './audio';
 import { bolts, damage, pickUp, pulse } from './combat';
+import { effects, followAnchor, meters } from './feedback';
 import { Bolt, Cell, Display, Enemy, Runner, Wave } from './components';
 import { BEST_KEY, Run } from './run';
 
@@ -27,35 +28,50 @@ const finish = defineSystem([ResMut(Run), Query(Wave)], (run, waves) => {
 
 const hud = defineSystem([
     Query(Mut(Text), Display), Query(Bolt), Query(Enemy), Query(Cell), Query(Wave),
-    Query(Transform, Mut(Sprite), Runner), Res(Run), ResMut(Playthrough),
-], (labels, shots, enemies, cells, waves, players, state, playback) => {
+    Query(Transform, Mut(Sprite), Runner), Query(Transform, Camera), Res(Run), ResMut(Playthrough),
+], (labels, shots, enemies, cells, waves, players, cameras, state, playback) => {
     const config = waves.single()?.[1];
     if (!config) return;
     const runner = players.single();
+    const camera = cameras.single()?.[1].position;
+    let sector = "CENTRAL RELAY";
     if (runner) {
         const [, transform, sprite] = runner;
         sprite.color.a = state.hurt > 0 && Math.floor(state.hurt * 18) % 2 === 1 ? 0.42 : 1;
         sprite.flipX = state.facingX < 0;
+        const { x, y } = transform.position;
+        sector = x > 490 ? 'EAST SWITCHYARD' : x < -490 ? 'WEST SERVICE DECK'
+            : y > 330 ? 'NORTH BREAKWATER' : y < -330 ? 'SOUTH LANDING' : 'CENTRAL RELAY';
         Object.assign(playback.get().facts, {
             mode: state.mode, elapsed: state.elapsed, wave: state.wave, hp: state.hp,
             enemies: enemies.count(), bolts: shots.count(), cells: cells.count(), kills: state.kills,
             absorbed: state.absorbed, level: state.level, x: transform.position.x, y: transform.position.y,
             dashCooldown: state.dashCooldown, weapon: state.weapon,
-            focusHits: state.focusHits, skaterDashes: state.skaterDashes,
+            focusHits: state.focusHits, skaterDashes: state.skaterDashes, particles: state.particles, cameraX: camera?.x ?? 0, cameraY: camera?.y ?? 0, sector,
         });
     }
+    const remains = Math.max(0, Math.ceil(config.seconds - state.elapsed));
+    const clock = `${String(Math.floor(remains / 60)).padStart(2, '0')}:${String(remains % 60).padStart(2, '0')}`;
     for (const [, text, label] of labels) {
         let value = text.content;
         switch (label.field) {
-            case 'clock': value = `${Math.max(0, Math.ceil(config.seconds - state.elapsed))}s   /   WAVE ${state.wave}`; break;
-            case 'health': value = `HULL ${Math.max(0, state.hp)}/8    KILLS ${state.kills}`; break;
-            case 'charge': value = `VOLTAGE ${state.level}    CHARGE ${state.charge}/${2 + state.level}`; break;
-            case 'weapon': value = state.weapon === 'spread' ? 'SPREAD / Q' : 'FOCUS / Q'; break;
-            case 'status':
-                value = state.mode === 'ready' ? 'SPACE / START TO DEPLOY'
+            case 'clock': value = clock; break;
+            case 'sector': value = sector; break;
+            case 'wave': value = `WAVE ${String(state.wave).padStart(2, '0')}`; break;
+            case 'health': value = `HULL  ${Math.max(0, state.hp)} / 8`; break;
+            case 'kills': value = `ELIMINATIONS  ${state.kills}`; break;
+            case 'charge': value = `VOLTAGE  ${state.level}      ${state.charge} / ${2 + state.level}`; break;
+            case 'weapon': value = state.weapon === 'spread' ? 'SPREAD  [Q]' : 'FOCUS  [Q]'; break;
+            case 'dash': value = state.mode === 'ready' ? 'DEPLOY'
+                : state.dashCooldown > 0 ? 'RECHARGING' : 'DASH'; break;
+            case 'banner':
+                value = state.mode === 'ready' ? 'TIDE SIGNAL'
                     : state.mode === 'won' ? 'BEACON ONLINE'
-                        : state.mode === 'lost' ? 'HULL LOST · R TO RETRY'
-                            : state.dashCooldown > 0 ? 'DASH RECHARGING' : 'DASH READY';
+                        : state.mode === 'lost' ? 'HULL LOST' : '';
+                break;
+            case 'status':
+                value = state.mode === 'ready' ? 'SURVIVE UNTIL THE BEACON COMES ONLINE'
+                    : state.mode === 'won' || state.mode === 'lost' ? 'R / RETRY FOR A NEW RUN' : '';
                 break;
         }
         if (text.content !== value) text.content = value;
@@ -66,5 +82,8 @@ addSystemToSchedule(Schedule.Update, controls);
 for (const system of [director, chase, skate, bolts, damage, pickUp, pulse, finish]) {
     addSystemToSchedule(Schedule.FixedUpdate, system);
 }
+addSystemToSchedule(Schedule.Update, followAnchor);
+addSystemToSchedule(Schedule.Update, effects);
+addSystemToSchedule(Schedule.Update, meters);
 addSystemToSchedule(Schedule.Update, hud);
 addSystemToSchedule(Schedule.Update, sound);

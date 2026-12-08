@@ -1,9 +1,9 @@
 {
-  "uuid": "bfb50c73-842a-5dbe-95cd-5adcb915ec96",
+  "uuid": "0714fea5-24ce-52c1-b4cd-f811820572c7",
   "version": "2.0",
   "type": "texture",
   "importer": {
-    "filterMode": "nearest",
+    "filterMode": "linear",
     "wrapMode": "clamp"
   }
 }

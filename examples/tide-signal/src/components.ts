@@ -12,3 +12,6 @@ export const Display = defineComponent('StationDisplay', { field: '' });
 export const Control = defineComponent('StationControl', { action: '' });
 export const Wave = defineComponent('StationWaves', { seconds: 75, batch: 25, interval: 1.2, cap: 400 });
 export const Cue = defineComponent('StationCue', { kind: '' });
+export const FeedbackEmitter = defineComponent('StationFeedbackEmitter', { kind: '' });
+export const Meter = defineComponent('StationMeter', { kind: '', index: 0 });
+export const CameraAnchor = defineComponent('StationCameraAnchor', {});

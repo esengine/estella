@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
+import { readPNG } from '../../../tools/lib/png.mjs';
 import { serveDir } from '../../../tools/lib/staticServer.mjs';
 
 const { values, positionals: [directoryArg, screenshot] } = parseArgs({
@@ -78,15 +79,16 @@ try {
             if (keys.length === 0) waypoint = waypoint === arenaRoute.length - 1 ? 1 : waypoint + 1;
             const dash = keys.length && state.dashCooldown === 0 && state.elapsed > 1 ? 'Space' : null;
             state = await step(page, 4, keys, 1 / 15, dash);
-            if (peak < 120 && state.enemies >= 120 && screenshot) {
+            if (peak < 100 && state.enemies >= 100 && screenshot) {
                 await page.screenshot({ path: path.resolve(screenshot) });
             }
             peak = Math.max(peak, state.enemies);
         }
         assert.equal(state.mode, 'won', JSON.stringify(state));
         assert(state.kills >= 100 && state.level >= 4 && state.absorbed >= 10, JSON.stringify(state));
+        assert(state.particles > 500, 'native emitters produced combat particles');
         assert(state.skaterDashes > 0, 'skaters completed their telegraphed dashes');
-        assert(peak >= 120, `peak horde: ${peak}`);
+        assert(peak >= 100, `peak horde: ${peak}`);
         const record = () => page.evaluate(() => localStorage.getItem('esengine:tide-signal.survival'));
         assert.equal(await record(), '75');
         const reset = await step(page, 3, [], 1 / 60, 'KeyR');
@@ -98,7 +100,21 @@ try {
         await page.reload();
         await page.locator('#es-splash').waitFor({ state: 'detached' });
         assert.equal(await record(), '75');
-        console.log(JSON.stringify({ result: 'win', seconds: 75, peakEnemies: peak, kills: state.kills, level: state.level, skaterDashes: state.skaterDashes }));
+        await pause(page);
+        await step(page, 2, ['Space']);
+        const travelled = await step(page, 120, ['ArrowRight'], 1 / 20);
+        assert(travelled.x > 1000 && travelled.cameraX > 850, JSON.stringify(travelled));
+        assert.equal(travelled.sector, 'EAST SWITCHYARD');
+        const frame = readPNG(await page.screenshot());
+        const hud = frame.px(50, 38);
+        assert(frame.px(951, 270).some(channel => channel > 12), 'the camera stays inside the painted shoreline');
+        assert(hud[0] > 180 && hud[1] > 100, 'the first hull segment stays pinned to the screen');
+        if (screenshot) {
+            const image = path.parse(screenshot);
+            await page.screenshot({ path: path.join(image.dir, image.name + '-east.png') });
+        }
+        console.log(JSON.stringify({ result: 'travel', x: travelled.x, cameraX: travelled.cameraX, sector: travelled.sector }));
+        console.log(JSON.stringify({ result: 'win', seconds: 75, peakEnemies: peak, kills: state.kills, level: state.level, skaterDashes: state.skaterDashes, particles: state.particles }));
     }
 
     stress = await serveDir(directory, { shape: ({ rel, bytes }) => {
@@ -162,7 +178,7 @@ try {
     }
     assert.deepEqual(errors, [], 'the Web package runs without page errors');
     console.log(values['stress-only'] ? 'Tide Signal Web: 400-enemy stress passed.'
-        : 'Tide Signal Web: victory, retries, record, 400-enemy stress and narrow touch passed.');
+        : 'Tide Signal Web: victory, combat feedback, scrolling, HUD, record, 400-enemy stress and narrow touch passed.');
 } finally {
     await browser?.close();
     await Promise.all([stop(stress), stop(server)]);

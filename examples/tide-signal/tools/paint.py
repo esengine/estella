@@ -29,28 +29,6 @@ def sprite():
     return image, ImageDraw.Draw(image)
 
 
-station = Image.new("RGB", (480, 270), "#071921")
-draw = ImageDraw.Draw(station)
-draw.rectangle((18, 43, 461, 242), fill="#183740", outline="#42666b", width=2)
-rng = random.Random(7)
-for y in range(48, 241, 16):
-    for x in range(22, 460, 16):
-        draw.rectangle((x, y, x + 14, y + 14), fill=rng.choice(("#1b3d46", "#1a3a44", "#1e4048", "#20434b")))
-        draw.line((x + 2, y + 13, x + 12, y + 13), fill="#19343e")
-        draw.point((x + 2, y + 2), fill="#46646a")
-for x in (28, 451):
-    for y in (49, 109, 169, 234):
-        draw.rectangle((x - 4, y - 5, x + 4, y + 5), fill="#122b33", outline="#507678")
-        draw.line((x - 1, y - 2, x - 1, y + 2), fill="#e0b37a")
-draw.ellipse((199, 101, 280, 182), outline="#507574", width=2)
-draw.ellipse((210, 112, 269, 171), outline="#365e61")
-draw.line((206, 141, 274, 141), fill="#3e6266")
-draw.line((240, 106, 240, 176), fill="#3e6266")
-draw.rectangle((236, 137, 244, 145), outline="#688481")
-draw.line((18, 37, 461, 37), fill="#42666b")
-draw.line((18, 249, 461, 249), fill="#42666b")
-save("station", station)
-
 image, draw = sprite()
 draw.ellipse((3, 15, 20, 21), fill="#112932")
 draw.rectangle((6, 10, 16, 18), fill="#d2744f")
@@ -133,3 +111,9 @@ for name, seconds, start, end, noise in [
         meta.write_text(json.dumps({
             "uuid": str(guid), "version": "2.0", "type": "audio", "importer": {},
         }, indent=2) + "\n", encoding="utf-8")
+
+spark = Image.new("RGBA", (16, 16))
+d = ImageDraw.Draw(spark)
+d.polygon([(8, 1), (10, 6), (14, 8), (10, 10), (8, 15), (6, 10), (2, 8), (6, 6)], fill="#ffffffb0")
+d.rectangle((7, 6, 9, 10), fill="#ffffffff")
+save("impact-spark", spark)

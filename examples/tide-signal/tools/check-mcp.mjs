@@ -113,6 +113,11 @@ try {
     assert.equal(await json('get_field_value', wave), 400);
     await call('undo');
     assert.equal(await json('get_field_value', wave), 18);
+    const cameraResults = await json('search_entities', { name: 'Camera', component: 'FollowTarget' });
+    assert.equal(cameraResults.total, 1);
+    const follow = { entity: cameraResults.entities[0].entity, component: 'FollowTarget', field: 'deadzone' };
+    assert.equal(await json('get_field_value', follow), 54);
+    await call('set_field', { ...follow, value: 72 });
     const focus = await json('search_entities', { name: 'Focus cue', component: 'AudioSource' });
     assert.equal(focus.total, 1, JSON.stringify(focus));
     const gain = { entity: focus.entities[0].entity, component: 'AudioSource', field: 'volume' };
@@ -122,6 +127,7 @@ try {
     const reopened = await json('load_scene', { sceneUrl: '/edited.esscene', manifestUrl: '/asset-paths.json' });
     assert.equal(reopened.entities, loaded.entities);
     assert.deepEqual(reopened.missing, []);
+    assert.equal(await json('get_field_value', follow), 72, 'reopened camera keeps the authored dead zone');
     assert.equal(await json('get_field_value', gain), 0.5, 'reopened authoring data preserves the audio edit');
     await call('step', { frames: 2 });
     const shot = await call('capture_viewport');

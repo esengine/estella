@@ -3,7 +3,7 @@ import {
     Res, ResMut, Sprite, Time, Transform, type Entity,
 } from 'esengine';
 import { Art, Bolt, Cell, Enemy, Pulse, Refresh, Runner } from './components';
-import { Hit, Run, SoundCue } from './run';
+import { Hit, Impact, Run, SoundCue } from './run';
 
 type Target = { id: Entity; x: number; y: number; radius: number };
 const CELL_SIZE = 48;
@@ -28,8 +28,8 @@ function contact(target: Target, x: number, y: number, dx: number, dy: number, r
 
 export const bolts = defineSystem([
     Query(Transform, Runner), Query(Transform, Enemy), Query(Mut(Transform), Mut(Bolt)), Query(Sprite, Art),
-    Commands(), ResMut(Run), Res(Time), EventWriter(Hit), EventWriter(SoundCue),
-], (players, enemies, shots, art, commands, run, time, hits, sounds) => {
+    Commands(), ResMut(Run), Res(Time), EventWriter(Hit), EventWriter(SoundCue), EventWriter(Impact),
+], (players, enemies, shots, art, commands, run, time, hits, sounds, impacts) => {
     const state = run.get();
     const player = players.single()?.[1].position;
     if (!player || state.mode !== 'running') return;
@@ -59,6 +59,7 @@ export const bolts = defineSystem([
         state.hp -= 1;
         state.hurt = 1.35;
         sounds.send({ kind: 'hit' });
+        impacts.send({ kind: 'hurt', x: player.x, y: player.y, vx: 0, vy: 0, count: 16 });
     }
     if (state.burst) {
         sounds.send({ kind: 'dash' });
@@ -68,6 +69,10 @@ export const bolts = defineSystem([
             .insert(Sprite, { size: { x: 46, y: 46 }, layer: 7, texture })
             .insert(Pulse, {})
             .insert(Refresh, {});
+    }
+    if (state.dash > 0) {
+        impacts.send({ kind: state.burst ? 'dash' : 'trail', x: player.x, y: player.y,
+            vx: -state.facingX * 65, vy: -state.facingY * 65, count: state.burst ? 12 : 3 });
     }
     state.shot -= time.fixedDelta;
     if (nearest && state.shot <= 0) {
@@ -125,6 +130,10 @@ export const bolts = defineSystem([
         if (target) {
             hits.send({ target: target.id, damage: bolt.damage });
             if (bolt.focus) state.focusHits += 1;
+            impacts.send({
+                kind: 'hit', x: x0 + dx * earliest, y: y0 + dy * earliest,
+                vx: -bolt.vx * 0.075, vy: -bolt.vy * 0.075, count: bolt.focus ? 10 : 4,
+            });
             commands.despawn(entity);
         }
     });

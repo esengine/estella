@@ -80,13 +80,18 @@ export const director = defineSystem([
         if (template.kind === 'skater') skater = sprite.texture;
     }
     const runner = players.single()?.[1].position;
+    const originX = runner?.x ?? 0;
+    const originY = (runner?.y ?? -12) - 7;
+    const keepInWorld = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
     for (let i = 0; i < howMany; i++) {
         const angle = (state.wave * 0.371 + i / howMany) * Math.PI * 2;
-        let x = 411 * Math.cos(angle);
-        let y = -19 + 189 * Math.sin(angle);
-        if (runner && Math.hypot(x - runner.x, y - runner.y) < 115) {
-            x = -x;
-            y = -38 - y;
+        const dx = 411 * Math.cos(angle);
+        const dy = 189 * Math.sin(angle);
+        let x = keepInWorld(originX + dx, ARENA.left, ARENA.right);
+        let y = keepInWorld(originY + dy, ARENA.bottom, ARENA.top);
+        if (Math.hypot(x - originX, y - originY) < 115) {
+            x = keepInWorld(originX - dx, ARENA.left, ARENA.right);
+            y = keepInWorld(originY - dy, ARENA.bottom, ARENA.top);
         }
         const heavy = (state.wave + i) % 9 === 0;
         const quick = !heavy && state.wave >= 4 && (state.wave + i) % 11 === 0;
