@@ -428,10 +428,9 @@ void main() {
 
 `;
 
-// Toon: light in bands, for a character that is drawn and not photographed. Where the light falls is found as on any surface, shadows
-// and all; what it does to the colour is not. A place is in the light or in the shade, with a narrow edge between, the shade is a
-// colour of its own (warmer and redder on skin, not the lit colour made darker), and the lit side is one tone. Which side a place is on
-// is told by the light on it over the light on its far side, so it holds whatever the lamps' strengths are and however bright the sky.
+// Toon: light in bands, for a drawn character. Where light falls is found as on any surface, shadows and all; a place is then lit or
+// in the shade with a narrow edge between, the shade a colour of its own and the lit side one tone. Which it is, is told by the
+// light on it over the light on its far side, so the edge holds whatever the lamps' strengths and however bright the sky.
 const TOON = `#pragma shader "Toon"
 #pragma version 300 es
 #pragma domain Lit
