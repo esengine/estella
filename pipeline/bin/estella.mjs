@@ -22,7 +22,7 @@ const USAGE = `usage: node pipeline/bin/estella.mjs create <template> <dir> [--n
        node pipeline/bin/estella.mjs proto gen|check <projectDir>
        node pipeline/bin/estella.mjs export <projectDir> [options]
        node pipeline/bin/estella.mjs adopt <projectDir>
-       node pipeline/bin/estella.mjs import-source <model|panorama|.escube|.psd|.psb|.aseprite|.ase|sheet.json> [outDir] [--project <dir>]
+       node pipeline/bin/estella.mjs import-source <model|panorama|.escube|.psd|.psb|.aseprite|.ase|sheet.json|.plist|.tpsheet> [outDir] [--project <dir>]
        node pipeline/bin/estella.mjs import-model <file.gltf|file.glb|file.fbx> [outDir]
                                      [--project <dir>] [--scale <n>]
                                      [--specular-map color|orm] [--lightmap-uv] [--lods <0-3>]
@@ -76,7 +76,8 @@ and the editor cannot disagree about whether a build fits.
 
 import-source uses the editor's converters and the source's saved import settings.
 It writes an Aseprite sheet and animation clips, a layered PSD's sprites and prefab,
-a packed sprite sheet's sprites and clips (TexturePacker's JSON, into <sheet>.atlas/),
+a packed sprite sheet's sprites and clips (TexturePacker's JSON, cocos2d .plist or Unity
+.tpsheet, into <sheet>.atlas/),
 a model's geometry and prefab, or a panorama's environment. Explicit flags override
 the matching setting for this invocation. Scene exports read the generated assets.
 
@@ -827,7 +828,7 @@ if (SOURCE_COMMANDS.has(opts.command)) {
   }
   const { mod, cleanup } = await loadPipeline(path.join(PIPELINE, 'src/assets/importSourceFile.ts'), 'importSourceFile.mjs');
   try {
-    // A packed sprite sheet is a .json by its name; what it says makes it a source.
+    // A packed sprite sheet is a .json or a .plist by its name; what it says makes it a source.
     const type = mod.sourceTypeFor(opts.source) ?? (await mod.isPackedSheetFile(opts.source) ? 'sheet' : undefined);
     const modelCommand = opts.command === 'import-model' || opts.command === 'import-gltf';
     if (!type || (modelCommand && type !== 'model') || (opts.command === 'import-hdr' && type !== 'panorama')) {

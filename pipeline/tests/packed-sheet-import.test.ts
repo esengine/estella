@@ -10,7 +10,7 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import { importSourceFile } from '../src/assets/importSourceFile';
-import { isPackedSheetHead, parsePackedSheet, sheetAnimations, sheetClip, spriteFileName, unpackSprite } from '../src/assets/packedSheetImport';
+import { isPackedSheetHead, parsePackedSheet, parsePackedSheetFile, settleSheet, sheetAnimations, sheetClip, spriteFileName, unpackSprite } from '../src/assets/packedSheetImport';
 
 type Rgba = [number, number, number, number];
 
@@ -54,6 +54,89 @@ describe('a packed sheet description', () => {
         expect(() => parsePackedSheet('{"hp": 3}')).toThrow(/not a sprite sheet/);
         expect(() => parsePackedSheet('{')).toThrow(/not valid JSON/);
         expect(() => parsePackedSheet('{"frames": {"a": {}}}')).toThrow(/"a" has no frame/);
+    });
+});
+
+describe('a cocos2d property list', () => {
+    const plist = (frames: string, metadata: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>frames</key><dict>${frames}</dict><key>metadata</key><dict>${metadata}</dict></dict></plist>`;
+
+    it('is told from other property lists by its frames', () => {
+        expect(isPackedSheetHead(plist('', ''), 'hero.plist')).toBe(true);
+        expect(isPackedSheetHead('<?xml version="1.0"?><plist version="1.0"><dict><key>angle</key><real>0</real></dict></plist>', 'fire.plist')).toBe(false);
+        expect(isPackedSheetHead('anything', 'hero.tpsheet')).toBe(true);
+        expect(isPackedSheetHead('{"frames": {"a": {"frame": {"x": 0', 'hero.txt')).toBe(false);
+    });
+
+    it('reads the shape with a frame, an offset and a source rectangle', () => {
+        const sheet = parsePackedSheetFile('hero.plist', plist(`
+            <key>walk &amp; run.png</key><dict>
+                <key>frame</key><string>{{2,4},{8,6}}</string><key>offset</key><string>{-1,2}</string>
+                <key>rotated</key><true/><key>sourceColorRect</key><string>{{3,5},{8,6}}</string>
+                <key>sourceSize</key><string>{16,20}</string>
+            </dict>`, '<key>format</key><integer>2</integer><key>realTextureFileName</key><string>hero.png</string><key>textureFileName</key><string>hero.pvr</string>'));
+        expect(sheet.image).toBe('hero.png');
+        expect(sheet.sprites).toEqual([{ name: 'walk & run.png', frame: { x: 2, y: 4, w: 8, h: 6 }, rotated: true,
+            placed: { x: 3, y: 5, w: 8, h: 6 }, source: { w: 16, h: 20 } }]);
+    });
+
+    it('reads the shape with a texture rectangle, and places the sprite by how far its centre moved, up being positive', () => {
+        const sheet = parsePackedSheetFile('hero.plist', plist(`
+            <key>a.png</key><dict>
+                <key>aliases</key><array/><key>anchor</key><string>{0.5,0}</string>
+                <key>spriteOffset</key><string>{-1,2}</string><key>spriteSize</key><string>{8,6}</string>
+                <key>spriteSourceSize</key><string>{16,20}</string><key>textureRect</key><string>{{2,4},{8,6}}</string>
+                <key>textureRotated</key><false/>
+            </dict>`, '<key>format</key><integer>3</integer><key>textureFileName</key><string>hero.png</string>'));
+        // (16 - 8) / 2 - 1 = 3 from the left; (20 - 6) / 2 - 2 = 5 from the top. The anchor is from the bottom; a pivot here is from the top.
+        expect(sheet.sprites).toEqual([{ name: 'a.png', frame: { x: 2, y: 4, w: 8, h: 6 }, rotated: false,
+            placed: { x: 3, y: 5, w: 8, h: 6 }, source: { w: 16, h: 20 }, pivot: { x: 0.5, y: 1 } }]);
+    });
+
+    it('reads the oldest shape, one number to a key', () => {
+        const sheet = parsePackedSheetFile('old.plist', plist(`
+            <key>a</key><dict><key>x</key><integer>2</integer><key>y</key><integer>4</integer>
+                <key>width</key><integer>8</integer><key>height</key><integer>6</integer>
+                <key>offsetX</key><real>0</real><key>offsetY</key><real>0</real>
+                <key>originalWidth</key><integer>10</integer><key>originalHeight</key><integer>6</integer></dict>`, ''));
+        expect(sheet.sprites[0]).toMatchObject({ frame: { x: 2, y: 4, w: 8, h: 6 }, placed: { x: 1, y: 0 }, source: { w: 10, h: 6 }, rotated: false });
+    });
+
+    it('refuses a property list that is not a sheet', () => {
+        expect(() => parsePackedSheetFile('fire.plist', '<plist version="1.0"><dict><key>angle</key><real>0</real></dict></plist>')).toThrow(/not a sprite sheet/);
+    });
+});
+
+describe('a sheet written for Unity', () => {
+    const text = [
+        '#', '# Sprite sheet data for Unity.', '#',
+        ':format=40300', ':texture=hero.png', ':size=64x32', ':pivotpoints=enabled', ':borders=disabled', '',
+        'walk_1;2;4;8;6; 0.5;0; 0;0;0;0', 'coin;20;0;4;4; 0.5;0.5; 0;0;0;0', '',
+    ].join('\n');
+
+    it('measures a sprite from the bottom of the page and keeps its pivot', () => {
+        const sheet = parsePackedSheetFile('hero.tpsheet', text);
+        expect(sheet.image).toBe('hero.png');
+        // 4 up from the bottom of a page 32 high, 6 tall: its top is 22 down.
+        expect(sheet.sprites).toEqual([
+            { name: 'walk_1', frame: { x: 2, y: 22, w: 8, h: 6 }, rotated: false, placed: { x: 0, y: 0, w: 8, h: 6 }, source: { w: 8, h: 6 }, pivot: { x: 0.5, y: 1 } },
+            { name: 'coin', frame: { x: 20, y: 28, w: 4, h: 4 }, rotated: false, placed: { x: 0, y: 0, w: 4, h: 4 }, source: { w: 4, h: 4 }, pivot: { x: 0.5, y: 0.5 } },
+        ]);
+    });
+
+    it('takes the page\'s height from the image where the sheet does not give it', () => {
+        const sheet = settleSheet(parsePackedSheetFile('hero.tpsheet', text.replace(':size=64x32\n', '')), 32);
+        expect(sheet.sprites.map(sprite => sprite.frame.y)).toEqual([22, 28]);
+    });
+
+    it('gives a name back the characters the exporter wrote as codes', () => {
+        const sheet = parsePackedSheetFile('a.tpsheet', [':size=8x8', '50%25 off%3B a%3Ab %23 1;0;0;4;4; 0.5;0.5; 0;0;0;0', ''].join('\n'));
+        expect(sheet.sprites[0].name).toBe('50% off; a:b # 1');
+    });
+
+    it('refuses a sheet with no sprites', () => {
+        expect(() => parsePackedSheetFile('none.tpsheet', '# nothing\n:format=40300\n')).toThrow(/lists no sprites/);
     });
 });
 
@@ -207,6 +290,28 @@ describe('importing a packed sheet into a project', () => {
             expect(result.products).toEqual(['assets/art/pack.atlas/a.png', 'assets/art/pack.atlas/b.png']);
             expect(result.warnings).toEqual([expect.stringContaining('pack-2.json')]);
             expect(at(PNG.sync.read(readFileSync(path.join(dir, 'pack.atlas/b.png'))), 0, 0)).toEqual(GREEN);
+        } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+    });
+
+    it('takes a .tpsheet and a .plist apart the same way', async () => {
+        const root = project();
+        try {
+            const dir = path.join(root, 'assets/art');
+            // hero.png is 16x8 with red at (0,0), green at (4,0), blue at (8,0): from the bottom those rows start 4 up.
+            writeFileSync(path.join(dir, 'hero.tpsheet'), ':format=40300\n:texture=hero.png\n:size=16x8\n\nrun_1;0;4;4;4; 0.5;0; 0;0;0;0\nrun_2;4;4;4;4; 0.5;0; 0;0;0;0\n');
+            const unity = (await run(root, 'assets/art/hero.tpsheet'))!;
+            expect(unity.products).toEqual(['assets/art/hero.atlas/run_1.png', 'assets/art/hero.atlas/run_2.png', 'assets/art/hero.atlas/run.esanim']);
+            expect(at(PNG.sync.read(readFileSync(path.join(dir, 'hero.atlas/run_2.png'))), 0, 0)).toEqual(GREEN);
+            const clip = JSON.parse(readFileSync(path.join(dir, 'hero.atlas/run.esanim'), 'utf8'));
+            expect(clip.frames[0]).toEqual({ texture: 'assets/art/hero.atlas/run_1.png', pivot: { x: 0.5, y: 0 } });
+
+            writeFileSync(path.join(dir, 'cocos.plist'), `<?xml version="1.0"?><plist version="1.0"><dict><key>frames</key><dict>
+                <key>gem.png</key><dict><key>frame</key><string>{{8,0},{4,4}}</string><key>offset</key><string>{0,0}</string>
+                <key>rotated</key><false/><key>sourceColorRect</key><string>{{0,0},{4,4}}</string><key>sourceSize</key><string>{4,4}</string></dict>
+                </dict><key>metadata</key><dict><key>textureFileName</key><string>hero.png</string></dict></dict></plist>`);
+            const cocos = (await run(root, 'assets/art/cocos.plist'))!;
+            expect(cocos.products).toEqual(['assets/art/cocos.atlas/gem.png']);
+            expect(at(PNG.sync.read(readFileSync(path.join(dir, 'cocos.atlas/gem.png'))), 0, 0)).toEqual(BLUE);
         } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
     });
 

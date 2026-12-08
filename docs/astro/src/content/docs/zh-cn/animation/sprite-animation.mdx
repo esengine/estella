@@ -140,7 +140,13 @@ app.addStartupSystem(defineSystem([Res(SpriteAnimation), Res(Audio)], (sprites, 
 
 ## TexturePacker 图集
 
-用 TexturePacker，或输出相同 JSON 的工具（Free Texture Packer、Aseprite 的 **Export Sprite Sheet**、Shoebox）打包的精灵图集，导入方式是把它重新拆开。数据导出为 **JSON (Hash)** 或 **JSON (Array)**，图像导出为 PNG，把两个文件放进工程，然后在内容浏览器里右键 `.json`，选择**拆分精灵图集**。旁边有同名 `.png` 的 `.json` 才会出现这一项。
+用 TexturePacker，或输出相同 JSON 的工具（Free Texture Packer、Aseprite 的 **Export Sprite Sheet**、Shoebox）打包的精灵图集，导入方式是把它重新拆开。图像导出为 PNG，把数据文件和图像放进工程，然后在内容浏览器里右键数据文件，选择**拆分精灵图集**。旁边有同名 `.png` 的数据文件才会出现这一项。
+
+| 数据格式 | 文件 | 说明 |
+|---|---|---|
+| **JSON (Hash)**、**JSON (Array)**、Phaser、PixiJS | `.json` | 支持旋转、裁边、轴心和声明的 `animations`。 |
+| **cocos2d-x**、cocos2d | `.plist` | 支持旋转和裁边，兼容该格式的各个版本；`anchor` 会成为轴心。 |
+| **Unity** | `.tpsheet` | 不含旋转。该格式不记录精灵的源尺寸，被裁边的精灵按打包后的尺寸导入，动画各帧靠轴心对齐。 |
 
 导入会在图集旁边写出名为 `<图集名>.atlas/` 的文件夹：
 
@@ -151,7 +157,7 @@ app.addStartupSystem(defineSystem([Res(SpriteAnimation), Res(Audio)], (sprites, 
 
 重新导出图集后再拆分一次，写出的是同一批文件：图片保留 id 和导入设置；剪辑保留速度、循环、事件和各帧时长，只有帧列表跟随图集。超过一页的打包结果（`sheet-0.json`、`sheet-1.json`）从其中任意一个文件拆分，都会进入同一个文件夹。从图集中移除的精灵会留在文件夹里，直到手动删除。
 
-命令行：`node pipeline/bin/estella.mjs import-source assets/art/sheet.json`。
+命令行：`node pipeline/bin/estella.mjs import-source assets/art/sheet.json`（或 `.plist`、`.tpsheet`）。
 
 ## 逐帧尺寸与偏移
 

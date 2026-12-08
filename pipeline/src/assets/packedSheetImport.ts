@@ -39,6 +39,8 @@ export interface PackedSheet {
     related: string[];
     /** Runs the sheet itself declares: a name, and the sprites it plays in order. */
     animations: Array<{ name: string; frames: string[] }>;
+    /** Frames are still measured from the page's bottom; {@link settleSheet} turns them over. */
+    fromBottom?: boolean;
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -53,9 +55,15 @@ function rectOf(v: unknown): Rect | null {
 /** A sheet's opening, as far as a file's head shows it: `frames` first, and a sprite's `frame` rectangle inside. */
 const SHEET_HEAD = /^﻿?\s*\{\s*"frames"\s*:\s*[[{][\s\S]*?"frame"\s*:\s*\{\s*"[xywh]"\s*:/;
 
-/** Whether the start of a `.json` is a packed sheet's. A file read whole is asked the same way. */
-export function isPackedSheetHead(head: string): boolean {
-    return SHEET_HEAD.test(head);
+/**
+ * Whether the start of a file is a packed sheet's. A `.json` or a `.plist` is many things and is one by what it says; a
+ * `.tpsheet` is nothing else.
+ */
+export function isPackedSheetHead(head: string, fileName = '.json'): boolean {
+    const lower = fileName.toLowerCase();
+    if (lower.endsWith('.tpsheet')) return true;
+    if (lower.endsWith('.plist')) return /<plist[\s>]/.test(head) && /<key>\s*frames\s*<\/key>\s*<dict/.test(head);
+    return lower.endsWith('.json') && SHEET_HEAD.test(head);
 }
 
 /** Read a sheet description, the keyed form and the list form alike. Throws on a file that is not one. */
@@ -90,6 +98,158 @@ export function parsePackedSheet(text: string): PackedSheet {
             .filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every(n => typeof n === 'string'))
             .map(([name, list]) => ({ name, frames: list })),
     };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// cocos2d's property list
+// ---------------------------------------------------------------------------------------------------------------------
+
+type Plist = string | number | boolean | Plist[] | { [key: string]: Plist };
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unescapeXml = (text: string) => text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, code: string) =>
+    code[0] !== '#' ? ENTITIES[code] ?? whole : String.fromCodePoint(code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : Number(code.slice(1))));
+
+/** The values of an XML property list, as far as a sprite sheet uses them: dictionaries, lists, text, numbers and yes or no. */
+function parsePlist(text: string): Plist {
+    const tokens = /<(\/?)(dict|array|key|string|integer|real|true|false|data|date)\s*(\/?)>|([^<]+)/g;
+    const body = text.replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|<\/?plist[^>]*>/g, '');
+    const stack: Array<{ value: Plist[] | { [key: string]: Plist }; key?: string }> = [];
+    let root: Plist | undefined, textOf = '', leaf: string | null = null;
+    const put = (value: Plist) => {
+        const top = stack[stack.length - 1];
+        if (!top) { root ??= value; return; }
+        if (Array.isArray(top.value)) top.value.push(value);
+        else if (top.key !== undefined) { top.value[top.key] = value; top.key = undefined; }
+    };
+    for (let m = tokens.exec(body); m; m = tokens.exec(body)) {
+        const [, closing, tag, empty, chars] = m;
+        if (chars !== undefined) { if (leaf) textOf += chars; continue; }
+        if (tag === 'dict' || tag === 'array') {
+            if (closing) stack.pop();
+            else {
+                const value: Plist[] | { [key: string]: Plist } = tag === 'dict' ? {} : [];
+                put(value);
+                if (!empty) stack.push({ value });
+            }
+        } else if (tag === 'true' || tag === 'false') {
+            put(tag === 'true');
+        } else if (!closing && !empty) {
+            leaf = tag;
+            textOf = '';
+        } else {
+            const value = empty ? '' : unescapeXml(textOf);
+            leaf = null;
+            if (tag === 'key') { const top = stack[stack.length - 1]; if (top) top.key = value; }
+            else put(tag === 'integer' || tag === 'real' ? Number(value) : value);
+        }
+    }
+    if (root === undefined) throw new Error('The sprite sheet description is not a property list.');
+    return root;
+}
+
+/** The numbers of cocos2d's `{{x,y},{w,h}}` and `{x,y}`, in the order written. */
+const braced = (v: Plist | undefined): number[] => (typeof v === 'string' ? v.match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/gi) ?? [] : []).map(Number);
+
+/**
+ * A cocos2d sheet, in any of the four shapes its `format` has had. Where a sprite stood in its source picture is told as how far
+ * its centre moved from the picture's, with up as positive, except where the sheet also gives the rectangle itself.
+ */
+function parseCocosSheet(text: string): PackedSheet {
+    const root = parsePlist(text) as { frames?: Record<string, Record<string, Plist>>; metadata?: Record<string, Plist>; texture?: Record<string, Plist> };
+    if (!root || typeof root !== 'object' || !root.frames || typeof root.frames !== 'object') {
+        throw new Error('The property list has no "frames": it is not a sprite sheet description.');
+    }
+    const sprites: PackedSprite[] = [];
+    for (const [name, row] of Object.entries(root.frames)) {
+        let frame: Rect, source: { w: number; h: number }, offset: number[], rotated = false, colour: number[] = [];
+        if (row.textureRect !== undefined || row.spriteSize !== undefined) {
+            const rect = braced(row.textureRect), size = braced(row.spriteSize), whole = braced(row.spriteSourceSize);
+            frame = { x: rect[0], y: rect[1], w: size[0] ?? rect[2], h: size[1] ?? rect[3] };
+            source = { w: whole[0] ?? frame.w, h: whole[1] ?? frame.h };
+            offset = braced(row.spriteOffset);
+            rotated = row.textureRotated === true;
+        } else if (row.frame !== undefined) {
+            const rect = braced(row.frame), whole = braced(row.sourceSize);
+            frame = { x: rect[0], y: rect[1], w: rect[2], h: rect[3] };
+            source = { w: whole[0] ?? frame.w, h: whole[1] ?? frame.h };
+            offset = braced(row.offset);
+            colour = braced(row.sourceColorRect);
+            rotated = row.rotated === true;
+        } else {
+            frame = { x: Number(row.x), y: Number(row.y), w: Number(row.width), h: Number(row.height) };
+            source = { w: Number(row.originalWidth ?? row.width), h: Number(row.originalHeight ?? row.height) };
+            offset = [Number(row.offsetX ?? 0), Number(row.offsetY ?? 0)];
+        }
+        if (![frame.x, frame.y, frame.w, frame.h].every(n => Number.isFinite(n) && n >= 0)) throw new Error(`Sprite "${name}" has no frame rectangle.`);
+        // Absolute values: an old exporter wrote the size of a turned sprite's source negative.
+        source = { w: Math.abs(source.w) || frame.w, h: Math.abs(source.h) || frame.h };
+        const placed = colour.length === 4
+            ? { x: colour[0], y: colour[1], w: frame.w, h: frame.h }
+            : { x: Math.round((source.w - frame.w) / 2 + (offset[0] ?? 0)), y: Math.round((source.h - frame.h) / 2 - (offset[1] ?? 0)), w: frame.w, h: frame.h };
+        placed.x = Math.max(0, placed.x);
+        placed.y = Math.max(0, placed.y);
+        const anchor = braced(row.anchor);
+        sprites.push({ name, frame, rotated, placed, source, ...(anchor.length === 2 ? { pivot: { x: anchor[0], y: 1 - anchor[1] } } : {}) });
+    }
+    const meta = root.metadata ?? {};
+    const image = [meta.realTextureFileName, meta.textureFileName].find((v): v is string => typeof v === 'string' && v.length > 0);
+    return { sprites, ...(image ? { image } : {}), related: [], animations: [] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TexturePacker's sheet for Unity
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * A `.tpsheet`: a line per sprite, `name;x;y;w;h;pivotX;pivotY;…`, measured from the page's bottom-left with up as positive.
+ * Unity draws no sprite turned on its side, so none is.
+ * It says nothing of the picture a sprite was cut from, so a sprite comes in at the size it was packed and its pivot, which
+ * the sheet does keep, is what lines an animation's frames up.
+ */
+function parseUnitySheet(text: string): PackedSheet {
+    const header = new Map<string, string>(), rows: string[][] = [];
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) continue;
+        const key = /^:(\w+)=(.*)$/.exec(line);
+        if (key) header.set(key[1], key[2].trim());
+        else rows.push(line.split(';').map(cell => cell.trim()));
+    }
+    const size = /^(\d+)x(\d+)$/.exec(header.get('size') ?? '');
+    if (!rows.length) throw new Error('The .tpsheet lists no sprites.');
+    const sprites: PackedSprite[] = [];
+    for (const row of rows) {
+        // The exporter writes the four characters its own lines are made of as codes.
+        const name = row[0].replace(/%3B/gi, ';').replace(/%3A/gi, ':').replace(/%23/g, '#').replace(/%25/g, '%');
+        const [x, y, w, h, px, py] = row.slice(1, 7).map(Number);
+        if (![x, y, w, h].every(n => Number.isFinite(n) && n >= 0)) throw new Error(`Sprite "${name}" has no frame rectangle.`);
+        sprites.push({
+            name, rotated: false, source: { w, h }, placed: { x: 0, y: 0, w, h },
+            // From the bottom here; the page's height turns it over once the page is read (see `pageHeight`).
+            frame: { x, y: size ? Number(size[2]) - y - h : -1 - y, w, h },
+            ...(Number.isFinite(px) && Number.isFinite(py) ? { pivot: { x: px, y: 1 - py } } : {}),
+        });
+    }
+    const image = header.get('texture');
+    return { sprites, ...(image ? { image } : {}), related: [], animations: [], ...(size ? {} : { fromBottom: true }) };
+}
+
+/** A sheet without its page's size measured its sprites from the bottom: turn them over now that the page is known. */
+export function settleSheet(sheet: PackedSheet, pageHeight: number): PackedSheet {
+    if (!sheet.fromBottom) return sheet;
+    return { ...sheet, fromBottom: false, sprites: sheet.sprites.map(sprite => ({ ...sprite, frame: { ...sprite.frame, y: pageHeight - (-1 - sprite.frame.y) - sprite.frame.h } })) };
+}
+
+/** The extensions a packed sheet's description goes by, besides `.json`. */
+export const PACKED_SHEET_EXTENSIONS = ['.json', '.plist', '.tpsheet'] as const;
+
+/** Read a sheet's description in the form its file name says: JSON, cocos2d's property list or TexturePacker's sheet for Unity. */
+export function parsePackedSheetFile(fileName: string, text: string): PackedSheet {
+    const lower = fileName.toLowerCase();
+    if (lower.endsWith('.plist')) return parseCocosSheet(text);
+    if (lower.endsWith('.tpsheet')) return parseUnitySheet(text);
+    return parsePackedSheet(text);
 }
 
 /**

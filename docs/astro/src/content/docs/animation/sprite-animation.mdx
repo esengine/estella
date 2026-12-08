@@ -163,9 +163,15 @@ on demand.
 ## TexturePacker sheets
 
 A sprite sheet packed by TexturePacker, or by a tool that writes the same JSON (Free Texture Packer, Aseprite's
-**Export Sprite Sheet**, Shoebox), is imported by taking it apart again. Export the data as **JSON (Hash)** or
-**JSON (Array)** with a PNG image, put both files in the project, then right-click the `.json` in the Content Browser
-and choose **Unpack Sprite Sheet**. The row is offered for a `.json` that has a `.png` of the same name beside it.
+**Export Sprite Sheet**, Shoebox), is imported by taking it apart again. Export the data with a PNG image, put both
+files in the project, then right-click the data file in the Content Browser and choose **Unpack Sprite Sheet**. The
+row is offered for a data file that has a `.png` of the same name beside it.
+
+| Data format | File | Notes |
+|---|---|---|
+| **JSON (Hash)**, **JSON (Array)**, Phaser, PixiJS | `.json` | Rotation, trimming, pivots and declared `animations`. |
+| **cocos2d-x**, cocos2d | `.plist` | Rotation and trimming, in every version of the format; an `anchor` becomes the pivot. |
+| **Unity** | `.tpsheet` | No rotation. The format does not record a sprite's source size, so a trimmed sprite comes in at its packed size and its pivot keeps an animation's frames aligned. |
 
 The import writes a folder named `<sheet>.atlas/` beside the sheet:
 
@@ -185,7 +191,7 @@ clip keeps its speed, looping, events and frame durations while its frame list f
 one page (`sheet-0.json`, `sheet-1.json`) is unpacked from any of its files into one folder. Sprites removed from the
 sheet stay in the folder until deleted.
 
-From the command line: `node pipeline/bin/estella.mjs import-source assets/art/sheet.json`.
+From the command line: `node pipeline/bin/estella.mjs import-source assets/art/sheet.json` (or `.plist`, `.tpsheet`).
 
 ## Per-frame sizes and offsets
 
