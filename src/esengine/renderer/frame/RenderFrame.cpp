@@ -1220,6 +1220,22 @@ void RenderFrame::end() {
             graph_.addPass(std::move(screenPass));
 #endif
         }
+#ifdef ES_ENABLE_POSTPROCESS
+        if (usePostProcess && post_process_->sceneHasGBuffer() && draw_list_.anyUsesSurfaceDepth(context_.materials())) {
+            rg::PassDesc surface = scene;
+            surface.name = "scene-surface-depth";
+            if (grabDepth != rg::kNoResource) surface.dependencies.push_back(grabDepth);
+            surface.execute = [this, grabDepth](const rg::PassContext&) {
+                if (grabDepth != rg::kNoResource) context_.materials().setSceneDepth(graph_.textureOf(grabDepth));
+                draw_list_.execute(device_, pool_, context_.materials(), context_.getWhiteTextureId(),
+                    nullptr, context_.perDrawBlocks(), DrawList::Phase::All, DrawList::DrawPass::SurfaceDepth);
+                context_.materials().setSceneDepth(TextureHandle::Invalid);
+                device_.invalidatePipelineCache();
+                device_.setScissorTest(false);
+            };
+            graph_.addPass(std::move(surface));
+        }
+#endif
     }
 
 #ifdef ES_ENABLE_POSTPROCESS

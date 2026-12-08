@@ -627,6 +627,16 @@ bool DrawList::anyUsesSceneDepth(const MaterialStore& materials) const {
     return false;
 }
 
+bool DrawList::anyUsesSurfaceDepth(const MaterialStore& materials) const {
+    if (!materials.hasLayoutUse(MaterialStore::LayoutUse::SurfaceDepth)) return false;
+    for (u32 i = 0; i < merged_draw_calls_; ++i) {
+        const auto& cmd = commands_[i];
+        if (cmd.surface_shader_id != 0 && cmd.depth_test && stencilModeOf(cmd.state_flags) == GfxStencilMode::Off
+            && materials.usesSurfaceDepth(cmd.material_id)) return true;
+    }
+    return false;
+}
+
 bool DrawList::supportsSceneDistanceFog(GfxDevice& device) const {
     bool hasDepthWriter = false;
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
@@ -648,6 +658,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                        FrameCapture* capture, const PerDrawBlockSet& blocks, Phase phase, DrawPass pass) {
     const bool prepass = pass == DrawPass::DepthPrepass;
     const bool afterPrepass = pass == DrawPass::ColorAfterPrepass;
+    const bool surfaceDepth = pass == DrawPass::SurfaceDepth;
     PipelineDesc lastDesc{};
     PipelineHandle lastHandle = PipelineHandle::Invalid;
     PipelineHandle boundPipeline = PipelineHandle::Invalid;
@@ -696,7 +707,9 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         const auto& cmd = commands_[i];
         const StagedBlocks& staged = staged_[i];
         if (prepass && !takesPartInPrepass(cmd)) continue;
-        if (defer_screen_color_ || phase == Phase::ScreenColorOnly) {
+        if (surfaceDepth && (cmd.surface_shader_id == 0 || !cmd.depth_test
+            || stencilModeOf(cmd.state_flags) != GfxStencilMode::Off || !materials.usesSurfaceDepth(cmd.material_id))) continue;
+        if (!surfaceDepth && (defer_screen_color_ || phase == Phase::ScreenColorOnly)) {
             const bool screen = cmd.material_id != 0 && materials.usesScreenColor(cmd.material_id);
             if (screen != (phase == Phase::ScreenColorOnly)) continue;
         }
@@ -782,6 +795,16 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             // The first color draw at this depth claims it with its ordinary strict test.
             // Subsequent coplanar fragments then fail as they would without the prepass.
             desc.depthPrepass = true;
+        }
+        if (surfaceDepth) {
+            desc.program = ShaderHandle{cmd.surface_shader_id};
+            desc.blend = BlendMode::None;
+            desc.blendEnabled = false;
+            desc.layerAlpha = false;
+            desc.depthWrite = true;
+            desc.surfaceOverlay = true;
+            desc.gbuffer = true;
+            desc.albedo = materials.programWritesAlbedo(cmd.surface_shader_id);
         }
         if (explicitCoverage) {
             desc.program = ShaderHandle{materials.sampleCoverageProgram(static_cast<u32>(desc.program))};
@@ -905,7 +928,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         // The surface pass's draw: the same geometry again with the program that writes its surface into the G-buffer and nothing lit,
         // landing on the depth the colour draw just wrote. What the colour draw replaced records a surface (a blended normal is no one's),
         // and so does a draw that composes the scene behind it (water, refracting glass): it IS the pixel. Not a stencilled draw.
-        if (!prepass && gbuffer_pass_ && cmd.surface_shader_id != 0 && cmd.depth_test && stencil == GfxStencilMode::Off
+        if (!prepass && !surfaceDepth && gbuffer_pass_ && cmd.surface_shader_id != 0 && cmd.depth_test && stencil == GfxStencilMode::Off
             && (!desc.blendEnabled || composes)) {
             PipelineDesc surface = desc;
             surface.program = ShaderHandle{explicitCoverage

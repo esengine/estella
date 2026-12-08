@@ -84,6 +84,7 @@ bool MaterialStore::hasLayoutUse(LayoutUse use) const {
             if (named.sceneColor >= 0) uses |= static_cast<u8>(LayoutUse::SceneColor);
             if (named.screenColor >= 0) uses |= static_cast<u8>(LayoutUse::ScreenColor);
             if (entry.second.needsScenePicture(true)) uses |= static_cast<u8>(LayoutUse::ScenePicture);
+            if (named.surfaceDepth >= 0) uses |= static_cast<u8>(LayoutUse::SurfaceDepth);
         }
         layout_uses_ = uses;
     }

@@ -190,6 +190,7 @@ struct MaterialUniformLayout {
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
         i32 outline = -1;                                   // param
         i32 sceneDepthGate = -1;                            // param
+        i32 surfaceDepth = -1;                              // param
         i32 vertexReach = -1;                               // param
         bool coverageIsCutoff = false;
         bool requiresSceneDepth = false;
@@ -228,6 +229,7 @@ struct MaterialUniformLayout {
         named.tip = param(tipParam);
         named.outline = param(outlineParam);
         named.sceneDepthGate = param(sceneDepthParam);
+        named.surfaceDepth = param("u_surfaceDepth");
         named.hairShadow = param(hairShadowParam);
         named.coverageIsCutoff = coverageParam == "u_alphaCutoff";
         named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
@@ -665,9 +667,15 @@ public:
     void setSceneDepth(TextureHandle texture) { sceneDepth_ = texture; }
 
     /// Which scene inputs registered layouts can ask the draw list to provide.
-    enum class LayoutUse : u8 { SceneColor = 1, ScreenColor = 2, ScenePicture = 4 };
+    enum class LayoutUse : u8 { SceneColor = 1, ScreenColor = 2, ScenePicture = 4, SurfaceDepth = 8 };
     bool hasLayoutUse(LayoutUse use) const;
     bool hasSceneColorMaterial() const;
+    /// A blended material that writes depth and surface data after scene colour.
+    bool usesSurfaceDepth(u32 materialId) const {
+        const MaterialRecord* m = find(materialId);
+        const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
+        return layout && layout->named.surfaceDepth >= 0 && paramValue(*m, *layout, layout->named.surfaceDepth) > 0.0f;
+    }
 
     /// Whether @p materialId's output alpha is coverage now: its shader names a
     /// coverage param and this material holds it above zero.

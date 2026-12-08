@@ -485,7 +485,7 @@ export class PlanetPlugin implements Plugin {
         const shader = source.compile([]);
         const base = Material.createFromAsset({
             version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:planet-sea', blendMode: BlendMode.Normal,
-            depthTest: true, depthWrite: false, cull: CullMode.Back, properties: {},
+            depthTest: true, depthWrite: false, cull: CullMode.Back, properties: { u_surfaceDepth: 1 },
         }, shader);
         const material = Material.createInstance(base);
         const mesh = assets.createMesh(buildSphereMesh(96, 192));

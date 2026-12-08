@@ -200,6 +200,14 @@ void main() {
         CHECK(store.alphaIsCoverage(1) && store.hasTipPass(1) && store.usesSceneColor(1), "a layout that will repack reads its new defaults");
         store.bindForDraw(1);
         CHECK(store.alphaIsCoverage(1) && store.hasTipPass(1) && store.usesSceneColor(1), "repacking preserves those decisions");
+        layout.params.push_back({"u_surfaceDepth", 16, 1});
+        store.registerLayout(shader, layout);
+        CHECK(!store.usesSurfaceDepth(1), "blended materials do not submit their own surface depth by default");
+        const f32 one = 1.0f;
+        store.setUniform(1, "u_surfaceDepth", &one, 1);
+        CHECK(store.usesSurfaceDepth(1), "an opted-in material publishes depth after scene colour");
+        store.setUniform(1, "u_surfaceDepth", &zero, 1);
+        CHECK(!store.usesSurfaceDepth(1), "disabling surface depth drops the extra draw");
     }
 
     // --- A material's revision moves with every change to it, and only then ---

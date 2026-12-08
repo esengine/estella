@@ -71,6 +71,7 @@ function planetSeaSource(): string {
 #pragma param u_sceneDepthMap texture default(white) texel(data)
 // Request the depth copy even in a view without post-processing effects.
 #pragma param u_requiresSceneDepth float default(1) ui(hidden)
+#pragma param u_surfaceDepth float default(0) ui(hidden)
 
 #pragma fragment
 precision highp float;

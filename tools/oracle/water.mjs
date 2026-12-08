@@ -590,6 +590,41 @@ function planetSeaSnowCover() {
     about: 'The snow effect covers dry ground and recognises opaque Planet Sea as water' };
 }
 
+function transparentPlanetSea(snow, foreground = false) {
+  const id = foreground ? 'oracle-planet-sea-transparent-foreground'
+    : snow ? 'oracle-planet-sea-transparent-snow' : 'oracle-planet-sea-transparent-colour';
+  const doc = scene(id, () => [
+    camera({ orthoSize: 150, farPlane: 600, clearFlags: 3 }),
+    ambient(0.6),
+    entity('Planet with transparent sea', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius: 100, cellSize: 4, detail: 0.25, provider: 'verify-flat-planet', collision: false,
+      sea: true, seaLevel: 8, seaOpacity: 0.45, seaShallowDepth: 8, seaWaveSteepness: 0,
+    } }]),
+    mesh('Shallow orange bed', 'cube', [0, 103, 0], [0.4, 0.02, 1], [0.8, 0.26, 0.05], { lit: false }),
+    mesh('Dry ground', 'cube', [127, 0, 0], [0.24, 0.02, 1], [0, 0, 0], { lit: false }),
+    ...(foreground ? [mesh('Half-covered foreground', 'cube', [0, 200, 0], [0.6, 0.01, 1], [0, 1, 0], {
+      lit: false, opaque: false, material: '/scenes/refraction-coverage-pane.esmaterial',
+      color: { r: 0, g: 1, b: 0, a: 0.5 },
+    })] : []),
+    volume([
+      { type: 'verifySky', enabled: true, uniforms: {} },
+      ...(snow ? [{ type: 'snowCover', enabled: true,
+        uniforms: { u_amount: 1, u_slopeLimit: 0.3, u_snowLineBand: 0 },
+        colors: { u_snowColor: { r: 1, g: 1, b: 1, a: 1 } },
+      }] : []),
+    ]),
+  ]);
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 24,
+    expect: [
+      { x: 0.5, y: 0.5, rgb: foreground ? [142, 207, 75] : [194, 137, 105], tol: 5 },
+      { x: 0.845, y: 0.5, rgb: [172, 118, 117], tol: 5 },
+      { x: 0.925, y: 0.5, rgb: snow ? encodeLinear8([0.32, 0.32, 0.32]) : [0, 0, 0], tol: 5 },
+    ],
+    about: foreground ? 'The transparent foreground blends once over the sea while the post-process sees water'
+      : snow ? 'The default translucent sea leaves the visible bed snow-free while dry ground takes snow'
+      : 'The default translucent sea keeps the shallow bed and the sky behind the horizon edge visible' };
+}
+
 function waterDepthAtEdge(planet = true) {
   const id = planet ? 'oracle-planet-sea-depth-edge' : 'oracle-water-refraction-edge';
   const width = 1024;
@@ -682,6 +717,9 @@ export const WATER_SCENES = [
   planetSeaGlint(true),
   planetSeaGlint(true, true),
   planetSeaSnowCover(),
+  transparentPlanetSea(false),
+  transparentPlanetSea(true),
+  transparentPlanetSea(true, true),
   waterDepthAtEdge(),
   waterDepthAtEdge(false),
   planetSeaDistantBed(),

@@ -87,7 +87,7 @@ public:
     /// What a run of the list is for. A depth prepass draws the opaque surfaces that have a depth program, into the depth buffer alone; the colour
     /// pass that follows (`ColorAfterPrepass`) draws those same surfaces where their depth is equal to what is there, so a pixel is shaded once, for
     /// the surface that is in front of it.
-    enum class DrawPass : u8 { Color, DepthPrepass, ColorAfterPrepass };
+    enum class DrawPass : u8 { Color, DepthPrepass, ColorAfterPrepass, SurfaceDepth };
     void execute(GfxDevice& device, TransientBufferPool& buffers,
                  MaterialStore& materials, u32 white_texture_id = 0,
                  FrameCapture* capture = nullptr,
@@ -117,6 +117,7 @@ public:
     bool anyBlendedWithoutSceneColor(const MaterialStore& materials) const;
     /// Whether any merged draw reads the distance to the opaque scene behind it.
     bool anyUsesSceneDepth(const MaterialStore& materials) const;
+    bool anyUsesSurfaceDepth(const MaterialStore& materials) const;
     bool prepareSampleCoverage(GfxDevice& device, const MaterialStore& materials, bool allowMask, bool surfacePass,
                                bool requireColorCheckpoint = false);
 
