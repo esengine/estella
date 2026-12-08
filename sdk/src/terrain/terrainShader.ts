@@ -12,6 +12,7 @@ import {
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL,
 } from './layerSurfaceShader';
+import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_LEVEL_ENCODING } from './quadtree';
@@ -227,6 +228,7 @@ fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32
 // heights read from the atlas, and each vertex slid onto the coarser level's grid toward the end of its range.
 const terrainVertex = (surface: boolean): string => `#pragma depthinput u_heightPages
 #pragma vertexoffset
+${GROUND_NORMAL_DECODE_GLSL}
 ${TERRAIN_PAGE_HEIGHT_GLSL}
 ${LOD_MORPH_GLSL}${surface ? TERRAIN_DISPLACE_GLSL : ''}
 // A node is the shared patch (0 to 1 in x and z) placed and sized by its instance: its model is its square (x and z) and its box
@@ -257,7 +259,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 at = clamp(g / u_patchCells, low, high);
     vec2 texel = page + tnPageSampleOffset(at, low, high, u_pageTexels) + 0.5;
     float h = tnPageHeight(texel, heights);
-    vec2 nxz = textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba * 2.0 - 1.0;
+    vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba);
     vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);${surface ? `
     // Ground that faces up is lifted by its layers' height; a wall's layers are read from its sides, and it stays where it is.
     if (u_layerDisplace > 0.0) {
@@ -304,6 +306,7 @@ fn tnPageRange(page : vec2f) -> vec2f {
     let at = vec2i(2 * slot, i32(mc.u_atlasTexels) - 1);
     return vec2f(tnRangeFloat(at), tnRangeFloat(at + vec2i(1, 0)));
 }
+${GROUND_NORMAL_DECODE_WGSL}
 ${PAGE_HEIGHT_WGSL}
 fn tnPageHeight(texel : vec2f, heights : vec2f) -> f32 {
     return heights.x + samplePageHeight(texel) * heights.y;
@@ -338,7 +341,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let at = clamp(g / mc.u_patchCells, low, high);
     let texel = page + tnPageSampleOffset(at, low, high, mc.u_pageTexels) + vec2f(0.5);
     var h = tnPageHeight(texel, heights);
-    let nxz = textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba * 2.0 - vec2f(1.0);
+    let nxz = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba);
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
 ${surface ? `    if (mc.u_layerDisplace > 0.0) {
         var paintUV = texel / mc.u_atlasTexels;
@@ -461,6 +464,7 @@ out vec4 fragColor;
 #endif
 
 ${BRUSH_GLSL}
+${GROUND_NORMAL_DECODE_GLSL}
 ${TERRAIN_AREA_MAP_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
 float tnHash(vec2 p) {
@@ -526,7 +530,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec4 paint = v_color;
     if (u_terrainPages > 0.5) {
         paint = texture(u_paintPages, v_color.xy);
-        vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
+        vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     vec4 w = max(paint, vec4(0.0));
@@ -605,6 +609,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 #pragma end
 
 #pragma fragment wgsl
+${GROUND_NORMAL_DECODE_WGSL}
 ${BRUSH_WGSL}
 ${TERRAIN_AREA_MAP_WGSL}
 ${PIXEL_FOOTPRINT_WGSL}
@@ -675,7 +680,7 @@ ${PACK_NORMAL_WGSL}
     let Pw = P + frame.renderOrigin.xyz;
     let localXZ = select(Pw.xz - mc.u_terrainOrigin.xz, P.xz - mc.u_terrainFrameOrigin.xz, mc.u_terrainPages > 0.5);
     let pagePaint = textureSample(u_paintPages, u_paintPages_s, v.v_color.xy);
-    let pageNormal = textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba * 2.0 - vec2f(1.0);
+    let pageNormal = decodeGroundNormalAxes(textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba);
     var paint = v.v_color;
     if (mc.u_terrainPages > 0.5) {
         paint = pagePaint;
@@ -838,7 +843,9 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 
 // What the ground is at a point before it is lit (its colour, its normal with the layers' maps on it, its roughness and its occlusion),
 // from its paint and the normal of its page: what Terrain Layers shades, and what the bake writes into a node's surface page.
-const TERRAIN_GROUND_GLSL = `${TN_PROJECTION_WEIGHTS_GLSL}
+const TERRAIN_GROUND_GLSL = `
+${GROUND_NORMAL_ENCODE_GLSL}
+${TN_PROJECTION_WEIGHTS_GLSL}
 ${TERRAIN_AREA_MAP_GLSL}
 // Broad variation can lift a white layer as high as 1.3 before lighting.
 const float TN_BAKED_ALBEDO_RANGE = 1.5;
@@ -878,10 +885,10 @@ TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 
 vec2 tnOctEncode(vec3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     vec2 e = n.y >= 0.0 ? n.xz : (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0);
-    return e * 0.5 + 0.5;
+    return encodeGroundNormalAxes(e);
 }
 vec3 tnOctDecode(vec2 e) {
-    e = e * 2.0 - 1.0;
+    e = decodeGroundNormalAxes(e);
     vec3 n = vec3(e.x, 1.0 - abs(e.x) - abs(e.y), e.y);
     if (n.y < 0.0) n.xz = (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0);
     return normalize(n);
@@ -937,7 +944,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     if (u_terrainPages > 0.5) {
-        vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
+        vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     // Gradients taken here, where every lane runs. Near the eye a layer is read without repeat, far off a wider tile is mixed in.
@@ -1076,7 +1083,7 @@ void main() {
     float height = tnPageHeight(texel, tnPageRange(u_bakeB.xy));
     vec3 local = vec3(lp.x, height, lp.y);
     vec3 Pw = local + u_terrainOrigin.xyz;
-    vec2 nxz = textureLod(u_heightPages, uv, 0.0).ba * 2.0 - 1.0;
+    vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, uv, 0.0).ba);
     vec3 N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     vec2 paintUV = uv;
     vec4 paintB;

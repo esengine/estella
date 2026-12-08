@@ -38,6 +38,7 @@ import { TextureContent } from '../wasm';
 import type { Heightfield } from './heightfield';
 import type { TerrainPaintTarget } from './paintLayers';
 import { PAGE_SIDE, pageAxisRuns, pageSampleStep } from './pages';
+import { GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import type { FieldSource, ModifiedSource, Splat } from './source';
 
 /** Pages along a side of the staging texture: as many pages as may be on their way at once (PageDrawPace.MOST). */
@@ -95,6 +96,7 @@ precision highp sampler2D;
 
 out vec4 fragColor;
 
+${GROUND_NORMAL_ENCODE_GLSL}
 float pbRound(float x) { return floor(x + 0.5); }
 
 float pbSmooth(float a, float b, float x) {
@@ -316,7 +318,7 @@ void main() {
 #else
     float enc = pbRound(clamp((h - u_bakeB.z) / u_bakeB.w, 0.0, 1.0) * 65535.0);
     float high = floor(enc / 256.0);
-    fragColor = vec4(high, enc - high * 256.0, pbRound((n.x * 0.5 + 0.5) * 255.0), pbRound((n.z * 0.5 + 0.5) * 255.0)) / 255.0;
+    fragColor = vec4(vec2(high, enc - high * 256.0) / 255.0, encodeGroundNormalAxes(n.xz));
 #endif
 }
 #pragma end

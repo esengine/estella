@@ -660,6 +660,37 @@ for (const displaced of [false, true]) {
   });
 }
 
+for (const yaw of [90, 270]) {
+  const id = `oracle-terrain-flat-grazing-sun-${yaw}`;
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 100 }),
+    ambient(0.025), sun(sunAim(0.24, yaw), 32, undefined, { meshShadows: false }),
+    ...[-65, 0, 65].map((x, i) => entity(['Terrain', 'Live layers', 'Baked layers'][i], [transform([x, 0, 0]), {
+      type: 'Terrain', data: {
+        sizeX: 50, sizeZ: 68, height: 0, cellSize: 2, collision: false, heightmap: '/scenes/terrain-paint/height.png',
+        layerColor0: white, layerColor1: white, layerColor2: white, layerColor3: white,
+        ...(i === 0 ? {} : { material: `/scenes/${material}`, layers: [`/scenes/${soil}`], virtualTexture: i === 2, virtualTextureFrom: 0 }),
+      },
+    }])),
+  ]);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 40,
+    countersMin: { 'render.bakes.drawn': 4 },
+    // The high test intensity makes even half a normal byte visible at this elevation.
+    expect: [[46, 107], [128, 111], [210, 111]].map(([x, value]) => ({
+      x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb: [value, value, value], tol: 5,
+    })),
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0,
+        depthTest: true, depthWrite: true, properties: { u_macroVariation: 0, u_antiTile: 0 } },
+      [soil]: { ...layer(4), roughness: 1 },
+    },
+    about: 'Changing the sun to the opposite horizon leaves level terrain equally lit, with and without baked layers',
+  });
+}
+
 {
   const id = 'oracle-terrain-baked-map-update';
   const map = '/scenes/terrain-paint/height.png';

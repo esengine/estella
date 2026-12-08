@@ -13,6 +13,7 @@
  *          their slot up when the atlas is full. A node whose page is not made yet is drawn by an ancestor's.
  */
 import { ModifiedSource, type LayerWeights, type TerrainRegionSamples, type TerrainSource } from './source';
+import { encodeGroundNormalAxis } from './groundNormal';
 import { TERRAIN_PATCH_CELLS } from './patchTopology';
 
 /** Cells along a patch's side, and samples along a page's (two to a cell). */
@@ -236,8 +237,8 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
             const nx = -sx / len, ny = 1 / len, nz = -sz / len;
             heights[k * 4] = enc >> 8;
             heights[k * 4 + 1] = enc & 255;
-            heights[k * 4 + 2] = Math.round((nx * 0.5 + 0.5) * 255);
-            heights[k * 4 + 3] = Math.round((nz * 0.5 + 0.5) * 255);
+            heights[k * 4 + 2] = encodeGroundNormalAxis(nx);
+            heights[k * 4 + 3] = encodeGroundNormalAxis(nz);
             const at = k * 4;
             const useRegionPaint = hasRegionPaint && (!paintMask || !!paintMask[k]);
             if (useRegionPaint && !repaint) {

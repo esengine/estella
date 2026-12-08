@@ -581,8 +581,7 @@ describe('a planet node\'s page', () => {
         expect(page.min).toBe(decode(page, k));
         expect(page.max).toBe(decode(page, k));
         // The normal is stored in the frame at the sample: x and z are the tangents, so level ground leans neither way (128 of 255).
-        expect(Math.abs(page.heights[k * 4 + 2]! - 128)).toBeLessThanOrEqual(1);
-        expect(Math.abs(page.heights[k * 4 + 3]! - 128)).toBeLessThanOrEqual(1);
+        expect([...page.heights.subarray(k * 4 + 2, k * 4 + 4)]).toEqual([128, 128]);
     });
 
     it('reports the interior height range of the quantized shell the shader draws', async () => {

@@ -16,6 +16,7 @@
  */
 import type { AssetLoader, LoadContext } from '../asset/AssetLoader';
 import { worldUnitScale } from '../ecs/worldUnits';
+import { decodeGroundNormalAxis, encodeGroundNormalAxis } from './groundNormal';
 
 /** One kind of ground, as a `.esterrainlayer` file holds it. @experimental */
 export interface TerrainLayerDef {
@@ -205,12 +206,11 @@ function solidLayer(n: number, r: number, g: number, b: number): Uint8Array {
 /** Decode and strengthen each possible RG normal once, without allocating a source-sized intermediate image. */
 function normalTexels(strength: number): Uint32Array {
     return Uint32Array.from({ length: 65536 }, (_, i) => {
-        const nx = (i & 255) / 255 * 2 - 1, ny = (i >>> 8) / 255 * 2 - 1;
+        const nx = decodeGroundNormalAxis(i & 255), ny = decodeGroundNormalAxis(i >>> 8);
         const z = Math.sqrt(Math.max(1 - nx * nx - ny * ny, 0));
         const x = nx * strength, y = ny * strength;
         const len = Math.hypot(x, y, z) || 1;
-        const encode = (v: number): number => Math.round((v / len * 0.5 + 0.5) * 255);
-        return encode(x) | (encode(y) << 8) | (encode(z) << 16);
+        return encodeGroundNormalAxis(x / len) | (encodeGroundNormalAxis(y / len) << 8) | (encodeGroundNormalAxis(z / len) << 16);
     });
 }
 

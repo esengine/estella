@@ -1,5 +1,7 @@
 
 
+import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL } from './groundNormal';
+
 // Functions more than one of this file's shaders is written with, once each in both languages.
 export const TN_NOISE_GLSL = `float tnNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -142,7 +144,8 @@ export function layerParams(d: LayerParamDefaults): string {
 export const LAYER_RELIEF_FADE_END = 14;
 
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
-export const LAYER_SURFACE_GLSL = `float tnHash(vec2 p) {
+export const LAYER_SURFACE_GLSL = `${GROUND_NORMAL_DECODE_GLSL}
+float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
     p += dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
@@ -160,7 +163,7 @@ float tnHeightBlend(int i) { float b = i < 4 ? tnPick(u_heightBlends0, i) : tnPi
 // One layer read at uv (in repeats) on one plane: its albedo, its tangent normal's slope (x, y) and its mask, from the gradients given.
 struct TnTap { vec3 albedo; vec2 slope; vec3 mask; };
 vec2 tnNormalSlope(vec3 packedNormal) {
-    vec3 n = packedNormal * 2.0 - 1.0;
+    vec3 n = decodeGroundNormal(packedNormal);
     // Keep grazing normals finite at the packed equator.
     return n.xy / max(n.z, 1.0 / 255.0);
 }
@@ -414,7 +417,8 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
 `;
 
 /** The same in WGSL, under the engine's conventions (params as `mc.<name>`, textures with their `_s` samplers). */
-export const LAYER_SURFACE_WGSL = `fn tnHash(p0 : vec2f) -> f32 {
+export const LAYER_SURFACE_WGSL = `${GROUND_NORMAL_DECODE_WGSL}
+fn tnHash(p0 : vec2f) -> f32 {
     var p = fract(p0 * vec2f(0.1031, 0.1030));
     p = p + dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
@@ -434,7 +438,7 @@ fn tnHeightBlend(i : i32) -> f32 {
 }
 struct TnTap { albedo : vec3f, slope : vec2f, mask : vec3f };
 fn tnNormalSlope(packedNormal : vec3f) -> vec2f {
-    let n = packedNormal * 2.0 - vec3f(1.0);
+    let n = decodeGroundNormal(packedNormal);
     return n.xy / max(n.z, 1.0 / 255.0);
 }
 struct TnWideTap { albedo : vec3f, mask : vec3f };

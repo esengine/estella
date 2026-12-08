@@ -11,6 +11,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { layerParams, LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from './layerSurfaceShader';
+import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL } from '../render/shaderLib';
@@ -108,6 +109,7 @@ ${PN_B_GLSL}
 vec3 pnDirection(int f, float u, float v) {
     return normalize(pnN(f) + tan(u * 0.78539816) * pnA(f) + tan(v * 0.78539816) * pnB(f));
 }
+${GROUND_NORMAL_DECODE_GLSL}
 ${PN_SURFACE_NORMAL_GLSL}
 // The node's page: its height decoded texel by texel and blended (a filtered pair of bytes is no number).
 ${PAGE_HEIGHT_GLSL}
@@ -150,7 +152,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 #else
     local = (u_planetCenter.xyz + P - model[3].xyz) / boxSize;
 #endif
-    vec2 nxz = textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba * 2.0 - 1.0;
+    vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba);
     vec3 n = pnSurfaceNormal(f, dir, nxz);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
     localNormal = n * boxSize;
@@ -173,6 +175,7 @@ ${PN_B_WGSL}
 fn pnDirection(f : i32, u : f32, v : f32) -> vec3f {
     return normalize(pnN(f) + tan(u * 0.78539816) * pnA(f) + tan(v * 0.78539816) * pnB(f));
 }
+${GROUND_NORMAL_DECODE_WGSL}
 ${PN_SURFACE_NORMAL_WGSL}
 ${PAGE_HEIGHT_WGSL}
 ${LOD_MORPH_WGSL}
@@ -211,7 +214,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
 #else
     *local = (mc.u_planetCenter.xyz + P - model[3].xyz) / boxSize;
 #endif
-    let nxz = textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba * 2.0 - vec2f(1.0);
+    let nxz = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba);
     let n = pnSurfaceNormal(f, dir, nxz);
     *localNormal = n * boxSize;
     es_vertexColor = vec4f(texel / mc.u_atlasTexels, face, 1.0) / tint;
@@ -276,7 +279,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 up = normalize(P - u_planetCenter.xyz);
     int f = int(v_color.z + 0.5);
     vec4 paint = texture(u_paintPages, v_color.xy);
-    vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
+    vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
     vec3 N = pnSurfaceNormal(f, up, nxz);
 
     vec3 albedo;
@@ -358,7 +361,7 @@ ${PACK_NORMAL_WGSL}
     let up = normalize(P - mc.u_planetCenter.xyz);
     let f = i32(v.v_color.z + 0.5);
     let paint = textureSample(u_paintPages, u_paintPages_s, v.v_color.xy);
-    let nxz = textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba * 2.0 - vec2f(1.0);
+    let nxz = decodeGroundNormalAxes(textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba);
     let N0 = pnSurfaceNormal(f, up, nxz);
 
     var albedo : vec3f;

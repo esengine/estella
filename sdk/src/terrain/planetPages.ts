@@ -11,6 +11,7 @@
  *          is perpendicular to both. The shader builds the same orthonormal frame and turns the normal back.
  */
 import { PAGE_SIDE, PAGE_TEXELS, decodedPageHeightBounds, encodePageHeight, pageHeightRange, type PageImage } from './pages';
+import { encodeGroundNormalAxis } from './groundNormal';
 import { FACES, nodeDirections, type SphereNode } from './sphere';
 import type { PlanetProvider } from './planetProvider';
 import { finish, type WorkJob } from '../runtime/bakes';
@@ -138,8 +139,8 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
             const len = Math.sqrt(lx * lx + up * up + lz * lz) || 1;
             heights[k * 4] = enc >> 8;
             heights[k * 4 + 1] = enc & 255;
-            heights[k * 4 + 2] = Math.round((lx / len * 0.5 + 0.5) * 255);
-            heights[k * 4 + 3] = Math.round((lz / len * 0.5 + 0.5) * 255);
+            heights[k * 4 + 2] = encodeGroundNormalAxis(lx / len);
+            heights[k * 4 + 3] = encodeGroundNormalAxis(lz / len);
             // The paint the provider gave; without it, rock where it is steep and grass elsewhere, so a planet with no paint is still readable.
             let w0 = 0, w1 = 0, w2 = 0, w3 = 0;
             if (lattice) { const w = lattice(i, j); w0 = w[0]!; w1 = w[1]!; w2 = w[2]!; w3 = w[3]!; }

@@ -89,7 +89,7 @@ describe('packing layers', () => {
             def: parseTerrainLayer({ normalStrength }), albedo: null, normal, mask: null,
         })));
         expect(packed.normal.map(slice => Array.from(slice.slice(0, 4)))).toEqual([
-            [128, 128, 255, 255], [238, 128, 191, 255], [250, 128, 163, 255], [254, 128, 146, 255],
+            [128, 128, 255, 255], [238, 128, 192, 255], [250, 128, 163, 255], [254, 128, 146, 255],
         ]);
     });
 

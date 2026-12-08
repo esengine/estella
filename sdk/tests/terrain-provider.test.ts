@@ -58,7 +58,7 @@ describe('ground from a provider', () => {
             }) : undefined,
         };
         const page = await makePage(source, -32, -32, 64);
-        const normal = Math.round((0.5 - 0.5 / Math.sqrt(3)) * 255);
+        const normal = 128 - Math.round(127 / Math.sqrt(3));
         for (const j of [0, 1, 2, PAGE_SIDE >> 1, PAGE_SIDE - 2, PAGE_SIDE - 1]) {
             for (const i of [0, 1, 2, PAGE_SIDE >> 1, PAGE_SIDE - 2, PAGE_SIDE - 1]) {
                 const offset = (j * PAGE_SIDE + i) * 4;
