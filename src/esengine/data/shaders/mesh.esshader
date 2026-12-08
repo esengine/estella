@@ -350,7 +350,7 @@ highp float coverageAlpha() {
 }
 #endif
 
-void main() {
+void meshFragment() {
 #ifdef ES_VELOCITY
     // How far this pixel's surface moved in the picture since last frame, in uv, and the depth it sits at
     // so a reader can tell whether it is the surface that is visible there. A point that was behind the
@@ -421,6 +421,10 @@ void main() {
 #endif
 #endif
 #endif
+}
+
+void main() {
+    meshFragment();
 }
 #pragma end
 
@@ -724,9 +728,9 @@ fn packNormal(n : vec3f) -> vec2f {
     return e * 0.5 + 0.5;
 }
 
-@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
+fn meshFragment(v : VSOut, front : bool) -> FragOut {
 #else
-@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> @location(0) vec4f {
+fn meshFragment(v : VSOut, front : bool) -> vec4f {
 #endif
     // WGSL has no module varying: the entry point hands the injected header the
     // slot its GLSL twin reads straight off one.
@@ -814,5 +818,13 @@ fn packNormal(n : vec3f) -> vec2f {
 #endif
 #endif
 #endif
+}
+
+#ifdef ES_GBUFFER
+@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
+#else
+@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> @location(0) vec4f {
+#endif
+    return meshFragment(v, front);
 }
 #pragma end

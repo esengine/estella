@@ -1158,7 +1158,7 @@ highp float coverageAlpha() {
 }
 #endif
 
-void main() {
+void meshFragment() {
 #ifdef ES_VELOCITY
 
 
@@ -1229,6 +1229,10 @@ void main() {
 #endif
 #endif
 #endif
+}
+
+void main() {
+    meshFragment();
 }
 #pragma end
 
@@ -1368,9 +1372,9 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 #endif
 #ifdef MESH_LIGHTMAP
-    let lmRect = esInstanceLightmapRect();
 )esshader"
-    R"esshader(    out.v_lightmap = vec3f(v.a_texCoord1 * lmRect.xy + lmRect.zw,
+    R"esshader(    let lmRect = esInstanceLightmapRect();
+    out.v_lightmap = vec3f(v.a_texCoord1 * lmRect.xy + lmRect.zw,
                            select(0.0, 1.0, lmRect.x > 0.0));
 #endif
 #if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
@@ -1533,9 +1537,9 @@ fn packNormal(n : vec3f) -> vec2f {
     return e * 0.5 + 0.5;
 }
 
-@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
+fn meshFragment(v : VSOut, front : bool) -> FragOut {
 #else
-@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> @location(0) vec4f {
+fn meshFragment(v : VSOut, front : bool) -> vec4f {
 #endif
 
 
@@ -1623,6 +1627,14 @@ fn packNormal(n : vec3f) -> vec2f {
 #endif
 #endif
 #endif
+}
+
+#ifdef ES_GBUFFER
+@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
+#else
+@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> @location(0) vec4f {
+#endif
+    return meshFragment(v, front);
 }
 #pragma end
 )esshader";
