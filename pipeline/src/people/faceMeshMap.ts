@@ -14,6 +14,9 @@
  */
 
 /** One row per mesh point, in the detector's order: three template vertices, then the share of each. */
+/** The points of a detected mesh that run round the edge of the face, in order: over the brow, down one side, under the chin, up the other. */
+export const FACE_MESH_EDGE: readonly number[] = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+
 export const FACE_MESH_MAP: readonly (readonly [number, number, number, number, number, number])[] = [
     [455, 466, 7222, 0.3031, 0.5048, 0.1921],
     [307, 7067, 302, 0.1504, 0.3307, 0.5189],

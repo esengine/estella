@@ -15,6 +15,7 @@
 import { pictureRows, type FaceCamera } from './faceFit';
 import type { BaseMesh } from './makehumanData';
 import { padTexels, usedTexels } from './skinTexels';
+import { FACE_MESH_EDGE } from './faceMeshMap';
 
 export interface SkinPicture {
     /** Four bytes a pixel, rows from the top, as a picture stores colour (sRGB). */
@@ -58,8 +59,6 @@ export interface SkinProjection {
 const RAD = Math.PI / 180;
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// The points of a detected mesh that run round the edge of the face, in order.
-const FACE_EDGE = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 
 /** One picture made ready: its camera as rows, what it can see of the head, and where its face is. */
 interface Seen {
@@ -360,7 +359,7 @@ function insideFace(picture: SkinPicture): Float32Array | null {
     const mesh = picture.mesh;
     if (!mesh) return null;
     const ring = (indices: readonly number[]): (readonly [number, number])[] => indices.map((i) => { const q = mesh[i]; if (!q) throw new Error(`a detected face mesh has point ${i}, and this has ${mesh.length} points`); return q; });
-    const edge = ring(FACE_EDGE), features = FEATURES.map(ring);
+    const edge = ring(FACE_MESH_EDGE), features = FEATURES.map(ring);
     const { width, height, rgba } = picture;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const q of edge) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }

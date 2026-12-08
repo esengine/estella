@@ -148,7 +148,11 @@ export function refineFace(data: MakeHumanData, positions: Float32Array, views: 
                     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
                     const facing = (nx * toward[0]! + ny * toward[1]! + nz * toward[2]!) / (Math.hypot(nx, ny, nz) || 1);
                     const seenWell = Math.min(1, Math.max(0, facing / 0.35));
-                    askAt([place[0], place[1], place[2]], [place[3], place[4], place[5]], q, 0.5 * (0.15 + 0.85 * seenWell));
+                    // Turned from the camera to the side, a place is one the detector guessed at. Turned from it downward or upward
+                    // (under the chin, over the brow) it is at an edge the picture shows plainly, and the detector puts it there well.
+                    const across = nx * rows[0]! + ny * rows[1]! + nz * rows[2]!, down = nx * rows[3]! + ny * rows[4]! + nz * rows[5]!;
+                    const plain = Math.abs(down) > Math.abs(across) ? Math.max(seenWell, 0.7) : seenWell;
+                    askAt([place[0], place[1], place[2]], [place[3], place[4], place[5]], q, 0.5 * (0.15 + 0.85 * plain));
                 });
             }
             for (const [name, q] of Object.entries(view.landmarks)) ask(FACE_LANDMARKS[name]!, q, FACE_LANDMARK_TRUST[name] ?? 1);
