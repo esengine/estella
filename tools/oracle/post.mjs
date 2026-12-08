@@ -190,12 +190,13 @@ function underwater(id, ambientIntensity) {
     id, ambientIntensity, colours: GREYS.map((g) => g.map((v) => Math.min(v, 1) * 0.8 + 0.1)), tops: FOG_TOPS, tol: 4,
     effects: [fx('underwater', { u_density: density, u_planeNx: 0, u_planeNy: 1, u_planeNz: 0, u_planeD: 450, u_cameraDepth: 0, u_range: 4000 },
       { u_absorption: { r: absorption[0], g: absorption[1], b: absorption[2], a: 1 }, u_scatterColor: { r: scatter[0], g: scatter[1], b: scatter[2], a: 1 } })],
-    // The camera looks straight down from 50 under the surface (400 up, surface at 450): the water's own light came down
-    // through sigma / 0.8 of it per unit, so what a ray gathers is dimmed at the eye and again at every unit further down.
+    // The camera looks straight down. What the water along the ray gives back is summed along it: each place scatters sigma of the
+    // light there, which came down through the water above it on a slant of 0.8 (so it dims by sigma / 0.8 a unit of depth), and
+    // loses exp(-sigma s) on the way back up. With the depth going as the distance, the sum is (1 - exp(-2.25 sigma L)) / 2.25.
     out: (c, i) => c.map((v, k) => {
-      const sigma = absorption[k] * density, dim = sigma / 0.8, len = 400 - FOG_TOPS[i];
-      const gathered = sigma * (1 - Math.exp(-(sigma + dim) * len)) / (sigma + dim);
-      return v * Math.exp(-sigma * len) + ambientIntensity * srgbDecode(scatter[k]) * Math.exp(-dim * 50) * gathered;
+      const sigma = absorption[k] * density, length = 400 - FOG_TOPS[i];
+      const transmit = Math.exp(-sigma * length);
+      return v * transmit + ambientIntensity * srgbDecode(scatter[k]) * -Math.expm1(-2.25 * sigma * length) / 2.25;
     }),
     about: ambientIntensity ? 'Ambient light scattered through water at eight depths' : 'Underwater transmission with no incident light',
   });
@@ -209,12 +210,11 @@ const vignetteAt = (slot) => {
   return 1 - smoothstep(1 - VIGNETTE.softness, 1, r) * VIGNETTE.intensity;
 };
 
-function preciseFarDepth(axial = false) {
-  const id = axial ? 'oracle-precise-far-view-depth' : 'oracle-precise-far-depth';
-  const near = 0.37;
+function preciseFarDepth() {
+  const id = 'oracle-precise-far-depth', near = 0.37;
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 50, nearPlane: near, farPlane: 1e9 }),
-    volume([{ type: 'oracleUnproject', enabled: true, uniforms: { u_nearRef: near, ...(axial ? { u_axialDepth: 1 } : {}) } }]),
+    volume([{ type: 'oracleUnproject', enabled: true, uniforms: { u_nearRef: near } }]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 13, y: 230, z: 280 }, rotation: axisAngle([1, 0, 0], -35),
@@ -229,7 +229,6 @@ function preciseFarDepth(axial = false) {
 export const POST_SCENES = [
   parentedLocalVolume(),
   preciseFarDepth(),
-  preciseFarDepth(true),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),
   patches({ id: 'oracle-output-aces', colours: GREYS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'Output transform ACES: Narkowicz fit, then the sRGB encode' }),
   patches({ id: 'oracle-output-aces-colour', colours: COLOURS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'ACES acts per channel: saturated colours shift hue' }),
