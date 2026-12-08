@@ -31,6 +31,17 @@ describe('breaker spray', () => {
         }
     });
 
+    it('waits for a lip as far ahead of its crest as one can be thrown', () => {
+        // The shader's early return and the tip it works out later (spray.ts, both languages): the first must never be short of the second.
+        expect(WATER_SPRAY_SHADER.split('(min(tallest, 0.09 * length_) + 0.65 * tallest) / length_')).toHaveLength(3);
+        const length = 24, start = 1.9199;
+        for (let top = 0.1; top <= 12; top += 0.1) for (let over = 0; over <= 1; over += 0.02) {
+            const skin = 0.15 * top, r = (top - 0.94 * skin) / 1.94, turn = start - 2.4435 * over;
+            const tip = Math.min(1, 0.09 * length / top) * top - (r + skin) * Math.cos(start) + r * Math.cos(turn);
+            expect(tip).toBeLessThanOrEqual(Math.min(top, 0.09 * length) + 0.65 * top);
+        }
+    });
+
     it('declares every value the plugin passes on from the water', () => {
         const plugin = readFileSync(path.resolve(__dirname, '../src/water/waterPlugin.ts'), 'utf8');
         const set = /const SPRAY_TAKES = new Set\(\[([\s\S]*?)\]\)/.exec(plugin)![1]!;

@@ -99,12 +99,25 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (zuv.x < 0.0 || zuv.x > 1.0 || zuv.y < 0.0 || zuv.y > 1.0) return;
     float length_ = u_surfLength, celerity = sqrt(u_waveGravity * length_ / 6.2831853) * u_surfSpeed;
     if (celerity <= 0.0) return;
+    bool mist = u_sprayLook.x > 0.5;
+    // Most places have nothing in the air, and are told so by what costs least to ask: half the mist's are never used (a patch is
+    // a metre across, and as many patches as drops is twice the cloud for twice the price); a place further from the shore than
+    // the surf reaches has no breaker; and a place the lip is nowhere near in time has had its drops fall back. (The lip leads the
+    // crest by no more than its lean and its curl add to the tallest crest the zone could stand: a share of a length, lead.)
+    if (mist && j > 1.5) return;
+    vec4 field = waterZoneField(p);
+    if (field.x <= 0.0 || field.x > 4.0 * length_) return;
+    float period = length_ / celerity;
+    float beat = waterZoneSurf(p) / length_ + celerity * u_time.x / length_;
+    float since = fract(beat);
+    float tallest = 1.5 * u_surfHeight * u_zoneRange.y * max(u_waveHeight, 1.0);
+    float lead = (min(tallest, 0.09 * length_) + 0.65 * tallest) / length_;
+    if (since > u_sprayShape.w / period + 0.06 && since < 1.0 - lead) return;
     // The breaker as it is when its crest is over this place (waterShader.ts: the lean and the curl of the vertex stage, the same
     // numbers): how tall it stands against what the depth will carry, how far its lip has gone over, and where the lip's tip is.
     vec4 zone = sprayZoneAt(zuv);
-    vec4 field = waterZoneField(p);
     float most = u_surfHeight * u_waveHeight * zone.z * zone.w * waterZoneStill(p);
-    if (most <= 0.0 || field.x <= 0.0 || zone.y >= u_zoneRange.w * 0.99) return;
+    if (most <= 0.0 || zone.y >= u_zoneRange.w * 0.99) return;
     vec3 crest = waterSurf(0.0, field.x, most, 0.0, zone.y);
     float top = crest.x;
     if (top <= 0.0) return;
@@ -122,8 +135,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (thrown <= 0.0) return;
     // The tip is over this place before the crest is, by as long as the wave takes to cover the distance between them: a drop's
     // clock starts then.
-    float period = length_ / celerity;
-    float beat = waterZoneSurf(p) / length_ + celerity * u_time.x / length_ + max(tip.x, 0.0) / length_;
+    beat += max(tip.x, 0.0) / length_;
     float wave = floor(beat);
     vec3 thisWave = sprayHash(vec3(cell + 17.0 * j, wave));
     if (thisWave.z >= thrown) return;
@@ -143,7 +155,6 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec3 start = vec3(p.x, zone.x + (splash ? 0.05 * top : max(tip.y, 0.1 * top) * (0.85 + 0.3 * own.z)), p.y);
     // The mist is the same water broken too fine to fall: it leaves as the drops do, is stopped by the air within a couple of
     // metres, and hangs there thinning while the drops go on. carried is how long it has in effect been moving.
-    bool mist = u_sprayLook.x > 0.5;
     float life = mist ? u_sprayShape.w * (0.45 + 0.35 * thisWave.y) : u_sprayShape.w;
     if (age > life) return;
     float carried = mist ? (1.0 - exp(-2.6 * age)) / 2.6 : age, weight = mist ? 0.18 : 1.0;
@@ -220,10 +231,19 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let length_ = mc.u_surfLength;
     let celerity = sqrt(mc.u_waveGravity * length_ / 6.2831853) * mc.u_surfSpeed;
     if (celerity <= 0.0) { return; }
-    let zone = sprayZoneAt(zuv);
+    let mist = mc.u_sprayLook.x > 0.5;
+    if (mist && j > 1.5) { return; }
     let field = waterZoneField(p);
+    if (field.x <= 0.0 || field.x > 4.0 * length_) { return; }
+    let period = length_ / celerity;
+    var beat = waterZoneSurf(p) / length_ + celerity * tc.u_time.x / length_;
+    let since = fract(beat);
+    let tallest = 1.5 * mc.u_surfHeight * mc.u_zoneRange.y * max(mc.u_waveHeight, 1.0);
+    let lead = (min(tallest, 0.09 * length_) + 0.65 * tallest) / length_;
+    if (since > mc.u_sprayShape.w / period + 0.06 && since < 1.0 - lead) { return; }
+    let zone = sprayZoneAt(zuv);
     let most = mc.u_surfHeight * mc.u_waveHeight * zone.z * zone.w * waterZoneStill(p);
-    if (most <= 0.0 || field.x <= 0.0 || zone.y >= mc.u_zoneRange.w * 0.99) { return; }
+    if (most <= 0.0 || zone.y >= mc.u_zoneRange.w * 0.99) { return; }
     let crest = waterSurf(0.0, field.x, most, 0.0, zone.y);
     let top = crest.x;
     if (top <= 0.0) { return; }
@@ -240,8 +260,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     var thrown = smoothstep(0.12, 0.6, over) * mc.u_sprayGrid.w;
     if (splash) { thrown = max(smoothstep(0.6, 1.0, over), 0.5 * crest.y * crest.z) * mc.u_sprayGrid.w; }
     if (thrown <= 0.0) { return; }
-    let period = length_ / celerity;
-    let beat = waterZoneSurf(p) / length_ + celerity * tc.u_time.x / length_ + max(tip.x, 0.0) / length_;
+    beat = beat + max(tip.x, 0.0) / length_;
     let wave = floor(beat);
     let thisWave = sprayHash(vec3f(cell + vec2f(17.0 * j), wave));
     if (thisWave.z >= thrown) { return; }
@@ -264,7 +283,6 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
         on = (ashore * (0.35 + 0.45 * way.y) + along * (0.25 * (way.z - 0.5))) * celerity;
         start = vec3f(p.x, zone.x + 0.05 * top, p.y);
     }
-    let mist = mc.u_sprayLook.x > 0.5;
     var life = mc.u_sprayShape.w;
     var carried = age;
     var weight = 1.0;
