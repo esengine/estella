@@ -889,6 +889,7 @@ const TOON = `#pragma shader "Toon"
 #pragma version 300 es
 #pragma domain Lit
 #pragma lighting response
+#pragma feature MESH_OBJECT_AXES
 #pragma param u_tint color default(1,1,1,1)
 #pragma param u_normalMap texture default(flatnormal) texel(data)
 #pragma param u_normalScale float default(1) range(-4,4) ui(slider)
@@ -902,6 +903,12 @@ const TOON = `#pragma shader "Toon"
 // A picture that holds places in the shade: white leaves a place to the light, darker (red) keeps it shaded longer.
 #pragma param u_shadeMap texture default(white) texel(data)
 #pragma param u_shadeMapStrength float default(0.5) range(0,1) ui(slider)
+// A face's shadow as a picture rather than as its geometry: each texel says how far round from the front a lamp may go (0 ahead,
+// 1 behind) before that place falls into shade, for a lamp on the mesh's +X side; a lamp on the other side reads it mirrored in u,
+// so the face's uv must be symmetric. The head's heading comes from the mesh as posed. u_faceStrength 0 leaves the face to its normals.
+#pragma param u_faceMap texture default(white) texel(data)
+#pragma param u_faceSoftness float default(0.02) range(0.001,0.3) ui(slider)
+#pragma param u_faceStrength float default(0) range(0,1) ui(slider)
 // A painted ramp in place of the steps: read from its left edge (turned from the lamp, or in shadow) to its right (facing it), and its colour
 // multiplies the lamp's light. u_rampRow picks the line of it, so one picture holds skin, cloth and hair; u_rampStrength 0 keeps the steps.
 #pragma param u_rampMap texture default(white)
@@ -934,6 +941,10 @@ in highp vec2 v_worldPos;
 in highp vec3 v_worldNormal;
 in highp vec3 v_worldXYZ;
 #endif
+#ifdef MESH_OBJECT_AXES
+in highp vec3 v_objectRight;
+in highp vec3 v_objectForward;
+#endif
 
 uniform sampler2D u_textures[1];
 
@@ -953,14 +964,35 @@ float g_toonPixel = 0.0;
 float g_toonHeld = 0.0;
 float g_toonLit = 0.0;
 
-vec3 lightResponse(float facing, float seen) {
+// How lit the face picture says this place is, by how far round the head the lamp stands. The height of the lamp does not enter.
+float toonFace(vec3 toLight, float level) {
+#ifdef MESH_OBJECT_AXES
+    vec3 right = normalize(v_objectRight);
+    vec3 forward = normalize(v_objectForward);
+    vec3 up = cross(forward, right);
+    vec3 flatL = toLight - up * dot(toLight, up);
+    if (dot(flatL, flatL) < 1e-6) return level;
+    flatL = normalize(flatL);
+    float round_ = acos(clamp(dot(flatL, forward), -1.0, 1.0)) / 3.14159265;
+    vec2 uv = dot(flatL, right) >= 0.0 ? v_texCoord : vec2(1.0 - v_texCoord.x, v_texCoord.y);
+    float until = textureLod(u_faceMap, uv, 0.0).r;
+    float face = 1.0 - smoothstep(until - u_faceSoftness, until + u_faceSoftness, round_);
+    return mix(level, face, u_faceStrength);
+#else
+    return level;
+#endif
+}
+
+vec3 lightResponse(vec3 toLight, float facing, float seen) {
     float from = u_shadeAt + g_toonHeld;
     float steps = max(floor(u_bands + 0.5), 1.0);
     float scale = steps / max(1.0 - from, 0.05);
     float t = (facing - from) * scale;
     float soft = max(u_bandSoftness + 0.5 * g_toonPixel * scale, 1e-4);
     float k = clamp(floor(t + 0.5), 0.0, steps - 1.0);
-    float level = clamp((k + smoothstep(-soft, soft, t - k)) / steps, 0.0, 1.0) * seen;
+    float level = clamp((k + smoothstep(-soft, soft, t - k)) / steps, 0.0, 1.0);
+    if (u_faceStrength > 0.0) level = toonFace(toLight, level);
+    level *= seen;
     g_toonLit = max(g_toonLit, level);
     vec3 stepped = mix(u_shadeColor.rgb, vec3(1.0), level);
     if (u_rampStrength <= 0.0) return stepped;

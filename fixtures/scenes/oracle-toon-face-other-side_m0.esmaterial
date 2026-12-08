@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:toon",
+  "blendMode": 0,
+  "depthTest": true,
+  "properties": {
+    "u_faceMap": "oracle-toon-face.png",
+    "u_faceStrength": 1,
+    "u_specThreshold": 1,
+    "u_shadeColor": {
+      "r": 0,
+      "g": 0,
+      "b": 0,
+      "a": 1
+    }
+  }
+}

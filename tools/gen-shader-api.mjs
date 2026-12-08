@@ -23,7 +23,7 @@ const DOMAINS = ['Lit', 'Unlit', 'PostProcess'];
 /** The define sets a header is read under: every variant the engine assembles, so a function behind any of them is seen. */
 const READINGS = [
   [],
-  ['MESH', 'MESH_NORMALS', 'LIT', 'ES_RECEIVE_SHADOW', 'ES_ENV_MAP', 'ES_SURFACE_3D', 'ES_LINEAR', 'ES_GBUFFER', 'MESH_TANGENTS', 'MESH_LIGHTMAP'],
+  ['MESH', 'MESH_NORMALS', 'LIT', 'ES_RECEIVE_SHADOW', 'ES_ENV_MAP', 'ES_SURFACE_3D', 'ES_LINEAR', 'ES_GBUFFER', 'MESH_TANGENTS', 'MESH_LIGHTMAP', 'MESH_OBJECT_AXES'],
   ['SKINNED', 'MESH_NORMALS', 'LIT', 'ES_LIGHT_DIRECT', 'PARTICLE'],
   // A resident 3D surface that reads no bake: the only variant that declares the probe atlas and reads it per pixel.
   ['MESH', 'MESH_NORMALS', 'LIT', 'ES_RECEIVE_SHADOW', 'ES_SURFACE_3D'],

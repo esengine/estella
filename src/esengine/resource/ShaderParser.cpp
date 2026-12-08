@@ -391,6 +391,11 @@ std::string wgslCanonicalVSOut(bool lit) {
         // Only a shader that declares the feature gets it.
         "#ifdef MESH_LOCAL_POSITION\n"
         "    @location(10) v_localPos : vec3f,\n"
+        "#endif\n"
+        // The ways the mesh's own +X and +Z point where this vertex now is, posed and placed: what a face reads to know where the head looks.
+        "#ifdef MESH_OBJECT_AXES\n"
+        "    @location(12) v_objectRight : vec3f,\n"
+        "    @location(13) v_objectForward : vec3f,\n"
         "#endif\n";
     if (lit) {
         // Which run of coefficients this instance reads. Flat: an index, not a
@@ -555,6 +560,13 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}) {
         "#endif\n"
         "#if defined(MESH_LOCAL_POSITION) && defined(MESH)\n"
         "    out.v_localPos = v.a_position;\n"
+        "#endif\n"
+        "#if defined(MESH_OBJECT_AXES) && defined(SKINNED)\n"
+        "    out.v_objectRight = pose[0].xyz;\n"
+        "    out.v_objectForward = pose[2].xyz;\n"
+        "#elif defined(MESH_OBJECT_AXES) && defined(MESH)\n"
+        "    out.v_objectRight = esInstanceModel()[0].xyz;\n"
+        "    out.v_objectForward = esInstanceModel()[2].xyz;\n"
         "#endif\n";
     if (lit) {
         src += "    out.v_worldPos = world.xy;\n";
@@ -702,6 +714,10 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}) {
         // The mesh's own position, before it is placed, for a shader that declares MESH_LOCAL_POSITION (see the WGSL twin's v_localPos).
         "#ifdef MESH_LOCAL_POSITION\n"
         "out highp vec3 v_localPos;\n"
+        "#endif\n"
+        "#ifdef MESH_OBJECT_AXES\n"
+        "out highp vec3 v_objectRight;\n"
+        "out highp vec3 v_objectForward;\n"
         "#endif\n";
     if (lit) {
         src += "out highp vec2 v_worldPos;\n";
@@ -805,6 +821,13 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}) {
         "#endif\n"
         "#if defined(MESH_LOCAL_POSITION) && defined(MESH)\n"
         "    v_localPos = a_position;\n"
+        "#endif\n"
+        "#if defined(MESH_OBJECT_AXES) && defined(SKINNED)\n"
+        "    v_objectRight = skin[0].xyz;\n"
+        "    v_objectForward = skin[2].xyz;\n"
+        "#elif defined(MESH_OBJECT_AXES) && defined(MESH)\n"
+        "    v_objectRight = esInstanceModel()[0].xyz;\n"
+        "    v_objectForward = esInstanceModel()[2].xyz;\n"
         "#endif\n";
     if (lit) {
         src += "    v_worldPos = world.xy;\n";
@@ -2951,7 +2974,7 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
         let incident = col.rgb * (col.a * reached);
         let seen = clamp(atten / reached, 0.0, 1.0);
         let facing = dot(N, L);
-        lit += incident * lightResponse(facing, seen);
+        lit += incident * lightResponse(L, facing, seen);
         gloss += incident * lightResponseGloss(max(dot(N, normalize(L + V)), 0.0), facing, seen);
 #else
         var ndotl = max(dot(N, L), 0.0);
@@ -3498,6 +3521,10 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     features.erase(std::remove(features.begin(), features.end(), std::string("MESH_LOCAL_POSITION")), features.end());
     if (parsed.vertexIsCanonical && has(parsed.features, "MESH_LOCAL_POSITION") && has(features, "MESH")) {
         features.push_back("MESH_LOCAL_POSITION");
+    }
+    features.erase(std::remove(features.begin(), features.end(), std::string("MESH_OBJECT_AXES")), features.end());
+    if (parsed.vertexIsCanonical && has(parsed.features, "MESH_OBJECT_AXES") && has(features, "MESH")) {
+        features.push_back("MESH_OBJECT_AXES");
     }
     if (target == ShaderTargetLanguage::WGSL) {
         return assembleWGSLStage(parsed, stage, features);
@@ -4709,7 +4736,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // whether a light's range of layers, which rides in shadowMap.y above the tile count, takes it in. See packLightLayerRange.
             "#ifdef ES_LIGHT_RESPONSE\n"
             "// The two the shader defines: how much of a light a point answers with, and what highlight it draws of it.\n"
-            "highp vec3 lightResponse(in highp float facing, in highp float seen);\n"
+            "highp vec3 lightResponse(in highp vec3 toLight, in highp float facing, in highp float seen);\n"
             "highp vec3 lightResponseGloss(in highp float NdotH, in highp float facing, in highp float seen);\n"
             "#endif\n"
             "highp float g_surfaceLayer = 0.0;\n"
@@ -4960,7 +4987,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp vec3 incident = col.rgb * (col.a * reached);\n"
             "        highp float seen = clamp(atten / reached, 0.0, 1.0);\n"
             "        highp float facing = dot(N, L);\n"
-            "        lit += incident * lightResponse(facing, seen);\n"
+            "        lit += incident * lightResponse(L, facing, seen);\n"
             "        gloss += incident * lightResponseGloss(max(dot(N, normalize(L + V)), 0.0), facing, seen);\n"
             "#else\n"
             "        if (atten == 0.0) return;\n"

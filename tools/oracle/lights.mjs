@@ -104,6 +104,31 @@ function toonRamp({ id, pitch, colour }) {
     about: 'A Toon ramp is read from turned-away on its left to facing on its right' };
 }
 
+/**
+ * A Toon floor whose face picture (left half 0.25, right half 0.75: how far round a lamp may go) is read under a sun that stands
+ * level with the floor's own +Z, turned `yaw` toward its +X or -X. The floor is the mesh's top face, so nothing but the picture
+ * decides: past 0.75 of the way round both halves are shaded, between the two only the 0.75 half is lit.
+ */
+function toonFace({ id, yaw, left, right }) {
+  const material = `${id}_m0.esmaterial`;
+  const aim = sunAim(30, yaw);
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Face', 'cube', [0, 0, 0], [4, 0.1, 4], [1, 1, 1], { material: `/scenes/${material}` }),
+    sun(aim, 0.8),
+  ]);
+  const expect = [[-50, 0, left], [50, 0, right]].map(([x, z, lit]) => {
+    const p = probe(x, z), e = lit * 0.8;
+    return { x: p.x, y: p.y, rgb: encodeLinear8([e, e, e]), tol: 3 };
+  });
+  // One colour is the whole answer where both halves agree: the count says something drew it.
+  const one = left === right ? { uniform: true, count: [{ rgb: expect[0].rgb, tol: 3, atLeast: SIZE * SIZE }] } : {};
+  return { id, doc, colorSpace: 'linear', expect, ...one, runtimeTextures: true, warm: true,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:toon', blendMode: 0, depthTest: true,
+      properties: { u_faceMap: 'oracle-toon-face.png', u_faceStrength: 1, u_specThreshold: 1, u_shadeColor: { r: 0, g: 0, b: 0, a: 1 } } } },
+    about: 'A face picture shades by how far round the lamp is from the mesh\'s front, mirrored for the other side' };
+}
+
 /** A ball under an ambient light with a hemisphere: sky colour from above, ground colour from below, blended by the facing. */
 function ballUnderHemisphere({ id, colorSpace, albedo, intensity, sky, ground }) {
   const doc = scene(id, () => [
@@ -182,6 +207,9 @@ export const LIGHT_SCENES = [
   toonUnderManyLamps({ id: 'oracle-toon-many-lamps', lamps: 24, intensity: 1 / 30 }),
   toonRamp({ id: 'oracle-toon-ramp-facing', pitch: 90, colour: [0, 1, 0] }),
   toonRamp({ id: 'oracle-toon-ramp-turned', pitch: -60, colour: [1, 0, 0] }),
+  toonFace({ id: 'oracle-toon-face-front', yaw: 0, left: 1, right: 1 }),
+  toonFace({ id: 'oracle-toon-face-side', yaw: 90, left: 0, right: 1 }),
+  toonFace({ id: 'oracle-toon-face-other-side', yaw: -90, left: 1, right: 0 }),
   ballUnderHemisphere({ id: 'oracle-hemisphere', colorSpace: 'linear', albedo: [0.8, 0.8, 0.8], intensity: 1.2, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   ballUnderHemisphere({ id: 'oracle-hemisphere-gamma', colorSpace: 'gamma', albedo: [0.8, 0.8, 0.8], intensity: 1.0, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   floorUnderSpot({ id: 'oracle-spot-cone', height: 100, intensity: 0.6, inner: 20, outer: 50, reach: 600 }),
