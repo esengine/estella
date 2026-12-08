@@ -5057,6 +5057,7 @@ minHeight: number
 normal: (x: number, z: number) => [number, number, number] | null
 paint: (x: number, z: number, h: number, ny: number) => LayerWeights
 paintLayout: TerrainPaintTarget[] | undefined
+paintShared: (x: number, z: number, h: number, ny: number) => LayerWeights
 splats: () => { a: Splat | null; b: Splat | null; }
 toData: () => FieldSourceData
 static fromData: (d: FieldSourceData) => FieldSource
@@ -13373,6 +13374,7 @@ maxHeight: number
 minHeight: number
 normal: (x: number, z: number) => [number, number, number] | null
 paint: (x: number, z: number, h: number, ny: number) => LayerWeights
+paintShared: ((x: number, z: number, h: number, ny: number) => LayerWeights) | undefined
 region: ((x0: number, z0: number, spacing: number, count: number, options?: TerrainRegionOptions) => TerrainRegionSamples | Promise<TerrainRegionSamples>) | undefined
 ```
 

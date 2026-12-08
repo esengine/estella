@@ -14,7 +14,7 @@
  *              already steep, which leaves smooth valleys between sharp ridges and gullies down the slopes.
  */
 import { normalizeLegacyPaint, paintWeights, sampleSplatBanks } from './paint';
-import { initialPaintWeights, materialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
+import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import type { TerrainData } from './terrainPlugin';
 import { sampleHeight, sampleHeightSmooth, terrainNormal, terrainNormalSmooth, type Heightfield } from './heightfield';
 
@@ -33,6 +33,11 @@ export interface TerrainSource {
     normal(x: number, z: number): [number, number, number] | null;
     /** The weights of the layers (up to eight; the first four by default grass, dirt, snow, rock) at (x, z), where the ground there is `h` high and faces `ny` up. */
     paint(x: number, z: number, h: number, ny: number): LayerWeights;
+    /**
+     * The same weights in an array the source keeps and writes over at its next call: for a caller that reads them at once and asks
+     * again (a page is thousands of samples), which then makes no array a sample. Absent, `paint` is asked.
+     */
+    paintShared?(x: number, z: number, h: number, ny: number): LayerWeights;
     /**
      * The ground over a grid of `count` by `count` samples `spacing` apart from (x0, z0), when the source samples whole regions (a
      * provider, which may answer later); without it the pages read `height` and `paint` point by point.
@@ -157,11 +162,27 @@ export class FieldSource implements TerrainSource {
         return (this.data.smooth ? terrainNormalSmooth : terrainNormal)(this.field, u, v, this.data.sizeX, this.data.sizeZ, this.span);
     }
 
+    private readonly sharedPaint_: number[] = [];
+    private readonly sharedWeights_: number[] = Array<number>(8).fill(0);
+
     paint(x: number, z: number, h: number, ny: number): LayerWeights {
+        return this.weigh(x, z, h, ny, false);
+    }
+
+    paintShared(x: number, z: number, h: number, ny: number): LayerWeights {
+        return this.weigh(x, z, h, ny, true);
+    }
+
+    private weigh(x: number, z: number, h: number, ny: number, shared: boolean): LayerWeights {
         const u = Math.min(Math.max(x / this.data.sizeX + 0.5, 0), 1), v = Math.min(Math.max(z / this.data.sizeZ + 0.5, 0), 1);
         let w: number[] | undefined;
         if (this.splat || this.splat2) {
-            const painted = Array<number>(this.splat2 ? 8 : 4).fill(0);
+            const banks = this.splat2 ? 8 : 4;
+            let painted: number[];
+            if (shared) {
+                painted = this.sharedPaint_;
+                for (let c = 0; c < banks; c++) painted[c] = 0;
+            } else painted = Array<number>(banks).fill(0);
             sampleSplatBanks(painted, this.splat, this.splat2, u, v);
             if (this.paintLayout?.length || normalizeLegacyPaint(painted)) w = painted;
         }
@@ -177,7 +198,10 @@ export class FieldSource implements TerrainSource {
             w[0] = w[0]! - channel;
             w[1] = w[1]! + channel;
         }
-        return this.paintLayout?.length ? materialPaintWeights(w, this.paintLayout) : w;
+        if (!this.paintLayout?.length) return w;
+        if (!shared) return materialPaintWeights(w, this.paintLayout);
+        writeMaterialPaintWeights(w, this.paintLayout, this.sharedWeights_);
+        return this.sharedWeights_;
     }
 }
 

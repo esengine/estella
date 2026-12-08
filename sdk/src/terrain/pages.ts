@@ -12,7 +12,7 @@
  *          Pages are made as the tree asks for them, coarse ones first, within a time budget a frame, and the least recently drawn give
  *          their slot up when the atlas is full. A node whose page is not made yet is drawn by an ancestor's.
  */
-import type { LayerWeights, TerrainRegionSamples, TerrainSource } from './source';
+import { ModifiedSource, type LayerWeights, type TerrainRegionSamples, type TerrainSource } from './source';
 import { TERRAIN_PATCH_CELLS } from './patchTopology';
 
 /** Cells along a patch's side, and samples along a page's (two to a cell). */
@@ -128,18 +128,20 @@ export function* makePageJob(source: TerrainSource, x0: number, z0: number, size
     const n = PAGE_SIDE, step = pageSampleStep(size), h = new Float32Array(n * n);
     const range = pageHeightRange(source);
     const [bx0, bz0, bx1, bz1] = source.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
+    // Ground nothing is laid over here is read as itself: the terrain's source asks its modifiers at every sample, of every page.
+    const read = source instanceof ModifiedSource && !source.touched(x0 - step, z0 - step, x0 + (n - 2) * step, z0 + (n - 2) * step) ? source.base : source;
     for (let j = 0; j < n; j++) {
         const row = j * n;
         const z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
         for (let i = 0; i < n; i++) {
             const k = row + i;
             const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1);
-            h[k] = source.height(x, z) ?? range[0];
+            h[k] = read.height(x, z) ?? range[0];
             if ((k + 1) % 32 === 0) yield 0.4 * (k + 1) / h.length;
         }
     }
     yield 0.4;
-    return yield* encodePageJob(source, x0, z0, step, h, range, undefined, repaint);
+    return yield* encodePageJob(read, x0, z0, step, h, range, undefined, repaint);
 }
 
 function finishPage(job: Generator<number, PageImage, void>): PageImage {
@@ -192,6 +194,8 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
     const hasRegionPaint = !!(p1 || p2);
     const paintMask = given?.paintMask;
     const [low, span] = range;
+    // Read into the bytes at once, so the source may hand each sample the array it handed the last. A repaint may keep what it is given.
+    const shared = !repaint && !!source.paintShared;
     for (let j = 0; j < n; j++) {
         const axis = axisZ[j]!;
         const row = j * n, previous = axis.before * n, next = axis.after * n;
@@ -204,7 +208,7 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
             const hd = h[previous + i]!, hu = h[next + i]!;
             const sx = x.span > 0 ? (hr - hl) / x.span : 0;
             const sz = axis.span > 0 ? (hu - hd) / axis.span : 0;
-            const len = Math.hypot(sx, 1, sz);
+            const len = Math.sqrt(sx * sx + 1 + sz * sz);
             const nx = -sx / len, ny = 1 / len, nz = -sz / len;
             heights[k * 4] = enc >> 8;
             heights[k * 4 + 1] = enc & 255;
@@ -219,7 +223,8 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
                 let w: LayerWeights = useRegionPaint
                     ? [p1?.[at] ?? 0, p1?.[at + 1] ?? 0, p1?.[at + 2] ?? 0, p1?.[at + 3] ?? 0,
                         ...(p2 ? [p2[at]!, p2[at + 1]!, p2[at + 2]!, p2[at + 3]!] : [])]
-                    : given?.paintFallback?.(x.position, z, h[k]!, ny) ?? source.paint(x.position, z, h[k]!, ny);
+                    : given?.paintFallback?.(x.position, z, h[k]!, ny)
+                        ?? (shared ? source.paintShared!(x.position, z, h[k]!, ny) : source.paint(x.position, z, h[k]!, ny));
                 if (repaint) w = repaint(x.position, z, h[k]!, ny, w);
                 encodePaintBank(paint, at, w, 0);
                 if (w.length > 4) encodePaintBank(paint2, at, w, 4);

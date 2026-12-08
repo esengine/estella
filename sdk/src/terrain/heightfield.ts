@@ -167,8 +167,8 @@ function heldSlope(before: number, after: number): number {
     const mean = (before + after) / 2, most = 3 * Math.min(Math.abs(before), Math.abs(after));
     return Math.abs(mean) > most ? Math.sign(mean) * most : mean;
 }
-/** The curve through b and c, a share t of the way from b, with a before and d after. */
-function curveBetween(a: number, b: number, c: number, d: number, t: number): number {
+/** The curve through b and c, a share t of the way from b, with a before and d after. @internal */
+export function curveBetween(a: number, b: number, c: number, d: number, t: number): number {
     const rise = c - b, m0 = heldSlope(b - a, rise), m1 = heldSlope(rise, d - c), t2 = t * t, t3 = t2 * t;
     return (2 * t3 - 3 * t2 + 1) * b + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * c + (t3 - t2) * m1;
 }
@@ -183,14 +183,19 @@ export function sampleHeightSmooth(field: Heightfield, u: number, v: number): nu
     if (w < 3 || h < 3) return sampleHeight(field, u, v);
     const x = Math.min(Math.max(u, 0), 1) * (w - 1), y = Math.min(Math.max(v, 0), 1) * (h - 1);
     const x1 = Math.min(Math.floor(x), w - 2), y1 = Math.min(Math.floor(y), h - 2), fx = x - x1, fy = y - y1;
-    const data = field.data, x2 = x1 + 1;
-    // Past the field's edge there is no sample: the ground is taken to run on as it was going, so a plane stays a plane to its edge.
-    const row = (j: number): number => {
-        const o = j * w, b = data[o + x1]!, c = data[o + x2]!;
-        return curveBetween(x1 > 0 ? data[o + x1 - 1]! : 2 * b - c, b, c, x2 < w - 1 ? data[o + x2 + 1]! : 2 * c - b, fx);
-    };
-    const b = row(y1), c = row(y1 + 1);
-    return curveBetween(y1 > 0 ? row(y1 - 1) : 2 * b - c, b, c, y1 + 1 < h - 1 ? row(y1 + 2) : 2 * c - b, fy);
+    const data = field.data;
+    const b = curveAlongRow(data, w, y1 * w, x1, fx), c = curveAlongRow(data, w, (y1 + 1) * w, x1, fx);
+    return curveBetween(y1 > 0 ? curveAlongRow(data, w, (y1 - 1) * w, x1, fx) : 2 * b - c, b, c,
+        y1 + 1 < h - 1 ? curveAlongRow(data, w, (y1 + 2) * w, x1, fx) : 2 * c - b, fy);
+}
+
+/**
+ * The curve along the row that starts at `o`, a share `fx` past sample `x1`. Past the field's edge there is no sample: the ground is
+ * taken to run on as it was going, so a plane stays a plane to its edge.
+ */
+function curveAlongRow(data: Float32Array, w: number, o: number, x1: number, fx: number): number {
+    const b = data[o + x1]!, c = data[o + x1 + 1]!;
+    return curveBetween(x1 > 0 ? data[o + x1 - 1]! : 2 * b - c, b, c, x1 + 1 < w - 1 ? data[o + x1 + 2]! : 2 * c - b, fx);
 }
 
 /** The unit normal of the curved ground of {@link sampleHeightSmooth} at (u, v): its own slope there, read a quarter of a sample either side. */
