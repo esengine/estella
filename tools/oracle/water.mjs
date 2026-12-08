@@ -457,17 +457,19 @@ function waterSubpixelGlint(betweenPixels, distant = false) {
     about: 'The water coat keeps a narrow sun reflection from aliasing across perspective pixels' };
 }
 
-function waterReflectionDepthEdge() {
-  const id = 'oracle-water-reflection-depth-edge', material = `${id}.esmaterial`;
+function waterReflectionDepthEdge(below = false) {
+  const id = below ? 'oracle-water-reflection-below-depth-edge' : 'oracle-water-reflection-depth-edge';
+  const material = `${id}.esmaterial`;
+  const side = below ? -1 : 1;
   const doc = scene(id, () => {
     const view = camera({ clearFlags: 3 });
-    view.components[0] = transform([0, 40, 40], axisAngle([1, 0, 0], -30));
+    view.components[0] = transform([0, side * 40, 40], axisAngle([1, 0, 0], side * -30));
     return [
       view,
-      mesh('Black bed', 'cube', [0, -32, 0], [3, 0.04, 3], [0, 0, 0], { lit: false }),
-      mesh('Reflection receiver', 'cube', [0, 50, -76], [2.4, 1, 0.02], [0, 0.8, 0], { lit: false }),
-      mesh('Foreground colour edge', 'cube', [55, 61.85, -20], [1.1, 0.3, 0.02], [4, 0, 0], { lit: false }),
-      mesh('Water', 'cube', [0, -1, 0], [2, 0.02, 0.7], [1, 1, 1],
+      mesh('Black bed', 'cube', [0, side * -32, 0], [3, 0.04, 3], [0, 0, 0], { lit: false }),
+      mesh('Reflection receiver', 'cube', [0, side * 50, -76], [2.4, 1, 0.02], [0, 0.8, 0], { lit: false }),
+      mesh('Foreground colour edge', 'cube', [55, side * 61.85, -20], [1.1, 0.3, 0.02], [4, 0, 0], { lit: false }),
+      mesh('Water', 'cube', [0, side * -1, 0], [2, 0.02, 0.7], [1, 1, 1],
         { material: `/scenes/${material}`, opaque: false, castShadows: false }),
     ];
   });
@@ -482,11 +484,14 @@ function waterReflectionDepthEdge() {
   } };
   // The two rays hit the same green wall. Only the right ray's colour
   // footprints overlap the closer red panel at the edge of the receiver.
-  const fresnel = 0.2 + 0.8 * 0.5 ** 5;
-  const rgb = encodeLinear8([0, 0.8 * fresnel * 0.9, 0]);
+  // From underwater the glancing views exceed the critical angle and reflect all the light.
+  const reflection = below ? 1 : (0.2 + 0.8 * 0.5 ** 5) * 0.9;
+  const rgb = encodeLinear8([0, 0.8 * reflection, 0]);
+  const row = below ? SIZE - 1 - 135 : 135;
   return { id, doc, files, colorSpace: 'linear', warm: true,
-    expect: [64, 192].map(x => ({ x: x / (SIZE - 1), y: 135 / (SIZE - 1), rgb, tol: 4 })),
-    about: 'A reflection keeps the colour of its receiver beside a foreground depth edge' };
+    expect: [64, 192].map(x => ({ x: x / (SIZE - 1), y: row / (SIZE - 1), rgb, tol: 4 })),
+    about: below ? 'The underside of the water reflects its underwater receiver beyond the critical angle'
+      : 'A reflection keeps the colour of its receiver beside a foreground depth edge' };
 }
 
 function planetSeaDepth(offset = 0) {
@@ -711,6 +716,7 @@ export const WATER_SCENES = [
   waterPixelFootprint('ripple'),
   waterPixelFootprint('detail'),
   waterReflectionDepthEdge(),
+  waterReflectionDepthEdge(true),
   planetSeaDepth(),
   planetSeaDepth(4096),
   planetSeaGlint(false),

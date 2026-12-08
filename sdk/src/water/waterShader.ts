@@ -1818,10 +1818,18 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
     vec3 down = below ? vec3(1.0) : exp(-u_absorption.rgb * (u_density * receiverDepth * u_bedShade));
     vec3 seen = behind * transmit * down * (1.0 - fresnel) * (1.0 - foam);
+    // Both sides trace the same scene copy. Keep one call so drivers that inline the ray march only compile it once.
+    bool traceMirror = fresnel > (below ? 0.02 : 0.03) && haveColor && haveDepth && u_mirror > 0.5;
+    vec4 met = vec4(0.0);
+    if (traceMirror) {
+        vec3 away = reflect(-viewDir, N);
+        // Above the surface, turn a ray that points into the water back toward the sky rather than tracing the bed.
+        if (!below) away.y = abs(away.y);
+        met = waterReflect(P, away, waterDist);
+    }
     // From below the water is a mirror past the critical angle, and what it mirrors is the world under it: the picture, followed along the reflected ray.
     vec3 mirror = vec3(0.0);
-    if (below && fresnel > 0.02 && haveColor && haveDepth && u_mirror > 0.5) {
-        vec4 met = waterReflect(P, reflect(-viewDir, N), waterDist);
+    if (below && traceMirror) {
         // Where the mirrored ray leaves the picture it meets only more water: the light the water itself scatters, as the underwater
         // effect fogs with (the sky's light and the sun's, given back in the water's colour), not a dark stand-in that turns the
         // underside black wherever the trace misses.
@@ -1850,12 +1858,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
     // From above, what the surface mirrors is the world as well as the sky: the reflected ray followed through the picture. Where it meets
     // something on screen that takes the reflected share's place; where it leaves the screen, the sky the lighting gave stays.
-    if (!below && fresnel > 0.03 && haveColor && haveDepth && u_mirror > 0.5) {
-        // A ripple tilted far enough sends the ray down into the sea, where the picture holds the bed and not the next wave the ray would
-        // really meet (the bed, undimmed by its water, drawn as white flecks all over a shallow sea): it goes on up, as off that wave.
-        vec3 away = reflect(-viewDir, N);
-        away.y = abs(away.y);
-        vec4 met = waterReflect(P, away, waterDist);
+    if (!below && traceMirror) {
         color = mix(color, met.rgb, met.a * fresnel * (1.0 - foam) * 0.9);
     }
     // At its edge the water thins to nothing: over the last u_edgeSoftness of depth the ground behind shows through more and more, so the
