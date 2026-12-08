@@ -135,6 +135,7 @@ vec2 tnPageSampleOffset(vec2 at, vec2 low, vec2 high, float samples) {
 // that share an edge read it alike), weighed by the paint as the fragment sharpens it. About the middle height, in repeats of the layer.
 const TERRAIN_DISPLACE_GLSL = `precision highp sampler2DArray;
 ${TN_HASH2_GLSL}
+${TN_HEX_BLEND_GLSL}
 float tnVertexPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
 float tnVertexHexHeight(vec2 uv, float layer, vec2 cell, float lod) {
     vec2 r = tnHash2(cell);
@@ -144,12 +145,16 @@ float tnVertexHexHeight(vec2 uv, float layer, vec2 cell, float lod) {
 }
 float tnVertexLayerHeight(vec2 uv, float layer, float lod) {
     float strength = u_antiTile;
-    if (strength <= 0.0) return textureLod(u_maskLayers, vec3(uv, layer), lod).b;
+    // Share the surface shader's fade into the randomized tile.
+    float blend = tnHexBlend(strength);
+    if (blend <= 0.0) return textureLod(u_maskLayers, vec3(uv, layer), lod).b;
 ${TN_HEX_CELLS_GLSL}
     vec3 h = vec3(tnVertexHexHeight(uv, layer, base + vec2(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2(s, 1.0 - s), lod),
                   tnVertexHexHeight(uv, layer, base + vec2(1.0 - s, s), lod));
 ${tnHexWeightsGLSL('h')}
-    return dot(h, w);
+    float randomized = dot(h, w);
+    if (blend >= 1.0) return randomized;
+    return mix(textureLod(u_maskLayers, vec3(uv, layer), lod).b, randomized, blend);
 }
 float tnVertexDisplace(vec2 world, vec4 paintA, vec4 paintB, float spacing) {
     int count = int(u_layerCount + 0.5);
@@ -169,6 +174,7 @@ float tnVertexDisplace(vec2 world, vec4 paintA, vec4 paintB, float spacing) {
 }
 `;
 const TERRAIN_DISPLACE_WGSL = `${TN_HASH2_WGSL}
+${TN_HEX_BLEND_WGSL}
 fn tnVertexPick(v : vec4f, i : i32) -> f32 {
     if (i == 0) { return v.x; }
     if (i == 1) { return v.y; }
@@ -183,12 +189,15 @@ fn tnVertexHexHeight(uv : vec2f, layer : i32, cell : vec2f, lod : f32) -> f32 {
 }
 fn tnVertexLayerHeight(uv : vec2f, layer : i32, lod : f32) -> f32 {
     let strength = mc.u_antiTile;
-    if (strength <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, uv, layer, lod).b; }
+    let blend = tnHexBlend(strength);
+    if (blend <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, uv, layer, lod).b; }
 ${TN_HEX_CELLS_WGSL}
     let h = vec3f(tnVertexHexHeight(uv, layer, base + vec2f(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2f(s, 1.0 - s), lod),
                   tnVertexHexHeight(uv, layer, base + vec2f(1.0 - s, s), lod));
 ${tnHexWeightsWGSL('h')}
-    return dot(h, w);
+    let randomized = dot(h, w);
+    if (blend >= 1.0) { return randomized; }
+    return mix(textureSampleLevel(u_maskLayers, u_maskLayers_s, uv, layer, lod).b, randomized, blend);
 }
 fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32) -> f32 {
     let count = i32(mc.u_layerCount + 0.5);

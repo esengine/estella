@@ -1105,6 +1105,35 @@ for (const rises of [true, false]) {
 }
 
 {
+  const id = 'oracle-terrain-displacement-anti-tile';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => {
+    // The far plane rejects the low half of each height repeat, so a displacement mismatch is visible in the silhouette.
+    const view = camera({ clearFlags: 3, orthoSize: 20, nearPlane: 1, farPlane: 9.5 });
+    view.components[0].data.position.y = 10;
+    return [
+      view, sun(sunAim(90, 0), 1),
+      entity('Striped ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 30, sizeZ: 24, height: 0, cellSize: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      } }]),
+    ];
+  });
+  // The material's tint in the reference render with anti-tiling disabled.
+  const expect = [-8, 0, 8].flatMap(z => [
+    { x: 0.25, y: 0.5 + z / 40, rgb: [206, 122, 70], tol: 6 },
+    { x: 0.75, y: 0.5 + z / 40, rgb: [0, 0, 0], tol: 3 },
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 18, expect,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_layerDisplace: 0.1, u_antiTile: 0.005 } },
+      [soil]: { ...layer(32), tint: [0.65, 0.2, 0.06], mask: '/scenes/oracle-terrain-displacement-stripes.png' },
+    },
+    about: 'Terrain height samples the plain tile while anti-tiling strength is below the visible blend threshold' });
+}
+
+{
   const id = 'oracle-planet-quantized-height-bounds';
   const colour = { r: 0.8, g: 0.08, b: 0.03, a: 1 };
   const doc = scene(id, () => {
