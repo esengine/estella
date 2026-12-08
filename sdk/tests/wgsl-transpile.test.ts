@@ -71,6 +71,49 @@ void main() {
         expect(out).not.toContain('@location');
     });
 
+    it('exposes fragment depth only for permutations that use it', () => {
+        const out = t('Lit', `out vec4 fragColor;
+#ifdef ES_GBUFFER
+layout(location = 1) out vec4 fragSurface;
+#endif
+void main() {
+    fragColor = vec4(1.0);
+#ifdef ES_LOG_SCENE_DEPTH
+    gl_FragDepth = gl_FragCoord.z;
+#endif
+#ifdef ES_GBUFFER
+    fragSurface = vec4(1.0);
+#endif
+}`);
+        expect(out).toMatch(/#if !defined\(ES_GBUFFER\) && !defined\(ES_LOG_SCENE_DEPTH\)\n@fragment fn fs_main\(es_in : VSOut\) -> @location\(0\) vec4f/);
+        expect(out.match(/@builtin\(frag_depth\) gl_FragDepth : f32/g)).toHaveLength(2);
+        expect(out.match(/es_fragDepth = es_in\.pos\.z;/g)).toHaveLength(2);
+    });
+
+    it('combines nested and alternate preprocessor paths that use fragment depth', () => {
+        const out = t('Unlit', `out vec4 fragColor;
+#ifdef OPTIONAL_PASS
+void setDepth() {
+#ifdef USE_FIRST
+#elif defined(USE_SECOND)
+    gl_FragDepth = 0.5;
+#endif
+}
+#endif
+void main() {
+    fragColor = vec4(1.0);
+#ifdef OPTIONAL_PASS
+    setDepth();
+#endif
+#ifdef ALWAYS_OTHER_DEPTH
+    gl_FragDepth = 1.0;
+#endif
+}`);
+        const depth = '((defined(OPTIONAL_PASS) && !defined(USE_FIRST) && (defined(USE_SECOND))) || (defined(ALWAYS_OTHER_DEPTH)))';
+        expect(out).toContain(`#if !${depth}\n@fragment fn fs_main(es_in : VSOut) -> @location(0) vec4f`);
+        expect(out).toContain(`#if ${depth}\nstruct es_FragOut`);
+    });
+
     it('writes a swizzle one component at a time, a scalar reaching each as itself', () => {
         const out = t('Unlit', 'out vec4 fragColor;\nvoid main() { vec4 c = vec4(1.0); c.rgb *= 0.5; c.xy = vec2(0.25, 0.75); fragColor = c; }');
         expect(out).toMatch(/c\.r \*= es_t\d+; c\.g \*= es_t\d+; c\.b \*= es_t\d+;/);

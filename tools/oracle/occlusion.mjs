@@ -233,6 +233,24 @@ function depthEffectFirstMesh() {
     ], about: 'A depth-reading effect can fog the first mesh on the frame it becomes visible' };
 }
 
+function guardedFragmentDepth() {
+  const id = 'oracle-guarded-fragment-depth';
+  const filename = `${id}.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ orthoSize: 100, farPlane: 2000 }),
+    mesh('Initially disabled red slab', 'cube', [0, 0, 0], [1, 0.02, 1], [1, 0, 0],
+      { lit: false, enabled: false, material: `/scenes/${filename}` }),
+  ]);
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8,
+    setField: { entity: doc.entities[1].id, component: 'MeshRenderer', key: 'enabled', value: true, steps: 1 },
+    files: { [filename]: {
+      version: '1.0', type: 'material', shader: 'guarded-fragment-depth.esshader',
+      blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {},
+    } },
+    expect: [{ x: 0.5, y: 0.5, rgb: [255, 0, 0], tol: 2 }, { x: 0.12, y: 0.12, rgb: [0, 0, 0], tol: 2 }],
+    about: 'A shader variant without fragment depth draws on the first frame into a colour-only scene target' };
+}
+
 function distantFarPlaneCull() {
   const id = 'oracle-perspective-far-plane-cull';
   const doc = scene(id, () => [
@@ -264,6 +282,7 @@ export const OCCLUSION_SCENES = [
   depthCopyAtFrameEdge(true),
   materialFragmentDepth(),
   depthEffectFirstMesh(),
+  guardedFragmentDepth(),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',

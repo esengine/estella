@@ -133,7 +133,9 @@ interface Val { code: string; type: string; abstract?: boolean; array?: number |
 interface LVal { code: string; type: string; base?: string; swizzle?: string; ptr?: string; array?: number | null }
 interface Binding { type: string; array?: number | null; code: string; ptr?: string; sampler?: SamplerPair }
 interface SamplerPair { tex: string; smp: string | null; kind: '2d' | 'array' | 'depth' }
-interface Output { name: string; type: string; location: number; guard: { cond: string; neg: boolean; elif?: boolean }[] }
+interface Guard { cond: string; neg: boolean }
+interface Conditional { tests: Guard[]; otherwise: boolean }
+interface Output { name: string; type: string; location: number; guard: Guard[] }
 
 class Scope {
     private readonly vars = new Map<string, Binding>();
@@ -177,8 +179,9 @@ class Emitter {
     private readonly materialBindings = new Set<string>();
     private readonly samplers = new Map<string, SamplerPair>();
     private readonly helpers = new Map<string, string>();
+    private readonly conditionals: Conditional[] = [];
+    private readonly depthGuards = new Set<string>();
     private usesFront = false;
-    private usesFragDepth = false;
     private tmp = 0;
     private ret = 'void';
     private assigned = new Set<string>();
@@ -218,13 +221,14 @@ class Emitter {
 
     private fragmentDepth(line?: number): LVal {
         if (this.stage === 'vertex') this.err('gl_FragDepth is the fragment stage\'s', line);
-        this.usesFragDepth = true;
+        const clauses = this.activeGuards();
+        const expr = clauses.map(g => g.neg ? `!${g.cond}` : g.cond).join(' && ');
+        this.depthGuards.add(clauses.length > 1 ? `(${expr})` : expr);
         return { code: 'es_fragDepth', type: 'float' };
     }
 
     run(): string {
         const out: string[] = [];
-        const ppStack: Output['guard'] = [];
         for (const it of this.items) {
             if (it.k === 'struct') this.structs.set(it.name, it.fields.map((f: Node) => ({ name: f.name, type: f.type, array: f.array ? this.constInt(f.array) : null })));
             if (it.k === 'fn') {
@@ -247,7 +251,7 @@ class Emitter {
 
         for (const it of this.items) {
             switch (it.k) {
-                case 'pp': this.trackPp(ppStack, it); out.push(it.v); break;
+                case 'pp': this.trackPp(it); out.push(it.v); break;
                 case 'precision': case 'empty': case 'proto': break;
                 case 'struct': {
                     const fields = this.structs.get(it.name)!;
@@ -255,12 +259,12 @@ class Emitter {
                     break;
                 }
                 case 'block': this.err('an interface block in a shader body is not supported', it.line); break;
-                case 'var': out.push(...this.globalVar(it, ppStack)); break;
+                case 'var': out.push(...this.globalVar(it)); break;
                 case 'fn': out.push(this.fn(it)); break;
                 default: this.err(`unexpected ${it.k}`, it.line);
             }
         }
-        if (ppStack.length) this.err('an #if without its #endif');
+        if (this.conditionals.length) this.err('an #if without its #endif');
         if (this.stage === 'vertex') return dropEmptyConditionals([...this.helpers.values(), ...out].join('\n'));
         out.push(...this.entry());
         const declared: Output[] = [];
@@ -274,18 +278,26 @@ class Emitter {
         return dropEmptyConditionals([...this.helpers.values(), ...outputs, ...out].join('\n'));
     }
 
-    private trackPp(stack: Output['guard'], it: Node): void {
+    private trackPp(it: Node): void {
         const m = /^#\s*(ifdef|ifndef|if|elif|else|endif)\b\s*(.*)$/.exec(it.v);
         if (!m) this.err(`preprocessor line '${it.v}' is not supported`, it.line);
+        const stack = this.conditionals;
         const top = stack[stack.length - 1];
         switch (m[1]) {
-            case 'ifdef': stack.push({ cond: `defined(${m[2]})`, neg: false }); break;
-            case 'ifndef': stack.push({ cond: `defined(${m[2]})`, neg: true }); break;
-            case 'if': stack.push({ cond: `(${m[2]})`, neg: false }); break;
-            case 'else': if (top) top.neg = !top.neg; break;
-            case 'elif': if (top) top.elif = true; break;
+            case 'ifdef': case 'ifndef':
+                stack.push({ tests: [{ cond: `defined(${m[2]})`, neg: m[1] === 'ifndef' }], otherwise: false });
+                break;
+            case 'if': stack.push({ tests: [{ cond: `(${m[2]})`, neg: false }], otherwise: false }); break;
+            case 'else': if (top) top.otherwise = true; break;
+            case 'elif': if (top) top.tests.push({ cond: `(${m[2]})`, neg: false }); break;
             default: stack.pop();
         }
+    }
+
+    /** A branch is reached after all earlier tests fail and its own test (if any) succeeds. */
+    private activeGuards(): Guard[] {
+        return this.conditionals.flatMap(({ tests, otherwise }) => tests.map((g, i) =>
+            ({ cond: g.cond, neg: g.neg !== (otherwise || i < tests.length - 1) })));
     }
 
     private constInt(e: Node): number {
@@ -294,7 +306,7 @@ class Emitter {
         return this.err('an array size must be a literal or a const of the shader', e.line);
     }
 
-    private globalVar(it: Node, ppStack: Output['guard']): string[] {
+    private globalVar(it: Node): string[] {
         const q: string[] = it.spec.quals;
         const type: string = it.spec.type;
         const lines: string[] = [];
@@ -306,9 +318,9 @@ class Emitter {
                 continue;
             }
             if (q.includes('out')) {
-                if (ppStack.some((f) => f.elif)) this.err('an output declared under #elif is not supported', d.line);
+                if (this.conditionals.some((f) => f.tests.length > 1)) this.err('an output declared under #elif is not supported', d.line);
                 const loc = /location=(\d+)/.exec(it.spec.layout ?? '');
-                this.outputs.push({ name: d.name, type, location: loc ? Number(loc[1]) : 0, guard: ppStack.map((f) => ({ ...f })) });
+                this.outputs.push({ name: d.name, type, location: loc ? Number(loc[1]) : 0, guard: this.activeGuards() });
                 continue;
             }
             if (q.includes('uniform')) {
@@ -396,7 +408,7 @@ class Emitter {
         const ind = '    '.repeat(depth);
         switch (s.k) {
             case 'pp':
-                if (!/^#\s*(ifdef|ifndef|if|elif|else|endif)\b/.test(s.v)) this.err(`preprocessor line '${s.v}' is not supported`, s.line);
+                this.trackPp(s);
                 return [s.v];
             case 'empty': return [];
             case 'block': return [`${ind}{`, ...this.block(s.body, scope, depth + 1), `${ind}}`];
@@ -981,10 +993,15 @@ class Emitter {
     private entry(): string[] {
         const lines = ['var<private> es_v : VSOut;'];
         if (this.usesFront) lines.push('var<private> es_front : bool;');
-        if (this.usesFragDepth) lines.push('var<private> es_fragDepth : f32;');
+        if (this.depthGuards.size) lines.push('var<private> es_fragDepth : f32;');
         // One entry per combination of the conditions the outputs are declared under.
         const conds = [...new Set(this.outputs.flatMap((o) => o.guard.map((g) => g.cond)))];
         if (conds.length > 3) this.err('outputs declared under more than three conditions');
+        const depthAlways = this.depthGuards.has('');
+        const depthCondition = depthAlways || !this.depthGuards.size ? ''
+            : this.depthGuards.size === 1 ? [...this.depthGuards][0]!
+            : `(${[...this.depthGuards].map(g => g.startsWith('(') ? g : `(${g})`).join(' || ')})`;
+        if (depthCondition && !conds.includes(depthCondition)) conds.push(depthCondition);
         const combos = conds.length
             ? Array.from({ length: 1 << conds.length }, (_, m) => conds.map((cond, i) => ({ cond, on: Boolean(m & (1 << i)) })))
             : [[]];
@@ -994,20 +1011,21 @@ class Emitter {
                 const live = o.guard.every((g) => combo.find((c) => c.cond === g.cond)!.on !== g.neg);
                 if (live && !active.some((a) => a.name === o.name)) active.push(o);
             }
-            if (active.length === 0 && !this.usesFragDepth) continue;
+            const writesDepth = depthAlways || combo.some(c => c.cond === depthCondition && c.on);
+            if (active.length === 0 && !writesDepth) continue;
             const guard = combo.map((c) => (c.on ? c.cond : `!${c.cond}`)).join(' && ');
             const params = ['es_in : VSOut', ...(this.usesFront ? ['@builtin(front_facing) es_ff : bool'] : [])].join(', ');
             const handoffs = this.env.handoffs.map(([g, v, guard]) => (guard ? `#ifdef ${guard}\n    ${g} = es_in.${v};\n#endif\n` : `    ${g} = es_in.${v};\n`)).join('');
-            const depthSetup = this.usesFragDepth ? '    es_fragDepth = es_in.pos.z;\n' : '';
+            const depthSetup = writesDepth ? '    es_fragDepth = es_in.pos.z;\n' : '';
             const setup = `    es_v = es_in;${this.usesFront ? ' es_front = es_ff;' : ''}\n${depthSetup}${handoffs}    es_main();`;
             let fn: string;
-            if (!this.usesFragDepth && active.length === 1 && active[0]!.location === 0) {
+            if (!writesDepth && active.length === 1 && active[0]!.location === 0) {
                 fn = `@fragment fn fs_main(${params}) -> @location(0) ${this.wType(active[0]!.type)} {\n${setup}\n    return ${this.bindingName(active[0]!.name)};\n}`;
             } else {
                 const sorted = [...active].sort((a, b) => a.location - b.location);
                 const fields = sorted.map((o) => `    @location(${o.location}) ${safe(o.name)} : ${this.wType(o.type)},`);
                 const values = sorted.map((o) => this.bindingName(o.name));
-                if (this.usesFragDepth) {
+                if (writesDepth) {
                     fields.push('    @builtin(frag_depth) gl_FragDepth : f32,');
                     values.push('es_fragDepth');
                 }

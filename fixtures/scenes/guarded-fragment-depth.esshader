@@ -1,0 +1,15 @@
+#pragma shader "Guarded Fragment Depth Oracle"
+#pragma version 300 es
+#pragma domain Unlit
+
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+
+void main() {
+#ifdef ES_LOG_SCENE_DEPTH
+    gl_FragDepth = gl_FragCoord.z;
+#endif
+    fragColor = vec4(1.0, 0.0, 0.0, 1.0);
+}
+#pragma end
