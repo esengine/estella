@@ -364,7 +364,8 @@ if(ESTELLA_DESKTOP)
     add_executable(test_render_thread EXCLUDE_FROM_ALL "${REPO}/tests/renderer/test_render_thread.cpp")
     target_link_libraries(test_render_thread PRIVATE esengine)
     add_executable(test_native_renderer EXCLUDE_FROM_ALL
-        "${REPO}/tests/renderer/test_batch_builder.cpp")
+        "${REPO}/tests/renderer/test_batch_builder.cpp"
+        "${REPO}/tests/renderer/test_dawn_disk_cache.cpp")
     target_include_directories(test_native_renderer PRIVATE "${TP}/doctest")
     target_link_libraries(test_native_renderer PRIVATE esengine)
 endif()

@@ -5,6 +5,7 @@
  * @brief   The WebGPU backend: Dawn on the platform's own API (Vulkan, Metal, D3D12).
  */
 #include "RenderBackend.hpp"
+#include "DawnDiskCache.hpp"
 
 #include "../BootLog.hpp"
 #include "../Bench.hpp"
@@ -58,7 +59,7 @@ public:
 
     bool create(Platform& platform, std::string_view) override {
         backend_ = platform.backend();
-        if (!createDevice()) return false;
+        if (!createDevice(platform)) return false;
         logAdapter();
         owned_ = makeUnique<WebGPUDevice>(device_, instance_, adapter_);
         gfx_ = owned_.get();
@@ -94,7 +95,7 @@ public:
 private:
     /** Ask Dawn for an adapter and a device on the platform's backend, enabling the block-compression families this
      *  adapter supports (a device rejects a format it did not opt into, even when the adapter advertises it). */
-    bool createDevice() {
+    bool createDevice(Platform& platform) {
         WGPUInstanceFeatureName feats[] = {WGPUInstanceFeatureName_TimedWaitAny,
 #ifdef ES_ENABLE_METAL_ASYNC_COMPUTE
             WGPUInstanceFeatureName_MultipleDevicesPerAdapter,
@@ -151,6 +152,23 @@ private:
             benchToggles.disabledToggles = &disabledToggle;
             dd.nextInChain = &benchToggles.chain;
         }
+        WGPUDawnCacheDeviceDescriptor cache = WGPU_DAWN_CACHE_DEVICE_DESCRIPTOR_INIT;
+        if (diskCache_.open(platform.cacheDir())) {
+            cache.dawnLoadCacheDataCallbackInfo.userdata1 = &diskCache_;
+            cache.dawnLoadCacheDataCallbackInfo.callback = [](size_t keySize, const u8* key,
+                                                             size_t valueSize, u8* value, void* data, void*) -> size_t {
+                try { return static_cast<DawnDiskCache*>(data)->load(key, keySize, value, valueSize); }
+                catch (...) { return 0; }
+            };
+            cache.dawnStoreCacheDataCallbackInfo.userdata1 = &diskCache_;
+            cache.dawnStoreCacheDataCallbackInfo.callback = [](size_t keySize, const u8* key,
+                                                              size_t valueSize, const u8* value, void* data, void*) {
+                try { static_cast<DawnDiskCache*>(data)->store(key, keySize, value, valueSize); }
+                catch (...) { /* The compiled pipeline is still usable. */ }
+            };
+            cache.chain.next = dd.nextInChain;
+            dd.nextInChain = &cache.chain;
+        }
         // Without this, a validation failure is silent: WebGPU does not throw, the
         // offending call is dropped, and all that reaches anyone is a black frame.
         dd.uncapturedErrorCallbackInfo.callback =
@@ -200,6 +218,7 @@ private:
     WGPUInstance instance_ = nullptr;
     WGPUAdapter adapter_ = nullptr;
     WGPUDevice device_ = nullptr;
+    DawnDiskCache diskCache_;
     std::unique_ptr<WebGPUDevice> owned_;
     WebGPUDevice* gfx_ = nullptr;
     std::string gpu_;
