@@ -93,6 +93,20 @@ describe('a terrain\'s baked surface pages', () => {
         expect([...cache.update([node('a'), node('b'), node('c')], 1, 2, 2).keys()]).toEqual(['a', 'b']);
     });
 
+    it('keeps a slot reserved while its shader compiles, even after the camera leaves the page', () => {
+        const cache = new SurfaceCache(16, 1, 1);
+        cache.update([node('leaving')], 1, 2, 1);
+        for (let frame = 0; frame < 250; frame++) {
+            expect(cache.update([node('arriving')], 1, 2, 1).size).toBe(0);
+        }
+        expect(engine.bakes).toHaveLength(2);
+        engine.draw();
+        expect(cache.update([node('arriving')], 1, 2, 1).size).toBe(0);
+        expect(engine.bakes).toHaveLength(4);
+        engine.draw();
+        expect(cache.update([node('arriving')], 1, 2, 1)).toEqual(new Map([['arriving', 0]]));
+    });
+
     it('draws a page again when what it was made from changes, and reads the old one meanwhile not at all', () => {
         const cache = new SurfaceCache(16, 2, 2);
         cache.update([node('a', 'one')], 1, 2, 4);

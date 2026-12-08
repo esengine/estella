@@ -74,13 +74,9 @@ interface Page {
     /** The two squares' bake tickets while they are being drawn, and whether each is done. */
     tickets: [number, number] | null;
     done: [boolean, boolean];
-    asked: number;
     ready: boolean;
     used: number;
 }
-
-/** Frames a bake may wait (for its program, mostly) before it is asked for again. */
-const BAKE_PATIENCE = 240;
 
 export class SurfaceCache {
     readonly texels: number;
@@ -138,7 +134,7 @@ export class SurfaceCache {
             this.generation_ = deviceGeneration();
             for (const page of this.pages_.values()) { page.source = ''; page.ready = false; page.tickets = null; }
         }
-        for (const page of this.pages_.values()) this.poll(page, tick);
+        for (const page of this.pages_.values()) this.poll(page);
         if (this.failed_) return ready;
         const capacity = this.perRow * this.rows;
         const admitted = Math.min(requests.length, capacity);
@@ -159,10 +155,10 @@ export class SurfaceCache {
             if (!page) {
                 const slot = this.claim(tick);
                 if (slot < 0) continue;
-                page = { slot, source: '', tickets: null, done: [false, false], asked: 0, ready: false, used: tick };
+                page = { slot, source: '', tickets: null, done: [false, false], ready: false, used: tick };
                 this.pages_.set(r.key, page);
             }
-            this.bake(page, r, material, shader, tick);
+            this.bake(page, r, material, shader);
             budget--;
         }
         // A farther page can still be drawn if it kept its slot while a nearer bake waited.
@@ -191,6 +187,7 @@ export class SurfaceCache {
         if (free !== undefined) return free;
         let oldest: [string, Page] | null = null;
         for (const entry of this.pages_) {
+            // A pending write owns the slot until the renderer reports completion.
             if (entry[1].used >= tick || entry[1].tickets) continue;
             if (!oldest || entry[1].used < oldest[1].used) oldest = entry;
         }
@@ -199,7 +196,7 @@ export class SurfaceCache {
         return oldest[1].slot;
     }
 
-    private bake(page: Page, r: SurfaceRequest, material: number, shader: number, tick: number): void {
+    private bake(page: Page, r: SurfaceRequest, material: number, shader: number): void {
         const side = this.texels + 2;
         const x = (page.slot % this.perRow) * 2 * side, y = Math.floor(page.slot / this.perRow) * side;
         const b = [r.pageX, r.pageY, r.level, this.texels] as const;
@@ -208,12 +205,11 @@ export class SurfaceCache {
             Renderer.bakeMaterial(material, shader, this.target_, x + side, y, side, side, [r.x0, r.z0, r.size, 1], b),
         ];
         page.done = [false, false];
-        page.asked = tick;
         page.source = r.source;
         page.ready = false;
     }
 
-    private poll(page: Page, tick: number): void {
+    private poll(page: Page): void {
         if (!page.tickets) return;
         for (const i of [0, 1] as const) {
             if (page.done[i]) continue;
@@ -228,10 +224,6 @@ export class SurfaceCache {
         if (page.done[0] && page.done[1]) {
             page.tickets = null;
             page.ready = true;
-        } else if (tick - page.asked > BAKE_PATIENCE) {
-            // Never drawn (its program never came, or its pass was dropped): asked for again.
-            page.tickets = null;
-            page.source = '';
         }
     }
 }
