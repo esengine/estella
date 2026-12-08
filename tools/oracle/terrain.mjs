@@ -598,8 +598,8 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
       [229, 56, [158, 146, 158], 5], [222, 49, [158, 146, 159], 5],
       [236, 39, [203, 162, 141], 5], [120, 130, [209, 163, 117], 5],
     ] : [
-      // Near probes match the live relief reference; the distant probe retains the cached surface.
-      [160, 110, [42, 121, 187], 7], [80, 143, [197, 158, 130], 8],
+      // Near probes come from the live scene with caching disabled. The distant probe retains the cached surface.
+      [160, 110, [42, 121, 187], 7], [80, 143, [187, 155, 137], 8],
       [128, 152, [245, 178, 57], 7], [184, 185, [39, 121, 187], 7],
       [128, 12, [99, 132, 178], 14],
     ]).map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
@@ -641,6 +641,41 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
       [214, [235, 160, 63]], [226, [48, 87, 130]]]
       .map(([y, rgb]) => ({ x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
     about: 'Relief preserves the first surface hit on the crest without flattening the grooves',
+  });
+}
+
+{
+  const id = 'oracle-terrain-relief-tiling-blend';
+  const crest = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-relief-crest');
+  const soil = '/scenes/oracle-terrain-relief-crest.esterrainlayer';
+  const below = `${id}-below.esmaterial`, above = `${id}-above.esmaterial`;
+  const doc = scene(id, () => {
+    const view = (index, y) => {
+      const cameraEntity = camera({ projectionType: 0, fov: 35, nearPlane: 0.1, farPlane: 100, clearFlags: 3,
+        priority: index, viewport: { x: index / 2, y: 0, z: 0.5, w: 1 } });
+      cameraEntity.components[0] = transform([0, y + 4, 8], sunAim(25, 0).rotation);
+      return cameraEntity;
+    };
+    const ground = (y, material) => entity('Banded relief', [transform([0, y, 0]), { type: 'Terrain', data: {
+      sizeX: 28, sizeZ: 60, height: 0, cellSize: 0.25, detail: 0.25, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [soil],
+    } }]);
+    return [view(0, 0), view(1, 200), ambient(1), ground(0, below), ground(200, above)];
+  });
+  const material = crest.files['oracle-terrain-relief-crest.esmaterial'];
+  // Vertical separation lets each camera see its own material at the same world XZ, keeping the tile phases identical.
+  const pairs = [[80, 200], [50, 220], [200, 220], [96, 190], [168, 148], [128, 176]]
+    .map(([x, y]) => [x / (2 * SIZE - 1), y / (SIZE - 1), (x + SIZE) / (2 * SIZE - 1), y / (SIZE - 1)]);
+  TERRAIN_SCENES.push({
+    ...crest, id, doc, width: 2 * SIZE,
+    expect: [[167, 165, [176, 131, 104]], [80, 180, [49, 87, 130]]]
+      .map(([x, y, rgb]) => ({ x: x / (2 * SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
+    files: {
+      [below]: { ...material, properties: { ...material.properties, u_antiTile: 0.07999 } },
+      [above]: { ...material, properties: { ...material.properties, u_antiTile: 0.08001 } },
+    },
+    twins: { pairs, tol: 2 },
+    about: 'Relief does not jump while plain and hex tiling cross the midpoint of their blend',
   });
 }
 

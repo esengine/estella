@@ -1,0 +1,196 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-relief-tiling-blend",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 4,
+       "z": 8
+      },
+      "rotation": {
+       "w": 0.9762960071199334,
+       "x": -0.21643961393810288,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 100,
+      "isActive": true,
+      "priority": 0,
+      "fov": 35,
+      "clearFlags": 3,
+      "viewport": {
+       "x": 0,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 204,
+       "z": 8
+      },
+      "rotation": {
+       "w": 0.9762960071199334,
+       "x": -0.21643961393810288,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 100,
+      "isActive": true,
+      "priority": 1,
+      "fov": 35,
+      "clearFlags": 3,
+      "viewport": {
+       "x": 0.5,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Banded relief",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 28,
+      "sizeZ": 60,
+      "height": 0,
+      "cellSize": 0.25,
+      "detail": 0.25,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-relief-tiling-blend-below.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-relief-crest.esterrainlayer"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Banded relief",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 200,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 28,
+      "sizeZ": 60,
+      "height": 0,
+      "cellSize": 0.25,
+      "detail": 0.25,
+      "collision": false,
+      "heightmap": "/scenes/terrain-paint/height.png",
+      "material": "/scenes/oracle-terrain-relief-tiling-blend-above.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-relief-crest.esterrainlayer"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

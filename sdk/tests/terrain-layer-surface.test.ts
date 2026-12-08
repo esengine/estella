@@ -47,6 +47,10 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code.match(/u_maskLayers[^;]*turn \* \(uv - lean \* next\)/g)).toHaveLength(1);
             // A ray that enters on the crest intersects the surface before its first step.
             expect(code).toMatch(/over = 1\.0 - texture[^;]+\.b;\s*if \(over <= 0\.0\)\s*\{?\s*return uv;/);
+            expect(code).toMatch(/tnRelief\(uv, (?:layer|i), gx, gy, false, lean\)/);
+            expect(code).toMatch(/tnRelief\(uv, (?:layer|i), gx, gy, true, lean\)/);
+            expect(code).toMatch(/tnPlain\(plainUV, (?:layer|i), gx, gy\)/);
+            expect(code).toMatch(/tnHex\(hexUV, (?:layer|i), gx, gy, nearFar\.x\)/);
         }
         // A page is baked for every eye, and a planet's ground is not read this way: neither leans.
         const bake = TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source;

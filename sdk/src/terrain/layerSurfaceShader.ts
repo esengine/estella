@@ -338,24 +338,30 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             // ground is held to three times its depth across, or it would smear. The line leans as the ground itself faces it, slope and all.
             float relief = u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * ${LAYER_RELIEF_FADE_END}.0, eye));
             float facing = dot(N, toEye);
+            vec2 lean = vec2(0.0);
             if (relief > 0.0 && facing > 0.0) {
-                vec2 lean = (toEye - N * facing).xz / max(facing, 0.35) * relief;
+                lean = (toEye - N * facing).xz / max(facing, 0.35) * relief;
                 if (orthoFootprint > 0.0) {
                     float pixels = length(lean) * tile / orthoFootprint;
                     lean *= smoothstep(${LAYER_RELIEF_MIN_PIXELS}, 1.5, pixels);
                 }
-                if (dot(lean, lean) > 0.0) uv = tnRelief(uv, layer, gx, gy, hexBlend > 0.5, lean);
             }
-            TnTap top;
+            // Each tiling reads a different height field. Blend their shaded samples, including their own relief.
+            bool parallax = dot(lean, lean) > 0.0;
+            TnTap plain, top;
+            if (hexBlend < 1.0) {
+                vec2 plainUV = parallax ? tnRelief(uv, layer, gx, gy, false, lean) : uv;
+                plain = tnPlain(plainUV, layer, gx, gy);
+            }
             if (hexBlend > 0.0) {
-                top = tnHex(uv, layer, gx, gy, nearFar.x);
+                vec2 hexUV = parallax ? tnRelief(uv, layer, gx, gy, true, lean) : uv;
+                top = tnHex(hexUV, layer, gx, gy, nearFar.x);
                 if (hexBlend < 1.0) {
-                    TnTap plain = tnPlain(uv, layer, gx, gy);
                     top.albedo = mix(plain.albedo, top.albedo, hexBlend);
                     top.slope = mix(plain.slope, top.slope, hexBlend);
                     top.mask = mix(plain.mask, top.mask, hexBlend);
                 }
-            } else top = tnPlain(uv, layer, gx, gy);
+            } else top = plain;
             if (nearFar.y > 0.01) {
                 float big = tile * u_farScale;
                 TnWideTap wide = tnWide(at.xz / big + 0.21, layer, dpx.xz / big, dpy.xz / big);
@@ -596,30 +602,38 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         tileSizes[k] = tile;
         let nearFar = tnNearFar(eye, tile);
         if (planes.y > 0.0) {
-            var uv = at.xz / tile;
+            let uv = at.xz / tile;
             let gx = dpx.xz / tile;
             let gy = dpy.xz / tile;
             let hexBlend = tnHexBlend(nearFar.x);
             let relief = mc.u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * ${LAYER_RELIEF_FADE_END}.0, eye));
             let facing = dot(N, toEye);
+            var lean = vec2f(0.0);
             if (relief > 0.0 && facing > 0.0) {
-                var lean = (toEye - N * facing).xz / max(facing, 0.35) * relief;
+                lean = (toEye - N * facing).xz / max(facing, 0.35) * relief;
                 if (orthoFootprint > 0.0) {
                     let pixels = length(lean) * tile / orthoFootprint;
                     lean *= smoothstep(${LAYER_RELIEF_MIN_PIXELS}, 1.5, pixels);
                 }
-                if (dot(lean, lean) > 0.0) { uv = tnRelief(uv, i, gx, gy, hexBlend > 0.5, lean); }
             }
+            let parallax = dot(lean, lean) > 0.0;
+            var plain : TnTap;
             var top : TnTap;
+            if (hexBlend < 1.0) {
+                var plainUV = uv;
+                if (parallax) { plainUV = tnRelief(uv, i, gx, gy, false, lean); }
+                plain = tnPlain(plainUV, i, gx, gy);
+            }
             if (hexBlend > 0.0) {
-                top = tnHex(uv, i, gx, gy, nearFar.x);
+                var hexUV = uv;
+                if (parallax) { hexUV = tnRelief(uv, i, gx, gy, true, lean); }
+                top = tnHex(hexUV, i, gx, gy, nearFar.x);
                 if (hexBlend < 1.0) {
-                    let plain = tnPlain(uv, i, gx, gy);
                     top.albedo = mix(plain.albedo, top.albedo, vec3f(hexBlend));
                     top.slope = mix(plain.slope, top.slope, vec2f(hexBlend));
                     top.mask = mix(plain.mask, top.mask, vec3f(hexBlend));
                 }
-            } else { top = tnPlain(uv, i, gx, gy); }
+            } else { top = plain; }
             if (nearFar.y > 0.01) {
                 let big = tile * mc.u_farScale;
                 let wide = tnWide(at.xz / big + vec2f(0.21), i, dpx.xz / big, dpy.xz / big);
