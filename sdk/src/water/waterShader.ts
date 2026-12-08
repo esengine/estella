@@ -1590,7 +1590,13 @@ void main() {
             if (surf.z > 0.0) {
                 // Its bubbles are the surf's own size, a twentieth of a breaker's length: the swell's, sized by the sea's ripples, are
                 // blots a stride across to someone standing in the surf.
-                surfFoam = mix(surfFoam, waterFoamLace(wp, time, min(u_rippleLength * 0.8, u_surfLength * 0.05), max(length(dFdx(wp)), length(dFdy(wp))),
+                // And it is drawn out the way the water runs, up the beach and back: read nearer the shore than it lies by four tenths
+                // of the way, a bubble is two thirds longer across the shore than along it, and thinning foam trails in streaks. By the
+                // distance to the shore, which is the same all along a crest, so the pattern does not shear where the shore turns; and
+                // only over the last breaker and a half, past which the way to the shore is too rough a guess to move a pattern by
+                // (it drew rings round every kink in it).
+                vec2 laceAt = wp - toSea * (min(shoreDist, u_surfLength * 1.5) * 0.4);
+                surfFoam = mix(surfFoam, waterFoamLace(laceAt, time, min(u_rippleLength * 0.8, u_surfLength * 0.05), max(length(dFdx(wp)), length(dFdy(wp))),
                     surf.y * (0.75 + 0.25 * breakup)), surf.z);
             }
             // On the beach the moving front is where a real layer of water meets the ground.
