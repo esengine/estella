@@ -81,6 +81,20 @@ registerPlanetProvider({
     sample: ({ count }) => ({ heights: new Float32Array(count).fill(16) }),
 });
 registerPlanetProvider({
+    id: 'verify-planet-edge-detail', versions: [1],
+    range: () => [0, 1500],
+    sample: ({ count, directions }) => {
+        const heights = new Float32Array(count), paint = new Float32Array(count * 4);
+        for (let i = 0; i < count; i++) {
+            const x = directions[i * 3]!, y = directions[i * 3 + 1]!, z = directions[i * 3 + 2]!;
+            const u = Math.atan(-z / x) / (Math.PI / 4), v = Math.atan(y / x) / (Math.PI / 4);
+            const mark = x > 0 && Math.abs(u - 0.984375) < 0.006 && Math.abs(v - 0.3125) < 0.07;
+            paint[i * 4 + (mark ? 0 : 1)] = 1;
+        }
+        return { heights, paint };
+    },
+});
+registerPlanetProvider({
     id: 'verify-offset-sphere', versions: [1],
     range: (_seed, _version, radius) => [-0.65 * radius, 0.65 * radius],
     sample: ({ directions, count, radius }) => {

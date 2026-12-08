@@ -200,12 +200,25 @@ export function sphereLodRadius(p: SphereTreeParams, eyeRadius: number): number 
 
 type SphereEye = ReturnType<typeof sphereEye>;
 
-function projectEye({ ex, ey, ez, rho }: SphereEye, f: typeof FACES[number]): { u: number; v: number } | null {
-    const n = (ex * f.normal[0] + ey * f.normal[1] + ez * f.normal[2]) / rho;
-    return n > 1e-6 ? {
-        u: Math.atan(((ex * f.a[0] + ey * f.a[1] + ez * f.a[2]) / rho) / n) / QUARTER_PI,
-        v: Math.atan(((ex * f.b[0] + ey * f.b[1] + ez * f.b[2]) / rho) / n) / QUARTER_PI,
-    } : null;
+function projectEye({ ex, ey, ez, rho }: SphereEye, f: typeof FACES[number]) {
+    const normal = ex * f.normal[0] + ey * f.normal[1] + ez * f.normal[2];
+    if (!(normal > 1e-6 * rho)) return null;
+    const a = ex * f.a[0] + ey * f.a[1] + ez * f.a[2];
+    const b = ex * f.b[0] + ey * f.b[1] + ez * f.b[2];
+    return { normal, a, b, u: Math.atan(a / normal) / QUARTER_PI, v: Math.atan(b / normal) / QUARTER_PI };
+}
+
+/** The closest point on an edge with one fixed tangent coordinate. */
+function edgeDistance(radius: number, normal: number, fixedEye: number, acrossEye: number, fixed: number, lo: number, hi: number): number {
+    const base = 1 + fixed * fixed;
+    const aligned = normal + fixedEye * fixed;
+    const distance = (across: number): number => {
+        const scale = radius / Math.sqrt(base + across * across);
+        return Math.hypot(normal - scale, fixedEye - fixed * scale, acrossEye - across * scale);
+    };
+    // The edge is an arc of a great circle. Project onto its plane and clamp along the arc.
+    if (aligned > 0) return distance(Math.min(Math.max(acrossEye * base / aligned, lo), hi));
+    return Math.min(distance(lo), distance(hi));
 }
 
 /**
@@ -222,12 +235,21 @@ function distanceOnShell(eye: SphereEye, projected: ReturnType<typeof projectEye
     const { ex, ey, ez, radius, point, centre } = eye;
     const { u0, v0, span } = nodeRect(levels, node);
     if (projected) {
-        // The eye is over this node's face: the nearest place of the node is the eye's own place on the face held to the node's square, as a flat
-        // node's box is measured. Under the node it is the eye's own place and the distance is the height between them.
-        const u = Math.min(Math.max(projected.u, u0), u0 + span);
-        const v = Math.min(Math.max(projected.v, v0), v0 + span);
-        shellPoint(node.face, u, v, radius, point);
-        return Math.hypot(ex - point[0], ey - point[1], ez - point[2]);
+        const u1 = u0 + span, v1 = v0 + span;
+        const { u, v, normal, a, b } = projected;
+        if (u >= u0 && u <= u1 && v >= v0 && v <= v1) return Math.abs(eye.rho - radius);
+        // Each edge lies in a plane through the planet's centre. A closest point on the perimeter must be
+        // on an edge whose plane separates the eye from the patch, including a corner on that edge.
+        let distance = Infinity;
+        if (u < u0 || u > u1) {
+            const fixed = Math.tan((u < u0 ? u0 : u1) * QUARTER_PI);
+            distance = edgeDistance(radius, normal, a, b, fixed, Math.tan(v0 * QUARTER_PI), Math.tan(v1 * QUARTER_PI));
+        }
+        if (v < v0 || v > v1) {
+            const fixed = Math.tan((v < v0 ? v0 : v1) * QUARTER_PI);
+            distance = Math.min(distance, edgeDistance(radius, normal, b, a, fixed, Math.tan(u0 * QUARTER_PI), Math.tan(u1 * QUARTER_PI)));
+        }
+        return distance;
     }
     // Behind the face: the middle of the node and its reach, which is far enough off that the looseness does not matter.
     shellPoint(node.face, u0 + 0.5 * span, v0 + 0.5 * span, radius, centre);

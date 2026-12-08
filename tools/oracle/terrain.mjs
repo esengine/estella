@@ -1108,3 +1108,26 @@ for (const rises of [true, false]) {
       { x: 0.03, y: 0.03, rgb: [0, 0, 0], tol: 2 }],
     about: 'A flat terrain page stays visible when its decoded heights are on the visible side of the far plane' });
 }
+
+{
+  const id = 'oracle-planet-closest-edge-detail';
+  const point = (u, v, r) => norm([1, Math.tan(v * Math.PI / 4), -Math.tan(u * Math.PI / 4)]).map(axis => axis * r);
+  const eye = point(1.7, 0.72, 5100), target = point(0.984375, 0.3125, 4000);
+  const towardEye = norm(eye.map((value, i) => value - target[i]));
+  const pitch = Math.asin(towardEye[1]) * 180 / Math.PI, yaw = Math.atan2(towardEye[0], towardEye[2]) * 180 / Math.PI;
+  const red = { r: 0.8, g: 0.04, b: 0.03, a: 1 }, green = { r: 0.05, g: 0.42, b: 0.13, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 2, clearFlags: 3, nearPlane: 1, farPlane: 8000 });
+    view.components[0] = transform(eye, sunAim(pitch, yaw).rotation);
+    return [view, ambient(1), entity('Paint on the planet face edge', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius: 4000, cellSize: 100, detail: 0.36, provider: 'verify-planet-edge-detail', collision: false, macroVariation: 0,
+      layerColor0: red, layerColor1: green, layerColor2: green, layerColor3: green,
+    } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 24,
+    expect: [
+      { x: 0.5, y: 0.5, rgb: [228, 82, 70], tol: 6 },
+      { x: 0.85, y: 0.5, rgb: [78, 176, 110], tol: 6 },
+    ],
+    about: 'A patch on the neighbouring face keeps the fine paint sample when its closest point is within detail range' });
+}

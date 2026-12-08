@@ -246,6 +246,43 @@ describe('a planet as a cube', () => {
         for (const distance of fromCentre) expect(distance).toBeCloseTo(fromCentre[0]!);
     });
 
+    it('keeps a seam patch fine when the closest point is farther along its spherical edge', () => {
+        const tree = { ...planet, minHeight: 0, maxHeight: 1500, leafSize: 3200, range0: 2880 };
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const root = { face: 0, level: levels - 1, ix: 0, iz: 0 };
+        const eye = direction(0, 1.7, 0.72).map(axis => axis * 5100) as [number, number, number];
+        const distance = nodeDistance(tree, levels, root, ...eye);
+        // This edge lies in the plane x = -z. Orthogonally project the eye into it and normalize onto the shell.
+        const across = (eye[0] - eye[2]) / 2;
+        const length = Math.hypot(across, eye[1], across);
+        const nearest = [across, eye[1], -across].map(axis => axis * 5100 / length);
+        expect(distance).toBeCloseTo(Math.hypot(...eye.map((axis, i) => axis - nearest[i]!)), 8);
+        const clamped = direction(0, 1, 0.72).map(axis => axis * 5100);
+        expect(Math.hypot(...eye.map((axis, i) => axis - clamped[i]!))).toBeGreaterThan(tree.range0);
+        expect(distance).toBeLessThan(tree.range0);
+        const face = selectSphereNodes(tree, ...eye, levels).filter(node => node.face === 0);
+        expect(face).toHaveLength(4);
+        expect(face.every(node => node.level === 0)).toBe(true);
+    });
+
+    it('matches a dense edge scan when two sides compete for the closest point', () => {
+        const node = { face: 0, level: levels - 3, ix: 2, iz: 1 };
+        for (const [u, v] of [[-0.8, 0.3], [1.4, 0.25], [-0.4, -0.8], [0.8, -0.85]]) {
+            const eye = direction(0, u!, v!).map(axis => axis * 4100) as [number, number, number];
+            const distance = nodeDistance(planet, levels, node, ...eye);
+            let sampled = Infinity;
+            for (let i = 0; i <= 128; i++) {
+                const t = i / 128;
+                for (const [s, v] of [[0, t], [1, t], [t, 0], [t, 1]]) {
+                    const p = nodePoint(planet, levels, node, s!, v!, 100);
+                    sampled = Math.min(sampled, Math.hypot(...p.map((axis, k) => axis - eye[k]!)));
+                }
+            }
+            expect(distance).toBeLessThanOrEqual(sampled + 1e-8);
+            expect(sampled - distance).toBeLessThan(0.05);
+        }
+    });
+
     it('reuses a resident culling box until the page heights or planet geometry change', () => {
         const plugin = new PlanetPlugin();
         const table = new PageTable(PAGE_SIDE);
