@@ -140,12 +140,16 @@ describe.skipIf(!folder)('the skin\'s picture', () => {
         const inside: number[] = [];
         for (const face of data.base().faces) {
             if (face.group !== 'body') continue;
-            for (const v of face.v) if (Math.abs(positions[v * 3]!) < 0.03 && Math.abs(positions[v * 3 + 1]! - positions[lip + 1]!) < 0.012 && positions[lip + 2]! - positions[v * 3 + 2]! > 0.012 && positions[lip + 2]! - positions[v * 3 + 2]! < 0.06) inside.push(v);
+            for (const v of face.v) if (Math.abs(positions[v * 3]!) > 0.022 && Math.abs(positions[v * 3]!) < 0.034 && Math.abs(positions[v * 3 + 1]! - positions[lip + 1]!) < 0.008 && positions[lip + 2]! - positions[v * 3 + 2]! > 0.016 && positions[lip + 2]! - positions[v * 3 + 2]! < 0.045) inside.push(v);
         }
         expect(inside.length).toBeGreaterThan(3);
         for (const v of inside) expect(at(tex, v)[0]).toBeLessThan(90);
         // The lip itself is left the skin's.
         expect(at(tex, FACE_LANDMARKS.lowerLipBottom!)[0]).toBeGreaterThan(180);
+        // And so is the cheek beside the mouth, which is as far back as the hollow behind it.
+        const cheek = [...new Set(data.base().faces.filter((f) => f.group === 'body').flatMap((f) => f.v))].filter((v) => Math.abs(positions[v * 3]!) > positions[FACE_LANDMARKS.mouthCornerL! * 3]! * 1.25 && Math.abs(positions[v * 3]!) < positions[FACE_LANDMARKS.mouthCornerL! * 3]! * 1.6 && Math.abs(positions[v * 3 + 1]! - positions[lip + 1]!) < 0.01 && positions[v * 3 + 2]! > positions[FACE_LANDMARKS.mouthCornerL! * 3 + 2]! - 0.012);
+        expect(cheek.length).toBeGreaterThan(3);
+        for (const v of cheek) expect(at(tex, v)[0]).toBeGreaterThan(180);
     });
 
     it('tones the scalp to a soft edge that crosses faces, not along their outline', () => {

@@ -124,7 +124,38 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
             }
         }
     }
-    const shade = (px: number, py: number, pz: number, out: Float32Array, underHair: number): void => {
+    // Which vertices are the mouth's hollow: found from well inside it, outward over the skin as far as the lips. Told by depth
+    // alone, the cheek beside the mouth is as far back as the hollow behind it, and was painted dark with it.
+    const hollowAt = new Uint8Array(positions.length / 3);
+    {
+        const beside: number[][] = Array.from({ length: hollowAt.length }, () => []);
+        for (const face of base.faces) {
+            if (face.group !== 'body') continue;
+            face.v.forEach((v, i) => { beside[v]!.push(face.v[(i + 1) % face.v.length]!, face.v[(i + face.v.length - 1) % face.v.length]!); });
+        }
+        const w = corner[0] * 1.02;
+        // How far behind the lips' own surface a vertex is, where it is between the corners of the mouth.
+        const behindLips = (v: number): number => { const u = Math.abs(positions[v * 3]!) / w; return lipMid[2] - (lipMid[2] - corner[2]) * Math.min(1, u * u) - positions[v * 3 + 2]!; };
+        const queue: number[] = [];
+        for (let v = 0; v < hollowAt.length; v++) {
+            if (beside[v]!.length === 0) continue;
+            const deep = lipMid[2] - positions[v * 3 + 2]!;
+            // Between the corners and within a few millimetres of the lips' line, the only skin this far behind them is inside the
+            // mouth: the hollow is shallow in the middle, a centimetre deep, and deepest out past the corners.
+            if (Math.abs(positions[v * 3]!) < w * 0.85 && Math.abs(positions[v * 3 + 1]! - lipMid[1]) < 4 * mm && behindLips(v) > 4 * mm && deep < 45 * mm) { hollowAt[v] = 1; queue.push(v); }
+        }
+        while (queue.length > 0) {
+            for (const next of beside[queue.pop()!]!) {
+                if (hollowAt[next]) continue;
+                const far = Math.hypot(positions[next * 3]! - lipMid[0], positions[next * 3 + 1]! - lipMid[1], positions[next * 3 + 2]! - lipMid[2]);
+                // The lips are where it stops: their surface is under 3 mm back, and anything past them is the face.
+                if (behindLips(next) < 3 * mm || far > 0.09) continue;
+                hollowAt[next] = 1;
+                queue.push(next);
+            }
+        }
+    }
+    const shade = (px: number, py: number, pz: number, out: Float32Array, underHair: number, inHollow: number): void => {
         // Tone: broad patches a little warmer or cooler, and a finer mottle, which is what keeps skin from reading as plastic.
         const broad = valueNoise(px, py, pz, 0.06) - 0.5, fine = valueNoise(px, py, pz, 0.004) - 0.5;
         const warm = 1 + broad * 0.07 * variation, mottle = 1 + fine * 0.035 * variation;
@@ -176,9 +207,8 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
                 // they part. The lips fall back toward the corners, so how far behind is measured from their surface at this width: the
                 // crease where they meet darkens from just behind it, and all is dark 3 mm in.
                 const behind = lipMid[2] - (lipMid[2] - corner[2]) * u * u - pz;
-                // Far enough in, it is the mouth's hollow however far above or below the lips' line: the hollow is taller than the crease.
-                // And wider: it runs out past the corners of the mouth, inside the cheeks, where a corner that gapes shows it.
-                const hollow = u < 1.7 && Math.abs(py - lipMid[1]) < 14 * mm && lipMid[2] - pz > 10 * mm && lipMid[2] - pz < 70 * mm;
+                // The hollow itself, wherever it lies: taller than the crease, and running out past the corners inside the cheeks.
+                const hollow = inHollow > 0.5;
                 const dark = hollow ? 1 : u < 0.95 && Math.abs(py - lipMid[1]) < 3 * mm && behind < 30 * mm ? smooth(0.8 * mm, 3 * mm, behind) : 0;
                 if (dark < 1 && u < 1 && lips.strength > 0) {
                     const up = (lipTop[1] - lipMid[1]) * (1 - u ** 2.4) * (1 - 0.2 * Math.exp(-((u / 0.2) ** 2)));
@@ -237,7 +267,8 @@ export function paintSkin(base: BaseMesh, positions: Float32Array, paint: SkinPa
                     w0 * positions[p[0]!]! + w1 * positions[p[1]!]! + w2 * positions[p[2]!]!,
                     w0 * positions[p[0]! + 1]! + w1 * positions[p[1]! + 1]! + w2 * positions[p[2]! + 1]!,
                     w0 * positions[p[0]! + 2]! + w1 * positions[p[1]! + 2]! + w2 * positions[p[2]! + 2]!, color,
-                    w0 * hairAt[p[0]! / 3]! + w1 * hairAt[p[1]! / 3]! + w2 * hairAt[p[2]! / 3]!);
+                    w0 * hairAt[p[0]! / 3]! + w1 * hairAt[p[1]! / 3]! + w2 * hairAt[p[2]! / 3]!,
+                    w0 * hollowAt[p[0]! / 3]! + w1 * hollowAt[p[1]! / 3]! + w2 * hollowAt[p[2]! / 3]!);
                 const at = (y * size + x) * 4;
                 rgba[at] = Math.round(color[0]! * 255); rgba[at + 1] = Math.round(color[1]! * 255); rgba[at + 2] = Math.round(color[2]! * 255);
                 surface[at + 1] = Math.round(color[3]! * 255);
