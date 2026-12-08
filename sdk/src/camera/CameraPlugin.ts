@@ -1188,6 +1188,7 @@ export function cameraPlugin(
                                     registry: { _cpp: cppRegistry },
                                     viewProjection: cam.viewProjection,
                                     renderViewProjection: cam.renderViewProjection,
+                                    perspectiveClip: cam.perspective ? cam : undefined,
                                     renderOrigin: cam.renderOrigin,
                                     parallaxCenter: parallaxCenterFor(anchor ?? undefined, cam.renderOrigin),
                                     viewportPixels: cam.viewport,
@@ -1326,6 +1327,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
             const passTarget = cameraPassTarget(cam, target);
             if (passTarget === null) continue;
             pipeline.renderCamera({ registry: { _cpp: registry }, viewProjection: cam.viewProjection, renderViewProjection: cam.renderViewProjection,
+                perspectiveClip: cam.perspective ? cam : undefined,
                 renderOrigin: cam.renderOrigin, parallaxCenter: parallaxCenterFor(anchor, cam.renderOrigin),
                 viewportPixels: cam.viewport, clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
                 clearColor, cullingMask: cam.cullingMask, worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget });

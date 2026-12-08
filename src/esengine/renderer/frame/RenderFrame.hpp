@@ -454,6 +454,7 @@ public:
      *          default view rather than inheriting the last camera's memory.
      */
     void setViewId(u32 view) { view_id_ = view; }
+    void setPerspectiveClipPlanes(f32 nearPlane, f32 farPlane);
 
     /**
      * @brief The LOD decision @p view last made about @p entity: the level, what

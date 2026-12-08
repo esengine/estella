@@ -43,6 +43,7 @@ export const oracleEntry = (o) => ({
     ...(o.originStep ? { ESTELLA_VERIFY_ORIGIN_STEP: String(o.originStep) } : {}),
     ...(o.msaa ? { ESTELLA_VERIFY_MSAA: String(o.msaa) } : {}),
     ...(o.prepass ? { ESTELLA_VERIFY_PREPASS: '1' } : {}),
+    ...(o.counters ? { ESTELLA_VERIFY_COUNTERS: JSON.stringify(o.counters) } : {}),
     ...(o.countersMin ? { ESTELLA_VERIFY_COUNTERS_MIN: JSON.stringify(o.countersMin) } : {}),
     ...(o.textureWrites?.length ? { ESTELLA_VERIFY_TEXTURE_WRITES: JSON.stringify(o.textureWrites) } : {}),
     ...(o.materialWrites?.length ? { ESTELLA_VERIFY_MATERIAL_WRITES: JSON.stringify(o.materialWrites) } : {}),

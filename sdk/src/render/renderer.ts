@@ -103,6 +103,7 @@ export interface RendererBackend {
     setTreeSortLayers(mask: number): void;
     setCullingMask(mask: number): void;
     setViewId(view: number): void;
+    setPerspectiveClipPlanes?(nearPlane: number, farPlane: number): void;
     /**
      * Where the screen's frames are drawn: a framebuffer the platform owns (an immersive XR session's layer), by the
      * backend's own name for it, or 0 for the default one. False when this core cannot draw there (a swapchain backend,
@@ -359,6 +360,7 @@ function wasmBackend(m: ESEngineModule): RendererBackend {
         setTreeSortLayers: (mask) => m.renderer_setTreeSortLayers?.(mask >>> 0),
         setCullingMask: (mask) => m.renderer_setCullingMask?.(mask >>> 0),
         setViewId: (view) => m.renderer_setViewId?.(view >>> 0),
+        setPerspectiveClipPlanes: (nearPlane, farPlane) => m.renderer_setPerspectiveClipPlanes?.(nearPlane, farPlane),
         setTemporalView: (view) => m.renderer_setTemporalView?.(view >>> 0),
         setCollectView: (viewProjection) => {
             if (!m.renderer_setCollectView) return;
@@ -994,6 +996,11 @@ export const Renderer = {
      */
     setViewId(view: number): void {
         backend?.setViewId(view);
+    },
+
+    /** Preserve the perspective camera's clip distances for this view's scene collection. */
+    setPerspectiveClipPlanes(nearPlane: number, farPlane: number): void {
+        backend?.setPerspectiveClipPlanes?.(nearPlane, farPlane);
     },
 
     /**

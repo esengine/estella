@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setNativeEngineApi, type EngineApi } from '../src/ecs/bridge/engineApi';
 import { createNativeResourceManager } from '../src/ecs/bridge/nativeResourceManager';
+import { createNativeRendererBackend } from '../src/ecs/bridge/nativeRenderer';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 import { RenderTexture } from '../src/render/renderTexture';
 import { Renderer } from '../src/render/renderer';
@@ -44,6 +45,14 @@ describe('render targets on a native core', () => {
         Renderer.setTextureParams(9, 1, 1, 0, 0);
         expect(api.renderer_setClearColor).toHaveBeenCalledWith(0.1, 0.2, 0.3, 1);
         expect(api.renderer_setTextureParams).toHaveBeenCalledWith(9, 1, 1, 0, 0);
+    });
+
+    it('forwards the perspective camera clip distances when the core provides the binding', () => {
+        const setClipPlanes = vi.fn();
+        const renderer = createNativeRendererBackend({ es_renderer_setPerspectiveClipPlanes: setClipPlanes });
+        renderer.setPerspectiveClipPlanes?.(0.1, 1e9);
+        expect(setClipPlanes).toHaveBeenCalledWith(0.1, 1e9);
+        expect(() => createNativeRendererBackend({}).setPerspectiveClipPlanes?.(0.1, 1e9)).not.toThrow();
     });
 
     it('releases material shaders through the native resource manager', () => {

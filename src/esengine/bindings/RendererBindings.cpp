@@ -1811,6 +1811,10 @@ void renderer_setViewId(u32 view) {
     if (auto* frame = g_renderFrame) frame->setViewId(view);
 }
 
+void renderer_setPerspectiveClipPlanes(f32 nearPlane, f32 farPlane) {
+    if (auto* frame = g_renderFrame) frame->setPerspectiveClipPlanes(nearPlane, farPlane);
+}
+
 // The frame an immersive session shows is drawn into its layer's framebuffer, which the page does not own.
 i32 renderer_setScreenTarget(u32 nativeName) {
     return g_device && g_device->setScreenTarget(nativeName) ? 1 : 0;

@@ -589,6 +589,20 @@ void RenderFrame::setCollectView(const glm::mat4* viewProjection) {
     collect_frustum_.extractFromMatrix(*viewProjection);
 }
 
+void RenderFrame::setPerspectiveClipPlanes(f32 nearPlane, f32 farPlane) {
+    if (!in_frame_ || !(nearPlane > 0.0f && farPlane > nearPlane && std::isfinite(farPlane))) return;
+    const glm::mat4& p = view_projection_;
+    const glm::vec3 w(p[0].w, p[1].w, p[2].w);
+    const f32 length = glm::length(w);
+    if (!(length > 0.0f) || !std::isfinite(length)) return;
+
+    // Clip W is the axial view depth. The projection's Z row can round the
+    // authored far plane away even though this row still represents the view.
+    const glm::vec3 forward = w / length;
+    frustum_.planes[4] = {forward, (p[3].w - nearPlane) / length};
+    frustum_.planes[5] = {-forward, (farPlane - p[3].w) / length};
+}
+
 void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager::Handle target,
                            const PassClear& camera_clear) {
     // A chain that is engaged draws the scene into a capture exactly as big as the camera's rect, and only its present lands at

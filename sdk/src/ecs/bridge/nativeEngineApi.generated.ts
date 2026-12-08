@@ -302,6 +302,7 @@ export interface NativeEngineApi {
     renderer_setOrigin?(x: number, y: number, z: number): void;
     renderer_setParallaxAnchor?(set: boolean, x: number, y: number): void;
     renderer_setParticleDepthGrid?(texels: number): void;
+    renderer_setPerspectiveClipPlanes?(nearPlane: number, farPlane: number): void;
     renderer_setPlanarReflectionQuality?(scale: number, maxSize: number, updatesPerSecond: number, capAuthored: boolean): void;
     renderer_setPreviewOrbit?(yawDegrees: number, pitchDegrees: number): void;
     renderer_setProbeVolumeOverride?(entity: number, volumeHandle: number): void;
@@ -786,6 +787,7 @@ export function createNativeEngineApi(
     bind('renderer_setOrigin', 'es_renderer_setOrigin', false);
     bind('renderer_setParallaxAnchor', 'es_renderer_setParallaxAnchor', false);
     bind('renderer_setParticleDepthGrid', 'es_renderer_setParticleDepthGrid', false);
+    bind('renderer_setPerspectiveClipPlanes', 'es_renderer_setPerspectiveClipPlanes', false);
     bind('renderer_setPlanarReflectionQuality', 'es_renderer_setPlanarReflectionQuality', false);
     bind('renderer_setPreviewOrbit', 'es_renderer_setPreviewOrbit', false);
     bind('renderer_setProbeVolumeOverride', 'es_renderer_setProbeVolumeOverride', false);

@@ -166,6 +166,9 @@ export function createNativeRendererBackend(
             const fn = scope[RENDERER_OPTIONAL_BINDINGS.setViewId];
             if (typeof fn === 'function') (fn as (v: number) => void)(view >>> 0);
         },
+        setPerspectiveClipPlanes: (nearPlane, farPlane): void => {
+            optional(scope, RENDERER_OPTIONAL_BINDINGS.setPerspectiveClipPlanes)?.(nearPlane, farPlane);
+        },
         lodInspect: (view, entity) => {
             const inspect = optional(scope, RENDERER_OPTIONAL_BINDINGS.lodInspect);
             const buffer = lodHeap();

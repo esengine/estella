@@ -233,7 +233,23 @@ function depthEffectFirstMesh() {
     ], about: 'A depth-reading effect can fog the first mesh on the frame it becomes visible' };
 }
 
+function distantFarPlaneCull() {
+  const id = 'oracle-perspective-far-plane-cull';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 60, nearPlane: 0.1, farPlane: 1e9 }),
+    mesh('Visible cube', 'cube', [0, 100, 0], [0.8, 0.8, 0.8], [1, 0, 0], { lit: false }),
+    mesh('Cube past the far plane', 'cube', [4e8, -1.25e9, 0], [500000, 500000, 500000], [0, 1, 0], { lit: false }),
+  ]);
+  // The visible cube supplies a pixel reference. A rounded far plane can send
+  // the distant cube to rasterization even when its fragments fail the depth test.
+  return { id, doc, colorSpace: 'linear', warm: true,
+    expect: [{ x: 0.5, y: 0.5, rgb: [255, 0, 0], tol: 2 }],
+    counters: { 'render.meshes': 1 },
+    about: 'Perspective mesh collection culls against the authored far plane' };
+}
+
 export const OCCLUSION_SCENES = [
+  distantFarPlaneCull(),
   sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
   flatFloor({ id: 'oracle-gtao-flat', effect: 'gtao' }),

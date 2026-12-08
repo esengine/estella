@@ -82,6 +82,8 @@ export interface CameraRenderParams {
     viewProjection: Float32Array;
     /** The view-projection for the render origin, which the renderer is begun with; absent, `viewProjection` (the origin is zero). */
     renderViewProjection?: Float32Array;
+    /** The resolved clip distances for a perspective camera with a standard projection. */
+    perspectiveClip?: Readonly<{ clipNear: number; clipFar: number }>;
     /** The world origin of `renderViewProjection`, for render-space over-screen callbacks. */
     renderOrigin?: Readonly<Vec3>;
     /** Editor parallax center in render space, for callbacks that align to a layer. */
@@ -442,6 +444,7 @@ export class RenderPipeline {
         const replayed = params.replay === true
             && Renderer.beginReplay(beginView, target, clearFlags, params.clearColor, scene);
         if (!replayed) Renderer.begin(beginView, target, clearFlags, params.clearColor, scene);
+        if (params.perspectiveClip) Renderer.setPerspectiveClipPlanes(params.perspectiveClip.clipNear, params.perspectiveClip.clipFar);
         // Set after begin (which clears the draw list) and before the collect it gates.
         Renderer.setCullingMask(params.cullingMask ?? 0xFFFFFFFF);
         // The camera IS the view: a level picked from how big something looks is
