@@ -39,6 +39,7 @@ void main() {
 | `#pragma switch NAME [default(on)]` | 面向材质的静态排列开关（一个 `#define`）。 |
 | `#pragma feature NAME` | 由引擎选择的编译期变体关键字。 |
 | `#pragma lighting direct` | `Lit` 着色器只接受光源块中的十六盏灯，且只有硬边阴影。编译时去除十六盏之外的分块光源、2D 光照遮罩、软阴影与头发阴影；无论场景是否使用，这些分支在手机上都会让每个像素付出代价。有尺寸的光源（太阳的 `sourceAngle`）在此投射硬阴影。Water 着色器声明了它；画质的 `low` 与 `medium` 级别会以此方式编译所有受光网格（[3D 光照级别](/docs/zh-cn/graphics/lighting/color-and-quality/#3d-光照级别)）。 |
+| `#pragma lighting response` | 自己决定每盏灯如何作用于表面的 `Lit` 着色器。它定义 `vec3 lightResponse(float facing, float seen)`（对一盏灯的光回应多少；`facing` 是与灯方向的余弦，`seen` 是阴影放过的比例）和 `vec3 lightResponseGloss(float NdotH, float facing, float seen)`（画出的高光）。`applyLightingSurface` 运行引擎唯一的灯光循环，对每盏灯调用这两个函数；环境光只加一次，不叠加物理反射。Toon 就是这样写的。 |
 | `#pragma coverage PARAM` | 浮点参数 `PARAM` 大于零时，输出 alpha 即为覆盖率：镂空的 alpha 在裁剪值附近锐化到约一个像素宽（`cutoutCoverage(alpha, cutoff, fwidth(alpha))`）。不透明绘制写入多重采样目标时，覆盖率转为多重采样覆盖，镂空边缘因此抗锯齿；场景以单采样绘制时（例如时间性抗锯齿），`cutoutCoverage` 返回在裁剪值处的硬切。任何距离下都在裁剪值处切割，与 glTF `MASK` 的定义一致：镂空缩小显示时仍保持面积，是因为 cook 将每级 mip 的 alpha 缩放到原图在裁剪值处的覆盖率。内置 Unlit、Model、Toon、Matcap 与 Hair 着色器声明了 `u_alphaCutoff`。 |
 | `#pragma tips PARAM` | 浮点参数 `PARAM` 大于零时，由第二遍混合绘制画出 alpha 低于裁剪值且在该范围内的区域。内置 Hair 着色器声明了 `u_tipSoftness`。 |
 | `#pragma hairshadow PARAM` | 浮点参数 `PARAM` 大于零时，使用该材质的网格在阴影中视为头发：太阳级联额外增加一个只拟合这些网格的级联；着色器若在计算光照前设置 `g_hairShadow`，阴影按沿光线的密度读取，而非硬比较。参数值即密度。内置 Hair 着色器声明了 `u_hairShadow`。 |

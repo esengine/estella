@@ -888,18 +888,26 @@ ${SCENE_LOG_DEPTH_GLSL}
 const TOON = `#pragma shader "Toon"
 #pragma version 300 es
 #pragma domain Lit
+#pragma lighting response
 #pragma param u_tint color default(1,1,1,1)
-// The light a surface keeps where no lamp reaches it, as a colour of its own (times the base colour) whatever the lamps do: black leaves it dark.
+#pragma param u_normalMap texture default(flatnormal) texel(data)
+#pragma param u_normalScale float default(1) range(-4,4) ui(slider)
+// What a lamp's light is multiplied by where a surface is in its shade: on skin a warm pink, on cloth a cooler tone, black for no light at all.
 #pragma param u_shadeColor color default(0.55,0.5,0.7,1)
-// How many steps the light is cut into, and how soft the step between two is (0 is a hard edge).
+// How many steps the lit side is cut into (1 is lit and shade), where the first begins (the cosine to the lamp: 0 is where the surface
+// turns from it), and how soft an edge is, as a share of a step. An edge is never thinner than a pixel.
 #pragma param u_bands float default(3) range(1,8) ui(slider)
+#pragma param u_shadeAt float default(0) range(-0.5,0.9) ui(slider)
 #pragma param u_bandSoftness float default(0.03) range(0,0.5) ui(slider)
-// A highlight is drawn where a lamp's gloss is above this (1 draws none), as a flat shape of its own colour; u_specSize is how glossy the surface is.
+// A picture that holds places in the shade: white leaves a place to the light, darker (red) keeps it shaded longer.
+#pragma param u_shadeMap texture default(white) texel(data)
+#pragma param u_shadeMapStrength float default(0.5) range(0,1) ui(slider)
+// A highlight drawn as a shape with an edge: where the lamp's gloss is above u_specThreshold (1 draws none), u_specSize how small a shape.
 #pragma param u_specThreshold float default(0.6) range(0,1) ui(slider)
 #pragma param u_specSoftness float default(0.02) range(0,0.5) ui(slider)
 #pragma param u_specColor color default(1,1,1,1)
 #pragma param u_specSize float default(0.35) range(0,1) ui(slider)
-// A band of light at the silhouette, on the side the light reaches.
+// A band of light at the silhouette, on the side a lamp reaches.
 #pragma param u_rimColor color default(1,1,1,1)
 #pragma param u_rimWidth float default(0.35) range(0,1) ui(slider)
 #pragma param u_rimSoftness float default(0.05) range(0,0.5) ui(slider)
@@ -912,7 +920,7 @@ const TOON = `#pragma shader "Toon"
 #pragma coverage u_alphaCutoff
 
 #pragma fragment
-precision mediump float;
+precision highp float;
 
 in vec4 v_color;
 in vec2 v_texCoord;
@@ -934,13 +942,33 @@ ${PACK_NORMAL_GLSL}
 out vec4 fragColor;
 #endif
 
-// A level in 0..1 cut into u_bands steps: each step is flat, and the step between two is a smoothstep as wide as u_bandSoftness.
-float toonBand(float level) {
-    float t = clamp(level, 0.0, 1.0) * u_bands;
-    float i = floor(t);
-    float f = t - i;
-    float soft = max(u_bandSoftness, 1e-4);
-    return min((i + smoothstep(0.5 - soft, 0.5 + soft, f)) / u_bands, 1.0);
+// Set before the lights are asked: how far the normal turns across this pixel (derivatives cannot be taken inside the light loop),
+// and how much later the shade map lets this place into the light. g_toonLit comes back as the most any lamp lit it.
+float g_toonPixel = 0.0;
+float g_toonHeld = 0.0;
+float g_toonLit = 0.0;
+
+vec3 lightResponse(float facing, float seen) {
+    float from = u_shadeAt + g_toonHeld;
+    float steps = max(floor(u_bands + 0.5), 1.0);
+    float scale = steps / max(1.0 - from, 0.05);
+    float t = (facing - from) * scale;
+    float soft = max(u_bandSoftness + 0.5 * g_toonPixel * scale, 1e-4);
+    float k = clamp(floor(t + 0.5), 0.0, steps - 1.0);
+    float level = clamp((k + smoothstep(-soft, soft, t - k)) / steps, 0.0, 1.0) * seen;
+    g_toonLit = max(g_toonLit, level);
+    return mix(u_shadeColor.rgb, vec3(1.0), level);
+}
+
+vec3 lightResponseGloss(float NdotH, float facing, float seen) {
+    if (u_specThreshold >= 1.0 || facing <= 0.0) return vec3(0.0);
+    // The shape of a glossy lobe scaled so its middle is 1, whatever its width.
+    float rough = mix(0.7, 0.1, clamp(u_specSize, 0.0, 1.0));
+    float a2 = rough * rough * rough * rough;
+    float lobe = a2 / (NdotH * NdotH * (a2 - 1.0) + 1.0);
+    float soft = max(u_specSoftness + g_toonPixel, 1e-4);
+    float spot = smoothstep(u_specThreshold - soft, u_specThreshold + soft, lobe * lobe);
+    return u_specColor.rgb * (u_specColor.a * spot * seen);
 }
 
 void main() {
@@ -952,47 +980,25 @@ void main() {
         alpha = min(alpha, 1.0);
     }
 #ifdef MESH_NORMALS
-    highp vec3 N = normalize(v_worldNormal);
-    if (!gl_FrontFacing) N = -N;
+    highp vec3 Ng = normalize(v_worldNormal);
     highp vec3 P = v_worldXYZ;
+    if (!gl_FrontFacing) Ng = -Ng;
+    highp vec3 N = perturbNormal(Ng, P, v_texCoord, scaleNormal(texture(u_normalMap, v_texCoord).xyz * 2.0 - 1.0, u_normalScale));
 #else
     highp vec3 N = vec3(0.0, 0.0, 1.0);
     highp vec3 P = vec3(v_worldPos, 0.0);
 #endif
+    g_toonPixel = length(fwidth(N));
+    g_toonHeld = (1.0 - texture(u_shadeMap, v_texCoord).r) * u_shadeMapStrength;
     float ao = mix(1.0, texture(u_occlusionMap, v_texCoord).r, u_occlusionStrength);
     vec3 V = viewDirection(P);
-    float NdotV = max(dot(N, V), 1e-4);
-    // A glossy dielectric for the lamps' highlight to be read from; how it looks is this material's own, not a metal-rough pair's.
-    float roughness = mix(0.7, 0.1, clamp(u_specSize, 0.0, 1.0));
-    float a = max(roughness * roughness, 1e-3);
-    vec3 F0 = vec3(0.04);
-    SurfaceExt ext = surfaceExtNone(N);
-    // Each lamp is cut into steps by itself, and the shadow it casts is part of its step.
-    vec3 lit = vec3(0.0);
-    float glossLevel = 0.0;
-    vec3 glossTint = vec3(0.0);
-    int lightCount = int(u_ambient.a);
-    for (int i = 0; i < lightCount; ++i) {
-        vec3 l = vec3(0.0), g = vec3(0.0), x = vec3(0.0);
-        shadeLight(u_lights[i].posDir, u_lights[i].color, u_lights[i].spot, u_lights[i].shadow,
-                   u_lights[i].shadowMap, u_lights[i].falloff, N, V, P, a, F0, NdotV, 1.0, roughness, ext, l, g, x, true);
-        float level = max(l.r, max(l.g, l.b));
-        if (level > 1e-4) lit += l * (toonBand(level) / level);
-        float gl = max(g.r, max(g.g, g.b));
-        if (gl > glossLevel) { glossLevel = gl; glossTint = g / max(gl, 1e-4); }
-    }
-    float lightAmount = clamp(max(lit.r, max(lit.g, lit.b)), 0.0, 1.0);
-    g_probePos = P;
-    vec3 ambient = indirectIrradiance(N) * ao;
-    // The shade colour fills in where the steps leave off, so the cut between lit and shaded is a change of colour and not only of brightness.
-    vec3 colour = base.rgb * (ambient + lit + u_shadeColor.rgb * (1.0 - lightAmount));
-    float spec = smoothstep(u_specThreshold - u_specSoftness, u_specThreshold + u_specSoftness, glossLevel);
-    colour = mix(colour, u_specColor.rgb * glossTint, spec * u_specColor.a * float(u_specThreshold < 1.0));
-    float rim = smoothstep(1.0 - u_rimWidth - u_rimSoftness, 1.0 - u_rimWidth + u_rimSoftness, 1.0 - NdotV);
-    colour += u_rimColor.rgb * rim * lightAmount * u_rimStrength;
+    vec3 colour = applyLightingSurface(base.rgb, N, P, V, 0.0, 1.0, 0.0, ao, surfaceExtNone(N));
+    float edge = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+    float rim = smoothstep(1.0 - u_rimWidth - u_rimSoftness, 1.0 - u_rimWidth + u_rimSoftness, edge);
+    colour += u_rimColor.rgb * (rim * g_toonLit * u_rimStrength);
     fragColor = vec4(colour + u_emissive.rgb * texture(u_emissiveMap, v_texCoord).rgb, alpha);
 #ifdef ES_GBUFFER
-    fragSurface = vec4(packNormal(normalize(N)), roughness, 0.75);
+    fragSurface = vec4(packNormal(normalize(N)), 1.0, 0.75);
     fragAlbedo = vec4(base.rgb, 1.0);
 #endif
 }
@@ -1097,7 +1103,7 @@ export const BUILTIN_SHADER_TEMPLATES: readonly BuiltinShaderTemplate[] = [
         'Model, for a tree in the wind: the whole of it leans with a gust, each limb rides in its own time and its leaves flutter, by what its mesh says of each vertex in its second uv. A model\'s `tree` step writes that, and its material.',
         deriveTree(MODEL)),
     template('toon', 'Toon',
-        'Lit in steps: the light cut into flat bands, a shade colour where it does not reach, a flat highlight and a rim. Shadows are part of a step.',
+        'Drawn light: each lamp cut into flat steps with a shade colour, a highlight and a rim with edges. Shadows fall in the shade.',
         TOON),
     template('matcap', 'Matcap',
         'What a picture of a lit sphere shows, looked up by which way the surface faces the camera. No lamps, one texture read.',
@@ -1116,7 +1122,7 @@ export const BUILTIN_SHADER_MODULE: Readonly<Record<string, string>> = {
     terrain: 'esengine/terrain', 'terrain-layers': 'esengine/terrain', 'terrain-surface-bake': 'esengine/terrain',
     planet: 'esengine/terrain', 'planet-sea': 'esengine/terrain', 'voxel-ground': 'esengine/voxel',
     foliage: 'esengine/foliage', strands: 'esengine/groom',
-    hair: 'esengine/character-shaders', skin: 'esengine/character-shaders', 'toon-character': 'esengine/character-shaders', eye: 'esengine/character-shaders',
+    hair: 'esengine/character-shaders', skin: 'esengine/character-shaders', eye: 'esengine/character-shaders',
 };
 
 /** Keep module templates together in the material menu regardless of installation order. */

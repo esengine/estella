@@ -154,6 +154,9 @@ struct ParsedShader {
     /// `#pragma lighting direct`: compiled with ES_LIGHT_DIRECT. Lit by the sixteen lights of the block and hard-edged shadows only, without what most scenes never
     /// reach and every pixel pays for regardless (on a phone, a third of a water's frame): the tiled lights, the 2D light masks, the soft and hair shadows.
     bool lightingDirect = false;
+    /// `#pragma lighting response`: compiled with ES_LIGHT_RESPONSE. The shader defines `vec3 lightResponse(float facing, float seen)` and
+    /// `vec3 lightResponseGloss(float NdotH, float facing, float seen)`; the engine runs its one light loop and asks them of each light.
+    bool lightingResponse = false;
     std::vector<ShaderSwitch> switches;                       ///< Material-controlled #pragma switch toggles (name + default)
     std::vector<ShaderProperty> properties;                   ///< Exposed material params (#pragma param / properties block)
     std::string domain = "Unlit";                           ///< #pragma domain (Unlit/Lit/PostProcess/UI)

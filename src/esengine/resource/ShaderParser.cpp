@@ -1061,6 +1061,8 @@ ParsedShader ShaderParser::parse(const std::string& source, const ShaderIncludeR
         if (directive == "lighting") {
             // `#pragma lighting direct`: this surface is lit by the lights of the block and hard shadows only (see ES_LIGHT_DIRECT).
             if (trim(argument) == "direct") result.lightingDirect = true;
+            // `#pragma lighting response`: the shader answers what each light does to it (see ES_LIGHT_RESPONSE).
+            if (trim(argument) == "response") result.lightingResponse = true;
             continue;
         }
 
@@ -2806,6 +2808,10 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
         }
     }
 #endif
+#ifdef ES_LIGHT_RESPONSE
+    // A shader that answers for its lights has said all of it: no physical reflection is laid over its answer.
+    return diffuse * lit + gloss;
+#else
     let ab = envBRDFApprox(NdotV, roughness);
     // The light a rough microfacet surface loses to bounces between its facets, which single-scattering GGX leaves out (a metal at roughness
     // 0.9 came out at half of Blender's brightness): Fdez-Aguera's term for the environment, and the same ratio on the lamps' highlight. What
@@ -2854,6 +2860,7 @@ fn applyLightingSurfaceBRDF(diffuse : vec3f, F0 : vec3f, N : vec3f, worldPos : v
     }
     return base * baseScale + extra;
 #endif
+#endif
 }
 fn applyLightingSurface(albedo : vec3f, N : vec3f, worldPos : vec3f, V : vec3f, metallic : f32,
                         roughness : f32, specular : f32, ao : f32, ext : SurfaceExt) -> vec3f {
@@ -2891,11 +2898,13 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
         var atten : f32;
         var aim = pd.xy;
         var castShadow = true;
+        var reached = 1.0;
         if (pd.z < 0.5) {
             let toL = lightVector(pd, sh, worldPos);
             let dist = lightDistance(toL);
             atten = distanceFalloff(dist, max(pd.w, 0.0001), fo);
             L = towardLight(toL, N);
+            reached = atten;
         } else if (pd.z < 1.5) {
             atten = 1.0;
             L = normalize(-vec3f(pd.xy, pd.w));
@@ -2911,13 +2920,21 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
             atten = distanceFalloff(dist, max(pd.w, 0.0001), fo);
             L = towardLight(toL, N);
             atten *= spotCone(sp, sh, toL, dist);
+            reached = atten;
         }
         // Facing away, with nothing that takes light from behind: nothing from this light, and no shadow to look up (see the GLSL twin).
+#ifdef ES_LIGHT_RESPONSE
+        if (reached <= 0.0) { return LightTerm(lit, gloss, extra); }
+#else
         if (atten <= 0.0 || (dot(N, L) <= 0.0 && ext.misc.y <= 0.0 && ext.coat.x <= 0.0 && ext.scatter.a <= 0.0
             && dot(ext.sheen.rgb, vec3f(1.0)) <= 0.0)) { return LightTerm(lit, gloss, extra); }
+#endif
 #ifndef ES_LIGHT_DIRECT
         if (col.a > 0.0 && atten > 0.0) {
             atten *= shapeFactor2D(fo.w, worldPos.xy);
+#ifdef ES_LIGHT_RESPONSE
+            reached *= shapeFactor2D(fo.w, worldPos.xy);
+#endif
         }
         if (castShadow && fo.z > 0.0 && col.a > 0.0 && atten > 0.0) {
             atten *= mix(1.0, shadowFactor2D(sm.w, worldPos.xy), fo.z);
@@ -2929,6 +2946,14 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
                          shadowFactor3D(worldPos, N, L, vec2f(sh.x, sm.z), i32(sm.x), i32(sm.y % 8.0)),
                          fo.z);
         }
+#ifdef ES_LIGHT_RESPONSE
+        if (reached <= 0.0) { return LightTerm(lit, gloss, extra); }
+        let incident = col.rgb * (col.a * reached);
+        let seen = clamp(atten / reached, 0.0, 1.0);
+        let facing = dot(N, L);
+        lit += incident * lightResponse(facing, seen);
+        gloss += incident * lightResponseGloss(max(dot(N, normalize(L + V)), 0.0), facing, seen);
+#else
         var ndotl = max(dot(N, L), 0.0);
         // Hair (misc.y above zero; aniso.xyz is the strand): Kajiya-Kay diffuse, which lights a strand by how far light is from along it.
         if (ext.misc.y > 0.0) {
@@ -3007,6 +3032,7 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
                        * (pow(clamp(dot(V, -Hb), 0.0, 1.0), 4.0) * ext.trans.x * (1.0 - ext.trans.y));
             }
         }
+#endif
     }
     return LightTerm(lit, gloss, extra);
 }
@@ -3452,6 +3478,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     std::vector<std::string> features = featuresIn;
     if (parsed.lightingDirect && std::find(features.begin(), features.end(), "ES_LIGHT_DIRECT") == features.end()) {
         features.push_back("ES_LIGHT_DIRECT");
+    }
+    if (parsed.lightingResponse && std::find(features.begin(), features.end(), "ES_LIGHT_RESPONSE") == features.end()) {
+        features.push_back("ES_LIGHT_RESPONSE");
     }
     if (s_linearColor
         && std::find(features.begin(), features.end(), "ES_LINEAR") == features.end()) {
@@ -4678,6 +4707,11 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // The body of the per-light loop, a function so that the lights the tiles carry are shaded by the same code as the sixteen.
             // The layer of the sprite being lit, as its vertex wrote it (the layer plus 129; 0 when the surface has none to test), and
             // whether a light's range of layers, which rides in shadowMap.y above the tile count, takes it in. See packLightLayerRange.
+            "#ifdef ES_LIGHT_RESPONSE\n"
+            "// The two the shader defines: how much of a light a point answers with, and what highlight it draws of it.\n"
+            "highp vec3 lightResponse(in highp float facing, in highp float seen);\n"
+            "highp vec3 lightResponseGloss(in highp float NdotH, in highp float facing, in highp float seen);\n"
+            "#endif\n"
             "highp float g_surfaceLayer = 0.0;\n"
             "bool lightReachesLayer(in highp float rangeLane) {\n"
             "    if (rangeLane < 8.0 || g_surfaceLayer < 0.5) return true;\n"
@@ -4786,6 +4820,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // radiance from every direction. A metal has no diffuse, so without a
             // reflection of it a metal is black wherever no light happens to point.
             "#endif\n"
+            "#ifdef ES_LIGHT_RESPONSE\n"
+            "    return diffuse * lit + gloss;\n"
+            "#else\n"
             "    highp vec2 ab = envBRDFApprox(NdotV, roughness);\n"
             // Multiple scattering, and the diffuse under the specular: see the WGSL twin.
             "    highp float Ess = ab.x + ab.y;\n"
@@ -4829,6 +4866,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    }\n"
             "    return base * baseScale + extra;\n"
             "#endif\n"
+            "#endif\n"
             "}\n"
             "highp vec3 applyLightingSurface(in highp vec3 albedo, in highp vec3 N, in highp vec3 worldPos,\n"
             "                                 in highp vec3 V, in highp float metallic, in highp float roughness,\n"
@@ -4854,11 +4892,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp float atten;\n"
             "        highp vec2 target = pd.xy;\n"           // shadow-ray aim point (light position by default)
             "        bool castShadow = true;\n"
+            "        highp float reached = 1.0;\n"
             "        if (pd.z < 0.5) {\n"
             "            highp vec3 toL = lightVector(pd, sh, worldPos);\n"
             "            highp float dist = lightDistance(toL);\n"
             "            atten = distanceFalloff(dist, max(pd.w, 0.0001), fo);\n"
             "            L = towardLight(toL, N);\n"
+            "            reached = atten;\n"
             "        } else if (pd.z < 1.5) {\n"
             "            atten = 1.0;\n"
             // pd.w is the aim's third component here; point/spot spend that slot on radius.
@@ -4877,19 +4917,27 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "            atten = distanceFalloff(dist, max(pd.w, 0.0001), fo);\n"
             "            L = towardLight(toL, N);\n"
             "            atten *= spotCone(sp, sh, toL, dist);\n"
+            "            reached = atten;\n"
             "        }\n"
             // A surface facing away from the light, with nothing that takes light from behind (a coat, sheen, scattering, hair),
             // gets nothing from it: diffuse and highlight are both its radiance, which is NdotL times the rest. So its shadow is not
             // looked up, which is most of what a shadowed light costs a pixel (a soft one searches twenty-one texels before it knows
             // anything), and a lamp lights the far side of half of what stands round it.
             // Nor does one that does not reach it (past its radius, outside its cone): every term below is times atten.
+            "#ifdef ES_LIGHT_RESPONSE\n"
+            "        if (reached <= 0.0) return;\n"
+            "#else\n"
             "        if (atten <= 0.0 || (dot(N, L) <= 0.0 && ext.misc.y <= 0.0 && ext.coat.x <= 0.0 && ext.scatter.a <= 0.0\n"
             "            && dot(ext.sheen.rgb, vec3(1.0)) <= 0.0)) return;\n"
+            "#endif\n"
             // Only pay for the mask read when the light actually reaches this fragment (skips
             // the zeroed/inactive slots and unlit fragments).
             "#ifndef ES_LIGHT_DIRECT\n"
             "        if (col.a > 0.0 && atten > 0.0) {\n"
             "            atten *= shapeFactor2D(fo.w, worldPos.xy);\n"
+            "#ifdef ES_LIGHT_RESPONSE\n"
+            "            reached *= shapeFactor2D(fo.w, worldPos.xy);\n"
+            "#endif\n"
             "        }\n"
             "        if (castShadow && fo.z > 0.0 && col.a > 0.0 && atten > 0.0) {\n"
             "            atten *= mix(1.0, shadowFactor2D(sm.w, worldPos.xy), fo.z);\n"
@@ -4907,6 +4955,14 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        }\n"
             // A fully blocked light contributes no direct lobe. This branch helped ANGLE/D3D11,
             // while the same branch in WGSL slowed the scene on Dawn/D3D12.
+            "#ifdef ES_LIGHT_RESPONSE\n"
+            "        if (reached <= 0.0) return;\n"
+            "        highp vec3 incident = col.rgb * (col.a * reached);\n"
+            "        highp float seen = clamp(atten / reached, 0.0, 1.0);\n"
+            "        highp float facing = dot(N, L);\n"
+            "        lit += incident * lightResponse(facing, seen);\n"
+            "        gloss += incident * lightResponseGloss(max(dot(N, normalize(L + V)), 0.0), facing, seen);\n"
+            "#else\n"
             "        if (atten == 0.0) return;\n"
             "        highp float ndotl = max(dot(N, L), 0.0);\n"
             // Hair (misc.y above zero; aniso.xyz is the strand): Kajiya-Kay diffuse, which lights a strand by how far light is from along it.
@@ -4984,6 +5040,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "                       * (pow(clamp(dot(V, -Hb), 0.0, 1.0), 4.0) * ext.trans.x * (1.0 - ext.trans.y));\n"
             "            }\n"
             "        }\n"
+            "#endif\n"
             "}\n"
             // A lit sprite's light: the general model at metallic 0, roughness 1, specular 0, which is albedo times what arrives, written
             // out as only that. The sums are the general ones term for term, so the picture is the same; what differs is what a pixel

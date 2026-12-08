@@ -57,23 +57,23 @@ Parameters shared by Skin and Hair:
 | `u_ormMap` | `white` | Occlusion (R) and roughness (G) (data). |
 | `u_occlusionStrength` | `1` | Occlusion strength, 0–1. |
 
-### Toon Character
+### Toon
 
-**Toon Character** (`builtin:toon-character`) lights a surface in bands, for a character that is drawn and not photographed: a lit tone,
-a shade of its own colour, and a narrow edge between them. Where the light falls is found as on any other surface,
-shadows included. A place is lit where it has more light than its far side has, so the edge holds its place whatever
-the lamps' strengths and however bright the sky. Each pixel is shaded with two lighting passes, three with `u_gloss`.
+**Toon** (`builtin:toon`) lights a surface in flat steps, from a cel-shaded prop to a drawn character. Each lamp is cut
+by how far the surface turns from it; the shade is that lamp's light times `u_shadeColor`, so where the edge falls does
+not move with the lamp's strength, and a cast shadow falls in the shade.
 
 | Parameter | Default | Description |
 |---|---|---|
-| `u_shadeColor` | `(0.86, 0.66, 0.66, 1)` | What the base colour is multiplied by in the shade. A warm pink on skin; on cloth, a cooler tone of the cloth. |
-| `u_shadeAt` | `0.08` | How much more light a place needs than its far side, as a share of the stronger, to be lit. `0` is where the surface turns from the lamp; lower lights more of it. |
-| `u_shadeEdge` | `0.04` | Width of the edge between lit and shade. |
-| `u_shadeMap` / `u_shadeMapStrength` | `white` / `0.3` | A picture that holds places in the shade: white leaves a place to the light, darker (red channel) keeps it shaded longer. Drawn for a face, it shapes the shadow under a nose or a jaw. |
-| `u_brightness` | `1` | Level of the flat lit tone. |
-| `u_follow` | `0.25` | How much of the light's own fall across the lit side is kept: `0` is one flat tone, `1` shades like any other surface. |
-| `u_rimColor` / `u_rim` / `u_rimWidth` | `(1, 0.96, 0.9, 1)` / `0.25` / `0.3` | A line of light along the edge of the lit side, where the surface turns from the eye. |
-| `u_gloss` / `u_glossRoughness` / `u_glossAt` | `0` / `0.35` / `0.5` | A highlight drawn as a shape with an edge: strength, the roughness it is read from (smaller is a smaller shape), and how bright a place must be to be inside it. `0` leaves it out. |
+| `u_shadeColor` | `(0.55, 0.5, 0.7, 1)` | What a lamp's light is multiplied by in shade. A warm pink on skin; on cloth, a cooler tone. |
+| `u_bands` | `3` | Steps on the lit side. `1` is lit and shade. |
+| `u_shadeAt` | `0` | Cosine to the lamp where the first step begins. `0` is where the surface turns from it. |
+| `u_bandSoftness` | `0.03` | Width of an edge, as a share of a step. Never thinner than a pixel. |
+| `u_shadeMap` / `u_shadeMapStrength` | `white` / `0.5` | Darker places (red channel) stay shaded longer. Drawn for a face, it shapes the shadow under a nose or a jaw. |
+| `u_normalMap` / `u_normalScale` | `flatnormal` / `1` | Normal map. |
+| `u_specThreshold` / `u_specSoftness` / `u_specColor` / `u_specSize` | `0.6` / `0.02` / white / `0.35` | A highlight with an edge. A threshold of `1` draws none; a larger size value makes a smaller shape. |
+| `u_rimColor` / `u_rimStrength` / `u_rimWidth` / `u_rimSoftness` | white / `0` / `0.35` / `0.05` | A band of light at the silhouette, on the lit side. |
+| `u_occlusionMap`, `u_emissive`, `u_emissiveMap`, `u_alphaCutoff` | | As in Model. |
 
 ### Skin
 

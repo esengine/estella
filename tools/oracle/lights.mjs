@@ -60,6 +60,28 @@ function floorUnderLamp({ id, colorSpace, height, intensity, light, fall }) {
   return { id, doc, colorSpace, expect, about: 'Point lamp falloff over a floor' };
 }
 
+/**
+ * A Toon floor under more lamps than the light block holds. One step and a black shade, so a lamp that faces the floor lights it by
+ * its whole intensity and the answer is their sum: a shader that walks only the block's sixteen comes out at two thirds of it.
+ */
+function toonUnderManyLamps({ id, lamps, intensity }) {
+  const material = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [1, 1, 1], { material: `/scenes/${material}` }),
+    ...Array.from({ length: lamps }, () => lamp([0, 305, 0], intensity, [1, 1, 1], { radius: 4000, falloff: 0.001 })),
+  ]);
+  const rgb = encodeLinear8([lamps * intensity, lamps * intensity, lamps * intensity]);
+  const expect = [[0, 0], [40, 0], [-40, 0], [0, 40], [0, -40]].map(([x, z]) => {
+    const p = probe(x, z);
+    return { x: p.x, y: p.y, rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:toon', blendMode: 0, depthTest: true,
+      properties: { u_bands: 1, u_shadeColor: { r: 0, g: 0, b: 0, a: 1 }, u_specThreshold: 1 } } },
+    about: 'Toon is lit by every lamp of the scene, past the sixteen of the light block' };
+}
+
 /** A ball under an ambient light with a hemisphere: sky colour from above, ground colour from below, blended by the facing. */
 function ballUnderHemisphere({ id, colorSpace, albedo, intensity, sky, ground }) {
   const doc = scene(id, () => [
@@ -135,6 +157,7 @@ export const LIGHT_SCENES = [
   ballUnderSun({ id: 'oracle-sun-colour-gamma', colorSpace: 'gamma', pitch: 35, yaw: -60, albedo: [0.8, 0.8, 0.8], sunI: 0.9, sunColor: [1, 0.5, 0.25], ambientI: 0.2, ambientColor: [0.4, 0.6, 1] }),
   floorUnderLamp({ id: 'oracle-point-linear-curve', colorSpace: 'linear', height: 100, intensity: 1.2, light: { radius: 400, falloff: 2.5 }, fall: (d) => linearFalloff(d, 400, 0, 2.5) }),
   floorUnderLamp({ id: 'oracle-point-isq', colorSpace: 'linear', height: 100, intensity: 0.8, light: { radius: 800, inverseSquare: true }, fall: (d) => inverseSquare(d, 800, 100) }),
+  toonUnderManyLamps({ id: 'oracle-toon-many-lamps', lamps: 24, intensity: 1 / 30 }),
   ballUnderHemisphere({ id: 'oracle-hemisphere', colorSpace: 'linear', albedo: [0.8, 0.8, 0.8], intensity: 1.2, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   ballUnderHemisphere({ id: 'oracle-hemisphere-gamma', colorSpace: 'gamma', albedo: [0.8, 0.8, 0.8], intensity: 1.0, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   floorUnderSpot({ id: 'oracle-spot-cone', height: 100, intensity: 0.6, inner: 20, outer: 50, reach: 600 }),
