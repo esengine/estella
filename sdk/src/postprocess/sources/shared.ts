@@ -349,9 +349,10 @@ float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
     vec3 colour = centre.rgb / centre.a;
     float depth = 1.0;
     float best = 0.25;
+    const float matchTolerance = 1e-4;
     for (int i = 0; i < 8; ++i) {
-        // A narrow diagonal silhouette may only have depth in a texel across the corner.
-        if (i == 4 && depth < 1.0) break;
+        // A diagonal may match the surface better than a nearby slope of similar colour.
+        if (i == 4 && depth < 1.0 && best <= matchTolerance) break;
         ivec2 offset;
         if (i < 4) {
             offset = i < 2 ? ivec2(i * 2 - 1, 0) : ivec2(0, i * 2 - 5);
@@ -366,8 +367,8 @@ float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
         vec3 other = neighbour.rgb / neighbour.a;
         vec3 delta = colour - other;
         float difference = dot(delta, delta) / max(dot(colour, colour) + dot(other, other), 1e-4);
-        if (difference > best + 1e-4) continue;
-        depth = difference + 1e-4 < best ? candidate : min(depth, candidate);
+        if (difference > best + matchTolerance) continue;
+        depth = difference + matchTolerance < best ? candidate : min(depth, candidate);
         best = min(best, difference);
     }
     return depth;

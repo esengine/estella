@@ -686,16 +686,17 @@ function heightFogThinRidge(stacked = false) {
     })), about: 'A one-pixel ridge does not borrow fog depth from a more distant surface next to it' };
 }
 
-function heightFogDiagonalSilhouette() {
-  const id = 'oracle-height-fog-diagonal-silhouette';
+function heightFogDiagonalSilhouette(withForeground = false) {
+  const id = withForeground ? 'oracle-height-fog-diagonal-depth-match' : 'oracle-height-fog-diagonal-silhouette';
   const rotation = cameraQuat(12, 0);
   const colour = [0.04, 0.24, 0.08], sky = [0.1, 0.2, 0.9];
   const distance = 100000, pixel = 200 / SIZE;
+  const foregroundDistance = 3000, foregroundColour = [0.05, 0.20, 0.07];
   const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-  const panel = (name, left, right, top, bottom) => {
-    const center = [(0.5 * (left + right) - SIZE / 2) * pixel, (SIZE / 2 - 0.5 * (top + bottom)) * pixel, -distance - 0.1];
+  const panel = (name, left, right, top, bottom, depth = distance, rgb = colour) => {
+    const center = [(0.5 * (left + right) - SIZE / 2) * pixel, (SIZE / 2 - 0.5 * (top + bottom)) * pixel, -depth - 0.1];
     const entity = mesh(name, 'cube', rotate(rotation, center), [(right - left) * pixel / 100, (bottom - top) * pixel / 100, 0.002],
-      colour, { lit: false, castShadows: false });
+      rgb, { lit: false, castShadows: false });
     entity.components[0].data.rotation = rotation;
     return entity;
   };
@@ -706,8 +707,12 @@ function heightFogDiagonalSilhouette() {
       const x = start + stride * i;
       const tinyX = x + (dx < 0 ? 0 : 0.5), tinyY = row + (dy < 0 ? 0 : 0.5);
       // In one pixel only a quarter is covered. The continuation of the ridge is across its corner.
-      return [panel('Ridge corner', tinyX, tinyX + 0.5, tinyY, tinyY + 0.5),
+      const panels = [panel('Ridge corner', tinyX, tinyX + 0.5, tinyY, tinyY + 0.5),
         panel('Ridge', x + dx, x + dx + 1, row + dy, row + dy + 1)];
+      if (withForeground) {
+        panels.push(panel('Near slope', x + dx, x + dx + 1, row, row + 1, foregroundDistance, foregroundColour));
+      }
+      return panels;
     }),
     volume([
       { type: 'verifySky', enabled: true, uniforms: {} },
@@ -717,16 +722,23 @@ function heightFogDiagonalSilhouette() {
     ]),
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
-  const ridge = colour.map((c, i) => c * 0.25 + (i === 0 ? 0.75 : 0));
+  const fogged = (rgb, depth) => {
+    const transmission = 4 ** (-depth / distance);
+    return rgb.map((c, i) => c * transmission + (i === 0 ? 1 - transmission : 0));
+  };
+  const ridge = fogged(colour, distance);
+  const side = withForeground ? fogged(foregroundColour, foregroundDistance) : sky;
   const edge = ridge.map((c, i) => 0.25 * c + 0.75 * sky[i]);
   return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
     expect: corners.flatMap(([dx, dy], i) => {
       const x = start + stride * i;
-      return [[x, row, edge], [x + dx, row + dy, ridge], [x + dx, row, sky]].map(([u, v, rgb]) => ({
+      return [[x, row, edge], [x + dx, row + dy, ridge], [x + dx, row, side]].map(([u, v, rgb]) => ({
         x: u / (SIZE - 1), y: v / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4,
       }));
     }),
-    about: 'Fog preserves the depth of a partially covered ridge corner beside diagonal geometry' };
+    about: withForeground
+      ? 'A distant ridge corner gets its fog depth from a matching diagonal even beside a similarly coloured near slope'
+      : 'Fog preserves the depth of a partially covered ridge corner beside diagonal geometry' };
 }
 
 function froxelFogOnSkyEdge(order) {
@@ -1487,6 +1499,7 @@ export const SKY_SCENES = [
   heightFogOnSkyEdge(0.5),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
+  heightFogDiagonalSilhouette(true),
   heightFogThinRidge(true),
   froxelFogOnSkyEdge('froxel'),
   froxelFogOnSkyEdge('height-froxel'),

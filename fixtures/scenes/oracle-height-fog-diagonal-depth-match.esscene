@@ -1,0 +1,658 @@
+{
+ "version": 4,
+ "name": "oracle-height-fog-diagonal-depth-match",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 200000,
+      "isActive": true,
+      "priority": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ridge corner",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -27.9296875,
+       "y": 20772.658560977983,
+       "z": -97818.79684009559
+      },
+      "scale": {
+       "x": 0.00390625,
+       "y": 0.00390625,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ridge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -28.515625,
+       "y": 20773.23169433779,
+       "z": -97818.67501683925
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Near slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -28.515625,
+       "y": 605.0335072020642,
+       "z": -2938.520176668549
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.05,
+       "g": 0.2,
+       "b": 0.07,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Ridge corner",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -8.7890625,
+       "y": 20772.658560977983,
+       "z": -97818.79684009559
+      },
+      "scale": {
+       "x": 0.00390625,
+       "y": 0.00390625,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Ridge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -8.203125,
+       "y": 20773.23169433779,
+       "z": -97818.67501683925
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Near slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -8.203125,
+       "y": 605.0335072020642,
+       "z": -2938.520176668549
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.05,
+       "g": 0.2,
+       "b": 0.07,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Ridge corner",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 9.5703125,
+       "y": 20772.276472071448,
+       "z": -97818.87805559981
+      },
+      "scale": {
+       "x": 0.00390625,
+       "y": 0.00390625,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Ridge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 8.984375,
+       "y": 20771.703338711643,
+       "z": -97818.99987885615
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Near slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 8.984375,
+       "y": 605.0335072020642,
+       "z": -2938.520176668549
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.05,
+       "g": 0.2,
+       "b": 0.07,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "name": "Ridge corner",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 28.7109375,
+       "y": 20772.276472071448,
+       "z": -97818.87805559981
+      },
+      "scale": {
+       "x": 0.00390625,
+       "y": 0.00390625,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "name": "Ridge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 29.296875,
+       "y": 20771.703338711643,
+       "z": -97818.99987885615
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.24,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "name": "Near slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 29.296875,
+       "y": 605.0335072020642,
+       "z": -2938.520176668549
+      },
+      "scale": {
+       "x": 0.0078125,
+       "y": 0.0078125,
+       "z": 0.002
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.05,
+       "g": 0.2,
+       "b": 0.07,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "verifySky",
+        "enabled": true,
+        "uniforms": {}
+       },
+       {
+        "type": "heightFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.000013862943611198905,
+         "u_heightFalloff": 0,
+         "u_skyFog": 0,
+         "u_inscatter": 0
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 1,
+          "g": 0,
+          "b": 0,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
