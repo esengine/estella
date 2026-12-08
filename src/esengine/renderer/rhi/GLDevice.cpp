@@ -408,7 +408,13 @@ void GLDevice::init() {
     GLint drawBuffers = 0, colorAttachments = 0;
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawBuffers);
     glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &colorAttachments);
-    color_checkpoints_supported_ = drawBuffers >= 4 && colorAttachments >= 4;
+    // Not through Direct3D (loop_floor_, known since captureDeviceIdentity above): there a program that writes a second colour is
+    // compiled twice, and the second time on the thread that draws. ANGLE compiles a program's pixel shader in the background for
+    // its first output alone, and meets any other set of draw buffers by compiling it again where the draw is. Every program
+    // mirrors its colour for a checkpoint, so every program a scene brought in stopped the frame for as long as it had taken to
+    // compile (17 s for the water's, seen in a GPU trace). There a checkpoint is the copy it stands in for, and a program has
+    // the one output it was compiled with.
+    color_checkpoints_supported_ = !loop_floor_ && drawBuffers >= 4 && colorAttachments >= 4;
 #endif
     ES_LOG_DEBUG("GLDevice initialized");
 }
