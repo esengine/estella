@@ -1116,6 +1116,7 @@ jobs:
           max-size: 2G
 
       - name: Build the Windows host and its runtime template
+        id: windows-template
         run: node build-tools/cli.js native --target windows
         env:
           CCACHE_COMPILERCHECK: content
@@ -1146,6 +1147,23 @@ jobs:
       # D3D12 device of its own, which is what the release job relies on too.
       - name: A game packaged from it renders
         run: node tools/verify-desktop-render.mjs --tier pr
+
+      - name: Small sun brightness stays stable across pixel boundaries
+        id: native-sun
+        if: ${{ !cancelled() && steps.windows-template.outcome == 'success' }}
+        run: >-
+          node tools/verify-desktop-render.mjs
+          --oracle oracle-sky-small-sun-centred,oracle-sky-small-sun-between-pixels
+          --shots output/windows-small-sun
+
+      - name: Keep the native sun frames
+        if: ${{ !cancelled() && (steps.native-sun.outcome == 'success' || steps.native-sun.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-small-sun
+          path: output/windows-small-sun/*.png
+          if-no-files-found: warn
+          retention-days: 7
 
   landscape-brush:
     if: github.event_name != 'pull_request'
