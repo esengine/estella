@@ -62,9 +62,19 @@ fn scenePerspectiveBoundaryDepth(depth : f32) -> f32 {
     return 0.0;
 }
 
-fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {
+fn sceneAuthoredPerspectiveViewDepth(depth : f32) -> f32 {
+    let planes = frame.perspectiveClipPlanes.xy;
+    if (frame.camera.w <= 0.5 || planes.x <= 0.0 || planes.y <= planes.x || depth < 0.0 || depth > 1.0) { return 0.0; }
     let boundary = scenePerspectiveBoundaryDepth(depth);
     if (boundary > 0.0) { return boundary; }
+    // Reciprocal axial distance varies linearly with window depth. Near the far
+    // plane the inverse matrix can lose these small terms to cancellation.
+    return 1.0 / ((1.0 - depth) / planes.x + depth / planes.y);
+}
+
+fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {
+    let viewDepth = sceneAuthoredPerspectiveViewDepth(depth);
+    if (viewDepth > 0.0) { return viewDepth; }
     let xy = uv * 2.0 - 1.0;
     let inv = frame.inverseViewProjection;
     let row = vec4f(inv[0].w, inv[1].w, inv[2].w, inv[3].w);
@@ -75,8 +85,8 @@ fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {
 }
 
 fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {
-    let boundary = scenePerspectiveBoundaryDepth(depth);
-    if (boundary > 0.0) { return worldFromPerspectiveViewDepth(uv, boundary); }
+    let viewDepth = sceneAuthoredPerspectiveViewDepth(depth);
+    if (viewDepth > 0.0) { return worldFromPerspectiveViewDepth(uv, viewDepth); }
     let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);
     let inv = frame.inverseViewProjection;
     if (frame.camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {

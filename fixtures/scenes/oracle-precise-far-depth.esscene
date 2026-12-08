@@ -67,7 +67,8 @@
         "type": "oracleUnproject",
         "enabled": true,
         "uniforms": {
-         "u_nearRef": 0.37
+         "u_nearRef": 0.37,
+         "u_farRef": 1000000000
         }
        }
       ]

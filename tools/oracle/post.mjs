@@ -210,18 +210,19 @@ const vignetteAt = (slot) => {
   return 1 - smoothstep(1 - VIGNETTE.softness, 1, r) * VIGNETTE.intensity;
 };
 
-function preciseFarDepth(axial = false) {
-  const id = axial ? 'oracle-precise-far-view-depth' : 'oracle-precise-far-depth';
+function preciseFarDepth(axial = false, far = 1e9) {
+  const depth = axial ? 'view-depth' : 'depth';
+  const id = `oracle-precise-far-${depth}${far === 1e9 ? '' : '-finite'}`;
   const near = 0.37;
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov: 50, nearPlane: near, farPlane: 1e9 }),
-    volume([{ type: 'oracleUnproject', enabled: true, uniforms: { u_nearRef: near, ...(axial ? { u_axialDepth: 1 } : {}) } }]),
+    camera({ projectionType: 0, fov: 50, nearPlane: near, farPlane: far }),
+    volume([{ type: 'oracleUnproject', enabled: true, uniforms: { u_nearRef: near, u_farRef: far, ...(axial ? { u_axialDepth: 1 } : {}) } }]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 13, y: 230, z: 280 }, rotation: axisAngle([1, 0, 0], -35),
   });
-  // The projection's far plane has rounded to infinity. Distance times the
-  // depth's gap to 1 equals the near plane, so all three channels read 0.5.
+  // The true reciprocal distance blends the two clip endpoint reciprocals.
+  // A matching reconstruction reads 0.5 in all three channels.
   const rgb = encodeLinear8([0.5, 0.5, 0.5]);
   return { id, doc, colorSpace: 'linear', uniform: true,
     expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }], count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }] };
@@ -275,6 +276,8 @@ export const POST_SCENES = [
   parentedLocalVolume(),
   preciseFarDepth(),
   preciseFarDepth(true),
+  preciseFarDepth(false, 3700000),
+  preciseFarDepth(true, 3700000),
   authoredClipEndpoints(),
   logarithmicDepth('oracle-log-depth-wide-clip-range', 0.01, 1e9, 1e6),
   logarithmicDepth('oracle-log-depth-shifted-clip-range', 24, 4.3e7, 133337),

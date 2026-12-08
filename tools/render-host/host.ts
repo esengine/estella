@@ -139,27 +139,29 @@ defineSkyEffect({
 }`,
 });
 
-// The depth oracle encodes three reconstructed distances as channels. With
-// an infinite perspective far plane, distance times (1 - depth) is the near plane.
+// Encode the relative reconstruction error at three window depths near the far plane.
 defineSkyEffect({
     type: 'oracleUnproject',
     label: 'Oracle Unprojection',
     uniforms: [
         { name: 'u_nearRef', label: 'Near reference', min: 0.001, max: 10, step: 0.001, defaultValue: 0.37 },
+        { name: 'u_farRef', label: 'Far reference', min: 1, max: 2e9, step: 1, defaultValue: 1e9 },
         { name: 'u_axialDepth', label: 'Axial depth', min: 0, max: 1, step: 1, defaultValue: 0 },
     ],
     glsl: `float depthChannel(float delta) {
-        if (u_axialDepth > 0.5) return 0.5 + 2.0 * (sceneViewDepth(vec2(0.8, 0.3), 1.0 - delta) * delta / u_nearRef - 1.0);
+        float inverseExpected = delta / u_nearRef + (1.0 - delta) / u_farRef;
+        if (u_axialDepth > 0.5) return 0.5 + 2.0 * (sceneViewDepth(vec2(0.8, 0.3), 1.0 - delta) * inverseExpected - 1.0);
         vec3 point = worldFromDepth(vec2(0.5), 1.0 - delta);
-        return 0.5 + 2.0 * (distanceToEye(point) * delta / u_nearRef - 1.0);
+        return 0.5 + 2.0 * (distanceToEye(point) * inverseExpected - 1.0);
     }
     vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) {
         return vec3(depthChannel(1.0 / 1048576.0), depthChannel(1.0 / 4194304.0), depthChannel(1.0 / 16777216.0));
     }`,
     wgsl: `fn depthChannel(delta : f32) -> f32 {
-        if (mc.u_axialDepth > 0.5) { return 0.5 + 2.0 * (sceneViewDepth(vec2f(0.8, 0.3), 1.0 - delta) * delta / mc.u_nearRef - 1.0); }
+        let inverseExpected = delta / mc.u_nearRef + (1.0 - delta) / mc.u_farRef;
+        if (mc.u_axialDepth > 0.5) { return 0.5 + 2.0 * (sceneViewDepth(vec2f(0.8, 0.3), 1.0 - delta) * inverseExpected - 1.0); }
         let point = worldFromDepth(vec2f(0.5), 1.0 - delta);
-        return 0.5 + 2.0 * (distanceToEye(point) * delta / mc.u_nearRef - 1.0);
+        return 0.5 + 2.0 * (distanceToEye(point) * inverseExpected - 1.0);
     }
     fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f {
         return vec3f(depthChannel(1.0 / 1048576.0), depthChannel(1.0 / 4194304.0), depthChannel(1.0 / 16777216.0));
