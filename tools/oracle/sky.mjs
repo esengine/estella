@@ -1321,11 +1321,12 @@ function mixedCloudViewports() {
   });
   Object.assign(localLook.components[1].data.effects[0].uniforms, { u_bakedClouds: 0, u_temporal: 0 });
   doc.entities.push(liveCamera, localLook);
-  // Let the panorama fill. The left probes distinguish it from a realtime march; the right probes match the live view.
+  // Let the panorama fill. Probe stable parts of the baked view on the left and the live view on the right.
+  // These points agree with the same cloud march at a higher sample count, away from narrow cloud edges.
   const setField = { entity: bakedCamera.id, component: 'Camera', key: 'isActive', value: true, steps: 40 };
   const expect = [
-    [47, 179, [164, 173, 182]], [59, 95, [151, 152, 157]], [88, 147, [147, 152, 161]], [119, 123, [219, 214, 209]],
-    [190, 90, [210, 205, 201]], [220, 160, [153, 159, 169]],
+    [44, 176, [164, 172, 180]], [61, 99, [148, 148, 153]], [88, 147, [147, 152, 160]], [109, 81, [197, 192, 187]],
+    [188, 91, [214, 208, 201]], [220, 160, [148, 154, 164]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'A baked sky and a realtime sky can share a frame' };
 }
@@ -1406,6 +1407,22 @@ function twilightCloudLight({ upper, baked = false }) {
     expect: [{ x: 0.5, y: 0.5, rgb, tol: upper ? 7 : 3 }],
     about: upper ? 'High clouds receive direct sunlight after the observer has lost sight of the sun'
       : 'Clouds inside the planet shadow receive only ambient twilight' };
+}
+
+function evenUpperCloudSampling() {
+  const id = 'oracle-sky-upper-cloud-even-sampling';
+  const { doc } = twilightCloudLight({ upper: true });
+  doc.name = id;
+  // Parallel rays within a metre sample essentially the same cloud column at 10 km.
+  Object.assign(doc.entities[0].components[1].data, { projectionType: 1, orthoSize: 0.5 });
+  Object.assign(doc.entities[1].components[1].data.effects[0].uniforms, { u_unitsPerKm: 1000 });
+  const rgb = [95, 46, 26], tol = 3;
+  const expect = [[124, 124], [127, 130], [129, 127], [131, 131]].map(([x, y]) =>
+    ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
+  return { id, doc, colorSpace: 'linear', expect,
+    uniform: true, count: [{ rgb, tol, atLeast: SIZE * SIZE }],
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], cloudUpperSteps: 2 } } },
+    about: 'A nearly uniform high cloud column has no screen-aligned grid at low sampling quality' };
 }
 
 function renderedSunCut(baked) {
@@ -1581,6 +1598,7 @@ export const SKY_SCENES = [
   twilightCloudLight({ upper: false }),
   twilightCloudLight({ upper: true }),
   twilightCloudLight({ upper: true, baked: true }),
+  evenUpperCloudSampling(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.

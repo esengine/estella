@@ -8,7 +8,7 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_QUADRATURE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
@@ -438,9 +438,11 @@ const SHELTERED_AT_GLSL = `float shelteredAt(vec3 W) {
 }`;
 // The optical energy approximation mixes direct and multiple scattering, with a maximum of 1 + 0.25.
 const CLOUD_SCATTER_MAX = 1.25;
+const upperCloudSamples = UPPER_CLOUD_QUADRATURE.flat().map(([t, w]) => `vec2(${t.toFixed(10)}, ${w.toFixed(10)})`);
 /** The cloud ray integration shared by the realtime pass, panorama bake, and composite fallback. */
 const CLOUD_GLSL = `const int CLOUD_STEPS_MAX = ${qualityUniformMax('cloudSteps')};
-const int CLOUD2_STEPS_MAX = ${qualityUniformMax('cloudUpperSteps')};
+const int CLOUD2_STEPS_MAX = ${Math.min(qualityUniformMax('cloudUpperSteps'), UPPER_CLOUD_QUADRATURE.length)};
+const vec2 UPPER_CLOUD_SAMPLES[${upperCloudSamples.length}] = vec2[${upperCloudSamples.length}](${upperCloudSamples.join(', ')});
 const int CLOUD_SHADOW_SAMPLES_MAX = ${qualityUniformMax('cloudShadowSamples')};
 /// Where a coverage texture is given, the shape of the clouds on the ground is its, and the noise erodes it. The layers are tiled in kilometres
 /// of the cloud plane, the second a softer, higher one folded in.
@@ -549,21 +551,23 @@ void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift,
     if (cloudSlabAbove(origin.y, u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness)) {
         float tb = max(u_cloud2Base - origin.y, 0.0) / dir.y;
         float tt = max(u_cloud2Base + u_cloud2Thickness - origin.y, 0.0) / dir.y;
-        float steps = clamp(floor(u_cloud2Steps), 1.0, float(CLOUD2_STEPS_MAX));
-        float ds = (tt - tb) / steps;
-        float jitter = fract(cloudBayer(gl_FragCoord.xy) + 0.5);
+        int steps = int(clamp(floor(u_cloud2Steps), 1.0, float(CLOUD2_STEPS_MAX)));
+        int first = steps * (steps - 1) / 2;
+        float span = tt - tb;
         float sigma = upperCloudExtinction(overcast);
         vec3 drift = windDrift + vec3(u_cloud2DriftX - u_cloudDriftX, 0.0, u_cloud2DriftZ - u_cloudDriftZ);
         float trans = 1.0;
         float scattered = 0.0;
         for (int i = 0; i < CLOUD2_STEPS_MAX; ++i) {
-            if (float(i) >= steps) break;
-            float t = tb + (float(i) + jitter) * ds;
+            if (i >= steps) break;
+            // Integrate the smooth deck at fixed nodes: this resolves its fade without a screen-space grid.
+            vec2 sampleAt = UPPER_CLOUD_SAMPLES[first + i];
+            float t = tb + sampleAt.x * span;
             vec3 p = origin + dir * t + drift;
             float d = cloud2Density(p, u_cloudEvolve);
             if (d < 0.002) continue;
             float tau = cloud2Density(p + sun * u_cloud2Thickness * 0.5, u_cloudEvolve) * u_cloud2Thickness * 0.5 * sigma;
-            float tr = exp(-d * sigma * ds);
+            float tr = exp(-d * sigma * sampleAt.y * span);
             scattered += trans * (1.0 - tr) * exp(-tau);
             trans *= tr;
         }

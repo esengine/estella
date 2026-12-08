@@ -19,6 +19,16 @@ export const CLOUD_SUN_HISTORY_COSINE = Math.cos(5 * Math.PI / 180);
 export const CLOUD_SUN_HISTORY_PARAM = `#pragma param u_sunHistoryCosine float default(${CLOUD_SUN_HISTORY_COSINE}) range(0,1)`;
 // Fade from the cloud's own horizon to the authored daytime lighting as the shadow clears.
 export const CLOUD_SUN_TWILIGHT_END = 0.10;
+// Gauss–Legendre positions and weights mapped to a unit interval, ordered along the view ray.
+export const UPPER_CLOUD_QUADRATURE = [
+    [[0.5, 1]],
+    [[0.2113248654, 0.5], [0.7886751346, 0.5]],
+    [[0.1127016654, 0.2777777778], [0.5, 0.4444444444], [0.8872983346, 0.2777777778]],
+    [[0.0694318442, 0.1739274226], [0.3300094782, 0.3260725774], [0.6699905218, 0.3260725774], [0.9305681558, 0.1739274226]],
+    [[0.0469100770, 0.1184634425], [0.2307653449, 0.2393143352], [0.5, 0.2844444444], [0.7692346551, 0.2393143352], [0.9530899230, 0.1184634425]],
+    [[0.0337652429, 0.0856622462], [0.1693953068, 0.1803807865], [0.3806904070, 0.2339569673],
+        [0.6193095930, 0.2339569673], [0.8306046932, 0.1803807865], [0.9662347571, 0.0856622462]],
+] as const;
 export const OVERCAST_CLOUD_COVERAGE = 0.95;
 export const CLOUD_EXTINCTION = { clear: 1.3, lowerOvercast: 1.5, upperOvercast: 1 } as const;
 

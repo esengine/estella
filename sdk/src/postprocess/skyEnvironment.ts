@@ -32,7 +32,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_QUADRATURE } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -285,20 +285,21 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
         const sunL = cloudLight(c2.base, c2.thick);
         const tb = Math.max(c2.base - p.alt, 0) / dir[1]!;
         const tt = Math.max(c2.base + c2.thick - p.alt, 0) / dir[1]!;
-        const STEPS = Math.max(2, Math.round(p.steps * 6 / SKY_CLOUD_STEPS));
-        const ds = (tt - tb) / STEPS;
+        const steps = Math.max(2, Math.round(p.steps * UPPER_CLOUD_QUADRATURE.length / SKY_CLOUD_STEPS));
+        const samples = UPPER_CLOUD_QUADRATURE[Math.min(steps, UPPER_CLOUD_QUADRATURE.length) - 1]!;
+        const span = tt - tb;
         const sigma = upperExtinction;
         const phase = cloudPhase(cosS, p.silver);
         let trans = 1, lr = 0, lg = 0, lb = 0;
-        for (let i = 0; i < STEPS; i++) {
-            const t = tb + (i + 0.5) * ds;
+        for (const [at, weight] of samples) {
+            const t = tb + at * span;
             const x = dir[0]! * t + p.driftX + c2.driftX, y = p.alt + dir[1]! * t, z = dir[2]! * t + p.driftZ + c2.driftZ;
             const d = cloud2Density(x, y, z, p);
             if (d < 0.002) continue;
             const half = c2.thick * 0.5;
             const tau = cloud2Density(x + sun[0]! * half, y + sun[1]! * half, z + sun[2]! * half, p) * half * sigma;
             const e = Math.exp(-tau) * phase * 2;
-            const tr = Math.exp(-d * sigma * ds);
+            const tr = Math.exp(-d * sigma * weight * span);
             const w = trans * (1 - tr);
             lr += w * (sunL[0]! * e + amb[0]!); lg += w * (sunL[1]! * e + amb[1]!); lb += w * (sunL[2]! * e + amb[2]!);
             trans *= tr;
