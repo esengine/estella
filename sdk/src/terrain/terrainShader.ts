@@ -952,18 +952,20 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel);
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5);
+    float cacheBlend = 1.0;
     if (baked && u_surfaceSharp > 0.0) {
-        // The footprint's area is the product of its two axes. Multiplying the requested
-        // shortest axis by the longest lets us test the density even for a degenerate footprint.
+        // The footprint's area is the product of its axes. Below the requested shortest
+        // axis use the live layers, then fade to the page over the next quarter of that density.
         float area = abs(pageDx.x * pageDy.y - pageDx.y * pageDy.x);
         float major = pixelFootprintMajorAxis(vec3(pageDx, 0.0), vec3(pageDy, 0.0));
-        baked = area >= u_surfaceSharp * max(major, 1e-8);
+        float requiredArea = u_surfaceSharp * max(major, 1e-8);
+        cacheBlend = smoothstep(requiredArea, requiredArea * 1.25, area);
+        baked = cacheBlend > 0.0;
     }
     // Side projections sample by world height. The cached texels were baked at the base height,
     // so use the live material where a displacement can move the rock strata.
     if (baked && u_layerDisplace > 0.0 && tnSideProjection(N) > 0.0) baked = false;
     vec3 eyeOffset = u_camera.xyz - P;
-    float cacheBlend = 1.0;
     // Layer parallax needs the direction to this view, which a baked page does not carry.
     if (baked && perspective && u_layerRelief > 0.0 && dot(eyeOffset, N) > 0.0) {
         vec4 count = vec4(u_layerCount + 0.5);
@@ -974,7 +976,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         float reliefRange = tile * ${LAYER_RELIEF_FADE_END}.0;
         // Fade to the cache only once relief is gone, over two more tile repeats.
         float cacheRange = reliefRange + 2.0 * tile;
-        cacheBlend = smoothstep(reliefRange * reliefRange, cacheRange * cacheRange, dot(eyeOffset, eyeOffset));
+        cacheBlend *= smoothstep(reliefRange * reliefRange, cacheRange * cacheRange, dot(eyeOffset, eyeOffset));
         baked = cacheBlend > 0.0;
     }
     if (baked) {

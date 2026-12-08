@@ -60,10 +60,11 @@ describe('the ground\'s layers are one piece of shader code', () => {
         // Measure the page coordinates before branching and apply the threshold in either projection.
         expect(code).toContain('pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel)');
         expect(code).toContain('if (baked && u_surfaceSharp > 0.0)');
-        expect(code).toContain('baked = area >= u_surfaceSharp * max(major, 1e-8)');
+        expect(code).toContain('requiredArea = u_surfaceSharp * max(major, 1e-8)');
+        expect(code).toContain('cacheBlend = smoothstep(requiredArea, requiredArea * 1.25, area)');
         const twin = code.split('#pragma fragment wgsl')[1]!;
         expect(twin).toContain('pixelFootprintMajorAxis(vec3f(pageDx, 0.0), vec3f(pageDy, 0.0))');
-        expect(twin).toMatch(/area\s*>=\s*\(?mc\.u_surfaceSharp\s*\*\s*max\(major/);
+        expect(twin).toMatch(/cacheBlend\s*=\s*smoothstep\(requiredArea, requiredArea\s*\*\s*1\.25, area\)/);
         expect(twin).toContain('dpdx(pageTexel)');
         expect(TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source).not.toContain('pixelFootprintMajorAxis');
     });

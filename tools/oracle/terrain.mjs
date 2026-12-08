@@ -614,7 +614,21 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
       : 'A perspective view preserves the layer relief near the eye while virtual texture pages are available',
   };
 }
-TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('rolled'), terrainVirtualTextureRelief('orthographic'));
+const orthographicTexture = terrainVirtualTextureRelief('orthographic');
+TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('rolled'), orthographicTexture);
+
+{
+  const id = 'oracle-terrain-virtual-texture-transition';
+  const doc = structuredClone(orthographicTexture.doc);
+  doc.name = id;
+  // At this zoom the centre page covers more than the minimum, but is still within the transition.
+  doc.entities[0].components[1].data.orthoSize = 18;
+  TERRAIN_SCENES.push({ ...orthographicTexture, id, doc, files: undefined,
+    expect: [[215, 168, [165, 147, 151]], [127, 127, [198, 158, 127]], [128, 132, [199, 159, 126]],
+      [128, 48, [154, 143, 157]]].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
+    about: 'A terrain with enough detail to begin using its baked page blends into it as the camera zooms out',
+  });
+}
 
 {
   const id = 'oracle-terrain-baked-map-update';
