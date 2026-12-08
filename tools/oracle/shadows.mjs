@@ -77,10 +77,10 @@ function sunVisibility(p, toLight, rho) {
 /** The camera's height above the floor's top face, and the field of view a perspective variant looks down with. */
 const DROP = 400 - FLOOR_TOP, FOV = 40;
 
-function sunShadow({ id, pitch, yaw, intensity, sourceAngle, soft, extras, perspective = false }) {
+function sunShadow({ id, pitch, yaw, intensity, sourceAngle, soft, extras, perspective = false, farPlane = 2000 }) {
   const aim = sunAim(pitch, yaw);
   const doc = scene(id, () => [
-    camera(perspective ? { projectionType: 0, fov: FOV } : {}),
+    camera(perspective ? { projectionType: 0, fov: FOV, farPlane } : {}),
     mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [ALBEDO, ALBEDO, ALBEDO]),
     ...casters(),
     ...(extras ? extras() : []),
@@ -136,6 +136,8 @@ function pointShadow({ id, position, intensity, reach }) {
 export const SHADOW_SCENES = [
   sunShadow({ id: 'oracle-sun-shadow', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0 }),
   sunShadow({ id: 'oracle-sun-shadow-low', pitch: 22, yaw: -115, intensity: 1.0, sourceAngle: 0 }),
+  sunShadow({ id: 'oracle-sun-shadow-distant-far-plane', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0,
+    perspective: true, farPlane: 1e9 }),
   // A sun 9 degrees up over the open floor, beside an unlit mesh that neither casts nor receives and is the size of the world (the rain's
   // drops are one: bounds that hold the world so they are never culled), far below where the camera sees. A map fitted to it was a
   // billion units deep: its depth a stair of acne across the floor under a perspective camera, and every shadow lost under this one.

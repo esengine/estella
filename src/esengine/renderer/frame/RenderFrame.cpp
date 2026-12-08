@@ -3020,15 +3020,12 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     if (!hasMeshShadows && cloudExtent <= 0.0f) return;
 
     // The cascades are cut from the view shadows are planned for: the camera's, or the one a headset's eyes share.
-    const glm::mat4 invVP = glm::inverse(shadowViewProjection());
-    // Clip's z axis back in world: w != 0 is an eye point, w == 0 says the projection
-    // is orthographic and there is none. Cascades only pay off under perspective —
-    // an orthographic view already spends its texels evenly over what it can see.
-    const glm::vec4 eye = invVP * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
-    const bool perspective = std::abs(eye.w) > 1e-6f;
+    const glm::mat4& shadowView = shadowViewProjection();
+    const glm::vec4 eye = cameraFromViewProjection(shadowView);
+    const bool perspective = eye.w > 0.5f;
 
     glm::vec3 corners[8];
-    if (hasMeshShadows || !perspective) frustumCorners(invVP, corners);
+    if (!perspective) frustumCorners(glm::inverse(shadowView), corners);
     // A cloud-only tile is centred on the camera and sized by the sky's shadow extent.
     const ShadowBounds sceneBounds = hasMeshShadows ? gatherShadowBounds(registry, perspective) : ShadowBounds{};
     const auto& boundsMin = sceneBounds.all.min;
@@ -3048,12 +3045,20 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
 
     f32 nearDist = 0.0f, farDist = 1.0f;
     if (perspective && hasMeshShadows) {
-        const glm::vec3 eyePos = glm::vec3(eye) / eye.w;
-        nearDist = glm::length((corners[0] + corners[3]) * 0.5f - eyePos);
-        farDist = glm::length((corners[4] + corners[7]) * 0.5f - eyePos);
+        const glm::vec3 eyePos(eye);
+        const glm::dmat4 inverse = glm::inverse(glm::dmat4(shadowView));
+        const glm::dvec3 preciseEye = glm::dvec3(inverse[2]) / inverse[2].w;
+        const glm::dvec4 nearPoint = inverse[3] - inverse[2];
+        const glm::dvec4 farPoint = inverse[3] + inverse[2];
+        const double nearDistance = glm::length(glm::dvec3(nearPoint) / nearPoint.w - preciseEye);
+        // A wide camera range can round the projection's far face to infinity.
+        // Limit the shadow reach before creating any world points on that face.
+        farDist = farPoint.w > 0.0
+            ? static_cast<f32>(glm::length(glm::dvec3(farPoint) / farPoint.w - preciseEye))
+            : std::numeric_limits<f32>::infinity();
         // A near plane at zero would make the logarithmic split infinite, and one far
         // behind the far plane is a camera nothing can be seen through.
-        nearDist = std::max(nearDist, 1e-3f);
+        nearDist = std::max(static_cast<f32>(nearDistance), 1e-3f);
         farDist = std::max(farDist, nearDist * 1.001f);
         // Nothing past the farthest piece of geometry in the scene can receive a shadow, so the cascades are spread over what is there and
         // not over the whole view: a close shot of a character in a view that reaches fifty metres otherwise spends its first cascade on
@@ -3070,13 +3075,15 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
             const f32 stepped = std::exp2(std::ceil(std::log2(std::max(farthest, 1e-3f)) * 4.0f) / 4.0f);
             reach = std::min(reach, stepped);
         }
-        if (reach < farDist) {
-            const f32 limitedFar = std::max(reach, nearDist * 1.001f);
-            const f32 fraction = (limitedFar - nearDist) / (farDist - nearDist);
-            for (u32 i = 0; i < 4; ++i) {
-                corners[i + 4] = corners[i] + (corners[i + 4] - corners[i]) * fraction;
-            }
-            farDist = limitedFar;
+        farDist = std::max(std::min(farDist, reach), nearDist * 1.001f);
+        if (!std::isfinite(farDist)) farDist = nearDist * 2.0f;
+        const double scale = static_cast<double>(farDist) / nearDistance;
+        for (u32 i = 0; i < 4; ++i) {
+            const glm::dvec4 corner = nearPoint + inverse[0] * ((i & 1) ? 1.0 : -1.0)
+                                               + inverse[1] * ((i & 2) ? 1.0 : -1.0);
+            const glm::dvec3 point = glm::dvec3(corner) / corner.w;
+            corners[i] = glm::vec3(point);
+            corners[i + 4] = glm::vec3(preciseEye + (point - preciseEye) * scale);
         }
     }
 
@@ -3144,7 +3151,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         const f32 worldPerKm = cloud_extent_km_ > 0.0f ? cloudExtent / cloud_extent_km_ : 1000.0f * world_units_per_meter_;
         const f32 turn = 0.5f * texel / (4.0f * std::max(worldPerKm, 1e-6f));
         const bool sameMap = cloud_anchor_valid_ && cloud_anchor_extent_ == cloudExtent && cloud_anchor_side_ == tile.size;
-        const glm::vec3 seen = perspective ? glm::vec3(eye) / eye.w : (corners[0] + corners[7]) * 0.5f;
+        const glm::vec3 seen = perspective ? glm::vec3(eye) : (corners[0] + corners[7]) * 0.5f;
         // Match the viewpoint of the cloud shader, which can differ from the shared shadow view.
         const glm::vec4 camera = cameraFromViewProjection(view_projection_);
         const glm::vec4 midpoint = camera.w > 0.5f ? camera : glm::inverse(view_projection_)[3];
