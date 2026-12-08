@@ -10,7 +10,7 @@ out vec4 fragColor;
 
 void main() {
     float axialDistance = 1.0 / gl_FragCoord.w;
-    gl_FragDepth = u_depth >= 0.0 ? u_depth : log2(axialDistance / 0.01) / log2(1e11);
+    gl_FragDepth = u_depth >= 0.0 ? u_depth : sceneLogDepth(axialDistance, vec2(0.01, 1e9));
     fragColor = v_color;
 }
 #pragma end

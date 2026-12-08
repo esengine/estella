@@ -3560,6 +3560,26 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "    highp float nearZ = sceneClipNearZ();\n"
         "    return (clip.z / clip.w - nearZ) / (1.0 - nearZ);\n"
         "}\n"
+        "highp float sceneLogDepth(in highp float viewDepth, in highp vec2 clipPlanes) {\n"
+        "    highp float nearLog = log2(clipPlanes.x);\n"
+        "    highp float span = log2(clipPlanes.y) - nearLog;\n"
+        "    return clamp((log2(max(viewDepth, clipPlanes.x)) - nearLog) / span, 0.0, 1.0);\n"
+        "}\n"
+        "highp float sceneViewDepthFromLogDepth(in highp float depth, in highp vec2 clipPlanes) {\n"
+        "    return exp2(mix(log2(clipPlanes.x), log2(clipPlanes.y), depth));\n"
+        "}\n"
+        "highp vec3 perspectiveRayPerViewDepth(in highp vec2 uv) {\n"
+        "    highp mat4 p = u_projection;\n"
+        "    highp vec3 x = vec3(p[0].x, p[1].x, p[2].x);\n"
+        "    highp vec3 y = vec3(p[0].y, p[1].y, p[2].y);\n"
+        "    highp vec3 w = vec3(p[0].w, p[1].w, p[2].w);\n"
+        "    highp vec3 rayX = cross(y, w);\n"
+        "    highp vec2 ndc = uv * 2.0 - 1.0;\n"
+        "    return (rayX * ndc.x + cross(w, x) * ndc.y + cross(x, y)) / dot(x, rayX);\n"
+        "}\n"
+        "highp vec3 worldFromPerspectiveViewDepth(in highp vec2 uv, in highp float viewDepth) {\n"
+        "    return u_camera.xyz + perspectiveRayPerViewDepth(uv) * viewDepth;\n"
+        "}\n"
         "highp float sceneViewDepth(in highp vec2 uv, in highp float depth) {\n"
         "    highp vec2 xy = uv * 2.0 - 1.0;\n"
         "    highp mat4 inv = u_inverseViewProjection;\n"
@@ -5164,11 +5184,8 @@ void main() {
     highp vec2 uv = (gl_FragCoord.xy - u_sceneDistanceFogRect.xy) * u_sceneDistanceFogRect.zw;
     highp float dist;
     if (u_camera.w > 0.5) {
-        // The inverse projection gives a homogeneous ray measured per unit of clip W.
-        // Scale by the fragment's actual clip W before the depth buffer can round it away.
-        highp vec4 farPoint = u_inverseViewProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
-        highp vec3 ray = farPoint.xyz - u_camera.xyz * farPoint.w;
-        dist = length(ray) / gl_FragCoord.w;
+        // Use the fragment's clip W before the depth buffer can round it away.
+        dist = length(perspectiveRayPerViewDepth(uv)) / gl_FragCoord.w;
     } else {
         if (gl_FragCoord.z <= 0.5 || gl_FragCoord.z >= 1.0) return;
         dist = length(worldFromDepth(uv, gl_FragCoord.z) - worldFromDepth(uv, 0.5));

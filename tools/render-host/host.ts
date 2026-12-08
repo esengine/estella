@@ -166,6 +166,33 @@ defineSkyEffect({
     }`,
 });
 
+defineSkyEffect({
+    type: 'oracleLogDepth',
+    label: 'Oracle Log Depth',
+    uniforms: [
+        { name: 'u_logNear', label: 'Near', min: 0.001, max: 1000, step: 0.001, defaultValue: 0.01 },
+        { name: 'u_logFar', label: 'Far', min: 1, max: 1e9, step: 1, defaultValue: 1e9 },
+        { name: 'u_logDistance', label: 'Distance', min: 0.001, max: 1e9, step: 0.001, defaultValue: 1e6 },
+    ],
+    glsl: `vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) {
+        vec2 range = vec2(u_logNear, u_logFar), uv = vec2(0.8, 0.3);
+        float encoded = sceneLogDepth(u_logDistance, range);
+        float decoded = sceneViewDepthFromLogDepth(encoded, range);
+        vec4 clip = u_projection * vec4(worldFromPerspectiveViewDepth(uv, decoded), 1.0);
+        vec2 offset = abs(clip.xy / clip.w * 0.5 + 0.5 - uv);
+        return vec3(encoded, 0.5 + 32.0 * (clip.w / u_logDistance - 1.0), 0.5 + 32.0 * max(offset.x, offset.y));
+    }`,
+    wgsl: `fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f {
+        let range = vec2f(mc.u_logNear, mc.u_logFar);
+        let uv = vec2f(0.8, 0.3);
+        let encoded = sceneLogDepth(mc.u_logDistance, range);
+        let decoded = sceneViewDepthFromLogDepth(encoded, range);
+        let clip = frame.projection * vec4f(worldFromPerspectiveViewDepth(uv, decoded), 1.0);
+        let offset = abs(clip.xy / clip.w * 0.5 + 0.5 - uv);
+        return vec3f(encoded, 0.5 + 32.0 * (clip.w / mc.u_logDistance - 1.0), 0.5 + 32.0 * max(offset.x, offset.y));
+    }`,
+});
+
 async function boot(): Promise<void> {
     canvas = document.createElement('canvas');
     canvas.id = 'canvas';

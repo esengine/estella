@@ -12,6 +12,33 @@ fn sceneClipNearZ() -> f32 { return 0.0; }
 
 fn sceneDepthFromClip(clip : vec4f) -> f32 { return clip.z / clip.w; }
 
+// Logarithmic depth encodes axial distance. Clip planes must have 0 < near < far.
+fn sceneLogDepth(viewDepth : f32, clipPlanes : vec2f) -> f32 {
+    let nearLog = log2(clipPlanes.x);
+    let span = log2(clipPlanes.y) - nearLog;
+    return clamp((log2(max(viewDepth, clipPlanes.x)) - nearLog) / span, 0.0, 1.0);
+}
+
+fn sceneViewDepthFromLogDepth(depth : f32, clipPlanes : vec2f) -> f32 {
+    return exp2(mix(log2(clipPlanes.x), log2(clipPlanes.y), depth));
+}
+
+// Solve the clip X, Y and W equations for a perspective ray with W = 1.
+// These rows do not depend on the near and far planes or the eye's translation.
+fn perspectiveRayPerViewDepth(uv : vec2f) -> vec3f {
+    let p = frame.projection;
+    let x = vec3f(p[0].x, p[1].x, p[2].x);
+    let y = vec3f(p[0].y, p[1].y, p[2].y);
+    let w = vec3f(p[0].w, p[1].w, p[2].w);
+    let rayX = cross(y, w);
+    let ndc = uv * 2.0 - 1.0;
+    return (rayX * ndc.x + cross(w, x) * ndc.y + cross(x, y)) / dot(x, rayX);
+}
+
+fn worldFromPerspectiveViewDepth(uv : vec2f, viewDepth : f32) -> vec3f {
+    return frame.camera.xyz + perspectiveRayPerViewDepth(uv) * viewDepth;
+}
+
 fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {
     let xy = uv * 2.0 - 1.0;
     let inv = frame.inverseViewProjection;
