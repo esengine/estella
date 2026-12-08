@@ -50,7 +50,7 @@ const RESERVED = new Set(('alias break case const const_assert continue continui
 const safe = (n: string): string => (RESERVED.has(n) ? `${n}_` : n);
 
 const USER_BINDING_PREFIX = 'es_user_';
-const ENTRY_BINDINGS = new Set(['es_v', 'es_front', 'es_in', 'es_ff', 'es_main', 'es_FragOut', 'fs_main']);
+const ENTRY_BINDINGS = new Set(['es_v', 'es_front', 'es_in', 'es_ff', 'es_main', 'es_FragOut', 'es_fragDepth', 'fs_main']);
 // Numbered texture units and temporaries have names independent of the GLSL source.
 const NUMBERED_BINDING = /^(?:t|s|es_t)\d+$/;
 
@@ -178,6 +178,7 @@ class Emitter {
     private readonly samplers = new Map<string, SamplerPair>();
     private readonly helpers = new Map<string, string>();
     private usesFront = false;
+    private usesFragDepth = false;
     private tmp = 0;
     private ret = 'void';
     private assigned = new Set<string>();
@@ -214,6 +215,12 @@ class Emitter {
     private nextTemporary(): string { return `es_t${this.tmp++}`; }
 
     private err(msg: string, line?: number): never { throw new GlslError(msg, line); }
+
+    private fragmentDepth(line?: number): LVal {
+        if (this.stage === 'vertex') this.err('gl_FragDepth is the fragment stage\'s', line);
+        this.usesFragDepth = true;
+        return { code: 'es_fragDepth', type: 'float' };
+    }
 
     run(): string {
         const out: string[] = [];
@@ -500,6 +507,7 @@ class Emitter {
         if (e.k === 'id') {
             const v = scope.get(e.name);
             if (v) return { code: v.code, type: v.type, ptr: v.ptr, array: v.array };
+            if (e.name === 'gl_FragDepth') return this.fragmentDepth(e.line);
             if (this.outputs.some((x) => x.name === e.name)) return { code: this.bindingName(e.name), type: this.outputs.find((x) => x.name === e.name)!.type };
             const c = this.consts.get(e.name);
             if (c) return { code: c.wgsl!, type: c.type, array: c.array };
@@ -580,6 +588,7 @@ class Emitter {
         }
         if ((n === 'gl_FragCoord' || n === 'gl_FrontFacing') && this.stage === 'vertex') this.err(`${n} is the fragment stage's`, e.line);
         if (n === 'gl_FragCoord') return { code: 'es_v.pos', type: 'vec4' };
+        if (n === 'gl_FragDepth') return this.fragmentDepth(e.line);
         if (n === 'gl_FrontFacing') { this.usesFront = true; return { code: 'es_front', type: 'bool' }; }
         const c = this.consts.get(n);
         if (c) return { code: c.wgsl!, type: c.type, array: c.array };
@@ -972,6 +981,7 @@ class Emitter {
     private entry(): string[] {
         const lines = ['var<private> es_v : VSOut;'];
         if (this.usesFront) lines.push('var<private> es_front : bool;');
+        if (this.usesFragDepth) lines.push('var<private> es_fragDepth : f32;');
         // One entry per combination of the conditions the outputs are declared under.
         const conds = [...new Set(this.outputs.flatMap((o) => o.guard.map((g) => g.cond)))];
         if (conds.length > 3) this.err('outputs declared under more than three conditions');
@@ -984,18 +994,25 @@ class Emitter {
                 const live = o.guard.every((g) => combo.find((c) => c.cond === g.cond)!.on !== g.neg);
                 if (live && !active.some((a) => a.name === o.name)) active.push(o);
             }
-            if (active.length === 0) continue;
+            if (active.length === 0 && !this.usesFragDepth) continue;
             const guard = combo.map((c) => (c.on ? c.cond : `!${c.cond}`)).join(' && ');
             const params = ['es_in : VSOut', ...(this.usesFront ? ['@builtin(front_facing) es_ff : bool'] : [])].join(', ');
             const handoffs = this.env.handoffs.map(([g, v, guard]) => (guard ? `#ifdef ${guard}\n    ${g} = es_in.${v};\n#endif\n` : `    ${g} = es_in.${v};\n`)).join('');
-            const setup = `    es_v = es_in;${this.usesFront ? ' es_front = es_ff;' : ''}\n${handoffs}    es_main();`;
+            const depthSetup = this.usesFragDepth ? '    es_fragDepth = es_in.pos.z;\n' : '';
+            const setup = `    es_v = es_in;${this.usesFront ? ' es_front = es_ff;' : ''}\n${depthSetup}${handoffs}    es_main();`;
             let fn: string;
-            if (active.length === 1 && active[0]!.location === 0) {
+            if (!this.usesFragDepth && active.length === 1 && active[0]!.location === 0) {
                 fn = `@fragment fn fs_main(${params}) -> @location(0) ${this.wType(active[0]!.type)} {\n${setup}\n    return ${this.bindingName(active[0]!.name)};\n}`;
             } else {
                 const sorted = [...active].sort((a, b) => a.location - b.location);
-                const struct = `struct es_FragOut {\n${sorted.map((o) => `    @location(${o.location}) ${safe(o.name)} : ${this.wType(o.type)},`).join('\n')}\n};`;
-                fn = `${struct}\n@fragment fn fs_main(${params}) -> es_FragOut {\n${setup}\n    return es_FragOut(${sorted.map((o) => this.bindingName(o.name)).join(', ')});\n}`;
+                const fields = sorted.map((o) => `    @location(${o.location}) ${safe(o.name)} : ${this.wType(o.type)},`);
+                const values = sorted.map((o) => this.bindingName(o.name));
+                if (this.usesFragDepth) {
+                    fields.push('    @builtin(frag_depth) gl_FragDepth : f32,');
+                    values.push('es_fragDepth');
+                }
+                const struct = `struct es_FragOut {\n${fields.join('\n')}\n};`;
+                fn = `${struct}\n@fragment fn fs_main(${params}) -> es_FragOut {\n${setup}\n    return es_FragOut(${values.join(', ')});\n}`;
             }
             lines.push(...(guard ? [`#if ${guard}`, fn, '#endif'] : [fn]));
         }

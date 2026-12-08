@@ -343,8 +343,10 @@ public:
             const bool takesLight = source.find("applyLighting") != std::string::npos;
             const bool mentionsOpaque = source.find("ES_OPAQUE") != std::string::npos;
             const bool standardModel = source.find("#pragma feature ES_MODEL_STANDARD") != std::string::npos;
+            const bool writesFragmentDepth = source.find("gl_FragDepth") != std::string::npos ||
+                                             source.find("frag_depth") != std::string::npos;
             sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo,
-                                     takesLight, mentionsOpaque, standardModel };
+                                     takesLight, mentionsOpaque, standardModel, writesFragmentDepth };
         }
     }
 
@@ -446,6 +448,13 @@ public:
         const auto* material = find(materialId);
         const auto* layout = material ? layoutFor(material->shaderRef) : nullptr;
         return layout && layout->depthInputUnit >= 0;
+    }
+
+    bool writesFragmentDepth(u32 materialId) const {
+        const auto* material = find(materialId);
+        if (!material) return false;
+        const auto source = sources_.find(material->shaderRef.id());
+        return source != sources_.end() && source->second.writesFragmentDepth;
     }
 
     bool depthReadsRainCover(u32 materialId) const {
@@ -776,6 +785,7 @@ private:
         /// Whether the source has an ES_OPAQUE branch: only then is an unblended draw worth a program of its own.
         bool mentionsOpaque = false;
         bool standardModel = false;
+        bool writesFragmentDepth = false;
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;

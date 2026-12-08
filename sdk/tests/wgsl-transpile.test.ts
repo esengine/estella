@@ -43,6 +43,34 @@ describe('the WGSL a shader written in GLSL is given', () => {
         expect(out).toContain('@location(1) fragSurface : vec4f');
     });
 
+    it('returns fragment depth with all active colour outputs', () => {
+        const out = t('Lit', `out vec4 fragColor;
+#ifdef ES_GBUFFER
+layout(location = 1) out vec4 fragSurface;
+#endif
+void setDepth(float depth) { gl_FragDepth = depth; }
+void main() {
+    if (gl_FragCoord.x > 1.0) setDepth(0.25);
+    fragColor = vec4(gl_FragDepth);
+#ifdef ES_GBUFFER
+    fragSurface = vec4(1.0);
+#endif
+}`);
+        expect(out).toContain('es_fragDepth = depth;');
+        expect(out).toContain('fragColor = vec4f(es_fragDepth);');
+        expect(out.match(/@builtin\(frag_depth\) gl_FragDepth : f32/g)).toHaveLength(2);
+        expect(out.match(/es_fragDepth = es_in\.pos\.z;/g)).toHaveLength(2);
+        expect(out).toContain('return es_FragOut(fragColor, es_fragDepth);');
+        expect(out).toContain('return es_FragOut(fragColor, fragSurface, es_fragDepth);');
+    });
+
+    it('can write only depth, without creating a colour attachment output', () => {
+        const out = t('Unlit', 'void main() { gl_FragDepth = gl_FragCoord.z; }');
+        expect(out).toContain('@builtin(frag_depth) gl_FragDepth : f32');
+        expect(out).toContain('return es_FragOut(es_fragDepth);');
+        expect(out).not.toContain('@location');
+    });
+
     it('writes a swizzle one component at a time, a scalar reaching each as itself', () => {
         const out = t('Unlit', 'out vec4 fragColor;\nvoid main() { vec4 c = vec4(1.0); c.rgb *= 0.5; c.xy = vec2(0.25, 0.75); fragColor = c; }');
         expect(out).toMatch(/c\.r \*= es_t\d+; c\.g \*= es_t\d+; c\.b \*= es_t\d+;/);

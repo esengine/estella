@@ -179,6 +179,35 @@ function sunlitFoot(effect) {
   };
 }
 
+function materialFragmentDepth() {
+  const id = 'oracle-material-fragment-depth';
+  const logMaterial = `${id}-log.esmaterial`, forcedMaterial = `${id}-forced.esmaterial`;
+  const material = (u_depth) => ({
+    version: '1.0', type: 'material', shader: 'fragment-depth.esshader',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: { u_depth },
+  });
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 60, nearPlane: 0.01, farPlane: 1e9 }),
+    mesh('Distant red surface', 'cube', [0, 0, -1001000], [9000, 5500, 1], [1, 0, 0],
+      { lit: false, material: `/scenes/${logMaterial}` }),
+    mesh('Nearer green surface', 'cube', [0, 0, -1000000], [3000, 4200, 1], [0, 1, 0],
+      { lit: false, material: `/scenes/${logMaterial}` }),
+    mesh('Blue surface placed behind magenta by its shader', 'cube', [0.9, -0.85, -2], [0.0022, 0.0022, 0.0001], [0, 0, 1],
+      { lit: false, material: `/scenes/${forcedMaterial}` }),
+    mesh('Magenta surface behind the blue geometry', 'cube', [1.8, -1.70, -4], [0.0044, 0.0044, 0.0001], [1, 0, 1], { lit: false }),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  return { id, doc, colorSpace: 'linear', prepass: true, warm: true, steps: 8,
+    files: { [logMaterial]: material(-1), [forcedMaterial]: material(0.9999) },
+    expect: [
+      { x: 0.24, y: 0.5, rgb: [255, 0, 0], tol: 2 },
+      { x: 0.5, y: 0.5, rgb: [0, 255, 0], tol: 2 },
+      { x: 0.89, y: 0.87, rgb: [255, 0, 255], tol: 2 },
+    ], about: 'Both backends retain authored fragment depth with the geometry prepass enabled' };
+}
+
 export const OCCLUSION_SCENES = [
   sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
@@ -191,6 +220,7 @@ export const OCCLUSION_SCENES = [
   thinForeground('gtao', 73),
   depthCopyAtFrameEdge(false),
   depthCopyAtFrameEdge(true),
+  materialFragmentDepth(),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',
