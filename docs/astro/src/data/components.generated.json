@@ -13263,6 +13263,13 @@
           "range": "0–10"
         },
         {
+          "key": "spray",
+          "type": "number",
+          "default": "0",
+          "doc": "How much spray the surf throws where it breaks: drops off the lip of each breaker and a mist behind it, round the camera. 0 throws none.",
+          "range": "0–4, step 0.05"
+        },
+        {
           "key": "farDistance",
           "type": "boolean",
           "default": "true",
@@ -13314,6 +13321,7 @@
         "rippleSpeed",
         "rippleDamping",
         "foamFade",
+        "spray",
         "farDistanceExtent",
         "farDistanceMaterial"
       ]

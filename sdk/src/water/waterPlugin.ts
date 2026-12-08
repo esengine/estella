@@ -35,6 +35,7 @@ import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetL
 import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { holdShaderWarmup, pendingShaders } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
+import { deviceGeneration } from '../render/renderer';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent, type ESEngineModule } from '../wasm';
@@ -77,6 +78,7 @@ import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../rende
 import { WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
 import { DEFAULT_CAUSTIC_STRENGTH, MAX_CAUSTIC_STRENGTH } from '../render/waterCaustics';
 import { waterReflectionGrowth } from './waterShader';
+import { buildSprayDrops, SPRAY_DROP_METRES, SPRAY_LIFE, SPRAY_MIST_METRES, SPRAY_PER_PLACE, SPRAY_SHUTTER, SPRAY_SIDE, SPRAY_STEP_METRES, WATER_SPRAY_SHADER } from './spray';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { isMiniGame } from '../platform';
@@ -838,6 +840,11 @@ interface Surface {
     visibleTiles?: string;
     coverage?: ReturnType<typeof waterCoverage>;
     instance: number;
+    /**
+     * What draws the spray its breakers throw (spray.ts): a material and a mesh, and the entity that draws them while the zone throws
+     * spray. The material is made with the surface, so the zone's bake reaches it with the water's own.
+     */
+    spray: { drops: number; mist: number; mesh: number; entities: Entity[] } | null;
     /** The far distance mesh past the rings, and the instance of its own material when the zone names one (0: it is drawn with `instance`). */
     farEntity: Entity;
     farMesh: number;
@@ -1312,7 +1319,7 @@ export class WaterPlugin implements Plugin {
             s = null;
         }
         if (!s) {
-            s = { entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), distant: new Map(), originX: 0, originZ: 0, instance: 0, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
+            s = { entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), distant: new Map(), originX: 0, originZ: 0, instance: 0, spray: null, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
             this.surface_ = s;
         }
         if (!s.entity && !s.pending && !s.failure) void this.build_(app, s, zone, far);
@@ -1330,6 +1337,7 @@ export class WaterPlugin implements Plugin {
             const instance = this.wavesOf(Material.createInstance(source));
             if (!instance) { s.failure = 'the water material could not be instanced'; log.warn('water', s.failure); return; }
             s.instance = instance;
+            s.spray = sprayMaterials();
             this.waters_.instance_ = instance;
             const entity = app.world.spawn('Water');
             app.world.insert(entity, RuntimeOnly);
@@ -1409,7 +1417,7 @@ export class WaterPlugin implements Plugin {
         s.baked = field;
         s.coverage = waterCoverage(field, Math.max(this.waters_.zone_.surf * field.ranges().amp * 2, 0));
         s.visibleTiles = undefined;
-        const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
+        const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); toSpray(s, name, value); };
         s.surfaceData = createWaterSurfaceData(app, prepared, w, h * 3);
         const local = field.ocean?.caustics;
         const opticalRect = { x: empty ? 1e9 : minX, y: empty ? 1e9 : minZ, z: empty ? 1e-4 : sizeX, w: empty ? 1e-4 : sizeZ };
@@ -1424,6 +1432,7 @@ export class WaterPlugin implements Plugin {
             if (s.look && materialDeclaresUniform(i, 'u_zoneLook')) Material.setUniform(i, 'u_zoneLook', Material.tex(s.look));
             if (s.field && materialDeclaresUniform(i, 'u_zoneField')) Material.setUniform(i, 'u_zoneField', Material.tex(s.field));
         }
+        toSpray(s, 'u_zoneSurfaceData', Material.tex(s.surfaceData));
         set('u_zoneHeights', Material.tex(s.heights));
         set('u_zoneExposure', Material.tex(s.exposure));
         // A region of nothing is put where no point is: everything is past it, which is the ocean.
@@ -1528,7 +1537,7 @@ export class WaterPlugin implements Plugin {
             if (f.position.x !== ox || f.position.z !== oz) app.world.insert(s.farEntity, Transform, { ...f, position: { x: ox, y: 0, z: oz } });
         }
         const materials = drawnWith(s);
-        const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of materials) Material.setUniform(i, name, value); };
+        const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of materials) Material.setUniform(i, name, value); toSpray(s, name, value); };
         const q = this.waters_.quality;
         const ocean = field.ocean;
         set('u_waveCount', q.waves);
@@ -1579,6 +1588,7 @@ export class WaterPlugin implements Plugin {
         set('u_surfHeight', zone.surf);
         set('u_surfLength', zone.surfLength);
         set('u_surfSpeed', zone.waveSpeed);
+        this.throwSpray(app, s, zone, eye, q.displacement);
         // Both wireframe views draw only the submitted triangle edges.
         // A perspective view sees receivers ahead of the lens. Keep the lens inside the same source window
         // while spending more of the fixed texel budget on the visible bed. Orthographic and shared views stay centred.
@@ -1867,6 +1877,42 @@ export class WaterPlugin implements Plugin {
     }
 
     /** A Water instance made after the device was found unable to bake a wave field sums its waves too. */
+    /**
+     * The spray the zone's breakers throw, drawn round the eye while the zone asks for some and the surface has its waves in its shape
+     * (a level without them has no crest to throw from).
+     */
+    private throwSpray(app: App, s: Surface, zone: WaterZoneData, eye: [number, number, number], shaped: boolean): void {
+        const spray = s.spray;
+        if (!spray) return;
+        const amount = shaped && s.baked && zone.surf > 0 ? Math.max(zone.spray ?? 0, 0) : 0;
+        if (amount <= 0) {
+            for (const e of spray.entities) if (app.world.valid(e)) app.world.despawn(e);
+            spray.entities = [];
+            return;
+        }
+        if (!spray.mesh) spray.mesh = app.getResource(Assets).createMesh(buildSprayDrops(SPRAY_SIDE * SPRAY_SIDE * SPRAY_PER_PLACE));
+        if (!spray.mesh) return;
+        if (spray.entities.length === 0 || spray.entities.some((e) => !app.world.valid(e))) {
+            for (const e of spray.entities) if (app.world.valid(e)) app.world.despawn(e);
+            spray.entities = [['Water spray mist', spray.mist] as const, ['Water spray', spray.drops] as const].map(([name, material]) => {
+                const entity = app.world.spawn(name);
+                app.world.insert(entity, RuntimeOnly);
+                app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
+                app.world.insert(entity, MeshRenderer, {
+                    mesh: spray.mesh, material, lit: true, opaque: false, cullBackfaces: false, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 },
+                } as Partial<MeshRendererData>);
+                return entity;
+            });
+        }
+        const unit = worldUnitsPerMeter(), step = SPRAY_STEP_METRES * unit, grid = s.baked!.grid;
+        Material.setUniform(spray.drops, 'u_sprayEye', { x: eye[0], y: eye[1], z: eye[2], w: step * SPRAY_SIDE * 0.5 });
+        Material.setUniform(spray.drops, 'u_sprayGrid', { x: step, y: SPRAY_SIDE, z: SPRAY_PER_PLACE, w: amount });
+        Material.setUniform(spray.drops, 'u_sprayShape', { x: SPRAY_DROP_METRES * unit, y: SPRAY_SHUTTER, z: SPRAY_MIST_METRES * unit, w: SPRAY_LIFE });
+        const texels = { z: Math.max(grid.nx, 2), w: Math.max(grid.nz, 2) };
+        Material.setUniform(spray.drops, 'u_sprayLook', { x: 0, y: 0.4, ...texels });
+        Material.setUniform(spray.mist, 'u_sprayLook', { x: 1, y: 0.42, ...texels });
+    }
+
     private wavesOf(instance: number): number {
         if (instance && this.analyticWaves_) Material.recompile(instance, { WATER_ANALYTIC_WAVES: true });
         return instance;
@@ -1963,6 +2009,13 @@ export class WaterPlugin implements Plugin {
         for (const group of [...s.groups.values(), ...s.distant.values()]) releaseDrawn(app, group);
         s.distant.clear();
         if (s.instance) Material.release(s.instance);
+        if (s.spray) {
+            for (const e of s.spray.entities) if (app.world.valid(e)) app.world.despawn(e);
+            if (s.spray.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(s.spray.mesh);
+            Material.release(s.spray.mist);
+            Material.release(s.spray.drops);
+            s.spray = null;
+        }
         if (s.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(s.mesh);
         this.opticalField.release();
         this.waters_.opticalField_ = null;
@@ -1984,6 +2037,25 @@ function farOf(zone: WaterZoneData, ocean: boolean): FarMesh | null {
 function drawnWith(s: Surface): number[] {
     // A distant instance is an instance of its near one (Surface.distant): it takes every value written here from it.
     return [s.instance, s.farInstance, ...Array.from(s.groups.values(), g => g.instance)].filter((i) => i !== 0);
+}
+
+/** What the spray reads of the water it is thrown from: the zone's bake and its surf, by the names the Water shader has them under. */
+const SPRAY_TAKES = new Set(['u_zoneOn', 'u_zoneHeights', 'u_zoneSurfaceData', 'u_zoneExposure', 'u_zoneOrigin', 'u_zoneSize', 'u_zoneHeight', 'u_zoneRange',
+    'u_oceanOn', 'u_waveHeight', 'u_waveGravity', 'u_surfHeight', 'u_surfLength', 'u_surfSpeed']);
+/** Gives the spray's material a value the water's materials are being given, where it is one the spray reads. */
+function toSpray(s: Surface, name: string, value: Parameters<typeof Material.setUniform>[2]): void {
+    if (s.spray && SPRAY_TAKES.has(name)) Material.setUniform(s.spray.drops, name, value);
+}
+
+let sprayShader = 0, sprayShaderOf = -1;
+/** The material the spray is drawn with: null where its shader could not be compiled, and then a zone throws none. */
+function sprayMaterials(): Surface['spray'] {
+    if (sprayShaderOf !== deviceGeneration()) { sprayShader = Material.compileShader(WATER_SPRAY_SHADER); sprayShaderOf = deviceGeneration(); }
+    const drops = sprayShader ? Material.create({ shader: sprayShader, blendMode: BlendMode.Normal, depthTest: true, depthWrite: false, cull: 0 }) : 0;
+    // The mist's is an instance of the drops': every value the drops' is given reaches it, and it says only that it is the mist.
+    const mist = drops ? Material.createInstance(drops) : 0;
+    if (!drops || !mist) { log.warn('water', 'the spray could not be made: breakers throw none'); return null; }
+    return { drops, mist, mesh: 0, entities: [] };
 }
 
 /** Gives up an entity that draws a piece of the surface: the entity, its built mesh and its material instance. */

@@ -68,6 +68,8 @@ export interface WaterZoneData {
     rippleSpeed: number;
     rippleDamping: number;
     foamFade: number;
+    /** How much spray its breakers throw: 0 none, 1 what a breaking wave throws. Drops off the lip and the mist behind it, lit as the water is. */
+    spray: number;
     /**
      * The far distance mesh: past the rings, a flat sea out to `farDistanceExtent` from the camera, so an ocean reaches the horizon and does not
      * end in a straight line where the rings do. Drawn with `farDistanceMaterial` (empty: the zone's own water), and only where the zone has an
@@ -91,7 +93,7 @@ export const WaterZone: ComponentDef<WaterZoneData> = /* @__PURE__ */ defineComp
     waveLength: 1400, waveSpeed: 1, waveDirection: 30, waveChop: DEFAULT_WAVE_CHOP, surf: 0.6, surfLength: 800, surfSpread: 0,
     tileSize: 0, extentInTiles: { x: 0, y: 0 }, tessellationFactor: 3, lodScale: 1, forceCollapseDensityLevel: -1,
     cellSize: 100, cells: 64, rings: 5,
-    ripples: 0, rippleSize: 6400, rippleSpeed: 600, rippleDamping: 0.8, foamFade: 0.4,
+    ripples: 0, rippleSize: 6400, rippleSpeed: 600, rippleDamping: 0.8, foamFade: 0.4, spray: 0,
     // 80 km: further than a camera a kilometre up can see.
     farDistance: true, farDistanceExtent: 8000000, farDistanceMaterial: 0, farMeshWithoutOcean: false,
 }, {
@@ -122,6 +124,7 @@ export const WaterZone: ComponentDef<WaterZoneData> = /* @__PURE__ */ defineComp
         rippleSpeed: { min: 0.1, max: 4000, category: 'Ripples', tooltip: 'How fast a ripple spreads, in world units a second.' },
         rippleDamping: { min: 0, max: 10, category: 'Ripples', tooltip: 'How much of its height a ripple loses each second.' },
         foamFade: { min: 0, max: 10, category: 'Ripples', tooltip: 'How fast the foam a disturbance leaves fades, a second.' },
+        spray: { min: 0, max: 4, step: 0.05, category: 'Waves', tooltip: 'How much spray the surf throws where it breaks: drops off the lip of each breaker and a mist behind it, round the camera. 0 throws none.' },
         farDistance: { category: 'Far Distance', tooltip: 'Extend the ocean from the tiled region to the far distance using a flat, eight-triangle mesh just below sea level.' },
         farDistanceExtent: { shownWhen: { field: 'farDistance', values: [1] }, min: 1, category: 'Far Distance', tooltip: 'Distance from the centre of the tiled surface to the outer edge of the far mesh, in project units.' },
         farDistanceMaterial: { shownWhen: { field: 'farDistance', values: [1] }, category: 'Far Distance', tooltip: 'The material the far distance mesh is drawn with: a cheaper one on the Water shader, matched to the ocean so the two meet without a seam. Empty uses the deep colour and sky reflection of the zone water.' },

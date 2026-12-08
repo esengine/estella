@@ -306,6 +306,7 @@ rippleSpeed: number
 ripples: number
 sizeX: number
 sizeZ: number
+spray: number
 surf: number
 surfLength: number
 surfSpread: number | undefined
