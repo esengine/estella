@@ -141,6 +141,20 @@ function effectParams(effect: PostProcessVolumeData['effects'][number]): { float
     return { floats, colors };
 }
 
+/**
+ * Gives each world-unit uniform nothing has stated its default in the project's units (a metre project's rain shelters within 30 m,
+ * not 3000): a pass left unset reads its shader's own default, which is written at the reference scale. Unblended, as that default
+ * would have been; nothing to do at the reference. An effect added after the volumes were blended needs it too.
+ */
+export function fillWorldUnitDefaults(effects: Map<string, BlendedEffect>): void {
+    if (worldUnitScale() === 1) return;
+    for (const [type, effect] of effects) {
+        for (const u of getEffectDef(type)?.uniforms ?? []) {
+            if (u.worldUnits && !effect.uniforms.has(u.name)) effect.uniforms.set(u.name, uniformInUnits(u).defaultValue);
+        }
+    }
+}
+
 export function blendVolumeEffects(
     activeVolumes: ActiveVolume[]
 ): Map<string, BlendedEffect> {
@@ -207,14 +221,6 @@ export function blendVolumeEffects(
         }
     }
 
-    // A world-unit uniform no volume stated takes its default in the project's units (a metre project's rain shelters
-    // within 30 m, not 3000). Unblended, as the shader's own default would have been; nothing to do at the reference scale.
-    if (worldUnitScale() !== 1) {
-        for (const [type, blended] of result) {
-            for (const u of getEffectDef(type)?.uniforms ?? []) {
-                if (u.worldUnits && !blended.uniforms.has(u.name)) blended.uniforms.set(u.name, uniformInUnits(u).defaultValue);
-            }
-        }
-    }
+    fillWorldUnitDefaults(result);
     return result;
 }

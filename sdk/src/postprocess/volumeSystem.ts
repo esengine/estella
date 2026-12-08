@@ -16,7 +16,7 @@ import type { Entity, Vec3 } from '../types';
 import { PostProcessVolume, Transform, Camera, ProjectionType, ClearFlags, type PostProcessVolumeData, type TransformData, type CameraData } from '../ecs/component';
 import { PostProcess, deviceHasCompute, type PostProcessAPI } from './PostProcessAPI';
 import { getEffectDef, HEIGHT_FOG_SKY_DISTANCE, uniformInUnits } from './effects';
-import { blendVolumeEffects, computeVolumeFactor, type ActiveVolume, type BlendedEffect, type VolumeTransform } from './volumeBlending';
+import { blendVolumeEffects, computeVolumeFactor, fillWorldUnitDefaults, type ActiveVolume, type BlendedEffect, type VolumeTransform } from './volumeBlending';
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { applyWeatherToEffects, currentWeather, currentWeatherDrive, WeatherDrive } from './weather';
@@ -558,6 +558,8 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyFogOfWarToFog(blended);
     // A camera under water: the effect the water module says it needs.
     applyUnderwaterToEffects(blended, underwater);
+    // The weather and the water add effects the blend never saw.
+    fillWorldUnitDefaults(blended);
     // The sky ray length is a project setting, independent of the weight of individual fog volumes.
     blended.get('heightFog')?.uniforms.set('u_fogSkyDistance', HEIGHT_FOG_SKY_DISTANCE * worldUnitScale());
     if (sky) {
