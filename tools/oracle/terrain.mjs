@@ -79,6 +79,23 @@ for (const infinite of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-endless-origin-limit';
+  const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 350, farPlane: 1600 });
+    view.components[0].data.position = { x: 1_000_001_024, y: 900, z: 0 };
+    return [view, ambient(1), entity('Endless terrain', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      extent: 1, drawDistance: 8000, height: 0, cellSize: 16, detail: 0.25, collision: false,
+      layerColor0: green, layerColor1: green, layerColor2: green, layerColor3: green,
+    } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', msaa: 1, originStep: 1024, steps: 48, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    count: [{ rgb: [110, 230, 135], tol: 16, atLeast: Math.floor(SIZE * SIZE * 0.98) }],
+    about: 'Endless terrain remains visible beyond the old terrain clip limit with a rebased camera' });
+}
+
+{
   const id = 'oracle-planet-sea-translated-parent';
   const doc = scene(id, () => {
     const planet = x => entity('Planet', [transform([x, 0, 0]), { type: 'Planet', data: {

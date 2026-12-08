@@ -1620,6 +1620,7 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainEye', { x: eyeAt[0] + t.worldPosition.x, y: eyeAt[1] + t.worldPosition.y, z: eyeAt[2] + t.worldPosition.z, w: 1 });
         const b = source.bounds;
         set('u_terrainBounds', b ? { x: b[0], y: b[1], z: b[2], w: b[3] } : { x: -1e9, y: -1e9, z: 1e9, w: 1e9 });
+        set('u_terrainUnbounded', Number(b === null));
         const wash = b && built.data.colorMap ? built.data.colorMapStrength : 0;
         const shade = b && built.data.occlusionMap ? built.data.occlusionStrength : 0;
         const hasWash = wash > 0, hasShade = shade > 0;

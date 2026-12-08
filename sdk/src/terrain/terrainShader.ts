@@ -97,6 +97,11 @@ fn tnHorizon(localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> TnHorizon {
 `;
 
 const TERRAIN_PAGE_HEIGHT_GLSL = `
+vec4 tnPatchBounds(vec2 corner, float size) {
+    // Unbounded pages keep their full patch and sampling border.
+    if (u_terrainUnbounded > 0.5) return vec4(-1.0, -1.0, 2.0, 2.0);
+    return (u_terrainBounds - corner.xyxy) / size;
+}
 float tnRangeFloat(ivec2 at) {
     highp uvec4 b = uvec4(round(texelFetch(u_heightPages, at, 0) * 255.0));
     return uintBitsToFloat(b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u));
@@ -235,7 +240,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
     g -= fract(g * 0.5) * 2.0 * k;
     // Depth and shadow passes use this vertex hook without the colour pass's bounds discard.
-    vec2 low = (u_terrainBounds.xy - cornerOnTerrain) / size, high = (u_terrainBounds.zw - cornerOnTerrain) / size;
+    vec4 bounds = tnPatchBounds(cornerOnTerrain, size);
+    vec2 low = bounds.xy, high = bounds.zw;
     vec2 at = clamp(g / u_patchCells, low, high);
     vec2 texel = page + tnPageSampleOffset(at, low, high, u_pageTexels) + 0.5;
     float h = tnPageHeight(texel, heights);
@@ -270,6 +276,10 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 
 #pragma vertexoffset wgsl
 ${LOD_MORPH_WGSL}${surface ? TERRAIN_DISPLACE_WGSL : ''}
+fn tnPatchBounds(corner : vec2f, size : f32) -> vec4f {
+    if (mc.u_terrainUnbounded > 0.5) { return vec4f(-1.0, -1.0, 2.0, 2.0); }
+    return (mc.u_terrainBounds - corner.xyxy) / size;
+}
 fn tnRangeFloat(at : vec2i) -> f32 {
     let b = vec4u(round(textureLoad(u_heightPages, at, 0) * 255.0));
     return bitcast<f32>(b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u));
@@ -310,8 +320,9 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
     g = g - fract(g * 0.5) * 2.0 * k;
-    let low = (mc.u_terrainBounds.xy - cornerOnTerrain) / size;
-    let high = (mc.u_terrainBounds.zw - cornerOnTerrain) / size;
+    let bounds = tnPatchBounds(cornerOnTerrain, size);
+    let low = bounds.xy;
+    let high = bounds.zw;
     let at = clamp(g / mc.u_patchCells, low, high);
     let texel = page + tnPageSampleOffset(at, low, high, mc.u_pageTexels) + vec2f(0.5);
     var h = tnPageHeight(texel, heights);
@@ -406,13 +417,14 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
-#pragma param u_terrainLevels float default(16) range(1,16)
+#pragma param u_terrainLevels float default(16) range(1,${TERRAIN_LEVEL_ENCODING})
 #pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainLocalEye vec2 default(0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
+#pragma param u_terrainUnbounded float default(0)
 
 ${BRUSH_PARAMS}${terrainVertex(false)}#pragma fragment
 precision highp float;
@@ -500,7 +512,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
     if (u_terrainPages > 0.5) {
-        if (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w) discard;
+        if (u_terrainUnbounded < 0.5 && (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w)) discard;
         paint = texture(u_paintPages, v_color.xy);
         vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
@@ -652,7 +664,7 @@ ${PACK_NORMAL_WGSL}
     let pageNormal = textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba * 2.0 - vec2f(1.0);
     var paint = v.v_color;
     if (mc.u_terrainPages > 0.5) {
-        if (localXZ.x < mc.u_terrainBounds.x || localXZ.y < mc.u_terrainBounds.y || localXZ.x > mc.u_terrainBounds.z || localXZ.y > mc.u_terrainBounds.w) { discard; }
+        if (mc.u_terrainUnbounded < 0.5 && (localXZ.x < mc.u_terrainBounds.x || localXZ.y < mc.u_terrainBounds.y || localXZ.x > mc.u_terrainBounds.z || localXZ.y > mc.u_terrainBounds.w)) { discard; }
         paint = pagePaint;
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
@@ -781,13 +793,14 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
-#pragma param u_terrainLevels float default(16) range(1,16)
+#pragma param u_terrainLevels float default(16) range(1,${TERRAIN_LEVEL_ENCODING})
 #pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainLocalEye vec2 default(0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
+#pragma param u_terrainUnbounded float default(0)
 
 `;
 
@@ -909,7 +922,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     if (u_terrainPages > 0.5) {
-        if (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w) discard;
+        if (u_terrainUnbounded < 0.5 && (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w)) discard;
         vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
@@ -993,7 +1006,8 @@ void main() {
     float side = u_bakeB.w;
     // Where in the node this texel is, 0 to 1 across it: the first and last texels are the border, half a texel past each edge.
     vec2 t = (v_texCoord * (side + 2.0) - 1.0) / side;
-    vec2 low = (u_terrainBounds.xy - u_bakeA.xy) / u_bakeA.z, high = (u_terrainBounds.zw - u_bakeA.xy) / u_bakeA.z;
+    vec4 bounds = tnPatchBounds(u_bakeA.xy, u_bakeA.z);
+    vec2 low = bounds.xy, high = bounds.zw;
     vec2 texel = u_bakeB.xy + 1.5 + tnPageSampleOffset(clamp(t, low, high), low, high, u_pageTexels);
     vec2 uv = texel / u_atlasTexels;
     vec2 lp = u_bakeA.xy + t * u_bakeA.z;
