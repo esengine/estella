@@ -196,7 +196,7 @@ function underwaterFarPlane() {
       }, colors: { u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } } }])];
   });
   // With only shafts lighting the empty pixels, a ray at the far plane matches the same ray with a 2000-unit clip plane.
-  const expect = [[82, 128, [186, 126, 96]], [128, 128, [79, 79, 79]], [200, 128, [71, 71, 71]], [128, 200, [52, 52, 52]]]
+  const expect = [[82, 128, [186, 128, 99]], [128, 128, [75, 102, 106]], [200, 128, [71, 97, 100]], [128, 200, [48, 72, 76]]]
     .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', originStep: 1000, warm: true, steps: 12, expect,
     about: 'Underwater shafts keep their direction for empty pixels at a distant far plane' };

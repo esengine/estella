@@ -190,9 +190,12 @@ function underwater(id, ambientIntensity) {
     id, ambientIntensity, colours: GREYS.map((g) => g.map((v) => Math.min(v, 1) * 0.8 + 0.1)), tops: FOG_TOPS, tol: 4,
     effects: [fx('underwater', { u_density: density, u_planeNx: 0, u_planeNy: 1, u_planeNz: 0, u_planeD: 450, u_cameraDepth: 0, u_range: 4000 },
       { u_absorption: { r: absorption[0], g: absorption[1], b: absorption[2], a: 1 }, u_scatterColor: { r: scatter[0], g: scatter[1], b: scatter[2], a: 1 } })],
+    // The camera looks straight down from 50 under the surface (400 up, surface at 450): the water's own light came down
+    // through sigma / 0.8 of it per unit, so what a ray gathers is dimmed at the eye and again at every unit further down.
     out: (c, i) => c.map((v, k) => {
-      const transmit = Math.exp(-absorption[k] * density * (400 - FOG_TOPS[i]));
-      return v * transmit + ambientIntensity * srgbDecode(scatter[k]) * (1 - transmit);
+      const sigma = absorption[k] * density, dim = sigma / 0.8, len = 400 - FOG_TOPS[i];
+      const gathered = sigma * (1 - Math.exp(-(sigma + dim) * len)) / (sigma + dim);
+      return v * Math.exp(-sigma * len) + ambientIntensity * srgbDecode(scatter[k]) * Math.exp(-dim * 50) * gathered;
     }),
     about: ambientIntensity ? 'Ambient light scattered through water at eight depths' : 'Underwater transmission with no incident light',
   });

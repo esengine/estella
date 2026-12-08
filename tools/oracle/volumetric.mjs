@@ -212,11 +212,11 @@ function volumetricLowRoof(underwater = false, shadowStrength = 1) {
   const exposed = -Math.expm1(-density * (distance - start)) * phaseHG(dot([0, 0, -1], aim.toLight)) * 0.5;
   // The exposed underwater sample includes the procedural wave pattern. Its
   // reference is the open ray from before the shadow fix with the waves static.
-  const exposedRgb = underwater ? [88, 88, 88] : encodeLinear8([exposed, exposed, exposed]);
-  // With the roof's shadow disabled the covered probe itself reads 97, a
+  const exposedRgb = underwater ? [98, 109, 110] : encodeLinear8([exposed, exposed, exposed]);
+  // With the roof taken out of the scene the covered probe itself reads this, a
   // different phase of the static caustic pattern from the opposite side.
-  const covered = srgbDecode(97 / 255) * (1 - shadowStrength);
-  const coveredRgb = shadowStrength < 1 ? encodeLinear8([covered, covered, covered]) : black;
+  const uncovered = [100, 110, 112];
+  const coveredRgb = shadowStrength < 1 ? encodeLinear8(uncovered.map((code) => srgbDecode(code / 255) * (1 - shadowStrength))) : black;
   return { id, doc, colorSpace: 'linear', expect: [
     { x: 0.25, y: 0.5, rgb: coveredRgb, tol: shadowStrength < 1 ? 4 : 2 },
     { x: 0.75, y: 0.5, rgb: exposedRgb, tol: 3 },
