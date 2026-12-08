@@ -332,9 +332,33 @@ function localExposureThinHighlights(odd = false) {
   ], about: 'Local exposure meters narrow HDR highlights by their pixel area in log luminance' };
 }
 
+function localExposureCoverage(transparent) {
+  const id = `oracle-local-exposure-${transparent ? 'transparent-padding' : 'opaque-black'}`;
+  const light = 0.04, contrast = 0.25;
+  const grey = value => [value, value, value];
+  const effects = [fx('localExposure', { u_highlightContrast: contrast, u_shadowContrast: contrast })];
+  // Compose black sky after the exposure pass, so the meter sees transparent space while the final image has a black background.
+  if (transparent) effects.push(fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0 }));
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: SIZE / 2 }),
+    mesh('Narrow dim panel', 'cube', [0, 0, 0], [0.04, 0.01, 1.2], grey(light), { lit: false }),
+    mesh('Wide dim panel', 'cube', [72, 0, 0], [0.52, 0.01, 1.2], grey(light), { lit: false }),
+    volume(effects),
+  ]);
+  const exposed = encodeLinear8(grey(light * (0.18 / light) ** (1 - contrast)));
+  return { id, doc, colorSpace: 'linear', warm: true, expect: [
+    { x: 128 / (SIZE - 1), y: 0.5, rgb: transparent ? exposed : [255, 255, 255], tol: 2 },
+    { x: 200 / (SIZE - 1), y: 0.5, rgb: exposed, tol: 2 },
+    { x: 40 / (SIZE - 1), y: 0.5, rgb: [0, 0, 0], tol: 2 },
+  ], about: transparent ? 'Transparent space does not brighten a narrow object in local exposure'
+    : 'Visible black still counts as a shadow in local exposure' };
+}
+
 export const POST_SCENES = [
   localExposureThinHighlights(),
   localExposureThinHighlights(true),
+  localExposureCoverage(true),
+  localExposureCoverage(false),
   parentedLocalVolume(),
   preciseFarDepth(),
   preciseFarDepth(true),

@@ -24,6 +24,12 @@ import { FIT_HDR_TARGET_GLSL } from './sources/shared';
 const LOCAL_EXPOSURE_LOG_GLSL = `
 const float LOCAL_LOG_MIN = -12.0;
 const float LOCAL_LOG_SPAN = 28.0;
+// The largest valid log packs to (1, 0), leaving this code for an uncovered cell.
+const vec2 LOCAL_LOG_EMPTY = vec2(1.0);
+
+bool hasLocalLog(vec2 packed) {
+    return any(lessThan(packed, LOCAL_LOG_EMPTY));
+}
 
 vec2 packLocalLog(float stops) {
     float v = clamp((stops - LOCAL_LOG_MIN) / LOCAL_LOG_SPAN, 0.0, 1.0) * 255.0;
@@ -34,13 +40,17 @@ float unpackLocalLog(vec2 p) {
     return (floor(p.x * 255.0 + 0.5) + p.y) / 255.0 * LOCAL_LOG_SPAN + LOCAL_LOG_MIN;
 }
 
-float localLog(vec3 c) {
+float localLuminance(vec3 c) {
 #ifdef ES_LINEAR
 #else
     // A gamma frame holds codes: the light they stand for is what is compared.
     c = srgbToLinear(c);
 #endif
-    return log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), exp2(LOCAL_LOG_MIN)));
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float localLog(float luminance) {
+    return log2(max(luminance, exp2(LOCAL_LOG_MIN)));
 }
 `;
 
@@ -71,17 +81,22 @@ void main() {
     vec2 high = (cell + 1.0) * vec2(sourceSize) / u_passSize.xy;
     ivec2 end = min(ivec2(ceil(high)), sourceSize);
     float sum = 0.0;
+    float weight = 0.0;
     // A filtered read spreads a tiny highlight into its dark neighbours before the log.
     // Measure each pixel first and count only its overlap when a block starts or ends between pixels.
     for (int y = int(low.y); y < end.y; ++y) {
         float h = min(high.y, float(y + 1)) - max(low.y, float(y));
         for (int x = int(low.x); x < end.x; ++x) {
-            float w = min(high.x, float(x + 1)) - max(low.x, float(x));
-            sum += localLog(texelFetch(u_texture, ivec2(x, y), 0).rgb) * w * h;
+            vec4 sampleColor = texelFetch(u_texture, ivec2(x, y), 0);
+            float luminance = localLuminance(sampleColor.rgb);
+            // As in average exposure, opaque black is a shadow and empty transparent black is not a sample.
+            if (sampleColor.a <= 0.0 && luminance <= 0.0) continue;
+            float area = (min(high.x, float(x + 1)) - max(low.x, float(x))) * h;
+            sum += localLog(luminance) * area;
+            weight += area;
         }
     }
-    vec2 extent = high - low;
-    vec2 packed = packLocalLog(sum / (extent.x * extent.y));
+    vec2 packed = weight > 0.0 ? packLocalLog(sum / weight) : LOCAL_LOG_EMPTY;
     fragColor = vec4(packed, packed);
 }
 #pragma end
@@ -115,6 +130,7 @@ void main() {
     ivec2 size = textureSize(u_texture, 0);
     ivec2 t = clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - 1);
     vec4 centre = texelFetch(u_texture, t, 0);
+    if (!hasLocalLog(centre.ba)) { fragColor = centre; return; }
     float guide = unpackLocalLog(centre.ba);
     // The reach is a share of the picture's height, so the look does not change with its size. Seventeen reads span it.
     float stride = max(u_radius * float(size.y) / 8.0, 1.0);
@@ -123,6 +139,7 @@ void main() {
     for (int k = -8; k <= 8; ++k) {
         ivec2 p = clamp(t + ${dir} * int(floor(float(k) * stride + 0.5)), ivec2(0), size - 1);
         vec4 s = texelFetch(u_texture, p, 0);
+        if (!hasLocalLog(s.ba)) continue;
         float near = float(k) / 3.2;
         float like = (unpackLocalLog(s.ba) - guide) / max(u_edge, 0.1);
         float w = exp(-0.5 * (near * near + like * like));
@@ -164,7 +181,7 @@ ${FIT_HDR_TARGET_GLSL}
 
 void main() {
     vec4 scene = texture(u_sceneTexture, v_texCoord);
-    float own = localLog(scene.rgb);
+    float own = localLog(localLuminance(scene.rgb));
     ivec2 size = textureSize(u_texture, 0);
     vec2 q = v_texCoord * vec2(size) - 0.5;
     ivec2 q0 = ivec2(floor(q));
@@ -174,6 +191,7 @@ void main() {
     for (int k = 0; k < 4; ++k) {
         ivec2 o = ivec2(k & 1, k >> 1);
         vec4 s = texelFetch(u_texture, clamp(q0 + o, ivec2(0), size - 1), 0);
+        if (!hasLocalLog(s.ba)) continue;
         float across = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
         float like = (unpackLocalLog(s.ba) - own) / max(u_edge, 0.1);
         // A pixel unlike all four blocks (a wire against the sky) still has a base: the four, as they lie.
@@ -181,7 +199,7 @@ void main() {
         sum += unpackLocalLog(s.rg) * w;
         weight += w;
     }
-    float base = sum / max(weight, 1e-6);
+    float base = weight > 0.0 ? sum / weight : own;
     // Middle grey is where an auto exposure put the picture's mean; the base is pulled toward it, the detail rides on top.
     float middle = log2(0.18) + u_middle;
     float away = base - middle;
