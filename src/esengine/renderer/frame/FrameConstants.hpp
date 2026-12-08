@@ -64,16 +64,28 @@ struct FrameConstants {
 /**
  * @brief Where the frame is seen from, read out of the matrix that projects it.
  *
- * @details inverse(VP) on the clip z axis: a perspective divide brings it down to
- *          the eye POINT (w = 1); orthographic has none, so it stays a DIRECTION,
- *          negated to point at the viewer (w = 0). One answer for both the shaders'
- *          FrameConstants::camera and the CPU's draw ordering.
+ * @details A perspective eye (w = 1) is the point where clip X, Y and W are zero.
+ *          An orthographic view has constant clip W. Its inverse Z axis points
+ *          away from the viewer, so negate it to get the view direction (w = 0).
  */
 inline glm::vec4 cameraFromViewProjection(const glm::mat4& viewProjection) {
+    const auto& p = viewProjection;
+    const glm::dvec3 w(p[0].w, p[1].w, p[2].w);
+    if (w != glm::dvec3(0.0)) {
+        // Solve the same three rows as perspectiveRayPerViewDepth. The depth
+        // row can make the inverse clip axis' w arbitrarily small at a large near plane.
+        const glm::dvec3 x(p[0].x, p[1].x, p[2].x), y(p[0].y, p[1].y, p[2].y);
+        const glm::dvec3 wx = glm::cross(y, w), wy = glm::cross(w, x), ww = glm::cross(x, y);
+        const double det = glm::dot(x, wx);
+        if (std::isfinite(det) && det != 0.0) {
+            const glm::dvec3 eye = -(wx * double(p[3].x) + wy * double(p[3].y) + ww * double(p[3].w)) / det;
+            return glm::vec4(glm::vec3(eye), 1.0f);
+        }
+        return glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+    }
     const glm::vec4 axis = glm::inverse(viewProjection)[2];
-    if (std::abs(axis.w) > 1e-6f) return glm::vec4(glm::vec3(axis) / axis.w, 1.0f);
     const f32 len = glm::length(glm::vec3(axis));
-    if (len < 1e-12f) return glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+    if (!(len >= 1e-12f) || !std::isfinite(len)) return glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
     return glm::vec4(-glm::vec3(axis) / len, 0.0f);
 }
 

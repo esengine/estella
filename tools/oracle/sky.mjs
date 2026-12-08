@@ -107,12 +107,12 @@ function sunTransmittance(sun, alt, haze) {
   return BETA_R.map((b, k) => Math.exp(-(b * od[0] + BETA_M * haze * 1.1 * od[1] + BETA_O[k] * od[2])));
 }
 
-function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, farPlane = 2000, haze = 1, intensity = 0.5, tol = 18, grid = 5,
+function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, nearPlane = 1, farPlane = 2000, haze = 1, intensity = 0.5, tol = 18, grid = 5,
   glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false, altitude = 0.1,
   fov = FOV }) {
   const sun = sunVector(elevation, azimuth);
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov, nearPlane: 1, farPlane }),
+    camera({ projectionType: 0, fov, nearPlane, farPlane }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_intensity: intensity, u_altitude: altitude, u_sunBrightness: sunBrightness,
       ...(twilight ? { u_moon: 0, u_stars: 0 } : {}) } }]),
   ]);
@@ -1348,6 +1348,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-noon', elevation: 65, azimuth: 40, pitch: 35, yaw: 200 }),
   // A very distant far plane can round to infinity. The same directions still see the same sky.
   skyDome({ id: 'oracle-sky-distant-far-plane', elevation: 65, azimuth: 40, pitch: 35, yaw: 200, farPlane: 1e9 }),
+  skyDome({ id: 'oracle-sky-distant-near-plane', elevation: 65, azimuth: 40, pitch: 35, yaw: 200, nearPlane: 1250000, farPlane: 2e7 }),
   customSky({ id: 'oracle-custom-sky-distant-far-plane', ortho: false, pitch: 12, yaw: 10, sunPitch: 20, sunYaw: 180, farPlane: 1e9 }),
   // The sky is light, whatever frame it is drawn into: a gamma project shows the codes a linear one does.
   skyDome({ id: 'oracle-sky-noon-gamma', colorSpace: 'gamma', elevation: 65, azimuth: 40, pitch: 35, yaw: 200 }),

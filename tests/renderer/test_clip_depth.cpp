@@ -82,11 +82,19 @@ int main() {
     const glm::vec4 pWgpu = cameraFromViewProjection(
         toClipDepthRange(persp, ClipDepthRange::ZeroToOne));
     CHECK(near(pGl.w, 1.0f) && near(pWgpu.w, 1.0f), "a perspective camera reports an eye point");
-    // A POINT, so relative: a float32 keeps ~7 digits and the two matrices are
-    // inverted independently. The claim is that the EXTRACTION ignores the clip
-    // range — any k·row2 + m·row3 only scales the column it reads.
+    // A POINT, so relative: a float32 keeps ~7 digits. Changing the depth row
+    // leaves the perspective eye in the same place.
     CHECK(nearRel(pGl.x, pWgpu.x) && nearRel(pGl.y, pWgpu.y) && nearRel(pGl.z, pWgpu.z),
           "the perspective viewpoint is invariant under the conversion");
+
+    const glm::vec3 orbitEye{320.0f, 84.0f, -510.0f};
+    const auto orbitView = math::lookAt(orbitEye, {-60.0f, 15.0f, 0.0f}, {0, 1, 0});
+    const auto distant = math::perspective(0.9f, 1.3f, 750000.0f, 2e7f) * orbitView;
+    for (auto range : {ClipDepthRange::MinusOneToOne, ClipDepthRange::ZeroToOne}) {
+        const auto eye = cameraFromViewProjection(toClipDepthRange(distant, range));
+        CHECK(eye.w == 1.0f && nearRel(eye.x, orbitEye.x) && nearRel(eye.y, orbitEye.y)
+              && nearRel(eye.z, orbitEye.z), "a large near plane keeps the rotated perspective eye");
+    }
 
     // The same model authored at different scales fills the same preview.
     const glm::vec3 lo{-0.5f, -1.0f, -0.25f}, hi{0.5f, 1.0f, 0.25f};
