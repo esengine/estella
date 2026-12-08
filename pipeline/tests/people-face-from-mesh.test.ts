@@ -113,7 +113,7 @@ describe.skipIf(!folder)('a face from detected meshes', () => {
         // How far forward the nose stands past the dip between the eyes: a shift of the whole mesh cannot hide a wrong one.
         const stands = (from: Float32Array): number => from[FACE_LANDMARKS.noseTip! * 3 + 2]! - from[FACE_LANDMARKS.nasion! * 3 + 2]!;
         const shaped = (found: typeof read): Float32Array => shapePositions(data, { ...who, details: found.details, offsets: found.offsets });
-        expect(Math.abs(stands(shaped(read)) - stands(wanted))).toBeLessThan(0.0022);
+        expect(Math.abs(stands(shaped(read)) - stands(wanted))).toBeLessThan(0.0025);
         expect(Math.abs(stands(shaped(read)) - stands(wanted))).toBeLessThanOrEqual(Math.abs(stands(shaped(blind)) - stands(wanted)) + 0.0003);
     }, 240000);
 

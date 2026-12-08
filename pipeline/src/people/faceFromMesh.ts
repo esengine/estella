@@ -15,7 +15,7 @@ import { shapePositions, type PersonShape } from './personShape';
 import { FACE_GROUPS, MEDIAPIPE_FACE_LANDMARKS, PROFILE_LANDMARKS, fitFace, type FaceCamera } from './faceFit';
 import { refineFace } from './faceRefine';
 import { FACE_MESH_POINTS } from './faceMeshMap';
-import { profileLine } from './profileLine';
+import { headProfile, profileLine, profilePlaces } from './profileLine';
 
 export interface FacePicture {
     /** The detected mesh, in this picture's pixels, y down, in the detector's order. */
@@ -94,6 +94,12 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
     if (!(rounds >= 1)) throw new Error(`rounds ${rounds} must be 1 or more`);
     // A profile gives the line down the middle of the face and no more: the rest of its mesh is the detector's guess at a face
     // it cannot see, and fitting to it flattens the nose and pushes the mouth out.
+    // The head's skin as triangles, for reading its own profile.
+    const inHead = new Set(options.region), headTriangles: number[] = [];
+    for (const face of data.base().faces) {
+        if (face.group !== 'body' || !face.v.every((v) => inHead.has(v))) continue;
+        for (let k = 1; k + 1 < face.v.length; k++) headTriangles.push(face.v[0]!, face.v[k]!, face.v[k + 1]!);
+    }
     const views = pictures.map((picture) => {
         if (Math.abs(picture.yaw ?? 0) <= PROFILE_TURN) return { landmarks: namedFromMesh(picture.mesh), mesh: picture.mesh, yaw: picture.yaw, weight: picture.weight };
         const facing = picture.yaw! < 0 ? -1 : 1;
@@ -105,9 +111,42 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
             const w = x1 - x0, h = y1 - y0;
             const box = facing < 0 ? [x0 - w * 0.5, y0 - h * 0.1, x1, y1 + h * 0.3] : [x0, y0 - h * 0.1, x1 + w * 0.5, y1 + h * 0.3];
             try {
-                const read = profileLine(picture.rgba, picture.width, picture.height, box, facing);
+                // The skin's colour here: the middle value of the picture under the mesh's points, most of which lie on a cheek.
+                const tones: number[][] = [[], [], []];
+                for (const q of picture.mesh.slice(0, FACE_MESH_POINTS)) {
+                    const px = Math.round(q[0]), py = Math.round(q[1]);
+                    if (px < 0 || py < 0 || px >= picture.width || py >= picture.height) continue;
+                    for (let k = 0; k < 3; k++) tones[k]!.push(picture.rgba[(py * picture.width + px) * 4 + k]!);
+                }
+                const skin = tones.map((values) => values.sort((a, b) => a - b)[values.length >> 1] ?? 0);
+                const read = profileLine(picture.rgba, picture.width, picture.height, box, facing, skin);
                 // A nose and a chin fix the camera; fewer, and the detector's points stand in.
-                if (read.landmarks.nasion && read.landmarks.subnasale && read.landmarks.chinBottom) return { landmarks: read.landmarks, outline: read.line.filter((_, i) => i % 2 === 0), ...held };
+                // The same reading is made of the head's own profile, so the tip of the nose, the dips above and under it and the
+                // end of the chin are the same four places on the picture and on the head: laid one on the other, they say how
+                // large the head is in the picture and where. A vertex named for a chin is not where an edge says a chin ends.
+                const marks = read.landmarks;
+                if (marks.nasion && marks.subnasale && marks.chinBottom) {
+                    const cameraOn = (positions: Float32Array): FaceCamera => {
+                        const own = headProfile(positions, headTriangles);
+                        const places = profilePlaces(own.forward);
+                        const pairs: [number[], readonly number[]][] = [];
+                        const pair = (row: number, mark: readonly number[] | undefined): void => {
+                            if (row >= 0 && mark) pairs.push([[facing * own.forward[row]! * own.step, -(own.top - row * own.step)], mark]);
+                        };
+                        if (places) { pair(places.tip, marks.noseTip); pair(places.nasion, marks.nasion); pair(places.under, marks.subnasale); pair(places.chin, marks.chinBottom); }
+                        if (pairs.length < 3) throw new Error('the profile of the head itself has no nose and chin to lay those of the picture on');
+                        let mx = 0, my = 0, qx = 0, qy = 0;
+                        for (const [m, q] of pairs) { mx += m[0]!; my += m[1]!; qx += q[0]!; qy += q[1]!; }
+                        mx /= pairs.length; my /= pairs.length; qx /= pairs.length; qy /= pairs.length;
+                        let dot = 0, size = 0;
+                        for (const [m, q] of pairs) { dot += (m[0]! - mx) * (q[0]! - qx) + (m[1]! - my) * (q[1]! - qy); size += (m[0]! - mx) ** 2 + (m[1]! - my) ** 2; }
+                        const scale = dot / size;
+                        return { scale, yaw: facing * 90, pitch: 0, roll: 0, offset: [qx - scale * mx, qy - scale * my], error: 0 };
+                    };
+                    // No point of it is held to a vertex: the vertex named for a nose's tip is near where an edge says the tip is, not
+                    // at it, and held to it the nose is dragged. The line is what the skin is asked to follow.
+                    return { landmarks: {}, outline: read.line.filter((_, k) => k % 2 === 0), ...held, cameraOn };
+                }
             } catch { /* no plain background to read an edge against: the detector's points, below */ }
         }
         return { landmarks: profileFromMesh(picture.mesh), ...held };

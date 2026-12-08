@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /** A profile read off the picture itself: the edge of the face against a plain background, and the places an edge can tell. */
 import { describe, expect, it } from 'vitest';
-import { profileLine } from '../src/people/profileLine';
+import { headProfile, profileLine, profilePlaces } from '../src/people/profileLine';
 
 const W = 300, H = 400;
 /** How far forward a drawn face's edge is at each row, in pixels from the middle of the picture: brow, nose, lips, chin, then back to a neck. */
@@ -50,6 +50,36 @@ describe('a profile read off a picture', () => {
             expect(right.landmarks[name]![1]).toBe(left.landmarks[name]![1]);
             expect(Math.abs((right.landmarks[name]![0] - W / 2) + (left.landmarks[name]![0] - W / 2))).toBeLessThanOrEqual(1.5);
         }
+    });
+
+    it('leaves out a fringe of hair standing before the brow, when told the skin’s colour', () => {
+        // A dark block of hair further forward than the nose, over the rows above the eyes.
+        const rgba = draw(-1);
+        for (let y = 85; y < 125; y++) for (let x = W / 2 - 120; x < W / 2; x++) rgba.set([40, 30, 25, 255], (y * W + x) * 4);
+        const blind = profileLine(rgba, W, H, [0, 0, W, H], -1);
+        expect(blind.landmarks.noseTip![1]).toBeLessThan(130);
+        const told = profileLine(rgba, W, H, [0, 0, W, H], -1, [200, 160, 140]);
+        expect(Math.abs(told.landmarks.noseTip![1] - 190)).toBeLessThanOrEqual(3);
+        for (const [, y] of told.line) expect(y < 85 || y >= 125).toBe(true);
+    });
+
+    it('reads a head’s own profile as it reads a picture’s, so a place found on one is the place on the other', () => {
+        // One triangle standing in the middle plane: its front edge runs from the top back to a point a tenth of a metre forward at the bottom.
+        const positions = Float32Array.from([0, 1, 0, 0, 0, 0.1, 0, 0, 0]);
+        const own = headProfile(positions, [0, 1, 2], 0.01);
+        expect(own.top).toBe(1);
+        expect(own.forward.length).toBe(101);
+        // Half way down it is half as far forward, in rows.
+        expect(own.forward[50]).toBeCloseTo(5, 6);
+        expect(own.forward[100]).toBeCloseTo(10, 6);
+        // And the places of an edge are found by the same rule whichever it came from.
+        const forward = new Float64Array(400).fill(NaN);
+        for (let r = 40; r <= 380; r++) forward[r] = forwardAt(r);
+        const places = profilePlaces(forward)!;
+        const read = profileLine(draw(-1), W, H, [0, 0, W, H], -1);
+        expect(Math.abs(places.tip - read.landmarks.noseTip![1])).toBeLessThanOrEqual(2);
+        expect(Math.abs(places.chin - read.landmarks.chinBottom![1])).toBeLessThanOrEqual(3);
+        expect(profilePlaces(new Float64Array(50).fill(NaN))).toBeNull();
     });
 
     it('says when there is no head against a plain background to read', () => {

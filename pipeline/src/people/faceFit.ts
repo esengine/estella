@@ -75,6 +75,10 @@ export interface FaceView {
      * middle of the face, where every point is in one plane and a smaller turn looks the same as a narrower face.
      */
     holdYaw?: boolean;
+    /** The camera, known: used as it is and not solved for. */
+    camera?: FaceCamera;
+    /** The camera as it is on a body shaped so: asked for each time a fit starts, and used as it is. Takes the place of `camera`. */
+    cameraOn?: (positions: Float32Array) => FaceCamera;
 }
 
 export interface FaceCamera {
@@ -248,14 +252,15 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
         }
         // Fewer leaves a camera's six numbers with nothing to spare for the face.
         // A turn that is held leaves less to find: a profile's few points down the middle of the face are enough for the rest.
-        const least = view.holdYaw === true && view.yaw !== undefined ? 3 : 6;
+        const least = view.camera ? 0 : view.holdYaw === true && view.yaw !== undefined ? 3 : 6;
         if (at.length < least) throw new Error(`picture ${v + 1} marks ${at.length} points, and a camera needs at least ${least}`);
         let mx = 0, my = 0;
         for (let i = 0; i < at.length; i++) { mx += px[i * 2]!; my += px[i * 2 + 1]!; }
         mx /= at.length; my /= at.length;
         let spread = 0;
         for (let i = 0; i < at.length; i++) spread += (px[i * 2]! - mx) ** 2 + (px[i * 2 + 1]! - my) ** 2;
-        const size = Math.sqrt(spread / at.length);
+        const size = at.length === 0 ? 1 : Math.sqrt(spread / at.length);
+        // A picture that brings its camera and marks no point asks nothing of the sliders: its size is not measured, and is one.
         if (!(size > 0)) throw new Error(`picture ${v + 1}: every point is at the same place`);
         return { at, px: Float64Array.from(px), trust: Float64Array.from(trust), size, holdYaw: view.holdYaw === true && view.yaw !== undefined };
     });
@@ -274,7 +279,13 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
     };
 
     // A camera for each picture on the template as it is: the turn given, or the best of a few.
+    const given = (v: number): { params: number[]; cost: number } | null => {
+        const c = views[v]!.camera;
+        return c ? { params: [Math.log(c.scale), c.yaw * RAD, c.pitch * RAD, c.roll * RAD, c.offset[0], c.offset[1]], cost: 0 } : null;
+    };
     let cameras = data.map((view, v) => {
+        const known = given(v);
+        if (known) return known;
         const hint = views[v]!.yaw;
         const tries = hint === undefined ? [0, 45, -45, 90, -90] : [hint];
         let best: { params: number[]; cost: number } | null = null;
@@ -312,7 +323,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
     const hold = lambda * rows;
 
     for (let iteration = 0; iteration < iterations; iteration++) {
-        if (iteration > 0) cameras = data.map((view, v) => solveCamera(shaped, view, cameras[v]!.params));
+        if (iteration > 0) cameras = data.map((view, v) => given(v) ?? solveCamera(shaped, view, cameras[v]!.params));
         // The residuals with every slider at 0, and each slider's part in them.
         let row = 0;
         data.forEach((view, v) => {
@@ -367,7 +378,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
         }
         reshape();
     }
-    cameras = data.map((view, v) => solveCamera(shaped, view, cameras[v]!.params));
+    cameras = data.map((view, v) => given(v) ?? solveCamera(shaped, view, cameras[v]!.params));
     return {
         values,
         cameras: cameras.map((c, v) => {
@@ -404,6 +415,7 @@ export interface FaceFit {
  * by everything but the face: sex, age and origin change a face more than any slider, and are chosen before this.
  */
 export function fitFace(data: MakeHumanData, positions: Float32Array, views: readonly FaceView[], options: FaceFitOptions = {}): FaceFit {
+    views = views.map((view) => (view.cameraOn ? { ...view, camera: view.cameraOn(positions) } : view));
     const names = Object.keys(FACE_LANDMARKS);
     const slot = new Map<number, number>();
     const rest = new Float64Array(names.length * 3);
