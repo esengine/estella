@@ -21,6 +21,8 @@ export interface ShaderWarmup {
     pending: number;
     /** It stopped because the time was up, not because everything was ready. */
     timedOut: boolean;
+    /** A timeout's outstanding shader and scene work, suitable for a host's log. */
+    diagnostic?: string;
 }
 
 /** @experimental */
@@ -112,13 +114,21 @@ export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): 
     let frames = 0;
     let quiet = 0;
     let pending = 0;
-    // A core that does not compile this way has nothing to wait for.
-    if (!module?.renderer_getPendingShaders) return { frames, ms: 0, pending: 0, timedOut: false };
+    // Scene holds also apply on hosts that compile shaders synchronously.
+    if (!module?.renderer_getPendingShaders && !holds.get(app)?.size) return { frames, ms: 0, pending: 0, timedOut: false };
     while (quiet < settle) {
-        if (now() - start > timeoutMs) return { frames, ms: now() - start, pending, timedOut: true };
+        const ms = now() - start;
+        if (ms > timeoutMs) {
+            pending = pendingShaders(module);
+            const left = making(app);
+            const labels = module?.renderer_getPendingProgramLabels?.().trim();
+            const work = `${pending} pending shader(s), ${left} units of scene preparation`;
+            const diagnostic = `Startup continued after ${Math.round(ms)} ms of shader warm-up with ${work} remaining.`;
+            return { frames, ms, pending, timedOut: true, diagnostic: labels ? `${diagnostic}\n${labels}` : diagnostic };
+        }
         await app.stepFrames(1, 1e-4);
         ++frames;
-        pending = module.renderer_getPendingShaders?.() ?? 0;
+        pending = pendingShaders(module);
         const left = making(app);
         options.onProgress?.(pending, left);
         // Quiet is nothing compiling AND nothing still being made that will ask for more.

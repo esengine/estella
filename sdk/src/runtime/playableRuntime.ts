@@ -187,7 +187,7 @@ export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promis
         style.visibility = 'hidden';
         try {
             const warmed = await warmShaders(app, { timeoutMs: config.prewarmShaders.timeoutMs, onProgress: config.prewarmShaders.onProgress });
-            if (warmed.timedOut) log.warn('playable', `${warmed.pending} shader(s) still compiling after ${Math.round(warmed.ms)} ms; opening anyway`);
+            if (warmed.diagnostic) log.warn('playable', warmed.diagnostic);
         } catch (e) {
             log.warn('playable', 'shader warm-up failed', e);
         } finally {

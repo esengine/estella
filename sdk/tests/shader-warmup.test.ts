@@ -75,6 +75,31 @@ describe('shader warm-up', () => {
         expect(stepFrames).not.toHaveBeenCalled();
     });
 
+    it('waits for scene preparation without an asynchronous shader queue', async () => {
+        const { app, stepFrames } = appOf({} as ESEngineModule);
+        let pages = 5;
+        holdShaderWarmup(app, () => pages);
+        stepFrames.mockImplementation(async () => { pages = Math.max(pages - 1, 0); });
+        const result = await warmShaders(app, { settleFrames: 2 });
+        expect(result.timedOut).toBe(false);
+        expect(result.frames).toBe(6);
+        expect(pages).toBe(0);
+    });
+
+    it('diagnoses queued programs and scene preparation separately at the deadline', async () => {
+        const module = {
+            renderer_getPendingShaders: () => 1,
+            renderer_getPendingProgramLabels: () => '7 vs 400B, fs 600B, defines [MESH]\n',
+        } as unknown as ESEngineModule;
+        const { app } = appOf(module);
+        holdShaderWarmup(app, () => 6);
+        const result = await warmShaders(app, { timeoutMs: 40 });
+        expect(result.timedOut).toBe(true);
+        expect(result.diagnostic).toContain('1 pending shader');
+        expect(result.diagnostic).toContain('6 units of scene preparation');
+        expect(result.diagnostic).toContain('defines [MESH]');
+    });
+
     it('gives up at the timeout instead of holding the loading screen', async () => {
         const stuck = { renderer_getPendingShaders: () => 2 } as unknown as ESEngineModule;
         const { app } = appOf(stuck);

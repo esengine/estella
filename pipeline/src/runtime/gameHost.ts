@@ -1053,7 +1053,7 @@ async function boot(startup: GameStartup): Promise<void> {
         // The stage list has no stage for this, and it can be most of a boot: say so rather than sit on "Ready".
         onProgress: (pending) => splash?.busy(pending > 0 ? 'Compiling shaders' : 'Preparing the scene'),
       });
-      if (warmed.timedOut) console.warn(`[game] ${warmed.pending} shader(s) still compiling after ${Math.round(warmed.ms)} ms; opening anyway`);
+      if (warmed.diagnostic) console.warn(`[game] ${warmed.diagnostic}`);
     } catch (error) {
       console.warn('[game] shader warm-up failed', error);
     }
