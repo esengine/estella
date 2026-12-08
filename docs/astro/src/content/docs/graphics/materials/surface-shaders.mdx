@@ -57,6 +57,24 @@ Parameters shared by Skin and Hair:
 | `u_ormMap` | `white` | Occlusion (R) and roughness (G) (data). |
 | `u_occlusionStrength` | `1` | Occlusion strength, 0–1. |
 
+### Toon
+
+**Toon** (`builtin:toon`) lights a surface in bands, for a character that is drawn and not photographed: a lit tone,
+a shade of its own colour, and a narrow edge between them. Where the light falls is found as on any other surface,
+shadows included. A place is lit where it has more light than its far side has, so the edge holds its place whatever
+the lamps' strengths and however bright the sky. Each pixel is shaded with two lighting passes, three with `u_gloss`.
+
+| Parameter | Default | Description |
+|---|---|---|
+| `u_shadeColor` | `(0.86, 0.66, 0.66, 1)` | What the base colour is multiplied by in the shade. A warm pink on skin; on cloth, a cooler tone of the cloth. |
+| `u_shadeAt` | `0.08` | How much more light a place needs than its far side, as a share of the stronger, to be lit. `0` is where the surface turns from the lamp; lower lights more of it. |
+| `u_shadeEdge` | `0.04` | Width of the edge between lit and shade. |
+| `u_shadeMap` / `u_shadeMapStrength` | `white` / `0.3` | A picture that holds places in the shade: white leaves a place to the light, darker (red channel) keeps it shaded longer. Drawn for a face, it shapes the shadow under a nose or a jaw. |
+| `u_brightness` | `1` | Level of the flat lit tone. |
+| `u_follow` | `0.25` | How much of the light's own fall across the lit side is kept: `0` is one flat tone, `1` shades like any other surface. |
+| `u_rimColor` / `u_rim` / `u_rimWidth` | `(1, 0.96, 0.9, 1)` / `0.25` / `0.3` | A line of light along the edge of the lit side, where the surface turns from the eye. |
+| `u_gloss` / `u_glossRoughness` / `u_glossAt` | `0` / `0.35` / `0.5` | A highlight drawn as a shape with an edge: strength, the roughness it is read from (smaller is a smaller shape), and how bright a place must be to be inside it. `0` leaves it out. |
+
 ### Skin
 
 **Skin** (`builtin:skin`) softens the lit side of curved surfaces per colour channel without blurring the image:

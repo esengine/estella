@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  characterShaders.ts
- * @brief The Hair, Skin and Eye built-in shaders a character is shaded with.
+ * @brief The Hair, Skin, Toon and Eye built-in shaders a character is shaded with.
  *
  * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install the module carries none of it.
  */
@@ -428,11 +428,120 @@ void main() {
 
 `;
 
+// Toon: light in bands, for a character that is drawn and not photographed. Where the light falls is found as on any surface, shadows
+// and all; what it does to the colour is not. A place is in the light or in the shade, with a narrow edge between, the shade is a
+// colour of its own (warmer and redder on skin, not the lit colour made darker), and the lit side is one tone. Which side a place is on
+// is told by the light on it over the light on its far side, so it holds whatever the lamps' strengths are and however bright the sky.
+const TOON = `#pragma shader "Toon"
+#pragma version 300 es
+#pragma domain Lit
+#pragma param u_tint color default(1,1,1,1)
+#pragma param u_normalMap texture default(flatnormal) texel(data)
+#pragma param u_normalScale float default(1) range(-4,4) ui(slider)
+// What the colour is multiplied by in the shade: on skin a warm pink, on cloth a cooler tone of itself.
+#pragma param u_shadeColor color default(0.86,0.66,0.66,1)
+// How much more light a place must have than its far side has, as a share of the stronger, to be lit: 0 is the line where the
+// surface turns from the lamp, and a little over it keeps a place in another thing's shadow in the shade. And how wide the edge is.
+#pragma param u_shadeAt float default(0.08) range(-0.5,0.9) ui(slider)
+#pragma param u_shadeEdge float default(0.04) range(0.001,0.5) ui(slider)
+// A picture that keeps places in the shade: white leaves a place to the light, darker holds it in the shade longer (red). Drawn for
+// a face, it gives the shadow under a nose or a jaw the shape it is drawn with instead of the one the mesh happens to cast.
+#pragma param u_shadeMap texture default(white) texel(data)
+#pragma param u_shadeMapStrength float default(0.3) range(0,1) ui(slider)
+// How much the lit side keeps of the light's own fall across it (0 is one flat tone, 1 is the surface as any other shows it), and how
+// bright that flat tone is.
+#pragma param u_follow float default(0.25) range(0,1) ui(slider)
+#pragma param u_brightness float default(1) range(0,4) ui(slider)
+// A line of light along the edge of the lit side, where the surface turns from the eye: its colour, how much, and how wide.
+#pragma param u_rimColor color default(1,0.96,0.9,1)
+#pragma param u_rim float default(0.25) range(0,2) ui(slider)
+#pragma param u_rimWidth float default(0.3) range(0.02,1) ui(slider)
+// A highlight drawn as a shape with an edge, not a glow: how much, how rough the surface it is read off is (smaller is a smaller
+// shape), and how bright a place must be to be inside it.
+#pragma param u_gloss float default(0) range(0,2) ui(slider)
+#pragma param u_glossRoughness float default(0.35) range(0.05,1) ui(slider)
+#pragma param u_glossAt float default(0.5) range(0.01,4) ui(slider)
+
+#pragma fragment
+precision highp float;
+
+in vec4 v_color;
+in vec2 v_texCoord;
+in highp vec2 v_worldPos;
+#ifdef MESH_NORMALS
+in highp vec3 v_worldNormal;
+in highp vec3 v_worldXYZ;
+#endif
+uniform sampler2D u_textures[1];
+
+#ifdef ES_GBUFFER
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragSurface;
+layout(location = 2) out vec4 fragAlbedo;
+
+${PACK_NORMAL_GLSL}
+#else
+out vec4 fragColor;
+#endif
+
+float toonLight(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void main() {
+#ifdef MESH_NORMALS
+    highp vec3 Ng = normalize(v_worldNormal);
+    highp vec3 P = v_worldXYZ;
+    if (!gl_FrontFacing) Ng = -Ng;
+    highp vec3 N = perturbNormal(Ng, P, v_texCoord, scaleNormal(texture(u_normalMap, v_texCoord).xyz * 2.0 - 1.0, u_normalScale));
+#else
+    highp vec3 P = vec3(v_worldPos, 0.0);
+    highp vec3 N = vec3(0.0, 0.0, 1.0);
+#endif
+    vec4 base = texture(u_textures[0], v_texCoord) * v_color * u_tint;
+    float held = (1.0 - texture(u_shadeMap, v_texCoord).r) * u_shadeMapStrength;
+    vec3 viewDir = viewDirection(P);
+
+    // The light on this side and on the far side, as a white surface would show each.
+    vec3 here = applyLightingSurface(vec3(1.0), N, P, viewDir, 0.0, 1.0, 0.0, 1.0, surfaceExtNone(N));
+    vec3 there = applyLightingSurface(vec3(1.0), -N, P, viewDir, 0.0, 1.0, 0.0, 1.0, surfaceExtNone(-N));
+    float lit = toonLight(here), far = toonLight(there);
+    // The light both sides have alike (the sky, a room's glow) says nothing of which way a place faces: only what one has over the other does.
+    float side = (lit - far) / max(max(lit, far), 1e-4);
+    float band = smoothstep(u_shadeAt + held - u_shadeEdge, u_shadeAt + held + u_shadeEdge, side);
+
+    // The lit side's tone: the colour of the stronger light, at one level, with as much of its fall as is asked for.
+    vec3 strong = lit > far ? here : there;
+    vec3 flatTone = strong / max(toonLight(strong), 1e-4) * u_brightness;
+    vec3 tone = mix(flatTone, strong, u_follow);
+    vec3 color = base.rgb * mix(u_shadeColor.rgb, vec3(1.0), band) * tone;
+
+    float edge = 1.0 - clamp(dot(N, viewDir), 0.0, 1.0);
+    color += u_rimColor.rgb * (u_rim * band * smoothstep(1.0 - u_rimWidth, 1.0, edge)) * toonLight(tone);
+
+    if (u_gloss > 0.0) {
+        vec3 shine = applyLightingSurface(vec3(0.0), N, P, viewDir, 0.0, u_glossRoughness, 1.0, 1.0, surfaceExtNone(N));
+        float inside = toonLight(shine);
+        color += vec3(u_gloss) * toonLight(tone) * smoothstep(u_glossAt, u_glossAt * 1.15 + 1e-3, inside);
+    }
+
+    fragColor = vec4(color, 1.0);
+#ifdef ES_GBUFFER
+    fragSurface = vec4(packNormal(normalize(N)), 1.0, 0.75);
+    fragAlbedo = vec4(base.rgb, 1.0);
+#endif
+}
+#pragma end
+
+`;
+
 export const CHARACTER_SHADER_TEMPLATES = [
     makeBuiltinShaderTemplate('hair', 'Hair',
         'Strand lighting: Kajiya-Kay diffuse, two shifted highlights along a flow map, and light through the strands.', HAIR),
     makeBuiltinShaderTemplate('skin', 'Skin',
         'Soft diffuse by colour, a warm terminator, light through thin places, two shine lobes and a fuzz — without blurring the picture.', SKIN),
+    makeBuiltinShaderTemplate('toon', 'Toon',
+        'Light in bands for a drawn character: a lit tone and a shade of its own colour with a narrow edge between, a rim, and a highlight with an edge.', TOON),
     makeBuiltinShaderTemplate('eye', 'Eye',
         'A wet cornea over an iris that moves as the eye turns: refracted depth, a pupil, a dark limbal ring, and catchlights of every light.', EYE),
 ];
