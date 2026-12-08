@@ -948,6 +948,7 @@ out highp vec4 v_velPrev;
 highp vec4 es_vertexColor;
 
 highp vec2 es_vertexUv1;
+@@ES_WORLD_VERTEX_DECL@@
 @@ES_VERTEX_HOOK@@
 #endif
 
@@ -990,7 +991,11 @@ void main() {
     vec4 world = skin * vec4(local, 1.0);
 #else
     mat4 model = esInstanceModel();
+#ifdef ES_VERTEX_WORLD_POSITION
+    vec4 world = es_vertexWorldPosition.w > 0.0 ? es_vertexWorldPosition : model * vec4(local, 1.0);
+#else
     vec4 world = model * vec4(local, 1.0);
+#endif
 #endif
     gl_Position = u_projection * world;
     v_texCoord = a_texCoord;
@@ -1299,6 +1304,7 @@ struct VSOut {
 #ifdef ES_MATERIAL_VERTEX
 var<private> es_vertexColor : vec4f;
 var<private> es_vertexUv1 : vec2f;
+@@ES_WORLD_VERTEX_DECL@@
 @@ES_VERTEX_HOOK@@
 #endif
 
@@ -1345,7 +1351,12 @@ fn esPrevBone(joint : u32) -> mat4x4f {
              + v.a_weights.w * skin.bones[v.a_joints.w];
     let world = pose * vec4f(local, 1.0);
 #else
+#ifdef ES_VERTEX_WORLD_POSITION
+)esshader"
+    R"esshader(    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);
+#else
     let world = esInstanceModel() * vec4f(local, 1.0);
+#endif
 #endif
 
     var out : VSOut;
@@ -1356,8 +1367,7 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #elif defined(ES_MATERIAL_VERTEX)
     out.v_color = es_vertexColor * esInstanceTint();
 #else
-)esshader"
-    R"esshader(    out.v_color = v.a_color * esInstanceTint();
+    out.v_color = v.a_color * esInstanceTint();
 #endif
 #ifdef WEIGHT_HEAT
 #ifdef SKINNED

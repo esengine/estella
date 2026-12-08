@@ -822,6 +822,40 @@ static void testShadowGraft() {
           "the stock depth shader's call sits under ES_MATERIAL_VERTEX");
 }
 
+static void testWorldVertexPosition() {
+    const ParsedShader material = ShaderParser::parse(std::string("#pragma feature ES_VERTEX_WORLD_POSITION\n") + HOOKED_LIT);
+    ParsedShader depth = ShaderParser::parse(esengine::ShaderEmbeds::MESH);
+    depth.vertexHook = material.vertexHook;
+    depth.wgslVertexHook = material.wgslVertexHook;
+    depth.features = material.features;
+
+    const auto vertex = [&](const ParsedShader& shader, const std::vector<std::string>& features, ShaderTargetLanguage target) {
+        return ShaderParser::assembleStage(shader, ShaderStage::Vertex, "", features, target);
+    };
+    for (const auto target : {ShaderTargetLanguage::GLSL_ES300, ShaderTargetLanguage::WGSL}) {
+        for (const auto& shader : {material, depth}) {
+            const std::vector<std::string> features = shader.vertexIsCanonical
+                ? std::vector<std::string>{"MESH"}
+                : std::vector<std::string>{"SHADOW_DEPTH", "ES_MATERIAL_VERTEX"};
+            const std::string source = vertex(shader, features, target);
+            const auto declaration = source.find(target == ShaderTargetLanguage::WGSL
+                ? "var<private> es_vertexWorldPosition : vec4f;" : "highp vec4 es_vertexWorldPosition");
+            const auto call = source.find(target == ShaderTargetLanguage::WGSL
+                ? "esMaterialVertex(&local" : "esMaterialVertex(local");
+            const auto use = source.find("es_vertexWorldPosition.w > 0.0");
+            CHECK(use != std::string::npos && declaration < call && call < use,
+                  "the world-position hook is initialized before it runs and consumed after it runs");
+            CHECK(source.find("@@ES_WORLD_VERTEX_DECL@@") == std::string::npos,
+                  "the world-position hook declaration marker is resolved");
+        }
+        const auto batch = vertex(material, {}, target);
+        const auto skinned = vertex(material, {"MESH", "SKINNED"}, target);
+        const std::string enabled = target == ShaderTargetLanguage::WGSL ? "var<private> es_vertexWorldPosition" : "#define ES_VERTEX_WORLD_POSITION";
+        CHECK(batch.find(enabled) == std::string::npos, "batch draws do not enable the world-position override");
+        CHECK(skinned.find(enabled) == std::string::npos, "skinned draws do not enable the world-position override");
+    }
+}
+
 // A phone's GLES driver tokenizes the groups an #ifdef skips, so a marker left under one fails the compile there
 // ("Unknown character '@'") while ANGLE, on the web, passes it. The stock mesh shader takes no hook: nothing may remain.
 static void testNoMarkerLeftWithoutHook() {
@@ -1057,6 +1091,7 @@ int main() {
     testSystemValuesTrailAttributes();
     testVertexHook();
     testShadowGraft();
+    testWorldVertexPosition();
     testNoMarkerLeftWithoutHook();
     testLightingDirect();
     testParamsTheEngineDeclares();

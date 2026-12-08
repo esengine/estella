@@ -1128,6 +1128,9 @@ for (const rises of [true, false]) {
     expect: [
       { x: 0.5, y: 0.5, rgb: [228, 82, 70], tol: 6 },
       { x: 0.85, y: 0.5, rgb: [78, 176, 110], tol: 6 },
+      // These pixels used to show the clear colour through the cube-face seam.
+      { x: 168 / 255, y: 9 / 255, rgb: [78, 176, 109], tol: 6 },
+      { x: 151 / 255, y: 96 / 255, rgb: [78, 176, 109], tol: 6 },
     ],
     about: 'A patch on the neighbouring face keeps the fine paint sample when its closest point is within detail range' });
 }

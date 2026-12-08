@@ -90,6 +90,8 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 #pragma param u_planetCenter vec4 default(0,0,0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 
+#pragma feature ES_VERTEX_WORLD_POSITION
+
 #pragma vertexoffset
 // The three directions that make a cube face's frame: its normal, and where u and v grow (terrain/sphere.ts, FACES).
 vec3 pnN(int f) {
@@ -117,7 +119,6 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (u_planetPages < 0.5) return;
     vec4 tint = esInstanceTint();
     mat4 model = esInstanceModel();
-    vec3 boxMin = model[3].xyz;
     vec3 boxSize = vec3(max(model[0][0], 1e-6), max(model[1][1], 1e-6), max(model[2][2], 1e-6));
     float face = floor((tint.z - 1.0) / 16.0);
     float level = tint.z - 1.0 - face * 16.0;
@@ -143,8 +144,12 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (any(notEqual(texel, originalTexel))) h = pnPageHeight(texel);
     vec3 dir = pnDirection(f, u0 + q.x * span, v0 + q.y * span);
     vec3 P = dir * (u_planetRadius + h);
-    // The model is the node's box in the world, which includes where the planet stands: the point is the planet's, so its centre is added.
-    local = (u_planetCenter.xyz + P - boxMin) / boxSize;
+    // Adjacent patches have different culling boxes. Keep their edge vertices in the same space.
+#ifdef ES_VERTEX_WORLD_POSITION
+    es_vertexWorldPosition = vec4(u_planetCenter.xyz + P, 1.0);
+#else
+    local = (u_planetCenter.xyz + P - model[3].xyz) / boxSize;
+#endif
     vec2 nxz = textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba * 2.0 - 1.0;
     vec3 n = pnSurfaceNormal(f, dir, nxz);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
@@ -178,7 +183,6 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     if (mc.u_planetPages < 0.5) { return; }
     let tint = esInstanceTint();
     let model = esInstanceModel();
-    let boxMin = model[3].xyz;
     let boxSize = vec3f(max(model[0][0], 1e-6), max(model[1][1], 1e-6), max(model[2][2], 1e-6));
     let face = floor((tint.z - 1.0) / 16.0);
     let level = tint.z - 1.0 - face * 16.0;
@@ -202,7 +206,11 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     if (any(texel != originalTexel)) { h = pnPageHeight(texel); }
     let dir = pnDirection(f, u0 + q.x * span, v0 + q.y * span);
     let P = dir * (mc.u_planetRadius + h);
-    *local = (mc.u_planetCenter.xyz + P - boxMin) / boxSize;
+#ifdef ES_VERTEX_WORLD_POSITION
+    es_vertexWorldPosition = vec4f(mc.u_planetCenter.xyz + P, 1.0);
+#else
+    *local = (mc.u_planetCenter.xyz + P - model[3].xyz) / boxSize;
+#endif
     let nxz = textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba * 2.0 - vec2f(1.0);
     let n = pnSurfaceNormal(f, dir, nxz);
     *localNormal = n * boxSize;

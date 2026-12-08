@@ -275,6 +275,9 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
     depth.materialBlockSize = material.materialBlockSize;
     depth.vertexHook = material.vertexHook;
     depth.wgslVertexHook = material.wgslVertexHook;
+    if (std::ranges::find(material.features, "ES_VERTEX_WORLD_POSITION") != material.features.end()) {
+        depth.features.emplace_back("ES_VERTEX_WORLD_POSITION");
+    }
 
     std::vector<std::string> features;
     if (withNormals) features.emplace_back("MESH_NORMALS");

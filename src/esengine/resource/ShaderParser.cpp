@@ -519,7 +519,11 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}, con
         "    let world = pose * vec4f(local, 1.0);\n"
         "    out.v_color = v.a_color * esInstanceTint();\n"
         "#elif defined(MESH)\n"
+        "#ifdef ES_VERTEX_WORLD_POSITION\n"
+        "    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);\n"
+        "#else\n"
         "    let world = esInstanceModel() * vec4f(local, 1.0);\n"
+        "#endif\n"
         "    out.v_color = @@WGSL_MESH_COLOR@@ * esInstanceTint();\n"
         "#else\n"
         "    let world = vec4f(v.a_position, 1.0);\n"
@@ -596,7 +600,7 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}, con
         "#endif\n");
     fillHook(src, "@@WGSL_MESH_COLOR@@", hook.empty() ? std::string("v.a_color") : std::string("es_vertexColor"));
     fillHook(src, "@@WGSL_HOOK@@", hook.empty() ? std::string() :
-        "#ifdef MESH\nvar<private> es_vertexColor : vec4f;\nvar<private> es_vertexUv1 : vec2f;\n" + hook + "\n#endif\n");
+        "#ifdef MESH\nvar<private> es_vertexColor : vec4f;\nvar<private> es_vertexUv1 : vec2f;\n@@ES_WORLD_VERTEX_DECL@@" + hook + "\n#endif\n");
     fillHook(src, "@@WGSL_CALL@@", hook.empty() ? std::string() :
         "    es_vertexColor = v.a_color;\n#ifdef MESH_LIGHTMAP\n    es_vertexUv1 = v.a_texCoord1;\n#else\n    es_vertexUv1 = vec2f(0.0);\n#endif\n"
         "    esMaterialVertex(&local, &localNormal, v.a_texCoord);\n");
@@ -789,7 +793,11 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}, const s
         "    vec4 world = skin * vec4(local, 1.0);\n"
         "    v_color = a_color * esInstanceTint();\n"
         "#elif defined(MESH)\n"
+        "#ifdef ES_VERTEX_WORLD_POSITION\n"
+        "    vec4 world = es_vertexWorldPosition.w > 0.0 ? es_vertexWorldPosition : esInstanceModel() * vec4(local, 1.0);\n"
+        "#else\n"
         "    vec4 world = esInstanceModel() * vec4(local, 1.0);\n"
+        "#endif\n"
         "    v_color = @@GLSL_MESH_COLOR@@ * esInstanceTint();\n"
         "#else\n"
         "    vec4 world = vec4(a_position, 1.0);\n"
@@ -856,7 +864,7 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}, const s
         "#endif\n");
     fillHook(src, "@@GLSL_MESH_COLOR@@", hook.empty() ? std::string("a_color") : std::string("es_vertexColor"));
     fillHook(src, "@@GLSL_HOOK@@", hook.empty() ? std::string() :
-        "#ifdef MESH\nhighp vec4 es_vertexColor;\nhighp vec2 es_vertexUv1;\n" + hook + "\n#endif\n");
+        "#ifdef MESH\nhighp vec4 es_vertexColor;\nhighp vec2 es_vertexUv1;\n@@ES_WORLD_VERTEX_DECL@@" + hook + "\n#endif\n");
     fillHook(src, "@@GLSL_CALL@@", hook.empty() ? std::string() :
         "    es_vertexColor = a_color;\n#ifdef MESH_LIGHTMAP\n    es_vertexUv1 = a_texCoord1;\n#else\n    es_vertexUv1 = vec2(0.0);\n#endif\n"
         "    esMaterialVertex(local, localNormal, a_texCoord);\n");
@@ -3489,6 +3497,9 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
     inject(wgslReachedTextureDecls(preprocessConditionals(assembled.str(), features), preprocessConditionals(bodyIt->second, features),
                                    parsed.domain == "PostProcess"));
 
+    fillHook(bodyText, "@@ES_WORLD_VERTEX_DECL@@",
+        std::find(features.begin(), features.end(), "ES_VERTEX_WORLD_POSITION") != features.end() ?
+            "var<private> es_vertexWorldPosition : vec4f;\n" : "");
     assembled << bodyText;
 
     result.source = preprocessConditionals(assembled.str(), features);
@@ -3552,6 +3563,15 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     features.erase(std::remove(features.begin(), features.end(), std::string("MESH_OBJECT_AXES")), features.end());
     if (parsed.vertexIsCanonical && has(parsed.features, "MESH_OBJECT_AXES") && has(features, "MESH")) {
         features.push_back("MESH_OBJECT_AXES");
+    }
+    // Procedural mesh hooks may output a position in the renderer's world space.
+    // Skinned meshes use their bone pose and have no model-space override.
+    features.erase(std::remove(features.begin(), features.end(), std::string("ES_VERTEX_WORLD_POSITION")), features.end());
+    const bool canonicalMesh = target == ShaderTargetLanguage::WGSL ? parsed.wgslVertexIsCanonical : parsed.vertexIsCanonical;
+    const auto& vertexHook = target == ShaderTargetLanguage::WGSL ? parsed.wgslVertexHook : parsed.vertexHook;
+    if (!vertexHook.empty() && !has(features, "SKINNED") && has(parsed.features, "ES_VERTEX_WORLD_POSITION")
+        && ((canonicalMesh && has(features, "MESH")) || has(features, "ES_MATERIAL_VERTEX"))) {
+        features.emplace_back("ES_VERTEX_WORLD_POSITION");
     }
     if (target == ShaderTargetLanguage::WGSL) {
         return assembleWGSLStage(parsed, stage, features);
@@ -5313,7 +5333,12 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     // Replaced even when there is no hook: the marker sits under `#ifdef ES_MATERIAL_VERTEX`, which ANGLE skips, but a
     // phone's GLES driver tokenizes a skipped group too and refuses its '@' ("Unknown character"), so a mesh drawn on the
     // device's own GL (a mini-game, a native GLES host) would not compile.
-    if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_VERTEX_HOOK@@", parsed.vertexHook);
+    if (stage == ShaderStage::Vertex) {
+        fillHook(bodyText, "@@ES_VERTEX_HOOK@@", parsed.vertexHook);
+        fillHook(bodyText, "@@ES_WORLD_VERTEX_DECL@@",
+            has(features, "ES_VERTEX_WORLD_POSITION") ?
+                "highp vec4 es_vertexWorldPosition = vec4(0.0);\n" : "");
+    }
     // A hand-written vertex stage says where the shared morph helpers go (see morphHelpersGLSL).
     if (stage == ShaderStage::Vertex) fillHook(bodyText, "@@ES_MORPH@@", morphHelpersGLSL());
     std::string fogOutput;
