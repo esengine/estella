@@ -13,6 +13,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { makeHumanCache } from './makehumanFetch';
 
 /** MakeHuman's unit is a decimetre. */
 export const MAKEHUMAN_UNIT = 0.1;
@@ -239,13 +240,16 @@ export class MakeHumanData {
 }
 
 /**
- * Where MakeHuman's data is on this machine: the folder a project names, or the one MPFB installed in Blender.
+ * Where MakeHuman's data is on this machine: the folder a project names, the one fetched into the cache, or the one MPFB
+ * installed in Blender.
  * Null when there is none, which is for the caller to say.
  */
 export function findMakeHumanData(named?: string): string | null {
     const candidates: string[] = [];
     if (named) candidates.push(named);
     if (process.env.ESTELLA_MAKEHUMAN_DATA) candidates.push(process.env.ESTELLA_MAKEHUMAN_DATA);
+    // What was fetched for this machine (makehumanFetch.ts) before what another program happens to have installed.
+    candidates.push(makeHumanCache());
     const blender = process.env.APPDATA ? join(process.env.APPDATA, 'Blender Foundation', 'Blender') : null;
     if (blender && existsSync(blender)) {
         for (const version of ['5.2', '5.1', '5.0', '4.5', '4.4', '4.3', '4.2']) {
