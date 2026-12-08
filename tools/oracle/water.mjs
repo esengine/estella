@@ -519,6 +519,52 @@ function planetSeaDepth(offset = 0) {
       : 'Planet Sea uses scene depth on its own, with shallow, deeper, and open water in a gamma frame' };
 }
 
+function planetSeaGlint(betweenPixels, orthographic = false) {
+  const id = `oracle-planet-sea-glint-${orthographic ? 'orthographic' : betweenPixels ? 'between-pixels' : 'on-pixel'}`;
+  const size = 128, fov = 150, radius = 100_000, seaLevel = 80, height = radius + seaLevel + 120;
+  const waterRadius = radius + seaLevel, intensity = orthographic ? 0.025 : 0.06;
+  const orthoSize = waterRadius * 0.85;
+  const step = 2 * (orthographic ? orthoSize / waterRadius : Math.tan(fov * Math.PI / 360)) / size;
+  const offset = step / 2;
+  const at = (x, z) => {
+    const view = orthographic ? [0, 1, 0] : norm([-x, 1, -z]);
+    const distance = orthographic ? 0 : height * view[1] - Math.sqrt(waterRadius ** 2 - height ** 2 * (1 - view[1] ** 2));
+    const normal = orthographic ? [x, Math.sqrt(1 - x * x - z * z), z]
+      : norm([-distance * view[0], height - distance * view[1], -distance * view[2]]);
+    const reflection = normal.map((n, i) => 2 * dot(normal, view) * n - view[i]);
+    return { view, normal, reflection };
+  };
+  const { view, normal, reflection } = at(offset, offset);
+  const target = betweenPixels ? [0, 1, 0] : reflection;
+  const aim = sunAim(Math.asin(target[1]) * 180 / Math.PI, Math.atan2(target[0], target[2]) * 180 / Math.PI);
+  const doc = scene(id, () => {
+    const eye = camera({ projectionType: orthographic ? 1 : 0, orthoSize, fov, farPlane: 300_000 });
+    eye.components[0].data.position.y = height;
+    return [eye, sun(aim, intensity), entity('Ocean planet', [
+      transform([0, 0, 0]),
+      { type: 'Planet', data: {
+        radius, cellSize: 2000, detail: 0.25, provider: 'verify-flat-planet', collision: false,
+        sea: true, seaLevel, seaOpacity: 1, seaWaveSteepness: 0, seaShallowDepth: 0.01,
+        seaColor: { r: 0, g: 0, b: 0, a: 1 },
+      } },
+    ])];
+  });
+  const footprint = [at(offset + step, offset).reflection, at(offset, offset - step).reflection]
+    .reduce((sum, direction) => sum + direction.reduce((d, axis, i) => d + (axis - reflection[i]) ** 2, 0), 0);
+  const alphaSquared = 0.1 ** 4 + 0.125 * footprint;
+  const L = aim.toLight, H = norm(L.map((v, i) => v + view[i]));
+  const noL = dot(normal, L), noV = dot(normal, view), noH = dot(normal, H);
+  const d = noH ** 2 * (alphaSquared - 1) + 1;
+  const smith = 0.5 / (noL * Math.sqrt(noV ** 2 * (1 - alphaSquared) + alphaSquared)
+    + noV * Math.sqrt(noL ** 2 * (1 - alphaSquared) + alphaSquared));
+  const fresnel = 0.04 + 0.96 * (1 - dot(view, H)) ** 5;
+  const light = intensity * noL * alphaSquared / d ** 2 * smith * fresnel * 0.5;
+  return { id, doc, size, colorSpace: 'linear', warm: true, steps: 24,
+    expect: [{ x: 0.5, y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 7 }],
+    about: orthographic ? 'A curved sea filters highlights even when the viewing direction is constant'
+      : 'The planetary ocean filters the sun highlight across both view direction and surface slope' };
+}
+
 function waterDepthAtEdge(planet = true) {
   const id = planet ? 'oracle-planet-sea-depth-edge' : 'oracle-water-refraction-edge';
   const width = 1024;
@@ -607,6 +653,9 @@ export const WATER_SCENES = [
   waterReflectionDepthEdge(),
   planetSeaDepth(),
   planetSeaDepth(4096),
+  planetSeaGlint(false),
+  planetSeaGlint(true),
+  planetSeaGlint(true, true),
   waterDepthAtEdge(),
   waterDepthAtEdge(false),
   planetSeaDistantBed(),

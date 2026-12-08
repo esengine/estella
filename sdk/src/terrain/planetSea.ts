@@ -11,7 +11,7 @@
  *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
-import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
+import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 
 /** A unit sphere (radius 1, outward normals) of `rings` bands of `segments` quads, as a mesh. */
 export function buildSphereMesh(rings: number, segments: number): MeshData {
@@ -93,6 +93,7 @@ out vec4 fragColor;
 #endif
 
 ${SCENE_COPY_GLSL}
+${VIEW_SPECULAR_AA_GLSL}
 // One train of waves over the sphere: its slope at p, along the way it runs. A wave shorter than a couple of pixels is left out, faded
 // and not cut, or far water glitters with crests no pixel can hold.
 vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, float span) {
@@ -125,6 +126,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     slope -= up * dot(slope, up);
     highp vec3 N = normalize(up - slope * (0.22 * u_waveSteepness));
     highp vec3 V = viewDirection(P);
+    // The reflected direction changes across a pixel as both the view angle and the sea's normal turn.
+    float reflectionKernel = viewSpecularKernel(reflect(-V, N));
     float facing = max(dot(N, V), 0.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
 
@@ -149,7 +152,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 water = mix(u_seaColor.rgb, pale, shallow * 0.85);
     vec3 albedo = mix(water, vec3(0.92, 0.95, 0.96), foam);
     // A smooth, shining surface where it is water; foam is rough.
-    float roughness = mix(0.1, 0.7, foam);
+    float roughness = viewFilteredRoughness(mix(0.1, 0.7, foam), reflectionKernel);
     SurfaceExt ext = surfaceExtNone(N);
     vec3 lit = applyLightingSurface(albedo, N, P, V, 0.0, roughness, 0.5, 1.0, ext);
     // Seen from above, shallow water is clear; seen along it, the sea is the sky's mirror and nothing shows through.
