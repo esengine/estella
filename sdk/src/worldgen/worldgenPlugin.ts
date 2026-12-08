@@ -237,6 +237,7 @@ interface PlacedChunk {
     about: [number, number, number] | null;
     /** The chunk's side. */
     side: number;
+    nearDrawLimit: number;
     grown: GrownCell | null;
     /** Made for the far layer: only the far versions of its plants, which are shown from past what their kinds draw as themselves. */
     far: boolean;
@@ -895,7 +896,7 @@ export class WorldGenPlugin implements Plugin {
             // The plants' far versions are a layer of their own, wanted as far as the furthest of them goes: they are cheap, so the whole world stands at once,
             // where the plants themselves are only grown near the eye. They are shown from past what their kinds draw as themselves.
             const farId = layerIdOf(entity, `${layer.id}:far`, unit.key);
-            if (!rendering || !built.plants || built.plants.reach <= layer.drawDistance) { chunks.remove(farId); continue; }
+            if (!rendering || !built.plants || built.plants.reach <= 0) { chunks.remove(farId); continue; }
             // A far cell is as many chunks wide as the shortest span a far version is shown over allows: the far versions are one draw a kind a cell, and a ring
             // of ground cover a few chunks wide would otherwise be thousands of them.
             const farSide = Math.min(Math.max(Math.floor(built.plants.span / size), 1), 2);
@@ -964,7 +965,8 @@ export class WorldGenPlugin implements Plugin {
         const decor = rendering && !far ? placements.filter((p) => p.interactive === null && p.mesh) : [];
         const meshes = [...new Set(decor.map((p) => p.mesh))];
         const finish = (): PlacedChunk => {
-            const out: PlacedChunk = { decor: [], objects, planted: null, at: centre, about, side: size, grown: null, far, thinnedBy, entities: [], meshes: [] };
+            const out: PlacedChunk = { decor: [], objects, planted: null, at: centre, about, side: size, nearDrawLimit: layer.drawDistance,
+                grown: null, far, thinnedBy, entities: [], meshes: [] };
             // The plants: each at its kind (its colouring there), relative to the chunk's centre, sunk by what its kind says.
             if (plants && rendering) {
                 const by = new Map<number, Plant[]>();
@@ -1038,7 +1040,7 @@ export class WorldGenPlugin implements Plugin {
             world.insert(e, Transform, { position: { x: chunk.at[0] - base.x, y: chunk.at[1] - base.y, z: chunk.at[2] - base.z } });
             world.setParent(e, parent);
             chunk.entities.push(e);
-            chunk.grown = { entity: e, handles: [], dead: false };
+            chunk.grown = { entity: e, handles: [], dead: false, nearDrawLimit: chunk.nearDrawLimit };
             const growth = plantGrowthOf(app);
             const interactive = built.plants.kinds.some((k) => k.interaction);
             if (interactive) chunk.grown.sets = [];

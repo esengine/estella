@@ -43,7 +43,7 @@ export function expandPlants(plants: Readonly<Record<string, PlantKind>>): Plant
             });
         }
         slots.set(name, { first, count: tints.length, scale: p.tintScale ?? 1300, seed: hashString(name), sink: p.sink ?? 0, unit: p.unit ?? 1 });
-        reach = Math.max(reach, p.drawDistance, p.far.length > 0 ? p.farDistance : 0);
+        if (p.far.length > 0) reach = Math.max(reach, p.farDistance);
         if (p.far.length > 0 && p.farDistance > p.drawDistance) span = span > 0 ? Math.min(span, p.farDistance - p.drawDistance) : p.farDistance - p.drawDistance;
     }
     // A kind a plant turns into is named in the rules, and is a place in the list only now it has been made.

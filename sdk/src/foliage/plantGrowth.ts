@@ -53,6 +53,8 @@ export interface GrownCell {
     handles: number[];
     dead: boolean;
     assets?: AssetLease<AssetScope>;
+    /** The streaming radius of the near layer when this cell belongs to a generated world. */
+    nearDrawLimit?: number;
     /** Its placement sets, kept where a plant in it can change; absent, they are made and forgotten. */
     sets?: PlacementSet[];
 }
@@ -180,7 +182,7 @@ export class PlantGrowth {
      * Makes one entity under `parent` for an instance set that draws `part`'s mesh. `from` and `to` are the distances
      * from the eye between which a plant is drawn (0 for no limit); `lod` is the distance past which the part's cheaper mesh stands in, and `shadow` the one past which it casts no shadow. All of them are scaled by the quality level's `detailScale`.
      */
-    private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow?: number, far = false, lod2 = 0): Entity {
+    private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow?: number, far = false, lod2 = 0, nearDrawLimit?: number): Entity {
         const world = app.world;
         // The quality level's share of the kind's distances: a weaker device changes to the cheaper mesh sooner and draws less far.
         const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
@@ -189,6 +191,11 @@ export class PlantGrowth {
         lod *= detail; lod2 *= detail; from *= detail;
         // The far version costs the same at any distance, so only where it begins moves, not where it ends.
         if (to > 0 && !far) to *= detail;
+        // The full meshes only stream up to the near layer's radius. Match the cards' start to that same limit.
+        if (nearDrawLimit !== undefined) {
+            if (far) from = Math.min(from || nearDrawLimit, nearDrawLimit);
+            else to = Math.min(to || nearDrawLimit, nearDrawLimit);
+        }
         const e = world.spawn(name);
         world.insert(e, RuntimeOnly);
         world.insert(e, Transform, {});
@@ -264,6 +271,8 @@ export class PlantGrowth {
         for (const [kindIndex, plants] of byKind) {
             const kind = kinds[kindIndex], parts = ready.kinds[kindIndex];
             if (!kind || !parts) continue;
+            const nearDrawLimit = ready.far[kindIndex]?.length && kind.farDistance > 0 ? cell.nearDrawLimit : undefined;
+            if (nearDrawLimit === 0) continue;
             // Every mesh part and LOD in this kind receives the same transforms.
             let records: Float32Array | undefined;
             const packed = () => records ??= buildPlacements(plants);
@@ -272,7 +281,7 @@ export class PlantGrowth {
                     if (!world.valid(entity)) return;
                     try {
                         const mesh = this.place(app, entity, `${kindIndex}:${j}`, r, kind.lodDistance, 0,
-                            kind.drawDistance, kind.shadowDistance, false, kind.lod2Distance ?? 0);
+                            kind.drawDistance, kind.shadowDistance, false, kind.lod2Distance ?? 0, nearDrawLimit);
                         this.track(app, cell, mesh, kindIndex, plants, false, packed);
                     } catch (error) {
                         log.error('foliage', 'growing a piece of a cell of plants failed', error);
@@ -294,11 +303,12 @@ export class PlantGrowth {
         if (!cell.assets) return;
         for (const [kindIndex, plants] of byKind) {
             const parts = ready.far[kindIndex], kind = kinds[kindIndex];
-            if (!kind || !parts || parts.length === 0) continue;
+            if (!kind || !parts || parts.length === 0 || kind.farDistance <= 0) continue;
             const kept = thinPlants(plants, kind.farKeep ?? 1, thinnedBy);
             let records: Float32Array | undefined;
             const packed = () => records ??= buildPlacements(kept);
-            for (const r of parts) this.track(app, cell, this.place(app, entity, `far ${kindIndex}`, r, 0, kind.drawDistance, kind.farDistance, 0, true), kindIndex, kept, false, packed);
+            for (const r of parts) this.track(app, cell, this.place(app, entity, `far ${kindIndex}`, r, 0,
+                kind.drawDistance, kind.farDistance, 0, true, 0, cell.nearDrawLimit), kindIndex, kept, false, packed);
         }
     }
 

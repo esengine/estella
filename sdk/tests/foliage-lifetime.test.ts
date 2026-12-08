@@ -17,6 +17,8 @@ import { WorldGen, WorldGenPlugin, WorldGenRes } from '../src/worldgen/worldgenP
 import type { WorldRules } from '../src/worldgen/rules';
 import { WorldStreamingSource } from '../src/residency/components';
 import { chunksOf } from '../src/residency/chunks';
+import { QualityController, type QualityMode } from '../src/render/quality';
+import { Quality } from '../src/render/qualityRuntime';
 import { q } from '../src/math/quat';
 import { createMockModule } from './mocks/wasm';
 
@@ -39,7 +41,7 @@ function triangle(): MeshData {
         vertices: new Uint8Array(new Float32Array([0,0,0,0,0,1, 1,0,0,0,0,1, 0,1,0,0,0,1]).buffer),
         indices: new Uint32Array([0,1,2]), aabbMin: [0,0,0], aabbMax: [1,1,0] };
 }
-function assetFixture() {
+function assetFixture(worldRules = rules) {
     let next = 1;
     const receipts = new Set<number>(), generated = new Set<number>(), handles = new Map<string, number>();
     const calls: string[] = [];
@@ -54,7 +56,7 @@ function assetFixture() {
         const id = next++; receipts.add(id);
         const key = `${type}:${path}`;
         if (!handles.has(key)) handles.set(key, next++);
-        const value = type === 'world-rules' ? rules : { handle: handles.get(key)! };
+        const value = type === 'world-rules' ? worldRules : { handle: handles.get(key)! };
         return ownedAssetLease(key, 1, value, () => { receipts.delete(id); });
     };
     const api = {
@@ -89,6 +91,32 @@ describe('owned asset receipts', () => {
     });
 });
 describe('foliage resource lifetime', () => {
+    it.each([
+        { mode: 'high' as QualityMode, layerReach: 18, handoff: 18 },
+        { mode: 'low' as QualityMode, layerReach: 18, handoff: 15 },
+        { mode: 'high' as QualityMode, layerReach: 65, handoff: 30 },
+    ])('matches generated near and far vegetation at $handoff ($mode quality, $layerReach streaming)', async ({ mode, layerReach, handoff }) => {
+        ensureBuiltinComponentsRegistered();
+        const fixture = assetFixture({
+            ...rules,
+            plants: { leaf: { ...kind, far: [{ ...kind.parts[0]!, mesh: 'cards.mesh' }], farDistance: 60 } },
+            layers: [{ ...rules.layers[0]!, drawDistance: layerReach }],
+        });
+        const app = boot(fixture.api), world = app.world;
+        try {
+            app.insertResource(Quality, new QualityController({ mode }));
+            app.addPlugin(new WorldGenPlugin());
+            const forest = world.spawn();
+            world.insert(forest, Transform, {});
+            world.insert(forest, WorldGen, { rules: 'forest.esworld', world: 'handoff' });
+            await tick(app, 80);
+            const instances = getComponent('MeshInstances')!;
+            const sets = world.getEntitiesWithComponents([instances]).map(entity => world.get(entity, instances) as { minDistance: number; drawDistance: number });
+            expect(new Set(sets.filter(set => set.minDistance === 0).map(set => set.drawDistance))).toEqual(new Set([handoff]));
+            expect(new Set(sets.filter(set => set.drawDistance === 60).map(set => set.minDistance))).toEqual(new Set([handoff]));
+        } finally { app.quit(); }
+    });
+
     it('uploads one set of filtered placements for all LODs of a mesh part', async () => {
         ensureBuiltinComponentsRegistered();
         const fixture = assetFixture();
