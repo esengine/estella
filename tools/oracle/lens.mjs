@@ -278,19 +278,19 @@ function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false }) {
  * sun's direction on screen. A sun behind the view throws no shafts.
  */
 function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity = 1, wall = true, scale = 1, nearPlane = 1,
-  width = SIZE, sceneSun }) {
-  const DECAY = 0.96, REACH = 0.6, N = 40, FOV = 70;
+  width = SIZE, sceneSun, decay = 0.96, quality }) {
+  const REACH = 0.6, N = 40, FOV = 70;
   const doc = scene(id, () => [
     camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane, farPlane: 2000 * scale }),
     ...(wall ? [mesh('Wall', 'cube', [0, -100 * scale, -300 * scale], [8 * scale, 2 * scale, 0.1 * scale], [0.5, 0.5, 0.5], { lit: false })] : []),
     ...(sceneSun === undefined ? [] : [sun(sunAim(sunElevation, 180), sceneSun, tint)]),
     volume([fx('lightShafts', { u_sunAzimuth: 180, u_sunElevation: sunElevation, u_followSun: sceneSun === undefined ? 0 : 1,
-      u_intensity: intensity, u_decay: DECAY, u_reach: REACH }, { u_sunColor: { r: tint[0], g: tint[1], b: tint[2], a: 1 } })]),
+      u_intensity: intensity, u_decay: decay, u_reach: REACH }, { u_sunColor: { r: tint[0], g: tint[1], b: tint[2], a: 1 } })]),
   ]);
   doc.entities.find((e) => e.name === 'Camera').components[0].data.position = { x: 0, y: 0, z: 0 };
   doc.entities.find((e) => e.name === 'Camera').components[0].data.rotation = { x: 0, y: 0, z: 0, w: 1 };
   const el = (sunElevation * Math.PI) / 180;
-  const full = (1 - Math.pow(DECAY, N)) / (1 - DECAY) / N;
+  const full = decay === 1 ? 1 : (1 - Math.pow(decay, N)) / (1 - decay) / N;
   const tintLinear = tint.map(srgbDecode);
   // Where the sun is on screen (up from the middle, as a share of the frame height) and how far a pixel is from it.
   const tanA = Math.tan(el);
@@ -309,7 +309,7 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   if (wall) {
     for (const up of ortho ? [0.06, 0.15] : [0.04, 0.08]) expect.push({ x: 0.5, y: 1 - up, rgb: encodeLinear8([0.5, 0.5, 0.5]), tol: 2 });
   }
-  return { id, doc, width, height: SIZE, colorSpace: 'linear', expect,
+  return { id, doc, width, height: SIZE, colorSpace: 'linear', expect, ...(quality ? { quality } : {}),
     about: `Light shafts, ${ortho ? 'orthographic' : 'perspective'}: open sky adds the sun's tint x S x falloff` };
 }
 
@@ -545,6 +545,10 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-wide-focus-plane', ortho: false, fov: 100, range: 4 }),
   depthOfField({ id: 'oracle-dof-wide-autofocus-plane', ortho: false, fov: 100, range: 4, autofocus: true }),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
+  lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),
+  lightShafts({ id: 'oracle-shafts-low-quality-no-decay', ortho: false, sunElevation: 20, decay: 1, intensity: 0.5,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),
   lightShaftsFollowIntensity(0.25),
   lightShaftsFollowIntensity(0),
   offscreenLightShafts(),

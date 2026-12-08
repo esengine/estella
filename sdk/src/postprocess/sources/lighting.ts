@@ -1748,7 +1748,13 @@ void main() {
         weight *= decay;
         uv += stepUv;
     }
-    light /= samples;
+    // Each coarse tap represents an interval of the original march. Give that interval
+    // the sum of the fine taps it replaces, so fewer samples cannot brighten open sky.
+    float normalization = 1.0 / samples;
+    if (samples < float(SAMPLES_MAX) && u_decay < 0.9999) {
+        normalization = (1.0 - decay) / ((1.0 - u_decay) * float(SAMPLES_MAX));
+    }
+    light *= normalization;
     // Strongest next to the sun, gone a screen away from it.
     float falloff = 1.0 - smoothstep(0.0, 1.2, dist);
     vec3 tint = u_sunColor.rgb;
