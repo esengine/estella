@@ -167,6 +167,10 @@ export function transpileVertexHook(source: string, api: EngineShaderApi): strin
     const sections = [...source.matchAll(/^#pragma vertexoffset[ \t]*\r?\n([\s\S]*?)^#pragma end/gm)];
     if (sections.length !== 1) throw new GlslError(`expected one GLSL vertex hook, found ${sections.length}`);
     const env = envOf(api, source);
+    // The engine declares this writable global only for vertex hooks that request the world-position override.
+    if (/^#pragma[ \t]+feature[ \t]+ES_VERTEX_WORLD_POSITION\b/m.test(source)) {
+        env.globals.set('es_vertexWorldPosition', { type: 'vec4', array: null, wgsl: 'es_vertexWorldPosition' });
+    }
     const tree = parse(lex(sections[0]![1]!), env.structs.keys());
     return new Emitter(env, tree.items, 'vertex').run();
 }

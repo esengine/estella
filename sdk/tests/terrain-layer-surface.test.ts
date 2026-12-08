@@ -49,7 +49,8 @@ describe('the ground\'s layers are one piece of shader code', () => {
         const bake = TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source;
         expect(bake).toMatch(/tnGround\([^;]*, vec3\(0\.0\)\);/);
         expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\)\);/);
-        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\)\);/);
+        const planetTwin = withWgslTwin(PLANET_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1];
+        expect(planetTwin).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\)\);/);
         const twin = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1]!;
         expect(twin).toContain('fn tnRelief(');
     });
@@ -91,8 +92,6 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(wgsl).toContain('let layers = tnLayers(');
             expect(wgsl.split('fn tnHex(').length).toBe(2);
         }
-        // The Planet keeps its hand-written WGSL, which takes the layer code from the shared piece.
-        expect(PLANET_SHADER_TEMPLATE.source).toContain(LAYER_SURFACE_WGSL);
     });
 
     it('fades randomized tiles into plain tiles in terrain, planet and surface bakes', () => {

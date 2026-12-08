@@ -10,11 +10,11 @@
  * on the cube face, pushed out to the radius plus the page's height; it hands the fragment stage the page and the face to find its normal and paint by.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { layerParams, LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from './layerSurfaceShader';
-import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL } from './groundNormal';
-import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
-import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
-import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL } from '../render/shaderLib';
+import { layerParams, LAYER_SURFACE_GLSL } from './layerSurfaceShader';
+import { GROUND_NORMAL_DECODE_GLSL } from './groundNormal';
+import { PAGE_HEIGHT_GLSL } from './pageHeightShader';
+import { LOD_MORPH_GLSL } from './lodMorphShader';
+import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
 const PN_A_GLSL = `vec3 pnA(int f) {
@@ -23,21 +23,10 @@ const PN_A_GLSL = `vec3 pnA(int f) {
     if (f == 2 || f == 3 || f == 4) return vec3(1.0, 0.0, 0.0);
     return vec3(-1.0, 0.0, 0.0);
 }`;
-const PN_A_WGSL = `fn pnA(f : i32) -> vec3f {
-    if (f == 0) { return vec3f(0.0, 0.0, -1.0); }
-    if (f == 1) { return vec3f(0.0, 0.0, 1.0); }
-    if (f == 2 || f == 3 || f == 4) { return vec3f(1.0, 0.0, 0.0); }
-    return vec3f(-1.0, 0.0, 0.0);
-}`;
 const PN_B_GLSL = `vec3 pnB(int f) {
     if (f == 2) return vec3(0.0, 0.0, -1.0);
     if (f == 3) return vec3(0.0, 0.0, 1.0);
     return vec3(0.0, 1.0, 0.0);
-}`;
-const PN_B_WGSL = `fn pnB(f : i32) -> vec3f {
-    if (f == 2) { return vec3f(0.0, 0.0, -1.0); }
-    if (f == 3) { return vec3f(0.0, 0.0, 1.0); }
-    return vec3f(0.0, 1.0, 0.0);
 }`;
 
 // The return trip for the frame that planetPages.ts encodes into its height atlas.
@@ -46,13 +35,6 @@ const PN_SURFACE_NORMAL_GLSL = `vec3 pnSurfaceNormal(int f, vec3 up, vec2 tangen
     vec3 eu = normalize(a - up * dot(a, up));
     vec3 ev = cross(up, eu);
     float radial = sqrt(max(1.0 - dot(tangent, tangent), 0.0));
-    return normalize(tangent.x * eu + radial * up + tangent.y * ev);
-}`;
-const PN_SURFACE_NORMAL_WGSL = `fn pnSurfaceNormal(f : i32, up : vec3f, tangent : vec2f) -> vec3f {
-    let a = pnA(f);
-    let eu = normalize(a - up * dot(a, up));
-    let ev = cross(up, eu);
-    let radial = sqrt(max(1.0 - dot(tangent, tangent), 0.0));
     return normalize(tangent.x * eu + radial * up + tangent.y * ev);
 }`;
 
@@ -161,66 +143,6 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 }
 #pragma end
 
-#pragma vertexoffset wgsl
-fn pnN(f : i32) -> vec3f {
-    if (f == 0) { return vec3f(1.0, 0.0, 0.0); }
-    if (f == 1) { return vec3f(-1.0, 0.0, 0.0); }
-    if (f == 2) { return vec3f(0.0, 1.0, 0.0); }
-    if (f == 3) { return vec3f(0.0, -1.0, 0.0); }
-    if (f == 4) { return vec3f(0.0, 0.0, 1.0); }
-    return vec3f(0.0, 0.0, -1.0);
-}
-${PN_A_WGSL}
-${PN_B_WGSL}
-fn pnDirection(f : i32, u : f32, v : f32) -> vec3f {
-    return normalize(pnN(f) + tan(u * 0.78539816) * pnA(f) + tan(v * 0.78539816) * pnB(f));
-}
-${GROUND_NORMAL_DECODE_WGSL}
-${PN_SURFACE_NORMAL_WGSL}
-${PAGE_HEIGHT_WGSL}
-${LOD_MORPH_WGSL}
-fn pnPageHeight(texel : vec2f) -> f32 {
-    return mc.u_heightRange.x + samplePageHeight(texel) * mc.u_heightRange.y;
-}
-fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
-    if (mc.u_planetPages < 0.5) { return; }
-    let tint = esInstanceTint();
-    let model = esInstanceModel();
-    let boxSize = vec3f(max(model[0][0], 1e-6), max(model[1][1], 1e-6), max(model[2][2], 1e-6));
-    let face = floor((tint.z - 1.0) / 16.0);
-    let level = tint.z - 1.0 - face * 16.0;
-    let at = tint.w - 1.0;
-    let ix = floor(at / 2048.0);
-    let iz = at - ix * 2048.0;
-    let span = 2.0 / exp2(mc.u_planetLevels - 1.0 - level);
-    let u0 = -1.0 + ix * span;
-    let v0 = -1.0 + iz * span;
-    let f = i32(face + 0.5);
-    let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
-    var g = uv * mc.u_patchCells;
-    let originalTexel = page + uv * mc.u_pageTexels + vec2f(0.5);
-    let h0 = pnPageHeight(originalTexel);
-    let p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * mc.u_terrainLodRadius;
-    let k = groundLodMorph(level, mc.u_planetLevels, mc.u_lodRange0, distance(mc.u_terrainEye.xyz, p0));
-    g = g - fract(g * 0.5) * 2.0 * k;
-    let q = g / mc.u_patchCells;
-    let texel = page + q * mc.u_pageTexels + vec2f(0.5);
-    var h = h0;
-    if (any(texel != originalTexel)) { h = pnPageHeight(texel); }
-    let dir = pnDirection(f, u0 + q.x * span, v0 + q.y * span);
-    let P = dir * (mc.u_planetRadius + h);
-#ifdef ES_VERTEX_WORLD_POSITION
-    es_vertexWorldPosition = vec4f(mc.u_planetCenter.xyz + P, 1.0);
-#else
-    *local = (mc.u_planetCenter.xyz + P - model[3].xyz) / boxSize;
-#endif
-    let nxz = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba);
-    let n = pnSurfaceNormal(f, dir, nxz);
-    *localNormal = n * boxSize;
-    es_vertexColor = vec4f(texel / mc.u_atlasTexels, face, 1.0) / tint;
-}
-#pragma end
-
 #pragma fragment
 precision highp float;
 precision highp sampler2DArray;
@@ -309,97 +231,6 @@ ${SCENE_LOG_DEPTH_GLSL}
 #ifdef ES_GBUFFER
     fragSurface = vec4(packNormal(N), roughness, 0.75);
     fragAlbedo = vec4(albedo, 1.0);
-#endif
-}
-#pragma end
-
-#pragma fragment wgsl
-${PN_A_WGSL}
-${PN_SURFACE_NORMAL_WGSL}
-${LAYER_SURFACE_WGSL}
-fn pnHash(p0 : vec3f) -> f32 {
-    var p = fract(p0 * vec3f(0.1031, 0.1030, 0.0973));
-    p = p + dot(p, p.yzx + 33.33);
-    return fract((p.x + p.y) * p.z);
-}
-fn pnNoise(p : vec3f) -> f32 {
-    let i = floor(p);
-    var f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    let a = mix(mix(pnHash(i), pnHash(i + vec3f(1.0, 0.0, 0.0)), f.x), mix(pnHash(i + vec3f(0.0, 1.0, 0.0)), pnHash(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y);
-    let b = mix(mix(pnHash(i + vec3f(0.0, 0.0, 1.0)), pnHash(i + vec3f(1.0, 0.0, 1.0)), f.x), mix(pnHash(i + vec3f(0.0, 1.0, 1.0)), pnHash(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y);
-    return mix(a, b, f.z);
-}
-
-fn pnPaintTint(paint : vec4f) -> vec3f {
-    var w = max(paint, vec4f(0.0));
-    w = w / max(dot(w, vec4f(1.0)), 1e-4);
-    w = pow(w, vec4f(mc.u_sharpness));
-    w = w / max(dot(w, vec4f(1.0)), 1e-4);
-    return mc.u_tint0.rgb * w.x + mc.u_tint1.rgb * w.y + mc.u_tint2.rgb * w.z + mc.u_tint3.rgb * w.w;
-}
-
-${SCENE_SURFACE_OUT_WGSL}
-#ifdef ES_GBUFFER
-${PACK_NORMAL_WGSL}
-#endif
-
-#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
-@fragment fn fs_main(v : VSOut) -> FragOut {
-#else
-@fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
-#endif
-    g_probeSlot = v.v_probeSlot;
-#ifdef MESH_LIGHTMAP
-    g_lightmap = v.v_lightmap;
-#endif
-#ifdef MESH_NORMALS
-    let P = v.v_worldXYZ;
-#else
-    let P = vec3f(v.v_worldPos.x, 0.0, v.v_worldPos.y);
-#endif
-    let up = normalize(P - mc.u_planetCenter.xyz);
-    let f = i32(v.v_color.z + 0.5);
-    let paint = textureSample(u_paintPages, u_paintPages_s, v.v_color.xy);
-    let nxz = decodeGroundNormalAxes(textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba);
-    let N0 = pnSurfaceNormal(f, up, nxz);
-
-    var albedo : vec3f;
-    let rel = P - mc.u_planetCenter.xyz;
-    var N = N0;
-    var open = 1.0;
-    var roughness = mc.u_roughness;
-    let dpx = dpdx(rel);
-    let dpy = dpdy(rel);
-    if (mc.u_layerCount > 0.5) {
-        var axis = pow(abs(N0), vec3f(6.0));
-        axis = axis * step(vec3f(0.04 * dot(axis, vec3f(1.0))), axis);
-        axis = axis / max(dot(axis, vec3f(1.0)), 1e-4);
-        let layers = tnLayers(paint, vec4f(0.0), rel, dpx, dpy, N0, axis, length(rel - mc.u_terrainEye.xyz), vec3f(0.0));
-        albedo = layers.albedo;
-        if (mc.u_tintLayers != 0.0) { albedo = mix(albedo, albedo * pnPaintTint(paint), mc.u_tintLayers); }
-        N = normalize(N0 + layers.slope);
-        open = layers.mask.r;
-        roughness = layers.mask.g;
-    } else { albedo = pnPaintTint(paint); }
-    let q = rel / mc.u_macroScale;
-    let broad = pnNoise(q) * 0.6 + pnNoise(q * 4.1 + vec3f(7.0)) * 0.4;
-    albedo = albedo * mix(1.0, 0.7 + 0.6 * broad, mc.u_macroVariation);
-
-    let ext = surfaceExtNone(N);
-    let viewDir = viewDirection(P);
-    let lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, open, ext);
-#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
-    var frag : FragOut;
-    frag.color = vec4f(lit, 1.0);
-#ifdef ES_GBUFFER
-    frag.surface = vec4f(packNormal(N), roughness, 0.75);
-    frag.albedo = vec4f(albedo, 1.0);
-#endif
-${SCENE_LOG_DEPTH_WGSL}
-    return frag;
-#else
-    return vec4f(lit, 1.0);
 #endif
 }
 #pragma end
