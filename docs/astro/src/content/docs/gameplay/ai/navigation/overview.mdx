@@ -97,6 +97,57 @@ the surface is the producer's responsibility. The protocol schedules no backgrou
 mesh baking asynchronous. The live surface is not mutated while a replacement is staged, because cancellation cannot
 roll those mutations back.
 
+## Flow fields
+
+A path is planned per agent. When many walkers make for the same few places (a horde on a base, a crowd to the
+exits), a **`FlowField`** plans once for all of them: every cell of a `NavGrid` holds the cost of reaching the nearest
+goal and the neighbour to step to, and each walker reads the cell it stands in.
+
+```typescript
+import { NavGrid, FlowField } from 'esengine/ai';
+
+const field = new FlowField(grid, { breach: 40 });   // a wall may be walked through, at the price of 40 cells
+field.setGoals([{ x: 128, y: 128 }]);
+
+// Each frame: at most 2 ms of the planning that is left.
+field.update(2);
+
+// For each walker:
+const cell = grid.worldToCell(position);
+const next = field.next(cell.x, cell.y);             // a row-major cell index, or -1
+if (next >= 0 && !grid.isWalkable(next % grid.width, Math.floor(next / grid.width))) {
+  // The cheapest way is through this blocked cell: attack it.
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `breach` | `Infinity` | What walking through a blocked cell costs on top of the step, in cells of open ground: a number, or a function of the cell. `Infinity` keeps blocked cells closed. |
+| `diagonals` | `true` | Whether a step may be diagonal. A diagonal step needs both cells and both shared corners open. |
+
+| Member | Description |
+|---|---|
+| `setGoals(cells)` | Sets where the crowd is making for and plans the field again. A goal in a blocked cell (a building) is reached from beside it. |
+| `update(maxMs?)` | Does up to `maxMs` of the planning left, all of it when omitted. Returns `true` once the field is settled. |
+| `settled` | Whether every cell holds its final answer. |
+| `next(gx, gy)` | The cell to step to, as a row-major index; `-1` at a goal and where no goal is reached. |
+| `distanceAt(gx, gy)` | Cost to the nearest goal, in cells of open ground; `Infinity` where none is reached. |
+| `directionAt(point, out)` | Writes a unit vector toward the next cell's centre to `out`; `false` at a goal and where no goal is reached. |
+| `cellChanged(gx, gy)` | Reports that a cell's cost or breach price changed. |
+| `distance` / `toward` | The field's arrays, for a loop over many walkers. `toward` indexes `FLOW_DX` / `FLOW_DY`. |
+| `revision` | Rises when the goals are set or a cell is repaired. |
+
+- **Building.** The field is planned outward from the goals. A large grid is built over several frames, nearest the
+  goals first, and cells already reached can be read meanwhile.
+- **Changes.** A change made through `setWalkable`, `setObstructed` or `clearObstructions` is found by the next
+  `update` and repaired around the changed cell: a wall that falls re-plans only the cells that gain by it. A cost set
+  with `setCost`, or a breach price that depends on something outside the grid (a wall's remaining strength), is
+  reported with `cellChanged`.
+- **Cost.** `NavGrid.setCost` applies: a cell costs its price to step into.
+- With a `breach` price the next step may be a blocked cell. What a walker does there is the game's decision.
+
+A flow field does not steer bodies apart and does not move anything; it answers which way to go.
+
 ## Example: Citadel Route Workshop
 
 `examples/navigation-workshop` contains editable gate and storehouse obstacles and eight authored couriers:

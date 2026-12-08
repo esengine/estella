@@ -10,6 +10,7 @@ export type {
 } from './NavSurface';
 export { NavGrid, type NavGridOptions, type Cell } from './NavGrid';
 export { findPath, pathToWorld, type PathfindOptions } from './pathfind';
+export { FlowField, FLOW_DX, FLOW_DY, type FlowFieldOptions } from './FlowField';
 export { NavMesh, type NavMeshData, type NavLinkSegment } from './NavMesh';
 export { buildNavMesh, type BuildNavMeshOptions } from './navmesh/build';
 export {

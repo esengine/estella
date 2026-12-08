@@ -27,6 +27,9 @@ export interface Cell {
     y: number;
 }
 
+/** How many walkability changes a grid remembers by cell. */
+const CHANGE_LOG = 256;
+
 export interface NavGridOptions {
     /** Cell columns. */
     width: number;
@@ -67,9 +70,34 @@ export class NavGrid implements NavSurface {
     /** What crossing each cell costs, or null while it all costs the same. */
     private cost_: Float32Array | null = null;
     private topologyRevision_ = 0;
+    /** The cells whose walkability last changed, newest over oldest: what lets a reader repair those cells instead
+     *  of comparing the whole grid. */
+    private readonly changeLog_ = new Int32Array(CHANGE_LOG);
+    private changeCount_ = 0;
+    /** The change count at the last change that named no cell (every obstruction lifted at once). */
+    private changeFlood_ = 0;
 
     /** @internal Invalidates derived connectivity after walkability changes. */
     get topologyRevision(): number { return this.topologyRevision_; }
+
+    /** @internal How many walkability changes there have been: the mark a reader keeps for {@link changesSince}. */
+    get changeCount(): number { return this.changeCount_; }
+
+    /**
+     * @internal The cells whose walkability changed since a reader's `mark`, appended to `out` as row-major indices
+     * (a cell may repeat). False when the log no longer holds them all, or a change named no cell: the reader
+     * compares the grid itself.
+     */
+    changesSince(mark: number, out: number[]): boolean {
+        if (mark < this.changeFlood_ || this.changeCount_ - mark > CHANGE_LOG) return false;
+        for (let k = mark; k < this.changeCount_; k++) out.push(this.changeLog_[k % CHANGE_LOG]!);
+        return true;
+    }
+
+    private logChange_(index: number): void {
+        this.changeLog_[this.changeCount_ % CHANGE_LOG] = index;
+        this.changeCount_++;
+    }
 
     constructor(opts: NavGridOptions) {
         this.width = opts.width;
@@ -108,6 +136,7 @@ export class NavGrid implements NavSurface {
         if (!this.inBounds(gx, gy)) return;
         if (this.walkable[gy * this.width + gx] === (walkable ? 1 : 0)) return;
         this.walkable[gy * this.width + gx] = walkable ? 1 : 0;
+        this.logChange_(gy * this.width + gx);
         this.topologyRevision_++;
         this.clearance_ = null;
     }
@@ -125,6 +154,7 @@ export class NavGrid implements NavSurface {
         }
         if (this.obstructed_[gy * this.width + gx] === (obstructed ? 1 : 0)) return;
         this.obstructed_[gy * this.width + gx] = obstructed ? 1 : 0;
+        this.logChange_(gy * this.width + gx);
         this.topologyRevision_++;
         this.clearance_ = null;
     }
@@ -133,6 +163,7 @@ export class NavGrid implements NavSurface {
     clearObstructions(): void {
         if (!this.obstructed_) return;
         this.obstructed_.fill(0);
+        this.changeFlood_ = ++this.changeCount_;
         this.topologyRevision_++;
         this.clearance_ = null;
     }

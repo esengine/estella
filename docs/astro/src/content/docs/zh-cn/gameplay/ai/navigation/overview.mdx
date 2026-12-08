@@ -81,6 +81,51 @@ async function replaceTerrain(nav: Navigation, load: () => Promise<NavGridOption
 
 所有者在销毁时同样应取消。取消会撤销提交的权利；中止生成表面的 I/O 或工作线程由生产方负责。该协议不调度后台任务，也不会使同步的网格烘焙变为异步。分阶段替换期间不应修改当前表面，因为取消无法回滚这些修改。
 
+## 流场
+
+路径是为每个代理单独规划的。当大量行走者前往相同的少数几个地点（围攻基地的尸群、涌向出口的人群）时，**`FlowField`** 为它们统一规划一次：`NavGrid` 的每个格子保存到最近目标的代价以及下一步要走向的相邻格，每个行走者读取自己所在的格子。
+
+```typescript
+import { NavGrid, FlowField } from 'esengine/ai';
+
+const field = new FlowField(grid, { breach: 40 });   // 墙可以穿过，代价相当于 40 格
+field.setGoals([{ x: 128, y: 128 }]);
+
+// 每帧：最多做 2 ms 剩余的规划。
+field.update(2);
+
+// 对每个行走者：
+const cell = grid.worldToCell(position);
+const next = field.next(cell.x, cell.y);             // 行优先的格子索引，或 -1
+if (next >= 0 && !grid.isWalkable(next % grid.width, Math.floor(next / grid.width))) {
+  // 最便宜的路线要穿过这个被阻挡的格子：攻击它。
+}
+```
+
+| 选项 | 默认值 | 说明 |
+|---|---|---|
+| `breach` | `Infinity` | 穿过被阻挡格子时在步长之外的额外代价，以空地格数计：一个数字，或格子的函数。`Infinity` 表示被阻挡的格子不可进入。 |
+| `diagonals` | `true` | 是否允许斜向移动。斜向一步要求两个格子与两个共享拐角都可通行。 |
+
+| 成员 | 说明 |
+|---|---|
+| `setGoals(cells)` | 设置目标并重新规划流场。位于被阻挡格子中的目标（建筑）从其旁边到达。 |
+| `update(maxMs?)` | 最多做 `maxMs` 的剩余规划，省略时全部做完。流场稳定后返回 `true`。 |
+| `settled` | 每个格子是否都已是最终结果。 |
+| `next(gx, gy)` | 下一步要走向的格子，行优先索引；在目标处以及无法到达目标处为 `-1`。 |
+| `distanceAt(gx, gy)` | 到最近目标的代价，以空地格数计；无法到达时为 `Infinity`。 |
+| `directionAt(point, out)` | 把指向下一格中心的单位向量写入 `out`；在目标处以及无法到达目标处返回 `false`。 |
+| `cellChanged(gx, gy)` | 告知某个格子的代价或穿越代价发生了变化。 |
+| `distance` / `toward` | 流场的数组，供遍历大量行走者的循环使用。`toward` 是 `FLOW_DX` / `FLOW_DY` 的索引。 |
+| `revision` | 设置目标或修复格子时递增。 |
+
+- **构建。** 流场从目标向外规划。大网格分多帧构建，离目标近的先完成，已到达的格子在此期间即可读取。
+- **变化。** 通过 `setWalkable`、`setObstructed` 或 `clearObstructions` 做出的修改会在下一次 `update` 时被发现，并围绕变化的格子修复：一堵墙倒下，只重新规划因此受益的格子。用 `setCost` 设置的代价，或依赖网格之外信息的穿越代价（墙的剩余强度），需要用 `cellChanged` 告知。
+- **代价。** `NavGrid.setCost` 生效：进入一个格子的代价即它的价格。
+- 设置了 `breach` 代价时，下一步可能是被阻挡的格子。行走者在那里做什么由游戏决定。
+
+流场不负责让身体互相避让，也不移动任何东西；它只回答往哪个方向走。
+
 ## 示例：Citadel Route Workshop
 
 `examples/navigation-workshop` 包含可编辑的城门与仓库障碍以及八个预置的信使：
