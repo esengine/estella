@@ -573,7 +573,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
     float det = dot(dpx, r1);
     vec3 surfGrad = sign(det) * (dhx * r1 + dhy * r2);
-    float fine = 1.0 - smoothstep(0.02, 0.2, length(dpx) / max(u_tile0, 1e-4));
+    // The longest axis of the pixel footprint, even when it lies diagonally across the screen.
+    float xx = dot(dpx, dpx), yy = dot(dpy, dpy), xy = dot(dpx, dpy);
+    float footprint = sqrt(0.5 * (xx + yy + length(vec2(xx - yy, 2.0 * xy))));
+    float fine = 1.0 - smoothstep(0.02, 0.2, footprint / max(u_tile0, 1e-4));
     vec3 Nb = normalize(abs(det) * N - surfGrad * fine);
     // Not on a face that stands upright: a bump drawn there from the ground's derivatives lights it as a bright streak.
     bool upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
@@ -723,7 +726,11 @@ ${PACK_NORMAL_WGSL}
     let r2 = cross(N, dpx);
     let det = dot(dpx, r1);
     let surfGrad = sign(det) * (dhx * r1 + dhy * r2);
-    let fine = 1.0 - smoothstep(0.02, 0.2, length(dpx) / max(mc.u_tile0, 1e-4));
+    let xx = dot(dpx, dpx);
+    let yy = dot(dpy, dpy);
+    let xy = dot(dpx, dpy);
+    let footprint = sqrt(0.5 * (xx + yy + length(vec2f(xx - yy, 2.0 * xy))));
+    let fine = 1.0 - smoothstep(0.02, 0.2, footprint / max(mc.u_tile0, 1e-4));
     let Nb = normalize(abs(det) * N - surfGrad * fine);
     var Ns = N;
     let upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;

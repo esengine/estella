@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { ambient, camera, entity, HALF, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
-import { axisAngle, dot, encodeLinear8, norm, srgbDecode, sub, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, mulQ, norm, srgbDecode, sub, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -25,6 +25,43 @@ function finiteTerrainShadow() {
       { x: 200 / (SIZE - 1), y: 0.5, rgb: [208, 208, 208], tol: 6 },
     ],
     about: 'Only the visible footprint of a finite terrain projects a shadow onto the receiver' };
+}
+
+function terrainReliefFootprint() {
+  const id = 'oracle-terrain-relief-footprint';
+  const material = `${id}.esmaterial`;
+  const tile = '/scenes/oracle-terrain-displacement-stripes.png';
+  const rotation = axisAngle([1, 0, 0], -13);
+  const doc = scene(id, () => [
+    ...[0, 1].map(i => {
+      const view = camera({ projectionType: 0, fov: 48, farPlane: 3000, priority: i,
+        clearFlags: 3, viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.components[0] = transform([0, 32, 0], i === 0 ? rotation : mulQ(rotation, axisAngle([0, 0, 1], 90)));
+      return view;
+    }),
+    sun(sunAim(25, 90), 0.9), ambient(0.1),
+    entity('Striped ground', [transform([0, 0, -1000]), { type: 'Terrain', data: {
+      sizeX: 2048, sizeZ: 2400, height: 0, cellSize: 32, detail: 0.25, collision: false, material: `/scenes/${material}`,
+    } }]),
+  ]);
+  const tint = { r: 1, g: 1, b: 1, a: 1 };
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_layer0: tile, u_layer1: tile, u_layer2: tile, u_layer3: tile,
+      u_tile0: 100, u_tile1: 100, u_tile2: 100, u_tile3: 100,
+      u_tint0: tint, u_tint1: tint, u_tint2: tint, u_tint3: tint,
+      u_macroVariation: 0, u_antiTile: 0, u_blendNoise: 0, u_heightBlend: 0, u_relief: 50,
+    },
+  } };
+  const points = [[229, 83], [191, 75], [163, 83], [153, 76], [107, 75], [124, 156], [117, 156]];
+  // Undo the second camera's roll when comparing the same world points.
+  const pairs = points.map(([x, y]) => [x / 511, y / 255, (511 - y) / 511, x / 255]);
+  return { id, doc, files, width: 512, height: 256, colorSpace: 'linear', warm: true, steps: 30,
+    // Near the camera the bright side of a stripe still catches the sun.
+    expect: [{ x: 124 / 511, y: 156 / 255, rgb: [246, 246, 210], tol: 5 }],
+    twins: { pairs, tol: 5 },
+    about: 'Terrain relief responds to the ground footprint independently of the camera roll' };
 }
 
 // The splat map paints a different layer on each half. Changing the first
@@ -56,7 +93,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow());
+TERRAIN_SCENES.push(finiteTerrainShadow(), terrainReliefFootprint());
 
 for (const infinite of [false, true]) {
   const id = `oracle-terrain-world-scale-${infinite ? 'endless' : 'area'}`;

@@ -1,0 +1,48 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_layer0": "/scenes/oracle-terrain-displacement-stripes.png",
+    "u_layer1": "/scenes/oracle-terrain-displacement-stripes.png",
+    "u_layer2": "/scenes/oracle-terrain-displacement-stripes.png",
+    "u_layer3": "/scenes/oracle-terrain-displacement-stripes.png",
+    "u_tile0": 100,
+    "u_tile1": 100,
+    "u_tile2": 100,
+    "u_tile3": 100,
+    "u_tint0": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_tint1": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_tint2": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_tint3": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_macroVariation": 0,
+    "u_antiTile": 0,
+    "u_blendNoise": 0,
+    "u_heightBlend": 0,
+    "u_relief": 50
+  }
+}
