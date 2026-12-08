@@ -310,7 +310,31 @@ function logarithmicDepthSplitView() {
     about: 'Each viewport encodes the same view depth using the clip range of its own camera' };
 }
 
+function localExposureThinHighlights(odd = false) {
+  const id = `oracle-local-exposure-thin-highlights${odd ? '-odd-size' : ''}`;
+  const width = odd ? SIZE + 1 : SIZE, height = odd ? SIZE - 1 : SIZE;
+  const dark = 0.01, bright = 8, contrast = 0.25;
+  const grey = value => [value, value, value];
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: height / 2 }),
+    mesh('Dark background', 'cube', [0, 0, 0], [width / 100, 0.01, height / 100], grey(dark), { lit: false }),
+    ...Array.from({ length: SIZE / 16 }, (_, i) => mesh('One-pixel highlight', 'cube',
+      [8 * i + 0.5 - width / 2, 2, 0], [0.01, 0.01, height / 100], grey(bright), { lit: false })),
+    volume([fx('localExposure', { u_highlightContrast: contrast, u_shadowContrast: contrast })]),
+  ]);
+  const base = 2 ** ((7 * Math.log2(dark) + Math.log2(bright)) / 8);
+  const exposed = background => encodeLinear8(grey(dark * (0.18 / background) ** (1 - contrast)));
+  // At odd sizes, a footprint a little over eight pixels wide changes the exposed dark by less than one output code.
+  return { id, doc, width, height, colorSpace: 'linear', warm: true, expect: [
+    { x: 51 / (width - 1), y: 0.5, rgb: exposed(base), tol: 2 },
+    { x: 207 / (width - 1), y: 0.5, rgb: exposed(dark), tol: 2 },
+    { x: 48 / (width - 1), y: 0.5, rgb: [255, 255, 255], tol: 2 },
+  ], about: 'Local exposure meters narrow HDR highlights by their pixel area in log luminance' };
+}
+
 export const POST_SCENES = [
+  localExposureThinHighlights(),
+  localExposureThinHighlights(true),
   parentedLocalVolume(),
   preciseFarDepth(),
   preciseFarDepth(true),

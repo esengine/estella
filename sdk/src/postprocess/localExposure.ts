@@ -53,6 +53,7 @@ export const localExposurePasses = {
         const source = `#pragma shader "PP Local Exposure Measure"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma param u_passSize vec4 default(1,1,0,0)
 
 #pragma fragment
 precision highp float;
@@ -64,16 +65,23 @@ out vec4 fragColor;
 ${LOCAL_EXPOSURE_LOG_GLSL}
 
 void main() {
-    vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
+    ivec2 sourceSize = textureSize(u_texture, 0);
+    vec2 cell = floor(v_texCoord * u_passSize.xy);
+    vec2 low = cell * vec2(sourceSize) / u_passSize.xy;
+    vec2 high = (cell + 1.0) * vec2(sourceSize) / u_passSize.xy;
+    ivec2 end = min(ivec2(ceil(high)), sourceSize);
     float sum = 0.0;
-    // Sixteen reads, each the mean of four pixels: the 8 x 8 block this texel stands for, all of it.
-    for (int j = 0; j < 4; ++j) {
-        for (int i = 0; i < 4; ++i) {
-            vec2 at = v_texCoord + (vec2(float(i), float(j)) - 1.5) * 2.0 * texel;
-            sum += localLog(texture(u_texture, at).rgb);
+    // A filtered read spreads a tiny highlight into its dark neighbours before the log.
+    // Measure each pixel first and count only its overlap when a block starts or ends between pixels.
+    for (int y = int(low.y); y < end.y; ++y) {
+        float h = min(high.y, float(y + 1)) - max(low.y, float(y));
+        for (int x = int(low.x); x < end.x; ++x) {
+            float w = min(high.x, float(x + 1)) - max(low.x, float(x));
+            sum += localLog(texelFetch(u_texture, ivec2(x, y), 0).rgb) * w * h;
         }
     }
-    vec2 packed = packLocalLog(sum / 16.0);
+    vec2 extent = high - low;
+    vec2 packed = packLocalLog(sum / (extent.x * extent.y));
     fragColor = vec4(packed, packed);
 }
 #pragma end
