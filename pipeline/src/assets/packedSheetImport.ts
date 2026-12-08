@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+/**
+ * @file  What a packed sprite sheet becomes: its sprites as images of their own, and a clip for each run of numbered names.
+ *
+ * TexturePacker, and the tools that write its JSON (Free Texture Packer, Aseprite's sheet export, Shoebox), describe one page:
+ * where each sprite lies on it, whether it was turned to fit, and where it stood in the picture it was cut from. The engine
+ * packs its own pages when it builds (cookAssets, atlasTrim.ts), from separate images, so a sheet comes in by being taken apart
+ * again: each sprite is put back on a canvas of its source size, upright, and the build packs and cuts them its own way. A
+ * sheet kept as a page would need every user of a sprite to know it may lie turned on its side.
+ *
+ * Pure: bytes in, bytes out. The files are importPackedSheetFile.ts's.
+ */
+import { PNG } from 'pngjs';
+import type { AnimClipAssetData, AnimClipFrameData } from 'esengine';
+import { ANIM_CLIP_FORMAT_VERSION } from '../../../sdk/src/animation/AnimClipLoader';
+
+interface Rect { x: number; y: number; w: number; h: number }
+
+export interface PackedSprite {
+    /** The name the sheet gives it, as written: often a file name, sometimes with folders. */
+    name: string;
+    /** Where it lies on the page. For a turned sprite the page holds `h` across and `w` down. */
+    frame: Rect;
+    /** Turned a quarter clockwise to fit the page. */
+    rotated: boolean;
+    /** Where the packed part stood in its source picture, from the top-left. */
+    placed: Rect;
+    source: { w: number; h: number };
+    /** The anchor the sheet's author set, from the top-left, as fractions of the source picture. */
+    pivot?: { x: number; y: number };
+}
+
+export interface PackedSheet {
+    sprites: PackedSprite[];
+    /** The page's image, as the sheet names it (beside the sheet). */
+    image?: string;
+    /** The other sheets of a pack that ran over one page. */
+    related: string[];
+    /** Runs the sheet itself declares: a name, and the sprites it plays in order. */
+    animations: Array<{ name: string; frames: string[] }>;
+}
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+function rectOf(v: unknown): Rect | null {
+    if (!v || typeof v !== 'object') return null;
+    const r = v as Record<string, unknown>;
+    const x = num(r.x), y = num(r.y), w = num(r.w), h = num(r.h);
+    return x === null || y === null || w === null || h === null || w < 0 || h < 0 ? null : { x, y, w, h };
+}
+
+/** A sheet's opening, as far as a file's head shows it: `frames` first, and a sprite's `frame` rectangle inside. */
+const SHEET_HEAD = /^﻿?\s*\{\s*"frames"\s*:\s*[[{][\s\S]*?"frame"\s*:\s*\{\s*"[xywh]"\s*:/;
+
+/** Whether the start of a `.json` is a packed sheet's. A file read whole is asked the same way. */
+export function isPackedSheetHead(head: string): boolean {
+    return SHEET_HEAD.test(head);
+}
+
+/** Read a sheet description, the keyed form and the list form alike. Throws on a file that is not one. */
+export function parsePackedSheet(text: string): PackedSheet {
+    let doc: unknown;
+    try { doc = JSON.parse(text.replace(/^﻿/, '')); } catch { throw new Error('The sprite sheet description is not valid JSON.'); }
+    const root = doc as { frames?: unknown; meta?: Record<string, unknown>; animations?: unknown } | null;
+    const frames = root?.frames;
+    if (!frames || typeof frames !== 'object') throw new Error('The file has no "frames": it is not a sprite sheet description.');
+    const rows: Array<[string, Record<string, unknown>]> = Array.isArray(frames)
+        ? frames.map((row, i) => [String((row as Record<string, unknown>)?.filename ?? i), row as Record<string, unknown>])
+        : Object.entries(frames as Record<string, Record<string, unknown>>);
+    const sprites: PackedSprite[] = [];
+    for (const [name, row] of rows) {
+        const frame = rectOf(row?.frame);
+        if (!frame) throw new Error(`Sprite "${name}" has no frame rectangle.`);
+        const rotated = row.rotated === true;
+        const sized = row.sourceSize as Record<string, unknown> | undefined;
+        const source = { w: num(sized?.w) ?? frame.w, h: num(sized?.h) ?? frame.h };
+        const placed = rectOf(row.spriteSourceSize) ?? { x: 0, y: 0, w: frame.w, h: frame.h };
+        const p = row.pivot as Record<string, unknown> | undefined;
+        const px = num(p?.x), py = num(p?.y);
+        sprites.push({ name, frame, rotated, placed, source, ...(px !== null && py !== null ? { pivot: { x: px, y: py } } : {}) });
+    }
+    const meta = root?.meta ?? {};
+    const declared = root?.animations && typeof root.animations === 'object' ? root.animations as Record<string, unknown> : {};
+    return {
+        sprites,
+        ...(typeof meta.image === 'string' && meta.image ? { image: meta.image } : {}),
+        related: Array.isArray(meta.related_multi_packs) ? meta.related_multi_packs.filter((n): n is string => typeof n === 'string') : [],
+        animations: Object.entries(declared)
+            .filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every(n => typeof n === 'string'))
+            .map(([name, list]) => ({ name, frames: list })),
+    };
+}
+
+/**
+ * One sprite back on a canvas of its source size, upright, as PNG bytes. A turned sprite lies a quarter clockwise on the page:
+ * its top-left texel is the top-right of the region the page gives it.
+ */
+export function unpackSprite(page: { width: number; height: number; data: Uint8Array }, sprite: PackedSprite): Uint8Array {
+    const { frame, rotated, placed } = sprite;
+    const acrossPage = rotated ? frame.h : frame.w, downPage = rotated ? frame.w : frame.h;
+    if (frame.x < 0 || frame.y < 0 || frame.x + acrossPage > page.width || frame.y + downPage > page.height) {
+        throw new Error(`Sprite "${sprite.name}" lies outside the ${page.width}x${page.height} page.`);
+    }
+    const width = Math.max(1, Math.round(sprite.source.w), placed.x + frame.w);
+    const height = Math.max(1, Math.round(sprite.source.h), placed.y + frame.h);
+    const out = new PNG({ width, height });
+    out.data.fill(0);
+    for (let v = 0; v < frame.h; v++) {
+        for (let u = 0; u < frame.w; u++) {
+            const sx = rotated ? frame.x + (frame.h - 1 - v) : frame.x + u;
+            const sy = rotated ? frame.y + u : frame.y + v;
+            const from = (sy * page.width + sx) * 4, to = ((placed.y + v) * width + placed.x + u) * 4;
+            out.data[to] = page.data[from];
+            out.data[to + 1] = page.data[from + 1];
+            out.data[to + 2] = page.data[from + 2];
+            out.data[to + 3] = page.data[from + 3];
+        }
+    }
+    return new Uint8Array(PNG.sync.write(out));
+}
+
+/** A sprite's file: its name without the extension it had, folders kept, and nothing a file system refuses. */
+export function spriteFileName(name: string): string {
+    const parts = name.replace(/\\/g, '/').split('/').filter(part => part && part !== '.' && part !== '..')
+        .map(part => part.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || '_');
+    if (!parts.length) parts.push('sprite');
+    parts[parts.length - 1] = parts[parts.length - 1].replace(/\.(png|jpe?g|webp|gif|bmp|tga|psd|tiff?)$/i, '') || 'sprite';
+    return parts.join('/') + '.png';
+}
+
+export interface SheetAnimation {
+    /** The clip's file name without its extension, folders included. */
+    name: string;
+    /** Sprite names, in playing order. */
+    frames: string[];
+}
+
+/**
+ * The runs of a sheet: the ones it declares, and otherwise every two or more sprites whose names differ only in a number at
+ * the end (`walk_01`, `walk_02`), in the number's order.
+ */
+export function sheetAnimations(sheet: PackedSheet): SheetAnimation[] {
+    const known = new Set(sheet.sprites.map(sprite => sprite.name));
+    const declared = sheet.animations
+        .map(run => ({ name: spriteFileName(run.name).slice(0, -4), frames: run.frames.filter(name => known.has(name)) }))
+        .filter(run => run.frames.length > 0);
+    if (declared.length) return declared;
+    const runs = new Map<string, Array<{ n: number; name: string }>>();
+    for (const sprite of sheet.sprites) {
+        const bare = spriteFileName(sprite.name).slice(0, -4);
+        const m = /^(.*?)[ _\-.]*(\d+)$/.exec(bare);
+        if (!m || !m[1] || m[1].endsWith('/')) continue;
+        let run = runs.get(m[1]);
+        if (!run) runs.set(m[1], (run = []));
+        run.push({ n: Number(m[2]), name: sprite.name });
+    }
+    return [...runs].filter(([, run]) => run.length > 1)
+        .map(([name, run]) => ({ name, frames: run.sort((a, b) => a.n - b.n).map(frame => frame.name) }));
+}
+
+/** A sheet's anchor in the engine's terms: from the bottom-left. Nothing for the centre, which is where a Sprite's already is. */
+function clipPivot(sprite: PackedSprite): { x: number; y: number } | undefined {
+    if (!sprite.pivot) return undefined;
+    const pivot = { x: sprite.pivot.x, y: 1 - sprite.pivot.y };
+    return pivot.x === 0.5 && pivot.y === 0.5 ? undefined : pivot;
+}
+
+/**
+ * The clip of one run. An earlier import's clip keeps what was set on it since (its speed, looping, events, a frame's
+ * duration); only which frames it plays follows the sheet.
+ */
+export function sheetClip(
+    run: SheetAnimation, sprites: ReadonlyMap<string, PackedSprite>, textureOf: (name: string) => string, previous?: AnimClipAssetData | null,
+): AnimClipAssetData {
+    const earlier = new Map<string, AnimClipFrameData>();
+    for (const frame of Array.isArray(previous?.frames) ? previous.frames : []) {
+        if (typeof frame?.texture === 'string' && !earlier.has(frame.texture)) earlier.set(frame.texture, frame);
+    }
+    const frames = run.frames.map((name): AnimClipFrameData => {
+        const texture = textureOf(name);
+        const kept = earlier.get(texture);
+        if (kept) return kept;
+        const pivot = clipPivot(sprites.get(name)!);
+        return { texture, ...(pivot ? { pivot } : {}) };
+    });
+    if (previous && typeof previous === 'object' && Array.isArray(previous.frames)) return { ...previous, frames };
+    return { version: ANIM_CLIP_FORMAT_VERSION, type: 'animation-clip', fps: 12, loop: true, frameSizing: 'frame', frames };
+}

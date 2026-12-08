@@ -138,6 +138,21 @@ app.addStartupSystem(defineSystem([Res(SpriteAnimation), Res(Audio)], (sprites, 
 
 保存源文件会原地重新导入，uuid 与引用保持不变。右键 → **重新导入**可手动执行同样操作。
 
+## TexturePacker 图集
+
+用 TexturePacker，或输出相同 JSON 的工具（Free Texture Packer、Aseprite 的 **Export Sprite Sheet**、Shoebox）打包的精灵图集，导入方式是把它重新拆开。数据导出为 **JSON (Hash)** 或 **JSON (Array)**，图像导出为 PNG，把两个文件放进工程，然后在内容浏览器里右键 `.json`，选择**拆分精灵图集**。旁边有同名 `.png` 的 `.json` 才会出现这一项。
+
+导入会在图集旁边写出名为 `<图集名>.atlas/` 的文件夹：
+
+- 每个精灵一张 `.png`，沿用精灵的名字和文件夹。打包时被旋转的精灵会转正，被裁边的精灵会放回源尺寸的画布，所以动画各帧对齐；
+- 名字只在末尾数字上不同的一组精灵（`walk_01`、`walk_02`……）生成一个 `.esanim`（`walk.esanim`），按数字顺序排列。图集自己声明了 `animations` 时，以声明为准。在 TexturePacker 里设置的轴心会成为该帧的锚点。
+
+文件夹的名字正是构建打包图集所依据的名字，所以勾选**打包图集**后，这些精灵会再次合到共用的图集页上，并去掉空白边（[把零散图片打包成图集](/docs/zh-cn/assets/textures/#把零散图片打包成图集)）。图集原来的 `.json` 和 `.png` 没有被任何东西引用，不会进入构建。
+
+重新导出图集后再拆分一次，写出的是同一批文件：图片保留 id 和导入设置；剪辑保留速度、循环、事件和各帧时长，只有帧列表跟随图集。超过一页的打包结果（`sheet-0.json`、`sheet-1.json`）从其中任意一个文件拆分，都会进入同一个文件夹。从图集中移除的精灵会留在文件夹里，直到手动删除。
+
+命令行：`node pipeline/bin/estella.mjs import-source assets/art/sheet.json`。
+
 ## 逐帧尺寸与偏移
 
 精灵表的所有格子尺寸相同，一个 `Sprite.size` 适用于所有帧；独立图片的尺寸可能各不相同。勾选**逐帧尺寸**后，播放期间由剪辑控制 `Sprite.size`：每帧按其自然尺寸（纹理像素或精灵表格子）绘制，或按显式指定的逐帧 `size` 绘制。

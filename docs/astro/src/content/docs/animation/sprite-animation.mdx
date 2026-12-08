@@ -160,6 +160,33 @@ grid is re-derived on every import from the source canvas size.
 Saving the source file re-imports it in place, keeping uuids and references. Right-click → **Reimport** does the same
 on demand.
 
+## TexturePacker sheets
+
+A sprite sheet packed by TexturePacker, or by a tool that writes the same JSON (Free Texture Packer, Aseprite's
+**Export Sprite Sheet**, Shoebox), is imported by taking it apart again. Export the data as **JSON (Hash)** or
+**JSON (Array)** with a PNG image, put both files in the project, then right-click the `.json` in the Content Browser
+and choose **Unpack Sprite Sheet**. The row is offered for a `.json` that has a `.png` of the same name beside it.
+
+The import writes a folder named `<sheet>.atlas/` beside the sheet:
+
+- one `.png` per sprite, under the sprite's name and folders. A sprite the packer rotated is upright again, and a
+  trimmed sprite is back on a canvas of its source size, so every frame of an animation lines up;
+- one `.esanim` per run of sprites whose names differ only in a number at the end (`walk_01`, `walk_02`, … become
+  `walk.esanim`), in the number's order. Where the sheet declares its own `animations`, those are used instead. A
+  pivot set in TexturePacker becomes the frame's anchor.
+
+The folder's name is the one a build packs by, so with **Pack atlases** ticked the sprites ship on a shared page
+again, packed without their empty borders
+([Packing loose images into an atlas](/docs/assets/textures/#packing-loose-images-into-an-atlas)). The sheet's own
+`.json` and `.png` are not referenced by anything and are left out of a build.
+
+Unpacking again after re-exporting the sheet writes the same files: images keep their ids and import settings, and a
+clip keeps its speed, looping, events and frame durations while its frame list follows the sheet. A pack that ran over
+one page (`sheet-0.json`, `sheet-1.json`) is unpacked from any of its files into one folder. Sprites removed from the
+sheet stay in the folder until deleted.
+
+From the command line: `node pipeline/bin/estella.mjs import-source assets/art/sheet.json`.
+
 ## Per-frame sizes and offsets
 
 All cells of a sheet share one size, so one `Sprite.size` fits every frame. Separate images can differ in size.

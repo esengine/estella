@@ -6,10 +6,12 @@ import { importModelFile, type ImportModelOptions, type ModelImportSettings } fr
 import { importEnvironmentFile, type HostImageDecoder } from './importEnvironmentFile';
 import type { EnvironmentImportOptions } from './environmentImport';
 import { importAsepriteFile, importPsdFile } from './importSpriteFile';
+import { importPackedSheetFile, isPackedSheetFile } from './importPackedSheetFile';
 import { sourceTypeFor, type SourceImportResult, type SourceType } from './sourceImportTypes';
 import type { SourceFileLocation } from './sourceProducts';
 
 export { sourceTypeFor };
+export { isPackedSheetFile };
 
 export interface SourceImportOptions extends SourceFileLocation {
   originDir?: string;
@@ -37,9 +39,11 @@ const converters: Record<SourceType, (options: SourceImportOptions) => Promise<S
 
 export async function importSourceFile(options: SourceImportOptions): Promise<SourceImportResult | null> {
   const type = sourceTypeFor(options.absSource);
-  if (!type) return null;
+  // A packed sprite sheet is a `.json` like any other by its name: it is one by what it says, and only when asked for.
+  const convert = type ? converters[type] : await isPackedSheetFile(options.absSource) ? importPackedSheetFile : null;
+  if (!convert) return null;
   const touched = new Set<string>();
-  const result = await converters[type]({ ...options, beforeWrite(rel) {
+  const result = await convert({ ...options, beforeWrite(rel) {
     touched.add(rel);
     return options.beforeWrite?.(rel);
   } });
