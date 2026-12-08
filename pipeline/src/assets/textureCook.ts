@@ -9,6 +9,7 @@
  *          cook cache, so whichever compresses a texture first pays for it once.
  */
 import { readTextureCookSettings, type TextureUse } from '../project/importSettings';
+import { fitImagePixels } from '../../../sdk/src/platform/imagePixels';
 import { decodePngImage, downscaleRgba } from './atlasPacker';
 import { encodeRgbaPng } from './png';
 import { decodeGrey16, downscaleGrey16, encodeGrey16 } from './png16';
@@ -266,8 +267,10 @@ export async function cookTexture(input: TextureCookInput): Promise<TextureCookO
       const grey = wide ? decodeGrey16(data) : null;
       if (grey) data = encodeGrey16(downscaleGrey16(grey, tex.maxSize));
       else if (!wide) {
-        const small = downscaleRgba(decodePngImage(path, data), tex.maxSize);
-        data = encodeRgbaPng(small.width, small.height, small.rgba);
+        const { width, height, rgba } = decodePngImage(path, data);
+        // Match runtime Data resizing: alpha is another sample, so it cannot weigh RGB.
+        const small = fitImagePixels({ width, height, pixels: rgba }, tex.maxSize);
+        data = encodeRgbaPng(small.width, small.height, small.pixels);
       } else warnings.push(`${path}: Max Size ${tex.maxSize} was not applied - a 16-bit PNG that is not plain grey is shipped at its own size.`);
     }
     return { data, ext, cook, warnings, defeatedByFormat: false,

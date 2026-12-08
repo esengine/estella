@@ -16,6 +16,21 @@ import { noisePng, solidPng } from './fixtures/solidPng.mjs';
 import { decodePngImage } from '../src/assets/atlasPacker';
 import { encodeRgbaPng } from '../src/assets/png';
 
+it('averages all four channels independently when capping a terrain horizon map', async () => {
+  // A footprint includes an east-facing sample with alpha 0 and a south-facing sample with alpha 224.
+  const rgba = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < 16; i++) rgba.set(i % 2 ? [227, 0, 0, 224] : [227, 224, 0, 0], i * 4);
+  const result = await cookTexture({
+    root: tmpdir(), path: 'assets/horizon.png', ext: '.png', data: encodeRgbaPng(4, 4, rgba),
+    platform: 'wechat', importer: { use: 'data', maxSize: 2 }, resizeTextures: true,
+    compressTextures: false, atlasTextures: false, drawnIn3D: true, encoder: null,
+  });
+  const reduced = decodePngImage('horizon', result.data);
+  expect([reduced.width, reduced.height]).toEqual([2, 2]);
+  expect([...reduced.rgba]).toEqual([227, 112, 0, 112, 227, 112, 0, 112, 227, 112, 0, 112, 227, 112, 0, 112]);
+  expect(result.sourceImageSize).toEqual({ width: 4, height: 4 });
+});
+
 describe('a texture compressed for the editor', () => {
   it('is pending until compressed, then answered from the cache a build reads', async () => {
     const r = mkdtempSync(path.join(tmpdir(), 'estella-texcook-'));
