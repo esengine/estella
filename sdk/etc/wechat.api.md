@@ -10723,6 +10723,7 @@ retainedBudget: number | undefined
 sceneTransitionColor: string | undefined
 sceneTransitionDuration: number | undefined
 terrainPagesInFlight: number | undefined
+terrainPagesOnWorkers: boolean | undefined
 textBitmapSettle: number | undefined
 textCanvasSize: number | undefined
 textureCacheBudget: number | undefined
@@ -10732,7 +10733,7 @@ worldPlansKept: number | undefined
 
 ## RuntimeConfig — const @experimental
 ```
-{ chunksInFlight: number; preloadConcurrency: number; terrainPagesInFlight: number; planetTilesKept: number; worldPlanCacheLimit: number; worldPlansKept: number; sceneTransitionDuration: number; sceneTransitionColor: { r: number; g: number; b: number; a: number; }; defaultFontFamily: string; textBitmapSettle: number; maxDeltaTime: number; maxFixedSteps: number; maxFrameRate: number; textCanvasSize: number; assetLoadTimeout: number; assetFailureCooldown: number; multiTouch: boolean; textureCacheBudget: number; audioCacheBudget: number; retainedBudget: number; }
+{ chunksInFlight: number; preloadConcurrency: number; terrainPagesInFlight: number; planetTilesKept: number; worldPlanCacheLimit: number; worldPlansKept: number; sceneTransitionDuration: number; sceneTransitionColor: { r: number; g: number; b: number; a: number; }; defaultFontFamily: string; textBitmapSettle: number; maxDeltaTime: number; maxFixedSteps: number; maxFrameRate: number; textCanvasSize: number; assetLoadTimeout: number; assetFailureCooldown: number; multiTouch: boolean; terrainPagesOnWorkers: boolean; textureCacheBudget: number; audioCacheBudget: number; retainedBudget: number; }
 ```
 
 ## RuntimeInitConfig — interface @experimental

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { terrainPage, type TerrainPageRequest } from '../src/worldgen/planWorker';
 import { FieldSource, ModifiedSource } from '../src/terrain/source';
 import { makePage, type PageImage } from '../src/terrain/pages';
+import { applyBuildRuntimeConfig, parseRuntimeBuildConfig, RuntimeConfig } from '../src/defaults';
 
 // A terrain whose cells are centimetres makes a page every step of the way: a millisecond each, which the frame no longer pays.
 describe('a terrain\'s pages made in a worker', () => {
@@ -45,5 +46,18 @@ describe('a terrain\'s pages made in a worker', () => {
         // An edited ground names a new key each time; the oldest is let go.
         await expect(terrainPage({ id: 1, type: 'terrainPage', key: 'a', x0: 0, z0: 0, size: 2 })).rejects.toThrow(/was not sent/);
         await expect(terrainPage({ id: 1, type: 'terrainPage', key: 'c', x0: 0, z0: 0, size: 2 })).resolves.toBeDefined();
+    });
+
+    it('stay on the main thread for a project that says so, written only when off', () => {
+        expect(RuntimeConfig.terrainPagesOnWorkers).toBe(true);
+        expect(parseRuntimeBuildConfig({ terrainPagesOnWorkers: false })).toEqual({ terrainPagesOnWorkers: false });
+        expect(parseRuntimeBuildConfig({ terrainPagesOnWorkers: true })).toEqual({});
+        expect(parseRuntimeBuildConfig({ terrainPagesOnWorkers: 'no' })).toEqual({});
+        const app = { setMaxDeltaTime: () => {}, setMaxFixedSteps: () => {} };
+        applyBuildRuntimeConfig(app, { terrainPagesOnWorkers: false });
+        expect(RuntimeConfig.terrainPagesOnWorkers).toBe(false);
+        // A realm booted again with a project that does not say is on again.
+        applyBuildRuntimeConfig(app, {});
+        expect(RuntimeConfig.terrainPagesOnWorkers).toBe(true);
     });
 });

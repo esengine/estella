@@ -1828,7 +1828,7 @@ export class TerrainPlugin implements Plugin {
             });
         };
         const limit = RuntimeConfig.terrainPagesInFlight;
-        const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 ? null : this.ownPager(built, source));
+        const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 || !RuntimeConfig.terrainPagesOnWorkers ? null : this.ownPager(built, source));
         let refused: { key: string; node: TerrainNode } | undefined;
         // When obsolete worker requests still fill the queue, let point sources start the new page locally.
         if (pager && (built.pageRequestsInFlight < limit || built.pageRequestsInFlight === asked.size)) {
@@ -1901,7 +1901,8 @@ export class TerrainPlugin implements Plugin {
     /**
      * The terrain's own pager: its pages made on a planning worker from the ground as data, where no world paints the ground (a world has
      * a pager of its own). For a heightmap or the engine's noise with nothing laid over it; null for any other ground, on a host with
-     * no workers, and while the ground is being edited, when the pages are made here a piece a frame as before.
+     * no workers, where the project turned it off (`terrainPagesOnWorkers`), and while the ground is being edited, when the pages are
+     * made here a piece a frame as before.
      */
     private ownPager(built: Built, modified: TerrainSource): TerrainPager | null {
         // Asked only while nothing is laid over the ground: what the terrain reads is then its base alone.

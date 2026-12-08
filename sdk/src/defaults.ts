@@ -54,6 +54,12 @@ export const RuntimeConfig = {
     /** Whether several fingers are handled at once, until a game says otherwise with `Input.setMultiTouch`. */
     multiTouch: true,
     /**
+     * Whether a terrain's pages are made on the planning workers where the host has them, or on the main thread a piece a frame.
+     * Off for a host with one worker for everything (a mini-game) whose plants and world should not wait behind the ground, or
+     * where a second copy of the heightmap is memory the game does not have.
+     */
+    terrainPagesOnWorkers: true,
+    /**
      * Resident GPU-texture byte budget (see setTextureBudget). Released-but-
      * budgeted textures stay resident as an evictable LRU cache, so re-entering
      * a scene (or streaming an area back in) revives them instead of
@@ -105,6 +111,8 @@ export interface RuntimeBuildConfig {
     retainedBudget?: number;
     /** Handle several fingers at once (the default), or one at a time; `Input.setMultiTouch` changes it while the game runs. */
     multiTouch?: boolean;
+    /** Make a terrain's pages on the planning workers (the default), or on the main thread. */
+    terrainPagesOnWorkers?: boolean;
     chunksInFlight?: number;
     preloadConcurrency?: number;
     terrainPagesInFlight?: number;
@@ -132,6 +140,7 @@ export const RUNTIME_BUILD_DEFAULTS: Readonly<Required<RuntimeBuildConfig>> = {
     audioCacheBudget: 32 * 1024 * 1024,
     retainedBudget: 16 * 1024 * 1024,
     multiTouch: true,
+    terrainPagesOnWorkers: true,
     ...LOADING_DEFAULTS,
 };
 
@@ -174,6 +183,7 @@ export function parseRuntimeBuildConfig(value: unknown): RuntimeBuildConfig {
         config.sceneTransitionColor = color.toLowerCase();
     }
     if (raw.multiTouch === false) config.multiTouch = false;
+    if (raw.terrainPagesOnWorkers === false) config.terrainPagesOnWorkers = false;
     const family = raw.defaultFontFamily;
     if (typeof family === 'string' && family.trim() !== '' && family.length <= 200 && family !== RUNTIME_BUILD_DEFAULTS.defaultFontFamily) {
         config.defaultFontFamily = family;
@@ -203,6 +213,7 @@ export function applyBuildRuntimeConfig(
     RuntimeConfig.textBitmapSettle = config.textBitmapSettle ?? RUNTIME_BUILD_DEFAULTS.textBitmapSettle;
     // Written only when off, so absence is on: a realm booted again must not keep a false from before.
     RuntimeConfig.multiTouch = config.multiTouch ?? true;
+    RuntimeConfig.terrainPagesOnWorkers = config.terrainPagesOnWorkers ?? true;
     if (config.defaultFontFamily !== undefined) {
         RuntimeConfig.defaultFontFamily = config.defaultFontFamily;
     }
