@@ -342,10 +342,10 @@ export async function cookTexture(input: TextureCookInput): Promise<TextureCookO
     // ETC1S already carries its own supercompression. Part of the key, so an entry cooked
     // before this existed is re-encoded rather than reused.
     const supercompress = mode === 'uastc';
-    const key = [source, JSON.stringify({ mode, srgb: tex.srgb, maxSize: tex.maxSize, scaled: scaled ? [size!.width, size!.height] : null,
-      // `chain: 3` marks the rescaled chain that replaced the share-of-coverage one (chain 2): an entry cooked before it is re-encoded.
-      ...(coverage ? { mipCoverage: coverage, chain: 3 } : {}), ...bleedKey, ...(supercompress ? { supercompress } : {}), ...mips }), input.encoder!.id];
     const oversize = !!size && size.width * size.height > ENCODER_MAX_TEXELS;
+    const key = [source, JSON.stringify({ mode, srgb: tex.srgb, maxSize: tex.maxSize, scaled: scaled ? [size!.width, size!.height] : null,
+      ...(coverage ? { mipCoverage: coverage, chain: 4 } : {}),
+      ...(oversize && tex.mipmaps ? { mipBox: 2 } : {}), ...bleedKey, ...(supercompress ? { supercompress } : {}), ...mips }), input.encoder!.id];
     if (oversize && mode !== 'uastc') {
       throw new Error(`${size!.width} by ${size!.height} is more than the ETC1S encoder takes (${ENCODER_MAX_TEXELS} texels): set its Compress Format to uastc, or give it a Max Size`);
     }

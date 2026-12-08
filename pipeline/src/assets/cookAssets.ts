@@ -1020,7 +1020,7 @@ export async function cookAssets(
         const enc = textureEnc;
         const source = data;
         try {
-          data = (await cookCached(root, [source, 'ktx2-mip-chain:1', encoderId], async () => {
+          data = (await cookCached(root, [source, 'ktx2-mip-chain:2', encoderId], async () => {
             const decoded = await enc.transcodeKtx2ToRgba(source);
             const half = halveRgba(decoded.pixels, decoded.width, decoded.height, layout.srgb);
             const below = await enc.encodeToKtx2(

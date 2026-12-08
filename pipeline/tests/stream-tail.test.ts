@@ -51,6 +51,16 @@ describe('the small copy of a 3D texture', () => {
     expect(tail!.bytes.byteLength).toBeLessThan(source.byteLength / 8);
   });
 
+  it('keeps the bottom row of an odd-sized data preview', async () => {
+    const width = 2 * STREAM_TAIL_EDGE + 1;
+    const png = new PNG({ width, height: 3 });
+    png.data.fill(255, width * 2 * 4);
+    const tail = await makeStreamTail(new Uint8Array(PNG.sync.write(png)), '.png', false);
+    expect(tail).toMatchObject({ width: STREAM_TAIL_EDGE, height: 1, fullWidth: width, fullHeight: 3 });
+    const preview = PNG.sync.read(Buffer.from(tail!.bytes));
+    expect(preview.data.every((value) => value === 85)).toBe(true);
+  });
+
   it('is not made for a texture small enough already, or one it cannot read', async () => {
     const png = new PNG({ width: 512, height: 512 });
     png.data = Buffer.from(halves(512, 512));

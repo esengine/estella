@@ -24,12 +24,22 @@ export function readCanvasPixels(
  *  because textures can carry material weights in RGB even where alpha is zero. */
 export function fitImagePixels(image: ImageLoadResult, maxEdge = 0): ImageLoadResult {
     const { width, height } = imageSizeAtEdge(image.width, image.height, maxEdge);
+    return resampleImagePixels(image, width, height);
+}
+
+/** Box-filter the full source extent into exact dimensions. An optional transfer applies to RGB only. */
+export function resampleImagePixels(
+    image: ImageLoadResult, width: number, height: number,
+    rgbTransfer?: { decode: ArrayLike<number>; encode: (value: number) => number },
+): ImageLoadResult {
     if (width === image.width && height === image.height) return image;
     if (image.pixels.byteLength < image.width * image.height * 4) {
         throw new Error(`Incomplete RGBA image for ${image.width} × ${image.height} texels`);
     }
     const pixels = new Uint8Array(width * height * 4);
     const src = image.pixels;
+    const decode = rgbTransfer?.decode;
+    const encode = rgbTransfer?.encode ?? Math.round;
     for (let y = 0; y < height; y++) {
         const top = y * image.height / height;
         const bottom = (y + 1) * image.height / height;
@@ -42,17 +52,17 @@ export function fitImagePixels(image: ImageLoadResult, maxEdge = 0): ImageLoadRe
                 for (let sx = Math.floor(left); sx < right; sx++) {
                     const weight = rowWeight * (Math.min(sx + 1, right) - Math.max(sx, left));
                     const i = (sy * image.width + sx) * 4;
-                    r += src[i]! * weight;
-                    g += src[i + 1]! * weight;
-                    b += src[i + 2]! * weight;
+                    r += (decode ? decode[src[i]!]! : src[i]!) * weight;
+                    g += (decode ? decode[src[i + 1]!]! : src[i + 1]!) * weight;
+                    b += (decode ? decode[src[i + 2]!]! : src[i + 2]!) * weight;
                     a += src[i + 3]! * weight;
                 }
             }
             const area = (bottom - top) * (right - left);
             const dst = (y * width + x) * 4;
-            pixels[dst] = Math.round(r / area);
-            pixels[dst + 1] = Math.round(g / area);
-            pixels[dst + 2] = Math.round(b / area);
+            pixels[dst] = encode(r / area);
+            pixels[dst + 1] = encode(g / area);
+            pixels[dst + 2] = encode(b / area);
             pixels[dst + 3] = Math.round(a / area);
         }
     }

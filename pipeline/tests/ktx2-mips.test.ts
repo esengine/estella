@@ -93,6 +93,17 @@ describe('halving an sRGB image', () => {
         expect(halveRgba(px, 2, 2, true).rgba[0]).toBe(188);
         expect(halveRgba(px, 2, 2, false).rgba[0]).toBe(128);
     });
+
+    it('includes the full source footprint when a mip level has odd dimensions', () => {
+        const rgba = new Uint8Array(5 * 3 * 4);
+        for (let y = 0; y < 3; y++) for (let x = 0; x < 5; x++) {
+            rgba.set([x === 4 ? 255 : 0, y === 2 ? 255 : 0, 0, x === 4 ? 255 : 0], (y * 5 + x) * 4);
+        }
+        const linear = halveRgba(rgba, 5, 3, false);
+        expect([linear.width, linear.height]).toEqual([2, 1]);
+        expect([...linear.rgba]).toEqual([0, 85, 0, 0, 102, 85, 0, 102]);
+        expect([...halveRgba(rgba, 5, 3, true).rgba]).toEqual([0, 156, 0, 0, 170, 156, 0, 102]);
+    });
 });
 
 describe('the cook cache', () => {

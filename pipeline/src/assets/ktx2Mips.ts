@@ -4,6 +4,7 @@
  * @file KTX2 mip layout for the texture cook. Rebuilding a UASTC chain or extracting a
  * streaming preview from UASTC or ETC1S keeps the selected mip payloads byte for byte.
  */
+import { resampleImagePixels } from '../../../sdk/src/platform/imagePixels';
 
 const IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 const HEADER_BYTES = 80;
@@ -112,14 +113,19 @@ export function preserveAlphaCoverage(rgba: Uint8Array, cutoff: number, coverage
 }
 
 /**
- * The next level down: each pixel the mean of the (up to) four above it. Colour
- * stored as sRGB is averaged as light, not as its encoding, or every level comes
- * out darker than the one it was made from; alpha is averaged as it is.
+ * The next level down. Each pixel averages its footprint over the full source extent.
+ * Colour stored as sRGB is averaged in linear light. Alpha is averaged as stored.
  */
 export function halveRgba(rgba: Uint8Array, width: number, height: number, srgb: boolean): {
     rgba: Uint8Array; width: number; height: number;
 } {
     const w = Math.max(1, width >> 1), h = Math.max(1, height >> 1);
+    if ((width > 1 && width % 2 !== 0) || (height > 1 && height % 2 !== 0)) {
+        // Mip dimensions round down, but their footprint still spans the last row and column.
+        const { pixels } = resampleImagePixels({ width, height, pixels: rgba }, w, h,
+            srgb ? { decode: toLinear, encode: toSrgbByte } : undefined);
+        return { rgba: pixels, width: w, height: h };
+    }
     const out = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) {
         const r0 = Math.min(height - 1, y * 2) * width, r1 = Math.min(height - 1, y * 2 + 1) * width;
