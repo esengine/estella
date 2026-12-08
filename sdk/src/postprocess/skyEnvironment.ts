@@ -132,6 +132,11 @@ function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, 
     return [r, m, ozoneDepth(R_E, pp, b)];
 }
 
+// Mean transmittance through one uniform step, matching the sky shader.
+function meanStepTransmission(tau: number, transmission: number): number {
+    return tau < 1e-3 ? 1 - 0.5 * tau : (1 - transmission) / tau;
+}
+
 /** The sky's radiance along dir, single scattering and the even glow of the rest (the effect's `scatter`, SKY_GLOW and all), and the sun's light where the eye is. */
 function scatter(dir: readonly number[], sun: readonly number[], alt: number, haze: number,
                  out: Float64Array, sunTrans: Float64Array): void {
@@ -142,7 +147,7 @@ function scatter(dir: readonly number[], sun: readonly number[], alt: number, ha
     const g = 0.76;
     const phaseR = 3 / (16 * Math.PI) * (1 + mu * mu);
     const phaseM = 3 / (8 * Math.PI) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * (1 + g * g - 2 * g * mu) ** 1.5);
-    let odR = 0, odM = 0, odO = 0;
+    let viewR = 1, viewG = 1, viewB = 1;
     let rR = 0, rG = 0, rB = 0, mR = 0, mG = 0, mB = 0, gR = 0, gG = 0, gB = 0;
     const kM = BETA_M * haze * 1.1;
     for (let i = 0; i < N; i++) {
@@ -152,23 +157,28 @@ function scatter(dir: readonly number[], sun: readonly number[], alt: number, ha
         const px = dir[0]! * t, py = oy + dir[1]! * t, pz = dir[2]! * t;
         const h = Math.hypot(px, py, pz) - R_E;
         const dR = Math.exp(-h / H_R) * ds, dM = Math.exp(-h / H_M) * ds, dO = ozoneDensity(h) * ds;
-        const midR = odR + dR * 0.5, midM = odM + dM * 0.5, midO = odO + dO * 0.5;
-        odR += dR; odM += dM; odO += dO;
-        const ol = lightDepth(px, py, pz, sun[0]!, sun[1]!, sun[2]!);
+        const tauR = BETA_R[0] * dR + kM * dM + BETA_O[0] * dO;
+        const tauG = BETA_R[1] * dR + kM * dM + BETA_O[1] * dO;
+        const tauB = BETA_R[2] * dR + kM * dM + BETA_O[2] * dO;
+        const stepR = Math.exp(-tauR), stepG = Math.exp(-tauG), stepB = Math.exp(-tauB);
+        const toEyeR = viewR * meanStepTransmission(tauR, stepR);
+        const toEyeG = viewG * meanStepTransmission(tauG, stepG);
+        const toEyeB = viewB * meanStepTransmission(tauB, stepB);
+        viewR *= stepR; viewG *= stepG; viewB *= stepB;
+        // Use the green channel to locate the view-transmission-weighted sunlight sample.
+        const centroid = tauG < 0.1 ? 0.5 - tauG / 12 : 1 / tauG - stepG / (1 - stepG);
+        const offset = ds * (centroid - 0.5);
+        const ol = lightDepth(px + dir[0]! * offset, py + dir[1]! * offset, pz + dir[2]! * offset, sun[0]!, sun[1]!, sun[2]!);
         if (!ol) continue;
-        const tr = midR + ol[0], tm = midM + ol[1], to = midO + ol[2];
-        const ar = Math.exp(-(BETA_R[0] * tr + kM * tm + BETA_O[0] * to));
-        const ag = Math.exp(-(BETA_R[1] * tr + kM * tm + BETA_O[1] * to));
-        const ab = Math.exp(-(BETA_R[2] * tr + kM * tm + BETA_O[2] * to));
         const sr = Math.exp(-(BETA_R[0] * ol[0] + kM * ol[1] + BETA_O[0] * ol[2]));
         const sg = Math.exp(-(BETA_R[1] * ol[0] + kM * ol[1] + BETA_O[1] * ol[2]));
         const sb = Math.exp(-(BETA_R[2] * ol[0] + kM * ol[1] + BETA_O[2] * ol[2]));
         const grey = (sr + sg + sb) / 3, hazeHere = BETA_M * haze * dM;
-        gR += Math.exp(-(BETA_R[0] * midR + kM * midM + BETA_O[0] * midO)) * (sr + grey) * 0.5 * (BETA_R[0] * dR + hazeHere);
-        gG += Math.exp(-(BETA_R[1] * midR + kM * midM + BETA_O[1] * midO)) * (sg + grey) * 0.5 * (BETA_R[1] * dR + hazeHere);
-        gB += Math.exp(-(BETA_R[2] * midR + kM * midM + BETA_O[2] * midO)) * (sb + grey) * 0.5 * (BETA_R[2] * dR + hazeHere);
-        rR += ar * dR; rG += ag * dR; rB += ab * dR;
-        mR += ar * dM; mG += ag * dM; mB += ab * dM;
+        gR += toEyeR * (sr + grey) * 0.5 * (BETA_R[0] * dR + hazeHere);
+        gG += toEyeG * (sg + grey) * 0.5 * (BETA_R[1] * dR + hazeHere);
+        gB += toEyeB * (sb + grey) * 0.5 * (BETA_R[2] * dR + hazeHere);
+        rR += toEyeR * sr * dR; rG += toEyeG * sg * dR; rB += toEyeB * sb * dR;
+        mR += toEyeR * sr * dM; mG += toEyeG * sg * dM; mB += toEyeB * sb * dM;
     }
     const st = lightDepth(0, oy, 0, sun[0]!, sun[1]!, sun[2]!);
     for (let c = 0; c < 3; c++) {

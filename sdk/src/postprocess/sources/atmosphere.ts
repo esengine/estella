@@ -115,7 +115,7 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
     float g = 0.76;
     float phaseR = 3.0 / (16.0 * 3.14159265) * (1.0 + mu * mu);
     float phaseM = 3.0 / (8.0 * 3.14159265) * ((1.0 - g * g) * (1.0 + mu * mu)) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
-    vec3 od = vec3(0.0);
+    vec3 viewTransmission = vec3(1.0);
     vec3 sumR = vec3(0.0);
     vec3 sumM = vec3(0.0);
     vec3 sumG = vec3(0.0);
@@ -126,17 +126,26 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
         vec3 p = o + dir * (len * (a * a + b * b) * 0.5);
         float h = length(p) - R_E;
         vec3 dens = vec3(exp(-h / vec2(H_R, H_M)), ozoneDensity(h)) * ds;
-        vec3 mid = od + dens * 0.5;
-        od += dens;
-        vec4 ol = lightDepth(p, sun);
+        vec3 tau = BETA_R * dens.x + BETA_M * haze * 1.1 * dens.y + BETA_O * dens.z;
+        vec3 stepTransmission = exp(-tau);
+        // Use the centroid of the transmitted part of the step to sample the incoming sunlight.
+        // Green estimates the centroid for all three channels so there is still one sunlight ray.
+        float sunSample = tau.g < 0.1 ? 0.5 - tau.g / 12.0
+            : 1.0 / tau.g - stepTransmission.g / (1.0 - stepTransmission.g);
+        vec4 ol = lightDepth(p + dir * (ds * (sunSample - 0.5)), sun);
         if (ol.w > 0.5) {
-            vec3 toEye = exp(-(BETA_R * mid.x + BETA_M * haze * 1.1 * mid.y + BETA_O * mid.z));
+            // Average the view transmittance over the step. A midpoint value loses radiance
+            // when a long step crosses optically thick haze. In thin air use the expansion at zero.
+            vec3 average = mix(1.0 - 0.5 * tau, (1.0 - stepTransmission) / max(tau, vec3(1e-3)),
+                step(vec3(1e-3), tau));
+            vec3 toEye = viewTransmission * average;
             vec3 fromSun = exp(-(BETA_R * ol.x + BETA_M * haze * 1.1 * ol.y + BETA_O * ol.z));
             vec3 attn = toEye * fromSun;
             sumR += attn * dens.x;
             sumM += attn * dens.y;
             sumG += toEye * mix(fromSun, vec3(dot(fromSun, vec3(1.0 / 3.0))), 0.5) * (BETA_R * dens.x + BETA_M * haze * dens.y);
         }
+        viewTransmission *= stepTransmission;
     }
     sunTrans = directSunTransmission(o, sun, haze);
     return (sumR * BETA_R * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;

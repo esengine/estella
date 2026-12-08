@@ -109,7 +109,7 @@ function sunTransmittance(sun, alt, haze) {
 
 function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, nearPlane = 1, farPlane = 2000, haze = 1, intensity = 0.5, tol = 18, grid = 5,
   glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false, altitude = 0.1,
-  fov = FOV }) {
+  fov = FOV, quality }) {
   const sun = sunVector(elevation, azimuth);
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov, nearPlane, farPlane }),
@@ -144,7 +144,7 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
     const col = domeRef(dir, sun, { altitude, haze, intensity }).map((v, k) => v + trans[k] * sunBrightness);
     expect.push({ x: j / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(col.map(clamp01)), tol, dir });
   }
-  return { id, doc, colorSpace, expect: expect.map(({ dir, ...e }) => e), range: [Math.min(...expect.map((e) => Math.min(...e.rgb))), Math.max(...expect.map((e) => Math.max(...e.rgb)))],
+  return { id, doc, colorSpace, quality, expect: expect.map(({ dir, ...e }) => e), range: [Math.min(...expect.map((e) => Math.min(...e.rgb))), Math.max(...expect.map((e) => Math.max(...e.rgb)))],
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
@@ -1399,6 +1399,10 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-dense-haze-low-sun', elevation: 2, azimuth: 180, pitch: 2, yaw: 0,
     haze: 8, intensity: 1.05, sunBrightness: 0, glow: true, disc: false, twilight: true,
     fov: 12, grid: 9, minElevation: 0, maxElevation: 7, tol: 14 }),
+  // With only eight view samples, thick steps still integrate the full transmitted light through the haze.
+  skyDome({ id: 'oracle-sky-dense-horizon-low-quality', elevation: 45, azimuth: 180, pitch: 0, yaw: 0,
+    haze: 8, intensity: 1.05, sunBrightness: 0, fov: 30, grid: 9, minElevation: -10, maxElevation: 10, tol: 7,
+    quality: { mode: 'low', asyncShaderCompile: false } }),
   // From 20 km, visible sky extends below horizontal to a tangent at about -4.5 degrees.
   skyDome({ id: 'oracle-sky-altitude-horizon-dome', elevation: 12, azimuth: 40, pitch: -3, yaw: 180, altitude: 20,
     haze: 0.8, fov: 10, minElevation: -8, maxElevation: 3, tol: 12 }),
