@@ -81,6 +81,42 @@ describe.skipIf(!folder)('a face from detected meshes', () => {
         expect(Math.abs(depth(out) - wanted[tip]!)).toBeLessThan(Math.abs(depth(alone) - wanted[tip]!) * 0.6);
     }, 240000);
 
+    it('reads a profile off the picture when it is given its pixels, where the points of a detector are off the edge', () => {
+        const wanted = shapePositions(data, { ...who, details: { 'nose/nose-scale-depth-decr-incr': 0.8, 'chin/chin-prominent-decr-incr': 0.6 } });
+        // The head drawn from its right side on a plain grey, as the camera of `shootMesh` at -90 sees it.
+        const W = 800, H = 1300, rgba = new Uint8Array(W * H * 4);
+        for (let i = 0; i < W * H; i++) rgba.set([205, 205, 210, 255], i * 4);
+        const head = new Set(personHeadVertices(data));
+        // Set a little to the right of where `shootMesh` puts it, so there is background before the nose.
+        const see = (v: number): [number, number] => [520 - 3000 * wanted[v * 3 + 2]!, 5000 - 3000 * wanted[v * 3 + 1]!];
+        for (const face of data.base().faces) {
+            if (face.group !== 'body' || !face.v.every((v) => head.has(v))) continue;
+            for (let k = 1; k + 1 < face.v.length; k++) {
+                const [a, b, c] = [see(face.v[0]!), see(face.v[k]!), see(face.v[k + 1]!)];
+                const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+                if (Math.abs(area) < 1e-9) continue;
+                for (let y = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))); y <= Math.min(H - 1, Math.ceil(Math.max(a[1], b[1], c[1]))); y++) {
+                    for (let x = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))); x <= Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0]))); x++) {
+                        const w0 = ((b[0] - x) * (c[1] - y) - (c[0] - x) * (b[1] - y)) / area, w1 = ((c[0] - x) * (a[1] - y) - (a[0] - x) * (c[1] - y)) / area;
+                        if (w0 >= 0 && w1 >= 0 && 1 - w0 - w1 >= 0) rgba.set([200, 160, 140, 255], (y * W + x) * 4);
+                    }
+                }
+            }
+        }
+        // A detector's mesh of a profile, as far off as one is: every point 4 mm back from where the face has it.
+        const off = shootMesh(wanted, -90).map(([x, y]): [number, number] => [x + 120 + 12, y]);
+        const options = { region: personHeadVertices(data), outline: personFaceVertices(data) };
+        const front = { mesh: shootMesh(wanted, 0), yaw: 0 };
+        const blind = faceFromMesh(data, who, [front, { mesh: off, yaw: -90, weight: 0.5 }], options);
+        const read = faceFromMesh(data, who, [front, { mesh: off, yaw: -90, weight: 0.5, rgba, width: W, height: H }], options);
+        expect(read.cameras[1]!.yaw).toBeCloseTo(-90, 6);
+        // How far forward the nose stands past the dip between the eyes: a shift of the whole mesh cannot hide a wrong one.
+        const stands = (from: Float32Array): number => from[FACE_LANDMARKS.noseTip! * 3 + 2]! - from[FACE_LANDMARKS.nasion! * 3 + 2]!;
+        const shaped = (found: typeof read): Float32Array => shapePositions(data, { ...who, details: found.details, offsets: found.offsets });
+        expect(Math.abs(stands(shaped(read)) - stands(wanted))).toBeLessThan(0.0022);
+        expect(Math.abs(stands(shaped(read)) - stands(wanted))).toBeLessThanOrEqual(Math.abs(stands(shaped(blind)) - stands(wanted)) + 0.0003);
+    }, 240000);
+
     it('says what it cannot work with', () => {
         const options = { region: personHeadVertices(data) };
         expect(() => faceFromMesh(data, who, [], options)).toThrow(/at least one picture/);

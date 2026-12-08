@@ -247,7 +247,9 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
             at.push(i); px.push(p[0], p[1]); trust.push(FACE_LANDMARK_TRUST[name] ?? 1);
         }
         // Fewer leaves a camera's six numbers with nothing to spare for the face.
-        if (at.length < 6) throw new Error(`picture ${v + 1} marks ${at.length} points, and a camera needs at least 6`);
+        // A turn that is held leaves less to find: a profile's few points down the middle of the face are enough for the rest.
+        const least = view.holdYaw === true && view.yaw !== undefined ? 3 : 6;
+        if (at.length < least) throw new Error(`picture ${v + 1} marks ${at.length} points, and a camera needs at least ${least}`);
         let mx = 0, my = 0;
         for (let i = 0; i < at.length; i++) { mx += px[i * 2]!; my += px[i * 2 + 1]!; }
         mx /= at.length; my /= at.length;

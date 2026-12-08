@@ -15,6 +15,7 @@ import { shapePositions, type PersonShape } from './personShape';
 import { FACE_GROUPS, MEDIAPIPE_FACE_LANDMARKS, PROFILE_LANDMARKS, fitFace, type FaceCamera } from './faceFit';
 import { refineFace } from './faceRefine';
 import { FACE_MESH_POINTS } from './faceMeshMap';
+import { profileLine } from './profileLine';
 
 export interface FacePicture {
     /** The detected mesh, in this picture's pixels, y down, in the detector's order. */
@@ -26,6 +27,13 @@ export interface FacePicture {
     yaw?: number;
     /** How much this picture counts beside the others. Default 1; a small or blurred one less. */
     weight?: number;
+    /**
+     * The picture's own pixels, four bytes each, rows from the top. With them a profile is read off the picture itself: the edge
+     * of the face against a plain background, which is truer than a detector's points on a face it sees half of.
+     */
+    rgba?: Uint8Array;
+    width?: number;
+    height?: number;
 }
 
 export interface FaceFromMeshOptions {
@@ -86,9 +94,24 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
     if (!(rounds >= 1)) throw new Error(`rounds ${rounds} must be 1 or more`);
     // A profile gives the line down the middle of the face and no more: the rest of its mesh is the detector's guess at a face
     // it cannot see, and fitting to it flattens the nose and pushes the mouth out.
-    const views = pictures.map((picture) => Math.abs(picture.yaw ?? 0) > PROFILE_TURN
-        ? { landmarks: profileFromMesh(picture.mesh), yaw: Math.sign(picture.yaw!) * 90, holdYaw: true, weight: picture.weight }
-        : { landmarks: namedFromMesh(picture.mesh), mesh: picture.mesh, yaw: picture.yaw, weight: picture.weight });
+    const views = pictures.map((picture) => {
+        if (Math.abs(picture.yaw ?? 0) <= PROFILE_TURN) return { landmarks: namedFromMesh(picture.mesh), mesh: picture.mesh, yaw: picture.yaw, weight: picture.weight };
+        const facing = picture.yaw! < 0 ? -1 : 1;
+        const held = { yaw: facing * 90, holdYaw: true, weight: picture.weight };
+        if (picture.rgba && picture.width && picture.height) {
+            // The detector's mesh still says where the head is: the box is that, and room before the face for the background.
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            for (const q of picture.mesh.slice(0, FACE_MESH_POINTS)) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+            const w = x1 - x0, h = y1 - y0;
+            const box = facing < 0 ? [x0 - w * 0.5, y0 - h * 0.1, x1, y1 + h * 0.3] : [x0, y0 - h * 0.1, x1 + w * 0.5, y1 + h * 0.3];
+            try {
+                const read = profileLine(picture.rgba, picture.width, picture.height, box, facing);
+                // A nose and a chin fix the camera; fewer, and the detector's points stand in.
+                if (read.landmarks.nasion && read.landmarks.subnasale && read.landmarks.chinBottom) return { landmarks: read.landmarks, outline: read.line.filter((_, i) => i % 2 === 0), ...held };
+            } catch { /* no plain background to read an edge against: the detector's points, below */ }
+        }
+        return { landmarks: profileFromMesh(picture.mesh), ...held };
+    });
     const { offsets: _old, ...plain } = shape;
     const details: Record<string, number> = { ...shape.details };
     for (let round = 0; round < rounds; round++) {
