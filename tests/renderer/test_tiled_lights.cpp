@@ -83,8 +83,16 @@ int main() {
               "the cascade's texel scale uses its own atlas tile and matrix");
         CHECK(lights.data().shadowProjection[1] == glm::vec4(128.0f, 1.0f, 1.0f, 0.0f),
               "the perspective tile keeps its own depth scale and eye flag");
+        GpuLight sun{};
+        sun.posDir = {0, -1, 1, 0};
+        sun.color = {1, 1, 1, 1};
+        lights.addLight(sun);
+        lights.setLightShadowTiles(0, 0, 1, true);
+        CHECK(lights.data().shadowProjection[0].w == 1.0f && lights.data().shadowProjection[1].w == 0.0f,
+              "only the sun's cascaded tiles request edge fading");
         lights.setShadowTiles(nullptr, nullptr, 0, glm::vec4(0.0f));
-        CHECK(lights.data().shadowProjection[1] == glm::vec4(0.0f), "clearing tiles also clears their projection terms");
+        CHECK(lights.data().shadowProjection[0] == glm::vec4(0.0f) && lights.data().shadowProjection[1] == glm::vec4(0.0f),
+              "clearing tiles also clears their projection terms and cascade flags");
     }
 
     // --- a small light straight ahead lights the tile at the centre, and only the tiles around it

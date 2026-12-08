@@ -217,7 +217,7 @@ public:
         dirty_ = true;
     }
 
-    void setLightShadowTiles(u32 slot, u32 first, u32 tiles) {
+    void setLightShadowTiles(u32 slot, u32 first, u32 tiles, bool cascaded = false) {
         if (slot >= count_) return;
         // The two the atlas decides, and nothing else: z is the light's own source size,
         // written when it was collected and not this pass's to overwrite.
@@ -225,6 +225,11 @@ public:
         const f32 range = std::floor(data_.lights[slot].shadowMap.y / LIGHT_TILE_BITS);
         data_.lights[slot].shadowMap.x = static_cast<f32>(first);
         data_.lights[slot].shadowMap.y = static_cast<f32>(tiles) + LIGHT_TILE_BITS * range;
+        if (cascaded) {
+            for (u32 tile = first; tile < MAX_SHADOW_TILES && tile - first < tiles; ++tile) {
+                data_.shadowProjection[tile].w = 1.0f;
+            }
+        }
         dirty_ = true;
     }
 

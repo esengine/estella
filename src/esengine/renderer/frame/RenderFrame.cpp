@@ -3488,8 +3488,9 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     // every map in the atlas, including ones rendered from where it cannot see.
     for (usize i = 0; i < shadow_casters_.size(); ++i) {
         if (plan[i].count == 0) continue;
-        context_.lights().setLightShadowTiles(shadow_casters_[i].slot,
-                                              plan[i].first, plan[i].count);
+        const auto& caster = shadow_casters_[i];
+        const bool cascaded = perspective && caster.shape == ShadowShape::Box && caster.extent <= 0.0f;
+        context_.lights().setLightShadowTiles(caster.slot, plan[i].first, plan[i].count, cascaded);
     }
 }
 

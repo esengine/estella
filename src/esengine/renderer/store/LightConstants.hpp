@@ -204,7 +204,8 @@ struct LightConstants {
     glm::vec4 waterDepth{}; // surface datum, top margin, full depth span, slice spacing
     glm::vec4 waterSun{};   // mean refracted X/Z slopes, selected light slot, caustic strength x far contrast (for receivers past the window)
     /// Per-tile projection terms shared by all shadow receivers. x is the clip x scale times tile width in texels,
-    /// y is the depth row length, and z is 1 for a perspective tile. The post-process prefix ends before this array.
+    /// y is the depth row length, z is 1 for a perspective tile, and w is 1 for a directional cascade.
+    /// Cloud tiles carry their own coverage encoding.
     glm::vec4 shadowProjection[MAX_SHADOW_TILES]{};
 };
 

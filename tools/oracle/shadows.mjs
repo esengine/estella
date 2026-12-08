@@ -8,7 +8,7 @@
  * own numbers. Probes are kept clear of a shadow's edge for a hard shadow (an edge is a pixel the shadow map may take either way)
  * and put across it for a soft one, where the share is the whole point.
  */
-import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom } from './scene.mjs';
+import { scene, camera, mesh, sun, ambient, lamp, volume, probe, probeFrom } from './scene.mjs';
 import { axisAngle, sunAim, dot, norm, sub, encodeLinear8, linearFalloff } from './formulas.mjs';
 
 const FLOOR_TOP = 5; // the 10-unit slab's upper face
@@ -133,31 +133,61 @@ function pointShadow({ id, position, intensity, reach }) {
     about: 'Point-lamp shadow: the ray from a floor point to the lamp meets the box or the ball' };
 }
 
-function cascadeShadowHandoff() {
-  const id = 'oracle-sun-shadow-cascade-handoff';
-  const size = 512;
+const CASCADE_SIZE = 512;
+const cascadeUv = i => i / (CASCADE_SIZE - 1);
+
+function cascadeShadowScene(id, beamWidth, shadowDistance, depthOnly = false) {
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 48, farPlane: 1800 }),
-    mesh('Terrain', 'cube', [0, 0, -800], [40, 0.1, 21], [ALBEDO, ALBEDO, ALBEDO], { castShadows: false }),
-    mesh('Raised beam', 'cube', [0, 54, -730], [0.035, 0.08, 13], [0.24, 0.24, 0.24]),
+    mesh('Terrain', 'cube', [0, 0, -800], [40, 0.1, 21], depthOnly ? [0, 0, 0] : [ALBEDO, ALBEDO, ALBEDO],
+      { castShadows: false, lit: !depthOnly }),
+    mesh('Raised beam', 'cube', [0, 54, -730], [beamWidth, 0.08, 13], depthOnly ? [0, 0, 0] : [0.24, 0.24, 0.24], { lit: !depthOnly }),
     sun(sunAim(55, 90), 1, [1, 1, 1], { meshShadows: true, sourceAngle: 0, shadowExtent: 0, cascadeSplit: 0.75 }),
     ambient(AMBIENT),
+    ...(depthOnly ? [volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: 0.01, u_heightFalloff: 0, u_inscatter: 1, u_volumetric: 1, u_startDistance: 500, u_volumeRange: 1100, u_skyFog: 0,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }])] : []),
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 92, z: 0 }, rotation: axisAngle([1, 0, 0], -13) });
-  const uv = i => i / (size - 1);
+  return { id, doc, width: CASCADE_SIZE, height: CASCADE_SIZE, colorSpace: 'linear',
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, shadowCascades: 2, shadowDistance,
+    } } } };
+}
+
+function cascadeShadowHandoff() {
+  const test = cascadeShadowScene('oracle-sun-shadow-cascade-handoff', 0.035, 1250);
+  const uv = cascadeUv;
   // This column stays within the beam's shadow across the finer map's projected edge.
   const pairs = Array.from({ length: 16 }, (_, i) => [uv(175), uv(325 + i), uv(175), uv(326 + i)]);
   const expect = [[175, 318, 178], [175, 332, 155], [175, 340, 97], [350, 325, 227]].map(([x, y, v]) =>
     ({ x: uv(x), y: uv(y), rgb: [v, v, v], tol: 7 }));
-  return { id, doc, width: size, height: size, colorSpace: 'linear', expect, twins: { pairs, tol: 16 },
-    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
-      skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, shadowCascades: 2, shadowDistance: 1250,
-    } } },
+  return { ...test, expect, twins: { pairs, tol: 16 },
     about: 'The shadow of a long beam crosses between cascades without an abrupt change in strength' };
+}
+
+function cascadeShadowEnd() {
+  const test = cascadeShadowScene('oracle-sun-shadow-cascade-end', 0.18, 440);
+  const uv = cascadeUv;
+  const pairs = Array.from({ length: 12 }, (_, i) => [uv(220), uv(206 + i), uv(220), uv(207 + i)]);
+  const expect = [[220, 206, 226], [220, 211, 219], [220, 213, 158], [220, 215, 98], [320, 213, 226]].map(([x, y, v]) =>
+    ({ x: uv(x), y: uv(y), rgb: [v, v, v], tol: 7 }));
+  return { ...test, expect, twins: { pairs, tol: 44 },
+    about: 'The final directional shadow cascade fades to open light at the edge of its coverage' };
+}
+
+function volumetricCascadeEnd() {
+  const test = cascadeShadowScene('oracle-volumetric-shadow-cascade-end', 0.3, 440, true);
+  // The surface is black. Probe the scattered light inside the fade and in open light, away from the beam's silhouette.
+  const expect = [[220, 195, 37], [218, 197, 37], [320, 205, 55], [208, 220, 0]].map(([x, y, v]) =>
+    ({ x: cascadeUv(x), y: cascadeUv(y), rgb: [v, v, v], tol: 5 }));
+  return { ...test, expect, about: 'Volumetric fog returns to open light at the same cascade coverage as surfaces' };
 }
 
 export const SHADOW_SCENES = [
   cascadeShadowHandoff(),
+  cascadeShadowEnd(),
+  volumetricCascadeEnd(),
   sunShadow({ id: 'oracle-sun-shadow', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0 }),
   sunShadow({ id: 'oracle-sun-shadow-low', pitch: 22, yaw: -115, intensity: 1.0, sourceAngle: 0 }),
   sunShadow({ id: 'oracle-sun-shadow-distant-far-plane', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0,

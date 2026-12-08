@@ -1957,6 +1957,17 @@ struct LightConstants {
 @group(0) @binding(2) var<uniform> lc : LightConstants;
 )";
 
+const char* kShadowCascadeWeightWGSL = R"(fn shadowCascadeWeight(t : i32, proj : vec3f, uv : vec2f) -> f32 {
+    let projection = lc.u_shadowProjection[t];
+    if (projection.w < 0.5) { return 1.0; }
+    // Measure the nearest edge in tile texels, converting depth to the tile's XY scale.
+    let texels = lc.u_shadowTile[t].z / lc.u_shadowParams.y;
+    let xy = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) * texels;
+    let z = min(proj.z, 1.0 - proj.z) * projection.x / (2.0 * max(projection.y, 1e-9));
+    return smoothstep(0.0, min(12.0, 0.12 * texels), min(xy, z));
+}
+)";
+
 const char* kCloudShadowWGSL = R"(fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 {
     let lookup = lc.u_shadowMatrix[t];
     let point = (lookup * vec4f(worldPos, 1.0)).xyz;
@@ -2014,6 +2025,8 @@ fn findSun() -> Sun {
 }
 fn sunVisibilityWithBias(worldPos : vec3f, first : i32, count : i32, bias : f32) -> f32 {
     if (lc.u_shadowParams.x < 0.5 || count <= 0) { return 1.0; }
+    var obscured = 0.0;
+    var remaining = 1.0;
     for (var k = 0; k < 16; k++) {
         if (k >= count) { break; }
         let t = first + k;
@@ -2028,9 +2041,12 @@ fn sunVisibilityWithBias(worldPos : vec3f, first : i32, count : i32, bias : f32)
         let lo = rect.xy + lc.u_shadowParams.y * 0.5;
         let hi = rect.xy + rect.z - lc.u_shadowParams.y * 0.5;
         let d = unpackDepth(textureSampleLevel(t2, s2, clamp(at, lo, hi), 0.0).rgb);
-        return select(1.0, 0.0, d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - bias);
+        let share = shadowCascadeWeight(t, proj, uv);
+        obscured += remaining * share * select(0.0, 1.0, d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - bias);
+        if (share >= 1.0) { break; }
+        remaining *= 1.0 - share;
     }
-    return 1.0;
+    return 1.0 - obscured;
 }
 fn sunVisibility(worldPos : vec3f, first : i32, count : i32) -> f32 {
     return sunVisibilityWithBias(worldPos, first, count, 0.0025);
@@ -2309,9 +2325,8 @@ R"(fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
 #else
     if (lc.u_shadowParams.x < 0.5) { return 1.0; }
     let NoL = clamp(dot(N, L), 0.0, 1.0);
-    var accumulated = 0.0;
+    var obscured = 0.0;
     var remaining = 1.0;
-    var lastVisibility = 1.0;
     for (var k = 0; k < 16; k++) {
         if (k >= count) { break; }
         let t = first + k;
@@ -2324,20 +2339,14 @@ R"(fn shadowFactor3D(worldPos : vec3f, N : vec3f, L : vec3f, source : vec2f,
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0
             || proj.z < 0.0 || proj.z > 1.0) { continue; }
         let visibility = sampleShadowTile3D(t, m, lcp, proj, worldPos, N, L, source, NoL);
-        // Only directional cascades overlap. Fade the finer tile near its border as
-        // the next covered tile takes over, keeping the last valid sample at the end.
-        if (k + 1 >= count || lc.u_shadowProjection[t].z > 0.5 || g_hairShadow > 0.0) {
-            return accumulated + remaining * visibility;
-        }
-        let border = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-        let width = min(0.12, 12.0 * lc.u_shadowParams.y / lc.u_shadowTile[t].z);
-        let share = smoothstep(0.0, width, border);
-        accumulated += remaining * share * visibility;
-        if (share >= 1.0) { return accumulated; }
+        // The next cascade takes up the remaining weight; open light takes up any
+        // part no tile covers. Individual hair layers keep their dedicated lookup.
+        let share = select(shadowCascadeWeight(t, proj, uv), 1.0, g_hairShadow > 0.0);
+        obscured += remaining * share * (1.0 - visibility);
+        if (share >= 1.0) { break; }
         remaining *= 1.0 - share;
-        lastVisibility = visibility;
     }
-    return accumulated + remaining * lastVisibility;
+    return 1.0 - obscured;
 #endif
 }
 )"
@@ -3489,6 +3498,7 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
         const bool postLights = parsed.domain == "PostProcess" && parsed.usesLights;
         if (lit || postLights) {
             inject(kLightConstantsWGSL);
+            inject(kShadowCascadeWeightWGSL);
             if (postLights || std::find(features.begin(), features.end(), "ES_RECEIVE_SHADOW") != features.end()) {
                 inject(kCloudShadowWGSL);
             }
@@ -3921,8 +3931,18 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "#if defined(ES_RECEIVE_SHADOW) || defined(ES_POST_LIGHTS)\n"
             "uniform highp sampler2D u_shadowMap;\n"
             "#endif\n";
-        assembled << kLightConstantsGLSL << kShadowAtlasGLSL << kCloudShadowGLSL;
-        headerLines += countNewlines(kLightConstantsGLSL) + countNewlines(kShadowAtlasGLSL) + countNewlines(kCloudShadowGLSL);
+        static const char* kShadowCascadeWeightGLSL =
+            "highp float shadowCascadeWeight(in int t, in highp vec3 proj, in highp vec2 uv) {\n"
+            "    highp vec4 projection = u_shadowProjection[t];\n"
+            "    if (projection.w < 0.5) return 1.0;\n"
+            "    highp float texels = u_shadowTile[t].z / u_shadowParams.y;\n"
+            "    highp float xy = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) * texels;\n"
+            "    highp float z = min(proj.z, 1.0 - proj.z) * projection.x / (2.0 * max(projection.y, 1e-9));\n"
+            "    return smoothstep(0.0, min(12.0, 0.12 * texels), min(xy, z));\n"
+            "}\n";
+        assembled << kLightConstantsGLSL << kShadowAtlasGLSL << kShadowCascadeWeightGLSL << kCloudShadowGLSL;
+        headerLines += countNewlines(kLightConstantsGLSL) + countNewlines(kShadowAtlasGLSL)
+                    + countNewlines(kShadowCascadeWeightGLSL) + countNewlines(kCloudShadowGLSL);
     }
     if (stage == ShaderStage::Fragment && parsed.domain == "Lit") {
         static const char* kLitHeader =
@@ -4243,9 +4263,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "#else\n"
             "    if (u_shadowParams.x < 0.5) return 1.0;\n"
             "    highp float NoL = clamp(dot(N, L), 0.0, 1.0);\n"
-            "    highp float accumulated = 0.0;\n"
+            "    highp float obscured = 0.0;\n"
             "    highp float remaining = 1.0;\n"
-            "    highp float lastVisibility = 1.0;\n"
             "    for (int k = 0; k < 16; ++k) {\n"
             "        if (k >= count) break;\n"
             "        int t = first + k;\n"
@@ -4257,18 +4276,12 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0\n"
             "            || proj.z < 0.0 || proj.z > 1.0) continue;\n"
             "        highp float visibility = sampleShadowTile3D(t, m, lc, proj, worldPos, N, L, source, NoL);\n"
-            // See the WGSL twin: only directional cascades blend; retain the last valid sample if none follows.
-            "        if (k + 1 >= count || u_shadowProjection[t].z > 0.5 || g_hairShadow > 0.0)\n"
-            "            return accumulated + remaining * visibility;\n"
-            "        highp float border = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));\n"
-            "        highp float width = min(0.12, 12.0 * u_shadowParams.y / u_shadowTile[t].z);\n"
-            "        highp float share = smoothstep(0.0, width, border);\n"
-            "        accumulated += remaining * share * visibility;\n"
-            "        if (share >= 1.0) return accumulated;\n"
+            "        highp float share = g_hairShadow > 0.0 ? 1.0 : shadowCascadeWeight(t, proj, uv);\n"
+            "        obscured += remaining * share * (1.0 - visibility);\n"
+            "        if (share >= 1.0) break;\n"
             "        remaining *= 1.0 - share;\n"
-            "        lastVisibility = visibility;\n"
             "    }\n"
-            "    return accumulated + remaining * lastVisibility;\n"
+            "    return 1.0 - obscured;\n"
             "#endif\n"
             "}\n"
             "highp float cutoutMipBias(in highp float cutoff) {\n"
@@ -5304,6 +5317,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // Post effects query the same shadow atlas for surfaces and media.
             "highp float sunVisibilityWithBias(in highp vec3 worldPos, in int first, in int count, in highp float bias) {\n"
             "    if (u_shadowParams.x < 0.5 || count <= 0) return 1.0;\n"
+            "    highp float obscured = 0.0;\n"
+            "    highp float remaining = 1.0;\n"
             "    for (int k = 0; k < 16; ++k) {\n"
             "        if (k >= count) break;\n"
             "        int t = first + k;\n"
@@ -5318,9 +5333,12 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        highp vec2 lo = rect.xy + u_shadowParams.y * 0.5;\n"
             "        highp vec2 hi = rect.xy + rect.z - u_shadowParams.y * 0.5;\n"
             "        highp float d = unpackDepth(textureLod(u_shadowMap, clamp(at, lo, hi), 0.0).rgb);\n"
-            "        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - bias ? 0.0 : 1.0;\n"
+            "        highp float share = shadowCascadeWeight(t, proj, uv);\n"
+            "        obscured += remaining * share * (d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - bias ? 1.0 : 0.0);\n"
+            "        if (share >= 1.0) break;\n"
+            "        remaining *= 1.0 - share;\n"
             "    }\n"
-            "    return 1.0;\n"
+            "    return 1.0 - obscured;\n"
             "}\n"
             "highp float sunVisibility(in highp vec3 worldPos, in int first, in int count) {\n"
             "    return sunVisibilityWithBias(worldPos, first, count, 0.0025);\n"
