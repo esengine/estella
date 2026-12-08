@@ -362,13 +362,15 @@ function offscreenLightShafts() {
     about: 'Light shafts measure the visible segment toward an off-screen sun without repeating the edge pixel' };
 }
 
-function lightShaftSilhouette() {
-  const id = 'oracle-shafts-multisample-silhouette';
+function lightShaftSilhouette(translucent = false) {
+  const id = translucent ? 'oracle-shafts-translucent-silhouette' : 'oracle-shafts-multisample-silhouette';
   const intensity = 0.4;
   const doc = scene(id, () => [
     camera(),
     // The black panel begins and ends exactly through the middle of two pixel columns.
-    mesh('Ridge silhouette', 'cube', [-12.109375, 0, 0], [0.75, 0.1, 2], [0, 0, 0], { lit: false }),
+    mesh('Ridge silhouette', 'cube', [-12.109375, 0, 0], [0.75, 0.1, 2], [0, 0, 0], translucent
+      ? { lit: false, opaque: false, color: { r: 0, g: 0, b: 0, a: 0.5 } }
+      : { lit: false }),
     volume([
       fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
         u_followSun: 0, u_sunElevation: 65 }),
@@ -377,11 +379,14 @@ function lightShaftSilhouette() {
     ]),
   ]);
   // Along this orthographic sun direction, every tap is at the same pixel.
-  const expect = [[63, 1], [64, 0.5], [65, 0], [159, 0], [160, 0.5], [161, 1]].map(([x, open]) => ({
+  const taps = translucent ? [[60, 1], [70, 0.5], [120, 0.5], [150, 0.5], [170, 1]]
+    : [[63, 1], [64, 0.5], [65, 0], [159, 0], [160, 0.5], [161, 1]];
+  const expect = taps.map(([x, open]) => ({
     x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([intensity * open, intensity * open, intensity * open]), tol: 3,
   }));
-  return { id, doc, colorSpace: 'linear', msaa: 4, expect,
-    about: 'A half-covered ridge edge blocks half the light of a screen-space shaft' };
+  return { id, doc, colorSpace: 'linear', msaa: translucent ? 1 : 4, expect,
+    about: translucent ? 'A translucent panel attenuates light shafts on a single-sample target'
+      : 'A half-covered ridge edge blocks half the light of a screen-space shaft' };
 }
 
 function flareEdge() {
@@ -568,6 +573,7 @@ export const LENS_SCENES = [
   brightLightShafts(),
   offscreenLightShafts(),
   lightShaftSilhouette(),
+  lightShaftSilhouette(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
   // Keep the wall beyond the near plane and the sun at the same screen position.
