@@ -574,11 +574,6 @@ registerEffect({
         {
             name: 'sky_clouds', factory: () => postProcessEffects.createSkyClouds(), scale: 0.5,
             when: (u) => !emptyCloudView(u),
-            // A ready panorama bypasses the march while its lighting agrees with the submitted sun.
-            alternate: {
-                key: 'sky_clouds_read', factory: () => postProcessEffects.createSkyCloudsRead(),
-                when: (u) => (u.get('u_cloudPanoramaOn') ?? 0) > 0.5 && (u.get('u_planetRadius') ?? 0) <= 0,
-            },
         },
         { name: 'sky_composite', factory: () => postProcessEffects.createSkyAtmosphere() },
     ],

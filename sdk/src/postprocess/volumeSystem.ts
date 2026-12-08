@@ -177,7 +177,8 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
                 key += `|${cloudKey}`;
             }
         } else {
-            key += `|${cloudKey}`;
+            // A cloud pass that just stopped reading its panorama needs a fresh realtime integral.
+            key += `|${cloudKey}|${effect.uniforms.get('u_cloudPanoramaOn') ?? 0}`;
         }
         const last = inputs.get(type);
         const anchor = type === 'skyAtmosphere' ? skyAnchor : undefined;

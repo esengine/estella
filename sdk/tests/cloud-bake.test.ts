@@ -35,13 +35,20 @@ describe('the baked cloud panorama', () => {
         expect(Math.hypot(...corner)).toBeCloseTo(1, 12);
     });
 
-    it('selects the panorama reader once the flat sky has a complete bake', () => {
-        const pass = getEffectDef('skyAtmosphere')?.multiPass?.find((p) => p.name === 'sky_clouds');
-        const when = pass?.alternate?.when;
-        expect(pass?.alternate?.key).toBe('sky_clouds_read');
-        expect(when?.(new Map([['u_bakedClouds', 1]]))).toBe(false);
-        expect(when?.(new Map([['u_cloudPanoramaOn', 1]]))).toBe(true);
-        expect(when?.(new Map([['u_cloudPanoramaOn', 1], ['u_planetRadius', 6360000]]))).toBe(false);
+    it('uses one cloud pass for a realtime march and a ready panorama', () => {
+        registerAtmosphereEffectSources();
+        const pass = getEffectDef('skyAtmosphere')?.multiPass?.find(p => p.name === 'sky_clouds');
+        const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(3 as never);
+        try {
+            expect(pass?.alternate).toBeUndefined();
+            expect(pass?.factory()).toBe(3);
+            const source = compile.mock.lastCall?.[0];
+            expect(source).toContain('u_cloudPanoramaOn > 0.5');
+            expect(source).toContain('readCloudPanorama(dir)');
+            expect(source).toContain('cloudLayer(cloudOrigin, dir, sun');
+        } finally {
+            compile.mockRestore();
+        }
     });
 
     it('allocates a panorama only when the sky can see clouds', () => {
@@ -85,7 +92,6 @@ describe('the baked cloud panorama', () => {
         expect(pass?.when?.(sky.uniforms)).toBe(false);
         applyCloudBake(new Map([['skyAtmosphere', sky]]), { x: 0, z: 0 }, [0, 0], null, false);
         expect(pass?.when?.(sky.uniforms)).toBe(true);
-        expect(pass?.alternate?.when(sky.uniforms)).toBe(false);
         expect(sky.textures.has('u_cloudPanorama')).toBe(false);
     });
 
