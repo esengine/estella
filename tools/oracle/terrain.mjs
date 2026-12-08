@@ -495,6 +495,39 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-virtual-texture-relief';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 35, nearPlane: 0.1, farPlane: 100, clearFlags: 3 });
+    view.components[0] = transform([0, 4, 8], sunAim(25, 0).rotation);
+    return [
+      view, ambient(1),
+      entity('Relief ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 28, sizeZ: 60, height: 0, cellSize: 0.25, detail: 0.25, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+        virtualTexture: true, virtualTextureFrom: 0,
+      } }]),
+    ];
+  });
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 40,
+    countersMin: { 'render.bakes.drawn': 4 },
+    // Near probes match the live relief reference; the distant probe retains the cached surface.
+    expect: [
+      [160, 110, [42, 121, 187], 7], [80, 143, [197, 158, 130], 8],
+      [128, 152, [245, 178, 57], 7], [184, 185, [39, 121, 187], 7],
+      [128, 12, [99, 132, 178], 14],
+    ].map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_layerRelief: 0.2, u_antiTile: 0, u_macroVariation: 0 } },
+      [soil]: { ...layer(1.5), albedo: '/scenes/oracle-terrain-displaced-strata.png', mask: '/scenes/oracle-terrain-relief-mask.png' },
+    },
+    about: 'A perspective view preserves the layer relief near the eye while virtual texture pages are available',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-map-update';
   const map = '/scenes/terrain-paint/height.png';
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';

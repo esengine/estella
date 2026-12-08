@@ -8,7 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
-    layerParams, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
+    layerParams, LAYER_RELIEF_FADE_END, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL,
 } from './layerSurfaceShader';
@@ -950,6 +950,21 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Side projections sample by world height. The cached texels were baked at the base height,
     // so use the live material where a displacement can move the rock strata.
     if (baked && u_layerDisplace > 0.0 && tnSideProjection(N) > 0.0) baked = false;
+    vec3 eyeOffset = u_camera.xyz - P;
+    float cacheBlend = 1.0;
+    // Layer parallax needs the direction to this view, which a baked page does not carry.
+    if (baked && perspective && u_layerRelief > 0.0 && dot(eyeOffset, N) > 0.0) {
+        vec4 count = vec4(u_layerCount + 0.5);
+        vec4 tiles = max(u_tiles0 * step(vec4(1.0, 2.0, 3.0, 4.0), count),
+                         u_tiles1 * step(vec4(5.0, 6.0, 7.0, 8.0), count));
+        // With no painted layer, the material falls back to the first layer.
+        float tile = max(u_tiles0.x, max(max(tiles.x, tiles.y), max(tiles.z, tiles.w)));
+        float reliefRange = tile * ${LAYER_RELIEF_FADE_END}.0;
+        // Fade to the cache only once relief is gone, over two more tile repeats.
+        float cacheRange = reliefRange + 2.0 * tile;
+        cacheBlend = smoothstep(reliefRange * reliefRange, cacheRange * cacheRange, dot(eyeOffset, eyeOffset));
+        baked = cacheBlend > 0.0;
+    }
     if (baked) {
         vec4 b = textureLod(u_surfacePages, v_color.zw + vec2(u_surfaceAtlas.z, 0.0), 0.0);
         // A texel beyond the atlas range marks its bilinear footprint for live shading.
@@ -962,7 +977,7 @@ ${SCENE_LOG_DEPTH_GLSL}
             g.ao = b.z;
         }
     }
-    if (!baked) {
+    if (!baked || cacheBlend < 1.0) {
         // The baked page already includes the paint; only the live layers need its weights.
         vec4 paintA = v_color, paintB = vec4(0.0);
         if (u_terrainPages > 0.5) {
@@ -973,8 +988,16 @@ ${SCENE_LOG_DEPTH_GLSL}
             }
             paintA = textureLod(u_paintPages, paintUV, 0.0);
         }
-        g = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(P - u_camera.xyz) : 0.0,
-                     perspective ? normalize(u_camera.xyz - P) : vec3(0.0));
+        TnGround live = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
+                                 perspective ? normalize(eyeOffset) : vec3(0.0));
+        if (baked) {
+            g.colour = mix(live.colour, g.colour, cacheBlend);
+            g.N = normalize(mix(live.N, g.N, cacheBlend));
+            g.roughness = mix(live.roughness, g.roughness, cacheBlend);
+            g.ao = mix(live.ao, g.ao, cacheBlend);
+        } else {
+            g = live;
+        }
     }
     // The waterline follows the rendered surface, including displacement and LOD morphing.
     // Apply it after choosing the surface so cached and live ground use the same height.

@@ -138,6 +138,9 @@ export function layerParams(d: LayerParamDefaults): string {
 `;
 }
 
+/** Layer parallax has completely faded by this many tile repeats from the eye. */
+export const LAYER_RELIEF_FADE_END = 14;
+
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
 export const LAYER_SURFACE_GLSL = `float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -325,7 +328,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             float hexBlend = tnHexBlend(nearFar.x);
             // Relief is for the ground at your feet: past a dozen repeats it is under a pixel, and a line that only grazes the
             // ground is held to three times its depth across, or it would smear. The line leans as the ground itself faces it, slope and all.
-            float relief = u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * 14.0, eye));
+            float relief = u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * ${LAYER_RELIEF_FADE_END}.0, eye));
             float facing = dot(N, toEye);
             if (relief > 0.0 && facing > 0.0) uv = tnRelief(uv, layer, gx, gy, hexBlend > 0.5, (toEye - N * facing).xz / max(facing, 0.35) * relief);
             TnTap top;
@@ -580,7 +583,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             let gx = dpx.xz / tile;
             let gy = dpy.xz / tile;
             let hexBlend = tnHexBlend(nearFar.x);
-            let relief = mc.u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * 14.0, eye));
+            let relief = mc.u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * ${LAYER_RELIEF_FADE_END}.0, eye));
             let facing = dot(N, toEye);
             if (relief > 0.0 && facing > 0.0) { uv = tnRelief(uv, i, gx, gy, hexBlend > 0.5, (toEye - N * facing).xz / max(facing, 0.35) * relief); }
             var top : TnTap;
