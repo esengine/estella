@@ -41,6 +41,11 @@ struct MipSrgbTables {
     }
 };
 
+inline const MipSrgbTables& mipSrgbTables() {
+    static const MipSrgbTables tables;
+    return tables;
+}
+
 struct MipAxisFootprint {
     u32 first;
     u32 count;
@@ -62,21 +67,18 @@ inline void mipAxisFootprints(u32 source, std::vector<MipAxisFootprint>& footpri
     }
 }
 
-template<u32 Channels, bool Srgb>
-void filterByteMip(const u8* source, u32 width, u32 height, u8* dest,
-                   const std::vector<MipAxisFootprint>& columns, const std::vector<MipAxisFootprint>& rows) {
+template<u32 Channels, bool Srgb, u32 Taps = 0>
+void filterByteMipFootprint(const u8* source, u32 width, u32 height, u8* dest,
+                            const std::vector<MipAxisFootprint>& columns, const std::vector<MipAxisFootprint>& rows) {
     const MipSrgbTables* srgb = nullptr;
-    if constexpr (Srgb) {
-        static const MipSrgbTables tables;
-        srgb = &tables;
-    }
-    const f64 area = static_cast<f64>(width) * height;
+    if constexpr (Srgb) srgb = &mipSrgbTables();
+    const f64 area = Taps == 2 ? 4.0 : static_cast<f64>(width) * height;
     for (const auto& y : rows) for (const auto& x : columns) {
         std::array<f64, Channels> sums{};
-        for (u32 row = 0; row < y.count; ++row) {
+        for (u32 row = 0; row < (Taps ? Taps : y.count); ++row) {
             const auto* texel = source + (static_cast<usize>(y.first + row) * width + x.first) * Channels;
-            for (u32 col = 0; col < x.count; ++col, texel += Channels) {
-                const u32 weight = x.weights[col] * y.weights[row];
+            for (u32 col = 0; col < (Taps ? Taps : x.count); ++col, texel += Channels) {
+                const u32 weight = Taps == 2 ? 1u : x.weights[col] * y.weights[row];
                 for (u32 k = 0; k < Channels; ++k) sums[k] += (Srgb && k < 3 ? srgb->linear[texel[k]] : texel[k]) * weight;
             }
         }
@@ -84,6 +86,20 @@ void filterByteMip(const u8* source, u32 width, u32 height, u8* dest,
             const f64 value = sums[k] / area;
             *dest++ = Srgb && k < 3 ? srgb->encode(value) : static_cast<u8>(value + 0.5);
         }
+    }
+}
+
+template<u32 Channels, bool Srgb>
+void filterByteMip(const u8* source, u32 width, u32 height, u8* dest,
+                   const std::vector<MipAxisFootprint>& columns, const std::vector<MipAxisFootprint>& rows) {
+    // Halving an even extent always covers two samples. An odd extent greater than one
+    // always covers three. Specialize the square footprints so the hot loops can unroll.
+    if (columns.front().count == 2 && rows.front().count == 2) {
+        filterByteMipFootprint<Channels, Srgb, 2>(source, width, height, dest, columns, rows);
+    } else if (columns.front().count == 3 && rows.front().count == 3) {
+        filterByteMipFootprint<Channels, Srgb, 3>(source, width, height, dest, columns, rows);
+    } else {
+        filterByteMipFootprint<Channels, Srgb>(source, width, height, dest, columns, rows);
     }
 }
 

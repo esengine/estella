@@ -49,6 +49,13 @@ int main() {
         CHECK(actual == linear, "byte mip filtering retains all odd edges and independent alpha");
         mip::filterByteMip<4, true>(source.data(), 5, 3, actual.data(), columns, rows);
         CHECK(actual == srgb, "sRGB mip filtering averages light but keeps alpha linear");
+
+        const std::array<u8, 16> even{0, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 255, 255};
+        mip::mipAxisFootprints(2, columns);
+        mip::mipAxisFootprints(2, rows);
+        mip::filterByteMip<4, true>(even.data(), 2, 2, actual.data(), columns, rows);
+        CHECK(actual[0] == 188 && actual[1] == 0 && actual[2] == 188 && actual[3] == 128,
+              "even mip footprints average light and round alpha independently");
     }
 
     // --- Texture: empty spec with mips ---
