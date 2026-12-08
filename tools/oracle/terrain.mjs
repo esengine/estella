@@ -89,7 +89,7 @@ for (const infinite of [false, true]) {
       layerColor0: green, layerColor1: green, layerColor2: green, layerColor3: green,
     } }])];
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', msaa: 1, originStep: 1024, steps: 48, stepWaitMs: 20,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', msaa: 1, originStep: 1024, steps: 48, stepWaitMs: 20, uniform: true,
     quality: { mode: 'off', asyncShaderCompile: false },
     count: [{ rgb: [110, 230, 135], tol: 16, atLeast: Math.floor(SIZE * SIZE * 0.98) }],
     about: 'Endless terrain remains visible beyond the old terrain clip limit with a rebased camera' });
