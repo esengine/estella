@@ -1333,6 +1333,19 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
 }
 
 {
+  const id = 'oracle-terrain-horizon-without-ambient-occlusion';
+  const reference = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-horizon-east-low');
+  const doc = structuredClone(reference.doc);
+  doc.name = id;
+  for (const entity of doc.entities) {
+    const terrain = entity.components.find(c => c.type === 'Terrain');
+    if (terrain) terrain.data.occlusionStrength = 0;
+  }
+  TERRAIN_SCENES.push({ ...reference, id, doc,
+    about: 'A baked directional horizon still shades the terrain when ambient occlusion is disabled' });
+}
+
+{
   const id = 'oracle-terrain-horizon-runtime-mip';
   const reference = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-horizon-east-low');
   const doc = structuredClone(reference.doc);

@@ -403,7 +403,7 @@ interface Built {
     /** Whether the colour map is on the material: so taking it off is written once, and ground without one is written nothing. */
     washed: boolean;
     /** The same of the occlusion map. */
-    shaded: boolean;
+    mappedOcclusion: boolean;
     /** The material can place component maps separately from inherited maps. */
     separateAreaMaps: boolean;
     /** The baked surface (virtualTexture) and whether the material reads it. Heights and paint versions live in the page table. */
@@ -1220,7 +1220,7 @@ export class TerrainPlugin implements Plugin {
                         table: new PageTable(this.quality_.terrainAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
                         active: true,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
-                        paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, shaded: false, separateAreaMaps: false,
+                        paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, mappedOcclusion: false, separateAreaMaps: false,
                         baked: null, surfaceOn: false, surfaceGen: 0, targets: [], atlasGeneration: 0, pageDrawFrame: 0,
                     };
                     terrains.built_.set(entity, built);
@@ -1710,17 +1710,21 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainUnbounded', Number(b === null));
         const wash = b && built.data.colorMap ? built.data.colorMapStrength : 0;
         const shade = b && built.data.occlusionMap ? built.data.occlusionStrength : 0;
-        const hasWash = wash > 0, hasShade = shade > 0;
-        const anyComponentMap = hasWash || hasShade;
+        const supportsHorizon = materialDeclaresUniform(built.instance, 'u_horizonMap');
+        // The first texture carries directional horizon data as well as ambient occlusion.
+        const horizon = supportsHorizon && b && built.data.occlusionMap && built.data.horizonMap
+            ? Math.min(Math.max(built.data.horizonShadow ?? 0, 0), 1) : 0;
+        const hasWash = wash > 0, hasOcclusionMap = shade > 0 || horizon > 0;
+        const anyComponentMap = hasWash || hasOcclusionMap;
         const separateAreaMaps = anyComponentMap && materialDeclaresUniform(built.instance, 'u_componentAreaMaps');
-        if (hasWash !== built.washed || hasShade !== built.shaded || separateAreaMaps !== built.separateAreaMaps) {
+        if (hasWash !== built.washed || hasOcclusionMap !== built.mappedOcclusion || separateAreaMaps !== built.separateAreaMaps) {
             const restore: string[] = [];
             if (!hasWash && built.washed) restore.push('u_colorMap', 'u_colorMapStrength');
-            if (!hasShade && built.shaded) restore.push('u_occlusionMap', 'u_occlusionStrength');
+            if (!hasOcclusionMap && built.mappedOcclusion) restore.push('u_occlusionMap', 'u_occlusionStrength');
             if (built.separateAreaMaps && !separateAreaMaps) restore.push('u_componentAreaMaps');
             if (!built.separateAreaMaps && (!anyComponentMap || separateAreaMaps)) restore.push('u_colorMapArea');
             if (restore.length) clearMaterialUniforms(built.instance, restore);
-            if (separateAreaMaps) set('u_componentAreaMaps', { x: Number(hasWash), y: Number(hasShade) });
+            if (separateAreaMaps) set('u_componentAreaMaps', { x: Number(hasWash), y: Number(hasOcclusionMap) });
             // A component and its material can use the same texture and strength over different areas.
             built.surfaceGen++;
         }
@@ -1730,18 +1734,16 @@ export class TerrainPlugin implements Plugin {
             set('u_colorMap', Material.tex(built.data.colorMap));
             set('u_colorMapStrength', wash);
         }
-        if (hasShade) {
+        if (hasOcclusionMap) {
             set('u_occlusionMap', Material.tex(built.data.occlusionMap));
-            set('u_occlusionStrength', shade);
+            set('u_occlusionStrength', shade > 0 ? shade : 0);
         }
-        if (materialDeclaresUniform(built.instance, 'u_horizonMap')) {
-            // The horizon is the two maps together: with either missing there is none to hide the sun by.
-            const hides = hasShade && built.data.horizonMap ? Math.min(Math.max(built.data.horizonShadow ?? 0, 0), 1) : 0;
-            if (hides > 0) set('u_horizonMap', Material.tex(built.data.horizonMap));
-            set('u_horizonShadow', hides);
+        if (supportsHorizon) {
+            if (horizon > 0) set('u_horizonMap', Material.tex(built.data.horizonMap));
+            set('u_horizonShadow', horizon);
         }
         built.washed = hasWash;
-        built.shaded = hasShade;
+        built.mappedOcclusion = hasOcclusionMap;
         built.separateAreaMaps = separateAreaMaps;
         // The four layer colours are the Terrain shader's; ground with layers is drawn by another, which has no such params.
         if (!built.data.material && (built.data.layers?.length ?? 0) === 0) {
@@ -2317,7 +2319,7 @@ export class TerrainPlugin implements Plugin {
         built.baked = null;
         built.surfacePlan = undefined;
         built.surfaceOn = false;
-        built.washed = built.shaded = built.separateAreaMaps = false;
+        built.washed = built.mappedOcclusion = built.separateAreaMaps = false;
         if (built.instance) Material.release(built.instance);
         built.instance = 0;
         if (built.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(built.mesh);
