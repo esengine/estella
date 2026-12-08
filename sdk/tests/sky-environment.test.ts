@@ -103,6 +103,15 @@ describe('sky environment', () => {
         });
     });
 
+    it('keeps the baked low sun glow within the dense-haze reference', () => {
+        const radiance = at(clear(2, { u_altitude: 0.1, u_haze: 8, u_intensity: 1.05 }), sunAt(2));
+        // High-sample scattering reference with twilight airglow, before output encoding.
+        const reference = [0.36957, 0.09971, 0.00975];
+        reference.forEach((expected, channel) => {
+            expect(Math.abs(radiance[channel]! / expected - 1)).toBeLessThan(0.14);
+        });
+    });
+
     it('blocks below-horizon sunlight at sea level when baking cloud radiance', () => {
         const clouds = { u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 1, u_haze: 0, u_altitude: 0 };
         const towardClouds: [number, number, number] = [0, 0.2, 1];

@@ -119,9 +119,13 @@ function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, 
     const direction2 = dx * dx + dy * dy + dz * dz;
     let r = 0, m = 0;
     for (let j = 0; j < steps; j++) {
-        const h = Math.sqrt(Math.max(pp + mid * (2 * b + mid * direction2), 0)) - R_E;
-        r += Math.exp(-h / H_R) * ds;
-        m += Math.exp(-h / H_M) * ds;
+        // Use the same two Gauss–Legendre nodes as the sky drawn behind the scene.
+        const offset = ds * 0.2886751346;
+        const t0 = mid - offset, t1 = mid + offset;
+        const h0 = Math.sqrt(Math.max(pp + t0 * (2 * b + t0 * direction2), 0)) - R_E;
+        const h1 = Math.sqrt(Math.max(pp + t1 * (2 * b + t1 * direction2), 0)) - R_E;
+        r += (Math.exp(-h0 / H_R) + Math.exp(-h1 / H_R)) * (0.5 * ds);
+        m += (Math.exp(-h0 / H_M) + Math.exp(-h1 / H_M)) * (0.5 * ds);
         mid += ds + growth;
         ds += 2 * growth;
     }

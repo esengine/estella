@@ -55,8 +55,12 @@ vec4 lightDepth(vec3 p, vec3 d) {
     float direction2 = dot(d, d);
     for (int j = 0; j < LIGHT_DEPTH_STEPS_MAX; ++j) {
         if (float(j) >= n) break;
-        float radius = sqrt(max(radius2 + mid * (twiceB + mid * direction2), 0.0));
-        od += exp(-(radius - R_E) / vec2(H_R, H_M)) * ds;
+        // Two Gauss–Legendre nodes per interval resolve the steep density in the low sunlight path.
+        vec2 t = mid + vec2(-0.2886751346, 0.2886751346) * ds;
+        vec2 h = sqrt(max(radius2 + t * (twiceB + t * direction2), vec2(0.0))) - R_E;
+        vec2 rayleigh = exp(-h / H_R);
+        vec2 mie = exp(-h / H_M);
+        od += vec2(rayleigh.x + rayleigh.y, mie.x + mie.y) * (0.5 * ds);
         // The midpoint advances by half the current step plus half the next one.
         mid += ds + growth;
         ds += 2.0 * growth;

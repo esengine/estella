@@ -1357,6 +1357,10 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-low-sun', elevation: 8, azimuth: 40, pitch: 25, yaw: 215 }),
   // Near the horizon and outside the sun glow, a long light ray must count the dense air near its start.
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
+  // Dense haze needs an accurate sunlight path even within the broad glow, where the sun disc is disabled.
+  skyDome({ id: 'oracle-sky-dense-haze-low-sun', elevation: 2, azimuth: 180, pitch: 2, yaw: 0,
+    haze: 8, intensity: 1.05, sunBrightness: 0, glow: true, disc: false, twilight: true,
+    fov: 12, grid: 9, minElevation: 0, maxElevation: 7, tol: 14 }),
   // From 20 km, visible sky extends below horizontal to a tangent at about -4.5 degrees.
   skyDome({ id: 'oracle-sky-altitude-horizon-dome', elevation: 12, azimuth: 40, pitch: -3, yaw: 180, altitude: 20,
     haze: 0.8, fov: 10, minElevation: -8, maxElevation: 3, tol: 12 }),
