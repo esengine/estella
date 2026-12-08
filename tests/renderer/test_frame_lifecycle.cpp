@@ -3,6 +3,7 @@
 // static gate asks WHO closes a frame, never how many times.
 
 #include "MockGfxDevice.hpp"
+#include "esengine/renderer/frame/PostProcessPipeline.hpp"
 #include "esengine/renderer/frame/RenderFrame.hpp"
 #include "esengine/renderer/frame/RenderContext.hpp"
 #include "esengine/renderer/draw/TextVertexFormat.hpp"
@@ -21,6 +22,7 @@
 
 #include <cstdio>
 #include <limits>
+#include <glm/gtc/matrix_transform.hpp>
 
 using namespace esengine;
 
@@ -65,6 +67,54 @@ public:
     bool sees_origin = false;
     u32 light_count = 0;
 };
+
+#ifdef ES_ENABLE_POSTPROCESS
+void testDepthOcclusionDropsOldReadbacks(bool disableEntity) {
+    struct AsyncDepthDevice final : MockGfxDevice {
+        bool readsBackWithoutWaiting() const override { return true; }
+    } device;
+    struct VisibilityProbe final : RenderTypePlugin {
+        void collect(RenderCollectContext& ctx) override {
+            visible = ctx.visible(glm::vec3(0.0f, 0.0f, -20.0f), glm::vec3(0.5f), true);
+        }
+        bool visible = false;
+    };
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    ecs::Registry registry;
+    RenderFrame frame(device, context, resources);
+    auto probe = makeUnique<VisibilityProbe>();
+    auto& collected = *probe;
+    frame.addPlugin(std::move(probe));
+    frame.init(kW, kH);
+    frame.postProcess()->setLinearOutput(true);
+    frame.setQualityValue("depthOcclusion", 1.0f);
+    const Entity wall = registry.create();
+    registry.emplace<ecs::MeshRenderer>(wall);
+    const glm::mat4 vp = glm::perspectiveRH_NO(glm::radians(60.0f), 1.0f, 1.0f, 100.0f);
+    const auto render = [&] {
+        frame.beginFrame();
+        // The probe submits only a bound. Keep the depth attachment that a
+        // scene with opaque draws or a depth-reading effect would have.
+        frame.postProcess()->setSceneNeedsDepth(true);
+        frame.begin(vp);
+        frame.collectAll(registry);
+        frame.end();
+        frame.endFrame();
+    };
+    for (int i = 0; i < 7; ++i) render();
+    CHECK(!collected.visible && device.takeReadbackCalls == 1 && device.requestReadbackCalls == 2,
+          "an accepted grid culls the hidden bound, with the next grid still pending");
+    if (disableEntity) registry.setEntityEnabled(wall, false);
+    else registry.patch<ecs::MeshRenderer>(wall).enabled = false;
+    render(); // The eighth render would poll a Ready readback drawn before the edit.
+    CHECK(collected.visible, "a hidden wall releases the bound on the first frame");
+    CHECK(device.takeReadbackCalls == 1 && device.discardReadbackCalls == 1,
+          "a Ready readback from before the edit is discarded without installing its depth");
+    CHECK(device.requestReadbackCalls == 3, "the changed frame can request a fresh depth grid immediately");
+}
+#endif
 
 void testPreviewViewIsolation() {
     MockGfxDevice device;
@@ -299,6 +349,10 @@ void testGpuParticleReset() {
 int main() {
     testPreviewViewIsolation();
     testLightBudgetAcrossViews();
+#ifdef ES_ENABLE_POSTPROCESS
+    testDepthOcclusionDropsOldReadbacks(false);
+    testDepthOcclusionDropsOldReadbacks(true);
+#endif
     {
         MockGfxDevice device;
         RenderContext edit(device), play(device);

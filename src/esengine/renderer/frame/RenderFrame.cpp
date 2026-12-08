@@ -2143,6 +2143,14 @@ void RenderFrame::takeDepthOcclusion(ecs::Registry& registry) {
     { ES_PROFILE_SCOPE("render.collect.depthMovers"); trackDepthOcclusionMovers(registry); }
     DepthOcclusionGrid& grid = depth_occlusion_[view_id_];
     ++grid.renders;
+    // A scene edit can invalidate both the accepted grid and a readback from
+    // an earlier frame. Returning that readback to the device frees the slot
+    // for the changed scene without letting the stale depth become valid again.
+    if (grid.sceneRender < depth_occlusion_valid_from_) grid.valid = false;
+    if (grid.readback != ReadbackHandle::Invalid && grid.pendingSceneRender < depth_occlusion_valid_from_) {
+        device_.discardReadback(grid.readback);
+        grid.readback = ReadbackHandle::Invalid;
+    }
     // Asked every fourth render: each ask is a round trip to the GPU process on some browsers, and a grid takes tens of frames to
     // come back under a busy GPU anyway.
     if (grid.readback != ReadbackHandle::Invalid && (grid.renders & 3u) == 0) {
@@ -2170,7 +2178,7 @@ void RenderFrame::takeDepthOcclusion(ecs::Registry& registry) {
                     grid.viewProjection = grid.pendingViewProjection;
                     grid.origin = grid.pendingOrigin;
                     grid.render = grid.pendingRender;
-                    grid.moversRender = grid.pendingMoversRender;
+                    grid.sceneRender = grid.pendingSceneRender;
                     grid.valid = true;
                     grid.cellsKnown = false;
                 }
@@ -2182,9 +2190,7 @@ void RenderFrame::takeDepthOcclusion(ecs::Registry& registry) {
                 break;
         }
     }
-    // The grids' renders count per view; the movers' count every render of any view: a grid is judged against the newest start by
-    // the render it was drawn in, in the movers' count.
-    if (grid.valid && grid.renders - grid.render <= kDepthOcclusionMaxAge && grid.moversRender > depth_movers_started_) {
+    if (grid.valid && grid.renders - grid.render <= kDepthOcclusionMaxAge) {
         const glm::mat4 source = viewProjectionFromOrigin(grid.viewProjection, grid.origin);
         const glm::vec4 then = cameraFromViewProjection(source);
         const glm::vec4 now = cameraFromViewProjection(view_projection_);
@@ -2265,7 +2271,7 @@ void RenderFrame::requestDepthOcclusionReadback() {
     grid.pendingViewProjection = depth_occlusion_view_projection_;
     grid.pendingOrigin = renderOrigin();
     grid.pendingRender = grid.renders;
-    grid.pendingMoversRender = depth_movers_render_;
+    grid.pendingSceneRender = depth_movers_render_;
 }
 
 void RenderFrame::trackDepthOcclusionMovers(ecs::Registry& registry) {
@@ -2275,7 +2281,7 @@ void RenderFrame::trackDepthOcclusionMovers(ecs::Registry& registry) {
         depth_movers_registry_ = registry.entitySetId();
         depth_movers_activity_ = registry.activityEpoch();
         depth_movers_.clear();
-        for (auto& [view, grid] : depth_occlusion_) grid.valid = false;
+        depth_occlusion_valid_from_ = depth_movers_render_;
         depth_movers_tick_ = registry.beginChangeRead();
         markDepthOcclusionMovers(registry);
         return;
@@ -2284,13 +2290,13 @@ void RenderFrame::trackDepthOcclusionMovers(ecs::Registry& registry) {
     depth_movers_tick_ = registry.beginChangeRead();
     // A mesh switched off, or swapped for another, takes what it hid with it.
     if (registry.anyChangedSince<ecs::MeshRenderer>(since)) {
-        for (auto& [view, grid] : depth_occlusion_) grid.valid = false;
+        depth_occlusion_valid_from_ = depth_movers_render_;
     }
     registry.anyChangedSinceWhere<ecs::Transform>(since, [&](Entity e) {
         if (!registry.has<ecs::MeshRenderer>(e)) return false;
         auto [at, fresh] = depth_movers_.try_emplace(e.index(), e, depth_movers_render_);
         // Something still until now: every grid drawn before this render saw it standing, and none of them leaves it out.
-        if (fresh || at->second.first != e) depth_movers_started_ = depth_movers_render_;
+        if (fresh || at->second.first != e) depth_occlusion_valid_from_ = depth_movers_render_;
         at->second = {e, depth_movers_render_};
         return false;
     });

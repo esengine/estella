@@ -843,8 +843,8 @@ private:
         glm::mat4 pendingViewProjection{1.0f};
         glm::dvec3 pendingOrigin{0.0};
         u64 pendingRender = 0;
-        u64 pendingMoversRender = 0;
-        u64 moversRender = 0;
+        u64 pendingSceneRender = 0;
+        u64 sceneRender = 0;
         std::vector<f32> depth;
         glm::mat4 viewProjection{1.0f};
         glm::dvec3 origin{0.0};
@@ -871,8 +871,8 @@ private:
     u32 depth_movers_tick_ = 0;
     u32 depth_movers_activity_ = 0;
     u64 depth_movers_render_ = 0;
-    /// The render something last started to move in (depth_movers_render_'s count): grids drawn before it are not used.
-    u64 depth_movers_started_ = 0;
+    /// The first render after the latest occluder change (counted across all views).
+    u64 depth_occlusion_valid_from_ = 0;
     /// The blocks of this render's grid something that moves stands in.
     std::vector<u8> depth_occlusion_mask_;
     void trackDepthOcclusionMovers(ecs::Registry& registry);
