@@ -20,7 +20,7 @@ import { DEFAULT_SCREEN_SCALING, ScreenScaling } from '../src/camera/ScreenScali
 import { RenderResolution } from '../src/camera/presentPlan';
 import { CameraCommit, onCameraCommitChanged } from '../src/camera/CameraCommit';
 import { CameraView, PresentedCameraView } from '../src/camera/Camera';
-import { BlendCurve, setViewTarget } from '../src/camera/CameraDirector';
+import { BlendCurve, cameraDirectorReport, setTimelineShot, setViewTarget } from '../src/camera/CameraDirector';
 import { followRenderOrigin, resetRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
 import { screenToUiWorld, uiWorldToScreen } from '../src/ui/util/ui-pick';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
@@ -149,6 +149,32 @@ describe('the camera a frame was drawn with', () => {
         ui.rebasedProjection?.viewProjection.fill(99);
         followRenderOrigin(x + 8192, 0, 0);
         expect(presented.screenToWorld(sampleX, 300)?.x).toBeCloseTo(x + 24, 4);
+    });
+
+    it('renders an explicitly selected standby camera and releases it with the view request', async () => {
+        const { app, cam } = bootWithCamera();
+        const standby = app.world.spawn('standby camera');
+        const at = { x: 700, y: 0, z: 0 };
+        app.world.insert(standby, Transform, { position: at, worldPosition: at });
+        app.world.insert(standby, Camera, { isActive: false, projectionType: ProjectionType.Orthographic, orthoSize: 300 });
+        // The native/Web registry returns only cameras with isActive set.
+        await app.tick(1 / 60);
+        expect(cameraDirectorReport(app).live).toBe(cam);
+        setViewTarget(app, standby);
+        await app.tick(1 / 60);
+        expect(cameraDirectorReport(app).live).toBe(standby);
+        expect(app.getResource(PresentedCameraView).screenToWorld(400, 300)?.x).toBeCloseTo(700);
+        expect(app.world.get(standby, Camera).isActive).toBe(false);
+
+        setViewTarget(app, -1);
+        await app.tick(1 / 60);
+        expect(cameraDirectorReport(app).live).toBe(cam);
+        setTimelineShot(app, cam, { from: cam, to: standby, weight: 0.5, curve: BlendCurve.Linear });
+        await app.tick(1 / 60);
+        expect(app.getResource(PresentedCameraView).screenToWorld(400, 300)?.x).toBeCloseTo(350);
+        setTimelineShot(app, cam, null);
+        await app.tick(1 / 60);
+        expect(cameraDirectorReport(app).live).toBe(cam);
     });
 
     it.each([0, 1 / 30])('follows the resolved screen view during a camera change lasting %s seconds', async duration => {

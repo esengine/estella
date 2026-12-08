@@ -620,6 +620,33 @@ function resolveFitSource(app: App, canvas: CanvasScale | null): CanvasScale | n
     return canvas;
 }
 
+/**
+ * The registry lists active render passes. A game or a timeline can still
+ * explicitly select a standby camera for the main view. Look up only those
+ * requested cameras through the World, leaving inactive overlays and render
+ * targets out of the frame.
+ */
+function includeDirectedCameras(
+    candidates: CameraPOV[], director: CameraDirectorState, world: World, activeScenes?: Set<string>,
+): void {
+    const needsColor = candidates.some(camera => (camera.clearFlags & ClearFlags.Color) !== 0);
+    const include = (entity: number): boolean => {
+        if (entity < 0) return false;
+        if (candidates.some(camera => camera.entity === entity)) return true;
+        const id = entity as Entity;
+        const camera = previewCameraPOV(world, id);
+        if (!camera || camera.renderTarget !== 0 || !isFullFrame(camera.viewport)
+            || (needsColor && (camera.clearFlags & ClearFlags.Color) === 0)) return false;
+        const owner = activeScenes ? world.tryGet(id, SceneOwner) : undefined;
+        if (owner?.scene && !activeScenes?.has(owner.scene)) return false;
+        candidates.push(camera);
+        return true;
+    };
+    include(director.hasPending ? director.pendingTarget : director.target);
+    const shot = director.timelineShot;
+    if (shot && include(shot.to) && shot.from !== null) include(shot.from);
+}
+
 function resolveCameras(
     app: App,
     module: ESEngineModule | null,
@@ -644,7 +671,6 @@ function resolveCameras(
     }
 
     const povs = collectCameraPOVs(module, cppRegistry, width, height, world, activeScenes);
-    if (povs.length === 0) return [];
     // Each camera's handheld drift, on the view it gives and not its Transform, before the director picks and blends: a blend
     // from a shaky camera to a still one settles. Play mode only, as the rest of the camera pipeline.
     if (world && playModeOnly()) {
@@ -659,10 +685,12 @@ function resolveCameras(
     const offscreen = povs.filter((p) => p.renderTarget !== 0).sort((a, b) => a.priority - b.priority);
     const onScreen = povs.filter((p) => p.renderTarget === 0);
     const { fullFrame, overlays } = splitOnScreenCameras(onScreen);
+    const director = app.hasResource(CameraDirector) ? app.getResource(CameraDirector) : null;
+    if (world && director) includeDirectedCameras(fullFrame, director, world, activeScenes);
     // Resolve the presented view before anchoring the frame, including cuts, blends and shakes.
     let mainViews = fullFrame;
-    if (fullFrame.length > 0 && app.hasResource(CameraDirector)) {
-        const main = resolveMainPOV(app.getResource(CameraDirector), fullFrame, now, advance);
+    if (director) {
+        const main = resolveMainPOV(director, fullFrame, now, advance);
         mainViews = main ? [main] : [];
     } else {
         fullFrame.sort((a, b) => a.priority - b.priority);
