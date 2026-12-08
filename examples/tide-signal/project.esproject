@@ -1,0 +1,12 @@
+{
+  "formatVersion": "1",
+  "name": "Tide Signal",
+  "description": "A 2D horde-survival action game. Dash, gather power and keep the coastal beacon online.",
+  "tag": "Game",
+  "version": "0.1.0",
+  "defaultScene": "assets/scenes/station.esscene",
+  "designResolution": { "width": 960, "height": 540 },
+  "spineVersion": "none",
+  "features": { "rendering": { "cameraScaleMode": "expand" } },
+  "packaging": { "engineSubpackage": true }
+}
