@@ -1519,11 +1519,15 @@ ${SCENE_LOG_DEPTH_GLSL}
     float lipOver = 0.0;
 #ifdef MESH_NORMALS
     if (u_waveSpace > 0.5) {
-        // The zone's surface: the mesh's normal is up (the hook lifts the vertices and leaves it alone), and the slope leans along its uv
-        // axes, which are x and z.
+        // The zone's surface: the mesh's normal is up (the hook lifts the vertices and leaves it alone, but for a breaker's lip).
         Ngeo = normalize(v_worldNormal);
         lipOver = 1.0 - smoothstep(-0.25, 0.15, Ngeo.y);
-        N = perturbNormal(Ngeo, P, v_texCoord, normalize(vec3(-slope.x, -slope.y, 1.0)));
+        // The zone's uv runs along x and z, so the ripples' slope needs no tangent frame: it is turned by the turn that takes up to
+        // the mesh's normal (none at all but where a breaker's lip has turned it). A frame worked out from how the pixels lie across
+        // the surface (perturbNormal) is one answer a triangle on water the hook has lifted under an up normal, and each triangle of
+        // a steep face showed as a facet with a straight edge.
+        vec3 lying = normalize(vec3(-slope.x, 1.0, -slope.y)), axis = vec3(Ngeo.z, 0.0, -Ngeo.x);
+        N = normalize(lying * Ngeo.y + cross(axis, lying) + axis * (dot(axis, lying) / max(1.0 + Ngeo.y, 1e-3)));
     }
 #endif
     // Seen from below, the surface turns over, and light goes the other way through it: out of the water, into the air.
