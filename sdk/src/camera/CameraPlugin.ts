@@ -55,7 +55,7 @@ import { platformDevicePixelRatio } from '../platform';
 import { SceneManager } from '../scene/sceneManager';
 import {
     ortho, perspective, invertViewZ, invertViewOrbit, invertViewQuat, multiply,
-    frustumCornersWorld, IDENTITY,
+    frustumCornersWorld, perspectiveFrustumCornersWorld, IDENTITY,
 } from '../math/mat4';
 
 // =============================================================================
@@ -77,6 +77,8 @@ interface CameraInfo {
     cameraY: number;
     cameraZ: number;
     perspective: boolean;
+    clipNear: number;
+    clipFar: number;
     cullingMask: number;
     /** Offscreen target this camera draws into; 0 = the screen. */
     renderTarget: number;
@@ -100,6 +102,8 @@ function acquireCameraInfo(pool: CameraInfo[], index: number): CameraInfo {
         cameraY: 0,
         cameraZ: 0,
         perspective: false,
+        clipNear: 0,
+        clipFar: 0,
         cullingMask: 0xFFFFFFFF,
         renderTarget: 0,
     };
@@ -355,7 +359,8 @@ export function buildCameraInfo(
     let projection: Float32Array;
     let halfW = 0;
     let halfH = 0;
-    const authoredFar = Number.isFinite(pov.far) && pov.far > 0 ? pov.far : Camera._default.farPlane;
+    let clipFar = Number.isFinite(pov.far) && pov.far > 0 ? pov.far : Camera._default.farPlane;
+    let clipNear = -clipFar;
 
     if (pov.projection === ProjectionType.Orthographic) {
         halfH = pov.orthoSize;
@@ -373,14 +378,14 @@ export function buildCameraInfo(
             );
         }
         halfW = halfH * aspect;
-        projection = ortho(-halfW, halfW, -halfH, halfH, -authoredFar, authoredFar);
+        projection = ortho(-halfW, halfW, -halfH, halfH, clipNear, clipFar);
     } else {
         // A zero near plane collapses every perspective depth to the clear value.
         // Use the component defaults for invalid bounds while preserving a valid authored plane.
-        const near = Number.isFinite(pov.near) && pov.near > 0
-            ? pov.near : Math.min(Camera._default.nearPlane, authoredFar / 2);
-        const far = authoredFar > near ? authoredFar : Math.max(Camera._default.farPlane, near * 2);
-        projection = perspective(pov.fov * Math.PI / 180, aspect, near, far);
+        clipNear = Number.isFinite(pov.near) && pov.near > 0
+            ? pov.near : Math.min(Camera._default.nearPlane, clipFar / 2);
+        if (clipFar <= clipNear) clipFar = Math.max(Camera._default.farPlane, clipNear * 2);
+        projection = perspective(pov.fov * Math.PI / 180, aspect, clipNear, clipFar);
     }
 
     // Pixel-perfect: snap the camera onto the world-space pixel grid before building
@@ -431,6 +436,8 @@ export function buildCameraInfo(
     cam.cameraY = camY;
     cam.cameraZ = pov.z;
     cam.perspective = pov.projection === ProjectionType.Perspective;
+    cam.clipNear = clipNear;
+    cam.clipFar = clipFar;
     cam.cullingMask = pov.cullingMask;
     cam.renderTarget = pov.renderTarget;
     return cam;
@@ -456,6 +463,10 @@ export function cameraFrustumCorners(
 ): Float32Array {
     const pov = readCameraPOV(0, camera, transform);
     const info = buildCameraInfo(pov, width, height, canvas, _frustumPool, 0);
+    if (info.perspective) {
+        const eye = { x: info.cameraX, y: info.cameraY, z: info.cameraZ };
+        return perspectiveFrustumCornersWorld(info.viewProjection, eye, info.clipNear, info.clipFar, result);
+    }
     return frustumCornersWorld(info.viewProjection, result);
 }
 

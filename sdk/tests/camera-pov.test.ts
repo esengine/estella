@@ -205,4 +205,15 @@ describe('cameraFrustumCorners', () => {
     expect(nearHalfH).toBeCloseTo(0.1, 3);
     expect(farHalfH / nearHalfH).toBeCloseTo(1000 / 0.1, -1); // float32 ratio
   });
+
+  it('keeps the authored far face when an extreme perspective range rounds its projection to infinity', () => {
+    const s = Math.SQRT1_2;
+    const c = corners(camera({ projectionType: ProjectionType.Perspective, fov: 90, nearPlane: 0.01, farPlane: 1e9 }),
+      transform({ worldPosition: { x: 100, y: 200, z: 10 }, worldRotation: { x: -s, y: 0, z: 0, w: s } }));
+    expect(c[1]).toBeCloseTo(199.99, 3);
+    for (const at of [13, 16, 19, 22]) {
+      expect((200 - c[at]!) / 1e9).toBeCloseTo(1, 6);
+    }
+    expect((c[18]! - c[21]!) / 1e9).toBeCloseTo(2 * 800 / 600, 6);
+  });
 });

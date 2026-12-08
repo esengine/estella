@@ -5,6 +5,9 @@
  * @brief   4x4 matrix operations for camera and projection math
  */
 
+import type { Vec3 } from '../types';
+import { v3 } from './vec3';
+
 const _orthoM = new Float32Array(16);
 
 export function ortho(
@@ -298,6 +301,35 @@ export function frustumCornersWorld(viewProjection: Float32Array,
         out[at] = (inv[0] * x + inv[4] * y + inv[8] * z + inv[12]) * s;
         out[at + 1] = (inv[1] * x + inv[5] * y + inv[9] * z + inv[13]) * s;
         out[at + 2] = (inv[2] * x + inv[6] * y + inv[10] * z + inv[14]) * s;
+    }
+    return out;
+}
+
+/** Perspective corners with the authored clip distances, even if the matrix rounded its far plane to infinity. */
+export function perspectiveFrustumCornersWorld(viewProjection: Float32Array, eye: Vec3,
+                                               near: number, far: number, result?: Float32Array): Float32Array {
+    const p = viewProjection;
+    const x = { x: p[0]!, y: p[4]!, z: p[8]! };
+    const y = { x: p[1]!, y: p[5]!, z: p[9]! };
+    const w = { x: p[3]!, y: p[7]!, z: p[11]! };
+    const rayX = v3.cross(y, w), rayY = v3.cross(w, x), rayW = v3.cross(x, y);
+    const determinant = v3.dot(x, rayX);
+    if (!Number.isFinite(determinant) || determinant === 0) return frustumCornersWorld(p, result);
+
+    const out = result ?? new Float32Array(24);
+    // Solve clip X, Y and W for the ray, as in perspectiveRayPerViewDepth.
+    // The Z row encodes clip planes in float32 and can lose the far distance.
+    for (let i = 0; i < 4; i++) {
+        const ndcX = i === 1 || i === 2 ? 1 : -1;
+        const ndcY = i >= 2 ? 1 : -1;
+        const ray = v3.scale(v3.add(v3.add(v3.scale(rayX, ndcX), v3.scale(rayY, ndcY)), rayW), 1 / determinant);
+        const at = i * 3;
+        out[at] = eye.x + ray.x * near;
+        out[at + 1] = eye.y + ray.y * near;
+        out[at + 2] = eye.z + ray.z * near;
+        out[at + 12] = eye.x + ray.x * far;
+        out[at + 13] = eye.y + ray.y * far;
+        out[at + 14] = eye.z + ray.z * far;
     }
     return out;
 }
