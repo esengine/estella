@@ -562,12 +562,13 @@ for (const layered of [false, true]) {
   });
 }
 
-{
-  const id = 'oracle-terrain-virtual-texture-relief';
+function terrainVirtualTextureRelief(rolled = false) {
+  const id = rolled ? 'oracle-terrain-virtual-texture-footprint' : 'oracle-terrain-virtual-texture-relief';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
   const doc = scene(id, () => {
     const view = camera({ projectionType: 0, fov: 35, nearPlane: 0.1, farPlane: 100, clearFlags: 3 });
-    view.components[0] = transform([0, 4, 8], sunAim(25, 0).rotation);
+    const rotation = sunAim(25, 0).rotation;
+    view.components[0] = transform([0, 4, 8], rolled ? mulQ(rotation, axisAngle([0, 0, 1], 45)) : rotation);
     return [
       view, ambient(1),
       entity('Relief ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
@@ -577,23 +578,33 @@ for (const layered of [false, true]) {
       } }]),
     ];
   });
-  TERRAIN_SCENES.push({
-    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 40,
+  return {
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: rolled ? 56 : 40,
+    ...(rolled ? { quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      terrainSurfaceTexels: 64, skipEffects: [],
+    } } } } : {}),
     countersMin: { 'render.bakes.drawn': 4 },
-    // Near probes match the live relief reference; the distant probe retains the cached surface.
-    expect: [
+    expect: (rolled ? [
+      // The rolled view must keep matching the live layers in the band where the atlas is stretched.
+      [229, 56, [158, 146, 158], 5], [222, 49, [158, 146, 159], 5],
+      [236, 39, [203, 162, 141], 5], [120, 130, [209, 163, 117], 5],
+    ] : [
+      // Near probes match the live relief reference; the distant probe retains the cached surface.
       [160, 110, [42, 121, 187], 7], [80, 143, [197, 158, 130], 8],
       [128, 152, [245, 178, 57], 7], [184, 185, [39, 121, 187], 7],
       [128, 12, [99, 132, 178], 14],
-    ].map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
+    ]).map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
-        properties: { u_layerRelief: 0.2, u_antiTile: 0, u_macroVariation: 0 } },
+        properties: { u_layerRelief: rolled ? 0 : 0.2, u_antiTile: 0, u_macroVariation: 0,
+          ...(rolled ? { u_surfaceSharp: 0.7 } : {}) } },
       [soil]: { ...layer(1.5), albedo: '/scenes/oracle-terrain-displaced-strata.png', mask: '/scenes/oracle-terrain-relief-mask.png' },
     },
-    about: 'A perspective view preserves the layer relief near the eye while virtual texture pages are available',
-  });
+    about: rolled ? 'The shortest axis of a tilted ground pixel determines whether its baked page holds enough detail'
+      : 'A perspective view preserves the layer relief near the eye while virtual texture pages are available',
+  };
 }
+TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief(true));
 
 {
   const id = 'oracle-terrain-baked-map-update';

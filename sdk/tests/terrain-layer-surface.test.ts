@@ -58,12 +58,14 @@ describe('the ground\'s layers are one piece of shader code', () => {
         const code = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source);
         expect(code).toContain('#pragma param u_surfaceSharp float default(0)');
         // The density is taken from the page's own coordinates before any branch, and an orthographic view keeps its pages.
-        expect(code).toContain('pageDensity = min(length(dFdx(pageTexel)), length(dFdy(pageTexel)))');
-        expect(code).toContain('(!perspective || pageDensity >= u_surfaceSharp)');
+        expect(code).toContain('pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel)');
+        expect(code).toContain('if (baked && perspective && u_surfaceSharp > 0.0)');
+        expect(code).toContain('baked = area >= u_surfaceSharp * max(major, 1e-8)');
         const twin = code.split('#pragma fragment wgsl')[1]!;
-        expect(twin).toMatch(/pageDensity\s*>=\s*mc\.u_surfaceSharp/);
+        expect(twin).toContain('pixelFootprintMajorAxis(vec3f(pageDx, 0.0), vec3f(pageDy, 0.0))');
+        expect(twin).toMatch(/area\s*>=\s*\(?mc\.u_surfaceSharp\s*\*\s*max\(major/);
         expect(twin).toContain('dpdx(pageTexel)');
-        expect(TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source).not.toContain('pageDensity');
+        expect(TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source).not.toContain('pixelFootprintMajorAxis');
     });
 
     it('projects the brush on the lit ground in both shader languages and leaves baked surface pages clean', () => {

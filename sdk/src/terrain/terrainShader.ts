@@ -15,7 +15,10 @@ import {
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_LEVEL_ENCODING } from './quadtree';
-import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL } from '../render/shaderLib';
+import {
+    PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, PIXEL_FOOTPRINT_GLSL, PIXEL_FOOTPRINT_WGSL,
+    SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL,
+} from '../render/shaderLib';
 import { AREA_MAP_GLSL, AREA_MAP_WGSL } from '../render/areaMapShader';
 import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
 
@@ -459,6 +462,7 @@ out vec4 fragColor;
 
 ${BRUSH_GLSL}
 ${TERRAIN_AREA_MAP_GLSL}
+${PIXEL_FOOTPRINT_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
     p += dot(p, p.yx + 33.33);
@@ -573,9 +577,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
     float det = dot(dpx, r1);
     vec3 surfGrad = sign(det) * (dhx * r1 + dhy * r2);
-    // The longest axis of the pixel footprint, even when it lies diagonally across the screen.
-    float xx = dot(dpx, dpx), yy = dot(dpy, dpy), xy = dot(dpx, dpy);
-    float footprint = sqrt(0.5 * (xx + yy + length(vec2(xx - yy, 2.0 * xy))));
+    float footprint = pixelFootprintMajorAxis(dpx, dpy);
     float fine = 1.0 - smoothstep(0.02, 0.2, footprint / max(u_tile0, 1e-4));
     vec3 Nb = normalize(abs(det) * N - surfGrad * fine);
     // Not on a face that stands upright: a bump drawn there from the ground's derivatives lights it as a bright streak.
@@ -605,6 +607,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 #pragma fragment wgsl
 ${BRUSH_WGSL}
 ${TERRAIN_AREA_MAP_WGSL}
+${PIXEL_FOOTPRINT_WGSL}
 fn tnHash(p0 : vec2f) -> f32 {
     var p = fract(p0 * vec2f(0.1031, 0.1030));
     p = p + dot(p, p.yx + 33.33);
@@ -726,10 +729,7 @@ ${PACK_NORMAL_WGSL}
     let r2 = cross(N, dpx);
     let det = dot(dpx, r1);
     let surfGrad = sign(det) * (dhx * r1 + dhy * r2);
-    let xx = dot(dpx, dpx);
-    let yy = dot(dpy, dpy);
-    let xy = dot(dpx, dpy);
-    let footprint = sqrt(0.5 * (xx + yy + length(vec2f(xx - yy, 2.0 * xy))));
+    let footprint = pixelFootprintMajorAxis(dpx, dpy);
     let fine = 1.0 - smoothstep(0.02, 0.2, footprint / max(mc.u_tile0, 1e-4));
     let Nb = normalize(abs(det) * N - surfGrad * fine);
     var Ns = N;
@@ -923,6 +923,7 @@ out vec4 fragColor;
 ${LAYER_SURFACE_GLSL}
 ${TERRAIN_GROUND_GLSL}
 ${BRUSH_GLSL}
+${PIXEL_FOOTPRINT_GLSL}
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -948,9 +949,16 @@ ${SCENE_LOG_DEPTH_GLSL}
     bool perspective = u_camera.w > 0.5;
     // How many texels of its page each pixel covers, along the way the page is spread widest.
     vec2 pageTexel = v_color.zw * u_surfaceAtlas.xy;
-    float pageDensity = min(length(dFdx(pageTexel)), length(dFdy(pageTexel)));
+    vec2 pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel);
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
-        && perspective == (u_surfaceAtlas.w > 0.5) && (!perspective || pageDensity >= u_surfaceSharp);
+        && perspective == (u_surfaceAtlas.w > 0.5);
+    if (baked && perspective && u_surfaceSharp > 0.0) {
+        // The footprint's area is the product of its two axes. Multiplying the requested
+        // shortest axis by the longest lets us test the density even for a degenerate footprint.
+        float area = abs(pageDx.x * pageDy.y - pageDx.y * pageDy.x);
+        float major = pixelFootprintMajorAxis(vec3(pageDx, 0.0), vec3(pageDy, 0.0));
+        baked = area >= u_surfaceSharp * max(major, 1e-8);
+    }
     // Side projections sample by world height. The cached texels were baked at the base height,
     // so use the live material where a displacement can move the rock strata.
     if (baked && u_layerDisplace > 0.0 && tnSideProjection(N) > 0.0) baked = false;

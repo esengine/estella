@@ -54,6 +54,19 @@ float viewFilteredRoughness(float roughness, float kernel) {
     return sqrt(sqrt(min(alpha * alpha + kernel, 1.0)));
 }`;
 
+/** Length along the longest axis of the surface spanned by one pixel. */
+export const PIXEL_FOOTPRINT_GLSL = `float pixelFootprintMajorAxis(vec3 dx, vec3 dy) {
+    float xx = dot(dx, dx), yy = dot(dy, dy), xy = dot(dx, dy);
+    return sqrt(0.5 * (xx + yy + length(vec2(xx - yy, 2.0 * xy))));
+}`;
+
+export const PIXEL_FOOTPRINT_WGSL = `fn pixelFootprintMajorAxis(dx : vec3f, dy : vec3f) -> f32 {
+    let xx = dot(dx, dx);
+    let yy = dot(dy, dy);
+    let xy = dot(dx, dy);
+    return sqrt(0.5 * (xx + yy + length(vec2f(xx - yy, 2.0 * xy))));
+}`;
+
 /** Octahedral normal encoding: a unit vector in two [0, 1] channels, which is what an 8-bit target can hold. Every pass that writes the surface target (normal + roughness) encodes with this, and every effect that reads it decodes the inverse, so there is one copy. */
 export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     n /= (abs(n.x) + abs(n.y) + abs(n.z));
