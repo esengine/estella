@@ -71,6 +71,11 @@ registerPlanetProvider({
     sample: ({ count }) => ({ heights: new Float32Array(count) }),
 });
 registerPlanetProvider({
+    id: 'verify-quantized-planet-bounds', versions: [1],
+    range: () => [0, 2_000_000],
+    sample: ({ count }) => ({ heights: new Float32Array(count).fill(16) }),
+});
+registerPlanetProvider({
     id: 'verify-offset-sphere', versions: [1],
     range: (_seed, _version, radius) => [-0.65 * radius, 0.65 * radius],
     sample: ({ directions, count, radius }) => {

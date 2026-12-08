@@ -493,7 +493,8 @@ describe('a planet node\'s page', () => {
         for (let i = 0; i < PAGE_SIDE && !built.pageWork?.image; i++) make();
         expect(built.pageWork?.image).toBeDefined();
         expect(claim).toHaveBeenCalledTimes(1);
-        expect(claim).toHaveBeenCalledWith(bKey, 40, 40);
+        const { min, max } = built.pageWork!.image!;
+        expect(claim).toHaveBeenCalledWith(bKey, min, max);
         make();
         expect(sample).toHaveBeenCalledTimes(2);
         expect(claim).toHaveBeenCalledTimes(2);
@@ -523,11 +524,26 @@ describe('a planet node\'s page', () => {
         const page = await makePlanetPage(src(() => 40), { face: 2, level: 3, ix: 5, iz: 9 });
         const k = Math.floor(PAGE_SIDE / 2) * PAGE_SIDE + Math.floor(PAGE_SIDE / 2);
         expect(decode(page, k)).toBeCloseTo(40, 2);
-        expect(page.min).toBeCloseTo(40, 3);
-        expect(page.max).toBeCloseTo(40, 3);
+        expect(page.min).toBe(decode(page, k));
+        expect(page.max).toBe(decode(page, k));
         // The normal is stored in the frame at the sample: x and z are the tangents, so level ground leans neither way (128 of 255).
         expect(Math.abs(page.heights[k * 4 + 2]! - 128)).toBeLessThanOrEqual(1);
         expect(Math.abs(page.heights[k * 4 + 3]! - 128)).toBeLessThanOrEqual(1);
+    });
+
+    it('reports the interior height range of the quantized shell the shader draws', async () => {
+        const node = { face: 2, level: levels - 1, ix: 0, iz: 0 };
+        const source = { ...src(d => d[0] < 0 ? 14 : 16), minHeight: 0, maxHeight: 2_000_000 };
+        const page = await makePlanetPage(source, node);
+        const heights: number[] = [];
+        for (let y = 1; y < PAGE_SIDE - 1; y++) for (let x = 1; x < PAGE_SIDE - 1; x++) {
+            const i = (y * PAGE_SIDE + x) * 4;
+            heights.push((page.heights[i]! * 256 + page.heights[i + 1]!) / 65535 * source.maxHeight);
+        }
+        expect(page.min).toBe(0);
+        expect(page.max).toBeGreaterThan(30);
+        expect(page.min).toBe(Math.min(...heights));
+        expect(page.max).toBe(Math.max(...heights));
     });
 
     it('leans the normal away from a rising slope, whichever face the node is on', async () => {

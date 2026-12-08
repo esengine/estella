@@ -1064,3 +1064,26 @@ for (const rises of [true, false]) {
     about: 'Terrain displaced by its material stays visible when its original page bounds are outside the camera clip range',
   });
 }
+
+{
+  const id = 'oracle-planet-quantized-height-bounds';
+  const colour = { r: 0.8, g: 0.08, b: 0.03, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 64, nearPlane: 1, farPlane: 130 });
+    view.components[0].data.position.y = 350;
+    return [
+      view, ambient(1),
+      entity('Quantized planet shell', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius: 200, cellSize: 16, detail: 0.25, provider: 'verify-quantized-planet-bounds', collision: false, macroVariation: 0,
+        layerColor0: colour, layerColor1: colour, layerColor2: colour, layerColor3: colour,
+      } }]),
+    ];
+  });
+  // The raw radius is 216 and the decoded radius is about 230.52. The camera's far plane cuts at y=220.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 20,
+    expect: [
+      ...[0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb: [231, 84, 55], tol: 6 })),
+      { x: 0.03, y: 0.03, rgb: [0, 0, 0], tol: 2 },
+    ],
+    about: 'The planet bounds include the shell that the GPU actually decodes from a wide height range' });
+}

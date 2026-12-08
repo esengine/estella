@@ -93,6 +93,7 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
     let min = Infinity, max = -Infinity;
     for (let j = 1; j <= n - 2; j++) for (let i = 1; i <= n - 2; i++) { const v = h[j * n + i]!; min = Math.min(min, v); max = Math.max(max, v); }
     const span = Math.max(src.maxHeight - src.minHeight, 1e-6);
+    const heightCode = (height: number): number => Math.round(Math.min(Math.max((height - src.minHeight) / span, 0), 1) * 65535);
     const heights = new Uint8Array(n * n * 4), paint = new Uint8Array(n * n * 4), paint2 = new Uint8Array(n * n * 4);
     // Each sample supplies neighbors on both axes. Keep three rows of their positions,
     // so each direction is scaled to metres once and only one more row is made per row encoded.
@@ -120,7 +121,7 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
         const back = j < n - 1 ? below : row;
         for (let i = 0; i < n; i++) {
             const k = j * n + i;
-            const enc = Math.round(Math.min(Math.max((h[k]! - src.minHeight) / span, 0), 1) * 65535);
+            const enc = heightCode(h[k]!);
             // The surface's tangents toward +u and +v from the samples either side, and the normal they make, outward.
             const centre = i * 3, left = i > 0 ? centre - 3 : centre, right = i < n - 1 ? centre + 3 : centre;
             for (let axis = 0; axis < 3; axis++) {
@@ -156,7 +157,11 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
         below = previous;
         if (j + 2 < n) positionRow(j + 2, below);
     }
-    return { heights, paint, paint2, min: Number.isFinite(min) ? min : src.minHeight, max: Number.isFinite(max) ? max : src.maxHeight };
+    // Encoding is monotone. Decode the interior extrema through the same mapping as the GPU, since rounding can move a vertex beyond its raw height.
+    return { heights, paint, paint2,
+        min: Number.isFinite(min) ? src.minHeight + heightCode(min) / 65535 * span : src.minHeight,
+        max: Number.isFinite(max) ? src.minHeight + heightCode(max) / 65535 * span : src.maxHeight,
+    };
 }
 
 /** How many samples apart a painter is asked: it paints as a biome does, over many metres, and is read at every few texels and filtered between. */
