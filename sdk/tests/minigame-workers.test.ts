@@ -14,6 +14,8 @@ import {
 import { SOUND_WORKER_SOURCE } from '../src/sound/soundWorkerBundle.generated';
 import { PLAN_WORKER_SOURCE } from '../src/runtime/planWorkerBundle.generated';
 import { makeSound, type SoundJob } from '../src/sound/soundWorker';
+import { makePage, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
+import { FieldSource } from '../src/terrain/source';
 
 const DOUBLE = 'self.onmessage = (e) => self.postMessage({ id: e.data.id, result: e.data.n * 2 });';
 /** Keeps a count in the worker: two pools of it must not share one. */
@@ -135,6 +137,25 @@ describe('the packaged worker file', () => {
         // A question it cannot answer is answered with an error, not with silence: its onmessage was installed.
         await expect(pool.run(0, { type: 'no-such-question' })).rejects.toThrow();
         pool.dispose();
+    });
+
+    it('encodes a shallow terrain slope the same way in the packaged worker and on the main thread', async () => {
+        const { h } = host({ [MINIGAME_WORKER_ENTRY]: miniGameWorkerFile({ plan: PLAN_WORKER_SOURCE }) });
+        setJobWorkerFactory(miniGameWorkerFactory(h, ['plan']));
+        const field = new FieldSource({ width: 2, height: 2, data: Float32Array.of(0, 1, 0, 1) }, {
+            sizeX: 64, sizeZ: 64, height: 0.1, rockSlope: 0.5, dirtHeight: 0.3, snowHeight: 0.8,
+        });
+        const pool = createJobPool('x', 1, { name: 'plan' })!;
+        try {
+            const ground = { kind: 'field', data: field.toData() };
+            const away = await pool.run<PageImage>(0, { type: 'terrainPage', key: 'slope', ground, x0: 0, z0: 0, size: 16 });
+            const here = await makePage(field, 0, 0, 16);
+            const middle = Math.floor(PAGE_SIDE / 2) * (PAGE_SIDE + 1) * 4;
+            expect([...away.heights.subarray(middle + 2, middle + 4)]).toEqual([128, 128]);
+            expect(Buffer.from(away.heights).equals(Buffer.from(here.heights))).toBe(true);
+        } finally {
+            pool.dispose();
+        }
     });
 });
 
