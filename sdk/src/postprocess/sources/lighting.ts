@@ -14,7 +14,7 @@ import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
-import { AO_GRID_GLSL, FIT_HDR_TARGET_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL } from './shared';
+import { AO_GRID_GLSL, FIT_HDR_TARGET_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -1173,6 +1173,8 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
+
+${OBJECT_MOTION_DEPTH_GLSL}
 ${GLSL}
 
 /// The history at a uv, by a Catmull-Rom fit in five taps. A bilinear fetch at a fractional offset blurs the picture a little, and every frame
@@ -1237,7 +1239,7 @@ void main() {
     // — the camera's does not know about it. Anywhere else the camera's answer stands.
     ivec2 vsize = textureSize(u_velocity, 0);
     vec4 vel = texelFetch(u_velocity, screenTexel(uvNow, vsize), 0);
-    if (u_objectMotion > 0.5 && vel.a > 0.5 && abs(vel.b - d) <= 2e-5 + (1.0 - d) * 0.02) {
+    if (u_objectMotion > 0.5 && objectMotionMatchesDepth(vel, d)) {
         puv = v_texCoord + vel.xy;
         inFront = true;
     }
@@ -1307,6 +1309,8 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
+
+${OBJECT_MOTION_DEPTH_GLSL}
 ${GLSL}
 
 /// The history at a uv, by a Catmull-Rom fit in five taps. A bilinear fetch at a fractional offset blurs the picture a little, and every frame
@@ -1379,7 +1383,7 @@ void main() {
     bool inFront = prev.w > 1e-6;
     ivec2 vsize = textureSize(u_velocity, 0);
     vec4 vel = texelFetch(u_velocity, screenTexel(uvC, vsize), 0);
-    if (u_objectMotion > 0.5 && vel.a > 0.5 && abs(vel.b - d) <= 2e-5 + (1.0 - d) * 0.02) {
+    if (u_objectMotion > 0.5 && objectMotionMatchesDepth(vel, d)) {
         puv = v_texCoord + vel.xy;
         inFront = true;
     }

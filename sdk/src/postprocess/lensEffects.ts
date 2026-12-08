@@ -10,7 +10,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { stageShaderSource, type EffectStage } from './effectStage';
-import { FIT_HDR_TARGET_GLSL, SSAO_GLSL } from './sources/shared';
+import { FIT_HDR_TARGET_GLSL, OBJECT_MOTION_DEPTH_GLSL, SSAO_GLSL } from './sources/shared';
 import { IGN_GLSL } from '../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
 
@@ -51,6 +51,8 @@ out vec4 fragColor;
 
 ${SSAO_GLSL}
 
+${OBJECT_MOTION_DEPTH_GLSL}
+
 ${IGN_GLSL}
 
 void main() {
@@ -66,7 +68,7 @@ void main() {
     // ...and, where a surface moved by itself, its own.
     ivec2 vsize = textureSize(u_velocity, 0);
     vec4 vel = texelFetch(u_velocity, screenTexel(v_texCoord, vsize), 0);
-    if (u_objectMotion > 0.5 && vel.a > 0.5 && abs(vel.b - d) <= 2e-5 + (1.0 - d) * 0.02) m = vel.xy;
+    if (u_objectMotion > 0.5 && objectMotionMatchesDepth(vel, d)) m = vel.xy;
     m *= u_intensity;
     float reach = length(m);
     if (reach > u_maxBlur) m *= u_maxBlur / reach;

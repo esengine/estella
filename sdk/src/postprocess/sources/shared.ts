@@ -50,6 +50,12 @@ float worldPerDepth(vec2 uv, float d, vec3 P) {
     return length(worldFromDepth(uv, d + de) - P) / abs(de);
 }`;
 
+export const OBJECT_MOTION_DEPTH_GLSL = `bool objectMotionMatchesDepth(vec4 velocity, float sceneDepth) {
+    // Velocity stores full-precision window depth. Allow a few 24-bit depth steps for rasterization
+    // and depth-buffer rounding. A wider tolerance lets hidden objects drive motion at distant pixels.
+    return velocity.a > 0.5 && abs(velocity.b - sceneDepth) <= 4.0 / 16777216.0;
+}`;
+
 // Reduced AO texel centres can land exactly between scene depth texels. Resolve
 // that tie identically when drawing the gather and when reconstructing its taps.
 export const AO_GRID_GLSL = `ivec2 aoDepthTexel(vec2 uv, ivec2 size) {

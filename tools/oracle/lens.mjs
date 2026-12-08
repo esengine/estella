@@ -11,6 +11,25 @@ const FLOOR_TOP = 5;
 const FLOOR = 0.8;
 const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(colors ? { colors } : {}) });
 const eye = (ortho, drop, extra = {}) => camera({ ...(ortho ? {} : { projectionType: 0, fov: 40, nearPlane: 1 }), farPlane: 8000, ...extra });
+
+function motionBlurOcclusion() {
+  const id = 'oracle-motion-blur-occlusion';
+  const doc = scene(id, () => [
+    eye(false, 400, { nearPlane: 0.01, farPlane: 1e6 }),
+    mesh('Moving panel', 'cube', [-10, 0, 0], [0.8, 0.01, 1], [1, 1, 1], { lit: false }),
+    mesh('Occluder', 'cube', [-100, 100, 0], [2, 0.01, 2], [0, 0, 0], { lit: false }),
+    mesh('Background', 'cube', [0, -100, 0], [10, 0.01, 10], [0, 0, 0], { lit: false }),
+    volume([fx('motionBlur', { u_intensity: 2, u_maxBlur: 0.25 })]),
+  ]);
+  return { id, doc, colorSpace: 'linear', play: true, steps: 3,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    setField: [{ entity: 1, component: 'Transform', key: 'position.x', value: 30, steps: 1 }],
+    expect: [
+      { x: 125 / 255, y: 128 / 255, rgb: [0, 0, 0], tol: 2 },
+      { x: 185 / 255, y: 128 / 255, rgb: [201, 201, 201], tol: 10 },
+    ],
+    about: 'A foreground edge stays sharp over a moving panel while the exposed edge of that panel still blurs' };
+}
 /** The camera that stands `drop` units over the floor top. */
 function placeCamera(doc, drop) {
   const cam = doc.entities.find((e) => e.name === 'Camera');
@@ -488,6 +507,7 @@ function flareSmallHalo(radiusPixels) {
 }
 
 export const LENS_SCENES = [
+  motionBlurOcclusion(),
   flareEdge(),
   flareHalo(512, 256),
   flareHalo(256, 512),
