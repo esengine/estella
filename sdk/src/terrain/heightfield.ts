@@ -158,6 +158,54 @@ export function terrainNormal(
     return [-dx / len, 1 / len, -dz / len];
 }
 
+/**
+ * The slope a curve takes through a sample, from the rise before it and the rise after: their mean, held to three times the lesser,
+ * and level where the two disagree. A curve with these slopes never goes above or below the samples it runs between.
+ */
+function heldSlope(before: number, after: number): number {
+    if (before * after <= 0) return 0;
+    const mean = (before + after) / 2, most = 3 * Math.min(Math.abs(before), Math.abs(after));
+    return Math.abs(mean) > most ? Math.sign(mean) * most : mean;
+}
+/** The curve through b and c, a share t of the way from b, with a before and d after. */
+function curveBetween(a: number, b: number, c: number, d: number, t: number): number {
+    const rise = c - b, m0 = heldSlope(b - a, rise), m1 = heldSlope(rise, d - c), t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * b + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * c + (t3 - t2) * m1;
+}
+
+/**
+ * The height at (u, v) on the curved ground through the samples: where {@link sampleHeight} joins four samples by a flat patch,
+ * so the ground between samples is facets that crease where they meet, this bends through sixteen. It passes through every sample,
+ * turns smoothly across them, and never stands higher or lower than the samples about it: a ledge stays a ledge, with no lip.
+ */
+export function sampleHeightSmooth(field: Heightfield, u: number, v: number): number {
+    const w = field.width, h = field.height;
+    if (w < 3 || h < 3) return sampleHeight(field, u, v);
+    const x = Math.min(Math.max(u, 0), 1) * (w - 1), y = Math.min(Math.max(v, 0), 1) * (h - 1);
+    const x1 = Math.min(Math.floor(x), w - 2), y1 = Math.min(Math.floor(y), h - 2), fx = x - x1, fy = y - y1;
+    const data = field.data, x2 = x1 + 1;
+    // Past the field's edge there is no sample: the ground is taken to run on as it was going, so a plane stays a plane to its edge.
+    const row = (j: number): number => {
+        const o = j * w, b = data[o + x1]!, c = data[o + x2]!;
+        return curveBetween(x1 > 0 ? data[o + x1 - 1]! : 2 * b - c, b, c, x2 < w - 1 ? data[o + x2 + 1]! : 2 * c - b, fx);
+    };
+    const b = row(y1), c = row(y1 + 1);
+    return curveBetween(y1 > 0 ? row(y1 - 1) : 2 * b - c, b, c, y1 + 1 < h - 1 ? row(y1 + 2) : 2 * c - b, fy);
+}
+
+/** The unit normal of the curved ground of {@link sampleHeightSmooth} at (u, v): its own slope there, read a quarter of a sample either side. */
+export function terrainNormalSmooth(
+    field: Heightfield, u: number, v: number, sizeX: number, sizeZ: number, heightScale: number,
+): [number, number, number] {
+    const du = 0.25 / Math.max(field.width - 1, 1), dv = 0.25 / Math.max(field.height - 1, 1);
+    const x = Math.min(Math.max(u, 0), 1), z = Math.min(Math.max(v, 0), 1);
+    const left = Math.max(x - du, 0), right = Math.min(x + du, 1), back = Math.max(z - dv, 0), front = Math.min(z + dv, 1);
+    const dx = (sampleHeightSmooth(field, right, z) - sampleHeightSmooth(field, left, z)) * heightScale / ((right - left) * sizeX);
+    const dz = (sampleHeightSmooth(field, x, front) - sampleHeightSmooth(field, x, back)) * heightScale / ((front - back) * sizeZ);
+    const len = Math.hypot(dx, 1, dz);
+    return [-dx / len, 1 / len, -dz / len];
+}
+
 /** What {@link erodeHeightfield} wears the ground with. */
 export interface ErosionParams {
     /** Optional resistance to cutting, 0 to 1 per height sample. */

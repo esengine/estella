@@ -5062,7 +5062,7 @@ paintLayout: TerrainPaintTarget[] | undefined
 splats: () => { a: Splat | null; b: Splat | null; }
 toData: () => FieldSourceData
 static fromData: (d: FieldSourceData) => FieldSource
-static new (field: Heightfield, data: Pick<TerrainData, "dirtHeight" | "height" | "rockSlope" | "sizeX" | "sizeZ" | "snowHeight">, splat: Splat | null, flow: Float32Array | null, range?: readonly [number, number], splat2?: Splat | null, paintLayout?: TerrainPaintTarget[] | undefined): FieldSource
+static new (field: Heightfield, data: Pick<TerrainData, "dirtHeight" | "height" | "rockSlope" | "sizeX" | "sizeZ" | "snowHeight"> & { smooth?: boolean; }, splat: Splat | null, flow: Float32Array | null, range?: readonly [number, number], splat2?: Splat | null, paintLayout?: TerrainPaintTarget[] | undefined): FieldSource
 static prototype: FieldSource
 ```
 
@@ -13467,6 +13467,7 @@ rockSlope: number
 seed: number
 sizeX: number
 sizeZ: number
+smooth: boolean
 snowHeight: number
 splatmap2: string
 splatmap: string

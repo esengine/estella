@@ -225,6 +225,12 @@ export interface LandSource {
      * is looked at and lets go of those far off, with a coarse overview for the rest. For a land of 2049 samples a side and more.
      */
     tiles?: boolean;
+    /**
+     * How many times finer than the land's samples the ground is drawn close to: 2 or 4. The Terrain's cells are that much smaller
+     * and the ground between samples is curved through them, so a land of 2 m samples is round at your feet where it was facets.
+     * One heightmap only: a land written as tiles is drawn at its samples.
+     */
+    refine?: number;
     stands?: LandStand[];
     plants?: LandPlant[];
 }
@@ -394,6 +400,7 @@ export function validateLandSource(raw: unknown): LandSource {
     if (!isPoint(s.size) || !(s.size![0] > 0) || !(s.size![1] > 0)) throw new LandBuildError('size is [along x, along z] in world units, both above 0');
     if (s.center !== undefined && !isPoint(s.center)) throw new LandBuildError('center is [x, z]');
     if (!RESOLUTIONS.includes(s.resolution as number)) throw new LandBuildError(`resolution ${String(s.resolution)} must be one of ${RESOLUTIONS.join(', ')}`);
+    if (s.refine !== undefined && ![1, 2, 4].includes(s.refine as number)) throw new LandBuildError(`refine ${String(s.refine)} must be 1, 2 or 4: how many times finer than its samples the ground is drawn close to`);
     if (!Array.isArray(s.steps) || s.steps.length === 0) throw new LandBuildError('steps must hold at least one step');
     s.steps.forEach((step, i) => {
         const at = (message: string): LandBuildError => new LandBuildError(message, i, (step as { id?: string })?.id ?? null, (step as { op?: string })?.op ?? null);
@@ -439,7 +446,7 @@ export type LandEdit =
     | { op: 'set'; step: number | string; fields: Record<string, unknown> }
     | { op: 'insert'; step: LandStep; before?: number | string; after?: number | string }
     | { op: 'remove'; step: number | string }
-    | { op: 'settings'; fields: Partial<Pick<LandSource, 'size' | 'center' | 'resolution' | 'sea' | 'unit' | 'layers' | 'maps' | 'tints' | 'occlusion' | 'tiles' | 'stands' | 'plants'>> };
+    | { op: 'settings'; fields: Partial<Pick<LandSource, 'size' | 'center' | 'resolution' | 'sea' | 'unit' | 'layers' | 'maps' | 'tints' | 'occlusion' | 'tiles' | 'refine' | 'stands' | 'plants'>> };
 
 /** A source with edits applied, in order: what land_edit does. A step is named by its id or its index. */
 export function applyLandEdits(source: LandSource, edits: readonly LandEdit[]): LandSource {

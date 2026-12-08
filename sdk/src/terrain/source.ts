@@ -16,7 +16,7 @@
 import { normalizeLegacyPaint, paintWeights, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import type { TerrainData } from './terrainPlugin';
-import { sampleHeight, terrainNormal, type Heightfield } from './heightfield';
+import { sampleHeight, sampleHeightSmooth, terrainNormal, terrainNormalSmooth, type Heightfield } from './heightfield';
 
 /** The ground a terrain draws, as the pages and the CPU read it. */
 export interface TerrainSource {
@@ -70,7 +70,7 @@ export interface Splat { width: number; height: number; pixels: Uint8Array }
 /** What an area's ground is made of, as plain data a worker can rebuild it from. */
 export interface FieldSourceData {
     field: Heightfield;
-    params: Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'>;
+    params: Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'> & { smooth?: boolean };
     splat: Splat | null;
     splat2: Splat | null;
     flow: Float32Array | null;
@@ -90,7 +90,7 @@ export class FieldSource implements TerrainSource {
 
     constructor(
         readonly field: Heightfield,
-        private readonly data: Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'>,
+        private readonly data: Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'> & { smooth?: boolean },
         private splat: Splat | null,
         private readonly flow: Float32Array | null,
         range: readonly [number, number] = [0, data.height],
@@ -135,7 +135,7 @@ export class FieldSource implements TerrainSource {
     toData(): FieldSourceData {
         const d = this.data;
         return {
-            field: this.field, params: { sizeX: d.sizeX, sizeZ: d.sizeZ, height: d.height, rockSlope: d.rockSlope, dirtHeight: d.dirtHeight, snowHeight: d.snowHeight },
+            field: this.field, params: { sizeX: d.sizeX, sizeZ: d.sizeZ, height: d.height, rockSlope: d.rockSlope, dirtHeight: d.dirtHeight, snowHeight: d.snowHeight, ...(d.smooth ? { smooth: true } : {}) },
             splat: this.splat, splat2: this.splat2, flow: this.flow, paintLayout: this.paintLayout, range: [this.minHeight, this.maxHeight],
         };
     }
@@ -147,14 +147,14 @@ export class FieldSource implements TerrainSource {
     height(x: number, z: number): number | null {
         const u = x / this.data.sizeX + 0.5, v = z / this.data.sizeZ + 0.5;
         if (u < 0 || u > 1 || v < 0 || v > 1) return null;
-        return this.minHeight + sampleHeight(this.field, u, v) * this.span;
+        return this.minHeight + (this.data.smooth ? sampleHeightSmooth(this.field, u, v) : sampleHeight(this.field, u, v)) * this.span;
     }
 
     /** The ground's normal at (x, z), or null off the area. */
     normal(x: number, z: number): [number, number, number] | null {
         const u = x / this.data.sizeX + 0.5, v = z / this.data.sizeZ + 0.5;
         if (u < 0 || u > 1 || v < 0 || v > 1) return null;
-        return terrainNormal(this.field, u, v, this.data.sizeX, this.data.sizeZ, this.span);
+        return (this.data.smooth ? terrainNormalSmooth : terrainNormal)(this.field, u, v, this.data.sizeX, this.data.sizeZ, this.span);
     }
 
     paint(x: number, z: number, h: number, ny: number): LayerWeights {
