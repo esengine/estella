@@ -47,6 +47,7 @@ const HARD_SHADOW_ORACLE = SHADOW_SCENES.find(({ id }) => id === 'oracle-sun-sha
 const DESKTOP_ORACLES = [
     HARD_SHADOW_ORACLE,
     ...SKY_SCENES.filter(({ id }) => id.startsWith('oracle-sky-small-sun-')),
+    SKY_SCENES.find(({ id }) => id === 'oracle-sky-subpixel-sun-at-horizon'),
 ];
 
 function parseArgs(argv) {

@@ -1153,7 +1153,7 @@ jobs:
         if: ${{ !cancelled() && steps.windows-template.outcome == 'success' }}
         run: >-
           node tools/verify-desktop-render.mjs
-          --oracle oracle-sky-small-sun-centred,oracle-sky-small-sun-between-pixels
+          --oracle oracle-sky-small-sun-centred,oracle-sky-small-sun-between-pixels,oracle-sky-subpixel-sun-at-horizon
           --shots output/windows-small-sun
 
       - name: Keep the native sun frames

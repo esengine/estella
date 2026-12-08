@@ -1020,54 +1020,58 @@ float sunDiscCoverage(vec3 delta, vec2 chordSquared) {
     return 1.0 - smoothstep(chordSquared.x, chordSquared.y, dot(delta, delta));
 }
 
-// Integrate small discs over each pixel. For an unresolved disc, use the
-// overlap of an equal-area box so that even a disc smaller than a tap registers.
-float smallSunCoverage(vec3 worldSun, vec3 localSun, mat3 skyFrame, vec2 sunChord, float clearance,
-                       inout float disc, out float blend) {
-    blend = 0.0;
-    // Rays grazing the planet still need the per-ray horizon clip.
-    if (u_camera.w <= 0.5 || clearance <= sunChord.y) return 0.0;
+// Restrict quadrature to the projected bounds within the pixel, so even a
+// subpixel disc is sampled. Clip each tap at the planet's horizon.
+void integrateSmallSun(vec3 worldSun, vec3 localSun, mat3 skyFrame, vec2 sunChord, float horizon,
+                       inout float disc, inout vec3 lightRay) {
+    if (u_camera.w <= 0.5 || localSun.y + sunChord.y <= horizon) return;
     vec4 clip = u_projection * vec4(worldSun, 0.0);
-    if (clip.w <= 0.0) return 0.0;
+    if (clip.w <= 0.0) return;
     vec2 size = vec2(textureSize(u_sceneTexture, 0));
     // The Jacobian of perspective projection converts solid angle to pixel area.
     vec3 px = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x);
     vec3 py = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y);
     vec3 pw = vec3(u_projection[0].w, u_projection[1].w, u_projection[2].w);
     float areaScale = abs(dot(cross(px, py), pw)) * size.x * size.y * 0.25 / (clip.w * clip.w * clip.w);
-    // On a sphere, the cap area is pi times the chord squared. The smooth edge
-    // averages to half coverage between the inner and outer chord.
+    // Equivalent pixel width of the smooth spherical cap.
     float width = sqrt(3.14159265 * 0.5 * dot(sunChord, sunChord) * areaScale);
-    if (width >= 4.0) return 0.0;
+    if (width >= 4.0) return;
     vec2 ndc = clip.xy / clip.w;
-    vec2 offset = abs((v_texCoord - (ndc * 0.5 + 0.5)) * size);
-    float clearSky = smoothstep(sunChord.y, 2.0 * sunChord.y, clearance);
-    blend = (1.0 - smoothstep(0.8, 1.5, width)) * clearSky;
-    if (blend < 1.0) {
-        // Bound the projected disc, including how the perspective divisor can
-        // vary over it. Off-axis discs can be wider than their equal-area box.
-        float divisor = max(clip.w - length(pw) * sunChord.y, 1e-6);
-        vec2 radius = vec2(length(px - ndc.x * pw), length(py - ndc.y * pw)) * (sunChord.y / divisor) * size * 0.5;
-        if (all(lessThan(offset, radius + 0.5))) {
-            vec2 chordSquared = sunChord * sunChord;
-            vec3 centre = perspectiveRayPerViewDepth(v_texCoord);
-            // At fixed view depth the perspective ray is affine across a pixel.
-            vec3 pixelX = skyFrame * (perspectiveRayPerViewDepth(v_texCoord + vec2(1.0 / size.x, 0.0)) - centre);
-            vec3 pixelY = skyFrame * (perspectiveRayPerViewDepth(v_texCoord + vec2(0.0, 1.0 / size.y)) - centre);
-            vec3 localCentre = skyFrame * centre;
-            float sum = 0.0;
-            for (int y = 0; y < 8; ++y) {
-                for (int x = 0; x < 8; ++x) {
-                    vec2 tap = (vec2(x, y) + 0.5) / 8.0 - 0.5;
-                    vec3 ray = normalize(localCentre + pixelX * tap.x + pixelY * tap.y);
-                    sum += sunDiscCoverage(ray - localSun, chordSquared);
-                }
-            }
-            disc = mix(disc, sum * (1.0 / 64.0), clearSky * (1.0 - smoothstep(2.5, 4.0, width)));
+    vec2 offset = ((ndc * 0.5 + 0.5) - v_texCoord) * size;
+    // Off-axis discs can stretch as the perspective divisor varies over the cap.
+    float divisor = max(clip.w - length(pw) * sunChord.y, 1e-6);
+    vec2 radius = vec2(length(px - ndc.x * pw), length(py - ndc.y * pw)) * (sunChord.y / divisor) * size * 0.5;
+    vec2 lo = max(vec2(-0.5), offset - radius);
+    vec2 span = min(vec2(0.5), offset + radius) - lo;
+    if (any(lessThanEqual(span, vec2(0.0)))) return;
+
+    vec2 chordSquared = sunChord * sunChord;
+    vec3 centre = perspectiveRayPerViewDepth(v_texCoord);
+    // At fixed view depth the perspective ray is affine across a pixel.
+    vec3 pixelX = skyFrame * (perspectiveRayPerViewDepth(v_texCoord + vec2(1.0 / size.x, 0.0)) - centre);
+    vec3 pixelY = skyFrame * (perspectiveRayPerViewDepth(v_texCoord + vec2(0.0, 1.0 / size.y)) - centre);
+    vec3 localCentre = skyFrame * centre;
+    float sum = 0.0;
+    vec3 mean = vec3(0.0);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            vec2 tap = lo + (vec2(x, y) + 0.5) * (span / 8.0);
+            vec3 ray = normalize(localCentre + pixelX * tap.x + pixelY * tap.y);
+            if (ray.y <= horizon) continue;
+            float coverage = sunDiscCoverage(ray - localSun, chordSquared);
+            sum += coverage;
+            mean += ray * coverage;
         }
     }
-    vec2 overlap = max(min(vec2(width * 0.5), offset + 0.5) - max(vec2(-width * 0.5), offset - 0.5), vec2(0.0));
-    return overlap.x * overlap.y;
+    float centreCoverage = lightRay.y > horizon ? disc : 0.0;
+    float resolved = smoothstep(2.5, 4.0, width);
+    float integratedCoverage = sum * (span.x * span.y / 64.0);
+    disc = mix(integratedCoverage, centreCoverage, resolved);
+    // The centre ray can be blocked. Sample the air along the visible part
+    // of the disc, blending back to the centre as the disc becomes resolved.
+    if (sum > 0.0) {
+        lightRay = normalize(normalize(mean) * (integratedCoverage * (1.0 - resolved)) + lightRay * (centreCoverage * resolved));
+    }
 }
 
 void main() {
@@ -1156,15 +1160,12 @@ void main() {
     vec2 sunChord = 2.0 * sin(sunR * vec2(0.425, 0.575));
     float disc = sunDiscCoverage(sunDelta, sunChord * sunChord);
     if (u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
-        float blend;
-        float coverage = smallSunCoverage(worldSun, sun, frame, sunChord, se - horizon, disc, blend);
-        vec3 discLight = sunTrans * (coverage * blend);
-        if (disc > 0.0 && blend < 1.0) {
-            // The spherical horizon clips each ray through the resolved disc.
-            vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), dir, haze);
-            discLight += discTrans * (disc * (1.0 - blend));
+        vec3 lightRay = dir;
+        integrateSmallSun(worldSun, sun, frame, sunChord, horizon, disc, lightRay);
+        if (disc > 0.0) {
+            vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), lightRay, haze);
+            col += discTrans * (disc * u_sunBrightness * celestialVisibility);
         }
-        col += discLight * (u_sunBrightness * celestialVisibility);
     }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
