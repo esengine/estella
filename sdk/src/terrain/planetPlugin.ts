@@ -227,7 +227,9 @@ export class PlanetPlugin implements Plugin {
         const stopOrigin = onRenderOriginPushed(app.world, () => {
             for (const [entity, built] of planets.built_) {
                 const transform = app.world.tryGet(entity, Transform);
-                if (built.instance && transform) this.setRenderCentre(built.instance, transform.worldPosition);
+                if (!transform) continue;
+                if (built.instance) this.setRenderCentre(built.instance, transform.worldPosition);
+                if (built.sea) this.setRenderCentre(built.sea.material, transform.worldPosition, true);
             }
         });
         const stopDespawn = app.world.onDespawn(entity => this.dropPlanet(app, planets, registry, entity));
@@ -442,10 +444,10 @@ export class PlanetPlugin implements Plugin {
         this.place(app, built.drawRoot!, built, drawn);
     }
 
-    private setRenderCentre(material: number, centre: TransformData['worldPosition']): void {
+    private setRenderCentre(material: number, centre: TransformData['worldPosition'], sphericalSea = false): void {
         // Use the same origin as the nodes' boxes, subtracting before the uniform is narrowed to float.
         const o = renderOrigin();
-        Material.setUniform(material, 'u_planetCenter', { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z, w: 0 });
+        Material.setUniform(material, 'u_planetCenter', { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z, w: Number(sphericalSea) });
     }
 
     /** The sea: a sphere at the sea level standing at the planet, made when the planet has one and let go when it has not. */
@@ -458,11 +460,13 @@ export class PlanetPlugin implements Plugin {
             void this.makeSea(app, entity, drawRoot, built).finally(() => { this.seaPending_ = false; });
             return;
         }
-        this.updateSea(app, built.sea, d);
+        this.updateSea(app, entity, built.sea, d);
     }
 
-    private updateSea(app: App, sea: NonNullable<Built['sea']>, d: PlanetData): void {
+    private updateSea(app: App, entity: Entity, sea: NonNullable<Built['sea']>, d: PlanetData): void {
         const world = app.world;
+        const planet = world.tryGet(entity, Transform);
+        if (planet) this.setRenderCentre(sea.material, planet.worldPosition, true);
         const r = d.radius + d.seaLevel;
         const t = world.get(sea.entity, Transform) as TransformData;
         if (t.scale.x !== r) world.insert(sea.entity, Transform, { ...t, scale: { x: r, y: r, z: r } });
@@ -501,7 +505,7 @@ export class PlanetPlugin implements Plugin {
         world.insert(e, MeshRenderer, { mesh, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
         world.setParent(e, drawRoot);
         built.sea = { entity: e, mesh, material, base };
-        this.updateSea(app, built.sea, built.data);
+        this.updateSea(app, entity, built.sea, built.data);
     }
 
     private dropSea(app: App, built: Built): void {

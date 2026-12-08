@@ -61,6 +61,8 @@ function planetSeaSource(): string {
 #pragma param u_seaOpacity float default(0.85) range(0,1) ui(slider)
 // The sphere's radius, so a place on the sea is the same place wherever the planet stands: the waves are laid on the sphere, not on the world.
 #pragma param u_seaRadius float default(4000) range(1,10000000)
+// Render-relative centre, with w set for the sphere drawn by the Planet component.
+#pragma param u_planetCenter vec4 default(0,0,0,0) ui(hidden)
 // The longest of the waves, crest to crest, in metres, and how steep they are (0 is a mirror).
 #pragma param u_waveLength float default(30) range(0.1,10000)
 #pragma param u_waveSteepness float default(0.5) range(0,2) ui(slider)
@@ -105,6 +107,19 @@ vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3
     return way * (cos(dot(way, p) * k + u_time.x * speed + phase) * keep);
 }
 
+float seaReceiverDepth(vec3 position, vec3 up, vec3 view, float through) {
+    if (u_planetCenter.w < 0.5) return through * max(dot(up, view), 0.08);
+    vec3 fromCenter = position - u_planetCenter.xyz;
+    float surfaceRadius = length(fromCenter);
+    // Expand the bottom's squared radius along the ray, factoring out the sea radius first.
+    // A receiver beyond the far side of the sphere is not a bed. Subtracting two large
+    // radii directly would also round away shallow depths on a large planet.
+    float radialDelta = (surfaceRadius - u_seaRadius) * (surfaceRadius + u_seaRadius)
+        + through * (through - 2.0 * dot(fromCenter, view));
+    if (radialDelta > 0.0) return -1.0;
+    return -radialDelta / (u_seaRadius + length(fromCenter - view * through));
+}
+
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -142,15 +157,16 @@ ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     vec4 bottom = sceneDepthAt(sceneCopyUv(P));
     if (bottom.a < 0.75 && bottom.g < 0.5) {
-        highp float through = sceneDistance(bottom) - distanceToEye(P);
-        // Along the eye's ray, so it is weighed by how steeply the eye looks down: a grazing ray crosses more water over the same bottom.
-        highp float depth = max(through, 0.0) * max(dot(up, V), 0.08);
-        float band = max(u_shallowDepth * 0.22, 1e-3);
-        shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);
-        float edge = 1.0 - smoothstep(0.0, band, depth);
-        // The line of foam comes and goes along the shore with the waves that run into it.
-        float surge = 0.6 + 0.4 * sin(dot(q, vec3(0.37, 0.29, 0.41)) / (L * 0.45) + u_time.x * 1.3);
-        foam = edge * surge * u_foam;
+        float through = max(sceneDistance(bottom) - distanceToEye(P), 0.0);
+        float depth = seaReceiverDepth(P, up, V, through);
+        if (depth >= 0.0) {
+            float band = max(u_shallowDepth * 0.22, 1e-3);
+            shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);
+            float edge = 1.0 - smoothstep(0.0, band, depth);
+            // The line of foam comes and goes along the shore with the waves that run into it.
+            float surge = 0.6 + 0.4 * sin(dot(q, vec3(0.37, 0.29, 0.41)) / (L * 0.45) + u_time.x * 1.3);
+            foam = edge * surge * u_foam;
+        }
     }
 #endif
     vec3 pale = mix(u_seaColor.rgb, vec3(0.18, 0.62, 0.58), 0.55) * 1.35;

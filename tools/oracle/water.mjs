@@ -558,6 +558,33 @@ function planetSeaDepth(offset = 0) {
       : 'Planet Sea uses scene depth on its own, with shallow, deeper, and open water in a gamma frame' };
 }
 
+function planetSeaSphericalBed(rebased) {
+  const id = `oracle-planet-sea-spherical-bed${rebased ? '-rebased' : ''}`;
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 12, farPlane: 20000, clearFlags: 3 });
+    eye.components[0].data.position = { x: 993, y: 1500, z: 0 };
+    return [eye, ambient(0.8), entity('Ocean planet', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius: 990, cellSize: 80, detail: 0.25, provider: 'verify-flat-planet', collision: false,
+      sea: true, seaLevel: 10, seaOpacity: 1, seaWaveSteepness: 0, seaShallowDepth: 100,
+      seaColor: { r: 0.05, g: 0.3, b: 0.45, a: 1 },
+    } }]),
+    mesh('Receiver beyond the sea', 'cube', [993, -165, -7], [0.25, 0.0002, 0.05], [0.65, 0.2, 0.09], { lit: false, castShadows: false }),
+    mesh('Submerged shelf', 'cube', [993, -40, 7], [0.25, 0.0002, 0.05], [0.18, 0.49, 0.34], { lit: false, castShadows: false })];
+  });
+  if (rebased) for (const e of doc.entities) {
+    const { position } = e.components[0].data;
+    position.x += 1_000_000;
+    position.y += 10_000;
+    position.z -= 2_000_000;
+  }
+  // At X ≈ 993 the water ends at about Y = -118 on the far side of its radius-1000 sphere.
+  // Only the submerged shelf can tint the water. Its depth is radial, about six units.
+  return { id, doc, colorSpace: 'gamma', steps: 24, ...(rebased ? { originStep: 1000 } : {}),
+    expect: [{ x: 0.5, y: 0.8, rgb: [79, 140, 138], tol: 5 }],
+    twins: { pairs: [[0.5, 0.2, 0.5, 0.5]], tol: 2 },
+    about: 'Planet Sea colours submerged receivers by radial depth and ignores geometry past the far side of the sea sphere' };
+}
+
 function planetSeaGlint(betweenPixels, orthographic = false) {
   const id = `oracle-planet-sea-glint-${orthographic ? 'orthographic' : betweenPixels ? 'between-pixels' : 'on-pixel'}`;
   const size = 128, fov = 150, radius = 100_000, seaLevel = 80, height = radius + seaLevel + 120;
@@ -774,6 +801,8 @@ export const WATER_SCENES = [
   waterReflectionDepthEdge(),
   waterReflectionDepthEdge(true),
   planetSeaDepth(),
+  planetSeaSphericalBed(false),
+  planetSeaSphericalBed(true),
   planetSeaDepth(4096),
   planetSeaGlint(false),
   planetSeaGlint(true),
