@@ -8,7 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
-import { PACK_NORMAL_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL } from '../render/areaMapShader';
 
 
@@ -382,6 +382,7 @@ out vec4 fragColor;
 #endif
 ${STRAND_GLSL}
 ${AREA_MAP_GLSL}
+${VIEW_SPECULAR_AA_GLSL}
 // The share of a blade's drawn width it really has: below one, the vertex widened it to u_strandMinPx and alpha-to-coverage fades it.
 float foliageStrandCoverage(highp vec3 P, float v) {
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return 1.0;
@@ -410,6 +411,11 @@ void main() {
 #else
     highp vec3 P = vec3(v_worldPos, 0.0);
     highp vec3 N = vec3(0.0, 0.0, 1.0);
+#endif
+    vec3 viewDir = viewDirection(P);
+    float roughness = u_roughness;
+#ifdef MESH_NORMALS
+    if (u_specular > 0.0) roughness = viewFilteredRoughness(roughness, viewSpecularKernel(viewDir));
 #endif
     float height = clamp(v_color.r, 0.0, 1.0);
     float light = v_color.b;
@@ -457,11 +463,10 @@ void main() {
         ext.scatter = vec4(albedo * 1.3 * u_translucencyColor.rgb, u_translucency * 0.5);
         ext.trans = vec4(u_translucency, u_thickness, 0.0, 0.0);
     }
-    vec3 viewDir = viewDirection(P);
-    vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, u_roughness, u_specular, mix(u_rootOcclusion, 1.0, height), ext);
+    vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, u_specular, mix(u_rootOcclusion, 1.0, height), ext);
     fragColor = vec4(lit, alpha);
 #ifdef ES_GBUFFER
-    fragSurface = vec4(packNormal(N), u_roughness, 0.75);
+    fragSurface = vec4(packNormal(N), roughness, 0.75);
     fragAlbedo = vec4(albedo, 1.0);
 #endif
 }

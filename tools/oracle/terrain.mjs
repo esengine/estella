@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { ambient, camera, entity, HALF, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
-import { axisAngle, encodeLinear8, norm, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, norm, srgbDecode, sub, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -670,6 +670,45 @@ for (const layered of [false, true]) {
     about: 'The weather wind multiplier bends individually placed foliage as well as scattered plants',
   });
 }
+
+/** Flat, glossy foliage: changing the view over one pixel should not drop a narrow sunlight reflection. */
+function foliageGlint(betweenPixels) {
+  const id = betweenPixels ? 'oracle-foliage-glint-between-pixels' : 'oracle-foliage-glint-on-pixel';
+  const material = 'oracle-foliage-glint.esmaterial';
+  const size = 128, fov = 150, roughness = 0.1, intensity = 0.06;
+  const step = 2 * Math.tan(fov * Math.PI / 360) / size;
+  const aim = sunAim(betweenPixels ? 90 : Math.atan2(1, Math.SQRT2 * step * 0.5) * 180 / Math.PI, 45);
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov, clearFlags: 3 }),
+    sun(aim, intensity),
+    mesh('Glossy foliage canopy', 'cube', [0, 0, 0], [50, 0.02, 50], [1, 1, 1],
+      { material: '/scenes/' + material }),
+  ]);
+  const files = { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+    depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_baseColor: black, u_tipColor: black, u_specular: 1, u_roughness: roughness,
+      u_translucency: 0, u_windStrength: 0, u_flutter: 0 },
+  } };
+  const view = (x, y) => norm([-x * step, 1, -y * step]);
+  const L = aim.toLight;
+  const expect = [[0, 0], [0, -1], [-1, 0], [-1, -1], [2, 2]].map(([x, y]) => {
+    const V = view(x + 0.5, y + 0.5), H = norm(L.map((v, i) => v + V[i]));
+    const xPair = x - (x & 1) + 0.5, yPair = y - (y & 1) + 0.5;
+    const dx = sub(view(xPair + 1, y + 0.5), view(xPair, y + 0.5));
+    const dy = sub(view(x + 0.5, yPair + 1), view(x + 0.5, yPair));
+    const a2 = roughness ** 4 + 0.125 * (dot(dx, dx) + dot(dy, dy));
+    const d = H[1] ** 2 * (a2 - 1) + 1;
+    const visibility = 0.5 / (L[1] * Math.sqrt(V[1] ** 2 * (1 - a2) + a2) + V[1] * Math.sqrt(L[1] ** 2 * (1 - a2) + a2));
+    const reflectance = 0.04 + 0.96 * (1 - dot(V, H)) ** 5;
+    const value = intensity * L[1] * reflectance * visibility * a2 / d ** 2;
+    return { x: (size / 2 + x) / (size - 1), y: (size / 2 + y) / (size - 1), rgb: encodeLinear8([value, value, value]), tol: 6 };
+  });
+  return { id, doc, files, size, colorSpace: 'linear', expect,
+    about: 'Glossy foliage integrates a narrow reflected highlight over the perspective pixel' };
+}
+
+TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 
 {
   const id = 'oracle-foliage-inherited-colours';

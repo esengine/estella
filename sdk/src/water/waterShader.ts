@@ -26,7 +26,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SUN_MESH_SHADOW_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -1448,10 +1448,7 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
     return vec4(0.0);
 }
 
-float waterCoatRoughness(float roughness, float viewKernel) {
-    float alpha = roughness * roughness;
-    return sqrt(sqrt(min(alpha * alpha + viewKernel, 1.0)));
-}
+${VIEW_SPECULAR_AA_GLSL}
 
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
@@ -1462,10 +1459,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 #endif
     float time = u_time.x;
     vec3 viewDir = viewDirection(P);
-    // The half-vector near a specular peak moves about half as far as the view
-    // direction. Account for the pixel's angular footprint before any discards.
-    vec3 viewDx = dFdx(viewDir), viewDy = dFdy(viewDir);
-    float viewKernel = min(0.125 * (dot(viewDx, viewDx) + dot(viewDy, viewDy)), 0.18);
+    float viewKernel = viewSpecularKernel(viewDir);
     float waterDist = u_camera.w > 0.5 ? length(P - u_camera.xyz) : -dot(P, u_camera.xyz);
 
     // Distant ocean only needs the deep water and its reflected sky. Keep the shore
@@ -1478,7 +1472,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         float footprint = max(length(dFdx(oceanPoint)), length(dFdy(oceanPoint)));
         oceanSlope *= 1.0 - smoothstep(0.12 * u_waveLength, 0.35 * u_waveLength, footprint);
         vec3 oceanNormal = normalize(vec3(-oceanSlope.x, 1.0, -oceanSlope.y));
-        float roughness = waterCoatRoughness(u_roughness, viewKernel);
+        float roughness = viewFilteredRoughness(u_roughness, viewKernel);
         SurfaceExt distant = surfaceExtNone(oceanNormal);
         distant.misc.x = 0.0;
         distant.coat = vec4(1.0,roughness,max(u_reflectance,1e-4),0.0);
@@ -1582,7 +1576,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The surface pass's program (DrawList): the record, after the discards that give the colour draw its shape, and nothing of what is
     // seen through the water or off it, which is most of this shader. The foam's roughness is left out with the rest.
     fragColor = vec4(0.0);
-    fragSurface = vec4(packNormal(normalize(N)), waterCoatRoughness(u_roughness + rainRough, viewKernel), 0.72);
+    fragSurface = vec4(packNormal(normalize(N)), viewFilteredRoughness(u_roughness + rainRough, viewKernel), 0.72);
     fragAlbedo = vec4(0.0);
     return;
 #endif
@@ -1789,7 +1783,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Under the swell's foam the water holds the bubbles it was churned with: a paler, brighter body that the foam on top lies over.
     float bubbles = below ? 0.0 : waveFoam * 0.7;
     vec3 albedo = mix(mix(scatterColor, mix(shallowColor, vec3(0.92, 0.98, 1.0), 0.45), bubbles) * mix(murk, 1.0, bubbles * 0.6), u_foamColor.rgb, foam);
-    float roughness = waterCoatRoughness(mix(u_roughness + rainRough, 0.7, foam), viewKernel);
+    float roughness = viewFilteredRoughness(mix(u_roughness + rainRough, 0.7, foam), viewKernel);
     // The sea is seldom in shadow and its edge is lost in the waves: the sun's shadow is read as one hard edge here, not as a penumbra.
     g_shadowHard = 1.0;
     ext.coat = vec4(1.0, roughness, max(u_reflectance, 1e-4), 0.0);

@@ -31,6 +31,17 @@ vec4 sceneDepthAt(vec2 uv) {
     return texelFetch(u_sceneDepthMap, clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1)), 0);
 }`;
 
+/** Broaden sharp specular lobes over the directions a perspective pixel sees. Use before fragment discards. */
+export const VIEW_SPECULAR_AA_GLSL = `float viewSpecularKernel(vec3 viewDir) {
+    // Near the peak, the half-vector moves about half as far as the view direction.
+    vec3 dx = dFdx(viewDir), dy = dFdy(viewDir);
+    return min(0.125 * (dot(dx, dx) + dot(dy, dy)), 0.18);
+}
+float viewFilteredRoughness(float roughness, float kernel) {
+    float alpha = roughness * roughness;
+    return sqrt(sqrt(min(alpha * alpha + kernel, 1.0)));
+}`;
+
 /** Octahedral normal encoding: a unit vector in two [0, 1] channels, which is what an 8-bit target can hold. Every pass that writes the surface target (normal + roughness) encodes with this, and every effect that reads it decodes the inverse, so there is one copy. */
 export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     n /= (abs(n.x) + abs(n.y) + abs(n.z));
