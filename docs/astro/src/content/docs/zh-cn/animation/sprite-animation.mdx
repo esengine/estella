@@ -144,8 +144,8 @@ app.addStartupSystem(defineSystem([Res(SpriteAnimation), Res(Audio)], (sprites, 
 
 | 数据格式 | 文件 | 说明 |
 |---|---|---|
-| **JSON (Hash)**、**JSON (Array)**、Phaser、PixiJS | `.json` | 支持旋转、裁边、轴心和声明的 `animations`。 |
-| **cocos2d-x**、cocos2d | `.plist` | 支持旋转和裁边，兼容该格式的各个版本；`anchor` 会成为轴心。 |
+| **JSON (Hash)**、**JSON (Array)**、Phaser 2 和 3、PixiJS | `.json` | 支持旋转、裁边、轴心、声明的 `animations`，以及 Phaser 3 多页文件里的每一页。 |
+| **cocos2d-x**、cocos2d、Cocos Creator | `.plist` | 支持旋转和裁边，兼容该格式的各个版本；`anchor` 会成为轴心。 |
 | **Unity** | `.tpsheet` | 不含旋转。该格式不记录精灵的源尺寸，被裁边的精灵按打包后的尺寸导入，动画各帧靠轴心对齐。 |
 
 导入会在图集旁边写出名为 `<图集名>.atlas/` 的文件夹：

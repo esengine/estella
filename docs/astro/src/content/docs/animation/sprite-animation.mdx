@@ -169,8 +169,8 @@ row is offered for a data file that has a `.png` of the same name beside it.
 
 | Data format | File | Notes |
 |---|---|---|
-| **JSON (Hash)**, **JSON (Array)**, Phaser, PixiJS | `.json` | Rotation, trimming, pivots and declared `animations`. |
-| **cocos2d-x**, cocos2d | `.plist` | Rotation and trimming, in every version of the format; an `anchor` becomes the pivot. |
+| **JSON (Hash)**, **JSON (Array)**, Phaser 2 and 3, PixiJS | `.json` | Rotation, trimming, pivots, declared `animations`, and every page of a Phaser 3 multi-page file. |
+| **cocos2d-x**, cocos2d, Cocos Creator | `.plist` | Rotation and trimming, in every version of the format; an `anchor` becomes the pivot. |
 | **Unity** | `.tpsheet` | No rotation. The format does not record a sprite's source size, so a trimmed sprite comes in at its packed size and its pivot keeps an animation's frames aligned. |
 
 The import writes a folder named `<sheet>.atlas/` beside the sheet:
