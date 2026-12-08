@@ -1099,15 +1099,23 @@ void PostProcessPipeline::begin(const f32* clearColor) {
     // With no pass to run, the blit samples the scene target itself, so the
     // present's filter is the one that applies to it.
     const bool sceneIsBlitSource = bypass_ || passes_.empty();
+    // A depth reader needs the attachment even before the first mesh finishes
+    // loading. Visibility in an earlier frame cannot tell us that it is safe to omit.
+    const bool wantsGBuffer = passesWantGBuffer();
+    scene_has_depth_ = scene_needs_depth_ || wantsGBuffer || (!sceneIsBlitSource &&
+        std::any_of(passes_.begin(), passes_.end(), [&](const PostProcessPass& pass) {
+            const auto* layout = pass.enabled ? context_.materials().layoutFor(pass.shader) : nullptr;
+            return layout && layout->readsSceneDepth;
+        }));
     rg::TargetDesc sceneDesc =
-        sceneIsBlitSource ? blitSourceTarget(scene_needs_depth_) : chainTarget(scene_needs_depth_);
+        sceneIsBlitSource ? blitSourceTarget(scene_has_depth_) : chainTarget(scene_has_depth_);
     // The only target geometry is rasterised into, so the only one with edges.
     // Every other target in the chain is a fullscreen pass and stays at one
     // sample. Gate: check-postfx-aa.
     sceneDesc.samples = scene_samples_;
     // The surface record needs the scene's depth to test against and to be read beside, so a frame
     // with no depth has no use for one.
-    scene_gbuffer_ = scene_needs_depth_ && passesWantGBuffer();
+    scene_gbuffer_ = wantsGBuffer;
     sceneDesc.gbuffer = scene_gbuffer_;
     sceneResource_ = graph_->createExternalTarget(sceneDesc);
     if (sceneResource_ == rg::kNoResource) {
@@ -1135,7 +1143,7 @@ void PostProcessPipeline::begin(const f32* clearColor) {
 }
 
 SceneDistanceFog PostProcessPipeline::sceneDistanceFog() const {
-    if (!inFrame_ || bypass_ || !scene_needs_depth_ || scene_samples_ <= 1
+    if (!inFrame_ || bypass_ || !scene_has_depth_ || scene_samples_ <= 1
         || background_sky_ || screenCaptureActive_
         || device_.clipDepthRange() != ClipDepthRange::MinusOneToOne) return {};
 
@@ -1907,7 +1915,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         // the last pass that reads its colour: returned to the pool any earlier,
         // an SSAO behind a colour grade found no depth and occluded nothing.
         // Added to, not assigned: the `u_pass_` targets above are dependencies too, and must outlive this pass.
-        if (scene_needs_depth_ || scene_gbuffer_) node.dependencies.push_back(scene);
+        if (scene_has_depth_) node.dependencies.push_back(scene);
         // The motion pass wrote a target this one reads by name, not by unit: the graph owes it ordering
         // (and the pass its place in the culled set), and the pipeline binds it.
         if (velocity_active_ && velocity_resource_ != rg::kNoResource && passHasTexture(pass, "u_velocity")) {
@@ -1941,7 +1949,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         if (passIsHighPrecision(pass)) writeDesc.format = GfxPixelFormat::RGBA16F;
         if (!pass.nativeKind.empty()) {
             // A pass the engine implements itself, in compute passes of its own that it declares onto the graph.
-            if (pass.nativeKind == "dynamicGI" && &passes == &passes_ && (scene_needs_depth_ || scene_gbuffer_) && scene_gbuffer_) {
+            if (pass.nativeKind == "dynamicGI" && &passes == &passes_ && scene_gbuffer_) {
                 const auto get = [&pass](const char* name, f32 fallback) {
                     const auto it = pass.floatUniforms.find(name);
                     return it != pass.floatUniforms.end() ? it->second : fallback;
@@ -1967,7 +1975,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
                 }
                 input = dynamic_gis_[temporalKey_]->declare(*graph_, input, scene, gi);
             }
-            if (pass.nativeKind == "voxelGI" && &passes == &passes_ && (scene_needs_depth_ || scene_gbuffer_) && scene_gbuffer_) {
+            if (pass.nativeKind == "voxelGI" && &passes == &passes_ && scene_gbuffer_) {
                 const auto get = [&pass](const char* name, f32 fallback) {
                     const auto it = pass.floatUniforms.find(name);
                     return it != pass.floatUniforms.end() ? it->second : fallback;

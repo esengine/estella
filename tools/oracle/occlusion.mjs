@@ -208,6 +208,31 @@ function materialFragmentDepth() {
     ], about: 'Both backends retain authored fragment depth with the geometry prepass enabled' };
 }
 
+function depthEffectFirstMesh() {
+  const id = 'oracle-depth-effect-first-mesh';
+  const filename = `${id}.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ orthoSize: 100, farPlane: 2000 }),
+    mesh('Initially disabled red slab', 'cube', [0, 0, 0], [1, 0.02, 1], [1, 0, 0],
+      { lit: false, enabled: false, material: `/scenes/${filename}` }),
+    volume([{ type: 'heightFog', enabled: true,
+      uniforms: { u_density: Math.LN2 / 1000, u_heightFalloff: 0, u_skyFog: 0, u_volumetric: 0, u_inscatter: 0 },
+      colors: { u_fogColor: { r: 0, g: 0, b: 1, a: 1 } } }]),
+  ]);
+  // Depth 0.75 is 1000 units behind the camera's plane. Measure the exact
+  // frame the mesh appears, after several frames with no geometry at all.
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 6, msaa: 1,
+    setField: { entity: doc.entities[1].id, component: 'MeshRenderer', key: 'enabled', value: true, steps: 1 },
+    files: { [filename]: {
+      version: '1.0', type: 'material', shader: 'fragment-depth.esshader',
+      blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: { u_depth: 0.75 },
+    } },
+    expect: [
+      { x: 0.5, y: 0.5, rgb: encodeLinear8([0.5, 0, 0.5]), tol: 3 },
+      { x: 0.12, y: 0.12, rgb: [0, 0, 0], tol: 2 },
+    ], about: 'A depth-reading effect can fog the first mesh on the frame it becomes visible' };
+}
+
 export const OCCLUSION_SCENES = [
   sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
@@ -221,6 +246,7 @@ export const OCCLUSION_SCENES = [
   depthCopyAtFrameEdge(false),
   depthCopyAtFrameEdge(true),
   materialFragmentDepth(),
+  depthEffectFirstMesh(),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',

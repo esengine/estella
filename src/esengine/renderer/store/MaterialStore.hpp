@@ -159,6 +159,7 @@ struct MaterialUniformLayout {
     std::string hairShadowParam;
     /// The shader reads the scene's surface record (ParsedShader::usesGBuffer).
     bool usesGBuffer = false;
+    bool readsSceneDepth = false;
     /// The shader reads the frame's light block and shadow atlas (ParsedShader::usesLights).
     bool usesLights = false;
     /// The shader writes a measurement and wants a float target (ParsedShader::highPrecision).

@@ -545,6 +545,16 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
     layout.tipParam = parsed.tipParam;
     layout.hairShadowParam = parsed.hairShadowParam;
     layout.usesGBuffer = parsed.usesGBuffer;
+    if (parsed.domain == "PostProcess") {
+        const auto glsl = parsed.stages.find(resource::ShaderStage::Fragment);
+        const auto wgsl = parsed.wgslStages.find(resource::ShaderStage::Fragment);
+        // Injected WGSL calls a texture by its unit. Full shaders can declare
+        // the depth texture with an authored name.
+        static const std::string wgslDepthName = "t" + std::to_string(kSceneDepthUnit);
+        layout.readsSceneDepth = (glsl != parsed.stages.end() && glsl->second.find("u_sceneDepth") != std::string::npos) ||
+            (wgsl != parsed.wgslStages.end() && (wgsl->second.find("texture_depth_2d") != std::string::npos ||
+                                               wgsl->second.find(wgslDepthName) != std::string::npos));
+    }
     layout.usesLights = parsed.usesLights;
     layout.unlit = parsed.domain == "Unlit" && !parsed.usesLights;
     layout.highPrecision = parsed.highPrecision;

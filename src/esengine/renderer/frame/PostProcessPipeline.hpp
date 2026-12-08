@@ -823,6 +823,7 @@ private:
     /// What screenFBO_ was created with, so a policy change can be noticed.
     GfxPixelFormat screenFBOFormat_ = GfxPixelFormat::RGBA8;
     bool scene_needs_depth_ = false;
+    bool scene_has_depth_ = false;
     /// What the PROJECT asked for (policy). 4 matches what a browser gives its
     /// own drawing buffer, which is the quality a chain-less frame always had.
     u32 requested_samples_ = 4;
