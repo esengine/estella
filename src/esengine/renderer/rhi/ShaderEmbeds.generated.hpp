@@ -850,6 +850,7 @@ inline constexpr const char* MESH = R"esshader(#pragma shader "Mesh"
 
 #pragma feature SHADOW_DEPTH
 #pragma feature ES_SCENE_DEPTH
+#pragma feature ES_LOG_SCENE_DEPTH
 
 
 
@@ -1165,7 +1166,12 @@ void meshFragment() {
 
     highp vec2 now = v_velCur.xy / v_velCur.w;
     highp vec2 was = v_velPrev.xy / max(v_velPrev.w, 1e-6);
-    fragColor = vec4((was - now) * 0.5, gl_FragCoord.z, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
+#ifdef ES_LOG_SCENE_DEPTH
+    highp float depth = gl_FragDepth;
+#else
+    highp float depth = gl_FragCoord.z;
+#endif
+    fragColor = vec4((was - now) * 0.5, depth, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #ifdef PREPASS_COVERAGE
 
@@ -1232,6 +1238,16 @@ void meshFragment() {
 }
 
 void main() {
+#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+#ifdef ES_SCENE_DEPTH
+    const bool prepass = true;
+#else
+    const bool prepass = false;
+#endif
+    gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
+        ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, prepass)
+        : gl_FragCoord.z;
+#endif
     meshFragment();
 }
 #pragma end
@@ -1358,7 +1374,8 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #elif defined(ES_MATERIAL_VERTEX)
     out.v_color = es_vertexColor * esInstanceTint();
 #else
-    out.v_color = v.a_color * esInstanceTint();
+)esshader"
+    R"esshader(    out.v_color = v.a_color * esInstanceTint();
 #endif
 #ifdef WEIGHT_HEAT
 #ifdef SKINNED
@@ -1372,8 +1389,7 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 #endif
 #ifdef MESH_LIGHTMAP
-)esshader"
-    R"esshader(    let lmRect = esInstanceLightmapRect();
+    let lmRect = esInstanceLightmapRect();
     out.v_lightmap = vec3f(v.a_texCoord1 * lmRect.xy + lmRect.zw,
                            select(0.0, 1.0, lmRect.x > 0.0));
 #endif
@@ -1521,6 +1537,20 @@ fn coverageAlpha(v : VSOut) -> f32 {
 }
 #endif
 
+#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+fn meshSceneDepth(pos : vec4f) -> f32 {
+#ifdef ES_SCENE_DEPTH
+    let prepass = true;
+#else
+    let prepass = false;
+#endif
+    if (frame.perspectiveClipPlanes.z > 0.5) {
+        return sceneLogDepthForRaster(1.0 / pos.w, frame.perspectiveClipPlanes.xy, prepass);
+    }
+    return pos.z;
+}
+#endif
+
 #ifdef ES_GBUFFER
 
 struct FragOut {
@@ -1558,7 +1588,12 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
 
     let now = v.v_velCur.xy / v.v_velCur.w;
     let was = v.v_velPrev.xy / max(v.v_velPrev.w, 1e-6);
-    return vec4f((was - now) * 0.5, v.pos.z, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
+#ifdef ES_LOG_SCENE_DEPTH
+    let depth = meshSceneDepth(v.pos);
+#else
+    let depth = v.pos.z;
+#endif
+    return vec4f((was - now) * 0.5, depth, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #ifdef PREPASS_COVERAGE
 
@@ -1629,6 +1664,25 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
 #endif
 }
 
+#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+struct MeshDepthOut {
+    @location(0) color : vec4f,
+#ifdef ES_GBUFFER
+    @location(1) surface : vec4f,
+    @location(2) albedo : vec4f,
+#endif
+    @builtin(frag_depth) depth : f32,
+};
+
+@fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> MeshDepthOut {
+    let shaded = meshFragment(v, front);
+#ifdef ES_GBUFFER
+    return MeshDepthOut(shaded.color, shaded.surface, shaded.albedo, meshSceneDepth(v.pos));
+#else
+    return MeshDepthOut(shaded, meshSceneDepth(v.pos));
+#endif
+}
+#else
 #ifdef ES_GBUFFER
 @fragment fn fs_main(v : VSOut, @builtin(front_facing) front : bool) -> FragOut {
 #else
@@ -1636,6 +1690,7 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
 #endif
     return meshFragment(v, front);
 }
+#endif
 #pragma end
 )esshader";
 

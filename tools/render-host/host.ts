@@ -194,6 +194,33 @@ defineSkyEffect({
 });
 
 defineSkyEffect({
+    type: 'oracleLogRasterDepth',
+    label: 'Oracle Logarithmic Raster Depth',
+    glsl: `vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) {
+        vec2 range = u_perspectiveClipPlanes.xy;
+        float inside = sceneLogDepthForRaster(range.y - 1.0, range, false);
+        float end = sceneLogDepthForRaster(range.y, range, false);
+        float outside = sceneLogDepthForRaster(range.y * 2.0, range, false);
+        float near = sceneLogDepthForRaster(10.0, range, false);
+        float prepass = sceneLogDepthForRaster(10.0, range, true);
+        float farther = sceneLogDepthForRaster(20.0, range, false);
+        return vec3(inside < 1.0 ? 0.5 : 0.0, end == 1.0 && outside == 1.0 ? 0.5 : 0.0,
+            near < prepass && prepass < farther ? 0.5 : 0.0);
+    }`,
+    wgsl: `fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f {
+        let range = frame.perspectiveClipPlanes.xy;
+        let inside = sceneLogDepthForRaster(range.y - 1.0, range, false);
+        let end = sceneLogDepthForRaster(range.y, range, false);
+        let outside = sceneLogDepthForRaster(range.y * 2.0, range, false);
+        let near = sceneLogDepthForRaster(10.0, range, false);
+        let prepass = sceneLogDepthForRaster(10.0, range, true);
+        let farther = sceneLogDepthForRaster(20.0, range, false);
+        return vec3f(select(0.0, 0.5, inside < 1.0), select(0.0, 0.5, end == 1.0 && outside == 1.0),
+            select(0.0, 0.5, near < prepass && prepass < farther));
+    }`,
+});
+
+defineSkyEffect({
     type: 'oracleClipEndpoints',
     label: 'Oracle Camera Clip Endpoints',
     uniforms: [

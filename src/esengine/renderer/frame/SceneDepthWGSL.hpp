@@ -39,6 +39,15 @@ fn sceneViewDepthFromLogDepth(depth : f32, clipPlanes : vec2f) -> f32 {
     return exp2(mix(log2(clipPlanes.x), log2(clipPlanes.y), depth));
 }
 
+// Keep the value used to clear the depth attachment exclusive to empty space.
+// A prepass with explicit fragment depth must add its bias after encoding.
+fn sceneLogDepthForRaster(viewDepth : f32, clipPlanes : vec2f, prepass : bool) -> f32 {
+    if (viewDepth >= clipPlanes.y) { return 1.0; }
+    let quantum = 1.0 / 16777216.0;
+    let depth = min(sceneLogDepth(viewDepth, clipPlanes), 1.0 - quantum);
+    return min(depth + select(0.0, 2.0 * quantum, prepass), 1.0);
+}
+
 // Solve the clip X, Y and W equations for a perspective ray with W = 1.
 // These rows do not depend on the near and far planes or the eye's translation.
 fn perspectiveRayPerViewDepth(uv : vec2f) -> vec3f {
@@ -67,6 +76,7 @@ fn sceneAuthoredPerspectiveViewDepth(depth : f32) -> f32 {
     if (frame.camera.w <= 0.5 || planes.x <= 0.0 || planes.y <= planes.x || depth < 0.0 || depth > 1.0) { return 0.0; }
     let boundary = scenePerspectiveBoundaryDepth(depth);
     if (boundary > 0.0) { return boundary; }
+    if (frame.perspectiveClipPlanes.z > 0.5) { return sceneViewDepthFromLogDepth(depth, planes); }
     // Reciprocal axial distance varies linearly with window depth. Near the far
     // plane the inverse matrix can lose these small terms to cancellation.
     return 1.0 / ((1.0 - depth) / planes.x + depth / planes.y);

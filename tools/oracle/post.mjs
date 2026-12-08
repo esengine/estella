@@ -256,6 +256,18 @@ function authoredClipEndpoints() {
     about: 'The scene depth helpers recover finite authored endpoints when the projection no longer carries the far distance' };
 }
 
+function logarithmicRasterDepth() {
+  const id = 'oracle-log-raster-depth';
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, nearPlane: 0.01, farPlane: 16777216 }),
+    volume([{ type: 'oracleLogRasterDepth', enabled: true, uniforms: {} }]),
+  ]);
+  const rgb = encodeLinear8([0.5, 0.5, 0.5]);
+  return { id, doc, colorSpace: 'linear', warm: true, uniform: true,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }],
+    about: 'A fragment just inside the clip range stays distinct from clear depth and a prepass stores depth behind its colour draw' };
+}
+
 function logarithmicDepthSplitView() {
   const id = 'oracle-log-depth-split-view';
   const distance = 1e6;
@@ -281,6 +293,7 @@ export const POST_SCENES = [
   authoredClipEndpoints(),
   logarithmicDepth('oracle-log-depth-wide-clip-range', 0.01, 1e9, 1e6),
   logarithmicDepth('oracle-log-depth-shifted-clip-range', 24, 4.3e7, 133337),
+  logarithmicRasterDepth(),
   logarithmicDepthSplitView(),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),
   patches({ id: 'oracle-output-aces', colours: GREYS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'Output transform ACES: Narkowicz fit, then the sRGB encode' }),
