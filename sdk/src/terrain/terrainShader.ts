@@ -124,12 +124,93 @@ vec2 tnPageSampleOffset(vec2 at, vec2 low, vec2 high, float samples) {
 }
 `;
 
+// The layers' own height under a vertex, for ground that stands up out of its plane close to: each painted layer's mask height read at
+// the mip whose texels are as wide as the vertices are apart (so a coarse node reads the layer's mean and stands flat, and two levels
+// that share an edge read it alike), weighed by the paint as the fragment sharpens it. About the middle height, in repeats of the layer.
+const TERRAIN_DISPLACE_GLSL = `precision highp sampler2DArray;
+${TN_HASH2_GLSL}
+float tnVertexPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
+float tnVertexHexHeight(vec2 uv, float layer, vec2 cell, float lod) {
+    vec2 r = tnHash2(cell);
+    float a = r.x * 6.2831853 * u_antiTileTurn;
+    vec2 c = vec2(cos(a), sin(a));
+    return textureLod(u_maskLayers, vec3(mat2(c.x, -c.y, c.y, c.x) * uv + r, layer), lod).b;
+}
+float tnVertexLayerHeight(vec2 uv, float layer, float lod) {
+    float strength = u_antiTile;
+    if (strength <= 0.0) return textureLod(u_maskLayers, vec3(uv, layer), lod).b;
+${TN_HEX_CELLS_GLSL}
+    vec3 h = vec3(tnVertexHexHeight(uv, layer, base + vec2(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2(s, 1.0 - s), lod),
+                  tnVertexHexHeight(uv, layer, base + vec2(1.0 - s, s), lod));
+${tnHexWeightsGLSL('h')}
+    return dot(h, w);
+}
+float tnVertexDisplace(vec2 world, vec4 paintA, vec4 paintB, float spacing) {
+    int count = int(u_layerCount + 0.5);
+    float texels = float(textureSize(u_maskLayers, 0).x);
+    float sum = 0.0, total = 0.0;
+    for (int i = 0; i < 8; i++) {
+        if (i >= count) break;
+        float raw = i < 4 ? tnVertexPick(paintA, i) : tnVertexPick(paintB, i - 4);
+        if (raw <= 0.0) continue;
+        float weight = pow(raw, u_sharpness);
+        float tile = i < 4 ? tnVertexPick(u_tiles0, i) : tnVertexPick(u_tiles1, i - 4);
+        float lod = max(log2(spacing * texels / tile), 0.0);
+        total += weight * (tnVertexLayerHeight(world / tile, float(i), lod) - 0.5) * tile;
+        sum += weight;
+    }
+    return sum > 0.0 ? total / sum : 0.0;
+}
+`;
+const TERRAIN_DISPLACE_WGSL = `${TN_HASH2_WGSL}
+fn tnVertexPick(v : vec4f, i : i32) -> f32 {
+    if (i == 0) { return v.x; }
+    if (i == 1) { return v.y; }
+    if (i == 2) { return v.z; }
+    return v.w;
+}
+fn tnVertexHexHeight(uv : vec2f, layer : i32, cell : vec2f, lod : f32) -> f32 {
+    let r = tnHash2(cell);
+    let a = r.x * 6.2831853 * mc.u_antiTileTurn;
+    let c = vec2f(cos(a), sin(a));
+    return textureSampleLevel(u_maskLayers, u_maskLayers_s, mat2x2f(c.x, -c.y, c.y, c.x) * uv + r, layer, lod).b;
+}
+fn tnVertexLayerHeight(uv : vec2f, layer : i32, lod : f32) -> f32 {
+    let strength = mc.u_antiTile;
+    if (strength <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, uv, layer, lod).b; }
+${TN_HEX_CELLS_WGSL}
+    let h = vec3f(tnVertexHexHeight(uv, layer, base + vec2f(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2f(s, 1.0 - s), lod),
+                  tnVertexHexHeight(uv, layer, base + vec2f(1.0 - s, s), lod));
+${tnHexWeightsWGSL('h')}
+    return dot(h, w);
+}
+fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32) -> f32 {
+    let count = i32(mc.u_layerCount + 0.5);
+    let texels = f32(textureDimensions(u_maskLayers).x);
+    var sum = 0.0;
+    var total = 0.0;
+    for (var i = 0; i < 8; i++) {
+        if (i >= count) { break; }
+        var raw = 0.0;
+        var tile = 1.0;
+        if (i < 4) { raw = tnVertexPick(paintA, i); tile = tnVertexPick(mc.u_tiles0, i); } else { raw = tnVertexPick(paintB, i - 4); tile = tnVertexPick(mc.u_tiles1, i - 4); }
+        if (raw <= 0.0) { continue; }
+        let weight = pow(raw, mc.u_sharpness);
+        let lod = max(log2(spacing * texels / tile), 0.0);
+        total += weight * (tnVertexLayerHeight(world / tile, i, lod) - 0.5) * tile;
+        sum += weight;
+    }
+    if (sum > 0.0) { return total / sum; }
+    return 0.0;
+}
+`;
+
 // The ground's vertices from its pages (pages.ts), shared by both terrain shaders: a node's patch placed and sized by its instance, its
 // heights read from the atlas, and each vertex slid onto the coarser level's grid toward the end of its range.
 const terrainVertex = (surface: boolean): string => `#pragma depthinput u_heightPages
 #pragma vertexoffset
 ${TERRAIN_PAGE_HEIGHT_GLSL}
-${LOD_MORPH_GLSL}
+${LOD_MORPH_GLSL}${surface ? TERRAIN_DISPLACE_GLSL : ''}
 // A node is the shared patch (0 to 1 in x and z) placed and sized by its instance: its model is its square (x and z) and its box
 // (y, from its page's least height to its most), and its tint names its page (x and y, the page's corner in the atlas) and level (z).
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
@@ -157,9 +238,20 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 at = clamp(g / u_patchCells, low, high);
     vec2 texel = page + tnPageSampleOffset(at, low, high, u_pageTexels) + 0.5;
     float h = tnPageHeight(texel, heights);
-    local = vec3(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
     vec2 nxz = textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba * 2.0 - 1.0;
-    vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
+    vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);${surface ? `
+    // Ground that faces up is lifted by its layers' height; a wall's layers are read from its sides, and it stays where it is.
+    if (u_layerDisplace > 0.0) {
+        vec2 paintUV = texel / u_atlasTexels;
+        vec4 paintB = vec4(0.0);
+        if (u_pairedPaint > 0.5) {
+            paintUV.y *= 0.5;
+            paintB = textureLod(u_paintPages, paintUV + vec2(0.0, 0.5), 0.0);
+        }
+        vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
+        h += tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paintA, paintB, size / u_patchCells * exp2(k)) * u_layerDisplace * n.y * n.y;
+    }` : ''}
+    local = vec3(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
     localNormal = vec3(n.x * size, n.y * rise, n.z * size);
     // The fragment reads the page where the vertex is: the colour carries it, divided by the tint it is multiplied by on the way.${surface ? `
@@ -176,7 +268,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 #pragma end
 
 #pragma vertexoffset wgsl
-${LOD_MORPH_WGSL}
+${LOD_MORPH_WGSL}${surface ? TERRAIN_DISPLACE_WGSL : ''}
 fn tnRangeFloat(at : vec2i) -> f32 {
     let b = vec4u(round(textureLoad(u_heightPages, at, 0) * 255.0));
     return bitcast<f32>(b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u));
@@ -221,10 +313,20 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let high = (mc.u_terrainBounds.zw - cornerOnTerrain) / size;
     let at = clamp(g / mc.u_patchCells, low, high);
     let texel = page + tnPageSampleOffset(at, low, high, mc.u_pageTexels) + vec2f(0.5);
-    let h = tnPageHeight(texel, heights);
-    *local = vec3f(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
+    var h = tnPageHeight(texel, heights);
     let nxz = textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba * 2.0 - vec2f(1.0);
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
+${surface ? `    if (mc.u_layerDisplace > 0.0) {
+        var paintUV = texel / mc.u_atlasTexels;
+        var paintB = vec4f(0.0);
+        if (mc.u_pairedPaint > 0.5) {
+            paintUV.y = paintUV.y * 0.5;
+            paintB = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV + vec2f(0.0, 0.5), 0.0);
+        }
+        let paintA = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV, 0.0);
+        h += tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paintA, paintB, size / mc.u_patchCells * exp2(k)) * mc.u_layerDisplace * n.y * n.y;
+    }
+` : ''}    *local = vec3f(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
     *localNormal = vec3f(n.x * size, n.y * rise, n.z * size);
 ${surface ? `    var surf = vec2f(-1.0);
     let slot = floor(tint.w + 0.5) - 2.0;
@@ -667,6 +769,9 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_heightPages texture default(white) texel(data)
 #pragma param u_paintPages texture default(white) texel(data)
 #pragma param u_pairedPaint float default(0)
+// How far ground close to stands out of its plane by its layers' height, in repeats of the layer (0.02 of a 4 m layer is 8 cm from its
+// lowest to its highest). The mesh has to be fine enough to show it: a Terrain's Smooth with a Cell Size of a few centimetres.
+#pragma param u_layerDisplace float default(0) range(0,0.1) ui(slider)
 #pragma param u_atlasTexels float default(2048) range(1,16384) ui(slider)
 #pragma param u_pageTexels float default(64) range(1,1024) ui(slider)
 #pragma param u_patchCells float default(32) range(1,512) ui(slider)

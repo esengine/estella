@@ -19,6 +19,23 @@ function dynamicVectorIndexes(glsl: string): string[] {
 }
 
 describe('the ground\'s layers are one piece of shader code', () => {
+    it('lifts a vertex by its layers\' height in both languages, flat by default and only where Terrain Layers draws', () => {
+        const layers = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
+        expect(layers).toContain('#pragma param u_layerDisplace float default(0)');
+        const [glsl, wgsl] = layers.split('#pragma vertexoffset').slice(1).map(part => part.split('#pragma end')[0]!);
+        for (const code of [glsl!, wgsl!]) {
+            // The mip is the one whose texels are as wide as the vertices are apart, and a vertex sliding onto the coarser grid reads
+            // the coarser mip as it goes: two levels that share an edge read the same height there.
+            expect(code).toMatch(/log2\(spacing \* texels \/ tile\)/);
+            expect(code).toMatch(/u_patchCells \* exp2\(k\)\) \* (mc\.)?u_layerDisplace \* n\.y \* n\.y/);
+            // Read where the fragment reads it: the world's own place, in the layer's repeats, about its middle height.
+            expect(code).toMatch(/tnVertexLayerHeight\(world \/ tile, .*lod\) - 0\.5\) \* tile/);
+            expect(code).toMatch(/(frame\.renderOrigin|u_renderOrigin)\.xz, paintA, paintB/);
+        }
+        // The four-layer Terrain shader has no layer heights to stand on.
+        expect(TERRAIN_SHADER_TEMPLATE.source).not.toContain('tnVertexDisplace');
+    });
+
     it('reads a layer where the eye\'s line meets its relief, in both languages, and flat by default', () => {
         expect(TERRAIN_LAYERS_SHADER_TEMPLATE.source).toContain('#pragma param u_layerRelief float default(0)');
         for (const code of [LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL]) {
