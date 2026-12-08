@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { FIT_HDR_TARGET_GLSL } from './sources/shared';
+
 export interface EffectStage {
     params: readonly string[];
     glsl: string;
@@ -16,7 +18,14 @@ const PIXEL = `precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
-out vec4 fragColor;`;
+out vec4 fragColor;
+
+${FIT_HDR_TARGET_GLSL}
+
+// Fit once when writing a pass, leaving fused stages free to combine in full precision.
+vec4 esStageOutput(vec4 colour) {
+    return vec4(esFitHDRTarget(colour.rgb), colour.a);
+}`;
 
 const TAP = `vec4 esTap(ivec2 p, ivec2 size) {
     return texelFetch(u_texture, clamp(p, ivec2(0), size - ivec2(1)), 0);
@@ -26,7 +35,7 @@ const NEIGHBOUR_MAIN = (fn: string, after: string): string => `void main() {
     ivec2 size = textureSize(u_texture, 0);
     ivec2 p = clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1));
     vec4 c = ${fn}(p, size);
-${after}    fragColor = c;
+${after}    fragColor = esStageOutput(c);
 }`;
 
 function shaderSource(name: string, params: readonly string[], body: string): string {
@@ -49,7 +58,7 @@ export function stageShaderSource(name: string, stage: EffectStage): string {
     return shaderSource(name, stage.params, `${stage.glsl}
 
 void main() {
-    fragColor = ${stage.fn}(texture(u_texture, v_texCoord), v_texCoord);
+    fragColor = esStageOutput(${stage.fn}(texture(u_texture, v_texCoord), v_texCoord));
 }`);
 }
 
@@ -92,7 +101,7 @@ ${apply(0, k, 'uv')}    return c;
     }
     body.push(k < 0 ? `void main() {
     vec4 c = texture(u_texture, v_texCoord);
-${apply(0, stages.length, 'v_texCoord')}    fragColor = c;
+${apply(0, stages.length, 'v_texCoord')}    fragColor = esStageOutput(c);
 }` : NEIGHBOUR_MAIN(stages[k]!.stage.fn, apply(k + 1, stages.length, 'v_texCoord')));
     const name = `PP ${stages.map((s) => s.effect).join(' + ')}`;
     return shaderSource(name, parts.flatMap((p) => p.params), body.join('\n\n'));

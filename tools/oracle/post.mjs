@@ -64,6 +64,32 @@ function patches({ id, colorSpace = 'linear', colours, tops, effects, outputTran
 
 const SIGNED_HDR = [[-0.2, -0.1, -0.05], [-0.2, 0.03, 0.18], [1.5, 0.6, 0.2]];
 
+function gradeHDR(fused) {
+  const contrast = 2, strength = 4;
+  const gradeEffects = [
+    fx('colorGrade', { u_contrast: contrast }),
+    ...(fused ? [fx('vignette', { u_intensity: 0.05, u_softness: 1 })] : []),
+  ];
+  return patches({
+    id: `oracle-grade-hdr-${fused ? 'fused' : 'single'}`,
+    colours: [[240, 127, 64], [64, 240, 127], [127, 64, 240], [0.4, 0.35, 0.25]],
+    effects: [
+      ...gradeEffects,
+      // Force a render target between the grade and the highlight shoulder.
+      fx('chromaticAberration', { u_intensity: 0 }),
+      fx('highlightCompression', { u_threshold: 0, u_intensity: strength }),
+    ],
+    out: (rgb, _index, [x, z]) => {
+      const radius = Math.hypot(x / 100, z / 100);
+      const vignette = fused ? 1 - 0.05 * smoothstep(0, 1, radius) : 1;
+      const graded = grade(rgb, { contrast }).map(v => v * vignette);
+      const limit = Math.min(1, 65504 / Math.max(...graded));
+      return highlightCompression(scale(graded, limit), strength, 0);
+    },
+    about: 'Bright linear grades keep their channel ratios through a half-float pass before highlight compression',
+  });
+}
+
 function signedToneMap(outputTransform, fitted = false) {
   const manual = outputTransform === 'none';
   // For grey inputs the fitted ACES colour transforms preserve the scalar.
@@ -315,6 +341,8 @@ export const POST_SCENES = [
   patches({ id: 'oracle-tonemap-ev-down', colours: GREYS, effects: [fx('tonemap', { u_exposure: -1.5 })], out: perChannel((v) => acesNarkowicz(v * 2 ** -1.5)), about: 'Tonemap effect, -1.5 EV' }),
   patches({ id: 'oracle-grade-exposure', colours: GREYS, effects: [fx('colorGrade', { u_exposure: -2 })], out: (c) => grade(c, { exposure: -2 }), about: 'Colour grade exposure: colour x 2^EV (0.25 at -2 EV)' }),
   patches({ id: 'oracle-grade-contrast', colours: COLOURS, effects: [fx('colorGrade', { u_contrast: 1.4 })], out: (c) => grade(c, { contrast: 1.4 }), about: 'Linear-light contrast: a power curve about 0.18' }),
+  gradeHDR(false),
+  gradeHDR(true),
   patches({ id: 'oracle-grade-contrast-black', colours: [[0, 0, 0], [0, 0.006, 0.02], [0.001, 0.001, 0.001], [0.18, 0.18, 0.18]],
     effects: [fx('colorGrade', { u_contrast: 0.2 })],
     out: perChannel(v => 0.18 * (v / 0.18) ** 0.2),
