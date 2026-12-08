@@ -48,6 +48,7 @@ const DESKTOP_ORACLES = [
     HARD_SHADOW_ORACLE,
     ...SKY_SCENES.filter(({ id }) => id.startsWith('oracle-sky-small-sun-')),
     SKY_SCENES.find(({ id }) => id === 'oracle-sky-subpixel-sun-at-horizon'),
+    ...LENS_SCENES.filter(({ id }) => id.startsWith('oracle-shafts-sky-horizon-')),
 ];
 
 function parseArgs(argv) {

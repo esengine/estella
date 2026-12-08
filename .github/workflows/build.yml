@@ -1165,6 +1165,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Scene sunlight shafts respect the sky horizon
+        id: native-shafts-horizon
+        if: ${{ !cancelled() && steps.windows-template.outcome == 'success' }}
+        run: >-
+          node tools/verify-desktop-render.mjs
+          --oracle oracle-shafts-sky-horizon-ground,oracle-shafts-sky-horizon-altitude,oracle-shafts-sky-horizon-planet
+          --shots output/windows-shafts-horizon
+
+      - name: Keep the native horizon and light shafts frames
+        if: ${{ !cancelled() && (steps.native-shafts-horizon.outcome == 'success' || steps.native-shafts-horizon.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-shafts-horizon
+          path: output/windows-shafts-horizon/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
   landscape-brush:
     if: github.event_name != 'pull_request'
     needs: build-emscripten
