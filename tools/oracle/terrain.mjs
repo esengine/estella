@@ -1332,6 +1332,22 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
     about: 'A terrain hides a sun lower than the horizon its maps hold toward it, of eight ways, and no other' });
 }
 
+{
+  const id = 'oracle-terrain-horizon-runtime-mip';
+  const reference = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-horizon-east-low');
+  const doc = structuredClone(reference.doc);
+  doc.name = id;
+  // A narrow, odd-sized map puts most of its east-facing obstruction in the final row.
+  // Nearest filtering makes the minified plot use a generated level instead of picking level 0 with anisotropy.
+  doc.entities = [doc.entities[0], doc.entities[1], doc.entities[2], doc.entities[7]];
+  doc.entities[2].components.find(c => c.type === 'Terrain').data.occlusionMap = `/scenes/${id}.png`;
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+    expect: [reference.expect[5]], webgpuExpect: [reference.expect[0]],
+    about: 'WebGPU runtime mips retain the last row of an odd-sized terrain obstruction map',
+  });
+}
+
 for (const rises of [true, false]) {
   const id = `oracle-terrain-displacement-${rises ? 'past-far' : 'past-near'}`;
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;

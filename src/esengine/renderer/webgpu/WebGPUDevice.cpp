@@ -1804,7 +1804,27 @@ struct VSOut { @builtin(position) pos : vec4f, @location(0) uv : vec2f };
 @group(0) @binding(0) var src : texture_2d<f32>;
 @group(0) @binding(1) var smp : sampler;
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
-    return textureSampleLevel(src, smp, v.uv, 0.0);
+    let sourceSize = textureDimensions(src);
+    let destSize = max(sourceSize / 2u, vec2u(1));
+    if (all(max(sourceSize, vec2u(2)) == destSize * 2u)) {
+        return textureSampleLevel(src, smp, v.uv, 0.0);
+    }
+
+    // The destination rounds down, so odd source extents cover up to three texels per axis.
+    // Express the overlap in integer units of 1 / destSize to share edge texels exactly.
+    let low = vec2u(v.pos.xy) * sourceSize;
+    let high = low + sourceSize;
+    let first = low / destSize;
+    let end = (high + destSize - vec2u(1)) / destSize;
+    var sum = vec4f(0.0);
+    for (var y = first.y; y < end.y; y++) {
+        let wy = min(high.y, (y + 1u) * destSize.y) - max(low.y, y * destSize.y);
+        for (var x = first.x; x < end.x; x++) {
+            let wx = min(high.x, (x + 1u) * destSize.x) - max(low.x, x * destSize.x);
+            sum += textureLoad(src, vec2i(i32(x), i32(y)), 0) * f32(wx * wy);
+        }
+    }
+    return sum / f32(sourceSize.x * sourceSize.y);
 }
 )";
     if (!mip_module_) {

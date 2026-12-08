@@ -1,0 +1,12 @@
+{
+  "uuid": "fd453220-eb29-447e-8914-234d3d988285",
+  "version": "2.0",
+  "type": "texture",
+  "importer": {
+    "use": "data",
+    "sRGB": false,
+    "mipmaps": true,
+    "filterMode": "nearest",
+    "wrapMode": "clamp"
+  }
+}
