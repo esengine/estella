@@ -8,27 +8,16 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
-import { PACK_NORMAL_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, VIEW_PLANE_PIXEL_GLSL, VIEW_PLANE_PIXEL_WGSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL } from '../render/areaMapShader';
 
 
 // A blade narrower on screen than u_strandMinPx pixels is drawn that wide and its coverage cut to the width it has (the thinning's
 // widening counted), so a far blade fades instead of breaking into dashes the samples miss.
-const STRAND_GLSL = `
-highp float esWorldPerPixel(highp float dist) {
-    highp float sy = length(vec3(u_projection[0][1], u_projection[1][1], u_projection[2][1]));
-    highp float px = 2.0 / max(sy * u_viewport.y, 1e-6);
-    return u_camera.w > 0.5 ? px * dist : px;
-}
+const STRAND_GLSL = `${VIEW_PLANE_PIXEL_GLSL}
 float foliageHalfWidth(float v, float wider) { return u_bladeWidth * 0.5 * (1.0 - v * 0.85) * (1.0 + wider); }
 `;
-const STRAND_WGSL = `
-fn esWorldPerPixel(dist : f32) -> f32 {
-    let sy = length(vec3f(frame.projection[0][1], frame.projection[1][1], frame.projection[2][1]));
-    let px = 2.0 / max(sy * tc.u_viewport.y, 1e-6);
-    if (frame.camera.w > 0.5) { return px * dist; }
-    return px;
-}
+const STRAND_WGSL = `${VIEW_PLANE_PIXEL_WGSL}
 fn foliageHalfWidth(v : f32, wider : f32) -> f32 { return mc.u_bladeWidth * 0.5 * (1.0 - v * 0.85) * (1.0 + wider); }
 `;
 
@@ -146,7 +135,7 @@ void foliageStrandWiden(inout vec3 local, vec3 localNormal, vec2 uv, float wider
 #ifndef SHADOW_DEPTH
     // The minimum pixel width belongs to the camera, not the shadow map.
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return;
-    float need = u_strandMinPx * 0.5 * esWorldPerPixel(length((esInstanceModel() * vec4(local, 1.0)).xyz - u_camera.xyz));
+    float need = u_strandMinPx * 0.5 * viewPlaneWorldPerPixel((esInstanceModel() * vec4(local, 1.0)).xyz);
     float have = foliageHalfWidth(uv.y, wider);
     if (have >= need) return;
     vec2 side = normalize(vec2(localNormal.z, -localNormal.x) + vec2(1e-6, 0.0));
@@ -260,7 +249,7 @@ ${STRAND_WGSL}
 fn foliageStrandWiden(local : ptr<function, vec3f>, localNormal : vec3f, uv : vec2f, wider : f32) {
 #ifndef SHADOW_DEPTH
     if (mc.u_bladeWidth <= 0.0 || mc.u_strandMinPx <= 0.0) { return; }
-    let need = mc.u_strandMinPx * 0.5 * esWorldPerPixel(length((esInstanceModel() * vec4f(*local, 1.0)).xyz - frame.camera.xyz));
+    let need = mc.u_strandMinPx * 0.5 * viewPlaneWorldPerPixel((esInstanceModel() * vec4f(*local, 1.0)).xyz);
     let have = foliageHalfWidth(uv.y, wider);
     if (have >= need) { return; }
     let side = normalize(vec2f(localNormal.z, -localNormal.x) + vec2f(1e-6, 0.0));
@@ -391,14 +380,14 @@ ${VIEW_SPECULAR_AA_GLSL}
 // The share of a blade's drawn width it really has: below one, the vertex widened it to u_strandMinPx and alpha-to-coverage fades it.
 float foliageStrandCoverage(highp vec3 P, float v) {
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return 1.0;
-    highp float dist = max(length(P - u_camera.xyz), 1e-3);
     float wider = 0.0;
     if (u_thinDistance > 0.0 && u_camera.w > 0.5) {
+        highp float dist = max(length(P - u_camera.xyz), 1e-3);
         float keep = min(pow(u_thinDistance / (u_thinStep * dist), log(1.0 / u_thinKeep) / log(u_thinStep)), 1.0);
         keep *= 1.0 - (u_thinEnd > 0.0 ? smoothstep(u_thinEnd * (1.0 - u_thinFade), u_thinEnd, dist) : 0.0);
         if (keep > 0.0) wider = min(1.0 / keep, u_thinGrow) - 1.0;
     }
-    return clamp(foliageHalfWidth(v, wider) / (u_strandMinPx * 0.5 * esWorldPerPixel(dist)), 0.0, 1.0);
+    return clamp(foliageHalfWidth(v, wider) / (u_strandMinPx * 0.5 * viewPlaneWorldPerPixel(P)), 0.0, 1.0);
 }
 
 void main() {

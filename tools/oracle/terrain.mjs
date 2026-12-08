@@ -1075,6 +1075,38 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 }
 
 {
+  const id = 'oracle-foliage-projected-strand';
+  const material = `${id}.esmaterial`;
+  const fov = 130, depth = 100;
+  const pixel = 2 * depth * Math.tan(fov * Math.PI / 360) / SIZE;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, nearPlane: 1, farPlane: 300, clearFlags: 3 });
+    view.components[0] = transform([0, 13, 0]);
+    const blades = [-100, 0, 100].map(offset => {
+      const blade = mesh('Blade', 'cube', [(offset + 0.5) * pixel, 0, -depth], [1, 1, 1], [1, 1, 1],
+        { material: `/scenes/${material}`, castShadows: false, cullBackfaces: false });
+      blade.components[1].data.mesh = `/scenes/${id}.esmesh`;
+      return blade;
+    });
+    return [view, ambient(1), ...blades];
+  });
+  const green = { r: 0.15, g: 0.9, b: 0.2, a: 1 };
+  const pixels = [[128, 123], [127, 126], [125, 126], [131, 134]];
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 18, msaa: 4,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true,
+      cull: 0, properties: { u_bladeWidth: 3.3, u_strandMinPx: 4, u_windStrength: 0, u_flutter: 0,
+        u_baseColor: green, u_tipColor: green, u_specular: 0 },
+    } },
+    twins: { pairs: pixels.flatMap(([x, y]) => [-100, 100].map(offset =>
+      [x, y, x + offset, y].map(value => value / (SIZE - 1)))), tol: 2 },
+    expect: pixels.map(([x, y], i) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: i < 2 ? [54, 130, 63] : [0, 0, 0], tol: 6 })),
+    about: 'Thin blades at the same view depth keep the same screen width and coverage near the centre and edges',
+  });
+}
+
+{
   const id = 'oracle-foliage-inherited-colours';
   const map = '/scenes/oracle-terrain-mixed-area-maps.png', black = '/scenes/detail-black.png';
   const wash = `${id}-wash.esmaterial`, palette = `${id}-palette.esmaterial`;

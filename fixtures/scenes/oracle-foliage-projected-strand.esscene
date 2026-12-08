@@ -1,0 +1,196 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-projected-strand",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 13,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 300,
+      "isActive": true,
+      "priority": 0,
+      "fov": 130,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Blade",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -166.70190514898522,
+       "y": 0,
+       "z": -100
+      },
+      "scale": {
+       "x": 1,
+       "y": 1,
+       "z": 1
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "/scenes/oracle-foliage-projected-strand.esmesh",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": false,
+      "enabled": true,
+      "material": "/scenes/oracle-foliage-projected-strand.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Blade",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0.8376980158240463,
+       "y": 0,
+       "z": -100
+      },
+      "scale": {
+       "x": 1,
+       "y": 1,
+       "z": 1
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "/scenes/oracle-foliage-projected-strand.esmesh",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": false,
+      "enabled": true,
+      "material": "/scenes/oracle-foliage-projected-strand.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Blade",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 168.3773011806333,
+       "y": 0,
+       "z": -100
+      },
+      "scale": {
+       "x": 1,
+       "y": 1,
+       "z": 1
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "/scenes/oracle-foliage-projected-strand.esmesh",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": false,
+      "enabled": true,
+      "material": "/scenes/oracle-foliage-projected-strand.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  }
+ ]
+}

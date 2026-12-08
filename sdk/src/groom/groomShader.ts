@@ -12,14 +12,9 @@
  * the module carries none of it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { HASH13_GLSL, PACK_NORMAL_GLSL, STRAND_LOOK_GLSL } from '../render/shaderLib';
+import { HASH13_GLSL, PACK_NORMAL_GLSL, STRAND_LOOK_GLSL, VIEW_PLANE_PIXEL_GLSL } from '../render/shaderLib';
 
-const WIDTH_GLSL = `
-highp float strandWorldPerPixel(highp float dist) {
-    highp float sy = length(vec3(u_projection[0][1], u_projection[1][1], u_projection[2][1]));
-    highp float px = 2.0 / max(sy * u_viewport.y, 1e-6);
-    return u_camera.w > 0.5 ? px * dist : px;
-}
+const WIDTH_GLSL = `${VIEW_PLANE_PIXEL_GLSL}
 // The strand's own half width at t (0 the root, 1 the tip), in world units: the group's width where it sets one, the curve's own radius
 // (the vertex colour's alpha, a share of u_maxRadius) where it does not, scaled from the root's scale to the tip's.
 highp float strandHalfWidth(float radiusShare, float t) {
@@ -77,7 +72,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     highp float half_ = strandHalfWidth(es_vertexColor.a, uv.y);
 #ifndef SHADOW_DEPTH
     // Only for the eye: a shadow map's texel is far wider than a strand, and a strand widened to one there casts a shadow as wide as a finger.
-    if (u_strandMinPx > 0.0) half_ = max(half_, u_strandMinPx * 0.5 * strandWorldPerPixel(length(toEye)));
+    if (u_strandMinPx > 0.0) half_ = max(half_, u_strandMinPx * 0.5 * viewPlaneWorldPerPixel(at));
 #endif
     highp vec3 moved = side * (half_ * (uv.x * 2.0 - 1.0));
     // In the world, then into the groom's own space: it is placed, turned and scaled, and a world unit across is not one of its own.
@@ -121,7 +116,7 @@ void main() {
     highp vec3 N = strandNormal(T, viewDir, v_texCoord.x * 2.0 - 1.0);
     float alpha = 1.0;
     if (u_strandMinPx > 0.0) {
-        highp float need = u_strandMinPx * 0.5 * strandWorldPerPixel(max(length(P - u_camera.xyz), 1e-3));
+        highp float need = u_strandMinPx * 0.5 * viewPlaneWorldPerPixel(P);
         alpha = clamp(strandHalfWidth(v_color.a, t) / max(need, 1e-9), 0.0, 1.0);
 #ifndef SHADOW_DEPTH
         // Coverage kept as a share of pixels, each strand at its own random threshold (how far along it is differs strand to strand where

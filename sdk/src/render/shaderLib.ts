@@ -14,6 +14,24 @@ export const SCENE_SUBSURFACE_ALPHA = 0.996;
 /** Fully covered depth-writing pixels include the subsurface marker, after target quantization. */
 export const SCENE_FULL_COVERAGE_ALPHA = 0.995;
 
+/** World units per pixel in the camera plane. A perspective pixel grows with view depth. */
+export const VIEW_PLANE_PIXEL_GLSL = `
+highp float viewPlaneWorldPerPixel(highp vec3 at) {
+    highp float sy = length(vec3(u_projection[0][1], u_projection[1][1], u_projection[2][1]));
+    highp float depth = u_camera.w > 0.5 ? max((u_projection * vec4(at, 1.0)).w, 1e-3) : 1.0;
+    return 2.0 * depth / max(sy * u_viewport.y, 1e-6);
+}
+`;
+
+export const VIEW_PLANE_PIXEL_WGSL = `
+fn viewPlaneWorldPerPixel(at : vec3f) -> f32 {
+    let sy = length(vec3f(frame.projection[0][1], frame.projection[1][1], frame.projection[2][1]));
+    var depth = 1.0;
+    if (frame.camera.w > 0.5) { depth = max((frame.projection * vec4f(at, 1.0)).w, 1e-3); }
+    return 2.0 * depth / max(sy * tc.u_viewport.y, 1e-6);
+}
+`;
+
 /** Mesh-shadow weight of the directional light selected in the frame's light block. */
 export const SUN_MESH_SHADOW_GLSL = `float sunMeshShadowStrength(ivec2 tiles) {
     int sun = int(u_shadowParams.z) - 1;

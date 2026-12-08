@@ -254,6 +254,16 @@ describe('what a blade of grass and a leaf are given to be shaped and lit by', (
         }
     });
 
+    it('shares view-plane pixel size between widening and coverage', async () => {
+        const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
+        const source = withWgslTwin(FOLIAGE_SHADER_TEMPLATE.source);
+        expect(source).toContain('viewPlaneWorldPerPixel((esInstanceModel() * vec4(local, 1.0)).xyz)');
+        expect(source).toContain('viewPlaneWorldPerPixel((esInstanceModel() * vec4f(*local, 1.0)).xyz)');
+        expect(source.match(/viewPlaneWorldPerPixel\(P\)/g)).toHaveLength(2);
+        expect(source).toContain('max((u_projection * vec4(at, 1.0)).w, 1e-3)');
+        expect(source).toContain('max((frame.projection * vec4f(at, 1.0)).w, 1e-3)');
+    });
+
     it('lights a plant as the ground it stands on by its ground normal, and as itself by default', async () => {
         const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
         const source = FOLIAGE_SHADER_TEMPLATE.source;

@@ -200,6 +200,8 @@ describe('a group\'s settings on its material', () => {
         for (const name of Object.keys(groupUniforms(DEFAULT_GROUP_SETTINGS, 0, 100))) expect(source).toContain(`#pragma param ${name} `);
         expect(source).toContain('#pragma coverage u_strandMinPx');
         expect(source).toContain('#pragma hairshadow u_hairShadow');
+        expect(source).toContain('viewPlaneWorldPerPixel(at)');
+        expect(source).toContain('viewPlaneWorldPerPixel(P)');
     });
 });
 
