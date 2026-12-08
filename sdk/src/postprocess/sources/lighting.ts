@@ -14,7 +14,8 @@ import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
-import { AO_GRID_GLSL, FIT_HDR_TARGET_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL } from './shared';
+import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_COVERAGE_PARAM, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL,
+    SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -1796,6 +1797,7 @@ void main() {
 #pragma param u_targetHeight float default(16)
 #pragma param u_metering float default(0) range(0,2)
 #pragma param u_meterSize float default(0.35) range(0.02,1)
+${EXPOSURE_COVERAGE_PARAM}
 #pragma highprecision
 
 #pragma fragment
@@ -1806,6 +1808,8 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 ${AUTO_EXPOSURE_METER_RANGE_GLSL}
+${EXPOSURE_COVERAGE_GLSL}
+${EXPOSURE_LUMINANCE_GLSL}
 
 void main() {
     vec2 meterSize = vec2(u_targetWidth, u_targetHeight);
@@ -1842,16 +1846,11 @@ void main() {
             // taking the log gives the bright pixel too much weight.
             ivec2 sourcePixel = clamp(ivec2((0.5 + offset) * vec2(sourceSize)), ivec2(0), sourceSize - 1);
             vec4 sampleColor = texelFetch(u_texture, sourcePixel, 0);
-            vec3 c = sampleColor.rgb;
-#ifdef ES_LINEAR
-#else
-            // A gamma frame holds codes: the light they stand for is what is metered, or 18% grey would be sought as a code (46 of 255).
-            c = srgbToLinear(c);
-#endif
-            float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float coverage = exposureCoverage(sampleColor.a);
+            float lum = exposureLuminance(sampleColor.rgb / coverage);
             // Zero luminance can be a visible shadow. Only empty transparent black has no weight.
             if (lum > 0.0 || sampleColor.a > 0.0) {
-                float w = centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0;
+                float w = coverage * (centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0);
                 // Keep dark surfaces in the meter and floor their moment at the packing limit of -12 EV.
                 sum += log2(max(lum, exp2(EXPOSURE_LOG_MIN))) * w;
                 weight += w;
@@ -1933,6 +1932,7 @@ void main() {
         const source = `#pragma shader "PP Auto Exposure Apply"
 #pragma version 300 es
 #pragma domain PostProcess
+${EXPOSURE_COVERAGE_PARAM}
 
 #pragma fragment
 precision highp float;
@@ -1944,6 +1944,7 @@ uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
 ${AUTO_EXPOSURE_HISTORY_GLSL}
+${EXPOSURE_COVERAGE_GLSL}
 ${FIT_HDR_TARGET_GLSL}
 
 void main() {
@@ -1952,8 +1953,9 @@ void main() {
 #ifdef ES_LINEAR
     fragColor = vec4(esFitHDRTarget(scene.rgb * exp2(ev)), scene.a);
 #else
-    // The gain is of light: a gamma frame's codes are decoded for it and encoded again.
-    fragColor = vec4(linearToSrgb(srgbToLinear(scene.rgb) * exp2(ev)), scene.a);
+    // Apply the gain to light, leaving the coverage factor outside the transfer curve.
+    float coverage = exposureCoverage(scene.a);
+    fragColor = vec4(linearToSrgb(srgbToLinear(scene.rgb / coverage) * exp2(ev)) * coverage, scene.a);
 #endif
 }
 #pragma end

@@ -7,6 +7,21 @@
 
 import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 
+export const EXPOSURE_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';
+export const EXPOSURE_COVERAGE_GLSL = `float exposureCoverage(float alpha) {
+    // Resolved edges carry premultiplied colour. Only the renderer can identify
+    // coverage, and zero-alpha light can still be additive.
+    return u_sceneAlphaIsCoverage > 0.5 && alpha > 0.0 && alpha < 1.0 ? alpha : 1.0;
+}`;
+
+export const EXPOSURE_LUMINANCE_GLSL = `float exposureLuminance(vec3 colour) {
+#ifndef ES_LINEAR
+    // A gamma frame holds codes. Meter the light that those codes represent.
+    colour = srgbToLinear(colour);
+#endif
+    return dot(colour, vec3(0.2126, 0.7152, 0.0722));
+}`;
+
 /** Keep finite linear HDR results representable when the pass writes a half-float target. */
 export const FIT_HDR_TARGET_GLSL = `vec3 esFitHDRTarget(vec3 colour) {
 #ifdef ES_LINEAR

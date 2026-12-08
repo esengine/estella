@@ -411,7 +411,28 @@ function bloomSpot({ id }) {
   return { id, doc, colorSpace: 'linear', twins: { pairs, tol: 2 }, count: black, about: 'Bloom of a bright square: symmetric every way, and it spreads' };
 }
 
+function exposureAntialiasedCoverage() {
+  const id = 'oracle-exposure-msaa-coverage';
+  const dark = 0.04, bright = 0.64;
+  const grey = value => [value, value, value];
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: SIZE / 2 }),
+    mesh('Shaded surface', 'cube', [-SIZE / 4, 0, 0], [SIZE / 200, 0.01, SIZE / 100], grey(dark), { lit: false }),
+    ...Array.from({ length: SIZE / 4 }, (_, i) => mesh('Half-covered bright line', 'cube',
+      [2 * i + 0.25, 0, 0], [0.005, 0.01, SIZE / 100], grey(bright), { lit: false })),
+    volume([fx('autoExposure', {}), fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0 })]),
+  ]);
+  // The opaque left half covers four times the area of the half-pixel strips on the right.
+  const gain = 0.18 / (dark ** 0.8 * bright ** 0.2);
+  return { id, doc, colorSpace: 'linear', warm: true, msaa: 4, expect: [
+    { x: frac(64), y: 0.5, rgb: encodeLinear8(grey(dark * gain)), tol: 2 },
+    { x: frac(192), y: 0.5, rgb: encodeLinear8(grey(bright * gain * 0.5)), tol: 2 },
+    { x: frac(193), y: 0.5, rgb: [0, 0, 0], tol: 2 },
+  ], about: 'Automatic exposure meters resolved bright edges in surface light, weighted by their actual coverage' };
+}
+
 export const EXPOSURE_SCENES = [
+  exposureAntialiasedCoverage(),
   vignette({ id: 'oracle-vignette', colour: [0.5, 0.5, 0.5], intensity: 0.8, softness: 0.6 }),
   vignette({ id: 'oracle-vignette-hard', colour: [0.7, 0.4, 0.2], intensity: 1, softness: 0.2 }),
   bloomUniform({ id: 'oracle-bloom-knee', colour: [0.5, 0.5, 0.5], threshold: 0.4, intensity: 1.0, radius: 1 }),
