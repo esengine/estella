@@ -3539,8 +3539,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     // declared two ways does not link) and engine-owned, so it cannot drift from the
     // std140 mirror in FrameConstants.hpp. highp: fragment has no default this early.
     // worldFromDepth takes the fullscreen pass's v_texCoord and a raw sample.
-    // `depth * 2 - 1` is the ONE thing its WGSL twin spells differently: GL clips
-    // z to [-1, 1], WebGPU to [0, 1]. The xy is shared — one screen triangle.
+    // The frame supplies the clip range so a GLSL shader also sees the right
+    // projection if it was cooked into a full WGSL program.
     static const char* kFrameHeader =
         "layout(std140) uniform FrameConstants {\n"
         "    highp mat4 u_projection;\n"
@@ -3555,13 +3555,28 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "highp vec3 viewDirection(in highp vec3 worldPos) {\n"
         "    return u_camera.w > 0.5 ? normalize(u_camera.xyz - worldPos) : u_camera.xyz;\n"
         "}\n"
+        "highp float sceneClipNearZ() { return u_raster.w; }\n"
+        "highp float sceneDepthFromClip(in highp vec4 clip) {\n"
+        "    highp float nearZ = sceneClipNearZ();\n"
+        "    return (clip.z / clip.w - nearZ) / (1.0 - nearZ);\n"
+        "}\n"
+        "highp float sceneViewDepth(in highp vec2 uv, in highp float depth) {\n"
+        "    highp vec2 xy = uv * 2.0 - 1.0;\n"
+        "    highp mat4 inv = u_inverseViewProjection;\n"
+        "    highp vec4 row = vec4(inv[0].w, inv[1].w, inv[2].w, inv[3].w);\n"
+        "    highp float nearZ = sceneClipNearZ();\n"
+        "    if (u_camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {\n"
+        "        return 1.0 / (dot(row.xy, xy) + (row.z + row.w) - row.z * ((1.0 - nearZ) * (1.0 - depth)));\n"
+        "    }\n"
+        "    return 1.0 / dot(row, vec4(xy, depth * (1.0 - nearZ) + nearZ, 1.0));\n"
+        "}\n"
         "highp vec3 worldFromDepth(in highp vec2 uv, in highp float depth) {\n"
-        "    highp vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);\n"
+        "    highp float nearZ = sceneClipNearZ();\n"
+        "    highp vec4 clip = vec4(uv * 2.0 - 1.0, depth * (1.0 - nearZ) + nearZ, 1.0);\n"
         "    if (u_camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {\n"
         "        highp mat4 inv = u_inverseViewProjection;\n"
         "        highp vec4 ray = inv[0] * clip.x + inv[1] * clip.y + (inv[2] + inv[3]);\n"
-        // The GLSL clip range is [-1, 1], so the clip-space delta is twice the depth delta.
-        "        highp vec4 point = ray - inv[2] * (2.0 * (1.0 - depth));\n"
+        "        highp vec4 point = ray - inv[2] * ((1.0 - nearZ) * (1.0 - depth));\n"
         "        return point.xyz / point.w;\n"
         "    }\n"
         "    highp vec4 world = u_inverseViewProjection * clip;\n"

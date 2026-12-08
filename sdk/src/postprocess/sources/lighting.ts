@@ -557,13 +557,9 @@ const SSR_TRACE_MAIN = `void main() {
 
     // The ray on the screen: uv and window depth, both straight lines there, from its start (s = 0) to its end (s = 1). The world
     // distance along it at s is perspective-correct (1/w runs straight on the screen).
-    // The depth buffer's value from clip z: GL's clip z runs from -1 to 1 and WebGPU's from 0 to 1 (the engine hands each device the
-    // projection in its own terms). Told apart by where the depth halfway down this pixel's view projects to: 0 on one, 0.5 on the other.
-    vec4 halfway = u_projection * vec4(worldFromDepth(cuv, 0.5), 1.0);
-    float zScale = abs(halfway.z / halfway.w) < 0.25 ? 0.5 : 1.0;
     vec4 c1 = c0 + dc * tEnd;
-    vec3 o = vec3(c0.xy / c0.w * 0.5 + 0.5, c0.z / c0.w * zScale + (1.0 - zScale));
-    vec3 e = vec3(c1.xy / c1.w * 0.5 + 0.5, c1.z / c1.w * zScale + (1.0 - zScale));
+    vec3 o = vec3(c0.xy / c0.w * 0.5 + 0.5, sceneDepthFromClip(c0));
+    vec3 e = vec3(c1.xy / c1.w * 0.5 + 0.5, sceneDepthFromClip(c1));
     vec3 dir = e - o;
     float pixels = length(dir.xy * vec2(size));
     if (pixels < 2.0) { fragColor = vec4(env, rough); return; }
@@ -727,11 +723,11 @@ void main() {
 /** The temporal pass: last frame's reflection, carried with the surface, held to what is about the pixel now, blended in. */
 const SSR_TEMPORAL_MAIN = `
 // Positive square-root depth fits in half float; negative alpha still marks an absent reflection.
-float ssrHistoryDepth(mat4 vp, vec4 clip, bool perspective, float nearNdc) {
+float ssrHistoryDepth(mat4 vp, vec4 clip, bool perspective) {
     float depth = clip.w;
     if (!perspective) {
         float depthScale = length(vec3(vp[0].z, vp[1].z, vp[2].z));
-        depth = (clip.z - nearNdc * clip.w) / max(depthScale, 1e-12);
+        depth = (clip.z - sceneClipNearZ() * clip.w) / max(depthScale, 1e-12);
     }
     return sqrt(max(depth, 0.0));
 }
@@ -769,13 +765,7 @@ void main() {
     vec3 P = worldFromDepth(cuv, d);
     bool perspective = u_camera.w > 0.5;
     vec4 clip = u_projection * vec4(P, 1.0);
-    float nearNdc = 0.0;
-    if (!perspective) {
-        // OpenGL starts at -1; WebGPU uses a zero-to-one clip range.
-        vec4 halfway = u_projection * vec4(worldFromDepth(cuv, 0.5), 1.0);
-        nearNdc = halfway.z < halfway.w * 0.25 ? -1.0 : 0.0;
-    }
-    float depthMark = ssrHistoryDepth(u_projection, clip, perspective, nearNdc);
+    float depthMark = ssrHistoryDepth(u_projection, clip, perspective);
     fragColor = vec4(current.rgb, depthMark);
     if (u_historyValid < 0.5) return;
 
@@ -786,7 +776,7 @@ void main() {
     vec2 back = prev.xy / max(prev.w, 1e-6) * 0.5 + 0.5;
     if (prev.w <= 0.0 || any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) return;
     vec3 past;
-    if (!ssrHistory(back, ssrHistoryDepth(prevVP, prev, perspective, nearNdc), past)) return;
+    if (!ssrHistory(back, ssrHistoryDepth(prevVP, prev, perspective), past)) return;
     // Held to what is about the pixel now, so a reflection that moved or was uncovered does not leave a ghost: within so many spreads
     // of the mean of the 3 x 3 about it (variance clipping, Salvi 2016). Not between its least and most: a rough surface's rays are
     // noisy, a bright one lands now here, now there, and a box spanned by its neighbours would drag the settled history up to it.
@@ -847,16 +837,12 @@ const CONTACT_MARCH_MAIN = `void main() {
     ivec2 own = ivec2(gl_FragCoord.xy);
     float jitter = masked ? blueNoise(own, blueNoiseFrame(), 0) : ign(gl_FragCoord.xy + 5.588238 * float(int(u_time.x * 60.0) & 63));
     float steps = clamp(floor(u_contactShadowSteps), 1.0, float(CONTACT_SHADOW_STEPS_MAX));
-    // Which clip depth range worldFromDepth reads the buffer in: a point it un-projects at depth 0.5 lands at clip z 0 under GL's
-    // -1..1 and at 0.5 under 0..1.
-    vec4 halfway = u_projection * vec4(worldFromDepth(v_texCoord, 0.5), 1.0);
-    float zGL = abs(halfway.z / halfway.w) < 0.25 ? 1.0 : 0.0;
     // The sun is a disc, not a point: rays to the edges of a cone u_softness degrees wide, each from its own start, averaged. Where a
     // blocker's outline crosses the cone the shadow comes out partial, so its edge is graded instead of the staircase of the depth
     // buffer's pixels, with or without a temporal pass to average it. 0 is one ray at the sun's centre, the hard edge.
     float occluded = 0.0;
     if (u_softness <= 0.0) {
-        occluded = marchOccluded(P, L, N, jitter, steps, slack, lift, size, zGL);
+        occluded = marchOccluded(P, L, N, jitter, steps, slack, lift, size);
     } else {
         vec3 T = normalize(abs(L.y) < 0.99 ? cross(L, vec3(0.0, 1.0, 0.0)) : cross(L, vec3(1.0, 0.0, 0.0)));
         vec3 B = cross(L, T);
@@ -868,7 +854,7 @@ const CONTACT_MARCH_MAIN = `void main() {
             if (float(r) >= rays) break;
             float a = turn + float(r) * (6.2831853 / rays);
             vec3 Lr = normalize(L + spread * (cos(a) * T + sin(a) * B));
-            occluded += marchOccluded(P, Lr, N, fract(jitter + float(r) / rays), steps, slack, lift, size, zGL);
+            occluded += marchOccluded(P, Lr, N, fract(jitter + float(r) / rays), steps, slack, lift, size);
         }
         occluded /= rays;
     }
@@ -985,20 +971,10 @@ ${kind === 'march' ? BLUE_NOISE_GLSL : ''}
 
 const float CONTACT_OFF_SCREEN = -1e9;
 
-// The clip w (view depth) of the surface the depth buffer shows at a texel. worldFromDepth followed by a projection, folded: the
-// un-projected point's w is the inverse matrix's last row against the clip position, and projecting it back gives 1 over that.
-// zGL is 1 where clip depth runs -1..1 (GL) and 0 where it runs 0..1, as worldFromDepth reads it.
-float surfaceW(ivec2 tx, float d, ivec2 size, float zGL) {
-    vec2 uv = uvOfTexel(tx, size);
-    vec4 clip = vec4(uv * 2.0 - 1.0, mix(d, d * 2.0 - 1.0, zGL), 1.0);
-    mat4 inv = u_inverseViewProjection;
-    return 1.0 / dot(vec4(inv[0].w, inv[1].w, inv[2].w, inv[3].w), clip);
-}
-
 // How far behind what the depth buffer shows the point at distance t along the ray is, in view depth; negative in front of it.
 // CONTACT_OFF_SCREEN where the ray has left the picture, and a large negative where it crosses the sky. The ray is given in clip
 // space, where a projection keeps it straight: the point t along it is qP + qL * t.
-float behindAt(vec4 qP, vec4 qL, float t, ivec2 size, float zGL) {
+float behindAt(vec4 qP, vec4 qL, float t, ivec2 size) {
     vec4 q = qP + qL * t;
     if (q.w <= 1e-4) return CONTACT_OFF_SCREEN;
     vec2 uv = q.xy / q.w * 0.5 + 0.5;
@@ -1006,7 +982,7 @@ float behindAt(vec4 qP, vec4 qL, float t, ivec2 size, float zGL) {
     ivec2 tx = screenTexel(uv, size);
     float d = depthAt(tx, size);
     if (d >= 1.0) return -1e8;
-    return q.w - surfaceW(tx, d, size, zGL);
+    return q.w - sceneViewDepth(uvOfTexel(tx, size), d);
 }
 
 // The surface the picture shows where the point at distance t along the ray falls: the one behindAt measured against.
@@ -1016,7 +992,7 @@ vec3 surfaceAt(vec4 qP, vec4 qL, float t, ivec2 size) {
 }
 
 // How much one ray from P toward the light along L is blocked, 0 to 1: the march described in main, from a start offset of jitter.
-float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float slack, float lift, ivec2 size, float zGL) {
+float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float slack, float lift, ivec2 size) {
     vec4 qP = u_projection * vec4(P, 1.0);
     vec4 qL = u_projection * vec4(L, 0.0);
     float occluded = 0.0;
@@ -1033,7 +1009,7 @@ float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float sla
     for (int i = 0; i < CONTACT_SHADOW_STEPS_MAX; ++i) {
         if (float(i) >= steps) break;
         float t = (float(i) + jitter + 0.5) / steps * u_length;
-        float behind = behindAt(qP, qL, t, size, zGL);
+        float behind = behindAt(qP, qL, t, size);
         if (behind == CONTACT_OFF_SCREEN) break;
         bool front = behind <= u_thickness * 0.08 + t * 0.01 + slack;
         bool deep = behind >= u_thickness;
@@ -1047,7 +1023,7 @@ float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float sla
             float hi = t;
             for (int k = 0; k < 6; ++k) {
                 float mid = 0.5 * (lo + hi);
-                float b = behindAt(qP, qL, mid, size, zGL);
+                float b = behindAt(qP, qL, mid, size);
                 bool midFront = b <= u_thickness * 0.08 + mid * 0.01 + slack;
                 bool midDeep = b >= u_thickness;
                 if (!midFront && !midDeep && dot(surfaceAt(qP, qL, mid, size) - P, N) <= lift) midFront = true;

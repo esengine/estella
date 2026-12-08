@@ -209,11 +209,12 @@ const vignetteAt = (slot) => {
   return 1 - smoothstep(1 - VIGNETTE.softness, 1, r) * VIGNETTE.intensity;
 };
 
-function preciseFarDepth() {
-  const id = 'oracle-precise-far-depth', near = 0.37;
+function preciseFarDepth(axial = false) {
+  const id = axial ? 'oracle-precise-far-view-depth' : 'oracle-precise-far-depth';
+  const near = 0.37;
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 50, nearPlane: near, farPlane: 1e9 }),
-    volume([{ type: 'oracleUnproject', enabled: true, uniforms: { u_nearRef: near } }]),
+    volume([{ type: 'oracleUnproject', enabled: true, uniforms: { u_nearRef: near, ...(axial ? { u_axialDepth: 1 } : {}) } }]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 13, y: 230, z: 280 }, rotation: axisAngle([1, 0, 0], -35),
@@ -228,6 +229,7 @@ function preciseFarDepth() {
 export const POST_SCENES = [
   parentedLocalVolume(),
   preciseFarDepth(),
+  preciseFarDepth(true),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),
   patches({ id: 'oracle-output-aces', colours: GREYS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'Output transform ACES: Narkowicz fit, then the sRGB encode' }),
   patches({ id: 'oracle-output-aces-colour', colours: COLOURS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'ACES acts per channel: saturated colours shift hue' }),

@@ -159,6 +159,7 @@ void RenderContext::initDefaultTextures() {
 
 void RenderContext::initFrameUbo() {
     FrameConstants initial{};
+    initial.raster.w = clipDepthNearZ(device_.clipDepthRange());
     frameUbo_ = device_.createBuffer(
         {GfxBufferUsage::Uniform, static_cast<u32>(sizeof(FrameConstants)), /*dynamic=*/true},
         GfxContent::retained(), &initial);
@@ -238,8 +239,9 @@ u32 RenderContext::frameConstantsSize() {
 
 void RenderContext::prepareFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection) {
     if (ubo == BufferHandle::Invalid) return;
-    const FrameConstants frame{viewProjection, cameraFromViewProjection(viewProjection),
-                               glm::inverse(viewProjection), glm::vec4(glm::vec3(renderOrigin()), 0.0f)};
+    FrameConstants frame{viewProjection, cameraFromViewProjection(viewProjection),
+                         glm::inverse(viewProjection), glm::vec4(glm::vec3(renderOrigin()), 0.0f)};
+    frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     device_.updateBuffer(ubo, 0, &frame, sizeof(FrameConstants));
 }
 
@@ -265,8 +267,9 @@ void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat
     // The viewpoint from `engine` and the un-projection from `upload`: the two
     // agree about where the eye is, but only the uploaded one describes the clip
     // space a shader will hand back.
-    const FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), glm::vec4(glm::vec3(renderOrigin()), 0.0f),
-                               raster, distanceFog};
+    FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), glm::vec4(glm::vec3(renderOrigin()), 0.0f),
+                         raster, distanceFog};
+    frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     device_.updateBuffer(frameUbo_, 0, &frame, sizeof(FrameConstants));
     // Take the binding back. A pass that draws several views points this slot at
     // one buffer per view; without this the scene would keep reading whichever

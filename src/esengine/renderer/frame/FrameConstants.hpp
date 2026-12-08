@@ -57,7 +57,7 @@ struct FrameConstants {
     glm::mat4 inverseViewProjection{1.0f};
     /// The render origin (RenderOrigin.hpp): a world position is the one the shader holds plus this, for what depends on the world's own coordinates.
     glm::vec4 renderOrigin{0.0f};
-    glm::vec4 raster{0.0f};
+    glm::vec4 raster{0.0f}; // w is the device's near clip Z, assigned when uploading the frame.
     SceneDistanceFog distanceFog;
 };
 
@@ -90,6 +90,10 @@ inline glm::mat4 toClipDepthRange(const glm::mat4& p, ClipDepthRange range) {
     glm::mat4 out = p;
     for (int col = 0; col < 4; ++col) out[col][2] = (p[col][2] + p[col][3]) * 0.5f;
     return out;
+}
+
+inline constexpr f32 clipDepthNearZ(ClipDepthRange range) {
+    return range == ClipDepthRange::MinusOneToOne ? -1.0f : 0.0f;
 }
 
 /** @brief Indexed uniform binding point the FrameConstants block is bound to. */

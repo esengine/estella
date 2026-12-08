@@ -3,7 +3,7 @@
 /**
  * gen-shader-api — what a shader's own GLSL can name of the engine's, per domain, as the WGSL transpiler reads it.
  *
- * Read from the engine itself (esshader_cookInfo, and the WGSL in ShaderParser.cpp) into sdk/src/shaders/wgsl/engineApi.generated.ts.
+ * Read from the engine itself (esshader_cookInfo and the injected WGSL) into sdk/src/shaders/wgsl/engineApi.generated.ts.
  *
  *   node tools/gen-shader-api.mjs           write the table
  *   node tools/gen-shader-api.mjs --check   fail if it is stale (needs a built engine, as gen-shader-twins does)
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { loadTwinModule, liveAt } from './gen-shader-twins.mjs';
 import { importSdkSource } from './lib/sdkSource.mjs';
 import { engineSamplers } from './lib/engineSamplers.mjs';
+import { sceneDepthShaderSource } from './lib/sceneDepthShaderSource.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'sdk/src/shaders/wgsl/engineApi.generated.ts');
@@ -41,10 +42,10 @@ function preprocess(text, defined) {
 
 const arraySize = (a) => (a ? (a.k === 'num' ? Number(a.v) : 0) : null);
 
-/** The engine's WGSL, from the string literals in ShaderParser.cpp. */
+/** The engine's WGSL, including the depth helpers shared with compute shaders. */
 function wgslHeader() {
   const cpp = fs.readFileSync(path.join(ROOT, 'src/esengine/resource/ShaderParser.cpp'), 'utf8');
-  const text = cpp.replace(/R"\(|\)"/g, '\n').replace(/"((?:[^"\\]|\\.)*)"/g, (_, s) => s.replace(/\\n/g, '\n').replace(/\\"/g, '"'));
+  const text = cpp.replace(/R"\(|\)"/g, '\n').replace(/"((?:[^"\\]|\\.)*)"/g, (_, s) => s.replace(/\\n/g, '\n').replace(/\\"/g, '"')) + '\n' + sceneDepthShaderSource();
   const fns = {};
   const returns = {};
   for (const m of text.matchAll(/\bfn\s+(\w+)\s*\(([^)]*)\)\s*(?:->\s*(\w+))?/g)) {

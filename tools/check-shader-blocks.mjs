@@ -21,6 +21,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './lib/repo.mjs';
+import { sceneDepthShaderSource } from './lib/sceneDepthShaderSource.mjs';
 
 const PARSER = path.join('src', 'esengine', 'resource', 'ShaderParser.cpp');
 
@@ -79,7 +80,7 @@ function headerText(symbol) {
 }
 
 const glslText = HEADERS.map((h) => headerText(GLSL_NAMES[h] ?? h)).join('\n');
-const wgslText = HEADERS.map((h) => headerText(`${h}WGSL`)).join('\n');
+const wgslText = [...HEADERS.map((h) => headerText(`${h}WGSL`)), sceneDepthShaderSource()].join('\n');
 const text = `${glslText}\n${wgslText}`;
 /**
  * Names that differ on purpose, and why. Each entry is one field the languages

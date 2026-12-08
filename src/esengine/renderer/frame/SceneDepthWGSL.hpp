@@ -8,6 +8,20 @@ namespace esengine {
 // clear value, combine the far-plane columns before applying the depth delta
 // so rounding in the inverse projection does not erase the remaining distance.
 inline constexpr char kSceneDepthWGSL[] = R"WGSL(
+fn sceneClipNearZ() -> f32 { return 0.0; }
+
+fn sceneDepthFromClip(clip : vec4f) -> f32 { return clip.z / clip.w; }
+
+fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {
+    let xy = uv * 2.0 - 1.0;
+    let inv = frame.inverseViewProjection;
+    let row = vec4f(inv[0].w, inv[1].w, inv[2].w, inv[3].w);
+    if (frame.camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {
+        return 1.0 / (dot(row.xy, xy) + (row.z + row.w) - row.z * (1.0 - depth));
+    }
+    return 1.0 / dot(row, vec4f(xy, depth, 1.0));
+}
+
 fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {
     let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);
     let inv = frame.inverseViewProjection;

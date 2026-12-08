@@ -144,8 +144,12 @@ defineSkyEffect({
 defineSkyEffect({
     type: 'oracleUnproject',
     label: 'Oracle Unprojection',
-    uniforms: [{ name: 'u_nearRef', label: 'Near reference', min: 0.001, max: 10, step: 0.001, defaultValue: 0.37 }],
+    uniforms: [
+        { name: 'u_nearRef', label: 'Near reference', min: 0.001, max: 10, step: 0.001, defaultValue: 0.37 },
+        { name: 'u_axialDepth', label: 'Axial depth', min: 0, max: 1, step: 1, defaultValue: 0 },
+    ],
     glsl: `float depthChannel(float delta) {
+        if (u_axialDepth > 0.5) return 0.5 + 2.0 * (sceneViewDepth(vec2(0.8, 0.3), 1.0 - delta) * delta / u_nearRef - 1.0);
         vec3 point = worldFromDepth(vec2(0.5), 1.0 - delta);
         return 0.5 + 2.0 * (distanceToEye(point) * delta / u_nearRef - 1.0);
     }
@@ -153,6 +157,7 @@ defineSkyEffect({
         return vec3(depthChannel(1.0 / 1048576.0), depthChannel(1.0 / 4194304.0), depthChannel(1.0 / 16777216.0));
     }`,
     wgsl: `fn depthChannel(delta : f32) -> f32 {
+        if (mc.u_axialDepth > 0.5) { return 0.5 + 2.0 * (sceneViewDepth(vec2f(0.8, 0.3), 1.0 - delta) * delta / mc.u_nearRef - 1.0); }
         let point = worldFromDepth(vec2f(0.5), 1.0 - delta);
         return 0.5 + 2.0 * (distanceToEye(point) * delta / mc.u_nearRef - 1.0);
     }
