@@ -313,7 +313,7 @@ const BLOCKS = [
     keys: Object.fromEntries([
       'sceneTransitionDuration', 'sceneTransitionColor', 'defaultFontFamily', 'maxDeltaTime', 'maxFixedSteps', 'maxFrameRate', 'textCanvasSize', 'textBitmapSettle',
       'assetLoadTimeout', 'assetFailureCooldown', 'textureCacheBudget', 'audioCacheBudget', 'retainedBudget', 'multiTouch',
-      'chunksInFlight', 'preloadConcurrency', 'terrainPagesInFlight', 'planetTilesKept', 'worldPlanCacheLimit', 'worldPlansKept',
+      'chunksInFlight', 'preloadConcurrency', 'terrainPagesInFlight', 'terrainPagesOnWorkers', 'planetTilesKept', 'worldPlanCacheLimit', 'worldPlansKept',
     ].map((k) => [k, { ui: `project.runtime.${k}` }])),
   },
 ];
