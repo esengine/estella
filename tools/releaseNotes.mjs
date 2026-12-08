@@ -11058,4 +11058,250 @@ export const NOTED = {
     { note: "Terrain, planets, and water follow the main view in scenes with multiple cameras." },
   "perf(ecs): store the draft World.update was handed, without completing it from the defaults again":
     { note: "`World.update` on an engine component costs about half what it did." },
+  "feat(water): a breaker's lip goes over - the water ahead of a breaking crest is laid along a plunging wave's profile":
+    { note: "A breaker's lip goes over where the wave is taller than the depth will carry." },
+  "feat(water): a breaking wave throws spray - drops shed from its lip and thrown up where it comes down, and the mist they leave, lit through by the sun":
+    { note: "Breaking waves can throw spray." },
+  "fix(camera): keep invalid clip planes from erasing the scene":
+    { note: "A camera still draws the scene when a clip plane is invalid." },
+  "fix(camera): preserve the far face of large perspective frustums":
+    { note: "The editor's camera frustum shows the authored far plane at large distances." },
+  "fix(render): Direct3D compiles each program once - no second colour output where it would be recompiled on the drawing thread":
+    { note: "A browser on Windows no longer freezes the first time a scene draws a large shader." },
+  "fix(render): discard depth readbacks from before occluder changes":
+    { note: "Reveal objects as soon as an occluding mesh is hidden." },
+  "fix(render): refresh depth occlusion for edited mesh instances":
+    { note: "Reveal objects when instanced occluders move or disappear." },
+  "fix(render): keep visible surfaces out of depth occlusion":
+    { note: "Keep visible surfaces from disappearing when depth occlusion is enabled." },
+  "fix(render): keep partial pixels in the depth occlusion grid":
+    { note: "Preserve visible objects through narrow gaps." },
+  "fix(render): preserve perspective distance in per-sample fog":
+    { note: "Distance fog stays visible on distant perspective surfaces." },
+  "fix(render): keep sun shadows with distant camera far planes":
+    { note: "Sun shadows remain visible with very distant camera far planes." },
+  "fix(render): preserve distant scene depth for water and refraction":
+    { note: "Distant deep water retains its depth and colour." },
+  "fix(render): keep perspective depth of field on the focal plane":
+    { note: "Keep surfaces sharp across the perspective camera’s focal plane." },
+  "fix(people): dressed hair draws as hair at a portrait's size - a strand is 0.6 mm at its root and 0.3 at its tip unless told, where a hair's own width drew as grains":
+    { internal: "Dressed hair is library code that no tool or command reaches yet." },
+  "fix(render): a dynamic GI hit is carried along its ray to the card before the pixel is read, so a slanting ray reads where it lands":
+    { note: "Dynamic GI reads the light of the place a slanting ray lands on, not of the place under where it stopped." },
+  "fix(render): a dynamic GI hit is not answered by a face it lies under, or by a far one met from behind, so a room that is one mesh has no sun inside":
+    { note: "Dynamic GI no longer shows the sun inside a closed room modelled as one mesh." },
+  "perf(render): the dynamic GI finds a probe's start once for its 64 rays, and a hit asks the instances round it, not every instance":
+    { note: "Dynamic GI takes back some of what its recent corrections cost, and no longer slows with the number of objects in a scene." },
+  "fix(terrain): keep endless ground beyond the world-space clip limit":
+    { note: "Keep endless terrain visible far from its origin." },
+  "fix(people): a fitted face stays even, a brow can sit level or lowered, and the iris is as wide as the template's eye draws it":
+    { internal: "The face fit, the skin painter and the person step are library code that no tool or command reaches yet." },
+  "fix(people): a fitted face trusts the detector's points under the chin and over the brow - turned from the camera downward or upward they are at an edge the picture shows, not guessed at":
+    { internal: "The face refinement is reached only by person_write, which is not released yet." },
+  "feat(people): a face fitted from pictures with nothing marked by hand - a tool that finds a face's points, and the sliders and skin fitted to them":
+    { internal: "Fitting a face from pictures is a script and library code that no editor tool or command reaches yet." },
+  "fix(people): the mouth's hollow is found over the skin from inside it, so the cheek beside the mouth is not painted dark with it":
+    { internal: "The skin picture and the face fit are reached only by person_write, which is not released yet." },
+  "feat(people): a profile picture gives the line down the middle of the face at the turn it was given - its hidden half is not fitted to":
+    { internal: "The skin picture and the face fit are reached only by person_write, which is not released yet." },
+  "feat(people): a face moved past its sliders to where pictures mark it, kept as the person's own offsets":
+    { internal: "The face refinement and a person's own offsets are library code that no tool or command reaches yet." },
+  "feat(people): a face refined to a detector's 468 points, each placed on the template's skin":
+    { internal: "A face refined to a detected mesh is library code that no tool or command reaches yet." },
+  "feat(water): foam stands up from the water for the light":
+    { note: "Foam is lit as a layer with a thickness, not as white laid flat on the water." },
+  "fix(app): a frame rate cap no longer holds every frame after the first where the platform clock and the animation frame clock start apart (#257)":
+    { note: "A WeChat mini-game with a frame rate cap no longer stops on its first frame." },
+  "fix(render): share precise distant depth reconstruction with global illumination":
+    { note: "Global illumination reconstructs distant surfaces with the same precision as fog." },
+  "perf(render): the height fog's program holds its sun march once, and compiles in seconds on Direct3D":
+    { note: "Height fog no longer holds a scene's first frame for half a minute on Windows." },
+  "fix(land): erode wears a land the same whatever its resolution - past 513 samples a side its rain falls on that grid and the cut is laid over the whole":
+    { note: "A land's `erode` step no longer fades as its resolution is raised." },
+  "perf(land): the heap that orders a land's water keeps levels beside its samples, a quarter less time finding the order":
+    { internal: "The order a land's water leaves in is found with a heap that keeps each sample's level beside it; `wear` bakes to the same heights bit for bit, 6% sooner." },
+  "perf(land): a land's horizon stays on the grid it was found on - a 4097 land with occlusion bakes in 760 MB where it took 1.2 GB":
+    { note: "A large land with `occlusion` bakes in a third less memory." },
+  "feat(land): a land's noise can be laid as worn ground - finer hills thinner where the broader ones stand steep, and no grain along the grid":
+    { note: "A land's `noise` step takes `worn`, for hills whose slopes are clean before any water runs." },
+  "feat(terrain): terrain_write offers the worn noise, and the mountains guide starts from it":
+    { note: "A land's `noise` step takes `worn`, for hills whose slopes are clean before any water runs." },
+  "feat(land): a worn land's valleys have floors and its own beds become its rivers - wear widens a valley by the water in it, and a stream with no place to rise makes a river of every bed":
+    { note: "A worn land gets valley floors, and its rivers from its own water." },
+  "feat(terrain): terrain_write tells of valley floors and of rivers made from a land's own beds":
+    { note: "A worn land gets valley floors, and its rivers from its own water." },
+  "feat(land): a land is worn by its own water - valleys that branch, and layers laid by where water gathers, the hollows, the crests and the shade":
+    { note: "A land can be worn by its own water, and laid by where that water runs." },
+  "feat(terrain): the terrain tools know a land worn by its water - the wear step, layers laid by wet ground, hollows, crests and shade, and a land's occlusion map":
+    { note: "A land can be worn by its own water, and laid by where that water runs." },
+  "feat(land): a land's source can ask for its ground as tiles":
+    { note: "A large land can be written as tiles." },
+  "feat(terrain): a land with tiles is written as a .esterrain and applied from it":
+    { note: "A large land can be written as tiles." },
+  "fix(render): preserve the perspective eye at large clip distances":
+    { note: "Sky rendering keeps the perspective of large-world cameras." },
+  "refactor(render): share logarithmic depth across ground materials":
+    { internal: "Terrain, layered terrain, planet ground and Model support the experimental logarithmic scene depth variant. The renderer keeps its existing camera depth mode." },
+  "refactor(render): share the logarithmic scene depth raster contract":
+    { internal: "Shared logarithmic depth encoding and an experimental built-in mesh variant for colour, prepass and motion. The runtime does not select it yet." },
+  "feat(people): MakeHuman's template fetched for a machine that has none - one version of MPFB's data, checked against one digest, kept in the cache":
+    { internal: "The template fetch is library code that no tool or command reaches yet." },
+  "fix(render): honor material fragment depth on WebGPU and with a depth prepass":
+    { note: "Custom materials can write fragment depth across WebGL and WebGPU." },
+  "fix(gi): a mesh's distance field grows only what is thinner than its grid, and a ray's start no longer allows for growth that is not there":
+    { note: "Dynamic GI no longer darkens a scene of imported meshes more than the same scene of boxes." },
+  "fix(gi): a mesh's distance field never says farther than the surface is, past its grid or away from its surface":
+    { note: "A dynamic GI ray coming at a mesh from outside no longer steps through the first thin thing it meets." },
+  "fix(build): split the dynamic GI's common shader literal, which had grown past MSVC's 16380 bytes":
+    { note: "A dynamic GI ray coming at a mesh from outside no longer steps through the first thin thing it meets." },
+  "fix(gi): a mesh's distance field is inside only where a surface bounds it - the air of a closed room is empty, and a face with nothing behind it is a sheet, not a slab":
+    { note: "Dynamic GI now lights the inside of a room modelled as one mesh, and a one-sided surface no longer blocks light a third of a metre behind it." },
+  "refactor(render): share the mesh fragment body behind its stage entry":
+    { internal: "Built-in mesh fragment programs have one entry point for attaching shared scene depth output." },
+  "fix(gi): a mesh's surface cache has a card for what is behind its outer surface, so a room that is one mesh bounces light off its own walls":
+    { note: "Dynamic GI now bounces light off the inner walls of a room, a hall or a container modelled as one mesh." },
+  "feat(people): a person from the MakeHuman template, and its face from points marked on photographs":
+    { internal: "The MakeHuman reader, the shape mix and the face fit are library code that no tool or command reaches yet." },
+  "feat(modeling): a person step from the MakeHuman template, and a cloth step that sews flat panels and lets them fall":
+    { internal: "The person and cloth steps run for a source that names them but are not offered in the step catalogue yet, so no tool or command reaches them." },
+  "feat(people): a person as the files a project holds - body, eyes, mouth and lashes each a mesh under its own shader, the skin's pictures, and a prefab that stands them together, the face fitted to pictures where there are any":
+    { internal: "A person as project files is library code that no tool or command reaches yet." },
+  "feat(people): the pictures a face is shaded with - an iris dome for the Eye shader, how rough the skin is, and pores that repeat":
+    { internal: "The eye maps, the skin's surface map and the pore normals are library code that no tool or command reaches yet." },
+  "fix(modeling): a person's iris ends where the template's eye puts it, and the lips are their own shape and not a patch round the mouth":
+    { internal: "The person step is not offered in the step catalogue yet, so no tool or command reaches it." },
+  "feat(people): hair dressed lock by lock on a person's own scalp, and the scalp toned under it":
+    { internal: "The hair styler and the scalp's tone are library code that no tool or command reaches yet." },
+  "fix(people): the editor's window builds with the person step in the step table - the template is read through Node's modules asked for where it is read, not where the file is loaded":
+    { internal: "The person step and its job are not yet reached by a released tool." },
+  "feat(people): a person's files as a job for a thread, and the face detector's model fetched where the editor runs":
+    { internal: "The person step and its job are not yet reached by a released tool." },
+  "feat(people): brush strokes on a person's own vertices, and the skin as a picture with brows, lids, blush and lips drawn from the face's landmarks":
+    { internal: "The person step and the skin painter are not offered in the step catalogue yet, so no tool or command reaches them." },
+  "feat(modeling): person_write takes a side view as a profile - only the line down the middle of the face is fitted from it":
+    { note: "`person_write` builds a character prefab from body and face references." },
+  "feat(modeling): person_write makes a realistic person from a build and pictures of a face - the body, eyes, mouth and lashes with their pictures and materials, and a prefab that stands them together":
+    { note: "`person_write` builds a character prefab from body and face references." },
+  "fix(render): cull meshes against the camera's authored clip planes":
+    { note: "Perspective cameras cull meshes at their configured clip distances." },
+  "fix(terrain): keep planet ground and sea in the same world frame":
+    { note: "A grouped planet keeps its authored radius and sea level." },
+  "fix(render): keep scene depth attached for effects that sample it":
+    { note: "Depth-based effects have depth as soon as terrain appears." },
+  "fix(render): preserve HDR colour through post-process stages":
+    { note: "Preserve colour in very bright graded highlights." },
+  "fix(people): a profile's camera is laid by places read the same way off the picture and off the head's own profile - hair before the brow is left out of the edge, and no vertex is held to a named point of it":
+    { internal: "The face fit is reached only by person_write, which is not released yet." },
+  "feat(people): a profile is read off the picture itself - the edge of the face against a plain background gives the nose, the chin's end and the line between, where a detector's points on half a face are millimetres off":
+    { internal: "The face fit is reached only by person_write, which is not released yet." },
+  "fix(render): preserve authored scene depth endpoints in shaders":
+    { note: "Scene depth reconstruction preserves the camera's near and far boundaries." },
+  "fix(render): reconstruct scene depth from perspective clip distances":
+    { note: "Depth-based effects reconstruct distant perspective surfaces more accurately." },
+  "fix(render): share scene depth conversion across reflection and contact shadows":
+    { note: "Contact shadows use more precise depth for distant surfaces." },
+  "fix(render): keep shadow-only vertex offsets out of the camera depth prepass":
+    { note: "Meshes stay visible when their material gives the shadow silhouette a different vertex offset." },
+  "fix(render): report what is holding startup warm-up":
+    { note: "Report what is still being prepared when shader warm-up times out." },
+  "feat(render): share perspective rays and logarithmic depth helpers":
+    { note: "Custom shaders can share logarithmic depth calculations across rendering backends." },
+  "feat(people): skin taken from a picture gives back the picture's own light - a broad patch lighter or darker than the skin as a whole is brought toward it":
+    { internal: "Skin taken from pictures is library code that no tool or command reaches yet." },
+  "feat(people): a person's skin taken from the pictures the face was fitted to - what each camera saw, the unseen side from the seen, the body brought to the face's tone":
+    { internal: "Skin taken from pictures is library code that no tool or command reaches yet." },
+  "fix(people): a skin picture with no pale seams - unused texels filled from the skin beside them, the mouth's hollow dark out past its corners, the scalp toned to a soft hairline, and slivers no camera saw filled from what it did":
+    { internal: "The skin picture of a person is library code that no tool or command reaches yet." },
+  "fix(weather): an ambient light loses its colour as the sky clouds over":
+    { note: "Rain no longer turns a scene blue." },
+  "fix(render): a soft 3D shadow too narrow for its map is one smooth edge, not grain, stairs and bright specks":
+    { note: "A sun's shadow near what casts it is a clean edge." },
+  "fix(water): spray out of the sun has only the sky's light, and the mist thins into the water instead of being cut off at it":
+    { note: "Spray takes the scene's shadows." },
+  "fix(render): compare screen-space reflection rays in perspective depth":
+    { note: "Screen-space reflections use a consistent depth comparison for perspective cameras." },
+  "feat(water): the surf shoals and breaks by the depth of the water under it, and runs in as bores of white water":
+    { note: "Surf breaks where the water is shallow enough to break it, and comes in as rows of white water." },
+  "feat(water): a bore's foam is drawn out the way the water runs, in streaks across the shore":
+    { note: "Surf breaks where the water is shallow enough to break it, and comes in as rows of white water." },
+  "fix(water): the foam behind a bore thins as its bubbles burst, so a surf is rows of white water with clear water between":
+    { note: "Surf breaks where the water is shallow enough to break it, and comes in as rows of white water." },
+  "feat(water): a breaker leans toward the shore as it comes to break":
+    { note: "Surf breaks where the water is shallow enough to break it, and comes in as rows of white water." },
+  "feat(water): the surf leaves the ground it runs up wet, under a film that mirrors the sky until it drains":
+    { note: "A beach is wet where the surf has just been." },
+  "fix(render): reject occluded object motion in temporal effects":
+    { note: "Hidden moving meshes no longer smear stationary foreground edges when both surfaces have similar depth values." },
+  "feat(terrain): a terrain's horizon is kept toward eight ways - a second map beside the occlusion, so a valley that runs aslant is shaded along its sides and not its length":
+    { note: "A terrain's far shadows follow a valley whichever way it runs." },
+  "feat(terrain): a land writes its horizon map beside its occlusion, and the Terrain is given both":
+    { note: "A terrain's far shadows follow a valley whichever way it runs." },
+  "feat(terrain): a range throws its shadow across a valley however far off - a land bakes its horizon, and the Terrain hides a sun that stands below it":
+    { note: "A Terrain can hide the sun behind ground too far away for a shadow map." },
+  "feat(terrain): a land's occlusion picture carries its horizon, and the Terrain it is applied to is told to use it":
+    { note: "A Terrain can hide the sun behind ground too far away for a shadow map." },
+  "feat(terrain): ground close to stands out of its plane by its layers' height - u_layerDisplace on Terrain Layers":
+    { note: "Ground that stands up by its layers' height." },
+  "feat(terrain): a terrain's layers can stand in relief at your feet - u_layerRelief reads each layer where the eye's line meets its height":
+    { note: "The layers of a terrain can stand in relief near the eye." },
+  "perf(terrain): a terrain's page costs 40% less to make - ground nothing is laid over read as itself, weights without an array a sample":
+    { note: "A terrain's page is made in less time." },
+  "feat(terrain): a project can keep a terrain's pages on the main thread - terrainPagesOnWorkers in the runtime settings":
+    { note: "A project can keep a terrain's pages on the main thread." },
+  "feat(settings): Ground pages on workers, in a project's runtime settings":
+    { note: "A project can keep a terrain's pages on the main thread." },
+  "perf(terrain): a heightmap terrain's pages are made on the planning workers - a frame of walking over centimetre cells gives the terrain 0.4 ms where it gave 8":
+    { note: "A terrain's pages are made off the main thread." },
+  "fix(terrain): cover large worlds with coarser root patches":
+    { note: "Keep large terrains visible with fine cell sizes." },
+  "feat(terrain): the ground between a heightmap's samples can be curved - Smooth on a Terrain, refine on a land's source":
+    { note: "Ground that is round close to." },
+  "feat(terrain): a land with refine is applied at finer cells, curved between its samples":
+    { note: "Ground that is round close to." },
+  "feat(terrain): a virtual texture can keep to where its pages are sharp - u_surfaceSharp draws the ground live wherever a page would be spread over more pixels than it has texels":
+    { note: "A terrain's virtual texture can be held to where its pages are sharp." },
+  "perf(terrain): a curved page of a tiled land reads its samples once - 1.4 ms a page where it took 2.0":
+    { note: "A page of a tiled land is made in less time." },
+  "feat(terrain): a land kept as tiles is curved between its samples too - Smooth on a tiled Terrain, across its tiles":
+    { note: "A large land is round close to as well." },
+  "feat(terrain): refine on a land written as tiles":
+    { note: "A large land is round close to as well." },
+  "feat(render): a shader can answer for each light itself, and Toon is one shader lit by the engine's own light loop":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "feat(render): a Toon shader lights a drawn character in bands - a lit tone, a shade of its own colour and a narrow edge between, told by a place's light over its far side's":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "fix(render): the character toon shader is builtin:toon-character, so it no longer replaces the stepped Toon":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "feat(render): Toon takes a painted ramp in place of its steps":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "feat(render): Toon shades a face from a picture, turned by where the head looks":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "feat(render): a shader can draw an outline round its meshes, and Toon does":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "feat(modeling): a person can be made in a drawn style, with a face shadow worked out from its own head":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "feat(modeling): person_write takes a style - a toon person is drawn with the Toon shader and a face shadow from its own head":
+    { note: "Toon is one shader, lit like every other material — existing Toon materials look different." },
+  "fix(modeling): a tree's stem of four sides takes its bark three times round as every other does, with no line along it where the bark was out of step":
+    { note: "A small branch's bark has no line along it where it was out of step." },
+  "fix(modeling): a tree's bark has no stair where a limb leaves the trunk and no drawn-out row where its band comes round, and furrowed bark is furrows":
+    { note: "A tree's bark reads as bark, and a tree grown by `shape` shows no joins in it." },
+  "fix(modeling): a tree's bark is not the same ridge again beside itself - each time its band goes round a stem it is read a third of the picture further along, and is drawn to meet itself so":
+    { note: "A trunk no longer shows the same bark side by side." },
+  "fix(modeling): a trunk that forks under its crown goes on as a leader and does not end in a spike among its limbs":
+    { note: "A tree's trunk no longer ends in a spike among its limbs." },
+  "docs(editor): the tree guide says a trunk that forks under its crown goes on as a leader":
+    { note: "A tree's trunk no longer ends in a spike among its limbs." },
+  "fix(water): under water, what is seen is fogged by how far off it is, and the water is dark below and bright toward the surface":
+    { note: "Under water the far surface and the far bed no longer meet in a line at the horizon." },
+  "fix(water): under water the water keeps its light at the levels that walk no shafts, dims with depth by its own absorption, and shows no sky":
+    { note: "Under water at the low level the water is the colour it is at the high one, and no stars show through it." },
+  "fix(water): underwater light goes blue with depth, has no grain in open water, and keeps its lengths in a metre project":
+    { note: "Under water the sun's light goes blue with depth and no longer shows a grain, and a metre project sees the same water a centimetre one does." },
+  "fix(water): the wave grids wait for their shaders, so a zone made where shaders compile in the background does not settle on a sea with no swell":
+    { note: "A sea made while shaders were compiling in the background kept its swell." },
+  "fix(render): preserve optional fragment depth in generated WGSL":
+    { note: "Draw shaders with optional depth into colour-only targets on WebGPU." },
+  "fix(render): wait for procedural scenery during shader warm-up":
+    { note: "Keep the loading screen up while procedural scenery prepares." },
 };

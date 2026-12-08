@@ -1,7 +1,0 @@
----
-section: Fixed
-commits:
-  - "fix(gi): a mesh's distance field never says farther than the surface is, past its grid or away from its surface"
-  - "fix(build): split the dynamic GI's common shader literal, which had grown past MSVC's 16380 bytes"
----
-**A dynamic GI ray coming at a mesh from outside no longer steps through the first thin thing it meets.** Past the edge of a mesh's distance field the engine took the way to the field's grid plus the grid's edge value as the distance to the surface. That is the most it can be, not the least: three cells and three make 4.2, not 6, and a ray that stepped the 6 went through a sheet. It now takes what is sure (the two as the sides of a right angle, or the way to the box the surface lies in), so a ray may slow by a cell there and cannot overshoot. In the bake, a cell away from the surface took its distance as a sum of steps from cell to cell, up to 12.8% long; it now takes the surface point of a neighbour and its own straight distance to it. And a part counts as thinner than the bake's grid a little sooner. Measured on the scanned castle door and fort of examples/dusk-fort, 73,500 rays against their triangles: the field let by 163 rays the mesh stops before these changes and 7 after (0.01%; 3 for a field grown all round, 84 for one not grown), while stopping 7.5% of the rays that pass the mesh by where a field grown all round stops 8.3%. A model takes the new bake when it is next imported; the first fix holds for every model as it is.

@@ -1,6 +1,0 @@
----
-section: Changed
-commits:
-  - "perf(render): the dynamic GI finds a probe's start once for its 64 rays, and a hit asks the instances round it, not every instance"
----
-**Dynamic GI takes back some of what its recent corrections cost, and no longer slows with the number of objects in a scene.** Measured on the render lab's window scene at 1280 x 720 on an RTX 3060, the fixes of the last days (bodies no longer grown all round, a ray's start on its own line, the nearer card face, inner cards) had raised the probe pass from 2.0 ms to 3.5 and the card pass from 0.33 to 0.44. Two things were waste. Each of a probe's 64 rays worked out the same surface point, normal, lift and start for itself, and so did each of a card pixel's; one thread now finds them and the rest read them. And a hit whose own cell named the wrong instance asked every instance in the scene for its cards, which in this scene of 17 was a seventh of the probe pass and grows with the scene; it now asks the instances the eight cells round the hit are nearest, since the surface a ray met is within a cell of where it stopped. The probe pass is 3.25 ms. The picture is the same to within what two runs of one build differ by. The rest of the rise is not waste that was found: rays go farther now that nothing is fatter than it is.

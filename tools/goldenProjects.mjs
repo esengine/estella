@@ -1844,6 +1844,36 @@ export const SHIPPED = {
     { notCertifiable: "Modeling a tree is authoring, not a game act. pipeline/tests/modeling-tree.test.ts holds each species and a tree given by its own levels." },
   "A tree grown by `species` or `levels` sways in the wind.":
     { notCertifiable: "How a tree moves in the wind is a look, not a game act. sdk/tests/wgsl-transpile.test.ts holds the Tree shader on both backends, pipeline/tests/modeling-tree.test.ts the sway a tree is written with, and the tree-sway criterion in tools/renderScenes.mjs draws it moving." },
+  "Breaking waves can throw spray.":
+    { notCertifiable: "How a breaker looks is a look, not a game act. sdk/tests/water-spray.test.ts holds the spray's mesh, the values the plugin hands it from the water and that it is off unless a zone asks; no check draws a wave breaking." },
+  "A land's `noise` step takes `worn`, for hills whose slopes are clean before any water runs.":
+    { notCertifiable: "Shaping a land is authoring, not a game act. pipeline/tests/land-drainage.test.ts holds the worn noise and the ground it leaves." },
+  "A worn land gets valley floors, and its rivers from its own water.":
+    { notCertifiable: "Shaping a land is authoring, not a game act. pipeline/tests/land-drainage.test.ts holds the valley floors and the rivers drawn from where the land's water runs." },
+  "A land can be worn by its own water, and laid by where that water runs.":
+    { notCertifiable: "Shaping a land is authoring, not a game act. pipeline/tests/land-drainage.test.ts holds the wear and the masks it gives the layers, and desktop/tests/terrain-tools.test.ts the tools an agent reaches them by." },
+  "A large land can be written as tiles.":
+    { notCertifiable: "Writing a land is authoring, not a game act. pipeline/tests/terrain-tiles-split.test.ts holds how a ground is cut into tiles that share their edges and give back its heights; no test in the repo writes a land with `tiles: true` end to end." },
+  "`person_write` builds a character prefab from body and face references.":
+    { notCertifiable: "Making a character through MCP is an editor workflow, not a game act. desktop/tests/person-tool.test.ts holds the tool and what it writes; whether the person looks like the pictures is a judgement no check makes." },
+  "Custom shaders can share logarithmic depth calculations across rendering backends.":
+    { notCertifiable: "What a shader author may include is a contract, not a game act. The oracle-log-depth-wide-clip-range, oracle-log-depth-shifted-clip-range and oracle-log-depth-split-view scenes of the render verification draw with it on both backends." },
+  "A beach is wet where the surf has just been.":
+    { notCertifiable: "How a beach looks is a look, not a game act, and no test in the repo holds `u_wetSand`: sdk/tests/wgsl-transpile.test.ts holds only that the Water shader it lives in builds on both backends." },
+  "A Terrain can hide the sun behind ground too far away for a shadow map.":
+    { notCertifiable: "Where a far hill's shadow falls is a look, not a game act. The five oracle-terrain-horizon scenes of the render verification hold it, with the sun low and high and from three sides." },
+  "Ground that stands up by its layers' height.":
+    { notCertifiable: "How ground is drawn close to is a look, not a game act. sdk/tests/terrain-layer-surface.test.ts holds the surface a terrain's layers make." },
+  "The layers of a terrain can stand in relief near the eye.":
+    { notCertifiable: "How ground is drawn close to is a look, not a game act. sdk/tests/terrain-layer-surface.test.ts holds the surface a terrain's layers make." },
+  "A project can keep a terrain's pages on the main thread.":
+    { notCertifiable: "Where a terrain's pages are made is a project setting, not a game act. sdk/tests/terrain-page-worker.test.ts holds that a worker's pages are the ones the terrain makes itself." },
+  "Ground that is round close to.":
+    { notCertifiable: "How ground curves between its samples is a look, not a game act. sdk/tests/terrain-smooth-height.test.ts holds the curve: through every sample, a plane where they lie on one, no lip at a ledge, and the heights and normals a terrain with `smooth` answers from." },
+  "A terrain's virtual texture can be held to where its pages are sharp.":
+    { notCertifiable: "How far a terrain's texture is drawn sharp is a look, not a game act. sdk/tests/terrain-layer-surface.test.ts holds the surface a terrain's layers make." },
+  "A large land is round close to as well.":
+    { notCertifiable: "How ground curves between its samples is a look, not a game act. sdk/tests/terrain-tiles-smooth.test.ts holds that a land in tiles curves as one heightmap of the same samples does, within a tile, across a seam and at the area's edge." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
