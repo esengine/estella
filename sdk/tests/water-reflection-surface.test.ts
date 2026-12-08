@@ -10,7 +10,8 @@ it('records the same wave normal that lights distant water', () => {
     const start = source.indexOf('SurfaceExt distant = surfaceExtNone(oceanNormal);');
     expect(start).toBeGreaterThan(0);
     expect(source.slice(start, source.indexOf('return;', start)))
-        .toMatch(/fragSurface\s*=\s*vec4\(packNormal\(oceanNormal\),\s*roughness,\s*0\.72\);/);
+        .toMatch(/fragSurface\s*=\s*packWaterSurface\(oceanNormal,\s*roughness\);/);
+    expect(source).toContain('return vec4(packNormal(normal), roughness, 0.72);');
 });
 
 it('applies the wet-ground model only to non-water surfaces in SSR', () => {

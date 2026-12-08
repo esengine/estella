@@ -49,6 +49,13 @@ export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * sgn;
     return e * 0.5 + 0.5;
 }`;
+
+/** Surface record written by water when the frame asks for a G-buffer. */
+export const WATER_SURFACE_GLSL = `${PACK_NORMAL_GLSL}
+vec4 packWaterSurface(vec3 normal, float roughness) {
+    return vec4(packNormal(normal), roughness, 0.72);
+}`;
+
 export const SCENE_LOG_DEPTH_GLSL = `#ifdef ES_LOG_SCENE_DEPTH
     gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
         ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)

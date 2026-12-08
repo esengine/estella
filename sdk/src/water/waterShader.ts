@@ -26,7 +26,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SUN_MESH_SHADOW_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
+import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SUN_MESH_SHADOW_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -1215,7 +1215,7 @@ layout(location = 1) out vec4 fragSurface;
 // The surface's diffuse colour, for light an effect adds after this pass (bounce light): alpha 1 is "written".
 layout(location = 2) out vec4 fragAlbedo;
 
-${PACK_NORMAL_GLSL}
+${WATER_SURFACE_GLSL}
 #else
 out vec4 fragColor;
 #endif
@@ -1496,7 +1496,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         vec3 deep = mix(u_deepColor.rgb,u_oceanLook.rgb*u_deepColor.rgb/max(u_shallowColor.rgb,vec3(1e-3)),u_oceanLook.a);
         fragColor = vec4(applyLightingSurface(deep,up,P,viewDir,0.0,1.0,0.0,1.0,distant),1.0);
 #ifdef ES_GBUFFER
-        fragSurface = vec4(packNormal(oceanNormal), roughness, 0.72);
+        fragSurface = packWaterSurface(oceanNormal, roughness);
         fragAlbedo = vec4(0.0);
 #endif
         return;
@@ -1594,7 +1594,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The surface pass's program (DrawList): the record, after the discards that give the colour draw its shape, and nothing of what is
     // seen through the water or off it, which is most of this shader. The foam's roughness is left out with the rest.
     fragColor = vec4(0.0);
-    fragSurface = vec4(packNormal(normalize(N)), viewFilteredRoughness(u_roughness + rainRough, viewKernel), 0.72);
+    fragSurface = packWaterSurface(normalize(N), viewFilteredRoughness(u_roughness + rainRough, viewKernel));
     fragAlbedo = vec4(0.0);
     return;
 #endif
@@ -1875,8 +1875,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
     fragColor = vec4(color, haveColor ? 1.0 : 0.85);
 #ifdef ES_GBUFFER
-    // 0.72: a surface, and water (see readSurface): what lands on it is the water's, not a wet floor's.
-    fragSurface = vec4(packNormal(normalize(N)), roughness, 0.72);
+    fragSurface = packWaterSurface(normalize(N), roughness);
     fragAlbedo = vec4(0.0);
 #endif
 }

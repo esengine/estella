@@ -565,6 +565,31 @@ function planetSeaGlint(betweenPixels, orthographic = false) {
       : 'The planetary ocean filters the sun highlight across both view direction and surface slope' };
 }
 
+function planetSeaSnowCover() {
+  const id = 'oracle-planet-sea-snow-cover';
+  const material = `${id}.esmaterial`;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Opaque sea', 'cube', [-50, 0, 0], [0.96, 0.02, 2], [0, 0, 0], { material: `/scenes/${material}` }),
+    mesh('Dry ground', 'cube', [50, 0, 0], [0.96, 0.02, 2], [0, 0, 0], { lit: false }),
+    volume([{
+      type: 'snowCover', enabled: true,
+      uniforms: { u_amount: 1, u_slopeLimit: 0.3, u_snowLineBand: 0 },
+      colors: { u_snowColor: { r: 1, g: 1, b: 1, a: 1 } },
+    }]),
+  ]);
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:planet-sea', blendMode: 9, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_seaColor: { r: 0, g: 0, b: 0, a: 1 }, u_seaOpacity: 1, u_waveSteepness: 0, u_foam: 0 },
+  } };
+  return { id, doc, files, colorSpace: 'linear', warm: true,
+    expect: [
+      { x: 0.25, y: 0.5, rgb: [0, 0, 0], tol: 3 },
+      { x: 0.75, y: 0.5, rgb: encodeLinear8([0.32, 0.32, 0.32]), tol: 5 },
+    ],
+    about: 'The snow effect covers dry ground and recognises opaque Planet Sea as water' };
+}
+
 function waterDepthAtEdge(planet = true) {
   const id = planet ? 'oracle-planet-sea-depth-edge' : 'oracle-water-refraction-edge';
   const width = 1024;
@@ -656,6 +681,7 @@ export const WATER_SCENES = [
   planetSeaGlint(false),
   planetSeaGlint(true),
   planetSeaGlint(true, true),
+  planetSeaSnowCover(),
   waterDepthAtEdge(),
   waterDepthAtEdge(false),
   planetSeaDistantBed(),

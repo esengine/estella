@@ -11,7 +11,7 @@
  *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
-import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
+import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 
 /** A unit sphere (radius 1, outward normals) of `rings` bands of `segments` quads, as a mesh. */
 export function buildSphereMesh(rings: number, segments: number): MeshData {
@@ -86,7 +86,6 @@ in highp vec3 v_worldXYZ;
 #ifdef ES_GBUFFER
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragSurface;
-// The surface's diffuse colour, for light an effect adds after this pass (bounce light): alpha 1 is "written".
 layout(location = 2) out vec4 fragAlbedo;
 #else
 out vec4 fragColor;
@@ -94,6 +93,7 @@ out vec4 fragColor;
 
 ${SCENE_COPY_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
+${WATER_SURFACE_GLSL}
 // One train of waves over the sphere: its slope at p, along the way it runs. A wave shorter than a couple of pixels is left out, faded
 // and not cut, or far water glitters with crests no pixel can hold.
 vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, float span) {
@@ -159,8 +159,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     float alpha = mix(u_seaOpacity * (1.0 - 0.7 * shallow), 1.0, max(fresnel, foam));
     fragColor = vec4(lit, alpha);
 #ifdef ES_GBUFFER
-    fragSurface = vec4(0.5, 0.5, roughness, 0.0);
-    fragAlbedo = vec4(albedo, 1.0);
+    fragSurface = packWaterSurface(N, roughness);
+    fragAlbedo = vec4(0.0);
 #endif
 }
 #pragma end
