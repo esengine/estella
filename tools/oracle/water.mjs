@@ -378,6 +378,38 @@ function waterCrestScene(flat = false) {
       : 'A sunlit wave crest preserves the partial sunlight left by the shadow above it' };
 }
 
+function waterPixelFootprint(distant) {
+  const id = distant ? 'oracle-water-distant-pixel-footprint' : 'oracle-water-ripple-pixel-footprint';
+  const material = id + '.esmaterial';
+  const size = 128, origin = 2 ** 29 + 8192;
+  const doc = scene(id, () => [
+    camera({ orthoSize: 1536 }),
+    sun(sunAim(51, 30), 1),
+    mesh('Open water beyond the local origin', 'cube', [origin, 0, origin], [82, 0.01, 82], [1, 1, 1],
+      { material: '/scenes/' + material, opaque: false, castShadows: false }),
+  ]);
+  Object.assign(doc.entities[0].components[0].data.position, { x: origin, z: origin });
+  const deep = { r: 0.007, g: 0.024, b: 0.04, a: 1 };
+  const files = { [material]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
+    depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_oceanWaves: 1, u_waveLength: 64, u_waveSpeed: 0, u_waveCount: 1, u_waveDirection: 19,
+      u_roughness: 0.3, u_reflectance: 0.25, u_deepColor: deep,
+      ...(distant ? { u_farSurface: 1, u_waveHeight: 8 } : {
+        u_waveHeight: 0, u_rippleStrength: 0.8, u_rippleLength: 16, u_rippleTile: 1, u_rippleGusts: 0,
+        u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0, u_density: 0, u_shallowColor: deep,
+        u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_edgeSoftness: 0, u_causticStrength: 0, u_crestScatter: 0,
+      }),
+    },
+  } };
+  // At 24 units per pixel neither the ocean waves nor the ripple texture is resolved.
+  const rgb = distant ? [53, 60, 66] : [60, 60, 60];
+  return { id, doc, files, size, colorSpace: 'linear', originStep: 512, warm: true,
+    expect: [60, 61, 62, 63, 64, 65, 66, 67].map(n => ({ x: n / (size - 1), y: n / (size - 1), rgb, tol: 2 })),
+    uniform: true, count: [{ rgb, tol: 2, atLeast: size * size }],
+    about: distant ? 'Distant ocean filters unresolved waves from the render-local pixel footprint after rebasing'
+      : 'The ripple texture keeps its minification filter when the water is far from world zero' };
+}
+
 function waterSubpixelGlint(betweenPixels, distant = false) {
   const id = distant ? 'oracle-water-glint-distant' : betweenPixels ? 'oracle-water-glint-between-pixels' : 'oracle-water-glint-on-pixel';
   const material = `${id}.esmaterial`;
@@ -563,6 +595,8 @@ export const WATER_SCENES = [
   waterSubpixelGlint(false),
   waterSubpixelGlint(true),
   waterSubpixelGlint(false, true),
+  waterPixelFootprint(true),
+  waterPixelFootprint(false),
   waterReflectionDepthEdge(),
   planetSeaDepth(),
   planetSeaDepth(4096),

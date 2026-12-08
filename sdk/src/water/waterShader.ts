@@ -1462,14 +1462,21 @@ ${SCENE_LOG_DEPTH_GLSL}
     float viewKernel = viewSpecularKernel(viewDir);
     float waterDist = u_camera.w > 0.5 ? length(P - u_camera.xyz) : -dot(P, u_camera.xyz);
 
+    bool farSurface = u_farSurface > 0.5 && u_waterMeshView < 0.5;
+    bool uvWaves = !farSurface && u_waveSpace > 0.5 && u_tileMorph.x <= 0.0;
+    vec2 waveLocal = uvWaves ? v_texCoord : P.xz;
+    // A constant origin does not change the footprint. Differentiate before adding
+    // it so moving across a pixel is still visible to the filter far from world zero.
+    vec4 px = vec4(dFdx(waveLocal), dFdy(waveLocal));
+    float footprint = max(length(px.xy), length(px.zw));
+    vec2 wp = waveLocal + (uvWaves ? u_origin : u_renderOrigin.xz);
+
     // Distant ocean only needs the deep water and its reflected sky. Keep the shore
     // field, screen-space refraction, and the optical atlas out of this draw.
-    if (u_farSurface > 0.5 && u_waterMeshView < 0.5) {
+    if (farSurface) {
         vec3 up = vec3(0,1,0);
-        vec2 oceanPoint = P.xz + u_renderOrigin.xz;
         float crest;
-        vec2 oceanSlope = waveSlope(oceanPoint, time, waterDist, crest) * u_oceanWaves;
-        float footprint = max(length(dFdx(oceanPoint)), length(dFdy(oceanPoint)));
+        vec2 oceanSlope = waveSlope(wp, time, waterDist, crest) * u_oceanWaves;
         oceanSlope *= 1.0 - smoothstep(0.12 * u_waveLength, 0.35 * u_waveLength, footprint);
         vec3 oceanNormal = normalize(vec3(-oceanSlope.x, 1.0, -oceanSlope.y));
         float roughness = viewFilteredRoughness(u_roughness, viewKernel);
@@ -1485,7 +1492,6 @@ ${SCENE_LOG_DEPTH_GLSL}
         return;
     }
     // The surface: the long waves, then the ripples they carry, flattened with distance so the far water is calm rather than aliased.
-    vec2 wp = u_waveSpace > 0.5 && u_tileMorph.x <= 0.0 ? v_texCoord + u_origin : P.xz + u_renderOrigin.xz;
     // The zone's water at this pixel: how far in from the shore, how deep, how high the waves, the current. The open sea past the region has it all in
     // uniforms, and every read below is one a pixel there does not pay for (these maps have no mips, so a read at level 0 may sit in a branch).
     ${ZONE_SAMPLE}
@@ -1496,8 +1502,6 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 lookColor = lookOwn > 1e-3 ? lookTex.rgb / lookOwn : u_shallowColor.rgb;
     vec3 shallowColor = mix(u_shallowColor.rgb, lookColor, lookOwn);
     vec3 deepColor = mix(u_deepColor.rgb, lookColor * u_deepColor.rgb / max(u_shallowColor.rgb, vec3(1e-3)), lookOwn);
-    // Where the foam texture is read, and how fast that moves across the screen: taken here because the read itself waits until there is foam.
-    vec4 px = vec4(dFdx(wp), dFdy(wp));
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
     float crest, ripFoam, rainNear, area;
     vec3 surf;
@@ -1507,8 +1511,11 @@ ${SCENE_LOG_DEPTH_GLSL}
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
     float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
-    vec2 foamUv = (wp + toSea * swashTravel + u_foamFlow * time) / max(u_foamTile, 1e-4);
-    vec2 foamDx = dFdx(foamUv), foamDy = dFdy(foamUv);
+    float foamTile = max(u_foamTile, 1e-4);
+    vec2 swashOffset = toSea * swashTravel;
+    vec2 foamUv = (wp + swashOffset + u_foamFlow * time) / foamTile;
+    vec2 foamDx = (px.xy + dFdx(swashOffset)) / foamTile;
+    vec2 foamDy = (px.zw + dFdy(swashOffset)) / foamTile;
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 Ngeo = vec3(0.0, 1.0, 0.0);
     // How much of this is a breaker's lip come over (the surface faces down there: the roof of its tube, and the sheet falling from it).
@@ -1724,7 +1731,7 @@ ${SCENE_LOG_DEPTH_GLSL}
                 // only over the last breaker and a half, past which the way to the shore is too rough a guess to move a pattern by
                 // (it drew rings round every kink in it).
                 vec2 laceAt = wp - toSea * (min(shoreDist, u_surfLength * 1.5) * 0.4);
-                surfFoam = mix(surfFoam, waterFoamLace(laceAt, time, min(u_rippleLength * 0.8, u_surfLength * 0.05), max(length(dFdx(wp)), length(dFdy(wp))),
+                surfFoam = mix(surfFoam, waterFoamLace(laceAt, time, min(u_rippleLength * 0.8, u_surfLength * 0.05), footprint,
                     surf.y * (0.75 + 0.25 * breakup)), surf.z);
             }
             // On the beach the moving front is where a real layer of water meets the ground.
@@ -1735,7 +1742,7 @@ ${SCENE_LOG_DEPTH_GLSL}
             }
         }
         // The swell's foam through its bubbles: a sheet where it is thick, holed into rounded bands and clumps where it thins.
-        float waveLace = waterFoamLace(wp, time, u_rippleLength * 0.8, max(length(dFdx(wp)), length(dFdy(wp))), waveFoam * (0.75 + 0.25 * breakup));
+        float waveLace = waterFoamLace(wp, time, u_rippleLength * 0.8, footprint, waveFoam * (0.75 + 0.25 * breakup));
         foam = clamp(max(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), waveLace), 0.0, 1.0);
     }
     // The texture as coverage: a texel holding c of foam shows where the foam asked for is more than 1 - c, rising to full over the rest,
@@ -1745,7 +1752,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         // Foam on a current is carried with it, as the surface is (surfaceSlope).
         if (dot(flow, flow) > 1e-6) {
             vec3 phase = waterFlowPhase(time);
-            vec2 along = flow / max(u_foamTile, 1e-4);
+            vec2 along = flow / foamTile;
             foamCover = mix(textureGrad(u_foamMap, foamUv - along * phase.y, foamDx, foamDy).r,
                             textureGrad(u_foamMap, foamUv - along * phase.x, foamDx, foamDy).r, phase.z);
         } else {
@@ -1764,7 +1771,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // laid on the sea. The slope is the cover's own, from one pixel to the next, turned into the world's by how the world lies across
     // those pixels; held to a steep bank's, since a hole's edge a pixel wide would otherwise be a cliff.
     if (foam > 0.0 && !below && u_foamRelief > 0.0) {
-        vec2 ax = dFdx(wp), ay = dFdy(wp);
+        vec2 ax = px.xy, ay = px.zw;
         float det = ax.x * ay.y - ax.y * ay.x;
         if (abs(det) > 1e-10) {
             float fx = dFdx(foam), fy = dFdy(foam);

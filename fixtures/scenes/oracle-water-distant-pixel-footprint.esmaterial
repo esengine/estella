@@ -1,0 +1,26 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_oceanWaves": 1,
+    "u_waveLength": 64,
+    "u_waveSpeed": 0,
+    "u_waveCount": 1,
+    "u_waveDirection": 19,
+    "u_roughness": 0.3,
+    "u_reflectance": 0.25,
+    "u_deepColor": {
+      "r": 0.007,
+      "g": 0.024,
+      "b": 0.04,
+      "a": 1
+    },
+    "u_farSurface": 1,
+    "u_waveHeight": 8
+  }
+}
