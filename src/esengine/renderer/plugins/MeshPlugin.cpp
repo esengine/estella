@@ -1532,7 +1532,6 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         bool coverage = false;
         bool customDepth = false;
         bool textureDepth = false;
-        bool fragmentDepth = false;
         bool untrackedDepth = false;
         bool tips = false;
     };
@@ -1555,7 +1554,6 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 passes.coverage = !passes.refracts && ctx.materials->alphaIsCoverage(materialId);
                 passes.customDepth = !passes.refracts && !passes.coverage && ctx.materials->hasVertexHook(materialId);
                 passes.textureDepth = passes.customDepth && ctx.materials->hasTextureDepthInput(materialId);
-                passes.fragmentDepth = ctx.materials->writesFragmentDepth(materialId);
             }
             passes.tips = ctx.materials->hasTipPass(materialId);
         }
@@ -2322,7 +2320,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 if (collectDepthPrepass && readyForPrepass && mesh.opaque && key.stage == RenderStage::Opaque
                     && key.blend == BlendMode::None && key.depthTest && key.depthWrite && shading == ShadingMode::Shaded && !heated
                     && !passes.refracts) {
-                    if (passes.fragmentDepth) {
+                    if (key.materialId != 0 && ctx.materials && ctx.materials->writesFragmentDepth(key.materialId, key.shaderId)) {
                         // Only the colour fragment has the authored depth. A vertex-only prepass would write a different value.
                         ++prepassNoProgram;
                     } else if (passes.coverage) {

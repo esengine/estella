@@ -3419,6 +3419,14 @@ std::string ShaderParser::canonicalVaryingsWGSL(const ParsedShader& parsed) {
     return wgslCanonicalVSOut(parsed.domain == "Lit");
 }
 
+bool ShaderParser::fragmentWritesDepth(const std::string& fragment, ShaderTargetLanguage target,
+                                       const std::vector<std::string>& features) {
+    if (target == ShaderTargetLanguage::WGSL) {
+        return findWord(fragment, "frag_depth") != std::string::npos;
+    }
+    return findWord(preprocessConditionals(fragment, features), "gl_FragDepth") != std::string::npos;
+}
+
 void ShaderParser::setLinearColorSpace(bool linear) { s_linearColor = linear; }
 bool ShaderParser::linearColorSpace() { return s_linearColor; }
 

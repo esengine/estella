@@ -39,6 +39,32 @@ export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     return e * 0.5 + 0.5;
 }`;
 /** {@link PACK_NORMAL_GLSL} in WGSL. */
+export const SCENE_LOG_DEPTH_GLSL = `#ifdef ES_LOG_SCENE_DEPTH
+    gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
+        ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
+        : gl_FragCoord.z;
+#endif`;
+
+export const SCENE_SURFACE_OUT_WGSL = `#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
+struct FragOut {
+    @location(0) color : vec4f,
+#ifdef ES_GBUFFER
+    @location(1) surface : vec4f,
+    @location(2) albedo : vec4f,
+#endif
+#ifdef ES_LOG_SCENE_DEPTH
+    @builtin(frag_depth) depth : f32,
+#endif
+};
+#endif`;
+
+export const SCENE_LOG_DEPTH_WGSL = `#ifdef ES_LOG_SCENE_DEPTH
+    frag.depth = v.pos.z;
+    if (frame.perspectiveClipPlanes.z > 0.5) {
+        frag.depth = sceneLogDepthForRaster(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
+    }
+#endif`;
+
 export const PACK_NORMAL_WGSL = `fn packNormal(n : vec3f) -> vec2f {
     let a = n / (abs(n.x) + abs(n.y) + abs(n.z));
     let sgn = vec2f(select(-1.0, 1.0, a.x >= 0.0), select(-1.0, 1.0, a.y >= 0.0));

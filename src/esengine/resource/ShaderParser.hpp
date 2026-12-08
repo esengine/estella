@@ -326,6 +326,10 @@ public:
                                      const std::vector<std::string>& features = {},
                                      ShaderTargetLanguage target = ShaderTargetLanguage::GLSL_ES300);
 
+    /// Whether an assembled fragment stage's selected permutation writes depth.
+    static bool fragmentWritesDepth(const std::string& fragment, ShaderTargetLanguage target,
+                                    const std::vector<std::string>& features);
+
     /**
      * @brief The WGSL varying struct the engine's vertex stage emits for @p parsed,
      *        or empty when the shader writes its own vertex stage.

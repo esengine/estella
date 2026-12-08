@@ -23,6 +23,36 @@ void main() { fragColor = v_color; }
 )";
 int main() {
     {
+        MockGfxDevice device; resource::ResourceManager rm; rm.init(device);
+        MaterialStore store; store.setDevice(&device); store.setResourceManager(&rm);
+        const std::string depthSource = R"(#pragma shader "Optional depth"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma feature ES_LOG_SCENE_DEPTH
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+void main() {
+#ifdef ES_LOG_SCENE_DEPTH
+    gl_FragDepth = gl_FragCoord.z;
+#endif
+    fragColor = vec4(1.0);
+}
+#pragma end
+)";
+        const auto plain = rm.createShader("vertex", "plain fragment", false);
+        const auto withDepth = rm.createShader("vertex", "depth fragment", false);
+        store.rememberSource(plain, depthSource, "");
+        store.rememberSource(withDepth, depthSource, "ES_LOG_SCENE_DEPTH");
+        MaterialRecord a; a.shaderRef = plain; store.define(1, a);
+        MaterialRecord b; b.shaderRef = withDepth; store.define(2, b);
+        const u32 plainProgram = store.meshProgram(1, rm);
+        const u32 depthProgram = store.meshProgram(2, rm);
+        CHECK(plainProgram && !store.writesFragmentDepth(1, plainProgram), "the ordinary variant keeps the depth prepass");
+        CHECK(depthProgram && store.writesFragmentDepth(2, depthProgram), "the active depth variant writes its own depth");
+        store.clear(); rm.releaseShader(plain); rm.releaseShader(withDepth); rm.shutdown();
+    }
+    {
         MockGfxDevice device;
         resource::ResourceManager rm;
         rm.init(device);

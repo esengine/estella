@@ -16,7 +16,7 @@ import { deriveTree } from './treeShader';
 import { DISTORTION, PARTICLE } from './vfxShaders';
 import { paramDefaultValue, reflectEsshader } from './shaderReflect';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from './windFieldShader';
-import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
+import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
 import { qualitySetting, type QualityNumberSetting } from './qualitySettings/index';
 
 export interface BuiltinShaderTemplate {
@@ -569,6 +569,7 @@ export const MODEL = `#pragma shader "Model"
 #pragma domain Lit
 #pragma switch ES_SPECULAR_GLOSSINESS
 #pragma feature ES_MODEL_STANDARD
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_tint color default(1,1,1,1) group(Base)
 // Where every map is read: the mesh's UV scaled, then turned, then moved (glTF's KHR_texture_transform).
 #pragma param u_uvTiling vec2 default(1,1) group(UV)
@@ -693,6 +694,7 @@ float specularAA(highp vec3 dndx, highp vec3 dndy, float roughness) {
 // this surface makes) and occlusion scales only the ambient term.
 // Metal-roughness packing is glTF's: roughness in green, metal in blue.
 void main() {
+${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     // Before any branch: a derivative needs every fragment of its quad.
     highp vec3 dndx = dFdx(v_worldNormal);

@@ -518,7 +518,11 @@ u32 MaterialStore::variantForShader(u32 shaderId, resource::ResourceManager& res
     const u32 program = shader->getProgramId();
     variants[shape] = handle;
     same[text] = handle;
-    if (!premultiply) program_origins_[program] = ProgramOrigin{ shaderId, shape, extraAsked };
+    if (!premultiply) {
+        const auto fragmentDepth = src->second.optionalSceneDepth
+            ? std::optional{resource::ShaderParser::fragmentWritesDepth(frag, target, features)} : std::nullopt;
+        program_origins_[program] = ProgramOrigin{ shaderId, shape, extraAsked, fragmentDepth };
+    }
     return program;
 }
 

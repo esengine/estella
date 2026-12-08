@@ -344,10 +344,11 @@ public:
             const bool takesLight = source.find("applyLighting") != std::string::npos;
             const bool mentionsOpaque = source.find("ES_OPAQUE") != std::string::npos;
             const bool standardModel = source.find("#pragma feature ES_MODEL_STANDARD") != std::string::npos;
+            const bool optionalSceneDepth = source.find("#pragma feature ES_LOG_SCENE_DEPTH") != std::string::npos;
             const bool writesFragmentDepth = source.find("gl_FragDepth") != std::string::npos ||
                                              source.find("frag_depth") != std::string::npos;
             sources_[shader.id()] = { std::move(source), std::move(features), mentionsGbuffer, writesAlbedo,
-                                     takesLight, mentionsOpaque, standardModel, writesFragmentDepth };
+                                     takesLight, mentionsOpaque, standardModel, writesFragmentDepth, optionalSceneDepth };
         }
     }
 
@@ -451,11 +452,18 @@ public:
         return layout && layout->depthInputUnit >= 0;
     }
 
-    bool writesFragmentDepth(u32 materialId) const {
+    bool writesFragmentDepth(u32 materialId, u32 program) const {
         const auto* material = find(materialId);
         if (!material) return false;
         const auto source = sources_.find(material->shaderRef.id());
-        return source != sources_.end() && source->second.writesFragmentDepth;
+        if (source == sources_.end() || !source->second.writesFragmentDepth) return false;
+        if (source->second.optionalSceneDepth) {
+            const auto variant = program_origins_.find(program);
+            if (variant != program_origins_.end() && variant->second.shaderId == material->shaderRef.id()) {
+                return variant->second.fragmentDepth.value_or(true);
+            }
+        }
+        return true;
     }
 
     bool depthReadsRainCover(u32 materialId) const {
@@ -785,6 +793,7 @@ private:
         bool mentionsOpaque = false;
         bool standardModel = false;
         bool writesFragmentDepth = false;
+        bool optionalSceneDepth = false;
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;
@@ -827,7 +836,12 @@ private:
     u32 variantForShader(u32 shaderId, resource::ResourceManager& resources, u64 shape,
                          std::vector<std::string> extraFeatures, const char* what, u32 wrap) const;
     /// Where each variant program came from: its shader, its shape and the features added to the shader's own.
-    struct ProgramOrigin { u32 shaderId; u64 shape; std::vector<std::string> extra; };
+    struct ProgramOrigin {
+        u32 shaderId;
+        u64 shape;
+        std::vector<std::string> extra;
+        std::optional<bool> fragmentDepth = std::nullopt;
+    };
     mutable std::unordered_map<u32, ProgramOrigin> program_origins_;
     u32 prepassCoverageVariant(u32 shaderId, resource::ResourceManager& resources, u64 shape, bool sampleMask) const;
     /// Wrapped twins by (program << 2 | wrap).

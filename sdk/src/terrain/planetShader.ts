@@ -13,7 +13,7 @@ import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { layerParams, LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from './layerSurfaceShader';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
-import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL } from '../render/shaderLib';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
 const PN_A_GLSL = `vec3 pnA(int f) {
@@ -58,6 +58,7 @@ const PN_SURFACE_NORMAL_WGSL = `fn pnSurfaceNormal(f : i32, up : vec3f, tangent 
 const PLANET = `#pragma shader "Planet"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_LOG_SCENE_DEPTH
 // The four layers' colours: grass, dirt, snow, rock.
 #pragma param u_tint0 color default(0.28,0.46,0.2,1)
 #pragma param u_tint1 color default(0.45,0.36,0.24,1)
@@ -258,6 +259,7 @@ vec3 pnPaintTint(vec4 paint) {
 }
 
 void main() {
+${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
 #else
@@ -326,15 +328,12 @@ fn pnPaintTint(paint : vec4f) -> vec3f {
     return mc.u_tint0.rgb * w.x + mc.u_tint1.rgb * w.y + mc.u_tint2.rgb * w.z + mc.u_tint3.rgb * w.w;
 }
 
+${SCENE_SURFACE_OUT_WGSL}
 #ifdef ES_GBUFFER
-struct FragOut {
-    @location(0) color : vec4f,
-    @location(1) surface : vec4f,
-    @location(2) albedo : vec4f,
-};
-
 ${PACK_NORMAL_WGSL}
+#endif
 
+#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
 @fragment fn fs_main(v : VSOut) -> FragOut {
 #else
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
@@ -379,11 +378,14 @@ ${PACK_NORMAL_WGSL}
     let ext = surfaceExtNone(N);
     let viewDir = viewDirection(P);
     let lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, open, ext);
-#ifdef ES_GBUFFER
+#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
     var frag : FragOut;
     frag.color = vec4f(lit, 1.0);
+#ifdef ES_GBUFFER
     frag.surface = vec4f(packNormal(N), roughness, 0.75);
     frag.albedo = vec4f(albedo, 1.0);
+#endif
+${SCENE_LOG_DEPTH_WGSL}
     return frag;
 #else
     return vec4f(lit, 1.0);

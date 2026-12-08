@@ -14,7 +14,7 @@ import {
 } from './layerSurfaceShader';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
-import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL, AREA_MAP_WGSL } from '../render/areaMapShader';
 import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
 
@@ -346,6 +346,7 @@ ${surface ? `    var surf = vec2f(-1.0);
 const TERRAIN = `#pragma shader "Terrain"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_layer0 texture default(white)
 #pragma param u_layer1 texture default(white)
 #pragma param u_layer2 texture default(white)
@@ -484,6 +485,7 @@ vec3 tnRead(sampler2D layer, vec2 p, float tile, float t, float far, vec2 gx, ve
 }
 
 void main() {
+${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
     highp vec3 N = normalize(v_worldNormal);
@@ -622,15 +624,12 @@ fn tnRead(layer : texture_2d<f32>, smp : sampler, p : vec2f, tile : f32, t : f32
     return c;
 }
 
+${SCENE_SURFACE_OUT_WGSL}
 #ifdef ES_GBUFFER
-struct FragOut {
-    @location(0) color : vec4f,
-    @location(1) surface : vec4f,
-    @location(2) albedo : vec4f,
-};
-
 ${PACK_NORMAL_WGSL}
+#endif
 
+#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
 @fragment fn fs_main(v : VSOut) -> FragOut {
 #else
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
@@ -723,11 +722,14 @@ ${PACK_NORMAL_WGSL}
     ext.horizonRest = horizon.rest;
     let viewDir = viewDirection(P);
     let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext), Pw.xz);
-#ifdef ES_GBUFFER
+#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
     var frag : FragOut;
     frag.color = vec4f(lit, 1.0);
+#ifdef ES_GBUFFER
     frag.surface = vec4f(packNormal(Ns), roughness, 0.75);
     frag.albedo = vec4f(albedo, 1.0);
+#endif
+${SCENE_LOG_DEPTH_WGSL}
     return frag;
 #else
     return vec4f(lit, 1.0);
@@ -865,6 +867,7 @@ vec3 tnOctDecode(vec2 e) {
 const TERRAIN_LAYERS = `#pragma shader "Terrain Layers"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_LOG_SCENE_DEPTH
 ${TERRAIN_LAYERS_PARAMS}${TERRAIN_SURFACE_PARAMS}${BRUSH_PARAMS}
 ${terrainVertex(true)}#pragma fragment
 precision highp float;
@@ -893,6 +896,7 @@ ${LAYER_SURFACE_GLSL}
 ${TERRAIN_GROUND_GLSL}
 ${BRUSH_GLSL}
 void main() {
+${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
     highp vec3 N = normalize(v_worldNormal);
