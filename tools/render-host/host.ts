@@ -193,6 +193,29 @@ defineSkyEffect({
     }`,
 });
 
+defineSkyEffect({
+    type: 'oracleClipEndpoints',
+    label: 'Oracle Camera Clip Endpoints',
+    uniforms: [
+        { name: 'u_clipNearRef', label: 'Near reference', min: 0.001, max: 10, step: 0.001, defaultValue: 0.01 },
+        { name: 'u_clipFarRef', label: 'Far reference', min: 1, max: 2e9, step: 1, defaultValue: 1e9 },
+    ],
+    glsl: `vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) {
+        vec2 uv = vec2(0.8, 0.3);
+        float nearDepth = sceneViewDepth(uv, 0.0);
+        float farDepth = sceneViewDepth(uv, 1.0);
+        vec4 clip = u_projection * vec4(worldFromDepth(uv, 1.0), 1.0);
+        return vec3(0.5) + 8.0 * (vec3(nearDepth / u_clipNearRef, farDepth / u_clipFarRef, clip.w / u_clipFarRef) - 1.0);
+    }`,
+    wgsl: `fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f {
+        let uv = vec2f(0.8, 0.3);
+        let nearDepth = sceneViewDepth(uv, 0.0);
+        let farDepth = sceneViewDepth(uv, 1.0);
+        let clip = frame.projection * vec4f(worldFromDepth(uv, 1.0), 1.0);
+        return vec3f(0.5) + 8.0 * (vec3f(nearDepth / mc.u_clipNearRef, farDepth / mc.u_clipFarRef, clip.w / mc.u_clipFarRef) - 1.0);
+    }`,
+});
+
 async function boot(): Promise<void> {
     canvas = document.createElement('canvas');
     canvas.id = 'canvas';

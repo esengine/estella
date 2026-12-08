@@ -1738,17 +1738,6 @@ const char* wgslTypeName(ShaderPropertyType t) {
 // kTimeHeader's twin. Injected into every WGSL stage; the device's explicit
 // layouts make a declared-but-unused block legal, same as GL.
 const char* kFrameHeaderWGSL =
-    "struct FrameConstants {\n"
-    "    projection : mat4x4f,\n"
-    "    camera : vec4f,\n"
-    "    inverseViewProjection : mat4x4f,\n"
-    "    renderOrigin : vec4f,\n"
-    "    raster : vec4f,\n"
-    "    sceneDistanceFogRange : vec4f,\n"
-    "    sceneDistanceFogColor : vec4f,\n"
-    "    sceneDistanceFogRect : vec4f,\n"
-    "};\n"
-    "@group(0) @binding(0) var<uniform> frame : FrameConstants;\n"
     "fn viewDirection(worldPos : vec3f) -> vec3f {\n"
     "    if (frame.camera.w > 0.5) { return normalize(frame.camera.xyz - worldPos); }\n"
     "    return frame.camera.xyz;\n"
@@ -3359,6 +3348,7 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
         // lit material past the 16 sampled textures a stage has (tools/check-texture-budget.mjs).
         inject(parsed.domain == "PostProcess" ? wgslPPVSOut() : wgslCanonicalVSOut(lit));
     }
+    inject(kFrameConstantsWGSL);
     inject(kFrameHeaderWGSL);
     inject(kSceneDepthWGSL);
     inject(kTimeHeaderWGSL);
@@ -3551,6 +3541,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "    highp vec4 u_sceneDistanceFogRange;\n"
         "    highp vec4 u_sceneDistanceFogColor;\n"
         "    highp vec4 u_sceneDistanceFogRect;\n"
+        "    highp vec4 u_perspectiveClipPlanes;\n"
         "};\n"
         "highp vec3 viewDirection(in highp vec3 worldPos) {\n"
         "    return u_camera.w > 0.5 ? normalize(u_camera.xyz - worldPos) : u_camera.xyz;\n"
@@ -3580,7 +3571,15 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "highp vec3 worldFromPerspectiveViewDepth(in highp vec2 uv, in highp float viewDepth) {\n"
         "    return u_camera.xyz + perspectiveRayPerViewDepth(uv) * viewDepth;\n"
         "}\n"
+        "highp float scenePerspectiveBoundaryDepth(in highp float depth) {\n"
+        "    if (u_camera.w <= 0.5) return 0.0;\n"
+        "    if (depth == 0.0) return u_perspectiveClipPlanes.x;\n"
+        "    if (depth == 1.0) return u_perspectiveClipPlanes.y;\n"
+        "    return 0.0;\n"
+        "}\n"
         "highp float sceneViewDepth(in highp vec2 uv, in highp float depth) {\n"
+        "    highp float boundary = scenePerspectiveBoundaryDepth(depth);\n"
+        "    if (boundary > 0.0) return boundary;\n"
         "    highp vec2 xy = uv * 2.0 - 1.0;\n"
         "    highp mat4 inv = u_inverseViewProjection;\n"
         "    highp vec4 row = vec4(inv[0].w, inv[1].w, inv[2].w, inv[3].w);\n"
@@ -3591,6 +3590,8 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "    return 1.0 / dot(row, vec4(xy, depth * (1.0 - nearZ) + nearZ, 1.0));\n"
         "}\n"
         "highp vec3 worldFromDepth(in highp vec2 uv, in highp float depth) {\n"
+        "    highp float boundary = scenePerspectiveBoundaryDepth(depth);\n"
+        "    if (boundary > 0.0) return worldFromPerspectiveViewDepth(uv, boundary);\n"
         "    highp float nearZ = sceneClipNearZ();\n"
         "    highp vec4 clip = vec4(uv * 2.0 - 1.0, depth * (1.0 - nearZ) + nearZ, 1.0);\n"
         "    if (u_camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {\n"

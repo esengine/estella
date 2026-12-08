@@ -25,7 +25,6 @@ constexpr u32 kVoxelWords = 8;
 #ifdef ES_ENABLE_WEBGPU
 /// What every kernel sees at group 0: the frame, the cache's parameters and the cache itself.
 const char* kCommon = R"WGSL(
-struct Frame { projection : mat4x4f, camera : vec4f, inverseViewProjection : mat4x4f, renderOrigin : vec4f };
 struct GI {
     origin : vec4i,   // xyz: the window's first cell; w: the frame
     dims : vec4u,     // xyz: voxels per axis; w: rays per point
@@ -34,7 +33,6 @@ struct GI {
     view : vec4f,     // x: the gather's divisor, y: 1 when the last gather is a history to blend with, z: how much of this one goes in
     prevViewProjection : mat4x4f,
 };
-@group(0) @binding(0) var<uniform> frame : Frame;
 @group(0) @binding(1) var<uniform> gi : GI;
 @group(0) @binding(2) var<storage, read_write> grid : array<atomic<u32>>;
 @group(0) @binding(3) var<storage, read_write> tags : array<u32>;
@@ -578,11 +576,12 @@ bool VoxelGI::ensure(u32 gridSize) {
         }
         return true;
     };
-    return make(maintain_, readWriteCache(join(kCommon, kMaintain)), "maintain")
-        && make(inject_, join(kCommon, kSceneDepthWGSL, kMapScreenTexelWGSL) + kSurface + kInject, "inject")
-        && make(gather_, readOnlyCache(join(kCommon, kSceneDepthWGSL, kSurface) + kGather), "gather")
-        && make(apply_, join(kCommon, kMapScreenTexelWGSL, kApply), "apply")
-        && make(sunInject_, join(kCommon, kSun), "sun");
+    const std::string common = join(kFrameConstantsWGSL, kCommon);
+    return make(maintain_, readWriteCache(common + kMaintain), "maintain")
+        && make(inject_, common + kSceneDepthWGSL + kMapScreenTexelWGSL + kSurface + kInject, "inject")
+        && make(gather_, readOnlyCache(common + kSceneDepthWGSL + kSurface + kGather), "gather")
+        && make(apply_, common + kMapScreenTexelWGSL + kApply, "apply")
+        && make(sunInject_, common + kSun, "sun");
 }
 
 bool VoxelGI::ensureHistory(u32 width, u32 height) {

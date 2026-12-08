@@ -242,10 +242,24 @@ function logarithmicDepth(id, near, far, distance) {
     expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }], count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }] };
 }
 
+function authoredClipEndpoints() {
+  const id = 'oracle-authored-clip-endpoints';
+  const near = 0.01, far = 1e9;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 52, nearPlane: near, farPlane: far }),
+    volume([{ type: 'oracleClipEndpoints', enabled: true, uniforms: { u_clipNearRef: near, u_clipFarRef: far } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 13, y: 230, z: 280 }, rotation: axisAngle([1, 0, 0], -35) });
+  const rgb = encodeLinear8([0.5, 0.5, 0.5]);
+  return { id, doc, colorSpace: 'linear', uniform: true, warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }],
+    about: 'The scene depth helpers recover finite authored endpoints when the projection no longer carries the far distance' };
+}
+
 export const POST_SCENES = [
   parentedLocalVolume(),
   preciseFarDepth(),
   preciseFarDepth(true),
+  authoredClipEndpoints(),
   logarithmicDepth('oracle-log-depth-wide-clip-range', 0.01, 1e9, 1e6),
   logarithmicDepth('oracle-log-depth-shifted-clip-range', 24, 4.3e7, 133337),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),

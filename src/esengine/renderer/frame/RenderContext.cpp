@@ -218,7 +218,7 @@ void RenderContext::updateCameraConstants(const glm::mat4& viewProjection) {
 }
 
 void RenderContext::updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& raster,
-                                          const SceneDistanceFog& distanceFog) {
+                                          const SceneDistanceFog& distanceFog, const glm::vec4& perspectiveClipPlanes) {
     // Added to clip xy in proportion to w, so it is the same shift in NDC under a
     // perspective divide and under none: row 0 and 1 each gain a multiple of row 3.
     glm::mat4 jittered = viewProjection;
@@ -226,7 +226,7 @@ void RenderContext::updateCameraConstants(const glm::mat4& viewProjection, const
         jittered[col][0] += jitterNdc.x * viewProjection[col][3];
         jittered[col][1] += jitterNdc.y * viewProjection[col][3];
     }
-    uploadFrameConstants(toClipDepthRange(jittered, device_.clipDepthRange()), viewProjection, raster, distanceFog);
+    uploadFrameConstants(toClipDepthRange(jittered, device_.clipDepthRange()), viewProjection, raster, distanceFog, perspectiveClipPlanes);
 }
 
 void RenderContext::updateFrameConstants(const glm::mat4& viewProjection) {
@@ -262,13 +262,13 @@ void RenderContext::bindFrameConstants(BufferHandle ubo) {
 // viewpoint is read from: the two agree on it, but only one of them is the answer
 // to "where is the eye" that the rest of the engine also holds.
 void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat4& engine, const glm::vec4& raster,
-                                         const SceneDistanceFog& distanceFog) {
+                                         const SceneDistanceFog& distanceFog, const glm::vec4& perspectiveClipPlanes) {
     viewProjection_ = engine;
     // The viewpoint from `engine` and the un-projection from `upload`: the two
     // agree about where the eye is, but only the uploaded one describes the clip
     // space a shader will hand back.
     FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), glm::vec4(glm::vec3(renderOrigin()), 0.0f),
-                         raster, distanceFog};
+                         raster, distanceFog, perspectiveClipPlanes};
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     device_.updateBuffer(frameUbo_, 0, &frame, sizeof(FrameConstants));
     // Take the binding back. A pass that draws several views points this slot at

@@ -1688,6 +1688,7 @@ private:
     glm::vec2 scene_jitter_{0.0f};
     glm::vec4 scene_raster_{0.0f};
     SceneDistanceFog scene_distance_fog_;
+    glm::vec4 perspective_clip_planes_{0.0f};
     bool scene_clears_depth_ = false;
     /// Whether the opaque scene is drawn twice, depth alone first. See DrawList::DrawPass.
     bool depth_prepass_ = false;

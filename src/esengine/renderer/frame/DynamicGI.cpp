@@ -53,7 +53,6 @@ static_assert(sizeof(ParamsBlock) == 128 + 3 * 48 + 512, "the GI block: eight ve
 //
 // An instance is 24 vec4, laid out in sdk/src/gi/gpuScene.ts; a face slot of width 0 (an inner card a mesh has not) is skipped.
 const char* kCommon = R"WGSL(
-struct Frame { projection : mat4x4f, camera : vec4f, inverseViewProjection : mat4x4f, renderOrigin : vec4f };
 struct GI {
     sdf : vec4f,       // x: levels of the field, y: lights, w: intensity
     origin : vec4i,    // w: the frame
@@ -68,7 +67,6 @@ struct GI {
     levelC : array<vec4u, 3>,   // per level: where its field starts in sdfData, and its owner words
     lights : array<vec4f, 32>,  // eight lights of four: position and reach | colour and kind | aim and falloff | inner radius and cone cosines
 };
-@group(0) @binding(0) var<uniform> frame : Frame;
 @group(0) @binding(1) var<uniform> gi : GI;
 @group(0) @binding(2) var<storage, read> sdfData : array<f32>;
 @group(0) @binding(3) var<storage, read> insts : array<vec4f>;
@@ -932,8 +930,9 @@ bool DynamicGI::ensure() {
         }
         return true;
     };
-    const std::string surface = join(kCommon, kSceneDepthWGSL, kSurface);
-    return make(cardLight_, readWriteCards(join(kCommon, kCardLight)), "card light") && make(probe_, surface + kProbe, "probe")
+    const std::string common = join(kFrameConstantsWGSL, kCommon);
+    const std::string surface = common + kSceneDepthWGSL + kSurface;
+    return make(cardLight_, readWriteCards(common + kCardLight), "card light") && make(probe_, surface + kProbe, "probe")
         && make(apply_, surface + kApply + kMapScreenTexelWGSL + kApplyFull, "apply")
         && make(gather_, surface + kApply + kGather, "gather")
         && make(composite_, surface + kApply + kMapScreenTexelWGSL + kComposite, "composite");

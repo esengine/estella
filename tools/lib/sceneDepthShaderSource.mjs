@@ -6,7 +6,9 @@ import { ROOT } from './repo.mjs';
 
 export function sceneDepthShaderSource() {
   const header = readFileSync(path.join(ROOT, 'src/esengine/renderer/frame/SceneDepthWGSL.hpp'), 'utf8');
-  const source = /kSceneDepthWGSL\[\]\s*=\s*R"WGSL\(([\s\S]*?)\)WGSL"/.exec(header)?.[1];
-  if (!source) throw new Error('SceneDepthWGSL.hpp does not define kSceneDepthWGSL');
-  return source;
+  return ['kFrameConstantsWGSL', 'kSceneDepthWGSL'].map(name => {
+    const source = new RegExp(`${name}\\[\\]\\s*=\\s*R"WGSL\\(([\\s\\S]*?)\\)WGSL"`).exec(header)?.[1];
+    if (!source) throw new Error(`SceneDepthWGSL.hpp does not define ${name}`);
+    return source;
+  }).join('\n');
 }

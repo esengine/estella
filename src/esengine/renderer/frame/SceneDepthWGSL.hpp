@@ -4,6 +4,22 @@
 
 namespace esengine {
 
+// Binding 0 is shared by scene shaders and compute passes that read scene depth.
+inline constexpr char kFrameConstantsWGSL[] = R"WGSL(
+struct FrameConstants {
+    projection : mat4x4f,
+    camera : vec4f,
+    inverseViewProjection : mat4x4f,
+    renderOrigin : vec4f,
+    raster : vec4f,
+    sceneDistanceFogRange : vec4f,
+    sceneDistanceFogColor : vec4f,
+    sceneDistanceFogRect : vec4f,
+    perspectiveClipPlanes : vec4f,
+};
+@group(0) @binding(0) var<uniform> frame : FrameConstants;
+)WGSL";
+
 // The frame's inverse projection uses WebGPU's [0, 1] clip depth. Near the
 // clear value, combine the far-plane columns before applying the depth delta
 // so rounding in the inverse projection does not erase the remaining distance.
@@ -39,7 +55,16 @@ fn worldFromPerspectiveViewDepth(uv : vec2f, viewDepth : f32) -> vec3f {
     return frame.camera.xyz + perspectiveRayPerViewDepth(uv) * viewDepth;
 }
 
+fn scenePerspectiveBoundaryDepth(depth : f32) -> f32 {
+    if (frame.camera.w <= 0.5) { return 0.0; }
+    if (depth == 0.0) { return frame.perspectiveClipPlanes.x; }
+    if (depth == 1.0) { return frame.perspectiveClipPlanes.y; }
+    return 0.0;
+}
+
 fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {
+    let boundary = scenePerspectiveBoundaryDepth(depth);
+    if (boundary > 0.0) { return boundary; }
     let xy = uv * 2.0 - 1.0;
     let inv = frame.inverseViewProjection;
     let row = vec4f(inv[0].w, inv[1].w, inv[2].w, inv[3].w);
@@ -50,6 +75,8 @@ fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {
 }
 
 fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {
+    let boundary = scenePerspectiveBoundaryDepth(depth);
+    if (boundary > 0.0) { return worldFromPerspectiveViewDepth(uv, boundary); }
     let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);
     let inv = frame.inverseViewProjection;
     if (frame.camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {

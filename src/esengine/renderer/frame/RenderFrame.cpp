@@ -375,7 +375,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
                      sharpened ? -context_.qualityValues().get(QualityValue::CutoutMipSharpen) : 0.0f,
                      screen_ao_lit_ ? static_cast<f32>(screen_ao_layer_ + 1) : 0.0f, 0.0f};
 #endif
-    context_.updateCameraConstants(view_projection_, jitter, scene_raster_, scene_distance_fog_);
+    context_.updateCameraConstants(view_projection_, jitter, scene_raster_, scene_distance_fog_, perspective_clip_planes_);
     // Where THIS camera's pixels sit inside the 2D shadow mask. Per camera because the
     // mask is screen space: two cameras drew into two parts of one target, and a
     // fragment has to read the part its own camera filled.
@@ -601,6 +601,7 @@ void RenderFrame::setPerspectiveClipPlanes(f32 nearPlane, f32 farPlane) {
     const glm::vec3 forward = w / length;
     frustum_.planes[4] = {forward, (p[3].w - nearPlane) / length};
     frustum_.planes[5] = {-forward, (farPlane - p[3].w) / length};
+    perspective_clip_planes_ = {nearPlane, farPlane, 0.0f, 0.0f};
 }
 
 void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager::Handle target,
@@ -629,6 +630,7 @@ void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager
 
     view_projection_ = view_projection;
     frustum_.extractFromMatrix(view_projection);
+    perspective_clip_planes_ = glm::vec4(0.0f);
     // A camera that names no view looks from the shared default one rather than
     // remembering the levels the previous camera settled on.
     view_id_ = 0;
@@ -4581,7 +4583,7 @@ void RenderFrame::executeSelectionPass() {
     if (post_process_) post_process_->drawSelectionGround(graph_.depthTextureOf(scene_resource_));
 #endif
     selection_pool_.upload();
-    context_.updateCameraConstants(view_projection_, glm::vec2(0.0f));
+    context_.updateCameraConstants(view_projection_, glm::vec2(0.0f), glm::vec4(0.0f), {}, perspective_clip_planes_);
     // The program is still a Lit shader and still declares the light block (see executeMotionPass).
     context_.lights().uploadAndBind();
     selection_list_.execute(device_, selection_pool_, context_.materials(), context_.getWhiteTextureId(),
@@ -4787,7 +4789,7 @@ void RenderFrame::executeCoverPass() {
     cover_drawn_valid_ = cover_trusted_ && cover_list_.skippedForProgram() == 0 && cover_mover_list_.skippedForProgram() == 0;
     cover_drawn_target_ = post_process_ ? post_process_->coverTargetId() : 0;
 #endif
-    context_.updateCameraConstants(view_projection_, scene_jitter_, scene_raster_);
+    context_.updateCameraConstants(view_projection_, scene_jitter_, scene_raster_, {}, perspective_clip_planes_);
     device_.invalidatePipelineCache();
 }
 
@@ -4797,7 +4799,7 @@ void RenderFrame::executeMotionPass() {
     velocity_pool_.upload();
     // Through the camera the scene was drawn with, jitter included: a surface's depth here has to be the
     // scene's, since that is what the reader compares it with.
-    context_.updateCameraConstants(view_projection_, velocity_jitter_);
+    context_.updateCameraConstants(view_projection_, velocity_jitter_, glm::vec4(0.0f), {}, perspective_clip_planes_);
     // The program is still a Lit shader and still declares the light block (see executeShadowPass).
     context_.lights().uploadAndBind();
     velocity_list_.execute(device_, velocity_pool_, context_.materials(), context_.getWhiteTextureId(),
