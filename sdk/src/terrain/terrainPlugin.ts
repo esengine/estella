@@ -160,7 +160,7 @@ export interface TerrainData {
     /**
      * Whether the ground between a heightmap's samples is curved (through sixteen samples, never above or below those about it)
      * where it is otherwise four samples joined flat. With it a `cellSize` finer than the heightmap draws round ground close to,
-     * where without it the finer cells only cut the same facets smaller. A heightmap over an area; tiles and providers are as they were.
+     * where without it the finer cells only cut the same facets smaller. A heightmap or tiles over an area; a provider's ground is as it was.
      */
     smooth: boolean;
     /** Whether bodies collide with the ground; how far round each thing that moves on it the ground is built for collision; its layer and friction. */
@@ -257,7 +257,7 @@ export const Terrain: ComponentDef<TerrainData> = /* @__PURE__ */ defineComponen
         drawDistance: { min: 1, category: 'Detail', tooltip: 'How far ground without end is drawn.', shownWhen: { field: 'extent', values: [TerrainExtent.Infinite] } },
         virtualTexture: { label: 'Virtual Texture', category: 'Detail', tooltip: "Bake the ground's surface into pages (a runtime virtual texture): from Virtual Texture From out, each node is drawn from its page (two texture reads) instead of every layer at every pixel. Ground with layers only; steep ground, and a node whose page is still being made, is drawn from the layers." },
         virtualTextureFrom: { min: 0, max: 15, step: 1, category: 'Detail', tooltip: "The first level of the ground drawn from its baked surface: 0 the nearest ground too, 1 all but it. The nearest is where the layers' own detail shows most." },
-        smooth: { label: 'Smooth', category: 'Detail', tooltip: 'Curve the ground between the heightmap\'s samples and do not join them flat: with a Cell Size finer than the heightmap the ground close to is round, not facets cut smaller. Never above or below the samples about a place, so ledges keep their edges. Heightmaps over an area.', shownWhen: { field: 'extent', values: [TerrainExtent.Area] } },
+        smooth: { label: 'Smooth', category: 'Detail', tooltip: 'Curve the ground between the heightmap\'s samples and do not join them flat: with a Cell Size finer than the heightmap the ground close to is round, not facets cut smaller. Never above or below the samples about a place, so ledges keep their edges. Heightmaps and tiles over an area.', shownWhen: { field: 'extent', values: [TerrainExtent.Area] } },
         collision: { category: 'Collision', tooltip: 'Whether 3D bodies and characters collide with the ground: the finest level\'s triangles, wherever the camera is.' },
         collisionDistance: { min: 1, category: 'Collision', tooltip: 'How far round each moving body and character the ground is built for collision, in world units.' },
         collisionLayer: { min: 0, max: 15, step: 1, category: 'Collision', advanced: true, tooltip: 'The collision layer the ground is in (0 to 15).' },

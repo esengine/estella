@@ -228,7 +228,7 @@ export interface LandSource {
     /**
      * How many times finer than the land's samples the ground is drawn close to: 2 or 4. The Terrain's cells are that much smaller
      * and the ground between samples is curved through them, so a land of 2 m samples is round at your feet where it was facets.
-     * One heightmap only: a land written as tiles is drawn at its samples.
+     * A land written as tiles is curved the same way, across its tiles.
      */
     refine?: number;
     stands?: LandStand[];

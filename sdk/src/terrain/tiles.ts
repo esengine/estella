@@ -12,7 +12,7 @@
  */
 import { normalizeLegacyPaint, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
-import { heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
+import { curveBetween, heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
 import { overlappingTerrainTiles, terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 import type { TerrainData } from './terrainPlugin';
 import type { LayerWeights, Splat, TerrainRegionOptions, TerrainRegionSamples, TerrainSource } from './source';
@@ -53,7 +53,7 @@ function hasPaint(tile: Tile | null | undefined): tile is Tile {
     return !!(tile?.splat || tile?.splat2);
 }
 
-type Params = Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'>;
+type Params = Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'> & { smooth?: boolean };
 
 /** The default most a tiled ground keeps of its full-detail tiles in memory. */
 export const TERRAIN_TILE_BUDGET = 256 * 1024 * 1024;
@@ -88,6 +88,10 @@ export class TiledSource implements TerrainSource {
     /** @internal Whether newly named images still need to be written to the manifest. */
     documentDirty = false;
     private clock_ = 0;
+    /** The tile last read a sample from, and which it was: a curve reads sixteen samples, nearly always of one tile. */
+    private near_: Tile | undefined;
+    private nearX_ = -1;
+    private nearZ_ = -1;
     private bytes_ = 0;
     private reads_ = 0;
     private evictions_ = 0;
@@ -173,7 +177,57 @@ export class TiledSource implements TerrainSource {
         const at = this.locate(x, z), tile = this.tileForSample(at, loadMissing);
         if (!tile) return null;
         tile.used = ++this.clock_;
-        return this.params.height * bilinear(tile.field.data, tile.field.width, at.lx, at.lz);
+        const curved = this.params.smooth ? this.curvedAt(x, z) : null;
+        return this.params.height * (curved ?? bilinear(tile.field.data, tile.field.width, at.lx, at.lz));
+    }
+
+    /** The area's sample (ix, iz) from a tile in memory, or NaN where none that holds it is (or there is no such sample). */
+    private sampleOf(ix: number, iz: number): number {
+        if (ix < 0 || iz < 0 || ix >= this.samplesX || iz >= this.samplesZ) return NaN;
+        const n = this.doc.tileSamples - 1;
+        const tx = Math.min(Math.floor(ix / n), this.doc.tilesX - 1), tz = Math.min(Math.floor(iz / n), this.doc.tilesZ - 1);
+        if (this.near_ && tx === this.nearX_ && tz === this.nearZ_) return this.near_.field.data[(iz - tz * n) * this.near_.field.width + ix - tx * n]!;
+        let tile = this.tiles_.get(`${tx}:${tz}`), lx = ix - tx * n, lz = iz - tz * n;
+        if (tile) {
+            this.near_ = tile; this.nearX_ = tx; this.nearZ_ = tz;
+        } else {
+            // A sample on a tile's first row or column is the last of the tile before it.
+            const bx = lx === 0 && tx > 0, bz = lz === 0 && tz > 0;
+            if (bx) tile = this.tiles_.get(`${tx - 1}:${tz}`);
+            if (tile) lx = n;
+            else if (bz) {
+                tile = this.tiles_.get(`${tx}:${tz - 1}`);
+                if (tile) lz = n;
+                else if (bx) {
+                    tile = this.tiles_.get(`${tx - 1}:${tz - 1}`);
+                    lx = n;
+                    lz = n;
+                }
+            }
+            if (!tile) return NaN;
+        }
+        return tile.field.data[lz * tile.field.width + lx]!;
+    }
+
+    /**
+     * The height (0 to 1) at (x, z) on the curved ground through the area's samples, as `sampleHeightSmooth` curves one heightmap: through
+     * sixteen samples, across tiles where they lie in more than one. A sample that is not in memory, like one past the area's edge, is
+     * taken to lie where the ground was going. Null where the four about the point are not all in memory.
+     */
+    private curvedAt(x: number, z: number): number | null {
+        const gx = clamp(x / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1), gz = clamp(z / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1);
+        const x1 = Math.min(Math.floor(gx), this.samplesX - 2), z1 = Math.min(Math.floor(gz), this.samplesZ - 2), fx = gx - x1, fz = gz - z1;
+        const b = this.curvedRow(x1, z1, fx), c = this.curvedRow(x1, z1 + 1, fx);
+        if (Number.isNaN(b) || Number.isNaN(c)) return null;
+        const a = this.curvedRow(x1, z1 - 1, fx), d = this.curvedRow(x1, z1 + 2, fx);
+        return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fz);
+    }
+
+    private curvedRow(x1: number, iz: number, fx: number): number {
+        const b = this.sampleOf(x1, iz), c = this.sampleOf(x1 + 1, iz);
+        if (Number.isNaN(b) || Number.isNaN(c)) return NaN;
+        const a = this.sampleOf(x1 - 1, iz), d = this.sampleOf(x1 + 2, iz);
+        return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fx);
     }
 
     normal(x: number, z: number): [number, number, number] | null {
@@ -244,6 +298,7 @@ export class TiledSource implements TerrainSource {
         for (const [key, tile] of order) {
             if (this.bytes_ <= this.budget) break;
             this.tiles_.delete(key);
+            this.near_ = undefined;
             this.bytes_ -= tile.bytes;
             this.evictions_++;
         }
@@ -563,6 +618,7 @@ export class TiledSource implements TerrainSource {
             const tile = have ? Object.assign(have, next) : next;
             tile.used = ++this.clock_;
             this.tiles_.set(key, tile);
+            this.near_ = undefined;
             if (this.failedReads_.delete(key) || refresh) (this.changed_ ??= new Set()).add(entry);
             this.reads_++;
             this.trim(new Set([key]));
@@ -686,11 +742,14 @@ export class TiledSource implements TerrainSource {
         const p2 = painted && second ? new Float32Array(count * count * 4) : undefined;
         let paintMask: Uint8Array | undefined;
         const n = this.doc.tileSamples - 1;
+        // Samples no farther apart than the area's own lie on them, where a curve and a flat patch are the same ground.
+        const curve = !!this.params.smooth && spacing < Math.min(this.params.sizeX / (this.samplesX - 1), this.params.sizeZ / (this.samplesZ - 1));
         for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
             const k = j * count + i, x = x0 + i * spacing, z = z0 + j * spacing;
             const at = this.locate(x, z), tile = this.tileForSample(at);
             const u = clamp(x / this.params.sizeX + 0.5, 0, 1), v = clamp(z / this.params.sizeZ + 0.5, 0, 1);
-            heights[k] = tile ? this.params.height * bilinear(tile.field.data, tile.field.width, at.lx, at.lz)
+            const curved = tile && curve ? this.curvedAt(x, z) : null;
+            heights[k] = tile ? this.params.height * (curved ?? bilinear(tile.field.data, tile.field.width, at.lx, at.lz))
                 : this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
             if (!p1) continue;
             const useTile = hasPaint(tile);

@@ -9845,7 +9845,7 @@
           "key": "smooth",
           "type": "boolean",
           "default": "false",
-          "doc": "Curve the ground between the heightmap's samples and do not join them flat: with a Cell Size finer than the heightmap the ground close to is round, not facets cut smaller. Never above or below the samples about a place, so ledges keep their edges. Heightmaps over an area."
+          "doc": "Curve the ground between the heightmap's samples and do not join them flat: with a Cell Size finer than the heightmap the ground close to is round, not facets cut smaller. Never above or below the samples about a place, so ledges keep their edges. Heightmaps and tiles over an area."
         },
         {
           "key": "collision",
