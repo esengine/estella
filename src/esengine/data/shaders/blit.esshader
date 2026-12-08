@@ -154,9 +154,8 @@ void main() {
     return;
 #endif
 #ifdef ES_COPY
-    // A copy of the picture for a surface that looks through to it. Alpha 0.5 says "a real copy": the texture param a shader falls
-    // back to when the frame took none is white, whose alpha is 1.
-    fragColor = vec4(c.rgb, 0.5);
+    // [0, 0.5] stores coverage in a real copy. The white fallback still has alpha 1.
+    fragColor = vec4(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
     return;
 #endif
 #ifdef ES_RGBM
@@ -305,7 +304,7 @@ fn displayLookup(c : vec3f) -> vec3f {
     return c;
 #endif
 #ifdef ES_COPY
-    return vec4f(c.rgb, 0.5);
+    return vec4f(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
 #endif
 #ifdef ES_RGBM
     if (c.a <= 0.001) { return vec4f(0.0); }

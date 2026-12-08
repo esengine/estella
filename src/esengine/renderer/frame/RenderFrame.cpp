@@ -1178,7 +1178,7 @@ void RenderFrame::end() {
                     restore.copyColorSamplesFrom = grabOpaque;
                 } else {
                     restore.reads = {grabOpaque};
-                    // Restoring through the marked copy would make every pixel appear half covered to the sky.
+                    // Restoring through the marked copy would halve the coverage read by the sky.
                     restore.execute = [this](const rg::PassContext&) {
                         if (!device_.restoreColorCheckpoint(scene_fbo_)) post_process_->grabScene(/*marked=*/false);
                     };

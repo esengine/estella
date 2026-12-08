@@ -531,8 +531,7 @@ void main() {
 #endif
 #ifdef ES_COPY
 
-
-    fragColor = vec4(c.rgb, 0.5);
+    fragColor = vec4(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
     return;
 #endif
 #ifdef ES_RGBM
@@ -681,7 +680,7 @@ fn displayLookup(c : vec3f) -> vec3f {
     return c;
 #endif
 #ifdef ES_COPY
-    return vec4f(c.rgb, 0.5);
+    return vec4f(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
 #endif
 #ifdef ES_RGBM
     if (c.a <= 0.001) { return vec4f(0.0); }

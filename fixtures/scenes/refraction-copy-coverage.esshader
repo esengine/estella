@@ -1,0 +1,18 @@
+#pragma shader "Coverage in the refraction grab"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_sceneColor texture default(white)
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+void main() {
+    float coverage = clamp(2.0 * texelFetch(u_sceneColor, ivec2(gl_FragCoord.xy), 0).a, 0.0, 1.0);
+    fragColor = vec4(vec3(coverage), 1.0);
+}
+#pragma end
+#pragma fragment wgsl
+@fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+    let coverage = clamp(2.0 * textureLoad(u_sceneColor, vec2i(v.pos.xy), 0).a, 0.0, 1.0);
+    return vec4f(vec3f(coverage), 1.0);
+}
+#pragma end

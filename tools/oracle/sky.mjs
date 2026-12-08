@@ -1035,6 +1035,32 @@ function distanceFogBehindTransparency() {
   };
 }
 
+function refractionCopyCoverage() {
+  const id = 'oracle-refraction-copy-coverage';
+  const material = 'refraction-copy-coverage.esmaterial';
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }),
+    mesh('Half-covered centre', 'cube', [0, 0, 0], [0.6, 0.02, 2], [0, 0, 0], {
+      lit: false, opaque: false, material: '/scenes/refraction-coverage-pane.esmaterial',
+      color: { r: 0, g: 0, b: 0, a: 0.5 },
+    }),
+    mesh('Solid ground on the right', 'cube', [70, 0, 0], [0.6, 0.02, 2], [0, 0, 0], { lit: false }),
+    mesh('Read the captured coverage', 'cube', [0, 20, 0], [2, 0.02, 2], [1, 1, 1], {
+      lit: false, material: `/scenes/${material}`,
+    }),
+    volume([{ type: 'verifySky', enabled: true, uniforms: {} }]),
+  ]);
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'refraction-copy-coverage.esshader',
+      blendMode: 9, depthTest: true, depthWrite: true, cull: 0, properties: {},
+    } },
+    expect: [[0.16, 0], [0.5, 0.5], [0.84, 1]].map(([x, coverage]) => ({
+      x, y: 0.5, rgb: encodeLinear8([coverage, coverage, coverage]), tol: 4,
+    })),
+    about: 'The refraction grab distinguishes clear sky, blended coverage, and opaque geometry' };
+}
+
 /**
  * Cloud shadows on a floor. The slab stands by `u_altitude` (km) and the floor's drop below the eye: floor altitude = u_altitude - drop /
  * u_unitsPerKm. Below the floor it casts nothing; a dense one above (overcast) leaves a fifth of the SUN's light, loosely (noise makes gaps).
@@ -1564,6 +1590,7 @@ export const SKY_SCENES = [
   skyBehindCutoutAndBackdrop('layered'),
   skyBehindLayeredRefraction(),
   skyBehindLayeredRefraction(true),
+  refractionCopyCoverage(),
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
