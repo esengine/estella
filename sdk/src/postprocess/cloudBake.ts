@@ -44,6 +44,12 @@ export function cloudPanoramaDir(u: number, v: number): [number, number, number]
     return [2 * px / (1 + r2), (1 - r2) / (1 + r2), 2 * py / (1 + r2)];
 }
 
+interface CloudSample {
+    anchor: CloudAnchor;
+    weather: CloudWeather;
+    sun: [number, number, number];
+}
+
 interface Baker {
     target: RenderTargetHandle;
     texture: number;
@@ -54,12 +60,10 @@ interface Baker {
     filled: number;
     last: number;
     failed: boolean;
-    anchor: CloudAnchor;
+    samples: CloudSample[];
     maskKey: string;
     geometryKey: string;
-    weather: CloudWeather;
     clockRevision: number;
-    sun: [number, number, number];
 }
 
 let baker: Baker | null = null;
@@ -88,13 +92,12 @@ function ready(): Baker | null {
     }
     baker = {
         target, texture, generation: deviceGeneration(), material: Material.create({ shader }), shader,
-        next: 0, filled: 0, last: 0, failed: false, anchor: { x: 0, z: 0 }, maskKey: '', geometryKey: '',
-        weather: { coverage: [0, 0], overcast: 0 }, clockRevision: -1, sun: [0, 1, 0],
+        next: 0, filled: 0, last: 0, failed: false, samples: [], maskKey: '', geometryKey: '', clockRevision: -1,
     };
     return baker;
 }
 
-function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number]): void {
+function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number], sample: CloudSample): void {
     // A strip waits in the renderer while its program compiles: the next is asked for, and counted, only once it has drawn.
     const state = b.last ? Renderer.bakeState(b.last) : 1;
     if (state < 0) { b.failed = true; return; }
@@ -107,8 +110,9 @@ function bakeStrip(b: Baker, sky: BlendedEffect, masks: readonly [number, number
     }
     const h = CLOUD_PANORAMA_SIZE / CLOUD_PANORAMA_STRIPS;
     b.last = Renderer.bakeMaterial(b.material, b.shader, b.target, 0, b.next * h, CLOUD_PANORAMA_SIZE, h,
-        [...b.sun, 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, b.anchor.x, b.anchor.z]);
+        [...sample.sun, 0], [CLOUD_PANORAMA_SIZE, CLOUD_PANORAMA_SIZE, sample.anchor.x, sample.anchor.z]);
     if (!b.last) { b.failed = true; return; }
+    b.samples[b.next] = sample;
     b.next = (b.next + 1) % CLOUD_PANORAMA_STRIPS;
     b.filled = Math.min(b.filled + 1, CLOUD_PANORAMA_STRIPS + 1);
 }
@@ -143,30 +147,36 @@ export function applyCloudBake(effects: Map<string, BlendedEffect>, eye: Readonl
     const weather = { coverage: skyCloudCoverage(sky.uniforms), overcast: skyCloudOvercast(sky.uniforms) };
     const clockRevision = skyClockRevision();
     const direction = skySunOf(params, sun === undefined ? lightSun : sun);
-    const sunDot = direction[0] * b.sun[0] + direction[1] * b.sun[1] + direction[2] * b.sun[2];
-    const stale = cloudAnchorCut(b.anchor, anchor) || maskKey !== b.maskKey || geometryKey !== b.geometryKey
-        || sunDot < CLOUD_SUN_HISTORY_COSINE || cloudWeatherCut(b.weather, weather) || clockRevision !== b.clockRevision;
+    // A panorama can contain up to a full sweep of different views. Compare with
+    // the inputs each strip was drawn for, since small frame-to-frame changes add up.
+    const stale = maskKey !== b.maskKey || geometryKey !== b.geometryKey || clockRevision !== b.clockRevision
+        || b.samples.some(sample => {
+            const sunDot = direction[0] * sample.sun[0] + direction[1] * sample.sun[1] + direction[2] * sample.sun[2];
+            return cloudAnchorCut(sample.anchor, anchor) || cloudWeatherCut(sample.weather, weather) || sunDot < CLOUD_SUN_HISTORY_COSINE;
+        });
     const ownsUpdate = bakedFrame !== frame;
     if (ownsUpdate) {
         // The current view marches until all old strips have been replaced.
         if (stale || bakedFrame !== frame - 1) {
             b.filled = 0;
             b.next = 0;
+            b.samples.length = 0;
         }
-        b.anchor = anchor;
         b.maskKey = maskKey;
         b.geometryKey = geometryKey;
-        b.weather = weather;
         b.clockRevision = clockRevision;
-        b.sun = direction;
         bakedFrame = frame;
-        bakeStrip(b, sky, masks);
+        bakeStrip(b, sky, masks, { anchor, weather, sun: [...direction] });
     }
     // A strip asked for this frame is drawn before the next one's scene: the panorama is whole the frame after its last strip.
     const whole = !b.failed && b.filled > CLOUD_PANORAMA_STRIPS && (ownsUpdate || !stale);
     sky.textures.set('u_cloudPanorama', runtimeTextureRef('cloudPanorama', b.texture));
     sky.uniforms.set('u_cloudPanoramaOn', whole ? 1 : 0);
-    if (whole) sky.colors.set('u_cloudPanoramaSun', { r: b.sun[0], g: b.sun[1], b: b.sun[2], a: 0 });
+    if (whole) {
+        const previous = (b.next + CLOUD_PANORAMA_STRIPS - 1) % CLOUD_PANORAMA_STRIPS;
+        const [x, y, z] = b.samples[previous]!.sun;
+        sky.colors.set('u_cloudPanoramaSun', { r: x, g: y, b: z, a: 0 });
+    }
 }
 
 /** Lets the panorama go: a device lost, an app shut down, a test. */

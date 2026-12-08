@@ -131,6 +131,11 @@ describe('the baked cloud panorama', () => {
             expect(bake).toHaveBeenCalledTimes(CLOUD_PANORAMA_STRIPS + 1);
             expect(draw(12500, false)).toBe(0);
             expect(draw(20)).toBe(1);
+            // Each step is below the cut threshold. Across the visible strips the
+            // oldest cloud field has still moved by more than half a kilometre.
+            for (const x of [120, 220, 320, 420]) expect(draw(x)).toBe(1);
+            expect(draw(520)).toBe(0);
+            expect(bake.mock.lastCall?.[4]).toBe(0);
             expect(draw(12500)).toBe(0);
             expect(bake.mock.lastCall?.[4]).toBe(0);
             for (let i = 1; i < CLOUD_PANORAMA_STRIPS; i++) expect(draw(12500)).toBe(0);
