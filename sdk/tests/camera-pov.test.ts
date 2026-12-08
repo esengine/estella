@@ -37,6 +37,24 @@ const pov = (over: Partial<CameraPOV>): CameraPOV => ({
 });
 
 describe('camera POV → view-projection', () => {
+  it('keeps invalid perspective clip planes from collapsing the rendered depth range', () => {
+    const project = (near: number, far: number) => buildCameraInfo(pov({
+      projection: ProjectionType.Perspective, fov: 60, near, far,
+    }), 800, 600, null, [], 0).viewProjection;
+
+    const authoredFar = 120000;
+    expect(project(0, authoredFar)).toEqual(project(0.1, authoredFar));
+    expect(project(NaN, 0.01)).toEqual(project(0.005, 0.01));
+    expect(project(10, 10)).toEqual(project(10, 1000));
+    expect(project(2000, Infinity)).toEqual(project(2000, 4000));
+  });
+
+  it('uses the default depth range when an orthographic far plane is zero', () => {
+    const invalid = buildCameraInfo(pov({ far: 0 }), 800, 600, null, [], 0);
+    const valid = buildCameraInfo(pov({ far: 1000 }), 800, 600, null, [], 0);
+    expect(invalid.viewProjection).toEqual(valid.viewProjection);
+  });
+
   it('uses the target aspect and pixel grid for a portrait texture on a landscape screen', () => {
     const create = vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(7);
     const texture = vi.spyOn(Renderer, 'getTargetTexture').mockReturnValue(0);

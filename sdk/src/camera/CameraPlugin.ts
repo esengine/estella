@@ -355,6 +355,7 @@ export function buildCameraInfo(
     let projection: Float32Array;
     let halfW = 0;
     let halfH = 0;
+    const authoredFar = Number.isFinite(pov.far) && pov.far > 0 ? pov.far : Camera._default.farPlane;
 
     if (pov.projection === ProjectionType.Orthographic) {
         halfH = pov.orthoSize;
@@ -372,9 +373,14 @@ export function buildCameraInfo(
             );
         }
         halfW = halfH * aspect;
-        projection = ortho(-halfW, halfW, -halfH, halfH, -pov.far, pov.far);
+        projection = ortho(-halfW, halfW, -halfH, halfH, -authoredFar, authoredFar);
     } else {
-        projection = perspective(pov.fov * Math.PI / 180, aspect, pov.near, pov.far);
+        // A zero near plane collapses every perspective depth to the clear value.
+        // Use the component defaults for invalid bounds while preserving a valid authored plane.
+        const near = Number.isFinite(pov.near) && pov.near > 0
+            ? pov.near : Math.min(Camera._default.nearPlane, authoredFar / 2);
+        const far = authoredFar > near ? authoredFar : Math.max(Camera._default.farPlane, near * 2);
+        projection = perspective(pov.fov * Math.PI / 180, aspect, near, far);
     }
 
     // Pixel-perfect: snap the camera onto the world-space pixel grid before building
