@@ -98,8 +98,9 @@ function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
     about: `Volumetric height fog, ${ortho ? 'orthographic' : 'perspective'}${shadows ? ', a ceiling shadowing part of the ray' : ''}: the sun scattered by the air, closed form` };
 }
 
-function volumetricFogBlendAtLowSun(skyAltitude) {
-  const id = skyAltitude === undefined ? 'oracle-volumetric-blend-low-sun' : `oracle-height-fog-sun-horizon-${skyAltitude}`;
+function volumetricFogBlendAtLowSun(skyAltitude, panorama = 0) {
+  const id = skyAltitude === undefined ? 'oracle-volumetric-blend-low-sun'
+    : `oracle-height-fog-sun-horizon-${panorama ? 'panorama-blend' : skyAltitude}`;
   const fov = 12, far = 100000, density = -Math.log(0.82) / far;
   const share = 0.5, intensity = 4, aim = sunAim(skyAltitude === undefined ? 6 : -3, 180);
   const tanHalf = Math.tan(fov * Math.PI / 360);
@@ -127,6 +128,7 @@ function volumetricFogBlendAtLowSun(skyAltitude) {
   if (skyAltitude !== undefined) {
     doc.entities.at(-1).components[1].data.effects.unshift({ type: 'skyAtmosphere', enabled: true, uniforms: {
       u_altitude: skyAltitude, u_followSun: 1, u_clouds: 0, u_moon: 0, u_stars: 0,
+      ...(panorama ? { u_panorama: panorama } : {}),
     } });
   }
   const expect = slopes.map(({ x, depth, value }) => {
@@ -136,13 +138,14 @@ function volumetricFogBlendAtLowSun(skyAltitude) {
     const analytic = clamp01(alignment ** SUN_EXPONENT * intensity * 0.5);
     const marched = phaseHG(alignment) * intensity * 0.5;
     // At sea level the sun is fully behind the planet. At 20 km the horizon is about -4.5 degrees.
-    const direct = skyAltitude === 0 ? 0 : (1 - share) * analytic + share * marched;
+    const direct = ((1 - share) * analytic + share * marched) * (skyAltitude === 0 ? panorama : 1);
     const result = value * (1 - amount) + amount * direct;
     return { x, y: 0.5, rgb: encodeLinear8([result, result, result]), tol: 3 };
   });
   return { id, doc, colorSpace: 'linear', expect, warm: true,
     about: skyAltitude === undefined ? 'The volumetric share blends the resolved analytic glow and marched sunlight on backlit slopes'
-      : 'The procedural sky horizon determines whether scene sunlight reaches the height fog' };
+      : panorama ? 'Height fog fades the horizon obstruction as more of the background is kept'
+        : 'The procedural sky horizon determines whether scene sunlight reaches the height fog' };
 }
 
 function volumetricFogHorizon(opacity = 1) {
@@ -1142,6 +1145,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogBlendAtLowSun(),
   volumetricFogBlendAtLowSun(0),
   volumetricFogBlendAtLowSun(20),
+  volumetricFogBlendAtLowSun(0, 0.25),
   volumetricFog({ id: 'oracle-volumetric-ortho', ortho: true, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-perspective', ortho: false, shadows: false }),
   volumetricFog({ id: 'oracle-volumetric-dense', ortho: false, shadows: false, density: 0.05 }),

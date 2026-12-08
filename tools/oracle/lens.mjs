@@ -321,13 +321,13 @@ function lightShaftsFollowIntensity(strength) {
     : 'A dimmed scene sun contributes proportionally dimmer screen-space shafts' };
 }
 
-function lightShaftsAtSkyHorizon(altitude, planet = false) {
-  const elevation = -3, id = `oracle-shafts-sky-horizon-${planet ? 'planet' : altitude === 0 ? 'ground' : 'altitude'}`;
+function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0) {
+  const elevation = -3, id = `oracle-shafts-sky-horizon-${planet ? 'planet' : panorama ? 'panorama-blend' : altitude === 0 ? 'ground' : 'altitude'}`;
   const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: 2,
     intensity: 0.65, tint: [1, 0.85, 0.65], wall: false });
   const effects = test.doc.entities.at(-1).components[1].data.effects;
   effects.unshift(fx('skyAtmosphere', { u_altitude: altitude, u_intensity: 0, u_sunBrightness: 0,
-    u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 1 }));
+    u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 1, ...(panorama ? { u_panorama: panorama } : {}) }));
   test.doc.entities.splice(-1, 0,
     mesh('Shadowed slope', 'cube', [-100, -105, -300], [2, 0.5, 0.01], [0.04, 0.04, 0.04], { lit: false }),
     mesh('Exposed slope', 'cube', [100, -105, -300], [2, 0.5, 0.01], [0.18, 0.18, 0.18], { lit: false }));
@@ -335,6 +335,15 @@ function lightShaftsAtSkyHorizon(altitude, planet = false) {
   if (planet) turnPlanetScene(test.doc, axisAngle([1, 0, 0], 45));
   const night = 1 - smoothstep(-0.1, 0.12, Math.sin(elevation * Math.PI / 180));
   const tint = [0.016, 0.024, 0.06].map(c => srgbDecode(c) * night);
+  if (panorama) {
+    // Just above the screen centre the ray stays in open sky all the way to the sun.
+    const y = 0.42, sunY = 0.5 - Math.tan(elevation * Math.PI / 180) / Math.tan(35 * Math.PI / 180) * 0.5;
+    const full = (1 - 0.96 ** 40) / (1 - 0.96) / 40;
+    const glow = 0.65 * 2 * full * (1 - smoothstep(0, 1.2, sunY - y));
+    const light = [1, 0.85, 0.65].map((c, i) => glow * srgbDecode(c) * panorama + tint[i] * (1 - panorama));
+    return { ...test, expect: [{ x: 0.5, y, rgb: encodeLinear8(light), tol: 4 }],
+      about: 'Keeping part of the background restores a proportional share of the shafts below the procedural horizon' };
+  }
   // At 20 km the tangent is about -4.5°, so the same light can reach the eye there.
   test.expect = altitude > 0 ? test.expect.map(probe => ({ ...probe, tol: 5 })) : [
     { x: 0.5, y: 0.42, rgb: encodeLinear8(tint), tol: 3 },
@@ -597,6 +606,7 @@ export const LENS_SCENES = [
   lightShaftsAtSkyHorizon(0),
   lightShaftsAtSkyHorizon(20),
   lightShaftsAtSkyHorizon(0, true),
+  lightShaftsAtSkyHorizon(0, false, 0.25),
   brightLightShafts(),
   offscreenLightShafts(),
   lightShaftSilhouette(),

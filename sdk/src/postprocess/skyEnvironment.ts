@@ -521,19 +521,22 @@ export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
 export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>): void {
     const lit = [effects.get('lightShafts'), effects.get('heightFog')];
     for (const effect of lit) {
-        if (effect?.enabled) effect.uniforms.set('u_skyHorizonOn', 0);
+        if (effect?.enabled) effect.uniforms.set('u_skyHorizonWeight', 0);
     }
     const sky = effects.get('skyAtmosphere');
     if (!sky?.enabled) return;
     const P = skyParamsOf(sky);
-    if (P('u_followSun') <= 0.5 || P('u_panorama') > 0.001) return;
+    if (P('u_followSun') <= 0.5) return;
+    // Keep Background blends the two skies. Only the procedural sky has a known horizon.
+    const weight = 1 - clamp01(P('u_panorama'));
+    if (weight <= 0) return;
 
     const up = planetSkyUp(eye, P) ?? [0, 1, 0];
     const horizon = Math.asin(skyHorizonY(P('u_altitude')));
     const radius = SKY_SUN_RADIUS_DEGREES * P('u_sunSize') * 1.15 * Math.PI / 180;
     for (const effect of lit) {
         if (!effect?.enabled || (effect.uniforms.get('u_followSun') ?? 1) <= 0.5) continue;
-        effect.uniforms.set('u_skyHorizonOn', 1);
+        effect.uniforms.set('u_skyHorizonWeight', weight);
         effect.uniforms.set('u_skyUpX', up[0]);
         effect.uniforms.set('u_skyUpY', up[1]);
         effect.uniforms.set('u_skyUpZ', up[2]);

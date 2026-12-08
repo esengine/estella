@@ -634,17 +634,25 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         const { effectsAt } = await import('../src/postprocess/volumeSystem');
         const bounds = { priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 10, y: 10, z: 10 } };
         const uniforms = { u_followSun: 1 };
+        const skyUniforms = { u_followSun: 1, u_altitude: 20, u_panorama: 0 };
         const tx = { x: 0, y: 0, z: 0 };
         const volumes = [
             { tx, data: { ...bounds, isGlobal: true, effects: [{ type, enabled: true, uniforms }] } },
-            { tx, data: { ...bounds, isGlobal: false, effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: { u_followSun: 1, u_altitude: 20 } }] } },
+            { tx, data: { ...bounds, isGlobal: false, effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: skyUniforms }] } },
         ];
         const resolve = (x: number) => effectsAt(volumes, x, 0, 0).get(type)!.uniforms;
-        expect(resolve(0).get('u_skyHorizonOn')).toBe(1);
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(1);
         expect(resolve(0).get('u_skyHorizonMax')).toBeLessThan(-0.07);
-        expect(resolve(20).get('u_skyHorizonOn')).toBe(0);
+        expect(resolve(20).get('u_skyHorizonWeight')).toBe(0);
+        skyUniforms.u_panorama = 0.01;
+        expect(resolve(0).get('u_skyHorizonWeight')).toBeCloseTo(0.99);
+        skyUniforms.u_panorama = 0.25;
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(0.75);
+        skyUniforms.u_panorama = 1;
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
+        skyUniforms.u_panorama = 0;
         uniforms.u_followSun = 0;
-        expect(resolve(0).get('u_skyHorizonOn')).toBe(0);
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
     });
 
     it('enables cloud-mask sampling only while the texture is available', async () => {
