@@ -5146,11 +5146,18 @@ uniform highp float u_esFogDepthWriter;
 void main() {
     es_sceneMaterialFragment();
     if (u_sceneDistanceFogRange.z <= 0.0 || u_esFogDepthWriter < 0.5) return;
-    highp float startDepth = u_camera.w > 0.5 ? 0.0 : 0.5;
-    if (gl_FragCoord.z <= startDepth || gl_FragCoord.z >= 1.0) return;
     highp vec2 uv = (gl_FragCoord.xy - u_sceneDistanceFogRect.xy) * u_sceneDistanceFogRect.zw;
-    highp vec3 eye = u_camera.w > 0.5 ? u_camera.xyz : worldFromDepth(uv, startDepth);
-    highp float dist = length(worldFromDepth(uv, gl_FragCoord.z) - eye);
+    highp float dist;
+    if (u_camera.w > 0.5) {
+        // The inverse projection gives a homogeneous ray measured per unit of clip W.
+        // Scale by the fragment's actual clip W before the depth buffer can round it away.
+        highp vec4 farPoint = u_inverseViewProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+        highp vec3 ray = farPoint.xyz - u_camera.xyz * farPoint.w;
+        dist = length(ray) / gl_FragCoord.w;
+    } else {
+        if (gl_FragCoord.z <= 0.5 || gl_FragCoord.z >= 1.0) return;
+        dist = length(worldFromDepth(uv, gl_FragCoord.z) - worldFromDepth(uv, 0.5));
+    }
     highp float factor = clamp((dist - u_sceneDistanceFogRange.x)
         / max(u_sceneDistanceFogRange.y - u_sceneDistanceFogRange.x, 1e-4), 0.0, 1.0)
         * u_sceneDistanceFogRange.z;

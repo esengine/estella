@@ -502,6 +502,34 @@ function distanceFogSkyEdge(fogFirst) {
   };
 }
 
+function distanceFogPerspectiveFragmentRange() {
+  const id = 'oracle-distance-fog-perspective-fragment-range';
+  const distance = 100000, fogNear = 80000, fogFar = 120000, fov = 60;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov, nearPlane: 0.01, farPlane: 1e9 }),
+    mesh('Distant slope', 'cube', [0, 0, -distance - 50], [1200, 900, 1], [0, 0, 0], { lit: false }),
+    volume([
+      { type: 'distanceFog', enabled: true, uniforms: { u_fogNear: fogNear, u_fogFar: fogFar },
+        colors: { u_fogColor: { r: 1, g: 0, b: 0, a: 1 } } },
+      { type: 'verifySky', enabled: true, uniforms: {} },
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(0, 0),
+  });
+  const row = SIZE / 2;
+  // WebGL shades the covered samples before resolving MSAA. The centre and
+  // off-axis probes distinguish the actual ray length from axial clip distance.
+  const webglExpect = [32, 128, 224].map((x) => {
+    const ray = pixelDir(x, row, 0, 0, fov);
+    const fog = clamp01((distance / -ray[2] - fogNear) / (fogFar - fogNear));
+    return { x: x / (SIZE - 1), y: row / (SIZE - 1), rgb: encodeLinear8([fog, 0, 0]), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [{ x: 0.5, y: 0.06, rgb: encodeLinear8([0.1, 0.2, 0.9]), tol: 3 }],
+    webglExpect, about: 'Distance fog applied before MSAA resolve retains the range of a distant perspective surface' };
+}
+
 function heightFogOnSkyEdge(skyHaze) {
   const id = skyHaze ? 'oracle-height-fog-hazy-sky-edge' : 'oracle-height-fog-clear-sky-edge';
   const { doc } = distanceFogSkyEdge(false);
@@ -1324,6 +1352,7 @@ export const SKY_SCENES = [
   backlitSubsurface(),
   distanceFogSkyEdge(true),
   distanceFogSkyEdge(false),
+  distanceFogPerspectiveFragmentRange(),
   distanceFogOnPartialDepth(),
   distanceFogOnPartialDepth(true),
   heightFogOnSkyEdge(0),
