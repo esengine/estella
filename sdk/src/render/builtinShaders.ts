@@ -902,6 +902,11 @@ const TOON = `#pragma shader "Toon"
 // A picture that holds places in the shade: white leaves a place to the light, darker (red) keeps it shaded longer.
 #pragma param u_shadeMap texture default(white) texel(data)
 #pragma param u_shadeMapStrength float default(0.5) range(0,1) ui(slider)
+// A painted ramp in place of the steps: read from its left edge (turned from the lamp, or in shadow) to its right (facing it), and its colour
+// multiplies the lamp's light. u_rampRow picks the line of it, so one picture holds skin, cloth and hair; u_rampStrength 0 keeps the steps.
+#pragma param u_rampMap texture default(white)
+#pragma param u_rampRow float default(0.5) range(0,1) ui(slider)
+#pragma param u_rampStrength float default(0) range(0,1) ui(slider)
 // A highlight drawn as a shape with an edge: where the lamp's gloss is above u_specThreshold (1 draws none), u_specSize how small a shape.
 #pragma param u_specThreshold float default(0.6) range(0,1) ui(slider)
 #pragma param u_specSoftness float default(0.02) range(0,0.5) ui(slider)
@@ -957,7 +962,14 @@ vec3 lightResponse(float facing, float seen) {
     float k = clamp(floor(t + 0.5), 0.0, steps - 1.0);
     float level = clamp((k + smoothstep(-soft, soft, t - k)) / steps, 0.0, 1.0) * seen;
     g_toonLit = max(g_toonLit, level);
-    return mix(u_shadeColor.rgb, vec3(1.0), level);
+    vec3 stepped = mix(u_shadeColor.rgb, vec3(1.0), level);
+    if (u_rampStrength <= 0.0) return stepped;
+    // Read at one mip: a derivative cannot be taken inside the light loop.
+    float along = clamp((facing - g_toonHeld) * 0.5 + 0.5, 0.0, 1.0) * seen;
+    // Held to the centres of the end texels, so a picture that repeats does not bleed one end into the other.
+    vec2 half_ = 0.5 / vec2(textureSize(u_rampMap, 0));
+    vec3 painted = textureLod(u_rampMap, clamp(vec2(along, u_rampRow), half_, 1.0 - half_), 0.0).rgb;
+    return mix(stepped, painted, u_rampStrength);
 }
 
 vec3 lightResponseGloss(float NdotH, float facing, float seen) {

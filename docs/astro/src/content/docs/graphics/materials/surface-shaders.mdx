@@ -70,6 +70,7 @@ not move with the lamp's strength, and a cast shadow falls in the shade.
 | `u_shadeAt` | `0` | Cosine to the lamp where the first step begins. `0` is where the surface turns from it. |
 | `u_bandSoftness` | `0.03` | Width of an edge, as a share of a step. Never thinner than a pixel. |
 | `u_shadeMap` / `u_shadeMapStrength` | `white` / `0.5` | Darker places (red channel) stay shaded longer. Drawn for a face, it shapes the shadow under a nose or a jaw. |
+| `u_rampMap` / `u_rampRow` / `u_rampStrength` | `white` / `0.5` / `0` | A painted ramp in place of the steps, read from the left edge (turned from the lamp, or in shadow) to the right (facing it); its colour multiplies the lamp's light. The row holds one material, so one picture serves skin, cloth and hair. `0` keeps the steps. |
 | `u_normalMap` / `u_normalScale` | `flatnormal` / `1` | Normal map. |
 | `u_specThreshold` / `u_specSoftness` / `u_specColor` / `u_specSize` | `0.6` / `0.02` / white / `0.35` | A highlight with an edge. A threshold of `1` draws none; a larger size value makes a smaller shape. |
 | `u_rimColor` / `u_rimStrength` / `u_rimWidth` / `u_rimSoftness` | white / `0` / `0.35` / `0.05` | A band of light at the silhouette, on the lit side. |

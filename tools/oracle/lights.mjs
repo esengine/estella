@@ -82,6 +82,28 @@ function toonUnderManyLamps({ id, lamps, intensity }) {
     about: 'Toon is lit by every lamp of the scene, past the sixteen of the light block' };
 }
 
+/**
+ * A Toon floor with a two-colour ramp (red in its left half, green in its right) under one sun: facing the sun reads the right half,
+ * turned from it the left. A ramp read backwards, or not at all, shows the wrong colour or white.
+ */
+function toonRamp({ id, pitch, colour }) {
+  const material = `${id}_m0.esmaterial`, aim = sunAim(pitch, 0);
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [1, 1, 1], { material: `/scenes/${material}` }),
+    sun(aim, 0.8),
+  ]);
+  const rgb = encodeLinear8(colour.map((c) => c * 0.8));
+  const expect = [[0, 0], [40, 0], [-40, 40]].map(([x, z]) => {
+    const p = probe(x, z);
+    return { x: p.x, y: p.y, rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, runtimeTextures: true, warm: true, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:toon', blendMode: 0, depthTest: true,
+      properties: { u_rampMap: 'oracle-toon-ramp.png', u_rampStrength: 1, u_specThreshold: 1 } } },
+    about: 'A Toon ramp is read from turned-away on its left to facing on its right' };
+}
+
 /** A ball under an ambient light with a hemisphere: sky colour from above, ground colour from below, blended by the facing. */
 function ballUnderHemisphere({ id, colorSpace, albedo, intensity, sky, ground }) {
   const doc = scene(id, () => [
@@ -158,6 +180,8 @@ export const LIGHT_SCENES = [
   floorUnderLamp({ id: 'oracle-point-linear-curve', colorSpace: 'linear', height: 100, intensity: 1.2, light: { radius: 400, falloff: 2.5 }, fall: (d) => linearFalloff(d, 400, 0, 2.5) }),
   floorUnderLamp({ id: 'oracle-point-isq', colorSpace: 'linear', height: 100, intensity: 0.8, light: { radius: 800, inverseSquare: true }, fall: (d) => inverseSquare(d, 800, 100) }),
   toonUnderManyLamps({ id: 'oracle-toon-many-lamps', lamps: 24, intensity: 1 / 30 }),
+  toonRamp({ id: 'oracle-toon-ramp-facing', pitch: 90, colour: [0, 1, 0] }),
+  toonRamp({ id: 'oracle-toon-ramp-turned', pitch: -60, colour: [1, 0, 0] }),
   ballUnderHemisphere({ id: 'oracle-hemisphere', colorSpace: 'linear', albedo: [0.8, 0.8, 0.8], intensity: 1.2, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   ballUnderHemisphere({ id: 'oracle-hemisphere-gamma', colorSpace: 'gamma', albedo: [0.8, 0.8, 0.8], intensity: 1.0, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   floorUnderSpot({ id: 'oracle-spot-cone', height: 100, intensity: 0.6, inner: 20, outer: 50, reach: 600 }),
