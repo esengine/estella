@@ -8,7 +8,7 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
@@ -211,11 +211,6 @@ float upperCloudField(vec3 p, float evolve) {
     vec3 q = vec3(p.x, p.y * 3.0 + evolve * 1.7, p.z) * 0.32 * u_cloud2Scale;
     float n = vnoise(q) * 0.62 + vnoise(q * 2.31) * 0.38;
     return smoothstep(1.0 - u_cloud2Coverage, 1.0 - u_cloud2Coverage + 0.3, n);
-}
-float cloud2Density(vec3 p, float evolve) {
-    float h = clamp((p.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
-    float shape = smoothstep(0.0, UPPER_BASE_FADE, h) * smoothstep(-1.0, -UPPER_TOP_FADE, -h);
-    return upperCloudField(p, evolve) * shape;
 }
 // Integral of smoothstep(0, 1, t) from 0 to t.
 float upperCloudFadeIntegral(float t) {
@@ -476,6 +471,14 @@ float upperCloudExtinction(float overcast) {
     return ${CLOUD_EXTINCTION.clear} * (1.0 + overcast * ${CLOUD_EXTINCTION.upperOvercast.toFixed(1)});
 }
 
+// Average the combined eye and sun transmission over one interval of cloud optical depth.
+float upperCloudIntervalLight(float viewDepth, vec2 sunDepth) {
+    vec2 depth = sunDepth + vec2(0.0, viewDepth);
+    float delta = abs(depth.y - depth.x);
+    float mean = delta < 1e-3 ? 1.0 - 0.5 * delta : (1.0 - exp(-delta)) / delta;
+    return viewDepth * exp(-min(depth.x, depth.y)) * mean;
+}
+
 /// Store each layer's transmission, the shadow strength, and the combined
 /// transmission below both layers. The receiver supplies its own height.
 vec4 cloudShadowOnRay(vec3 point, vec3 sun, float coverage, float overcast, vec3 drift, float jitter) {
@@ -573,20 +576,35 @@ void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift,
         float span = tt - tb;
         float sigma = upperCloudExtinction(overcast);
         vec3 drift = windDrift + vec3(u_cloud2DriftX - u_cloudDriftX, 0.0, u_cloud2DriftZ - u_cloudDriftZ);
+        float start = clamp((origin.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
+        float h = start;
+        float above = upperCloudColumn(h);
+        float fullColumn = upperCloudColumn(0.0);
+        float viewScale = sigma * u_cloud2Thickness / dir.y;
+        float sunSlope = max(abs(sun.y), 1e-5);
+        float sunScale = sigma * u_cloud2Thickness / sunSlope;
+        // A sun above the cloud enters through the top. Twilight can light the cloud through its base.
+        bool sunAbove = sun.y >= 0.0;
+        float boundary = sunAbove ? u_cloud2Base + u_cloud2Thickness : u_cloud2Base;
         float trans = 1.0;
         float scattered = 0.0;
         for (int i = 0; i < CLOUD2_STEPS_MAX; ++i) {
             if (i >= steps) break;
-            // Integrate the smooth deck at fixed nodes: this resolves its fade without a screen-space grid.
+            // Use fixed nodes for the spatial field. Integrate the vertical profile exactly over their intervals.
             vec2 sampleAt = UPPER_CLOUD_SAMPLES[first + i];
             float t = tb + sampleAt.x * span;
             vec3 p = origin + dir * t + drift;
-            float d = cloud2Density(p, u_cloudEvolve);
-            if (d < 0.002) continue;
-            float tau = cloud2Density(p + sun * u_cloud2Thickness * 0.5, u_cloudEvolve) * u_cloud2Thickness * 0.5 * sigma;
-            float tr = exp(-d * sigma * sampleAt.y * span);
-            scattered += trans * (1.0 - tr) * exp(-tau);
-            trans *= tr;
+            h = i == steps - 1 ? 1.0 : min(1.0, h + sampleAt.y * (1.0 - start));
+            float nextAbove = upperCloudColumn(h);
+            float viewDepth = upperCloudField(p, u_cloudEvolve) * viewScale * max(above - nextAbove, 0.0);
+            if (viewDepth > 0.0) {
+                float offset = min(0.5 * abs(boundary - p.y) / sunSlope, ${UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM.toFixed(1)});
+                float sunDensity = upperCloudField(p + sun * offset, u_cloudEvolve) * sunScale;
+                vec2 column = sunAbove ? vec2(above, nextAbove) : fullColumn - vec2(above, nextAbove);
+                scattered += trans * upperCloudIntervalLight(viewDepth, column * sunDensity);
+                trans *= exp(-viewDepth);
+            }
+            above = nextAbove;
         }
         float fade = smoothstep(CLOUD_VIEW_MIN_Y, 0.14, dir.y);
         trans = mix(1.0, trans, fade);

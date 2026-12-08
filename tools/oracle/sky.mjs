@@ -426,7 +426,7 @@ function skyAmbientAnchoredClouds() {
     u_unitsPerKm: 1000, u_cloudShadow: 1, u_cloudBrightness: 3, u_windSpeed: 0,
   });
   // No directional light: the difference on the floor is from the baked sky alone.
-  const expect = [0.375, 0.5, 0.625].map((x) => ({ x, y: 0.5, rgb: [192, 183, 176], tol: 4 }));
+  const expect = [0.375, 0.5, 0.625].map((x) => ({ x, y: 0.5, rgb: [185, 176, 169], tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, about: 'World-anchored cloud layers light a surface from the same phase seen by the camera' };
 }
 
@@ -1260,10 +1260,10 @@ function bakedUpperCloudAnchor(cut = false, baked = true) {
   });
   // The cut should match a fresh march at the destination, even with history enabled.
   const expect = [
-    { x: 0.2, y: 0.15, rgb: [160, 158, 158], tol: 6 },
-    { x: 0.4, y: 0.15, rgb: [169, 166, 165], tol: 6 },
-    { x: 0.8, y: 0.25, rgb: [154, 152, 155], tol: 6 },
-    { x: 0.2, y: 0.35, rgb: [159, 158, 161], tol: 6 },
+    { x: 0.2, y: 0.15, rgb: [125, 126, 131], tol: 6 },
+    { x: 0.4, y: 0.15, rgb: [130, 130, 134], tol: 6 },
+    { x: 0.8, y: 0.25, rgb: [115, 118, 127], tol: 6 },
+    { x: 0.2, y: 0.35, rgb: [117, 121, 131], tol: 6 },
   ];
   const move = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x', value: 12500, steps: cut ? 1 : 28 };
   const setField = cut ? [{ ...move, value: 0, steps: 24 }, move] : move;
@@ -1290,9 +1290,9 @@ function planetCloudTangentCut() {
   const setField = [{ ...edit, value: 4000, steps: 24 }, { ...edit, value: -4000, steps: 1 }];
   // Match a full march at the destination with temporal feedback disabled.
   const expect = [
-    [25, 45, [179, 179, 182]], [216, 84, [179, 177, 178]],
-    [55, 126, [195, 189, 184]], [193, 168, [204, 195, 188]],
-    [79, 213, [174, 168, 164]], [216, 213, [191, 183, 175]],
+    [25, 45, [179, 179, 182]], [216, 84, [179, 176, 178]],
+    [55, 126, [193, 187, 183]], [193, 168, [192, 185, 179]],
+    [79, 213, [174, 168, 164]], [216, 213, [201, 191, 182]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 }));
   return { id, doc, colorSpace: 'linear', setField, expect,
     about: 'A camera cut across the planet equator draws clouds in the new tangent frame on its first frame' };
@@ -1308,9 +1308,9 @@ function liveCloudClipPlane(distantFarPlane = false) {
   doc.entities[1].components[1].data.effects[0].uniforms.u_temporal = 0;
   // Reference view with the same pose at a near clip of 1 and with frozen clouds.
   const expect = [
-    [0.2, 0.15, [227, 220, 211]], [0.4, 0.15, [140, 140, 143]],
-    [0.8, 0.25, [172, 169, 168]], [0.2, 0.35, [190, 186, 184]],
-    [0.5, 0.2, [165, 162, 161]], [0.7, 0.35, [183, 180, 178]],
+    [0.2, 0.15, [212, 204, 196]], [0.4, 0.15, [101, 105, 115]],
+    [0.8, 0.25, [128, 129, 135]], [0.2, 0.35, [137, 139, 145]],
+    [0.5, 0.2, [115, 117, 124]], [0.7, 0.35, [148, 147, 150]],
   ].map(([x, y, rgb]) => ({ x, y, rgb, tol: 6 }));
   return { id, doc, colorSpace: 'linear', expect, about: 'Moving a perspective clip plane leaves world-anchored clouds in place' };
 }
@@ -1352,8 +1352,8 @@ function mixedCloudViewports() {
   // These points agree with the same cloud march at a higher sample count, away from narrow cloud edges.
   const setField = { entity: bakedCamera.id, component: 'Camera', key: 'isActive', value: true, steps: 40 };
   const expect = [
-    [44, 176, [164, 172, 180]], [61, 99, [148, 148, 153]], [88, 147, [147, 152, 160]], [109, 81, [197, 192, 187]],
-    [188, 91, [214, 208, 201]], [220, 160, [148, 154, 164]],
+    [44, 176, [123, 139, 155]], [61, 99, [117, 122, 132]], [88, 147, [106, 118, 135]], [109, 81, [140, 140, 144]],
+    [188, 91, [166, 164, 165]], [220, 160, [108, 122, 141]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'A baked sky and a realtime sky can share a frame' };
 }
@@ -1367,11 +1367,10 @@ function cloudWindViewports() {
   Object.assign(cloudSettings(globalLook), { u_bakedClouds: 0, u_temporal: 0, u_cloud2Wind: 1 });
   Object.assign(cloudSettings(localLook), { u_windSpeed: 1, u_windDirection: 0, u_cloud2Wind: 1 });
   const setField = { entity: camera.id, component: 'Camera', key: 'isActive', value: true, steps: 60 };
-  // Each probe sits where the cloud around it is level. The last stood on a cloud's upper edge, ten levels a row: an Apple GPU
-  // drew that edge a fraction of a row lower and read 206 for 214 with the five others exact, so it moved four rows into the cloud.
+  // Probe the interior of the cloud bands so subpixel shifts of their edges do not change the expected colours.
   const expect = [
-    [17, 136, [220, 216, 214]], [52, 129, [152, 155, 161]], [113, 132, [156, 158, 164]],
-    [240, 119, [159, 159, 163]], [204, 88, [201, 196, 193]], [213, 147, [219, 216, 213]],
+    [17, 136, [172, 172, 176]], [52, 129, [145, 147, 155]], [113, 132, [203, 199, 196]],
+    [240, 119, [147, 148, 154]], [204, 88, [186, 182, 179]], [213, 147, [163, 165, 171]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'Both views read the cloud drift set by the primary camera' };
 }
@@ -1414,12 +1413,36 @@ function cloudSunCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'An authored sunset uses night clouds on the first frame after a sun cut' };
 }
 
-function twilightCloudLight({ upper, baked = false }) {
-  const id = `oracle-sky-twilight-cloud-${upper ? (baked ? 'upper-baked' : 'upper') : 'lower'}`;
+function saturatedUpperCloud({ elevation, ray, haze, thickness = 2 }) {
+  const sun = sunVector(elevation, 180);
+  const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
+  const nightHorizon = (1 - Math.max(ray[1], 0)) ** 3;
+  const dome = [0.003, 0.006, 0.02].map((v, i) =>
+    (srgbDecode(v) * (1 - nightHorizon) + srgbDecode([0.016, 0.024, 0.06][i]) * nightHorizon) * night);
+  // The fades integrate to 0.6 of a saturated column. Use the closed-form
+  // whole-slab answer, independent of the renderer's quadrature intervals.
+  const mass = 0.6 * 1.3 * thickness;
+  const eyeDepth = mass / ray[1];
+  const sunDepth = mass / Math.abs(sun[1]);
+  const a = sun[1] < 0 ? 0 : sunDepth;
+  const b = sun[1] < 0 ? eyeDepth + sunDepth : eyeDepth;
+  const scatter = eyeDepth * (a === b ? Math.exp(-a) : (Math.exp(-a) - Math.exp(-b)) / (b - a));
+  const through = Math.exp(-eyeDepth);
+  const eyeSun = sunTransmittance(sun, 0, haze);
+  const cloudSun = sunTransmittance(sun, 10 + thickness / 2, haze);
+  const eyeWeight = smoothstep(0, 0.10, sun[1]);
+  return encodeLinear8(dome.map((v, i) => v * through
+    + (0.7 * v + srgbDecode([0.55, 0.65, 0.9][i]) * 0.015 * night) * (1 - through)
+    + (cloudSun[i] * (1 - eyeWeight) + eyeSun[i] * eyeWeight) * scatter * 2.4 * 0.42));
+}
+
+function twilightCloudLight({ upper, baked = false, elevation = -1.8 }) {
+  const id = elevation > 0 ? 'oracle-sky-low-sun-upper-cloud'
+    : `oracle-sky-twilight-cloud-${upper ? (baked ? 'upper-baked' : 'upper') : 'lower'}`;
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 26 }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
-      u_followSun: 0, u_sunAzimuth: 180, u_sunElevation: -1.8, u_altitude: 0, u_sunBrightness: 0,
+      u_followSun: 0, u_sunAzimuth: 180, u_sunElevation: elevation, u_altitude: 0, u_sunBrightness: 0,
       u_intensity: 0, u_moon: 0, u_stars: 0, u_haze: 0.6, u_cloudBrightness: 1, u_cloudSilver: 0,
       u_clouds: upper ? 0 : 1, u_cloudBase: 0.25, u_cloudThickness: 0.65,
       u_cloud2Coverage: upper ? 1 : 0, u_cloud2Base: 10, u_cloud2Thickness: 2,
@@ -1429,10 +1452,11 @@ function twilightCloudLight({ upper, baked = false }) {
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(47, 0) });
   // The observer and the low deck are inside the planet's shadow. The upper deck still sees sunset.
-  const rgb = upper ? [93, 44, 25] : [6, 8, 17];
+  const rgb = upper ? saturatedUpperCloud({ elevation, ray: pixelDir(128, 128, 47, 0, 26), haze: 0.6 }) : [6, 8, 17];
   return { id, doc, colorSpace: 'linear', steps: baked ? 48 : 12,
     expect: [{ x: 0.5, y: 0.5, rgb, tol: upper ? 7 : 3 }],
-    about: upper ? 'High clouds receive direct sunlight after the observer has lost sight of the sun'
+    about: elevation > 0 ? 'Low sunlight crosses the upper cloud from the top to its visible underside'
+      : upper ? 'High clouds receive direct sunlight through the base after the observer has lost sight of the sun'
       : 'Clouds inside the planet shadow receive only ambient twilight' };
 }
 
@@ -1443,7 +1467,8 @@ function evenUpperCloudSampling() {
   // Parallel rays within a metre sample essentially the same cloud column at 10 km.
   Object.assign(doc.entities[0].components[1].data, { projectionType: 1, orthoSize: 0.5 });
   Object.assign(doc.entities[1].components[1].data.effects[0].uniforms, { u_unitsPerKm: 1000 });
-  const rgb = [95, 46, 26], tol = 3;
+  const rgb = saturatedUpperCloud({ elevation: -1.8, ray: norm([0, Math.sin(47 * Math.PI / 180), -Math.cos(47 * Math.PI / 180)]), haze: 0.6 });
+  const tol = 3;
   const expect = [[124, 124], [127, 130], [129, 127], [131, 131]].map(([x, y]) =>
     ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
   return { id, doc, colorSpace: 'linear', expect,
@@ -1480,8 +1505,8 @@ function cloudLightingCut(baked, skyIntensity = false) {
     { ...edit, value: { ...sky.uniforms, ...(skyIntensity ? { u_intensity: 2 } : { u_cloudBrightness: 0.05 }) }, steps: 1 },
   ];
   // References from the stabilized live render at the final lighting settings.
-  const colours = skyIntensity ? [[237, 239, 249], [158, 171, 199], [175, 186, 209], [182, 194, 219]]
-    : [[71, 81, 100], [55, 69, 92], [58, 72, 94], [62, 76, 99]];
+  const colours = skyIntensity ? [[222, 225, 237], [126, 146, 181], [141, 158, 188], [155, 171, 202]]
+    : [[68, 79, 97], [49, 66, 90], [52, 67, 90], [57, 72, 96]];
   const expect = [0.2, 0.4, 0.65, 0.8].map((x, i) => ({ x, y: 0.15, rgb: colours[i], tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'Clouds use the current atmosphere lighting immediately' };
 }
@@ -1519,7 +1544,7 @@ function cloudLayerHeightCut(baked) {
     { ...edit, value: { ...sky.uniforms, u_cloud2Base: 12 }, steps: 1 },
   ];
   // Reference colours from the realtime march at 12 km with temporal reuse disabled.
-  const colours = [[157, 155, 155], [109, 114, 126], [171, 168, 166], [180, 177, 175]];
+  const colours = [[140, 139, 141], [87, 96, 114], [139, 138, 141], [167, 164, 163]];
   const expect = [0.2, 0.4, 0.65, 0.8].map((x, i) => ({ x, y: 0.15, rgb: colours[i], tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'A cloud layer moves to its new height on the first frame' };
 }
@@ -1539,7 +1564,7 @@ function cloudOvercastCut(baked) {
     { ...edit, value: { ...sky.uniforms, u_overcast: 1 }, steps: 1 },
   ];
   // Reference from the realtime march at full overcast with no temporal reuse.
-  const colours = [[214, 211, 207], [94, 96, 102], [102, 104, 109], [132, 132, 135]];
+  const colours = [[131, 130, 132], [66, 71, 81], [70, 75, 84], [86, 89, 97]];
   const expect = [0.2, 0.4, 0.65, 0.8].map((x, i) => ({ x, y: 0.15, rgb: colours[i], tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'A jump in overcast updates cloud opacity at fixed coverage' };
 }
@@ -1625,6 +1650,7 @@ export const SKY_SCENES = [
   twilightCloudLight({ upper: false }),
   twilightCloudLight({ upper: true }),
   twilightCloudLight({ upper: true, baked: true }),
+  twilightCloudLight({ upper: true, elevation: 8 }),
   evenUpperCloudSampling(),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,

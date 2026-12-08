@@ -21,6 +21,8 @@ export const CLOUD_SUN_HISTORY_PARAM = `#pragma param u_sunHistoryCosine float d
 export const CLOUD_SUN_TWILIGHT_END = 0.10;
 export const UPPER_CLOUD_BASE_FADE_END = 0.3;
 export const UPPER_CLOUD_TOP_FADE_START = 0.5;
+// Limit how far the spatial density estimate looks along a grazing light ray.
+export const UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM = 32;
 // Gauss–Legendre positions and weights mapped to a unit interval, ordered along the view ray.
 export const UPPER_CLOUD_QUADRATURE = [
     [[0.5, 1]],

@@ -32,7 +32,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -216,15 +216,30 @@ function cloudDensity(x: number, y: number, z: number, p: CloudParams, octaves: 
     return d;
 }
 
-function cloud2Density(x: number, y: number, z: number, p: CloudParams): number {
+function upperCloudField(x: number, y: number, z: number, p: CloudParams): number {
     const c = p.c2;
-    const h = clamp01((y - c.base) / c.thick);
-    const shape = smoothstep(0, UPPER_CLOUD_BASE_FADE_END, h) * smoothstep(1, UPPER_CLOUD_TOP_FADE_START, h);
-    if (shape <= 0) return 0;
     const k = 0.32 * c.scale;
     const qx = x * k, qy = (y * 3 + p.evolve * 1.7) * k, qz = z * k;
     const n = vnoise(qx, qy, qz) * 0.62 + vnoise(qx * 2.31, qy * 2.31, qz * 2.31) * 0.38;
-    return smoothstep(1 - c.coverage, 1 - c.coverage + 0.3, n) * shape;
+    return smoothstep(1 - c.coverage, 1 - c.coverage + 0.3, n);
+}
+
+// Same integral as upperCloudColumn in the atmosphere shader.
+function upperCloudColumn(h: number): number {
+    const integral = (t: number) => t * t * t * (1 - 0.5 * t);
+    const topWidth = 1 - UPPER_CLOUD_TOP_FADE_START;
+    if (h >= UPPER_CLOUD_TOP_FADE_START) return topWidth * integral((1 - h) / topWidth);
+    const topArea = 0.5 * topWidth;
+    if (h >= UPPER_CLOUD_BASE_FADE_END) return topArea + UPPER_CLOUD_TOP_FADE_START - h;
+    return topArea + UPPER_CLOUD_TOP_FADE_START - UPPER_CLOUD_BASE_FADE_END
+        + UPPER_CLOUD_BASE_FADE_END * (0.5 - integral(h / UPPER_CLOUD_BASE_FADE_END));
+}
+
+function upperCloudIntervalLight(viewDepth: number, sunStart: number, sunEnd: number): number {
+    const end = sunEnd + viewDepth;
+    const delta = Math.abs(end - sunStart);
+    const mean = delta > 0 ? -Math.expm1(-delta) / delta : 1;
+    return viewDepth * Math.exp(-Math.min(sunStart, end)) * mean;
 }
 
 function cloudPhase(cosS: number, silver: number): number {
@@ -290,19 +305,34 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
         const span = tt - tb;
         const sigma = upperExtinction;
         const phase = cloudPhase(cosS, p.silver);
+        const start = clamp01((p.alt - c2.base) / c2.thick);
+        let h = start;
+        let above = upperCloudColumn(h);
+        const fullColumn = upperCloudColumn(0);
+        const viewScale = sigma * c2.thick / dir[1]!;
+        const sunY = sun[1]!;
+        const sunSlope = Math.max(Math.abs(sunY), 1e-5);
+        const sunScale = sigma * c2.thick / sunSlope;
+        const boundary = sunY >= 0 ? c2.base + c2.thick : c2.base;
         let trans = 1, lr = 0, lg = 0, lb = 0;
-        for (const [at, weight] of samples) {
+        for (let i = 0; i < samples.length; i++) {
+            const [at, weight] = samples[i]!;
             const t = tb + at * span;
             const x = dir[0]! * t + c2.driftX, y = p.alt + dir[1]! * t, z = dir[2]! * t + c2.driftZ;
-            const d = cloud2Density(x, y, z, p);
-            if (d < 0.002) continue;
-            const half = c2.thick * 0.5;
-            const tau = cloud2Density(x + sun[0]! * half, y + sun[1]! * half, z + sun[2]! * half, p) * half * sigma;
-            const e = Math.exp(-tau) * phase * 2;
-            const tr = Math.exp(-d * sigma * weight * span);
-            const w = trans * (1 - tr);
-            lr += w * (sunL[0]! * e + amb[0]!); lg += w * (sunL[1]! * e + amb[1]!); lb += w * (sunL[2]! * e + amb[2]!);
-            trans *= tr;
+            h = i === samples.length - 1 ? 1 : Math.min(1, h + weight * (1 - start));
+            const nextAbove = upperCloudColumn(h);
+            const viewDepth = upperCloudField(x, y, z, p) * viewScale * Math.max(above - nextAbove, 0);
+            if (viewDepth > 0) {
+                const offset = Math.min(0.5 * Math.abs(boundary - y) / sunSlope, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM);
+                const sunDensity = upperCloudField(x + sun[0]! * offset, y + sunY * offset, z + sun[2]! * offset, p) * sunScale;
+                const sunStart = (sunY >= 0 ? above : fullColumn - above) * sunDensity;
+                const sunEnd = (sunY >= 0 ? nextAbove : fullColumn - nextAbove) * sunDensity;
+                const e = trans * upperCloudIntervalLight(viewDepth, sunStart, sunEnd) * phase * 2;
+                const w = trans * -Math.expm1(-viewDepth);
+                lr += sunL[0]! * e + amb[0]! * w; lg += sunL[1]! * e + amb[1]! * w; lb += sunL[2]! * e + amb[2]! * w;
+                trans *= Math.exp(-viewDepth);
+            }
+            above = nextAbove;
         }
         trans = mix(1, trans, fade);
         lr *= fade; lg *= fade; lb *= fade;

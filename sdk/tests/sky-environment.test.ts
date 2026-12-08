@@ -77,10 +77,12 @@ describe('sky environment', () => {
         const base = { u_altitude: 0, u_intensity: 0, u_cloudBrightness: 1, u_cloudSilver: 0, u_haze: 0.6 };
         const dir: [number, number, number] = [0, 1, 1];
         const low = at(clear(-1.8, { ...base, u_clouds: 1, u_cloudBase: 0.25, u_cloudThickness: 0.65 }), dir);
-        const high = at(clear(-1.8, { ...base, u_cloud2Coverage: 1, u_cloud2Base: 10, u_cloud2Thickness: 2, u_cloud2Scale: 0.05 }), dir);
+        const upper = { ...base, u_cloud2Coverage: 1, u_cloud2Base: 10, u_cloud2Thickness: 2, u_cloud2Scale: 0.05 };
+        const high = at(clear(-1.8, upper), dir);
+        const ambient = at(clear(-1.8, { ...upper, u_cloudBrightness: 0 }), dir);
         expect(low[0]).toBeLessThan(0.01);
-        expect(high[0]).toBeGreaterThan(0.08);
-        expect(high[0]).toBeGreaterThan(high[2]! * 2);
+        expect(high[0]).toBeGreaterThan(ambient[0]! + 0.01);
+        expect(high[0]! - ambient[0]!).toBeGreaterThan((high[2]! - ambient[2]!) * 2);
     });
 
     it('bakes descending sky rays above the horizon at altitude', () => {
