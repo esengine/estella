@@ -26,6 +26,7 @@ export function textureSrgbSetting(use: TextureUse, stored: unknown): boolean | 
 
 /** Import-time texture settings, as the loader consumes them. */
 export interface ParsedTextureImportSettings {
+    use?: 'data';
     filter?: 'linear' | 'nearest';
     wrap?: 'repeat' | 'clamp' | 'mirror';
     srgb?: boolean;
@@ -57,17 +58,19 @@ export function textureImportSettingsFrom(
     const wrap = importer.wrapMode === 'repeat' || importer.wrapMode === 'clamp' || importer.wrapMode === 'mirror'
         ? importer.wrapMode
         : undefined;
-    const srgb = textureSrgbSetting(textureUse(importer.use), importer.sRGB);
+    const use = textureUse(importer.use);
+    const srgb = textureSrgbSetting(use, importer.sRGB);
     const mipmaps = typeof importer.mipmaps === 'boolean' ? importer.mipmaps : undefined;
     const sliceBorder = readSliceBorder(importer.sliceBorder);
     return filter || wrap || srgb !== undefined || mipmaps !== undefined || sliceBorder
-        ? { filter, wrap, srgb, mipmaps, sliceBorder }
+        ? { ...(use === 'data' ? { use } : {}), filter, wrap, srgb, mipmaps, sliceBorder }
         : undefined;
 }
 
 /** The settings one uploaded atlas page can share, in a stable order for the cook and the runtime. */
 export function atlasTextureSettingsKey(settings?: ParsedTextureImportSettings): string {
     return JSON.stringify({
+        use: settings?.use,
         filter: settings?.filter === 'nearest' ? 'nearest' : undefined,
         // An unspecified wrap belongs to the upload backend. Preserve an explicit choice across targets.
         wrap: settings?.wrap,

@@ -12,6 +12,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cookAssets } from '../src/assets/cookAssets';
+import { buildAddressableManifest } from '../src/assets/addressableManifest';
 import { encodeRgbaPng } from '../src/assets/png';
 
 const SPLAT = '71717171-7171-4171-8171-717171717171';
@@ -51,6 +52,9 @@ describe('a texture a component reads as numbers', () => {
             expect(result.failed).toEqual([]);
             expect(Buffer.from(readFileSync(path.join(result.outDir, 'assets/splat.png'))).equals(Buffer.from(png))).toBe(true);
             expect(result.warnings.some((w) => w.startsWith('assets/splat.png:') && w.includes('shipped as Data'))).toBe(true);
+            const assets = JSON.parse(await buildAddressableManifest(result.outDir)).groups.main.assets;
+            expect(assets[SPLAT].textureImport).toMatchObject({ use: 'data', srgb: false });
+            expect(assets[PICTURE].textureImport?.use).toBeUndefined();
             // The same image as a picture keeps the fill that stops a dark fringe: only what a component reads as numbers is spared it.
             expect(Buffer.from(readFileSync(path.join(result.outDir, 'assets/picture.png'))).equals(Buffer.from(png))).toBe(false);
         } finally {

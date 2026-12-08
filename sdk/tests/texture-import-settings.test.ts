@@ -20,8 +20,9 @@ describe('textureImportSettingsFrom', () => {
     });
 
     it('samples Data as linear, including older metadata with sRGB still selected', () => {
-        expect(textureImportSettingsFrom({ use: 'data' })?.srgb).toBe(false);
-        expect(textureImportSettingsFrom({ use: 'data', sRGB: true })?.srgb).toBe(false);
+        expect(textureImportSettingsFrom({ use: 'data' })).toMatchObject({ use: 'data', srgb: false });
+        expect(textureImportSettingsFrom({ use: 'data', sRGB: true })).toMatchObject({ use: 'data', srgb: false });
+        expect(textureImportSettingsFrom({ sRGB: false })?.use).toBeUndefined();
     });
 
     it('carries sRGB only when the block states it', () => {

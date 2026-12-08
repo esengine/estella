@@ -90,7 +90,7 @@ export interface AddressableManifestAsset {
     /**
      * How the texture is sampled and sliced — the runtime half of the `.meta`
      * importer block, parsed at cook time rather than shipped raw: a packaged
-     * realm needs filter/wrap/sRGB and the 9-slice border, never the cook's own
+     * realm needs Data use, filter/wrap/sRGB and the 9-slice border, never the cook's own
      * settings (maxSize, compression format). Absent when the asset is not a
      * texture or its importer says nothing the renderer acts on.
      */

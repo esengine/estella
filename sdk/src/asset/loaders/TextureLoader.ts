@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { bindingFile } from '../manifestBinding';
+import { unwrapRestagedPath } from '../../assetTypes';
 import type { AssetLoader, LoadContext, TextureResult } from '../AssetLoader';
 import { linearColorSpace, samplesAsSrgb } from '../../ecs/env';
 import { nativeEngineApi } from '../../ecs/bridge/engineApi';
@@ -8,6 +9,7 @@ import { platformCreateImage } from '../../platform/base';
 import type { ImageLoadResult, PlatformImage } from '../../platform/types';
 import { fitImagePixels } from '../../platform/imagePixels';
 import { decodeBlobBitmap, decodeImageBitmap, fetchImageBitmap, readImagePixels, shrinkBitmap } from '../imageDecode';
+import { decodePngData } from '../pngData';
 import { evictTextureDimensions, requireResourceManager } from '../../wasm/resourceManager';
 import { assetTextureTarget, type TextureUploadTarget } from '../textureUploadTarget';
 import { provideTextureContent, withdrawTextureContent, type TextureRefill } from '../../wasm/textureRefill';
@@ -60,6 +62,8 @@ let nextImageRevision = Date.now();
  * `texParameteri`. See {@link TextureLoader#importSettingsResolver}.
  */
 export interface TextureImportSettings {
+    /** The channels are independent numeric samples, including RGB where alpha is zero. */
+    readonly use?: 'data';
     readonly filter?: 'linear' | 'nearest';
     readonly wrap?: 'repeat' | 'clamp' | 'mirror';
     readonly mipmaps?: boolean;
@@ -546,6 +550,13 @@ export class TextureLoader implements AssetLoader<TextureResult> {
         }
         // The smaller of a preview's edge and the one asked for: a texture held small is decoded small.
         const edge = preview ? (maxEdge > 0 ? Math.min(maxEdge, TEXTURE_PREVIEW_EDGE) : TEXTURE_PREVIEW_EDGE) : maxEdge;
+        if (settings?.use === 'data' && !nativeEngineApi() && unwrapRestagedPath(buildPath.split(/[?#]/, 1)[0]!).endsWith('.png')) {
+            // Data channels must survive platform image decoders that draw through a premultiplied canvas.
+            // The native host already decodes the file directly into straight RGBA.
+            const read = async () => decodePngData(new Uint8Array(await ctx.backend.fetchBinary(buildPath)));
+            const pixels = await (ctx.readSharedFile?.(buildPath, 'data-png', read) ?? read());
+            if (pixels) return { ...this.uploadPixels_(pixels, flip, settings, edge), limit: edge };
+        }
         // A platform pixel decoder (runtime scene loader) pre-decodes to RGBA and
         // uploads through the shared createTexture path — the same code the old
         // runtimeLoader.loadTextures used — instead of a URL-based <img>.
@@ -579,6 +590,10 @@ export class TextureLoader implements AssetLoader<TextureResult> {
     private async uploadImageBytes_(
         bytes: Uint8Array, flip: boolean, settings?: TextureImportSettings, maxEdge = 0,
     ): Promise<TextureResult> {
+        if (settings?.use === 'data') {
+            const pixels = await decodePngData(bytes);
+            if (pixels) return this.uploadPixels_(pixels, flip, settings, maxEdge);
+        }
         const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' });
         const full = { width: 0, height: 0 };
         const img = await this.decodeBlob_(blob, flip, maxEdge, full);
