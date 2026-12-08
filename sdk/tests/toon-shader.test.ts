@@ -6,13 +6,13 @@ import { CHARACTER_SHADER_TEMPLATES } from '../src/character/characterShaders';
 import { BUILTIN_SHADER_MODULE } from '../src/render/builtinShaders';
 
 describe('the Toon shader', () => {
-    const toon = CHARACTER_SHADER_TEMPLATES.find((t) => t.id === 'toon')!;
+    const toon = CHARACTER_SHADER_TEMPLATES.find((t) => t.id === 'toon-character')!;
 
     it('comes with the character shaders, from their module', () => {
         expect(toon).toBeDefined();
-        expect(toon.label).toBe('Toon');
-        expect(BUILTIN_SHADER_MODULE.toon).toBe('esengine/character-shaders');
-        expect(CHARACTER_SHADER_TEMPLATES.map((t) => t.id)).toEqual(['hair', 'skin', 'toon', 'eye']);
+        expect(toon.label).toBe('Toon Character');
+        expect(BUILTIN_SHADER_MODULE['toon-character']).toBe('esengine/character-shaders');
+        expect(CHARACTER_SHADER_TEMPLATES.map((t) => t.id)).toEqual(['hair', 'skin', 'toon-character', 'eye']);
     });
 
     it('is set by a shade colour, where the shade starts, and how flat the lit side is', () => {

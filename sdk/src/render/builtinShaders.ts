@@ -1116,7 +1116,7 @@ export const BUILTIN_SHADER_MODULE: Readonly<Record<string, string>> = {
     terrain: 'esengine/terrain', 'terrain-layers': 'esengine/terrain', 'terrain-surface-bake': 'esengine/terrain',
     planet: 'esengine/terrain', 'planet-sea': 'esengine/terrain', 'voxel-ground': 'esengine/voxel',
     foliage: 'esengine/foliage', strands: 'esengine/groom',
-    hair: 'esengine/character-shaders', skin: 'esengine/character-shaders', toon: 'esengine/character-shaders', eye: 'esengine/character-shaders',
+    hair: 'esengine/character-shaders', skin: 'esengine/character-shaders', 'toon-character': 'esengine/character-shaders', eye: 'esengine/character-shaders',
 };
 
 /** Keep module templates together in the material menu regardless of installation order. */

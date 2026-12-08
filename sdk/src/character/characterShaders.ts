@@ -431,7 +431,7 @@ void main() {
 // Toon: light in bands, for a drawn character. Where light falls is found as on any surface, shadows and all; a place is then lit or
 // in the shade with a narrow edge between, the shade a colour of its own and the lit side one tone. Which it is, is told by the
 // light on it over the light on its far side, so the edge holds whatever the lamps' strengths and however bright the sky.
-const TOON = `#pragma shader "Toon"
+const TOON = `#pragma shader "Toon Character"
 #pragma version 300 es
 #pragma domain Lit
 #pragma param u_tint color default(1,1,1,1)
@@ -539,7 +539,7 @@ export const CHARACTER_SHADER_TEMPLATES = [
         'Strand lighting: Kajiya-Kay diffuse, two shifted highlights along a flow map, and light through the strands.', HAIR),
     makeBuiltinShaderTemplate('skin', 'Skin',
         'Soft diffuse by colour, a warm terminator, light through thin places, two shine lobes and a fuzz — without blurring the picture.', SKIN),
-    makeBuiltinShaderTemplate('toon', 'Toon',
+    makeBuiltinShaderTemplate('toon-character', 'Toon Character',
         'Light in bands for a drawn character: a lit tone and a shade of its own colour with a narrow edge between, a rim, and a highlight with an edge.', TOON),
     makeBuiltinShaderTemplate('eye', 'Eye',
         'A wet cornea over an iris that moves as the eye turns: refracted depth, a pupil, a dark limbal ring, and catchlights of every light.', EYE),
