@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:toon",
+  "blendMode": 0,
+  "depthTest": true,
+  "properties": {
+    "u_bands": 1,
+    "u_specThreshold": 1,
+    "u_hairRing": 2,
+    "u_hairRingColor": {
+      "r": 1,
+      "g": 0,
+      "b": 0,
+      "a": 1
+    },
+    "u_hairRingShift": 0,
+    "u_hairRingBreak": 0,
+    "u_hairRingWidth": 0.4
+  }
+}

@@ -172,6 +172,9 @@ struct ParsedShader {
     /// faces culled and each vertex of the canonical stage pushed out along its normal by the param, in pixels of a 1080-line view.
     /// The fragment stage says what colour that pass is.
     std::string outlineParam;
+    /// `#pragma scenedepth <param>`: the shader reads `u_sceneDepthMap` only while that float param is above zero, so a material
+    /// holding it at zero costs the frame no copy of the scene's distances. Such a copy is taken even in a view with no effects.
+    std::string sceneDepthParam;
     /// `#pragma hairshadow <param>`: while that float param is above zero, meshes drawn with the material are hair —
     /// the frame fits a shadow cascade to them alone (so their layers are not lost in a texel of the view's own
     /// cascades), and the shader reads the shadow as a density along the light (a strand layer lets part of the

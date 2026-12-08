@@ -157,6 +157,8 @@ struct MaterialUniformLayout {
     std::string tipParam;
     /// The float param that turns the shader's outline pass on (see ParsedShader::outlineParam).
     std::string outlineParam;
+    /// The float param that says whether the scene's distances are read (see ParsedShader::sceneDepthParam).
+    std::string sceneDepthParam;
     /// The float param that makes the shader's meshes hair for shadows (see ParsedShader::hairShadowParam).
     std::string hairShadowParam;
     /// The shader reads the scene's surface record (ParsedShader::usesGBuffer).
@@ -187,6 +189,7 @@ struct MaterialUniformLayout {
         i32 transmission = -1, blendDistance = -1;          // params
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
         i32 outline = -1;                                   // param
+        i32 sceneDepthGate = -1;                            // param
         i32 vertexReach = -1;                               // param
         bool coverageIsCutoff = false;
         bool requiresSceneDepth = false;
@@ -224,6 +227,7 @@ struct MaterialUniformLayout {
         named.coverage = param(coverageParam);
         named.tip = param(tipParam);
         named.outline = param(outlineParam);
+        named.sceneDepthGate = param(sceneDepthParam);
         named.hairShadow = param(hairShadowParam);
         named.coverageIsCutoff = coverageParam == "u_alphaCutoff";
         named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
@@ -232,7 +236,7 @@ struct MaterialUniformLayout {
     }
 
     bool needsScenePicture(bool canCaptureDepth) const {
-        return named.blendDistance >= 0 || (canCaptureDepth && named.requiresSceneDepth);
+        return named.blendDistance >= 0 || (canCaptureDepth && (named.requiresSceneDepth || named.sceneDepthGate >= 0));
     }
 
     const MaterialParamSlot* find(const std::string& name) const {
@@ -651,7 +655,8 @@ public:
     bool usesSceneDepth(u32 materialId) const {
         const MaterialRecord* m = find(materialId);
         const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
-        return layout && layout->named.sceneDepth >= 0;
+        if (!layout || layout->named.sceneDepth < 0) return false;
+        return layout->named.sceneDepthGate < 0 || paramValue(*m, *layout, layout->named.sceneDepthGate) > 0.0f;
     }
     /// Whether this material asks the renderer to capture the scene, including
     /// in views that have no post-process effects of their own.

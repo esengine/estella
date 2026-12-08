@@ -1042,6 +1042,11 @@ ParsedShader ShaderParser::parse(const std::string& source, const ShaderIncludeR
             continue;
         }
 
+        if (directive == "scenedepth") {
+            result.sceneDepthParam = trim(argument);
+            continue;
+        }
+
         if (directive == "outline") {
             result.outlineParam = trim(argument);
             continue;

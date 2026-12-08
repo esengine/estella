@@ -2373,6 +2373,9 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             tips.stage = RenderStage::Transparent;
                             tips.blend = BlendMode::Normal;
                             tips.depthWrite = false;
+                            // A pass that reads the scene behind it is drawn over its own surface, at that surface's depth: brought
+                            // a hair nearer, or the depth test that keeps only what is nearer refuses all of it.
+                            if (ctx.materials->usesSceneDepth(key.materialId)) tips.depthBias = static_cast<i16>(-kWireFillBias);
                             pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, tips);
                         }
                     }

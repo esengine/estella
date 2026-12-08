@@ -151,6 +151,47 @@ function toonOutline() {
     about: 'A Toon outline shows just past the silhouette and nowhere over the surface' };
 }
 
+/**
+ * A black Toon ball over nothing, with a green edge light 20 pixels wide in a 1080-line view (4.7 here): green just inside the
+ * silhouette, where something far lies just past it, and not in the middle.
+ */
+function toonEdgeLight() {
+  const id = 'oracle-toon-edge-light', material = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Ball', 'sphere', [0, R, 0], [1, 1, 1], [1, 1, 1], { material: `/scenes/${material}` }),
+  ]);
+  const expect = [[0, 0, [0, 0, 0]], [48, 0, [0, 255, 0]], [-48, 0, [0, 255, 0]], [0, 48, [0, 255, 0]], [40, 0, [0, 0, 0]], [56, 0, [0, 0, 0]]].map(([x, z, rgb]) => {
+    const p = probe(x, z);
+    return { x: p.x, y: p.y, rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', warm: true, expect,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:toon', blendMode: 0, depthTest: true,
+      properties: { u_specThreshold: 1, u_edgeLightWidth: 20, u_edgeLightColor: { r: 0, g: 1, b: 0, a: 1 } } } },
+    about: 'A Toon edge light shows where something farther lies just past the surface, and nowhere else' };
+}
+
+/**
+ * A black Toon ball under one sun from straight above with a red hair ring at no shift: seen from above, the ring is where the
+ * ball's own up lies across the eye, which seen from above is the middle and not the rim.
+ */
+function toonHairRing() {
+  const id = 'oracle-toon-hair-ring', material = `${id}_m0.esmaterial`;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Ball', 'sphere', [0, R, 0], [1, 1, 1], [0, 0, 0], { material: `/scenes/${material}` }),
+    sun(sunAim(90, 0), 0.8),
+  ]);
+  const expect = [[8, 0, [255, 0, 0]], [-8, 0, [255, 0, 0]], [30, 0, [0, 0, 0]], [48, 0, [0, 0, 0]]].map(([x, z, rgb]) => {
+    const p = probe(x, z);
+    return { x: p.x, y: p.y, rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:toon', blendMode: 0, depthTest: true,
+      properties: { u_bands: 1, u_specThreshold: 1, u_hairRing: 2, u_hairRingColor: { r: 1, g: 0, b: 0, a: 1 }, u_hairRingShift: 0, u_hairRingBreak: 0, u_hairRingWidth: 0.4 } } },
+    about: 'A Toon hair ring is a band where the surface up lies across the line of sight' };
+}
+
 /** A ball under an ambient light with a hemisphere: sky colour from above, ground colour from below, blended by the facing. */
 function ballUnderHemisphere({ id, colorSpace, albedo, intensity, sky, ground }) {
   const doc = scene(id, () => [
@@ -233,6 +274,8 @@ export const LIGHT_SCENES = [
   toonFace({ id: 'oracle-toon-face-side', yaw: 90, left: 0, right: 1 }),
   toonFace({ id: 'oracle-toon-face-other-side', yaw: -90, left: 1, right: 0 }),
   toonOutline(),
+  toonEdgeLight(),
+  toonHairRing(),
   ballUnderHemisphere({ id: 'oracle-hemisphere', colorSpace: 'linear', albedo: [0.8, 0.8, 0.8], intensity: 1.2, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   ballUnderHemisphere({ id: 'oracle-hemisphere-gamma', colorSpace: 'gamma', albedo: [0.8, 0.8, 0.8], intensity: 1.0, sky: [0.3, 0.5, 1], ground: [0.6, 0.4, 0.2] }),
   floorUnderSpot({ id: 'oracle-spot-cone', height: 100, intensity: 0.6, inner: 20, outer: 50, reach: 600 }),

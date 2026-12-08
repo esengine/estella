@@ -77,6 +77,8 @@ not move with the lamp's strength, and a cast shadow falls in the shade.
 | `u_specThreshold` / `u_specSoftness` / `u_specColor` / `u_specSize` | `0.6` / `0.02` / white / `0.35` | A highlight with an edge. A threshold of `1` draws none; a larger size value makes a smaller shape. |
 | `u_rimColor` / `u_rimStrength` / `u_rimWidth` / `u_rimSoftness` | white / `0` / `0.35` / `0.05` | A band of light at the silhouette, on the lit side. |
 | `u_outlineWidth` / `u_outlineColor` / `u_outlineTint` | `0` / `(0.08, 0.05, 0.07, 1)` / `0` | A line round the shape, in pixels of a 1080-line view, so it looks alike at every resolution. `u_outlineTint` `1` multiplies the colour by the surface's. For opaque meshes with normals; where a hard edge splits the normals the line opens. |
+| `u_edgeLightWidth` / `u_edgeLightColor` | `0` / `(1, 0.95, 0.85, 0.8)` | A line of light inside the shape's edge wherever something farther lies just past it: a jaw before a neck, an arm before the body, the whole against the sky. Width in pixels of a 1080-line view; not affected by lights. A frame with it copies the scene's distances; at `0` it does not. |
+| `u_hairRing` / `u_hairRingColor` / `u_hairRingShift` / `u_hairRingWidth` / `u_hairRingBreak` | `0` / `(1, 0.97, 0.9, 1)` / `0.1` / `0.12` / `0.08` | A band of shine across drawn hair, round the head as seen, on the lit side; `Shift` moves it up or down and `Break` splits it into locks across the uv. |
 | `u_occlusionMap`, `u_emissive`, `u_emissiveMap`, `u_alphaCutoff` | | As in Model. |
 
 ### Skin

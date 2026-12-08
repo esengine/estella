@@ -101,7 +101,9 @@ bool MaterialStore::needsScenePicture(u32 materialId) const {
     const MaterialRecord* material = find(materialId);
     const MaterialUniformLayout* layout = material ? layoutFor(material->shaderRef) : nullptr;
     if (!layout) return false;
-    const bool canCaptureDepth = layout->named.requiresSceneDepth && device_ && device_->supportsFloatTargets();
+    const bool gated = layout->named.sceneDepthGate >= 0;
+    const bool asked = gated ? usesSceneDepth(materialId) : layout->named.requiresSceneDepth;
+    const bool canCaptureDepth = asked && device_ && device_->supportsFloatTargets();
     return layout->needsScenePicture(canCaptureDepth);
 }
 
@@ -550,6 +552,7 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
     layout.coverageParam = parsed.coverageParam;
     layout.tipParam = parsed.tipParam;
     layout.outlineParam = parsed.outlineParam;
+    layout.sceneDepthParam = parsed.sceneDepthParam;
     layout.hairShadowParam = parsed.hairShadowParam;
     layout.usesGBuffer = parsed.usesGBuffer;
     if (parsed.domain == "PostProcess") {

@@ -16,7 +16,7 @@ import { deriveTree } from './treeShader';
 import { DISTORTION, PARTICLE } from './vfxShaders';
 import { paramDefaultValue, reflectEsshader } from './shaderReflect';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from './windFieldShader';
-import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
+import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
 import { qualitySetting, type QualityNumberSetting } from './qualitySettings/index';
 
 export interface BuiltinShaderTemplate {
@@ -932,6 +932,21 @@ const TOON = `#pragma shader "Toon"
 #pragma param u_outlineColor color default(0.08,0.05,0.07,1)
 #pragma param u_outlineTint float default(0) range(0,1) ui(slider)
 #pragma outline u_outlineWidth
+// A line of light along the shape's edge as the screen sees it, wherever something farther lies just past it (a jaw before a
+// neck, an arm before the body, the whole against the sky): its width in pixels of a 1080-line view (0 draws none). Drawn in a
+// pass of its own, after the scene's distances are copied.
+#pragma param u_edgeLightWidth float default(0) range(0,20) ui(slider)
+#pragma param u_edgeLightColor color default(1,0.95,0.85,0.8)
+#pragma param u_sceneDepthMap texture default(white) texel(data) ui(hidden)
+#pragma tips u_edgeLightWidth
+#pragma scenedepth u_edgeLightWidth
+// A band of shine across drawn hair, round the head as the eye sees it, on the lit side (0 draws none): how bright, how far up or
+// down it sits, how thick, and how far it breaks into locks across the uv.
+#pragma param u_hairRing float default(0) range(0,2) ui(slider)
+#pragma param u_hairRingColor color default(1,0.97,0.9,1)
+#pragma param u_hairRingShift float default(0.1) range(-1,1) ui(slider)
+#pragma param u_hairRingWidth float default(0.12) range(0.01,0.6) ui(slider)
+#pragma param u_hairRingBreak float default(0.08) range(0,0.5) ui(slider)
 #pragma param u_occlusionMap texture default(white) texel(data)
 #pragma param u_occlusionStrength float default(1) range(0,1) ui(slider)
 #pragma param u_emissive color default(0,0,0,1)
@@ -955,6 +970,8 @@ in highp vec3 v_objectForward;
 #endif
 
 uniform sampler2D u_textures[1];
+
+${SCENE_COPY_GLSL}
 
 #ifdef ES_GBUFFER
 layout(location = 0) out vec4 fragColor;
@@ -1048,13 +1065,40 @@ void main() {
     highp vec3 P = vec3(v_worldPos, 0.0);
 #endif
     g_toonPixel = length(fwidth(N));
+    // How much world one pixel covers here, and where the normal points on the screen: taken before any branch.
+    float footprint = length(fwidth(P));
     g_toonHeld = (1.0 - texture(u_shadeMap, v_texCoord).r) * u_shadeMapStrength;
     float ao = mix(1.0, texture(u_occlusionMap, v_texCoord).r, u_occlusionStrength);
     vec3 V = viewDirection(P);
+#ifdef ES_TIP_PASS
+    vec2 way = (sceneUv(P + Ng * footprint) - sceneUv(P)) * u_viewport.xy;
+    way = dot(way, way) > 1e-10 ? normalize(way) : vec2(0.0);
+    float pixels = u_edgeLightWidth * u_viewport.y / 1080.0;
+    float gap = sceneDistance(sceneDepthAt(sceneUv(P) + way * pixels * u_viewport.zw)) - distanceToEye(P);
+    // A surface turning away deepens by a little over those pixels; something behind it by far more.
+    float edgeLight = step(4.0 * pixels * footprint, gap);
+    if (edgeLight <= 0.0) discard;
+    fragColor = vec4(u_edgeLightColor.rgb, u_edgeLightColor.a * alpha);
+    return;
+#endif
     vec3 colour = applyLightingSurface(base.rgb, N, P, V, 0.0, 1.0, 0.0, ao, surfaceExtNone(N));
     float edge = 1.0 - clamp(dot(N, V), 0.0, 1.0);
     float rim = smoothstep(1.0 - u_rimWidth - u_rimSoftness, 1.0 - u_rimWidth + u_rimSoftness, edge);
     colour += u_rimColor.rgb * (rim * g_toonLit * u_rimStrength);
+    if (u_hairRing > 0.0) {
+#ifdef MESH_OBJECT_AXES
+        vec3 up = normalize(cross(v_objectForward, v_objectRight));
+#else
+        vec3 up = vec3(0.0, 1.0, 0.0);
+#endif
+        vec3 along = up - N * dot(up, N);
+        along = dot(along, along) > 1e-6 ? normalize(along) : up;
+        float lock = u_hairRingBreak * (sin(v_texCoord.x * 190.0) * 0.6 + sin(v_texCoord.x * 73.0) * 0.4);
+        float h = dot(normalize(along + N * (u_hairRingShift + lock)), V);
+        float soft = max(g_toonPixel, 0.01);
+        float ring = 1.0 - smoothstep(u_hairRingWidth - soft, u_hairRingWidth + soft, abs(h));
+        colour += u_hairRingColor.rgb * (ring * u_hairRing * g_toonLit);
+    }
     fragColor = vec4(colour + u_emissive.rgb * texture(u_emissiveMap, v_texCoord).rgb, alpha);
 #ifdef ES_GBUFFER
     fragSurface = vec4(packNormal(normalize(N)), 1.0, 0.75);
