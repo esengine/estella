@@ -661,6 +661,7 @@ public:
      *        `u_skyCapture` at 1, and reads it back: a sky effect's panorama (see the SDK's defineSkyEffect).
      * @details The pass is drawn from a copy with a parameter buffer of its own — the same buffer written twice in one
      *          frame is one write on WebGPU. A request while one is in flight replaces it.
+     *          An empty pass name cancels without scheduling a capture.
      */
     void requestSkyCapture(const std::string& passName, u32 width, u32 height);
     /** @brief Draws the texture on unit 0 into the bound target as RGBM over 8 (alpha 0 kept for nothing drawn): a probe
@@ -720,6 +721,7 @@ private:
     PostProcessPass* findPass(const std::string& name);
     /// The capture's node: the copy of @p pass drawn into the capture target. Declared in the chain so it runs with the
     /// frame's light and time bound, as the pass itself does.
+    void cancelSkyCapture();
     void declareSkyCapture(const PostProcessPass& pass, rg::ResourceId input, rg::ResourceId effectInput);
     /** Intermediate/capture attachment format for the active pipeline mode. */
     GfxPixelFormat interFormat() const;

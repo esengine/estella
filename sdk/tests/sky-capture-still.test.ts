@@ -18,7 +18,7 @@ function core() {
         HEAPF32: new Float32Array(heap),
         _malloc: (n: number) => { const p = next; next += (n + 15) & ~15; return p; },
         _free: () => undefined,
-        postprocess_requestSkyCapture: vi.fn(),
+        postprocess_requestSkyCapture: vi.fn((_pass: string, _width: number, _height: number) => undefined),
         postprocess_pollSkyCapture: vi.fn(() => 1),
         postprocess_takeSkyCapture: vi.fn((dst: number, bytes: number) => bytes >= CUSTOM_SKY_WIDTH * CUSTOM_SKY_HEIGHT * 4 && dst > 0),
         environment_create: vi.fn(() => 5),
@@ -65,6 +65,35 @@ describe('a still sky as the scene\'s environment', () => {
         const sky = new SkyEnvironment(() => FULL_SKY_BAKE);
         run(sky, c, 'movingNebula', () => undefined, 0, 10);
         expect(c.postprocess_requestSkyCapture.mock.calls.length).toBeGreaterThanOrEqual(8);
+    });
+
+    it('requests the newly selected sky even when the previous pass has not rendered', () => {
+        const c = core();
+        c.postprocess_pollSkyCapture.mockReturnValue(0);
+        const sky = new SkyEnvironment(() => FULL_SKY_BAKE);
+        const module = c as unknown as ESEngineModule;
+        sky.updateCaptured(module, 'stillNebula', 0, 'a');
+        sky.updateCaptured(module, 'movingNebula', 0.01);
+        expect(c.postprocess_requestSkyCapture.mock.calls.map(([pass]) => pass)).toEqual(['stillNebula', '', 'movingNebula']);
+        expect(c.postprocess_takeSkyCapture).not.toHaveBeenCalled();
+        c.postprocess_pollSkyCapture.mockReturnValue(1);
+        sky.updateCaptured(module, 'movingNebula', 0.02);
+        expect(sky.environment).toBe(5);
+    });
+
+    it('retires the capture and panorama when the sky stops lighting the scene', () => {
+        const c = core();
+        const sky = new SkyEnvironment(() => FULL_SKY_BAKE);
+        const module = c as unknown as ESEngineModule;
+        sky.updateCaptured(module, 'movingNebula', 0);
+        sky.updateCaptured(module, 'movingNebula', 0.01);
+        expect(sky.panorama).not.toBeNull();
+        sky.updateCaptured(module, 'movingNebula', 2);
+        sky.update(module, null, 2.01);
+        expect(c.postprocess_requestSkyCapture).toHaveBeenLastCalledWith('', 0, 0);
+        expect(c.renderer_setSkyEnvironment).toHaveBeenLastCalledWith(0);
+        expect(sky.panorama).toBeNull();
+        expect(sky.environment).toBe(0);
     });
 
     it('is keyed by its params, its brightness and the suns, not by whether its panorama is ready', () => {

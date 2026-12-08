@@ -211,8 +211,8 @@ void PostProcessPipeline::shutdown() {
     releasePassResources(sky_capture_.copy);
     releasePassResources(cloud_shadow_copy_);
     dropSpareParamUbos();
+    cancelSkyCapture();
     sky_capture_.target.reset();
-    sky_capture_.state = SkyCapture::State::Idle;
     for (auto& [source, program] : compute_cache_) device_.deleteCompute(program);
     compute_cache_.clear();
     voxel_gis_.clear();
@@ -691,12 +691,21 @@ void PostProcessPipeline::encodeRgbm() {
     drawScreenQuad();
 }
 
+void PostProcessPipeline::cancelSkyCapture() {
+    SkyCapture& c = sky_capture_;
+    if (c.readback != ReadbackHandle::Invalid) device_.discardReadback(c.readback);
+    c.readback = ReadbackHandle::Invalid;
+    c.state = SkyCapture::State::Idle;
+    c.pixels.clear();
+}
+
 void PostProcessPipeline::requestSkyCapture(const std::string& passName, u32 width, u32 height) {
+    cancelSkyCapture();
+    if (passName.empty()) return;
     sky_capture_.pass = passName;
     sky_capture_.width = std::clamp(width, 4u, 512u);
     sky_capture_.height = std::clamp(height, 2u, 256u);
     sky_capture_.state = SkyCapture::State::Requested;
-    sky_capture_.readback = ReadbackHandle::Invalid;
 }
 
 i32 PostProcessPipeline::pollSkyCapture() {
@@ -712,10 +721,16 @@ i32 PostProcessPipeline::pollSkyCapture() {
         case SkyCapture::State::Reading: {
             const GfxReadbackStatus status = device_.pollReadback(c.readback);
             if (status == GfxReadbackStatus::Pending) return 0;
-            c.state = SkyCapture::State::Idle;
-            if (status != GfxReadbackStatus::Ready) return 2;
-            c.pixels.resize(static_cast<usize>(c.width) * c.height * 4);
-            return device_.takeReadback(c.readback, c.pixels.data(), c.pixels.size()) ? 1 : 2;
+            if (status == GfxReadbackStatus::Ready) {
+                c.pixels.resize(static_cast<usize>(c.width) * c.height * 4);
+                if (device_.takeReadback(c.readback, c.pixels.data(), c.pixels.size())) {
+                    c.readback = ReadbackHandle::Invalid;
+                    c.state = SkyCapture::State::Idle;
+                    return 1;
+                }
+            }
+            cancelSkyCapture();
+            return 2;
         }
     }
     return 2;

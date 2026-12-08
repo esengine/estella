@@ -541,6 +541,7 @@ interface BakedSky {
  * let go (the frame told it has none) when no Sky Atmosphere asks to light the scene.
  */
 export class SkyEnvironment {
+    private source_: string | null = null;
     private baked_: BakedSky | null = null;
     private key_ = '';
     private lastBake_ = -Infinity;
@@ -568,14 +569,8 @@ export class SkyEnvironment {
             }
             return;
         }
-        if (!input) {
-            if (this.baked_) {
-                core.renderer_setSkyEnvironment(0);
-                this.drop(core);
-                this.key_ = '';
-            }
-            return;
-        }
+        this.selectSource(core, input ? 'skyAtmosphere' : null);
+        if (!input) return;
         const level = this.level();
         const key = `${skyEnvironmentKey(input)}|${level.faceSize}|${level.cloudSteps}`;
         if (key === this.key_) return;
@@ -597,6 +592,7 @@ export class SkyEnvironment {
             }
             return;
         }
+        this.selectSource(core, type);
         if (this.capturing_) {
             const status = core.postprocess_pollSkyCapture();
             if (status === 0) return;
@@ -635,10 +631,21 @@ export class SkyEnvironment {
     /** Lets the environment and its atlas go and tells the frame. */
     release(module: ESEngineModule | null): void {
         const core = module ?? nativeEngineApi();
-        if (!core) return;
+        if (core) this.selectSource(core, null);
+    }
+
+    private selectSource(core: EngineApi, source: string | null): void {
+        if (source === this.source_) return;
+        // A request for a pass that left the graph may never reach readback. A completed
+        // readback from that pass cannot light the newly selected sky either.
+        if (this.capturing_) core.postprocess_requestSkyCapture?.('', 0, 0);
+        this.capturing_ = false;
         if (this.baked_) core.renderer_setSkyEnvironment?.(0);
         this.drop(core);
+        this.panorama_ = null;
+        this.source_ = source;
         this.key_ = '';
+        this.lastBake_ = -Infinity;
     }
 
     private drop(core: EngineApi): void {
