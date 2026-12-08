@@ -10,7 +10,7 @@
  *          sample. Its x axis follows the face's u direction projected perpendicular to radial up, its y axis is up, and its z axis
  *          is perpendicular to both. The shader builds the same orthonormal frame and turns the normal back.
  */
-import { PAGE_SIDE, PAGE_TEXELS, type PageImage } from './pages';
+import { PAGE_SIDE, PAGE_TEXELS, decodedPageHeightBounds, encodePageHeight, pageHeightRange, type PageImage } from './pages';
 import { FACES, nodeDirections, type SphereNode } from './sphere';
 import type { PlanetProvider } from './planetProvider';
 import { finish, type WorkJob } from '../runtime/bakes';
@@ -92,8 +92,8 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
     const n = PAGE_SIDE;
     let min = Infinity, max = -Infinity;
     for (let j = 1; j <= n - 2; j++) for (let i = 1; i <= n - 2; i++) { const v = h[j * n + i]!; min = Math.min(min, v); max = Math.max(max, v); }
-    const span = Math.max(src.maxHeight - src.minHeight, 1e-6);
-    const heightCode = (height: number): number => Math.round(Math.min(Math.max((height - src.minHeight) / span, 0), 1) * 65535);
+    const range = pageHeightRange(src);
+    const [low, span] = range;
     const heights = new Uint8Array(n * n * 4), paint = new Uint8Array(n * n * 4), paint2 = new Uint8Array(n * n * 4);
     // Each sample supplies neighbors on both axes. Keep three rows of their positions,
     // so each direction is scaled to metres once and only one more row is made per row encoded.
@@ -121,7 +121,7 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
         const back = j < n - 1 ? below : row;
         for (let i = 0; i < n; i++) {
             const k = j * n + i;
-            const enc = heightCode(h[k]!);
+            const enc = encodePageHeight(h[k]!, low, span);
             // The surface's tangents toward +u and +v from the samples either side, and the normal they make, outward.
             const centre = i * 3, left = i > 0 ? centre - 3 : centre, right = i < n - 1 ? centre + 3 : centre;
             for (let axis = 0; axis < 3; axis++) {
@@ -157,11 +157,7 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
         below = previous;
         if (j + 2 < n) positionRow(j + 2, below);
     }
-    // Encoding is monotone. Decode the interior extrema through the same mapping as the GPU, since rounding can move a vertex beyond its raw height.
-    return { heights, paint, paint2,
-        min: Number.isFinite(min) ? src.minHeight + heightCode(min) / 65535 * span : src.minHeight,
-        max: Number.isFinite(max) ? src.minHeight + heightCode(max) / 65535 * span : src.maxHeight,
-    };
+    return { heights, paint, paint2, ...decodedPageHeightBounds(min, max, range) };
 }
 
 /** How many samples apart a painter is asked: it paints as a biome does, over many metres, and is read at every few texels and filtered between. */

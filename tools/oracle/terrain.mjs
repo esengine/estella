@@ -1087,3 +1087,24 @@ for (const rises of [true, false]) {
     ],
     about: 'The planet bounds include the shell that the GPU actually decodes from a wide height range' });
 }
+
+{
+  const id = 'oracle-terrain-quantized-height-bounds';
+  const colour = { r: 0.8, g: 0.08, b: 0.03, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 20, nearPlane: 1, farPlane: 40 });
+    view.components[0].data.position.y = 60;
+    return [
+      view, ambient(1),
+      entity('Quantized terrain page', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 30, sizeZ: 24, cellSize: 1, collision: false, provider: 'verify-quantized-terrain-bounds',
+        layerColor0: colour, layerColor1: colour, layerColor2: colour, layerColor3: colour,
+      } }]),
+    ];
+  });
+  // Raw heights are 16, decoded heights are about 30.52, and the far plane cuts at y=20.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 18,
+    expect: [{ x: 0.5, y: 0.5, rgb: [223, 81, 53], tol: 6 },
+      { x: 0.03, y: 0.03, rgb: [0, 0, 0], tol: 2 }],
+    about: 'A flat terrain page stays visible when its decoded heights are on the visible side of the far plane' });
+}

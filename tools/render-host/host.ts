@@ -30,7 +30,7 @@ import {
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerPreSceneDrawCallback,
-    setRenderOriginStep, registerPlanetProvider,
+    setRenderOriginStep, registerPlanetProvider, registerTerrainProvider,
 } from 'esengine';
 import type { App, SceneData, SceneEntityData, PrefabData, RenderSurfaceSource } from 'esengine';
 import type { ESEngineModule } from 'esengine/wasm';
@@ -60,6 +60,11 @@ const depthLayers = Number(params.get('depthLayers')) || undefined;
 // game and Play do, instead of through this page's WebGL context.
 const runtimeTextures = params.get('textures') === 'runtime';
 
+registerTerrainProvider({
+    id: 'verify-quantized-terrain-bounds', versions: [1],
+    range: () => [0, 2_000_000],
+    sample: ({ count }) => ({ heights: new Float32Array(count * count).fill(16) }),
+});
 registerPlanetProvider({
     id: 'verify-flat-planet', versions: [1],
     range: () => [0, 1],

@@ -51,6 +51,7 @@ export interface PageImage {
     heights: Uint8Array;
     paint: Uint8Array;
     paint2: Uint8Array;
+    /** Extrema of the decoded interior heights used for the render bounds. */
     min: number;
     max: number;
     /** The origin and span of the encoded heights. A legacy pager uses the current terrain range. */
@@ -58,9 +59,21 @@ export interface PageImage {
 }
 
 /** Snapshot the source's encoding range for the whole page, including any missing samples. */
-export function pageHeightRange(source: TerrainSource): readonly [min: number, span: number] {
+export function pageHeightRange(source: Pick<TerrainSource, 'minHeight' | 'maxHeight'>): readonly [min: number, span: number] {
     const min = source.minHeight;
     return [min, Math.max(source.maxHeight - min, 1e-6)];
+}
+
+export function encodePageHeight(height: number, low: number, span: number): number {
+    return Math.round(Math.min(Math.max((height - low) / span, 0), 1) * 65535);
+}
+
+/** Encoding is monotone, so decoding the two extrema bounds every interpolated interior sample. */
+export function decodedPageHeightBounds(min: number, max: number, [low, span]: readonly [number, number]): Pick<PageImage, 'min' | 'max'> {
+    return {
+        min: Number.isFinite(min) ? low + encodePageHeight(min, low, span) / 65535 * span : low,
+        max: Number.isFinite(max) ? low + encodePageHeight(max, low, span) / 65535 * span : low + span,
+    };
 }
 
 /** The atlas's last row has room for two RGBA8 texels per resident page at stock sizes. */
@@ -203,7 +216,7 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
         for (let i = 0; i < n; i++) {
             const x = axisX[i]!;
             const k = row + i;
-            const enc = Math.round(Math.min(Math.max((h[k]! - low) / span, 0), 1) * 65535);
+            const enc = encodePageHeight(h[k]!, low, span);
             const hl = h[row + x.before]!, hr = h[row + x.after]!;
             const hd = h[previous + i]!, hu = h[next + i]!;
             const sx = x.span > 0 ? (hr - hl) / x.span : 0;
@@ -232,7 +245,7 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
             if ((k + 1) % 32 === 0) yield 0.4 + 0.6 * (k + 1) / (n * n);
         }
     }
-    return { heights, paint, paint2, min: Number.isFinite(min) ? min : source.minHeight, max: Number.isFinite(max) ? max : source.maxHeight, heightRange: range };
+    return { heights, paint, paint2, ...decodedPageHeightBounds(min, max, range), heightRange: range };
 }
 
 /** Where the pages live: slots in a square atlas, given out and taken back by key. */

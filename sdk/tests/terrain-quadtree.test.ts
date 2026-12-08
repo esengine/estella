@@ -102,7 +102,8 @@ describe('the pages', () => {
             heights: Float32Array.from({ length: count * count }, (_, i) => i % count === 0 ? -20 : 20),
         });
         const page = await makePage(source, 0, 0, 64);
-        expect([page.min, page.max]).toEqual([20, 20]);
+        const decoded = -20 + 32768 / 65535 * 80;
+        expect([page.min, page.max]).toEqual([decoded, decoded]);
         expect([...page.heights.slice(0, 2)]).toEqual([0, 0]);
         expect([...page.heights.slice(4, 6)]).toEqual([128, 0]);
         expect([lowerReads, upperReads]).toEqual([1, 1]);
@@ -124,7 +125,8 @@ describe('the pages', () => {
             const bytes = packPageHeightRange(page.heightRange!);
             const packed = new DataView(bytes.buffer);
             const min = packed.getFloat32(0, true), span = packed.getFloat32(4, true);
-            const actual = min + span * (page.heights[0]! * 256 + page.heights[1]!) / 65535;
+            const actual = min + (page.heights[0]! * 256 + page.heights[1]!) / 65535 * span;
+            expect([page.min, page.max]).toEqual([actual, actual]);
             expect(Math.abs(actual - 20)).toBeLessThan(span / 65535);
         }
         for (const atlasSize of [512, 1024, 2048]) expect(pageRangesFit(new PageTable(atlasSize))).toBe(true);

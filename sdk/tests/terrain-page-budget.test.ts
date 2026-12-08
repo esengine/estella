@@ -317,8 +317,8 @@ describe('incremental terrain pages', () => {
         expect(uploads).toEqual([]);
         pending[1]!.resolve(image);
         await Promise.resolve();
-        expect(uploads).toEqual([5]);
-        expect(table.get(key)).toMatchObject({ min: 5, stale: false });
+        expect(uploads).toEqual([image.min]);
+        expect(table.get(key)).toMatchObject({ min: image.min, stale: false });
         expect(built.pageRequestsInFlight).toBe(0);
     });
 
@@ -381,8 +381,8 @@ describe('incremental terrain pages', () => {
         pending[1]!({ ...image, min: 3 });
         pending[2]!(image);
         await Promise.resolve();
-        expect(uploads).toEqual([5]);
-        expect(table.get('0:0:0')?.min).toBe(5);
+        expect(uploads).toEqual([image.min]);
+        expect(table.get('0:0:0')?.min).toBe(image.min);
         expect(built.pageRequestsInFlight).toBe(0);
     });
 
