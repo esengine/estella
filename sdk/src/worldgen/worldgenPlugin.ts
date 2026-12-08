@@ -34,6 +34,7 @@ import { isGroundLoadingIn, Terrains, TerrainsRes } from '../terrain/terrainPlug
 import { flattenModifier } from '../terrain/source';
 import { buildBillboardMesh, buildInstancedMesh, type Plant } from '../foliage/builder';
 import { ChunkWork, chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkLayerStatus, type ChunkSource } from '../residency/chunks';
+import { holdShaderWarmup } from '../render/shaderWarmup';
 import { plantGrowthOf, prepareKinds, type GrownCell, type ReadyKinds } from '../foliage/plantGrowth';
 import { plantInteractionOf } from '../foliage/plantInteraction';
 import { PlanetRegistryRes, type PlanetFacts } from '../terrain/planetQuery';
@@ -356,12 +357,19 @@ export class WorldGenPlugin implements Plugin {
 
     /** Stops listening for changes to rules and their assets. */
     private watching_: (() => void) | null = null;
+    private releaseWarmup_: (() => void) | null = null;
 
     build(app: App): void {
         enableSceneOrigins(app);
         const gens = new WorldGens();
         gens.app_ = app;
         app.insertResource(WorldGenRes, gens);
+        this.releaseWarmup_ = holdShaderWarmup(app, () => {
+            for (const built of gens.built_.values()) {
+                if (!built.failure && (!built.plan || (built.plants && !built.plantsReady))) return true;
+            }
+            return false;
+        });
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             this.sweep(app, gens);
             for (const entity of app.world.getEntitiesWithComponents([WorldGen, Transform])) {
@@ -383,6 +391,8 @@ export class WorldGenPlugin implements Plugin {
     }
 
     cleanup(app?: App): void {
+        this.releaseWarmup_?.();
+        this.releaseWarmup_ = null;
         this.watching_?.();
         this.watching_ = null;
         if (!app?.hasResource(WorldGenRes)) return;

@@ -14,6 +14,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
 import { createMockModule } from './mocks/wasm';
 import { WorldStreamingSource } from '../src/residency/components';
+import { chunksOf } from '../src/residency/chunks';
 import { q } from '../src/math/quat';
 import {
     PlacedObject, WorldGen, WorldGenPlugin, WorldGenRes, WorldSurface, WorldZone, ZoneShapeKind, type PlacedObjectData,
@@ -26,6 +27,7 @@ import { recordSceneOrigins, sceneOriginsEnabled } from '../src/scene/sceneOrigi
 import { registerTerrainProvider } from '../src/terrain/provider';
 import { PlanetRegistry, PlanetRegistryRes } from '../src/terrain/planetQuery';
 import { reservePromise } from '../src/util/reservePromise';
+import { warmShaders } from '../src/render/shaderWarmup';
 
 // These worlds are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
 beforeAll(() => setWorldUnitsPerMeter(1));
@@ -65,6 +67,63 @@ const world = (app: App, data: Record<string, unknown> = {}): { gen: Entity; sou
 };
 
 describe('a generated world with no renderer', () => {
+    it('keeps shader warm-up open while the world rules are still loading', async () => {
+        const app = boot();
+        app.wasmModule!.renderer_getPendingShaders = () => 0;
+        const source = reservePromise<string>();
+        const assets = AssetRealm.create({ module: app.wasmModule, backend: {
+            resolveUrl: path => path, fetchText: () => source.promise, fetchBinary: async () => new ArrayBuffer(0),
+        } });
+        assets.register(new WorldRulesAssetLoader());
+        app.insertResource(Assets, assets);
+        const { gen } = world(app, { rules: 'assets/ore.esworld' });
+        const progress: number[] = [];
+        try {
+            const result = await warmShaders(app, {
+                timeoutMs: 2500,
+                onProgress: (_pending, making) => {
+                    progress.push(making);
+                    if (progress.length === 5) source.resolve(JSON.stringify(rules));
+                },
+            });
+            expect(result.timedOut).toBe(false);
+            expect(progress.slice(0, 5)).toEqual([1, 1, 1, 1, 1]);
+            expect(app.getResource(WorldGenRes).plan(gen)).not.toBeNull();
+        } finally {
+            source.resolve(JSON.stringify(rules));
+            app.quit();
+            assets.releaseAll();
+        }
+    });
+
+    it('waits for running chunks and leaves unavailable ground out of shader warm-up', async () => {
+        const app = boot();
+        app.wasmModule!.renderer_getPendingShaders = () => 0;
+        const chunk = reservePromise<number>();
+        const publish = vi.fn();
+        const chunks = chunksOf(app);
+        chunks.sources_ = () => [{ x: 0, z: 0 }];
+        chunks.set('startup', {
+            label: 'Startup', sizeX: 10, sizeZ: 10, originX: 0, originZ: 0,
+            loadRadius: 20, unloadRadius: 24, generation: 1,
+            make: (x, z) => x === 0 && z === 0 ? chunk.promise : null,
+            publish, release: () => {},
+        });
+        let frames = 0;
+        try {
+            const result = await warmShaders(app, {
+                timeoutMs: 2500,
+                onProgress: () => { if (++frames === 5) chunk.resolve(7); },
+            });
+            expect(result.timedOut).toBe(false);
+            expect(publish).toHaveBeenCalledWith(0, 0, 7);
+            expect(chunks.pending).toBeGreaterThan(0);
+        } finally {
+            chunk.resolve(7);
+            app.quit();
+        }
+    });
+
     it('turns interactive placements outward at the south pole', async () => {
         const app = boot();
         const radius = 1e9;

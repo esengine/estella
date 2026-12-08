@@ -28,6 +28,7 @@ import { Camera, Transform, type CameraData, type TransformData } from '../ecs/c
 import { EditorView, editorViewpoint } from '../camera/EditorView';
 import { WorldStreamingSource, type WorldStreamingSourceData } from './components';
 import { bakesOf } from '../runtime/bakes';
+import { holdShaderWarmup } from '../render/shaderWarmup';
 import { log } from '../util/logger';
 
 /** Express a point along the grid axes, keeping the layer's corner as the coordinate origin. */
@@ -152,6 +153,7 @@ const OUTDATED = Symbol('outdated') as unknown as string;
 /** The procedural chunks of every layer. Read {@link ProceduralChunks.status} for where they stand. */
 export class ProceduralChunks {
     private readonly layers_ = new Map<string, Layer<unknown>>();
+    private deferredForBudget_ = false;
     /** @internal Set by the plugin: the world's own sources, sampled once a frame. */
     sources_: () => ChunkSource[] = () => [];
     /** True while something else is showing this world (the editor's play realm has its own): no place is wanted, so every chunk is let go. */
@@ -206,6 +208,17 @@ export class ProceduralChunks {
         return n;
     }
 
+    /** @internal Work that can still publish geometry before the first visible frame. */
+    get warmingUp(): boolean {
+        // A wanted chunk can be outside available ground and decline every attempt.
+        // Hold for queued or running work; the makers hold for their own dependencies.
+        if (this.deferredForBudget_) return true;
+        for (const layer of this.layers_.values()) {
+            for (const chunk of layer.chunks.values()) if (chunk.making) return true;
+        }
+        return false;
+    }
+
     /**
      * Makes the published chunks of layer `id` that touch the world square [x0, x1] by [z0, z1] again, each keeping its old version
      * until the new one replaces it: what changed there (a zone, a felled tree) changed only them.
@@ -244,6 +257,7 @@ export class ProceduralChunks {
      * stands in immediately when the maker can answer at once, and sliced work and other local chunks while `hasTime` says so.
      */
     step(hasTime: () => boolean): boolean {
+        this.deferredForBudget_ = false;
         const world = this.suspended ? [] : this.sources_();
         const wanted: { layer: Layer<unknown>; cx: number; cz: number; dist: number; work?: Chunk<unknown> }[] = [];
         for (const layer of this.layers_.values()) {
@@ -327,6 +341,7 @@ export class ProceduralChunks {
             // A layer whose chunks are answered later (off the main thread) takes no time from the frame: it is not held to the frame's budget.
             // Once the frame has said no it is not asked again for every chunk still wanted: there can be a thousand of them.
             if (w.dist > 0 && !w.layer.def.async && !takeTime()) {
+                this.deferredForBudget_ = true;
                 if (near) nearLeft = true;
                 continue;
             }
@@ -494,6 +509,7 @@ export function chunksOf(app: App): ProceduralChunks {
         chunks.sources_ = () => streamingSourcesOf(app);
         const bakes = bakesOf(app);
         const shown = new Set<object>();
+        const releaseWarmup = holdShaderWarmup(app, () => chunks.warmingUp);
         // A plugin of its own, so the stepping system is the App's: added inside another plugin's build it would take that
         // plugin's activeWhen gate and stop with it, whoever else had chunks to build (issue #246).
         app.addPlugin({ name: 'proceduralChunks', build: () => {
@@ -507,7 +523,7 @@ export function chunksOf(app: App): ProceduralChunks {
                 shown.clear();
                 for (const owner of now) shown.add(owner);
             }, { name: 'ProceduralChunkSystem' }));
-        } });
+        }, cleanup: releaseWarmup });
     }
     return app.getResource(ProceduralChunksRes);
 }

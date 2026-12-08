@@ -86,11 +86,14 @@ describe('procedural chunks', () => {
         chunks.set('l', layer);
         chunks.step(() => false);
         expect(log.made).toEqual(['0,0']);
+        expect(chunks.warmingUp).toBe(true);
         let budget = 3;
         chunks.step(() => budget-- > 0);
         // Neighbours across an edge before those across a corner.
         expect(log.made.slice(1, 5).every((k) => ['1,0', '-1,0', '0,1', '0,-1'].includes(k))).toBe(true);
         expect(chunks.status('l')!.pending).toBeGreaterThan(0);
+        chunks.step(always);
+        expect(chunks.warmingUp).toBe(false);
     });
 
     it('resumes a budgeted chunk nearest first and publishes it only when its last batch is done', () => {
