@@ -12,6 +12,7 @@
  */
 
 #include "./GLDevice.hpp"
+#include "./ByteMipFilter.hpp"
 #include "./OpenGLHeaders.hpp"
 #include "./GlslLoopFloor.hpp"
 #include "../../core/Log.hpp"
@@ -29,7 +30,6 @@
 
 #include <bit>
 #include <chrono>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -269,42 +269,21 @@ bool uploadOddMipChain(const TextureDesc& desc, const void* pixels, bool flipY, 
     if (!pixels || desc.layered() || (std::has_single_bit(desc.width) && std::has_single_bit(desc.height)) ||
         (desc.format != GfxPixelFormat::RGB8 && desc.format != GfxPixelFormat::RGBA8 && !srgb)) return false;
 
-    static const auto linear = [] {
-        std::array<f64, 256> values{};
-        for (u32 i = 0; i < values.size(); ++i) {
-            const f64 value = i / 255.0;
-            values[i] = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
-        }
-        return values;
-    }();
     const u32 channels = gfxBytesPerPixel(desc.format);
     const auto format = toGLPixelFormat(desc.format);
     auto* source = static_cast<const u8*>(pixels);
     std::vector<u8> current, next;
+    std::vector<mip::MipAxisFootprint> columns, rows;
     u32 width = desc.width, height = desc.height;
     for (GLint level = 1; width > 1 || height > 1; ++level) {
         const u32 w = std::max(1u, width / 2), h = std::max(1u, height / 2);
         next.resize(static_cast<usize>(w) * h * channels);
-        const f64 area = static_cast<f64>(width) * height;
-        for (u32 y = 0; y < h; ++y) for (u32 x = 0; x < w; ++x) {
-            const u32 left = x * width, right = left + width, top = y * height, bottom = top + height;
-            std::array<f64, 4> sums{};
-            for (u32 row = top / h; row < (bottom + h - 1) / h; ++row) {
-                const u32 wy = std::min(bottom, (row + 1) * h) - std::max(top, row * h);
-                for (u32 col = left / w; col < (right + w - 1) / w; ++col) {
-                    const u32 wx = std::min(right, (col + 1) * w) - std::max(left, col * w);
-                    const auto* texel = source + (static_cast<usize>(row) * width + col) * channels;
-                    for (u32 k = 0; k < channels; ++k) sums[k] += (srgb && k < 3 ? linear[texel[k]] : texel[k]) * (wx * wy);
-                }
-            }
-            auto* pixel = next.data() + (static_cast<usize>(y) * w + x) * channels;
-            for (u32 k = 0; k < channels; ++k) {
-                f64 value = sums[k] / area;
-                if (srgb && k < 3) value = 255.0 * (value <= 0.0031308 ? 12.92 * value : 1.055 * std::pow(value, 1.0 / 2.4) - 0.055);
-                pixel[k] = static_cast<u8>(std::round(value));
-            }
-        }
-        const TightRowScope rows(desc.format, w);
+        mip::mipAxisFootprints(width, columns);
+        mip::mipAxisFootprints(height, rows);
+        if (srgb) mip::filterByteMip<4, true>(source, width, height, next.data(), columns, rows);
+        else if (channels == 4) mip::filterByteMip<4, false>(source, width, height, next.data(), columns, rows);
+        else mip::filterByteMip<3, false>(source, width, height, next.data(), columns, rows);
+        const TightRowScope rowLayout(desc.format, w);
         const FlippedRows upload(flipY, next.data(), desc.format, w, h, uploadScratch);
         glTexImage2D(GL_TEXTURE_2D, level, static_cast<GLint>(format.internalFormat), static_cast<GLsizei>(w),
                      static_cast<GLsizei>(h), 0, format.format, format.type, upload.pixels());

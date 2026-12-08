@@ -5,6 +5,7 @@
 // attach/delete all route through GfxDevice.
 
 #include "MockGfxDevice.hpp"
+#include "esengine/renderer/rhi/ByteMipFilter.hpp"
 #include "esengine/renderer/rhi/Texture.hpp"
 #include "esengine/renderer/rhi/Framebuffer.hpp"
 #include "esengine/renderer/rhi/PixelUpload.hpp"
@@ -22,6 +23,34 @@ static int g_failures = 0;
     } while (0)
 
 int main() {
+    {
+        const mip::MipSrgbTables tables;
+        bool matches = true;
+        for (u32 i = 0; i <= 65535; ++i) {
+            const f64 value = i / 65535.0;
+            const f64 encoded = value <= 0.0031308 ? 12.92 * value : 1.055 * std::pow(value, 1.0 / 2.4) - 0.055;
+            matches &= tables.encode(value) == static_cast<u8>(std::round(encoded * 255));
+        }
+        CHECK(matches, "sRGB mip encoding matches rounded transfer-curve values");
+
+        std::array<u8, 5 * 3 * 4> source{};
+        for (u32 y = 0; y < 3; ++y) for (u32 x = 0; x < 5; ++x) {
+            auto* pixel = source.data() + (y * 5 + x) * 4;
+            pixel[0] = pixel[3] = x == 4 ? 255 : 0;
+            pixel[1] = y == 2 ? 255 : 0;
+        }
+        std::vector<mip::MipAxisFootprint> columns, rows;
+        mip::mipAxisFootprints(5, columns);
+        mip::mipAxisFootprints(3, rows);
+        std::array<u8, 8> actual{};
+        constexpr std::array<u8, 8> linear{0, 85, 0, 0, 102, 85, 0, 102};
+        constexpr std::array<u8, 8> srgb{0, 156, 0, 0, 170, 156, 0, 102};
+        mip::filterByteMip<4, false>(source.data(), 5, 3, actual.data(), columns, rows);
+        CHECK(actual == linear, "byte mip filtering retains all odd edges and independent alpha");
+        mip::filterByteMip<4, true>(source.data(), 5, 3, actual.data(), columns, rows);
+        CHECK(actual == srgb, "sRGB mip filtering averages light but keeps alpha linear");
+    }
+
     // --- Texture: empty spec with mips ---
     {
         MockGfxDevice d;
