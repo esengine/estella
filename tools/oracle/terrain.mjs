@@ -1299,13 +1299,15 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 // A Terrain hides a sun lower than the horizon its occlusion and horizon maps hold toward it (eight ways: east, south-east, south in
 // the first's green, blue, alpha; south-west, west, north-west, north in the second; north-east what the first's red leaves). Level
 // plots under one sun, each with sin 0.5 one way; lit by albedo x N.L where the sun stands above the horizon weighed toward it.
-for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 90], ['north-low', 17.46, 180], ['west-low', 17.46, 270], ['north-east-low', 17.46, 135]]) {
+for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 90], ['north-low', 17.46, 180], ['west-low', 17.46, 270], ['north-east-low', 17.46, 135], ['overhead', 90, 90]]) {
   const id = `oracle-terrain-horizon-${name}`;
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
   // [x, the occlusion map, the horizon map, horizonShadow, the way its horizon stands (0 east, then round by south), or none]
   const plots = [[-85, 'occ-east', 'rest-none', 1, 0], [-51, 'occ-bare', 'rest-west', 1, 4], [-17, 'occ-bare', 'rest-north', 1, 6],
     [17, 'occ-bare', 'rest-none', 1, 7], [51, 'occ-open', 'rest-none', 1, -1], [85, 'occ-east', 'rest-none', 0, -1]];
-  const aim = sunAim(pitch, yaw);
+  // These quaternion components are exact floats, so the light has no horizontal component after rotation.
+  const overhead = pitch === 90;
+  const aim = overhead ? { rotation: { x: -0.5, y: 0.5, z: 0.5, w: 0.5 }, toLight: [0, 1, 0] } : sunAim(pitch, yaw);
   const doc = scene(id, () => [camera({ clearFlags: 3 }), sun(aim, 1),
     ...plots.map(([x, occlusion, rest, horizonShadow]) => entity(`Horizon ${occlusion} ${rest}${horizonShadow ? '' : ' off'}`, [
       transform([x, 0, 0]), { type: 'Terrain', data: {
@@ -1315,16 +1317,17 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
       } },
     ])),
   ]);
-  const [lx, ly, lz] = aim.toLight, flat = Math.hypot(lx, lz), d = [lx / flat, lz / flat];
+  const [lx, ly, lz] = aim.toLight, flat = Math.hypot(lx, lz), d = flat > 0 ? [lx / flat, lz / flat] : [0, 0];
   const weights = Array.from({ length: 8 }, (_, way) => Math.max(d[0] * Math.cos(way * Math.PI / 4) + d[1] * Math.sin(way * Math.PI / 4), 0) ** 8);
   const all = weights.reduce((sum, w) => sum + w, 0);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 12,
     // Six layered plots: past the 45 s a scene is given on CI's software WebGL.
     softwareWatchdogMs: 240_000,
     expect: plots.map(([x, , , , way]) => {
-      const rise = way < 0 ? 0 : 0.502 * weights[way] / all;
+      const rise = way < 0 || overhead ? 0 : 0.502 * weights[way] / all;
       const light = ly > rise + 0.03 ? ly : 0;
-      return { ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: 6 };
+      // At full brightness small surface shading differences span more byte values.
+      return { ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: overhead ? 8 : 6 };
     }),
     about: 'A terrain hides a sun lower than the horizon its maps hold toward it, of eight ways, and no other' });
 }

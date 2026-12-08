@@ -2776,7 +2776,10 @@ fn surfaceExtNone(N : vec3f) -> SurfaceExt {
 }
 fn horizonSun(horizon : vec4f, rest : vec4f, L : vec3f) -> f32 {
     if (dot(horizon + rest, vec4f(1.0)) <= 0.0) { return 1.0; }
-    let d = L.xz / max(length(L.xz), 1e-4);
+    let horizontal = length(L.xz);
+    // Vertical light has no azimuth to compare with the terrain horizon.
+    if (horizontal < 1e-4) { return step(0.0, L.y); }
+    let d = L.xz / horizontal;
     let across = vec2f(d.x + d.y, d.y - d.x) * 0.70710678;
     var a = max(vec4f(d.x, across.x, d.y, across.y), vec4f(0.0));
     var b = max(vec4f(-d.x, -across.x, -d.y, -across.y), vec4f(0.0));
@@ -4780,7 +4783,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // of the angle the ground stands to that way. The sun is weighed among the ways it lies between. None given: lit as before.
             "highp float horizonSun(in highp vec4 horizon, in highp vec4 rest, in highp vec3 L) {\n"
             "    if (dot(horizon + rest, vec4(1.0)) <= 0.0) return 1.0;\n"
-            "    highp vec2 d = L.xz / max(length(L.xz), 1e-4);\n"
+            "    highp float horizontal = length(L.xz);\n"
+            "    if (horizontal < 1e-4) return step(0.0, L.y);\n"
+            "    highp vec2 d = L.xz / horizontal;\n"
             "    highp vec2 across = vec2(d.x + d.y, d.y - d.x) * 0.70710678;\n"
             "    highp vec4 a = max(vec4(d.x, across.x, d.y, across.y), vec4(0.0));\n"
             "    highp vec4 b = max(vec4(-d.x, -across.x, -d.y, -across.y), vec4(0.0));\n"

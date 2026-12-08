@@ -1861,7 +1861,7 @@ export const SHIPPED = {
   "A beach is wet where the surf has just been.":
     { notCertifiable: "How a beach looks is a look, not a game act, and no test in the repo holds `u_wetSand`: sdk/tests/wgsl-transpile.test.ts holds only that the Water shader it lives in builds on both backends." },
   "A Terrain can hide the sun behind ground too far away for a shadow map.":
-    { notCertifiable: "Where a far hill's shadow falls is a look, not a game act. The five oracle-terrain-horizon scenes of the render verification hold it, with the sun low and high and from three sides." },
+    { notCertifiable: "Where a far hill's shadow falls is a look, not a game act. The oracle-terrain-horizon render scenes check low sun from three sides, high sun, and light directly overhead." },
   "Ground that stands up by its layers' height.":
     { notCertifiable: "How ground is drawn close to is a look, not a game act. sdk/tests/terrain-layer-surface.test.ts holds the surface a terrain's layers make." },
   "The layers of a terrain can stand in relief near the eye.":
