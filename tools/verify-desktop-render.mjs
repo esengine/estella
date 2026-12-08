@@ -18,6 +18,7 @@
  *   node tools/verify-desktop-render.mjs --tier pr
  *   node tools/verify-desktop-render.mjs --examples hello-world,particle-demo
  *   node tools/verify-desktop-render.mjs --project examples/hello-world
+ *   node tools/verify-desktop-render.mjs --oracle oracle-sky-small-sun-centred,oracle-sky-small-sun-between-pixels --shots output/native-sun
  *
  * A missing template FAILS rather than skipping: this exists to gate a release,
  * and the release is the run that builds the template it is given.
@@ -33,12 +34,20 @@ import { ROOT } from './lib/repo.mjs';
 import { SIZE as ORACLE_SIZE } from './oracle/scene.mjs';
 import { SHADOW_SCENES } from './oracle/shadows.mjs';
 import { LENS_SCENES } from './oracle/lens.mjs';
+import { SKY_SCENES } from './oracle/sky.mjs';
 
 const HOST_OS = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
 
 /** The frame the shot is taken on. Late enough that the first scene has loaded
  *  and its assets are resident; early enough that a hang is still a red run. */
 const SHOT_FRAME = 60;
+
+const HARD_SHADOW_ORACLE = SHADOW_SCENES.find(({ id }) => id === 'oracle-sun-shadow');
+// These shared scenes need only built-in assets and have desktop pixel probes.
+const DESKTOP_ORACLES = [
+    HARD_SHADOW_ORACLE,
+    ...SKY_SCENES.filter(({ id }) => id.startsWith('oracle-sky-small-sun-')),
+];
 
 function parseArgs(argv) {
     const opts = { examples: 'hello-world' };
@@ -60,7 +69,7 @@ function probePixels(rawPath, verdict, output, points) {
     const bytes = readFileSync(rawPath);
     const { w, h } = { w: verdict.w, h: verdict.h };
     if (bytes.length < w * h * 4) return [{ ok: false, why: `capture is ${bytes.length} bytes, ${w}x${h} needs ${w * h * 4}` }];
-    const bgra = !/shot: \d+x\d+ RGBA bottom-up/.test(output);
+    const bgra = !shotIsRgba(output);
     return points.map((pt) => {
         const px = Math.min(w - 1, Math.max(0, Math.round(pt.x * (w - 1))));
         const py = Math.min(h - 1, Math.max(0, Math.round(pt.y * (h - 1))));
@@ -70,6 +79,20 @@ function probePixels(rawPath, verdict, output, points) {
         const ok = got.every((c, k) => Math.abs(c - pt.rgb[k]) <= tol);
         return { ok, why: ok ? '' : `${pt.x}x${pt.y}: want [${pt.rgb}] ±${tol}, got [${got}]` };
     });
+}
+
+function shotIsRgba(output) {
+    return /shot: \d+x\d+ RGBA bottom-up/.test(output);
+}
+
+function saveShot(result, label, shots) {
+    if (!shots || !result.verdict) return;
+    const { raw, verdict: { w, h }, output } = result;
+    mkdirSync(shots, { recursive: true });
+    execFileSync(process.execPath, [
+        path.join(ROOT, 'tools', 'shot-to-png.mjs'), raw, String(w), String(h),
+        ...(shotIsRgba(output) ? ['--rgba'] : []), '-o', path.join(shots, `${label}.png`),
+    ], { stdio: 'inherit' });
 }
 
 /** The verdict line the host logs, parsed. Null when it never got that far. */
@@ -183,9 +206,9 @@ function packageOracle(oracle, name, templateDir, work) {
     return result;
 }
 
-function hardShadowMatchesOracle(templateDir, work) {
-    const oracle = SHADOW_SCENES.find(({ id }) => id === 'oracle-sun-shadow');
-    const result = packageOracle(oracle, 'HardShadowOracle', templateDir, work);
+function matchDesktopOracle(oracle, templateDir, work, shots) {
+    const result = packageOracle(oracle, oracle.id, templateDir, work);
+    saveShot(result, oracle.id, shots);
     const { verdict } = result;
     const failures = probePixels(result.raw, verdict, result.output, oracle.expect).filter(({ ok }) => !ok);
     if (failures.length) {
@@ -257,12 +280,36 @@ function aSaveSurvivesARelaunch(templateDir, work) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
+const oracleIds = opts.oracle?.split(',').map((id) => id.trim());
+const selectedOracles = oracleIds?.map((id) => DESKTOP_ORACLES.find((oracle) => oracle.id === id));
+if (selectedOracles?.some((oracle) => !oracle)) {
+    console.error(`verify-desktop-render: supported oracles are ${DESKTOP_ORACLES.map(({ id }) => id).join(', ')}`);
+    process.exit(2);
+}
 const templateDir = opts.template ?? installedTemplateDir(
     JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, HOST_OS);
 if (!templateDir || !existsSync(templateDir)) {
     console.error(`verify-desktop-render: no ${HOST_OS} runtime template installed — build one with `
         + `\`node build-tools/cli.js native --target ${HOST_OS}\`.`);
     process.exit(1);
+}
+
+if (selectedOracles) {
+    const work = mkdtempSync(path.join(tmpdir(), 'estella-desktop-oracle-'));
+    try {
+        for (const oracle of selectedOracles) {
+            try {
+                const passed = matchDesktopOracle(oracle, templateDir, work, opts.shots);
+                console.log(`✓ ${oracle.id}: ${passed} shared pixel probes passed`);
+            } catch (err) {
+                console.error(`✗ ${oracle.id}: ${err.message}`);
+                process.exitCode = 1;
+            }
+        }
+    } finally {
+        rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+    process.exit(process.exitCode ?? 0);
 }
 
 /** Golden projects at `tier` that ask for a desktop package. A tier nobody spells
@@ -299,6 +346,7 @@ try {
         let result;
         try {
             result = packageAndRun(project, templateDir, work);
+            saveShot(result, label, opts.shots);
         } catch (err) {
             console.error(`✗ ${label}: ${err.message}`);
             failed += 1;
@@ -344,7 +392,7 @@ try {
         console.log('✓ linear colour: a linear project is encoded on the way to the screen');
     }
     try {
-        console.log(`✓ hard sun shadow: ${hardShadowMatchesOracle(templateDir, work)} shared pixel probes passed`);
+        console.log(`✓ hard sun shadow: ${matchDesktopOracle(HARD_SHADOW_ORACLE, templateDir, work, opts.shots)} shared pixel probes passed`);
     } catch (err) {
         console.error(`✗ hard sun shadow: ${err.message}`);
         failed += 1;
