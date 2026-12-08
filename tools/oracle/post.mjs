@@ -290,7 +290,7 @@ function logarithmicRasterDepth() {
   ]);
   const rgb = encodeLinear8([0.5, 0.5, 0.5]);
   return { id, doc, colorSpace: 'linear', warm: true, uniform: true,
-    expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }],
+    expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }], count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }],
     about: 'A fragment just inside the clip range stays distinct from clear depth and a prepass stores depth behind its colour draw' };
 }
 

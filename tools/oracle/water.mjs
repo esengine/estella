@@ -533,6 +533,8 @@ function planetSeaDistantBed() {
     properties: { u_waveSteepness: 0, u_foam: 0, u_shallowDepth: 8 },
   } }, expect: [0.25, 0.75].map(x => ({ x, y: 0.5, rgb: [87, 118, 136], tol: 4 })),
   twins: { pairs: [[0.25, 0.5, 0.75, 0.5]], tol: 2 },
+  // The sea fills the view, so the frame is one colour by design.
+  uniform: true, count: [{ rgb: [87, 118, 136], tol: 4, atLeast: SIZE * SIZE }],
   about: 'A distant deep bed keeps the same surface colour as open water when the copied distance exceeds 67 million units' };
 }
 
