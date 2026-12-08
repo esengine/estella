@@ -1046,6 +1046,35 @@ function foliageGlint(betweenPixels) {
 TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 
 {
+  const id = 'oracle-foliage-strand-shadow';
+  const material = `${id}.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 50, farPlane: 460, clearFlags: 3 });
+    view.components[0] = transform([0, 110, 110], axisAngle([1, 0, 0], -45));
+    const blade = mesh('Thin blade', 'cube', [0, 0, 0], [1, 1, 1], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: true, cullBackfaces: false });
+    blade.components[1].data.mesh = `/scenes/${id}.esmesh`;
+    return [view, ambient(0.15), sun(sunAim(30, 0), 1, [1, 1, 1], { meshShadows: true, shadowExtent: 350, shadowBias: 0.001 }),
+      mesh('Receiver', 'cube', [0, -0.6, 0], [1.5, 0.01, 1.5], [0.75, 0.75, 0.75], { castShadows: false }),
+      blade, mesh('Reference caster', 'cube', [-20, 7, 0], [0.07, 0.14, 0.02], [0.35, 0.35, 0.35], { castShadows: true })];
+  });
+  const green = { r: 0.1, g: 0.65, b: 0.14, a: 1 };
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 35, msaa: 4,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true,
+      cull: 0, properties: { u_bladeWidth: 0.4, u_strandMinPx: 4, u_windStrength: 0, u_flutter: 0, u_baseColor: green, u_tipColor: green },
+    } },
+    // The wide patch behind the blade should be lit like the adjacent ground. The solid caster still has a shadow.
+    twins: { pairs: [[128, 90, 106, 90], [127, 102, 106, 102], [124, 92, 106, 92]]
+      .map(pair => pair.map(value => value / (SIZE - 1))), tol: 2 },
+    expect: [[76, 90, [94, 94, 94], 5], [106, 90, [186, 186, 186], 5], [128, 123, [169, 194, 171], 12]]
+      .map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
+    about: 'Screen-space grass widening keeps the blade visible without enlarging its shadow',
+  });
+}
+
+{
   const id = 'oracle-foliage-inherited-colours';
   const map = '/scenes/oracle-terrain-mixed-area-maps.png', black = '/scenes/detail-black.png';
   const wash = `${id}-wash.esmaterial`, palette = `${id}-palette.esmaterial`;

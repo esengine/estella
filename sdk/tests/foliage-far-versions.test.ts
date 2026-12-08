@@ -244,6 +244,16 @@ describe('what a blade of grass and a leaf are given to be shaped and lit by', (
         expect(withWgslTwin(source)).toContain('mc.u_specular, mix(mc.u_rootOcclusion, 1.0, height), ext)');
     });
 
+    it('keeps the minimum pixel width out of shadow vertices in both languages', async () => {
+        const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
+        const vertexHooks = FOLIAGE_SHADER_TEMPLATE.source.split('#pragma vertexoffset').slice(1)
+            .map(stage => stage.split('#pragma end')[0]!);
+        expect(vertexHooks).toHaveLength(2);
+        for (const code of vertexHooks) {
+            expect(code).toMatch(/foliageStrandWiden\([^\n]+\)\s*\{\s*#ifndef SHADOW_DEPTH[\s\S]*u_strandMinPx[\s\S]*#endif\s*\}/);
+        }
+    });
+
     it('lights a plant as the ground it stands on by its ground normal, and as itself by default', async () => {
         const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
         const source = FOLIAGE_SHADER_TEMPLATE.source;

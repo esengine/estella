@@ -143,12 +143,15 @@ vec2 foliageContactPush(vec4 contact, vec3 at) {
 }
 ${STRAND_GLSL}
 void foliageStrandWiden(inout vec3 local, vec3 localNormal, vec2 uv, float wider) {
+#ifndef SHADOW_DEPTH
+    // The minimum pixel width belongs to the camera, not the shadow map.
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return;
     float need = u_strandMinPx * 0.5 * esWorldPerPixel(length((esInstanceModel() * vec4(local, 1.0)).xyz - u_camera.xyz));
     float have = foliageHalfWidth(uv.y, wider);
     if (have >= need) return;
     vec2 side = normalize(vec2(localNormal.z, -localNormal.x) + vec2(1e-6, 0.0));
     local.xz += side * ((uv.x * 2.0 - 1.0) * (need - have));
+#endif
 }
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (dot(es_vertexUv1, es_vertexUv1) > 0.0 && u_camera.w > 0.5) {
@@ -255,6 +258,7 @@ fn foliageContactPush(contact : vec4f, at : vec3f) -> vec2f {
 }
 ${STRAND_WGSL}
 fn foliageStrandWiden(local : ptr<function, vec3f>, localNormal : vec3f, uv : vec2f, wider : f32) {
+#ifndef SHADOW_DEPTH
     if (mc.u_bladeWidth <= 0.0 || mc.u_strandMinPx <= 0.0) { return; }
     let need = mc.u_strandMinPx * 0.5 * esWorldPerPixel(length((esInstanceModel() * vec4f(*local, 1.0)).xyz - frame.camera.xyz));
     let have = foliageHalfWidth(uv.y, wider);
@@ -263,6 +267,7 @@ fn foliageStrandWiden(local : ptr<function, vec3f>, localNormal : vec3f, uv : ve
     let wide = side * ((uv.x * 2.0 - 1.0) * (need - have));
     (*local).x = (*local).x + wide.x;
     (*local).z = (*local).z + wide.y;
+#endif
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     if (dot(es_vertexUv1, es_vertexUv1) > 0.0 && frame.camera.w > 0.5) {
