@@ -12,6 +12,7 @@
  * The detector is MediaPipe's Face Landmarker (the @mediapipe/tasks-vision package). Its model file is not in the
  * repository or the package: it is looked for at ESTELLA_FACE_MODEL, then in the machine's cache folder, and `--fetch`
  * downloads it there (3.8 MB, from Google's model store) and checks it is the file this was written against.
+ * pipeline/src/people/faceModel.ts keeps the same file in the same place by the same digest, for the editor.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
