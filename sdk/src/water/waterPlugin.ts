@@ -1883,7 +1883,11 @@ export class WaterPlugin implements Plugin {
     private throwSpray(app: App, s: Surface, zone: WaterZoneData, eye: [number, number, number], shaped: boolean): void {
         const spray = s.spray;
         if (!spray) return;
-        const amount = shaped && s.baked && zone.surf > 0 ? Math.max(zone.spray ?? 0, 0) : 0;
+        // An eye under the water sees the air through the surface, which the spray is not drawn through: left in, every drop and
+        // patch of mist over the water showed as a hard white shape on the ceiling.
+        const level = s.baked?.sample(eye[0], eye[2])?.height;
+        const under = level !== undefined && eye[1] < level;
+        const amount = shaped && s.baked && zone.surf > 0 && !under ? Math.max(zone.spray ?? 0, 0) : 0;
         if (amount <= 0) {
             for (const e of spray.entities) if (app.world.valid(e)) app.world.despawn(e);
             spray.entities = [];
