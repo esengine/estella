@@ -342,10 +342,13 @@ claim: (key: string, min: number, max: number) => Page | null
 clear: () => void
 forget: (test: (key: string) => boolean) => void
 get: (key: string) => Page | undefined
+has: (key: string) => boolean
+hold: (key: string) => number | null
 isStale: (key: string) => boolean
 markStale: (test: (key: string) => boolean) => void
 origin: (slot: number) => [number, number]
 perRow: number
+release: (key: string) => void
 revision: number
 size: number
 tick: () => void

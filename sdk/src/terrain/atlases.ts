@@ -8,21 +8,51 @@ import type { App } from '../app/app';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
+import { Renderer, type RenderTargetHandle } from '../render/renderer';
+
+/** A ground's atlases, and the render targets they are the pictures of when pages can be drawn into them (pageBake.ts). */
+export interface PageAtlases {
+    textures: number[];
+    /** One per texture, or empty: the atlases are plain textures and take uploads only. */
+    targets: RenderTargetHandle[];
+}
+
+/** Render target flags: linear filtering (2). */
+const TARGET_FLAGS = 2;
 
 /**
  * `count` blank `size`-square atlases (heights, paint, then paint2 for a ground of more than four layers); 0 for one the engine refused.
  * The device keeps no copy: a page is made from the source whenever it is wanted, so after a loss `forget` drops them all and they are
  * made again. That leaves the atlases the blank storage they come back with, which is their content, and pays the device for them.
+ *
+ * `drawn` asks for atlases the GPU can draw pages into: render targets, which take uploads as well. A device that keeps a target
+ * through a loss hands it back blank without telling its owner, so whoever draws into these watches the device's generation.
  */
-export function createPageAtlases(app: App, count: number, size: number, forget: () => void, pairedPaint = false): number[] {
+export function createPageAtlases(app: App, count: number, size: number, forget: () => void, pairedPaint = false, drawn = false): PageAtlases {
+    const heightOf = (i: number): number => pairedPaint && i === 1 ? 2 * size : size;
+    if (drawn) {
+        const rm = getResourceManager();
+        const targets: RenderTargetHandle[] = [], textures: number[] = [];
+        for (let i = 0; i < count && rm?.wrapDeviceTexture; i++) {
+            const target = Renderer.createRenderTarget(size, heightOf(i), TARGET_FLAGS);
+            const id = target ? Renderer.getTargetTexture(target) : 0;
+            const texture = id ? rm.wrapDeviceTexture(id, size, heightOf(i)) : 0;
+            if (target) targets.push(target);
+            if (!texture) break;
+            textures.push(texture);
+        }
+        if (textures.length === count) return { textures, targets };
+        // A renderer without targets: plain atlases, and pages made on the CPU.
+        for (const texture of textures) rm?.releaseTexture(texture);
+        for (const target of targets) Renderer.releaseRenderTarget(target);
+    }
     const params = { filterMode: 'linear', wrapMode: 'clamp', srgb: false } as const;
     const atlases: number[] = [];
     for (let i = 0; i < count; i++) {
         // Stock layered ground keeps both four-channel weight maps in one sampler.
-        const height = pairedPaint && i === 1 ? 2 * size : size;
-        const handle = createTextureFromPixels(app.wasmModule, { width: size, height, pixels: null }, TextureContent.Composed, false, params);
+        const handle = createTextureFromPixels(app.wasmModule, { width: size, height: heightOf(i), pixels: null }, TextureContent.Composed, false, params);
         if (handle) provideTextureContent(handle, () => { forget(); getResourceManager()?.restoreTextureContent?.(handle); return true; });
         atlases.push(handle);
     }
-    return atlases;
+    return { textures: atlases, targets: [] };
 }

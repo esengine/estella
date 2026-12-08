@@ -363,7 +363,7 @@ export class PlanetPlugin implements Plugin {
             if (built.epoch !== epoch || built.draws !== draws) return;
             const assets = app.getResource(Assets);
             built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS, true));
-            [built.heights = 0, built.paint = 0] = createPageAtlases(app, 2, built.table.atlasSize, () => built.table.clear());
+            [built.heights = 0, built.paint = 0] = createPageAtlases(app, 2, built.table.atlasSize, () => built.table.clear()).textures;
             built.instance = Material.createInstance(material);
             if (!built.mesh || !built.heights || !built.paint || !built.instance) {
                 built.failure = 'the engine refused the planet\'s mesh, atlases or material';

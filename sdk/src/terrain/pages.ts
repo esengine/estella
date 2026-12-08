@@ -175,12 +175,23 @@ function encodePaintBank(out: Uint8Array, at: number, weights: LayerWeights | Fl
     }
 }
 
+/**
+ * Where a page's samples along one axis stop repeating the terrain's low edge and start repeating its high one: the first sample past
+ * the first's place, and the last before the last's. A page wholly on the ground answers 1 and the last but one.
+ */
+export function pageAxisRuns(origin: number, step: number, lo: number, hi: number): { afterLow: number; beforeHigh: number } {
+    const last = PAGE_SIDE - 1;
+    const at = (i: number): number => Math.min(Math.max(origin + (i - 1) * step, lo), hi);
+    let afterLow = 1, beforeHigh = last - 1;
+    while (afterLow <= last && at(afterLow) === at(0)) afterLow++;
+    while (beforeHigh >= 0 && at(beforeHigh) === at(last)) beforeHigh--;
+    return { afterLow, beforeHigh };
+}
+
 function pageSlopeAxis(origin: number, step: number, lo: number, hi: number) {
     const positions = Array.from({ length: PAGE_SIDE }, (_, i) => Math.min(Math.max(origin + (i - 1) * step, lo), hi));
     const last = positions.length - 1;
-    let afterLow = 1, beforeHigh = last - 1;
-    while (afterLow <= last && positions[afterLow] === positions[0]) afterLow++;
-    while (beforeHigh >= 0 && positions[beforeHigh] === positions[last]) beforeHigh--;
+    const { afterLow, beforeHigh } = pageAxisRuns(origin, step, lo, hi);
 
     return positions.map((position, i) => {
         let before = Math.max(0, i - 1), after = Math.min(last, i + 1);
@@ -254,6 +265,8 @@ export class PageTable {
     readonly capacity: number;
     private readonly pages_ = new Map<string, ResidentPage>();
     private readonly free_: number[] = [];
+    /** Slots held for pages being drawn into them, by key: not resident yet, so not drawn, and not given up. */
+    private readonly held_ = new Map<string, number>();
     private clock_ = 0;
     private revision_ = 0;
 
@@ -292,19 +305,53 @@ export class PageTable {
             had[PAGE_CONTENT_VERSION] = ++this.revision_;
             return had;
         }
-        let slot = this.free_.pop();
-        if (slot === undefined) {
-            let oldest: string | null = null, at = this.clock_;
-            this.pages_.forEach((p, key) => {
-                if (p.used < at) { at = p.used; oldest = key; }
-            });
-            if (oldest === null) return null;
-            slot = this.pages_.get(oldest)!.slot;
-            this.pages_.delete(oldest);
-        }
+        const slot = this.held_.get(key) ?? this.take();
+        if (slot === null) return null;
+        this.held_.delete(key);
         const page: ResidentPage = { slot, min, max, used: this.clock_, [PAGE_CONTENT_VERSION]: ++this.revision_ };
         this.pages_.set(key, page);
         return page;
+    }
+
+    /** A free slot, or the least recently drawn page's (not one drawn this frame); null when every slot is in use now. */
+    private take(): number | null {
+        const free = this.free_.pop();
+        if (free !== undefined) return free;
+        let oldest: string | null = null, at = this.clock_;
+        this.pages_.forEach((p, key) => {
+            if (p.used < at) { at = p.used; oldest = key; }
+        });
+        if (oldest === null) return null;
+        const slot = this.pages_.get(oldest)!.slot;
+        this.pages_.delete(oldest);
+        this.revision_++;
+        return slot;
+    }
+
+    /**
+     * The slot a page is drawn into before it is known to be drawn (a draw on the GPU lands a frame after it is asked for): the page's
+     * own when the ground changed under it, else one held for `key` until `claim` makes the page resident or `release` gives the slot
+     * back. Null when every slot is in use now.
+     */
+    hold(key: string): number | null {
+        const had = this.pages_.get(key);
+        if (had) return had.slot;
+        let slot = this.held_.get(key) ?? null;
+        if (slot === null && (slot = this.take()) !== null) this.held_.set(key, slot);
+        return slot;
+    }
+
+    /** Whether `key` has a slot to be drawn into: a resident page's, or one held for it. */
+    has(key: string): boolean {
+        return this.pages_.has(key) || this.held_.has(key);
+    }
+
+    /** Gives back the slot held for `key`, whose page was never drawn. */
+    release(key: string): void {
+        const slot = this.held_.get(key);
+        if (slot === undefined) return;
+        this.held_.delete(key);
+        this.free_.push(slot);
     }
 
     /** Forgets the pages `test` names (the ground changed under them): they are made again as they are wanted. */
@@ -338,6 +385,7 @@ export class PageTable {
     clear(): void {
         if (this.pages_.size > 0) this.revision_++;
         this.pages_.clear();
+        this.held_.clear();
         this.free_.length = 0;
         for (let s = this.capacity - 1; s >= 0; s--) this.free_.push(s);
     }

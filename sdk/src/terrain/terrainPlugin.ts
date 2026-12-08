@@ -26,7 +26,7 @@ import {
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats } from '../render/material';
-import { deviceGeneration } from '../render/renderer';
+import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
@@ -71,6 +71,7 @@ import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
 import { createPageAtlases } from './atlases';
+import { PageBaker, PageDrawPace, pageBakeFits, PAGE_BAKE_FIELD_LIMIT } from './pageBake';
 import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
 import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
 import { TiledGroundEdit } from './tiledGroundEdit';
@@ -378,6 +379,19 @@ interface Built {
     paint2: number;
     pairedPaint: boolean;
     pageRanges?: PageRangeRow;
+    /** The atlases' render targets (heights, paint, then paint2), where pages can be drawn into them, and the device they were last whole on. */
+    targets: RenderTargetHandle[];
+    atlasGeneration: number;
+    /** Who makes the pages now: the shader (pageBake.ts) or the CPU. A ground is made by one of them at a time. */
+    pageMaker?: 'gpu' | 'cpu';
+    pageBaker?: PageBaker;
+    /** The pages being drawn on the GPU, by key, and the frames this ground has asked for pages. */
+    pageDraws?: Map<string, PageDraw>;
+    pageDrawFrame: number;
+    /** How many pages a frame asks the GPU for, when the last frame was, and how many it asked for. */
+    pageDrawPace?: { pace: PageDrawPace; at: number; frame: number; asked: number };
+    /** The renderer could not draw a page: this ground's are made on the CPU. */
+    pageBakeFailed?: boolean;
     /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
     arrays: number[];
     packed: string;
@@ -407,6 +421,12 @@ interface Built {
     surfaceGen: number;
 }
 
+/** A page asked of the GPU: the tickets of its draws, its box, and what the ground was when it was asked. */
+interface PageDraw { tickets: number[]; done: boolean[]; min: number; max: number; epoch: number; edits: number; asked: number }
+
+/** Frames a page's draws may wait (for the shader's program, mostly) before the page is asked for again. */
+const PAGE_DRAW_PATIENCE = 240;
+
 /** The frames a ground goes unedited before it is sent to a worker: a brush stroke changes it every frame, and each send is the whole field. */
 const PAGER_QUIET_FRAMES = 30;
 /**
@@ -415,6 +435,14 @@ const PAGER_QUIET_FRAMES = 30;
  */
 const PAGER_FIELD_SAMPLES = 2049 * 2049;
 let pagerIds = 0;
+
+/** The atlases came back blank (the device was lost): every page is made again. */
+function forgetPages(built: Built): void {
+    built.table.clear();
+    built.pageRanges?.clear();
+    built.surfacePlan = undefined;
+    built.pageDraws?.clear();
+}
 
 function invalidatePageWork(built: Built): void {
     built.edits++;
@@ -443,6 +471,9 @@ function remakeGroundPages(built: Built, source: ModifiedSource, regions: readon
         });
     }
     built.range = range;
+    // What the shader reads of the ground (pageBake.ts) is sent again where it changed.
+    if (regions === null) built.pageBaker?.edited(null);
+    else for (const region of regions) built.pageBaker?.edited(region);
     invalidatePageWork(built);
 }
 
@@ -1109,6 +1140,11 @@ export class TerrainPlugin implements Plugin {
     /** The Terrain Surface Bake shader (a virtual texture's pages are drawn through it), compiled once, and whether it is being loaded. */
     private bakeShader_ = 0;
     private bakeShaderAsked_ = false;
+    /** The Terrain Page Bake shader (a heightfield's pages are drawn through it), read once for every ground. */
+    private pageBakeShader_: MaterialShaderSource | null = null;
+    private pageBakeShaderAsked_ = false;
+    private pageBakeShaderFailed_ = false;
+    private fieldTextureLimit_ = 0;
     private watchingTiles_: (() => void) | null = null;
     private watchingPaint_: (() => void) | null = null;
     private images_ = new ImageRevisions();
@@ -1159,7 +1195,7 @@ export class TerrainPlugin implements Plugin {
                         active: true,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, shaded: false, separateAreaMaps: false,
-                        baked: null, surfaceOn: false, surfaceGen: 0,
+                        baked: null, surfaceOn: false, surfaceGen: 0, targets: [], atlasGeneration: 0, pageDrawFrame: 0,
                     };
                     terrains.built_.set(entity, built);
                     if (keepSource) {
@@ -1465,12 +1501,11 @@ export class TerrainPlugin implements Plugin {
                 const gl = app.wasmModule?.GL?.currentContext?.GLctx;
                 if (gl && gl.getParameter(gl.MAX_TEXTURE_SIZE) < built.table.atlasSize * 2) built.table = new PageTable(1024);
             }
-            [built.heights = 0, built.paint = 0, built.paint2 = 0] = createPageAtlases(app, layered && !built.pairedPaint ? 3 : 2,
-                built.table.atlasSize, () => {
-                    built.table.clear();
-                    built.pageRanges?.clear();
-                    built.surfacePlan = undefined;
-                }, built.pairedPaint);
+            const atlases = createPageAtlases(app, layered && !built.pairedPaint ? 3 : 2,
+                built.table.atlasSize, () => forgetPages(built), built.pairedPaint, RuntimeConfig.terrainPagesOnGpu);
+            [built.heights = 0, built.paint = 0, built.paint2 = 0] = atlases.textures;
+            built.targets = atlases.targets;
+            built.atlasGeneration = deviceGeneration();
             if (!built.mesh || !built.heights || !built.paint || !built.instance) {
                 built.failure = 'the engine refused the terrain\'s mesh, atlases or material';
                 log.warn('terrain', built.failure);
@@ -1621,6 +1656,11 @@ export class TerrainPlugin implements Plugin {
         }
         built.fit = fitted.share;
         const tree = fitted.tree;
+        // A lost device hands a render target back blank, and tells no one.
+        if (built.targets.length > 0 && built.atlasGeneration !== deviceGeneration()) {
+            built.atlasGeneration = deviceGeneration();
+            forgetPages(built);
+        }
         table.tick();
         const drawn = this.visiblePages(built, fitted.nodes, tree);
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
@@ -1805,6 +1845,21 @@ export class TerrainPlugin implements Plugin {
         const paint = terrains.paint_;
         const repaint: Repaint | undefined = paint ? (x, z, h, ny, w) => paint(x + at.x, z + at.z, h + at.y, ny, w) : undefined;
         const bakes = bakesOf(app);
+        const baker = this.pageBakerOf(app, built, source, terrains, !!repaint);
+        const maker = baker ? 'gpu' : 'cpu';
+        if (built.pageMaker !== maker) {
+            // A page the shader drew and one made here can differ by a step of height where they meet, and the ground has no skirt
+            // to hide it: the pages there are stay drawn, and each is made again by the maker the ground has now.
+            if (built.pageMaker) {
+                built.table.markStale(() => true);
+                invalidatePageWork(built);
+            }
+            built.pageMaker = maker;
+            if (!baker) this.dropPageDraws(built);
+        }
+        built.pageDrawFrame++;
+        const pageDrawLimit = baker ? this.pacePageDraws(built) : 0;
+        this.settlePageDraws(built);
         if (built.wanted.size === 0) { built.pageWork = undefined; bakes.mark(built, 'Building the terrain', 1); bakes.urge(built, false); return; }
         // How far along: the pages there are, of those and the ones still wanted. (It was the pages made THIS frame, which read 0% for half a minute.)
         const progress = (): number => built.table.size / (built.table.size + built.wanted.size);
@@ -1849,6 +1904,12 @@ export class TerrainPlugin implements Plugin {
             });
         };
         const limit = RuntimeConfig.terrainPagesInFlight;
+        if (baker) {
+            if (baker !== 'waiting') this.drawPages(built, baker, source, orderedPages, at, pageDrawLimit);
+            built.pageWork = undefined;
+            bakes.mark(built, 'Building the terrain', progress());
+            return;
+        }
         const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 || !RuntimeConfig.terrainPagesOnWorkers ? null : this.ownPager(built, source));
         let refused: { key: string; node: TerrainNode } | undefined;
         // When obsolete worker requests still fill the queue, let point sources start the new page locally.
@@ -1917,6 +1978,131 @@ export class TerrainPlugin implements Plugin {
             if (!bakes.hasTime(built)) break;
         }
         bakes.mark(built, 'Building the terrain', progress());
+    }
+
+    /**
+     * Who draws this ground's pages on the GPU: a heightfield with nothing laid over it and no world painting it, on a renderer whose
+     * atlases can be drawn into. 'waiting' while the shader is on its way; null for a ground the CPU makes.
+     */
+    private pageBakerOf(app: App, built: Built, source: TerrainSource, terrains: Terrains, repainted: boolean): PageBaker | 'waiting' | null {
+        if (!RuntimeConfig.terrainPagesOnGpu || !built.targets?.length || built.pageBakeFailed || this.pageBakeShaderFailed_) return null;
+        if (repainted || terrains.pager_ || terrains.modifiers_.size > 0) return null;
+        const base = source instanceof ModifiedSource ? source.base : source;
+        if (!(base instanceof FieldSource) || !pageBakeFits(base.field, this.fieldTextureLimit(app))) return null;
+        const shader = this.pageBakeShader(app);
+        if (!shader) return this.pageBakeShaderFailed_ ? null : 'waiting';
+        return built.pageBaker ??= new PageBaker(app, (features) => {
+            try { return shader.compile(features); } catch { return 0; }
+        });
+    }
+
+    /** The Terrain Page Bake shader, once it is read; null until then. Its programs are compiled as a ground asks for them. */
+    private pageBakeShader(app: App): MaterialShaderSource | null {
+        if (this.pageBakeShader_ || this.pageBakeShaderAsked_) return this.pageBakeShader_;
+        this.pageBakeShaderAsked_ = true;
+        void app.getResource(Assets).load<MaterialShaderSource>('material-shader', 'builtin:terrain-page-bake')
+            .then((source) => { this.pageBakeShader_ = source; })
+            .catch((e) => {
+                this.pageBakeShaderFailed_ = true;
+                log.warn('terrain', 'the Terrain Page Bake shader could not be loaded; pages are made on the CPU', e);
+            });
+        return null;
+    }
+
+    /** The widest texture a field may be sent as. */
+    private fieldTextureLimit(app: App): number {
+        if (this.fieldTextureLimit_) return this.fieldTextureLimit_;
+        const gl = app.wasmModule?.GL?.currentContext?.GLctx;
+        return this.fieldTextureLimit_ = Math.min(gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) as number : PAGE_BAKE_FIELD_LIMIT, PAGE_BAKE_FIELD_LIMIT);
+    }
+
+    /** Asks the GPU for the wanted pages, coarse and near first, as many as the frame has shown it can draw: each lands in its slot a frame later. */
+    private drawPages(built: Built, baker: PageBaker, source: TerrainSource, pages: Iterable<{ key: string; node: TerrainNode }>,
+                      at: { x: number; z: number }, limit: number): void {
+        const base = (source instanceof ModifiedSource ? source.base : source) as FieldSource;
+        if (!baker.sync(base, at)) { built.pageBakeFailed = true; return; }
+        const draws = built.pageDraws ??= new Map<string, PageDraw>();
+        const table = built.table, range = pageHeightRange(source);
+        const paced = built.pageDrawPace!;
+        const targets = { heights: built.targets[0]!, paint: built.targets[1]!, paint2: built.targets[2] ?? 0, pairedOffset: built.pairedPaint ? table.atlasSize : 0 };
+        for (const { key, node } of pages) {
+            // Pages wait while the shader's program is compiled: no more are asked for than can be drawn at once when it comes.
+            if (paced.asked >= limit || draws.size >= PageDrawPace.MOST) break;
+            if (draws.has(key)) continue;
+            const slot = table.hold(key);
+            if (slot === null) break;
+            const [x, y] = table.origin(slot);
+            const tickets = baker.bake(targets, x, y, node.x0, node.z0, node.size, range);
+            if (tickets.length === 0) {
+                table.release(key);
+                built.pageBakeFailed = true;
+                return;
+            }
+            built.pageRanges?.write(slot, range, (from, width, bytes) => {
+                tickets.push(baker.bakeRange(targets.heights, from, table.atlasSize - 1, width, bytes));
+            });
+            const [min, max] = baker.box(node.x0, node.z0, node.size, range);
+            draws.set(key, { tickets, done: tickets.map(() => false), min, max, epoch: built.epoch, edits: built.edits, asked: built.pageDrawFrame });
+            paced.asked++;
+        }
+    }
+
+    /** How many pages this frame may ask the GPU for: the pace is told how long the frame before took, and what it asked for. */
+    private pacePageDraws(built: Built): number {
+        const paced = built.pageDrawPace ??= { pace: new PageDrawPace(), at: 0, frame: -1, asked: 0 };
+        const now = performance.now();
+        // Only a frame straight after the last one says what that one cost.
+        const limit = paced.pace.frame(paced.frame === built.pageDrawFrame - 1 ? now - paced.at : 0, paced.asked);
+        paced.at = now;
+        paced.frame = built.pageDrawFrame;
+        paced.asked = 0;
+        return limit;
+    }
+
+    /** Makes resident the pages whose draws have landed, and asks again for one that never drew. */
+    private settlePageDraws(built: Built): void {
+        const draws = built.pageDraws;
+        if (!draws?.size) return;
+        const frame = built.pageDrawFrame, table = built.table;
+        for (const [key, draw] of draws) {
+            let waiting = false;
+            for (let i = 0; i < draw.tickets.length; i++) {
+                if (draw.done[i]) continue;
+                const state = Renderer.bakeState(draw.tickets[i]!);
+                if (state === 1) draw.done[i] = true;
+                else if (state === 0) waiting = true;
+                else {
+                    log.warn('terrain', 'the renderer could not draw a page of the ground; its pages are made on the CPU from here');
+                    built.pageBakeFailed = true;
+                    this.dropPageDraws(built);
+                    return;
+                }
+            }
+            if (waiting) {
+                if (frame - draw.asked > PAGE_DRAW_PATIENCE) {
+                    // Never drawn (its program never came, or its pass was dropped): asked for again.
+                    draws.delete(key);
+                    table.release(key);
+                    built.pageRanges?.clear();
+                }
+                continue;
+            }
+            draws.delete(key);
+            if (draw.epoch !== built.epoch || !table.has(key)) { table.release(key); continue; }
+            table.claim(key, draw.min, draw.max);
+            // The ground changed while the page was on its way: it is drawn, and made again.
+            if (draw.edits !== built.edits) table.markStale(k => k === key);
+            else built.wanted.delete(key);
+        }
+    }
+
+    /** Forgets the pages being drawn: the slots held for them go back, and a page already resident is as it was. */
+    private dropPageDraws(built: Built): void {
+        if (!built.pageDraws) return;
+        for (const key of built.pageDraws.keys()) built.table.release(key);
+        built.pageDraws.clear();
+        // A range row's write may have gone with them.
+        built.pageRanges?.clear();
     }
 
     /**
@@ -2048,6 +2234,12 @@ export class TerrainPlugin implements Plugin {
             rm?.releaseTexture(handle);
         }
         built.heights = built.paint = built.paint2 = 0;
+        for (const target of built.targets) Renderer.releaseRenderTarget(target);
+        built.targets = [];
+        built.pageBaker?.release();
+        built.pageBaker = undefined;
+        built.pageDraws = undefined;
+        built.pageMaker = undefined;
         built.pageRanges = undefined;
         releaseLayerArrays(built.arrays);
         built.arrays = [];

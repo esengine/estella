@@ -9,6 +9,7 @@ import { addEntryPlugin } from '../runtime/entryPlugins';
 import { addAssetLoader } from '../asset/optionalLoaders';
 import { registerBuiltinShaderTemplate } from '../render/builtinShaders';
 import { TERRAIN_LAYERS_SHADER_TEMPLATE, TERRAIN_SHADER_TEMPLATE, TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE } from './terrainShader';
+import { TERRAIN_PAGE_BAKE_SHADER_TEMPLATE } from './pageBake';
 import { TerrainPlugin } from './terrainPlugin';
 import { PLANET_SHADER_TEMPLATE } from './planetShader';
 import { PlanetPlugin } from './planetPlugin';
@@ -19,6 +20,7 @@ export function registerTerrainSupport(): void {
     registerBuiltinShaderTemplate(TERRAIN_SHADER_TEMPLATE);
     registerBuiltinShaderTemplate(TERRAIN_LAYERS_SHADER_TEMPLATE);
     registerBuiltinShaderTemplate(TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE);
+    registerBuiltinShaderTemplate(TERRAIN_PAGE_BAKE_SHADER_TEMPLATE);
     registerBuiltinShaderTemplate(PLANET_SHADER_TEMPLATE);
     registerBuiltinShaderTemplate(PLANET_SEA_SHADER_TEMPLATE);
     addEntryPlugin('terrain', () => new TerrainPlugin());

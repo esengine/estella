@@ -40,7 +40,7 @@ describe('terrain page atlases after a device loss', () => {
         const createTextureEx = vi.fn().mockReturnValueOnce(20).mockReturnValueOnce(21);
         initResourceManager({ createTextureEx } as unknown as CppResourceManager);
         const app = { wasmModule: null } as unknown as App;
-        expect(createPageAtlases(app, 2, 2048, () => {}, true)).toEqual([20, 21]);
+        expect(createPageAtlases(app, 2, 2048, () => {}, true)).toEqual({ textures: [20, 21], targets: [] });
         expect(createTextureEx.mock.calls).toEqual([
             [2048, 2048, 0, 0, 1, false, 1, 1, TextureContent.Composed],
             [2048, 4096, 0, 0, 1, false, 1, 1, TextureContent.Composed],
@@ -49,16 +49,23 @@ describe('terrain page atlases after a device loss', () => {
 
     it('are content their creator composes, so a loss leaves them owed and their refill is asked', () => {
         const { content, app } = engine();
-        const atlases = createPageAtlases(app, 3, 4, () => {});
+        const atlases = createPageAtlases(app, 3, 4, () => {}).textures;
         expect(atlases.map((h) => content.get(h))).toEqual([TextureContent.Composed, TextureContent.Composed, TextureContent.Composed]);
     });
 
     it('forget the pages and pay for the blank storage when refilled', async () => {
         const { rm, app } = engine();
         const forget = vi.fn();
-        const atlases = createPageAtlases(app, 2, 4, forget);
+        const atlases = createPageAtlases(app, 2, 4, forget).textures;
         for (const h of atlases) expect(await textureRefill(h)!()).toBe(true);
         expect(forget).toHaveBeenCalledTimes(2);
         expect(rm.restoreTextureContent.mock.calls.map(([h]) => h)).toEqual(atlases);
+    });
+
+    it('are plain textures where the renderer has no targets to draw pages into', () => {
+        const { content, app } = engine();
+        const atlases = createPageAtlases(app, 2, 4, () => {}, false, true);
+        expect(atlases.targets).toEqual([]);
+        expect(atlases.textures.map((h) => content.get(h))).toEqual([TextureContent.Composed, TextureContent.Composed]);
     });
 });

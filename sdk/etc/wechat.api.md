@@ -3531,8 +3531,8 @@ restitution: number
 frame: { x: number; y: number; width: number; height: number; }
 page: number | undefined
 pageHeight: number
-trim: { x: number; y: number; sourceWidth: number; sourceHeight: number; } | undefined
 pageWidth: number
+trim: { x: number; y: number; sourceWidth: number; sourceHeight: number; } | undefined
 ```
 
 ## CoverFade — const @experimental
@@ -7871,10 +7871,13 @@ claim: (key: string, min: number, max: number) => Page | null
 clear: () => void
 forget: (test: (key: string) => boolean) => void
 get: (key: string) => Page | undefined
+has: (key: string) => boolean
+hold: (key: string) => number | null
 isStale: (key: string) => boolean
 markStale: (test: (key: string) => boolean) => void
 origin: (slot: number) => [number, number]
 perRow: number
+release: (key: string) => void
 revision: number
 size: number
 tick: () => void
@@ -9505,6 +9508,7 @@ pending: PendingSystemEntry[]
 ```
 @internal progress_: () => { label: string; progress: number; owner: object; }[]
 @internal sources_: () => ChunkSource[]
+@internal warmingUp: boolean
 clear: () => void
 has: (id: string) => boolean
 invalidate: (id: string, x0: number, z0: number, x1: number, z1: number) => void
@@ -10726,6 +10730,7 @@ retainedBudget: number | undefined
 sceneTransitionColor: string | undefined
 sceneTransitionDuration: number | undefined
 terrainPagesInFlight: number | undefined
+terrainPagesOnGpu: boolean | undefined
 terrainPagesOnWorkers: boolean | undefined
 textBitmapSettle: number | undefined
 textCanvasSize: number | undefined
@@ -10736,7 +10741,7 @@ worldPlansKept: number | undefined
 
 ## RuntimeConfig — const @experimental
 ```
-{ chunksInFlight: number; preloadConcurrency: number; terrainPagesInFlight: number; planetTilesKept: number; worldPlanCacheLimit: number; worldPlansKept: number; sceneTransitionDuration: number; sceneTransitionColor: { r: number; g: number; b: number; a: number; }; defaultFontFamily: string; textBitmapSettle: number; maxDeltaTime: number; maxFixedSteps: number; maxFrameRate: number; textCanvasSize: number; assetLoadTimeout: number; assetFailureCooldown: number; multiTouch: boolean; terrainPagesOnWorkers: boolean; textureCacheBudget: number; audioCacheBudget: number; retainedBudget: number; }
+{ chunksInFlight: number; preloadConcurrency: number; terrainPagesInFlight: number; planetTilesKept: number; worldPlanCacheLimit: number; worldPlansKept: number; sceneTransitionDuration: number; sceneTransitionColor: { r: number; g: number; b: number; a: number; }; defaultFontFamily: string; textBitmapSettle: number; maxDeltaTime: number; maxFixedSteps: number; maxFrameRate: number; textCanvasSize: number; assetLoadTimeout: number; assetFailureCooldown: number; multiTouch: boolean; terrainPagesOnWorkers: boolean; terrainPagesOnGpu: boolean; textureCacheBudget: number; audioCacheBudget: number; retainedBudget: number; }
 ```
 
 ## RuntimeInitConfig — interface @experimental
@@ -11497,6 +11502,7 @@ params: ShaderParam[]
 
 ## ShaderWarmup — interface @experimental
 ```
+diagnostic: string | undefined
 frames: number
 ms: number
 pending: number
@@ -12374,9 +12380,9 @@ name: string
 ```
 basePivot: { x: number; y: number; } | undefined
 duration: number | undefined
-offset: { x: number; y: number; } | undefined
 imageOffset: { x: number; y: number; } | undefined
 imageScale: { x: number; y: number; } | undefined
+offset: { x: number; y: number; } | undefined
 picture: { category: string; label: string; } | undefined
 pivot: { x: number; y: number; } | undefined
 size: { x: number; y: number; } | undefined
@@ -12446,9 +12452,9 @@ drawMode: SpriteDrawMode | undefined
 enabled: boolean
 flipX: boolean
 flipY: boolean
-layer: number
 imageOffset: Vec2 | undefined
 imageScale: Vec2 | undefined
+layer: number
 lit: boolean
 maskInteraction: SpriteMaskInteraction | undefined
 material: number

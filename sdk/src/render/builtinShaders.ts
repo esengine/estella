@@ -1223,6 +1223,7 @@ export const BUILTIN_SHADER_TEMPLATES: readonly BuiltinShaderTemplate[] = [
 export const BUILTIN_SHADER_MODULE: Readonly<Record<string, string>> = {
     water: 'esengine/water', underwater: 'esengine/water', waterfall: 'esengine/water',
     terrain: 'esengine/terrain', 'terrain-layers': 'esengine/terrain', 'terrain-surface-bake': 'esengine/terrain',
+    'terrain-page-bake': 'esengine/terrain',
     planet: 'esengine/terrain', 'planet-sea': 'esengine/terrain', 'voxel-ground': 'esengine/voxel',
     foliage: 'esengine/foliage', strands: 'esengine/groom',
     hair: 'esengine/character-shaders', skin: 'esengine/character-shaders', eye: 'esengine/character-shaders',

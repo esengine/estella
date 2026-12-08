@@ -60,6 +60,12 @@ export const RuntimeConfig = {
      */
     terrainPagesOnWorkers: true,
     /**
+     * Whether a heightmap terrain's pages are drawn by the GPU straight into its atlases, where the renderer can: a page is then a
+     * couple of small draws, where it was a millisecond or two of sampling on a worker or the main thread and an upload. Off makes
+     * every page on the CPU, as a ground no shader can read (noise, a provider's, one a world paints) always is.
+     */
+    terrainPagesOnGpu: true,
+    /**
      * Resident GPU-texture byte budget (see setTextureBudget). Released-but-
      * budgeted textures stay resident as an evictable LRU cache, so re-entering
      * a scene (or streaming an area back in) revives them instead of
@@ -113,6 +119,8 @@ export interface RuntimeBuildConfig {
     multiTouch?: boolean;
     /** Make a terrain's pages on the planning workers (the default), or on the main thread. */
     terrainPagesOnWorkers?: boolean;
+    /** Draw a heightmap terrain's pages on the GPU (the default), or make them on the CPU. */
+    terrainPagesOnGpu?: boolean;
     chunksInFlight?: number;
     preloadConcurrency?: number;
     terrainPagesInFlight?: number;
@@ -141,6 +149,7 @@ export const RUNTIME_BUILD_DEFAULTS: Readonly<Required<RuntimeBuildConfig>> = {
     retainedBudget: 16 * 1024 * 1024,
     multiTouch: true,
     terrainPagesOnWorkers: true,
+    terrainPagesOnGpu: true,
     ...LOADING_DEFAULTS,
 };
 
@@ -184,6 +193,7 @@ export function parseRuntimeBuildConfig(value: unknown): RuntimeBuildConfig {
     }
     if (raw.multiTouch === false) config.multiTouch = false;
     if (raw.terrainPagesOnWorkers === false) config.terrainPagesOnWorkers = false;
+    if (raw.terrainPagesOnGpu === false) config.terrainPagesOnGpu = false;
     const family = raw.defaultFontFamily;
     if (typeof family === 'string' && family.trim() !== '' && family.length <= 200 && family !== RUNTIME_BUILD_DEFAULTS.defaultFontFamily) {
         config.defaultFontFamily = family;
@@ -214,6 +224,7 @@ export function applyBuildRuntimeConfig(
     // Written only when off, so absence is on: a realm booted again must not keep a false from before.
     RuntimeConfig.multiTouch = config.multiTouch ?? true;
     RuntimeConfig.terrainPagesOnWorkers = config.terrainPagesOnWorkers ?? true;
+    RuntimeConfig.terrainPagesOnGpu = config.terrainPagesOnGpu ?? true;
     if (config.defaultFontFamily !== undefined) {
         RuntimeConfig.defaultFontFamily = config.defaultFontFamily;
     }

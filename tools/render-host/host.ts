@@ -30,7 +30,7 @@ import {
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerPreSceneDrawCallback,
-    setRenderOriginStep, registerPlanetProvider, registerTerrainProvider,
+    setRenderOriginStep, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig,
 } from 'esengine';
 import type { App, SceneData, SceneEntityData, PrefabData, RenderSurfaceSource } from 'esengine';
 import type { ESEngineModule } from 'esengine/wasm';
@@ -50,6 +50,8 @@ const outputTransform = requestedTransform === 'aces' || requestedTransform === 
 const msaaSamples = Number(params.get('msaa')) || undefined;
 const qualityConfig = params.get('quality');
 const quality = qualityConfig ? parseQualityConfig(JSON.parse(qualityConfig)) : undefined;
+/** A project's runtime settings (its `runtime` block), for a scene that is about one of them. */
+const runtimeConfig = params.get('runtime');
 /** The opaque scene drawn twice, depth alone first: the quality levels turn it on, and this host has none. */
 const depthPrepass = params.get('prepass') === '1';
 const probesPerObject = params.get('probesPerObject') === '1';
@@ -347,6 +349,7 @@ async function boot(): Promise<void> {
         wasmBaseUrl: '/wasm',
     });
     app.enableStats();
+    if (runtimeConfig) applyBuildRuntimeConfig(app, JSON.parse(runtimeConfig));
     const originStep = Number(params.get('originStep'));
     if (Number.isFinite(originStep) && originStep > 0) setRenderOriginStep(originStep);
     // The editor's engine asks for edge buffers before its assets load; so does this host.

@@ -93,6 +93,20 @@ export const SCENES = [
       ]),
     },
   },
+  // The same ground with its pages made on the CPU and uploaded, as a ground no shader can read has them (and one whose project turns
+  // `terrainPagesOnGpu` off): the scene above draws them on the GPU.
+  {
+    id: 'terrain-paint-cpu-pages', tier: 'pr', webgpu: true,
+    env: {
+      ESTELLA_VERIFY_RUNTIME: JSON.stringify({ terrainPagesOnGpu: false }),
+      ESTELLA_VERIFY_SCENE: '/scenes/terrain-paint.esscene',
+      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '30', ESTELLA_VERIFY_SETTLE_MS: '2500',
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 0.3, y: 0.5, rgb: [255, 0, 0], tol: 90 },
+        { x: 0.7, y: 0.5, rgb: [0, 0, 255], tol: 90 },
+      ]),
+    },
+  },
   // A terrain layer's sky occlusion dims the sky's light on it and nothing else: two white layers, the right one at 0.5, are half as
   // bright under the ambient light alone and the same under a sun alone.
   ...[

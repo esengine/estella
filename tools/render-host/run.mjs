@@ -57,6 +57,7 @@
  *   ESTELLA_VERIFY_PROBES_PER_OBJECT  1: read probe volumes one value per object, holding no atlas (the low quality level)
  *   ESTELLA_VERIFY_WATER_WAVELETS  1 / 0: the water's wavelet grid on or off, whatever the quality level says
  *   ESTELLA_VERIFY_QUALITY  project render-quality configuration (JSON)
+ *   ESTELLA_VERIFY_RUNTIME  project runtime settings (JSON), as a project's `runtime` block has them
  *   ESTELLA_VERIFY_TEXTURES  "runtime": images upload through the engine, as a shipped game's do
  *   ESTELLA_VERIFY_PROFILE   record N further frames and report the TS/C++ cost split
  *   ESTELLA_VERIFY_WATER_PROBE  the water's CPU surface height at points (JSON [[x,z],...]), printed at the captured frame
@@ -318,6 +319,7 @@ app.whenReady().then(async () => {
     });
     const options = new URLSearchParams();
     if (QUALITY) options.set('quality', QUALITY);
+    if (process.env.ESTELLA_VERIFY_RUNTIME) options.set('runtime', process.env.ESTELLA_VERIFY_RUNTIME);
     if (process.env.ESTELLA_VERIFY_ORIGIN_STEP) options.set('originStep', process.env.ESTELLA_VERIFY_ORIGIN_STEP);
     await win.loadURL(options.size > 0 ? `${url}&${options}` : url);
 
