@@ -15,6 +15,7 @@
 import type { MeshData } from '../asset/meshFormat';
 import { MeshChannel, MeshChannelType, packChannels } from '../asset/meshFormat';
 import { WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
+import { SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
 import {
     WATER_SURF_GLSL, WATER_SURF_WGSL, WATER_ZONE_FIELD_GLSL, WATER_ZONE_FIELD_WGSL, WATER_ZONE_STILL_GLSL, WATER_ZONE_STILL_WGSL,
     WATER_ZONE_SURF_GLSL, WATER_ZONE_SURF_WGSL,
@@ -167,6 +168,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     across = lean > 1e-3 ? across / lean : normalize(cross(view, abs(view.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 upward = normalize(cross(view, across));
     local = mix(tail, head, uv.y) + across * ((uv.x - 0.5) * w) + upward * ((uv.y - 0.5) * w);
+    // And in z how far over the water this corner is, in the patch's own widths: a patch of mist that dips into the water thins
+    // out toward it, where a flat quad would be cut off along a line.
+    localNormal.z = mist ? (local.y - zone.x) / w : 1.0;
 }
 #pragma end
 
@@ -300,6 +304,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     else { across = normalize(cross(view, vec3f(1.0, 0.0, 0.0))); }
     let upward = normalize(cross(view, across));
     *local = mix(tail, head, uv.y) + across * ((uv.x - 0.5) * w) + upward * ((uv.y - 0.5) * w);
+    if (mist) { (*localNormal).z = ((*local).y - zone.x) / w; } else { (*localNormal).z = 1.0; }
 }
 #pragma end
 
@@ -322,20 +327,43 @@ layout(location = 2) out vec4 fragAlbedo;
 out vec4 fragColor;
 #endif
 
+${SUN_MESH_SHADOW_GLSL}
+/// The share of the sun's light that reaches a point, by one tap of its shadow map (the Water shader's own way of asking).
+float spraySunVisibility(vec3 worldPos, ivec2 tiles) {
+#ifdef ES_RECEIVE_SHADOW
+    float strength = sunMeshShadowStrength(tiles);
+    if (strength <= 0.0) return 1.0;
+    for (int k = 0; k < 16; ++k) {
+        if (k >= tiles.y) break;
+        int t = tiles.x + k;
+        vec4 c = u_shadowMatrix[t] * vec4(worldPos, 1.0);
+        if (c.w <= 0.0) continue;
+        vec3 proj = c.xyz / c.w;
+        vec2 uv = proj.xy * 0.5 + 0.5;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || proj.z < 0.0 || proj.z > 1.0) continue;
+        vec4 rect = u_shadowTile[t];
+        vec2 lo = rect.xy + u_shadowParams.y * 0.5, hi = rect.xy + rect.z - u_shadowParams.y * 0.5;
+        float d = unpackDepth(textureLod(u_shadowMap, clamp(rect.xy + uv * rect.z, lo, hi), 0.0).rgb);
+        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 1.0 - strength : 1.0;
+    }
+#endif
+    return 1.0;
+}
+
 void main() {
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
-    float left = clamp(v_worldNormal.y, 0.0, 1.0), under = clamp(v_worldNormal.x, 0.0, 1.0);
+    float left = clamp(v_worldNormal.y, 0.0, 1.0), under = clamp(v_worldNormal.x, 0.0, 1.0), above = v_worldNormal.z;
 #else
     highp vec3 P = vec3(v_worldPos.x, 0.0, v_worldPos.y);
-    float left = 1.0, under = 0.0;
+    float left = 1.0, under = 0.0, above = 1.0;
 #endif
     highp vec3 V = viewDirection(P);
     // A drop is a bead; the mist a patch with no edge to it, thin enough that it is many of them one over another that make a
     // cloud: each takes a little of the light behind it, and what gets through a depth of them falls off as it does through a mist.
     float r = length(v_texCoord * 2.0 - 1.0);
     float soft = 1.0 - smoothstep(0.0, 1.0, r);
-    float alpha = (u_sprayLook.x > 0.5 ? soft * soft : 1.0 - smoothstep(0.35, 1.0, r)) * u_sprayLook.y * left;
+    float alpha = (u_sprayLook.x > 0.5 ? soft * soft * smoothstep(-0.3, 0.1, above) : 1.0 - smoothstep(0.35, 1.0, r)) * u_sprayLook.y * left;
     if (alpha < 0.004) discard;
     // Where the sun stands, and what it gives.
     vec3 toSun = vec3(0.0, 1.0, 0.0), sun = vec3(0.0);
@@ -343,7 +371,8 @@ void main() {
     if (slot >= 0) {
         Light l = u_lights[slot];
         toSun = -normalize(vec3(l.posDir.x, l.posDir.y, l.posDir.w));
-        sun = l.color.rgb * l.color.a;
+        // Spray in the shadow of a headland or a hull has the sky's light and none of the sun's.
+        sun = l.color.rgb * l.color.a * spraySunVisibility(P, ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0))));
     }
     // The sky's light, as a white thing turned just away from the sun takes it: all the engine gives a surface but the sun itself.
     vec3 away = normalize(vec3(0.0, 1.0, 0.0) - toSun * (toSun.y + 0.02));
