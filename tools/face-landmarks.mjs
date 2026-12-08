@@ -77,7 +77,7 @@ export async function faceLandmarks(picture, { box, fetch: fetchIt = false } = {
         const got = JSON.parse(readFileSync(out, 'utf8'));
         if (got.faces === 0) throw new Error(`no face found in ${picture}${box ? ` inside ${box.join(',')}` : ''}: a small face in a large picture needs --box round it`);
         return { picture: got.picture, box: got.box, points: got.points, yaw: got.turn ? yawOf(got.turn) : null };
-    } finally { rmSync(folder, { recursive: true, force: true }); }
+    } finally { rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

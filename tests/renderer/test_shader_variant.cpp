@@ -837,6 +837,27 @@ static void testNoMarkerLeftWithoutHook() {
     }
 }
 
+/** Whether `at` lies in an `#ifndef <name>` block, counting the conditionals nested inside it. */
+static bool underIfndef(const std::string& source, size_t at, const std::string& name) {
+    std::vector<bool> open;
+    for (size_t line = 0; line < at;) {
+        size_t end = source.find('\n', line);
+        if (end == std::string::npos || end > at) break;
+        const size_t first = source.find_first_not_of(" \t", line);
+        if (first < end && source[first] == '#') {
+            const std::string text = source.substr(first, end - first);
+            if (text.rfind("#if", 0) == 0) open.push_back(text.rfind("#ifndef " + name, 0) == 0);
+            else if (text.rfind("#else", 0) == 0 && !open.empty()) open.back() = false;
+            else if (text.rfind("#endif", 0) == 0 && !open.empty()) open.pop_back();
+        }
+        line = end + 1;
+    }
+    for (const bool guarded : open) {
+        if (guarded) return true;
+    }
+    return false;
+}
+
 static void testLightingDirect() {
     std::printf("\n-- #pragma lighting direct --\n");
     std::string plain(DIRECT_LIT);
@@ -854,8 +875,7 @@ static void testLightingDirect() {
     CHECK(glslOff.find("#define ES_LIGHT_DIRECT") == std::string::npos, "GLSL that did not ask is not");
     for (const char* guarded : {"tiledCount", "atten *= shapeFactor2D", "atten *= mix(1.0, shadowFactor2D", "u_shadowTaps[softAt + n]", "reachHair"}) {
         const size_t at = glslOn.find(guarded);
-        CHECK(at != std::string::npos && glslOn.rfind("#ifndef ES_LIGHT_DIRECT", at) != std::string::npos
-              && glslOn.rfind("#ifndef ES_LIGHT_DIRECT", at) > glslOn.rfind("#endif", at), guarded);
+        CHECK(at != std::string::npos && underIfndef(glslOn, at, "ES_LIGHT_DIRECT"), guarded);
     }
     // WGSL has no preprocessor: what the directive removes is gone from the text.
     const std::string on = ShaderParser::assembleStage(direct, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::WGSL);
@@ -866,7 +886,7 @@ static void testLightingDirect() {
     }
     CHECK(on.find("shadeLight(") != std::string::npos && on.find("shadowTap(c + vec2f") != std::string::npos, "the block's lights and the hard shadow stay");
     CHECK(off.find("if (src <= 0.0 || g_shadowHard > 0.5) {") != std::string::npos, "with everything, a source with size takes the soft path");
-    const size_t hard = on.find("let texelUv = lc.u_shadowParams.y;");
+    const size_t hard = on.find("return shadowTent(at0, lo, hi, here);");
     CHECK(hard != std::string::npos && on.rfind("if (true) {", hard) != std::string::npos
           && on.find("if (src <= 0.0 || g_shadowHard > 0.5) {") == std::string::npos,
           "a source with size is shadowed hard, not left unshadowed, when the soft path is compiled out");

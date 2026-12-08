@@ -113,7 +113,7 @@ export async function fetchMakeHumanData(options: FetchTemplateOptions = {}): Pr
     const tar = nodeBuiltin('node:zlib').gunzipSync(Buffer.concat(pieces));
     // Unpacked beside where it will be, and moved there whole: a fetch cut short leaves nothing that looks like a template.
     const staging = `${into}.fetching`;
-    nodeBuiltin('node:fs').rmSync(staging, { recursive: true, force: true });
+    nodeBuiltin('node:fs').rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     let kept = 0;
     for (const entry of tarEntries(tar, (path) => { const at = path.indexOf(`/${DATA}`); return at >= 0 && keptTemplateFile(path.slice(at + 1 + DATA.length)); })) {
         const file = nodeBuiltin('node:path').join(staging, entry.path.slice(entry.path.indexOf(`/${DATA}`) + 1 + DATA.length));
@@ -123,10 +123,10 @@ export async function fetchMakeHumanData(options: FetchTemplateOptions = {}): Pr
     }
     const digest = kept > 0 ? makeHumanDigest(staging) : '';
     if (digest !== MAKEHUMAN_DATA_DIGEST) {
-        nodeBuiltin('node:fs').rmSync(staging, { recursive: true, force: true });
+        nodeBuiltin('node:fs').rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
         throw new Error(`what came from ${MAKEHUMAN_DATA_URL} is not MPFB ${MAKEHUMAN_DATA_VERSION}'s data (${kept} files, digest ${digest || 'none'}, wanted ${MAKEHUMAN_DATA_DIGEST}): not kept`);
     }
-    nodeBuiltin('node:fs').rmSync(into, { recursive: true, force: true });
+    nodeBuiltin('node:fs').rmSync(into, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     nodeBuiltin('node:fs').mkdirSync(nodeBuiltin('node:path').dirname(into), { recursive: true });
     nodeBuiltin('node:fs').renameSync(staging, into);
     return into;

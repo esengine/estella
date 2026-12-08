@@ -58,7 +58,7 @@ describe('fetching MakeHuman\'s template', () => {
             put('targets/nose/a.target.gz', 'one');
             put('targets/nose/b.target.gz', 'one');
             expect(makeHumanDigest(root)).not.toBe(first);
-        } finally { rmSync(root, { recursive: true, force: true }); }
+        } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
     });
 
     it('names one version, where it comes from and what it must be, and looks in the cache for it', () => {
@@ -71,6 +71,6 @@ describe('fetching MakeHuman\'s template', () => {
             mkdirSync(join(root, '3dobjs'), { recursive: true });
             writeFileSync(join(root, '3dobjs', 'base.obj'), 'v 0 0 0\n');
             expect(findMakeHumanData(root)).toBe(root);
-        } finally { rmSync(root, { recursive: true, force: true }); }
+        } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
     });
 });
