@@ -17,6 +17,11 @@
  *          that disagreed at their shared edge by one step of height would open a crack. A page made here and one made by `makePage`
  *          can disagree by that step (single precision here, double there), so a ground is made by one of them at a time.
  *
+ *          What is laid over the ground (a plot levelled, a bed cut) is code, which no shader runs. The samples a modifier can reach
+ *          are worked out on the CPU, those alone, and handed to the draw in a staging texture (`pageOverride`); the shader takes a
+ *          sample from there where there is one and from the field where there is none, and makes the slopes and the paint of both.
+ *          A sample is a modifier's by where it stands, so every page that holds it is handed the same height for it.
+ *
  *          The box of a page (its least and most height) is not read back: it comes from the field's own least and most over blocks
  *          of samples, which holds the curved ground too, as that never stands above or below the samples about it.
  */
@@ -30,12 +35,15 @@ import { TextureContent } from '../wasm';
 import type { Heightfield } from './heightfield';
 import type { TerrainPaintTarget } from './paintLayers';
 import { PAGE_SIDE, pageAxisRuns, pageSampleStep } from './pages';
-import type { FieldSource, Splat } from './source';
+import type { FieldSource, ModifiedSource, Splat } from './source';
+
+/** Pages along a side of the staging texture: as many pages as may be on their way at once (PageDrawPace.MOST). */
+export const PAGE_STAGE_SIDE = 16;
 
 /** What a draw of the Terrain Page Bake shader writes (u_pageOut.x). */
 const OUT_HEIGHTS = 0, OUT_PAINT = 1, OUT_PAINT2 = 2, OUT_RANGE = 3;
 
-// u_bakeA: the page's first sample on the level's grid along x and z (whole numbers), then the level's step between samples.
+// u_bakeA: the page's first sample on its level's grid (x, z, whole numbers), the level's step, its staging slot plus one (0 none).
 // u_bakeB: along x and z, where the samples repeat the terrain's edges (pageAxisRuns, packed), then what the heights are encoded from
 // and over. A draw of the range row (u_pageOut.x = 3) is given the bytes of those two numbers instead, each over 255.
 const TERRAIN_PAGE_BAKE = `#pragma shader "Terrain Page Bake"
@@ -48,6 +56,8 @@ const TERRAIN_PAGE_BAKE = `#pragma shader "Terrain Page Bake"
 #pragma param u_field texture default(black) texel(data)
 #pragma param u_splatA texture default(black) texel(data)
 #pragma param u_splatB texture default(black) texel(data)
+// The samples modifiers own, a page to a slot: a height in 24 bits over the page's range, and in alpha whether there is one.
+#pragma param u_override texture default(black) texel(data)
 // The field's samples along x and z; then each splatmap's.
 #pragma param u_fieldSize vec4 default(2,2,0,0)
 #pragma param u_splatSize vec4 default(1,1,1,1)
@@ -152,6 +162,14 @@ vec2 pbAcross(vec2 place) {
 }
 
 float pbHeight(int i, int j) {
+    if (u_bakeA.w > 0.5) {
+        float slot = u_bakeA.w - 1.0, row = floor(slot / ${PAGE_STAGE_SIDE}.0);
+        vec4 laid = texelFetch(u_override, ivec2(int(slot - row * ${PAGE_STAGE_SIDE}.0) * ${PAGE_SIDE} + i, int(row) * ${PAGE_SIDE} + j), 0);
+        if (laid.a > 0.5) {
+            vec3 b = floor(laid.rgb * 255.0 + 0.5);
+            return u_bakeB.z + (b.r * 65536.0 + b.g * 256.0 + b.b) / 16777215.0 * u_bakeB.w;
+        }
+    }
     vec2 f = pbAcross(pbPlace(i, j)) * (u_fieldSize.xy - 1.0);
     float ground = 0.0;
 #ifdef PAGE_CURVED
@@ -423,6 +441,35 @@ export class PageDrawPace {
     }
 }
 
+/**
+ * The samples of the page of the node at (x0, z0), `size` wide, that a modifier can reach: each one's height as `source` gives it, in
+ * 24 bits over `range`, with alpha saying it is there. Null when no modifier reaches a sample of the page. `min` and `max` are of
+ * the samples inside the page (not its border), and are not finite when only the border is reached.
+ */
+export function pageOverride(source: ModifiedSource, x0: number, z0: number, size: number,
+    range: readonly [min: number, span: number]): { texels: Uint8Array; min: number; max: number } | null {
+    const n = PAGE_SIDE, step = pageSampleStep(size);
+    const [bx0, bz0, bx1, bz1] = source.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
+    let texels: Uint8Array | null = null, min = Infinity, max = -Infinity;
+    for (let j = 0; j < n; j++) {
+        const z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
+        for (let i = 0; i < n; i++) {
+            const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1);
+            if (!source.touched(x, z, x, z)) continue;
+            const h = source.height(x, z);
+            if (h === null) continue;
+            texels ??= new Uint8Array(n * n * 4);
+            const v = Math.round(Math.min(Math.max((h - range[0]) / range[1], 0), 1) * 16777215), at = (j * n + i) * 4;
+            texels[at] = v >>> 16;
+            texels[at + 1] = (v >>> 8) & 255;
+            texels[at + 2] = v & 255;
+            texels[at + 3] = 255;
+            if (i >= 1 && i <= n - 2 && j >= 1 && j <= n - 2) { min = Math.min(min, h); max = Math.max(max, h); }
+        }
+    }
+    return texels ? { texels, min, max } : null;
+}
+
 /** The numbers one page's draws are given (u_bakeA, u_bakeB) for the node at (x0, z0), `size` wide, of a ground with these bounds. */
 export function pageBakeParams(x0: number, z0: number, size: number, bounds: readonly [number, number, number, number],
     range: readonly [min: number, span: number]): { a: [number, number, number, number]; b: [number, number, number, number] } {
@@ -476,6 +523,8 @@ export interface PageBakeTargets {
  */
 export class PageBaker {
     private field_: DataTexture | null = null;
+    /** The staging texture, made when a modifier first reaches a page, and its slots not in use. */
+    private stage_: { handle: number; free: number[] } | null = null;
     private splats_: [DataTexture | null, DataTexture | null] = [null, null];
     private materials_: MaterialHandle[] = [];
     /** The program each material is drawn through: the heights' or the paint's, flat or curved as the ground is. */
@@ -564,14 +613,53 @@ export class PageBaker {
     }
 
     /** Asks for the page of the node at (x0, z0) to be drawn at (x, y) of the atlases; the tickets of its draws, empty when none could be asked. */
-    bake(targets: PageBakeTargets, x: number, y: number, x0: number, z0: number, size: number, range: readonly [number, number]): number[] {
+    bake(targets: PageBakeTargets, x: number, y: number, x0: number, z0: number, size: number, range: readonly [number, number], staged = 0): number[] {
         const { a, b } = pageBakeParams(x0, z0, size, this.source_!.bounds, range);
+        a[3] = staged;
         const draw = (out: number, target: RenderTargetHandle, down: number): number =>
             Renderer.bakeMaterial(this.materials_[out]!, this.shaders_[out]!, target, x, y + down, PAGE_SIDE, PAGE_SIDE, a, b);
         const tickets = [draw(OUT_HEIGHTS, targets.heights, 0), draw(OUT_PAINT, targets.paint, 0)];
         if (targets.pairedOffset > 0) tickets.push(draw(OUT_PAINT2, targets.paint, targets.pairedOffset));
         else if (targets.paint2) tickets.push(draw(OUT_PAINT2, targets.paint2, 0));
         return tickets.every(Boolean) ? tickets : [];
+    }
+
+    /**
+     * Asks each program for one texel at (x, y) of its atlas, a place no page's samples are read from: the tickets say when the
+     * programs have been compiled and draw. A draw waits for its program where everything else in a frame may not, so a ground
+     * asks this first and has its pages made on the CPU until it is answered.
+     */
+    probe(targets: PageBakeTargets, x: number, y: number): number[] {
+        const draw = (out: number, target: RenderTargetHandle): number =>
+            Renderer.bakeMaterial(this.materials_[out]!, this.shaders_[out]!, target, x, y, 1, 1, [0, 0, 1, 0], [129, 129, 0, 1]);
+        return [draw(OUT_HEIGHTS, targets.heights), draw(OUT_PAINT, targets.paint)];
+    }
+
+    /**
+     * Hands a page's modifier-owned samples (`pageOverride`) to the draws that follow: the slot they were put in plus one, for `bake`,
+     * or 0 when every slot is in use. The slot is the page's until `unstage`.
+     */
+    stage(texels: Uint8Array): number {
+        if (!this.stage_) {
+            const side = PAGE_STAGE_SIDE * PAGE_SIDE;
+            const handle = createTextureFromPixels(this.app.wasmModule, { width: side, height: side, pixels: null }, TextureContent.Composed, false,
+                { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
+            if (!handle) return 0;
+            // After a loss it comes back blank, and whoever asked for the pages on their way asks for them again.
+            provideTextureContent(handle, () => { getResourceManager()?.restoreTextureContent?.(handle); return true; });
+            for (const material of this.materials_) Material.setUniform(material, 'u_override', Material.tex(handle));
+            this.stage_ = { handle, free: Array.from({ length: PAGE_STAGE_SIDE * PAGE_STAGE_SIDE }, (_, i) => PAGE_STAGE_SIDE * PAGE_STAGE_SIDE - 1 - i) };
+        }
+        const slot = this.stage_.free.pop();
+        if (slot === undefined) return 0;
+        updateTextureSubregion(this.app.wasmModule, this.stage_.handle, (slot % PAGE_STAGE_SIDE) * PAGE_SIDE, Math.floor(slot / PAGE_STAGE_SIDE) * PAGE_SIDE,
+            PAGE_SIDE, PAGE_SIDE, texels);
+        return slot + 1;
+    }
+
+    /** Gives back what `stage` answered, once the page's draws have landed or been given up; 0 is nothing. */
+    unstage(staged: number): void {
+        if (staged > 0 && this.stage_ && !this.stage_.free.includes(staged - 1)) this.stage_.free.push(staged - 1);
     }
 
     /** Asks for `width` texels of the heights atlas's row `row`, from `x`, to be written with a page's range, as its bytes repeat in `bytes`. */
@@ -589,6 +677,11 @@ export class PageBaker {
         }
         this.field_ = null;
         this.splats_ = [null, null];
+        if (this.stage_) {
+            withdrawTextureContent(this.stage_.handle);
+            rm?.releaseTexture(this.stage_.handle);
+            this.stage_ = null;
+        }
         for (const material of this.materials_) Material.release(material);
         this.materials_ = [];
         this.shaders_ = [];

@@ -107,6 +107,24 @@ export const SCENES = [
       ]),
     },
   },
+  // A plot levelled over the ground (a modifier, which is code): its samples are worked out on the CPU and the shader draws the rest of
+  // each page, its slopes and its paint. The plot stands over the snow line, so it is snow with a rim of rock in ground that is grass;
+  // and the same with every page made on the CPU.
+  ...[['terrain-plot', true], ['terrain-plot-cpu-pages', false]].map(([id, gpu]) => ({
+    id, tier: 'pr', webgpu: true,
+    env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/terrain-plot.esscene',
+      ESTELLA_VERIFY_RUNTIME: JSON.stringify({ terrainPagesOnGpu: gpu }),
+      ESTELLA_VERIFY_FLATTEN: JSON.stringify([{ shape: { type: 'circle', x: 0, z: 0, radius: 5 }, height: 19, falloff: 0 }]),
+      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '30', ESTELLA_VERIFY_SETTLE_MS: '2500',
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 0.5, y: 0.5, rgb: [0, 235, 0], tol: 40 },
+        { x: 0.5, y: 0.4, rgb: [0, 235, 0], tol: 40 },
+        { x: 0.1, y: 0.1, rgb: [235, 0, 0], tol: 40 },
+        { x: 0.9, y: 0.5, rgb: [235, 0, 0], tol: 40 },
+      ]),
+    },
+  })),
   // A terrain layer's sky occlusion dims the sky's light on it and nothing else: two white layers, the right one at 0.5, are half as
   // bright under the ambient light alone and the same under a sun alone.
   ...[

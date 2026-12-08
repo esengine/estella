@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { FieldBounds, PageDrawPace, TERRAIN_PAGE_BAKE_SHADER_TEMPLATE, packFieldTexels, pageBakeFits, pageBakeLayout, pageBakeParams, pageBox } from '../src/terrain/pageBake';
+import { FieldBounds, PageDrawPace, TERRAIN_PAGE_BAKE_SHADER_TEMPLATE, packFieldTexels, pageBakeFits, pageBakeLayout, pageBakeParams, pageBox, pageOverride } from '../src/terrain/pageBake';
 import { PAGE_SIDE, PageTable, makePage, pageAxisRuns, pageHeightRange, pageSampleStep, type PageImage } from '../src/terrain/pages';
-import { FieldSource } from '../src/terrain/source';
+import { FieldSource, ModifiedSource, flattenModifier, type TerrainModifier } from '../src/terrain/source';
 import { initialPaintWeights, materialPaintWeights, type TerrainPaintTarget } from '../src/terrain/paintLayers';
 import { withWgslTwin, wgslTwinProblem } from '../src/shaders/wgsl/twin';
 import type { Heightfield } from '../src/terrain/heightfield';
@@ -228,5 +228,60 @@ describe('how many pages a frame asks the GPU for', () => {
         const slow = new PageDrawPace();
         for (let i = 0; i < 5; i++) slow.frame(33.3, 0);
         expect(slow.frame(34, 16)).toBe(24);
+    });
+});
+
+describe('the samples of a page that a modifier owns', () => {
+    const ground = (modifiers: TerrainModifier[], origin = { x: 0, y: 0, z: 0 }) =>
+        new ModifiedSource(new FieldSource(hills(129), params, null, null), () => modifiers, origin, 2);
+    const height = (texels: Uint8Array, i: number, j: number, [low, span]: readonly [number, number]) => {
+        const at = (j * PAGE_SIDE + i) * 4;
+        return texels[at + 3] ? low + (texels[at]! * 65536 + texels[at + 1]! * 256 + texels[at + 2]!) / 16777215 * span : null;
+    };
+
+    it('are none where no modifier reaches the page', () => {
+        const source = ground([flattenModifier('plot', { type: 'circle', x: 100, z: 100, radius: 10 }, 30, 4)]);
+        expect(pageOverride(source, -128, -128, 32, pageHeightRange(source))).toBeNull();
+    });
+
+    it('are the heights the ground answers, where the modifier can reach, and nothing elsewhere', () => {
+        const source = ground([flattenModifier('plot', { type: 'circle', x: 16, z: 16, radius: 6 }, 30, 4)]);
+        const range = pageHeightRange(source), step = pageSampleStep(32);
+        const laid = pageOverride(source, 0, 0, 32, range)!;
+        for (let j = 0; j < PAGE_SIDE; j++) for (let i = 0; i < PAGE_SIDE; i++) {
+            const x = (i - 1) * step, z = (j - 1) * step;
+            // The modifier's reach is its square, its edge included: the circle, its falloff, and the corners it never changes.
+            const reached = Math.abs(x - 16) <= 10 && Math.abs(z - 16) <= 10;
+            const got = height(laid.texels, i, j, range);
+            if (!reached) expect(got).toBeNull();
+            else expect(got).toBeCloseTo(source.height(x, z)!, 4);
+        }
+        // Level inside the circle; the box is of what was laid, the plot and the ground it blends back to.
+        expect(height(laid.texels, 33, 33, range)).toBeCloseTo(30, 4);
+        expect(laid.min).toBeLessThanOrEqual(30);
+        expect(laid.max).toBeGreaterThanOrEqual(30);
+    });
+
+    it('gives a sample two pages share the same height in both, whichever page asks', () => {
+        const source = ground([flattenModifier('road', { type: 'rect', x: 32, z: 20, halfX: 9, halfZ: 5, yaw: 0.4 }, 12, 6)], { x: 3, y: -5, z: -7 });
+        const range = pageHeightRange(source);
+        const left = pageOverride(source, 0, 0, 32, range)!, right = pageOverride(source, 32, 0, 32, range)!;
+        const parent = pageOverride(source, 0, 0, 64, range)!;
+        for (let j = 0; j < PAGE_SIDE; j++) {
+            // The shared edge and the border either side of it.
+            for (let d = 0; d < 3; d++) expect(height(left.texels, 64 + d, j, range)).toBe(height(right.texels, d, j, range));
+        }
+        for (let j = 1; j <= 65; j += 2) for (let i = 1; i <= 65; i += 2) {
+            expect(height(left.texels, i, j, range)).toBe(height(parent.texels, 1 + (i - 1) / 2, 1 + (j - 1) / 2, range));
+        }
+    });
+
+    it('holds a height past the ground\'s own range, which grows to take it', () => {
+        const source = ground([flattenModifier('tower', { type: 'circle', x: 0, z: 0, radius: 8 }, 200, 0)]);
+        const range = pageHeightRange(source);
+        expect(range[0] + range[1]).toBe(200);
+        const laid = pageOverride(source, -32, -32, 32, range)!;
+        expect(height(laid.texels, 65, 65, range)).toBeCloseTo(200, 3);
+        expect(laid.max).toBe(200);
     });
 });
