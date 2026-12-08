@@ -23,6 +23,9 @@ import { underwaterAt } from '../src/postprocess/underwater';
 import { WaterZone } from '../src/water/zone';
 import { warmShaders } from '../src/render/shaderWarmup';
 import { bakesOf } from '../src/runtime/bakes';
+import { Terrain, TerrainExtent, TerrainPlugin, TerrainsRes } from '../src/terrain/terrainPlugin';
+import { registerTerrainProvider } from '../src/terrain/provider';
+import { reservePromise } from '../src/util/reservePromise';
 
 const grid: ZoneGrid = { minX: -100, minZ: -100, sizeX: 200, sizeZ: 200, nx: 201, nz: 201 };
 const ocean: ZoneOcean = { kind: 'ocean', key: 3, level: 0, waveHeight: 1, shoreWidth: 4 };
@@ -30,6 +33,108 @@ const square = (half: number): Point2[] => [{ x: -half, y: -half }, { x: half, y
 const lakeAt = (cx: number, cz: number, half: number, level: number, key = 1): ZoneLake => ({
     kind: 'lake', key, level, waveHeight: 0.2, shoreWidth: 2, outline: square(half),
     toLocal: (x, z) => [x - cx, z - cz], toWorld: (x, z) => [x + cx, z + cz],
+});
+
+it('bakes a lake once against the terrain it carves, and once again when it moves', async () => {
+    setDefaultContext(new AppContext());
+    setEditorMode(false);
+    setPlayMode(false);
+    const app = App.new();
+    const module = createMockModule();
+    app.connectCpp(module.getRegistry(), module);
+    try {
+        app.addPlugin(new TerrainPlugin());
+        app.addPlugin(new WaterPlugin());
+        const put = (entity: ReturnType<typeof app.world.spawn>, x: number, y: number): void => {
+            const position = { x, y, z: 0 };
+            app.world.insert(entity, Transform, { position, worldPosition: position });
+        };
+        const step = async (frames: number): Promise<void> => {
+            for (let i = 0; i < frames; i++) { await app.tick(1 / 60); await Promise.resolve(); }
+        };
+        const ground = app.world.spawn();
+        put(ground, 0, 0);
+        app.world.insert(ground, Terrain, { extent: TerrainExtent.Infinite, height: 1, sizeX: 600, cellSize: 8 });
+        const zone = app.world.spawn();
+        put(zone, 0, 0);
+        app.world.insert(zone, WaterZone, { sizeX: 200, sizeZ: 200, resolution: 32 });
+        await step(15);
+        const terrains = app.getResource(TerrainsRes);
+        const originalHeight = terrains.heightAt(0, 0);
+        expect(originalHeight).not.toBeNull();
+        const run = vi.spyOn(bakesOf(app), 'run');
+        const waterBakes = () => run.mock.calls.filter(([label]) => label === 'Baking the water').length;
+        const lake = app.world.spawn();
+        put(lake, 0, 2);
+        app.world.insert(lake, WaterBody, { form: WaterForm.Lake, sizeX: 36, sizeZ: 36, shoreWidth: 1, bedDepth: 4, affectsTerrain: true });
+        await step(20);
+        const waters = app.getResource(WatersRes);
+        expect(terrains.heightAt(0, 0)).toBeCloseTo(-2);
+        expect(waters.sample(0, 0, 0)?.waterDepth).toBeGreaterThan(3.5);
+        expect(waterBakes()).toBe(1);
+
+        put(lake, 50, 2);
+        await step(20);
+        expect(terrains.heightAt(0, 0)).toBeCloseTo(originalHeight!);
+        expect(waters.sample(0, 0, 0)).toBeNull();
+        expect(waters.sample(50, 0, 0)?.waterDepth).toBeGreaterThan(3.5);
+        expect(waterBakes()).toBe(2);
+    } finally { app.quit(); }
+});
+
+it.each([
+    { terrainX: 0, overlaps: true },
+    { terrainX: 500, overlaps: false },
+])('waits only for ground overlapping the first water bake ($overlaps)', async ({ terrainX, overlaps }) => {
+    setDefaultContext(new AppContext());
+    setEditorMode(false);
+    setPlayMode(false);
+    const app = App.new();
+    const module = createMockModule();
+    app.connectCpp(module.getRegistry(), module);
+    const load = reservePromise<void>();
+    const provider = `test:water-bake-ground-${terrainX}`;
+    registerTerrainProvider({
+        id: provider, versions: [1], range: () => [0, 10],
+        sample: async ({ count }) => { await load.promise; return { heights: new Float32Array(count * count).fill(3) }; },
+    });
+    const step = async () => {
+        for (let i = 0; i < 24; i++) { await app.tick(1 / 60); await Promise.resolve(); }
+    };
+    try {
+        app.addPlugin(new TerrainPlugin());
+        app.addPlugin(new WaterPlugin());
+        const run = vi.spyOn(bakesOf(app), 'run');
+        const waterBakes = () => run.mock.calls.filter(([label]) => label === 'Baking the water').length;
+        const ground = app.world.spawn();
+        const position = { x: terrainX, y: 0, z: 0 };
+        app.world.insert(ground, Transform, { position, worldPosition: position });
+        app.world.insert(ground, Terrain, { provider, sizeX: 120, sizeZ: 120, resolution: 17, cellSize: 8 });
+        const zone = app.world.spawn();
+        app.world.insert(zone, Transform, {});
+        app.world.insert(zone, WaterZone, { sizeX: 60, sizeZ: 60, resolution: 32 });
+        const lake = app.world.spawn();
+        const level = { x: 0, y: 6, z: 0 };
+        app.world.insert(lake, Transform, { position: level, worldPosition: level });
+        app.world.insert(lake, WaterBody, { form: WaterForm.Lake, sizeX: 40, sizeZ: 40, shoreWidth: 1 });
+        await step();
+        expect(app.getResource(TerrainsRes).loading).toBe(true);
+        const waters = app.getResource(WatersRes);
+        expect(waterBakes()).toBe(overlaps ? 0 : 1);
+        expect(waters.baking).toBe(overlaps);
+
+        if (overlaps) {
+            expect(waters.sample(0, 0, 0)).toBeNull();
+            load.resolve();
+            await step();
+            expect(waterBakes()).toBe(1);
+            expect(waters.baking).toBe(false);
+            expect(waters.sample(0, 0, 0)?.waterDepth).toBeCloseTo(3);
+        }
+    } finally {
+        load.resolve();
+        app.quit();
+    }
 });
 
 /**

@@ -39,7 +39,7 @@ import { deviceGeneration } from '../render/renderer';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent, type ESEngineModule } from '../wasm';
-import { TerrainsRes } from '../terrain/terrainPlugin';
+import { isGroundLoadingIn, TerrainsRes } from '../terrain/terrainPlugin';
 import { BlendMode } from '../render/blend';
 import { log } from '../util/logger';
 import { bakesOf, elsewhere, finish, type WorkJob } from '../runtime/bakes';
@@ -817,8 +817,8 @@ interface Inputs {
     bodies: ZoneBody[];
     grid: ZoneGrid;
     zone: WaterZoneData;
-    /** What, changed, rebakes the field. */
-    key: string;
+    /** Authored inputs to the bake key, before the ground revision is known. */
+    keyParts: unknown[];
 }
 
 /** The surface the plugin draws: its mesh, its material instance and the textures it reads the field and the ripples from. */
@@ -1005,13 +1005,24 @@ export class WaterPlugin implements Plugin {
                 this.dropSurface(app);
                 return;
             }
-            if (inputs.key !== this.key_ && this.baking_?.key !== inputs.key) {
-                // A big zone is a second or more of work: it is spread over frames and shown while it runs. One overtaken while no water
-                // is shown yet is let finish (only the first): the scene's ground settling as it loads overtook it, and the water waited
-                // for the second to come round rather than showing the first's at once.
+            const { keyParts, grid, zone } = inputs;
+            // An initial bake needs the shore heights inside its grid. Keep a previously published field during edits.
+            if (!waters.field_ && isGroundLoadingIn(app, [grid.minX, grid.minZ, grid.minX + grid.sizeX, grid.minZ + grid.sizeZ])) {
+                this.baking_?.cancel();
+                this.baking_ = null;
+                this.interim_?.cancel();
+                this.interim_ = null;
+                waters.baking = true;
+                return;
+            }
+            // The ground sampler below reads the terrain after the beds are applied. Stamp that same revision.
+            const terrain = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
+            const groundRevision = terrain && terrain.built_.size > 0 ? terrain.revision_ : -1;
+            const key = JSON.stringify([keyParts, grid, groundRevision, zone.surfLength, zone.surfSpread, zone.waveLength]);
+            if (key !== this.key_ && this.baking_?.key !== key) {
+                // Keep one in-flight bake to fill an empty surface if the inputs change before its replacement is ready.
                 if (this.baking_ && !waters.field_ && !this.interim_) this.interim_ = this.baking_;
                 else this.baking_?.cancel();
-                const key = inputs.key;
                 const job = bakesOf(app).run('Baking the water', this.bake(app, inputs, this.ground(app)));
                 this.baking_ = { key, cancel: job.cancel };
                 waters.baking = true;
@@ -1214,9 +1225,7 @@ export class WaterPlugin implements Plugin {
             if (reach < need) zone = { ...zone, cellSize: zone.cellSize * (need / reach) };
         }
         for (const b of bodies) b.exposure = exposureOf(b, zone.waveLength);
-        const terrain = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
-        const ground = terrain && terrain.built_.size > 0 ? terrain.revision_ : -1;
-        return { bodies, beds, exclusions, zoneLevel, influences, zoneEntity, grid, zone, key: JSON.stringify([keyParts, grid, ground, zone.surfLength, zone.surfSpread, zone.waveLength]) };
+        return { bodies, beds, exclusions, zoneLevel, influences, zoneEntity, grid, zone, keyParts };
     }
 
     /**
