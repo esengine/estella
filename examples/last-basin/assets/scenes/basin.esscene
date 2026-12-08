@@ -1,0 +1,370 @@
+{
+  "version": 4,
+  "name": "Highland basin",
+  "entities": [
+    { "id": 0, "name": "Valley camera", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {"position": {"x": 1548, "y": -1068, "z": 10}}},
+        {"type": "Camera", "data": {"projectionType": 1, "orthoSize": 315, "isActive": true}}
+      ]
+    },
+    { "id": 1, "name": "Basin rules", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "BasinRules", "data": {"seed": 0, "daylight": 18, "waves": 3}}
+      ]
+    },
+    { "id": 2, "name": "Construction cursor", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"size": {"x": 24, "y": 24}, "color": {"r": 0.8274509803921568, "g": 1.0, "b": 0.7176470588235294, "a": 0.3}, "enabled": false, "layer": 3}},
+        {"type": "BasinCursor", "data": {}}
+      ]
+    },
+    { "id": 3, "name": "Terrain art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"texture": "@uuid:57359cfb-e342-5fdb-9405-a449d8577764", "enabled": false}},
+        {"type": "BasinPalette", "data": {"kind": "terrain"}}
+      ]
+    },
+    { "id": 4, "name": "Wall art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"texture": "@uuid:87160bdb-c6d1-5d05-91de-c4f43d794ffd", "enabled": false}},
+        {"type": "BasinPalette", "data": {"kind": "wall"}}
+      ]
+    },
+    { "id": 5, "name": "Core art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"texture": "@uuid:73ca0d79-4d95-51ae-96af-8dd85090f1e5", "enabled": false}},
+        {"type": "BasinPalette", "data": {"kind": "core"}}
+      ]
+    },
+    { "id": 6, "name": "Turbine art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"texture": "@uuid:a375df3b-fd4b-5fca-9b37-5bf92f26f2a2", "enabled": false}},
+        {"type": "BasinPalette", "data": {"kind": "turbine"}}
+      ]
+    },
+    { "id": 7, "name": "Filter art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"texture": "@uuid:695e9689-f188-5d43-8578-1f5892077f6a", "enabled": false}},
+        {"type": "BasinPalette", "data": {"kind": "filter"}}
+      ]
+    },
+    { "id": 8, "name": "Sentry art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"texture": "@uuid:625e3a68-3856-59fa-a24e-a8b3fb4fe3af", "enabled": false}},
+        {"type": "BasinPalette", "data": {"kind": "sentry"}}
+      ]
+    },
+    { "id": 9, "name": "Infected art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Sprite", "data": {"texture": "@uuid:71417552-b78a-50ae-958f-6f095cabc5db", "enabled": false}},
+        {"type": "BasinPalette", "data": {"kind": "infected"}}
+      ]
+    },
+    { "id": 10, "name": "Colony UI", "parent": null, "children": [11, 12], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "Canvas", "data": {"designResolution": {"x": 960, "y": 540}, "scaleMode": 2}},
+        {"type": "UINode", "data": {}}
+      ]
+    },
+    { "id": 11, "name": "Terrain interaction", "parent": 10, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 100, "unit": 1}, "height": {"value": 100, "unit": 1}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "BasinAction", "data": {"action": "terrain"}}
+      ]
+    },
+    { "id": 12, "name": "Command screen", "parent": 10, "children": [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 30, 32, 33, 34, 35, 36, 38, 40, 42, 44, 46], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "width": {"value": 960, "unit": 0}, "height": {"value": 540, "unit": 0}, "insetLeft": {"value": 50, "unit": 1}, "insetTop": {"value": 50, "unit": 1}, "marginLeft": {"value": -480, "unit": 0}, "marginTop": {"value": -270, "unit": 0}}}
+      ]
+    },
+    { "id": 13, "name": "Top strip", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 18, "unit": 0}, "insetTop": {"value": 14, "unit": 0}, "width": {"value": 924, "unit": 0}, "height": {"value": 46, "unit": 0}, "pointerEvents": 1}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.13333333333333333, "g": 0.19607843137254902, "b": 0.19215686274509805, "a": 0.96}}}
+      ]
+    },
+    { "id": 14, "name": "Construction strip", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 18, "unit": 0}, "insetTop": {"value": 90, "unit": 0}, "width": {"value": 136, "unit": 0}, "height": {"value": 301, "unit": 0}, "pointerEvents": 1}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.13333333333333333, "g": 0.19607843137254902, "b": 0.19215686274509805, "a": 0.95}}}
+      ]
+    },
+    { "id": 15, "name": "Command strip", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 18, "unit": 0}, "insetTop": {"value": 472, "unit": 0}, "width": {"value": 924, "unit": 0}, "height": {"value": 50, "unit": 0}, "pointerEvents": 1}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.13333333333333333, "g": 0.19607843137254902, "b": 0.19215686274509805, "a": 0.96}}}
+      ]
+    },
+    { "id": 16, "name": "Header accent", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 18, "unit": 0}, "insetTop": {"value": 14, "unit": 0}, "width": {"value": 924, "unit": 0}, "height": {"value": 2, "unit": 0}, "pointerEvents": 1}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.8235294117647058, "g": 0.7176470588235294, "b": 0.5215686274509804, "a": 1}}}
+      ]
+    },
+    { "id": 17, "name": "Title", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 32, "unit": 0}, "insetTop": {"value": 24, "unit": 0}, "width": {"value": 146, "unit": 0}, "height": {"value": 24, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "LAST BASIN", "fontSize": 22, "color": {"r": 0.9607843137254902, "g": 0.9058823529411765, "b": 0.7764705882352941, "a": 1}, "align": 0, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 18, "name": "Air meter", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 183, "unit": 0}, "insetTop": {"value": 25, "unit": 0}, "width": {"value": 216, "unit": 0}, "height": {"value": 24, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "BREATHABLE AIR", "fontSize": 15, "color": {"r": 0.7176470588235294, "g": 0.8705882352941177, "b": 0.7764705882352941, "a": 1}, "align": 0, "verticalAlign": 1}},
+        {"type": "BasinLabel", "data": {"field": "air"}}
+      ]
+    },
+    { "id": 19, "name": "Power meter", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 407, "unit": 0}, "insetTop": {"value": 25, "unit": 0}, "width": {"value": 271, "unit": 0}, "height": {"value": 24, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "POWER", "fontSize": 15, "color": {"r": 0.9372549019607843, "g": 0.8313725490196079, "b": 0.611764705882353, "a": 1}, "align": 0, "verticalAlign": 1}},
+        {"type": "BasinLabel", "data": {"field": "power"}}
+      ]
+    },
+    { "id": 20, "name": "Supplies", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 681, "unit": 0}, "insetTop": {"value": 25, "unit": 0}, "width": {"value": 245, "unit": 0}, "height": {"value": 24, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "SALVAGE | CREW", "fontSize": 15, "color": {"r": 0.9607843137254902, "g": 0.9058823529411765, "b": 0.7764705882352941, "a": 1}, "align": 0, "verticalAlign": 1}},
+        {"type": "BasinLabel", "data": {"field": "stock"}}
+      ]
+    },
+    { "id": 21, "name": "Construction title", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 30, "unit": 0}, "insetTop": {"value": 98, "unit": 0}, "width": {"value": 115, "unit": 0}, "height": {"value": 25, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "CONSTRUCT", "fontSize": 14, "color": {"r": 0.8745098039215686, "g": 0.7764705882352941, "b": 0.6039215686274509, "a": 1}, "align": 0, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 22, "name": "1  Bulkhead", "parent": 12, "children": [23], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 28, "unit": 0}, "insetTop": {"value": 129, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "wall"}}
+      ]
+    },
+    { "id": 23, "name": "1  Bulkhead label", "parent": 22, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "1  Bulkhead", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 24, "name": "2  Air filter", "parent": 12, "children": [25], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 28, "unit": 0}, "insetTop": {"value": 175, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "filter"}}
+      ]
+    },
+    { "id": 25, "name": "2  Air filter label", "parent": 24, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "2  Air filter", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 26, "name": "3  Turbine", "parent": 12, "children": [27], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 28, "unit": 0}, "insetTop": {"value": 221, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "turbine"}}
+      ]
+    },
+    { "id": 27, "name": "3  Turbine label", "parent": 26, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "3  Turbine", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 28, "name": "4  Sentry", "parent": 12, "children": [29], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 28, "unit": 0}, "insetTop": {"value": 267, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "sentry"}}
+      ]
+    },
+    { "id": 29, "name": "4  Sentry label", "parent": 28, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "4  Sentry", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 30, "name": "5  Salvage", "parent": 12, "children": [31], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 28, "unit": 0}, "insetTop": {"value": 313, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "salvage"}}
+      ]
+    },
+    { "id": 31, "name": "5  Salvage label", "parent": 30, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 116, "unit": 0}, "height": {"value": 39, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "5  Salvage", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 32, "name": "Selection", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 34, "unit": 0}, "insetTop": {"value": 366, "unit": 0}, "width": {"value": 120, "unit": 0}, "height": {"value": 20, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "BULKHEAD", "fontSize": 11, "color": {"r": 0.7294117647058823, "g": 0.8313725490196079, "b": 0.6588235294117647, "a": 1}, "align": 0, "verticalAlign": 1}},
+        {"type": "BasinLabel", "data": {"field": "action"}}
+      ]
+    },
+    { "id": 33, "name": "Phase", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 32, "unit": 0}, "insetTop": {"value": 477, "unit": 0}, "width": {"value": 355, "unit": 0}, "height": {"value": 19, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "PLAN THE SETTLEMENT", "fontSize": 15, "color": {"r": 0.9372549019607843, "g": 0.8313725490196079, "b": 0.6, "a": 1}, "align": 0, "verticalAlign": 1}},
+        {"type": "BasinLabel", "data": {"field": "phase"}}
+      ]
+    },
+    { "id": 34, "name": "Advice", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 32, "unit": 0}, "insetTop": {"value": 500, "unit": 0}, "width": {"value": 480, "unit": 0}, "height": {"value": 16, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "Seal the west wall", "fontSize": 12, "color": {"r": 0.7254901960784313, "g": 0.792156862745098, "b": 0.7411764705882353, "a": 1}, "align": 0, "verticalAlign": 1}},
+        {"type": "BasinLabel", "data": {"field": "status"}}
+      ]
+    },
+    { "id": 35, "name": "Seed", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 809, "unit": 0}, "insetTop": {"value": 66, "unit": 0}, "width": {"value": 132, "unit": 0}, "height": {"value": 16, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "SEED", "fontSize": 12, "color": {"r": 0.9647058823529412, "g": 0.9137254901960784, "b": 0.7647058823529411, "a": 1}, "align": 0, "verticalAlign": 1}},
+        {"type": "BasinLabel", "data": {"field": "seed"}}
+      ]
+    },
+    { "id": 36, "name": "Begin", "parent": 12, "children": [37], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 804, "unit": 0}, "insetTop": {"value": 481, "unit": 0}, "width": {"value": 125, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "begin"}}
+      ]
+    },
+    { "id": 37, "name": "Begin label", "parent": 36, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 125, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "Begin", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 38, "name": "New basin", "parent": 12, "children": [39], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 680, "unit": 0}, "insetTop": {"value": 481, "unit": 0}, "width": {"value": 111, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "reroll"}}
+      ]
+    },
+    { "id": 39, "name": "New basin label", "parent": 38, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 111, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "New basin", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 40, "name": "Home", "parent": 12, "children": [41], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 444, "unit": 0}, "insetTop": {"value": 481, "unit": 0}, "width": {"value": 65, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "home"}}
+      ]
+    },
+    { "id": 41, "name": "Home label", "parent": 40, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 65, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "Home", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 42, "name": "\u2212", "parent": 12, "children": [43], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 522, "unit": 0}, "insetTop": {"value": 481, "unit": 0}, "width": {"value": 50, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "zoom-out"}}
+      ]
+    },
+    { "id": 43, "name": "\u2212 label", "parent": 42, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 50, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "\u2212", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 44, "name": "+", "parent": 12, "children": [45], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 584, "unit": 0}, "insetTop": {"value": 481, "unit": 0}, "width": {"value": 50, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 0}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.2627450980392157, "g": 0.34901960784313724, "b": 0.3215686274509804, "a": 0.97}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "BasinAction", "data": {"action": "zoom-in"}}
+      ]
+    },
+    { "id": 45, "name": "+ label", "parent": 44, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}, "width": {"value": 50, "unit": 0}, "height": {"value": 33, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "+", "fontSize": 13, "color": {"r": 0.9568627450980393, "g": 0.9058823529411765, "b": 0.788235294117647, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    },
+    { "id": 46, "name": "Controls", "parent": 12, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "UINode", "data": {"position": 1, "insetLeft": {"value": 682, "unit": 0}, "insetTop": {"value": 440, "unit": 0}, "width": {"value": 250, "unit": 0}, "height": {"value": 18, "unit": 0}, "pointerEvents": 1}},
+        {"type": "Text", "data": {"content": "WASD  PAN    /    WHEEL  ZOOM", "fontSize": 13, "color": {"r": 0.9254901960784314, "g": 0.8431372549019608, "b": 0.6980392156862745, "a": 1}, "align": 1, "verticalAlign": 1}}
+      ]
+    }
+  ]
+}

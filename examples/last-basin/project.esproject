@@ -1,0 +1,12 @@
+{
+  "formatVersion": "1",
+  "name": "Last Basin",
+  "description": "Build an airtight settlement in a changing highland valley and defend it through three nights.",
+  "tag": "Game",
+  "version": "0.1.0",
+  "defaultScene": "assets/scenes/basin.esscene",
+  "designResolution": { "width": 960, "height": 540 },
+  "spineVersion": "none",
+  "features": { "rendering": { "cameraScaleMode": "expand" } },
+  "packaging": { "engineSubpackage": true }
+}

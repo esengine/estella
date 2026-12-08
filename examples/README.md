@@ -57,6 +57,7 @@ for your own game.
 | **camera-follow** | Gameplay | The camera director — `FollowTarget` damping + dead zone, `shakeCamera` impacts, `setViewTarget` blends to an overview camera. |
 | **multiplayer-arena** | Networking | Server-authoritative multiplayer with client prediction: each player steers a replicated pawn, own-pawn input applies instantly ('2 Players' in the Play dropdown runs listen server + client). `server/` runs the same project headless behind a real WebSocket. |
 | **tide-signal** | Game | 2D horde survival with a Web playthrough, a 400-enemy ECS workload and an MCP scene authoring check. |
+| **last-basin** | Game | Colony defense with seeded Tiled terrain, airtight rooms, power and escalating infected waves. |
 | **platformer** | Game | A tiny platformer — run, jump and collect coins. |
 | **video-puzzle** | Game | A tile-swap puzzle whose tiles are live regions of ONE playing video — texture-handle sharing + per-piece `uvOffset`/`uvScale`. |
 | **space-shooter** | Game | A vertical shmup with prefabs, a HUD and a difficulty ramp. |
@@ -64,10 +65,10 @@ for your own game.
 
 ## Art & assets
 
-Examples that render bitmap art use **[Kenney](https://kenney.nl) CC0 (public-domain)
-assets** — see [ASSETS.md](./ASSETS.md) for the exact packs. CC0 means no attribution
-is required and you may reuse these examples (art included) in commercial games, which
-keeps them consistent with Estella's Apache-2.0 license.
+Many examples use **[Kenney](https://kenney.nl) CC0 (public-domain) assets**.
+See [ASSETS.md](./ASSETS.md) for the exact packs. CC0 assets can be reused
+in commercial games without attribution. Last Basin includes original sprites
+and its own reproducible atlas generation script.
 
 The concept demos (ECS, events, tweens, collision, spinner) intentionally render with
 **colored primitives** rather than art — a plain colored square is the clearest way to

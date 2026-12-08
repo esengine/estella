@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "esengine": ["./.esengine/sdk/index.d.ts"],
+      "esengine/tilemap": ["./.esengine/sdk/tilemap/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}
