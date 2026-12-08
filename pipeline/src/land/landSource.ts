@@ -220,6 +220,11 @@ export interface LandSource {
      * two hills). With it the bake writes how much sky every place sees as a picture, the Terrain's Occlusion Map, applied by this much.
      */
     occlusion?: number;
+    /**
+     * Whether the ground is written as tiles (a `.esterrain`) and not one heightmap: the Terrain then reads the tiles near where it
+     * is looked at and lets go of those far off, with a coarse overview for the rest. For a land of 2049 samples a side and more.
+     */
+    tiles?: boolean;
     stands?: LandStand[];
     plants?: LandPlant[];
 }
@@ -434,7 +439,7 @@ export type LandEdit =
     | { op: 'set'; step: number | string; fields: Record<string, unknown> }
     | { op: 'insert'; step: LandStep; before?: number | string; after?: number | string }
     | { op: 'remove'; step: number | string }
-    | { op: 'settings'; fields: Partial<Pick<LandSource, 'size' | 'center' | 'resolution' | 'sea' | 'unit' | 'layers' | 'maps' | 'tints' | 'occlusion' | 'stands' | 'plants'>> };
+    | { op: 'settings'; fields: Partial<Pick<LandSource, 'size' | 'center' | 'resolution' | 'sea' | 'unit' | 'layers' | 'maps' | 'tints' | 'occlusion' | 'tiles' | 'stands' | 'plants'>> };
 
 /** A source with edits applied, in order: what land_edit does. A step is named by its id or its index. */
 export function applyLandEdits(source: LandSource, edits: readonly LandEdit[]): LandSource {
