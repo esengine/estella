@@ -70,6 +70,11 @@ export interface FaceView {
     landmarks: Readonly<Record<string, readonly [number, number]>>;
     /** About how far the head is turned, in degrees: 0 a face square on, 90 a profile looking right. Found if not given. */
     yaw?: number;
+    /**
+     * Keep the turn at `yaw` and do not solve for it. For a picture whose points cannot say: a profile marked only down the
+     * middle of the face, where every point is in one plane and a smaller turn looks the same as a narrower face.
+     */
+    holdYaw?: boolean;
 }
 
 export interface FaceCamera {
@@ -121,6 +126,8 @@ interface ViewData {
     trust: Float64Array;
     /** The spread of the marked points: the face's size in this picture. */
     size: number;
+    /** The turn is the one given, and is not solved for. */
+    holdYaw: boolean;
 }
 
 /** A camera for points @p x (three each) seen at @p view's pixels, starting from @p start. Levenberg-Marquardt over six numbers. */
@@ -152,7 +159,8 @@ function solveCamera(x: Float64Array, view: ViewData, start: number[]): { params
             const moved = [...q];
             moved[k] = moved[k]! + step[k]!;
             residual(moved, probe);
-            for (let i = 0; i < n * 2; i++) jac[i * 6 + k] = (probe[i]! - r[i]!) / step[k]!;
+            // A turn that is held has no slope to follow.
+            for (let i = 0; i < n * 2; i++) jac[i * 6 + k] = k === 1 && view.holdYaw ? 0 : (probe[i]! - r[i]!) / step[k]!;
         }
         const jtj = new Float64Array(36), jtr = new Float64Array(6);
         for (let i = 0; i < n * 2; i++) for (let a = 0; a < 6; a++) {
@@ -247,7 +255,7 @@ export function solveFace(names: readonly string[], rest: Float64Array, sliders:
         for (let i = 0; i < at.length; i++) spread += (px[i * 2]! - mx) ** 2 + (px[i * 2 + 1]! - my) ** 2;
         const size = Math.sqrt(spread / at.length);
         if (!(size > 0)) throw new Error(`picture ${v + 1}: every point is at the same place`);
-        return { at, px: Float64Array.from(px), trust: Float64Array.from(trust), size };
+        return { at, px: Float64Array.from(px), trust: Float64Array.from(trust), size, holdYaw: view.holdYaw === true && view.yaw !== undefined };
     });
 
     const values = sliders.map(() => 0);

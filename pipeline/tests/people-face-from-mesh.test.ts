@@ -6,7 +6,7 @@ import { MakeHumanData, findMakeHumanData } from '../src/people/makehumanData';
 import { shapePositions } from '../src/people/personShape';
 import { FACE_LANDMARKS } from '../src/people/faceFit';
 import { FACE_MESH_MAP } from '../src/people/faceMeshMap';
-import { faceFromMesh, namedFromMesh } from '../src/people/faceFromMesh';
+import { faceFromMesh, namedFromMesh, profileFromMesh } from '../src/people/faceFromMesh';
 import { personFaceVertices, personHeadVertices } from '../src/modeling/person';
 
 // The template is MakeHuman's, which is not in the repository: these run where MakeHuman or MPFB is installed.
@@ -64,6 +64,22 @@ describe.skipIf(!folder)('a face from detected meshes', () => {
         };
         expect(apart(shaped)).toBeLessThan(apart(shapePositions(data, who)) * 0.25);
     }, 120000);
+
+    it('takes a profile for the line down the middle of the face, at the turn it was given', () => {
+        const wanted = shapePositions(data, { ...who, details: { 'nose/nose-scale-depth-decr-incr': 0.8, 'chin/chin-prominent-decr-incr': 0.6 } });
+        const profile = shootMesh(wanted, -90);
+        const named = profileFromMesh(profile);
+        expect(Object.keys(named).sort()).toEqual(['chinBottom', 'chinFront', 'forehead', 'glabella', 'lipsMid', 'lowerLipBottom', 'nasion', 'noseTip', 'subnasale', 'upperLipTop']);
+        const options = { region: personHeadVertices(data), outline: personFaceVertices(data) };
+        const out = faceFromMesh(data, who, [{ mesh: shootMesh(wanted, 0), yaw: 0 }, { mesh: profile, yaw: -90, weight: 0.5 }], options);
+        // Points all in one plane cannot say how far the head is turned: the turn stays the one given.
+        expect(out.cameras[1]!.yaw).toBeCloseTo(-90, 6);
+        // And the profile is what tells how far forward the nose stands, which the front view cannot.
+        const alone = faceFromMesh(data, who, [{ mesh: shootMesh(wanted, 0), yaw: 0 }], options);
+        const tip = FACE_LANDMARKS.noseTip! * 3 + 2;
+        const depth = (found: typeof out): number => shapePositions(data, { ...who, details: found.details, offsets: found.offsets })[tip]!;
+        expect(Math.abs(depth(out) - wanted[tip]!)).toBeLessThan(Math.abs(depth(alone) - wanted[tip]!) * 0.6);
+    }, 240000);
 
     it('says what it cannot work with', () => {
         const options = { region: personHeadVertices(data) };

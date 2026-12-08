@@ -12,14 +12,17 @@
  */
 import type { MakeHumanData } from './makehumanData';
 import { shapePositions, type PersonShape } from './personShape';
-import { FACE_GROUPS, MEDIAPIPE_FACE_LANDMARKS, fitFace, type FaceCamera } from './faceFit';
+import { FACE_GROUPS, MEDIAPIPE_FACE_LANDMARKS, PROFILE_LANDMARKS, fitFace, type FaceCamera } from './faceFit';
 import { refineFace } from './faceRefine';
 import { FACE_MESH_POINTS } from './faceMeshMap';
 
 export interface FacePicture {
     /** The detected mesh, in this picture's pixels, y down, in the detector's order. */
     mesh: readonly (readonly [number, number])[];
-    /** About how far the face is turned, in degrees, positive with the nose toward the picture's right. Found if not given. */
+    /**
+     * About how far the face is turned, in degrees, positive with the nose toward the picture's right. Found if not given. Give it
+     * for a profile (90 or -90): past 60 a picture is taken as one, and only the line down the middle of its face is used.
+     */
     yaw?: number;
     /** How much this picture counts beside the others. Default 1; a small or blurred one less. */
     weight?: number;
@@ -54,6 +57,17 @@ export interface FaceFromMesh {
 // in the picture, not on the face. The mesh as a whole still asks for them; as named points they would mislead the cameras.
 const SLIDES = /^(jaw|cheek|brow|forehead|chinFront)/;
 
+// Past this turn a picture is a profile: half the face is hidden, and a detector draws that half where a face usually has it.
+const PROFILE_TURN = 60;
+
+/** The points down the middle of a face that a profile shows as its outline: brow, nose, lips, chin. */
+export function profileFromMesh(mesh: readonly (readonly [number, number])[]): Record<string, [number, number]> {
+    if (mesh.length < FACE_MESH_POINTS) throw new Error(`a detected face mesh has ${FACE_MESH_POINTS} points or more, and this has ${mesh.length}`);
+    const out: Record<string, [number, number]> = {};
+    for (const name of PROFILE_LANDMARKS) { const index = MEDIAPIPE_FACE_LANDMARKS[name]; if (index !== undefined) out[name] = [mesh[index]![0], mesh[index]![1]]; }
+    return out;
+}
+
 /** The named points of a detected mesh that are one place on any face, in the mesh's own pixels. */
 export function namedFromMesh(mesh: readonly (readonly [number, number])[]): Record<string, [number, number]> {
     if (mesh.length < FACE_MESH_POINTS) throw new Error(`a detected face mesh has ${FACE_MESH_POINTS} points or more, and this has ${mesh.length}`);
@@ -70,7 +84,11 @@ export function faceFromMesh(data: MakeHumanData, shape: PersonShape, pictures: 
     if (pictures.length === 0) throw new Error('fitting a face needs at least one picture');
     const rounds = options.rounds ?? 5;
     if (!(rounds >= 1)) throw new Error(`rounds ${rounds} must be 1 or more`);
-    const views = pictures.map((picture) => ({ landmarks: namedFromMesh(picture.mesh), mesh: picture.mesh, yaw: picture.yaw, weight: picture.weight }));
+    // A profile gives the line down the middle of the face and no more: the rest of its mesh is the detector's guess at a face
+    // it cannot see, and fitting to it flattens the nose and pushes the mouth out.
+    const views = pictures.map((picture) => Math.abs(picture.yaw ?? 0) > PROFILE_TURN
+        ? { landmarks: profileFromMesh(picture.mesh), yaw: Math.sign(picture.yaw!) * 90, holdYaw: true, weight: picture.weight }
+        : { landmarks: namedFromMesh(picture.mesh), mesh: picture.mesh, yaw: picture.yaw, weight: picture.weight });
     const { offsets: _old, ...plain } = shape;
     const details: Record<string, number> = { ...shape.details };
     for (let round = 0; round < rounds; round++) {
