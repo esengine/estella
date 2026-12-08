@@ -858,6 +858,8 @@ ${CAUSTIC_PARAMS}
 // ask for thins out through the texture's own pattern instead of dimming evenly; the default white keeps the foam exactly as computed.
 // Declared after every other texture, on purpose: the material units above it were full, and this one takes a unit the water never reads.
 #pragma param u_foamMap texture default(white) texel(data) group(Foam)
+// How much the foam's surface stands up from the water for the light: 1 is a layer four hundredths of a ripple thick, 0 lights it flat.
+#pragma param u_foamRelief float default(1) range(0,4) ui(slider) group(Foam)
 // How wet the surf leaves the ground it runs up: 1 darkens it and lays a film that mirrors the sky until it drains; 0 leaves the ground dry.
 #pragma param u_wetSand float default(1) range(0,1) ui(slider) group(Foam)
 #pragma param u_foamTile float default(3) range(0.01,100000) ui(slider) group(Foam)
@@ -1629,6 +1631,21 @@ void main() {
     if (below) foam *= 0.2;
     // Ground the sheet has left has no water on it to foam (its waterline is where the sheet stands now, not here).
     if (bare > 0.0) { foam = 0.0; surfFoam = 0.0; }
+    // Foam stands on the water: a layer some hundredths of a ripple thick where it is a sheet, thinning to nothing at its holes and
+    // its edge. Its surface slopes as its cover changes, and the light it takes changes with that slope: lit flat it is white paper
+    // laid on the sea. The slope is the cover's own, from one pixel to the next, turned into the world's by how the world lies across
+    // those pixels; held to a steep bank's, since a hole's edge a pixel wide would otherwise be a cliff.
+    if (foam > 0.0 && !below && u_foamRelief > 0.0) {
+        vec2 ax = dFdx(wp), ay = dFdy(wp);
+        float det = ax.x * ay.y - ax.y * ay.x;
+        if (abs(det) > 1e-10) {
+            float fx = dFdx(foam), fy = dFdy(foam);
+            vec2 rise = vec2(ay.y * fx - ax.y * fy, ax.x * fy - ay.x * fx) / det * (u_foamRelief * u_rippleLength * 0.04);
+            float steepness = length(rise);
+            if (steepness > 1.5) rise *= 1.5 / steepness;
+            N = normalize(N - vec3(rise.x, 0.0, rise.y) * N.y);
+        }
+    }
 
     // Two layers, as water is: the body, lit as what is under the surface (its light does not turn with every ripple, so the ripples do not
     // shade it in dark spots), and the surface over it, a coat of water's own reflectance that mirrors by the ripples' normal.
