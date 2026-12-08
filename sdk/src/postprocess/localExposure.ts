@@ -20,6 +20,13 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { FIT_HDR_TARGET_GLSL } from './sources/shared';
 
+const LOCAL_EXPOSURE_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';
+const LOCAL_EXPOSURE_COVERAGE_GLSL = `float localCoverage(float alpha) {
+    // A resolved edge carries premultiplied colour. Alpha is only a coverage
+    // weight when the renderer can vouch for it, and zero-alpha light can still be additive.
+    return u_sceneAlphaIsCoverage > 0.5 && alpha > 0.0 && alpha < 1.0 ? alpha : 1.0;
+}`;
+
 /** A log luminance in two channels of any target, 16 bits of it: the stops from -12 to 16 over the two. */
 const LOCAL_EXPOSURE_LOG_GLSL = `
 const float LOCAL_LOG_MIN = -12.0;
@@ -64,6 +71,7 @@ export const localExposurePasses = {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_passSize vec4 default(1,1,0,0)
+${LOCAL_EXPOSURE_COVERAGE_PARAM}
 
 #pragma fragment
 precision highp float;
@@ -73,6 +81,7 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 ${LOCAL_EXPOSURE_LOG_GLSL}
+${LOCAL_EXPOSURE_COVERAGE_GLSL}
 
 void main() {
     ivec2 sourceSize = textureSize(u_texture, 0);
@@ -88,10 +97,11 @@ void main() {
         float h = min(high.y, float(y + 1)) - max(low.y, float(y));
         for (int x = int(low.x); x < end.x; ++x) {
             vec4 sampleColor = texelFetch(u_texture, ivec2(x, y), 0);
-            float luminance = localLuminance(sampleColor.rgb);
+            float coverage = localCoverage(sampleColor.a);
+            float luminance = localLuminance(sampleColor.rgb / coverage);
             // As in average exposure, opaque black is a shadow and empty transparent black is not a sample.
             if (sampleColor.a <= 0.0 && luminance <= 0.0) continue;
-            float area = (min(high.x, float(x + 1)) - max(low.x, float(x))) * h;
+            float area = (min(high.x, float(x + 1)) - max(low.x, float(x))) * h * coverage;
             sum += localLog(luminance) * area;
             weight += area;
         }
@@ -167,6 +177,7 @@ void main() {
 #pragma param u_detail float default(1) range(0,2)
 #pragma param u_middle float default(0) range(-4,4)
 #pragma param u_edge float default(0.5) range(0.1,8)
+${LOCAL_EXPOSURE_COVERAGE_PARAM}
 
 #pragma fragment
 precision highp float;
@@ -177,11 +188,14 @@ uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
 ${LOCAL_EXPOSURE_LOG_GLSL}
+${LOCAL_EXPOSURE_COVERAGE_GLSL}
 ${FIT_HDR_TARGET_GLSL}
 
 void main() {
     vec4 scene = texture(u_sceneTexture, v_texCoord);
-    float own = localLog(localLuminance(scene.rgb));
+    float coverage = localCoverage(scene.a);
+    vec3 colour = scene.rgb / coverage;
+    float own = localLog(localLuminance(colour));
     ivec2 size = textureSize(u_texture, 0);
     vec2 q = v_texCoord * vec2(size) - 0.5;
     ivec2 q0 = ivec2(floor(q));
@@ -208,7 +222,7 @@ void main() {
 #ifdef ES_LINEAR
     fragColor = vec4(esFitHDRTarget(scene.rgb * gain), scene.a);
 #else
-    fragColor = vec4(linearToSrgb(srgbToLinear(scene.rgb) * gain), scene.a);
+    fragColor = vec4(linearToSrgb(srgbToLinear(colour) * gain) * coverage, scene.a);
 #endif
 }
 #pragma end

@@ -332,8 +332,9 @@ function localExposureThinHighlights(odd = false) {
   ], about: 'Local exposure meters narrow HDR highlights by their pixel area in log luminance' };
 }
 
-function localExposureCoverage(transparent) {
-  const id = `oracle-local-exposure-${transparent ? 'transparent-padding' : 'opaque-black'}`;
+function localExposureCoverage(mode) {
+  const id = `oracle-local-exposure-${mode}`;
+  const transparent = mode !== 'opaque-black', halfCovered = mode === 'msaa-edge';
   const light = 0.04, contrast = 0.25;
   const grey = value => [value, value, value];
   const effects = [fx('localExposure', { u_highlightContrast: contrast, u_shadowContrast: contrast })];
@@ -341,24 +342,29 @@ function localExposureCoverage(transparent) {
   if (transparent) effects.push(fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0 }));
   const doc = scene(id, () => [
     camera({ clearFlags: 3, orthoSize: SIZE / 2 }),
-    mesh('Narrow dim panel', 'cube', [0, 0, 0], [0.04, 0.01, 1.2], grey(light), { lit: false }),
-    mesh('Wide dim panel', 'cube', [72, 0, 0], [0.52, 0.01, 1.2], grey(light), { lit: false }),
+    mesh(halfCovered ? 'Half-pixel edge' : 'Narrow dim panel', 'cube',
+      [halfCovered ? 0.25 : 0, 0, 0], [halfCovered ? 0.005 : 0.04, 0.01, 1.2], grey(light), { lit: false }),
+    mesh(halfCovered ? 'Full-pixel line' : 'Wide dim panel', 'cube',
+      [halfCovered ? 64.5 : 72, 0, 0], [halfCovered ? 0.01 : 0.52, 0.01, 1.2], grey(light), { lit: false }),
     volume(effects),
   ]);
-  const exposed = encodeLinear8(grey(light * (0.18 / light) ** (1 - contrast)));
-  return { id, doc, colorSpace: 'linear', warm: true, expect: [
-    { x: 128 / (SIZE - 1), y: 0.5, rgb: transparent ? exposed : [255, 255, 255], tol: 2 },
-    { x: 200 / (SIZE - 1), y: 0.5, rgb: exposed, tol: 2 },
+  const exposed = light * (0.18 / light) ** (1 - contrast);
+  const narrow = transparent ? encodeLinear8(grey(exposed * (halfCovered ? 0.5 : 1))) : [255, 255, 255];
+  return { id, doc, colorSpace: 'linear', warm: true, ...(halfCovered ? { msaa: 4 } : {}), expect: [
+    { x: 128 / (SIZE - 1), y: 0.5, rgb: narrow, tol: 2 },
+    { x: (halfCovered ? 192 : 200) / (SIZE - 1), y: 0.5, rgb: encodeLinear8(grey(exposed)), tol: 2 },
     { x: 40 / (SIZE - 1), y: 0.5, rgb: [0, 0, 0], tol: 2 },
-  ], about: transparent ? 'Transparent space does not brighten a narrow object in local exposure'
-    : 'Visible black still counts as a shadow in local exposure' };
+  ], about: halfCovered ? 'Local exposure of a half-covered edge uses the surface luminance while retaining half the coverage'
+    : transparent ? 'Transparent space does not brighten a narrow object in local exposure'
+      : 'Visible black still counts as a shadow in local exposure' };
 }
 
 export const POST_SCENES = [
   localExposureThinHighlights(),
   localExposureThinHighlights(true),
-  localExposureCoverage(true),
-  localExposureCoverage(false),
+  localExposureCoverage('transparent-padding'),
+  localExposureCoverage('opaque-black'),
+  localExposureCoverage('msaa-edge'),
   parentedLocalVolume(),
   preciseFarDepth(),
   preciseFarDepth(true),
