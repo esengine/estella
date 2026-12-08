@@ -32,6 +32,7 @@ import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
 import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageCutCache, type PageImage } from './pages';
 import { buildPatchMesh } from './patch';
+import { groundDrawRoot } from './drawRoot';
 import { bindLayerArrays, ImageRevisions, loadLayerArrays, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
@@ -157,6 +158,7 @@ interface Built {
     paint: number;
     mesh: number;
     instance: number;
+    drawRoot?: Entity;
     nodes: Map<string, Entity>;
     spare: Entity[];
     wanted: Map<string, SphereNode>;
@@ -212,7 +214,7 @@ export class PlanetPlugin implements Plugin {
 
     private stock_ = 0;
     private planets_: Planets | null = null;
-    private releaseOrigin_: (() => void) | undefined;
+    private releaseHooks_: (() => void) | undefined;
     private readonly layerRevisions_ = new ImageRevisions();
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
     private readonly pageBoxes_ = new WeakMap<Page, PlanetPageBox>();
@@ -222,24 +224,25 @@ export class PlanetPlugin implements Plugin {
         this.planets_ = planets;
         const registry = new PlanetRegistry();
         app.insertResource(PlanetRegistryRes, registry);
-        this.releaseOrigin_ = onRenderOriginPushed(app.world, () => {
+        const stopOrigin = onRenderOriginPushed(app.world, () => {
             for (const [entity, built] of planets.built_) {
                 const transform = app.world.tryGet(entity, Transform);
                 if (built.instance && transform) this.setRenderCentre(built.instance, transform.worldPosition);
             }
         });
+        const stopDespawn = app.world.onDespawn(entity => this.dropPlanet(app, planets, registry, entity));
+        this.releaseHooks_ = () => { stopOrigin(); stopDespawn(); };
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
             this.quality_ = qualityProfileOf(app);
             // A planet whose entity has gone is let go.
-            for (const [entity, built] of planets.built_) {
-                if (app.world.valid(entity) && app.world.has(entity, Planet)) continue;
-                this.destroy(app, built);
-                removePlanetCollision(app, entity);
-                planets.built_.delete(entity);
-                registry.planets.delete(entity);
+            for (const entity of planets.built_.keys()) {
+                if (app.world.valid(entity) && app.world.has(entity, Planet) && app.world.has(entity, Transform)) continue;
+                this.dropPlanet(app, planets, registry, entity);
             }
-            for (const entity of app.world.getEntitiesWithComponents([Planet, Transform])) {
+            const entities = app.world.getEntitiesWithComponents([Planet, Transform]);
+            if (entities.length > 0) app.world.ensureTransformsComposed();
+            for (const entity of entities) {
                 const data = app.world.get(entity, Planet) as PlanetData;
                 const signature = signatureOf(data);
                 let built = planets.built_.get(entity);
@@ -280,7 +283,10 @@ export class PlanetPlugin implements Plugin {
                     fieldsAt: source.provider.fields ? (dx, dy, dz) => { const got = sampleAt(source, dx, dy, dz); return got?.fields ? Array.from(got.fields) : null; } : null,
                     layers: built.data.layers.map((ref, i) => (ref.split('/').pop() ?? '').replace(/\.[^.]*$/, '') || `layer${i}`),
                 });
-                this.keepSea(app, entity, built);
+                const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'PlanetDrawRoot', at);
+                built.drawRoot = drawRoot;
+                this.syncDrawRootActivity(app, entity, drawRoot);
+                this.keepSea(app, entity, drawRoot, built);
                 updatePlanetCollision(app, entity, built.source, built.epoch, built.data);
                 if (!built.instance) {
                     if (!built.pending) void this.prepare(app, built);
@@ -289,12 +295,17 @@ export class PlanetPlugin implements Plugin {
                 this.draw(app, entity, built);
             }
         }, { name: 'PlanetSystem' }));
+        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
+            for (const [entity, built] of planets.built_) {
+                if (built.drawRoot !== undefined) this.syncDrawRootActivity(app, entity, built.drawRoot);
+            }
+        }, { name: 'PlanetActivity', runWhenPaused: true }));
     }
 
     cleanup(app?: App): void {
         this.layerRevisions_.stop();
-        this.releaseOrigin_?.();
-        this.releaseOrigin_ = undefined;
+        this.releaseHooks_?.();
+        this.releaseHooks_ = undefined;
         const planets = this.planets_;
         if (app && planets) for (const [entity, built] of planets.built_) { this.destroy(app, built); removePlanetCollision(app, entity); }
         planets?.built_.clear();
@@ -428,7 +439,7 @@ export class PlanetPlugin implements Plugin {
         set('u_tintLayers', d.tintLayers ? 1 : 0);
         set('u_macroScale', d.macroScale);
         set('u_macroVariation', d.macroVariation);
-        this.place(app, entity, built, drawn);
+        this.place(app, built.drawRoot!, built, drawn);
     }
 
     private setRenderCentre(material: number, centre: TransformData['worldPosition']): void {
@@ -438,16 +449,20 @@ export class PlanetPlugin implements Plugin {
     }
 
     /** The sea: a sphere at the sea level standing at the planet, made when the planet has one and let go when it has not. */
-    private keepSea(app: App, entity: Entity, built: Built): void {
-        const d = built.data, world = app.world;
+    private keepSea(app: App, entity: Entity, drawRoot: Entity, built: Built): void {
+        const d = built.data;
         if (!d.sea || !app.hasResource(Assets)) { this.dropSea(app, built); return; }
         if (!built.sea) {
             if (this.seaPending_) return;
             this.seaPending_ = true;
-            void this.makeSea(app, entity, built).finally(() => { this.seaPending_ = false; });
+            void this.makeSea(app, entity, drawRoot, built).finally(() => { this.seaPending_ = false; });
             return;
         }
-        const sea = built.sea;
+        this.updateSea(app, built.sea, d);
+    }
+
+    private updateSea(app: App, sea: NonNullable<Built['sea']>, d: PlanetData): void {
+        const world = app.world;
         const r = d.radius + d.seaLevel;
         const t = world.get(sea.entity, Transform) as TransformData;
         if (t.scale.x !== r) world.insert(sea.entity, Transform, { ...t, scale: { x: r, y: r, z: r } });
@@ -463,9 +478,10 @@ export class PlanetPlugin implements Plugin {
     private seaPending_ = false;
 
     /** Makes the sea: the sphere, a material on the Planet Sea shader that blends over what is under it and is hidden by what is nearer, and the entity. */
-    private async makeSea(app: App, entity: Entity, built: Built): Promise<void> {
+    private async makeSea(app: App, entity: Entity, drawRoot: Entity, built: Built): Promise<void> {
         const world = app.world, assets = app.getResource(Assets);
         const source = await assets.load<MaterialShaderSource>('material-shader', 'builtin:planet-sea');
+        if (this.planets_?.built_.get(entity) !== built || !world.valid(drawRoot) || !built.data.sea) return;
         const shader = source.compile([]);
         const base = Material.createFromAsset({
             version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:planet-sea', blendMode: BlendMode.Normal,
@@ -483,8 +499,9 @@ export class PlanetPlugin implements Plugin {
         world.insert(e, RuntimeOnly);
         world.insert(e, Transform, {});
         world.insert(e, MeshRenderer, { mesh, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
-        world.setParent(e, entity);
+        world.setParent(e, drawRoot);
         built.sea = { entity: e, mesh, material, base };
+        this.updateSea(app, built.sea, built.data);
     }
 
     private dropSea(app: App, built: Built): void {
@@ -676,7 +693,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
-    private place(app: App, entity: Entity, built: Built, drawn: ReadonlyMap<string, SphereNode>): void {
+    private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, SphereNode>): void {
         const world = app.world, tree = built.tree!, levels = built.source!.levels;
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
@@ -695,7 +712,7 @@ export class PlanetPlugin implements Plugin {
                     e = world.spawn('PlanetNode');
                     world.insert(e, RuntimeOnly);
                     world.insert(e, Transform, {});
-                    world.setParent(e, entity);
+                    world.setParent(e, drawRoot);
                 }
                 built.nodes.set(key, e);
             }
@@ -719,10 +736,27 @@ export class PlanetPlugin implements Plugin {
         }
     }
 
+    private syncDrawRootActivity(app: App, entity: Entity, drawRoot: Entity): void {
+        const { world } = app;
+        const active = world.isEntityActive(entity);
+        if (world.isEntityActive(drawRoot) !== active) world.setEntitySelfActive(drawRoot, active);
+    }
+
+    private dropPlanet(app: App, planets: Planets, registry: PlanetRegistry, entity: Entity): void {
+        const built = planets.built_.get(entity);
+        if (!built) return;
+        planets.built_.delete(entity);
+        registry.planets.delete(entity);
+        this.destroy(app, built);
+        removePlanetCollision(app, entity);
+    }
+
     private destroy(app: App, built: Built): void {
         built.epoch++;
         this.dropSea(app, built);
         this.releaseDraw(app, built);
+        if (built.drawRoot !== undefined && app.world.valid(built.drawRoot)) app.world.despawn(built.drawRoot);
+        built.drawRoot = undefined;
     }
 
     private releaseDraw(app: App, built: Built): void {

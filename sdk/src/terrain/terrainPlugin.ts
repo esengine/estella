@@ -44,6 +44,7 @@ import { paintWeights } from './paint';
 export { paintWeights };
 import { GroundEdit } from './groundEdit';
 import { LandscapeRenderer } from './landscapeRenderer';
+import { groundDrawRoot } from './drawRoot';
 import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
@@ -1148,7 +1149,8 @@ export class TerrainPlugin implements Plugin {
                 this.collide(app, entity, built);
                 if (built.failure || built.loading || !built.source || !rendering) continue;
                 const transform = app.world.get(entity, Transform);
-                const drawRoot = this.drawRootOf(app, built, transform.worldPosition);
+                const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'TerrainDrawRoot', transform.worldPosition);
+                built.drawRoot = drawRoot;
                 this.splineMeshes.update(app, entity, drawRoot, data.landscapeSpline,
                     data.landscapeSpline?.segments.length ? this.eye(app, transform)?.position ?? null : null,
                     tiled instanceof TiledSource ? tiled : null,
@@ -1557,25 +1559,6 @@ export class TerrainPlugin implements Plugin {
     private visiblePages(built: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): ReadonlyMap<string, TerrainNode> {
         return resolvePageCut(built.table, built.wanted, chosen, tree.levels,
             node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), built.pageCut ??= {});
-    }
-
-    /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
-    /** Generated geometry lives under the same world translation that terrain queries and collision use. */
-    private drawRootOf(app: App, built: Built, position: Vec3): Entity {
-        const world = app.world;
-        const root = built.drawRoot;
-        if (root !== undefined && world.valid(root)) {
-            const { position: old } = world.get(root, Transform);
-            if (old.x !== position.x || old.y !== position.y || old.z !== position.z) {
-                world.update(root, Transform, transform => { transform.position = position; });
-            }
-            return root;
-        }
-        const entity = world.spawn('TerrainDrawRoot');
-        world.insert(entity, RuntimeOnly);
-        world.insert(entity, Transform, { position });
-        built.drawRoot = entity;
-        return entity;
     }
 
     private setFrameOrigin(material: number, centre: Vec3): void {

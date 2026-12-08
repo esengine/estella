@@ -59,6 +59,34 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 TERRAIN_SCENES.push(finiteTerrainShadow());
 
 {
+  const id = 'oracle-planet-sea-translated-parent';
+  const doc = scene(id, () => {
+    const planet = x => entity('Planet', [transform([x, 0, 0]), { type: 'Planet', data: {
+      radius: 18, cellSize: 2, detail: 0.25, provider: 'verify-flat-planet', collision: false,
+      sea: true, seaLevel: 7, seaWaveSteepness: 0, seaColor: { r: 0.04, g: 0.24, b: 0.7, a: 1 },
+    } }]);
+    const reference = planet(-50);
+    const parent = entity('Rotated and scaled group', [transform([50, 0, 0], axisAngle([0, 1, 0], 28), [1.8, 0.55, 0.65])]);
+    const child = planet(0);
+    child.parent = parent.id;
+    parent.children.push(child.id);
+    return [camera({ clearFlags: 3, farPlane: 800 }), ambient(1), reference, parent, child];
+  });
+  const pairs = [[0, 0], [-12, 0], [21, 0], [0, 21], [35, 0]].map(([x, z]) => {
+    const left = probe(-50 + x, z), right = probe(50 + x, z);
+    return [left.x, left.y, right.x, right.y];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 32,
+    expect: [
+      { ...probe(-50, 0), rgb: [98, 156, 202], tol: 8 },
+      { ...probe(85, 0), rgb: [0, 0, 0], tol: 2 },
+    ],
+    twins: { pairs, tol: 4 },
+    about: 'An inherited scale and rotation cannot stretch a planet’s ground or sea away from its radius',
+  });
+}
+
+{
   const id = 'oracle-terrain-fractional-edge-height';
   const span = 32.5, height = 520, width = 1024, heightPixels = 256;
   const rampTop = 224 / 255 * height;
