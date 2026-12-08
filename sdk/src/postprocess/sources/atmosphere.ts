@@ -16,7 +16,7 @@ import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
 import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
-    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
+    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
@@ -1306,6 +1306,7 @@ ${FOG_SKY_DISTANCE_PARAM}
 #pragma param u_skyFog float default(0.8) range(0,1)
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_requireSceneSun float default(0) ui(hidden)
+${SKY_SUN_HORIZON_PARAMS}
 #pragma param u_volumetric float default(0) range(0,1)
 #pragma param u_volumeRange float default(3000) range(100,1000000)
 #pragma param u_cloudShade float default(0) range(0,1)
@@ -1380,6 +1381,7 @@ ${VOLUME_SCATTER_GLSL}
 
 ${FOG_DEPTH_TEXEL_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
+${SKY_SUN_HORIZON_GLSL}
 
 /// Keep taps on the same side of a silhouette, including edges between two surfaces.
 /// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
@@ -1461,17 +1463,20 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     vec3 sunlight = lightColor.rgb * strength;
     float peak = max(max(sunlight.r, sunlight.g), sunlight.b);
     if (follow) sunTint = sunlight / max(peak, 1e-6);
+    // The resolved sky defines whether direct sunlight reaches the eye's local atmosphere.
+    // Keep the ambient fog colour and extinction even when the direct light is occluded.
+    float sunVisible = follow ? skySunVisibility(sun) : 1.0;
     // Only reduce the glow when the volume pass can replace it with scattered scene sunlight.
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance;
     float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
-    float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0);
+    float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0) * sunVisible;
     // Blend the resolved glow with marched light so a bright sun cannot saturate the analytic share again.
     if (useVolume) glowWeight *= 1.0 - u_volumetric;
     vec3 colour = mix(fog, sunTint, glowWeight);
     vec3 result = mix(src, colour * coverage, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
-    if (useVolume && u_inscatter != 0.0) {
+    if (useVolume && u_inscatter != 0.0 && sunVisible > 0.0) {
         mat3 cloudFrame = fogCloudFrame();
         vec3 cloudSun = cloudFrame * sun;
         float cloudFade = fogCloudFade(cloudSun.y);
@@ -1496,7 +1501,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         // Light the filtered scattering with this frame's sun and this pixel's view direction.
         float phase = phaseHG(dot(dir, sun));
         float lit = mix(scatter.r, scatter.g, u_cloudShade * cloudFade);
-        result += sunlight * (lit * phase * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0) * coverage);
+        result += sunlight * (lit * phase * u_inscatter * u_volumetric * u_maxOpacity * (sky ? u_skyFog : 1.0) * coverage * sunVisible);
     }
     return result;
 }

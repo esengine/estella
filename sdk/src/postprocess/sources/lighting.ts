@@ -15,7 +15,8 @@ import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
 import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_COVERAGE_PARAM, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL,
-    SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL } from './shared';
+    SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
+    SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -1666,12 +1667,7 @@ void main() {
 #pragma param u_decay float default(0.96) range(0.8,1)
 #pragma param u_reach float default(0.6) range(0.1,1)
 #pragma param u_followSun float default(1) range(0,1)
-#pragma param u_skyHorizonOn float default(0) ui(hidden)
-#pragma param u_skyUpX float default(0) ui(hidden)
-#pragma param u_skyUpY float default(1) ui(hidden)
-#pragma param u_skyUpZ float default(0) ui(hidden)
-#pragma param u_skyHorizonMin float default(0) ui(hidden)
-#pragma param u_skyHorizonMax float default(0) ui(hidden)
+${SKY_SUN_HORIZON_PARAMS}
 ${qualityUniformParam('lightShaftSamples')}
 #pragma lights
 
@@ -1687,6 +1683,7 @@ const int SAMPLES_MAX = ${qualityUniformMax('lightShaftSamples')};
 
 ${IGN_GLSL}
 ${FIT_HDR_TARGET_GLSL}
+${SKY_SUN_HORIZON_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -1698,12 +1695,8 @@ void main() {
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-    float sunVisibility = 1.0;
-    if (u_skyHorizonOn > 0.5) {
-        float sunHeight = dot(sun, vec3(u_skyUpX, u_skyUpY, u_skyUpZ));
-        sunVisibility = smoothstep(u_skyHorizonMin, u_skyHorizonMax, sunHeight);
-        if (sunVisibility <= 0.0) { fragColor = src; return; }
-    }
+    float sunVisibility = skySunVisibility(sun);
+    if (sunVisibility <= 0.0) { fragColor = src; return; }
     bool hasDepth = u_hasSceneDepth > 0.5;
     bool hasCoverage = u_hasResolvedCoverage > 0.5;
     ivec2 size = hasCoverage ? textureSize(u_sceneCoverageSource, 0) : (hasDepth ? textureSize(u_sceneDepth, 0) : ivec2(1));

@@ -515,25 +515,29 @@ export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
     };
 }
 
-/** Restrict screen-space shafts from the scene sun to where that sun clears the atmosphere's horizon. */
-export function applySkyHorizonToLightShafts(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>): void {
-    const shafts = effects.get('lightShafts');
+/** Give effects lit by the scene sun the same apparent horizon as the procedural sky. */
+export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>): void {
+    const lit = [effects.get('lightShafts'), effects.get('heightFog')];
+    for (const effect of lit) {
+        if (effect?.enabled) effect.uniforms.set('u_skyHorizonOn', 0);
+    }
     const sky = effects.get('skyAtmosphere');
-    if (!shafts?.enabled) return;
-    shafts.uniforms.set('u_skyHorizonOn', 0);
-    if (!sky?.enabled || (shafts.uniforms.get('u_followSun') ?? 1) <= 0.5) return;
+    if (!sky?.enabled) return;
     const P = skyParamsOf(sky);
     if (P('u_followSun') <= 0.5 || P('u_panorama') > 0.001) return;
 
     const up = planetSkyUp(eye, P) ?? [0, 1, 0];
     const horizon = Math.asin(skyHorizonY(P('u_altitude')));
     const radius = SKY_SUN_RADIUS_DEGREES * P('u_sunSize') * 1.15 * Math.PI / 180;
-    shafts.uniforms.set('u_skyHorizonOn', 1);
-    shafts.uniforms.set('u_skyUpX', up[0]);
-    shafts.uniforms.set('u_skyUpY', up[1]);
-    shafts.uniforms.set('u_skyUpZ', up[2]);
-    shafts.uniforms.set('u_skyHorizonMin', Math.sin(horizon - radius));
-    shafts.uniforms.set('u_skyHorizonMax', Math.sin(horizon + radius));
+    for (const effect of lit) {
+        if (!effect?.enabled || (effect.uniforms.get('u_followSun') ?? 1) <= 0.5) continue;
+        effect.uniforms.set('u_skyHorizonOn', 1);
+        effect.uniforms.set('u_skyUpX', up[0]);
+        effect.uniforms.set('u_skyUpY', up[1]);
+        effect.uniforms.set('u_skyUpZ', up[2]);
+        effect.uniforms.set('u_skyHorizonMin', Math.sin(horizon - radius));
+        effect.uniforms.set('u_skyHorizonMax', Math.sin(horizon + radius));
+    }
 }
 
 /** Toward the sun as the effect places it: the first directional light when it follows one, else its own azimuth and elevation. */

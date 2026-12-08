@@ -7,6 +7,19 @@
 
 import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 
+export const SKY_SUN_HORIZON_PARAMS = `#pragma param u_skyHorizonOn float default(0) ui(hidden)
+#pragma param u_skyUpX float default(0) ui(hidden)
+#pragma param u_skyUpY float default(1) ui(hidden)
+#pragma param u_skyUpZ float default(0) ui(hidden)
+#pragma param u_skyHorizonMin float default(0) ui(hidden)
+#pragma param u_skyHorizonMax float default(0) ui(hidden)`;
+
+export const SKY_SUN_HORIZON_GLSL = `float skySunVisibility(vec3 sun) {
+    if (u_skyHorizonOn <= 0.5) return 1.0;
+    float height = dot(sun, vec3(u_skyUpX, u_skyUpY, u_skyUpZ));
+    return smoothstep(u_skyHorizonMin, u_skyHorizonMax, height);
+}`;
+
 export const EXPOSURE_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';
 export const EXPOSURE_COVERAGE_GLSL = `float exposureCoverage(float alpha) {
     // Resolved edges carry premultiplied colour. Only the renderer can identify
