@@ -62,7 +62,7 @@ TnHorizon tnHorizon(vec2 localXZ, vec3 dpx, vec3 dpy) {
     if (!area.inside) return TnHorizon(vec4(0.0), vec4(0.0));
     vec4 a = textureGrad(u_occlusionMap, area.uv, area.dx, area.dy), b = textureGrad(u_horizonMap, area.uv, area.dx, area.dy);
     float last = clamp(8.0 * (1.0 - a.r) - a.g - a.b - a.a - b.r - b.g - b.b - b.a, 0.0, 1.0);
-    return TnHorizon(vec4(a.g, a.b, a.a, b.r) * u_horizonShadow, vec4(b.g, b.b, b.a, last) * u_horizonShadow);
+    return TnHorizon(vec4(a.g, a.b, a.a, b.r), vec4(b.g, b.b, b.a, last));
 }
 `;
 const TERRAIN_AREA_MAP_WGSL = `${AREA_MAP_WGSL}
@@ -96,7 +96,7 @@ fn tnHorizon(localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> TnHorizon {
     let b = textureSampleGrad(u_horizonMap, u_horizonMap_s, area.uv, area.dx, area.dy);
     if (mc.u_horizonShadow <= 0.0 || !area.inside) { return TnHorizon(vec4f(0.0), vec4f(0.0)); }
     let last = clamp(8.0 * (1.0 - a.r) - a.g - a.b - a.a - b.r - b.g - b.b - b.a, 0.0, 1.0);
-    return TnHorizon(vec4f(a.g, a.b, a.a, b.r) * mc.u_horizonShadow, vec4f(b.g, b.b, b.a, last) * mc.u_horizonShadow);
+    return TnHorizon(vec4f(a.g, a.b, a.a, b.r), vec4f(b.g, b.b, b.a, last));
 }
 `;
 
@@ -598,6 +598,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     SurfaceExt ext = surfaceExtNone(N);
     TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
+    ext.horizonStrength = u_horizonShadow;
     vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext);
     fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);
@@ -752,6 +753,7 @@ ${PACK_NORMAL_WGSL}
     let horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first;
     ext.horizonRest = horizon.rest;
+    ext.horizonStrength = mc.u_horizonShadow;
     let viewDir = viewDirection(P);
     let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext), Pw.xz);
 #if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
@@ -1036,6 +1038,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     SurfaceExt ext = surfaceExtNone(g.N);
     TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
+    ext.horizonStrength = u_horizonShadow;
     vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(g.colour, g.N, P, viewDir, 0.0, g.roughness, 0.5, g.ao, ext);
     fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);

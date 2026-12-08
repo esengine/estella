@@ -1333,6 +1333,30 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
 }
 
 {
+  const id = 'oracle-terrain-horizon-strength';
+  const reference = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-horizon-east-low');
+  const doc = structuredClone(reference.doc);
+  doc.name = id;
+  // Identical east-facing ridges: the sun is below their horizon at every strength.
+  const strengths = [1, 0.75, 0.5, 0.25, 0, 1];
+  const unshadowed = sunAim(17.46, 90).toLight[1];
+  for (const [i, e] of doc.entities.slice(2).entries()) {
+    e.name = `Horizon strength ${strengths[i]}`;
+    Object.assign(e.components.find(c => c.type === 'Terrain').data, {
+      occlusionMap: '/scenes/oracle-terrain-horizon-occ-east.png',
+      horizonMap: '/scenes/oracle-terrain-horizon-rest-none.png',
+      horizonShadow: strengths[i],
+    });
+  }
+  TERRAIN_SCENES.push({ ...reference, id, doc,
+    expect: reference.expect.map((p, i) => {
+      const intensity = unshadowed * (1 - strengths[i]);
+      return { ...p, rgb: encodeLinear8([intensity, intensity, intensity]) };
+    }),
+    about: 'Horizon Shadow blends direct visibility without scaling the baked obstruction height' });
+}
+
+{
   const id = 'oracle-terrain-horizon-without-ambient-occlusion';
   const reference = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-horizon-east-low');
   const doc = structuredClone(reference.doc);
