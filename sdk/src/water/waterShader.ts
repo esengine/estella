@@ -612,14 +612,14 @@ vec2 waterChopSlope(vec2 slope, vec4 fold, out float area) {
 
 /// The slope the two detail normal maps add at p: each read at its own tile and drift, its z made from its x and z, mips flattening
 /// what a pixel is too far to see. Fragment only: a vertex cannot take the derivatives a map is read with.
-vec2 detailSlope(vec2 p, float time) {
+vec2 detailSlope(vec2 p, float time, vec4 px) {
     vec2 slope = vec2(0.0);
     if (u_detailStrength0 > 0.0) {
-        vec2 n = texture(u_detailMap, (p + u_detailFlow0 * time) / u_detailTile0).rg * 2.0 - 1.0;
+        vec2 n = textureGrad(u_detailMap, (p + u_detailFlow0 * time) / u_detailTile0, px.xy / u_detailTile0, px.zw / u_detailTile0).rg * 2.0 - 1.0;
         slope += n / sqrt(max(1.0 - dot(n, n), 0.0625)) * u_detailStrength0;
     }
     if (u_detailStrength1 > 0.0) {
-        vec2 n = texture(u_detailMap, (p + u_detailFlow1 * time) / u_detailTile1).ba * 2.0 - 1.0;
+        vec2 n = textureGrad(u_detailMap, (p + u_detailFlow1 * time) / u_detailTile1, px.xy / u_detailTile1, px.zw / u_detailTile1).ba * 2.0 - 1.0;
         slope += n / sqrt(max(1.0 - dot(n, n), 0.0625)) * u_detailStrength1;
     }
     return slope;
@@ -674,7 +674,7 @@ vec3 waterFlowPhase(float time) {
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
 vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
-                  float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
+                  vec4 flowPx, float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
                   out float rainNear, out float area) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
     float still = zoneRead ? waterZoneStill(wp) : 1.0;
@@ -743,13 +743,15 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         float crest0, crest1, area0, area1;
         // Named copy0/copy1 because a t or s followed by a number is a texture unit's name (ShaderParser::materialOverflowUnits).
         vec2 at0 = wp - flow * phase.x, at1 = wp - flow * phase.y;
-        vec2 copy0 = waterSurface(at0, time, waterDist, px, damp, calm, crest0, area0) + detailSlope(at0, time) * calm;
-        vec2 copy1 = waterSurface(at1, time, waterDist, px, damp, calm, crest1, area1) + detailSlope(at1, time) * calm;
+        // Move each footprint with the texture it samples, including changes in the current.
+        vec4 px0 = px - flowPx * phase.x, px1 = px - flowPx * phase.y;
+        vec2 copy0 = waterSurface(at0, time, waterDist, px0, damp, calm, crest0, area0) + detailSlope(at0, time, px0) * calm;
+        vec2 copy1 = waterSurface(at1, time, waterDist, px1, damp, calm, crest1, area1) + detailSlope(at1, time, px1) * calm;
         slope = mix(copy1, copy0, phase.z);
         crest = mix(crest1, crest0, phase.z);
         area = mix(area1, area0, phase.z);
     } else {
-        slope = waterSurface(wp, time, waterDist, px, damp, calm, crest, area) + detailSlope(wp, time) * calm;
+        slope = waterSurface(wp, time, waterDist, px, damp, calm, crest, area) + detailSlope(wp, time, px) * calm;
     }
     slope += ripSlope + rainSlope + toSea * (surfRise * u_geoWaves);
     return slope;
@@ -1503,6 +1505,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The zone's water at this pixel: how far in from the shore, how deep, how high the waves, the current. The open sea past the region has it all in
     // uniforms, and every read below is one a pixel there does not pay for (these maps have no mips, so a read at level 0 may sit in a branch).
     ${ZONE_SAMPLE}
+    // Take gradients before neighboring fragments branch on flow or discard at shore.
+    vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
     // The water's colour: the body's own where it has one (a river browner than the lake it runs into), blended by its share where bodies
     // meet; the material's elsewhere. Deep water darkens the body's colour as the material's deep colour darkens its shallow one.
     vec4 lookTex = zoneOn && zoneIn ? waterZoneLayer(zoneUv, 1.0) : vec4(u_oceanLook.rgb * u_oceanLook.a, 1.0 - u_oceanLook.a);
@@ -1514,7 +1518,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     float crest, ripFoam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
+    vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // Rain softens the reflection more where its rings are too fine to draw.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
@@ -1522,8 +1526,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     float foamTile = max(u_foamTile, 1e-4);
     vec2 swashOffset = toSea * swashTravel;
     vec2 foamUv = (wp + swashOffset + u_foamFlow * time) / foamTile;
-    vec2 foamDx = (px.xy + dFdx(swashOffset)) / foamTile;
-    vec2 foamDy = (px.zw + dFdy(swashOffset)) / foamTile;
+    vec4 foamPx = (px + vec4(dFdx(swashOffset), dFdy(swashOffset))) / foamTile;
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 Ngeo = vec3(0.0, 1.0, 0.0);
     // How much of this is a breaker's lip come over (the surface faces down there: the roof of its tube, and the sheet falling from it).
@@ -1761,10 +1764,12 @@ ${SCENE_LOG_DEPTH_GLSL}
         if (dot(flow, flow) > 1e-6) {
             vec3 phase = waterFlowPhase(time);
             vec2 along = flow / foamTile;
-            foamCover = mix(textureGrad(u_foamMap, foamUv - along * phase.y, foamDx, foamDy).r,
-                            textureGrad(u_foamMap, foamUv - along * phase.x, foamDx, foamDy).r, phase.z);
+            vec4 driftPx = flowPx / foamTile;
+            vec4 px0 = foamPx - driftPx * phase.x, px1 = foamPx - driftPx * phase.y;
+            foamCover = mix(textureGrad(u_foamMap, foamUv - along * phase.y, px1.xy, px1.zw).r,
+                            textureGrad(u_foamMap, foamUv - along * phase.x, px0.xy, px0.zw).r, phase.z);
         } else {
-            foamCover = textureGrad(u_foamMap, foamUv, foamDx, foamDy).r;
+            foamCover = textureGrad(u_foamMap, foamUv, foamPx.xy, foamPx.zw).r;
         }
         foam = clamp((foam - (1.0 - foamCover)) / max(foamCover, 1e-3), 0.0, 1.0);
     }
@@ -1900,15 +1905,16 @@ ${WATER_RIPPLE_HEIGHT_GLSL}
 void main() {
     vec2 wp = u_bakeA.xy + v_texCoord * u_bakeA.z;
     float time = u_bakeA.w;
-    float stepSize = u_bakeA.z * abs(dFdx(v_texCoord.x));
+    vec4 px = vec4(dFdx(v_texCoord), dFdy(v_texCoord)) * u_bakeA.z;
     ${ZONE_SAMPLE}
+    vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
     if (shoreDist < 0.0) { fragColor = vec4(0.0); return; }
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
     float crest, foam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 slope = surfaceSlope(wp, time, 0.0, vec4(stepSize, 0.0, 0.0, stepSize), zone, zoneOn, zoneRead, shoreDist,
-                              flow, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
+    vec2 slope = surfaceSlope(wp, time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
+                              flow, flowPx, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     // The surface as the mesh's finest ring draws it, and Waters.sample reads it: waves it cannot hold are in the normal only.
     float height = zone.x + (waterWaveHeight(wp, time, u_cellSize) * damp + surf.x + waterRippleHeight(wp, u_cellSize)) * u_geoWaves;
