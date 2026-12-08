@@ -234,6 +234,30 @@ world = parentWorld × T(position) × R(rotation) × S(scale)
   父实体应使用均匀缩放（x 与 y 相等）。相机通过 `Camera.orthoSize` 缩放视野，而不是缩放其 Transform。
 </Aside>
 
+## 一次移动大量实体
+
+用自己的数组移动一群实体（尸群、鸟群、子弹）的系统，可以用一次调用放置它们：
+
+```typescript
+const ids = new Uint32Array(count);        // 实体，在生成时填入
+const poses = new Float32Array(count * 3); // 每个实体的 x、y 与弧度角
+
+const move = defineSystem([GetWorld()], (world) => {
+  for (let i = 0; i < count; i++) {
+    poses[i * 3] = x[i];
+    poses[i * 3 + 1] = y[i];
+    poses[i * 3 + 2] = facing[i];
+  }
+  world.setPoses2D(ids, poses);
+});
+```
+
+- `setPoses2D(entities, poses, count?)` 写入每个实体的 `position.x`、`position.y` 以及绕 Z 轴的旋转。`position.z` 与 `scale` 保持不变。旋转会被给定的角度替换，因此它只适用于仅在平面内转动的实体。
+- 已不存在或没有 `Transform` 的实体会被跳过。
+- `Changed(Transform)` 能看到被点名的每个实体。
+
+每帧的开销是进入引擎的一次调用，而不是每个实体一次读取加一次写入。在手机的 CPU 速度下，1,000 个实体不到 1 ms；通过 `Mut(Transform)` 查询约为 5 ms，通过 `world.get` 与 `world.insert` 则为 15 ms 以上。
+
 ## 另请参阅
 
 - [组件](/docs/zh-cn/core-concepts/components/)——组件数据的声明与存储。

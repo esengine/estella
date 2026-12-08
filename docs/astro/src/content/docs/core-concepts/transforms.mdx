@@ -249,6 +249,34 @@ space.
   scale (equal x and y) on parents. A camera is zoomed with `Camera.orthoSize`, not by scaling its Transform.
 </Aside>
 
+## Moving many entities at once
+
+A system that moves a crowd (a horde, a flock, bullets) from its own arrays places them with one call:
+
+```typescript
+const ids = new Uint32Array(count);        // the entities, filled when they are spawned
+const poses = new Float32Array(count * 3); // x, y and the angle in radians, for each
+
+const move = defineSystem([GetWorld()], (world) => {
+  for (let i = 0; i < count; i++) {
+    poses[i * 3] = x[i];
+    poses[i * 3 + 1] = y[i];
+    poses[i * 3 + 2] = facing[i];
+  }
+  world.setPoses2D(ids, poses);
+});
+```
+
+- `setPoses2D(entities, poses, count?)` writes each entity's `position.x`, `position.y` and its rotation about Z.
+  `position.z` and `scale` are left as they are. The rotation is replaced by the angle given, so this is for
+  entities that turn in the plane only.
+- An entity that no longer exists or has no `Transform` is skipped.
+- `Changed(Transform)` sees every entity named.
+
+The cost a frame is one call into the engine instead of a read and a write per entity. For 1,000 entities at a phone's
+CPU speed that is under 1 ms, against about 5 ms through a `Mut(Transform)` query and 15 ms or more through
+`world.get` and `world.insert`.
+
 ## See also
 
 - [Components](/docs/core-concepts/components/) — declaring and storing component data.

@@ -16374,6 +16374,7 @@ remove: (entity: Entity, component: AnyComponentDef) => void
 removeParent: (entity: Entity) => void
 set: <C extends AnyComponentDef>(entity: Entity, component: C, data: ComponentData<C>) => void
 setParent: (child: Entity, parent: Entity) => void
+setPoses2D: (entities: ArrayLike<number>, poses: ArrayLike<number>, count?: number) => void
 spawn: (name?: string) => Entity
 tryGet: <C extends AnyComponentDef>(entity: Entity, component: C) => ComponentData<C> | null
 trySetParent: (child: Entity, parent: Entity) => boolean

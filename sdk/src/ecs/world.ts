@@ -38,6 +38,15 @@ interface EntityOrderCore {
     HEAPU32?: Uint32Array;
 }
 
+/** What setPoses2D needs of the core: the batched pose write, and the heap its rows are marshalled through. */
+interface Poses2DCore {
+    registry_batchSyncPhysicsTransforms?(registry: CppRegistry, bufferPtr: number, count: number, ppu: number): void;
+    _malloc?(bytes: number): number;
+    _free?(ptr: number): void;
+    HEAPU32?: Uint32Array;
+    HEAPF32?: Float32Array;
+}
+
 function editorBridge(): EditorBridge | null {
     return getDefaultContext().editorBridge;
 }
@@ -1039,6 +1048,60 @@ export class World {
         // Cached query results are entity ARRAYS — their order is now wrong, and no
         // component version moved, so drop them wholesale.
         this.queries_.invalidateAll();
+    }
+
+    /**
+     * Place many entities in one call into the engine, for a crowd one system moves: `poses` holds x, y and the angle
+     * in radians for each of `entities`, in order. The rotation becomes that angle about z; position z and scale are
+     * left as they are. An entity that is gone or has no Transform is skipped, and `Changed(Transform)` sees every
+     * entity named, moved or not.
+     *
+     * @param count How many of `entities` to place; all of them when omitted.
+     */
+    setPoses2D(entities: ArrayLike<number>, poses: ArrayLike<number>, count: number = entities.length): void {
+        if (!(count > 0)) return;
+        if (entities.length < count || poses.length < count * 3) {
+            throw new RangeError(`setPoses2D: ${count} entities need ${count * 3} pose numbers, got ${entities.length} entities and ${poses.length} numbers`);
+        }
+        if (!this.pushPoses2DToCore_(entities, poses, count)) {
+            for (let i = 0; i < count; i++) {
+                const entity = entities[i] as Entity;
+                if (!this.valid(entity) || !this.has(entity, Transform)) continue;
+                const transform = this.get(entity, Transform);
+                const half = poses[i * 3 + 2]! * 0.5;
+                transform.position.x = poses[i * 3]!;
+                transform.position.y = poses[i * 3 + 1]!;
+                transform.rotation = { x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) };
+                this.insert(entity, Transform, transform);
+            }
+            return;
+        }
+        for (let i = 0; i < count; i++) this.changes_.recordChanged(Transform, entities[i] as Entity);
+    }
+
+    /** The batched path of setPoses2D: [u32 entity, f32 x, y, angle] rows handed to the core at once. False where no core takes them. */
+    private pushPoses2DToCore_(entities: ArrayLike<number>, poses: ArrayLike<number>, count: number): boolean {
+        const registry = this.builtin_.getCppRegistry();
+        const core = worldEngineApi(this) as Poses2DCore | null;
+        const push = core?.registry_batchSyncPhysicsTransforms;
+        if (!registry || !core || !push || !core._malloc || !core._free || !core.HEAPU32 || !core.HEAPF32) return false;
+        try {
+            withMalloc({ _malloc: core._malloc, _free: core._free }, count * 16, (ptr) => {
+                // Read after the allocation: growing the heap replaces the views.
+                const ids = core.HEAPU32!, numbers = core.HEAPF32!, word = ptr >> 2;
+                for (let i = 0; i < count; i++) {
+                    const o = word + i * 4;
+                    ids[o] = entities[i]!;
+                    numbers[o + 1] = poses[i * 3]!;
+                    numbers[o + 2] = poses[i * 3 + 1]!;
+                    numbers[o + 3] = poses[i * 3 + 2]!;
+                }
+                push.call(core, registry, ptr, count, 1);
+            });
+        } catch (e) {
+            handleWasmError(e, `setPoses2D(count=${count})`);
+        }
+        return true;
     }
 
     /** Marshal the order to whichever core is connected (see applyEntityOrder). */
