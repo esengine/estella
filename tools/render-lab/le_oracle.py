@@ -6,8 +6,8 @@ python tools/render-lab/le_oracle.py --reference    rebuild le_reference.json fr
 gi_oracle.py's rooms are a few metres across and nothing else: every box is of a size with the rest. Here a room four metres wide stands
 beside a yard 24 m wide under a sky panel 36 m wide, which is the scene that drew its walls 70 cm thick and its crates black while every
 room of gi_oracle.py passed (a box's field was sampled at a sixtieth of the LARGEST box's side). What is asserted is each region's linear
-green as a share of Cycles', in a band about what was measured 2026-12-07 with the field following the camera at a 10 cm cell: 0.79 to
-0.90 (0.60 to 0.82 while every body was grown half a cell and a ray started 1.6 cells off; 0.00 to 2.15 before that).
+green as a share of Cycles', in a band about what was measured 2026-12-07 with the field following the camera at a 10 cm cell: 0.80 to
+0.86 (0.72 to 0.86 before a hit was carried along its ray to the card, the ceiling the 0.72; 0.60 to 0.82 while every body was grown half a cell and a ray started 1.6 cells off; 0.00 to 2.15 before that).
 """
 import json
 import os

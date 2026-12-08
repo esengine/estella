@@ -1,0 +1,6 @@
+---
+section: Fixed
+commits:
+  - "fix(render): a dynamic GI hit is carried along its ray to the card before the pixel is read, so a slanting ray reads where it lands"
+---
+**Dynamic GI reads the light of the place a slanting ray lands on, not of the place under where it stopped.** A ray is stopped a little short of the surface it meets, by most of a cell in a coarse level of the scene's field: 25 to 30 cm over ground that is 8 m from the camera. The surface cache was read at the pixel straight under that point. For a ray coming down at a slant that pixel is short of the landing place, half a metre short in the case above; a ceiling that sees, through a window, the sunlit ground beyond a house's shadow was given the shadow. The point is now carried on along the ray to the card's face before the pixel is taken, where that stays on the same face and the same surface. In the render lab's window scene the ceiling went from 0.74 of Blender's Cycles to 0.80 and the right wall from 0.82 to 0.86; the other regions are within a point of where they were. What the split of a probe's light showed of the rest: the bounce off the room's own surfaces is 0.90 to 0.94 of a path tracer's, and the light from outside 0.89 to 0.98.

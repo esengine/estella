@@ -261,10 +261,14 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32, slack : f32) -> vec4
         let entered = select(0u, 1u, da > 0.0);
         var off = 1e30;
         var at = 0u;
+        var slot = 0u;
+        var short = 0.0;
+        var depthAt = 0.0;
         // The two faces of the axis, then the inner card behind each (a room's inner walls), where the mesh has them.
         for (var side = 0u; side < 4u; side = side + 1u) {
             let face = axis * 2u + select(entered, 1u - entered, (side & 1u) == 1u);
-            let f = insts[b + 11u + face + select(0u, 6u, side >= 2u)];
+            let faceSlot = face + select(0u, 6u, side >= 2u);
+            let f = insts[b + 11u + faceSlot];
             if (f.x < 0.5) { continue; }
             let idx = u32(f.z) + u32(floor(fu * f.x)) + u32(floor(fv * f.y)) * u32(f.x);
             let pix = cardPix[idx];
@@ -277,13 +281,29 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32, slack : f32) -> vec4
             // it. A ray inside a room that is one mesh is near the OUTER face of the wall it meets and a hand under the roof, both in
             // the sun: without this they answer for it wherever the inner card has no pixel. `slack` is what a hit may be off by.
             if (under > slack || (faceOff > slack && dot(unpackNormal(pix.x, pix.y), d) > 0.0)) { continue; }
-            if (faceOff < off) { off = faceOff; at = idx; }
+            if (faceOff < off) { off = faceOff; at = idx; slot = faceSlot; short = -under; depthAt = f32(depth16); }
         }
         if (off > tol) { continue; }
         // Beside the face and not on it (a ray that passes a quarter of a cell from a body's edge is a hit): it answers only where nothing
         // has the point within its outline, or a lamp on a wall is as much wider as the cell is coarse and the room that much brighter.
         let beside = lu < comp(lmin, uv.x) || lu > comp(lmax, uv.x) || lv < comp(lmin, uv.y) || lv > comp(lmax, uv.y);
         offs[axis] = off + select(0.0, tol, beside);
+        // The hit is short of the face by what a trace stops short by (most of a cell in a coarse level), and the pixel under it is not
+        // the one the ray was going to: on along the ray to the face, where that stays on it. From a ceiling, through a window, the
+        // ground half a metre nearer the house than where the ray lands is in the house's shadow and the landing place in the sun.
+        if (short > 0.0) {
+            let on = short / scale / max(weight, 0.25);
+            let lu2 = lu + comp(d, uv.x) * on; let lv2 = lv + comp(d, uv.y) * on;
+            if (lu2 >= comp(lmin, uv.x) && lu2 < comp(lmax, uv.x) && lv2 >= comp(lmin, uv.y) && lv2 < comp(lmax, uv.y)) {
+                let f = insts[b + 11u + slot];
+                let px2 = u32(floor((lu2 - comp(lmin, uv.x)) / max(comp(lmax, uv.x) - comp(lmin, uv.x), 1e-9) * f.x));
+                let py2 = u32(floor((lv2 - comp(lmin, uv.y)) / max(comp(lmax, uv.y) - comp(lmin, uv.y), 1e-9) * f.y));
+                let idx2 = u32(f.z) + min(px2, u32(f.x) - 1u) + min(py2, u32(f.y) - 1u) * u32(f.x);
+                let depth2 = cardPix[idx2].x & 0xffffu;
+                // The same surface, not a step of the mesh the ray would have met before it.
+                if (depth2 != 65535u && abs(f32(depth2) - depthAt) / 65534.0 * ext * scale <= 0.5 * tol) { at = idx2; }
+            }
+        }
         lights[axis] = radIn[at].xyz;
         weights[axis] = weight;
     }
