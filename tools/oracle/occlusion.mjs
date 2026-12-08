@@ -250,6 +250,7 @@ function distantFarPlaneCull() {
 
 export const OCCLUSION_SCENES = [
   distantFarPlaneCull(),
+  depthOcclusionSlit(),
   sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
   flatFloor({ id: 'oracle-gtao-flat', effect: 'gtao' }),
@@ -270,6 +271,39 @@ export const OCCLUSION_SCENES = [
   giAfterUpscaling({ id: 'oracle-dynamic-gi-half-after-upscaling', effect: 'dynamicGI',
     uniforms: { u_halfRes: 1, u_probeSpacing: 32, u_probeStride: 8 } }),
 ];
+
+function depthOcclusionSlit() {
+  const id = 'oracle-depth-occlusion-slit';
+  const width = 257, height = 256, column = 196;
+  const worldX = (x, distance) => (x - width / 2) * 2 * distance * Math.tan(Math.PI / 6) / height;
+  const slab = (name, left, right, distance, halfHeight, color) => {
+    const x0 = worldX(left, distance), x1 = worldX(right, distance);
+    return mesh(name, 'cube', [(x0 + x1) * 0.5, 0, -distance - 0.0005],
+      [(x1 - x0) / 100, halfHeight / 50, 0.00001], color, { lit: false });
+  };
+  const wall = [0.12, 0.25, 0.3];
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 60, nearPlane: 1, farPlane: 1000 }),
+    slab('Wall left of slit', -20, column + 0.10, 20, 20, wall),
+    slab('Wall right of slit', column + 0.85, width + 20, 20, 20, wall),
+    // The right edge of cell 48 is at x=196.765625. It contains the red marker
+    // and the centre of pixel 196, but floor(196.765625) excludes that pixel.
+    slab('Visible through slit', column + 0.29, column + 0.68, 50, 0.6, [1, 0, 0]),
+    slab('Fully hidden behind wall', 80, 110, 60, 8, [1, 1, 0]),
+    volume([fx('depthOfField', { u_focusDistance: 35, u_focusRange: 50, u_aperture: 16 })]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  return { id, doc, width, height, msaa: 1, colorSpace: 'linear', steps: 48, stepWaitMs: 30,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    webgpuCounters: { 'render.meshes': 3, 'render.cull.occluded': 1 },
+    expect: [
+      { x: column / (width - 1), y: 0.5, rgb: [255, 0, 0], tol: 3 },
+      { x: (column - 1) / (width - 1), y: 0.5, rgb: encodeLinear8(wall), tol: 3 },
+      { x: 95 / (width - 1), y: 0.5, rgb: encodeLinear8(wall), tol: 3 },
+    ], about: 'A marker visible through a slit stays drawn when a depth grid cell ends inside its pixel' };
+}
 
 function giAfterUpscaling({ id, effect, uniforms }) {
   const near = [0.65, 0.25, 0], far = [0, 0.75, 0.25];

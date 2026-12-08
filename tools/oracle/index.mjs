@@ -30,12 +30,16 @@ const expectedPixels = (points) => JSON.stringify([
 export const oracleEntry = (o) => ({
   id: o.id, tier: 'pr',
   ...(o.softwareWatchdogMs ? { softwareWatchdogMs: o.softwareWatchdogMs } : {}),
-  webgpu: o.webgpuExpect || o.webglExpect ? {
-    ESTELLA_VERIFY_EXPECT: expectedPixels([...(o.expect ?? []), ...(o.webgpuExpect ?? [])]),
+  webgpu: o.webgpuExpect || o.webglExpect || o.webgpuCounters ? {
+    ...(o.webgpuExpect || o.webglExpect ? {
+      ESTELLA_VERIFY_EXPECT: expectedPixels([...(o.expect ?? []), ...(o.webgpuExpect ?? [])]),
+    } : {}),
+    ...(o.webgpuCounters ? { ESTELLA_VERIFY_COUNTERS: JSON.stringify(o.webgpuCounters) } : {}),
   } : true,
   env: {
     ESTELLA_VERIFY_SCENE: `/scenes/${o.id}.esscene`,
     ESTELLA_VERIFY_W: String(o.width ?? o.size ?? SIZE), ESTELLA_VERIFY_H: String(o.height ?? o.size ?? SIZE), ESTELLA_VERIFY_STEPS: String(o.steps ?? 3),
+    ...(o.stepWaitMs ? { ESTELLA_VERIFY_STEP_WAIT_MS: String(o.stepWaitMs) } : {}),
     ...(o.colorSpace === 'linear' ? { ESTELLA_VERIFY_COLORSPACE: 'linear' } : {}),
     ...(o.outputTransform ? { ESTELLA_VERIFY_OUTPUT_TRANSFORM: o.outputTransform } : {}),
     ...(o.renderResolution ? { ESTELLA_VERIFY_RENDER_RESOLUTION: String(o.renderResolution) } : {}),
