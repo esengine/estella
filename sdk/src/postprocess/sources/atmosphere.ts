@@ -1386,16 +1386,17 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         bool cloudShadowed = cloudFade > 0.0;
         float shadowStrength = sunMeshShadowStrength(tiles);
         vec2 scatter;
-        // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray.
-        if (shadowStrength <= 0.0 && !cloudShadowed) {
-            scatter = volumeScatter(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
-        } else if (!upsampledVolume(len, depth, target, sky, scatter)) {
-            // A pixel no half-size ray matches (the edge of a leaf, a ridge thinner than a texel) marches its own ray, at a quarter of the
-            // steps from a start that moves every frame: these pixels can be a third of a foliage frame, and every step here is a lookup
-            // in the shadow map at full size. Its own ray, so it still never takes the light of a longer one; noisier, which a
-            // temporal pass averages.
-            volumeStepShare = 0.25;
-            volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
+        // Evaluate unoccluded light at the current depth so a thin ridge never borrows the light of a longer ray (whole: every step).
+        // A pixel no half-size ray matches (the edge of a leaf, a ridge thinner than a texel) marches its own ray too, at a quarter of
+        // the steps from a start that moves every frame: these pixels can be a third of a foliage frame, and every step here is a
+        // lookup in the shadow map at full size. Its own ray, so it still never takes the light of a longer one; noisier, which a
+        // temporal pass averages.
+        // One walk in the text, whichever asks for it: a compiler that inlines every call (D3D's) was given the whole march twice, and
+        // took half a minute over this program.
+        bool whole = shadowStrength <= 0.0 && !cloudShadowed;
+        if (whole || !upsampledVolume(len, depth, target, sky, scatter)) {
+            volumeStepShare = whole ? 1.0 : 0.25;
+            volumeJitterShift = whole ? 0.0 : fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
             scatter = volumeScatter(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
             volumeStepShare = 1.0;
             volumeJitterShift = 0.0;
