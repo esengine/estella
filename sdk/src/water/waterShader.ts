@@ -69,7 +69,7 @@ const WATER_ZONE_AT_WGSL = `fn waterZoneAt(p : vec2f) -> vec4f {
     return vec4f(mc.u_zoneHeight.x + h * mc.u_zoneHeight.y, da.x * mc.u_zoneRange.w,
                  da.y * mc.u_zoneRange.y * mix(1.0, mc.u_waveHeight, e) / max(mc.u_waveHeight, 1e-3), e);
 }`;
-const WATER_ZONE_FIELD_GLSL = `vec4 waterZoneField(vec2 p) {
+export const WATER_ZONE_FIELD_GLSL = `vec4 waterZoneField(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     vec4 f = waterZoneLayer(uv, 0.0);
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
@@ -77,7 +77,7 @@ const WATER_ZONE_FIELD_GLSL = `vec4 waterZoneField(vec2 p) {
     float e = (f.r - 0.5) * 2.0;
     return vec4(e * abs(e) * u_zoneRange.x, (f.gb - 0.5) * 2.0 * u_zoneRange.z, f.a);
 }`;
-const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
+export const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
     let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
     let f = waterZoneLayer(uv, 0.0);
     let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
@@ -88,13 +88,13 @@ const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
     let e = (f.r - 0.5) * 2.0;
     return vec4f(e * abs(e) * mc.u_zoneRange.x, (f.gb - vec2f(0.5)) * 2.0 * mc.u_zoneRange.z, f.a);
 }`;
-const WATER_ZONE_SURF_GLSL = `float waterZoneSurf(vec2 p) {
+export const WATER_ZONE_SURF_GLSL = `float waterZoneSurf(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
     float e = (textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).g - 0.5) * 2.0;
     return inside ? e * abs(e) * u_zoneRange.x : u_oceanOn > 0.5 ? 1e6 : -1.0;
 }`;
-const WATER_ZONE_SURF_WGSL = `fn waterZoneSurf(p : vec2f) -> f32 {
+export const WATER_ZONE_SURF_WGSL = `fn waterZoneSurf(p : vec2f) -> f32 {
     let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
     let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
     let e = (textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).g - 0.5) * 2.0;
@@ -102,11 +102,11 @@ const WATER_ZONE_SURF_WGSL = `fn waterZoneSurf(p : vec2f) -> f32 {
     if (mc.u_oceanOn > 0.5) { return 1e6; }
     return -1.0;
 }`;
-const WATER_ZONE_STILL_GLSL = `float waterZoneStill(vec2 p) {
+export const WATER_ZONE_STILL_GLSL = `float waterZoneStill(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).b;
 }`;
-const WATER_ZONE_STILL_WGSL = `fn waterZoneStill(p : vec2f) -> f32 {
+export const WATER_ZONE_STILL_WGSL = `fn waterZoneStill(p : vec2f) -> f32 {
     let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
     return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).b;
 }`;
@@ -118,7 +118,7 @@ const WATER_ZONE_STEEP_WGSL = `fn waterZoneSteep(p : vec2f) -> f32 {
     let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
     return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).a;
 }`;
-const WATER_SURF_GLSL = `vec3 waterSurf(float phase, float shore, float height, float time, float depth) {
+export const WATER_SURF_GLSL = `vec3 waterSurf(float phase, float shore, float height, float time, float depth) {
     if (height <= 0.0 || u_surfLength <= 0.0) return vec3(0.0);
     float reach = u_surfLength * 4.0;
     if (shore > reach || shore < -reach * 0.05) return vec3(0.0);
@@ -158,7 +158,7 @@ float waterSwashLift(float shore, float height, float depth) {
     if (height <= 0.0 || u_surfLength <= 0.0 || shore >= 0.0) return 0.0;
     return (depth < u_zoneRange.w * 0.99 ? 0.18 : 1.0) * height * (1.0 - smoothstep(0.0, 1.0, -shore / (u_surfLength * 0.2)));
 }`;
-const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, time : f32, depth : f32) -> vec3f {
+export const WATER_SURF_WGSL = `fn waterSurf(phase : f32, shore : f32, height : f32, time : f32, depth : f32) -> vec3f {
     if (height <= 0.0 || mc.u_surfLength <= 0.0) { return vec3f(0.0); }
     let reach = mc.u_surfLength * 4.0;
     if (shore > reach || shore < -reach * 0.05) { return vec3f(0.0); }
@@ -191,6 +191,70 @@ fn waterSwashLift(shore : f32, height : f32, depth : f32) -> f32 {
     var share = 1.0;
     if (depth < mc.u_zoneRange.w * 0.99) { share = 0.18; }
     return share * height * (1.0 - smoothstep(0.0, 1.0, -shore / (mc.u_surfLength * 0.2)));
+}`;
+// Where the water ahead of a breaker's crest goes as its lip goes over. It is laid along the profile of a plunging wave: from the crest
+// forward and down round the outside of a tube to the lip's tip, then back along the inside of the tube, down its back wall to its
+// foot, and out to where the water lay. over is how far the lip has gone, 0 a face only hollowed and 1 a lip come right round; the
+// tube's width is what makes the crest's height with the lip's thickness. The water it is made of is all that lies within a third of
+// the surf's length ahead of the crest, the flat water in front of the wave with its face, spread evenly along the profile: a curve
+// drawn with the few points the face alone has is a row of corners, and the flat water needs none of its own.
+// leaned is how far the water here is carried on by the lean, leanedCrest the crest's. xy: how much further on, how far up; zw: which way
+// the surface faces there, in the same two directions (on, up): out from the tube's middle round its outside, in toward it round its inside.
+const WATER_CURL_GLSL = `vec4 waterCurl(float ahead, float height, float crest, float over, float leaned, float leanedCrest) {
+    if (ahead <= 0.0 || over <= 0.0 || crest <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    float skin = 0.15 * crest, r = (crest - 0.94 * skin) / 1.94;
+    float start = 1.9199, tip = start - 2.4435 * over, foot = 4.3633;
+    vec2 c = vec2(leanedCrest - (r + skin) * cos(start), crest - (r + skin) * sin(start));
+    float t = clamp(ahead / (0.35 * u_surfLength), 0.0, 1.0);
+    float outer = (start - tip) * (r + 0.5 * skin), inner = (foot - tip) * r;
+    float along = min(t / 0.85, 1.0) * (outer + inner);
+    vec2 here = vec2(ahead + leaned, height), to, faces;
+    if (along < outer) {
+        float k = along / max(outer, 1e-6), a = mix(start, tip, k);
+        faces = vec2(cos(a), sin(a));
+        to = c + (r + skin * (1.0 - k)) * faces;
+    } else {
+        float a = mix(tip, foot, (along - outer) / max(inner, 1e-6));
+        faces = -vec2(cos(a), sin(a));
+        to = c - r * faces;
+    }
+    float past = t > 0.85 ? smoothstep(0.0, 1.0, (t - 0.85) / 0.15) : 0.0, w = min(1.0, over * 4.0);
+    faces = mix(vec2(0.0, 1.0), faces, w * (1.0 - past));
+    float l = length(faces);
+    return vec4((mix(to, here, past) - here) * w, l > 1e-3 ? faces / l : vec2(1.0, 0.0));
+}`;
+const WATER_CURL_WGSL = `fn waterCurl(ahead : f32, height : f32, crest : f32, over : f32, leaned : f32, leanedCrest : f32) -> vec4f {
+    if (ahead <= 0.0 || over <= 0.0 || crest <= 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+    let skin = 0.15 * crest;
+    let r = (crest - 0.94 * skin) / 1.94;
+    let start = 1.9199;
+    let tip = start - 2.4435 * over;
+    let foot = 4.3633;
+    let c = vec2f(leanedCrest - (r + skin) * cos(start), crest - (r + skin) * sin(start));
+    let t = clamp(ahead / (0.35 * mc.u_surfLength), 0.0, 1.0);
+    let outer = (start - tip) * (r + 0.5 * skin);
+    let inner = (foot - tip) * r;
+    let along = min(t / 0.85, 1.0) * (outer + inner);
+    let here = vec2f(ahead + leaned, height);
+    var to = here;
+    var faces = vec2f(0.0, 1.0);
+    if (along < outer) {
+        let k = along / max(outer, 1e-6);
+        let a = mix(start, tip, k);
+        faces = vec2f(cos(a), sin(a));
+        to = c + (r + skin * (1.0 - k)) * faces;
+    } else {
+        let a = mix(tip, foot, (along - outer) / max(inner, 1e-6));
+        faces = -vec2f(cos(a), sin(a));
+        to = c - r * faces;
+    }
+    var past = 0.0;
+    if (t > 0.85) { past = smoothstep(0.0, 1.0, (t - 0.85) / 0.15); }
+    let w = min(1.0, over * 4.0);
+    faces = mix(vec2f(0.0, 1.0), faces, w * (1.0 - past));
+    let l = length(faces);
+    if (l > 1e-3) { faces = faces / l; } else { faces = vec2f(1.0, 0.0); }
+    return vec4f((mix(to, here, past) - here) * w, faces);
 }`;
 export const WATER_BEND_GLSL = `vec4 waterBend(vec2 p, float span) {
     vec2 q = p / span;
@@ -803,6 +867,8 @@ const WATER = `#pragma shader "Water"
 #pragma param u_surfHeight float default(0) range(0,4) ui(hidden)
 #pragma param u_surfLength float default(1000) range(10,10000000) unit(length) ui(hidden)
 #pragma param u_surfSpeed float default(1) range(0,4) ui(hidden)
+// How far a breaker's lip turns over as it breaks: 0 a wave that only leans and whitens, 1 one that throws its crest ahead of its face.
+#pragma param u_breakerCurl float default(1) range(0,1.5) ui(slider) group(Foam)
 // How long, in seconds, each of the two copies of the surface the shader carries down a current lives before the other takes over.
 #pragma param u_flowCycle float default(2) range(0.2,20) ui(slider) group(Ripples)
 // How much of the waves lifts the geometry: 0 draws the surface flat and moves it only in the shading (the lite water).
@@ -893,6 +959,7 @@ ${WATER_ZONE_STEEP_GLSL}
 // The surf (waves.ts surfHeight): its crests are lines of phase (the distance the surf runs in by), and it rises, breaks and runs up by
 // shore, the real distance to the shore. x its height, y how broken it is (white water on and behind a breaking crest).
 ${WATER_SURF_GLSL}
+${WATER_CURL_GLSL}
 ${RIPPLE_AT_GLSL}
 ${WATER_RIPPLE_HEIGHT_GLSL}
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
@@ -928,15 +995,44 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // wall and its back draws out, where a wave only lifted is the same hump all the way in. None far from breaking (under half the
     // height the depth would break), all of it at the break and on as a bore; and never so much that the face folds over a steep wave
     // (its slope is some ten heights to a length). The shading reads the surf where it rested, as it does under the chop.
-    if (surf > 0.0 && field.x > 0.0 && u_zoneOn > 0.5 && zone.y < u_zoneRange.w * 0.99) {
-        float d = max(zone.y, 1e-4 * u_surfLength);
-        float near = smoothstep(0.5, 1.0, surfMost * clamp(pow(u_surfLength / (2.0 * d), 0.25), 1.0, 1.5) / (0.78 * d));
-        if (near > 0.0) {
-            float e = max(cell, u_surfLength * 0.05);
-            vec2 toSea = vec2(waterZoneSurf(p + vec2(e, 0.0)) - waterZoneSurf(p - vec2(e, 0.0)),
-                              waterZoneSurf(p + vec2(0.0, e)) - waterZoneSurf(p - vec2(0.0, e))) / (2.0 * e);
-            float run = length(toSea);
-            if (run > 0.55) local.xz -= toSea / run * (min(1.0, 0.09 * u_surfLength / surf) * near * surf * lifted);
+    if (surfMost > 0.0 && field.x > 0.0 && u_zoneOn > 0.5 && zone.y < u_zoneRange.w * 0.99) {
+        float e = max(cell, u_surfLength * 0.05);
+        vec2 toSea = vec2(waterZoneSurf(p + vec2(e, 0.0)) - waterZoneSurf(p - vec2(e, 0.0)),
+                          waterZoneSurf(p + vec2(0.0, e)) - waterZoneSurf(p - vec2(0.0, e))) / (2.0 * e);
+        float run = length(toSea);
+        if (run > 0.55) {
+            vec2 seaward = toSea / run;
+            float d = max(zone.y, 1e-4 * u_surfLength);
+            float near = smoothstep(0.5, 1.0, surfMost * clamp(pow(u_surfLength / (2.0 * d), 0.25), 1.0, 1.5) / (0.78 * d));
+            float leaned = surf > 0.0 ? min(1.0, 0.09 * u_surfLength / surf) * near * surf : 0.0;
+            local.xz -= seaward * (leaned * lifted);
+            // And as it breaks its lip goes over. Where the wave stands taller than the depth will carry, the water ahead of its
+            // crest is laid along a plunging wave's profile (waterCurl): hollowed first, then the crest thrown forward as a lip that
+            // comes round into a tube, and inshore of the break the shape dies away as the bore takes over. How far over it is, and
+            // how tall, are the crest's own, read where the crest is and not here: every place along one profile has to agree what
+            // the profile is. Only on a mesh fine enough to hold it (two cells to the crest's height at the least): on a coarser
+            // one a fold is a few long triangles through each other.
+            float celerity = sqrt(u_waveGravity * u_surfLength / 6.2831853) * u_surfSpeed;
+            float beat = fract(waterZoneSurf(p) / u_surfLength + celerity * u_time.x / u_surfLength);
+            if (u_breakerCurl > 0.0 && beat > 0.65) {
+                float ahead = (1.0 - beat) * u_surfLength;
+                vec2 at = p + seaward * ahead;
+                vec4 zoneC = waterZoneAt(at);
+                vec4 fieldC = waterZoneField(at);
+                float most = u_surfHeight * u_waveHeight * zoneC.z * zoneC.w * waterZoneStill(at);
+                float deep = max(zoneC.y, 1e-4 * u_surfLength);
+                float stands = most * clamp(pow(u_surfLength / (2.0 * deep), 0.25), 1.0, 1.5), held = 0.78 * deep;
+                float top = waterSurf(0.0, fieldC.x, most, 0.0, zoneC.y).x;
+                float over = smoothstep(0.85, 1.0, stands / held) * (1.0 - smoothstep(0.12, 0.4, 1.0 - held / max(stands, 1e-6)))
+                           * (1.0 - smoothstep(0.4, 0.7, cell / max(top, 1e-6))) * u_breakerCurl;
+                if (over > 0.0 && top > 0.0 && fieldC.x > 0.0 && zoneC.y < u_zoneRange.w * 0.99) {
+                    vec4 turned = waterCurl(ahead, surf, top, over, leaned, min(1.0, 0.09 * u_surfLength / top) * smoothstep(0.5, 1.0, stands / held) * top);
+                    local.xz -= seaward * (turned.x * lifted);
+                    local.y += turned.y * lifted;
+                    // The mesh's normal is up everywhere else; here it is the turned surface's, which the shading has no other way to know.
+                    if (lifted > 0.0) localNormal = vec3(-seaward.x * turned.z, turned.w, -seaward.y * turned.z);
+                }
+            }
         }
     }
 }
@@ -1008,6 +1104,7 @@ ${WATER_ZONE_STILL_WGSL}
 // How steep the shore is at p: 0 a gentle beach (waves wash up it), 1 rock or a cliff (they burst white on it).
 ${WATER_ZONE_STEEP_WGSL}
 ${WATER_SURF_WGSL}
+${WATER_CURL_WGSL}
 ${RIPPLE_AT_WGSL}
 fn waterRippleHeight(p : vec2f, cell : f32) -> f32 {
     if (mc.u_rippleOn < 0.5) { return 0.0; }
@@ -1049,17 +1146,40 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     (*local).y = (*local).y + rest + (waterWaveHeight(p, tc.u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * lifted;
     let carry = waterChop(p, tc.u_time.x, cell) * (zone.z * field.w * lifted);
     (*local).x += carry.x; (*local).z += carry.y;
-    if (surf > 0.0 && field.x > 0.0 && mc.u_zoneOn > 0.5 && zone.y < mc.u_zoneRange.w * 0.99) {
-        let d = max(zone.y, 1e-4 * mc.u_surfLength);
-        let near = smoothstep(0.5, 1.0, surfMost * clamp(pow(mc.u_surfLength / (2.0 * d), 0.25), 1.0, 1.5) / (0.78 * d));
-        if (near > 0.0) {
-            let e = max(cell, mc.u_surfLength * 0.05);
-            let toSea = vec2f(waterZoneSurf(p + vec2f(e, 0.0)) - waterZoneSurf(p - vec2f(e, 0.0)),
-                              waterZoneSurf(p + vec2f(0.0, e)) - waterZoneSurf(p - vec2f(0.0, e))) / (2.0 * e);
-            let run = length(toSea);
-            if (run > 0.55) {
-                let lean = toSea / run * (min(1.0, 0.09 * mc.u_surfLength / surf) * near * surf * lifted);
-                (*local).x -= lean.x; (*local).z -= lean.y;
+    if (surfMost > 0.0 && field.x > 0.0 && mc.u_zoneOn > 0.5 && zone.y < mc.u_zoneRange.w * 0.99) {
+        let e = max(cell, mc.u_surfLength * 0.05);
+        let toSea = vec2f(waterZoneSurf(p + vec2f(e, 0.0)) - waterZoneSurf(p - vec2f(e, 0.0)),
+                          waterZoneSurf(p + vec2f(0.0, e)) - waterZoneSurf(p - vec2f(0.0, e))) / (2.0 * e);
+        let run = length(toSea);
+        if (run > 0.55) {
+            let seaward = toSea / run;
+            let d = max(zone.y, 1e-4 * mc.u_surfLength);
+            let near = smoothstep(0.5, 1.0, surfMost * clamp(pow(mc.u_surfLength / (2.0 * d), 0.25), 1.0, 1.5) / (0.78 * d));
+            var leaned = 0.0;
+            if (surf > 0.0) { leaned = min(1.0, 0.09 * mc.u_surfLength / surf) * near * surf; }
+            let lean = seaward * (leaned * lifted);
+            (*local).x -= lean.x; (*local).z -= lean.y;
+            let celerity = sqrt(mc.u_waveGravity * mc.u_surfLength / 6.2831853) * mc.u_surfSpeed;
+            let beat = fract(waterZoneSurf(p) / mc.u_surfLength + celerity * tc.u_time.x / mc.u_surfLength);
+            if (mc.u_breakerCurl > 0.0 && beat > 0.65) {
+                let ahead = (1.0 - beat) * mc.u_surfLength;
+                let at = p + seaward * ahead;
+                let zoneC = waterZoneAt(at);
+                let fieldC = waterZoneField(at);
+                let most = mc.u_surfHeight * mc.u_waveHeight * zoneC.z * zoneC.w * waterZoneStill(at);
+                let deep = max(zoneC.y, 1e-4 * mc.u_surfLength);
+                let stands = most * clamp(pow(mc.u_surfLength / (2.0 * deep), 0.25), 1.0, 1.5);
+                let held = 0.78 * deep;
+                let top = waterSurf(0.0, fieldC.x, most, 0.0, zoneC.y).x;
+                let over = smoothstep(0.85, 1.0, stands / held) * (1.0 - smoothstep(0.12, 0.4, 1.0 - held / max(stands, 1e-6)))
+                         * (1.0 - smoothstep(0.4, 0.7, cell / max(top, 1e-6))) * mc.u_breakerCurl;
+                if (over > 0.0 && top > 0.0 && fieldC.x > 0.0 && zoneC.y < mc.u_zoneRange.w * 0.99) {
+                    let turned = waterCurl(ahead, surf, top, over, leaned, min(1.0, 0.09 * mc.u_surfLength / top) * smoothstep(0.5, 1.0, stands / held) * top);
+                    let carried = seaward * (turned.x * lifted);
+                    (*local).x -= carried.x; (*local).z -= carried.y;
+                    (*local).y += turned.y * lifted;
+                    if (lifted > 0.0) { *localNormal = vec3f(-seaward.x * turned.z, turned.w, -seaward.y * turned.z); }
+                }
             }
         }
     }
@@ -1238,6 +1358,7 @@ ${WATER_ZONE_STEEP_GLSL}
 // The surf (waves.ts surfHeight): its crests are lines of phase (the distance the surf runs in by), and it rises, breaks and runs up by
 // shore, the real distance to the shore. x its height, y how broken it is (white water on and behind a breaking crest).
 ${WATER_SURF_GLSL}
+${WATER_CURL_GLSL}
 ${RIPPLE_AT_GLSL}
 ${SURFACE_SLOPE}
 /// The first directional light that shines: xyz is where it stands in the sky, w 1 if there is one, color its colour and strength, tiles its place in the shadow atlas.
@@ -1394,11 +1515,14 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 foamDx = dFdx(foamUv), foamDy = dFdy(foamUv);
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 Ngeo = vec3(0.0, 1.0, 0.0);
+    // How much of this is a breaker's lip come over (the surface faces down there: the roof of its tube, and the sheet falling from it).
+    float lipOver = 0.0;
 #ifdef MESH_NORMALS
     if (u_waveSpace > 0.5) {
         // The zone's surface: the mesh's normal is up (the hook lifts the vertices and leaves it alone), and the slope leans along its uv
         // axes, which are x and z.
         Ngeo = normalize(v_worldNormal);
+        lipOver = 1.0 - smoothstep(-0.25, 0.15, Ngeo.y);
         N = perturbNormal(Ngeo, P, v_texCoord, normalize(vec3(-slope.x, -slope.y, 1.0)));
     }
 #endif
@@ -1629,6 +1753,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         }
         foam = clamp((foam - (1.0 - foamCover)) / max(foamCover, 1e-3), 0.0, 1.0);
     }
+    // A lip that has come over is water thrown into the air and falling: white through, whatever foam lay on it.
+    foam = max(foam, lipOver);
     // Foam floats on top: from under the water it is a thin shadow on the light, not a white sheet.
     if (below) foam *= 0.2;
     // Ground the sheet has left has no water on it to foam (its waterline is where the sheet stands now, not here).
