@@ -180,6 +180,44 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
     about };
 }
 
+/** A sun smaller than one pixel has the same energy whether it falls at a pixel centre or at four corners. */
+function subpixelSun(pixelCenter) {
+  const id = pixelCenter ? 'oracle-sky-subpixel-sun-centred' : 'oracle-sky-subpixel-sun-between-pixels';
+  const pitch = 35, altitude = 0.1, size = 0.2, brightness = 6;
+  const centre = SIZE / 2 + (pixelCenter ? 0.5 : 0);
+  const direction = pixelDir(centre - 0.5, centre - 0.5, pitch, 0);
+  const degrees = 180 / Math.PI;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: FOV }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: altitude, u_haze: 0, u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 0,
+      u_sunElevation: Math.asin(direction[1]) * degrees,
+      u_sunAzimuth: (Math.atan2(direction[0], direction[2]) * degrees + 360) % 360,
+      u_sunBrightness: brightness, u_sunSize: size,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(pitch, 0),
+  });
+  const focal = SIZE / (2 * Math.tan(FOV / (2 * degrees)));
+  const chord = [0.425, 0.575].map(edge => 2 * Math.sin(0.265 * size * edge / degrees));
+  const pixelArea = Math.PI * (chord[0] ** 2 + chord[1] ** 2) * 0.5 * focal ** 2;
+  const light = sunTransmittance(direction, altitude, 0);
+  const expect = [];
+  for (let y = SIZE / 2 - 2; y <= SIZE / 2 + 1; y++) {
+    for (let x = SIZE / 2 - 2; x <= SIZE / 2 + 1; x++) {
+      const lit = pixelCenter ? x === SIZE / 2 && y === SIZE / 2
+        : x >= SIZE / 2 - 1 && x < SIZE / 2 + 1 && y >= SIZE / 2 - 1 && y < SIZE / 2 + 1;
+      const fraction = lit ? pixelArea * (pixelCenter ? 1 : 0.25) : 0;
+      expect.push({
+        x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(light.map(channel => fraction * brightness * channel)), tol: 3,
+      });
+    }
+  }
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'An unresolved solar disc keeps its integrated light as it crosses pixel boundaries' };
+}
+
 function polarClockSun() {
   const id = 'oracle-sky-polar-clock-sun';
   const doc = scene(id, () => [
@@ -1372,6 +1410,8 @@ export const SKY_SCENES = [
   sunAtHorizon({ id: 'oracle-sky-altitude-sunset', altitude: 20, elevation: -2.5, size: 8, rows: [124, 128, 131, 136] }),
   sunAtHorizon({ id: 'oracle-sky-altitude-ozone', altitude: 20, elevation: -1.5, size: 5, rows: [126, 128, 130],
     brightness: 0.65, discTolerance: 4, about: 'Sunset light at altitude absorbs ozone on both sides of its closest approach' }),
+  subpixelSun(true),
+  subpixelSun(false),
   polarClockSun(),
   moonlessStars(),
   starsAtAltitude(true),

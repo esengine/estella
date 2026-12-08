@@ -1007,6 +1007,31 @@ vec3 compositeSun() {
     return follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
 }
 
+// An unresolved disc is represented by an equal-area box. Integrating its overlap
+// with a pixel keeps the light steady as the disc moves across the raster.
+float subpixelSunCoverage(vec3 worldSun, vec2 sunChord, float clearance, out float blend) {
+    blend = 0.0;
+    // Rays grazing the planet still need the per-ray horizon clip.
+    if (u_camera.w <= 0.5 || clearance <= sunChord.y) return 0.0;
+    vec4 clip = u_projection * vec4(worldSun, 0.0);
+    if (clip.w <= 0.0) return 0.0;
+    vec2 size = vec2(textureSize(u_sceneTexture, 0));
+    vec2 offset = abs((v_texCoord - (clip.xy / clip.w * 0.5 + 0.5)) * size);
+    if (max(offset.x, offset.y) >= 1.25) return 0.0;
+
+    // The Jacobian of perspective projection converts solid angle to pixel area.
+    vec3 px = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x);
+    vec3 py = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y);
+    vec3 pw = vec3(u_projection[0].w, u_projection[1].w, u_projection[2].w);
+    float areaScale = abs(dot(cross(px, py), pw)) * size.x * size.y * 0.25 / (clip.w * clip.w * clip.w);
+    // On a sphere, the cap area is pi times the chord squared. The smooth edge
+    // averages to half coverage between the inner and outer chord.
+    float width = sqrt(3.14159265 * 0.5 * dot(sunChord, sunChord) * areaScale);
+    blend = (1.0 - smoothstep(0.8, 1.5, width)) * smoothstep(sunChord.y, 2.0 * sunChord.y, clearance);
+    vec2 overlap = max(min(vec2(width * 0.5), offset + 0.5) - max(vec2(-width * 0.5), offset - 0.5), vec2(0.0));
+    return overlap.x * overlap.y;
+}
+
 void main() {
     if (u_cloudShadowPass > 0.5) {
         // The atlas pass has no scene colour or depth. Reconstruct only the point on the sun's ray through this texel.
@@ -1051,13 +1076,13 @@ void main() {
     vec3 entry = viewRayOrigin(v_texCoord);
     vec3 dir = esViewRayDirection(v_texCoord);
 
-    vec3 sun = compositeSun();
+    vec3 worldSun = compositeSun();
     vec3 eye = skyEye();
     bool spherical = u_planetRadius > 0.0;
     mat3 frame = mat3(1.0);
     if (spherical) frame = planetSkyFrame(eye);
     dir = frame * dir;
-    sun = frame * sun;
+    vec3 sun = frame * worldSun;
     vec3 cloudOrigin = cloudViewOrigin(entry, eye, frame, spherical);
     float se = sun.y;
 
@@ -1092,10 +1117,16 @@ void main() {
     vec3 sunDelta = dir - sun;
     vec2 sunChord = 2.0 * sin(sunR * vec2(0.425, 0.575));
     float disc = 1.0 - smoothstep(sunChord.x * sunChord.x, sunChord.y * sunChord.y, dot(sunDelta, sunDelta));
-    if (disc > 0.0 && u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
-        // The spherical horizon clips each ray through the disc and drops below level at altitude.
-        vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), dir, haze);
-        col += discTrans * disc * u_sunBrightness * celestialVisibility;
+    if (u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
+        float blend;
+        float coverage = subpixelSunCoverage(worldSun, sunChord, se - horizon, blend);
+        vec3 discLight = sunTrans * (coverage * blend);
+        if (disc > 0.0 && blend < 1.0) {
+            // The spherical horizon clips each ray through the resolved disc.
+            vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), dir, haze);
+            discLight += discTrans * (disc * (1.0 - blend));
+        }
+        col += discLight * (u_sunBrightness * celestialVisibility);
     }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.
