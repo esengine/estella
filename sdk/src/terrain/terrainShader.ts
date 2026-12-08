@@ -952,7 +952,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel);
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5);
-    if (baked && perspective && u_surfaceSharp > 0.0) {
+    if (baked && u_surfaceSharp > 0.0) {
         // The footprint's area is the product of its two axes. Multiplying the requested
         // shortest axis by the longest lets us test the density even for a degenerate footprint.
         float area = abs(pageDx.x * pageDy.y - pageDx.y * pageDy.x);
