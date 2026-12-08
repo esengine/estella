@@ -32,7 +32,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_QUADRATURE } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -219,7 +219,7 @@ function cloudDensity(x: number, y: number, z: number, p: CloudParams, octaves: 
 function cloud2Density(x: number, y: number, z: number, p: CloudParams): number {
     const c = p.c2;
     const h = clamp01((y - c.base) / c.thick);
-    const shape = smoothstep(0, 0.3, h) * smoothstep(1, 0.5, h);
+    const shape = smoothstep(0, UPPER_CLOUD_BASE_FADE_END, h) * smoothstep(1, UPPER_CLOUD_TOP_FADE_START, h);
     if (shape <= 0) return 0;
     const k = 0.32 * c.scale;
     const qx = x * k, qy = (y * 3 + p.evolve * 1.7) * k, qz = z * k;

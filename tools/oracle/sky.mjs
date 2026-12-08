@@ -1118,8 +1118,8 @@ function independentSkySunShadow() {
     about: 'Turning off Follow Sun for the sky leaves cloud shadows on the submitted directional light' };
 }
 
-function cloudShadowAcrossAltitudes() {
-  const id = 'oracle-cloud-shadow-across-altitudes';
+function cloudShadowAcrossAltitudes(planet = false) {
+  const id = `oracle-cloud-shadow-across-altitudes${planet ? '-planet' : ''}`;
   const colour = [0.8, 0.8, 0.8];
   const upperThickness = 0.35;
   const doc = scene(id, () => [
@@ -1134,9 +1134,10 @@ function cloudShadowAcrossAltitudes() {
     } }]),
   ]);
   doc.entities[0].components[0].data.position.y = 7500;
-  // At the center of the sample the upper layer has full density and overcast
-  // extinction. The slope misses the thick lower deck entirely.
-  const upperOnly = 1 - 0.8 * (1 - Math.exp(-2.6 * upperThickness));
+  if (planet) turnPlanetScene(doc, axisAngle([0, 0, 1], -90));
+  // With a saturated spatial field, the 30% base fade and 50% top fade each
+  // contribute half their width. The slope below only the upper deck sees 60%.
+  const upperOnly = 1 - 0.8 * (1 - Math.exp(-2.6 * upperThickness * 0.6));
   return { id, doc, colorSpace: 'linear', expect: [
     { x: 0.17, y: 0.5, rgb: encodeLinear8(colour.map(v => v * 0.2)), tol: 8 },
     { x: 0.5, y: 0.5, rgb: encodeLinear8(colour.map(v => v * upperOnly)), tol: 5 },
@@ -1700,6 +1701,7 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-clear-perspective', ortho: false, altitude: 5, shadowed: false }),
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
   cloudShadowAcrossAltitudes(),
+  cloudShadowAcrossAltitudes(true),
   cloudShadowCameraWeatherCut(),
   cloudShadowMapEdge(),
   cloudShadowMapEdge(true),

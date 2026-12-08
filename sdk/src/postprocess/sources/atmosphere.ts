@@ -8,7 +8,7 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_QUADRATURE } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
@@ -205,22 +205,39 @@ function cloudDensitySource(fog: boolean): string {
 }`;
 }
 const FOG_CLOUD_DENSITY_GLSL = cloudDensitySource(true);
-const UPPER_CLOUD_LIGHT_GLSL = `// The upper layer has its own height and grain. Its illumination uses one sample through the remaining slab.
-float cloud2Density(vec3 p, float evolve) {
-    float h = clamp((p.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
-    float shape = smoothstep(0.0, 0.3, h) * smoothstep(-1.0, -0.5, -h);
+const UPPER_CLOUD_LIGHT_GLSL = `const float UPPER_BASE_FADE = ${UPPER_CLOUD_BASE_FADE_END};
+const float UPPER_TOP_FADE = ${UPPER_CLOUD_TOP_FADE_START};
+float upperCloudField(vec3 p, float evolve) {
     vec3 q = vec3(p.x, p.y * 3.0 + evolve * 1.7, p.z) * 0.32 * u_cloud2Scale;
     float n = vnoise(q) * 0.62 + vnoise(q * 2.31) * 0.38;
-    return smoothstep(1.0 - u_cloud2Coverage, 1.0 - u_cloud2Coverage + 0.3, n) * shape;
+    return smoothstep(1.0 - u_cloud2Coverage, 1.0 - u_cloud2Coverage + 0.3, n);
+}
+float cloud2Density(vec3 p, float evolve) {
+    float h = clamp((p.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
+    float shape = smoothstep(0.0, UPPER_BASE_FADE, h) * smoothstep(-1.0, -UPPER_TOP_FADE, -h);
+    return upperCloudField(p, evolve) * shape;
+}
+// Integral of smoothstep(0, 1, t) from 0 to t.
+float upperCloudFadeIntegral(float t) {
+    return t * t * t * (1.0 - 0.5 * t);
+}
+float upperCloudColumn(float h) {
+    // Integrate the vertical profile exactly. The two fades have disjoint support.
+    const float topWidth = 1.0 - UPPER_TOP_FADE;
+    if (h >= UPPER_TOP_FADE) return topWidth * upperCloudFadeIntegral((1.0 - h) / topWidth);
+    const float topArea = 0.5 * topWidth;
+    if (h >= UPPER_BASE_FADE) return topArea + UPPER_TOP_FADE - h;
+    return topArea + UPPER_TOP_FADE - UPPER_BASE_FADE + UPPER_BASE_FADE * (0.5 - upperCloudFadeIntegral(h / UPPER_BASE_FADE));
 }
 float upperCloudOpticalDepth(vec3 p, vec3 sun, float evolve, float sigma) {
     float top = u_cloud2Base + u_cloud2Thickness;
     if (u_cloud2Coverage <= ${CLOUD_MIN_COVERAGE} || p.y >= top) return 0.0;
     float start = max(u_cloud2Base, p.y);
-    float thickness = p.y <= u_cloud2Base ? u_cloud2Thickness : top - p.y;
-    float t = (start + thickness * 0.5 - p.y) / sun.y;
+    float t = (0.5 * (start + top) - p.y) / sun.y;
+    float h = clamp((p.y - u_cloud2Base) / u_cloud2Thickness, 0.0, 1.0);
     vec3 drift = vec3(u_cloud2DriftX, 0.0, u_cloud2DriftZ);
-    return cloud2Density(p + sun * t + drift, evolve) * sigma * thickness / sun.y;
+    // Keep one spatial sample along the light ray. Only the density profile is integrated analytically.
+    return upperCloudField(p + sun * t + drift, evolve) * sigma * u_cloud2Thickness * upperCloudColumn(h) / sun.y;
 }`;
 const FOG_UPPER_CLOUD_PARAMS = `#pragma param u_cloud2Coverage float default(0) range(0,1)
 #pragma param u_cloud2Base float default(${CLOUD_VERTICAL_DEFAULTS.upperBase}) range(0.2,20)

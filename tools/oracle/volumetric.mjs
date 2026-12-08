@@ -818,9 +818,10 @@ function volumetricFogUnderUpperCloud(elevation = 15, planet, cloudShadow = 1) {
     about: casts ? about : 'A cloud deck at the shadow cutoff leaves the fog in full sunlight' };
 }
 
-function volumetricFogBetweenOvercastLayers() {
-  const id = 'oracle-volumetric-upper-overcast-transmission';
-  const distance = 600, density = 0.004, intensity = 4, thickness = 0.35;
+function volumetricFogBetweenOvercastLayers(inside = false) {
+  const id = `oracle-volumetric-upper-overcast-transmission${inside ? '-inside-slab' : ''}`;
+  const distance = 600, density = 0.004, intensity = 4, thickness = inside ? 4 : 0.35;
+  const altitude = inside ? 6 + thickness * 0.8 : 5;
   const aim = sunAim(30, 180);
   const doc = scene(id, () => [
     camera(),
@@ -828,7 +829,7 @@ function volumetricFogBetweenOvercastLayers() {
     sun(aim, intensity, undefined, { meshShadows: false }),
     volume([
       { type: 'skyAtmosphere', enabled: true, uniforms: {
-        u_altitude: 5, u_unitsPerKm: 1000, u_overcast: 1, u_cloudShadow: 1,
+        u_altitude: altitude, u_unitsPerKm: 1000, u_overcast: 1, u_cloudShadow: 1,
         u_cloud2Coverage: 1, u_cloud2Base: 6, u_cloud2Thickness: thickness, u_cloud2Scale: 0.1,
         u_windSpeed: 0, u_cloudChange: 0,
       } },
@@ -841,13 +842,16 @@ function volumetricFogBetweenOvercastLayers() {
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
-  // The view ray is above the lower deck. Sunlight crosses the upper slab at full midpoint density.
-  const transmission = Math.exp(-2.6 * thickness / aim.toLight[1]);
+  // The centre view ray is at constant altitude above the lower deck. Below
+  // the upper deck the integrated profile is 0.6. At h=0.8 only the top fade
+  // remains, with integral 0.5 * (0.4³ - 0.5 * 0.4⁴) = 0.0256.
+  const transmission = Math.exp(-2.6 * thickness * (inside ? 0.0256 : 0.6) / aim.toLight[1]);
   const lit = -Math.expm1(-density * distance) * phaseHG(dot([0, 0, -1], aim.toLight)) * intensity * 0.5 * transmission;
   const rgb = encodeLinear8([lit, lit, lit]);
   return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
-    uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }],
-    about: 'Height fog between the layers uses the upper cloud extinction of an overcast sky' };
+    ...(inside ? {} : { uniform: true, count: [{ rgb, tol: 4, atLeast: SIZE * SIZE }] }),
+    about: inside ? 'Height fog inside the upper deck sees the integrated column remaining above it'
+      : 'Height fog between the layers sees the integral of the upper cloud density profile' };
 }
 
 function volumetricFogCloudCut(change = 'coverage') {
@@ -1125,6 +1129,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogUnderUpperCloud(),
   volumetricFogUnderUpperCloud(15, undefined, 0.001),
   volumetricFogBetweenOvercastLayers(),
+  volumetricFogBetweenOvercastLayers(true),
   volumetricFogUnderUpperCloud(2),
   volumetricFogUnderUpperCloud(1),
   volumetricFogUnderUpperCloud(15, 'south'),
