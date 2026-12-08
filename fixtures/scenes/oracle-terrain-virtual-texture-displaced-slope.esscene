@@ -1,0 +1,114 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-virtual-texture-displaced-slope",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 128,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 27,
+      "nearPlane": 0.1,
+      "farPlane": 240,
+      "isActive": true,
+      "priority": 0,
+      "fov": 35,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Relief ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 64,
+      "sizeZ": 64,
+      "height": 64,
+      "cellSize": 1,
+      "detail": 0.25,
+      "collision": false,
+      "heightmap": "/scenes/terrain-cache-slope-ramp.png",
+      "material": "/scenes/oracle-terrain-virtual-texture-displaced-slope.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-virtual-texture-displaced-slope.esterrainlayer"
+      ],
+      "virtualTexture": true,
+      "virtualTextureFrom": 0,
+      "heightmapFormat": 1
+     }
+    }
+   ]
+  }
+ ]
+}
