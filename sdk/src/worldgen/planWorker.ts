@@ -232,6 +232,39 @@ export async function groundPage(r: GroundPageRequest, load: ProviderLoader = bl
     return { result: image, transfer: [image.heights.buffer as ArrayBuffer, image.paint.buffer as ArrayBuffer, image.paint2.buffer as ArrayBuffer] };
 }
 
+/** A page of a terrain no world paints: the square of the terrain's own space, and the ground it is read from. */
+export interface TerrainPageRequest {
+    id: number;
+    type: 'terrainPage';
+    /** Names the ground as it is now (which terrain, and which of its states); a worker that has not seen it is sent `ground` with it. */
+    key: string;
+    ground?: GroundData['source'];
+    x0: number;
+    z0: number;
+    size: number;
+}
+
+/** The grounds this worker has been sent, the last few: a ground is megabytes, and a terrain edited or loaded again names a new one. */
+const grounds = new Map<string, TerrainSource>();
+const GROUNDS_KEPT = 2;
+
+/**
+ * The page of a terrain's node, as the terrain would make it here: the same source from the same data, sampled at the same points.
+ * A terrain whose cells are centimetres makes pages every step of the way, and made here they are not a frame's work.
+ * @internal
+ */
+export async function terrainPage(r: TerrainPageRequest): Promise<{ result: PageImage; transfer: ArrayBuffer[] }> {
+    let source = grounds.get(r.key);
+    if (!source) {
+        if (!r.ground) throw new Error(`the ground ${r.key} was not sent to this worker`);
+        source = groundSourceOf({ origin: { x: 0, y: 0, z: 0 }, cell: 1, source: r.ground });
+        grounds.set(r.key, source);
+        for (const key of grounds.keys()) { if (grounds.size <= GROUNDS_KEPT) break; grounds.delete(key); }
+    }
+    const image = await makePage(source, r.x0, r.z0, r.size);
+    return { result: image, transfer: [image.heights.buffer as ArrayBuffer, image.paint.buffer as ArrayBuffer, image.paint2.buffer as ArrayBuffer] };
+}
+
 /** What a Foliage's cells are grown against, as data: the ground (none for a flat area), the water, the zones that keep plants out. */
 export interface FoliageSurroundingsSpec {
     ground: GroundData | null;
@@ -287,13 +320,14 @@ export function foliageCell(r: FoliageCellRequest): { result: MeshData[]; transf
 }
 
 // The worker's loop. Absent where this file is imported as a module (a test), where `self` is not a worker's scope.
-declare const self: { onmessage: ((e: { data: PlacementsRequest | PageRequest | GroundPageRequest | FoliageCellRequest }) => void) | null; postMessage(m: unknown, transfer?: ArrayBuffer[]): void } | undefined;
+declare const self: { onmessage: ((e: { data: PlacementsRequest | PageRequest | GroundPageRequest | TerrainPageRequest | FoliageCellRequest }) => void) | null; postMessage(m: unknown, transfer?: ArrayBuffer[]): void } | undefined;
 if (typeof self !== 'undefined' && typeof (self as { importScripts?: unknown }).importScripts === 'function') {
     self.onmessage = (e) => {
         const m = e.data;
         const fail = (err: unknown): void => self!.postMessage({ id: m.id, error: err instanceof Error ? err.message : String(err) });
         if ((m as { type?: string }).type === 'page') page(m as PageRequest).then((r) => self!.postMessage({ id: m.id, result: r.result }, r.transfer), fail);
         else if ((m as { type?: string }).type === 'groundPage') groundPage(m as GroundPageRequest).then((r) => self!.postMessage({ id: m.id, result: r.result }, r.transfer), fail);
+        else if ((m as { type?: string }).type === 'terrainPage') terrainPage(m as TerrainPageRequest).then((r) => self!.postMessage({ id: m.id, result: r.result }, r.transfer), fail);
         else if ((m as { type?: string }).type === 'foliageCell') {
             try { const r = foliageCell(m as FoliageCellRequest); self!.postMessage({ id: m.id, result: r.result }, r.transfer); } catch (err) { fail(err); }
         }

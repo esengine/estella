@@ -58,6 +58,7 @@ import { buildPatchMesh } from './patch';
 import { TerrainSurface, TILE_CELLS, type SurfaceTile } from './surface';
 import { TiledTerrainSurface } from './tiledSurface';
 import { registerSurfaceResolver } from '../surface/surface';
+import { firstSend, forgetSent, planPool } from '../runtime/planPool';
 import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type GroundData, type GroundSample } from './groundQuery';
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
@@ -343,6 +344,8 @@ interface Built {
     pageRequestsInFlight: number;
     /** The workers failed one of this terrain's pages: it makes its own. */
     pagerFailed?: boolean;
+    /** The terrain's own way to the workers, for the ground it is now (`key`), and how long that ground has gone unedited. */
+    ownPager?: { id: number; key: string; pager: TerrainPager | null; edits: number; quiet: number };
     /** A synchronous source's page paused inside sampling/painting, rather than blocking a whole frame. */
     pageWork?: { key: string; epoch: number; edits: number; job: Generator<number, PageImage, void>; image?: PageImage };
     pending: boolean;
@@ -382,6 +385,15 @@ interface Built {
     /** Changes when the surface layers are packed again. */
     surfaceGen: number;
 }
+
+/** The frames a ground goes unedited before it is sent to a worker: a brush stroke changes it every frame, and each send is the whole field. */
+const PAGER_QUIET_FRAMES = 30;
+/**
+ * The most samples of a field the workers hold between them, each with a copy of its own: a land of 2049 a side on one worker, one of
+ * 1025 on four. A larger one is tiles.
+ */
+const PAGER_FIELD_SAMPLES = 2049 * 2049;
+let pagerIds = 0;
 
 function invalidatePageWork(built: Built): void {
     built.edits++;
@@ -1816,7 +1828,7 @@ export class TerrainPlugin implements Plugin {
             });
         };
         const limit = RuntimeConfig.terrainPagesInFlight;
-        const pager = built.pagerFailed ? null : terrains.pager_;
+        const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 ? null : this.ownPager(built, source));
         let refused: { key: string; node: TerrainNode } | undefined;
         // When obsolete worker requests still fill the queue, let point sources start the new page locally.
         if (pager && (built.pageRequestsInFlight < limit || built.pageRequestsInFlight === asked.size)) {
@@ -1884,6 +1896,41 @@ export class TerrainPlugin implements Plugin {
             if (!bakes.hasTime(built)) break;
         }
         bakes.mark(built, 'Building the terrain', progress());
+    }
+
+    /**
+     * The terrain's own pager: its pages made on a planning worker from the ground as data, where no world paints the ground (a world has
+     * a pager of its own). For a heightmap or the engine's noise with nothing laid over it; null for any other ground, on a host with
+     * no workers, and while the ground is being edited, when the pages are made here a piece a frame as before.
+     */
+    private ownPager(built: Built, modified: TerrainSource): TerrainPager | null {
+        // Asked only while nothing is laid over the ground: what the terrain reads is then its base alone.
+        const source = modified instanceof ModifiedSource ? modified.base : modified;
+        const own = built.ownPager ??= { id: ++pagerIds, key: '', pager: null, edits: built.edits, quiet: PAGER_QUIET_FRAMES };
+        if (own.edits !== built.edits) { own.edits = built.edits; own.quiet = 0; }
+        if (own.quiet < PAGER_QUIET_FRAMES) { own.quiet++; return null; }
+        const key = `terrain:${own.id}:${built.epoch}:${built.edits}`;
+        if (own.key === key) return own.pager;
+        own.key = key;
+        own.pager = null;
+        const samples = source instanceof FieldSource ? source.field.width * source.field.height : 0;
+        const ground: GroundData['source'] | null = source instanceof FieldSource
+            ? (samples <= PAGER_FIELD_SAMPLES ? { kind: 'field', data: source.toData() } : null)
+            : source instanceof NoiseSource ? { kind: 'noise', data: source.toData() } : null;
+        const pool = ground ? planPool() : null;
+        if (!ground || !pool) return null;
+        // As many workers as may each hold the field; neighbouring pages go to one of them by where they lie.
+        const share = Math.max(1, Math.min(pool.size, samples > 0 ? Math.floor(PAGER_FIELD_SAMPLES / samples) : pool.size));
+        own.pager = (x0, z0, size) => {
+            if (own.key !== key) return null;
+            const worker = (own.id + Math.abs((Math.floor(x0 / (size * 4)) * 73856093) ^ (Math.floor(z0 / (size * 4)) * 19349663))) % share;
+            const first = firstSend(worker, key);
+            return pool.run<PageImage>(worker, { id: 0, type: 'terrainPage', key, x0, z0, size, ...(first ? { ground } : {}) }, [], true).catch((e: unknown) => {
+                forgetSent(worker, key);
+                throw e;
+            });
+        };
+        return own.pager;
     }
 
     private uploadPage(app: App, built: Built, slot: number, image: PageImage): void {
