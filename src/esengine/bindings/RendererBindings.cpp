@@ -1320,6 +1320,10 @@ bool renderer_projectMaterialBake(u32 ticket, u32 material, u32 target, u32 inst
     return g_renderFrame && g_renderFrame->projectMaterialBake(ticket, material, target, instances);
 }
 
+void renderer_cancelMaterialBakesFor(u32 target) {
+    if (g_renderFrame) g_renderFrame->cancelMaterialBakesFor(target);
+}
+
 i32 renderer_materialBakeState(u32 ticket) {
     if (!g_renderFrame) return -1;
     return g_renderFrame->materialBakeState(ticket);

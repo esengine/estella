@@ -246,6 +246,15 @@ function engine(): EngineApi | null {
     return (module as EngineApi | null) ?? nativeEngineApi();
 }
 
+/** The terrain must retire queued writes before giving their atlas slots to another page. */
+export function canCancelMaterialBakes(): boolean {
+    return !!engine()?.renderer_cancelMaterialBakesFor;
+}
+
+export function cancelMaterialBakesFor(target: RenderTargetHandle): void {
+    engine()?.renderer_cancelMaterialBakesFor?.(target);
+}
+
 function lodEngine(world: LodWorld): EngineApi | null {
     const owner = worldEngineApi(world);
     // The ECS bridge exposes the original module. Use its guarded renderer and

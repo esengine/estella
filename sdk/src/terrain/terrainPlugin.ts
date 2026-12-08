@@ -26,7 +26,7 @@ import {
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats } from '../render/material';
-import { Renderer, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
+import { Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
@@ -445,13 +445,29 @@ const PAGER_QUIET_FRAMES = 30;
 const PAGER_FIELD_SAMPLES = 2049 * 2049;
 let pagerIds = 0;
 
+/** Retires a terrain's queued atlas writes before its slots can be reused. */
+function dropPageDraws(built: Built): void {
+    for (const target of built.targets) cancelMaterialBakesFor(target);
+    const rows = new Set<PageDraws>();
+    for (const [key, draw] of built.pageDraws ?? []) {
+        for (const part of draw.parts) rows.add(part);
+        built.pageBaker?.unstage(draw.staged);
+        built.table.release(key);
+    }
+    for (const row of rows) for (const ticket of row.tickets) Renderer.bakeState(ticket);
+    for (const ticket of built.pageBakeProbe?.tickets ?? []) Renderer.bakeState(ticket);
+    built.pageBakeProbe = undefined;
+    if (built.pageDraws?.size) built.pageRanges?.clear();
+    built.pageDraws?.clear();
+}
+
 /** The atlases came back blank (the device was lost): every page is made again. */
 function forgetPages(built: Built): void {
+    if (built.pageDraws?.size || built.pageBakeProbe) dropPageDraws(built);
+    built.pageBakeReady = undefined;
     built.table.clear();
     built.pageRanges?.clear();
     built.surfacePlan = undefined;
-    for (const draw of built.pageDraws?.values() ?? []) built.pageBaker?.unstage(draw.staged);
-    built.pageDraws?.clear();
 }
 
 function invalidatePageWork(built: Built): void {
@@ -1512,7 +1528,7 @@ export class TerrainPlugin implements Plugin {
                 if (gl && gl.getParameter(gl.MAX_TEXTURE_SIZE) < built.table.atlasSize * 2) built.table = new PageTable(1024);
             }
             const atlases = createPageAtlases(app, layered && !built.pairedPaint ? 3 : 2,
-                built.table.atlasSize, () => forgetPages(built), built.pairedPaint, RuntimeConfig.terrainPagesOnGpu);
+                built.table.atlasSize, () => forgetPages(built), built.pairedPaint, RuntimeConfig.terrainPagesOnGpu && canCancelMaterialBakes());
             [built.heights = 0, built.paint = 0, built.paint2 = 0] = atlases.textures;
             built.targets = atlases.targets;
             built.atlasGeneration = deviceGeneration();
@@ -1857,6 +1873,7 @@ export class TerrainPlugin implements Plugin {
         const bakes = bakesOf(app);
         const baker = this.pageBakerOf(app, built, source, terrains, !!repaint, at);
         const maker = baker ? 'gpu' : 'cpu';
+        if (!baker && (built.pageDraws?.size || (!RuntimeConfig.terrainPagesOnGpu && built.pageBakeProbe))) dropPageDraws(built);
         if (built.pageMaker !== maker) {
             // A page the shader drew and one made here can differ by a step of height where they meet, and the ground has no skirt
             // to hide it: the pages there are stay drawn, and each is made again by the maker the ground has now.
@@ -1865,7 +1882,6 @@ export class TerrainPlugin implements Plugin {
                 invalidatePageWork(built);
             }
             built.pageMaker = maker;
-            if (!baker) this.dropPageDraws(built);
         }
         built.pageDrawFrame++;
         const pageDrawLimit = baker ? this.pacePageDraws(built) : 0;
@@ -1915,7 +1931,7 @@ export class TerrainPlugin implements Plugin {
         };
         const limit = RuntimeConfig.terrainPagesInFlight;
         if (baker) {
-            if (baker !== 'waiting') this.drawPages(built, baker, source, orderedPages, at, pageDrawLimit, () => bakes.hasTime(built));
+            if (baker !== 'waiting' && !built.pageBakeFailed) this.drawPages(built, baker, source, orderedPages, at, pageDrawLimit, () => bakes.hasTime(built));
             built.pageWork = undefined;
             bakes.mark(built, 'Building the terrain', progress());
             return;
@@ -1996,7 +2012,8 @@ export class TerrainPlugin implements Plugin {
      */
     private pageBakerOf(app: App, built: Built, source: TerrainSource, terrains: Terrains, repainted: boolean,
                         at: { x: number; z: number }): PageBaker | 'waiting' | null {
-        if (!RuntimeConfig.terrainPagesOnGpu || !built.targets?.length || built.pageBakeFailed || this.pageBakeShaderFailed_) return null;
+        if (!RuntimeConfig.terrainPagesOnGpu || !built.targets?.length || built.pageBakeFailed || this.pageBakeShaderFailed_
+            || !canCancelMaterialBakes()) return null;
         if (repainted || terrains.pager_) return null;
         const base = source instanceof ModifiedSource ? source.base : source;
         if (!(base instanceof FieldSource) || !pageBakeFits(base.field, this.fieldTextureLimit(app))) return null;
@@ -2017,7 +2034,7 @@ export class TerrainPlugin implements Plugin {
             if (probe.done[i]) continue;
             const state = Renderer.bakeState(probe.tickets[i]!);
             if (state === 1) probe.done[i] = true;
-            else if (state < 0) { built.pageBakeFailed = true; return null; }
+            else if (state < 0) { built.pageBakeFailed = true; dropPageDraws(built); return null; }
         }
         if (probe.done.every(Boolean)) {
             built.pageBakeReady = true;
@@ -2051,17 +2068,17 @@ export class TerrainPlugin implements Plugin {
     private drawPages(built: Built, baker: PageBaker, source: TerrainSource, pages: Iterable<{ key: string; node: TerrainNode }>,
                       at: { x: number; z: number }, limit: number, hasTime: () => boolean): void {
         const base = (source instanceof ModifiedSource ? source.base : source) as FieldSource;
-        if (!baker.sync(base, at)) { built.pageBakeFailed = true; return; }
         const draws = built.pageDraws ??= new Map<string, PageDraw>();
+        // A pending row still reads the field and parameters from its own batch.
+        if (draws.size > 0) return;
+        if (!baker.sync(base, at)) { built.pageBakeFailed = true; return; }
         const table = built.table, range = pageHeightRange(source);
         const paced = built.pageDrawPace!;
         const modified = source instanceof ModifiedSource ? source : null;
         const targets = { heights: built.targets[0]!, paint: built.targets[1]!, paint2: built.targets[2] ?? 0, pairedOffset: built.pairedPaint ? table.atlasSize : 0 };
         const asks: PageAsk[] = [], asked: { key: string; draw: PageDraw }[] = [];
         for (const { key, node } of pages) {
-            // Pages wait while the shader's program is compiled: no more are asked for than can be drawn at once when it comes.
-            if (paced.asked >= limit || draws.size >= PageDrawPace.MOST) break;
-            if (draws.has(key)) continue;
+            if (paced.asked >= limit) break;
             // The samples a modifier can reach are worked out here; the rest of the page, its slopes and its paint are the shader's.
             const step = pageSampleStep(node.size);
             const laid = modified?.touched(node.x0 - step, node.z0 - step, node.x0 + node.size + step, node.z0 + node.size + step)
@@ -2093,13 +2110,12 @@ export class TerrainPlugin implements Plugin {
         // A row of the atlas is one draw a target, whatever number of its slots are asked for.
         const rows = baker.bakePages(targets, table.perRow, asks, range);
         for (const [i, { key, draw }] of asked.entries()) {
-            if (rows) { draw.parts.push(rows[i]!); draws.set(key, draw); continue; }
-            baker.unstage(draw.staged);
-            table.release(key);
+            if (rows) draw.parts.push(rows[i]!);
+            draws.set(key, draw);
         }
-        if (!rows) {
+        if (!rows || asked.some(({ draw }) => draw.parts.some(part => part.tickets.includes(0)))) {
+            dropPageDraws(built);
             built.pageBakeFailed = true;
-            built.pageRanges?.clear();
         }
     }
 
@@ -2131,17 +2147,15 @@ export class TerrainPlugin implements Plugin {
                 else {
                     log.warn('terrain', 'the renderer could not draw a page of the ground; its pages are made on the CPU from here');
                     built.pageBakeFailed = true;
-                    this.dropPageDraws(built);
+                    dropPageDraws(built);
                     return;
                 }
             }
             if (waiting) {
                 if (frame - draw.asked > PAGE_DRAW_PATIENCE) {
-                    // Never drawn (its program never came, or its pass was dropped): asked for again.
-                    draws.delete(key);
-                    built.pageBaker?.unstage(draw.staged);
-                    table.release(key);
-                    built.pageRanges?.clear();
+                    // Retire the queued writes before asking again so none can follow slot reuse.
+                    dropPageDraws(built);
+                    return;
                 }
                 continue;
             }
@@ -2153,18 +2167,6 @@ export class TerrainPlugin implements Plugin {
             if (draw.edits !== built.edits) table.markStale(k => k === key);
             else built.wanted.delete(key);
         }
-    }
-
-    /** Forgets the pages being drawn: the slots held for them go back, and a page already resident is as it was. */
-    private dropPageDraws(built: Built): void {
-        if (!built.pageDraws) return;
-        for (const [key, draw] of built.pageDraws) {
-            built.pageBaker?.unstage(draw.staged);
-            built.table.release(key);
-        }
-        built.pageDraws.clear();
-        // A range row's write may have gone with them.
-        built.pageRanges?.clear();
     }
 
     /**
@@ -2289,6 +2291,7 @@ export class TerrainPlugin implements Plugin {
         built.spare.length = 0;
         built.wanted.clear();
         built.pageWork = undefined;
+        if (built.pageDraws?.size || built.pageBakeProbe) dropPageDraws(built);
         const rm = getResourceManager();
         for (const handle of [built.heights, built.paint, built.paint2]) {
             if (!handle) continue;

@@ -301,6 +301,7 @@ export class PageTable {
         // A page the ground changed under is made again in its own slot, so what is drawn there changes in place and never goes missing.
         const had = this.pages_.get(key);
         if (had) {
+            this.held_.delete(key);
             had.min = min; had.max = max; had.used = this.clock_; had.stale = false;
             had[PAGE_CONTENT_VERSION] = ++this.revision_;
             return had;
@@ -319,7 +320,7 @@ export class PageTable {
         if (free !== undefined) return free;
         let oldest: string | null = null, at = this.clock_;
         this.pages_.forEach((p, key) => {
-            if (p.used < at) { at = p.used; oldest = key; }
+            if (p.used < at && !this.held_.has(key)) { at = p.used; oldest = key; }
         });
         if (oldest === null) return null;
         const slot = this.pages_.get(oldest)!.slot;
@@ -334,10 +335,8 @@ export class PageTable {
      * back. Null when every slot is in use now.
      */
     hold(key: string): number | null {
-        const had = this.pages_.get(key);
-        if (had) return had.slot;
-        let slot = this.held_.get(key) ?? null;
-        if (slot === null && (slot = this.take()) !== null) this.held_.set(key, slot);
+        const slot = this.held_.get(key) ?? this.pages_.get(key)?.slot ?? this.take();
+        if (slot !== null) this.held_.set(key, slot);
         return slot;
     }
 
@@ -346,12 +345,12 @@ export class PageTable {
         return this.pages_.has(key) || this.held_.has(key);
     }
 
-    /** Gives back the slot held for `key`, whose page was never drawn. */
+    /** Unpins a canceled redraw, or gives an undrawn page's slot back. */
     release(key: string): void {
         const slot = this.held_.get(key);
         if (slot === undefined) return;
         this.held_.delete(key);
-        this.free_.push(slot);
+        if (!this.pages_.has(key)) this.free_.push(slot);
     }
 
     /** Forgets the pages `test` names (the ground changed under them): they are made again as they are wanted. */
@@ -359,7 +358,7 @@ export class PageTable {
         for (const [key, page] of this.pages_) {
             if (!test(key)) continue;
             this.pages_.delete(key);
-            this.free_.push(page.slot);
+            if (!this.held_.has(key)) this.free_.push(page.slot);
             this.revision_++;
         }
     }

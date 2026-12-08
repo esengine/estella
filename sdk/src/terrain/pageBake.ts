@@ -662,7 +662,7 @@ export class PageBaker {
     /**
      * Asks for the pages `asks` names to be drawn, each in its slot of atlases `perRow` slots a row: a row of the atlas in one draw a
      * target, from the first slot asked for to the last. Answers each page's draws (pages of a row share theirs), or null when
-     * none could be asked. What the frame before asked for is no longer marked: a draw that has not landed by now never will.
+     * no parameter texture could be prepared. Wait for these draws before updating the shared parameter texture again.
      */
     bakePages(targets: PageBakeTargets, perRow: number, asks: readonly PageAsk[], range: readonly [number, number]): PageDraws[] | null {
         const params = this.pageParams(perRow);
@@ -701,7 +701,6 @@ export class PageBaker {
             const tickets = [draw(OUT_HEIGHTS, targets.heights, 0), draw(OUT_PAINT, targets.paint, 0)];
             if (targets.pairedOffset > 0) tickets.push(draw(OUT_PAINT2, targets.paint, targets.pairedOffset));
             else if (targets.paint2) tickets.push(draw(OUT_PAINT2, targets.paint2, 0));
-            if (!tickets.every(Boolean)) return null;
             rows.set(row, { tickets, done: tickets.map(() => false) });
         }
         return asks.map(ask => rows.get(Math.floor(ask.slot / perRow))!);

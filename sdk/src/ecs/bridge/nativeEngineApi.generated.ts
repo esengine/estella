@@ -193,6 +193,7 @@ export interface NativeEngineApi {
     renderer_beginFrame?(elapsedSec: number): void;
     renderer_beginReplay?(matrixPtr: number, targetHandle: number, clearFlags: number, r: number, g: number, b: number, a: number, clearX: number, clearY: number, clearW: number, clearH: number): number;
     renderer_beginScreenOverlay?(projectionPtr: number, vpX: number, vpY: number, vpW: number, vpH: number): void;
+    renderer_cancelMaterialBakesFor?(target: number): void;
     renderer_captureFrame?(w: number, h: number): number;
     renderer_captureNextFrame?(): void;
     renderer_captureTarget?(target: number, w: number, h: number): number;
@@ -678,6 +679,7 @@ export function createNativeEngineApi(
     bind('renderer_beginFrame', 'es_renderer_beginFrame', false);
     bind('renderer_beginReplay', 'es_renderer_beginReplay', false);
     bind('renderer_beginScreenOverlay', 'es_renderer_beginScreenOverlay', false);
+    bind('renderer_cancelMaterialBakesFor', 'es_renderer_cancelMaterialBakesFor', false);
     bind('renderer_captureFrame', 'es_renderer_captureFrame', false);
     bind('renderer_captureNextFrame', 'es_renderer_captureNextFrame', false);
     bind('renderer_captureTarget', 'es_renderer_captureTarget', false);

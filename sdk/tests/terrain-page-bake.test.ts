@@ -193,6 +193,21 @@ describe('a slot held for a page being drawn', () => {
         expect(table.hold('e')).not.toBeNull();
     });
 
+    it('keeps a resident page pinned across frames until its redraw finishes or is released', () => {
+        const table = new PageTable(PAGE_SIDE);
+        const resident = table.claim('old', 1, 2)!;
+        table.markStale(() => true);
+        expect(table.hold('old')).toBe(resident.slot);
+        table.tick();
+        expect(table.hold('new')).toBeNull();
+        expect(table.claim('new', 8, 9)).toBeNull();
+        expect(table.get('old')).toBe(resident);
+
+        table.release('old');
+        expect(table.get('old')).toBe(resident);
+        expect(table.hold('new')).toBe(resident.slot);
+    });
+
     it('encodes over the range the ground has when it is asked', () => {
         const source = new FieldSource(hills(33), params, null, null, [-20, 60]);
         expect(pageBakeParams(0, 0, 32, source.bounds, pageHeightRange(source)).b.slice(2)).toEqual([-20, 80]);

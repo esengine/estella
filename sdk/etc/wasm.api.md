@@ -543,6 +543,7 @@ renderer_begin: (matrixPtr: number, targetHandle: number, clearFlags: number, r:
 renderer_beginFrame: (elapsedSec: number) => void
 renderer_beginReplay: ((matrixPtr: number, target: number, clearFlags: number, r: number, g: number, b: number, a: number, clearX: number, clearY: number, clearW: number, clearH: number) => number) | undefined
 renderer_beginScreenOverlay: ((projectionPtr: number, vpX: number, vpY: number, vpW: number, vpH: number) => void) | undefined
+renderer_cancelMaterialBakesFor: ((target: number) => void) | undefined
 renderer_captureFrame: ((w: number, h: number) => number) | undefined
 renderer_captureNextFrame: () => void
 renderer_captureTarget: ((target: number, w: number, h: number) => number) | undefined
