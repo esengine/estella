@@ -862,10 +862,7 @@ TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 
     g.N = normalize(N + layers.slope);
     vec4 mapped = tnApplyAreaMaps(g.colour, localXZ, dpx, dpy);
     g.colour = mapped.rgb;
-    // Wet at the water: darker, and smooth enough to shine.
-    float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
-    g.colour *= mix(1.0, 0.55, wet);
-    g.roughness = mix(layers.mask.g, 0.3, wet);
+    g.roughness = layers.mask.g;
     g.ao = layers.mask.r * mapped.a;
     return g;
 }
@@ -973,6 +970,11 @@ ${SCENE_LOG_DEPTH_GLSL}
         g = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(P - u_camera.xyz) : 0.0,
                      perspective ? normalize(u_camera.xyz - P) : vec3(0.0));
     }
+    // The waterline follows the rendered surface, including displacement and LOD morphing.
+    // Apply it after choosing the surface so cached and live ground use the same height.
+    float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
+    g.colour *= mix(1.0, 0.55, wet);
+    g.roughness = mix(g.roughness, 0.3, wet);
     SurfaceExt ext = surfaceExtNone(g.N);
     TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;

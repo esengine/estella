@@ -436,6 +436,35 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-displacement-waterline';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const tint = [0.65, 0.2, 0.06];
+  const plot = (x, virtualTexture) => entity(virtualTexture ? 'Baked slope' : 'Live slope', [
+    transform([x, 0, 0]),
+    { type: 'Terrain', data: {
+      sizeX: 30, sizeZ: 44, height: 0, cellSize: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [camera({ clearFlags: 3, orthoSize: 50 }), ambient(1), plot(-19, true), plot(19, false)]);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_layerDisplace: 0.1, u_wetLevel: 0.5, u_wetBand: 1, u_macroVariation: 0, u_antiTile: 0 } },
+      // This mask raises the rendered surface by about two units, from below the wet band to above it.
+      [soil]: { ...layer(40), tint, mask: '/scenes/skin-detail.png' },
+    },
+    countersMin: { 'render.bakes.drawn': 4 },
+    expect: [-19, 19].flatMap(x => [-12, 0, 12].map(z => ({
+      x: x / 100 + 0.5, y: z / 100 + 0.5, rgb: [202, 122, 74], tol: 5,
+    }))),
+    about: 'Baked and live terrain both use the displaced surface height for wetness at the waterline',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-map-update';
   const map = '/scenes/terrain-paint/height.png';
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
