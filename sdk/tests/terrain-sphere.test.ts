@@ -7,7 +7,7 @@ import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
-    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };
@@ -289,6 +289,23 @@ describe('a planet as a cube', () => {
                 expect([box.position.x, box.position.y, box.position.z]).toEqual(lo.map(Math.fround));
                 expect([box.scale.x, box.scale.y, box.scale.z]).toEqual(hi.map((v, axis) => Math.fround(Math.max(v - lo[axis]!, 1e-3))));
             }
+        }
+    });
+
+    it('bounds every coordinate on root faces and descendant patches at both heights', () => {
+        const patches = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [1, 0, 1], [1, 1, 1], [4, 5, 11]];
+        const [min, max] = [-42, 319];
+        for (const [face] of FACES.entries()) for (const [depth, ix, iz] of patches) {
+            const node = { face, level: levels - 1 - depth!, ix: ix!, iz: iz! };
+            const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+            for (let y = 0; y <= 16; y++) for (let x = 0; x <= 16; x++) for (const height of [min, max]) {
+                const p = nodePoint(planet, levels, node, x / 16, y / 16, height);
+                for (let axis = 0; axis < 3; axis++) {
+                    lo[axis] = Math.min(lo[axis]!, p[axis]!);
+                    hi[axis] = Math.max(hi[axis]!, p[axis]!);
+                }
+            }
+            expect(nodeHeightBox(planet.radius, min, max, levels, node)).toEqual({ lo, hi });
         }
     });
 

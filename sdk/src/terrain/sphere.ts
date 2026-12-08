@@ -131,13 +131,16 @@ function writeNodeDirections(levels: number, node: SphereNode, cells: number, bo
     }
 }
 
-/** Bounds of the page's five-by-five grid at both ends of its height range. */
+/** Bounds of the whole projected patch at both ends of its height range. */
 export function nodeHeightBox(radius: number, min: number, max: number, levels: number, node: SphereNode): {
     lo: [number, number, number]; hi: [number, number, number];
 } {
-    // Store the same double-precision directions nodePoint uses before scaling to metres.
-    const dirs = new Float64Array(5 * 5 * 3);
-    writeNodeDirections(levels, node, 4, 0, dirs);
+    // Each component reaches an extremum where a face coordinate is an endpoint or zero.
+    // A child stays in one quadrant, so only a whole face needs edge midpoints and its centre.
+    const cells = node.level === levels - 1 ? 2 : 1;
+    const side = cells + 1;
+    const dirs = new Float64Array(side * side * 3);
+    writeNodeDirections(levels, node, cells, 0, dirs);
     const lowRadius = radius + min, highRadius = radius + max;
     const lo: [number, number, number] = [Infinity, Infinity, Infinity];
     const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
