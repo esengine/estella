@@ -2002,7 +2002,7 @@ const char* kCloudShadowWGSL = R"(fn cloudShadow3D(worldPos : vec3f, t : i32) ->
 }
 )";
 
-// The fullscreen pass's light queries. A fog sample needs one depth tap.
+// Fullscreen effects read the directional light selected by the frame.
 const char* kPostLightHeaderWGSL = R"(fn unpackDepth(c : vec3f) -> f32 {
     return dot(c, vec3f(1.0, 1.0 / 255.0, 1.0 / 65025.0));
 }
@@ -2023,6 +2023,10 @@ fn findSun() -> Sun {
     }
     return s;
 }
+)";
+
+// One depth tap per contributing cascade for lightweight directional shadow queries.
+const char* kSunVisibilityWGSL = R"(
 fn sunVisibilityWithBias(worldPos : vec3f, first : i32, count : i32, bias : f32) -> f32 {
     if (lc.u_shadowParams.x < 0.5 || count <= 0) { return 1.0; }
     var obscured = 0.0;
@@ -3496,16 +3500,18 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
     if (stage == ShaderStage::Fragment) {
         inject(wgslMaterialTextureDecls(parsed, bodyIt->second));
         const bool postLights = parsed.domain == "PostProcess" && parsed.usesLights;
+        const bool meshShadows = lit && std::find(features.begin(), features.end(), "ES_RECEIVE_SHADOW") != features.end();
         if (lit || postLights) {
             inject(kLightConstantsWGSL);
             inject(kShadowCascadeWeightWGSL);
-            if (postLights || std::find(features.begin(), features.end(), "ES_RECEIVE_SHADOW") != features.end()) {
+            if (postLights || meshShadows) {
                 inject(kCloudShadowWGSL);
             }
             else inject("fn cloudShadow3D(worldPos : vec3f, t : i32) -> f32 { return 1.0; }\n");
         }
         if (lit) { inject(kLitHeaderWGSL); inject(WATER_SUN_WGSL); }
         if (postLights) inject(kPostLightHeaderWGSL);
+        if (postLights || meshShadows) inject(kSunVisibilityWGSL);
         inject(kColorHelpersWGSL);
     }
     // The records, for a stage that names them — the same question, and the same
@@ -5313,8 +5319,13 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        color = l.color;\n"
             "        tiles = ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0)));\n"
             "    }\n"
-            "}\n"
-            // Post effects query the same shadow atlas for surfaces and media.
+            "}\n";
+        assembled << kPostLightHeader;
+        headerLines += countNewlines(kPostLightHeader);
+    }
+    if (stage == ShaderStage::Fragment && (parsed.domain == "Lit" || (parsed.domain == "PostProcess" && parsed.usesLights))) {
+        static const char* kSunVisibility =
+            "#if defined(ES_RECEIVE_SHADOW) || defined(ES_POST_LIGHTS)\n"
             "highp float sunVisibilityWithBias(in highp vec3 worldPos, in int first, in int count, in highp float bias) {\n"
             "    if (u_shadowParams.x < 0.5 || count <= 0) return 1.0;\n"
             "    highp float obscured = 0.0;\n"
@@ -5347,9 +5358,10 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // precision error of the three-channel packed depth.
             "highp float sunVisibilityInMedium(in highp vec3 worldPos, in int first, in int count) {\n"
             "    return sunVisibilityWithBias(worldPos, first, count, 2.0 / 16581375.0);\n"
-            "}\n";
-        assembled << kPostLightHeader;
-        headerLines += countNewlines(kPostLightHeader);
+            "}\n"
+            "#endif\n";
+        assembled << kSunVisibility;
+        headerLines += countNewlines(kSunVisibility);
     }
 
     if (!platform.empty()) {

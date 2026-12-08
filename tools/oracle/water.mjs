@@ -346,6 +346,40 @@ function waterRefractionShadowStrength() {
   ], about: 'A quarter-strength shadow leaves three quarters of the procedural caustic light seen through the water' };
 }
 
+function waterRefractionCascadeEnd() {
+  const id = 'oracle-water-refraction-cascade-end';
+  const material = `${id}.esmaterial`;
+  const size = 512;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 48, farPlane: 1800 }),
+    mesh('Bed', 'cube', [0, 0, -800], [40, 0.1, 21], [0.12, 0.12, 0.12], { lit: false, castShadows: false }),
+    mesh('Raised beam', 'cube', [0, 54, -730], [0.18, 0.08, 13], [0, 0, 0], { lit: false }),
+    sun(sunAim(55, 90), 2, undefined, { meshShadows: true, shadowExtent: 0, sourceAngle: 0, cascadeSplit: 0.75 }),
+    mesh('Water', 'cube', [0, 19, -800], [40, 0.02, 21], [1, 1, 1],
+      { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+  ]);
+  doc.entities[0].components[0] = transform([0, 92, 0], axisAngle([1, 0, 0], -13));
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0, u_edgeSoftness: 0,
+      u_causticScale: 200000, u_causticSpeed: 0, u_causticStrength: 4, u_crestScatter: 0,
+    },
+  } };
+  const uv = pixel => pixel / (size - 1);
+  // The probe column stays inside the beam's shadow as the atlas runs out of coverage.
+  const pairs = Array.from({ length: 8 }, (_, i) => [uv(220), uv(208 + i), uv(220), uv(209 + i)]);
+  const expect = [[220, 208, 142], [220, 212, 125], [220, 214, 85], [220, 216, 74], [320, 214, 145]]
+    .map(([x, y, value]) => ({ x: uv(x), y: uv(y), rgb: [value, value, value], tol: 6 }));
+  return { id, doc, files, size, colorSpace: 'linear', warm: true,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, shadowCascades: 2, shadowDistance: 440,
+    } } },
+    expect, twins: { pairs, tol: 26 },
+    about: 'Shallow-water caustics recover sunlight gradually at the end of directional shadow coverage' };
+}
+
 function waterCrestScene(flat = false) {
   const id = flat ? 'oracle-water-flat-crest' : 'oracle-water-crest-shadow-strength';
   const materialName = `${id}_m0.esmaterial`;
@@ -707,6 +741,7 @@ export const WATER_SCENES = [
   waterRefractionShelfEdge(),
   waterSnellWindow(),
   waterRefractionShadowStrength(),
+  waterRefractionCascadeEnd(),
   waterCrestScene(),
   waterCrestScene(true),
   waterSubpixelGlint(false),

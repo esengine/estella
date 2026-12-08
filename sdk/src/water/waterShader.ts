@@ -1389,25 +1389,12 @@ void waterSun(out vec4 dir, out vec4 color, out ivec2 tiles) {
 
 ${SUN_MESH_SHADOW_GLSL}
 
-/// The share of direct sunlight that reaches a point after one shadow-map tap.
+/// Direct sunlight with the same cascade coverage as the surrounding scene.
 float waterSunVisibility(vec3 worldPos, ivec2 tiles) {
 #ifdef ES_RECEIVE_SHADOW
     float strength = sunMeshShadowStrength(tiles);
-    if (strength <= 0.0) return 1.0;
-    for (int k = 0; k < 16; ++k) {
-        if (k >= tiles.y) break;
-        int t = tiles.x + k;
-        vec4 c = u_shadowMatrix[t] * vec4(worldPos, 1.0);
-        if (c.w <= 0.0) continue;
-        vec3 proj = c.xyz / c.w;
-        vec2 uv = proj.xy * 0.5 + 0.5;
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || proj.z < 0.0 || proj.z > 1.0) continue;
-        vec4 rect = u_shadowTile[t];
-        vec2 at = rect.xy + uv * rect.z;
-        vec2 lo = rect.xy + u_shadowParams.y * 0.5;
-        vec2 hi = rect.xy + rect.z - u_shadowParams.y * 0.5;
-        float d = unpackDepth(textureLod(u_shadowMap, clamp(at, lo, hi), 0.0).rgb);
-        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 1.0 - strength : 1.0;
+    if (strength > 0.0) {
+        return 1.0 - strength * (1.0 - sunVisibility(worldPos, tiles.x, tiles.y));
     }
 #endif
     return 1.0;
