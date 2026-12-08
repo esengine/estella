@@ -2,7 +2,8 @@ import {
     addPlugin, addSystemToSchedule, defineSystem, Mut, Playthrough, Query,
     Res, ResMut, Schedule, Sprite, Storage, Text, Transform,
 } from 'esengine';
-import { chase, controls, director } from './actors';
+import { chase, controls, director, skate } from './actors';
+import { sound } from './audio';
 import { bolts, damage, pickUp, pulse } from './combat';
 import { Bolt, Cell, Display, Enemy, Runner, Wave } from './components';
 import { BEST_KEY, Run } from './run';
@@ -39,7 +40,8 @@ const hud = defineSystem([
             mode: state.mode, elapsed: state.elapsed, wave: state.wave, hp: state.hp,
             enemies: enemies.count(), bolts: shots.count(), cells: cells.count(), kills: state.kills,
             absorbed: state.absorbed, level: state.level, x: transform.position.x, y: transform.position.y,
-            dashCooldown: state.dashCooldown,
+            dashCooldown: state.dashCooldown, weapon: state.weapon,
+            focusHits: state.focusHits, skaterDashes: state.skaterDashes,
         });
     }
     for (const [, text, label] of labels) {
@@ -48,6 +50,7 @@ const hud = defineSystem([
             case 'clock': value = `${Math.max(0, Math.ceil(config.seconds - state.elapsed))}s   /   WAVE ${state.wave}`; break;
             case 'health': value = `HULL ${Math.max(0, state.hp)}/8    KILLS ${state.kills}`; break;
             case 'charge': value = `VOLTAGE ${state.level}    CHARGE ${state.charge}/${2 + state.level}`; break;
+            case 'weapon': value = state.weapon === 'spread' ? 'SPREAD / Q' : 'FOCUS / Q'; break;
             case 'status':
                 value = state.mode === 'ready' ? 'SPACE / START TO DEPLOY'
                     : state.mode === 'won' ? 'BEACON ONLINE'
@@ -60,7 +63,8 @@ const hud = defineSystem([
 }, { name: 'TideSignalHud' });
 
 addSystemToSchedule(Schedule.Update, controls);
-for (const system of [director, chase, bolts, damage, pickUp, pulse, finish]) {
+for (const system of [director, chase, skate, bolts, damage, pickUp, pulse, finish]) {
     addSystemToSchedule(Schedule.FixedUpdate, system);
 }
 addSystemToSchedule(Schedule.Update, hud);
+addSystemToSchedule(Schedule.Update, sound);

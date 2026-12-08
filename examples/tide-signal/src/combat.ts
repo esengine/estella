@@ -3,17 +3,33 @@ import {
     Res, ResMut, Sprite, Time, Transform, type Entity,
 } from 'esengine';
 import { Art, Bolt, Cell, Enemy, Pulse, Refresh, Runner } from './components';
-import { Hit, Run } from './run';
+import { Hit, Run, SoundCue } from './run';
 
 type Target = { id: Entity; x: number; y: number; radius: number };
 const CELL_SIZE = 48;
 const col = (n: number) => Math.floor(n / CELL_SIZE);
 const key = (x: number, y: number) => x + y * 1024;
 
+// First contact along the bolt's fixed-tick segment, including a start inside
+// the target. A fast bolt can otherwise cross a scout between samples.
+function contact(target: Target, x: number, y: number, dx: number, dy: number, radius: number): number {
+    const ox = x - target.x;
+    const oy = y - target.y;
+    const reach = target.radius + radius;
+    const c = ox * ox + oy * oy - reach * reach;
+    if (c <= 0) return 0;
+    const a = dx * dx + dy * dy;
+    const b = ox * dx + oy * dy;
+    const discriminant = b * b - a * c;
+    if (a === 0 || b >= 0 || discriminant < 0) return Infinity;
+    const t = (-b - Math.sqrt(discriminant)) / a;
+    return t >= 0 && t <= 1 ? t : Infinity;
+}
+
 export const bolts = defineSystem([
     Query(Transform, Runner), Query(Transform, Enemy), Query(Mut(Transform), Mut(Bolt)), Query(Sprite, Art),
-    Commands(), ResMut(Run), Res(Time), EventWriter(Hit),
-], (players, enemies, shots, art, commands, run, time, hits) => {
+    Commands(), ResMut(Run), Res(Time), EventWriter(Hit), EventWriter(SoundCue),
+], (players, enemies, shots, art, commands, run, time, hits, sounds) => {
     const state = run.get();
     const player = players.single()?.[1].position;
     if (!player || state.mode !== 'running') return;
@@ -42,8 +58,10 @@ export const bolts = defineSystem([
     if (touching && state.hurt <= 0 && state.dash <= 0) {
         state.hp -= 1;
         state.hurt = 1.35;
+        sounds.send({ kind: 'hit' });
     }
     if (state.burst) {
+        sounds.send({ kind: 'dash' });
         const texture = art.toArray().find(([, , asset]) => asset.kind === 'pulse')?.[1].texture;
         commands.spawn()
             .insert(Transform, { position: { ...player } })
@@ -54,16 +72,22 @@ export const bolts = defineSystem([
     state.shot -= time.fixedDelta;
     if (nearest && state.shot <= 0) {
         const angle = Math.atan2(nearest.y - player.y, nearest.x - player.x);
-        const count = Math.min(state.level + 1, 13);
+        const focus = state.weapon === 'focus';
+        const count = focus ? 1 + Math.floor(state.level / 5) : Math.min(state.level + 1, 13);
+        const speed = focus ? 920 : 465;
+        const size = focus ? 12 : 8;
+        const color = focus ? { r: 0.46, g: 0.90, b: 1, a: 1 } : { r: 0.99, g: 0.83, b: 0.49, a: 1 };
+        sounds.send({ kind: state.weapon });
         for (let i = 0; i < count; i++) {
-            const spread = angle + (i - (count - 1) / 2) * 0.20;
+            const spread = angle + (i - (count - 1) / 2) * (focus ? 0.11 : 0.20);
             commands.spawn()
                 .insert(Transform, { position: { x: player.x, y: player.y, z: 0 } })
-                .insert(Sprite, { size: { x: 8, y: 8 }, color: { r: 0.99, g: 0.83, b: 0.49, a: 1 }, layer: 6 })
-                .insert(Bolt, { vx: Math.cos(spread) * 465, vy: Math.sin(spread) * 465, life: 1.15 })
+                .insert(Sprite, { size: { x: size, y: size }, color, layer: 6 })
+                .insert(Bolt, { vx: Math.cos(spread) * speed, vy: Math.sin(spread) * speed,
+                    life: focus ? 0.95 : 1.15, damage: focus ? 4 + Math.floor(state.level / 3) : 1, focus })
                 .insert(Refresh, {});
         }
-        state.shot = Math.max(0.095, 0.23 - state.level * 0.016);
+        state.shot = focus ? Math.max(0.13, 0.24 - state.level * 0.009) : Math.max(0.095, 0.23 - state.level * 0.016);
     }
 
     shots.forEach((entity, transform, bolt) => {
@@ -73,26 +97,34 @@ export const bolts = defineSystem([
             return;
         }
         const position = transform.position;
-        position.x += bolt.vx * time.fixedDelta;
-        position.y += bolt.vy * time.fixedDelta;
+        const x0 = position.x;
+        const y0 = position.y;
+        const dx = bolt.vx * time.fixedDelta;
+        const dy = bolt.vy * time.fixedDelta;
+        position.x += dx;
+        position.y += dy;
         let target: Target | undefined;
-        let distance = Infinity;
-        const gx = col(position.x), gy = col(position.y);
-        for (let y = gy - 1; y <= gy + 1; y++) {
-            for (let x = gx - 1; x <= gx + 1; x++) {
+        let earliest = Infinity;
+        const left = col(Math.min(x0, position.x));
+        const right = col(Math.max(x0, position.x));
+        const top = col(Math.min(y0, position.y));
+        const bottom = col(Math.max(y0, position.y));
+        for (let y = top - 1; y <= bottom + 1; y++) {
+            for (let x = left - 1; x <= right + 1; x++) {
                 const bucket = grid.get(key(x, y));
                 if (!bucket) continue;
                 for (const candidate of bucket) {
-                    const d = (position.x - candidate.x) ** 2 + (position.y - candidate.y) ** 2;
-                    if (d <= (candidate.radius + 4) ** 2 && d < distance) {
+                    const t = contact(candidate, x0, y0, dx, dy, bolt.focus ? 6 : 4);
+                    if (t < earliest) {
                         target = candidate;
-                        distance = d;
+                        earliest = t;
                     }
                 }
             }
         }
         if (target) {
-            hits.send({ target: target.id, damage: 1 });
+            hits.send({ target: target.id, damage: bolt.damage });
+            if (bolt.focus) state.focusHits += 1;
             commands.despawn(entity);
         }
     });
@@ -125,8 +157,8 @@ export const damage = defineSystem([
 
 export const pickUp = defineSystem([
     Query(Transform, Runner), Query(Mut(Transform), Mut(Cell)),
-    Commands(), ResMut(Run), Res(Time),
-], (players, cells, commands, run, time) => {
+    Commands(), ResMut(Run), Res(Time), EventWriter(SoundCue),
+], (players, cells, commands, run, time, sounds) => {
     const state = run.get();
     const player = players.single()?.[1].position;
     if (!player || state.mode !== 'running') return;
@@ -139,6 +171,7 @@ export const pickUp = defineSystem([
             state.absorbed += 1;
             state.charge += 1;
             if (state.charge >= 2 + state.level) {
+                if (state.level < 12) sounds.send({ kind: 'level' });
                 state.level = Math.min(12, state.level + 1);
                 state.charge = 0;
                 state.hp = Math.min(8, state.hp + 1);

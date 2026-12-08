@@ -2,7 +2,7 @@ import {
     Commands, defineSystem, Input, InputMap, Axis2D, Keys2D, Virtual, Mut,
     Query, Res, ResMut, Sprite, Time, Transform, UIEvents, type TextureHandle,
 } from 'esengine';
-import { Art, Control, Enemy, Refresh, Runner, Wave } from './components';
+import { Art, Control, Enemy, Refresh, Runner, Skater, Wave } from './components';
 import { ARENA, Run, status } from './run';
 
 const movement = new InputMap({
@@ -26,6 +26,10 @@ export const controls = defineSystem([
     const activate = input.isKeyPressed('Space') || clicked.has('dash');
     if (state.mode === 'ready' && (activate || input.isKeyDown('Space'))) state.mode = 'running';
     else if (activate && state.mode === 'running') state.dashQueued = true;
+    if ((input.isKeyPressed('KeyQ') || clicked.has('weapon'))
+        && (state.mode === 'ready' || state.mode === 'running')) {
+        state.weapon = state.weapon === 'spread' ? 'focus' : 'spread';
+    }
     if (input.isKeyPressed('KeyR') || clicked.has('restart')) state.restart = true;
 }, { name: 'TideSignalControls' });
 
@@ -69,9 +73,11 @@ export const director = defineSystem([
     const howMany = Math.min(config.cap - enemies.count(), config.batch + Math.floor(Math.min(state.wave, 30) * 1.4));
     let scout = 0 as TextureHandle;
     let brute = scout;
+    let skater = scout;
     for (const [, sprite, template] of art) {
         if (template.kind === 'scout') scout = sprite.texture;
         if (template.kind === 'brute') brute = sprite.texture;
+        if (template.kind === 'skater') skater = sprite.texture;
     }
     const runner = players.single()?.[1].position;
     for (let i = 0; i < howMany; i++) {
@@ -83,17 +89,19 @@ export const director = defineSystem([
             y = -38 - y;
         }
         const heavy = (state.wave + i) % 9 === 0;
-        const size = heavy ? 34 : 23;
-        commands.spawn()
+        const quick = !heavy && state.wave >= 4 && (state.wave + i) % 11 === 0;
+        const size = heavy ? 34 : quick ? 29 : 23;
+        const actor = commands.spawn()
             .insert(Transform, { position: { x, y, z: 0 } })
-            .insert(Sprite, { size: { x: size, y: size }, layer: 4, texture: heavy ? brute : scout })
-            .insert(Enemy, { hp: heavy ? 3 : 1, speed: (heavy ? 32 : 46) + Math.min(state.wave, 25), radius: size * 0.4 })
+            .insert(Sprite, { size: { x: size, y: size }, layer: 4, texture: heavy ? brute : quick ? skater : scout })
+            .insert(Enemy, { hp: heavy ? 3 : quick ? 2 : 1, speed: (heavy ? 32 : quick ? 36 : 46) + Math.min(state.wave, 25), radius: size * 0.4 })
             .insert(Refresh, {});
+        if (quick) actor.insert(Skater, { clock: 0.6 + (i % 5) * 0.19 });
     }
 }, { name: 'TideSignalWaveDirector' });
 
 export const chase = defineSystem([
-    Query(Transform, Runner), Query(Mut(Transform), Enemy), Res(Run), Res(Time),
+    Query(Transform, Runner), Query(Mut(Transform), Enemy).without(Skater), Res(Run), Res(Time),
 ], (players, enemies, state, time) => {
     const player = players.single()?.[1].position;
     if (!player || state.mode !== 'running') return;
@@ -108,3 +116,49 @@ export const chase = defineSystem([
         position.y += dy * step;
     });
 }, { name: 'TideSignalEnemyPursuit' });
+
+export const skate = defineSystem([
+    Query(Transform, Runner), Query(Mut(Transform), Mut(Sprite), Enemy, Mut(Skater)),
+    ResMut(Run), Res(Time),
+], (players, skaters, run, time) => {
+    const player = players.single()?.[1].position;
+    const state = run.get();
+    if (!player || state.mode !== 'running') return;
+    const dt = time.fixedDelta;
+    skaters.forEach((_entity, transform, sprite, enemy, skater) => {
+        const position = transform.position;
+        const dx = player.x - position.x;
+        const dy = player.y - position.y;
+        const distance = Math.hypot(dx, dy);
+        skater.clock -= dt;
+        if (skater.phase === 0) {
+            if (skater.clock <= 0 && distance > 30 && distance < 205) {
+                skater.phase = 1;
+                skater.clock = 0.40;
+                skater.aimX = dx / distance;
+                skater.aimY = dy / distance;
+                sprite.color = { r: 1, g: 0.65, b: 0.62, a: 1 };
+            } else if (distance > enemy.radius) {
+                const step = Math.min(distance, enemy.speed * dt) / distance;
+                position.x += dx * step;
+                position.y += dy * step;
+            }
+            return;
+        }
+        if (skater.phase === 1 && skater.clock <= 0) {
+            skater.phase = 2;
+            skater.clock = 0.29;
+            sprite.color = { r: 1, g: 1, b: 1, a: 1 };
+            state.skaterDashes += 1;
+        }
+        if (skater.phase === 2) {
+            const step = 310 * dt;
+            position.x = Math.max(ARENA.left, Math.min(ARENA.right, position.x + skater.aimX * step));
+            position.y = Math.max(ARENA.bottom, Math.min(ARENA.top, position.y + skater.aimY * step));
+            if (skater.clock <= 0) {
+                skater.phase = 0;
+                skater.clock = 1.45;
+            }
+        }
+    });
+}, { name: 'TideSignalSkaters' });

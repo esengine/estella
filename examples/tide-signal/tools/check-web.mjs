@@ -21,6 +21,18 @@ try {
     const errors = [];
     const open = async (host, options = {}) => {
         const page = await browser.newPage({ viewport: { width: 960, height: 540 }, ...options });
+        if (options.hasTouch) {
+            await page.addInitScript(() => {
+                window.tideSignalPlayed = [];
+                const original = AudioBufferSourceNode.prototype.start;
+                AudioBufferSourceNode.prototype.start = function (...args) {
+                    original.apply(this, args);
+                    if (this.buffer && this.context.state === 'running') {
+                        window.tideSignalPlayed.push(this.buffer.duration);
+                    }
+                };
+            });
+        }
         page.on('pageerror', error => errors.push(error.message));
         page.on('console', message => {
             if (message.type() === 'error') errors.push(message.text());
@@ -73,16 +85,20 @@ try {
         }
         assert.equal(state.mode, 'won', JSON.stringify(state));
         assert(state.kills >= 100 && state.level >= 4 && state.absorbed >= 10, JSON.stringify(state));
+        assert(state.skaterDashes > 0, 'skaters completed their telegraphed dashes');
         assert(peak >= 120, `peak horde: ${peak}`);
         const record = () => page.evaluate(() => localStorage.getItem('esengine:tide-signal.survival'));
         assert.equal(await record(), '75');
         const reset = await step(page, 3, [], 1 / 60, 'KeyR');
         assert.equal(reset.mode, 'ready');
+        assert.equal(reset.weapon, 'spread', 'retry restores the starting weapon');
+        const focus = await step(page, 3, [], 1 / 60, 'KeyQ');
+        assert.equal(focus.weapon, 'focus');
         assert.equal(reset.enemies + reset.cells + reset.bolts, 0, 'retry removes spawned entities');
         await page.reload();
         await page.locator('#es-splash').waitFor({ state: 'detached' });
         assert.equal(await record(), '75');
-        console.log(JSON.stringify({ result: 'win', seconds: 75, peakEnemies: peak, kills: state.kills, level: state.level }));
+        console.log(JSON.stringify({ result: 'win', seconds: 75, peakEnemies: peak, kills: state.kills, level: state.level, skaterDashes: state.skaterDashes }));
     }
 
     stress = await serveDir(directory, { shape: ({ rel, bytes }) => {
@@ -137,6 +153,12 @@ try {
         await narrow.waitForFunction(() => window.__estellaCooked.facts().x > 20);
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await touch.detach();
+        await narrow.touchscreen.tap(172, 408);
+        await narrow.waitForFunction(() => window.__estellaCooked.facts().weapon === 'focus');
+        await narrow.waitForFunction(() => window.__estellaCooked.facts().focusHits > 0);
+        await narrow.waitForFunction(() => window.tideSignalPlayed.some(seconds => Math.abs(seconds - 0.12) < 0.001));
+        console.log('Tide Signal Web: touchscreen weapon swap, focus hit and decoded focus cue started.');
+
     }
     assert.deepEqual(errors, [], 'the Web package runs without page errors');
     console.log(values['stress-only'] ? 'Tide Signal Web: 400-enemy stress passed.'

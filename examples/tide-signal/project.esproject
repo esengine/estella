@@ -7,6 +7,6 @@
   "defaultScene": "assets/scenes/station.esscene",
   "designResolution": { "width": 960, "height": 540 },
   "spineVersion": "none",
-  "features": { "rendering": { "cameraScaleMode": "expand" } },
+  "features": { "rendering": { "cameraScaleMode": "expand" }, "audio": { "maxVoices": 8 } },
   "packaging": { "engineSubpackage": true }
 }

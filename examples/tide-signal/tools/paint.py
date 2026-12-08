@@ -2,6 +2,9 @@
 from pathlib import Path
 import json
 import random
+import math
+import struct
+import wave
 import uuid
 
 from PIL import Image, ImageDraw
@@ -60,7 +63,7 @@ draw.rectangle((4, 10, 6, 14), fill="#8f4d45")
 draw.rectangle((17, 12, 22, 14), fill="#8ee1c6")
 save("runner", image)
 
-for name, shell, glow in [("scout", "#8c4951", "#ff9073"), ("brute", "#644667", "#ffc385")]:
+for name, shell, glow in [("scout", "#8c4951", "#ff9073"), ("brute", "#644667", "#ffc385"), ("skater", "#4d8575", "#caffae")]:
     image, draw = sprite()
     draw.ellipse((2, 15, 21, 22), fill="#102a32")
     draw.polygon([(3, 7), (8, 4), (15, 4), (20, 8), (21, 15), (18, 17), (6, 17), (2, 14)], fill=shell)
@@ -72,6 +75,9 @@ for name, shell, glow in [("scout", "#8c4951", "#ff9073"), ("brute", "#644667", 
     if name == "brute":
         draw.rectangle((1, 6, 4, 11), fill="#ae7a82")
         draw.rectangle((19, 6, 22, 11), fill="#ae7a82")
+    if name == "skater":
+        draw.line((1, 18, 7, 21), fill="#75d8a8", width=2)
+        draw.line((16, 21, 22, 18), fill="#75d8a8", width=2)
     save(name, image)
 
 image, draw = sprite()
@@ -96,3 +102,34 @@ for name, size, ink in [
         draw.ellipse((2, 2, size - 3, size - 3), fill=ink, outline="#adcfc4", width=2)
         draw.ellipse((size / 3, size / 3, size * 2 / 3, size * 2 / 3), outline="#496f72", width=2)
     save(name, image)
+
+audio = OUT.parent / "audio"
+audio.mkdir(exist_ok=True)
+sample_rate = 22050
+for name, seconds, start, end, noise in [
+    ("spread", 0.067, 430, 170, 0.22),
+    ("focus", 0.12, 920, 300, 0.10),
+    ("dash", 0.18, 155, 420, 0.42),
+    ("hit", 0.11, 145, 65, 0.60),
+    ("level", 0.31, 460, 920, 0.00),
+]:
+    seed = random.Random(name)
+    samples = bytearray()
+    phase = 0
+    for i in range(round(seconds * sample_rate)):
+        portion = i / (seconds * sample_rate)
+        t = i / sample_rate
+        phase += math.tau * (start + (end - start) * portion) / sample_rate
+        tone = math.sin(phase) * 0.70 + math.sin(phase * 2) * 0.18
+        envelope = min(1, t / 0.004) * (1 - portion) ** 2
+        amplitude = (tone * (1 - noise) + seed.uniform(-1, 1) * noise) * envelope
+        samples.extend(struct.pack("<h", round(amplitude * 12500)))
+    with wave.open(str(audio / f"{name}.wav"), "wb") as clip:
+        clip.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+        clip.writeframes(samples)
+    meta = audio / f"{name}.wav.meta"
+    if not meta.exists():
+        guid = uuid.uuid5(uuid.NAMESPACE_URL, f"estella-example:tide-signal/audio/{name}")
+        meta.write_text(json.dumps({
+            "uuid": str(guid), "version": "2.0", "type": "audio", "importer": {},
+        }, indent=2) + "\n", encoding="utf-8")

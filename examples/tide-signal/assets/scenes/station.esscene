@@ -55,7 +55,7 @@
         {"type": "UINode", "data": {}}
       ]
     },
-    { "id": 8, "name": "Station panel", "parent": 7, "children": [9, 10, 11, 12, 13, 14, 15, 16, 18, 20], "visible": true,
+    { "id": 8, "name": "Station panel", "parent": 7, "children": [9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24], "visible": true,
       "components": [
         {"type": "Transform", "data": {"position": {"x": 0, "y": 0, "z": 0}}},
         {"type": "UINode", "data": {"position": 1, "width": {"value": 960, "unit": 0}, "height": {"value": 540, "unit": 0}, "insetLeft": {"value": 50, "unit": 1}, "insetTop": {"value": 50, "unit": 1}, "marginLeft": {"value": -480, "unit": 0}, "marginTop": {"value": -270, "unit": 0}}}
@@ -102,7 +102,7 @@
     { "id": 14, "name": "Status", "parent": 8, "children": [], "visible": true,
       "components": [
         {"type": "Transform", "data": {"position": {"x": 0, "y": 0, "z": 0}}},
-        {"type": "UINode", "data": {"position": 1, "width": {"value": 432, "unit": 0}, "height": {"value": 27, "unit": 0}, "insetLeft": {"value": 264, "unit": 0}, "insetTop": {"value": 445, "unit": 0}}},
+        {"type": "UINode", "data": {"position": 1, "width": {"value": 350, "unit": 0}, "height": {"value": 27, "unit": 0}, "insetLeft": {"value": 305, "unit": 0}, "insetTop": {"value": 445, "unit": 0}}},
         {"type": "Text", "data": {"content": "SPACE / START TO DEPLOY", "fontSize": 20, "color": {"r": 0.9803921568627451, "g": 0.8862745098039215, "b": 0.6941176470588235, "a": 1}, "align": 1, "verticalAlign": 1}},
         {"type": "StationDisplay", "data": {"field": "status"}}
       ]
@@ -111,7 +111,7 @@
       "components": [
         {"type": "Transform", "data": {"position": {"x": 0, "y": 0, "z": 0}}},
         {"type": "UINode", "data": {"position": 1, "width": {"value": 606, "unit": 0}, "height": {"value": 21, "unit": 0}, "insetLeft": {"value": 177, "unit": 0}, "insetTop": {"value": 505, "unit": 0}}},
-        {"type": "Text", "data": {"content": "WASD / ARROWS TO MOVE  \u00b7  SPACE TO DASH  \u00b7  AUTO FIRE", "fontSize": 14, "color": {"r": 0.6509803921568628, "g": 0.7450980392156863, "b": 0.7294117647058823, "a": 1}, "align": 1, "verticalAlign": 1}}
+        {"type": "Text", "data": {"content": "WASD / ARROWS TO MOVE  \u00b7  SPACE TO DASH  \u00b7  Q TO SWITCH", "fontSize": 14, "color": {"r": 0.6509803921568628, "g": 0.7450980392156863, "b": 0.7294117647058823, "a": 1}, "align": 1, "verticalAlign": 1}}
       ]
     },
     { "id": 16, "name": "START / DASH", "parent": 8, "children": [17], "visible": true,
@@ -175,6 +175,66 @@
         {"type": "Transform", "data": {}},
         {"type": "Sprite", "data": {"texture": "@uuid:aed1e1aa-d320-5a0a-aa75-eb103161c616", "size": {"x": 46, "y": 46}, "enabled": false}},
         {"type": "StationArt", "data": {"kind": "pulse"}}
+      ]
+    },
+    { "id": 24, "name": "Weapon mode", "parent": 8, "children": [25], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {"position": {"x": 0, "y": 0, "z": 0}}},
+        {"type": "UINode", "data": {"position": 1, "width": {"value": 126, "unit": 0}, "height": {"value": 48, "unit": 0}, "insetLeft": {"value": 173, "unit": 0}, "insetTop": {"value": 435, "unit": 0}}},
+        {"type": "UIVisual", "data": {"visualType": 1, "color": {"r": 0.1607843137254902, "g": 0.3058823529411765, "b": 0.33725490196078434, "a": 0.94}}},
+        {"type": "Interactable", "data": {"enabled": true, "blockRaycast": true, "raycastTarget": true}},
+        {"type": "Focusable", "data": {}},
+        {"type": "StationControl", "data": {"action": "weapon"}}
+      ]
+    },
+    { "id": 25, "name": "Weapon mode caption", "parent": 24, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {"position": {"x": 0, "y": 0, "z": 0}}},
+        {"type": "UINode", "data": {"position": 1, "width": {"value": 126, "unit": 0}, "height": {"value": 48, "unit": 0}, "insetLeft": {"value": 0, "unit": 0}, "insetTop": {"value": 0, "unit": 0}}},
+        {"type": "Text", "data": {"content": "SPREAD / Q", "fontSize": 14, "color": {"r": 0.9529411764705882, "g": 0.9058823529411765, "b": 0.7843137254901961, "a": 1}, "align": 1, "verticalAlign": 1}},
+        {"type": "StationDisplay", "data": {"field": "weapon"}}
+      ]
+    },
+    { "id": 26, "name": "Skater art source", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {"position": {"x": 0, "y": 0, "z": 0}}},
+        {"type": "Sprite", "data": {"texture": "@uuid:90c097b3-4f58-5e0c-86b9-d9bdfe6430f6", "size": {"x": 25, "y": 25}, "layer": 0, "enabled": false}},
+        {"type": "StationArt", "data": {"kind": "skater"}}
+      ]
+    },
+    { "id": 27, "name": "Spread cue", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "AudioSource", "data": {"clip": "@uuid:ba9f021a-75e7-517a-b837-a8d72e32ede1", "volume": 0.27}},
+        {"type": "StationCue", "data": {"kind": "spread"}}
+      ]
+    },
+    { "id": 28, "name": "Focus cue", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "AudioSource", "data": {"clip": "@uuid:66eef005-aa95-5c73-bb00-bf51a7d80201", "volume": 0.32}},
+        {"type": "StationCue", "data": {"kind": "focus"}}
+      ]
+    },
+    { "id": 29, "name": "Dash cue", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "AudioSource", "data": {"clip": "@uuid:820f1ea5-af9e-5e7c-a70f-fb240816f4e7", "volume": 0.45}},
+        {"type": "StationCue", "data": {"kind": "dash"}}
+      ]
+    },
+    { "id": 30, "name": "Hit cue", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "AudioSource", "data": {"clip": "@uuid:6b73c166-ed57-5b58-91e7-51b7c5743e2f", "volume": 0.55}},
+        {"type": "StationCue", "data": {"kind": "hit"}}
+      ]
+    },
+    { "id": 31, "name": "Level cue", "parent": null, "children": [], "visible": true,
+      "components": [
+        {"type": "Transform", "data": {}},
+        {"type": "AudioSource", "data": {"clip": "@uuid:91583e39-3f80-5766-8497-144039dcd615", "volume": 0.52}},
+        {"type": "StationCue", "data": {"kind": "level"}}
       ]
     }
   ]

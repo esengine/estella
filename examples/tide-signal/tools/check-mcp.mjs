@@ -29,16 +29,18 @@ try {
         bundle: true, format: 'esm', platform: 'browser',
         alias: { '@': path.join(desktop, 'src') },
     });
-    const art = path.join(project, 'assets/art');
-    const textures = {};
-    for (const file of await readdir(art)) {
-        if (!file.endsWith('.png.meta')) continue;
-        const { uuid } = JSON.parse(await readFile(path.join(art, file), 'utf8'));
-        textures[uuid] = '/assets/art/' + file.slice(0, -5);
+    const manifest = {};
+    for (const directory of ['art', 'audio']) {
+        const assets = path.join(project, 'assets', directory);
+        for (const file of await readdir(assets)) {
+            if (!file.endsWith('.meta')) continue;
+            const { uuid } = JSON.parse(await readFile(path.join(assets, file), 'utf8'));
+            manifest[uuid] = `/assets/${directory}/${file.slice(0, -5)}`;
+        }
     }
     server = await serveDir(stage, { route: rel => {
         if (!rel) return { body: '<!doctype html><script type="module" src="/host.js"></script>' };
-        if (rel === 'textures.json') return { body: JSON.stringify(textures), type: 'application/json' };
+        if (rel === 'asset-paths.json') return { body: JSON.stringify(manifest), type: 'application/json' };
         if (rel.startsWith('assets/')) return { root: project, rel };
         if (rel.startsWith('wasm/')) return { root: wasm, rel: rel.slice(5) };
     } });
@@ -78,7 +80,7 @@ try {
     };
     const json = async (name, args) => JSON.parse((await call(name, args)).text);
     assert((await client.listTools()).tools.some(tool => tool.name === 'get_scene_tree'));
-    const loaded = await json('load_scene', { sceneUrl: '/assets/scenes/station.esscene', manifestUrl: '/textures.json' });
+    const loaded = await json('load_scene', { sceneUrl: '/assets/scenes/station.esscene', manifestUrl: '/asset-paths.json' });
     assert(loaded.entities >= 20);
     assert.deepEqual(loaded.missing, []);
     const found = await json('search_entities', { name: 'Station runner', component: 'Transform' });
@@ -111,13 +113,23 @@ try {
     assert.equal(await json('get_field_value', wave), 400);
     await call('undo');
     assert.equal(await json('get_field_value', wave), 18);
+    const focus = await json('search_entities', { name: 'Focus cue', component: 'AudioSource' });
+    assert.equal(focus.total, 1, JSON.stringify(focus));
+    const gain = { entity: focus.entities[0].entity, component: 'AudioSource', field: 'volume' };
+    await call('set_field', { ...gain, value: 0.5 });
+    const saved = await json('serialize_scene');
+    await writeFile(path.join(stage, 'edited.esscene'), JSON.stringify(saved));
+    const reopened = await json('load_scene', { sceneUrl: '/edited.esscene', manifestUrl: '/asset-paths.json' });
+    assert.equal(reopened.entities, loaded.entities);
+    assert.deepEqual(reopened.missing, []);
+    assert.equal(await json('get_field_value', gain), 0.5, 'reopened authoring data preserves the audio edit');
     await call('step', { frames: 2 });
     const shot = await call('capture_viewport');
     assert.equal(shot.mimeType, 'image/png');
     const pixels = readPNG(Buffer.from(shot.data, 'base64'));
     assert.equal(pixels.w, 960);
     assert.equal(pixels.h, 540);
-    console.log('Tide Signal MCP: discovery, load, assets, search, field round trip, wave authoring, serialization, undo/redo and capture passed.');
+    console.log('Tide Signal MCP: discovery, load, assets, search, field round trip, wave and audio authoring, serialized scene reopen, undo/redo and capture passed.');
 } finally {
     await client?.close();
     await browser?.close();
