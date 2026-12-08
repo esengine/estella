@@ -982,7 +982,7 @@ registerEffect({
     label: 'Depth of Field',
     factory: () => postProcessEffects.createDofGather(),
     uniforms: [
-        // A WORLD length from the camera to what is in focus (what the lens rests on when Auto Focus is off).
+        // Distance along the view axis to the focal plane, in world units.
         { name: 'u_focusDistance', label: 'Focus Distance', min: 1, max: 5000, step: 1, defaultValue: 600, worldUnits: 1 },
         // 1: the lens focuses on the surface under the focus point, and glides there at Focus Speed.
         { name: 'u_autoFocus', label: 'Auto Focus', min: 0, max: 1, step: 1, defaultValue: 0, neutralValue: 0 },

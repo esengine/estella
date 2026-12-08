@@ -226,25 +226,29 @@ function puddleRingRange({ id, metre = 100, drop, near = 1, rings = false }) {
  * min(aperture x (|distance - focus| - range) / distance, maxBlur) pixels. A step edge seen through a disc of that radius r gives, at a
  * pixel s pixels onto the white side, the white share  0.5 + (asin(s / r) + (s / r) x sqrt(1 - (s / r)^2)) / pi.
  */
-function depthOfField({ id, ortho }) {
-  const DROP_NEAR = 400, DROP_FAR = 1000, FOCUS = 400, RANGE = 50, APERTURE = 24, MAX_BLUR = 8;
-  const half = (drop) => (ortho ? 100 : drop * Math.tan((40 * Math.PI) / 360));
+function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false }) {
+  const DROP_NEAR = 400, DROP_FAR = 1000, FOCUS = 400, APERTURE = 24, MAX_BLUR = 8;
+  const half = (drop) => (ortho ? 100 : drop * Math.tan((fov * Math.PI) / 360));
   // The world x of the frame's pixel boundary `px` on a plane `drop` below the camera.
   const worldX = (px, drop) => (px / SIZE - 0.5) * 2 * half(drop);
   const NEAR_EDGE = worldX(64, DROP_NEAR), FAR_EDGE = worldX(192, DROP_FAR);
   const cubeSpan = (name, top, bottom, x0, x1, c) =>
     mesh(name, 'cube', [(x0 + x1) / 2, (top + bottom) / 2, 0], [(x1 - x0) / 100, (top - bottom) / 100, 14], [c, c, c], { lit: false });
   const nearTop = FLOOR_TOP, farTop = FLOOR_TOP + DROP_NEAR - DROP_FAR; // the camera stands DROP_NEAR over the near plane
+  const wide = fov > 40;
   const doc = scene(id, () => [
-    eye(ortho),
-    cubeSpan('NearBlack', nearTop, nearTop - 5, -2000, NEAR_EDGE, 0.0), cubeSpan('NearWhite', nearTop, nearTop - 5, NEAR_EDGE, 0, FLOOR),
+    eye(ortho, DROP_NEAR, ortho ? {} : { fov }),
+    // In the wide view, the white patch sits over continuous dark ground.
+    // Both tops are inside the focus slab, with no exposed seam at their join.
+    cubeSpan('NearBlack', nearTop - (wide ? 0.5 : 0), nearTop - 5, -2000, wide ? 0 : NEAR_EDGE, 0.0),
+    cubeSpan('NearWhite', nearTop, nearTop - 5, NEAR_EDGE, 0, FLOOR),
     cubeSpan('FarBlack', farTop, farTop - 5, 0, FAR_EDGE, 0.0), cubeSpan('FarWhite', farTop, farTop - 5, FAR_EDGE, 2000, FLOOR),
-    volume([fx('depthOfField', { u_focusDistance: FOCUS, u_autoFocus: 0, u_focusRange: RANGE, u_aperture: APERTURE, u_maxBlur: MAX_BLUR, u_highlight: 0 })]),
+    volume([fx('depthOfField', { u_focusDistance: autofocus ? 600 : FOCUS, u_autoFocus: Number(autofocus),
+      ...(autofocus ? { u_focusX: 0.07 } : {}), u_focusRange: range, u_aperture: APERTURE, u_maxBlur: MAX_BLUR, u_highlight: 0 })]),
   ]);
   placeCamera(doc, DROP_NEAR);
   const row = Math.floor(SIZE / 2);
-  const dist = (drop) => drop; // along the optical axis, which is where the edge rows are
-  const coc = (drop) => Math.min((APERTURE * Math.max(Math.abs(dist(drop) - FOCUS) - RANGE, 0)) / dist(drop), MAX_BLUR);
+  const coc = (drop) => Math.min((APERTURE * Math.max(Math.abs(drop - FOCUS) - range, 0)) / drop, MAX_BLUR);
   const share = (s, r) => (r < 0.01 ? (s > 0 ? 1 : 0) : s <= -r ? 0 : s >= r ? 1 : 0.5 + (Math.asin(s / r) + (s / r) * Math.sqrt(1 - (s / r) ** 2)) / Math.PI);
   const expect = [];
   const probeEdge = (edgePx, drop, offsets) => {
@@ -255,7 +259,8 @@ function depthOfField({ id, ortho }) {
   };
   probeEdge(64, DROP_NEAR, [60, 63, 64, 67]);            // sharp: black, black, white, white
   probeEdge(192, DROP_FAR, [184, 188, 191, 192, 196, 200]); // blurred over 8 pixels
-  return { id, doc, colorSpace: 'linear', expect, about: `Depth of field, ${ortho ? 'orthographic' : 'perspective'}: the in-focus edge is sharp, the far one is blurred by the circle of confusion` };
+  return { id, doc, colorSpace: 'linear', expect, ...(autofocus ? { steps: 100 } : {}),
+    about: `Depth of field, ${ortho ? 'orthographic' : 'perspective'}: the in-focus edge is sharp, the far one is blurred by the circle of confusion` };
 }
 
 
@@ -537,6 +542,8 @@ export const LENS_SCENES = [
   puddleRingRange({ id: 'oracle-rain-puddles-far-units', drop: 800, metre: 20 }),
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
+  depthOfField({ id: 'oracle-dof-wide-focus-plane', ortho: false, fov: 100, range: 4 }),
+  depthOfField({ id: 'oracle-dof-wide-autofocus-plane', ortho: false, fov: 100, range: 4, autofocus: true }),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
   lightShaftsFollowIntensity(0.25),
   lightShaftsFollowIntensity(0),

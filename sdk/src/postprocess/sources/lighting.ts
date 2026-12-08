@@ -18,6 +18,14 @@ import { AO_GRID_GLSL, FIT_HDR_TARGET_GLSL, SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, 
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
+// Both passes measure the same focal plane. Perspective uses axial depth;
+// orthographic views keep the camera plane at the middle of the depth range.
+const DOF_FOCUS_DEPTH_GLSL = `float dofFocusDepth(ivec2 texel, ivec2 size, float depth) {
+    vec2 uv = uvOfTexel(texel, size);
+    if (u_camera.w > 0.5) return sceneViewDepth(uv, depth);
+    return length(worldFromDepth(uv, depth) - worldFromDepth(uv, 0.5));
+}`;
+
 // The reduction stores weighted log luminance, from the shadow floor through the largest half-float scene colour.
 const AUTO_EXPOSURE_METER_RANGE_GLSL = `const float EXPOSURE_LOG_MIN = -12.0;
 const float EXPOSURE_LOG_SPAN = 28.0;
@@ -1962,22 +1970,23 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
+${DOF_FOCUS_DEPTH_GLSL}
 
 void main() {
     float prev = texture(u_feedback, vec2(0.5)).r;
     float target = u_focusDistance;
     if (u_autoFocus > 0.5) {
         ivec2 size = textureSize(u_sceneDepth, 0);
-        vec3 eye = worldFromDepth(vec2(u_focusX, 1.0 - u_focusY), u_camera.w > 0.5 ? 0.0 : 0.5);
         // Nine taps a little apart: what is under the point, not whatever one pixel of it happens to be.
         float sum = 0.0;
         float n = 0.0;
         for (int j = -1; j <= 1; ++j) {
             for (int i = -1; i <= 1; ++i) {
                 vec2 uv = vec2(u_focusX, 1.0 - u_focusY) + vec2(float(i), float(j)) * 0.012;
-                float d = depthAt(screenTexel(uv, size), size);
+                ivec2 texel = screenTexel(uv, size);
+                float d = depthAt(texel, size);
                 if (d >= 1.0) continue;
-                sum += length(worldFromDepth(uv, d) - eye);
+                sum += dofFocusDepth(texel, size, d);
                 n += 1.0;
             }
         }
@@ -2022,18 +2031,17 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
+${DOF_FOCUS_DEPTH_GLSL}
 
 void main() {
     vec4 src = texture(u_sceneTexture, v_texCoord);
     float focus = texture(u_texture, vec2(0.5)).r;
     ivec2 size = textureSize(u_sceneDepth, 0);
-    float depth = depthAt(screenTexel(v_texCoord, size), size);
+    ivec2 texel = screenTexel(v_texCoord, size);
+    float depth = depthAt(texel, size);
     float coc = min(u_aperture, u_maxBlur);
     if (depth < 1.0) {
-        // An orthographic eye has no point to measure from; its depth range runs from far behind the camera to far ahead of it (near = -far), so the plane it
-        // stands in is mid-depth, and a surface is as far as it is along the view.
-        vec3 eye = u_camera.w > 0.5 ? u_camera.xyz : worldFromDepth(v_texCoord, 0.5);
-        float dist = length(worldFromDepth(v_texCoord, depth) - eye);
+        float dist = dofFocusDepth(texel, size, depth);
         coc = min(u_aperture * max(abs(dist - focus) - u_focusRange, 0.0) / max(dist, 1e-3), u_maxBlur);
     }
     fragColor = vec4(src.rgb, coc);
