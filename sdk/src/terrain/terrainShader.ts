@@ -828,8 +828,8 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 #pragma param u_surfacePerRow float default(1) range(1,64) ui(slider)
 // Atlas dimensions, the offset to the second half of a page, and the projection it was baked for (1 perspective).
 #pragma param u_surfaceAtlas vec4 default(1,1,0,0)
-// How far up ground must face (its normal's up) to be drawn from its baked page: steeper ground, where a page seen from above would
-// stretch down the slope, is drawn from the layers on its own planes.
+// How far up ground must face (its normal's up) to use its baked page: below this limit the layers are drawn live.
+// The page fades in over the next tenth of the normal's upward component.
 #pragma param u_surfaceUp float default(0.65) range(0,1) ui(slider)
 // The fewest texels of its page a pixel may be given and still be drawn from it: at 0.7, ground seen so close that a page would be
 // spread over more pixels than it has texels is drawn from the layers, where a page reads blurred. 0 draws every page.
@@ -953,13 +953,17 @@ ${SCENE_LOG_DEPTH_GLSL}
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5);
     float cacheBlend = 1.0;
+    if (baked && u_surfaceUp > 0.0 && u_surfaceUp < 1.0) {
+        cacheBlend = smoothstep(u_surfaceUp, min(1.0, u_surfaceUp + 0.1), N.y);
+        baked = cacheBlend > 0.0;
+    }
     if (baked && u_surfaceSharp > 0.0) {
         // The footprint's area is the product of its axes. Below the requested shortest
         // axis use the live layers, then fade to the page over the next quarter of that density.
         float area = abs(pageDx.x * pageDy.y - pageDx.y * pageDy.x);
         float major = pixelFootprintMajorAxis(vec3(pageDx, 0.0), vec3(pageDy, 0.0));
         float requiredArea = u_surfaceSharp * max(major, 1e-8);
-        cacheBlend = smoothstep(requiredArea, requiredArea * 1.25, area);
+        cacheBlend *= smoothstep(requiredArea, requiredArea * 1.25, area);
         baked = cacheBlend > 0.0;
     }
     // Side projections sample by world height. The cached texels were baked at the base height,

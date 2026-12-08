@@ -631,6 +631,31 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
 }
 
 {
+  const id = 'oracle-terrain-virtual-texture-slope';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = structuredClone(orthographicTexture.doc);
+  doc.name = id;
+  const view = doc.entities[0];
+  Object.assign(view.components[0].data.position, { x: 0, y: 128, z: 0 });
+  Object.assign(view.components[1].data, { orthoSize: 27, farPlane: 240 });
+  // The 16-bit heightmap follows x² across its width, so the normal crosses the slope limit gradually.
+  const ground = doc.entities.find(e => e.name === 'Relief ground').components[1].data;
+  Object.assign(ground, { sizeX: 64, sizeZ: 64, height: 64, cellSize: 1, heightmapFormat: 1,
+    heightmap: '/scenes/terrain-cache-slope-ramp.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`] });
+  TERRAIN_SCENES.push({ ...orthographicTexture, id, doc,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+        properties: { u_surfaceUp: 0.65, u_triplanarFrom: 0, u_wallBreak: 0, u_macroVariation: 0, u_antiTile: 0 } },
+      [soil]: { ...layer(1.8), albedo: '/scenes/oracle-terrain-displaced-strata.png', mask: '/scenes/oracle-terrain-relief-mask.png' },
+    },
+    expect: [[90, [182, 152, 141]], [120, [191, 156, 134]], [134, [202, 160, 125]],
+      [142, [211, 163, 115]], [152, [213, 164, 112]], [156, [218, 166, 107]]]
+      .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb, tol: 5 })),
+    about: 'Terrain blends from its baked page to live layers as it approaches the slope limit',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-map-update';
   const map = '/scenes/terrain-paint/height.png';
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
