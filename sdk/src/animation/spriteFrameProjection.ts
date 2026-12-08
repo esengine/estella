@@ -4,7 +4,7 @@ import type { SpriteData } from '../ecs/component';
 import type { Vec2 } from '../types';
 import type { SpriteAnimFrame } from './SpriteAnimator';
 
-export const SPRITE_FRAME_FIELDS = ['texture', 'uvOffset', 'uvScale', 'size', 'pivot'] as const;
+export const SPRITE_FRAME_FIELDS = ['texture', 'uvOffset', 'uvScale', 'imageOffset', 'imageScale', 'size', 'pivot'] as const;
 export type SpriteFrameField = typeof SPRITE_FRAME_FIELDS[number];
 export type SpriteFramePose = Partial<Pick<SpriteData, SpriteFrameField>>;
 
@@ -38,6 +38,9 @@ export function setSpriteFrameTexture(sprite: SpriteData, texture: SpriteData['t
     const uvScale = offset && scale ? scale : FULL_FRAME_SCALE;
     sprite.uvOffset = { x: uvOffset.x, y: uvOffset.y };
     sprite.uvScale = { x: uvScale.x, y: uvScale.y };
+    // Whoever sets a texture this way draws the whole of it: what a packed frame said of the box before does not hold.
+    sprite.imageOffset = { ...FULL_FRAME_OFFSET };
+    sprite.imageScale = { ...FULL_FRAME_SCALE };
 }
 
 export interface SpritePoseTracking {
@@ -46,7 +49,8 @@ export interface SpritePoseTracking {
 }
 
 function projectVector(sprite: SpriteData, pose: SpritePoseTracking, key: Exclude<SpriteFrameField, 'texture'>, next: Vec2): boolean {
-    const current = sprite[key];
+    // The image rect is optional on a Sprite written before it existed: absent is the whole box.
+    const current = sprite[key] ?? (key === 'imageScale' ? FULL_FRAME_SCALE : FULL_FRAME_OFFSET);
     if (current.x === next.x && current.y === next.y) return false;
     const projected = pose.projected[key];
     if (!projected || projected.x !== current.x || projected.y !== current.y) {
@@ -71,7 +75,11 @@ export function applyTrackedSpriteFrame(sprite: SpriteData, frame: SpriteAnimFra
     }
     const offsetChanged = projectVector(sprite, pose, 'uvOffset', frame.uvOffset ?? FULL_FRAME_OFFSET);
     const scaleChanged = projectVector(sprite, pose, 'uvScale', frame.uvOffset && frame.uvScale ? frame.uvScale : FULL_FRAME_SCALE);
+    // A frame packed without its empty border says where in the box it stands; any other frame fills the box.
+    const cut = frame.imageOffset && frame.imageScale;
+    const imageMoved = projectVector(sprite, pose, 'imageOffset', cut ? frame.imageOffset! : FULL_FRAME_OFFSET);
+    const imageSized = projectVector(sprite, pose, 'imageScale', cut ? frame.imageScale! : FULL_FRAME_SCALE);
     const sizeChanged = frame.size && projectVector(sprite, pose, 'size', frame.size);
     const pivotChanged = frame.pivot && projectVector(sprite, pose, 'pivot', frame.pivot);
-    return textureChanged || offsetChanged || scaleChanged || sizeChanged === true || pivotChanged === true;
+    return textureChanged || offsetChanged || scaleChanged || imageMoved || imageSized || sizeChanged === true || pivotChanged === true;
 }

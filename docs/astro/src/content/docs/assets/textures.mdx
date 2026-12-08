@@ -111,6 +111,7 @@ Import settings belong to the **image** and apply to every entity that uses it. 
 | **sRGB Color** | `sRGB` | on | The image stores sRGB-encoded colour (albedo, UI). Turn off for linear data such as normal maps and masks. Only meaningful when the project renders in linear colour. |
 | **Alpha Is Transparency** | `alphaIsTransparency` | on | When the texture is cooked (for a build and for the editor), fully clear texels take the colour of their opaque neighbours, so filtering and mip maps do not darken transparent edges. Partly clear and opaque texels keep their colour; premultiplied art is left unchanged. Turn off when a shader reads RGB under alpha 0 as data. |
 | **Mip Coverage Cutoff** | `mipCoverage` | `0` | For cutout art (leaves, grass, fences): the alpha cutoff the material tests. Each mip level keeps the full image's share of texels above the cutoff, so the cutout does not thin out with distance. `0` disables it. Range 0–1; applies to UASTC-compressed textures. |
+| **Trim In Atlas** | `trim` | on | When a build packs the image into an atlas, only what is drawn in it is packed and its empty border is left out. See [Packing loose images into an atlas](#packing-loose-images-into-an-atlas). |
 | **Border Left / Right / Top / Bottom** | `sliceBorder.*` | `0` | 9-slice border in **texture pixels**. Inherited by every `UIVisual` in `NineSlice` mode that uses the texture ([Images](/docs/ui/images/#nineslice)). |
 | **Cell Width / Cell Height** | `sheet.cellWidth` / `sheet.cellHeight` | `0` | Size of one sprite-sheet cell in pixels. `0` means the image is not a sheet; a non-zero value lets a `Sprite` select one cell as its frame. |
 | **Margin** | `sheet.margin` | `0` | Padding before the first cell, on both axes. |
@@ -176,6 +177,39 @@ sprite.uvScale  = { x: 32 / 256, y: 32 / 256 };
 
 For sheet animation, author a flipbook instead ([Sprite Animation](/docs/animation/sprite-animation/)). For tile art,
 see [Tilesets](/docs/world/tilemaps/tilesets/).
+
+### Packing loose images into an atlas
+
+Images are kept as separate files in the project, and scenes and animation clips name them one by one. A build can
+pack them into shared pages, so that sprites using them draw in one batch and the package carries fewer, fuller
+textures. There is no atlas file to make or keep up to date:
+
+1. Put the images in a folder whose name ends in `.atlas`, for example `assets/hero.atlas/`. A project that would
+   rather not rename folders lists them under `atlases` in
+   [`.esengine/asset-groups.json`](/docs/publishing/hot-update/#esengineasset-groupsjson).
+2. Tick **Pack atlases** in the Build dialog ([Build options](/docs/publishing/overview/)).
+
+The editor and Play keep drawing the separate images. The packed pages exist only in the exported build, where the
+runtime reads each image's place on its page from the manifest. Nothing in a scene, a clip or a script changes.
+
+**Empty borders are left out.** Frames of a character are usually drawn on a canvas larger than the character, so
+that every frame lines up. Packed whole, most of a page would be empty. The build packs only the part of an image
+that has something drawn in it, and records where that part stood. A `Sprite` then draws it at the same place, at the
+same size and about the same pivot as the whole image, so an animation does not shift from frame to frame. Flipping,
+rotation, scale and per-frame sizes and offsets behave as they do for the whole image.
+
+An image is cut only when everything in the build that uses it is one of these:
+
+- a `Sprite` that draws the whole image once (no `uvOffset` / `uvScale` crop, no tiling, no slicing);
+- a frame of a [sprite animation](/docs/animation/sprite-animation/) that is the whole image.
+
+An image that anything else draws stays whole: a UI image, a nine-slice, a tile, a particle, a sheet cut into cells, a
+material, or an image found by a label. Its uses address it by UVs alone and would stretch the cut part over the whole
+box. An image that a script assigns to something other than a `Sprite` at run time is not seen by the build; turn
+**Trim In Atlas** off in its import settings.
+
+Trimming changes neither the size of a `Sprite` nor the natural size a clip reads with **Frame Sizes**: both stay the
+size of the source image.
 
 ## Texture recipes
 

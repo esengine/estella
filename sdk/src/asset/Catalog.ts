@@ -23,15 +23,28 @@ export function atlasFrameUv(frame: AtlasFrameInfo, inner?: Partial<UvRect>): Uv
     };
 }
 
+/** The size of the picture a packed image was taken from: its own, or the whole picture's where it was packed without its empty border. */
+export function atlasFrameSourceSize(frame: AtlasFrameInfo): { w: number; h: number } {
+    return frame.trim ? { w: frame.trim.sourceW, h: frame.trim.sourceH } : { w: frame.frame.w, h: frame.frame.h };
+}
+
+/**
+ * The part of its whole picture a packed image covers, as `Sprite.imageOffset` and `Sprite.imageScale` take it (fractions of the box,
+ * from its bottom-left), or nothing for an image packed whole. The cook cuts an image only where everything that draws it is a Sprite
+ * drawing the whole of it (pipeline atlasTrim.ts), so this is the one place the cut is undone.
+ */
+export function atlasFrameImageRect(frame: AtlasFrameInfo | null | undefined): { imageOffset: { x: number; y: number }; imageScale: { x: number; y: number } } | undefined {
+    const trim = frame?.trim;
+    if (!frame || !trim || trim.sourceW <= 0 || trim.sourceH <= 0) return undefined;
+    return {
+        imageOffset: { x: trim.offsetX / trim.sourceW, y: 1 - (trim.offsetY + frame.frame.h) / trim.sourceH },
+        imageScale: { x: frame.frame.w / trim.sourceW, y: frame.frame.h / trim.sourceH },
+    };
+}
+
 /** Apply the packed frame to the authored component row. */
 export function applyAtlasFrame(frame: AtlasFrameInfo, data: Record<string, unknown>): void {
-    Object.assign(data, atlasFrameUv(frame, data));
-    if (frame.trim) {
-        data['_trimOffsetX'] = frame.trim.offsetX;
-        data['_trimOffsetY'] = frame.trim.offsetY;
-        data['_trimSourceW'] = frame.trim.sourceW;
-        data['_trimSourceH'] = frame.trim.sourceH;
-    }
+    Object.assign(data, atlasFrameUv(frame, data), atlasFrameImageRect(frame));
 }
 
 export interface CatalogEntry {
@@ -59,6 +72,8 @@ export interface CookedAtlasInfo {
     frame: { x: number; y: number; width: number; height: number };
     pageWidth: number;
     pageHeight: number;
+    /** Where `frame` lay in the image it was cut from (from the image's top-left), and that image's size; absent for an image packed whole. */
+    trim?: { x: number; y: number; sourceWidth: number; sourceHeight: number };
 }
 
 /**
@@ -72,8 +87,8 @@ export interface CookedAtlasInfo {
 export function atlasCatalogFields(
     atlas: CookedAtlasInfo,
     pagePath: string,
-): Pick<CatalogEntry, 'atlas' | 'frame' | 'uv'> {
-    const { frame, pageWidth, pageHeight } = atlas;
+): Pick<CatalogEntry, 'atlas' | 'frame' | 'uv' | 'trim'> {
+    const { frame, pageWidth, pageHeight, trim } = atlas;
     const { uvOffset, uvScale } = uvRectFromPixels(frame, pageWidth, pageHeight);
     return {
         atlas: pagePath,
@@ -82,6 +97,7 @@ export function atlasCatalogFields(
             offset: [uvOffset.x, uvOffset.y],
             scale: [uvScale.x, uvScale.y],
         },
+        ...(trim ? { trim: { sourceW: trim.sourceWidth, sourceH: trim.sourceHeight, offsetX: trim.x, offsetY: trim.y } } : {}),
     };
 }
 

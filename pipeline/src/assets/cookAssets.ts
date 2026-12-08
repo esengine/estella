@@ -27,6 +27,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { scanAssetDatabase, type AssetEntry, type AssetIndex } from './assetDb';
 import { packAtlas, decodePngImage, encodePagePng, type AtlasInputImage } from './atlasPacker';
+import { textureTrimmable, type TrimUser } from './atlasTrim';
 import { atlasTextureSettingsKey, textureImportSettingsFrom } from '../../../sdk/src/asset/textureImportSettings';
 // Per-asset texture cook settings (compress opt-out / format / size cap), read
 // from the `.meta` `importer` block — the same registry the inspector edits, so a
@@ -153,6 +154,11 @@ export interface CookManifestEntry extends AssetEntry {
     frame: { x: number; y: number; width: number; height: number };
     pageWidth: number;
     pageHeight: number;
+    /**
+     * Present where the image was packed without its empty border (atlasTrim.ts): where `frame` lay in the image, from its
+     * top-left, and the image's size. The runtime draws the frame there in the sprite's box.
+     */
+    trim?: { x: number; y: number; sourceWidth: number; sourceHeight: number };
   };
 }
 
@@ -798,6 +804,28 @@ export async function cookAssets(
     pageOutRel: string; pageHash: string; pageSize: number; compressedFormats?: string[];
   }>();
   if (atlasTextures) {
+    // Who names each image, among what ships: an image is packed without its empty border only where every one of them draws
+    // it as a whole sprite (atlasTrim.ts). A document is read once however many images it names.
+    const usersOf = new Map<string, string[]>();
+    for (const uuid of included) {
+      for (const dep of index.deps[uuid] ?? []) {
+        let list = usersOf.get(dep);
+        if (!list) usersOf.set(dep, (list = []));
+        list.push(uuid);
+      }
+    }
+    const userText = new Map<string, Promise<string | null>>();
+    const trimmable = async (entry: AssetEntry): Promise<boolean> => {
+      const users: TrimUser[] = [];
+      for (const uuid of usersOf.get(entry.uuid) ?? []) {
+        const user = byUuid.get(uuid);
+        if (!user) return false;
+        let text = userText.get(user.path);
+        if (!text) userText.set(user.path, (text = readFile(path.join(root, user.path), 'utf8').catch(() => null)));
+        users.push({ path: user.path, type: user.type, text: await text });
+      }
+      return textureTrimmable(entry, users);
+    };
     const groups = new Map<string, AssetEntry[]>();
     for (const uuid of included) {
       const entry = byUuid.get(uuid);
@@ -819,6 +847,7 @@ export async function cookAssets(
           const image = decodePngImage(entry.path, bytes);
           const settings = textureImportSettingsFrom(entry.importer);
           image.wrap = settings?.wrap;
+          image.trim = await trimmable(entry);
           if (fillsClearTexels(entry.importer, platform)) image.rgba = fillClearTexels(image) ?? image.rgba;
           const profile = atlasTextureSettingsKey(settings);
           let images = compatible.get(profile);
@@ -866,6 +895,7 @@ export async function cookAssets(
             frame: { x: placement.x, y: placement.y, width: placement.width, height: placement.height },
             pageWidth: page.width,
             pageHeight: page.height,
+            ...(placement.trim ? { trim: placement.trim } : {}),
             pageOutRel, pageHash, pageSize: pageBytes.byteLength, compressedFormats,
           });
         }
@@ -925,6 +955,7 @@ export async function cookAssets(
           frame: framePlan.frame,
           pageWidth: framePlan.pageWidth,
           pageHeight: framePlan.pageHeight,
+          ...(framePlan.trim ? { trim: framePlan.trim } : {}),
         },
       });
       return;

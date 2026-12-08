@@ -121,7 +121,7 @@ interface CookManifest {
   entries: {
     uuid: string; path: string; sourcePath?: string; type: string;
     contentHash?: string; size?: number; group?: string; groupMode?: string;
-    atlas?: { page: number; frame: { x: number; y: number; width: number; height: number }; pageWidth: number; pageHeight: number };
+    atlas?: { page: number; frame: { x: number; y: number; width: number; height: number }; pageWidth: number; pageHeight: number; trim?: { x: number; y: number; sourceWidth: number; sourceHeight: number } };
   }[];
 }
 

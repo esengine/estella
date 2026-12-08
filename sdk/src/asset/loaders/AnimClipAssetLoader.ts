@@ -12,6 +12,7 @@
 import type { AssetLoader, LoadContext, AnimClipResult, RegistryAssetLoader } from '../AssetLoader';
 import type { RegistryEra } from '../registryAssets';
 import { bakeAnimClip, extractAnimClipTexturePaths, parseAnimClipAsset, type AnimClipTexture } from '../../animation/AnimClipLoader';
+import { atlasFrameSourceSize } from '../Catalog';
 import { log } from '../../util/logger';
 
 export class AnimClipAssetLoader implements AssetLoader<AnimClipResult> {
@@ -33,8 +34,10 @@ export class AnimClipAssetLoader implements AssetLoader<AnimClipResult> {
                     const lease = await ctx.acquireTexture(texPath, true, 'imported');
                     const atlas = ctx.getAtlasFrame ? ctx.getAtlasFrame(texPath) : ctx.catalog.getAtlasFrame(texPath);
                     const sourceSize = atlas ? undefined : ctx.catalog.getSourceImageSize(texPath);
-                    const width = atlas?.frame.w ?? sourceSize?.width ?? lease.value.width;
-                    const height = atlas?.frame.h ?? sourceSize?.height ?? lease.value.height;
+                    // A frame's natural size is its whole picture's, however little of it was packed.
+                    const packed = atlas ? atlasFrameSourceSize(atlas) : undefined;
+                    const width = packed?.w ?? sourceSize?.width ?? lease.value.width;
+                    const height = packed?.h ?? sourceSize?.height ?? lease.value.height;
                     const size = width > 0 && height > 0 ? { x: width, y: height } : undefined;
                     textures.set(ref, { handle: lease.value.handle, size, atlas });
                 } catch (e) {

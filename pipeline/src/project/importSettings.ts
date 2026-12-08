@@ -127,6 +127,13 @@ const TEXTURE: ImporterFieldSpec[] = [
       + 'level keeps the share of texels above it that the full image has, so the cutout does '
       + 'not thin out with distance. 0 = off. Applies to UASTC-compressed textures.',
   },
+  {
+    key: 'trim', label: 'Trim In Atlas', type: 'bool', default: true, category: 'Texture', advanced: true,
+    tooltip: 'When a build packs this image into an atlas, pack only what is drawn in it and leave its empty '
+      + 'border out; a Sprite still draws it where it stood. Only an image that nothing but Sprites drawing '
+      + 'the whole of it and whole sprite animation frames use is cut. Turn off for an image a script puts on '
+      + 'something else at run time.',
+  },
   { key: 'sliceBorder.left', label: 'Border Left', type: 'number', default: 0, min: 0, category: '9-Slice', advanced: true },
   { key: 'sliceBorder.right', label: 'Border Right', type: 'number', default: 0, min: 0, category: '9-Slice', advanced: true },
   { key: 'sliceBorder.top', label: 'Border Top', type: 'number', default: 0, min: 0, category: '9-Slice', advanced: true },

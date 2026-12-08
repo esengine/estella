@@ -64,6 +64,7 @@ export async function buildAddressableManifest(absOut: string): Promise<string> 
       entry.metadata = {
         atlasPage: e.atlas.page, atlasFrame: e.atlas.frame,
         atlasPageWidth: e.atlas.pageWidth, atlasPageHeight: e.atlas.pageHeight,
+        ...(e.atlas.trim ? { atlasTrim: e.atlas.trim } : {}),
       };
     }
     group.assets[e.uuid.toLowerCase()] = entry;

@@ -2512,6 +2512,8 @@ export interface SpritePtrData {
     parallax: Vec2;
     material: number;
     enabled: boolean;
+    imageOffset: Vec2;
+    imageScale: Vec2;
 }
 
 export function fillSprite(
@@ -2536,6 +2538,8 @@ export function fillSprite(
     const parallax_ = out.parallax; parallax_.x = f32[(ptr + 84) >> 2]; parallax_.y = f32[((ptr + 84) >> 2) + 1];
     out.material = u32[(ptr + 92) >> 2];
     out.enabled = u8[ptr + 96] !== 0;
+    const imageOffset_ = out.imageOffset; imageOffset_.x = f32[(ptr + 100) >> 2]; imageOffset_.y = f32[((ptr + 100) >> 2) + 1];
+    const imageScale_ = out.imageScale; imageScale_.x = f32[(ptr + 108) >> 2]; imageScale_.y = f32[((ptr + 108) >> 2) + 1];
 }
 
 function projectSprite(
@@ -2570,6 +2574,10 @@ function projectSprite(
     const parallaxY = f32[((ptr + 84) >> 2) + 1];
     const material = u32[(ptr + 92) >> 2];
     const enabled = u8[ptr + 96] !== 0;
+    const imageOffsetX = f32[(ptr + 100) >> 2];
+    const imageOffsetY = f32[((ptr + 100) >> 2) + 1];
+    const imageScaleX = f32[(ptr + 108) >> 2];
+    const imageScaleY = f32[((ptr + 108) >> 2) + 1];
     out.texture = texture;
     const color_ = Object(out.color ??= {} as Color);
     if (vectorColorAliases) { color_.x = colorR; color_.y = colorG; color_.z = colorB; color_.w = colorA; }
@@ -2590,6 +2598,8 @@ function projectSprite(
     const parallax_ = Object(out.parallax ??= {} as Vec2); parallax_.x = parallaxX; parallax_.y = parallaxY;
     out.material = material;
     out.enabled = enabled;
+    const imageOffset_ = Object(out.imageOffset ??= {} as Vec2); imageOffset_.x = imageOffsetX; imageOffset_.y = imageOffsetY;
+    const imageScale_ = Object(out.imageScale ??= {} as Vec2); imageScale_.x = imageScaleX; imageScale_.y = imageScaleY;
 }
 
 export function writeSprite(
@@ -2614,6 +2624,8 @@ export function writeSprite(
     f32[(ptr + 84) >> 2] = data.parallax.x; f32[((ptr + 84) >> 2) + 1] = data.parallax.y;
     u32[(ptr + 92) >> 2] = data.material;
     u8[ptr + 96] = data.enabled ? 1 : 0;
+    f32[(ptr + 100) >> 2] = data.imageOffset.x; f32[((ptr + 100) >> 2) + 1] = data.imageOffset.y;
+    f32[(ptr + 108) >> 2] = data.imageScale.x; f32[((ptr + 108) >> 2) + 1] = data.imageScale.y;
 }
 
 export function createSpriteData(): SpritePtrData {
@@ -2636,6 +2648,8 @@ export function createSpriteData(): SpritePtrData {
         parallax: { x: 0, y: 0 },
         material: 0,
         enabled: false,
+        imageOffset: { x: 0, y: 0 },
+        imageScale: { x: 0, y: 0 },
     };
 }
 
@@ -3360,6 +3374,8 @@ function acceptsSpriteFields(data: SpritePtrData): boolean {
     if (typeof data.parallax?.x !== 'number' || typeof data.parallax?.y !== 'number') return false;
     if (typeof data.material !== 'number') return false;
     if (typeof data.enabled !== 'boolean') return false;
+    if (typeof data.imageOffset?.x !== 'number' || typeof data.imageOffset?.y !== 'number') return false;
+    if (typeof data.imageScale?.x !== 'number' || typeof data.imageScale?.y !== 'number') return false;
     return true;
 }
 
@@ -3383,6 +3399,8 @@ function storeSpriteFields(write: ScalarWrite, entity: number, data: SpritePtrDa
         data.parallax.x, data.parallax.y,
         data.material,
         data.enabled,
+        data.imageOffset.x, data.imageOffset.y,
+        data.imageScale.x, data.imageScale.y,
     );
 }
 
@@ -3551,7 +3569,7 @@ export const PTR_ACCESSORS: Record<string, PtrAccessor<any>> = {
     SpineAnimation: { fill: fillSpineAnimation, write: writeSpineAnimation, create: createSpineAnimationData },
     SpringBone: { fill: fillSpringBone, write: writeSpringBone, create: createSpringBoneData },
     SpringBoneCollider: { fill: fillSpringBoneCollider, write: writeSpringBoneCollider, create: createSpringBoneColliderData },
-    Sprite: { fill: fillSprite, write: writeSprite, create: createSpriteData, projectionBytes: 97, project: projectSprite, acceptsFields: acceptsSpriteFields, storeFields: storeSpriteFields },
+    Sprite: { fill: fillSprite, write: writeSprite, create: createSpriteData, projectionBytes: 116, project: projectSprite, acceptsFields: acceptsSpriteFields, storeFields: storeSpriteFields },
     SpriteMask: { fill: fillSpriteMask, write: writeSpriteMask, create: createSpriteMaskData },
     TilemapLayer: { fill: fillTilemapLayer, write: writeTilemapLayer, create: createTilemapLayerData },
     TrailRenderer: { fill: fillTrailRenderer, write: writeTrailRenderer, create: createTrailRendererData },

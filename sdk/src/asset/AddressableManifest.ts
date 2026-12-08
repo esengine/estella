@@ -117,6 +117,8 @@ export interface AddressableManifestAsset {
         atlasFrame?: { x: number; y: number; width: number; height: number };
         /** Page pixel size — with atlasFrame, what the runtime derives uv from. */
         atlasPageWidth?: number;
+        /** Where the frame lay in the image it was cut from, and that image's size, for one packed without its empty border. */
+        atlasTrim?: { x: number; y: number; sourceWidth: number; sourceHeight: number };
         atlasPageHeight?: number;
     };
 }

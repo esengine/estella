@@ -271,7 +271,7 @@ export function catalogForModel(model: ManifestModel): Catalog | undefined {
         const md = asset.metadata;
         const atlasFields = md?.atlasFrame && md.atlasPageWidth && md.atlasPageHeight
             ? atlasCatalogFields(
-                { page: md.atlasPage, frame: md.atlasFrame, pageWidth: md.atlasPageWidth, pageHeight: md.atlasPageHeight },
+                { page: md.atlasPage, frame: md.atlasFrame, pageWidth: md.atlasPageWidth, pageHeight: md.atlasPageHeight, ...(md.atlasTrim ? { trim: md.atlasTrim } : {}) },
                 asset.path,
             )
             : null;

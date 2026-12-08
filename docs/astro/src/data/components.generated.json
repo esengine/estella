@@ -9064,6 +9064,20 @@
           "key": "enabled",
           "type": "boolean",
           "default": "true"
+        },
+        {
+          "key": "imageOffset",
+          "type": "Vec2",
+          "default": "(0, 0)",
+          "doc": "Where the image starts inside the sprite's box, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 0.",
+          "advanced": true
+        },
+        {
+          "key": "imageScale",
+          "type": "Vec2",
+          "default": "(1, 1)",
+          "doc": "How much of the sprite's box the image covers, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 1.",
+          "advanced": true
         }
       ],
       "animatable": [

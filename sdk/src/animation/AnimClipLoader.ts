@@ -10,7 +10,7 @@ import type { SpriteAnimClip } from './SpriteAnimator';
 import { isSpriteFrameDuration } from './spriteFrameTiming';
 import { log } from '../util/logger';
 import { uvRectFromPixels } from '../render/uvRect';
-import { atlasFrameUv, type AtlasFrameInfo } from '../asset/Catalog';
+import { atlasFrameImageRect, atlasFrameUv, type AtlasFrameInfo } from '../asset/Catalog';
 import {
     sheetCols, sheetRows, sheetCellRect, sheetCellUv, type SheetGrid,
 } from '../asset/sheetGrid';
@@ -519,6 +519,8 @@ export function bakeAnimClip(
                 ...(pivot ? { pivot } : {}),
                 ...(size ? { size } : {}),
                 ...animClipImageUv(crop, texture?.atlas),
+                // An image packed without its empty border is one a clip draws whole (the cook cuts no image a clip crops).
+                ...(crop ? {} : atlasFrameImageRect(texture?.atlas)),
                 // A frame that names a library picture is finished when the entity's library is known: the picture's own size and the
                 // anchor an offset implies are not.
                 ...(f.label && category ? { picture: { category, label: f.label }, ...(f.offset ? { offset: { ...f.offset } } : {}),

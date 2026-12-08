@@ -139,7 +139,7 @@ compressedFormats: string[] | undefined
 contentHash: string | undefined
 labels: string[]
 meshGI: false | MeshGIRefs | undefined
-metadata: { atlas?: string; atlasPage?: number; atlasFrame?: { x: number; y: number; width: number; height: number; }; atlasPageWidth?: number; atlasPageHeight?: number; } | undefined
+metadata: { atlas?: string; atlasPage?: number; atlasFrame?: { x: number; y: number; width: number; height: number; }; atlasPageWidth?: number; atlasTrim?: { x: number; y: number; sourceWidth: number; sourceHeight: number; }; atlasPageHeight?: number; } | undefined
 pack: AssetPackRef | undefined
 path: string
 size: number
@@ -3531,6 +3531,7 @@ restitution: number
 frame: { x: number; y: number; width: number; height: number; }
 page: number | undefined
 pageHeight: number
+trim: { x: number; y: number; sourceWidth: number; sourceHeight: number; } | undefined
 pageWidth: number
 ```
 
@@ -12381,6 +12382,8 @@ name: string
 basePivot: { x: number; y: number; } | undefined
 duration: number | undefined
 offset: { x: number; y: number; } | undefined
+imageOffset: { x: number; y: number; } | undefined
+imageScale: { x: number; y: number; } | undefined
 picture: { category: string; label: string; } | undefined
 pivot: { x: number; y: number; } | undefined
 size: { x: number; y: number; } | undefined
@@ -12451,6 +12454,8 @@ enabled: boolean
 flipX: boolean
 flipY: boolean
 layer: number
+imageOffset: Vec2 | undefined
+imageScale: Vec2 | undefined
 lit: boolean
 maskInteraction: SpriteMaskInteraction | undefined
 material: number
@@ -17025,7 +17030,7 @@ AssetPlugin
 
 ## atlasCatalogFields — function @experimental
 ```
-(atlas: CookedAtlasInfo, pagePath: string): Pick<CatalogEntry, "atlas" | "frame" | "uv">
+(atlas: CookedAtlasInfo, pagePath: string): Pick<CatalogEntry, "atlas" | "frame" | "trim" | "uv">
 ```
 
 ## atlasLayout — function @experimental

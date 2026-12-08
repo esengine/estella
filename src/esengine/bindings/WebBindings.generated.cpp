@@ -1594,6 +1594,8 @@ struct SpriteJS {
     glm::vec2 parallax;
     u32 material;
     bool enabled;
+    glm::vec2 imageOffset;
+    glm::vec2 imageScale;
 };
 
 void spriteApplyJS(esengine::ecs::Sprite& c, const SpriteJS& js) {
@@ -1615,6 +1617,8 @@ void spriteApplyJS(esengine::ecs::Sprite& c, const SpriteJS& js) {
     c.parallax = js.parallax;
     c.material = js.material;
     c.enabled = js.enabled;
+    c.imageOffset = js.imageOffset;
+    c.imageScale = js.imageScale;
 }
 
 esengine::ecs::Sprite spriteFromJS(const SpriteJS& js) {
@@ -1643,6 +1647,8 @@ SpriteJS spriteToJS(const esengine::ecs::Sprite& c) {
     js.parallax = c.parallax;
     js.material = c.material;
     js.enabled = c.enabled;
+    js.imageOffset = c.imageOffset;
+    js.imageScale = c.imageScale;
     return js;
 }
 
@@ -2498,7 +2504,9 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
         .field("tileSpacing", &SpriteJS::tileSpacing)
         .field("parallax", &SpriteJS::parallax)
         .field("material", &SpriteJS::material)
-        .field("enabled", &SpriteJS::enabled);
+        .field("enabled", &SpriteJS::enabled)
+        .field("imageOffset", &SpriteJS::imageOffset)
+        .field("imageScale", &SpriteJS::imageScale);
 
     value_object<esengine::ecs::SpriteMask>("SpriteMask")
         .field("alphaCutoff", &esengine::ecs::SpriteMask::alphaCutoff)
@@ -2650,7 +2658,11 @@ static bool storeSpriteFields(Registry& r, u32 e,
     decltype(SpriteJS{}.parallax.x) parallax_x,
     decltype(SpriteJS{}.parallax.y) parallax_y,
     decltype(SpriteJS{}.material) material,
-    decltype(SpriteJS{}.enabled) enabled) {
+    decltype(SpriteJS{}.enabled) enabled,
+    decltype(SpriteJS{}.imageOffset.x) imageOffset_x,
+    decltype(SpriteJS{}.imageOffset.y) imageOffset_y,
+    decltype(SpriteJS{}.imageScale.x) imageScale_x,
+    decltype(SpriteJS{}.imageScale.y) imageScale_y) {
     SpriteJS value{};
     value.texture = texture;
     value.color.x = color_x;
@@ -2680,6 +2692,10 @@ static bool storeSpriteFields(Registry& r, u32 e,
     value.parallax.y = parallax_y;
     value.material = material;
     value.enabled = enabled;
+    value.imageOffset.x = imageOffset_x;
+    value.imageOffset.y = imageOffset_y;
+    value.imageScale.x = imageScale_x;
+    value.imageScale.y = imageScale_y;
     storeSprite(r, e, value);
     return true;
 }
@@ -5102,6 +5118,8 @@ static_assert(offsetof(esengine::ecs::Sprite, tileSpacing) == 76, "ABI offset dr
 static_assert(offsetof(esengine::ecs::Sprite, parallax) == 84, "ABI offset drift: esengine::ecs::Sprite.parallax (EHT expected 84)");
 static_assert(offsetof(esengine::ecs::Sprite, material) == 92, "ABI offset drift: esengine::ecs::Sprite.material (EHT expected 92)");
 static_assert(offsetof(esengine::ecs::Sprite, enabled) == 96, "ABI offset drift: esengine::ecs::Sprite.enabled (EHT expected 96)");
+static_assert(offsetof(esengine::ecs::Sprite, imageOffset) == 100, "ABI offset drift: esengine::ecs::Sprite.imageOffset (EHT expected 100)");
+static_assert(offsetof(esengine::ecs::Sprite, imageScale) == 108, "ABI offset drift: esengine::ecs::Sprite.imageScale (EHT expected 108)");
 static_assert(offsetof(esengine::ecs::SpriteMask, alphaCutoff) == 0, "ABI offset drift: esengine::ecs::SpriteMask.alphaCutoff (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::SpriteMask, limitRange) == 4, "ABI offset drift: esengine::ecs::SpriteMask.limitRange (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::SpriteMask, rangeEndLayer) == 8, "ABI offset drift: esengine::ecs::SpriteMask.rangeEndLayer (EHT expected 8)");
@@ -5198,7 +5216,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "65c6ae5eb0e96002";
+static const char* kEsAbiLayoutHash = "916f18f26c4bf3b2";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

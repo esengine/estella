@@ -662,6 +662,8 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
             { name: 'parallax', type: 'vec2', offset: 84 },
             { name: 'material', type: 'u32', offset: 92 },
             { name: 'enabled', type: 'bool', offset: 96 },
+            { name: 'imageOffset', type: 'vec2', offset: 100 },
+            { name: 'imageScale', type: 'vec2', offset: 108 },
         ],
     },
     SpriteMask: {

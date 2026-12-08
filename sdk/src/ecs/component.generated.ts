@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = '65c6ae5eb0e96002';
+export const ABI_LAYOUT_HASH = '916f18f26c4bf3b2';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -1326,6 +1326,8 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             parallax: { x: 1, y: 1 },
             material: 0,
             enabled: true,
+            imageOffset: { x: 0, y: 0 },
+            imageScale: { x: 1, y: 1 },
         },
         editorDefaults: {
             size: { x: 100, y: 100 },
@@ -1349,6 +1351,8 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             tileSpacing: { advanced: true },
             parallax: { tooltip: "Parallax scroll factor (1 = with world, <1 = slower, 0 = locked to camera).", advanced: true },
             material: { tooltip: "The material it is drawn with; none draws it with the built-in sprite look.", category: "Materials" },
+            imageOffset: { tooltip: "Where the image starts inside the sprite's box, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 0.", advanced: true },
+            imageScale: { tooltip: "How much of the sprite's box the image covers, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 1.", advanced: true },
         },
     },
     SpriteMask: {
@@ -2264,6 +2268,8 @@ export interface SpriteData {
     parallax: Vec2;
     material: number;
     enabled: boolean;
+    imageOffset?: Vec2;
+    imageScale?: Vec2;
 }
 
 /**

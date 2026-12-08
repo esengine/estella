@@ -156,8 +156,21 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                 glm::vec4(slice.left, slice.right, slice.top, slice.bottom),
                 uvOff, uvSc, color, key);
         } else {
+            // An image packed without its empty border covers a part of the sprite's box (imageOffset, imageScale): the quad is
+            // that part, anchored where the whole box is, so it stands where it stood in the whole picture. Flipped, the part is
+            // the mirror of itself in the box. A tiled or sliced sprite is never packed that way.
+            glm::vec2 quadSize = finalSize;
+            glm::vec2 quadPivot = sprite.pivot;
+            if ((sprite.imageScale != glm::vec2(1.0f) || sprite.imageOffset != glm::vec2(0.0f))
+                && sprite.imageScale.x > 0.0f && sprite.imageScale.y > 0.0f) {
+                glm::vec2 from = sprite.imageOffset;
+                if (sprite.flipX) from.x = 1.0f - from.x - sprite.imageScale.x;
+                if (sprite.flipY) from.y = 1.0f - from.y - sprite.imageScale.y;
+                quadSize = finalSize * sprite.imageScale;
+                quadPivot = (sprite.pivot - from) / sprite.imageScale;
+            }
             emitQuad(buffers, draw_list, clips,
-                position, finalSize, sprite.pivot,
+                position, quadSize, quadPivot,
                 drawTurn, uvOff, uvSc, color, key);
         }
         if (mapBasis) {

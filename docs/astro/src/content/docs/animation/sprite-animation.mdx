@@ -189,6 +189,10 @@ or by entering it in the inspector.
 A clip that declares no sizing mode, sizes or offsets leaves `Sprite.size` as the entity sets it. Unticking
 **Frame Sizes** removes the mode and every per-frame size and offset.
 
+Frames drawn on a canvas larger than the character do not need cropping by hand to save space. Put them in a
+`<name>.atlas/` folder and a build packs each without its empty border, drawing it where it stood
+([Packing loose images into an atlas](/docs/assets/textures/#packing-loose-images-into-an-atlas)).
+
 ## Per-frame anchors
 
 The anchor is `Sprite.pivot`: the point the sprite is positioned, rotated and scaled about, normalized within the

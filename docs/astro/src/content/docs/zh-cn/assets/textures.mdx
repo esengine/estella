@@ -95,6 +95,7 @@ const measurePlaced = defineSystem([Query(Sprite)], (q) => {
 | **sRGB Color** | `sRGB` | 开 | 图像存储 sRGB 编码的颜色（反照率、UI）。法线贴图、遮罩等线性数据应关闭。仅在项目以线性色彩渲染时有意义。 |
 | **Alpha Is Transparency** | `alphaIsTransparency` | 开 | 烘焙纹理时（构建与编辑器均是），完全透明的纹素取相邻不透明纹素的颜色，使过滤与 mip 不会让透明边缘变暗。半透明与不透明纹素保持原色；预乘美术不变。若着色器把 alpha 为 0 处的 RGB 当作数据读取，应关闭。 |
 | **Mip Coverage Cutoff** | `mipCoverage` | `0` | 用于镂空美术（树叶、草、栅栏）：材质测试的 alpha 阈值。每级 mip 保持与完整图像相同的高于阈值纹素比例，镂空不会随距离变稀。`0` 表示关闭。范围 0–1；适用于 UASTC 压缩纹理。 |
+| **Trim In Atlas** | `trim` | 开 | 构建把图像打包进图集时，只打包其中有内容的部分，不带空白边。见[把零散图片打包成图集](#把零散图片打包成图集)。 |
 | **Border Left / Right / Top / Bottom** | `sliceBorder.*` | `0` | 九宫格边界，以**纹理像素**计。所有使用该纹理、处于 `NineSlice` 模式的 `UIVisual` 都继承它（[图片](/docs/zh-cn/ui/images/#nineslice)）。 |
 | **Cell Width / Cell Height** | `sheet.cellWidth` / `sheet.cellHeight` | `0` | 精灵图表中单元格的像素尺寸。`0` 表示不是图表；非零时 `Sprite` 可以选取一个单元格作为帧。 |
 | **Margin** | `sheet.margin` | `0` | 第一个单元格之前的边距，两个轴相同。 |
@@ -142,6 +143,26 @@ sprite.uvScale  = { x: 32 / 256, y: 32 / 256 };
 ```
 
 图表动画应改用翻页动画（[精灵动画](/docs/zh-cn/animation/sprite-animation/)）。瓦片美术见[瓦片集](/docs/zh-cn/world/tilemaps/tilesets/)。
+
+### 把零散图片打包成图集
+
+工程里的图片始终是一张张单独的文件，场景和动画剪辑也按单张引用。构建时可以把它们合到共用的图集页上：使用这些图片的精灵能合批绘制，包里的纹理更少、更满。不需要制作或维护图集文件：
+
+1. 把图片放进名字以 `.atlas` 结尾的文件夹，例如 `assets/hero.atlas/`。不想改文件夹名的工程，可以在 [`.esengine/asset-groups.json`](/docs/zh-cn/publishing/hot-update/#esengineasset-groupsjson) 的 `atlases` 里列出文件夹。
+2. 在构建对话框里勾选**打包图集**（[构建选项](/docs/zh-cn/publishing/overview/)）。
+
+编辑器和 Play 仍然绘制单张图片。图集页只存在于导出的构建里，运行时从清单读取每张图在页上的位置。场景、剪辑和脚本都不用改。
+
+**空白边不会进图集。** 角色的每一帧通常画在比角色大的画布上，好让各帧对齐。整张打包的话，图集页大部分是空的。构建只打包图片里有内容的部分，并记下这部分原来的位置。`Sprite` 仍把它画在原处，尺寸和锚点都按整张图计算，所以动画逐帧播放时不会偏移。翻转、旋转、缩放以及逐帧尺寸和偏移的表现与整张图相同。
+
+只有当构建里所有用到这张图的地方都属于下面两种时，它才会被裁：
+
+- 完整绘制一次这张图的 `Sprite`（没有 `uvOffset` / `uvScale` 裁切，没有平铺，没有切片）；
+- [精灵动画](/docs/zh-cn/animation/sprite-animation/)里以整张图作为一帧。
+
+被其他东西绘制的图片保持完整：UI 图片、九宫格、瓦片、粒子、切成格子的图表、材质，或者通过标签查找的图片。这些用法只按 UV 取图，裁掉之后剩下的部分会被拉伸到整个矩形。脚本在运行时把图片赋给 `Sprite` 以外的对象，构建看不到这种用法；请在这张图的导入设置里关掉 **Trim In Atlas**。
+
+裁边既不改变 `Sprite` 的尺寸，也不改变剪辑勾选**逐帧尺寸**后读取的自然尺寸：两者都仍是源图片的尺寸。
 
 ## 纹理配方
 

@@ -789,6 +789,53 @@ describe('cookAssets — auto-atlas (<name>.atlas folder convention)', () => {
     }
   });
 
+  // A frame of a character on a canvas far larger than the character: most of a page was nothing.
+  it('packs an image only Sprites draw whole without its empty border, and says where it stood', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PNG } = require('pngjs') as typeof import('pngjs');
+    const framed = (colour: [number, number, number, number]): Buffer => {
+      const png = new PNG({ width: 64, height: 64 });
+      for (let y = 20; y < 40; y++) for (let x = 10; x < 22; x++) png.data.set(colour, (y * 64 + x) * 4);
+      return PNG.sync.write(png);
+    };
+    type Entry = { uuid: string; path: string; atlas?: { frame: { x: number; y: number; width: number; height: number };
+      pageWidth: number; pageHeight: number; trim?: { x: number; y: number; sourceWidth: number; sourceHeight: number } } };
+    const cook = async (component: string) => {
+      const r = makeAtlasProject();
+      try {
+        const dir = path.join(r, 'assets/sprites/heroes.atlas');
+        writeFileSync(path.join(dir, 'a.png'), framed([255, 0, 0, 255]));
+        writeFileSync(path.join(dir, 'b.png'), framed([0, 255, 0, 255]));
+        writeFileSync(path.join(r, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 's', entities: [
+          { id: 1, name: 'A', parent: null, children: [], components: [{ type: 'Sprite', data: { texture: `@uuid:${TEX_A}` } }] },
+          { id: 2, name: 'B', parent: null, children: [], components: [{ type: component, data: { texture: `@uuid:${TEX_B}` } }] },
+        ] }));
+        const res = await cookAssets(r, { entryScenes: ['assets/scenes/main.esscene'], outDir: 'out', atlasTextures: true });
+        expect(res.ok).toBe(true);
+        const manifest = JSON.parse(readFileSync(res.manifestPath!, 'utf8')) as { entries: Entry[] };
+        const a = manifest.entries.find((e) => e.uuid === TEX_A)!, b = manifest.entries.find((e) => e.uuid === TEX_B)!;
+        const page = PNG.sync.read(readFileSync(path.join(res.outDir, a.path)));
+        return { a: a.atlas!, b: b.atlas!, page };
+      } finally { rmSync(r, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+    };
+
+    const both = await cook('Sprite');
+    // What is drawn (12 by 20 from (10, 20)) and one texel round it.
+    expect(both.a.trim).toEqual({ x: 9, y: 19, sourceWidth: 64, sourceHeight: 64 });
+    expect({ w: both.a.frame.width, h: both.a.frame.height }).toEqual({ w: 14, h: 22 });
+    expect(both.b.trim).toEqual(both.a.trim);
+    const at = (page: { width: number; data: Buffer }, x: number, y: number) => [...page.data.subarray((y * page.width + x) * 4, (y * page.width + x) * 4 + 4)];
+    expect(at(both.page, both.a.frame.x + 1, both.a.frame.y + 1)).toEqual([255, 0, 0, 255]);
+    expect(at(both.page, both.a.frame.x, both.a.frame.y)[3]).toBe(0);
+
+    // An image a UI Image draws keeps its border; the Sprite's beside it still loses its own.
+    const mixed = await cook('Image');
+    expect(mixed.a.trim).toEqual({ x: 9, y: 19, sourceWidth: 64, sourceHeight: 64 });
+    expect(mixed.b.trim).toBeUndefined();
+    expect({ w: mixed.b.frame.width, h: mixed.b.frame.height }).toEqual({ w: 64, h: 64 });
+    expect(both.page.width * both.page.height).toBeLessThan(mixed.page.width * mixed.page.height);
+  });
+
   it('keeps each source’s transparent colour settings when repeat-wrapped images share a page', async () => {
     const r = makeAtlasProject();
     try {

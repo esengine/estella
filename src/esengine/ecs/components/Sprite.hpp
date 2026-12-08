@@ -156,6 +156,16 @@ struct Sprite {
     ES_PROPERTY()
     bool enabled{true};
 
+    /** @brief Where in the sprite's box its image starts, as a fraction of the box from its bottom-left. A build that packs an
+     *         image without its empty border writes this and `imageScale`, so the image is drawn where it stood in the
+     *         whole picture; `size`, `pivot` and everything that reads them stay the whole picture's. */
+    ES_PROPERTY(advanced, optional, tooltip="Where the image starts inside the sprite's box, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 0.")
+    glm::vec2 imageOffset{0.0f, 0.0f};
+
+    /** @brief How much of the sprite's box its image covers, as a fraction of the box. See `imageOffset`. */
+    ES_PROPERTY(advanced, optional, tooltip="How much of the sprite's box the image covers, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 1.")
+    glm::vec2 imageScale{1.0f, 1.0f};
+
     /** @brief Default constructor (white, no texture) */
     Sprite() = default;
 

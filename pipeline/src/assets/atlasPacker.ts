@@ -22,6 +22,11 @@ export interface AtlasInputImage extends RgbaImage {
     key: string;
     /** How a filter samples beyond this image's outermost texel. */
     wrap?: TextureWrap;
+    /**
+     * Pack only the part of the image that is not fully transparent (see {@link opaqueRect}). For an image every user of which
+     * draws by {@link AtlasPlacement.trim}: one that does not would stretch what is left over the whole of its box.
+     */
+    trim?: boolean;
 }
 
 export interface AtlasPlacement {
@@ -31,7 +36,42 @@ export interface AtlasPlacement {
     y: number;
     width: number;
     height: number;
+    /**
+     * Where the packed rect lay in the image it was cut from, and how large that image was: absent when the whole image was
+     * packed. x and y are from the image's top-left, as the rect's own are.
+     */
+    trim?: { x: number; y: number; sourceWidth: number; sourceHeight: number };
 }
+
+/**
+ * The rect of an image that holds every texel with any alpha, and a texel more on each side where the image has one: a filter
+ * that samples just past the last opaque texel then reads the transparent one it read before the cut, so an edge drawn from
+ * the cut image is the edge drawn from the whole. An image with nothing in it keeps one texel.
+ */
+export function opaqueRect(image: RgbaImage): { x: number; y: number; width: number; height: number } {
+    const { width, height, rgba } = image;
+    let x0 = width, y0 = height, x1 = -1, y1 = -1;
+    for (let y = 0; y < height; y++) {
+        const row = y * width * 4 + 3;
+        let first = -1, last = -1;
+        for (let x = 0; x < width; x++) {
+            if (rgba[row + x * 4] === 0) continue;
+            if (first < 0) first = x;
+            last = x;
+        }
+        if (first < 0) continue;
+        if (first < x0) x0 = first;
+        if (last > x1) x1 = last;
+        if (y < y0) y0 = y;
+        y1 = y;
+    }
+    if (x1 < 0) return { x: 0, y: 0, width: Math.min(width, 1), height: Math.min(height, 1) };
+    x0 = Math.max(x0 - 1, 0); y0 = Math.max(y0 - 1, 0);
+    x1 = Math.min(x1 + 1, width - 1); y1 = Math.min(y1 + 1, height - 1);
+    return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
 
 export interface AtlasPage {
     width: number;
@@ -55,6 +95,7 @@ export interface PackOptions {
  */
 function tryPackPage(
     sorted: AtlasInputImage[],
+    rects: Map<string, Rect>,
     width: number,
     height: number,
     padding: number,
@@ -62,14 +103,17 @@ function tryPackPage(
     const packer = new ShelfPacker(width, height);
     const placements: AtlasPlacement[] = [];
     for (const img of sorted) {
-        const pos = packer.pack(img.width + padding * 2, img.height + padding * 2);
+        const rect = rects.get(img.key)!;
+        const pos = packer.pack(rect.width + padding * 2, rect.height + padding * 2);
         if (!pos) return null;
+        const whole = rect.width === img.width && rect.height === img.height;
         placements.push({
             key: img.key,
             x: pos.x + padding,
             y: pos.y + padding,
-            width: img.width,
-            height: img.height,
+            width: rect.width,
+            height: rect.height,
+            ...(whole ? {} : { trim: { x: rect.x, y: rect.y, sourceWidth: img.width, sourceHeight: img.height } }),
         });
     }
     return placements;
@@ -79,7 +123,8 @@ function composePage(images: Map<string, AtlasInputImage>, placements: AtlasPlac
     const page = { width: size, height: size, placements, rgba: new Uint8Array(size * size * 4) };
     for (const p of placements) {
         const img = images.get(p.key)!;
-        copyPaddedRgba(img, { x: 0, y: 0, width: img.width, height: img.height }, page, p.x, p.y, padding, img.wrap);
+        // A cut image is clamped at the cut: past it lay transparent texels, which is what its own last texel is.
+        copyPaddedRgba(img, { x: p.trim?.x ?? 0, y: p.trim?.y ?? 0, width: p.width, height: p.height }, page, p.x, p.y, padding, p.trim ? 'clamp' : img.wrap);
     }
     return page;
 }
@@ -98,9 +143,11 @@ export function packAtlas(images: AtlasInputImage[], options: PackOptions = {}):
     const byKey = new Map(images.map((i) => [i.key, i]));
     if (byKey.size !== images.length) throw new Error('packAtlas: duplicate image keys');
 
-    let remaining = [...images].sort((a, b) => (b.height - a.height) || a.key.localeCompare(b.key));
+    const rects = new Map<string, Rect>(images.map((i) => [i.key, i.trim ? opaqueRect(i) : { x: 0, y: 0, width: i.width, height: i.height }]));
+    const high = (i: AtlasInputImage) => rects.get(i.key)!.height, wide = (i: AtlasInputImage) => rects.get(i.key)!.width;
+    let remaining = [...images].sort((a, b) => (high(b) - high(a)) || a.key.localeCompare(b.key));
     for (const img of remaining) {
-        const needed = Math.max(img.width, img.height) + padding * 2;
+        const needed = Math.max(wide(img), high(img)) + padding * 2;
         if (needed > maxSize) {
             throw new Error(`packAtlas: '${img.key}' (${img.width}x${img.height}) exceeds the ${maxSize} page cap`);
         }
@@ -110,12 +157,12 @@ export function packAtlas(images: AtlasInputImage[], options: PackOptions = {}):
     while (remaining.length > 0) {
         // Grow a square page until everything remaining fits (or we hit the cap).
         let size = nextPowerOf2(Math.max(
-            remaining[0].height + padding * 2,
-            Math.max(...remaining.map((i) => i.width)) + padding * 2,
+            high(remaining[0]) + padding * 2,
+            Math.max(...remaining.map(wide)) + padding * 2,
         ));
         let placements: AtlasPlacement[] | null = null;
         while (size <= maxSize) {
-            placements = tryPackPage(remaining, size, size, padding);
+            placements = tryPackPage(remaining, rects, size, size, padding);
             if (placements) break;
             size *= 2;
         }
@@ -129,11 +176,11 @@ export function packAtlas(images: AtlasInputImage[], options: PackOptions = {}):
         const taken: AtlasInputImage[] = [];
         const spill: AtlasInputImage[] = [];
         for (const img of remaining) {
-            const attempt = tryPackPage([...taken, img], maxSize, maxSize, padding);
+            const attempt = tryPackPage([...taken, img], rects, maxSize, maxSize, padding);
             if (attempt) taken.push(img);
             else spill.push(img);
         }
-        pages.push(composePage(byKey, tryPackPage(taken, maxSize, maxSize, padding)!, maxSize, padding));
+        pages.push(composePage(byKey, tryPackPage(taken, rects, maxSize, maxSize, padding)!, maxSize, padding));
         remaining = spill;
     }
     return pages;

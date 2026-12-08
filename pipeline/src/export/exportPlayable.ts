@@ -318,7 +318,7 @@ export async function exportPlayable(opts: {
         continue;
       }
       if (atlas) {
-        record.metadata = { atlasPage: atlas.page, atlasFrame: atlas.frame, atlasPageWidth: atlas.pageWidth, atlasPageHeight: atlas.pageHeight };
+        record.metadata = { atlasPage: atlas.page, atlasFrame: atlas.frame, atlasPageWidth: atlas.pageWidth, atlasPageHeight: atlas.pageHeight, ...(atlas.trim ? { atlasTrim: atlas.trim } : {}) };
         const frame: CatalogEntry = { type: 'texture', buildPath: e.path, ...atlasCatalogFields(atlas, e.path) };
         for (const spelling of [key, logical, `/${logical}`]) atlasEntries[spelling] = frame;
         const page = pageKeys.get(e.path);

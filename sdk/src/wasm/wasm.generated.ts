@@ -1075,6 +1075,8 @@ export interface Sprite {
     parallax: Vec2;
     material: number;
     enabled: boolean;
+    imageOffset: Vec2;
+    imageScale: Vec2;
 }
 
 export interface SpriteMask {

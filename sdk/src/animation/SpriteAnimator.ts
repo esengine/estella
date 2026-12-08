@@ -25,6 +25,9 @@ export interface SpriteAnimFrame {
     duration?: number;
     uvOffset?: { x: number; y: number };
     uvScale?: { x: number; y: number };
+    /** The part of the frame's whole picture its packed image covers (`Sprite.imageOffset`, `Sprite.imageScale`); absent for an image packed whole. */
+    imageOffset?: { x: number; y: number };
+    imageScale?: { x: number; y: number };
     /**
      * The anchor this frame renders with, in `Sprite.pivot`'s own space — resolved
      * at load time from the clip's per-frame/clip-wide anchors. Absent on EVERY
