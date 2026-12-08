@@ -630,8 +630,8 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
   });
 }
 
-{
-  const id = 'oracle-terrain-virtual-texture-slope';
+for (const displaced of [false, true]) {
+  const id = displaced ? 'oracle-terrain-virtual-texture-displaced-slope' : 'oracle-terrain-virtual-texture-slope';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
   const doc = structuredClone(orthographicTexture.doc);
   doc.name = id;
@@ -645,13 +645,18 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
   TERRAIN_SCENES.push({ ...orthographicTexture, id, doc,
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
-        properties: { u_surfaceUp: 0.65, u_triplanarFrom: 0, u_wallBreak: 0, u_macroVariation: 0, u_antiTile: 0 } },
+        properties: { u_surfaceUp: 0.65, u_triplanarFrom: 0, u_wallBreak: 0, u_macroVariation: 0, u_antiTile: 0,
+          ...(displaced ? { u_surfaceUp: 0, u_surfaceSharp: 0, u_triplanarFrom: 0.22, u_layerDisplace: 1 } : {}) } },
       [soil]: { ...layer(1.8), albedo: '/scenes/oracle-terrain-displaced-strata.png', mask: '/scenes/oracle-terrain-relief-mask.png' },
     },
-    expect: [[90, [182, 152, 141]], [120, [191, 156, 134]], [134, [202, 160, 125]],
-      [142, [211, 163, 115]], [152, [213, 164, 112]], [156, [218, 166, 107]]]
+    expect: (displaced
+      ? [[58, [182, 152, 141]], [73, [195, 157, 130]], [82, [209, 163, 116]],
+        [94, [221, 167, 102]], [101, [221, 168, 102]], [142, [210, 163, 115]]]
+      : [[90, [182, 152, 141]], [120, [191, 156, 134]], [134, [202, 160, 125]],
+        [142, [211, 163, 115]], [152, [213, 164, 112]], [156, [218, 166, 107]]])
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb, tol: 5 })),
-    about: 'Terrain blends from its baked page to live layers as it approaches the slope limit',
+    about: displaced ? 'Displaced strata blend to live layers before their side projections begin'
+      : 'Terrain blends from its baked page to live layers as it approaches the slope limit',
   });
 }
 

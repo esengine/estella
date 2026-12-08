@@ -966,9 +966,13 @@ ${SCENE_LOG_DEPTH_GLSL}
         cacheBlend *= smoothstep(requiredArea, requiredArea * 1.25, area);
         baked = cacheBlend > 0.0;
     }
-    // Side projections sample by world height. The cached texels were baked at the base height,
-    // so use the live material where a displacement can move the rock strata.
-    if (baked && u_layerDisplace > 0.0 && tnSideProjection(N) > 0.0) baked = false;
+    // Side projections sample by world height. Fade to the live layers before they
+    // start so displaced strata stay aligned without an abrupt cache boundary.
+    if (baked && u_layerDisplace > 0.0 && u_triplanarFrom < 1.0) {
+        float topOnly = u_triplanarFrom - (1.0 - abs(N.y));
+        cacheBlend *= smoothstep(0.0, clamp(u_triplanarFrom, 1e-6, 0.1), topOnly);
+        baked = cacheBlend > 0.0;
+    }
     vec3 eyeOffset = u_camera.xyz - P;
     // Layer parallax needs the direction to this view, which a baked page does not carry.
     if (baked && perspective && u_layerRelief > 0.0 && dot(eyeOffset, N) > 0.0) {
