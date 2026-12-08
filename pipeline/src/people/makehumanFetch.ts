@@ -11,11 +11,7 @@
  *        Only what is used is kept: the base mesh, the targets, and the game rig with its weights. What was fetched is checked
  *        against one digest of all of it, so a different archive under the same name is refused and not half-used.
  */
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { nodeBuiltin } from './nodeBuiltin';
 
 /** The version of MPFB whose data this is written against. */
 export const MAKEHUMAN_DATA_VERSION = '2.0.17';
@@ -35,19 +31,19 @@ export function keptTemplateFile(path: string): boolean {
 
 /** Where a fetched template is kept on this machine. */
 export function makeHumanCache(): string {
-    const base = process.platform === 'win32' ? process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local')
-        : process.platform === 'darwin' ? join(homedir(), 'Library', 'Caches')
-        : process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache');
-    return join(base, 'estella', 'makehuman', `mpfb-${MAKEHUMAN_DATA_VERSION}`);
+    const base = process.platform === 'win32' ? process.env.LOCALAPPDATA ?? nodeBuiltin('node:path').join(nodeBuiltin('node:os').homedir(), 'AppData', 'Local')
+        : process.platform === 'darwin' ? nodeBuiltin('node:path').join(nodeBuiltin('node:os').homedir(), 'Library', 'Caches')
+        : process.env.XDG_CACHE_HOME ?? nodeBuiltin('node:path').join(nodeBuiltin('node:os').homedir(), '.cache');
+    return nodeBuiltin('node:path').join(base, 'estella', 'makehuman', `mpfb-${MAKEHUMAN_DATA_VERSION}`);
 }
 
 /** Every kept file under @p root, as paths with forward slashes, sorted. */
 function keptFiles(root: string): string[] {
     const out: string[] = [];
     const walk = (dir: string, prefix: string): void => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        for (const entry of nodeBuiltin('node:fs').readdirSync(dir, { withFileTypes: true })) {
             const path = prefix + entry.name;
-            if (entry.isDirectory()) walk(join(dir, entry.name), `${path}/`);
+            if (entry.isDirectory()) walk(nodeBuiltin('node:path').join(dir, entry.name), `${path}/`);
             else if (keptTemplateFile(path)) out.push(path);
         }
     };
@@ -57,8 +53,8 @@ function keptFiles(root: string): string[] {
 
 /** One digest of a template folder: of each kept file's path and its own digest, in the order of their paths. */
 export function makeHumanDigest(root: string): string {
-    const all = createHash('sha256');
-    for (const path of keptFiles(root)) all.update(`${path}\0${createHash('sha256').update(readFileSync(join(root, path))).digest('hex')}\n`);
+    const all = nodeBuiltin('node:crypto').createHash('sha256');
+    for (const path of keptFiles(root)) all.update(`${path}\0${nodeBuiltin('node:crypto').createHash('sha256').update(nodeBuiltin('node:fs').readFileSync(nodeBuiltin('node:path').join(root, path))).digest('hex')}\n`);
     return all.digest('hex');
 }
 
@@ -100,7 +96,7 @@ export interface FetchTemplateOptions {
  */
 export async function fetchMakeHumanData(options: FetchTemplateOptions = {}): Promise<string> {
     const into = options.into ?? makeHumanCache();
-    if (existsSync(join(into, '3dobjs', 'base.obj')) && makeHumanDigest(into) === MAKEHUMAN_DATA_DIGEST) return into;
+    if (nodeBuiltin('node:fs').existsSync(nodeBuiltin('node:path').join(into, '3dobjs', 'base.obj')) && makeHumanDigest(into) === MAKEHUMAN_DATA_DIGEST) return into;
     const answer = await fetch(MAKEHUMAN_DATA_URL);
     if (!answer.ok || !answer.body) throw new Error(`fetching MakeHuman's template: HTTP ${answer.status} from ${MAKEHUMAN_DATA_URL}`);
     const total = Number(answer.headers.get('content-length')) || null;
@@ -114,24 +110,24 @@ export async function fetchMakeHumanData(options: FetchTemplateOptions = {}): Pr
         received += value.length;
         options.onProgress?.(received, total);
     }
-    const tar = gunzipSync(Buffer.concat(pieces));
+    const tar = nodeBuiltin('node:zlib').gunzipSync(Buffer.concat(pieces));
     // Unpacked beside where it will be, and moved there whole: a fetch cut short leaves nothing that looks like a template.
     const staging = `${into}.fetching`;
-    rmSync(staging, { recursive: true, force: true });
+    nodeBuiltin('node:fs').rmSync(staging, { recursive: true, force: true });
     let kept = 0;
     for (const entry of tarEntries(tar, (path) => { const at = path.indexOf(`/${DATA}`); return at >= 0 && keptTemplateFile(path.slice(at + 1 + DATA.length)); })) {
-        const file = join(staging, entry.path.slice(entry.path.indexOf(`/${DATA}`) + 1 + DATA.length));
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, entry.bytes);
+        const file = nodeBuiltin('node:path').join(staging, entry.path.slice(entry.path.indexOf(`/${DATA}`) + 1 + DATA.length));
+        nodeBuiltin('node:fs').mkdirSync(nodeBuiltin('node:path').dirname(file), { recursive: true });
+        nodeBuiltin('node:fs').writeFileSync(file, entry.bytes);
         kept++;
     }
     const digest = kept > 0 ? makeHumanDigest(staging) : '';
     if (digest !== MAKEHUMAN_DATA_DIGEST) {
-        rmSync(staging, { recursive: true, force: true });
+        nodeBuiltin('node:fs').rmSync(staging, { recursive: true, force: true });
         throw new Error(`what came from ${MAKEHUMAN_DATA_URL} is not MPFB ${MAKEHUMAN_DATA_VERSION}'s data (${kept} files, digest ${digest || 'none'}, wanted ${MAKEHUMAN_DATA_DIGEST}): not kept`);
     }
-    rmSync(into, { recursive: true, force: true });
-    mkdirSync(dirname(into), { recursive: true });
-    renameSync(staging, into);
+    nodeBuiltin('node:fs').rmSync(into, { recursive: true, force: true });
+    nodeBuiltin('node:fs').mkdirSync(nodeBuiltin('node:path').dirname(into), { recursive: true });
+    nodeBuiltin('node:fs').renameSync(staging, into);
     return into;
 }

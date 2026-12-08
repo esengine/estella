@@ -10,10 +10,8 @@
  *        MakeHuman works in decimetres, y up, the person facing +z with their left at +x. Everything read here comes
  *        out in metres, the same way round.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { makeHumanCache } from './makehumanFetch';
+import { nodeBuiltin } from './nodeBuiltin';
 
 /** MakeHuman's unit is a decimetre. */
 export const MAKEHUMAN_UNIT = 0.1;
@@ -201,24 +199,24 @@ export class MakeHumanData {
     private modifierList: Modifier[] | null = null;
 
     constructor(readonly root: string) {
-        if (!existsSync(join(root, '3dobjs', 'base.obj'))) throw new Error(`"${root}" is not a MakeHuman data folder: it has no 3dobjs/base.obj`);
+        if (!nodeBuiltin('node:fs').existsSync(nodeBuiltin('node:path').join(root, '3dobjs', 'base.obj'))) throw new Error(`"${root}" is not a MakeHuman data folder: it has no 3dobjs/base.obj`);
     }
 
     private text(path: string): string | null {
-        const plain = join(this.root, path);
-        if (existsSync(plain)) return readFileSync(plain, 'utf8');
-        if (existsSync(`${plain}.gz`)) return gunzipSync(readFileSync(`${plain}.gz`)).toString('utf8');
+        const plain = nodeBuiltin('node:path').join(this.root, path);
+        if (nodeBuiltin('node:fs').existsSync(plain)) return nodeBuiltin('node:fs').readFileSync(plain, 'utf8');
+        if (nodeBuiltin('node:fs').existsSync(`${plain}.gz`)) return nodeBuiltin('node:zlib').gunzipSync(nodeBuiltin('node:fs').readFileSync(`${plain}.gz`)).toString('utf8');
         return null;
     }
 
     base(): BaseMesh {
-        return this.baseMesh ??= parseBaseObj(this.text(join('3dobjs', 'base.obj'))!);
+        return this.baseMesh ??= parseBaseObj(this.text(nodeBuiltin('node:path').join('3dobjs', 'base.obj'))!);
     }
 
     /** The target at `nose/nose-hump-incr`, or null when the folder has none by that name. */
     target(name: string): Target | null {
         if (this.targets.has(name)) return this.targets.get(name)!;
-        const text = this.text(join('targets', `${name}.target`));
+        const text = this.text(nodeBuiltin('node:path').join('targets', `${name}.target`));
         const target = text === null ? null : parseTarget(text);
         this.targets.set(name, target);
         return target;
@@ -226,14 +224,14 @@ export class MakeHumanData {
 
     modifiers(): Modifier[] {
         if (this.modifierList) return this.modifierList;
-        const text = this.text(join('targets', 'target.json'));
+        const text = this.text(nodeBuiltin('node:path').join('targets', 'target.json'));
         if (text === null) throw new Error(`"${this.root}" has no targets/target.json`);
         return this.modifierList = parseModifiers(JSON.parse(text));
     }
 
     rig(name = 'game_engine'): { bones: RigBone[]; weights: Map<string, [number, number][]> } {
-        const rig = this.text(join('rigs', 'standard', `rig.${name}.json`));
-        const weights = this.text(join('rigs', 'standard', `weights.${name}.json`));
+        const rig = this.text(nodeBuiltin('node:path').join('rigs', 'standard', `rig.${name}.json`));
+        const weights = this.text(nodeBuiltin('node:path').join('rigs', 'standard', `weights.${name}.json`));
         if (rig === null || weights === null) throw new Error(`"${this.root}" has no rig named "${name}"`);
         return { bones: parseRig(JSON.parse(rig)), weights: parseWeights(JSON.parse(weights)) };
     }
@@ -250,11 +248,11 @@ export function findMakeHumanData(named?: string): string | null {
     if (process.env.ESTELLA_MAKEHUMAN_DATA) candidates.push(process.env.ESTELLA_MAKEHUMAN_DATA);
     // What was fetched for this machine (makehumanFetch.ts) before what another program happens to have installed.
     candidates.push(makeHumanCache());
-    const blender = process.env.APPDATA ? join(process.env.APPDATA, 'Blender Foundation', 'Blender') : null;
-    if (blender && existsSync(blender)) {
+    const blender = process.env.APPDATA ? nodeBuiltin('node:path').join(process.env.APPDATA, 'Blender Foundation', 'Blender') : null;
+    if (blender && nodeBuiltin('node:fs').existsSync(blender)) {
         for (const version of ['5.2', '5.1', '5.0', '4.5', '4.4', '4.3', '4.2']) {
-            candidates.push(join(blender, version, 'extensions', 'blender_org', 'mpfb', 'data'));
+            candidates.push(nodeBuiltin('node:path').join(blender, version, 'extensions', 'blender_org', 'mpfb', 'data'));
         }
     }
-    return candidates.find((dir) => existsSync(join(dir, '3dobjs', 'base.obj'))) ?? null;
+    return candidates.find((dir) => nodeBuiltin('node:fs').existsSync(nodeBuiltin('node:path').join(dir, '3dobjs', 'base.obj'))) ?? null;
 }
