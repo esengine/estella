@@ -555,13 +555,19 @@ const SSR_TRACE_MAIN = `void main() {
     float w0 = c0.w;
     float w1 = max(c0.w + dc.w * tEnd, 1e-4);
 
-    // The ray on the screen: uv and window depth, both straight lines there, from its start (s = 0) to its end (s = 1). The world
-    // distance along it at s is perspective-correct (1/w runs straight on the screen).
+    // Screen UV and reciprocal clip W vary linearly along the projected ray. For a perspective camera, use negative reciprocal W
+    // so larger values are farther away, just like the depth buffer. Logarithmic depth is monotonic, but needs decoding before
+    // finding where the ray crosses it. Orthographic and custom cameras keep their window-depth comparison.
     vec4 c1 = c0 + dc * tEnd;
-    vec3 o = vec3(c0.xy / c0.w * 0.5 + 0.5, sceneDepthFromClip(c0));
-    vec3 e = vec3(c1.xy / c1.w * 0.5 + 0.5, sceneDepthFromClip(c1));
-    vec3 dir = e - o;
-    float pixels = length(dir.xy * vec2(size));
+    vec2 o = c0.xy / c0.w * 0.5 + 0.5;
+    vec2 dir = c1.xy / c1.w * 0.5 + 0.5 - o;
+    vec2 clipPlanes = u_perspectiveClipPlanes.xy;
+    bool perspective = u_camera.w > 0.5 && clipPlanes.x > 0.0 && clipPlanes.y > clipPlanes.x;
+    bool logarithmic = perspective && u_perspectiveClipPlanes.z > 0.5;
+    vec2 inverseClip = perspective && !logarithmic ? 1.0 / clipPlanes : vec2(0.0);
+    float depthStart = perspective ? -1.0 / w0 : sceneDepthFromClip(c0);
+    float depthSlope = perspective ? (dc.w * tEnd / w0) / w1 : sceneDepthFromClip(c1) - depthStart;
+    float pixels = length(dir * vec2(size));
     if (pixels < 2.0) { fragColor = vec4(env, rough); return; }
     // A hundredth of a pixel: how far past a cell's side a ray is put, so the cell it is in is the next one.
     float nudge = 0.01 / pixels;
@@ -580,18 +586,23 @@ const SSR_TRACE_MAIN = `void main() {
     float stepsMost = clamp(floor(u_ssrSteps + 0.5), 1.0, float(SSR_STEPS_MAX));
     for (int i = 0; i < SSR_STEPS_MAX; ++i) {
         if (float(i) >= stepsMost || s >= 1.0) break;
-        vec3 p = o + dir * s;
+        vec2 p = o + dir * s;
         ivec2 levelSize = pyramidSize(level);
-        vec2 cellAt = floor(p.xy * vec2(levelSize));
+        vec2 cellAt = floor(p * vec2(levelSize));
         ivec2 cell = clamp(ivec2(cellAt), ivec2(0), levelSize - 1);
         float nearest = pyramidDepth(level, cell);
-        vec2 side = (cellAt + step(vec2(0.0), dir.xy)) / vec2(levelSize);
+        float nearestRayDepth = nearest;
+        if (perspective) {
+            nearestRayDepth = logarithmic ? -1.0 / sceneViewDepth(p, nearest)
+                                          : -dot(vec2(1.0 - nearest, nearest), inverseClip);
+        }
+        vec2 side = (cellAt + step(vec2(0.0), dir)) / vec2(levelSize);
         vec2 toSide = vec2(abs(dir.x) > 1e-9 ? (side.x - o.x) / dir.x : 2.0, abs(dir.y) > 1e-9 ? (side.y - o.y) / dir.y : 2.0);
         float exit = min(min(toSide.x, toSide.y), 1.0);
         float meet = s;
-        if (p.z < nearest) {
+        if (depthStart + depthSlope * s < nearestRayDepth) {
             // In front of all of the cell: where, if anywhere in it, the ray comes down to its nearest depth.
-            float down = dir.z > 0.0 ? (nearest - o.z) / dir.z : 2.0;
+            float down = depthSlope > 0.0 ? (nearestRayDepth - depthStart) / depthSlope : 2.0;
             if (down >= exit) {
                 s = exit + nudge;
                 level = min(level + 1, ${SSR_DEPTH_LEVELS});
