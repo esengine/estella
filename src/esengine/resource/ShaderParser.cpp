@@ -5161,7 +5161,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     std::string fogOutput;
     if (stage == ShaderStage::Fragment && target == ShaderTargetLanguage::GLSL_ES300
         && (parsed.domain == "Lit" || parsed.domain == "Unlit")
-        && !has(features, "SHADOW_DEPTH") && !has(features, "ES_VELOCITY")
+        && !has(features, "SHADOW_DEPTH") && !has(features, "ES_SCENE_DEPTH") && !has(features, "ES_VELOCITY")
         && !has(features, "ES_SURFACE_ONLY")) {
         const auto visibleBody = preprocessConditionals(bodyText, features);
         if (findWord(visibleBody, "gl_FragDepth") == std::string::npos) {

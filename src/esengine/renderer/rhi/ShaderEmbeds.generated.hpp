@@ -849,6 +849,7 @@ inline constexpr const char* MESH = R"esshader(#pragma shader "Mesh"
 
 
 #pragma feature SHADOW_DEPTH
+#pragma feature ES_SCENE_DEPTH
 
 
 
@@ -1165,7 +1166,7 @@ void main() {
     highp vec2 now = v_velCur.xy / v_velCur.w;
     highp vec2 was = v_velPrev.xy / max(v_velPrev.w, 1e-6);
     fragColor = vec4((was - now) * 0.5, gl_FragCoord.z, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
-#elif defined(SHADOW_DEPTH)
+#elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #ifdef PREPASS_COVERAGE
 
 
@@ -1179,11 +1180,15 @@ void main() {
 
     if (coverageAlpha() < u_alphaCutoff) discard;
 #endif
+#ifdef SHADOW_DEPTH
 
 
 
     fragColor = vec4(packDepth(clamp(v_shadowClip.z / v_shadowClip.w * 0.5 + 0.5,
                                      0.0, 1.0)), 1.0);
+#else
+    fragColor = vec4(0.0);
+#endif
 #endif
 #else
     vec4 base = texture(u_texture, v_texCoord) * v_color;
@@ -1364,11 +1369,11 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 #ifdef MESH_LIGHTMAP
     let lmRect = esInstanceLightmapRect();
-    out.v_lightmap = vec3f(v.a_texCoord1 * lmRect.xy + lmRect.zw,
+)esshader"
+    R"esshader(    out.v_lightmap = vec3f(v.a_texCoord1 * lmRect.xy + lmRect.zw,
                            select(0.0, 1.0, lmRect.x > 0.0));
 #endif
-)esshader"
-    R"esshader(#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
+#if defined(SHADOW_DEPTH) && !defined(PREPASS_COVERAGE)
     out.v_shadowClip = out.pos;
 #endif
 #ifdef ES_VELOCITY
@@ -1550,7 +1555,7 @@ fn packNormal(n : vec3f) -> vec2f {
     let now = v.v_velCur.xy / v.v_velCur.w;
     let was = v.v_velPrev.xy / max(v.v_velPrev.w, 1e-6);
     return vec4f((was - now) * 0.5, v.pos.z, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
-#elif defined(SHADOW_DEPTH)
+#elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #ifdef PREPASS_COVERAGE
 
     let baseAlpha = coverageAlpha(v);
@@ -1562,11 +1567,15 @@ fn packNormal(n : vec3f) -> vec2f {
 
     if (coverageAlpha(v) < mc.u_alphaCutoff) { discard; }
 #endif
+#ifdef SHADOW_DEPTH
 
 
 
     return vec4f(packDepth(clamp(v.v_shadowClip.z / v.v_shadowClip.w * 0.5 + 0.5,
                                  0.0, 1.0)), 1.0);
+#else
+    return vec4f(0.0);
+#endif
 #endif
 #else
 

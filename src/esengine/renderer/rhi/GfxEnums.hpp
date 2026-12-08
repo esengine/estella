@@ -150,6 +150,8 @@ static constexpr u32 MORPH_MAX_TEXELS = MORPH_TEXTURE_WIDTH * MORPH_TEXTURE_WIDT
 static constexpr u32 MESH_VARIANTS = 8192;
 /// The mesh shader's variant bit for the surface pass's program: ES_GBUFFER with the lighting taken out (ES_SURFACE_ONLY).
 static constexpr u32 MESH_VARIANT_SURFACE = 4096;
+// A depth-only mesh cannot write the G-buffer surface, so their combined bits identify the camera's prepass.
+static constexpr u32 MESH_VARIANT_PREPASS = 16u | MESH_VARIANT_SURFACE;
 /**
  * @brief What a mesh vertex channel MEANS, and the attribute location it binds to.
  * @details One vocabulary for the file format, the layout and the shaders: a

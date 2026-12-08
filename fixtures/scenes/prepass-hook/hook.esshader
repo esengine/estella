@@ -8,15 +8,22 @@
 // A vertex hook that reads a texture, as the terrain's does: it lifts a vertex toward the eye by what the texel says. The texture is black, so
 // nothing is lifted — unless a program reads another unit's texture for it (the mesh's own is white), which lifts the depth a prepass writes off
 // the depth the colour pass lands on, and the cube is not drawn at all.
+// The shadow silhouette also has an offset of its own. The camera's prepass must leave that offset to the light's view.
 #pragma vertexoffset
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     local.z += texelFetch(u_lift, ivec2(0), 0).r * u_liftBy;
+#ifdef SHADOW_DEPTH
+    local.z += 500.0;
+#endif
 }
 #pragma end
 
 #pragma vertexoffset wgsl
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     (*local).z = (*local).z + textureLoad(u_lift, vec2i(0), 0).r * mc.u_liftBy;
+#ifdef SHADOW_DEPTH
+    (*local).z += 500.0;
+#endif
 }
 #pragma end
 

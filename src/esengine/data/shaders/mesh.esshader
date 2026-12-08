@@ -41,6 +41,7 @@
 // identical between the two passes is the VERTEX stage — a skinned occluder must
 // land where its skinned self lands, and one copy of that is one that cannot drift.
 #pragma feature SHADOW_DEPTH
+#pragma feature ES_SCENE_DEPTH
 
 // A caster cut out by its alpha: the shadow program of a material whose alpha is coverage discards where the
 // base texture is below the material's u_alphaCutoff, so a card of hair or a leaf casts its own shape and not
@@ -49,7 +50,7 @@
 #pragma feature SHADOW_TINT_ALPHA
 
 // The scene's depth prepass of a cut-out: the depth program writes the coverage the colour pass's fragment writes, by the same expression on the same
-// inputs, so under alpha-to-coverage both draw the same samples and the colour pass lands on the depth this one left. With SHADOW_DEPTH.
+// inputs, so under alpha-to-coverage both draw the same samples and the colour pass lands on the depth this one left. With ES_SCENE_DEPTH.
 #pragma feature PREPASS_COVERAGE
 
 // A skinned surface coloured by how much ONE joint moves each vertex: the weight a rig is
@@ -357,7 +358,7 @@ void main() {
     highp vec2 now = v_velCur.xy / v_velCur.w;
     highp vec2 was = v_velPrev.xy / max(v_velPrev.w, 1e-6);
     fragColor = vec4((was - now) * 0.5, gl_FragCoord.z, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
-#elif defined(SHADOW_DEPTH)
+#elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #ifdef PREPASS_COVERAGE
     // The colour pass's own: base alpha is the texture's times the draw's colour times the material's tint, in that order, and the cut is sharpened to
     // about a pixel. The derivative is taken before the discard, where every fragment of the quad still runs. Nothing is written but the coverage.
@@ -371,11 +372,15 @@ void main() {
     // cut-out keeps its share of the light because its mips keep their coverage at the cutoff (preserveAlphaCoverage).
     if (coverageAlpha() < u_alphaCutoff) discard;
 #endif
+#ifdef SHADOW_DEPTH
     // The expression the receiver evaluates on u_shadowMatrix, evaluated here on the
     // same matrix and at the same point: whatever each backend's clip z means, both
     // sides mean it alike.
     fragColor = vec4(packDepth(clamp(v_shadowClip.z / v_shadowClip.w * 0.5 + 0.5,
                                      0.0, 1.0)), 1.0);
+#else
+    fragColor = vec4(0.0);
+#endif
 #endif
 #else
     vec4 base = texture(u_texture, v_texCoord) * v_color;
@@ -741,7 +746,7 @@ fn packNormal(n : vec3f) -> vec2f {
     let now = v.v_velCur.xy / v.v_velCur.w;
     let was = v.v_velPrev.xy / max(v.v_velPrev.w, 1e-6);
     return vec4f((was - now) * 0.5, v.pos.z, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
-#elif defined(SHADOW_DEPTH)
+#elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
 #ifdef PREPASS_COVERAGE
     // See the GLSL twin: use the colour pass's coverage rule.
     let baseAlpha = coverageAlpha(v);
@@ -753,11 +758,15 @@ fn packNormal(n : vec3f) -> vec2f {
     // See the GLSL twin: through the mip chain (level 0 alone left a card's shadow a different shape from WebGL2's), cut at the cutoff.
     if (coverageAlpha(v) < mc.u_alphaCutoff) { discard; }
 #endif
+#ifdef SHADOW_DEPTH
     // The expression the receiver evaluates on u_shadowMatrix, evaluated here on the
     // same matrix and at the same point: whatever each backend's clip z means, both
     // sides mean it alike.
     return vec4f(packDepth(clamp(v.v_shadowClip.z / v.v_shadowClip.w * 0.5 + 0.5,
                                  0.0, 1.0)), 1.0);
+#else
+    return vec4f(0.0);
+#endif
 #endif
 #else
     // Through the mip chain, as the GLSL twin's texture() is: level 0 alone shimmers on anything seen smaller than its texture, and

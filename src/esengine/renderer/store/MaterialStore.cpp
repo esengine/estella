@@ -239,12 +239,12 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
     return general;
 }
 
-u32 MaterialStore::shadowProgram(u32 materialId, resource::ResourceManager& resources,
-                                  bool withNormals, bool skinned, bool tangents) const {
+u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resources,
+                                 bool withNormals, bool skinned, bool tangents, bool scenePrepass) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u64 shape = (1ull << 37) | (withNormals ? (1ull << 32) : 0ull) | (skinned ? (1ull << 33) : 0ull)
-                    | (tangents && withNormals ? (1ull << 39) : 0ull);
+                    | (tangents && withNormals ? (1ull << 39) : 0ull) | (scenePrepass ? (1ull << 49) : 0ull);
     auto& variants = mesh_programs_[rec->shaderRef.id()];
     auto cached = variants.find(shape);
     if (cached != variants.end()) {
@@ -277,7 +277,7 @@ u32 MaterialStore::shadowProgram(u32 materialId, resource::ResourceManager& reso
     // A depth pass has no use for a tangent frame, and the vertex stage of SHADOW_DEPTH does not write the varying the fragment prelude would then read.
     // The variant is still keyed by `tangents` so a mesh with and without them keeps its own program.
     if (skinned) features.emplace_back("SKINNED");
-    features.emplace_back("SHADOW_DEPTH");
+    features.emplace_back(scenePrepass ? "ES_SCENE_DEPTH" : "SHADOW_DEPTH");
     if (hooked) features.emplace_back("ES_MATERIAL_VERTEX");
     if (cutout) {
         features.emplace_back("SHADOW_ALPHA");
@@ -294,7 +294,7 @@ u32 MaterialStore::shadowProgram(u32 materialId, resource::ResourceManager& reso
     const std::string vert = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Vertex, "", features, target);
     const std::string frag = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Fragment, "", features, target);
     if (vert.empty() || frag.empty()) {
-        ES_LOG_WARN("MaterialStore: no shadow program for material {} (stage assembly failed)", materialId);
+        ES_LOG_WARN("MaterialStore: no depth program for material {} (stage assembly failed)", materialId);
         variants[shape] = {};
         return 0;
     }
@@ -347,7 +347,7 @@ u32 MaterialStore::prepassCoverageVariant(u32 shaderId, resource::ResourceManage
     std::vector<std::string> features;
     if (shape & (1ull << 32)) features.emplace_back("MESH_NORMALS");
     if (shape & (1ull << 33)) features.emplace_back("SKINNED");
-    features.emplace_back("SHADOW_DEPTH");
+    features.emplace_back("ES_SCENE_DEPTH");
     features.emplace_back("PREPASS_COVERAGE");
     if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
     const auto target = resources.preferredShaderTarget();

@@ -472,12 +472,10 @@ public:
         return layout && layout->named.coverageIsCutoff && alphaIsCoverage(materialId);
     }
 
-    /// The program that draws @p materialId's CASTER into a shadow map: the engine's depth shader for
-    /// resident meshes with the material's vertex hook and params grafted on, so a bent mesh casts the
-    /// shadow of the bent shape. 0 when the source was never kept or the variant fails — the caller
-    /// then casts the unbent shape, which is the old behaviour.
-    u32 shadowProgram(u32 materialId, resource::ResourceManager& resources,
-                      bool withNormals, bool skinned, bool tangents = false) const;
+    /// The engine depth shader with the material's vertex hook and parameters. The camera prepass
+    /// uses the same non-shadow hook path as the colour pass. Returns 0 if no program could be built.
+    u32 depthProgram(u32 materialId, resource::ResourceManager& resources,
+                     bool withNormals, bool skinned, bool tangents, bool scenePrepass) const;
 
     /// The program that draws @p materialId's depth for the scene's prepass when its alpha is coverage: the engine's depth shader writing the coverage
     /// the material's own fragment writes, so under alpha-to-coverage the two pass draw the same samples. Only for the engine's Model shader, whose

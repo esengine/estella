@@ -495,7 +495,8 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
     const bool lightmapped = (variant & 64u) != 0, weightHeat = (variant & 128u) != 0;
     const bool gbuffer = (variant & 256u) != 0, motion = (variant & 512u) != 0;
     const bool tangents = (variant & 1024u) != 0, direct = (variant & 2048u) != 0;
-    const bool surfaceOnly = (variant & MESH_VARIANT_SURFACE) != 0;
+    const bool scenePrepass = (variant & MESH_VARIANT_PREPASS) == MESH_VARIANT_PREPASS;
+    const bool surfaceOnly = !scenePrepass && (variant & MESH_VARIANT_SURFACE) != 0;
     if (mesh_compiled_[variant]) return mesh_programs_[variant];
     mesh_compiled_[variant] = true;
     // Counted because the cost of this function is entirely the times it does
@@ -515,7 +516,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
     // Only where its vertex stage writes the tangent varying (lit, and not a depth pass): a fragment that declares one it lacks fails to link.
     if (tangents && normals && lit && !depthOnly) features.emplace_back("MESH_TANGENTS");
     if (weightHeat) features.emplace_back("WEIGHT_HEAT");
-    if (depthOnly) features.emplace_back("SHADOW_DEPTH");
+    if (depthOnly) features.emplace_back(scenePrepass ? "ES_SCENE_DEPTH" : "SHADOW_DEPTH");
     if (motion) features.emplace_back("ES_VELOCITY");
     // Resident geometry owns its texture slots, so it is the vertex source that can
     // carry a shadow map and a reflection — the batch stream's are a per-vertex
@@ -1519,7 +1520,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         if (selected.material != materialId || selected.shape != shape) {
             const u32 program = coverage
                 ? ctx.materials->prepassCoverageProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents)
-                : ctx.materials->shadowProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents);
+                : ctx.materials->depthProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents, !shadowDepth);
             selected = {materialId, shape, program};
         }
         return selected.program;
@@ -2340,7 +2341,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                         u32 depthVariant = kept ? meshDrawFrom(ctx, entity, kept->facts, true).variant
                                                 : meshDrawFor(ctx, registry, entity, mesh, resident, true, warned_bones_, false, false).variant;
                         if (cached) depthVariant &= ~8u;
-                        key.depthShaderId = meshProgram(ctx, depthVariant);
+                        key.depthShaderId = meshProgram(ctx, depthVariant | MESH_VARIANT_PREPASS);
                         if (key.depthShaderId != 0) ++prepassTaken; else ++prepassNoProgram;
                     }
                 }
