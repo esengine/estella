@@ -257,6 +257,12 @@ public:
                     }
                 }
                 if (!ok || !(blocked < kOpen) || blocked == -kOpen) continue;
+                // The sampled depth and the tested bound arrive through different
+                // projections: device clip remap, raster/24-bit readback rounding,
+                // then CPU reprojection. Close depths do not prove occlusion.
+                constexpr f32 kDepthMargin = 8.0f * std::numeric_limits<f32>::epsilon();
+                blocked += kDepthMargin;
+                if (blocked >= 1.0f) continue;
                 ++taken;
                 cells[static_cast<usize>(y) * size_ + x] = blocked;
             }

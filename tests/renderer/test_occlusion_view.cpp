@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <vector>
 
 using namespace esengine;
@@ -321,6 +322,21 @@ static void testDepthGrid(const glm::mat4& vp) {
     }
 }
 
+static void testDepthGridKeepsItsSourceSurface(const glm::mat4& vp) {
+    const u32 side = OcclusionView::kSize;
+    const glm::vec4 clip = vp * glm::vec4(0.0f, 0.0f, -400.0f, 1.0f);
+    // GPU device projection and raster rounding can put the copied depth a
+    // few depth steps ahead of an independently projected CPU bound.
+    const f32 copied = clip.z / clip.w - 3.0f * std::numeric_limits<f32>::epsilon();
+    const std::vector<f32> grid(static_cast<usize>(side) * side, copied);
+    OcclusionView v;
+    v.begin(vp);
+    CHECK(v.addDepthGrid(grid.data(), side, vp, 0.0f) > 0, "the copied plane still supplies occlusion");
+    v.finish();
+    CHECK(!v.hidden({0.0f, 0.0f, -402.5f}, {20.0f, 20.0f, 2.5f}), "a plane cannot hide its own bound after depth rounding");
+    CHECK(v.hidden({0.0f, 0.0f, -410.0f}, {20.0f, 20.0f, 2.5f}), "a separated bound still hides behind the copied plane");
+}
+
 static void runAll(const char* name, const glm::mat4& vp) {
     g_convention = name;
     testNothingDeclared(vp);
@@ -335,6 +351,7 @@ static void runAll(const char* name, const glm::mat4& vp) {
     testReopening(vp);
     testCoarserGridHidesLess(vp);
     testDepthGrid(vp);
+    testDepthGridKeepsItsSourceSurface(vp);
 }
 
 int main() {
