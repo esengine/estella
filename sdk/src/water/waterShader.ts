@@ -1867,15 +1867,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 // A texel records the very surface the player sees at this world position. Two channels hold
 // its upward normal, two its displaced elevation. The pass is drawn through the zone's own
 // material, including its authored normal map, weather, surf, current and disturbances.
-export const WATER_CAUSTIC_BAKE = `#pragma shader "Water Optical Surface"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma switch WATER_ANALYTIC_WAVES
-${WATER.split('\n').filter(line => line.startsWith('#pragma param ') && /u_(wave|ripple|gust|detail|zone|ocean|surf|geoWaves|flowCycle|rain|cellSize|metre)/.test(line) && !/u_(zoneLook|oceanLook)/.test(line)).join('\n')}
-#pragma param u_bakeA vec4 default(0,0,1,0)
-#pragma param u_bakeB vec4 default(0,1,256,0)
-#pragma fragment
-precision highp float;
+const WATER_OPTICAL_FRAGMENT = `precision highp float;
 in vec2 v_texCoord;
 out vec4 fragColor;
 ${WATER_ZONE_LAYER_GLSL}
@@ -1908,7 +1900,24 @@ void main() {
     float code = floor(clamp((height - u_bakeB.x) / u_bakeB.y, 0.0, 1.0) * 65535.0 + 0.5);
     fragColor = vec4((normal.xz * 127.0 + 128.0) / 255.0, floor(code / 256.0) / 255.0, mod(code, 256.0) / 255.0);
 }
-#pragma end
+`;
+
+// Keep the types, defaults and order from the surface shader. Select by what the bake reads, including both wave paths.
+const opticalInputs = new Set(WATER_OPTICAL_FRAGMENT.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').match(/\bu_\w+\b/g));
+const opticalParams = Array.from(WATER.matchAll(/^#pragma param[ 	]+(\w+)[^\n]*/gm))
+    .filter(([, name]) => opticalInputs.has(name!))
+    .map(([declaration]) => declaration)
+    .join('\n');
+
+export const WATER_CAUSTIC_BAKE = `#pragma shader "Water Optical Surface"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma switch WATER_ANALYTIC_WAVES
+${opticalParams}
+#pragma param u_bakeA vec4 default(0,0,1,0)
+#pragma param u_bakeB vec4 default(0,1,256,0)
+#pragma fragment
+${WATER_OPTICAL_FRAGMENT}#pragma end
 `;
 
 export const WATER_SHADER_TEMPLATE = makeBuiltinShaderTemplate('water', 'Water',

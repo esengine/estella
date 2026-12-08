@@ -9,7 +9,7 @@ import {
     WAVE_FIELD_COLUMNS, WAVE_FIELD_MOST_LEVELS, WAVE_FIELD_TEXELS, waveFieldExtent, waveFieldOrigin, waveFieldPlan,
 } from '../src/water/waveField';
 import { WAVE_SET, WAVE_SET_SIZE } from '../src/water/waves';
-import { WATER_CAUSTIC_BAKE, WAVE_FIELD_OVERSAMPLE } from '../src/water/waterShader';
+import { WATER_CAUSTIC_BAKE, WATER_SHADER_TEMPLATE, WAVE_FIELD_OVERSAMPLE } from '../src/water/waterShader';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 
 /** The centre of texel i of level l along one axis. */
@@ -17,6 +17,19 @@ const centre = (origin: number, cell: number, i: number) => origin + (i + 0.5) *
 
 describe('the wave field', () => {
     const MESH = 100;
+
+    it('shares the declarations for the optical bake inputs with the visible water surface', () => {
+        const declarations = (source: string) => new Map(
+            Array.from(source.matchAll(/^#pragma param (\w+) (.+)$/gm), ([, name, declaration]) => [name, declaration]),
+        );
+        const surface = declarations(WATER_SHADER_TEMPLATE.source);
+        const bake = declarations(WATER_CAUSTIC_BAKE);
+        for (const name of ['u_rippleMap', 'u_rainRippleOn', 'u_waveFieldAt', 'u_cellSize']) {
+            expect(surface.has(name)).toBe(true);
+            expect(bake.get(name)).toBe(surface.get(name));
+        }
+        expect(bake.has('u_rain')).toBe(false);
+    });
 
     it('keeps the same optical height function with either wave source', () => {
         const fragment = withWgslTwin(WATER_CAUSTIC_BAKE).split('#pragma fragment wgsl')[1]!;
