@@ -80,6 +80,8 @@ struct MockGfxDevice : GfxDevice {
     int updateTextureCalls = 0;
     int setTextureParamsCalls = 0;
     int generateMipmapsCalls = 0;
+    std::optional<u8> lastMipFirstByte;
+    bool lastMipFlipY = false;
     int createFramebufferCalls = 0;
     // Ordered call logs, for harnesses asserting on a SEQUENCE rather than a
     // count: which target each pass opened, and what was bound where.
@@ -340,7 +342,11 @@ protected:
         lastTextureUpdate = {x, y, width, height};
     }
     void backendSetTextureParams(u32, const TextureDesc&) override { ++setTextureParamsCalls; }
-    void backendGenerateMipmaps(u32) override { ++generateMipmapsCalls; }
+    void backendGenerateMipmaps(u32, const void* pixels, bool flipY) override {
+        ++generateMipmapsCalls;
+        lastMipFirstByte = pixels ? std::optional{*static_cast<const u8*>(pixels)} : std::nullopt;
+        lastMipFlipY = flipY;
+    }
 
     bool backendCreateProgram(u32, const GfxShaderSource& source, const GfxAttribBinding*, u32,
                               std::string*, GfxShaderStage* stage) override {

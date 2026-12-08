@@ -80,8 +80,9 @@ int main() {
         spec.width = 4; spec.height = 4; spec.format = TextureFormat::RGBA8; spec.generateMips = true;
         auto mipped = Texture::create(d, GfxContent::transient(), spec);
         std::vector<u8> pixels(64, 0xAB);
-        mipped->setDataRaw(pixels.data(), static_cast<u32>(pixels.size()));
+        mipped->setDataRaw(pixels.data(), static_cast<u32>(pixels.size()), true);
         CHECK(d.generateMipmapsCalls == 1, "filling a mipmapped texture builds its chain");
+        CHECK(d.lastMipFirstByte == 0xAB && d.lastMipFlipY, "full uploads give mip generation the source and the upload orientation");
         mipped->setDataRaw(pixels.data(), static_cast<u32>(pixels.size()));
         CHECK(d.generateMipmapsCalls == 2, "new pixels rebuild the chain, or distant samples show the old image");
 
@@ -89,6 +90,23 @@ int main() {
         auto plain = Texture::create(d, GfxContent::transient(), spec);
         plain->setDataRaw(pixels.data(), static_cast<u32>(pixels.size()));
         CHECK(d.generateMipmapsCalls == 2, "a texture without mips is never given a chain");
+    }
+
+    {
+        MockGfxDevice d;
+        TextureDesc desc;
+        desc.width = 5; desc.height = 3; desc.mipmaps = true;
+        const auto texture = d.createTexture(desc, GfxContent::retained(), nullptr);
+        const std::array<u8, 4> patch{42, 0, 0, 255};
+        d.updateTexture(texture, 0, 0, 1, 1, patch.data(), false);
+        CHECK(d.lastMipFirstByte == 42 && !d.lastMipFlipY, "partial uploads give mip generation the patched retained image");
+        d.deleteTexture(texture);
+
+        const auto imported = d.importExternalTexture(42, desc, GfxContent::sourced(2, 0));
+        const std::array<u8, 5 * 3 * 4> pixels{};
+        d.updateTexture(imported, 0, 0, 5, 3, pixels.data(), false);
+        CHECK(!d.lastMipFirstByte, "imported texture storage keeps using backend mip generation");
+        d.deleteTexture(imported);
     }
 
     // --- create() fails (returns null) when the device can't allocate a texture ---

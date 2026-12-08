@@ -52,6 +52,10 @@ std::vector<u8> uploadOrderImage(const TextureDesc& desc, const void* pixels) {
     return image;
 }
 
+const void* retainedMipPixels(const GfxTextureRecord& record) {
+    return record.externallyWritable || record.bytes.empty() ? nullptr : record.bytes.data();
+}
+
 }  // namespace
 
 // =============================================================================
@@ -233,7 +237,9 @@ void GfxDevice::payTexture(u32 id, GfxTextureRecord& record) {
     record.owed = false;
     record.revision = nextRevision();
     --owed_count_;
-    if (record.desc.mipmaps && record.realized) backendGenerateMipmaps(id);
+    if (record.desc.mipmaps && record.realized) {
+        backendGenerateMipmaps(id, retainedMipPixels(record));
+    }
     settleRecovery();
 }
 
@@ -621,7 +627,13 @@ void GfxDevice::updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u3
     // An owed texture's chain is rebuilt when it is paid.
     const bool rebuildChain = record->realized && desc.mipmaps && !record->owed;
     if (whole) payTexture(id, *record);
-    if (rebuildChain) backendGenerateMipmaps(id);
+    if (rebuildChain) {
+        if (!record->externallyWritable && whole && width == desc.width && height == desc.height) {
+            backendGenerateMipmaps(id, pixels, flipY);
+        } else {
+            backendGenerateMipmaps(id, retainedMipPixels(*record));
+        }
+    }
 }
 
 void GfxDevice::setTextureParams(TextureHandle texture, TextureFilter min, TextureFilter mag,
@@ -643,7 +655,9 @@ void GfxDevice::generateMipmaps(TextureHandle texture) {
     if (!record) return;
     record->desc.mipmaps = true;
     record->revision = nextRevision();
-    if (record->realized) backendGenerateMipmaps(id);
+    if (record->realized) {
+        backendGenerateMipmaps(id, retainedMipPixels(*record));
+    }
 }
 
 u64 GfxDevice::textureRevision(TextureHandle texture) const {

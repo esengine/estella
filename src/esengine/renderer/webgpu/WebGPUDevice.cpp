@@ -1379,7 +1379,7 @@ void WebGPUDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {
     invalidateTextureGroups();
 }
 
-void WebGPUDevice::backendGenerateMipmaps(u32 id) {
+void WebGPUDevice::backendGenerateMipmaps(u32 id, const void*, bool) {
     auto it = textures_.find(id);
     if (it != textures_.end() && it->second.mipLevels > 1) buildMipChain(it->second);
 }

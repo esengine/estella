@@ -1343,8 +1343,8 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
   doc.entities[2].components.find(c => c.type === 'Terrain').data.occlusionMap = `/scenes/${id}.png`;
   TERRAIN_SCENES.push({
     id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
-    expect: [reference.expect[5]], webgpuExpect: [reference.expect[0]],
-    about: 'WebGPU runtime mips retain the last row of an odd-sized terrain obstruction map',
+    expect: [reference.expect[5]], webgpuExpect: [reference.expect[0]], webglExpect: [reference.expect[0]],
+    about: 'Runtime mips retain the last row of an odd-sized terrain obstruction map',
   });
 }
 

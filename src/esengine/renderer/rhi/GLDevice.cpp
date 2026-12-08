@@ -27,7 +27,9 @@
 #include <EGL/egl.h>
 #endif
 
+#include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -259,6 +261,60 @@ private:
     bool set_ = false;
 #endif
 };
+
+// Driver mip generation can miss edge texels when levels round down. Build the chain from the full
+// upload for byte images with non-power-of-two dimensions, keeping RGB coverage independent of alpha.
+bool uploadOddMipChain(const TextureDesc& desc, const void* pixels, bool flipY, std::vector<u8>& uploadScratch) {
+    const bool srgb = desc.format == GfxPixelFormat::SRGB8_ALPHA8;
+    if (!pixels || desc.layered() || (std::has_single_bit(desc.width) && std::has_single_bit(desc.height)) ||
+        (desc.format != GfxPixelFormat::RGB8 && desc.format != GfxPixelFormat::RGBA8 && !srgb)) return false;
+
+    static const auto linear = [] {
+        std::array<f64, 256> values{};
+        for (u32 i = 0; i < values.size(); ++i) {
+            const f64 value = i / 255.0;
+            values[i] = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        }
+        return values;
+    }();
+    const u32 channels = gfxBytesPerPixel(desc.format);
+    const auto format = toGLPixelFormat(desc.format);
+    auto* source = static_cast<const u8*>(pixels);
+    std::vector<u8> current, next;
+    u32 width = desc.width, height = desc.height;
+    for (GLint level = 1; width > 1 || height > 1; ++level) {
+        const u32 w = std::max(1u, width / 2), h = std::max(1u, height / 2);
+        next.resize(static_cast<usize>(w) * h * channels);
+        const f64 area = static_cast<f64>(width) * height;
+        for (u32 y = 0; y < h; ++y) for (u32 x = 0; x < w; ++x) {
+            const u32 left = x * width, right = left + width, top = y * height, bottom = top + height;
+            std::array<f64, 4> sums{};
+            for (u32 row = top / h; row < (bottom + h - 1) / h; ++row) {
+                const u32 wy = std::min(bottom, (row + 1) * h) - std::max(top, row * h);
+                for (u32 col = left / w; col < (right + w - 1) / w; ++col) {
+                    const u32 wx = std::min(right, (col + 1) * w) - std::max(left, col * w);
+                    const auto* texel = source + (static_cast<usize>(row) * width + col) * channels;
+                    for (u32 k = 0; k < channels; ++k) sums[k] += (srgb && k < 3 ? linear[texel[k]] : texel[k]) * (wx * wy);
+                }
+            }
+            auto* pixel = next.data() + (static_cast<usize>(y) * w + x) * channels;
+            for (u32 k = 0; k < channels; ++k) {
+                f64 value = sums[k] / area;
+                if (srgb && k < 3) value = 255.0 * (value <= 0.0031308 ? 12.92 * value : 1.055 * std::pow(value, 1.0 / 2.4) - 0.055);
+                pixel[k] = static_cast<u8>(std::round(value));
+            }
+        }
+        const TightRowScope rows(desc.format, w);
+        const FlippedRows upload(flipY, next.data(), desc.format, w, h, uploadScratch);
+        glTexImage2D(GL_TEXTURE_2D, level, static_cast<GLint>(format.internalFormat), static_cast<GLsizei>(w),
+                     static_cast<GLsizei>(h), 0, format.format, format.type, upload.pixels());
+        current.swap(next);
+        source = current.data();
+        width = w;
+        height = h;
+    }
+    return true;
+}
 
 GLenum toGLCompressedFormat(GfxCompressedFormat fmt) {
     switch (fmt) {
@@ -1844,8 +1900,8 @@ bool GLDevice::backendCreateTexture(u32 id, const TextureDesc& desc, const void*
         return true;
     }
     bindTextureForEdit(name);
-    const TightRowScope rows(desc.format, desc.width);
     {
+        const TightRowScope rows(desc.format, desc.width);
         const FlippedRows upload(desc.flipY, pixels, desc.format, desc.width, desc.height, upload_scratch_);
         glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(gl.internalFormat),
                      static_cast<GLsizei>(desc.width), static_cast<GLsizei>(desc.height),
@@ -1858,7 +1914,7 @@ bool GLDevice::backendCreateTexture(u32 id, const TextureDesc& desc, const void*
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, toGLWrap(desc.wrapT));
     setAnisotropy(desc, desc.mipmaps);
 
-    if (desc.mipmaps && pixels) {
+    if (desc.mipmaps && pixels && !uploadOddMipChain(desc, pixels, desc.flipY, upload_scratch_)) {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     return true;
@@ -1950,12 +2006,13 @@ void GLDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {
     setAnisotropy(desc, desc.mipmaps, target);
 }
 
-void GLDevice::backendGenerateMipmaps(u32 id) {
+void GLDevice::backendGenerateMipmaps(u32 id, const void* pixels, bool flipY) {
     const u32 name = nameOf(texture_names_, id);
     const GLenum target = textureTarget(name);
     bindTextureForEdit(name);
-    glGenerateMipmap(target);
-    if (const TextureDesc* desc = textureDesc(TextureHandle{id})) {
+    const TextureDesc* desc = textureDesc(TextureHandle{id});
+    if (!desc || !uploadOddMipChain(*desc, pixels, flipY, upload_scratch_)) glGenerateMipmap(target);
+    if (desc) {
         glTexParameteri(target, GL_TEXTURE_MIN_FILTER, toGLMinFilter(*desc));
     }
 }

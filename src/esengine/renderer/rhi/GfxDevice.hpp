@@ -1037,7 +1037,8 @@ protected:
     virtual void backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                                       const void* pixels, bool flipY) = 0;
     virtual void backendSetTextureParams(u32 id, const TextureDesc& desc) = 0;
-    virtual void backendGenerateMipmaps(u32 id) = 0;
+    // Pixels, if present, are the entire base level in the requested upload orientation.
+    virtual void backendGenerateMipmaps(u32 id, const void* pixels = nullptr, bool flipY = false) = 0;
 
     virtual bool backendCreateCompute(u32 id, const GfxComputeSource& source, std::string* outLog) {
         (void)id; (void)source;

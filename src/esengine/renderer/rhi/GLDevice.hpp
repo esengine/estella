@@ -153,7 +153,7 @@ protected:
     void backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                               const void* pixels, bool flipY) override;
     void backendSetTextureParams(u32 id, const TextureDesc& desc) override;
-    void backendGenerateMipmaps(u32 id) override;
+    void backendGenerateMipmaps(u32 id, const void* pixels, bool flipY) override;
 
     bool backendCreateProgram(u32 id, const GfxShaderSource& source,
                               const GfxAttribBinding* bindings, u32 bindingCount,
