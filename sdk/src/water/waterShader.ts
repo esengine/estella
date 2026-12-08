@@ -536,20 +536,28 @@ float waterNoise(vec2 p) {
 /// gives another) at sizes that share no multiple, each carried its own way downwind, so no one size's repeat shows; and gusts, slow patches where
 /// the wind ruffles the water and slicks where it does not (u_rippleGusts). px is how far p moves a pixel right and up: the map's mips flatten what a pixel cannot hold.
 vec2 rippleSlope(vec2 p, float time, vec4 px) {
+    float tile = u_rippleLength * u_rippleTile;
+    float fine = tile * u_rippleFineSize;
+    float wide = tile * u_rippleWideSize;
+    vec3 repeats = vec3(tile, fine, wide);
+    float footprint = max(length(px.xy), length(px.zw));
+    // The longest built-in ripple spans half a repeat. Fade the slope between
+    // two pixels per wave and one, so RGBA8 mip rounding leaves no constant tilt.
+    vec3 weights = vec3(u_rippleWeight, u_rippleFineWeight, u_rippleWideWeight)
+        * (1.0 - smoothstep(repeats * 0.25, repeats * 0.5, vec3(footprint)));
+    if (u_rippleStrength == 0.0 || all(equal(weights, vec3(0.0)))) return vec2(0.0);
+
     float base = radians(u_waveDirection);
     float turn = radians(u_rippleTurn);
     vec2 along = vec2(sin(base), cos(base));
     vec2 aside = vec2(sin(base + turn), cos(base + turn));
-    float tile = u_rippleLength * u_rippleTile;
-    float fine = tile * u_rippleFineSize;
-    float wide = tile * u_rippleWideSize;
     // Each layer is carried at the speed deep water gives the waves it mostly holds, a quarter of its repeat long.
-    vec3 run = sqrt(u_waveGravity * vec3(tile, fine, wide) / 25.1327412) * (u_waveSpeed * time);
+    vec3 run = sqrt(u_waveGravity * repeats / 25.1327412) * (u_waveSpeed * time);
     vec2 a = textureGrad(u_detailMap, (p - along * run.x) / tile, px.xy / tile, px.zw / tile).rg * 2.0 - 1.0;
     vec2 b = textureGrad(u_detailMap, (p.yx - aside.yx * run.y) / fine + 0.4, px.yx / fine, px.wz / fine).ba * 2.0 - 1.0;
     vec2 c = textureGrad(u_detailMap, (p + aside * run.z) / wide + 0.7, px.xy / wide, px.zw / wide).ba * 2.0 - 1.0;
-    vec2 slope = a / sqrt(max(1.0 - dot(a, a), 0.0625)) * u_rippleWeight + (b / sqrt(max(1.0 - dot(b, b), 0.0625))).yx * u_rippleFineWeight
-        + c / sqrt(max(1.0 - dot(c, c), 0.0625)) * u_rippleWideWeight;
+    vec2 slope = a / sqrt(max(1.0 - dot(a, a), 0.0625)) * weights.x + (b / sqrt(max(1.0 - dot(b, b), 0.0625))).yx * weights.y
+        + c / sqrt(max(1.0 - dot(c, c), 0.0625)) * weights.z;
     float paws = waterNoise(p / u_gustSize + along * (time * 0.11)) * 0.6 + waterNoise(p / (u_gustSize * 3.4) - aside * (time * 0.03)) * 0.4;
     float gust = mix(1.0, mix(u_gustCalm, u_gustRuffle, smoothstep(0.3, 0.7, paws)), u_rippleGusts);
     return slope * (u_rippleStrength * gust);

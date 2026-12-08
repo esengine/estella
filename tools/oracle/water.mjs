@@ -402,7 +402,7 @@ function waterPixelFootprint(distant) {
     },
   } };
   // At 24 units per pixel neither the ocean waves nor the ripple texture is resolved.
-  const rgb = distant ? [53, 60, 66] : [60, 60, 60];
+  const rgb = distant ? [53, 60, 66] : [50, 50, 50];
   return { id, doc, files, size, colorSpace: 'linear', originStep: 512, warm: true,
     expect: [60, 61, 62, 63, 64, 65, 66, 67].map(n => ({ x: n / (size - 1), y: n / (size - 1), rgb, tol: 2 })),
     uniform: true, count: [{ rgb, tol: 2, atLeast: size * size }],
