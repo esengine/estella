@@ -30,7 +30,8 @@ jobs:
       matrix:
         suite: ["landscape"]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The spline and paint checks each take 2 to 6 minutes on the software GPU, by the runner they land on.
+    timeout-minutes: 24
     steps:
       # Replays default to the original source. A current-source replay verifies all native runtime inputs first.
       - name: Identify the recorded build
@@ -95,14 +96,14 @@ jobs:
         if: matrix.suite == 'landscape'
         env:
           OUT: ${{ runner.temp }}/landscape-captures
-        timeout-minutes: 6
+        timeout-minutes: 10
         working-directory: desktop
         run: xvfb-run -a node scripts/editor-checks/run.mjs landscape-brush landscape-splines
       - name: Check Landscape weight painting in the editor
         if: matrix.suite == 'landscape'
         env:
           OUT: ${{ runner.temp }}/landscape-captures
-        timeout-minutes: 6
+        timeout-minutes: 10
         working-directory: desktop
         run: xvfb-run -a node scripts/editor-checks/run.mjs landscape-paint
       - uses: actions/upload-artifact@v7
