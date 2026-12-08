@@ -30,6 +30,23 @@ import { setTextureRecipeDrawer } from '../src/asset/textureRecipe';
 const context = { catalog: { getBuildPath: (path: string) => path } } as unknown as LoadContext;
 
 describe('pending texture previews', () => {
+    it('uses the engine mip generator for odd-sized decoded WebGL images', () => {
+        const loader = new TextureLoader(null);
+        const internal = loader as unknown as {
+            getWebGL2Context(): object | null;
+            createTextureFromImage(image: PlatformImage, flip: boolean, settings?: { mipmaps?: boolean }): { handle: number };
+            createTextureWebGL2(): { handle: number; width: number; height: number };
+        };
+        vi.spyOn(internal, 'getWebGL2Context').mockReturnValue({});
+        const direct = vi.spyOn(internal, 'createTextureWebGL2').mockReturnValue({ handle: 11, width: 4, height: 4 });
+        const odd = { width: 5, height: 3 } as PlatformImage;
+        expect(internal.createTextureFromImage(odd, true).handle).toBe(42);
+        expect(mocks.upload.mock.lastCall![1]).toMatchObject({ width: 5, height: 3 });
+        expect(direct).not.toHaveBeenCalled();
+        expect(internal.createTextureFromImage({ width: 4, height: 4 } as PlatformImage, true).handle).toBe(11);
+        expect(internal.createTextureFromImage(odd, true, { mipmaps: false }).handle).toBe(11);
+    });
+
     it('limits pixel readback before allocating RGBA, preserving aspect ratio without enlarging images', () => {
         const image = { width: 8192, height: 4096 } as PlatformImage;
         const preview = readImagePixels(image, 1024);

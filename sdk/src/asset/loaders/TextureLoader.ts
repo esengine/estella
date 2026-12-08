@@ -5,6 +5,7 @@ import { unwrapRestagedPath } from '../../assetTypes';
 import type { AssetLoader, LoadContext, TextureResult } from '../AssetLoader';
 import { linearColorSpace, samplesAsSrgb } from '../../ecs/env';
 import { nativeEngineApi } from '../../ecs/bridge/engineApi';
+import { nextPowerOf2 } from '../../math/scalar';
 import { platformCreateImage } from '../../platform/base';
 import type { ImageLoadResult, PlatformImage } from '../../platform/types';
 import { fitImagePixels } from '../../platform/imagePixels';
@@ -795,7 +796,9 @@ export class TextureLoader implements AssetLoader<TextureResult> {
             ? false : flip;
 
         const gl = this.getWebGL2Context();
-        if (gl && (!(maxEdge > 0) || Math.max(width, height) <= maxEdge)) {
+        // Let the engine create mips from the full pixel footprint for non-power-of-two images.
+        const needsCoverageMips = settings?.mipmaps !== false && (nextPowerOf2(width) !== width || nextPowerOf2(height) !== height);
+        if (gl && !needsCoverageMips && (!(maxEdge > 0) || Math.max(width, height) <= maxEdge)) {
             return this.createTextureWebGL2(gl, img, width, height, uploadFlip, settings);
         }
         // Byte uploads also fit an image element on a host without bitmap resizing.
