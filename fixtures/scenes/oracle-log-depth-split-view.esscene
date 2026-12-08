@@ -1,0 +1,128 @@
+{
+ "version": 4,
+ "name": "oracle-log-depth-split-view",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.01,
+      "farPlane": 1000000000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 55,
+      "viewport": {
+       "x": 0,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 10000,
+      "farPlane": 1000000000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 55,
+      "viewport": {
+       "x": 0.5,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "oracleLogDepth",
+        "enabled": true,
+        "uniforms": {
+         "u_logDistance": 1000000
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -67,8 +67,6 @@
         "type": "oracleLogDepth",
         "enabled": true,
         "uniforms": {
-         "u_logNear": 0.01,
-         "u_logFar": 1000000000,
          "u_logDistance": 1000000
         }
        }

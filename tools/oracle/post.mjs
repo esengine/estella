@@ -230,7 +230,7 @@ function preciseFarDepth(axial = false) {
 function logarithmicDepth(id, near, far, distance) {
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: 55, nearPlane: near, farPlane: far }),
-    volume([{ type: 'oracleLogDepth', enabled: true, uniforms: { u_logNear: near, u_logFar: far, u_logDistance: distance } }]),
+    volume([{ type: 'oracleLogDepth', enabled: true, uniforms: { u_logDistance: distance } }]),
   ]);
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 13, y: 230, z: 280 }, rotation: axisAngle([1, 0, 0], -35),
@@ -255,6 +255,22 @@ function authoredClipEndpoints() {
     about: 'The scene depth helpers recover finite authored endpoints when the projection no longer carries the far distance' };
 }
 
+function logarithmicDepthSplitView() {
+  const id = 'oracle-log-depth-split-view';
+  const distance = 1e6;
+  const views = [{ x: 0, near: 0.01, far: 1e9 }, { x: 0.5, near: 10000, far: 1e9 }];
+  const doc = scene(id, () => [
+    ...views.map(({ x, near, far }) => camera({ projectionType: 0, fov: 55, nearPlane: near, farPlane: far,
+      viewport: { x, y: 0, z: 0.5, w: 1 } })),
+    volume([{ type: 'oracleLogDepth', enabled: true, uniforms: { u_logDistance: distance } }]),
+  ]);
+  const expect = views.map(({ x, near, far }) => ({
+    x: x + 0.25, y: 0.5, rgb: encodeLinear8([Math.log2(distance / near) / Math.log2(far / near), 0.5, 0.5]), tol: 2,
+  }));
+  return { id, doc, colorSpace: 'linear', width: 512, height: SIZE, warm: true, expect,
+    about: 'Each viewport encodes the same view depth using the clip range of its own camera' };
+}
+
 export const POST_SCENES = [
   parentedLocalVolume(),
   preciseFarDepth(),
@@ -262,6 +278,7 @@ export const POST_SCENES = [
   authoredClipEndpoints(),
   logarithmicDepth('oracle-log-depth-wide-clip-range', 0.01, 1e9, 1e6),
   logarithmicDepth('oracle-log-depth-shifted-clip-range', 24, 4.3e7, 133337),
+  logarithmicDepthSplitView(),
   patches({ id: 'oracle-encode-linear', colours: GREYS, out: perChannel(clamp01), about: 'No tone map: the linear value is sRGB-encoded as it is, clamped at 1' }),
   patches({ id: 'oracle-output-aces', colours: GREYS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'Output transform ACES: Narkowicz fit, then the sRGB encode' }),
   patches({ id: 'oracle-output-aces-colour', colours: COLOURS, outputTransform: 'aces', out: perChannel(acesNarkowicz), about: 'ACES acts per channel: saturated colours shift hue' }),
