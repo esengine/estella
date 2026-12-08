@@ -1386,6 +1386,28 @@ function cloudSunCut(baked) {
   return { id, doc, colorSpace: 'linear', expect, setField, about: 'An authored sunset uses night clouds on the first frame after a sun cut' };
 }
 
+function twilightCloudLight({ upper, baked = false }) {
+  const id = `oracle-sky-twilight-cloud-${upper ? (baked ? 'upper-baked' : 'upper') : 'lower'}`;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 26 }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_followSun: 0, u_sunAzimuth: 180, u_sunElevation: -1.8, u_altitude: 0, u_sunBrightness: 0,
+      u_intensity: 0, u_moon: 0, u_stars: 0, u_haze: 0.6, u_cloudBrightness: 1, u_cloudSilver: 0,
+      u_clouds: upper ? 0 : 1, u_cloudBase: 0.25, u_cloudThickness: 0.65,
+      u_cloud2Coverage: upper ? 1 : 0, u_cloud2Base: 10, u_cloud2Thickness: 2,
+      u_cloudChange: 0, u_windSpeed: 0, u_cloud2Wind: 0, u_cloud2Scale: 0.05,
+      u_bakedClouds: baked ? 1 : 0, u_temporal: 0,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(47, 0) });
+  // The observer and the low deck are inside the planet's shadow. The upper deck still sees sunset.
+  const rgb = upper ? [93, 44, 25] : [6, 8, 17];
+  return { id, doc, colorSpace: 'linear', steps: baked ? 48 : 12,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol: upper ? 7 : 3 }],
+    about: upper ? 'High clouds receive direct sunlight after the observer has lost sight of the sun'
+      : 'Clouds inside the planet shadow receive only ambient twilight' };
+}
+
 function renderedSunCut(baked) {
   const id = `oracle-sky-${baked ? 'baked' : 'live'}-scene-sun-cut`;
   const { doc } = bakedUpperCloudAnchor();
@@ -1556,6 +1578,9 @@ export const SKY_SCENES = [
   starsAtAltitude(false),
   overcastNightSky(),
   orthographicCloudSlab(),
+  twilightCloudLight({ upper: false }),
+  twilightCloudLight({ upper: true }),
+  twilightCloudLight({ upper: true, baked: true }),
   skyDome({ id: 'oracle-sky-sun-glow', elevation: 35, azimuth: 40, pitch: 35, yaw: 220, intensity: 0.08, sunBrightness: 1, glow: true }),
   // The glow round a low sun, without the pixel on the disc itself: the disc is a third of a degree across and its edge a pixel wide here,
   // and a software rasterizer reads the middle pixel on that edge (97 where a GPU reads 244). The disc is oracle-sky-sun-glow's to hold.

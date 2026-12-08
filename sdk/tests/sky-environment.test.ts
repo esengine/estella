@@ -72,6 +72,16 @@ describe('sky environment', () => {
         expect(zenith[2]! / zenith[0]!).toBeGreaterThan(horizon[2]! / horizon[0]!);
     });
 
+    it('keeps direct twilight in the upper clouds after the lower deck has entered shadow', () => {
+        const base = { u_altitude: 0, u_intensity: 0, u_cloudBrightness: 1, u_cloudSilver: 0, u_haze: 0.6 };
+        const dir: [number, number, number] = [0, 1, 1];
+        const low = at(clear(-1.8, { ...base, u_clouds: 1, u_cloudBase: 0.25, u_cloudThickness: 0.65 }), dir);
+        const high = at(clear(-1.8, { ...base, u_cloud2Coverage: 1, u_cloud2Base: 10, u_cloud2Thickness: 2, u_cloud2Scale: 0.05 }), dir);
+        expect(low[0]).toBeLessThan(0.01);
+        expect(high[0]).toBeGreaterThan(0.08);
+        expect(high[0]).toBeGreaterThan(high[2]! * 2);
+    });
+
     it('bakes descending sky rays above the horizon at altitude', () => {
         const sky = clear(12, { u_altitude: 20, u_haze: 0.8 });
         const horizontal = at(sky, [0, 0, 1]);
@@ -112,12 +122,13 @@ describe('sky environment', () => {
         });
     });
 
-    it('blocks below-horizon sunlight at sea level when baking cloud radiance', () => {
+    it('blocks direct sunlight once the cloud deck is in shadow, and keeps red light at sunset', () => {
         const clouds = { u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 1, u_haze: 0, u_altitude: 0 };
         const towardClouds: [number, number, number] = [0, 0.2, 1];
         const radiance = (elevation: number, brightness: number) =>
             at(clear(elevation, { ...clouds, u_cloudBrightness: brightness }), towardClouds);
-        expect(radiance(-0.5, 1)).toEqual(radiance(-0.5, 0));
+        expect(radiance(-1.5, 1)).toEqual(radiance(-1.5, 0));
+        expect(radiance(-0.5, 1)[0]).toBeGreaterThan(radiance(-0.5, 0)[0]!);
         expect(radiance(0.5, 1)[0]).toBeGreaterThan(radiance(0.5, 0)[0]!);
     });
 

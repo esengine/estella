@@ -32,7 +32,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, CLOUD_MIN_COVERAGE, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -139,14 +139,18 @@ function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, 
     return [r, m, ozoneDepth(R_E, pp, b)];
 }
 
+function directSunTransmission(sun: readonly number[], altitude: number, haze: number): number[] {
+    const depth = lightDepth(0, R_E + altitude, 0, sun[0]!, sun[1]!, sun[2]!);
+    return depth ? BETA_R.map((r, c) => Math.exp(-(r * depth[0] + BETA_M * haze * 1.1 * depth[1] + BETA_O[c]! * depth[2]))) : [0, 0, 0];
+}
+
 // Mean transmittance through one uniform step, matching the sky shader.
 function meanStepTransmission(tau: number, transmission: number): number {
     return tau < 1e-3 ? 1 - 0.5 * tau : (1 - transmission) / tau;
 }
 
-/** The sky's radiance along dir, single scattering and the even glow of the rest (the effect's `scatter`, SKY_GLOW and all), and the sun's light where the eye is. */
-function scatter(dir: readonly number[], sun: readonly number[], alt: number, haze: number,
-                 out: Float64Array, sunTrans: Float64Array): void {
+/** The sky's radiance along dir, single scattering and the even glow of the rest (the effect's `scatter`, SKY_GLOW and all). */
+function scatter(dir: readonly number[], sun: readonly number[], alt: number, haze: number, out: Float64Array): void {
     const oy = R_E + alt;
     const len = sphereExit(oy, dir[1]!, R_A);
     const N = 16;
@@ -186,10 +190,6 @@ function scatter(dir: readonly number[], sun: readonly number[], alt: number, ha
         gB += toEyeB * (sb + grey) * 0.5 * (BETA_R[2] * dR + hazeHere);
         rR += toEyeR * sr * dR; rG += toEyeG * sg * dR; rB += toEyeB * sb * dR;
         mR += toEyeR * sr * dM; mG += toEyeG * sg * dM; mB += toEyeB * sb * dM;
-    }
-    const st = lightDepth(0, oy, 0, sun[0]!, sun[1]!, sun[2]!);
-    for (let c = 0; c < 3; c++) {
-        sunTrans[c] = st ? Math.exp(-(BETA_R[c]! * st[0] + kM * st[1] + BETA_O[c]! * st[2])) : 0;
     }
     const kMs = BETA_M * haze * phaseM;
     out[0] = (rR * BETA_R[0] * phaseR + mR * kMs + gR * SKY_GLOW) * SUN_I;
@@ -233,16 +233,24 @@ function cloudPhase(cosS: number, silver: number): number {
 }
 
 /** The cloud slab along dir as colour * T + L (the effect's `cloudLayer`), with the march's jitter at its middle. */
-function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float64Array, sunTrans: Float64Array,
+function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float64Array, haze: number,
                     nightGlow: readonly number[], overcast: number, p: CloudParams, L: Float64Array): number {
     L[0] = 0; L[1] = 0; L[2] = 0;
     let T = 1;
     const fade = smoothstep(0.01, 0.14, dir[1]!);
     const cosS = dir[0]! * sun[0]! + dir[1]! * sun[1]! + dir[2]! * sun[2]!;
     const amb = [dome[0]! * 0.7 + nightGlow[0]!, dome[1]! * 0.7 + nightGlow[1]!, dome[2]! * 0.7 + nightGlow[2]!];
-    const sunL = [sunTrans[0]! * 1.2 * p.brightness, sunTrans[1]! * 1.2 * p.brightness, sunTrans[2]! * 1.2 * p.brightness];
+    const eyeSun = directSunTransmission(sun, p.alt, haze);
+    const eyeWeight = smoothstep(0, CLOUD_SUN_TWILIGHT_END, sun[1]!);
+    const cloudLight = (base: number, thick: number) => {
+        const center = 0.5 * (Math.max(p.alt, base) + base + thick);
+        const transmission = eyeWeight === 1 ? eyeSun : directSunTransmission(sun, center, haze)
+            .map((v, c) => mix(v, eyeSun[c]!, eyeWeight));
+        return transmission.map(v => v * 1.2 * p.brightness);
+    };
     const [lowerExtinction, upperExtinction] = cloudExtinction(overcast);
     if (p.coverage > CLOUD_MIN_COVERAGE) {
+        const sunL = cloudLight(p.base, p.thick);
         const tb = Math.max(p.base - p.alt, 0) / dir[1]!;
         const tt = Math.min((p.base + p.thick - p.alt) / dir[1]!, tb + p.thick * 6);
         const STEPS = p.steps;
@@ -274,6 +282,7 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
     }
     const c2 = p.c2;
     if (c2.coverage > CLOUD_MIN_COVERAGE) {
+        const sunL = cloudLight(c2.base, c2.thick);
         const tb = Math.max(c2.base - p.alt, 0) / dir[1]!;
         const tt = Math.max(c2.base + c2.thick - p.alt, 0) / dir[1]!;
         const STEPS = Math.max(2, Math.round(p.steps * 6 / SKY_CLOUD_STEPS));
@@ -321,7 +330,6 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const lin = toLinear;
 
     const dome = new Float64Array(3);
-    const sunTrans = new Float64Array(3);
     const altitude = P('u_altitude');
     const horizon = skyHorizonY(altitude);
     let sdir = dir;
@@ -332,7 +340,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
             ? [tangent * dir[0]! / horizontal, horizon, tangent * dir[2]! / horizontal]
             : [0, horizon, tangent];
     }
-    scatter(sdir, sun, altitude, haze, dome, sunTrans);
+    scatter(sdir, sun, altitude, haze, dome);
     const below = 1 - 0.75 * smoothstep(0, 0.3, horizon - dir[1]!);
     const k = 0.55 * P('u_intensity') * below;
     dome[0]! *= k; dome[1]! *= k; dome[2]! *= k;
@@ -354,7 +362,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
         if (lower > CLOUD_MIN_COVERAGE || upper > CLOUD_MIN_COVERAGE) {
             const cloudNight = [lin(0.55) * 0.015 * night, lin(0.65) * 0.015 * night, lin(0.9) * 0.015 * night];
             const L = new Float64Array(3);
-            const T = cloudLayer(dir, sun, dome, sunTrans, cloudNight, overcast, {
+            const T = cloudLayer(dir, sun, dome, haze, cloudNight, overcast, {
                 coverage: lower, base, thick, alt: altitude, scale: P('u_cloudScale'),
                 softness: P('u_cloudSoftness'), evolve: P('u_cloudEvolve'), silver: P('u_cloudSilver'), brightness: P('u_cloudBrightness'),
                 driftX: P('u_cloudDriftX'), driftZ: P('u_cloudDriftZ'), steps: Math.max(1, Math.round(input.cloudSteps ?? SKY_CLOUD_STEPS)),
@@ -378,9 +386,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
 function groundIrradiance(input: SkyEnvironmentInput, skyAbove: readonly number[], cloudsThrough: number, out: Float64Array): void {
     const P = input.params;
     const sun = input.sun;
-    const dome = new Float64Array(3);
-    const sunTrans = new Float64Array(3);
-    scatter([0, 1, 0], sun, P('u_altitude'), P('u_haze') * (1 + clamp01(P('u_overcast')) * 2), dome, sunTrans);
+    const sunTrans = directSunTransmission(sun, P('u_altitude'), P('u_haze') * (1 + clamp01(P('u_overcast')) * 2));
     // The sun the dome was scattered from, scaled as the dome is (0.55 x Brightness), over pi, onto level ground.
     const sunOverPi = SUN_I * 0.55 * P('u_intensity') / Math.PI * Math.max(sun[1]!, 0) * cloudsThrough;
     for (let c = 0; c < 3; c++) out[c] = sunOverPi * sunTrans[c]! + skyAbove[c]!;

@@ -8,7 +8,7 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
@@ -107,6 +107,11 @@ vec3 directSunTransmission(vec3 eye, vec3 ray, float haze) {
     vec4 st = lightDepth(eye, ray);
     if (st.w <= 0.5) return vec3(0.0);
     return exp(-(BETA_R * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z));
+}
+vec3 cloudSunTransmission(vec3 sun, float haze, float altitude, float base, float thickness, vec3 eyeSun) {
+    float center = 0.5 * (max(altitude, base) + base + thickness);
+    vec3 cloudSun = directSunTransmission(vec3(0.0, R_E + center, 0.0), sun, haze);
+    return mix(cloudSun, eyeSun, smoothstep(0.0, ${CLOUD_SUN_TWILIGHT_END}, sun.y));
 }
 vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
     vec3 o = vec3(0.0, R_E + alt, 0.0);
@@ -498,9 +503,9 @@ float cloudBayer(vec2 p) {
     int b = ((q.x ^ q.y) & 1) * 8 + (q.y & 1) * 4 + (((q.x ^ q.y) >> 1) & 1) * 2 + ((q.y >> 1) & 1);
     return (float(b) + 0.5) / 16.0;
 }
-/// Integrate direct scattering and transmittance. Both layers share the same ambient light, and its integral is 1 - T.
-void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift, out float D, out float T) {
-    D = 0.0;
+/// Keep the two layers' scattering separate for their atmospheric sunlight. The shared ambient integral is 1 - T.
+void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift, out vec2 D, out float T) {
+    D = vec2(0.0);
     T = 1.0;
     float coverage = max(u_clouds, overcast * ${OVERCAST_CLOUD_COVERAGE});
     if (cloudSlabAbove(origin.y, coverage, u_cloudBase, u_cloudThickness)) {
@@ -539,7 +544,7 @@ void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift,
         }
         float fade = smoothstep(CLOUD_VIEW_MIN_Y, 0.14, dir.y);
         T = mix(1.0, trans, fade);
-        D = scattered * fade;
+        D.x = scattered * fade;
     }
     if (cloudSlabAbove(origin.y, u_cloud2Coverage, u_cloud2Base, u_cloud2Thickness)) {
         float tb = max(u_cloud2Base - origin.y, 0.0) / dir.y;
@@ -566,7 +571,8 @@ void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift,
         trans = mix(1.0, trans, fade);
         scattered *= fade;
         // The nearer layer transmits part of the scattering from the farther one.
-        if (u_cloud2Base >= u_cloudBase) D += T * scattered; else D = scattered + trans * D;
+        if (u_cloud2Base >= u_cloudBase) D.y = T * scattered;
+        else { D.x *= trans; D.y = scattered; }
         T *= trans;
     }
 }
@@ -588,7 +594,7 @@ const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
     vec2 px = vec2(1.0 / 512.0);
     vec4 baked = (texture(u_cloudPanorama, at - px) + texture(u_cloudPanorama, at + vec2(px.x, -px.y))
         + texture(u_cloudPanorama, at + vec2(-px.x, px.y)) + texture(u_cloudPanorama, at + px)) * 0.25;
-    return vec4(baked.r * ${CLOUD_SCATTER_MAX}, 0.0, 0.0, baked.a);
+    return vec4(baked.rg * ${CLOUD_SCATTER_MAX}, 0.0, baked.a);
 }`;
 
 /** The cloud pass marches until its panorama is available, then reads the baked layer. */
@@ -688,7 +694,8 @@ void main() {
     // alpha is how much the sky shows through it, and that includes a pixel whose depth says surface because one sample of it is.
     bool covered = u_panorama <= 0.001;
     bool geometry = skySurface(ivec2(v_texCoord * vec2(size)), size, src.a, depth, covered);
-    // A sky texel carries direct scattering in red and transmittance in alpha. A surface has a negative alpha marker.
+    // A sky texel carries the two decks' scattering in red and green and transmittance in alpha.
+    // A surface has a negative alpha marker.
     if (geometry) { fragColor = vec4(1.0, 0.0, 0.0, -1.0); return; }
 
     vec3 entry = viewRayOrigin(v_texCoord);
@@ -749,10 +756,10 @@ void main() {
         fragColor = reused ? mix(past, clearAir, 0.2) : clearAir;
         return;
     }
-    float D;
+    vec2 D;
     float T;
     cloudLayer(cloudOrigin, dir, sun, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), D, T);
-    vec4 layer = vec4(D, 0.0, 0.0, T);
+    vec4 layer = vec4(D, 0.0, T);
     fragColor = reused ? mix(past, layer, 0.2) : layer;
 }
 #pragma end
@@ -846,10 +853,10 @@ void main() {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    float D;
+    vec2 D;
     float T;
     cloudLayer(cloudOrigin, dir, sun, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), D, T);
-    fragColor = vec4(D / ${CLOUD_SCATTER_MAX}, 0.0, 0.0, T);
+    fragColor = vec4(D / ${CLOUD_SCATTER_MAX}, 0.0, T);
 }
 #pragma end
 
@@ -982,12 +989,12 @@ vec4 splineWeights(float f) {
     return vec4(1.0 - 3.0 * f + 3.0 * f2 - f3, 4.0 - 6.0 * f2 + 3.0 * f3, 1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3, f3) / 6.0;
 }
 
-bool upsampledClouds(out float D, out float T) {
+bool upsampledClouds(out vec2 D, out float T) {
     ivec2 hsize = textureSize(u_texture, 0);
     vec2 hf = v_texCoord * vec2(hsize) - 0.5;
     ivec2 base = ivec2(floor(hf));
     vec2 fr = hf - vec2(base);
-    vec2 sum = vec2(0.0);
+    vec3 sum = vec3(0.0);
     float wsum = 0.0;
     // Four texels a side and not two: the march's jitter is a pattern a couple of texels across, which a plain bilinear read shows as a halftone, and a cloud has no edge this softens.
     vec4 wx = splineWeights(fr.x), wy = splineWeights(fr.y);
@@ -996,14 +1003,14 @@ bool upsampledClouds(out float D, out float T) {
             vec4 h = texelFetch(u_texture, clamp(base + ivec2(x - 1, y - 1), ivec2(0), hsize - ivec2(1)), 0);
             if (h.a < 0.0) continue;
             float bw = wx[x] * wy[y];
-            sum += h.ra * bw;
+            sum += h.rga * bw;
             wsum += bw;
         }
     }
     if (wsum < UP_MIN_WEIGHT) return false;
     sum /= wsum;
-    D = sum.x;
-    T = sum.y;
+    D = sum.xy;
+    T = sum.z;
     return true;
 }
 
@@ -1208,14 +1215,21 @@ void main() {
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).
     if (cloudsOnRay(dir, cloudOrigin.y, overcast)) {
-        float D;
+        vec2 D;
         float T;
         if (!upsampledClouds(D, T)) cloudLayer(cloudOrigin, dir, sun, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), D, T);
         // Light the filtered integral with the current atmosphere and this pixel's view direction.
         const float G = 0.86;
         float phase = 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosd, 1.5);
         vec3 ambient = dome * 0.7 + lin(vec3(0.55, 0.65, 0.9)) * (0.015 * night);
-        vec3 direct = sunTrans * (2.4 * u_cloudBrightness * phase * D);
+        vec3 direct = vec3(0.0);
+        if (se >= ${CLOUD_SUN_TWILIGHT_END}) {
+            direct = sunTrans * (D.x + D.y);
+        } else {
+            if (D.x > 0.0) direct += cloudSunTransmission(sun, haze, cloudOrigin.y, u_cloudBase, u_cloudThickness, sunTrans) * D.x;
+            if (D.y > 0.0) direct += cloudSunTransmission(sun, haze, cloudOrigin.y, u_cloud2Base, u_cloud2Thickness, sunTrans) * D.y;
+        }
+        direct *= 2.4 * u_cloudBrightness * phase;
         col = col * T + ambient * (1.0 - T) + direct;
     }
 
