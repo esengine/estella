@@ -316,6 +316,7 @@ export class WaterField {
         // Lakes before rivers: a river that runs into a lake is the lake's there, as both are the ocean's betters.
         const bounded = [...bodies.filter((b) => b.kind === 'lake'), ...bodies.filter((b) => b.kind === 'river')] as (ZoneLake | ZoneRiver)[];
         const boxes = bounded.map((b) => boundsOf(b));
+        const riversByBody = bounded.map(b => b.kind === 'river' ? riverBakeGeometry(b.stations) : null);
         const kept = exclusions.map((e) => {
             let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
             for (const p of e.outline) { const [x, z] = e.toWorld(p.x, p.y); x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
@@ -371,7 +372,7 @@ export class WaterField {
                 for (let b = 0; b < bounded.length; b++) {
                     const box = boxes[b]!;
                     if (x < box[0] - blend || x > box[2] + blend || z < box[1] - blend || z > box[3] + blend) continue;
-                    const say = sayOf(bounded[b]!, x, z, g, slope);
+                    const say = sayOf(bounded[b]!, riversByBody[b]!, x, z, g, slope);
                     if (!say) continue;
                     if (targeted.length) say.shore = keptOut(bounded[b]!.key, say.height, say.shore, x, z);
                     best = Math.max(best, say.shore);
@@ -628,8 +629,22 @@ function lakeShore(body: ZoneLake, x: number, z: number): number {
     return local * Math.abs(body.placement?.scale ?? 1) + (body.dilation ?? 0);
 }
 
+/** River geometry shared by every texel in a bake. */
+function riverBakeGeometry(stations: readonly RiverStation[]) {
+    const segments = [];
+    let length = 0;
+    for (let s = 0; s + 1 < stations.length; s++) {
+        const a = stations[s]!, b = stations[s + 1]!;
+        const x = b.x - a.x, z = b.z - a.z;
+        const span = Math.hypot(x, z);
+        length += span;
+        segments.push({ x, z, lengthSquared: x * x + z * z, grade: Math.abs(b.y - a.y) / Math.max(span, 1e-6) });
+    }
+    return { segments, length };
+}
+
 /** What one body says about a point: its height there, how far inside it the point is, its waves and its current. Null where it says nothing. */
-function sayOf(body: ZoneLake | ZoneRiver, x: number, z: number, g: number | null, slope: number):
+function sayOf(body: ZoneLake | ZoneRiver, river: ReturnType<typeof riverBakeGeometry> | null, x: number, z: number, g: number | null, slope: number):
     { height: number; shore: number; amp: number; calm: number; fx: number; fz: number; half: number; grade: number; audio: number } | null {
     if (body.kind === 'lake') {
         // The depth as a distance across the ground to where the water meets it (the ground's slope there sets how far that is).
@@ -641,13 +656,12 @@ function sayOf(body: ZoneLake | ZoneRiver, x: number, z: number, g: number | nul
         return { height: body.level, shore, amp: body.waveHeight * calm, calm, fx: 0, fz: 0, half: 0, grade: 0, audio: 1 };
     }
     const st = body.stations;
-    if (st.length < 2) return null;
+    if (!river || river.segments.length === 0) return null;
     // The nearest place on the river's middle, between two stations, with what is there eased between them.
     let best = Infinity, at = 0, t = 0;
-    for (let s = 0; s + 1 < st.length; s++) {
-        const a = st[s]!, b = st[s + 1]!;
-        const ex = b.x - a.x, ez = b.z - a.z;
-        const len2 = ex * ex + ez * ez;
+    for (let s = 0; s < river.segments.length; s++) {
+        const a = st[s]!;
+        const { x: ex, z: ez, lengthSquared: len2 } = river.segments[s]!;
         const u = len2 > 0 ? Math.min(Math.max(((x - a.x) * ex + (z - a.z) * ez) / len2, 0), 1) : 0;
         const d = Math.hypot(x - (a.x + u * ex), z - (a.z + u * ez));
         if (d < best) { best = d; at = s; t = u; }
@@ -663,10 +677,10 @@ function sayOf(body: ZoneLake | ZoneRiver, x: number, z: number, g: number | nul
     const shore = Math.min(half - best + (body.dilation ?? 0), depth / slope);
     // The current fades in over a width from the spring and out over a width into whatever it runs into.
     const along = (at + t) / (st.length - 1);
-    const length = st.reduce((n, p, i) => (i ? n + Math.hypot(p.x - st[i - 1]!.x, p.z - st[i - 1]!.z) : 0), 0);
+    const { length } = river;
     const run = smooth(0, 2 * half, along * length) * smooth(0, 2 * half, (1 - along) * length);
     const calm = Math.min(shoreDamp(shore, body.shoreWidth), shoreDamp(depth, body.attenuationDepth ?? body.shoreWidth));
-    return { height: y, shore, amp: body.waveHeight * calm, calm, fx: dx * speed * run, fz: dz * speed * run, half, grade: Math.abs(b.y - a.y) / Math.max(Math.hypot(b.x - a.x, b.z - a.z), 1e-6), audio };
+    return { height: y, shore, amp: body.waveHeight * calm, calm, fx: dx * speed * run, fz: dz * speed * run, half, grade: river.segments[at]!.grade, audio };
 }
 
 /**
