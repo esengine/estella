@@ -1,0 +1,12 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:sprite-sway",
+  "blendMode": 1,
+  "properties": {
+    "u_swaySpeed": 0,
+    "u_swayStrength": 0.5,
+    "u_swayScale": 20,
+    "u_wakeBend": 0
+  }
+}

@@ -15,7 +15,7 @@ import { deriveGroundBlend } from './groundBlendShader';
 import { deriveTree } from './treeShader';
 import { DISTORTION, PARTICLE } from './vfxShaders';
 import { paramDefaultValue, reflectEsshader } from './shaderReflect';
-import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from './windFieldShader';
+import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS } from './windFieldShader';
 import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
 import { qualitySetting, type QualityNumberSetting } from './qualitySettings/index';
 
@@ -315,50 +315,16 @@ void main() {
     push += swayPush(u_swayPush6, v_worldPos);
     push += swayPush(u_swayPush7, v_worldPos);
     float wake = esWindFieldXY(v_worldPos).x * u_wakeBend;
-    vec2 uv = vec2(v_texCoord.x - gust * u_swayStrength * u_swayWind * tip - push.x * u_swayPushStrength * tip - wake * tip, v_texCoord.y);
-    vec4 base = texture(u_textures[0], uv) * v_color * u_tint;
+    highp vec2 uv = vec2(v_texCoord.x - gust * u_swayStrength * u_swayWind * tip - push.x * u_swayPushStrength * tip - wake * tip, v_texCoord.y);
+    // The bend changes the texture footprint. Both maps sample with the warped coordinates' gradients.
+    highp vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec4 base = textureGrad(u_textures[0], uv, dx, dy) * v_color * u_tint;
     if (uv.x < 0.0 || uv.x > 1.0) base.a = 0.0;
-    vec3 N = sampleNormal(u_normalMap, uv);
+    vec3 N = sampleNormalGrad(u_normalMap, uv, dx, dy);
     fragColor = vec4(applyLighting2DLayer(base.rgb, N, v_worldPos, v_lightLayer), base.a);
 }
 #pragma end
 
-#pragma fragment wgsl
-${WIND_FIELD_WGSL}
-fn swayPush(body : vec4f, at : vec2f) -> vec2f {
-    let d = at - body.xy;
-    let len = length(d);
-    var f = clamp(1.0 - len / max(body.z, 1e-3), 0.0, 1.0);
-    f = f * f * (3.0 - 2.0 * f) * body.w;
-    if (len > 1e-3) { return d / len * f; }
-    return vec2f(0.0);
-}
-
-@fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
-    // Taken before any branch: a derivative needs every fragment of its quad.
-    let duvx = dpdx(v.v_texCoord);
-    let duvy = dpdy(v.v_texCoord);
-    let t = tc.u_time.x * mc.u_swaySpeed;
-    let phase = (v.v_worldPos.x + v.v_worldPos.y * 0.5) / mc.u_swayScale;
-    let gust = sin(t + phase) + 0.5 * sin(t * 2.3 + phase * 1.7);
-    let tip = pow(clamp(v.v_texCoord.y, 0.0, 1.0), 1.5);
-    var push = vec2f(0.0);
-    push = push + swayPush(mc.u_swayPush0, v.v_worldPos);
-    push = push + swayPush(mc.u_swayPush1, v.v_worldPos);
-    push = push + swayPush(mc.u_swayPush2, v.v_worldPos);
-    push = push + swayPush(mc.u_swayPush3, v.v_worldPos);
-    push = push + swayPush(mc.u_swayPush4, v.v_worldPos);
-    push = push + swayPush(mc.u_swayPush5, v.v_worldPos);
-    push = push + swayPush(mc.u_swayPush6, v.v_worldPos);
-    push = push + swayPush(mc.u_swayPush7, v.v_worldPos);
-    let wake = esWindFieldXY(v.v_worldPos).x * mc.u_wakeBend;
-    let uv = vec2f(v.v_texCoord.x - gust * mc.u_swayStrength * mc.u_swayWind * tip - push.x * mc.u_swayPushStrength * tip - wake * tip, v.v_texCoord.y);
-    var base = textureSampleGrad(t0, s0, uv, duvx, duvy) * v.v_color * mc.u_tint;
-    if (uv.x < 0.0 || uv.x > 1.0) { base.a = 0.0; }
-    let N = sampleNormalGrad(u_normalMap, u_normalMap_s, uv, duvx, duvy);
-    return vec4f(applyLighting2DLayer(base.rgb, N, v.v_worldPos, v.v_lightLayer), base.a);
-}
-#pragma end
 `;
 
 const SPRITE_HIT_FLASH = `#pragma shader "Hit Flash"

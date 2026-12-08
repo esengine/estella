@@ -97,7 +97,7 @@ describe('the Sway sprite template', () => {
 
     it('is a built-in one, with both backends and the weather\'s wind as a parameter', () => {
         expect(template).toBeDefined();
-        expect(template!.source).toContain('#pragma fragment wgsl');
+        expect(withWgslTwin(template!.source)).toContain('#pragma fragment wgsl');
         const names = reflectEsshader(template!.source).params.map((p) => p.name);
         expect(names).toEqual(expect.arrayContaining(['u_swayStrength', 'u_swaySpeed', 'u_swayScale', 'u_swayWind', 'u_tint', 'u_normalMap']));
     });
@@ -110,7 +110,7 @@ describe('the Sway sprite template', () => {
 
     it('holds the foot: the lean grows from nothing at the bottom edge, where the texture coordinate is 0', () => {
         expect(template!.source).toContain('pow(clamp(v_texCoord.y, 0.0, 1.0), 1.5)');
-        expect(template!.source).toContain('pow(clamp(v.v_texCoord.y, 0.0, 1.0), 1.5)');
+        expect(withWgslTwin(template!.source)).toContain('pow(clamp(es_v.v_texCoord.y, 0.0, 1.0), 1.5)');
     });
 });
 
@@ -302,7 +302,8 @@ describe('the layers a light reaches', () => {
             const source = BUILTIN_SHADER_TEMPLATES.find((t) => t.id === id)!.source;
             expect(source, id).toContain('flat in highp float v_lightLayer;');
             expect(source, id).toContain('applyLighting2DLayer(base.rgb, N, v_worldPos, v_lightLayer)');
-            expect(source, id).toContain('applyLighting2DLayer(base.rgb, N, v.v_worldPos, v.v_lightLayer)');
+            const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1];
+            expect(wgsl, id).toMatch(/applyLighting2DLayer\(base\.rgb, N, (?:es_v|v)\.v_worldPos, (?:es_v|v)\.v_lightLayer\)/);
         }
     });
 

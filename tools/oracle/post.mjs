@@ -359,7 +359,32 @@ function localExposureCoverage(mode) {
       : 'Visible black still counts as a shadow in local exposure' };
 }
 
+function spriteSwayFootprint() {
+  const id = 'oracle-sprite-sway-footprint', material = `${id}.esmaterial`;
+  const texture = `/scenes/${id}.png`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    view.components[0] = transform([0, 0, 10], { x: 0, y: 0, z: 0, w: 1 });
+    return [view, ambient(1), entity('Striped banner', [transform([0, 0, 0]), { type: 'Sprite', data: {
+      texture, material: `/scenes/${material}`, size: { x: 180, y: 160 }, lit: true,
+    } }])];
+  });
+  doc.textureImporterSettings = { [texture]: { filterMode: 'linear', wrapMode: 'clamp', sRGB: true, mipmaps: true } };
+  const gold = [241, 186, 71], blue = [20, 52, 98];
+  // Where the bend squeezes the stripes, the footprint covers both colours. At a wider stripe it can still resolve gold.
+  const mean = encodeLinear8(gold.map((c, i) => (srgbDecode(c / 255) + srgbDecode(blue[i] / 255)) * 0.5));
+  return { id, doc, colorSpace: 'linear', runtimeTextures: true, steps: 15,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:sprite-sway', blendMode: 1,
+      properties: { u_swaySpeed: 0, u_swayStrength: 0.5, u_swayScale: 20, u_wakeBend: 0 } } },
+    expect: [
+      ...[[85, 43], [87, 45], [157, 57]].map(([x, y]) => ({ x: x / 255, y: y / 255, rgb: mean, tol: 22 })),
+      { x: 161 / 255, y: 128 / 255, rgb: gold, tol: 6 },
+    ],
+    about: 'A bent sprite filters compressed stripes without blurring its wider stripes' };
+}
+
 export const POST_SCENES = [
+  spriteSwayFootprint(),
   localExposureThinHighlights(),
   localExposureThinHighlights(true),
   localExposureCoverage('transparent-padding'),

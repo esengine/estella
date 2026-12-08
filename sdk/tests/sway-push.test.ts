@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { SWAY_PUSHERS, SWAY_PUSH_UNIFORMS, nearestPushers } from '../src/render/swayPush';
 import { builtinShaderTemplate } from '../src/render/builtinShaders';
+import { withWgslTwin } from '../src/shaders/wgsl/twin';
 
 const body = (x: number, y: number, radius = 40, strength = 1) => ({ x, y, radius, strength });
 
@@ -38,9 +39,18 @@ describe('the sway shader', () => {
         for (const name of SWAY_PUSH_UNIFORMS) expect(source).toContain(`#pragma param ${name} vec4`);
         expect(source).toContain('#pragma param u_swayPushStrength');
         expect((source.match(/push \+= swayPush\(u_swayPush\d, v_worldPos\);/g) ?? []).length).toBe(8);
-        expect((source.match(/push = push \+ swayPush\(mc\.u_swayPush\d, v\.v_worldPos\);/g) ?? []).length).toBe(8);
+        const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1];
+        expect((wgsl?.match(/push\s*\+=\s*swayPush\(mc\.u_swayPush\d, es_v\.v_worldPos\);/g) ?? []).length).toBe(8);
         // Away from the body is the way the gust already leans a plant, and the tip moves, not the foot.
         expect(source).toContain('- push.x * u_swayPushStrength * tip');
-        expect(source).toContain('- push.x * mc.u_swayPushStrength * tip');
+        expect(wgsl?.replace(/[()]/g, '')).toContain('- push.x * mc.u_swayPushStrength * tip');
+    });
+
+    it('filters the colour and normal textures with the bent coordinates', () => {
+        const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1];
+        expect(wgsl).toContain('dpdx(uv)');
+        expect(wgsl).toContain('dpdy(uv)');
+        expect(wgsl).toContain('textureSampleGrad(t0, s0, uv, dx, dy)');
+        expect(wgsl).toContain('sampleNormalGrad(u_normalMap, u_normalMap_s, uv, dx, dy)');
     });
 });
