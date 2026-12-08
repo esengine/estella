@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { FieldBounds, PageDrawPace, TERRAIN_PAGE_BAKE_SHADER_TEMPLATE, packFieldTexels, pageBakeFits, pageBakeLayout, pageBakeParams, pageBox, pageOverride } from '../src/terrain/pageBake';
+import { FieldBounds, PageDrawPace, TERRAIN_PAGE_BAKE_SHADER_TEMPLATE, packFieldTexels, pageBakeFits, pageBakeLayout, pageBakeParams, pageBox, pageOverride, writePageParams } from '../src/terrain/pageBake';
 import { PAGE_SIDE, PageTable, makePage, pageAxisRuns, pageHeightRange, pageSampleStep, type PageImage } from '../src/terrain/pages';
 import { FieldSource, ModifiedSource, flattenModifier, type TerrainModifier } from '../src/terrain/source';
 import { initialPaintWeights, materialPaintWeights, type TerrainPaintTarget } from '../src/terrain/paintLayers';
@@ -202,32 +202,31 @@ describe('a slot held for a page being drawn', () => {
 describe('how many pages a frame asks the GPU for', () => {
     it('grows while the frames that draw pages take no longer than the ones that draw none', () => {
         const pace = new PageDrawPace();
-        expect(pace.frame(0, 0)).toBe(16);
+        expect(pace.frame(0, 0)).toBe(64);
         // Frames that asked for nothing say how long a frame is.
         for (let i = 0; i < 5; i++) pace.frame(16.7, 0);
-        expect(pace.frame(17, 16)).toBe(24);
-        expect(pace.frame(18, 24)).toBe(36);
+        expect(pace.frame(17, 64)).toBe(96);
+        expect(pace.frame(18, 96)).toBe(144);
         // A frame that asked for fewer than it could (there were no more to ask for) proves nothing.
-        expect(pace.frame(17, 5)).toBe(36);
-        let pages = 36;
-        for (let i = 0; i < 12; i++) pages = pace.frame(17, pages);
+        expect(pace.frame(17, 5)).toBe(144);
+        let pages = 144;
+        for (let i = 0; i < 4; i++) pages = pace.frame(17, pages);
         expect(pages).toBe(256);
     });
 
     it('halves when a frame runs long, and never goes under what a frame always could', () => {
         const pace = new PageDrawPace();
         for (let i = 0; i < 5; i++) pace.frame(16.7, 0);
-        let pages = 16;
-        for (let i = 0; i < 4; i++) pages = pace.frame(17, pages);
-        expect(pages).toBe(81);
-        expect(pace.frame(40, 81)).toBe(40);
-        expect(pace.frame(33, 40)).toBe(20);
-        expect(pace.frame(33, 20)).toBe(16);
-        expect(pace.frame(33, 16)).toBe(16);
+        let pages = 64;
+        for (let i = 0; i < 3; i++) pages = pace.frame(17, pages);
+        expect(pages).toBe(216);
+        expect(pace.frame(40, 216)).toBe(108);
+        expect(pace.frame(33, 108)).toBe(64);
+        expect(pace.frame(33, 64)).toBe(64);
         // A game held to thirty frames a second: its quiet frames are that long too, and its pages are not blamed for it.
         const slow = new PageDrawPace();
         for (let i = 0; i < 5; i++) slow.frame(33.3, 0);
-        expect(slow.frame(34, 16)).toBe(24);
+        expect(slow.frame(34, 64)).toBe(96);
     });
 });
 
@@ -283,5 +282,24 @@ describe('the samples of a page that a modifier owns', () => {
         const laid = pageOverride(source, -32, -32, 32, range)!;
         expect(height(laid.texels, 65, 65, range)).toBeCloseTo(200, 3);
         expect(laid.max).toBe(200);
+    });
+});
+
+describe('what a slot of the atlas is told its page is', () => {
+    it('is sixteen bytes the shader reads back whole: the grid place, the level, the edges and the staging slot', () => {
+        const bytes = new Uint8Array(48).fill(7);
+        // A page off the ground's low corner, of a level three up, with samples handed over in the last staging slot.
+        const page = pageBakeParams(-256, 64, 256, [-100, -100, 100, 100], [0, 80]);
+        writePageParams(bytes, 16, page, 3, 256);
+        const grid = (at: number) => bytes[at]! * 65536 + bytes[at + 1]! * 256 + bytes[at + 2]! - 8388608;
+        expect([grid(16), grid(20)]).toEqual([page.a[0], page.a[1]]);
+        expect(page.a[0]).toBeLessThan(0);
+        expect([bytes[19], bytes[23]]).toEqual([255, 3]);
+        expect([bytes[24]! + 128 * bytes[25]!, bytes[26]! + 128 * bytes[27]!]).toEqual([page.b[0], page.b[1]]);
+        expect(bytes[28]! + 256 * bytes[29]!).toBe(256);
+        // The slots either side are not written.
+        expect([...bytes.subarray(0, 16), ...bytes.subarray(32)].every(b => b === 7)).toBe(true);
+        // The level's step is the first level's doubled that many times, which is what the shader does with it.
+        expect(pageSampleStep(256) / 2 ** 3).toBe(pageSampleStep(32));
     });
 });

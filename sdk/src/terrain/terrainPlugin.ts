@@ -71,7 +71,7 @@ import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
 import { createPageAtlases } from './atlases';
-import { PageBaker, PageDrawPace, pageBakeFits, pageOverride, PAGE_BAKE_FIELD_LIMIT } from './pageBake';
+import { PageBaker, PageDrawPace, pageBakeFits, pageOverride, PAGE_BAKE_FIELD_LIMIT, type PageAsk, type PageDraws } from './pageBake';
 import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
 import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
 import { TiledGroundEdit } from './tiledGroundEdit';
@@ -424,8 +424,8 @@ interface Built {
     surfaceGen: number;
 }
 
-/** A page asked of the GPU: the tickets of its draws, its box, and what the ground was when it was asked. */
-interface PageDraw { tickets: number[]; done: boolean[]; min: number; max: number; epoch: number; edits: number; asked: number; staged: number }
+/** A page asked of the GPU: the draws it waits on (its row's, and its range's when that is written), its box, and what the ground was when it was asked. */
+interface PageDraw { parts: PageDraws[]; min: number; max: number; epoch: number; edits: number; asked: number; staged: number }
 
 /**
  * Frames a ground waits for its page programs before the CPU makes its pages in the meantime: long enough for programs that are
@@ -2057,6 +2057,7 @@ export class TerrainPlugin implements Plugin {
         const paced = built.pageDrawPace!;
         const modified = source instanceof ModifiedSource ? source : null;
         const targets = { heights: built.targets[0]!, paint: built.targets[1]!, paint2: built.targets[2] ?? 0, pairedOffset: built.pairedPaint ? table.atlasSize : 0 };
+        const asks: PageAsk[] = [], asked: { key: string; draw: PageDraw }[] = [];
         for (const { key, node } of pages) {
             // Pages wait while the shader's program is compiled: no more are asked for than can be drawn at once when it comes.
             if (paced.asked >= limit || draws.size >= PageDrawPace.MOST) break;
@@ -2070,17 +2071,12 @@ export class TerrainPlugin implements Plugin {
             if (laid && !staged) break;
             const slot = table.hold(key);
             if (slot === null) { baker.unstage(staged); break; }
-            const [x, y] = table.origin(slot);
-            const tickets = baker.bake(targets, x, y, node.x0, node.z0, node.size, range, staged);
-            if (tickets.length === 0) {
-                baker.unstage(staged);
-                table.release(key);
-                built.pageBakeFailed = true;
-                return;
-            }
+            const ranged: PageDraws = { tickets: [], done: [] };
             built.pageRanges?.write(slot, range, (from, width, bytes) => {
-                tickets.push(baker.bakeRange(targets.heights, from, table.atlasSize - 1, width, bytes));
+                ranged.tickets.push(baker.bakeRange(targets.heights, from, table.atlasSize - 1, width, bytes));
+                ranged.done.push(false);
             });
+            asks.push({ slot, x0: node.x0, z0: node.z0, size: node.size, level: node.level, staged });
             let [min, max] = baker.box(node.x0, node.z0, node.size, range);
             if (laid && laid.min <= laid.max) {
                 // The box holds what was laid over the ground too, as wide of it as it is of the field's own heights.
@@ -2088,10 +2084,22 @@ export class TerrainPlugin implements Plugin {
                 min = Math.min(min, Math.max(laid.min - wide, range[0]));
                 max = Math.max(max, Math.min(laid.max + wide, range[0] + range[1]));
             }
-            draws.set(key, { tickets, done: tickets.map(() => false), min, max, epoch: built.epoch, edits: built.edits, asked: built.pageDrawFrame, staged });
+            asked.push({ key, draw: { parts: ranged.tickets.length ? [ranged] : [], min, max, epoch: built.epoch, edits: built.edits, asked: built.pageDrawFrame, staged } });
             paced.asked++;
             // Working a modifier out is the frame's time, as a page made here is.
             if (laid && !hasTime()) break;
+        }
+        if (asks.length === 0) return;
+        // A row of the atlas is one draw a target, whatever number of its slots are asked for.
+        const rows = baker.bakePages(targets, table.perRow, asks, range);
+        for (const [i, { key, draw }] of asked.entries()) {
+            if (rows) { draw.parts.push(rows[i]!); draws.set(key, draw); continue; }
+            baker.unstage(draw.staged);
+            table.release(key);
+        }
+        if (!rows) {
+            built.pageBakeFailed = true;
+            built.pageRanges?.clear();
         }
     }
 
@@ -2114,10 +2122,11 @@ export class TerrainPlugin implements Plugin {
         const frame = built.pageDrawFrame, table = built.table;
         for (const [key, draw] of draws) {
             let waiting = false;
-            for (let i = 0; i < draw.tickets.length; i++) {
-                if (draw.done[i]) continue;
-                const state = Renderer.bakeState(draw.tickets[i]!);
-                if (state === 1) draw.done[i] = true;
+            // A ticket is asked after once, by the first page that holds it: the pages of a row hold the same ones.
+            for (const part of draw.parts) for (let i = 0; i < part.tickets.length; i++) {
+                if (part.done[i]) continue;
+                const state = Renderer.bakeState(part.tickets[i]!);
+                if (state === 1) part.done[i] = true;
                 else if (state === 0) waiting = true;
                 else {
                     log.warn('terrain', 'the renderer could not draw a page of the ground; its pages are made on the CPU from here');
