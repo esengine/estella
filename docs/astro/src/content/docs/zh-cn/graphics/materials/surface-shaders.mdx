@@ -64,6 +64,7 @@ Skin 与 Hair 共有的参数：
 | `u_normalMap` / `u_normalScale` | `flatnormal` / `1` | 法线贴图。 |
 | `u_specThreshold` / `u_specSoftness` / `u_specColor` / `u_specSize` | `0.6` / `0.02` / 白 / `0.35` | 有硬边的高光。阈值为 `1` 时不画；尺寸值越大，形状越小。 |
 | `u_rimColor` / `u_rimStrength` / `u_rimWidth` / `u_rimSoftness` | 白 / `0` / `0.35` / `0.05` | 受光面轮廓处的一条光带。 |
+| `u_outlineWidth` / `u_outlineColor` / `u_outlineTint` | `0` / `(0.08, 0.05, 0.07, 1)` / `0` | 沿轮廓的描边，宽度以 1080 行画面的像素计，任何分辨率下观感一致。`u_outlineTint` 为 `1` 时描边色乘以表面色。用于带法线的不透明网格；硬边处法线断开，描边会裂开。 |
 | `u_occlusionMap`、`u_emissive`、`u_emissiveMap`、`u_alphaCutoff` | | 同 Model。 |
 
 ### 皮肤

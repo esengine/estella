@@ -158,7 +158,7 @@ bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const
 u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resources,
                                bool withNormals, bool skinned, bool envMapped,
                                bool lightmapped, bool gbuffer, bool tangents, bool tipPass, bool opaque, bool surfaceOnly,
-                               bool build) const {
+                               bool build, bool outlinePass) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u32 shaderId = rec->shaderRef.id();
@@ -189,7 +189,8 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
                     | (tipPass ? (1ull << 40) : 0ull)
                     | (direct ? (1ull << 42) : 0ull)
                     | (opaque ? (1ull << 43) : 0ull)
-                    | (surfaceOnly ? (1ull << 44) : 0ull);
+                    | (surfaceOnly ? (1ull << 44) : 0ull)
+                    | (outlinePass ? (1ull << 45) : 0ull);
     constexpr u64 standardBit = 1ull << 47;
     const auto programForShape = [&](u64 programShape, bool create) -> u32 {
         // The feature strings are only assembled on a cache miss.
@@ -215,6 +216,7 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
         if (gbuffer) features.push_back("ES_GBUFFER");
         if (surfaceOnly) features.push_back("ES_SURFACE_ONLY");
         if (tipPass) features.push_back("ES_TIP_PASS");
+        if (outlinePass) features.push_back("ES_OUTLINE_PASS");
         if (direct) features.push_back("ES_LIGHT_DIRECT");
         if (opaque) features.push_back("ES_OPAQUE");
         if (programShape & standardBit) features.push_back("ES_MODEL_STANDARD");
@@ -547,6 +549,7 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
     layout.blockSize = parsed.materialBlockSize;
     layout.coverageParam = parsed.coverageParam;
     layout.tipParam = parsed.tipParam;
+    layout.outlineParam = parsed.outlineParam;
     layout.hairShadowParam = parsed.hairShadowParam;
     layout.usesGBuffer = parsed.usesGBuffer;
     if (parsed.domain == "PostProcess") {

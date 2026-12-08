@@ -924,6 +924,12 @@ const TOON = `#pragma shader "Toon"
 #pragma param u_rimWidth float default(0.35) range(0,1) ui(slider)
 #pragma param u_rimSoftness float default(0.05) range(0,0.5) ui(slider)
 #pragma param u_rimStrength float default(0) range(0,1) ui(slider)
+// A line round the shape, in pixels of a 1080-line view (0 draws none): the mesh is drawn again, grown along its normals and
+// seen from inside. u_outlineTint 0 is the line's own colour, 1 that colour over the surface's. Hard edges, whose normals are split, open the line.
+#pragma param u_outlineWidth float default(0) range(0,20) ui(slider)
+#pragma param u_outlineColor color default(0.08,0.05,0.07,1)
+#pragma param u_outlineTint float default(0) range(0,1) ui(slider)
+#pragma outline u_outlineWidth
 #pragma param u_occlusionMap texture default(white) texel(data)
 #pragma param u_occlusionStrength float default(1) range(0,1) ui(slider)
 #pragma param u_emissive color default(0,0,0,1)
@@ -1023,6 +1029,10 @@ void main() {
         if (alpha <= 0.0) discard;
         alpha = min(alpha, 1.0);
     }
+#ifdef ES_OUTLINE_PASS
+    fragColor = vec4(u_outlineColor.rgb * mix(vec3(1.0), base.rgb, u_outlineTint), alpha);
+    return;
+#endif
 #ifdef MESH_NORMALS
     highp vec3 Ng = normalize(v_worldNormal);
     highp vec3 P = v_worldXYZ;

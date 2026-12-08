@@ -409,7 +409,7 @@ std::string wgslCanonicalVSOut(bool lit) {
 // WGSL twin of canonicalVertexStage: same attribute locations, GLSL names
 // kept behind struct fields (a_position -> v.a_position) so the two stages diff
 // cleanly. FrameConstants arrives with the injected headers.
-std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}) {
+std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}, const std::string& outline = {}) {
     std::string src = wgslCanonicalVSOut(lit);
     src +=
         "\n"
@@ -561,6 +561,7 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}) {
         "#if defined(MESH_LOCAL_POSITION) && defined(MESH)\n"
         "    out.v_localPos = v.a_position;\n"
         "#endif\n"
+        "@@WGSL_OUTLINE@@"
         "#if defined(MESH_OBJECT_AXES) && defined(SKINNED)\n"
         "    out.v_objectRight = pose[0].xyz;\n"
         "    out.v_objectForward = pose[2].xyz;\n"
@@ -585,6 +586,14 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}) {
     // A hook's own per-vertex channels: `es_vertexColor` (a painted weight; what the hook leaves there is the colour the fragment gets,
     // untouched if it leaves it) and `es_vertexUv1`, the mesh's second uv (where a vertex sits from its plant's pivot), zero on a mesh
     // with none.
+    // Out along the normal as the screen sees it, so a line is as wide near as far (see ParsedShader::outlineParam).
+    fillHook(src, "@@WGSL_OUTLINE@@", outline.empty() ? std::string() :
+        "#if defined(ES_OUTLINE_PASS) && defined(MESH_NORMALS)\n"
+        "    let esOut = frame.projection * vec4f(normalize(out.v_worldNormal), 0.0);\n"
+        "    var esWay = (esOut.xy * out.pos.w - out.pos.xy * esOut.w) * tc.u_viewport.xy;\n"
+        "    if (dot(esWay, esWay) > 0.0) { esWay = normalize(esWay); }\n"
+        "    out.pos = vec4f(out.pos.xy + esWay * (mc." + outline + " * tc.u_viewport.y / 1080.0) * 2.0 * tc.u_viewport.zw * out.pos.w, out.pos.zw);\n"
+        "#endif\n");
     fillHook(src, "@@WGSL_MESH_COLOR@@", hook.empty() ? std::string("v.a_color") : std::string("es_vertexColor"));
     fillHook(src, "@@WGSL_HOOK@@", hook.empty() ? std::string() :
         "#ifdef MESH\nvar<private> es_vertexColor : vec4f;\nvar<private> es_vertexUv1 : vec2f;\n" + hook + "\n#endif\n");
@@ -644,7 +653,7 @@ std::string canonicalPPVertexStage() {
 // Canonical 2D vertex stage for fragment-only .esshaders, in its three VERTEX
 // SOURCES: batch (already world space), resident mesh (local + a per-object
 // transform), skinned (posed by bones). One material serves all three.
-std::string canonicalVertexStage(bool lit, const std::string& hook = {}) {
+std::string canonicalVertexStage(bool lit, const std::string& hook = {}, const std::string& outline = {}) {
     std::string src =
         // A particle's quad corner is the vertex; where that corner lands is on the
         // instance. The layout differs from every other source, so it replaces the
@@ -822,6 +831,7 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}) {
         "#if defined(MESH_LOCAL_POSITION) && defined(MESH)\n"
         "    v_localPos = a_position;\n"
         "#endif\n"
+        "@@GLSL_OUTLINE@@"
         "#if defined(MESH_OBJECT_AXES) && defined(SKINNED)\n"
         "    v_objectRight = skin[0].xyz;\n"
         "    v_objectForward = skin[2].xyz;\n"
@@ -837,6 +847,13 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}) {
         src += "#ifdef PARTICLE\n    v_probeSlot = 0.0;\n#else\n    v_probeSlot = float(ES_INSTANCE_ID);\n#endif\n";
     }
     src += "}\n";
+    fillHook(src, "@@GLSL_OUTLINE@@", outline.empty() ? std::string() :
+        "#if defined(ES_OUTLINE_PASS) && defined(MESH_NORMALS)\n"
+        "    vec4 esOut = u_projection * vec4(normalize(v_worldNormal), 0.0);\n"
+        "    vec2 esWay = (esOut.xy * gl_Position.w - gl_Position.xy * esOut.w) * u_viewport.xy;\n"
+        "    if (dot(esWay, esWay) > 0.0) esWay = normalize(esWay);\n"
+        "    gl_Position.xy += esWay * (" + outline + " * u_viewport.y / 1080.0) * 2.0 * u_viewport.zw * gl_Position.w;\n"
+        "#endif\n");
     fillHook(src, "@@GLSL_MESH_COLOR@@", hook.empty() ? std::string("a_color") : std::string("es_vertexColor"));
     fillHook(src, "@@GLSL_HOOK@@", hook.empty() ? std::string() :
         "#ifdef MESH\nhighp vec4 es_vertexColor;\nhighp vec2 es_vertexUv1;\n" + hook + "\n#endif\n");
@@ -1022,6 +1039,11 @@ ParsedShader ShaderParser::parse(const std::string& source, const ShaderIncludeR
 
         if (directive == "tips") {
             result.tipParam = argument;
+            continue;
+        }
+
+        if (directive == "outline") {
+            result.outlineParam = trim(argument);
             continue;
         }
 
@@ -1234,7 +1256,7 @@ ParsedShader ShaderParser::parse(const std::string& source, const ShaderIncludeR
         // Fragment-only authoring: 2D domains get the canonical batch-space
         // pass-through, PostProcess the canonical fullscreen pass-through.
         if (result.domain == "Unlit" || result.domain == "Lit") {
-            result.stages[ShaderStage::Vertex] = canonicalVertexStage(result.domain == "Lit", result.vertexHook);
+            result.stages[ShaderStage::Vertex] = canonicalVertexStage(result.domain == "Lit", result.vertexHook, result.outlineParam);
             result.vertexIsCanonical = true;
         } else if (result.domain == "PostProcess") {
             result.stages[ShaderStage::Vertex] = canonicalPPVertexStage();
@@ -1255,7 +1277,7 @@ ParsedShader ShaderParser::parse(const std::string& source, const ShaderIncludeR
     if (result.wgslStages.count(ShaderStage::Fragment) != 0 &&
         result.wgslStages.count(ShaderStage::Vertex) == 0) {
         if (result.domain == "Unlit" || result.domain == "Lit") {
-            result.wgslStages[ShaderStage::Vertex] = canonicalVertexStageWGSL(result.domain == "Lit", result.wgslVertexHook);
+            result.wgslStages[ShaderStage::Vertex] = canonicalVertexStageWGSL(result.domain == "Lit", result.wgslVertexHook, result.outlineParam);
             result.wgslVertexIsCanonical = true;
         } else if (result.domain == "PostProcess") {
             result.wgslStages[ShaderStage::Vertex] = canonicalPPVertexStageWGSL();

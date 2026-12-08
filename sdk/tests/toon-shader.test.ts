@@ -16,7 +16,7 @@ describe('the Toon shader', () => {
     });
 
     it('is set by one set of parameters for a stepped surface and a drawn character', () => {
-        for (const name of ['u_shadeColor', 'u_bands', 'u_shadeAt', 'u_bandSoftness', 'u_shadeMap', 'u_normalMap', 'u_specThreshold', 'u_rimStrength', 'u_alphaCutoff', 'u_rampMap', 'u_faceMap']) {
+        for (const name of ['u_shadeColor', 'u_bands', 'u_shadeAt', 'u_bandSoftness', 'u_shadeMap', 'u_normalMap', 'u_specThreshold', 'u_rimStrength', 'u_alphaCutoff', 'u_rampMap', 'u_faceMap', 'u_outlineWidth']) {
             expect(source).toMatch(new RegExp(`#pragma param ${name} `));
         }
     });

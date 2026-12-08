@@ -1533,6 +1533,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         bool textureDepth = false;
         bool untrackedDepth = false;
         bool tips = false;
+        bool outline = false;
     };
     std::array<MaterialPasses, 128> materialPasses{};
     const auto passesFor = [&](u32 materialId) -> MaterialPasses {
@@ -1555,6 +1556,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 passes.textureDepth = passes.customDepth && ctx.materials->hasTextureDepthInput(materialId);
             }
             passes.tips = ctx.materials->hasTipPass(materialId);
+            passes.outline = ctx.materials->hasOutlinePass(materialId);
         }
         return passes;
     };
@@ -2372,6 +2374,21 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                             tips.blend = BlendMode::Normal;
                             tips.depthWrite = false;
                             pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, tips);
+                        }
+                    }
+                    // The outline: the same instances grown along their normals and seen from inside, so only what reaches past
+                    // the surface shows. Opaque surfaces only; it casts no shadow and writes no surface record.
+                    if (passes.outline && !wire && key.stage == RenderStage::Opaque && key.blend == BlendMode::None) {
+                        const u32 outlineProgram = ctx.materials->meshProgram(key.materialId, ctx.resources, geo.hasNormals, skinned,
+                                                                              key.envTextureId != 0, geo.hasLightmapUV, false,
+                                                                              geo.hasTangents, false, false, false, true, true);
+                        if (outlineProgram != 0) {
+                            BatchDrawKey outline = drawn;
+                            outline.shaderId = outlineProgram;
+                            outline.cull = static_cast<u8>(CullMode::Front);
+                            outline.depthShaderId = 0;
+                            outline.surfaceShaderId = 0;
+                            pushBatchDraw(draw_list, clips, offset, 0, firstIndex, indexCount, outline);
                         }
                     }
                 };

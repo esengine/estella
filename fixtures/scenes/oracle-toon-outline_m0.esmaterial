@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:toon",
+  "blendMode": 0,
+  "depthTest": true,
+  "properties": {
+    "u_bands": 1,
+    "u_specThreshold": 1,
+    "u_outlineWidth": 20,
+    "u_outlineColor": {
+      "r": 1,
+      "g": 0,
+      "b": 0,
+      "a": 1
+    }
+  }
+}

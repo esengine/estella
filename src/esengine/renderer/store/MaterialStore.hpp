@@ -155,6 +155,8 @@ struct MaterialUniformLayout {
     std::string coverageParam;
     /// The float param that turns the shader's blended tip pass on (see ParsedShader::tipParam).
     std::string tipParam;
+    /// The float param that turns the shader's outline pass on (see ParsedShader::outlineParam).
+    std::string outlineParam;
     /// The float param that makes the shader's meshes hair for shadows (see ParsedShader::hairShadowParam).
     std::string hairShadowParam;
     /// The shader reads the scene's surface record (ParsedShader::usesGBuffer).
@@ -184,6 +186,7 @@ struct MaterialUniformLayout {
         i32 sceneColor = -1, sceneDepth = -1, screenColor = -1;
         i32 transmission = -1, blendDistance = -1;          // params
         i32 coverage = -1, tip = -1, hairShadow = -1;       // params
+        i32 outline = -1;                                   // param
         i32 vertexReach = -1;                               // param
         bool coverageIsCutoff = false;
         bool requiresSceneDepth = false;
@@ -220,6 +223,7 @@ struct MaterialUniformLayout {
         named.requiresSceneDepth = named.sceneDepth >= 0 && param("u_requiresSceneDepth") >= 0;
         named.coverage = param(coverageParam);
         named.tip = param(tipParam);
+        named.outline = param(outlineParam);
         named.hairShadow = param(hairShadowParam);
         named.coverageIsCutoff = coverageParam == "u_alphaCutoff";
         named.modelExtensions = {param("u_ior"), param("u_clearcoat"), param("u_anisotropy"),
@@ -361,7 +365,7 @@ public:
                     bool withNormals = false, bool skinned = false,
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
                     bool tangents = false, bool tipPass = false, bool opaque = false, bool surfaceOnly = false,
-                    bool build = true) const;
+                    bool build = true, bool outlinePass = false) const;
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
     bool lightingDirect() const { return lighting_direct_; }
@@ -676,6 +680,14 @@ public:
         const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
         if (!layout) return false;
         return paramValue(*m, *layout, layout->named.tip) > 0.0f;
+    }
+
+    /// Whether @p materialId draws an outline round its meshes: its shader names an outline param held above zero here.
+    bool hasOutlinePass(u32 materialId) const {
+        const MaterialRecord* m = find(materialId);
+        const MaterialUniformLayout* layout = m ? layoutFor(m->shaderRef) : nullptr;
+        if (!layout) return false;
+        return paramValue(*m, *layout, layout->named.outline) > 0.0f;
     }
 
     /// The hair shadow density @p materialId holds (see ParsedShader::hairShadowParam), 0 when its shader has none or it is off.
