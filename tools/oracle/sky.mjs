@@ -423,6 +423,41 @@ function backlitRidge(mode = 'clear') {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
+function perspectiveBacklitRidge() {
+  const id = 'oracle-sky-perspective-backlit-ridge';
+  const elevation = 12, fov = 36, farPlane = 200000;
+  const rotation = cameraQuat(elevation, 0);
+  const density = -Math.log(0.65) / 100000;
+  const rocks = [
+    { name: 'Near shaded rock', x: -210, y: 130, depth: 1000, light: 0.04 },
+    { name: 'Distant shaded slope', x: -10000, y: 13000, depth: 100000, light: 0.04 },
+    { name: 'Distant exposed slope', x: 10000, y: 13000, depth: 100000, light: 0.16 },
+  ];
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov, nearPlane: 0.1, farPlane }),
+    ...rocks.map(({ name, x, y, depth, light }) => mesh(name, 'cube', rotate(rotation, [x, -y, -depth]),
+      [depth * 0.0006, depth * 0.00045, 0.01], [light, light, light], { lit: false })),
+    volume([
+      { type: 'skyAtmosphere', enabled: true, uniforms: {
+        u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_haze: 0.3, u_sunBrightness: 400, u_sunSize: 8,
+      } },
+      { type: 'heightFog', enabled: true, uniforms: {
+        u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0, u_volumetric: 0,
+      }, colors: { u_fogColor: { r: 0.5, g: 0.5, b: 0.5, a: 1 } } },
+    ]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
+  const mist = srgbDecode(0.5);
+  const expect = rocks.map(({ x, y, depth, light }) => {
+    const transmission = Math.exp(-density * Math.hypot(x, y, depth));
+    const value = light * transmission + mist * (1 - transmission);
+    return { ...probeFrom(x, y, depth, fov), rgb: encodeLinear8([value, value, value]), tol: 2 };
+  });
+  expect.push({ x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 2 });
+  return { id, doc, colorSpace: 'linear', warm: true, expect,
+    about: 'A clipped sun preserves near and distant slopes, with perspective fog applied over their individual ray lengths' };
+}
+
 function fogAgainstSky(fogFirst, height = false) {
   const id = `oracle-${height ? 'height-fog' : 'froxel'}-${fogFirst ? 'before' : 'after'}-sky`;
   const elevation = 16, fogFar = height ? 100000 : 3000, density = Math.log(4) / fogFar, surfaceDepth = 600;
@@ -1345,6 +1380,7 @@ export const SKY_SCENES = [
   backlitRidge(),
   backlitRidge('fog'),
   backlitRidge('shoulder'),
+  perspectiveBacklitRidge(),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),
