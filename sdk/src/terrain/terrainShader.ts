@@ -8,7 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
-    layerParams, LAYER_RELIEF_FADE_END, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
+    layerParams, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL,
 } from './layerSurfaceShader';
@@ -856,7 +856,7 @@ float tnSideProjection(vec3 N) {
     // Gentle ground reads the top plane alone.
     return smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
 }
-TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye) {
+TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye, float orthoFootprint) {
     float side = tnSideProjection(N);
     vec3 planes = vec3(0.0, 1.0, 0.0);
     if (side > 0.0) {
@@ -868,7 +868,7 @@ TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 
     if (u_strataWarp > 0.0 && (planes.x > 0.0 || planes.z > 0.0)) {
         bedY += (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
     }
-    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye, toEye);
+    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye, toEye, orthoFootprint);
     TnGround g;
     g.colour = layers.albedo;
     // Broad variation follows the layers that made this surface, including
@@ -983,17 +983,27 @@ ${SCENE_LOG_DEPTH_GLSL}
         baked = cacheBlend > 0.0;
     }
     vec3 eyeOffset = u_camera.xyz - P;
+    vec3 viewDir = viewDirection(P);
+    float reliefFacing = dot(viewDir, N);
+    float orthoFootprint = !perspective && u_layerRelief > 0.0 ? pixelFootprintMajorAxis(dpx, dpy) : 0.0;
     // Layer parallax needs the direction to this view, which a baked page does not carry.
-    if (baked && perspective && u_layerRelief > 0.0 && dot(eyeOffset, N) > 0.0) {
+    if (baked && u_layerRelief > 0.0 && reliefFacing > 0.0) {
         vec4 count = vec4(u_layerCount + 0.5);
         vec4 tiles = max(u_tiles0 * step(vec4(1.0, 2.0, 3.0, 4.0), count),
                          u_tiles1 * step(vec4(5.0, 6.0, 7.0, 8.0), count));
         // With no painted layer, the material falls back to the first layer.
         float tile = max(u_tiles0.x, max(max(tiles.x, tiles.y), max(tiles.z, tiles.w)));
-        float reliefRange = tile * ${LAYER_RELIEF_FADE_END}.0;
-        // Fade to the cache only once relief is gone, over two more tile repeats.
-        float cacheRange = reliefRange + 2.0 * tile;
-        cacheBlend *= smoothstep(reliefRange * reliefRange, cacheRange * cacheRange, dot(eyeOffset, eyeOffset));
+        if (perspective) {
+            float reliefRange = tile * ${LAYER_RELIEF_FADE_END}.0;
+            // Fade to the cache only once relief is gone, over two more tile repeats.
+            float cacheRange = reliefRange + 2.0 * tile;
+            cacheBlend *= smoothstep(reliefRange * reliefRange, cacheRange * cacheRange, dot(eyeOffset, eyeOffset));
+        } else if (orthoFootprint > 0.0) {
+            float lean = length((viewDir - N * reliefFacing).xz) / max(reliefFacing, 0.35);
+            float pixels = lean * u_layerRelief * tile / orthoFootprint;
+            // Move to live layers before any parallax becomes visible.
+            cacheBlend *= 1.0 - smoothstep(0.25, ${LAYER_RELIEF_MIN_PIXELS}, pixels);
+        }
         baked = cacheBlend > 0.0;
     }
     if (baked) {
@@ -1020,7 +1030,7 @@ ${SCENE_LOG_DEPTH_GLSL}
             paintA = textureLod(u_paintPages, paintUV, 0.0);
         }
         TnGround live = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
-                                 perspective ? normalize(eyeOffset) : vec3(0.0));
+                                 viewDir, orthoFootprint);
         if (baked) {
             g.colour = mix(live.colour, g.colour, cacheBlend);
             g.N = normalize(mix(live.N, g.N, cacheBlend));
@@ -1039,7 +1049,6 @@ ${SCENE_LOG_DEPTH_GLSL}
     TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
     ext.horizonStrength = u_horizonShadow;
-    vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(g.colour, g.N, P, viewDir, 0.0, g.roughness, 0.5, g.ao, ext);
     fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);
 #ifdef ES_GBUFFER
@@ -1100,7 +1109,7 @@ void main() {
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
     float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
-    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0));
+    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0);
     // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
     if (u_bakeA.w < 0.5) {
         fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);

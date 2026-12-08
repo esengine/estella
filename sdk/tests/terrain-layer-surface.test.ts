@@ -50,12 +50,23 @@ describe('the ground\'s layers are one piece of shader code', () => {
         }
         // A page is baked for every eye, and a planet's ground is not read this way: neither leans.
         const bake = TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source;
-        expect(bake).toMatch(/tnGround\([^;]*, vec3\(0\.0\)\);/);
-        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\)\);/);
+        expect(bake).toMatch(/tnGround\([^;]*, vec3\(0\.0\), 0\.0\);/);
+        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\), 0\.0\);/);
         const planetTwin = withWgslTwin(PLANET_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1];
-        expect(planetTwin).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\)\);/);
+        expect(planetTwin).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\), 0\.0\);/);
         const twin = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1]!;
         expect(twin).toContain('fn tnRelief(');
+    });
+
+    it('uses the parallel view direction for orthographic relief and fades subpixel offsets', () => {
+        const source = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source);
+        for (const code of source.split('#pragma fragment wgsl')) {
+            expect(code).toMatch(/viewDir\s*=\s*viewDirection\(P\)/);
+            expect(code).toMatch(/pixelFootprintMajorAxis\(dpx, dpy\)/);
+            expect(code).toMatch(/lean\s*\*=\s*smoothstep\(0\.5, 1\.5, pixels\)/);
+            expect(code).toMatch(/cacheBlend\s*\*=\s*(?:\()?1\.0\s*-\s*smoothstep\(0\.25, 0\.5, pixels\)/);
+            expect(code).toMatch(/tnGround\(Pw, localXZ,[^;]*viewDir, orthoFootprint\)/);
+        }
     });
 
     it('draws a page only where a pixel is given enough of its texels, in both languages, and every page by default', () => {

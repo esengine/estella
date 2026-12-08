@@ -142,6 +142,8 @@ export function layerParams(d: LayerParamDefaults): string {
 
 /** Layer parallax has completely faded by this many tile repeats from the eye. */
 export const LAYER_RELIEF_FADE_END = 14;
+/** Disable orthographic parallax below half a pixel of offset. */
+export const LAYER_RELIEF_MIN_PIXELS = 0.5;
 
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
 export const LAYER_SURFACE_GLSL = `${GROUND_NORMAL_DECODE_GLSL}
@@ -271,7 +273,8 @@ struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
 // paintA / paintB: the weights of layers 1 to 4 and 5 to 8. at: where the ground is, as its layers are laid (the top plane reads at.xz,
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
 // plane is read (x, top, z), summing to one. eye: its distance, which softens each layer's repeat. toEye: the unit way to the eye (zero: no relief).
-TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye) {
+// orthoFootprint: world units per pixel across its widest axis in a parallel view (zero for a perspective view or bake).
+TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint) {
     int count = int(u_layerCount + 0.5);
     // Each painted layer's say, broken up by noise of its own so where two meet the edge is ragged, not the paint's gradient. Three
     // octaves: the slow one moves where the edge runs, the two finer break it up at the size of a paint texel and below. The four with
@@ -335,7 +338,14 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             // ground is held to three times its depth across, or it would smear. The line leans as the ground itself faces it, slope and all.
             float relief = u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * ${LAYER_RELIEF_FADE_END}.0, eye));
             float facing = dot(N, toEye);
-            if (relief > 0.0 && facing > 0.0) uv = tnRelief(uv, layer, gx, gy, hexBlend > 0.5, (toEye - N * facing).xz / max(facing, 0.35) * relief);
+            if (relief > 0.0 && facing > 0.0) {
+                vec2 lean = (toEye - N * facing).xz / max(facing, 0.35) * relief;
+                if (orthoFootprint > 0.0) {
+                    float pixels = length(lean) * tile / orthoFootprint;
+                    lean *= smoothstep(${LAYER_RELIEF_MIN_PIXELS}, 1.5, pixels);
+                }
+                if (dot(lean, lean) > 0.0) uv = tnRelief(uv, layer, gx, gy, hexBlend > 0.5, lean);
+            }
             TnTap top;
             if (hexBlend > 0.0) {
                 top = tnHex(uv, layer, gx, gy, nearFar.x);
@@ -531,7 +541,7 @@ fn tnNearFar(eye : f32, scale : f32) -> vec2f {
     return vec2f((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * mc.u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
 }
 struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f, tileScale : f32 };
-fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32, toEye : vec3f) -> TnSurface {
+fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32, toEye : vec3f, orthoFootprint : f32) -> TnSurface {
     let count = i32(mc.u_layerCount + 0.5);
     var wt = vec4f(0.0);
     var id = vec4i(0);
@@ -592,7 +602,14 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             let hexBlend = tnHexBlend(nearFar.x);
             let relief = mc.u_layerRelief * (1.0 - smoothstep(tile * 6.0, tile * ${LAYER_RELIEF_FADE_END}.0, eye));
             let facing = dot(N, toEye);
-            if (relief > 0.0 && facing > 0.0) { uv = tnRelief(uv, i, gx, gy, hexBlend > 0.5, (toEye - N * facing).xz / max(facing, 0.35) * relief); }
+            if (relief > 0.0 && facing > 0.0) {
+                var lean = (toEye - N * facing).xz / max(facing, 0.35) * relief;
+                if (orthoFootprint > 0.0) {
+                    let pixels = length(lean) * tile / orthoFootprint;
+                    lean *= smoothstep(${LAYER_RELIEF_MIN_PIXELS}, 1.5, pixels);
+                }
+                if (dot(lean, lean) > 0.0) { uv = tnRelief(uv, i, gx, gy, hexBlend > 0.5, lean); }
+            }
             var top : TnTap;
             if (hexBlend > 0.0) {
                 top = tnHex(uv, i, gx, gy, nearFar.x);

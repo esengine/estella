@@ -645,6 +645,23 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
 }
 
 {
+  const crest = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-relief-crest');
+  const id = 'oracle-terrain-orthographic-parallax';
+  const doc = structuredClone(crest.doc);
+  doc.name = id;
+  Object.assign(doc.entities[0].components[1].data, { projectionType: 1, orthoSize: 2.75 });
+  Object.assign(doc.entities[2].components[1].data, { virtualTexture: true, virtualTextureFrom: 0 });
+  TERRAIN_SCENES.push({
+    ...crest, id, doc, files: undefined, steps: 56,
+    countersMin: { 'render.bakes.drawn': 4 },
+    // In the flat view the first two rays read the groove and the last reads the crest.
+    expect: [[101, [235, 161, 65]], [133, [235, 161, 65]], [146, [50, 88, 131]]]
+      .map(([y, rgb]) => ({ x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
+    about: 'An angled orthographic view keeps the layer parallax after the virtual texture has baked',
+  });
+}
+
+{
   const id = 'oracle-terrain-virtual-texture-transition';
   const doc = structuredClone(orthographicTexture.doc);
   doc.name = id;
