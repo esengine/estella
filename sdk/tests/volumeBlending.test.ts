@@ -630,6 +630,23 @@ describe('volumeBlending', () => {
 });
 
 describe('the effects the scene resolves for an eye that is not a camera entity', () => {
+    it('releases the sky horizon when leaving its volume or choosing independent shafts', async () => {
+        const { effectsAt } = await import('../src/postprocess/volumeSystem');
+        const bounds = { priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 10, y: 10, z: 10 } };
+        const shaftUniforms = { u_followSun: 1 };
+        const tx = { x: 0, y: 0, z: 0 };
+        const volumes = [
+            { tx, data: { ...bounds, isGlobal: true, effects: [{ type: 'lightShafts', enabled: true, uniforms: shaftUniforms }] } },
+            { tx, data: { ...bounds, isGlobal: false, effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: { u_followSun: 1, u_altitude: 20 } }] } },
+        ];
+        const resolveShafts = (x: number) => effectsAt(volumes, x, 0, 0).get('lightShafts')!.uniforms;
+        expect(resolveShafts(0).get('u_skyHorizonOn')).toBe(1);
+        expect(resolveShafts(0).get('u_skyHorizonMax')).toBeLessThan(-0.07);
+        expect(resolveShafts(20).get('u_skyHorizonOn')).toBe(0);
+        shaftUniforms.u_followSun = 0;
+        expect(resolveShafts(0).get('u_skyHorizonOn')).toBe(0);
+    });
+
     it('enables cloud-mask sampling only while the texture is available', async () => {
         const { effectsAt, setVolumeTextureResolver } = await import('../src/postprocess/volumeSystem');
         const data = {

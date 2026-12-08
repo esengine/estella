@@ -1,0 +1,245 @@
+{
+ "version": 4,
+ "name": "oracle-shafts-sky-horizon-planet",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9238795325112867,
+       "x": 0.3826834323650898,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 70
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 5.593852602888076e-17,
+       "x": 2.490543640193591e-17,
+       "y": 0.9335804264972017,
+       "z": 0.3583679495453003
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 0.85,
+       "b": 0.65,
+       "a": 1
+      },
+      "intensity": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Shadowed slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -100,
+       "y": 137.88582233137677,
+       "z": -286.3782463805518
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.5,
+       "z": 0.01
+      },
+      "rotation": {
+       "w": 0.9238795325112867,
+       "x": 0.3826834323650898,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.04,
+       "b": 0.04,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Exposed slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100,
+       "y": 137.88582233137677,
+       "z": -286.3782463805518
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.5,
+       "z": 0.01
+      },
+      "rotation": {
+       "w": 0.9238795325112867,
+       "x": 0.3826834323650898,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.18,
+       "g": 0.18,
+       "b": 0.18,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9238795325112867,
+       "x": 0.3826834323650898,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_altitude": 0,
+         "u_intensity": 0,
+         "u_sunBrightness": 0,
+         "u_clouds": 0,
+         "u_moon": 0,
+         "u_stars": 0,
+         "u_followSun": 1,
+         "u_planetRadius": 100000,
+         "u_planetX": 0,
+         "u_planetY": -70710.67811865476,
+         "u_planetZ": -70710.67811865475
+        }
+       },
+       {
+        "type": "lightShafts",
+        "enabled": true,
+        "uniforms": {
+         "u_sunAzimuth": 180,
+         "u_sunElevation": -3,
+         "u_followSun": 1,
+         "u_intensity": 0.65,
+         "u_decay": 0.96,
+         "u_reach": 0.6
+        },
+        "colors": {
+         "u_sunColor": {
+          "r": 1,
+          "g": 0.85,
+          "b": 0.65,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

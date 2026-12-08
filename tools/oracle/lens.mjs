@@ -4,8 +4,8 @@
  * @file  lens.mjs — oracle scenes for rain, depth of field, light shafts and lens flare.
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
-import { scene, camera, mesh, sun, volume, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep, highlightCompression } from './formulas.mjs';
+import { scene, camera, mesh, sun, volume, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
+import { axisAngle, encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep, highlightCompression } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
 const FLOOR = 0.8;
@@ -321,6 +321,30 @@ function lightShaftsFollowIntensity(strength) {
     : 'A dimmed scene sun contributes proportionally dimmer screen-space shafts' };
 }
 
+function lightShaftsAtSkyHorizon(altitude, planet = false) {
+  const elevation = -3, id = `oracle-shafts-sky-horizon-${planet ? 'planet' : altitude === 0 ? 'ground' : 'altitude'}`;
+  const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: 2,
+    intensity: 0.65, tint: [1, 0.85, 0.65], wall: false });
+  const effects = test.doc.entities.at(-1).components[1].data.effects;
+  effects.unshift(fx('skyAtmosphere', { u_altitude: altitude, u_intensity: 0, u_sunBrightness: 0,
+    u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 1 }));
+  test.doc.entities.splice(-1, 0,
+    mesh('Shadowed slope', 'cube', [-100, -105, -300], [2, 0.5, 0.01], [0.04, 0.04, 0.04], { lit: false }),
+    mesh('Exposed slope', 'cube', [100, -105, -300], [2, 0.5, 0.01], [0.18, 0.18, 0.18], { lit: false }));
+  // At the side of the planet the sun is above world +Y but below the local tangent.
+  if (planet) turnPlanetScene(test.doc, axisAngle([1, 0, 0], 45));
+  const night = 1 - smoothstep(-0.1, 0.12, Math.sin(elevation * Math.PI / 180));
+  const tint = [0.016, 0.024, 0.06].map(c => srgbDecode(c) * night);
+  // At 20 km the tangent is about -4.5°, so the same light can reach the eye there.
+  test.expect = altitude > 0 ? test.expect.map(probe => ({ ...probe, tol: 5 })) : [
+    { x: 0.5, y: 0.42, rgb: encodeLinear8(tint), tol: 3 },
+    { x: 0.25, y: 0.73, rgb: encodeLinear8([0.04, 0.04, 0.04]), tol: 3 },
+    { x: 0.75, y: 0.73, rgb: encodeLinear8([0.18, 0.18, 0.18]), tol: 3 },
+  ];
+  return { ...test, about: altitude > 0 ? 'The depressed sky horizon at altitude leaves the scene sun visible to light shafts'
+    : 'A scene sun hidden by the sky horizon casts no screen-space glow over distant slopes' };
+}
+
 function brightLightShafts() {
   const id = 'oracle-shafts-hdr-range';
   const tint = [1, 0.45, 0.25], intensity = 40000, threshold = 0, compression = 4;
@@ -570,6 +594,9 @@ export const LENS_SCENES = [
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),
   lightShaftsFollowIntensity(0.25),
   lightShaftsFollowIntensity(0),
+  lightShaftsAtSkyHorizon(0),
+  lightShaftsAtSkyHorizon(20),
+  lightShaftsAtSkyHorizon(0, true),
   brightLightShafts(),
   offscreenLightShafts(),
   lightShaftSilhouette(),

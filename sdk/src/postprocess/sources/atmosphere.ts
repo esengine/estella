@@ -11,6 +11,7 @@ import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
+import { SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
@@ -931,7 +932,7 @@ uniform sampler2D u_sceneTexture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-const float R_E = 6360.0;
+const float R_E = ${SKY_GROUND_RADIUS_KM.toFixed(1)};
 const float R_A = 6420.0;
 const vec3 BETA_R = vec3(0.0058, 0.0135, 0.0331);
 const float BETA_M = 0.021;
@@ -1154,7 +1155,7 @@ void main() {
 
     // The sun: a disc as bright as the light that reaches us, so it is white overhead and red at the horizon.
     float cosd = dot(dir, sun);
-    float sunR = radians(0.265 * u_sunSize);
+    float sunR = radians(${SKY_SUN_RADIUS_DEGREES} * u_sunSize);
     // The chord keeps the difference between nearly aligned directions instead of comparing cosines near one.
     vec3 sunDelta = dir - sun;
     vec2 sunChord = 2.0 * sin(sunR * vec2(0.425, 0.575));

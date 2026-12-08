@@ -47,7 +47,14 @@ export interface SkyEnvironmentInput {
 }
 
 // The constants of the effect's own shader (sources/atmosphere.ts): kilometres, per kilometre.
-const R_E = 6360;
+export const SKY_GROUND_RADIUS_KM = 6360;
+export const SKY_SUN_RADIUS_DEGREES = 0.265;
+const R_E = SKY_GROUND_RADIUS_KM;
+
+function skyHorizonY(altitude: number): number {
+    const radius = R_E + altitude;
+    return -Math.sqrt(altitude * (R_E + radius)) / radius;
+}
 const R_A = 6420;
 const BETA_R = [0.0058, 0.0135, 0.0331] as const;
 const BETA_M = 0.021;
@@ -316,8 +323,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const dome = new Float64Array(3);
     const sunTrans = new Float64Array(3);
     const altitude = P('u_altitude');
-    const radius = R_E + altitude;
-    const horizon = -Math.sqrt(altitude * (R_E + radius)) / radius;
+    const horizon = skyHorizonY(altitude);
     let sdir = dir;
     if (dir[1]! < horizon) {
         const horizontal = Math.hypot(dir[0]!, dir[2]!);
@@ -380,13 +386,18 @@ function groundIrradiance(input: SkyEnvironmentInput, skyAbove: readonly number[
     for (let c = 0; c < 3; c++) out[c] = sunOverPi * sunTrans[c]! + skyAbove[c]!;
 }
 
-/** The camera's tangent frame, using the same rotation as the atmosphere shader. */
-function planetFrame({ eye, params: P }: SkyEnvironmentInput) {
+function planetSkyUp(eye: SkyEnvironmentInput['eye'], P: SkyEnvironmentInput['params']): [number, number, number] | null {
     if (!eye || P('u_planetRadius') <= 0) return null;
     const x = eye.x - P('u_planetX'), y = eye.y - P('u_planetY'), z = eye.z - P('u_planetZ');
     const len = Math.hypot(x, y, z);
     if (len === 0) return null;
-    const up: [number, number, number] = [x / len, y / len, z / len];
+    return [x / len, y / len, z / len];
+}
+
+/** The camera's tangent frame, using the same rotation as the atmosphere shader. */
+function planetFrame({ eye, params: P }: SkyEnvironmentInput) {
+    const up = planetSkyUp(eye, P);
+    if (!up) return null;
     const sine = Math.hypot(up[0], up[2]);
     const cosine = up[1];
     const ax = sine < 1e-6 ? 1 : -up[2] / sine;
@@ -495,6 +506,27 @@ export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
         const uniform = def?.uniforms.find((u) => u.name === name);
         return uniform ? uniformInUnits(uniform).defaultValue : 0;
     };
+}
+
+/** Restrict screen-space shafts from the scene sun to where that sun clears the atmosphere's horizon. */
+export function applySkyHorizonToLightShafts(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>): void {
+    const shafts = effects.get('lightShafts');
+    const sky = effects.get('skyAtmosphere');
+    if (!shafts?.enabled) return;
+    shafts.uniforms.set('u_skyHorizonOn', 0);
+    if (!sky?.enabled || (shafts.uniforms.get('u_followSun') ?? 1) <= 0.5) return;
+    const P = skyParamsOf(sky);
+    if (P('u_followSun') <= 0.5 || P('u_panorama') > 0.001) return;
+
+    const up = planetSkyUp(eye, P) ?? [0, 1, 0];
+    const horizon = Math.asin(skyHorizonY(P('u_altitude')));
+    const radius = SKY_SUN_RADIUS_DEGREES * P('u_sunSize') * 1.15 * Math.PI / 180;
+    shafts.uniforms.set('u_skyHorizonOn', 1);
+    shafts.uniforms.set('u_skyUpX', up[0]);
+    shafts.uniforms.set('u_skyUpY', up[1]);
+    shafts.uniforms.set('u_skyUpZ', up[2]);
+    shafts.uniforms.set('u_skyHorizonMin', Math.sin(horizon - radius));
+    shafts.uniforms.set('u_skyHorizonMax', Math.sin(horizon + radius));
 }
 
 /** Toward the sun as the effect places it: the first directional light when it follows one, else its own azimuth and elevation. */

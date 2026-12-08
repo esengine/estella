@@ -24,7 +24,7 @@ import { applyCloudsToFog } from './cloudShafts';
 import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudCoverage, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
 import { setSkyClockWind, skyClockRevision, writeSkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
-import { skyParamsOf } from './skyEnvironment';
+import { applySkyHorizonToLightShafts, skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
 import { applyWetGroundToEffects, hasWetGround } from './wetGroundState';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
@@ -561,6 +561,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyUnderwaterToEffects(blended, underwater);
     // The weather and the water add effects the blend never saw.
     fillWorldUnitDefaults(blended);
+    applySkyHorizonToLightShafts(blended, { x, y, z });
     // The sky ray length is a project setting, independent of the weight of individual fog volumes.
     blended.get('heightFog')?.uniforms.set('u_fogSkyDistance', HEIGHT_FOG_SKY_DISTANCE * worldUnitScale());
     if (sky) {
