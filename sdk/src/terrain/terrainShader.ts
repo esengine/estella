@@ -838,9 +838,12 @@ ${TERRAIN_AREA_MAP_GLSL}
 // Broad variation can lift a white layer as high as 1.3 before lighting.
 const float TN_BAKED_ALBEDO_RANGE = 1.5;
 struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
+float tnSideProjection(vec3 N) {
+    // Gentle ground reads the top plane alone.
+    return smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
+}
 TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye) {
-    // How much of each plane a slope is seen from: the top alone on gentle ground, the sides too from u_triplanarFrom.
-    float side = smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
+    float side = tnSideProjection(N);
     vec3 planes = vec3(0.0, 1.0, 0.0);
     if (side > 0.0) {
         vec3 axis = pow(abs(N), vec3(4.0));
@@ -944,6 +947,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     float pageDensity = min(length(dFdx(pageTexel)), length(dFdy(pageTexel)));
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5) && (!perspective || pageDensity >= u_surfaceSharp);
+    // Side projections sample by world height. The cached texels were baked at the base height,
+    // so use the live material where a displacement can move the rock strata.
+    if (baked && u_layerDisplace > 0.0 && tnSideProjection(N) > 0.0) baked = false;
     if (baked) {
         vec4 b = textureLod(u_surfacePages, v_color.zw + vec2(u_surfaceAtlas.z, 0.0), 0.0);
         // A texel beyond the atlas range marks its bilinear footprint for live shading.

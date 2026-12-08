@@ -1,0 +1,11 @@
+{
+  "tile": 10,
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "normalStrength": 0,
+  "albedo": "/scenes/oracle-terrain-displaced-strata.png",
+  "mask": "/scenes/skin-detail.png"
+}

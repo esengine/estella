@@ -465,6 +465,36 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-displaced-strata';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const plot = (x, virtualTexture) => entity(virtualTexture ? 'Baked slope' : 'Live slope', [
+    transform([x, 0, 0]),
+    { type: 'Terrain', data: {
+      sizeX: 34, sizeZ: 44, height: 45.9 * 255 / 224, cellSize: 1, collision: false,
+      heightmap: '/scenes/oracle-terrain-projected-normal-ramp.png',
+      material: `/scenes/${material}`, layers: [`/scenes/${soil}`], virtualTexture, virtualTextureFrom: 0,
+    } },
+  ]);
+  const doc = scene(id, () => [camera({ clearFlags: 3, orthoSize: 50 }), ambient(1), plot(-25, true), plot(25, false)]);
+  // Both slopes have the same shape and are 128 pixels (five material repeats) apart.
+  const pairs = [39, 45, 53, 61, 69, 77, 83, 91].map(x => [x / (SIZE - 1), 0.5, (x + SIZE / 2) / (SIZE - 1), 0.5]);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36, twins: { pairs, tol: 6 },
+    countersMin: { 'render.bakes.drawn': 4 },
+    // The live slope gives two distinct reference bands, so an empty frame cannot satisfy the pairs.
+    expect: [[167, [216, 163, 95]], [189, [117, 130, 165]]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.5, rgb, tol: 8,
+    })),
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_layerDisplace: 0.1, u_surfaceUp: 0.4, u_triplanarFrom: 0, u_wallBreak: 0, u_macroVariation: 0, u_antiTile: 0 } },
+      [soil]: { ...layer(10), albedo: '/scenes/oracle-terrain-displaced-strata.png', mask: '/scenes/skin-detail.png' },
+    },
+    about: 'Rock strata on a displaced slope stay aligned when virtual textures are enabled',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-map-update';
   const map = '/scenes/terrain-paint/height.png';
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
