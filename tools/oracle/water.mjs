@@ -604,6 +604,27 @@ function planetSeaGlint(betweenPixels, orthographic = false) {
       : 'The planetary ocean filters the sun highlight across both view direction and surface slope' };
 }
 
+function planetSeaGrazingWaves() {
+  const id = 'oracle-planet-sea-grazing-waves';
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 512, farPlane: 20000, clearFlags: 3 });
+    eye.components[0].data.position = { x: 3970, y: 6000, z: 0 };
+    return [eye, ambient(0.06), sun(sunAim(27, 55), 1.15, [1, 0.93, 0.83], { meshShadows: false }),
+      entity('Ocean planet', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius: 4000, cellSize: 100, detail: 0.25, provider: 'verify-flat-planet', collision: false,
+        sea: true, seaLevel: 120, seaOpacity: 1, seaWaveLength: 30, seaWaveSteepness: 1.2, seaShallowDepth: 0.01,
+        seaColor: { r: 0.035, g: 0.24, b: 0.38, a: 1 },
+      } }]),
+      volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_stars: 0, u_moon: 0, u_haze: 0.5 } }])];
+  });
+  // A pixel on this strip spans about 25 to 30 metres in depth but only four across the view.
+  // The long train changes slowly along the view, so its crests and troughs remain visible.
+  const expect = [[154, 76, [54, 104, 114]], [153, 68, [57, 117, 129]], [152, 103, [54, 107, 117]]]
+    .map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 4 }));
+  return { id, doc, colorSpace: 'linear', steps: 24, warm: true, expect,
+    about: 'Planet Sea keeps the wave trains resolved across a grazing pixel footprint' };
+}
+
 function planetSeaSnowCover() {
   const id = 'oracle-planet-sea-snow-cover';
   const material = `${id}.esmaterial`;
@@ -757,6 +778,7 @@ export const WATER_SCENES = [
   planetSeaGlint(false),
   planetSeaGlint(true),
   planetSeaGlint(true, true),
+  planetSeaGrazingWaves(),
   planetSeaSnowCover(),
   transparentPlanetSea(false),
   transparentPlanetSea(true),

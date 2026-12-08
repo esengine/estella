@@ -97,8 +97,10 @@ ${VIEW_SPECULAR_AA_GLSL}
 ${WATER_SURFACE_GLSL}
 // One train of waves over the sphere: its slope at p, along the way it runs. A wave shorter than a couple of pixels is left out, faded
 // and not cut, or far water glitters with crests no pixel can hold.
-vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, float span) {
-    float keep = 1.0 - smoothstep(0.12, 0.45, span / crest);
+vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3 dx, vec3 dy) {
+    // A long footprint along a crest does not cross the wave. Filter by its phase change per pixel.
+    float cycles = length(vec2(dot(way, dx), dot(way, dy))) / crest;
+    float keep = 1.0 - smoothstep(0.12, 0.45, cycles);
     float k = 6.2831853 / crest;
     return way * (cos(dot(way, p) * k + u_time.x * speed + phase) * keep);
 }
@@ -114,15 +116,17 @@ ${SCENE_LOG_DEPTH_GLSL}
 #endif
     // The place on the sea, in metres: the sphere stands unturned, so its normal is the direction from its centre.
     highp vec3 p = up * u_seaRadius;
-    float span = max(length(dFdx(p)), length(dFdy(p)));
     float L = max(u_waveLength, 1e-3);
     // The trains bend each other a little, or the sea is a grid of straight crests.
-    highp vec3 q = p + (0.35 * L) * vec3(sin(p.z / (L * 2.7) + u_time.x * 0.11), sin(p.x / (L * 3.1) + 1.7), sin(p.y / (L * 2.3) + u_time.x * 0.07));
-    vec3 slope = seaWave(q, normalize(vec3(0.82, 0.21, 0.53)), L, 0.9, 0.0, span)
-        + 0.8 * seaWave(q, normalize(vec3(-0.44, 0.62, 0.65)), L * 0.61, 1.15, 1.3, span)
-        + 0.62 * seaWave(q, normalize(vec3(0.31, -0.74, 0.6)), L * 0.37, 1.5, 2.9, span)
-        + 0.5 * seaWave(q, normalize(vec3(-0.71, -0.35, -0.61)), L * 0.21, 2.1, 4.1, span)
-        + 0.38 * seaWave(q, normalize(vec3(0.15, 0.8, -0.58)), L * 0.12, 2.9, 5.6, span);
+    highp vec3 warp = (0.35 * L) * vec3(sin(p.z / (L * 2.7) + u_time.x * 0.11), sin(p.x / (L * 3.1) + 1.7), sin(p.y / (L * 2.3) + u_time.x * 0.07));
+    highp vec3 q = p + warp;
+    // Differentiate the two terms separately so adding them on a large sphere keeps the small warp gradients.
+    highp vec3 dx = dFdx(p) + dFdx(warp), dy = dFdy(p) + dFdy(warp);
+    vec3 slope = seaWave(q, normalize(vec3(0.82, 0.21, 0.53)), L, 0.9, 0.0, dx, dy)
+        + 0.8 * seaWave(q, normalize(vec3(-0.44, 0.62, 0.65)), L * 0.61, 1.15, 1.3, dx, dy)
+        + 0.62 * seaWave(q, normalize(vec3(0.31, -0.74, 0.6)), L * 0.37, 1.5, 2.9, dx, dy)
+        + 0.5 * seaWave(q, normalize(vec3(-0.71, -0.35, -0.61)), L * 0.21, 2.1, 4.1, dx, dy)
+        + 0.38 * seaWave(q, normalize(vec3(0.15, 0.8, -0.58)), L * 0.12, 2.9, 5.6, dx, dy);
     // Along the surface only: what of a slope points out of the sphere is height, not lean.
     slope -= up * dot(slope, up);
     highp vec3 N = normalize(up - slope * (0.22 * u_waveSteepness));
