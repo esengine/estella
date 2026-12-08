@@ -871,23 +871,30 @@ static void testNoMarkerLeftWithoutHook() {
     }
 }
 
-/** Whether `at` lies in an `#ifndef <name>` block, counting the conditionals nested inside it. */
+/** Whether `at` lies in a branch that requires the define to be absent. */
 static bool underIfndef(const std::string& source, size_t at, const std::string& name) {
-    std::vector<bool> open;
+    enum class Guard { Other, Defined, Undefined };
+    std::vector<Guard> open;
     for (size_t line = 0; line < at;) {
         size_t end = source.find('\n', line);
         if (end == std::string::npos || end > at) break;
         const size_t first = source.find_first_not_of(" \t", line);
         if (first < end && source[first] == '#') {
             const std::string text = source.substr(first, end - first);
-            if (text.rfind("#if", 0) == 0) open.push_back(text.rfind("#ifndef " + name, 0) == 0);
-            else if (text.rfind("#else", 0) == 0 && !open.empty()) open.back() = false;
-            else if (text.rfind("#endif", 0) == 0 && !open.empty()) open.pop_back();
+            if (text.rfind("#if", 0) == 0) {
+                open.push_back(text == "#ifndef " + name ? Guard::Undefined
+                    : text == "#ifdef " + name ? Guard::Defined : Guard::Other);
+            } else if (text.rfind("#else", 0) == 0 && !open.empty()) {
+                if (open.back() == Guard::Defined) open.back() = Guard::Undefined;
+                else if (open.back() == Guard::Undefined) open.back() = Guard::Defined;
+            } else if (text.rfind("#endif", 0) == 0 && !open.empty()) {
+                open.pop_back();
+            }
         }
         line = end + 1;
     }
-    for (const bool guarded : open) {
-        if (guarded) return true;
+    for (const Guard guard : open) {
+        if (guard == Guard::Undefined) return true;
     }
     return false;
 }
@@ -920,8 +927,10 @@ static void testLightingDirect() {
     }
     CHECK(on.find("shadeLight(") != std::string::npos && on.find("shadowTap(c + vec2f") != std::string::npos, "the block's lights and the hard shadow stay");
     CHECK(off.find("if (src <= 0.0 || g_shadowHard > 0.5) {") != std::string::npos, "with everything, a source with size takes the soft path");
-    const size_t hard = on.find("return shadowTent(at0, lo, hi, here);");
-    CHECK(hard != std::string::npos && on.rfind("if (true) {", hard) != std::string::npos
+    const std::string hardReturn = "return shadowTent(at0, lo, hi, here);";
+    const size_t hard = on.find(hardReturn);
+    const size_t afterHard = hard == std::string::npos ? hard : on.find_first_not_of(" \t\r\n", hard + hardReturn.size());
+    CHECK(afterHard != std::string::npos && on[afterHard] == '}'
           && on.find("if (src <= 0.0 || g_shadowHard > 0.5) {") == std::string::npos,
           "a source with size is shadowed hard, not left unshadowed, when the soft path is compiled out");
 

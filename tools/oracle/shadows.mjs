@@ -9,7 +9,7 @@
  * and put across it for a soft one, where the share is the whole point.
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom } from './scene.mjs';
-import { sunAim, dot, norm, sub, encodeLinear8, linearFalloff } from './formulas.mjs';
+import { axisAngle, sunAim, dot, norm, sub, encodeLinear8, linearFalloff } from './formulas.mjs';
 
 const FLOOR_TOP = 5; // the 10-unit slab's upper face
 const ALBEDO = 0.8;
@@ -133,7 +133,31 @@ function pointShadow({ id, position, intensity, reach }) {
     about: 'Point-lamp shadow: the ray from a floor point to the lamp meets the box or the ball' };
 }
 
+function cascadeShadowHandoff() {
+  const id = 'oracle-sun-shadow-cascade-handoff';
+  const size = 512;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 48, farPlane: 1800 }),
+    mesh('Terrain', 'cube', [0, 0, -800], [40, 0.1, 21], [ALBEDO, ALBEDO, ALBEDO], { castShadows: false }),
+    mesh('Raised beam', 'cube', [0, 54, -730], [0.035, 0.08, 13], [0.24, 0.24, 0.24]),
+    sun(sunAim(55, 90), 1, [1, 1, 1], { meshShadows: true, sourceAngle: 0, shadowExtent: 0, cascadeSplit: 0.75 }),
+    ambient(AMBIENT),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 92, z: 0 }, rotation: axisAngle([1, 0, 0], -13) });
+  const uv = i => i / (size - 1);
+  // This column stays within the beam's shadow across the finer map's projected edge.
+  const pairs = Array.from({ length: 16 }, (_, i) => [uv(175), uv(325 + i), uv(175), uv(326 + i)]);
+  const expect = [[175, 318, 178], [175, 332, 155], [175, 340, 97], [350, 325, 227]].map(([x, y, v]) =>
+    ({ x: uv(x), y: uv(y), rgb: [v, v, v], tol: 7 }));
+  return { id, doc, width: size, height: size, colorSpace: 'linear', expect, twins: { pairs, tol: 16 },
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, shadowCascades: 2, shadowDistance: 1250,
+    } } },
+    about: 'The shadow of a long beam crosses between cascades without an abrupt change in strength' };
+}
+
 export const SHADOW_SCENES = [
+  cascadeShadowHandoff(),
   sunShadow({ id: 'oracle-sun-shadow', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0 }),
   sunShadow({ id: 'oracle-sun-shadow-low', pitch: 22, yaw: -115, intensity: 1.0, sourceAngle: 0 }),
   sunShadow({ id: 'oracle-sun-shadow-distant-far-plane', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0,
