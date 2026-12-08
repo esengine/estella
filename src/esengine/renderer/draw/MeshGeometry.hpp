@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "PlacementBounds.hpp"
 #include "../lod/LodSelection.hpp"
 #include "../../ecs/components/LODGroup.hpp"
 #include "../../ecs/components/MeshRenderer.hpp"
@@ -99,6 +100,13 @@ inline void meshLocalBounds(const PlacementMeshes& meshes, f32 displacement, glm
     const glm::vec3 padding(std::max(displacement, 0.0f));
     lo -= padding;
     hi += padding;
+}
+
+/// Grow the placement origins by the maximum reach of the mesh at any instance scale or rotation.
+inline void meshPlacementLocalBounds(const ecs::MeshInstances& placements, glm::vec3& lo, glm::vec3& hi) {
+    const glm::vec3 reach(placement_bounds::radius(lo, hi, 0.0f) * placements.maxScale);
+    lo = placements.originMin - reach;
+    hi = placements.originMax + reach;
 }
 
 }  // namespace esengine

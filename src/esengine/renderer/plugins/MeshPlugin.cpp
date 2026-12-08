@@ -860,9 +860,8 @@ void MeshPlugin::resetPlacementBounds(MeshProxy& proxy, const ecs::MeshInstances
     meshLocalBounds(proxy.meshes, proxy.bend, lo, hi);
     localCentre = (lo + hi) * 0.5f;
     localHalf = (hi - lo) * 0.5f;
-    const glm::vec3 reach(placement_bounds::radius(lo, hi, 0.0f) * set.maxScale);
-    orientedWorldAabb(proxy.position, proxy.rotation, proxy.scale, set.originMin - reach, set.originMax + reach,
-                      proxy.boxCentre, proxy.boxHalf);
+    meshPlacementLocalBounds(set, lo, hi);
+    orientedWorldAabb(proxy.position, proxy.rotation, proxy.scale, lo, hi, proxy.boxCentre, proxy.boxHalf);
     const f32 limit = std::numeric_limits<f32>::max();
     proxy.placementMin = glm::vec3(limit);
     proxy.placementMax = glm::vec3(-limit);

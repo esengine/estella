@@ -69,7 +69,9 @@ public:
 };
 
 #ifdef ES_ENABLE_POSTPROCESS
-void testDepthOcclusionDropsOldReadbacks(bool disableEntity) {
+enum class OccluderEdit { DisableMesh, DisableEntity, ClearPlacements };
+
+void testDepthOcclusionDropsOldReadbacks(OccluderEdit edit) {
     struct AsyncDepthDevice final : MockGfxDevice {
         bool readsBackWithoutWaiting() const override { return true; }
     } device;
@@ -92,6 +94,9 @@ void testDepthOcclusionDropsOldReadbacks(bool disableEntity) {
     frame.setQualityValue("depthOcclusion", 1.0f);
     const Entity wall = registry.create();
     registry.emplace<ecs::MeshRenderer>(wall);
+    if (edit == OccluderEdit::ClearPlacements) {
+        registry.emplace<ecs::MeshInstances>(wall).transforms = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1};
+    }
     const glm::mat4 vp = glm::perspectiveRH_NO(glm::radians(60.0f), 1.0f, 1.0f, 100.0f);
     const auto render = [&] {
         frame.beginFrame();
@@ -106,8 +111,11 @@ void testDepthOcclusionDropsOldReadbacks(bool disableEntity) {
     for (int i = 0; i < 7; ++i) render();
     CHECK(!collected.visible && device.takeReadbackCalls == 1 && device.requestReadbackCalls == 2,
           "an accepted grid culls the hidden bound, with the next grid still pending");
-    if (disableEntity) registry.setEntityEnabled(wall, false);
-    else registry.patch<ecs::MeshRenderer>(wall).enabled = false;
+    switch (edit) {
+        case OccluderEdit::DisableMesh: registry.patch<ecs::MeshRenderer>(wall).enabled = false; break;
+        case OccluderEdit::DisableEntity: registry.setEntityEnabled(wall, false); break;
+        case OccluderEdit::ClearPlacements: registry.patch<ecs::MeshInstances>(wall).transforms.clear(); break;
+    }
     render(); // The eighth render would poll a Ready readback drawn before the edit.
     CHECK(collected.visible, "a hidden wall releases the bound on the first frame");
     CHECK(device.takeReadbackCalls == 1 && device.discardReadbackCalls == 1,
@@ -350,8 +358,9 @@ int main() {
     testPreviewViewIsolation();
     testLightBudgetAcrossViews();
 #ifdef ES_ENABLE_POSTPROCESS
-    testDepthOcclusionDropsOldReadbacks(false);
-    testDepthOcclusionDropsOldReadbacks(true);
+    testDepthOcclusionDropsOldReadbacks(OccluderEdit::DisableMesh);
+    testDepthOcclusionDropsOldReadbacks(OccluderEdit::DisableEntity);
+    testDepthOcclusionDropsOldReadbacks(OccluderEdit::ClearPlacements);
 #endif
     {
         MockGfxDevice device;

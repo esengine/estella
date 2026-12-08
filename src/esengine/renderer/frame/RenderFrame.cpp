@@ -2288,8 +2288,8 @@ void RenderFrame::trackDepthOcclusionMovers(ecs::Registry& registry) {
     }
     const u32 since = depth_movers_tick_;
     depth_movers_tick_ = registry.beginChangeRead();
-    // A mesh switched off, or swapped for another, takes what it hid with it.
-    if (registry.anyChangedSince<ecs::MeshRenderer>(since)) {
+    // A mesh or its placement set can change coverage without moving its Transform.
+    if (registry.anyChangedSince<ecs::MeshRenderer>(since) || registry.anyChangedSince<ecs::MeshInstances>(since)) {
         depth_occlusion_valid_from_ = depth_movers_render_;
     }
     registry.anyChangedSinceWhere<ecs::Transform>(since, [&](Entity e) {
@@ -2342,14 +2342,19 @@ void RenderFrame::markDepthOcclusionMovers(ecs::Registry& registry) {
         if (!mesh || !transform || !mesh->enabled || !mesh->mesh.isValid()) return;
         const Mesh* resident = resource_manager_.getMesh(mesh->mesh);
         if (!resident) return;
+        const auto* placements = registry.tryGet<ecs::MeshInstances>(entity);
+        if (placements && placements->transforms.empty()) return;
+        const PlacementMeshes geometry = placements ? placementMeshes(resource_manager_, *resident, *placements)
+                                                    : PlacementMeshes{{resident}};
         glm::vec3 lo, hi;
-        meshLocalBounds(PlacementMeshes{{resident}}, context_.materials().vertexBounds(mesh->material), lo, hi);
+        meshLocalBounds(geometry, context_.materials().vertexBounds(mesh->material), lo, hi);
         // A skin's pose reaches past its rest: half again round it.
         if (registry.has<ecs::MeshSkin>(entity)) {
             const glm::vec3 c = (lo + hi) * 0.5f, h = (hi - lo) * 0.75f;
             lo = c - h;
             hi = c + h;
         }
+        if (placements) meshPlacementLocalBounds(*placements, lo, hi);
         transform->ensureDecomposed();
         glm::vec3 centre, half;
         orientedWorldAabb(rebased(transform->worldPosition), transform->worldRotation, transform->worldScale, lo, hi, centre, half);
