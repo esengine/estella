@@ -25,7 +25,7 @@ import {
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision } from '../render/material';
+import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats } from '../render/material';
 import { deviceGeneration } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
@@ -64,6 +64,7 @@ import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionG
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
 import { bindLayerArrays, ImageRevisions, imagePixelsAt, loadLayerArrays, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { DEFAULT_LAYER_SHADER_TILE } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
 import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
@@ -75,6 +76,26 @@ import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type 
 import { TiledGroundEdit } from './tiledGroundEdit';
 import type { Brush, BrushMask } from './sculpt';
 import { brushShapeId, brushCurveId } from './brushPreview';
+
+/**
+ * Terrain Layers blends mask heights in [0, 1] around 0.5 and scales each by its tile size.
+ * Ground position in the vertex shader is independent of the node's model height box.
+ */
+function layerDisplacementPadding(material: number): number {
+    const amount = Material.getUniform(material, 'u_layerDisplace');
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return 0;
+    const layers = Material.getUniform(material, 'u_layerCount');
+    const count = typeof layers === 'number' ? Math.min(8, Math.round(layers)) : 0;
+    let largest = 0;
+    for (let first = 0; first < count; first += 4) {
+        const value = Material.getUniform(material, first === 0 ? 'u_tiles0' : 'u_tiles1');
+        const tiles = value !== undefined && !isTextureRef(value) ? packUniformFloats(value) : undefined;
+        for (let i = 0; i < 4 && first + i < count; i++) {
+            largest = Math.max(largest, Math.abs(tiles?.[i + 1] ?? DEFAULT_LAYER_SHADER_TILE));
+        }
+    }
+    return amount * largest * 0.5;
+}
 
 /** The engine's own provider of ground without end: seeded noise of the world's position. */
 export const NOISE_PROVIDER = 'estella:noise';
@@ -1962,6 +1983,7 @@ export class TerrainPlugin implements Plugin {
             built.spare.push(e);
         }
         if (drawn.size === 0) return;
+        const padding = layerDisplacementPadding(built.instance);
         // Native can copy a row into a reusable buffer without building a new Transform.
         // On Wasm the ordinary read already uses the heap, and a second read on writes costs more.
         const pose: Partial<TransformData> | undefined = app.wasmModule ? undefined : {};
@@ -1988,8 +2010,8 @@ export class TerrainPlugin implements Plugin {
             const b = (n.level + 1) / TERRAIN_LEVEL_ENCODING;
             const a = surface === undefined ? 1 : 2 + surface;
             // Compare in the registry's float32 precision, including fractional heights and cell sizes.
-            const x = Math.fround(n.x0), y = Math.fround(page.min), z = Math.fround(n.z0);
-            const size = Math.fround(n.size), height = Math.fround(Math.max(page.max - page.min, 1e-3));
+            const x = Math.fround(n.x0), y = Math.fround(page.min - padding), z = Math.fround(n.z0);
+            const size = Math.fround(n.size), height = Math.fround(Math.max(page.max - page.min + padding * 2, 1e-3));
             if (pose) readProjection(world, e, Transform, pose);
             const t = pose ? pose as TransformData : world.get(e, Transform);
             if (t.position.x !== x || t.position.y !== y || t.position.z !== z || t.scale.x !== size || t.scale.y !== height) {

@@ -100,6 +100,8 @@ export interface LayerParamDefaults {
     antiTile: number;
 }
 
+export const DEFAULT_LAYER_SHADER_TILE = 4;
+
 /** The `#pragma param` lines of the layers, with this shader's defaults. */
 export function layerParams(d: LayerParamDefaults): string {
     return `#pragma param u_albedoLayers textureArray default(white)
@@ -107,8 +109,8 @@ export function layerParams(d: LayerParamDefaults): string {
 #pragma param u_maskLayers textureArray default(white) texel(data)
 // How many layers there are, and how many world units one repeat of each covers (layers 1 to 4, then 5 to 8).
 #pragma param u_layerCount float default(0) range(0,8) ui(slider)
-#pragma param u_tiles0 vec4 default(4,4,4,4)
-#pragma param u_tiles1 vec4 default(4,4,4,4)
+#pragma param u_tiles0 vec4 default(${DEFAULT_LAYER_SHADER_TILE},${DEFAULT_LAYER_SHADER_TILE},${DEFAULT_LAYER_SHADER_TILE},${DEFAULT_LAYER_SHADER_TILE})
+#pragma param u_tiles1 vec4 default(${DEFAULT_LAYER_SHADER_TILE},${DEFAULT_LAYER_SHADER_TILE},${DEFAULT_LAYER_SHADER_TILE},${DEFAULT_LAYER_SHADER_TILE})
 // Each layer's own height blend (below zero: the material's u_heightBlend), written from the layer files.
 #pragma param u_heightBlends0 vec4 default(-1,-1,-1,-1)
 #pragma param u_heightBlends1 vec4 default(-1,-1,-1,-1)

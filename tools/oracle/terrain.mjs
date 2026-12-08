@@ -1033,3 +1033,34 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
     }),
     about: 'A terrain hides a sun lower than the horizon its maps hold toward it, of eight ways, and no other' });
 }
+
+for (const rises of [true, false]) {
+  const id = `oracle-terrain-displacement-${rises ? 'past-far' : 'past-near'}`;
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => {
+    // Ground at y=0 is outside the clip range. A constant layer height shifts it by ±2 into view.
+    const view = camera({ clearFlags: 3, orthoSize: 20, nearPlane: rises ? 1 : 11, farPlane: rises ? 9 : 20 });
+    view.components[0].data.position.y = 10;
+    return [
+      view,
+      sun(sunAim(90, 0), 1),
+      entity('Displaced ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 30, sizeZ: 24, height: 0, cellSize: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      } }]),
+    ];
+  });
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 18,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_layerDisplace: 0.1 } },
+      [soil]: { ...layer(40), tint: [0.65, 0.2, 0.06],
+        mask: rises ? '/scenes/skin-detail.png' : '/scenes/detail-black.png' },
+    },
+    // Compare the displaced patch's lit colour with a camera whose clip range contains the undisplaced page as well.
+    expect: [{ x: 0.5, y: 0.5, rgb: rises ? [215, 141, 102] : [226, 158, 127], tol: 6 },
+      { x: 0.05, y: 0.05, rgb: [0, 0, 0], tol: 2 }],
+    about: 'Terrain displaced by its material stays visible when its original page bounds are outside the camera clip range',
+  });
+}
