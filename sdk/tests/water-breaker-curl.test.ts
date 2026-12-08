@@ -23,7 +23,7 @@ function waterCurl(ahead: number, height: number, crest: number, over: number, l
         to = [0, 1].map(i => c[i] - r * faces[i]);
     }
     const s = Math.min(Math.max((t - 0.85) / 0.15, 0), 1);
-    const past = t > 0.85 ? s * s * (3 - 2 * s) : 0, w = Math.min(1, over * 4);
+    const past = t > 0.85 ? s * s * (3 - 2 * s) : 0, w = ((o) => o * o * (3 - 2 * o))(Math.min(Math.max(over, 0), 1));
     const turn = w * (1 - past);
     faces = [faces[0] * turn, 1 + (faces[1] - 1) * turn];
     const l = Math.hypot(faces[0], faces[1]);
@@ -43,6 +43,14 @@ describe('breaker curl profile', () => {
             const p = waterCurl(ahead, 20, crest, 0, 30, 50, length);
             expect([p.on, p.up]).toEqual([0, 0]);
         }
+    });
+
+    it('carries a wave only beginning to break a small part of the way', () => {
+        const furthest = (over: number) => Math.max(...aheads.map((ahead) => {
+            const p = waterCurl(ahead, 0, crest, over, 0, 0, length);
+            return Math.hypot(p.on, p.up);
+        }));
+        expect(furthest(0.2)).toBeLessThan(0.15 * furthest(1));
     });
 
     it('spreads a full curl evenly, keeps it above the rest level and faces with unit length', () => {

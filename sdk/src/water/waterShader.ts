@@ -198,6 +198,8 @@ fn waterSwashLift(shore : f32, height : f32, depth : f32) -> f32 {
 // tube's width is what makes the crest's height with the lip's thickness. The water it is made of is all that lies within a third of
 // the surf's length ahead of the crest, the flat water in front of the wave with its face, spread evenly along the profile: a curve
 // drawn with the few points the face alone has is a row of corners, and the flat water needs none of its own.
+// The water is carried to the profile no faster than the lip goes over (w): the profile is hollow from the first, and a wave only
+// beginning to break given the whole of it showed the underside of the water through triangles of the mesh turned over.
 // leaned is how far the water here is carried on by the lean, leanedCrest the crest's. xy: how much further on, how far up; zw: which way
 // the surface faces there, in the same two directions (on, up): out from the tube's middle round its outside, in toward it round its inside.
 const WATER_CURL_GLSL = `vec4 waterCurl(float ahead, float height, float crest, float over, float leaned, float leanedCrest) {
@@ -218,7 +220,7 @@ const WATER_CURL_GLSL = `vec4 waterCurl(float ahead, float height, float crest, 
         faces = -vec2(cos(a), sin(a));
         to = c - r * faces;
     }
-    float past = t > 0.85 ? smoothstep(0.0, 1.0, (t - 0.85) / 0.15) : 0.0, w = min(1.0, over * 4.0);
+    float past = t > 0.85 ? smoothstep(0.0, 1.0, (t - 0.85) / 0.15) : 0.0, w = smoothstep(0.0, 1.0, over);
     faces = mix(vec2(0.0, 1.0), faces, w * (1.0 - past));
     float l = length(faces);
     return vec4((mix(to, here, past) - here) * w, l > 1e-3 ? faces / l : vec2(1.0, 0.0));
@@ -250,7 +252,7 @@ const WATER_CURL_WGSL = `fn waterCurl(ahead : f32, height : f32, crest : f32, ov
     }
     var past = 0.0;
     if (t > 0.85) { past = smoothstep(0.0, 1.0, (t - 0.85) / 0.15); }
-    let w = min(1.0, over * 4.0);
+    let w = smoothstep(0.0, 1.0, over);
     faces = mix(vec2f(0.0, 1.0), faces, w * (1.0 - past));
     let l = length(faces);
     if (l > 1e-3) { faces = faces / l; } else { faces = vec2f(1.0, 0.0); }
