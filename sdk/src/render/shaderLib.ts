@@ -21,6 +21,18 @@ export const SUN_MESH_SHADOW_GLSL = `float sunMeshShadowStrength(ivec2 tiles) {
     return u_lights[sun].falloff.z;
 }`;
 
+/** Directional visibility for lit water and spray, including the light's mesh-shadow strength. */
+export const SURFACE_SUN_VISIBILITY_GLSL = `${SUN_MESH_SHADOW_GLSL}
+float sunSurfaceVisibility(vec3 worldPos, ivec2 tiles) {
+#ifdef ES_RECEIVE_SHADOW
+    float strength = sunMeshShadowStrength(tiles);
+    if (strength > 0.0) {
+        return 1.0 - strength * (1.0 - sunVisibility(worldPos, tiles.x, tiles.y));
+    }
+#endif
+    return 1.0;
+}`;
+
 /** Sample the scene copy at the projected pixel. Its depth stores a discrete receiver and sky flag. */
 export const SCENE_COPY_GLSL = `vec2 sceneCopyUv(vec3 worldPos) {
     vec4 clip = u_projection * vec4(worldPos, 1.0);

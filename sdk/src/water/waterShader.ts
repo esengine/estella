@@ -26,7 +26,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SUN_MESH_SHADOW_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -1387,18 +1387,7 @@ void waterSun(out vec4 dir, out vec4 color, out ivec2 tiles) {
     }
 }
 
-${SUN_MESH_SHADOW_GLSL}
-
-/// Direct sunlight with the same cascade coverage as the surrounding scene.
-float waterSunVisibility(vec3 worldPos, ivec2 tiles) {
-#ifdef ES_RECEIVE_SHADOW
-    float strength = sunMeshShadowStrength(tiles);
-    if (strength > 0.0) {
-        return 1.0 - strength * (1.0 - sunVisibility(worldPos, tiles.x, tiles.y));
-    }
-#endif
-    return 1.0;
-}
+${SURFACE_SUN_VISIBILITY_GLSL}
 
 float waterReflectionWeight(ivec2 pixel, vec2 size, float weight, float hitDist, float thickness) {
     if (weight <= 0.0) return 0.0;
@@ -1653,7 +1642,7 @@ ${SCENE_LOG_DEPTH_GLSL}
                 float depth = zoneOn ? waterZoneAt(absolute.xz).x - absolute.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
                 vec3 light = waterReceiverLight(absolute, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
-                if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * waterSunVisibility(receiver, tiles);
+                if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * sunSurfaceVisibility(receiver, tiles);
             }
         }
     }
@@ -1840,7 +1829,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         if (sunAt.w > 0.5 && toward > 0.0) {
             float glow = toward * toward * toward * toward * smoothstep(0.25, 0.9, crest) * (1.0 - abs(viewDir.y))
                        * (1.0 - fresnel) * (1.0 - foam);
-            color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * waterSunVisibility(P, sunTiles);
+            color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * sunSurfaceVisibility(P, sunTiles);
         }
     }
     // From above, what the surface mirrors is the world as well as the sky: the reflected ray followed through the picture. Where it meets

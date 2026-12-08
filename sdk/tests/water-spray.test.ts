@@ -8,12 +8,20 @@ import { Transform } from '../src/ecs/component';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { MeshChannel } from '../src/asset/meshFormat';
+import { SURFACE_SUN_VISIBILITY_GLSL } from '../src/render/shaderLib';
 import { buildSprayDrops, WATER_SPRAY_SHADER } from '../src/water/spray';
+import { WATER_SHADER_TEMPLATE } from '../src/water/waterShader';
 import { WaterBody, WaterForm, WaterPlugin, WatersRes } from '../src/water/waterPlugin';
 import { WaterZone } from '../src/water/zone';
 import { createMockModule } from './mocks/wasm';
 
 describe('breaker spray', () => {
+    it('uses the water surface shadow query for direct sun', () => {
+        expect(WATER_SPRAY_SHADER).toContain(SURFACE_SUN_VISIBILITY_GLSL);
+        expect(WATER_SPRAY_SHADER).toContain('sunSurfaceVisibility(P,');
+        expect(WATER_SHADER_TEMPLATE.source).toContain(SURFACE_SUN_VISIBILITY_GLSL);
+    });
+
     it('is one quad a drop, each corner carrying the drop\'s number and its own uv', () => {
         const mesh = buildSprayDrops(3);
         expect(mesh.vertexCount).toBe(12);

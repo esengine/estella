@@ -15,7 +15,7 @@
 import type { MeshData } from '../asset/meshFormat';
 import { MeshChannel, MeshChannelType, packChannels } from '../asset/meshFormat';
 import { WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
-import { SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
+import { SURFACE_SUN_VISIBILITY_GLSL } from '../render/shaderLib';
 import {
     WATER_SURF_GLSL, WATER_SURF_WGSL, WATER_ZONE_FIELD_GLSL, WATER_ZONE_FIELD_WGSL, WATER_ZONE_STILL_GLSL, WATER_ZONE_STILL_WGSL,
     WATER_ZONE_SURF_GLSL, WATER_ZONE_SURF_WGSL,
@@ -345,28 +345,7 @@ layout(location = 2) out vec4 fragAlbedo;
 out vec4 fragColor;
 #endif
 
-${SUN_MESH_SHADOW_GLSL}
-/// The share of the sun's light that reaches a point, by one tap of its shadow map (the Water shader's own way of asking).
-float spraySunVisibility(vec3 worldPos, ivec2 tiles) {
-#ifdef ES_RECEIVE_SHADOW
-    float strength = sunMeshShadowStrength(tiles);
-    if (strength <= 0.0) return 1.0;
-    for (int k = 0; k < 16; ++k) {
-        if (k >= tiles.y) break;
-        int t = tiles.x + k;
-        vec4 c = u_shadowMatrix[t] * vec4(worldPos, 1.0);
-        if (c.w <= 0.0) continue;
-        vec3 proj = c.xyz / c.w;
-        vec2 uv = proj.xy * 0.5 + 0.5;
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || proj.z < 0.0 || proj.z > 1.0) continue;
-        vec4 rect = u_shadowTile[t];
-        vec2 lo = rect.xy + u_shadowParams.y * 0.5, hi = rect.xy + rect.z - u_shadowParams.y * 0.5;
-        float d = unpackDepth(textureLod(u_shadowMap, clamp(rect.xy + uv * rect.z, lo, hi), 0.0).rgb);
-        return d < clamp(proj.z * 0.5 + 0.5, 0.0, 1.0) - 0.0025 ? 1.0 - strength : 1.0;
-    }
-#endif
-    return 1.0;
-}
+${SURFACE_SUN_VISIBILITY_GLSL}
 
 void main() {
 #ifdef MESH_NORMALS
@@ -390,7 +369,7 @@ void main() {
         Light l = u_lights[slot];
         toSun = -normalize(vec3(l.posDir.x, l.posDir.y, l.posDir.w));
         // Spray in the shadow of a headland or a hull has the sky's light and none of the sun's.
-        sun = l.color.rgb * l.color.a * spraySunVisibility(P, ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0))));
+        sun = l.color.rgb * l.color.a * sunSurfaceVisibility(P, ivec2(int(l.shadowMap.x), int(mod(l.shadowMap.y, 8.0))));
     }
     // The sky's light, as a white thing turned just away from the sun takes it: all the engine gives a surface but the sun itself.
     vec3 away = normalize(vec3(0.0, 1.0, 0.0) - toSun * (toSun.y + 0.02));
