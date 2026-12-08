@@ -3,6 +3,7 @@
 #include "./DynamicGI.hpp"
 #include "./RenderContext.hpp"
 #include "./ScreenTexelWGSL.hpp"
+#include "./SceneDepthWGSL.hpp"
 #include "../rhi/GfxDevice.hpp"
 #include "../../core/Log.hpp"
 
@@ -516,11 +517,6 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_index) lid 
 )WGSL";
 
 const char* kSurface = R"WGSL(
-fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {
-    let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);
-    let world = frame.inverseViewProjection * clip;
-    return world.xyz / world.w;
-}
 fn decodeNormal(g : vec4f) -> vec3f {
     let f = g.rg * 2.0 - 1.0;
     var n = vec3f(f.x, f.y, 1.0 - abs(f.x) - abs(f.y));
@@ -916,10 +912,11 @@ bool DynamicGI::ensure() {
         }
         return true;
     };
-    return make(cardLight_, readWriteCards(join(kCommon, kCardLight)), "card light") && make(probe_, join(kCommon, kSurface, kProbe), "probe")
-        && make(apply_, join(kCommon, kSurface, kApply) + kMapScreenTexelWGSL + kApplyFull, "apply")
-        && make(gather_, join(kCommon, kSurface, kApply) + kGather, "gather")
-        && make(composite_, join(kCommon, kSurface, kApply) + kMapScreenTexelWGSL + kComposite, "composite");
+    const std::string surface = join(kCommon, kSceneDepthWGSL, kSurface);
+    return make(cardLight_, readWriteCards(join(kCommon, kCardLight)), "card light") && make(probe_, surface + kProbe, "probe")
+        && make(apply_, surface + kApply + kMapScreenTexelWGSL + kApplyFull, "apply")
+        && make(gather_, surface + kApply + kGather, "gather")
+        && make(composite_, surface + kApply + kMapScreenTexelWGSL + kComposite, "composite");
 }
 
 bool DynamicGI::upload() {

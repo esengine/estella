@@ -4,6 +4,7 @@
 #include "./FrameConstants.hpp"
 #include "./RenderContext.hpp"
 #include "./ScreenTexelWGSL.hpp"
+#include "./SceneDepthWGSL.hpp"
 #include "../RenderOrigin.hpp"
 #include <glm/gtc/type_ptr.hpp>
 #include "../rhi/GfxDevice.hpp"
@@ -87,11 +88,6 @@ fn gatherSceneTexel(p : vec2i, size : vec2i, div : i32) -> vec2i {
 
 /// What the depth, the G-buffer and the frame say about a pixel, shared by the kernels that read them.
 const char* kSurface = R"WGSL(
-fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {
-    let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);
-    let world = frame.inverseViewProjection * clip;
-    return world.xyz / world.w;
-}
 // Zero means no surface. The signed square root stores near and far depths in half floats.
 fn voxelDepthMarker(world : vec3f) -> f32 {
     var depth = (frame.projection * vec4f(world, 1.0)).w;
@@ -583,8 +579,8 @@ bool VoxelGI::ensure(u32 gridSize) {
         return true;
     };
     return make(maintain_, readWriteCache(join(kCommon, kMaintain)), "maintain")
-        && make(inject_, join(kCommon, kMapScreenTexelWGSL, kSurface) + kInject, "inject")
-        && make(gather_, readOnlyCache(join(kCommon, kSurface, kGather)), "gather")
+        && make(inject_, join(kCommon, kSceneDepthWGSL, kMapScreenTexelWGSL) + kSurface + kInject, "inject")
+        && make(gather_, readOnlyCache(join(kCommon, kSceneDepthWGSL, kSurface) + kGather), "gather")
         && make(apply_, join(kCommon, kMapScreenTexelWGSL, kApply), "apply")
         && make(sunInject_, join(kCommon, kSun), "sun");
 }

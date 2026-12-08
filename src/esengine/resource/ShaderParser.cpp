@@ -14,6 +14,7 @@
 #include "WaterSunShader.hpp"
 #include "ShaderParser.hpp"
 #include "../core/Log.hpp"
+#include "../renderer/frame/SceneDepthWGSL.hpp"
 #include "../renderer/store/InstanceConstants.hpp"
 #include "../renderer/store/EngineTextureUnits.hpp"
 #include "../renderer/store/MaterialConstants.hpp"
@@ -1752,21 +1753,6 @@ const char* kFrameHeaderWGSL =
     "    if (frame.camera.w > 0.5) { return normalize(frame.camera.xyz - worldPos); }\n"
     "    return frame.camera.xyz;\n"
     "}\n"
-    // This device clips z to [0, 1]; the uv runs up the screen, as in GL.
-    // At the last 16 float steps before clear, perspective depth is sensitive
-    // to rounding in the inverse projection. Combine the far-plane columns
-    // before applying the small depth delta, so it survives cancellation.
-    "fn worldFromDepth(uv : vec2f, depth : f32) -> vec3f {\n"
-    "    let clip = vec4f(uv * 2.0 - 1.0, depth, 1.0);\n"
-    "    if (frame.camera.w > 0.5 && depth >= 1.0 - 1.0 / 1048576.0) {\n"
-    "        let inv = frame.inverseViewProjection;\n"
-    "        let ray = inv[0] * clip.x + inv[1] * clip.y + (inv[2] + inv[3]);\n"
-    "        let point = ray - inv[2] * (1.0 - depth);\n"
-    "        return point.xyz / point.w;\n"
-    "    }\n"
-    "    let world = frame.inverseViewProjection * clip;\n"
-    "    return world.xyz / world.w;\n"
-    "}\n"
     "fn distanceToEye(worldPos : vec3f) -> f32 {\n"
     "    if (frame.camera.w > 0.5) { return length(worldPos - frame.camera.xyz); }\n"
     "    return -dot(worldPos, frame.camera.xyz);\n"
@@ -3374,6 +3360,7 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
         inject(parsed.domain == "PostProcess" ? wgslPPVSOut() : wgslCanonicalVSOut(lit));
     }
     inject(kFrameHeaderWGSL);
+    inject(kSceneDepthWGSL);
     inject(kTimeHeaderWGSL);
     if (parsed.materialBlockSize > 0) {
         std::string block = "struct MaterialConstants {\n";
