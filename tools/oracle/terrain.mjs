@@ -618,6 +618,33 @@ const orthographicTexture = terrainVirtualTextureRelief('orthographic');
 TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('rolled'), orthographicTexture);
 
 {
+  const id = 'oracle-terrain-relief-crest';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 35, nearPlane: 0.1, farPlane: 100, clearFlags: 3 });
+    view.components[0] = transform([0, 4, 8], sunAim(25, 0).rotation);
+    return [view, ambient(1), entity('Banded relief', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 28, sizeZ: 60, height: 0, cellSize: 0.25, detail: 0.25, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+    } }])];
+  });
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 40,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+        properties: { u_layerRelief: 0.2, u_antiTile: 0, u_macroVariation: 0 } },
+      [soil]: { ...layer(1.5), albedo: `/scenes/${id}-albedo.png`, mask: `/scenes/${id}-mask.png` },
+    },
+    // The first three rays start on the gold crest. At y=214 a ray starts in a groove but hits a gold wall farther in.
+    expect: [[149, [235, 161, 64]], [188, [235, 161, 64]], [245, [235, 160, 63]],
+      [214, [235, 160, 63]], [226, [48, 87, 130]]]
+      .map(([y, rgb]) => ({ x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
+    about: 'Relief preserves the first surface hit on the crest without flattening the grooves',
+  });
+}
+
+{
   const id = 'oracle-terrain-virtual-texture-transition';
   const doc = structuredClone(orthographicTexture.doc);
   doc.name = id;

@@ -9,11 +9,12 @@ import { BRUSH_GLSL } from '../src/terrain/brushPreview';
 
 // The vec4 / ivec4 names a GLSL piece declares or takes, and every place it indexes one by anything but a literal.
 function dynamicVectorIndexes(glsl: string): string[] {
-    const vectors = new Set([...glsl.matchAll(/\b(?:i|u|b)?vec4\s+(\w+)\b(?!\s*\()/g)].map((m) => m[1]!));
-    for (const m of glsl.matchAll(/#pragma param (\w+) vec4\b/g)) vectors.add(m[1]!);
+    const code = glsl.replace(/\/\/[^\n]*/g, '');
+    const vectors = new Set([...code.matchAll(/\b(?:i|u|b)?vec4\s+(\w+)\b(?!\s*\()/g)].map((m) => m[1]!));
+    for (const m of code.matchAll(/#pragma param (\w+) vec4\b/g)) vectors.add(m[1]!);
     // A name also declared as an array in another function (vec3 mask[4] beside the brush's vec4 mask) is read as the array.
-    for (const m of glsl.matchAll(/\b(?:vec[234]|float|int)\s+(\w+)\[\d+\]/g)) vectors.delete(m[1]!);
-    return [...glsl.matchAll(/\b(\w+)\[([^\]]+)\]/g)]
+    for (const m of code.matchAll(/\b(?:vec[234]|float|int)\s+(\w+)\[\d+\]/g)) vectors.delete(m[1]!);
+    return [...code.matchAll(/\b(\w+)\[([^\]]+)\]/g)]
         .filter((m) => vectors.has(m[1]!) && !/^\d+$/.test(m[2]!.trim()))
         .map((m) => m[0]);
 }
@@ -44,6 +45,8 @@ describe('the ground\'s layers are one piece of shader code', () => {
             // Under hex tiling a step reads the one cell it stands in, turned and shifted as that cell is.
             expect(code.split('tnRelief(')[1]!.split('tnBend(')[0]).toMatch(/turn \* \(uv - lean \* next\) \+ shift/);
             expect(code.match(/u_maskLayers[^;]*turn \* \(uv - lean \* next\)/g)).toHaveLength(1);
+            // A ray that enters on the crest intersects the surface before its first step.
+            expect(code).toMatch(/over = 1\.0 - texture[^;]+\.b;\s*if \(over <= 0\.0\)\s*\{?\s*return uv;/);
         }
         // A page is baked for every eye, and a planet's ground is not read this way: neither leans.
         const bake = TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source;

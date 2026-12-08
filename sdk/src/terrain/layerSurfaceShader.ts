@@ -244,7 +244,9 @@ ${TN_HEX_CELLS_GLSL}
         turn = tnHexTurn(vec2(cos(a), sin(a)));
     }
     vec2 hx = turn * gx, hy = turn * gy;
+    // A crest can intersect the ray at its origin, before it enters a lower texel.
     float reached = 0.0, over = 1.0 - textureGrad(u_maskLayers, vec3(turn * uv + shift, layer), hx, hy).b;
+    if (over <= 0.0) return uv;
     for (int n = 1; n <= 5; n++) {
         float next = float(n) * 0.2;
         float gap = (1.0 - next) - textureGrad(u_maskLayers, vec3(turn * (uv - lean * next) + shift, layer), hx, hy).b;
@@ -511,6 +513,7 @@ ${TN_HEX_CELLS_WGSL}
     let hy = turn * gy;
     var reached = 0.0;
     var over = 1.0 - textureSampleGrad(u_maskLayers, u_maskLayers_s, turn * uv + shift, layer, hx, hy).b;
+    if (over <= 0.0) { return uv; }
     for (var n = 1; n <= 5; n = n + 1) {
         let next = f32(n) * 0.2;
         let gap = (1.0 - next) - textureSampleGrad(u_maskLayers, u_maskLayers_s, turn * (uv - lean * next) + shift, layer, hx, hy).b;
