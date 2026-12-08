@@ -1,0 +1,96 @@
+{
+ "version": 4,
+ "name": "oracle-sky-planet-cloud-tangent-cut",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 3000,
+       "y": 4000,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.7071067811865476,
+       "x": 0,
+       "y": -0.7071067811865475,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 50
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_followSun": 0,
+         "u_sunElevation": 10,
+         "u_sunAzimuth": 90,
+         "u_sunBrightness": 0,
+         "u_intensity": 0.5,
+         "u_clouds": 0.65,
+         "u_cloudChange": 0,
+         "u_windSpeed": 0,
+         "u_cloud2Wind": 0,
+         "u_cloudShadow": 1,
+         "u_unitsPerKm": 1000,
+         "u_cloud2Base": 4,
+         "u_cloud2Thickness": 2.5,
+         "u_cloud2Scale": 1.5,
+         "u_cloud2Coverage": 0.75,
+         "u_bakedClouds": 0,
+         "u_planetRadius": 5000,
+         "u_temporal": 1
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

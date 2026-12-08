@@ -402,7 +402,7 @@ function planetSkyUp(eye: SkyEnvironmentInput['eye'], P: SkyEnvironmentInput['pa
 }
 
 /** The camera's tangent frame, using the same rotation as the atmosphere shader. */
-function planetFrame({ eye, params: P }: SkyEnvironmentInput) {
+export function planetSkyFrame({ eye, params: P }: Pick<SkyEnvironmentInput, 'eye' | 'params'>) {
     const up = planetSkyUp(eye, P);
     if (!up) return null;
     const sine = Math.hypot(up[0], up[2]);
@@ -428,7 +428,7 @@ function skyCloudAnchor({ eye, params: P }: SkyEnvironmentInput) {
 
 /** The sky as a world-oriented equirectangular panorama of radiance, `width` by `width / 2`. */
 export function skyPanorama(input: SkyEnvironmentInput, width = SKY_PANORAMA_WIDTH): Panorama {
-    const frame = planetFrame(input);
+    const frame = planetSkyFrame(input);
     const anchor = skyCloudAnchor(input);
     const params = (name: string): number => {
         const value = input.params(name);
@@ -587,7 +587,7 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
                 r(P('u_cloud2DriftX') + anchor.x, 0.5), r(P('u_cloud2DriftZ') + anchor.z, 0.5));
         }
     }
-    const frame = planetFrame(input);
+    const frame = planetSkyFrame(input);
     if (frame) parts.push(...frame.up.map((v) => r(v, 0.002)));
     return parts.join(',');
 }

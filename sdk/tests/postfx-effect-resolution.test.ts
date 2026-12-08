@@ -57,13 +57,13 @@ function core() {
 }
 
 function frame(api: PostProcessAPI, types: string[], uniforms: Record<string, Record<string, number>> = {},
-    textures: Record<string, Record<string, string>> = {}, worldX = 0, weight = 1): void {
+    textures: Record<string, Record<string, string>> = {}, eye: number | { x: number; y: number; z: number } = 0, weight = 1): void {
     const volume = [1, { isGlobal: true, priority: 0, weight, effects: types.map((type) => ({
         type, enabled: true, uniforms: uniforms[type] ?? {}, textures: textures[type] ?? {},
     })) },
         { position: { x: 0, y: 0, z: 0 } }];
     const camera = [CAMERA, { isActive: true, clearFlags: 3, projectionType: 0 },
-        { position: { x: 0, y: 0, z: 0 }, worldPosition: { x: worldX, y: 0, z: 0 } }];
+        { position: { x: 0, y: 0, z: 0 }, worldPosition: typeof eye === 'number' ? { x: eye, y: 0, z: 0 } : eye }];
     (postProcessVolumeSystem as unknown as { _fn: (...a: unknown[]) => void })._fn(api, [volume], [camera]);
     api._applyForCamera(CAMERA);
     api._resetAfterCamera();
@@ -623,6 +623,25 @@ describe('what the engine is told', () => {
         } finally {
             setSkyClockState(null);
         }
+    });
+
+    it('drops cloud and fog history on a planet tangent cut, including a turn near the opposite pole', () => {
+        const check = (x: number, y: number, z: number, reset: number) => {
+            mock.postprocess_setUniformFloat.mockClear();
+            frame(api, ['skyAtmosphere', 'heightFog'], {
+                skyAtmosphere: { u_clouds: 0.8, u_cloudShadow: 1, u_planetRadius: 5000, u_unitsPerKm: 1000 },
+                heightFog: { u_cloudShade: 1, u_volumetric: 1 },
+            }, {}, { x, y, z });
+            for (const pass of ['sky_clouds', 'fog_volume']) {
+                expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_atmosphereHistoryReset', reset);
+            }
+        };
+        check(3000, 4000, 0, 0);
+        check(3000, 3960, 0, 0);
+        check(3000, -4000, 0, 1);
+        check(10, -5000, 0, 1);
+        check(0, -5000, 10, 1);
+        check(0, -5000, 10, 0);
     });
 
     it('keeps the sky composite while rebuilding the cloud pass as visible clouds change', () => {

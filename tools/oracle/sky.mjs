@@ -1271,6 +1271,32 @@ function bakedUpperCloudAnchor(cut = false, baked = true) {
     : 'Baked upper clouds keep the realtime cloud phase after a camera move' };
 }
 
+function planetCloudTangentCut() {
+  const id = 'oracle-sky-planet-cloud-tangent-cut';
+  const { doc } = bakedUpperCloudAnchor(false, false);
+  doc.name = id;
+  const cameraEntity = doc.entities[0];
+  Object.assign(cameraEntity.components[0].data, {
+    position: { x: 3000, y: 4000, z: 0 }, rotation: cameraQuat(0, -90),
+  });
+  cameraEntity.components[1].data.fov = 50;
+  const sky = doc.entities[1].components[1].data.effects[0];
+  Object.assign(sky.uniforms, {
+    u_planetRadius: 5000, u_sunElevation: 10, u_sunAzimuth: 90,
+    u_clouds: 0.65, u_cloud2Coverage: 0.75, u_temporal: 1,
+  });
+  const edit = { entity: cameraEntity.id, component: 'Transform', key: 'position.y' };
+  const setField = [{ ...edit, value: 4000, steps: 24 }, { ...edit, value: -4000, steps: 1 }];
+  // Match a full march at the destination with temporal feedback disabled.
+  const expect = [
+    [25, 45, [179, 179, 182]], [216, 84, [179, 177, 178]],
+    [55, 126, [195, 189, 184]], [193, 168, [204, 195, 188]],
+    [79, 213, [174, 168, 164]], [216, 213, [191, 183, 175]],
+  ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 }));
+  return { id, doc, colorSpace: 'linear', setField, expect,
+    about: 'A camera cut across the planet equator draws clouds in the new tangent frame on its first frame' };
+}
+
 function liveCloudClipPlane(distantFarPlane = false) {
   const id = distantFarPlane ? 'oracle-sky-live-cloud-distant-far-plane' : 'oracle-sky-live-cloud-near-plane';
   const { doc } = bakedUpperCloudAnchor(true, false);
@@ -1637,6 +1663,7 @@ export const SKY_SCENES = [
   bakedUpperCloudAnchor(),
   bakedUpperCloudAnchor(true),
   bakedUpperCloudAnchor(true, false),
+  planetCloudTangentCut(),
   liveCloudClipPlane(),
   liveCloudClipPlane(true),
   cloudShadowNearPlane(),

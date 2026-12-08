@@ -24,7 +24,7 @@ import { applyCloudsToFog } from './cloudShafts';
 import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudCoverage, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
 import { setSkyClockWind, skyClockRevision, writeSkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
-import { applySkySunHorizon, skyParamsOf } from './skyEnvironment';
+import { applySkySunHorizon, planetSkyFrame, skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
 import { applyWetGroundToEffects, hasWetGround } from './wetGroundState';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
@@ -134,9 +134,11 @@ const lastEffectSig = new WeakMap<object, string>();
 // And of its SHAPE alone — which effects, which parameters, which textures — so a frame that only moved numbers
 // (a weather in transition, a fading volume) writes them into the passes it has instead of building them again.
 const lastShapeSig = new WeakMap<object, string>();
+type CloudTangentFrame = NonNullable<ReturnType<typeof planetSkyFrame>>;
 interface AtmosphereInputs extends CloudWeather {
     key: string;
     anchor?: CloudAnchor;
+    tangent?: CloudTangentFrame;
 }
 const lastAtmosphereInputs = new WeakMap<object, Map<string, AtmosphereInputs>>();
 const lastFroxelSampling = new WeakMap<object, string>();
@@ -147,6 +149,17 @@ const FOG_MEDIUM_UNIFORMS = [
     'u_startDistance', 'u_volumeRange', 'u_fogSkyDistance',
 ] as const;
 
+const CLOUD_TANGENT_MIN_COSINE = Math.cos(5 * Math.PI / 180);
+
+function cloudTangentCut(before: CloudTangentFrame | undefined, after: CloudTangentFrame | undefined): boolean {
+    if (!before || !after) return before !== after;
+    // Compare two basis directions to catch tilts and rotations around the local up, including at the opposite pole.
+    const cosine = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+    return cosine(before.up, after.up) < CLOUD_TANGENT_MIN_COSINE
+        || cosine(before.toLocal(1, 0, 0), after.toLocal(1, 0, 0)) < CLOUD_TANGENT_MIN_COSINE
+        || cosine(before.toLocal(0, 0, 1), after.toLocal(0, 0, 1)) < CLOUD_TANGENT_MIN_COSINE;
+}
+
 function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, eye?: Vec3): void {
     const previous = lastAtmosphereInputs.get(stack);
     const inputs = previous ?? new Map<string, AtmosphereInputs>();
@@ -154,6 +167,7 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
     const skyParams = sky?.enabled ? skyParamsOf(sky) : undefined;
     const cloudKey = skyParams ? `${cloudGeometryKey(skyParams)}|${skyClockRevision()}` : '';
     const skyAnchor = eye && skyParams ? cloudAnchorOf(eye, skyParams) : undefined;
+    const skyTangent = eye && skyParams ? planetSkyFrame({ eye, params: skyParams }) ?? undefined : undefined;
     const overcast = sky?.enabled ? skyCloudOvercast(sky.uniforms) : 0;
     for (const type of ['skyAtmosphere', 'heightFog']) {
         const effect = effects.get(type);
@@ -166,6 +180,7 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
         const coverage: CloudCoverage = type === 'heightFog'
             ? [Math.fround(effect.uniforms.get('u_skyCover') ?? 0), Math.fround(effect.uniforms.get('u_cloud2Coverage') ?? 0)]
             : skyCloudCoverage(effect.uniforms);
+        const hasClouds = coverage.some(value => value > CLOUD_MIN_COVERAGE);
         if (type === 'heightFog') {
             // Compare the values the renderer receives, at its float precision.
             for (const uniform of FOG_MEDIUM_UNIFORMS) {
@@ -173,7 +188,7 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
                 key += `|${value === undefined ? '' : Math.fround(value)}`;
             }
             // The fog integrates the resolved sky's cloud field through applyCloudsToFog.
-            if (coverage.some(value => value > CLOUD_MIN_COVERAGE)) {
+            if (hasClouds) {
                 key += `|${cloudKey}`;
             }
         } else {
@@ -182,8 +197,11 @@ function rejectStaleAtmosphereHistory(stack: object, effects: ResolvedEffects, e
         }
         const last = inputs.get(type);
         const anchor = type === 'skyAtmosphere' ? skyAnchor : undefined;
-        const current = { key, coverage, overcast, anchor };
+        // The sky and the cloud shadows in height fog integrate light in this tangent frame.
+        const tangent = hasClouds ? skyTangent : undefined;
+        const current = { key, coverage, overcast, anchor, tangent };
         const reset = last !== undefined && (last.key !== key || cloudWeatherCut(last, current)
+            || cloudTangentCut(last.tangent, tangent)
             || (last.anchor !== undefined && anchor !== undefined && cloudAnchorCut(last.anchor, anchor)));
         effect.uniforms.set('u_atmosphereHistoryReset', reset ? 1 : 0);
         inputs.set(type, current);
