@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
+import type { MeshData } from '../src/asset/meshFormat';
 import { WaterField, WaterZone } from '../src/water/zone';
 import {
     buildWaterTiles,
@@ -8,7 +9,6 @@ import {
     waterCoverage,
     waterMaterialMeshes,
     waterTileLayout,
-    waterTileAt,
     waterTileIsDistant,
     waterViewPlanes,
 } from '../src/water/waterTiles';
@@ -54,7 +54,7 @@ describe('water zone tiles', () => {
                         (a![1] === b![1] && (a![1] === 0 || a![1] === 100)),
                 ).toBe(true);
             }
-        const batches = waterMaterialMeshes(mesh, (x, z) => (x > 80 ? 2 : z > 55 ? 1 : 0));
+        const batches = waterMaterialMeshes(mesh, [], (x, z) => (x > 80 ? 2 : z > 55 ? 1 : 0));
         expect(batches.size).toBe(3);
         expect([...batches.values()].reduce((sum, m) => sum + m.indices.length, 0)).toBe(mesh.indices.length);
     });
@@ -128,18 +128,24 @@ describe('the distant tiles of the water', () => {
         expect(waterTileIsDistant(wide, far, 0, 0, at, 0, 0, 60, [[x + span, z + span, x + span + 30, z + span + 30]])).toBe(true);
     });
 
-    it('split the surface by the tile each triangle lies in, every triangle drawn once', () => {
-        const mesh = buildWaterTiles(wide, tiles, false, false);
+    it('keep stitched triangles in the tier of the tile that built them', () => {
         const distant = tiles.map((t) => waterTileIsDistant(wide, t, 0, 0, at, 0, 0, 60, []));
-        const tileAt = waterTileAt(wide, tiles);
-        const pieces = waterMaterialMeshes(mesh, (x, z) => {
-            const index = tileAt(x, z);
-            expect(index).toBeGreaterThanOrEqual(0);
-            const { x: x0, z: z0, span } = box(tiles[index]!);
-            expect(x >= x0 && x <= x0 + span && z >= z0 && z <= z0 + span).toBe(true);
-            return Number(distant[index]!);
-        });
-        expect([...pieces.keys()].sort()).toEqual([0, 1]);
-        expect(pieces.get(0)!.indices.length + pieces.get(1)!.indices.length).toBe(mesh.indices.length);
+        for (const wire of [false, true]) {
+            const mesh = buildWaterTiles(wide, tiles, wire, false);
+            expect(mesh.tileEnds).toHaveLength(tiles.length);
+            expect(mesh.tileEnds.at(-1)).toBe(mesh.indices.length);
+            const pieces = waterMaterialMeshes(mesh, distant);
+            expect([...pieces.keys()].sort()).toEqual([0, 1]);
+            const vertex = (data: MeshData, index: number) =>
+                data.vertices.subarray(index * data.vertexStride, (index + 1) * data.vertexStride);
+            for (const [tier, piece] of pieces) {
+                const indices = mesh.tileEnds.flatMap((end, i) => Number(distant[i]) === tier
+                    ? Array.from(mesh.indices.subarray(mesh.tileEnds[i - 1] ?? 0, end)) : []);
+                expect(piece.indices).toHaveLength(indices.length);
+                for (let i = 0; i < indices.length; i++) {
+                    expect(vertex(piece, piece.indices[i]!)).toEqual(vertex(mesh, indices[i]!));
+                }
+            }
+        }
     });
 });

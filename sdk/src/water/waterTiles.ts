@@ -145,37 +145,22 @@ export function waterTileIsDistant(
     return distance >= near;
 }
 
-/** Which of `tiles` holds a point of the tile grid's own space (where {@link buildWaterTiles} puts its vertices): its index, or -1. */
-export function waterTileAt(layout: TileLayout, tiles: readonly WaterTile[]): (x: number, z: number) => number {
-    const byLevel = new Map<number, Map<number, number>>();
-    tiles.forEach((t, index) => {
-        let level = byLevel.get(t.level);
-        if (!level) byLevel.set(t.level, (level = new Map()));
-        level.set(t.z * 1024 + t.x, index);
-    });
-    const levels = [...byLevel.keys()].sort((a, b) => a - b);
-    return (x, z) => {
-        const i = Math.floor(x / layout.tile),
-            j = Math.floor(z / layout.tile);
-        for (const level of levels) {
-            const step = 2 ** level;
-            const index = byLevel.get(level)!.get(Math.floor(j / step) * step * 1024 + Math.floor(i / step) * step);
-            if (index !== undefined) return index;
-        }
-        return -1;
-    };
+interface WaterTileMesh extends MeshData {
+    /** Exclusive end of each tile's index range, in selection order. */
+    tileEnds: number[];
 }
 
 /** Indexed, alternating triangle diagonals. On a mixed-density boundary the fine indices
  * use the coarser edge's actual vertices. Both faces share the same wave and morph data. */
-export function buildWaterTiles(layout: TileLayout, tiles: readonly WaterTile[], wire: boolean, apron: boolean): MeshData {
+export function buildWaterTiles(layout: TileLayout, tiles: readonly WaterTile[], wire: boolean, apron: boolean): WaterTileMesh {
     const n = layout.divisions,
         unit = layout.tile / n,
         width = 2 * layout.halfX * n,
         height = 2 * layout.halfZ * n;
     const positions: number[] = [],
         colours: number[] = [],
-        indices: number[] = [];
+        indices: number[] = [],
+        tileEnds: number[] = [];
     const shared = new Map<number, number>();
     const byLevel = Array.from({ length: 10 }, () => new Map<number, WaterTile>());
     for (const t of tiles) byLevel[t.level]!.set(t.z * 1024 + t.x, t);
@@ -240,8 +225,9 @@ export function buildWaterTiles(layout: TileLayout, tiles: readonly WaterTile[],
                     face(c, b, d);
                 }
             }
+        tileEnds.push(indices.length);
     }
-    if (!wire) return packWaterMesh(positions, colours, indices);
+    if (!wire) return { ...packWaterMesh(positions, colours, indices), tileEnds };
     const p: number[] = [],
         c: number[] = [],
         elements: number[] = [];
@@ -251,7 +237,7 @@ export function buildWaterTiles(layout: TileLayout, tiles: readonly WaterTile[],
         c.push(colours[id * 4]!, colours[id * 4 + 1]!, corner === 0 ? 1 : 0, corner === 1 ? 1 : 0);
         elements.push(elements.length);
     }
-    return packWaterMesh(p, c, elements);
+    return { ...packWaterMesh(p, c, elements), tileEnds };
 }
 
 /** Four strips extend the finite, rectangular water zone to the horizon. The inner rim
@@ -298,25 +284,33 @@ export function buildWaterApron(l: TileLayout, extent: number, drop: number, wir
 
 /** Split only the indices of one conforming mesh. Each triangle belongs to exactly one
  * surface or junction material, and boundary vertices keep their identical morph data. */
-export function waterMaterialMeshes(data: MeshData, at: (x: number, z: number) => number): Map<number, MeshData> {
-    const batches = new Map<number, number[]>(),
-        bytes = new DataView(data.vertices.buffer, data.vertices.byteOffset, data.vertices.byteLength);
+export function waterMaterialMeshes(data: WaterTileMesh, distant: readonly boolean[], materialAt?: (x: number, z: number) => number): Map<number, MeshData> {
+    const batches = new Map<number, number[]>();
+    const bytes = new DataView(data.vertices.buffer, data.vertices.byteOffset, data.vertices.byteLength);
     const position = data.channels[0]!.offset;
-    for (let i = 0; i < data.indices.length; i += 3) {
-        let x = 0,
-            z = 0;
-        for (let v = 0; v < 3; v++) {
-            const offset = data.indices[i + v]! * data.vertexStride + position;
-            x += bytes.getFloat32(offset, true);
-            z += bytes.getFloat32(offset + 8, true);
+    let begin = 0;
+    for (const [tile, end] of data.tileEnds.entries()) {
+        const tier = Number(distant[tile] ?? false);
+        for (let i = begin; i < end; i += 3) {
+            let source = 0;
+            if (materialAt) {
+                let x = 0, z = 0;
+                for (let v = 0; v < 3; v++) {
+                    const offset = data.indices[i + v]! * data.vertexStride + position;
+                    x += bytes.getFloat32(offset, true);
+                    z += bytes.getFloat32(offset + 8, true);
+                }
+                source = materialAt(x / 3, z / 3);
+            }
+            const id = source * 2 + tier;
+            let batch = batches.get(id);
+            if (!batch) {
+                batch = [];
+                batches.set(id, batch);
+            }
+            batch.push(data.indices[i]!, data.indices[i + 1]!, data.indices[i + 2]!);
         }
-        const id = at(x / 3, z / 3);
-        let batch = batches.get(id);
-        if (!batch) {
-            batch = [];
-            batches.set(id, batch);
-        }
-        batch.push(data.indices[i]!, data.indices[i + 1]!, data.indices[i + 2]!);
+        begin = end;
     }
     const meshes = new Map<number, MeshData>();
     for (const [id, indices] of batches) {

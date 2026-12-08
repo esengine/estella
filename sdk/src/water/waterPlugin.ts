@@ -58,7 +58,7 @@ import { WaveletGrid, waveletPlan, waveletSettleSteps, waveletSurface, waveletZo
 const SETTLE_STEPS_A_FRAME = 6;
 /** Once the live wavelet grid has settled, it is stepped one frame in this many (it holds an envelope that changes only as the eye moves). */
 const LIVE_IDLE_EVERY = 4;
-import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, waterTileAt, type TileLayout, type WaterRect } from './waterTiles';
+import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, type TileLayout, type WaterRect } from './waterTiles';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { UICameraInfo } from '../ui/core/ui-camera-info';
 import { installWaterfalls, Waterfall } from './waterfall';
@@ -1498,13 +1498,12 @@ export class WaterPlugin implements Plugin {
             const assets = app.getResource(Assets);
             const data = tiles.length ? buildWaterTiles(layout, tiles, this.waters_.meshView > 0, !!s.farMesh) : null;
             if (data) { data.aabbMin[1] = lowY; data.aabbMax[1] = highY; }
-            // Each triangle goes to its material's piece, near or distant by the tile it lies in: the key is the group's source, twice, plus 1 distant.
-            const tileAt = distant.some(Boolean) ? waterTileAt(layout, tiles) : null;
-            const meshes = data && (s.groups.size || tileAt) ? waterMaterialMeshes(data, (x, z) => {
-                const source = s.groups.size ? field.materialAt(x + ox, z + oz) : 0;
-                const index = tileAt ? tileAt(x, z) : -1;
-                return (s.groups.has(source) ? source : 0) * 2 + Number(index >= 0 && distant[index]!);
-            }) : new Map(data ? [[0, data]] : []);
+            const materialAt = s.groups.size ? (x: number, z: number) => {
+                const source = field.materialAt(x + ox, z + oz);
+                return s.groups.has(source) ? source : 0;
+            } : undefined;
+            const meshes = data && (materialAt || distant.some(Boolean)) ? waterMaterialMeshes(data, distant, materialAt)
+                : new Map(data ? [[0, data]] : []);
             const pending = new Map<number,number>();
             for (const [id,piece] of meshes) {
                 const handle = assets.createMesh(piece);
