@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { ambient, camera, entity, HALF, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
-import { axisAngle, dot, encodeLinear8, mulQ, norm, srgbDecode, sub, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, mulQ, norm, smoothstep, srgbDecode, sub, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -1298,8 +1298,9 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 
 // A Terrain hides a sun lower than the horizon its occlusion and horizon maps hold toward it (eight ways: east, south-east, south in
 // the first's green, blue, alpha; south-west, west, north-west, north in the second; north-east what the first's red leaves). Level
-// plots under one sun, each with sin 0.5 one way; lit by albedo x N.L where the sun stands above the horizon weighed toward it.
-for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 90], ['north-low', 17.46, 180], ['west-low', 17.46, 270], ['north-east-low', 17.46, 135], ['overhead', 90, 90]]) {
+// plots under one sun, each with sin 0.5 one way; lit by albedo x N.L above the horizon between the neighbouring bearings.
+for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 90], ['north-low', 17.46, 180], ['west-low', 17.46, 270],
+  ['north-east-low', 17.46, 135], ['overhead', 90, 90], ['east-grazing', 1.6, 90], ['east-north-east', 5, 100]]) {
   const id = `oracle-terrain-horizon-${name}`;
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';
   // [x, the occlusion map, the horizon map, horizonShadow, the way its horizon stands (0 east, then round by south), or none]
@@ -1317,15 +1318,14 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
       } },
     ])),
   ]);
-  const [lx, ly, lz] = aim.toLight, flat = Math.hypot(lx, lz), d = flat > 0 ? [lx / flat, lz / flat] : [0, 0];
-  const weights = Array.from({ length: 8 }, (_, way) => Math.max(d[0] * Math.cos(way * Math.PI / 4) + d[1] * Math.sin(way * Math.PI / 4), 0) ** 8);
-  const all = weights.reduce((sum, w) => sum + w, 0);
+  const ly = aim.toLight[1], bearing = (450 - yaw) % 360 / 45;
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 12,
     // Six layered plots: past the 45 s a scene is given on CI's software WebGL.
     softwareWatchdogMs: 240_000,
     expect: plots.map(([x, , , , way]) => {
-      const rise = way < 0 || overhead ? 0 : 0.502 * weights[way] / all;
-      const light = ly > rise + 0.03 ? ly : 0;
+      const arc = Math.abs(way - bearing);
+      const rise = way < 0 || overhead ? 0 : 0.502 * Math.max(1 - Math.min(arc, 8 - arc), 0);
+      const light = way < 0 || overhead ? ly : ly * smoothstep(rise - 0.03, rise + 0.03, ly);
       // At full brightness small surface shading differences span more byte values.
       return { ...probe(x, 0), rgb: encodeLinear8([light, light, light]), tol: overhead ? 8 : 6 };
     }),

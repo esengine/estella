@@ -2779,13 +2779,15 @@ fn horizonSun(horizon : vec4f, rest : vec4f, L : vec3f) -> f32 {
     let horizontal = length(L.xz);
     // Vertical light has no azimuth to compare with the terrain horizon.
     if (horizontal < 1e-4) { return step(0.0, L.y); }
-    let d = L.xz / horizontal;
-    let across = vec2f(d.x + d.y, d.y - d.x) * 0.70710678;
-    var a = max(vec4f(d.x, across.x, d.y, across.y), vec4f(0.0));
-    var b = max(vec4f(-d.x, -across.x, -d.y, -across.y), vec4f(0.0));
-    a = a * a; a = a * a; a = a * a;
-    b = b * b; b = b * b; b = b * b;
-    let rise = (dot(horizon, a) + dot(rest, b)) / (dot(a, vec4f(1.0)) + dot(b, vec4f(1.0)));
+    // An octant lies between its major cardinal axis and the quadrant's diagonal.
+    // Interpolate across that arc so a ridge next to an open bearing cannot shade it.
+    let axis = abs(L.xz);
+    let east = L.x >= 0.0;
+    let south = L.z >= 0.0;
+    let cardinal = select(select(rest.z, horizon.z, south), select(rest.x, horizon.x, east), axis.x >= axis.y);
+    let diagonal = select(select(rest.y, rest.w, east), select(horizon.w, horizon.y, east), south);
+    let angle = atan(min(axis.x, axis.y) / max(axis.x, axis.y));
+    let rise = mix(cardinal, diagonal, angle * 1.27323954);
     return smoothstep(rise - 0.03, rise + 0.03, L.y);
 }
 fn distributionCharlie(NdotH : f32, a : f32) -> f32 {
@@ -4780,18 +4782,17 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "}\n"
             // A surface that knows its horizon hides a sun lower than it: the shadow of ground too far off for a shadow map.
             // horizon is east (+x), south-east, south (+z), south-west; rest is west, north-west, north, north-east; each the sine
-            // of the angle the ground stands to that way. The sun is weighed among the ways it lies between. None given: lit as before.
+            // of the angle the ground stands to that way. Interpolate between the two bearings that enclose the sun.
             "highp float horizonSun(in highp vec4 horizon, in highp vec4 rest, in highp vec3 L) {\n"
             "    if (dot(horizon + rest, vec4(1.0)) <= 0.0) return 1.0;\n"
             "    highp float horizontal = length(L.xz);\n"
             "    if (horizontal < 1e-4) return step(0.0, L.y);\n"
-            "    highp vec2 d = L.xz / horizontal;\n"
-            "    highp vec2 across = vec2(d.x + d.y, d.y - d.x) * 0.70710678;\n"
-            "    highp vec4 a = max(vec4(d.x, across.x, d.y, across.y), vec4(0.0));\n"
-            "    highp vec4 b = max(vec4(-d.x, -across.x, -d.y, -across.y), vec4(0.0));\n"
-            "    a *= a; a *= a; a *= a;\n"
-            "    b *= b; b *= b; b *= b;\n"
-            "    highp float rise = (dot(horizon, a) + dot(rest, b)) / (dot(a, vec4(1.0)) + dot(b, vec4(1.0)));\n"
+            "    highp vec2 axis = abs(L.xz);\n"
+            "    bool east = L.x >= 0.0, south = L.z >= 0.0;\n"
+            "    highp float cardinal = axis.x >= axis.y ? (east ? horizon.x : rest.x) : (south ? horizon.z : rest.z);\n"
+            "    highp float diagonal = south ? (east ? horizon.y : horizon.w) : (east ? rest.w : rest.y);\n"
+            "    highp float angle = atan(min(axis.x, axis.y) / max(axis.x, axis.y));\n"
+            "    highp float rise = mix(cardinal, diagonal, angle * 1.27323954);\n"
             "    return smoothstep(rise - 0.03, rise + 0.03, L.y);\n"
             "}\n"
             "highp float distributionCharlie(in highp float NdotH, in highp float a) {\n"
