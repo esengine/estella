@@ -223,6 +223,32 @@ export class TiledSource implements TerrainSource {
         return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fz);
     }
 
+    /**
+     * The area's samples about a square of points `spacing` apart, two samples past it each way: what `curvedIn` curves a page's points
+     * through, each sample found once where sixteen were found for every point. NaN where a sample is not in memory.
+     */
+    private curveWindow(x0: number, z0: number, spacing: number, count: number): CurveWindow {
+        const far = spacing * (count - 1);
+        const ix0 = Math.min(Math.floor(clamp(x0 / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1)), this.samplesX - 2) - 1;
+        const iz0 = Math.min(Math.floor(clamp(z0 / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1)), this.samplesZ - 2) - 1;
+        const width = Math.floor(clamp((x0 + far) / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1)) + 3 - ix0;
+        const depth = Math.floor(clamp((z0 + far) / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1)) + 3 - iz0;
+        const data = new Float32Array(width * depth);
+        for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) data[j * width + i] = this.sampleOf(ix0 + i, iz0 + j);
+        return { ix0, iz0, width, data };
+    }
+
+    /** `curvedAt`, read from a window of the samples: the same sixteen, the same curve. */
+    private curvedIn(window: CurveWindow, x: number, z: number): number | null {
+        const gx = clamp(x / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1), gz = clamp(z / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1);
+        const x1 = Math.min(Math.floor(gx), this.samplesX - 2), z1 = Math.min(Math.floor(gz), this.samplesZ - 2), fx = gx - x1, fz = gz - z1;
+        const { data, width } = window, at = (z1 - window.iz0) * width + x1 - window.ix0;
+        const b = curvedSpan(data, at, fx), c = curvedSpan(data, at + width, fx);
+        if (Number.isNaN(b) || Number.isNaN(c)) return null;
+        const a = curvedSpan(data, at - width, fx), d = curvedSpan(data, at + 2 * width, fx);
+        return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fz);
+    }
+
     private curvedRow(x1: number, iz: number, fx: number): number {
         const b = this.sampleOf(x1, iz), c = this.sampleOf(x1 + 1, iz);
         if (Number.isNaN(b) || Number.isNaN(c)) return NaN;
@@ -734,21 +760,46 @@ export class TiledSource implements TerrainSource {
         return { heights, paint, paint2, paintMask, paintFallback: (_x, _z, h, ny) => this.materialPaint(this.proceduralPaint(h, ny)) };
     }
 
+    /** The tile (tx, tz) if it is in memory, remembered for the next sample: nearly always the same tile. */
+    private residentTile(tx: number, tz: number): Tile | undefined {
+        if (this.near_ && tx === this.nearX_ && tz === this.nearZ_) return this.near_;
+        const tile = this.tiles_.get(`${tx}:${tz}`);
+        if (tile) { this.near_ = tile; this.nearX_ = tx; this.nearZ_ = tz; }
+        return tile;
+    }
+
     private fromTiles(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples {
         const heights = new Float32Array(count * count);
-        const painted = this.overviewSplat !== null || this.overviewSplat2 !== null || [...this.tiles_.values()].some(hasPaint);
+        let anyPaint = false, anySecond = false;
+        for (const t of this.tiles_.values()) {
+            if (t.splat2) { anyPaint = true; anySecond = true; break; }
+            if (t.splat) anyPaint = true;
+        }
+        const painted = this.overviewSplat !== null || this.overviewSplat2 !== null || anyPaint;
         const p1 = painted ? new Float32Array(count * count * 4) : undefined;
-        const second = this.overviewSplat2 !== null || [...this.tiles_.values()].some((t) => t.splat2);
+        const second = this.overviewSplat2 !== null || anySecond;
         const p2 = painted && second ? new Float32Array(count * count * 4) : undefined;
         let paintMask: Uint8Array | undefined;
         const n = this.doc.tileSamples - 1;
         // Samples no farther apart than the area's own lie on them, where a curve and a flat patch are the same ground.
         const curve = !!this.params.smooth && spacing < Math.min(this.params.sizeX / (this.samplesX - 1), this.params.sizeZ / (this.samplesZ - 1));
+        const window = curve ? this.curveWindow(x0, z0, spacing, count) : null;
+        const acrossX = this.samplesX - 1, acrossZ = this.samplesZ - 1, lastX = this.doc.tilesX - 1, lastZ = this.doc.tilesZ - 1;
+        // Where a sample lies is worked out here as `locate` does it, without its key: 4489 samples a page asked a map by a string each.
+        const at: TileSample = { key: '', tx: 0, tz: 0, lx: 0, lz: 0 };
         for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
             const k = j * count + i, x = x0 + i * spacing, z = z0 + j * spacing;
-            const at = this.locate(x, z), tile = this.tileForSample(at);
             const u = clamp(x / this.params.sizeX + 0.5, 0, 1), v = clamp(z / this.params.sizeZ + 0.5, 0, 1);
-            const curved = tile && curve ? this.curvedAt(x, z) : null;
+            const gx = u * acrossX, gz = v * acrossZ;
+            at.tx = Math.min(Math.floor(gx / n), lastX); at.tz = Math.min(Math.floor(gz / n), lastZ);
+            at.lx = gx - at.tx * n; at.lz = gz - at.tz * n;
+            let resident = this.residentTile(at.tx, at.tz);
+            if (!resident) {
+                at.key = `${at.tx}:${at.tz}`;
+                resident = this.tileForSample(at);
+            }
+            const tile = resident;
+            const curved = tile && window ? this.curvedIn(window, x, z) : null;
             heights[k] = tile ? this.params.height * (curved ?? bilinear(tile.field.data, tile.field.width, at.lx, at.lz))
                 : this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
             if (!p1) continue;
@@ -769,6 +820,17 @@ export class TiledSource implements TerrainSource {
 }
 
 const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
+
+/** Samples (ix0, iz0) onward, `width` to a row. */
+interface CurveWindow { ix0: number; iz0: number; width: number; data: Float32Array }
+
+/** The curve between samples `at` and `at + 1` of a row, a share `fx` along, with the one before and the one after where they are known. */
+function curvedSpan(data: Float32Array, at: number, fx: number): number {
+    const b = data[at]!, c = data[at + 1]!;
+    if (Number.isNaN(b) || Number.isNaN(c)) return NaN;
+    const a = data[at - 1]!, d = data[at + 2]!;
+    return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fx);
+}
 
 function sharedTileOffset(at: number, steps: number): number {
     // Round-off can put a coordinate a fraction of a sample on either side of the seam.
