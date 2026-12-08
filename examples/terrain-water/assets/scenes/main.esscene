@@ -48,7 +48,7 @@
         "enabled": true,
         "uniforms": {
          "u_intensity": 1,
-         "u_haze": 0.3,
+         "u_haze": 0.08,
          "u_sunBrightness": 40,
          "u_clouds": 0.42,
          "u_cloudBase": 1.6,
