@@ -13,6 +13,16 @@
 
 import { fitPageRange } from './pageFit';
 
+/** Patch tint stores (level + 1) / this value, including the coarsest level. */
+export const TERRAIN_LEVEL_ENCODING = 64;
+
+/** Double the root span (finite area) or range (endless terrain) until it covers the requested reach. */
+export function terrainLevelCount(base: number, reach: number): number {
+    let levels = 1;
+    for (let span = base; span < reach && levels < TERRAIN_LEVEL_ENCODING; span *= 2) levels++;
+    return levels;
+}
+
 /** One square of ground to draw: its level (0 the finest), its place in that level's grid, and its extent in the terrain's space. */
 export interface TerrainNode {
     level: number;

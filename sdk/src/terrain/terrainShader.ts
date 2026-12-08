@@ -14,6 +14,7 @@ import {
 } from './layerSurfaceShader';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
+import { TERRAIN_LEVEL_ENCODING } from './quadtree';
 import { PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL, AREA_MAP_WGSL } from '../render/areaMapShader';
 import { BRUSH_PARAMS, BRUSH_GLSL, BRUSH_WGSL } from './brushPreview';
@@ -222,7 +223,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // The instance corner and terrain origin use the same frame coordinates. The LOD eye is terrain-local.
     vec3 terrainFrameOrigin = u_terrainFrameOrigin.xyz;
     vec2 cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
-    float level = floor(tint.z * 64.0 + 0.5) - 1.0;
+    float level = floor(tint.z * ${TERRAIN_LEVEL_ENCODING}.0 + 0.5) - 1.0;
     // The tint holds the page's corner plus half a texel (so it is never zero); its first sample is one texel in, past the border.
     vec2 page = tint.xy * u_atlasTexels + 0.5;
     vec2 heights = tnPageRange(page);
@@ -301,7 +302,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let corner = model[3].xyz;
     let terrainFrameOrigin = mc.u_terrainFrameOrigin.xyz;
     let cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
-    let level = floor(tint.z * 64.0 + 0.5) - 1.0;
+    let level = floor(tint.z * ${TERRAIN_LEVEL_ENCODING}.0 + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
     let heights = tnPageRange(page);
     var g = uv * mc.u_patchCells;

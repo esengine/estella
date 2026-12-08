@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { fitRange, levelRange, parentOf, selectNodes, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
+import { fitRange, levelRange, parentOf, selectNodes, terrainLevelCount, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
 import { makePage, packPageHeightRange, PageRangeRow, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { NoiseSource, noised, type TerrainSource } from '../src/terrain/source';
 
@@ -39,6 +39,17 @@ describe('the ground\'s quadtree', () => {
 
     it('finds a node\'s parent', () => {
         expect(parentOf({ level: 0, ix: 3, iz: -1, x0: 96, z0: -32, size: 32 }, 32)).toEqual({ level: 1, ix: 1, iz: -1, x0: 64, z0: -64, size: 64 });
+    });
+
+    it.each([false, true])('covers a large terrain with fine cells within a small page budget (endless: %s)', (infinite) => {
+        const leafSize = 0.32, range0 = 0.2, reach = 1_000_000;
+        const bounds = infinite ? null : [-reach / 2, -reach / 2, reach / 2, reach / 2] as const;
+        const result = fitRange(share => ({ leafSize, range0: range0 * share, bounds, minHeight: 0, maxHeight: 0,
+            levels: terrainLevelCount(infinite ? range0 * share : leafSize, reach) }), 0, reach, 0, 32);
+        expect(result.nodes.length).toBeLessThanOrEqual(32);
+        expect(result.nodes.some(n => n.level > 15)).toBe(true);
+        const edge = (infinite ? reach : reach / 2) - 1;
+        for (const x of [-edge, 0, edge]) for (const z of [-edge, 0, edge]) expect(covers(result.nodes, x, z)).toBe(1);
     });
 });
 

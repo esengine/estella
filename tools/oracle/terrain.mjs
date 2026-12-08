@@ -58,6 +58,26 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 });
 TERRAIN_SCENES.push(finiteTerrainShadow());
 
+for (const infinite of [false, true]) {
+  const id = `oracle-terrain-world-scale-${infinite ? 'endless' : 'area'}`;
+  const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 490_000, farPlane: 2_000_000 });
+    view.components[0].data.position.y = 1_000_000;
+    return [view, ambient(1), entity('Expansive terrain', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 1_000_000, sizeZ: 1_000_000, height: 0, cellSize: 0.01, detail: 0.25, resolution: 17, collision: false,
+      layerColor0: green, layerColor1: green, layerColor2: green, layerColor3: green,
+      ...(infinite ? { extent: 1, drawDistance: 700_000 } : {}),
+    } }])];
+  });
+  // The view is inside both extents. The tiniest cell sizes still need only
+  // a few coarse patches to cover it from this height.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', msaa: 1, steps: 48, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    count: [{ rgb: [110, 230, 135], tol: 16, atLeast: Math.floor(SIZE * SIZE * 0.98) }],
+    about: 'Coarse root patches cover a world-scale view even when the finest cells are centimetre-sized' });
+}
+
 {
   const id = 'oracle-planet-sea-translated-parent';
   const doc = scene(id, () => {

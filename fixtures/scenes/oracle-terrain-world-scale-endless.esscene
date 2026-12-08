@@ -1,0 +1,132 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-world-scale-endless",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 1000000,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 490000,
+      "nearPlane": 1,
+      "farPlane": 2000000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Expansive terrain",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 1000000,
+      "sizeZ": 1000000,
+      "height": 0,
+      "cellSize": 0.01,
+      "detail": 0.25,
+      "resolution": 17,
+      "collision": false,
+      "layerColor0": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      },
+      "extent": 1,
+      "drawDistance": 700000
+     }
+    }
+   ]
+  }
+ ]
+}
