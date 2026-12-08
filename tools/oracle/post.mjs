@@ -252,7 +252,7 @@ function authoredClipEndpoints() {
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 13, y: 230, z: 280 }, rotation: axisAngle([1, 0, 0], -35) });
   const rgb = encodeLinear8([0.5, 0.5, 0.5]);
-  return { id, doc, colorSpace: 'linear', uniform: true, warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }],
+  return { id, doc, colorSpace: 'linear', uniform: true, warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 2 }], count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }],
     about: 'The scene depth helpers recover finite authored endpoints when the projection no longer carries the far distance' };
 }
 

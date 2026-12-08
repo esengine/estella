@@ -29,7 +29,7 @@ it('validates SSR history depth per texel before blending reprojected colour', (
         const temporal = fragment.slice(fragment.lastIndexOf('void main()'));
         expect(fragment).toMatch(/texelFetch\(u_feedback[^\n]+\s+if \(sampleAt\.a < 0\.0 \|\| abs\(sampleAt\.a - expected\) > tolerance\) continue/);
         expect(temporal).toMatch(/fragColor = vec4\(current\.rgb, depthMark\);\s+if \(u_historyValid < 0\.5\) return;/);
-        expect(temporal).toContain('ssrHistory(back, ssrHistoryDepth(prevVP, prev, perspective, nearNdc), past)');
+        expect(temporal).toContain('ssrHistory(back, ssrHistoryDepth(prevVP, prev, perspective), past)');
         expect(temporal).toContain('vec4(mix(history, current.rgb, fresh), depthMark)');
     } finally {
         compile.mockRestore();
