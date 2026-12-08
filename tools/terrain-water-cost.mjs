@@ -13,7 +13,7 @@
  *   node tools/terrain-water-cost.mjs                       # export, then measure every variant
  *   node tools/terrain-water-cost.mjs --only base,fog-off   # a few
  *   node tools/terrain-water-cost.mjs --dir <package> --view 2 --w 2560 --h 1440 --out cost.json
- *   node tools/terrain-water-cost.mjs --view sun --only base,lensflare-off,bloom-off,fog-off --shots output/sun
+ *   node tools/terrain-water-cost.mjs --view sun --only base,sun-disc-off,sky-haze-low,fog-off,base-again --shots output/sun
  *
  * `--view` picks the camera. Use 0 for the scene camera, 1 to 4 for the example's viewpoints, 5 and 6 for views that are mostly sea, 7 and 8 for a low view and a step on from it, 9 for the ground at your feet, or `sun` for the backlit horizon.
  * The package's `?headless` hook uses WebGL2.
@@ -111,6 +111,8 @@ const VARIANTS = [
   { id: 'fog-off', label: 'height fog off', scene: dropEffects('heightFog') },
   // Where the sky's cost lands: the fog before the sky, the sky without its clouds, the sky without its night.
   { id: 'fog-first', label: 'height fog before the sky in the chain', scene: (d) => { const v = volume(d); const f = effect(d, 'heightFog'); v.effects = [f, ...v.effects.filter((e) => e !== f)]; } },
+  { id: 'sun-disc-off', label: 'sun disc off, with atmospheric scattering and scene lighting retained', scene: (d) => { effect(d, 'skyAtmosphere').uniforms.u_sunBrightness = 0; } },
+  { id: 'sky-haze-low', label: 'atmosphere haze set to 0.08, with height fog retained', scene: (d) => { effect(d, 'skyAtmosphere').uniforms.u_haze = 0.08; } },
   { id: 'clouds-0', label: 'sky without clouds', scene: (d) => { effect(d, 'skyAtmosphere').uniforms.u_clouds = 0; } },
   { id: 'stars-0', label: 'sky without stars and moon', scene: (d) => { const u = effect(d, 'skyAtmosphere').uniforms; u.u_stars = 0; u.u_moon = 0; } },
   { id: 'shade-0', label: 'fog on, cloud shafts 0', scene: (d) => { effect(d, 'heightFog').uniforms.u_cloudShade = 0; } },
@@ -192,6 +194,11 @@ const VARIANTS = [
   { id: 'base-again', label: 'the scene again, to see the machine drift' },
 ];
 
+if (ONLY) {
+  const unknown = [...ONLY].filter((id) => !VARIANTS.some((variant) => variant.id === id));
+  if (unknown.length) throw new Error(`Unknown Terrain & Water variant: ${unknown.join(', ')}`);
+}
+
 /** An RGBA picture as a PNG, its rows turned over: readPixels gives the bottom row first. */
 function png(width, height, rgba) {
   const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -235,7 +242,13 @@ async function measure(server, original, variant, browser) {
   await slowCpu(page, cpuSlowdown(ARGS.slow));
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
-  if (ARGS.logs) page.on('console', (m) => { if (['warning', 'error'].includes(m.type())) console.log(`  [${m.type()}] ${m.text().slice(0, 200)}`); });
+  page.on('console', (m) => {
+    const type = m.type();
+    if (type !== 'warning' && type !== 'error') return;
+    const message = m.text().slice(0, 200);
+    if (type === 'error') errors.push(message);
+    if (ARGS.logs) console.log(`  [${type}] ${message}`);
+  });
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/?headless`, { waitUntil: 'load', timeout: 120000 });
     await page.waitForFunction(() => window.__estellaCooked?.facts && window.__estellaCooked.bakes, null, { timeout: 120000 });
@@ -246,17 +259,21 @@ async function measure(server, original, variant, browser) {
       let quiet = 0;
       let pending = 0;
       let making = 0;
+      let waitingDraws = 0;
+      let previewMeshes = 0;
       for (let i = 0; i < 600; i++) {
         await c.step(2, 1 / 60);
         const counters = c.render();
         pending = counters['render.programs.pending'] ?? 0;
         making = c.bakes().length;
-        const ready = !pending && !making && !counters['render.draws.waitingForProgram'] && !counters['render.mesh.previewing'];
+        waitingDraws = counters['render.draws.waitingForProgram'] ?? 0;
+        previewMeshes = counters['render.mesh.previewing'] ?? 0;
+        const ready = !pending && !making && !waitingDraws && !previewMeshes;
         quiet = ready && i > 20 ? quiet + 1 : 0;
         if (quiet === 3) return i;
         await new Promise((r) => setTimeout(r, 50));
       }
-      throw new Error(`scene did not settle (${pending} pending shaders, ${making} scene holds)`);
+      throw new Error(`scene did not settle (${pending} pending shaders, ${making} scene holds, ${waitingDraws} waiting draws, ${previewMeshes} preview meshes)`);
     });
     const result = await page.evaluate(async ({ frames, samples, passSamples, detail }) => {
       const c = window.__estellaCooked;
@@ -399,3 +416,4 @@ for (const [id, r] of Object.entries(table)) if (base !== undefined && !r.failed
 await mkdir(path.dirname(OUT), { recursive: true });
 await writeFile(OUT, JSON.stringify({ adapter, size: [W, H], view: VIEW, frames: FRAMES, samples: SAMPLES, table }, null, 1));
 console.log(`\nwritten ${path.relative(ROOT, OUT)}`);
+if (Object.values(table).some((row) => row.failed || row.errors?.length)) process.exitCode = 1;
