@@ -455,18 +455,21 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     const height = Math.max(2, width >> 1);
     const rgb = new Float32Array(width * height * 3);
     const c = new Float64Array(3);
-    // Above the horizon: the sky, and as it goes, what it gives level ground (cosine-weighted, over pi) and how much the
-    // clouds let through on average (by solid angle, away from the horizon where the slab is thinnest).
+    // Above the tangent: the sky, including descending rays that miss the ground at altitude.
+    // Only upward rays contribute to the cosine-weighted light on level ground.
     const skyAbove = [0, 0, 0];
     let through = 0, throughWeight = 0;
     const cellAngle = (2 * Math.PI / width) * (Math.PI / height);
-    const belowHorizon = Math.ceil(height / 2);
+    const horizonY = skyHorizonY(input.params('u_altitude'));
+    const horizonV = Math.acos(horizonY) / Math.PI;
+    const belowHorizon = Math.floor(horizonV * height + 0.5);
     for (let y = 0; y < belowHorizon; y++) {
         for (let x = 0; x < width; x++) {
             const dir = panoramaDirection((x + 0.5) / width, (y + 0.5) / height);
             const t = skyRadianceAndClouds(dir, input, c);
             const o = (y * width + x) * 3;
             rgb[o] = c[0]!; rgb[o + 1] = c[1]!; rgb[o + 2] = c[2]!;
+            if (dir[1] <= 0) continue;
             const solid = cellAngle * Math.sqrt(Math.max(1 - dir[1]! * dir[1]!, 0));
             for (let k = 0; k < 3; k++) skyAbove[k]! += c[k]! * dir[1]! * solid / Math.PI;
             if (dir[1]! > 0.1) { through += t * solid; throughWeight += solid; }
@@ -480,14 +483,13 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     const horizon = new Float64Array(3);
     const groundBlend = new Float64Array(height - belowHorizon);
     for (let y = belowHorizon; y < height; y++) {
-        groundBlend[y - belowHorizon] = smoothstep(0, -0.2, Math.cos((y + 0.5) / height * Math.PI));
+        groundBlend[y - belowHorizon] = smoothstep(0, 0.2, horizonY - Math.cos((y + 0.5) / height * Math.PI));
     }
     // A panorama column has one azimuth. Its rows below the horizon blend
     // the same horizon colour into the ground by elevation.
     for (let x = 0; x < width; x++) {
-        const [dx, , dz] = panoramaDirection((x + 0.5) / width, 0.5);
-        const flat = Math.hypot(dx, dz) || 1;
-        skyRadianceAt([dx / flat, 0, dz / flat], input, horizon);
+        const tangent = panoramaDirection((x + 0.5) / width, horizonV);
+        skyRadianceAt(tangent, input, horizon);
         for (let y = belowHorizon; y < height; y++) {
             const t = groundBlend[y - belowHorizon]!;
             const o = (y * width + x) * 3;

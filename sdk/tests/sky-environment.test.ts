@@ -3,6 +3,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
 import { projectIrradianceSH, samplePanorama } from '../src/lightmap/environmentAtlas';
+import { panoramaDirection } from '../src/lightmap/panorama';
 import { evalIrradianceSH } from '../src/lightmap/sh';
 import { getEffectDef } from '../src/postprocess/effects';
 import { setNativeEngineApi } from '../src/ecs/bridge/engineApi';
@@ -89,6 +90,14 @@ describe('sky environment', () => {
         // The -3.7 degree ray misses the ground and crosses much denser air
         // than the horizontal ray at the same altitude.
         expect(descending[0]!).toBeGreaterThan(horizontal[0]! * 2);
+
+        const panorama = skyPanorama(sky);
+        const x = panorama.width / 2, y = panorama.height / 2;
+        const dir = panoramaDirection((x + 0.5) / panorama.width, (y + 0.5) / panorama.height);
+        expect(dir[1]).toBeLessThan(0);
+        const expected = at(sky, dir);
+        const offset = (y * panorama.width + x) * 3;
+        expected.forEach((channel, i) => expect(panorama.rgb[offset + i]).toBeCloseTo(channel, 5));
     });
 
     it('is brighter toward the sun, and redder there when the sun is low', () => {
