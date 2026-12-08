@@ -204,6 +204,32 @@ describe('sky environment', () => {
         expect(skyEnvironmentKey(clear(18, { u_cloud2DriftX: 2 }))).toEqual(skyEnvironmentKey(clear(18)));
     });
 
+    it('keeps the same sky environment while clouds below the eye move', () => {
+        const layers = { u_clouds: 0.85, u_cloudBase: 1, u_cloudThickness: 2,
+            u_cloud2Coverage: 0.9, u_cloud2Base: 6, u_cloud2Thickness: 1 };
+        const settings = { ...layers, u_altitude: 9 };
+        const above = clear(30, settings);
+        const moved = clear(30, { ...settings, u_cloudDriftX: 2, u_cloud2DriftX: 3, u_cloudEvolve: 0.75 });
+        expect(skyPanorama(moved, 16).rgb).toEqual(skyPanorama(above, 16).rgb);
+        expect(skyEnvironmentKey(moved)).toBe(skyEnvironmentKey(above));
+
+        const between = { ...layers, u_altitude: 4 };
+        const still = clear(30, between);
+        const lowerMoved = clear(30, { ...between, u_cloudDriftX: 2 });
+        expect(skyPanorama(lowerMoved, 16).rgb).toEqual(skyPanorama(still, 16).rgb);
+        expect(skyEnvironmentKey(lowerMoved)).toBe(skyEnvironmentKey(still));
+        expect(skyEnvironmentKey(clear(30, { ...between, u_cloud2DriftX: 2 }))).not.toBe(skyEnvironmentKey(still));
+    });
+
+    it.each([
+        { u_clouds: 0.9, u_cloudBase: 1, u_cloudThickness: 2 },
+        { u_cloud2Coverage: 0.9, u_cloud2Base: 1, u_cloud2Thickness: 2 },
+    ])('invalidates when a cloud deck crosses the eye within one altitude bucket', slab => {
+        const belowTop = clear(30, { ...slab, u_altitude: 2.99 });
+        const aboveTop = clear(30, { ...slab, u_altitude: 3.01 });
+        expect(skyEnvironmentKey(belowTop)).not.toBe(skyEnvironmentKey(aboveTop));
+    });
+
     it('rotates sky irradiance and reflections with the local horizon at the south pole', () => {
         const levelSky = clear(45, { u_groundAlbedo: 0 });
         const south: SkyEnvironmentInput = {

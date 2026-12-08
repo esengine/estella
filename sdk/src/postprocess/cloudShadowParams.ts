@@ -115,8 +115,10 @@ export function emptyCloudCoverage(uniforms: ReadonlyMap<string, number>): boole
     return skyCloudCoverage(uniforms).every(coverage => coverage <= minCoverage);
 }
 
-function cloudTop(base: number, thickness: number): number {
-    return Math.fround(Math.fround(base) + Math.fround(thickness));
+/** Whether an upward ray starting at this altitude can see the slab, at shader precision. */
+export function cloudSlabAbove(altitude: number, coverage: number, base: number, thickness: number): boolean {
+    return Math.fround(coverage) > minCoverage
+        && Math.fround(altitude) < Math.fround(Math.fround(base) + Math.fround(thickness));
 }
 
 /** True when neither slab can be seen on an upward ray. Cloud shadows have a separate test. */
@@ -124,12 +126,12 @@ export function emptyCloudView(uniforms: ReadonlyMap<string, number>): boolean {
     // Parallel rays can start below a slab even when the view's centre is above it.
     if ((uniforms.get('u_cloudParallelRays') ?? 0) > 0.5) return emptyCloudCoverage(uniforms);
     const defaults = CLOUD_VERTICAL_DEFAULTS;
-    const altitude = Math.fround(uniforms.get('u_altitude') ?? defaults.altitude);
+    const altitude = uniforms.get('u_altitude') ?? defaults.altitude;
     const [lower, upper] = skyCloudCoverage(uniforms);
-    const lowerHidden = lower <= minCoverage || altitude >= cloudTop(
+    const lowerVisible = cloudSlabAbove(altitude, lower,
         uniforms.get('u_cloudBase') ?? defaults.base, uniforms.get('u_cloudThickness') ?? defaults.thickness);
-    return lowerHidden && (upper <= minCoverage || altitude >= cloudTop(
-        uniforms.get('u_cloud2Base') ?? defaults.upperBase, uniforms.get('u_cloud2Thickness') ?? defaults.upperThickness));
+    return !lowerVisible && !cloudSlabAbove(altitude, upper,
+        uniforms.get('u_cloud2Base') ?? defaults.upperBase, uniforms.get('u_cloud2Thickness') ?? defaults.upperThickness);
 }
 
 export const CLOUD_SHADOW_PARAMS: readonly string[] = [

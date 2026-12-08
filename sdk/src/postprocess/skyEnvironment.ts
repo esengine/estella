@@ -32,7 +32,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_QUADRATURE } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_QUADRATURE } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -293,7 +293,7 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
         let trans = 1, lr = 0, lg = 0, lb = 0;
         for (const [at, weight] of samples) {
             const t = tb + at * span;
-            const x = dir[0]! * t + p.driftX + c2.driftX, y = p.alt + dir[1]! * t, z = dir[2]! * t + p.driftZ + c2.driftZ;
+            const x = dir[0]! * t + c2.driftX, y = p.alt + dir[1]! * t, z = dir[2]! * t + c2.driftZ;
             const d = cloud2Density(x, y, z, p);
             if (d < 0.002) continue;
             const half = c2.thick * 0.5;
@@ -358,8 +358,8 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
         const base = P('u_cloudBase'), thick = P('u_cloudThickness');
         const upperBase = P('u_cloud2Base'), upperThick = P('u_cloud2Thickness');
         // Only slabs an upward ray can reach contribute to the environment.
-        const lower = altitude < base + thick ? coverage : 0;
-        const upper = altitude < upperBase + upperThick ? upperCoverage : 0;
+        const lower = cloudSlabAbove(altitude, coverage, base, thick) ? coverage : 0;
+        const upper = cloudSlabAbove(altitude, upperCoverage, upperBase, upperThick) ? upperCoverage : 0;
         if (lower > CLOUD_MIN_COVERAGE || upper > CLOUD_MIN_COVERAGE) {
             const cloudNight = [lin(0.55) * 0.015 * night, lin(0.65) * 0.015 * night, lin(0.9) * 0.015 * night];
             const L = new Float64Array(3);
@@ -368,7 +368,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
                 softness: P('u_cloudSoftness'), evolve: P('u_cloudEvolve'), silver: P('u_cloudSilver'), brightness: P('u_cloudBrightness'),
                 driftX: P('u_cloudDriftX'), driftZ: P('u_cloudDriftZ'), steps: Math.max(1, Math.round(input.cloudSteps ?? SKY_CLOUD_STEPS)),
                 c2: { coverage: upper, base: upperBase, thick: upperThick, scale: P('u_cloud2Scale'),
-                      driftX: P('u_cloud2DriftX') - P('u_cloudDriftX'), driftZ: P('u_cloud2DriftZ') - P('u_cloudDriftZ') },
+                      driftX: P('u_cloud2DriftX'), driftZ: P('u_cloud2DriftZ') },
             }, L);
             for (let c = 0; c < 3; c++) out[c] = out[c]! * T + L[c]!;
             through = T;
@@ -555,22 +555,34 @@ export function skySunOf(params: (name: string) => number, light: [number, numbe
  */
 export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
     const P = input.params;
-    const anchor = skyCloudAnchor(input);
+    const altitude = P('u_altitude');
+    const overcast = P('u_overcast');
+    const lowerCoverage = Math.max(P('u_clouds'), clamp01(overcast) * OVERCAST_CLOUD_COVERAGE);
+    const lowerBase = P('u_cloudBase');
+    const lowerThickness = P('u_cloudThickness');
     const upperCoverage = P('u_cloud2Coverage');
     const upperBase = P('u_cloud2Base');
     const upperThickness = P('u_cloud2Thickness');
+    const lowerVisible = cloudSlabAbove(altitude, lowerCoverage, lowerBase, lowerThickness);
+    const upperVisible = cloudSlabAbove(altitude, upperCoverage, upperBase, upperThickness);
     const r = (v: number, step: number): number => Math.round(v / step);
     const parts = [
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
-        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(P('u_overcast'), 0.01), r(P('u_altitude'), 0.05), r(P('u_groundAlbedo'), 0.01),
-        r(P('u_clouds'), 0.01), r(P('u_cloudBase'), 0.02), r(P('u_cloudThickness'), 0.02), r(P('u_cloudBrightness'), 0.02),
-        r(P('u_cloudScale'), 0.02), r(P('u_cloudSoftness'), 0.01), r(P('u_cloudSilver'), 0.05),
-        r(upperCoverage, 0.01), r(upperBase, 0.05), r(upperThickness, 0.05), r(P('u_cloud2Scale'), 0.05),
-        r(P('u_cloudDriftX') + anchor.x, 0.5), r(P('u_cloudDriftZ') + anchor.z, 0.5), r(P('u_cloudEvolve'), 0.25),
-        input.linear ? 1 : 0,
+        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(P('u_groundAlbedo'), 0.01),
+        Number(input.linear), Number(lowerVisible), Number(upperVisible),
     ];
-    if (upperCoverage > CLOUD_MIN_COVERAGE && P('u_altitude') < upperBase + upperThickness) {
-        parts.push(r(P('u_cloud2DriftX') + anchor.x, 0.5), r(P('u_cloud2DriftZ') + anchor.z, 0.5));
+    if (lowerVisible || upperVisible) {
+        const anchor = skyCloudAnchor(input);
+        parts.push(r(P('u_cloudBrightness'), 0.02), r(P('u_cloudSilver'), 0.05), r(P('u_cloudEvolve'), 0.25));
+        if (lowerVisible) {
+            parts.push(r(lowerCoverage, 0.01), r(lowerBase, 0.02), r(lowerThickness, 0.02),
+                r(P('u_cloudScale'), 0.02), r(P('u_cloudSoftness'), 0.01),
+                r(P('u_cloudDriftX') + anchor.x, 0.5), r(P('u_cloudDriftZ') + anchor.z, 0.5));
+        }
+        if (upperVisible) {
+            parts.push(r(upperCoverage, 0.01), r(upperBase, 0.05), r(upperThickness, 0.05), r(P('u_cloud2Scale'), 0.05),
+                r(P('u_cloud2DriftX') + anchor.x, 0.5), r(P('u_cloud2DriftZ') + anchor.z, 0.5));
+        }
     }
     const frame = planetFrame(input);
     if (frame) parts.push(...frame.up.map((v) => r(v, 0.002)));
