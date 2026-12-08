@@ -905,10 +905,12 @@ const TOON = `#pragma shader "Toon"
 #pragma param u_shadeMapStrength float default(0.5) range(0,1) ui(slider)
 // A face's shadow as a picture rather than as its geometry: each texel says how far round from the front a lamp may go (0 ahead,
 // 1 behind) before that place falls into shade, for a lamp on the mesh's +X side; a lamp on the other side reads it mirrored in u,
-// so the face's uv must be symmetric. The head's heading comes from the mesh as posed. u_faceStrength 0 leaves the face to its normals.
+// so the face's uv must be symmetric. With u_faceSides 1 the two sides are drawn apart (red for +X, green for -X, blue how much
+// of the place is face) and the uv may be laid out any way. The head's heading comes from the mesh as posed. u_faceStrength 0 leaves the face to its normals.
 #pragma param u_faceMap texture default(white) texel(data)
 #pragma param u_faceSoftness float default(0.02) range(0.001,0.3) ui(slider)
 #pragma param u_faceStrength float default(0) range(0,1) ui(slider)
+#pragma param u_faceSides float default(0) range(0,1)
 // A painted ramp in place of the steps: read from its left edge (turned from the lamp, or in shadow) to its right (facing it), and its colour
 // multiplies the lamp's light. u_rampRow picks the line of it, so one picture holds skin, cloth and hair; u_rampStrength 0 keeps the steps.
 #pragma param u_rampMap texture default(white)
@@ -980,10 +982,13 @@ float toonFace(vec3 toLight, float level) {
     if (dot(flatL, flatL) < 1e-6) return level;
     flatL = normalize(flatL);
     float round_ = acos(clamp(dot(flatL, forward), -1.0, 1.0)) / 3.14159265;
-    vec2 uv = dot(flatL, right) >= 0.0 ? v_texCoord : vec2(1.0 - v_texCoord.x, v_texCoord.y);
-    float until = textureLod(u_faceMap, uv, 0.0).r;
+    bool plus = dot(flatL, right) >= 0.0;
+    bool apart = u_faceSides > 0.5;
+    vec2 uv = apart || plus ? v_texCoord : vec2(1.0 - v_texCoord.x, v_texCoord.y);
+    vec3 drawn = textureLod(u_faceMap, uv, 0.0).rgb;
+    float until = apart && !plus ? drawn.g : drawn.r;
     float face = 1.0 - smoothstep(until - u_faceSoftness, until + u_faceSoftness, round_);
-    return mix(level, face, u_faceStrength);
+    return mix(level, face, u_faceStrength * (apart ? drawn.b : 1.0));
 #else
     return level;
 #endif

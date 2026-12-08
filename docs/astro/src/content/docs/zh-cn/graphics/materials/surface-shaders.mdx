@@ -60,6 +60,7 @@ Skin 与 Hair 共有的参数：
 | `u_bandSoftness` | `0.03` | 交界宽度，占一级色阶的比例。不会细于一个像素。 |
 | `u_shadeMap` / `u_shadeMapStrength` | `white` / `0.5` | 越暗（红通道）的位置越晚变亮。为脸部绘制时，决定鼻下和下颌阴影的形状。 |
 | `u_faceMap` / `u_faceStrength` / `u_faceSoftness` | `white` / `0` / `0.02` | 用图画出的脸部阴影：每个纹素（红通道）表示灯从正面绕到多远（`0` 正前，`1` 正后）时该处进入暗部。按灯在网格 `+X` 一侧绘制；另一侧沿 `u` 镜像读取，因此脸部 UV 必须左右对称。蒙皮网格的朝向跟随头骨，其他网格跟随实体。网格须以自身 `+Z` 为正面。 |
+| `u_faceSides` | `0` | `1`：两侧分开绘制（红通道对应 `+X` 侧的灯，绿通道对应 `-X` 侧，蓝通道表示该处有多少算脸），UV 无需对称，身体其余部分仍按法线着色。`person_write` 的 `style: "toon"` 会写出这样的图。 |
 | `u_rampMap` / `u_rampRow` / `u_rampStrength` | `white` / `0.5` / `0` | 代替色阶的手绘渐变图：从左缘（背向灯光或处于阴影）读到右缘（正对灯光），其颜色乘到灯光上。行用来区分材质，一张图可同时供皮肤、布料和头发。`0` 保持色阶。 |
 | `u_normalMap` / `u_normalScale` | `flatnormal` / `1` | 法线贴图。 |
 | `u_specThreshold` / `u_specSoftness` / `u_specColor` / `u_specSize` | `0.6` / `0.02` / 白 / `0.35` | 有硬边的高光。阈值为 `1` 时不画；尺寸值越大，形状越小。 |

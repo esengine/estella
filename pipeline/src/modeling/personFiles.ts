@@ -23,6 +23,7 @@ import { paintSkin, poreNormals, type SkinPaint } from '../people/facePaint';
 import { eyeMaps } from '../people/eyeMaps';
 import { faceFromMesh } from '../people/faceFromMesh';
 import { projectSkin } from '../people/faceProject';
+import { faceShadowMap } from '../people/faceShadow';
 
 export interface PersonFacePicture {
     /** Four bytes a pixel, rows from the top, as a picture stores colour. */
@@ -38,6 +39,8 @@ export interface PersonFacePicture {
 }
 
 export interface PersonFilesInput {
+    /** How the person is drawn. `realistic` (default) shades skin as skin; `toon` draws it in the Toon shader with an outline and a face shadow worked out from this head. */
+    style?: 'realistic' | 'toon';
     /** The body, as a `person` step's own fields: sex, age, build, origin, and any face sliders set by hand. */
     body: PersonParams;
     /** Pictures of the face to fit and to take the skin from. Two turned differently fix a face; one fixes it as that one sees it. */
@@ -128,8 +131,16 @@ export async function personFiles(input: PersonFilesInput, stem: string, options
     }
 
     const material = (shader: string, properties: Record<string, unknown>): Uint8Array => json({ version: '1.0', type: 'material', shader, blendMode: 0, depthTest: true, depthWrite: true, properties });
+    const toon = input.style === 'toon';
+    if (toon) {
+        const shadow = faceShadowMap(base, positions, personFaceVertices(data));
+        files.push({ name: `${stem}_face_shadow.png`, bytes: png(shadow.size, shadow.size, shadow.rgba), importer: DATA_MAP });
+    }
     // The wrap past the terminator adds light, so a little goes a long way: more than this and pale skin reads as orange wax.
-    files.push({ name: `${stem}_skin.esmaterial`, bytes: material('builtin:skin', {
+    files.push({ name: `${stem}_skin.esmaterial`, bytes: toon ? material('builtin:toon', {
+        u_faceMap: placed(`${stem}_face_shadow.png`), u_faceSides: 1, u_faceStrength: 1, u_bands: 1, u_specThreshold: 1,
+        u_shadeColor: { r: 0.8, g: 0.56, b: 0.56, a: 1 }, u_outlineWidth: 2, u_outlineColor: { r: 0.12, g: 0.06, b: 0.05, a: 1 },
+    }) : material('builtin:skin', {
         u_ormMap: placed(`${stem}_skin_surface.png`), u_detailMap: placed(`${stem}_pores.png`), u_detailStrength: 0.55, u_detailTile: 110,
         u_roughness: 1.15, u_specular: 0.45, u_lobe2: 0.1, u_lobe2Roughness: 0.35, u_sssWrap: 0.1, u_translucency: 0.12, u_fuzz: 0.06, u_sssColor: { r: 0.9, g: 0.6, b: 0.55, a: 1 },
     }) });
