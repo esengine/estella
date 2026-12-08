@@ -151,6 +151,37 @@ for (const infinite of [false, true]) {
     ], about: 'A clipped terrain patch keeps the authored ramp height where the area edge falls between page samples' });
 }
 
+{
+  const id = 'oracle-terrain-colour-boundary';
+  const originX = -160.25, span = 30.09999;
+  const edgeX = Math.fround(originX + Math.fround(span) / 2);
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    // Magnify the rounding error at the positive edge of a translated fractional span.
+    const view = camera({ clearFlags: 3, orthoSize: 0.00015, farPlane: 50 });
+    view.components[0].data.position = { x: edgeX, y: 10, z: 0 };
+    return [
+      view, ambient(1),
+      entity('Finite ground', [transform([originX, 0, 0]), { type: 'Terrain', data: {
+        sizeX: span, sizeZ: 28, height: 0, cellSize: 1, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png',
+        layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+      } }]),
+      mesh('Underneath', 'cube', [edgeX, -0.5, 0], [0.1, 0.002, 0.1], [0, 1, 0], { lit: false }),
+    ];
+  });
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', msaa: 1, originStep: 1024, warm: true, steps: 30, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [
+      { x: 104 / (SIZE - 1), y: 0.5, rgb: [246, 23, 23], tol: 8 },
+      { x: 123 / (SIZE - 1), y: 0.5, rgb: [246, 23, 23], tol: 8 },
+      { x: 143 / (SIZE - 1), y: 0.5, rgb: [0, 255, 0], tol: 4 },
+    ],
+    about: 'The shared clipped terrain mesh reaches the fractional border without colour discarding covered pixels',
+  });
+}
+
 for (const spherical of [false, true]) {
   const id = `oracle-${spherical ? 'planet' : 'terrain'}-root-detail`;
   const red = { r: 1, g: 0, b: 0, a: 1 };

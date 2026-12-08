@@ -248,7 +248,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
     g -= fract(g * 0.5) * 2.0 * k;
-    // Depth and shadow passes use this vertex hook without the colour pass's bounds discard.
+    // Clip the mesh here so colour, depth and shadows rasterize the same footprint.
     vec4 bounds = tnPatchBounds(cornerOnTerrain, size);
     vec2 low = bounds.xy, high = bounds.zw;
     vec2 at = clamp(g / u_patchCells, low, high);
@@ -521,7 +521,6 @@ ${SCENE_LOG_DEPTH_GLSL}
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
     if (u_terrainPages > 0.5) {
-        if (u_terrainUnbounded < 0.5 && (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w)) discard;
         paint = texture(u_paintPages, v_color.xy);
         vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
@@ -673,7 +672,6 @@ ${PACK_NORMAL_WGSL}
     let pageNormal = textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba * 2.0 - vec2f(1.0);
     var paint = v.v_color;
     if (mc.u_terrainPages > 0.5) {
-        if (mc.u_terrainUnbounded < 0.5 && (localXZ.x < mc.u_terrainBounds.x || localXZ.y < mc.u_terrainBounds.y || localXZ.x > mc.u_terrainBounds.z || localXZ.y > mc.u_terrainBounds.w)) { discard; }
         paint = pagePaint;
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
@@ -931,7 +929,6 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     if (u_terrainPages > 0.5) {
-        if (u_terrainUnbounded < 0.5 && (localXZ.x < u_terrainBounds.x || localXZ.y < u_terrainBounds.y || localXZ.x > u_terrainBounds.z || localXZ.y > u_terrainBounds.w)) discard;
         vec2 nxz = texture(u_heightPages, v_color.xy).ba * 2.0 - 1.0;
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
