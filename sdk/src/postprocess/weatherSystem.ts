@@ -245,8 +245,10 @@ export function applyLights(world: World, rig: LightRig): boolean {
             bases.set(entity, base);
         }
         const sun = data.type === LIGHT_DIRECTIONAL;
+        const aimed = suns?.has(entity) ?? false;
         const wScale = lightsByWeather ? (sun ? weather!.sun : weather!.sky) : 1;
-        const byTime = lightsByTime ? timeScaleOfLight(time!, sun, rig.skyLightsScene && !data.environment) : null;
+        // A directional light takes the clock's tint and intensity only when it also takes its aim.
+        const byTime = lightsByTime && (!sun || aimed) ? timeScaleOfLight(time!, sun, rig.skyLightsScene && !data.environment) : null;
         const tScale = byTime ? byTime.scale : 1;
         const wTint: [number, number, number] = lightsByWeather && sun ? weather!.sunTint : [1, 1, 1];
         // Under cloud the sky's light is the cloud's, which is grey: an ambient light keeps as much of its colour as the sky is
@@ -256,7 +258,6 @@ export function applyLights(world: World, rig: LightRig): boolean {
         const reflections = !sun && (reflectionsByWeather || reflectionsByTime);
         const refl = (reflectionsByWeather ? weather!.reflection : 1) * (reflectionsByTime ? time!.reflection : 1);
         const reflSat = (reflectionsByWeather ? weather!.reflectionSaturation : 1) * (reflectionsByTime ? time!.reflectionSaturation : 1);
-        const aimed = suns?.has(entity) ?? false;
         // A bake holds one moment's light, so the ambient light's scale and tint are laid over it too.
         const bake = !sun && (lightsByWeather || lightsByTime);
         // The key is what the light would be told: nothing is written for a frame that would say the same again.

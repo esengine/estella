@@ -257,8 +257,38 @@ function parentedClockSun() {
     about: 'The clock aims a nested sun in world space through a rotated and nonuniformly scaled parent' };
 }
 
+function clockWithDirectionalFill() {
+  const id = 'oracle-clock-directional-fill';
+  const fill = [
+    { aim: sunAim(38, 90), strength: 0.85, color: [1, 0.55, 0.24] },
+    { aim: sunAim(38, -90), strength: 0.70, color: [0.25, 0.8, 1] },
+  ];
+  const albedo = [0.74, 0.74, 0.74];
+  const backdrop = [0.024, 0.03, 0.04];
+  // At the crossover between sun and moon the clock's key light contributes zero.
+  const hour = 6 - Math.asin(0.03) * 12 / Math.PI;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Unlit backdrop', 'cube', [0, -15, 0], [3, 0.1, 3], backdrop, { lit: false }),
+    mesh('Stone', 'sphere', [0, R, 0], [1, 1, 1], albedo),
+    sun(sunAim(90, 0), 1, [1, 1, 1], { meshShadows: true }),
+    ...fill.map(({ aim, strength, color }) => sun(aim, strength, color, { meshShadows: false })),
+    entity('Sun to moon transition', [{ type: 'TimeOfDay', data: { hour, daySeconds: 0, latitude: 0, declination: 0, north: 0, drive: 1 } }]),
+  ]);
+  const expect = BALL_PROBES.map(([x, z]) => {
+    const p = probe(x, z), normal = ballNormal(...p.at);
+    const rgb = albedo.map((value, i) => value * fill.reduce((sum, { aim, strength, color }) =>
+      sum + srgbDecode(color[i]) * strength * Math.max(0, dot(normal, aim.toLight)), 0));
+    return { x: p.x, y: p.y, rgb: encodeLinear8(rgb), tol: 4 };
+  });
+  expect.push({ x: 0.12, y: 0.12, rgb: encodeLinear8(backdrop), tol: 3 });
+  return { id, doc, colorSpace: 'linear', play: true, expect,
+    about: 'Independent directional fill retains its brightness and hue while the clock runs the key light through twilight' };
+}
+
 export const LIGHT_SCENES = [
   parentedClockSun(),
+  clockWithDirectionalFill(),
   ballUnderSun({ id: 'oracle-lambert-sun', colorSpace: 'linear', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.5, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-lambert-sun-gamma', colorSpace: 'gamma', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.0, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-sun-colour', colorSpace: 'linear', pitch: 35, yaw: -60, albedo: [0.8, 0.8, 0.8], sunI: 2, sunColor: [1, 0.5, 0.25], ambientI: 0.2, ambientColor: [0.4, 0.6, 1] }),

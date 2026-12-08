@@ -62,14 +62,19 @@ describe('the clock on a scene\'s lights', () => {
     it('reassigns the clock aim and restores the fallback pose when the shadow light returns', () => {
         const lights = new Lights();
         lights.set(SUN, Light, light({ type: 1, enabled: false, meshShadows: true }));
-        lights.set(SKY, Light, light({ type: 1 }));
+        const fill = light({ type: 1, intensity: 0.7, color: { r: 1, g: 0.6, b: 0.3, a: 1 } });
+        lights.set(SKY, Light, fill);
         lights.set(SKY, Transform, directionalPose);
-        expect(at(lights, 18, false).sky.aimFollowedSun).toBe(true);
+        const fallback = at(lights, 18, false);
+        expect(fallback.sky.aimFollowedSun).toBe(true);
+        expect(fallback.sky.intensity).toBeCloseTo(fill.intensity * fallback.time.light, 6);
 
         lights.set(SUN, Light, { ...lights.get(SUN, Light), enabled: true });
         const dusk = at(lights, 18, false);
         expect(dusk.sun.aimFollowedSun).toBe(true);
         expect(dusk.sky.aimFollowedSun).toBe(false);
+        expect(dusk.sky.intensity).toBe(fill.intensity);
+        expect(dusk.sky.color).toEqual(fill.color);
         expect(lights.get(SKY, Transform).rotation).toEqual(directionalPose.rotation);
     });
 
