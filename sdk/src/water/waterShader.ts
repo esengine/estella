@@ -26,7 +26,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -693,6 +693,7 @@ export const WATER_DENSITY = 0.006;
 const WATER = `#pragma shader "Water"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma lighting direct
 // The distant tiles' program: the plugin turns it on for its own instance of the material, never an author (see WaterPlugin's tiers).
 #pragma switch WATER_FAR
@@ -1330,6 +1331,7 @@ float waterCoatRoughness(float roughness, float viewKernel) {
 }
 
 void main() {
+${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
 #else

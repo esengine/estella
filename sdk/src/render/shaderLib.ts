@@ -38,7 +38,6 @@ export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * sgn;
     return e * 0.5 + 0.5;
 }`;
-/** {@link PACK_NORMAL_GLSL} in WGSL. */
 export const SCENE_LOG_DEPTH_GLSL = `#ifdef ES_LOG_SCENE_DEPTH
     gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
         ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
@@ -65,6 +64,7 @@ export const SCENE_LOG_DEPTH_WGSL = `#ifdef ES_LOG_SCENE_DEPTH
     }
 #endif`;
 
+/** {@link PACK_NORMAL_GLSL} in WGSL. */
 export const PACK_NORMAL_WGSL = `fn packNormal(n : vec3f) -> vec2f {
     let a = n / (abs(n.x) + abs(n.y) + abs(n.z));
     let sgn = vec2f(select(-1.0, 1.0, a.x >= 0.0), select(-1.0, 1.0, a.y >= 0.0));

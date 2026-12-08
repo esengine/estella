@@ -515,6 +515,27 @@ function waterDepthAtEdge(planet = true) {
   about: 'The planet sea measures the bottom from the same pixel at the edge of a wide frame' };
 }
 
+function planetSeaDistantBed() {
+  const id = 'oracle-planet-sea-distant-bed';
+  const material = `${id}.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 60, nearPlane: 1e6, farPlane: 2e8 }),
+    ambient(0.8),
+    mesh('Distant bed', 'cube', [-3e7, -9e7, 0], [6e5, 20, 12e5], [0.6, 0.32, 0.1], { lit: false }),
+    mesh('Sea surface', 'cube', [0, -8e7, 0], [12e5, 20, 12e5], [1, 1, 1],
+      { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+  ]);
+  doc.entities[0].components[0].data.position.y = 0;
+  // The opaque bed at the left is too deep to affect the sea's surface colour.
+  // Compare it with open water on the same surface and with the deep-water colour.
+  return { id, doc, colorSpace: 'gamma', warm: true, files: { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:planet-sea', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
+    properties: { u_waveSteepness: 0, u_foam: 0, u_shallowDepth: 8 },
+  } }, expect: [0.25, 0.75].map(x => ({ x, y: 0.5, rgb: [87, 118, 136], tol: 4 })),
+  twins: { pairs: [[0.25, 0.5, 0.75, 0.5]], tol: 2 },
+  about: 'A distant deep bed keeps the same surface colour as open water when the copied distance exceeds 67 million units' };
+}
+
 export const WATER_SCENES = [
   underwaterSplitView(),
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
@@ -545,4 +566,5 @@ export const WATER_SCENES = [
   planetSeaDepth(4096),
   waterDepthAtEdge(),
   waterDepthAtEdge(false),
+  planetSeaDistantBed(),
 ];

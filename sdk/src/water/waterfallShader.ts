@@ -9,10 +9,12 @@
  *          with the water at the water's own speed and stretches as the water does.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
+import { SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL } from '../render/shaderLib';
 
 const WATERFALL = `#pragma shader "Waterfall"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_LOG_SCENE_DEPTH
 // The water at the lip, before it breaks, and the white it breaks into.
 #pragma param u_water color default(0.30,0.55,0.52,1)
 #pragma param u_foam color default(0.90,0.94,0.98,1)
@@ -56,6 +58,7 @@ float fallNoise(vec2 p) {
 }
 
 void main() {
+${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
     highp vec3 N = normalize(v_worldNormal);
@@ -100,12 +103,8 @@ fn fallNoise(p : vec2f) -> f32 {
     let w = f * f * (3.0 - 2.0 * f);
     return mix(mix(fallHash(i), fallHash(i + vec2f(1.0, 0.0)), w.x), mix(fallHash(i + vec2f(0.0, 1.0)), fallHash(i + vec2f(1.0, 1.0)), w.x), w.y);
 }
-#ifdef ES_GBUFFER
-struct FragOut {
-    @location(0) color : vec4f,
-    @location(1) surface : vec4f,
-    @location(2) albedo : vec4f,
-};
+${SCENE_SURFACE_OUT_WGSL}
+#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
 @fragment fn fs_main(v : VSOut) -> FragOut {
 #else
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
@@ -143,11 +142,14 @@ struct FragOut {
         ext.trans = vec4f(mc.u_translucency, 0.0, 0.0, 0.0);
     }
     let lit = applyLightingSurface(albedo, N, P, V, 0.0, mc.u_roughness, 0.5, 1.0, ext);
-#ifdef ES_GBUFFER
+#if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
     var frag : FragOut;
     frag.color = vec4f(lit, alpha);
+#ifdef ES_GBUFFER
     frag.surface = vec4f(0.5, 0.5, mc.u_roughness, 0.0);
     frag.albedo = vec4f(albedo, 1.0);
+#endif
+${SCENE_LOG_DEPTH_WGSL}
     return frag;
 #else
     return vec4f(lit, alpha);

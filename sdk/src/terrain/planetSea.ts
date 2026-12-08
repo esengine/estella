@@ -11,7 +11,7 @@
  *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
-import { SCENE_COPY_GLSL } from '../render/shaderLib';
+import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 
 /** A unit sphere (radius 1, outward normals) of `rings` bands of `segments` quads, as a mesh. */
 export function buildSphereMesh(rings: number, segments: number): MeshData {
@@ -55,6 +55,7 @@ function planetSeaSource(): string {
     return `#pragma shader "Planet Sea"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_LOG_SCENE_DEPTH
 // The sea's colour in deep water, and how much of it there is over what is under it.
 #pragma param u_seaColor color default(0.05,0.3,0.45,1)
 #pragma param u_seaOpacity float default(0.85) range(0,1) ui(slider)
@@ -101,6 +102,7 @@ vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, floa
 }
 
 void main() {
+${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
     highp vec3 up = normalize(v_worldNormal);
