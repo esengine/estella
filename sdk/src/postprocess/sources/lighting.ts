@@ -1679,6 +1679,7 @@ out vec4 fragColor;
 const int SAMPLES_MAX = ${qualityUniformMax('lightShaftSamples')};
 
 ${IGN_GLSL}
+${FIT_HDR_TARGET_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -1762,7 +1763,7 @@ void main() {
     tint = srgbToLinear(tint);
 #endif
     if (follow) tint = lightColor.rgb * lightColor.a;
-    fragColor = vec4(src.rgb + tint * light * falloff * u_intensity, src.a);
+    fragColor = vec4(esFitHDRTarget(src.rgb + tint * light * falloff * u_intensity), src.a);
 }
 #pragma end
 

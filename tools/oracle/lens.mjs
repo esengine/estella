@@ -321,6 +321,20 @@ function lightShaftsFollowIntensity(strength) {
     : 'A dimmed scene sun contributes proportionally dimmer screen-space shafts' };
 }
 
+function brightLightShafts() {
+  const id = 'oracle-shafts-hdr-range';
+  const tint = [1, 0.45, 0.25], intensity = 40000, threshold = 0, compression = 4;
+  const test = lightShafts({ id, ortho: false, sunElevation: 20, tint, intensity: 3, sceneSun: intensity, decay: 1 });
+  test.doc.entities.at(-1).components[1].data.effects.push(
+    fx('highlightCompression', { u_threshold: threshold, u_intensity: compression }),
+  );
+  // These rays stay in open sky. The added light exceeds the half-float target, so the
+  // write scales all three channels together before the shoulder compresses the highlight.
+  const rgb = encodeLinear8(highlightCompression(tint.map(c => srgbDecode(c) * 65504), compression, threshold));
+  return { ...test, expect: [0.25, 0.32, 0.39].map(y => ({ x: 0.5, y, rgb, tol: 3 })),
+    about: 'Bright screen-space shafts retain their colour through the HDR shoulder' };
+}
+
 function offscreenLightShafts() {
   const id = 'oracle-shafts-offscreen-edge';
   const fov = 70, distance = 300, edge = 0.94, intensity = 0.65, wallLight = 0.04;
@@ -551,6 +565,7 @@ export const LENS_SCENES = [
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),
   lightShaftsFollowIntensity(0.25),
   lightShaftsFollowIntensity(0),
+  brightLightShafts(),
   offscreenLightShafts(),
   lightShaftSilhouette(),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
