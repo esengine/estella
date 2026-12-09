@@ -935,10 +935,11 @@ function volumetricFogOvercastCut() {
   const upperThickness = 0.6;
   Object.assign(sky.uniforms, {
     u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 0.2, u_altitude: 0.5,
-    u_cloud2Thickness: upperThickness,
+    u_cloud2Thickness: upperThickness, u_overcast: 0,
   });
   fog.uniforms.u_temporal = 1;
   const edit = { entity: look.id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
+  // Keep the same uniform set so this exercises history reuse in an existing pass.
   const setField = [
     { ...edit, value: { ...sky.uniforms }, steps: 24 },
     { ...edit, value: { ...sky.uniforms, u_overcast: 1 }, steps: 1 },

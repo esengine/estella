@@ -155,7 +155,8 @@
          "u_cloudChange": 0,
          "u_cloudBase": 0.2,
          "u_cloudThickness": 0.2,
-         "u_altitude": 0.5
+         "u_altitude": 0.5,
+         "u_overcast": 0
         }
        },
        {

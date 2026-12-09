@@ -1,0 +1,253 @@
+{
+ "version": 4,
+ "name": "oracle-height-fog-clock-sunset",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "w": 1
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 70
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 6.122976943632293e-17,
+       "x": 5.610627677704643e-19,
+       "y": 0.9999580202055561,
+       "z": -0.009162850352625722
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 2000,
+      "meshShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_altitude": 0,
+         "u_intensity": 0,
+         "u_sunBrightness": 0,
+         "u_clouds": 0,
+         "u_moon": 0,
+         "u_stars": 0,
+         "u_followSun": 1
+        }
+       },
+       {
+        "type": "heightFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.001,
+         "u_heightFalloff": 0,
+         "u_skyFog": 0.75,
+         "u_inscatter": 1,
+         "u_volumetric": 0.5
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 0,
+          "g": 0,
+          "b": 0,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Distant slope in shade",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -100,
+       "y": -105,
+       "z": -300
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.5,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.04,
+       "b": 0.04,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Distant exposed slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100,
+       "y": -115,
+       "z": -300
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.5,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.18,
+       "g": 0.18,
+       "b": 0.18,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Clock",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "TimeOfDay",
+     "data": {
+      "hour": 18.07,
+      "latitude": 0,
+      "declination": 0,
+      "north": 270,
+      "daySeconds": 0,
+      "drive": 3
+     }
+    }
+   ]
+  }
+ ]
+}
