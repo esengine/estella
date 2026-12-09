@@ -30,7 +30,7 @@ import { PostProcessAPI } from '../src/postprocess';
 import { Renderer, setRendererBackend, type RendererBackend } from '../src/render/renderer';
 import { RenderTexture } from '../src/render/renderTexture';
 import { defineSystem, Schedule } from '../src/ecs/system';
-import { Camera, Transform, ProjectionType } from '../src/ecs/component';
+import { Camera, ClearFlags, Transform, ProjectionType } from '../src/ecs/component';
 import { Query, Mut } from '../src/ecs/query';
 import type { Entity } from '../src/types';
 import type { CppRegistry } from '../src/wasm';
@@ -306,8 +306,16 @@ describe('the camera a frame was drawn with', () => {
             draws.mockClear();
             expect(renderCameraFrame(app, 320, 180, offscreen, 9)).toBe(true);
             const preview = draws.mock.lastCall?.[0];
-            expect(preview).toMatchObject({ cameraEntity: offscreen, renderTarget: 9, viewportPixels: { w: 320, h: 180 } });
+            expect(preview).toMatchObject({ cameraEntity: offscreen, renderTarget: 9, colorOnlyTarget: false,
+                viewportPixels: { w: 320, h: 180 } });
             expect(preview!.viewProjection[5] / preview!.viewProjection[0]).toBeCloseTo(320 / 180);
+
+            draws.mockClear();
+            expect(renderCameraFrame(app, 320, 180, undefined, 9, { colorOnly: true })).toBe(true);
+            expect(draws.mock.calls.map(([p]) => [p.cameraEntity, p.colorOnlyTarget])).toEqual([[offscreen, false], [cam, true]]);
+            app.world.update(cam, Camera, c => { c.clearFlags = ClearFlags.Color; });
+            expect(renderCameraFrame(app, 320, 180, cam, 9, { colorOnly: true })).toBe(true);
+            expect(draws.mock.lastCall?.[0].colorOnlyTarget).toBe(false);
         } finally { RenderTexture.release(target); }
     });
 

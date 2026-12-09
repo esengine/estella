@@ -672,6 +672,24 @@ function perspectiveRidgesInSplitViews() {
     about: 'Two independently clearing cameras preserve wide-depth silhouettes without post-processing effects' };
 }
 
+function perspectiveRidgeInCameraPreview() {
+  const ridge = perspectiveRidgeDepthPrecision();
+  const id = 'oracle-perspective-ridge-in-camera-preview';
+  ridge.doc.name = id;
+  const preview = ridge.doc.entities[0];
+  preview.components[1].data.isActive = false;
+  const live = structuredClone(preview);
+  live.id = Math.max(...ridge.doc.entities.map(entity => entity.id)) + 1;
+  live.name = 'Live camera';
+  live.components[1].data.isActive = true;
+  live.components[1].data.farPlane = 100;
+  ridge.doc.entities.push(live);
+  const colors = [[10, 10, 10], [10, 10, 10], [26, 140, 209], [0, 0, 0]];
+  return { ...ridge, id, colorSpace: 'gamma', previewCamera: preview.id, play: true,
+    expect: ridge.expect.map((point, i) => ({ ...point, rgb: colors[i] })),
+    about: 'The offscreen color preview of an inactive perspective camera retains distant geometry without a post-processing stack' };
+}
+
 function perspectiveRidgeWithScreenEffect() {
   const ridge = perspectiveRidgeWithoutEffects();
   const id = 'oracle-perspective-ridge-with-screen-effect';
@@ -1972,6 +1990,7 @@ export const SKY_SCENES = [
   perspectiveRidgeDepthPrecision(),
   perspectiveRidgeDepthPrecision(true),
   perspectiveRidgesInSplitViews(),
+  perspectiveRidgeInCameraPreview(),
   perspectiveRidgeWithScreenEffect(),
   perspectiveRidgeWithUnderlay(),
   fogAgainstSky(true),

@@ -1324,9 +1324,11 @@ export function cameraPlugin(
 
 /** Draw a camera's current world without stepping gameplay or changing authored cameras. With a `target` (a render target of
  * width x height) the frame goes into it and the screen is left as it was: the host restores the screen's camera state with
- * {@link syncScreenCameras} rather than drawing the screen again. False with a target while a screen-level effect stack is on,
+ * {@link syncScreenCameras} rather than drawing the screen again. Color-only captures may use a separate depth attachment
+ * while drawing and leave the target's depth unused. False with a target while a screen-level effect stack is on,
  * which only the screen can hold. */
-export function renderCameraFrame(app: App, width: number, height: number, entity?: number, target?: number): boolean {
+export function renderCameraFrame(app: App, width: number, height: number, entity?: number, target?: number,
+    options?: { colorOnly?: boolean }): boolean {
     const pipeline = app.pipeline;
     const registry = app.world.getCppRegistry();
     const module = app.wasmModule;
@@ -1362,12 +1364,15 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
         }
         if (!target) pipeline.beginScreenCapture();
         const independentScreenDepth = !target && screenCamerasClearDepth(cameras);
+        const colorOnlyTarget = !!target && options?.colorOnly === true && cameras.every(cam =>
+            cameraPassTarget(cam, target) !== target || (cam.clearFlags & ClearFlags.Depth) !== 0);
         for (const cam of cameras) {
             const passTarget = cameraPassTarget(cam, target);
             if (passTarget === null) continue;
             pipeline.renderCamera({ registry: { _cpp: registry }, viewProjection: cam.viewProjection, renderViewProjection: cam.renderViewProjection,
                 perspectiveClip: cam.perspective ? cam : undefined,
                 independentScreenDepth,
+                colorOnlyTarget: colorOnlyTarget && passTarget === target,
                 renderOrigin: cam.renderOrigin, parallaxCenter: parallaxCenterFor(anchor, cam.renderOrigin),
                 viewportPixels: cam.viewport, clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
                 clearColor, cullingMask: cam.cullingMask, worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget,

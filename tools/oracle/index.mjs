@@ -62,6 +62,7 @@ export const oracleEntry = (o) => ({
     ...(o.materialWrites?.length ? { ESTELLA_VERIFY_MATERIAL_WRITES: JSON.stringify(o.materialWrites) } : {}),
     ...(o.preSceneGuide ? { ESTELLA_VERIFY_PRE_SCENE_GUIDE: JSON.stringify(o.preSceneGuide) } : {}),
     ...(o.depthTestedSceneGuides ? { ESTELLA_VERIFY_DEPTH_TESTED_SCENE_GUIDES: JSON.stringify(o.depthTestedSceneGuides) } : {}),
+    ...(o.previewCamera === undefined ? {} : { ESTELLA_VERIFY_CAMERA_PREVIEW: String(o.previewCamera) }),
     ...(o.runtimeTextures ? { ESTELLA_VERIFY_TEXTURES: 'runtime' } : {}),
     ...(o.setField ? { ESTELLA_VERIFY_SET_FIELD: JSON.stringify(o.setField), ESTELLA_VERIFY_SET_FIELD_FRAME: '1' } : {}),
     ...(o.expect || o.webglExpect || process.env.ORACLE_PROBES ? {

@@ -23,6 +23,7 @@
  *   ESTELLA_VERIFY_GRID_RESPACE  respace the drawn grid; the frame must change with it
  *   ESTELLA_VERIFY_PRE_SCENE_GUIDE  draw a world-space guide before scene geometry (JSON endpoints)
  *   ESTELLA_VERIFY_DEPTH_TESTED_SCENE_GUIDES  draw world-space guides against scene depth (JSON endpoint pairs)
+ *   ESTELLA_VERIFY_CAMERA_PREVIEW  sample the offscreen preview of this scene camera ID
  *   ESTELLA_VERIFY_DEVICE_LOSS  1 | auto | roundtrip (lose the device; roundtrip compares the frame)
  *   ESTELLA_VERIFY_LOSS_GRID  draw the editor grid through a roundtrip (value = spacing)
  *   ESTELLA_VERIFY_DEPTH_LAYERS  bitmask of layers resolved by depth (2.5D)
@@ -582,7 +583,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
       setField = await exec(`(async () => {
         const api = window.__estellaHeadless.api;
         const { wrote, frame } = await (${applyFieldWrites.toString()})(api, ${JSON.stringify(writes)}, ${process.env.ESTELLA_VERIFY_SET_FIELD_FRAME === '1'});
-        window.__estellaVerifiedFieldFrame = frame;
+        window.__estellaVerifiedSceneFrame = frame;
         return { wrote };
       })()`);
     }
@@ -762,7 +763,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
     // readback into a frame that rendered nothing, which every probe then agrees with.
     const readFrame = (expr, sceneFrame = false) => exec(`(async () => {
       const api = window.__estellaHeadless.api;
-      let c = ${sceneFrame} ? window.__estellaVerifiedFieldFrame : null;
+      let c = ${sceneFrame} ? window.__estellaVerifiedSceneFrame : null;
       if (!c && api.captureViewportPixels) {
         c = await api.captureViewportPixels();
         if (!c) throw new Error('captureViewportPixels: no pixels — the engine refused the readback, or it was still pending when the wait gave up');
@@ -771,6 +772,13 @@ Promise.resolve(app?.whenReady()).then(async () => {
       const px = c.rgba, w = c.width, h = c.height;
       ${expr}
     })()`);
+    const previewCamera = process.env.ESTELLA_VERIFY_CAMERA_PREVIEW;
+    if (previewCamera !== undefined) {
+      await exec(`(async () => {
+        window.__estellaVerifiedSceneFrame = await window.__estellaHeadless.api.captureCameraPreviewPixels(${Number(previewCamera)});
+        if (!window.__estellaVerifiedSceneFrame) throw new Error('Offscreen camera preview did not return pixels');
+      })()`);
+    }
     const readSceneFrame = (expr) => readFrame(expr, true);
 
 

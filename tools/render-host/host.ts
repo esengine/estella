@@ -30,6 +30,7 @@ import {
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerDrawCallback, registerPreSceneDrawCallback,
+    renderCameraFrame, captureTargetPixels, syncScreenCameras,
     setRenderOriginStep, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig, TerrainsRes, flattenModifier,
     PostProcess, getEffectDef,
 } from 'esengine';
@@ -825,6 +826,23 @@ const api = {
         if (backend === 'webgpu') return captureFramePixels(module, canvas.width, canvas.height, advance);
         await advance();
         return captureFramePixels(module, canvas.width, canvas.height);
+    },
+
+    /** Read the same offscreen color capture as the editor's camera preview. */
+    async captureCameraPreviewPixels(id: number): Promise<{ rgba: Uint8Array; width: number; height: number } | null> {
+        if (!app || !canvas || !module) return null;
+        const camera = requireEntity(id);
+        const { width, height } = canvas;
+        const target = RenderTexture.create({ width, height, depth: true, filter: 'linear' });
+        if (!target.target) return null;
+        try {
+            if (!renderCameraFrame(app, width, height, camera, target.target, { colorOnly: true })) return null;
+            const pending = captureTargetPixels(module, target.target, width, height);
+            syncScreenCameras(app, width, height);
+            return await pending;
+        } finally {
+            RenderTexture.release(target);
+        }
     },
 
     hasWebglExtension(name: string): boolean {

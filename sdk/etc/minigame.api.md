@@ -2613,6 +2613,7 @@ z: number
 cameraEntity: number | undefined
 clearColor: { x: number; y: number; z: number; w: number; } | undefined
 clearFlags: number
+colorOnlyTarget: boolean | undefined
 cullingMask: number | undefined
 elapsed: number
 independentScreenDepth: boolean | undefined
@@ -20642,7 +20643,7 @@ PrefabsPlugin
 
 ## renderCameraFrame — function @experimental
 ```
-(app: App, width: number, height: number, entity?: number, target?: number): boolean
+(app: App, width: number, height: number, entity?: number, target?: number, options?: { colorOnly?: boolean; }): boolean
 ```
 
 ## renderMeshPreview — function @experimental

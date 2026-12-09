@@ -88,6 +88,8 @@ export interface CameraRenderParams {
     perspectiveClip?: Readonly<{ clipNear: number; clipFar: number }>;
     /** The screen's cameras clear their depth independently. */
     independentScreenDepth?: boolean;
+    /** This isolated offscreen output supplies color pixels only. */
+    colorOnlyTarget?: boolean;
     /** The world origin of `renderViewProjection`, for render-space over-screen callbacks. */
     renderOrigin?: Readonly<Vec3>;
     /** Editor parallax center in render space, for callbacks that align to a layer. */
@@ -430,10 +432,12 @@ export class RenderPipeline {
             && (!plan.oneToOne || this.ensurePostProcess());
         const clip = params.perspectiveClip;
         const wideDepthRatio = getWidePerspectiveDepthRatio();
-        const depthCapture = plan.oneToOne && target === 0 && params.independentScreenDepth === true
+        const independentDepth = target === 0
+            ? params.independentScreenDepth === true && overScreenCallbacks.entries.size === 0
+            : params.colorOnlyTarget === true;
+        const depthCapture = plan.oneToOne && independentDepth
             && (clearFlags & ClearFlags.Depth) !== 0
             && wideDepthRatio > 0 && clip !== undefined && clip.clipNear > 0 && clip.clipFar / clip.clipNear >= wideDepthRatio
-            && overScreenCallbacks.entries.size === 0
             && this.ensurePostProcess();
         // A material that reads the picture behind it (water, a heat haze) needs the copy only a frame drawn through the chain takes.
         const readsScreen = pp !== null && Material.readsScreenColor() && this.ensurePostProcess();
