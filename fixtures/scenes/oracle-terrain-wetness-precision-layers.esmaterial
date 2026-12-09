@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain-layers",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_surfaceSharp": 0,
+    "u_macroVariation": 0,
+    "u_wetLevel": 99840.042,
+    "u_wetBand": 0.055
+  }
+}

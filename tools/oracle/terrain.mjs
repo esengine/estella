@@ -638,6 +638,42 @@ for (const layered of [false, true]) {
   });
 }
 
+for (const layered of [false, true]) {
+  const id = `oracle-terrain-wetness-precision${layered ? '-layers' : ''}`;
+  const material = `${id}.esmaterial`, base = 99840, width = 640, height = 240;
+  const waterline = 0.042, band = 0.055, span = 16, rampHeight = 0.16, half = 7;
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: half, nearPlane: 0.1, farPlane: 60, clearFlags: 3 });
+    view.components[0].data.position.y = base + 16;
+    return [view, ambient(1), entity('Shore', [transform([0, base, 0]), { type: 'Terrain', data: {
+      height: rampHeight, sizeX: span, sizeZ: span, cellSize: 0.25, detail: 0.25, collision: false,
+      heightmap: '/scenes/oracle-terrain-projected-normal-ramp.png', material: `/scenes/${material}`,
+      ...(layered ? { layers: ['/scenes/terrain-layer-occlusion/open.esterrainlayer'], virtualTexture: true, virtualTextureFrom: 0 } : {}),
+    } }])];
+  });
+  TERRAIN_SCENES.push({
+    id, doc, width, height, colorSpace: 'linear', originStep: 16, msaa: 1, runtimeTextures: true, warm: true, steps: 60,
+    quality: { mode: 'high', asyncShaderCompile: false, profiles: { high: { renderScale: 1, skipEffects: [] } } },
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: layered ? 'builtin:terrain-layers' : 'builtin:terrain',
+      blendMode: 0, depthTest: true, depthWrite: true, properties: {
+        ...(layered ? { u_surfaceSharp: 0 } : { u_tint0: white, u_tint1: white, u_tint2: white, u_tint3: white, u_relief: 0 }),
+        u_macroVariation: 0, u_wetLevel: base + waterline, u_wetBand: band,
+      },
+    } },
+    ...(layered ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
+    expect: [225, 270, 290, 300, 310, 320, 330, 350, 395].map(x => {
+      const worldX = (x + 0.5 - width / 2) * 2 * half / height;
+      const localHeight = (0.5 + worldX / span) * rampHeight * 224 / 255;
+      const dry = smoothstep(waterline, waterline + band, localHeight);
+      const light = 0.55 + 0.45 * dry;
+      return { x: x / (width - 1), y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 3 };
+    }),
+    about: 'A narrow wetness transition keeps its smooth gradient and authored waterline at high altitude',
+  });
+}
+
 {
   const id = 'oracle-terrain-baked-orthographic-tiling';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;

@@ -1696,6 +1696,13 @@ export class TerrainPlugin implements Plugin {
         Material.setUniform(material, 'u_terrainFrameOrigin', {
             x: centre.x - origin.x, y: centre.y - origin.y, z: centre.z - origin.z, w: 0,
         });
+        if (materialDeclaresUniform(material, 'u_terrainWetLevelBias')) {
+            const level = Material.getUniform(material, 'u_wetLevel');
+            const waterline = typeof level === 'number' ? level : 0;
+            // Correct the two world heights the shader subtracts for the fractions lost in the GPU uniforms.
+            Material.setUniform(material, 'u_terrainWetLevelBias',
+                (waterline - Math.fround(waterline)) - (origin.y - Math.fround(origin.y)));
+        }
     }
 
     private draw(app: App, drawRoot: Entity, t: TransformData, built: Built): void {

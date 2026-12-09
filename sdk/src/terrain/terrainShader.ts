@@ -391,6 +391,28 @@ ${surface ? `    var surf = vec2f(-1.0);
 
 // Ground painted by four layers (grass, dirt, snow, rock), their weights read from the Terrain's paint pages (or, on a plain mesh, its
 // vertex colour). Each layer is a texture laid by world position without repeat, and the rock is projected from three sides on a cliff.
+const TERRAIN_WETNESS_PARAMS = `// Ground darkens and shines near the waterline. A band of 0 disables wetness.
+#pragma param u_wetLevel float default(0) range(-100000,100000) ui(slider) unit(length)
+#pragma param u_wetBand float default(0) range(0,100000) ui(slider) unit(length)
+#pragma param u_terrainWetLevelBias float default(0) ui(hidden)
+`;
+
+const TERRAIN_WETNESS_GLSL = `
+float tnWetness(float frameY) {
+    if (u_wetBand <= 0.0) return 0.0;
+    float waterline = (u_wetLevel - u_renderOrigin.y) + u_terrainWetLevelBias;
+    return 1.0 - smoothstep(0.0, u_wetBand, frameY - waterline);
+}
+`;
+
+const TERRAIN_WETNESS_WGSL = `
+fn tnWetness(frameY : f32) -> f32 {
+    if (mc.u_wetBand <= 0.0) { return 0.0; }
+    let waterline = (mc.u_wetLevel - frame.renderOrigin.y) + mc.u_terrainWetLevelBias;
+    return 1.0 - smoothstep(0.0, mc.u_wetBand, frameY - waterline);
+}
+`;
+
 const TERRAIN = `#pragma shader "Terrain"
 #pragma version 300 es
 #pragma domain Lit
@@ -427,9 +449,7 @@ const TERRAIN = `#pragma shader "Terrain"
 #pragma param u_macroVariation float default(0.35) range(0,1) ui(slider)
 // How deep, in world units, the layers' relief is drawn into the light (their brightness taken as height); 0 leaves the ground smooth.
 #pragma param u_relief float default(5) range(0,10000000) ui(slider) unit(length)
-// Ground at the water: below u_wetLevel + u_wetBand (world heights) it darkens and shines, most at the waterline. A band of 0 draws none.
-#pragma param u_wetLevel float default(0) range(-100000,100000) ui(slider) unit(length)
-#pragma param u_wetBand float default(0) range(0,100000) ui(slider) unit(length)
+${TERRAIN_WETNESS_PARAMS}
 // A picture laid over the whole ground and mixed into its colour by the picture's alpha: where it lies (its corner and its size on the
 // terrain's own x and z) and how much of it.
 #pragma param u_colorMap texture default(white)
@@ -488,6 +508,7 @@ ${BRUSH_GLSL}
 ${GROUND_NORMAL_DECODE_GLSL}
 ${TERRAIN_AREA_MAP_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
+${TERRAIN_WETNESS_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
     p += dot(p, p.yx + 33.33);
@@ -614,7 +635,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec4 mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
     albedo = mapped.rgb;
     // Wet at the water: darker, and smooth enough to shine.
-    float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
+    float wet = tnWetness(P.y);
     albedo *= mix(1.0, 0.55, wet);
     float roughness = mix(u_roughness, 0.3, wet);
 
@@ -637,6 +658,7 @@ ${GROUND_NORMAL_DECODE_WGSL}
 ${BRUSH_WGSL}
 ${TERRAIN_AREA_MAP_WGSL}
 ${PIXEL_FOOTPRINT_WGSL}
+${TERRAIN_WETNESS_WGSL}
 fn tnHash(p0 : vec2f) -> f32 {
     var p = fract(p0 * vec2f(0.1031, 0.1030));
     p = p + dot(p, p.yx + 33.33);
@@ -767,8 +789,7 @@ ${PACK_NORMAL_WGSL}
 
     let mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
     albedo = mapped.rgb;
-    var wet = 0.0;
-    if (mc.u_wetBand > 0.0) { wet = 1.0 - smoothstep(mc.u_wetLevel, mc.u_wetLevel + mc.u_wetBand, Pw.y); }
+    let wet = tnWetness(P.y);
     albedo = albedo * mix(1.0, 0.55, wet);
     let roughness = mix(mc.u_roughness, 0.3, wet);
 
@@ -810,9 +831,7 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 // down along a wall, by slow noise u_strataSpan wide; 0 leaves them straight.
 #pragma param u_strataWarp float default(0) range(0,100000) ui(slider) unit(length)
 #pragma param u_strataSpan float default(4000) range(1,10000000) ui(slider) unit(length)
-// Ground at the water: below u_wetLevel + u_wetBand (world heights) it darkens and shines, most at the waterline. A band of 0 draws none.
-#pragma param u_wetLevel float default(0) range(-100000,100000) ui(slider) unit(length)
-#pragma param u_wetBand float default(0) range(0,100000) ui(slider) unit(length)
+${TERRAIN_WETNESS_PARAMS}
 // A picture laid over the whole ground and mixed into its colour by the picture's alpha: where it lies (its corner and its size on the
 // terrain's own x and z) and how much of it.
 #pragma param u_colorMap texture default(white)
@@ -956,6 +975,7 @@ ${LAYER_SURFACE_GLSL}
 ${TERRAIN_GROUND_GLSL}
 ${BRUSH_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
+${TERRAIN_WETNESS_GLSL}
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -1065,7 +1085,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
     // The waterline follows the rendered surface, including displacement and LOD morphing.
     // Apply it after choosing the surface so cached and live ground use the same height.
-    float wet = u_wetBand > 0.0 ? 1.0 - smoothstep(u_wetLevel, u_wetLevel + u_wetBand, Pw.y) : 0.0;
+    float wet = tnWetness(P.y);
     g.colour *= mix(1.0, 0.55, wet);
     g.roughness = mix(g.roughness, 0.3, wet);
     SurfaceExt ext = surfaceExtNone(g.N);
