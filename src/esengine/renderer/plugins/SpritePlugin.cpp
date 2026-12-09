@@ -611,17 +611,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                     for (usize i = 0; i < chunk.indices.size(); ++i) shifted[i] = static_cast<u32>(static_cast<i64>(chunk.indices[i]) + shift);
                     const u32 indexAt = shifted.empty() ? buffers.indicesUsed(LayoutId::Batch)
                                                         : buffers.appendIndices(LayoutId::Batch, shifted.data(), static_cast<u32>(shifted.size()));
-                    for (DrawCommand draw : chunk.draws) {
-                        draw.vertex_byte_offset = draw.vertex_byte_offset - chunk.vertexAt + vertexAt;
-                        draw.index_offset = draw.index_offset - chunk.indexAt + indexAt;
-                        if (draw.members_at != ~0u) {
-                            const std::span<const Entity> members(chunk.members.data() + draw.members_at, draw.entity_count);
-                            draw.members_at = ~0u;
-                            draw_list.pushRun(draw, members);
-                        } else {
-                            draw_list.push(draw);
-                        }
-                    }
+                    replayBatchDraws(draw_list, chunk.draws, chunk.members, chunk.vertexAt, vertexAt, chunk.indexAt, indexAt);
                     shifted.clear();
                     collect_ctx.lightsSpared += chunk.spared;
                     continue;
@@ -718,15 +708,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
             chunk.indices.assign(buffers.indexData(LayoutId::Batch) + indexAt, buffers.indexData(LayoutId::Batch) + indexEnd);
             chunk.draws.clear();
             chunk.members.clear();
-            for (u32 d = drawAt; d < drawEnd; ++d) {
-                DrawCommand draw = draw_list.commandAt(d);
-                const auto members = draw_list.runMembersOf(draw);
-                if (!members.empty()) {
-                    draw.members_at = static_cast<u32>(chunk.members.size());
-                    chunk.members.insert(chunk.members.end(), members.begin(), members.end());
-                }
-                chunk.draws.push_back(draw);
-            }
+            recordBatchDraws(draw_list, drawAt, drawEnd, chunk.draws, chunk.members);
             chunk.spared = collect_ctx.lightsSpared - sparedAt;
             // Sprites derived afresh in this walk drew one draw each; laid down again next frame, kept, they join runs, and that is
             // what is worth keeping.

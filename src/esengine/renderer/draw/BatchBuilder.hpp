@@ -37,6 +37,9 @@
 
 #include <glm/glm.hpp>
 
+#include <span>
+#include <vector>
+
 namespace esengine {
 
 // =============================================================================
@@ -221,5 +224,21 @@ inline void appendQuad(TransientBufferPool& pool, DrawList& drawList, const Clip
                        const BatchVertex quad[4], const BatchDrawKey& key) {
     appendQuads(pool, drawList, clips, quad, 1, key);
 }
+
+/**
+ * @brief Copies the draws pushed at [@p drawAt, @p drawEnd) out of @p drawList, with the entities
+ *        of each run, so replayBatchDraws can push them again on a later frame.
+ * @details A run's members are appended to @p members and its members_at points there; a draw of
+ *          one entity keeps ~0u.
+ */
+void recordBatchDraws(const DrawList& drawList, u32 drawAt, u32 drawEnd,
+                      std::vector<DrawCommand>& draws, std::vector<Entity>& members);
+
+/**
+ * @brief Pushes draws recordBatchDraws kept, their geometry moved from where it stood when it was
+ *        recorded (@p recordedVertexAt bytes, @p recordedIndexAt) to where it was copied this frame.
+ */
+void replayBatchDraws(DrawList& drawList, std::span<const DrawCommand> draws, std::span<const Entity> members,
+                      u32 recordedVertexAt, u32 vertexAt, u32 recordedIndexAt, u32 indexAt);
 
 }  // namespace esengine

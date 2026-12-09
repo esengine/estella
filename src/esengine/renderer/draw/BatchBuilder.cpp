@@ -244,4 +244,32 @@ void appendQuads(TransientBufferPool& pool, DrawList& drawList, const ClipState&
     pushBatchDraw(drawList, clips, vertexByteOffset, vertexCount, indexOffset, indexCount, key);
 }
 
+void recordBatchDraws(const DrawList& drawList, u32 drawAt, u32 drawEnd,
+                      std::vector<DrawCommand>& draws, std::vector<Entity>& members) {
+    for (u32 d = drawAt; d < drawEnd; ++d) {
+        DrawCommand draw = drawList.commandAt(d);
+        const auto runMembers = drawList.runMembersOf(draw);
+        if (!runMembers.empty()) {
+            draw.members_at = static_cast<u32>(members.size());
+            members.insert(members.end(), runMembers.begin(), runMembers.end());
+        }
+        draws.push_back(draw);
+    }
+}
+
+void replayBatchDraws(DrawList& drawList, std::span<const DrawCommand> draws, std::span<const Entity> members,
+                      u32 recordedVertexAt, u32 vertexAt, u32 recordedIndexAt, u32 indexAt) {
+    for (DrawCommand draw : draws) {
+        draw.vertex_byte_offset = draw.vertex_byte_offset - recordedVertexAt + vertexAt;
+        draw.index_offset = draw.index_offset - recordedIndexAt + indexAt;
+        if (draw.members_at != ~0u) {
+            const std::span<const Entity> run = members.subspan(draw.members_at, draw.entity_count);
+            draw.members_at = ~0u;
+            drawList.pushRun(draw, run);
+        } else {
+            drawList.push(draw);
+        }
+    }
+}
+
 }  // namespace esengine
