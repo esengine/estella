@@ -388,7 +388,8 @@ function depthOfFieldSkyCoverage() {
  * `falloff` is 1 - smoothstep(0, 1.2, d), d the screen distance from the pixel to the sun. A perspective camera has the sun at a place on
  * screen. An orthographic camera has no such place (the sun is at infinity, every ray is parallel), so it is taken as a perspective one
  * of 60 degrees would have it: d = tan(angle off the view axis) / tan(30 degrees), the same for every pixel, and the march runs along the
- * sun's direction on screen. A sun behind the view throws no shafts.
+ * sun's direction with a length of half the frame height times d and reach, capped at half the frame height times reach.
+ * A sun behind the view throws no shafts.
  */
 function shaftWeight(start, end, decay) {
   const samples = 40;
@@ -417,8 +418,10 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   // High in the sky (rows 0.55 to 0.9 up from the bottom), every sample open.
   for (const up of [0.58, 0.66, 0.74, 0.82, 0.9]) {
     for (const across of [0.2, 0.5, 0.8]) {
-      const d = ortho ? tanA / Math.tan(Math.PI / 6) : Math.hypot((across - 0.5) * (width / SIZE), up - sunUp);
-      const reach = ortho && sunElevation > 0 ? Math.min(1, (1 - up) / (0.5 * REACH)) : 1;
+      const d = ortho ? Math.abs(tanA) / Math.tan(Math.PI / 6) : Math.hypot((across - 0.5) * (width / SIZE), up - sunUp);
+      const orthographicWalk = 0.5 * REACH * Math.min(1, d);
+      const available = sunElevation > 0 ? 1 - up : up;
+      const reach = ortho && orthographicWalk > 0 ? Math.min(1, available / orthographicWalk) : 1;
       const add = tintLinear.map((c) => c * shaftWeight(0, reach, decay) * fall(d) * intensity * (sceneSun ?? 1));
       expect.push({ x: across, y: 1 - up, rgb: encodeLinear8(add), tol: 3 });
     }
@@ -429,6 +432,15 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   }
   return { id, doc, width, height: SIZE, colorSpace: 'linear', expect, ...(quality ? { quality } : {}),
     about: `Light shafts, ${ortho ? 'orthographic' : 'perspective'}: open sky adds the sun's tint x S x falloff` };
+}
+
+function nearlyAlignedOrthographicShafts(sunElevation) {
+  const id = `oracle-shafts-ortho-alignment-${sunElevation === 0 ? 'centre' : sunElevation > 0 ? 'above' : 'below'}`;
+  const wall = 0.5;
+  const test = lightShafts({ id, ortho: true, sunElevation, tint: [1, 0.7, 0.3], intensity: 0.8, decay: 1 });
+  // At this angle the march is shorter than one texel. A nearby pixel must keep the wall's own colour on either side of alignment.
+  for (const y of [0.52, 0.57, 0.65]) test.expect.push({ x: 0.5, y, rgb: encodeLinear8([wall, wall, wall]), tol: 2 });
+  return { ...test, about: 'Orthographic light shafts keep a stable silhouette as the sun crosses the view axis' };
 }
 
 function lightShaftsFollowIntensity(strength) {
@@ -812,4 +824,7 @@ export const LENS_SCENES = [
   lightShafts({ id: 'oracle-shafts-perspective-near-plane', ortho: false, sunElevation: 20, scale: 10, nearPlane: 2500 }),
   lightShafts({ id: 'oracle-shafts-ortho', ortho: true, sunElevation: 20 }),
   lightShafts({ id: 'oracle-shafts-ortho-low-sun', ortho: true, sunElevation: 12, tint: [0.9, 0.9, 1], intensity: 0.8 }),
+  nearlyAlignedOrthographicShafts(-0.05),
+  nearlyAlignedOrthographicShafts(0),
+  nearlyAlignedOrthographicShafts(0.05),
 ];

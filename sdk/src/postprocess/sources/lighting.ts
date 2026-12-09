@@ -1746,8 +1746,7 @@ void main() {
         dist = length(vec2((sunUv.x - v_texCoord.x) * aspect, sunUv.y - v_texCoord.y));
     } else {
         // An orthographic camera has no place on screen for the sun: it is at infinity, and every ray is parallel. It is taken as a
-        // perspective camera of 60 degrees would have it, so the shafts keep their strength by how near the view is to facing the sun
-        // (dist = tan(angle off the axis) / tan(30 degrees), one value for the whole frame) and run along the sun's direction on screen.
+        // perspective camera of 60 degrees would have it, giving the shaft strength and travel one projected offset for the whole frame.
         // The rows of the view-projection are the camera's axes in the world, scaled.
         vec3 right = normalize(vec3(u_projection[0][0], u_projection[1][0], u_projection[2][0]));
         vec3 upAxis = normalize(vec3(u_projection[0][1], u_projection[1][1], u_projection[2][1]));
@@ -1756,9 +1755,11 @@ void main() {
         float front = dot(sun, forward);
         if (front <= 0.05) { fragColor = src; return; }
         vec2 across = vec2(dot(sun, right), dot(sun, upAxis));
-        float reach2 = length(across);
-        dist = (reach2 / front) / 0.57735;
-        toSun = (reach2 > 1e-4 ? normalize(vec2(across.x / aspect, across.y)) : vec2(0.0)) * 0.5 * u_reach;
+        float projectedHalfHeight = front * 0.57735;
+        float offset = length(across);
+        dist = offset / projectedHalfHeight;
+        // The walk shrinks to zero as the sun crosses the view axis and is capped at the reference frame edge.
+        toSun = vec2(across.x / aspect, across.y) * (0.5 * u_reach / max(offset, projectedHalfHeight));
     }
     float samples = clamp(floor(u_shaftSamples), 1.0, float(SAMPLES_MAX));
     // Integrate only the part of the ray whose occlusion is known. Stretching its
