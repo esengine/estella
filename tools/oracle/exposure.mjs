@@ -411,6 +411,22 @@ function bloomSpot({ id }) {
   return { id, doc, colorSpace: 'linear', twins: { pairs, tol: 2 }, count: black, about: 'Bloom of a bright square: symmetric every way, and it spreads' };
 }
 
+function bloomThinHighlights(size = SIZE) {
+  const id = `oracle-bloom-thin-highlights${size === SIZE ? '' : '-odd'}`;
+  const backdrop = [0.005, 0.012, 0.025];
+  const strip = (name, pixel, light) => mesh(name, 'cube', [pixel + 0.5 - size / 2, 10, 0],
+    [0.01, 0.01, 0.7], [light, light, light], { lit: false });
+  const doc = scene(id, () => [
+    camera({ orthoSize: size / 2 }), floor(backdrop),
+    strip('HDR light', 80, 1.75), strip('Low light', 176, 0.42),
+    volume([fx('bloom', { u_threshold: 1.5, u_intensity: 3, u_radius: 1 })]),
+  ]);
+  return { id, doc, width: size, height: size, colorSpace: 'linear', expect: [
+    { x: 81 / (size - 1), y: 128 / (size - 1), rgb: [65, 69, 76], tol: 9 },
+    { x: 177 / (size - 1), y: 128 / (size - 1), rgb: encodeLinear8(backdrop), tol: 2 },
+  ], about: 'A one-pixel HDR light blooms while a dimmer line, below the threshold, leaves its surroundings unchanged' };
+}
+
 function exposureAntialiasedCoverage() {
   const id = 'oracle-exposure-msaa-coverage';
   const dark = 0.04, bright = 0.64;
@@ -469,6 +485,8 @@ export const EXPOSURE_SCENES = [
   exposureBacklitViewport({ portrait: true }),
   exposureBacklitViewport({ metering: 1 }),
   bloomSpot({ id: 'oracle-bloom-spot' }),
+  bloomThinHighlights(),
+  bloomThinHighlights(257),
   vignette({ id: 'oracle-vignette-gamma', colorSpace: 'gamma', colour: [0.5, 0.5, 0.5], intensity: 0.8, softness: 0.6 }),
   exposureUniformGamma({ id: 'oracle-exposure-mid-gamma', colour: [0.5, 0.5, 0.5] }),
   exposureUniformGamma({ id: 'oracle-exposure-dim-gamma', colour: [0.2, 0.2, 0.2] }),

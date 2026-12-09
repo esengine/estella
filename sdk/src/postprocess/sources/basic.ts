@@ -13,24 +13,58 @@ import { SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
 import { FIT_HDR_TARGET_GLSL, SSAO_GLSL, GBUFFER_GLSL } from './shared';
 
-/**
- * A downsample of bloom's pyramid, in both languages. Thirteen taps around the destination texel, in source texels: the
- * centre box (j k l m) and four corner boxes sharing the centre. Weighted 0.5 / 0.125 x 4 as a filter; the prefilter also
- * weights each box by 1 / (1 + its luma) and renormalises, then keeps only what clears the soft threshold.
- */
-function bloomDownSource(name: string, prefilter: boolean): string {
-    const glslBox = (v: string) => prefilter ? `(1.0 / (1.0 + dot(${v}, vec3(0.2126, 0.7152, 0.0722))))` : '1.0';
-    const glslThreshold = prefilter ? `
-    float brightness = max(c.r, max(c.g, c.b));
+/** Extract light before filtering it into the half-size bloom target. */
+function bloomPrefilterSource(): string {
+    return `#pragma shader "PP Bloom Prefilter"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma highprecision
+#pragma param u_threshold float default(0.4) range(0,2)
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+out vec4 fragColor;
+
+void main() {
+    ivec2 size = textureSize(u_texture, 0);
+    vec2 centre = v_texCoord * vec2(size) - 0.5;
+    ivec2 first = ivec2(floor(centre)) - 1;
     float knee = max(u_threshold * 0.5, 1e-4);
-    float soft = clamp(brightness - u_threshold + knee, 0.0, 2.0 * knee);
-    soft = soft * soft / (4.0 * knee);
-    c *= max(soft, brightness - u_threshold) / max(brightness, 1e-5);` : '';
+    vec3 sum = vec3(0.0);
+    float weights = 0.0;
+    // The two-texel tent has four taps per axis. Fractional centres support odd viewport sizes.
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            ivec2 p = first + ivec2(x, y);
+            vec2 tent = max(vec2(2.0) - abs(vec2(p) - centre), vec2(0.0));
+            vec3 radiance = texelFetch(u_texture, clamp(p, ivec2(0), size - 1), 0).rgb;
+            // Non-finite radiance cannot seed bloom. Karis weighting limits isolated HDR spikes.
+            if (!all(lessThanEqual(abs(radiance), vec3(65504.0)))) radiance = vec3(0.0);
+            radiance = clamp(radiance, vec3(0.0), vec3(65000.0));
+            float weight = tent.x * tent.y / (1.0 + dot(radiance, vec3(0.2126, 0.7152, 0.0722)));
+            float peak = max(radiance.r, max(radiance.g, radiance.b));
+            float soft = clamp(peak - u_threshold + knee, 0.0, 2.0 * knee);
+            float bright = max(soft * soft / (4.0 * knee), peak - u_threshold);
+            sum += radiance * (weight * bright / max(peak, 1e-5));
+            weights += weight;
+        }
+    }
+    fragColor = vec4(sum / weights, 1.0);
+}
+#pragma end
+
+`;
+}
+
+/** Downsample the extracted light through thirteen taps, with half the weight in the central box. */
+function bloomDownSource(name: string): string {
     return `#pragma shader "${name}"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma highprecision
-${prefilter ? '#pragma param u_threshold float default(0.4) range(0,2)\n' : ''}
 #pragma fragment
 precision highp float;
 
@@ -39,9 +73,7 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 vec3 tap(vec2 uv) {
-    vec3 radiance = texture(u_texture, uv).rgb;
-    ${prefilter ? '// Invalid HDR radiance must not become a bright seed for the whole pyramid.\n    if (!all(lessThanEqual(abs(radiance), vec3(65504.0)))) return vec3(0.0);' : ''}
-    return clamp(radiance, vec3(0.0), vec3(65000.0));
+    return clamp(texture(u_texture, uv).rgb, vec3(0.0), vec3(65000.0));
 }
 
 void main() {
@@ -55,10 +87,7 @@ void main() {
     vec3 inner = (j + k + l + m) * 0.25;
     vec3 tl = (a + b + d + e) * 0.25, tr = (b + cc + e + f) * 0.25;
     vec3 bl = (d + e + g + h) * 0.25, br = (e + f + h + i) * 0.25;
-    float wi = 0.5 * ${glslBox('inner')};
-    float w0 = 0.125 * ${glslBox('tl')}, w1 = 0.125 * ${glslBox('tr')};
-    float w2 = 0.125 * ${glslBox('bl')}, w3 = 0.125 * ${glslBox('br')};
-    vec3 c = (inner * wi + tl * w0 + tr * w1 + bl * w2 + br * w3) / (wi + w0 + w1 + w2 + w3);${glslThreshold}
+    vec3 c = inner * 0.5 + (tl + tr + bl + br) * 0.125;
     fragColor = vec4(c, 1.0);
 }
 #pragma end
@@ -282,17 +311,13 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /**
-     * Bloom's first link, at half size: thirteen taps of the picture (Jimenez, "Next Generation Post Processing in Call of
-     * Duty: Advanced Warfare"), the five overlapping boxes each weighted by 1 / (1 + luma) so one blazing texel cannot
-     * flicker into a blob as it crosses pixels (Karis), then the soft threshold. What is left is only the over-range light.
-     */
+    /** Extracts over-range light per pixel and filters it into the first level of the pyramid. */
     createBloomPrefilter(): ShaderHandle {
-        return Material.compileShader(bloomDownSource('PP Bloom Prefilter', true));
+        return Material.compileShader(bloomPrefilterSource());
     },
-    /** One step down the pyramid: the same thirteen taps, a quarter of the texels, no threshold. */
+    /** One step down the pyramid, with thirteen filtered taps at a quarter of the previous level's texels. */
     createBloomDown(level: number): ShaderHandle {
-        return Material.compileShader(bloomDownSource(`PP Bloom Down ${level}`, false));
+        return Material.compileShader(bloomDownSource(`PP Bloom Down ${level}`));
     },
     /**
      * One step up: the smaller level through a 3x3 tent, mixed with the level of this size that the way down left.
