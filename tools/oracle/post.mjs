@@ -378,7 +378,8 @@ function spriteSwayFootprint() {
       properties: { u_swaySpeed: 0, u_swayStrength: 0.5, u_swayScale: 20, u_wakeBend: 0 } } },
     expect: [
       ...[[85, 43], [87, 45], [157, 57]].map(([x, y]) => ({ x: x / 255, y: y / 255, rgb: mean, tol: 22 })),
-      { x: 161 / 255, y: 128 / 255, rgb: gold, tol: 6 },
+      // A GPU that picks the next mip a little sooner lets in a twelfth of the blue: 8 codes, where the squeezed stripes' mean is 60 away.
+      { x: 161 / 255, y: 128 / 255, rgb: gold, tol: 10 },
     ],
     about: 'A bent sprite filters compressed stripes without blurring its wider stripes' };
 }
