@@ -695,6 +695,7 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
             { name: 'visible', type: 'bool', offset: 68 },
             { name: 'lit', type: 'bool', offset: 69 },
             { name: 'material', type: 'u32', offset: 72 },
+            { name: 'castShadows', type: 'bool', offset: 76 },
         ],
     },
     TrailRenderer: {

@@ -503,6 +503,7 @@ BuiltinComponentDef<TilemapLayerData>
 
 ## TilemapLayerData — interface @beta
 ```
+castShadows: boolean | undefined
 cellSize: Vec2
 hexSideLength: number
 lit: boolean | undefined

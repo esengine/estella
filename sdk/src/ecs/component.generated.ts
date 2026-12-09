@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = '11cfb19231424635';
+export const ABI_LAYOUT_HASH = '2fca27b461c1ecb4';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -1394,6 +1394,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             visible: true,
             lit: false,
             material: 0,
+            castShadows: false,
         },
         renderableField: 'visible',
         assetFields: [{ field: 'tileset', type: 'texture' as AssetFieldType }, { field: 'material', type: 'material' as AssetFieldType }],
@@ -1410,6 +1411,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             opacity: { min: 0, max: 1, slider: true, tooltip: "Layer transparency (0 = invisible, 1 = opaque)." },
             lit: { tooltip: "Receive 2D lights: Light entities light this layer's tiles (flat normal)." },
             material: { tooltip: "The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is.", category: "Materials" },
+            castShadows: { tooltip: "Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on. Orthogonal grids." },
         },
     },
     TrailRenderer: {
@@ -2313,6 +2315,7 @@ export interface TilemapLayerData {
     visible: boolean;
     lit?: boolean;
     material?: number;
+    castShadows?: boolean;
 }
 
 export interface TrailRendererData {

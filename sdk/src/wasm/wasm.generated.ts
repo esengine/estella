@@ -1104,6 +1104,7 @@ export interface TilemapLayer {
     visible: boolean;
     lit: boolean;
     material: number;
+    castShadows: boolean;
 }
 
 export interface TrailRenderer {

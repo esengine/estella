@@ -2713,6 +2713,7 @@ export interface TilemapLayerPtrData {
     visible: boolean;
     lit: boolean;
     material: number;
+    castShadows: boolean;
 }
 
 export function fillTilemapLayer(
@@ -2734,6 +2735,7 @@ export function fillTilemapLayer(
     out.visible = u8[ptr + 68] !== 0;
     out.lit = u8[ptr + 69] !== 0;
     out.material = u32[(ptr + 72) >> 2];
+    out.castShadows = u8[ptr + 76] !== 0;
 }
 
 export function writeTilemapLayer(
@@ -2755,6 +2757,7 @@ export function writeTilemapLayer(
     u8[ptr + 68] = data.visible ? 1 : 0;
     u8[ptr + 69] = data.lit ? 1 : 0;
     u32[(ptr + 72) >> 2] = data.material;
+    u8[ptr + 76] = data.castShadows ? 1 : 0;
 }
 
 export function createTilemapLayerData(): TilemapLayerPtrData {
@@ -2774,6 +2777,7 @@ export function createTilemapLayerData(): TilemapLayerPtrData {
         visible: false,
         lit: false,
         material: 0,
+        castShadows: false,
     };
 }
 

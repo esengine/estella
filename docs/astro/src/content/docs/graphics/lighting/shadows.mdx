@@ -80,6 +80,10 @@ cmds.spawn()
 | `size` | `{32,32}` | Occluder box in world units, centred on the entity and rotating with it. Ignored when `path` is set. |
 | `path` | `[]` | Occluder outline in local units: three or more points in order around the shape. Replaces the box. |
 | `selfShadow` | `false` | Whether its own shape lies in its shadow. Off, the shadow starts at the edges facing away from each light, so a wall sprite on the entity stays lit on the side the light falls on and only what is behind it is dark. On, the whole shape is in its shadow. |
+
+A tilemap layer with `castShadows` on casts the same shadows from its painted tiles, without a caster per wall: the
+edges between painted and empty cells are occluders, rebuilt when its tiles change. Orthogonal grids only, and tile
+walls do not take part in [2D global illumination](#2d-global-illumination).
 | `enabled` | `true` | Enables shadow casting. |
 
 The entity requires a `Transform`. In Details, **Trace Sprite** replaces the outline with the silhouette traced from the

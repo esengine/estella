@@ -194,6 +194,7 @@ void EstellaContext::initSubsystems(Unique<GfxDevice> gfxDevice) {
     {
         auto tilemapPlugin = std::make_unique<TilemapRenderPlugin>();
         tilemapPlugin->setTilemapWorlds(services_.getService<tilemap::TilemapWorlds>());
+        renderFrame->setTilemapWorlds(services_.getService<tilemap::TilemapWorlds>());
         renderFrame->addPlugin(std::move(tilemapPlugin));
     }
 #endif

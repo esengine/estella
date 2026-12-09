@@ -48,6 +48,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+namespace esengine::tilemap { class TilemapWorlds; }
+
 namespace esengine {
 
 class GpuParticleWorlds;
@@ -186,6 +188,8 @@ public:
 
     /** Geometry collected for this camera and drawn after its scene. */
     void setPresentedOverlayDraw(ImmediateDraw* draw) { presented_overlay_draw_ = draw; }
+    /// The tilemap layer stores, whose layers that cast 2D shadows add their walls to the 2D shadow pass.
+    void setTilemapWorlds(tilemap::TilemapWorlds* worlds) { tilemap_worlds_ = worlds; }
 
     /** @brief The frame's main-pass load-op: which attachments to clear, the color,
      *         and an optional region (w == 0 = full target — per-camera flows clear
@@ -1194,6 +1198,8 @@ private:
      *          shadowing — said out loud in the plan rather than silently.
      */
     void collectShadow2D(ecs::Registry& registry);
+    /// The edges of the painted cells of each tilemap layer that casts 2D shadows, as open segments in shadow_rings_2d_.
+    void collectTileShadows2D(ecs::Registry& registry);
 
     /// Whether some light has a cookie the shape mask will draw, which keeps the texture unit the second shadow mask would take.
     bool hasShape2DLight(ecs::Registry& registry);
@@ -1471,6 +1477,8 @@ private:
         bool selfShadow = true;
         /// +1 when its points run anticlockwise, -1 clockwise: which side of an edge is outside.
         f32 winding = 1.0f;
+        /// A single edge (two points) rather than a closed shape: only its own right-hand side is outside (a tile wall's).
+        bool open = false;
     };
 
     /** @brief A light whose 2D shadows the frame draws, and the mask channel it owns. */
@@ -1495,6 +1503,18 @@ private:
 
     std::vector<glm::vec2> shadow_points_2d_;
     std::vector<ShadowRing2D> shadow_rings_2d_;
+    /// A casting tilemap layer's open edges in its own units, rebuilt when its tiles change; keyed by registry and entity.
+    struct TileShadowEdges2D {
+        u32 generation = 0;
+        u32 revision = 0;
+        u32 erased = 0;
+        glm::vec2 cell{0.0f};
+        bool built = false;
+        bool seen = false;
+        std::vector<glm::vec2> points;
+    };
+    std::unordered_map<u64, TileShadowEdges2D> tile_shadow_edges_2d_;
+    tilemap::TilemapWorlds* tilemap_worlds_ = nullptr;
     std::vector<Shadow2DLight> shadow_2d_lights_;
     /// How many casting lights the last collect could give no channel.
     u32 shadow_2d_unplaced_ = 0;

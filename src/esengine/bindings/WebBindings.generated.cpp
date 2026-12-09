@@ -1671,6 +1671,7 @@ struct TilemapLayerJS {
     bool visible;
     bool lit;
     u32 material;
+    bool castShadows;
 };
 
 void tilemaplayerApplyJS(esengine::ecs::TilemapLayer& c, const TilemapLayerJS& js) {
@@ -1689,6 +1690,7 @@ void tilemaplayerApplyJS(esengine::ecs::TilemapLayer& c, const TilemapLayerJS& j
     c.visible = js.visible;
     c.lit = js.lit;
     c.material = js.material;
+    c.castShadows = js.castShadows;
 }
 
 esengine::ecs::TilemapLayer tilemaplayerFromJS(const TilemapLayerJS& js) {
@@ -1714,6 +1716,7 @@ TilemapLayerJS tilemaplayerToJS(const esengine::ecs::TilemapLayer& c) {
     js.visible = c.visible;
     js.lit = c.lit;
     js.material = c.material;
+    js.castShadows = c.castShadows;
     return js;
 }
 
@@ -2537,7 +2540,8 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
         .field("parallaxFactor", &TilemapLayerJS::parallaxFactor)
         .field("visible", &TilemapLayerJS::visible)
         .field("lit", &TilemapLayerJS::lit)
-        .field("material", &TilemapLayerJS::material);
+        .field("material", &TilemapLayerJS::material)
+        .field("castShadows", &TilemapLayerJS::castShadows);
 
     value_object<TrailRendererJS>("TrailRenderer")
         .field("time", &TrailRendererJS::time)
@@ -5149,6 +5153,7 @@ static_assert(offsetof(esengine::ecs::TilemapLayer, parallaxFactor) == 60, "ABI 
 static_assert(offsetof(esengine::ecs::TilemapLayer, visible) == 68, "ABI offset drift: esengine::ecs::TilemapLayer.visible (EHT expected 68)");
 static_assert(offsetof(esengine::ecs::TilemapLayer, lit) == 69, "ABI offset drift: esengine::ecs::TilemapLayer.lit (EHT expected 69)");
 static_assert(offsetof(esengine::ecs::TilemapLayer, material) == 72, "ABI offset drift: esengine::ecs::TilemapLayer.material (EHT expected 72)");
+static_assert(offsetof(esengine::ecs::TilemapLayer, castShadows) == 76, "ABI offset drift: esengine::ecs::TilemapLayer.castShadows (EHT expected 76)");
 static_assert(offsetof(esengine::ecs::TrailRenderer, time) == 0, "ABI offset drift: esengine::ecs::TrailRenderer.time (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::TrailRenderer, minVertexDistance) == 4, "ABI offset drift: esengine::ecs::TrailRenderer.minVertexDistance (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::TrailRenderer, emitting) == 8, "ABI offset drift: esengine::ecs::TrailRenderer.emitting (EHT expected 8)");
@@ -5226,7 +5231,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "11cfb19231424635";
+static const char* kEsAbiLayoutHash = "2fca27b461c1ecb4";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

@@ -185,6 +185,7 @@ describe('Tilemap Components', () => {
                 visible: true,
                 lit: false,
                 material: 0,
+                castShadows: false,
             });
         });
     });
