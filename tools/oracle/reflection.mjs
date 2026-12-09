@@ -189,6 +189,7 @@ function glossyDepthEdge(wideDepthRange = false) {
     Object.assign(oracle.doc.entities[0].components[1].data, { nearPlane: 0.002, farPlane: 200000 });
     probes.push([97, 126]);
     oracle.msaa = 1;
+    oracle.counters = { 'render.depth.logarithmic': 1 };
   }
   // These reflected rays meet the red box's front face, close enough to its left edge that the lobe takes in the green wall behind it
   // as well, as a glossy floor does: each probe is the lobe's average of the two, at the depths each stands at. The rays that reach the

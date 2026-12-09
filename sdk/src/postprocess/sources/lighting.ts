@@ -211,6 +211,7 @@ function ssrDepthAtlas(): ShaderHandle {
     const source = `#pragma shader "PP SSR depth pyramid atlas"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma highprecision
 ${levels.map((k) => `#pragma param u_pass_ssr_depth${k} texture default(black) texel(data)`).join('\n')}
 
@@ -267,11 +268,13 @@ void main() {
  * One level of the SSR's depth pyramid: in each texel the NEAREST depth over the part of the screen it covers, from the depth itself
  * (the first level) or the level before (each one after). Every texel of the level below that the texel's span touches is taken, so a
  * level whose size is not exactly half still never puts a cell's nearest behind anything in it, which is all a ray skipping it asks.
+ * Both depth encodings sort from near to far, so reduction keeps the encoded values until the trace reads them.
  */
 function ssrDepthLevel(first: boolean): ShaderHandle {
     const source = `#pragma shader "PP SSR depth pyramid ${first ? 'first' : 'next'}"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma highprecision
 
 #pragma fragment
@@ -1128,6 +1131,7 @@ function ssrPass(kind: 'trace' | 'resolve' | 'temporal' | 'apply'): ShaderHandle
     const source = `#pragma shader "PP SSR ${kind}"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 ${SSR_PARAMS}${kind === 'apply' ? '' : '\n#pragma highprecision'}${extra}${pyramid}
 
 #pragma fragment
