@@ -163,8 +163,9 @@ for (const infinite of [false, true]) {
       layerColor0: tint, layerColor1: tint, layerColor2: tint, layerColor3: tint,
     } }])];
   });
+  // 56 frames at 640x360: 14 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
   TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 56, msaa: 1,
-    quality: { mode: 'off', asyncShaderCompile: false },
+    softwareWatchdogMs: 120_000, quality: { mode: 'off', asyncShaderCompile: false },
     // The first three points fell in separate holes between LOD 0 and LOD 2. The fourth is an interior reference.
     expect: [[134, 158], [320, 178], [410, 180], [320, 330]].map(([x, y]) => ({
       x: x / (width - 1), y: y / (height - 1), rgb: [109, 223, 133], tol: 12,
