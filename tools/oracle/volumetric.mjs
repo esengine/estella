@@ -927,12 +927,15 @@ function volumetricFogCloudPlane() {
 
 function volumetricFogOvercastCut() {
   const id = 'oracle-volumetric-cloud-overcast-cut';
-  const { doc } = volumetricFogUnderUpperCloud();
+  const sunElevation = 15;
+  const { doc } = volumetricFogUnderUpperCloud(sunElevation);
   doc.name = id;
   const look = doc.entities[3];
   const [sky, fog] = look.components[1].data.effects;
+  const upperThickness = 0.6;
   Object.assign(sky.uniforms, {
-    u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 0.2, u_altitude: 0.5, u_cloud2Thickness: 0.6,
+    u_clouds: 1, u_cloudBase: 0.2, u_cloudThickness: 0.2, u_altitude: 0.5,
+    u_cloud2Thickness: upperThickness,
   });
   fog.uniforms.u_temporal = 1;
   const edit = { entity: look.id, component: 'PostProcessVolume', key: 'effects.0.uniforms' };
@@ -940,10 +943,17 @@ function volumetricFogOvercastCut() {
     { ...edit, value: { ...sky.uniforms }, steps: 24 },
     { ...edit, value: { ...sky.uniforms, u_overcast: 1 }, steps: 1 },
   ];
-  // The full-overcast march without history gives this colour across the three probes.
-  const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb: [114, 114, 114], tol: 3 }));
+  // Above the lower deck, the rays through this saturated upper deck see its full
+  // profile: half the base and top fade widths, plus the constant-density middle.
+  const elevation = sunElevation * Math.PI / 180;
+  const column = upperThickness * (0.3 / 2 + 0.2 + 0.5 / 2);
+  const overcastTransmission = Math.exp(-2.6 * column / Math.sin(elevation));
+  const shaded = 1 - fog.uniforms.u_cloudShade * (1 - overcastTransmission);
+  const lit = -Math.expm1(-fog.uniforms.u_density * 600) * phaseHG(Math.cos(elevation)) * 0.5 * shaded;
+  const rgb = encodeLinear8([lit, lit, lit]);
+  const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 3 }));
   // The lit air fills the whole view: declared one colour, or a uniform frame reads as a bare clear.
-  return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb: [114, 114, 114], tol: 3, atLeast: SIZE * SIZE }],
+  return { id, doc, colorSpace: 'linear', expect, setField, uniform: true, count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
     about: 'A jump in overcast updates fog lighting at fixed cloud coverage' };
 }
 
