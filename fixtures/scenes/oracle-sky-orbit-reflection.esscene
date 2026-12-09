@@ -1,0 +1,208 @@
+{
+ "version": 4,
+ "name": "oracle-sky-orbit-reflection",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 2.080942755201282e-14,
+       "y": -247.23785658660472,
+       "z": -169.9218710774499
+      },
+      "rotation": {
+       "w": 5.4189863875204624e-17,
+       "x": 2.8510666597633896e-17,
+       "y": 0.8849876374630419,
+       "z": -0.4656145203251114
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Polished metal",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 2.25,
+       "y": 2.25,
+       "z": 2.25
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:sphere",
+      "color": {
+       "r": 0.9,
+       "g": 0.9,
+       "b": 0.9,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-sky-orbit-reflection_metal.esmaterial"
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Neutral backdrop",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1.040471377600641e-14,
+       "y": 123.61892829330236,
+       "z": 84.96093553872495
+      },
+      "scale": {
+       "x": 3,
+       "y": 3,
+       "z": 0.01
+      },
+      "rotation": {
+       "w": 5.4189863875204624e-17,
+       "x": 2.8510666597633896e-17,
+       "y": 0.8849876374630419,
+       "z": -0.4656145203251114
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.01,
+       "g": 0.014,
+       "b": 0.02,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_altitude": 5000,
+         "u_followSun": 0,
+         "u_sunElevation": 24,
+         "u_sunAzimuth": 180,
+         "u_lightScene": 1,
+         "u_intensity": 0.8,
+         "u_haze": 1,
+         "u_groundAlbedo": 0,
+         "u_clouds": 0,
+         "u_moon": 0,
+         "u_stars": 0,
+         "u_sunBrightness": 0
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

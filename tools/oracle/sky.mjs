@@ -200,6 +200,36 @@ function orbitAtmosphere() {
     about: 'From orbit the atmosphere scatters only along the visible path through its shell' };
 }
 
+function orbitAtmosphereReflection() {
+  const id = 'oracle-sky-orbit-reflection';
+  const mirror = `${id}_metal.esmaterial`;
+  const pitch = 55.5;
+  const aim = cameraQuat(pitch, 180);
+  const eye = rotate(aim, [0, 0, 300]);
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Polished metal', 'sphere', [0, 0, 0], [2.25, 2.25, 2.25], [0.9, 0.9, 0.9],
+      { material: `/scenes/${mirror}` }),
+    mesh('Neutral backdrop', 'cube', rotate(aim, [0, 0, -150]), [3, 3, 0.01], [0.01, 0.014, 0.02], { lit: false }),
+    ambient(1),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: 5000, u_followSun: 0, u_sunElevation: 24, u_sunAzimuth: 180, u_lightScene: 1,
+      u_intensity: 0.8, u_haze: 1, u_groundAlbedo: 0, u_clouds: 0, u_moon: 0, u_stars: 0, u_sunBrightness: 0,
+    } }]),
+  ]);
+  doc.entities[0].components[0].data.position = { x: eye[0], y: eye[1], z: eye[2] };
+  doc.entities[0].components[0].data.rotation = aim;
+  doc.entities[2].components[0].data.rotation = aim;
+  return { id, doc, colorSpace: 'linear', steps: 12, warm: true,
+    files: { [mirror]: { version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: { u_metallic: 1, u_roughness: 0.06 } } },
+    expect: [
+      { x: 128 / (SIZE - 1), y: 139 / (SIZE - 1), rgb: [72, 96, 133], tol: 12 },
+      { x: 128 / (SIZE - 1), y: 188 / (SIZE - 1), rgb: [59, 76, 104], tol: 12 },
+    ],
+    about: 'The orbital sky environment preserves the atmospheric limb reflected in polished metal' };
+}
+
 function pixelSunTransmission(x, y, pitch, sun, radius, altitude) {
   const rgb = [0, 0, 0];
   const steps = 64;
@@ -2016,6 +2046,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
   skyBelowAtmosphereGround(),
   orbitAtmosphere(),
+  orbitAtmosphereReflection(),
   // Dense haze needs an accurate sunlight path even within the broad glow, where the sun disc is disabled.
   skyDome({ id: 'oracle-sky-dense-haze-low-sun', elevation: 2, azimuth: 180, pitch: 2, yaw: 0,
     haze: 8, intensity: 1.05, sunBrightness: 0, glow: true, disc: false, twilight: true,

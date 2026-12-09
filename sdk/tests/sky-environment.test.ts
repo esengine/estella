@@ -121,6 +121,32 @@ describe('sky environment', () => {
         inside.forEach((channel, i) => expect(Math.abs(channel - outside[i]!)).toBeLessThan(0.005));
     });
 
+    it('keeps the orbital limb in an environment texel even when the texel centre misses it', () => {
+        const sky = clear(24, { u_altitude: 5000, u_groundAlbedo: 0 });
+        const panorama = skyPanorama(sky, 64);
+        const litGround = skyPanorama(clear(24, { u_altitude: 5000, u_groundAlbedo: 0.3 }), 64);
+        const u = 0.5 + 0.5 / panorama.width;
+        const x = panorama.width / 2;
+        const vacuum = (24 * panorama.width + x) * 3;
+        expect(litGround.rgb.slice(vacuum, vacuum + 3)).toEqual(panorama.rgb.slice(vacuum, vacuum + 3));
+        for (const y of [25, 26, 27, 29]) {
+            const reference = [0, 0, 0];
+            let total = 0;
+            for (let i = 0; i < 96; i++) {
+                const v = (y + (i + 0.5) / 96) / panorama.height;
+                const weight = Math.sin(Math.PI * v);
+                const radiance = at(sky, panoramaDirection(u, v));
+                for (let c = 0; c < 3; c++) reference[c]! += radiance[c]! * weight;
+                total += weight;
+            }
+            const start = (y * panorama.width + x) * 3;
+            reference.forEach((channel, c) => {
+                expect(Math.abs(panorama.rgb[start + c]! - channel / total)).toBeLessThan(0.022);
+            });
+            if (y === 29) expect(litGround.rgb[start]).toBeGreaterThan(panorama.rgb[start]!);
+        }
+    });
+
     it('bakes the upper cloud shadow into the lower clouds', () => {
         const lower = {
             u_altitude: 0, u_intensity: 0, u_cloudBrightness: 1, u_cloudSilver: 0, u_haze: 0.6,
