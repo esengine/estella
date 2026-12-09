@@ -567,6 +567,7 @@ static void testFragmentOnly() {
     // the device refuses with no mention of a shader.
     ParsedShader particle = ShaderParser::parse(
         "#pragma shader \"P\"\n#pragma version 300 es\n#pragma domain Unlit\n"
+        "#pragma feature ES_LOG_SCENE_DEPTH\n"
         "#pragma fragment\nvoid main() { fragColor = vec4(1.0); }\n#pragma end\n"
         "#pragma fragment wgsl\n@fragment fn fs_main(v : VSOut) -> @location(0) vec4f "
         "{ return vec4f(1.0); }\n#pragma end\n");
@@ -584,6 +585,14 @@ static void testFragmentOnly() {
     CHECK(pVsW.find("fn viewDirection") != std::string::npos &&
           pVsW.find("fn viewDirection") < pVsW.find("viewDirection(v.a_inst_position)"),
           "and the helper it billboards with is declared before it is called");
+    for (auto lang : {ShaderTargetLanguage::GLSL_ES300, ShaderTargetLanguage::WGSL}) {
+        const std::string vertex = ShaderParser::assembleStage(
+            particle, ShaderStage::Vertex, "", {"PARTICLE", "ES_LOG_SCENE_DEPTH"}, lang);
+        const char* call = lang == ShaderTargetLanguage::WGSL
+            ? "out.pos = sceneDepthRasterClip(out.pos)" : "gl_Position = sceneDepthRasterClip(gl_Position)";
+        CHECK(vertex.find(call) != std::string::npos,
+              "the canonical particle vertex uses the shared logarithmic clipping rule");
+    }
 
     ParsedShader unknownDomain = ShaderParser::parse(FRAG_ONLY_UNKNOWN_DOMAIN);
     CHECK(!unknownDomain.valid, "a domain with no canonical vertex still errors");

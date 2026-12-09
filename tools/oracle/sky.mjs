@@ -526,7 +526,7 @@ function backlitRidge(mode = 'clear') {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
-function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '', depthSprite = false } = {}) {
+function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '', farComponent = 'mesh' } = {}) {
   const id = `oracle-sky-perspective-backlit-ridge${suffix}`;
   const elevation = 12, fov = 36, farPlane = 200000;
   const rotation = cameraQuat(elevation, 0);
@@ -540,12 +540,22 @@ function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffi
     camera({ projectionType: 0, fov, nearPlane, farPlane }),
     ...rocks.map(({ name, x, y, depth, light }, i) => {
       const position = rotate(rotation, [x, -y, -depth]);
-      return depthSprite && i === 2
-        ? entity('Distant depth-tested sprite', [transform(position, rotation), { type: 'Sprite', data: {
+      if (i === 2 && farComponent === 'sprite') {
+        return entity('Distant depth-tested sprite', [transform(position, rotation), { type: 'Sprite', data: {
           size: { x: depth * 0.06, y: depth * 0.045 }, pivot: { x: 0.5, y: 0.5 },
           color: { r: light, g: light, b: light, a: 1 }, layer: 1,
-        } }])
-        : mesh(name, 'cube', position, [depth * 0.0006, depth * 0.00045, 0.01], [light, light, light], { lit: false });
+        } }]);
+      }
+      if (i === 2 && farComponent === 'particle') {
+        const size = depth * 0.06, color = { r: 1, g: 0, b: 0, a: 1 };
+        return entity('Distant depth-tested particle', [transform(position), { type: 'ParticleEmitter', data: {
+          rate: 0, burstCount: 1, maxParticles: 1, lifetimeMin: 10, lifetimeMax: 10, shape: 0,
+          speedMin: 0, speedMax: 0, startSizeMin: size, startSizeMax: size, endSizeMin: size, endSizeMax: size,
+          gravity: { x: 0, y: 0, z: 0 }, simulationSpace: 0, looping: false, playOnStart: true,
+          startColor: color, endColor: color, material: `/scenes/${id}.esmaterial`,
+        } }]);
+      }
+      return mesh(name, 'cube', position, [depth * 0.0006, depth * 0.00045, 0.01], [light, light, light], { lit: false });
     }),
     volume([
       { type: 'skyAtmosphere', enabled: true, uniforms: {
@@ -560,19 +570,24 @@ function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffi
   const mist = srgbDecode(0.5);
   const expect = rocks.map(({ x, y, depth, light }, i) => {
     // The blended sprite tests scene depth but leaves it unwritten, so the fog leaves its tint.
-    if (depthSprite && i === 2) {
+    if (i === 2 && farComponent === 'sprite') {
       const channel = Math.round(light * 255);
       return { ...probeFrom(x, y, depth, fov), rgb: [channel, channel, channel], tol: 2 };
     }
+    if (i === 2 && farComponent === 'particle') return { ...probeFrom(x, y, depth, fov), rgb: [255, 0, 0], tol: 2 };
     const transmission = Math.exp(-density * Math.hypot(x, y, depth));
     const value = light * transmission + mist * (1 - transmission);
     return { ...probeFrom(x, y, depth, fov), rgb: encodeLinear8([value, value, value]), tol: 2 };
   });
   expect.push({ x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 2 });
   return { id, doc, colorSpace: 'linear', warm: true, expect,
-    ...(depthSprite ? { depthLayers: 2 } : {}),
+    ...(farComponent === 'sprite' ? { depthLayers: 2 } : {}),
+    ...(farComponent === 'particle' ? { play: true, steps: 12, files: { [`${id}.esmaterial`]: {
+      version: '1.0', type: 'material', shader: 'builtin:particle', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
+      properties: { u_softness: 0 },
+    } } } : {}),
     ...(suffix ? { counters: { 'render.depth.logarithmic': 1 } } : {}),
-    about: depthSprite ? 'A depth-tested sprite remains visible beside a distant mesh in the same wide perspective view'
+    about: farComponent !== 'mesh' ? `A depth-tested ${farComponent} remains visible beside a distant mesh in the same wide perspective view`
       : 'A clipped sun preserves near and distant slopes, with perspective fog applied over their individual ray lengths' };
 }
 
@@ -1755,7 +1770,8 @@ export const SKY_SCENES = [
   perspectiveBacklitRidge(),
   perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-silhouette' }),
-  perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', depthSprite: true }),
+  perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', farComponent: 'sprite' }),
+  perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-particle', farComponent: 'particle' }),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

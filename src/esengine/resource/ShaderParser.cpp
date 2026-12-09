@@ -530,6 +530,9 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}, con
         "    out.v_color = v.a_color;\n"
         "#endif\n"
         "    out.pos = frame.projection * world;\n"
+        "#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)\n"
+        "    out.pos = sceneDepthRasterClip(out.pos);\n"
+        "#endif\n"
         "#ifdef PARTICLE\n"
         // A sheet animation moves the frame under the same quad.
         "    out.v_texCoord = v.a_texCoord * v.a_inst_uv.zw + v.a_inst_uv.xy;\n"
@@ -804,6 +807,9 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}, const s
         "    v_color = a_color;\n"
         "#endif\n"
         "    gl_Position = u_projection * world;\n"
+        "#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)\n"
+        "    gl_Position = sceneDepthRasterClip(gl_Position);\n"
+        "#endif\n"
         "#ifdef PARTICLE\n"
         // A sheet animation moves the frame under the same quad.
         "    v_texCoord = a_texCoord * a_inst_uv.zw + a_inst_uv.xy;\n"
