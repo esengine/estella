@@ -43,9 +43,8 @@ static glm::mat4 zeroToOneVP() {
  * to -1. Written out rather than taken from glm because glm is compiled the other
  * way here, and the convention IS what this pair of runs is about.
  */
-static glm::mat4 glVP() {
+static glm::mat4 glVP(f32 near = 1.0f, f32 far = 10000.0f) {
     const f32 f = 1.0f / std::tan(glm::radians(60.0f) * 0.5f);
-    const f32 near = 1.0f, far = 10000.0f;
     const f32 nf = near - far;
     glm::mat4 p(0.0f);
     p[0][0] = f;
@@ -337,6 +336,38 @@ static void testDepthGridKeepsItsSourceSurface(const glm::mat4& vp) {
     CHECK(v.hidden({0.0f, 0.0f, -410.0f}, {20.0f, 20.0f, 2.5f}), "a separated bound still hides behind the copied plane");
 }
 
+static void testLogDepthGrid() {
+    g_convention = "logarithmic";
+    const glm::vec4 planes(0.01f, 200000.0f, 1.0f, 0.0f);
+    const glm::mat4 vp = glVP(planes.x, planes.y);
+    const u32 side = OcclusionView::kSize;
+    constexpr f32 wall = 100000.0f;
+    const f32 depth = 2.0f * std::log(wall / planes.x) / std::log(planes.y / planes.x) - 1.0f;
+    const std::vector<f32> grid(static_cast<usize>(side) * side, std::nextafter(depth, -1.0f));
+    const glm::vec3 half(200.0f, 200.0f, 0.0f);
+    const auto checkView = [&](const glm::mat4& target, const glm::vec4& targetPlanes, f32 eyeMoved) {
+        OcclusionView v;
+        v.begin(target, targetPlanes);
+        CHECK(v.addDepthGrid(grid.data(), side, vp, eyeMoved, nullptr, planes) > 0, "the distant wall supplies occlusion");
+        v.finish();
+        CHECK(!v.hidden({0.0f, 0.0f, -80000.0f}, half), "a surface in front of the wall is drawn");
+        CHECK(!v.hidden({0.0f, 0.0f, -wall}, half), "the wall does not occlude its own surface");
+        CHECK(v.hidden({0.0f, 0.0f, -130000.0f}, half), "a surface behind the wall is hidden");
+    };
+    checkView(vp, planes, 0.0f);
+    const glm::mat4 moved = vp * glm::translate(glm::mat4(1.0f), glm::vec3(-100.0f, 0.0f, 0.0f));
+    checkView(moved, planes, 100.0f);
+    checkView(glVP(100.0f, planes.y), {}, 0.0f);
+
+    OcclusionView declared;
+    declared.begin(vp, planes);
+    CHECK(declared.addBox({0.0f, 0.0f, -wall}, kNoTurn, {30000.0f, 30000.0f, 1000.0f}),
+          "a declared box can block the logarithmic view");
+    declared.finish();
+    CHECK(!declared.hidden({0.0f, 0.0f, -80000.0f}, half), "the declared box leaves the front surface visible");
+    CHECK(declared.hidden({0.0f, 0.0f, -130000.0f}, half), "the declared box hides the rear surface");
+}
+
 static void runAll(const char* name, const glm::mat4& vp) {
     g_convention = name;
     testNothingDeclared(vp);
@@ -357,6 +388,7 @@ static void runAll(const char* name, const glm::mat4& vp) {
 int main() {
     runAll("gl", glVP());
     runAll("zero-to-one", zeroToOneVP());
+    testLogDepthGrid();
     std::printf(g_failures == 0 ? "\nall occlusion claims hold\n" : "\n%d failure(s)\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -26,6 +26,7 @@
 #pragma once
 
 #include "../../core/Types.hpp"
+#include "FrameConstants.hpp"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -85,8 +86,9 @@ public:
     /** @brief Opens a view looking through @p viewProjection. Nothing is blocked
      *         until a box is taken, which is what a scene declaring no occluder
      *         (every 2D one) pays: one comparison per renderable. */
-    void begin(const glm::mat4& viewProjection) {
+    void begin(const glm::mat4& viewProjection, const glm::vec4& clipPlanes = {}) {
         view_projection_ = viewProjection;
+        log_near_ = usesLogDepth(clipPlanes) ? clipPlanes.x : 0.0f;
         boxes_ = 0;
         grid_ = false;
     }
@@ -142,7 +144,7 @@ public:
      * @brief Takes what a frame already drew as something sight does not pass through: a grid of
      *        @p side x @p side blocks over that frame's view, each the FARTHEST depth drawn in it.
      *
-     * @details @p depth is row by row from the bottom, in the clip depth the matrices here are built in; 1 or more
+     * @details @p depth is row by row from the bottom, with the source encoding remapped to [-1, 1]; 1 or more
      *          is a block where nothing was drawn (the sky). @p sourceViewProjection is the view that frame was
      *          drawn through. A block is a flat quad at its farthest depth: behind everything the frame drew in it,
      *          so whatever the quad hides was hidden then too.
@@ -165,9 +167,10 @@ public:
      *
      * @return How many texels of this grid it blocked.
      */
-    u32 addDepthGrid(const f32* depth, u32 side, const glm::mat4& sourceViewProjection, f32 eyeMoved, const u8* movers = nullptr) {
+    u32 addDepthGrid(const f32* depth, u32 side, const glm::mat4& sourceViewProjection, f32 eyeMoved,
+                     const u8* movers = nullptr, const glm::vec4& sourceClipPlanes = {}) {
         std::vector<f32> cells;
-        const u32 taken = depthGridCells(depth, side, sourceViewProjection, eyeMoved, movers, cells);
+        const u32 taken = depthGridCells(depth, side, sourceViewProjection, eyeMoved, movers, cells, sourceClipPlanes);
         takeCells(cells.data(), taken);
         return taken;
     }
@@ -178,11 +181,20 @@ public:
      * @return How many texels are blocked.
      */
     u32 depthGridCells(const f32* depth, u32 side, const glm::mat4& sourceViewProjection, f32 eyeMoved, const u8* movers,
-                       std::vector<f32>& cells) const {
+                       std::vector<f32>& cells, const glm::vec4& sourceClipPlanes = {}) const {
         cells.assign(static_cast<usize>(size_) * size_, kOpen);
         if (!depth || side == 0) return 0;
         const glm::mat4 sourceInverse = glm::inverse(sourceViewProjection);
         const glm::mat4 inverse = glm::inverse(view_projection_);
+        const bool sourceLog = usesLogDepth(sourceClipPlanes);
+        const bool viewLog = log_near_ > 0.0f;
+        const glm::dmat4 sourceLogInverse = sourceLog ? glm::inverse(glm::dmat4(sourceViewProjection)) : glm::dmat4(0.0);
+        const glm::dmat4 viewLogInverse = viewLog ? glm::inverse(glm::dmat4(view_projection_)) : glm::dmat4(0.0);
+        const glm::dvec3 sourceEye = sourceLog ? glm::dvec3(cameraFromViewProjection(sourceViewProjection)) : glm::dvec3(0.0);
+        const glm::dvec3 viewEye = viewLog ? glm::dvec3(cameraFromViewProjection(view_projection_)) : glm::dvec3(0.0);
+        const double nearLog = sourceLog ? std::log2(static_cast<double>(sourceClipPlanes.x)) : 0.0;
+        const double logSpan = sourceLog ? std::log2(static_cast<double>(sourceClipPlanes.y)) - nearLog : 0.0;
+        constexpr f32 kDepthMargin = 8.0f * std::numeric_limits<f32>::epsilon();
         const f32 step = 2.0f / static_cast<f32>(side);
         // Each block once: its quad in this grid, or nothing where it cannot be trusted.
         std::vector<Face>& faces = scratch_faces_;
@@ -192,17 +204,26 @@ public:
         for (u32 by = 0; by < side; ++by) {
             for (u32 bx = 0; bx < side; ++bx) {
                 const usize at = static_cast<usize>(by) * side + bx;
-                const f32 z = depth[at];
-                if (!(z < 1.0f) || z < -1.0f || (movers && movers[at] != 0)) continue;
+                const f32 sample = depth[at];
+                if (!(sample < 1.0f) || sample < -1.0f || (movers && movers[at] != 0)) continue;
+                // Round towards a farther occluder in the encoding that was actually quantized.
+                const f32 z = sourceLog || viewLog ? sample + kDepthMargin : sample;
+                if (z >= 1.0f) continue;
+                const double viewDepth = sourceLog ? std::exp2(nearLog + logSpan * (static_cast<double>(z) + 1.0) * 0.5) : 0.0;
                 const f32 x0 = -1.0f + step * static_cast<f32>(bx), y0 = -1.0f + step * static_cast<f32>(by);
                 const glm::vec2 ndc[4] = {{x0, y0}, {x0 + step, y0}, {x0 + step, y0 + step}, {x0, y0 + step}};
                 glm::vec3 corners[8];
                 glm::vec3 world[4];
                 bool ok = true;
                 for (u32 i = 0; i < 4 && ok; ++i) {
-                    const glm::vec4 h = sourceInverse * glm::vec4(ndc[i], z, 1.0f);
-                    ok = std::fabs(h.w) > 1e-12f;
-                    if (ok) world[i] = glm::vec3(h) / h.w;
+                    if (sourceLog) {
+                        const glm::dvec3 ray = rayPerViewDepth(sourceLogInverse, sourceEye, ndc[i]);
+                        world[i] = glm::vec3(sourceEye + ray * viewDepth);
+                    } else {
+                        const glm::vec4 h = sourceInverse * glm::vec4(ndc[i], z, 1.0f);
+                        ok = std::fabs(h.w) > 1e-12f;
+                        if (ok) world[i] = glm::vec3(h) / h.w;
+                    }
                     ok = ok && projectPoint(world[i], corners[i]);
                 }
                 if (!ok) continue;
@@ -225,10 +246,17 @@ public:
                     const glm::vec2 here(gx / static_cast<f32>(size_) * 2.0f - 1.0f, gy / static_cast<f32>(size_) * 2.0f - 1.0f);
                     // The corner ray, as a point far along it: where the source frame sees that ray is where its
                     // blocks answer for it (exactly so for a turn; the slack covers a move).
-                    const glm::vec4 farPoint = inverse * glm::vec4(here, 0.999f, 1.0f);
-                    ok = std::fabs(farPoint.w) > 1e-12f;
-                    if (!ok) break;
-                    const glm::vec4 back = sourceViewProjection * glm::vec4(glm::vec3(farPoint) / farPoint.w, 1.0f);
+                    glm::vec4 back;
+                    if (viewLog) {
+                        // Use the ray at infinity: a high conventional clip Z can still be very near the eye.
+                        const glm::dvec3 ray = rayPerViewDepth(viewLogInverse, viewEye, here);
+                        back = sourceViewProjection * glm::vec4(glm::vec3(ray), 0.0f);
+                    } else {
+                        const glm::vec4 farPoint = inverse * glm::vec4(here, 0.999f, 1.0f);
+                        ok = std::fabs(farPoint.w) > 1e-12f;
+                        if (!ok) break;
+                        back = sourceViewProjection * glm::vec4(glm::vec3(farPoint) / farPoint.w, 1.0f);
+                    }
                     ok = back.w > kMinW;
                     if (!ok) break;
                     const glm::vec2 p = glm::vec2(back) / back.w;
@@ -260,9 +288,8 @@ public:
                 // The sampled depth and the tested bound arrive through different
                 // projections: device clip remap, raster/24-bit readback rounding,
                 // then CPU reprojection. Close depths do not prove occlusion.
-                constexpr f32 kDepthMargin = 8.0f * std::numeric_limits<f32>::epsilon();
-                blocked += kDepthMargin;
-                if (blocked >= 1.0f) continue;
+                blocked += viewLog ? std::fabs(blocked) * kDepthMargin : kDepthMargin;
+                if (blocked >= (viewLog ? 0.0f : 1.0f)) continue;
                 ++taken;
                 cells[static_cast<usize>(y) * size_ + x] = blocked;
             }
@@ -357,6 +384,15 @@ public:
     u32 boxes() const { return boxes_; }
 
 private:
+    static bool usesLogDepth(const glm::vec4& clipPlanes) {
+        return clipPlanes.z > 0.5f && clipPlanes.x > 0.0f && clipPlanes.y > clipPlanes.x;
+    }
+
+    static glm::dvec3 rayPerViewDepth(const glm::dmat4& inverse, const glm::dvec3& eye, const glm::vec2& ndc) {
+        const glm::dvec4 h = inverse * glm::dvec4(ndc.x, ndc.y, 0.0, 1.0);
+        return glm::dvec3(h) - eye * h.w;
+    }
+
     /** @brief One planar face of a box, in grid space: where it lies and how deep. */
     struct Face {
         /** Edge functions as (a, b, c) with a*x + b*y + c >= bias inside. */
@@ -402,15 +438,7 @@ private:
             const glm::vec3 local((i & 1u) ? half.x : -half.x,
                                   (i & 2u) ? half.y : -half.y,
                                   (i & 4u) ? half.z : -half.z);
-            const glm::vec4 clip = view_projection_ * glm::vec4(centre + basis * local, 1.0f);
-            if (clip.w <= kMinW) return false;
-            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-            // Behind the near plane in the convention every camera projection here
-            // is built in (near = -1). A depth-zero-to-one projection simply never
-            // trips it, which costs culling and never correctness.
-            if (ndc.z < -1.0f) return false;
-            out[i] = {(ndc.x + 1.0f) * 0.5f * static_cast<f32>(size_),
-                      (ndc.y + 1.0f) * 0.5f * static_cast<f32>(size_), ndc.z};
+            if (!projectPoint(centre + basis * local, out[i])) return false;
         }
         return true;
     }
@@ -418,10 +446,14 @@ private:
     /** @brief One world point into grid space with depth; false at or behind the eye plane, as projectBox. */
     bool projectPoint(const glm::vec3& world, glm::vec3& out) const {
         const glm::vec4 clip = view_projection_ * glm::vec4(world, 1.0f);
-        if (clip.w <= kMinW) return false;
+        if (!(clip.w > kMinW)) return false;
         const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-        if (ndc.z < -1.0f) return false;
-        out = {(ndc.x + 1.0f) * 0.5f * static_cast<f32>(size_), (ndc.y + 1.0f) * 0.5f * static_cast<f32>(size_), ndc.z};
+        const bool log = log_near_ > 0.0f;
+        if (log ? clip.w < log_near_ : ndc.z < -1.0f) return false;
+        // Planar geometry is affine in reciprocal axial depth. Log depth is
+        // not, and conventional clip Z loses separation in a wide view.
+        out = {(ndc.x + 1.0f) * 0.5f * static_cast<f32>(size_),
+               (ndc.y + 1.0f) * 0.5f * static_cast<f32>(size_), log ? -1.0f / clip.w : ndc.z};
         return true;
     }
 
@@ -503,6 +535,7 @@ private:
     }
 
     glm::mat4 view_projection_{1.0f};
+    f32 log_near_ = 0.0f;
     std::array<f32, kCells> base_{};
     u32 boxes_ = 0;
     /// Whether a drawn frame's grid (addDepthGrid) blocked anything: not a declared box, and not counted as one.

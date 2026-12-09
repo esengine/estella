@@ -841,12 +841,14 @@ private:
         std::vector<u8> pendingMovers;
         std::vector<u8> movers;
         glm::mat4 pendingViewProjection{1.0f};
+        glm::vec4 pendingClipPlanes{0.0f};
         glm::dvec3 pendingOrigin{0.0};
         u64 pendingRender = 0;
         u64 pendingSceneRender = 0;
         u64 sceneRender = 0;
         std::vector<f32> depth;
         glm::mat4 viewProjection{1.0f};
+        glm::vec4 clipPlanes{0.0f};
         glm::dvec3 origin{0.0};
         u64 render = 0;
         u64 renders = 0;
@@ -855,6 +857,7 @@ private:
         /// What the newest grid blocks through the view it was last asked from (OcclusionView::depthGridCells).
         std::vector<f32> cells;
         glm::mat4 cellsView{1.0f};
+        glm::vec4 cellsClipPlanes{0.0f};
         f32 cellsMoved = -1.0f;
         u32 cellsSize = 0;
         u32 cellsTaken = 0;

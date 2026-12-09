@@ -2091,7 +2091,8 @@ void RenderFrame::collectProbes(ecs::Registry& registry) {
  */
 void RenderFrame::collectOccluders(ecs::Registry& registry) {
     // What hides what is judged from where the scene is collected for: a box hiding something from one eye may not from the other.
-    occlusion_.begin(collect_view_set_ ? collect_view_projection_ : view_projection_);
+    occlusion_.begin(collect_view_set_ ? collect_view_projection_ : view_projection_,
+                     collect_view_set_ ? glm::vec4(0.0f) : perspective_clip_planes_);
     auto view = registry.activeView<ecs::Occluder>();
     for (auto entity : view) {
         const auto& occluder = view.get(entity);
@@ -2193,6 +2194,7 @@ void RenderFrame::takeDepthOcclusion(ecs::Registry& registry) {
                     grid.drawnBlocks = drawn;
                     grid.movers = std::move(grid.pendingMovers);
                     grid.viewProjection = grid.pendingViewProjection;
+                    grid.clipPlanes = grid.pendingClipPlanes;
                     grid.origin = grid.pendingOrigin;
                     grid.render = grid.pendingRender;
                     grid.sceneRender = grid.pendingSceneRender;
@@ -2215,13 +2217,16 @@ void RenderFrame::takeDepthOcclusion(ecs::Registry& registry) {
         if (moved >= 0.0f) {
             // The same grid seen through the same view gives the same cells: a still camera works them out once a grid.
             if (!grid.cellsKnown || grid.cellsSize != occlusion_.size() || grid.cellsMoved != moved
+                || grid.cellsClipPlanes != perspective_clip_planes_
                 || !sameGridView(grid.cellsView, view_projection_, occlusion_.size())) {
                 ES_PROFILE_SCOPE("render.collect.depthGrid");
                 grid.cellsTaken = occlusion_.depthGridCells(grid.depth.data(), OcclusionView::kSize, source, moved,
-                                                            grid.movers.empty() ? nullptr : grid.movers.data(), grid.cells);
+                                                            grid.movers.empty() ? nullptr : grid.movers.data(), grid.cells,
+                                                            grid.clipPlanes);
                 grid.cellsKnown = true;
                 grid.cellsSize = occlusion_.size();
                 grid.cellsView = view_projection_;
+                grid.cellsClipPlanes = perspective_clip_planes_;
                 grid.cellsMoved = moved;
             }
             occlusion_.takeCells(grid.cells.data(), grid.cellsTaken);
@@ -2286,6 +2291,7 @@ void RenderFrame::requestDepthOcclusionReadback() {
     DepthOcclusionGrid& grid = it->second;
     grid.readback = device_.requestReadback(depth_occlusion_target_->handle(), OcclusionView::kSize, OcclusionView::kSize);
     grid.pendingViewProjection = depth_occlusion_view_projection_;
+    grid.pendingClipPlanes = perspective_clip_planes_;
     grid.pendingOrigin = renderOrigin();
     grid.pendingRender = grid.renders;
     grid.pendingSceneRender = depth_movers_render_;
