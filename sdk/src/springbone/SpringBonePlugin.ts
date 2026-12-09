@@ -4,6 +4,7 @@ import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { fxPreviewOrPlayMode } from '../ecs/env';
+import { SpringBone } from '../ecs/component';
 import type { CppRegistry } from '../wasm';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { SpringBoneRes, SpringBoneAPI } from './SpringBoneAPI';
@@ -25,7 +26,7 @@ export class SpringBonePlugin implements Plugin {
             [Res(Time), Res(SpringBoneRes)],
             (time: TimeData, springBone: SpringBoneAPI) => { springBone.update(time.delta); },
             { name: 'SpringBoneSystem' },
-        ), { runIf: fxPreviewOrPlayMode });
+        ), { runIf: fxPreviewOrPlayMode, activeWhen: [SpringBone] });
     }
 }
 

@@ -10,7 +10,7 @@ import { TextureContent } from '../wasm';
 import { weatherSystem, resetWeatherSystem } from './weatherSystem';
 import { defineSystem } from '../ecs/system';
 import { Query } from '../ecs/query';
-import { Light, Transform, type LightData, type TransformData } from '../ecs/component';
+import { Light, LightProbeVolume, Transform, type LightData, type TransformData } from '../ecs/component';
 import { LightType } from '../wasm/wasm.generated';
 import { EditorView } from '../camera/EditorView';
 import { linearColorSpace } from '../ecs/env';
@@ -126,7 +126,7 @@ export class PostProcessPlugin implements Plugin {
         app.addSystemToSchedule(Schedule.PostUpdate, probeCaptureSystem(() => app.wasmModule, () => sky.panorama, () => ({
             captureFace: api.levelValues.probeCaptureSize,
             reflectionFace: api.levelValues.environmentMapSize,
-        })));
+        })), { activeWhen: [LightProbeVolume] });
         const gi = dynamicGISystem(app);
         this.releaseRuntimeEffects_.set(app, () => {
             try { rain.dispose(); }

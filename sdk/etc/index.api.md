@@ -14570,6 +14570,7 @@ ResourceDef<TweenAPI>
 cancel: (tweenHandle: TweenHandle) => void
 cancelAll: (entity: Entity) => void
 delay: (seconds: number) => ValueTweenHandle
+hasWork: () => boolean
 parallel: (tweens: Completable[]) => TweenGroup
 sequence: (factories: TweenFactory[]) => TweenSequence
 to: (entity: Entity, target: TweenTarget, from: number, to: number, duration: number, options?: TweenOptions) => TweenHandle

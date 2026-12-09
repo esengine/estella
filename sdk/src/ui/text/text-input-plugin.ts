@@ -468,7 +468,7 @@ export class TextInputPlugin implements Plugin {
                     events.requeue(event);
                 }
             }
-        }, { name: 'TextInputEventSystem' }), { runAfter: [SystemLabel.UIInteraction] });
+        }, { name: 'TextInputEventSystem' }), { runAfter: [SystemLabel.UIInteraction], activeWhen: [TextInput] });
 
         app.addSystemToSchedule(Schedule.Update, defineSystem(
             [Res(FocusManager)],
@@ -509,7 +509,7 @@ export class TextInputPlugin implements Plugin {
                 }
             },
             { name: 'TextInputFocusSystem' }
-        ), { runAfter: [SystemLabel.Focus] });
+        ), { runAfter: [SystemLabel.Focus], activeWhen: [TextInput] });
 
         // Render system — composite the input from SDF child entities (a child
         // Text drawn by textPlugin + a child caret quad) over the entity's
@@ -640,7 +640,7 @@ export class TextInputPlugin implements Plugin {
                 }
             },
             { name: 'TextInputRenderSystem', runWhenPaused: true }
-        ));
+        ), { activeWhen: [TextInput] });
 
         function ensureBackground(entity: Entity, ti: TextInputData, ch: FieldChildren): void {
             // Clip the editable text + caret to the field box: a long value scrolls

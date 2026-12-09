@@ -120,7 +120,7 @@ export class InlineImagePlugin implements Plugin {
                 disposeAll(kids, despawn);
             }
         }, { name: 'InlineImageSystem', runWhenPaused: true });
-        app.addSystemToSchedule(Schedule.PreUpdate, system);
+        app.addSystemToSchedule(Schedule.PreUpdate, system, { activeWhen: [Text] });
 
         function syncChild(child: ImageChild, image: LaidImage, left: number, top: number): void {
             const { entity } = child;

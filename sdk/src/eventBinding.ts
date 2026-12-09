@@ -301,7 +301,7 @@ export class EventBindingPlugin implements Plugin {
                 },
                 { name: 'EventBindingSystem' },
             ),
-            { runIf: playModeOnly },
+            { runIf: playModeOnly, activeWhen: [EventBinding] },
         );
     }
 

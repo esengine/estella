@@ -303,7 +303,7 @@ export class BreakablePlugin implements Plugin {
             }
             for (const entity of [...state.keys()]) if (!live.has(entity)) mend(entity);
             for (const entity of [...warm.keys()]) if (!live.has(entity)) cool(entity);
-        }, { name: 'BreakableSystem' }));
+        }, { name: 'BreakableSystem' }), { activeWhen: [Breakable] });
     }
 }
 

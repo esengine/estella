@@ -29,6 +29,7 @@ import type { CppRegistry } from '../../wasm';
 import { ScrollMotion } from '../collection/scroll-motion';
 import { Interactable, UIInteraction, type UIInteractionData } from '../input/interactable';
 import { UINode } from '../core/ui-node';
+import { UIScroll } from '../core/ui-scroll';
 import { getEntityDepth, walkParentChain } from '../util/helpers';
 import { UIDialog, createDialogSystem } from './dialog';
 import { installWidgetTheme } from './theme-apply';
@@ -201,7 +202,7 @@ export class UIBehaviorPlugin implements Plugin {
         app.addSystemToSchedule(
             Schedule.Update,
             createScrollAdoptSystem(world, engine, registry, app.getResource(UICollections)),
-            { runIf: playModeOnly },
+            { runIf: playModeOnly, activeWhen: [UIScroll] },
         );
 
         app.addSystemToSchedule(

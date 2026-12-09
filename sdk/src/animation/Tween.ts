@@ -128,6 +128,8 @@ export class TweenAPI {
     private readonly valueManager_: ValueTweenManager;
     private readonly compositionManager_: TweenCompositionManager;
     private updating_ = false;
+    /** Set by the first tween made in the core: the core keeps no count of its tweens, so from then on every frame may have work. */
+    private madeInCore_ = false;
 
     constructor(module: AnimCore, registry: CppRegistry) {
         this.module_ = module;
@@ -150,6 +152,7 @@ export class TweenAPI {
         const loopCount = options?.loopCount ?? 0;
 
         // No tween system in this core → an inert handle (its state reads Completed).
+        this.madeInCore_ = true;
         const tweenEntity = (this.module_.anim_createTween?.(
             this.registry_, entity, target, from, to, duration,
             easing, delay, loop, loopCount,
@@ -175,6 +178,11 @@ export class TweenAPI {
 
     cancelAll(entity: Entity): void {
         this.module_.anim_cancelAllTweens?.(this.registry_, entity);
+    }
+
+    /** Whether {@link update} has anything to advance: a tween ever made in the core, a value tween or a group running. */
+    hasWork(): boolean {
+        return this.madeInCore_ || this.valueManager_.busy() || this.compositionManager_.activeCount > 0;
     }
 
     update(deltaTime: number): void {

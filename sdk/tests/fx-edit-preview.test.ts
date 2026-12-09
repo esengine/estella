@@ -12,6 +12,8 @@ import { App } from '../src/app/app';
 import { setEditorMode, setPlayMode, setFxEditPreview, isFxEditPreview } from '../src/ecs/env';
 import { particlePlugin, Particle } from '../src/particle';
 import { trailPlugin, Trail } from '../src/trail';
+import { ParticleEmitter, TrailRenderer } from '../src/ecs/component';
+import { createMockModule } from './mocks/wasm';
 
 const STEP = 1 / 60;
 
@@ -21,10 +23,18 @@ afterEach(() => {
     setFxEditPreview(false);
 });
 
-function makeApp(): { app: App; particleUpdates: () => number; trailUpdates: () => number } {
+/** An app with the two FX plugins and, unless asked not to, an emitter and a trail for them to advance. */
+function makeApp(withEffects = true): { app: App; particleUpdates: () => number; trailUpdates: () => number } {
     const app = App.new();
+    const module = createMockModule();
+    app.world.connectCpp(module.getRegistry(), module);
     app.addPlugin(particlePlugin);
     app.addPlugin(trailPlugin);
+    if (withEffects) {
+        const effect = app.world.spawn();
+        app.world.insert(effect, ParticleEmitter, {});
+        app.world.insert(effect, TrailRenderer, {});
+    }
     let particles = 0;
     let trails = 0;
     app.getResource(Particle).update = () => { particles++; };
@@ -64,5 +74,14 @@ describe('FX edit preview (particles + trails share the env flag)', () => {
         await app.tick(STEP);
         expect(particleUpdates()).toBe(2); // editor play mode: runs regardless of the flag
         expect(trailUpdates()).toBe(2);
+    });
+
+    it('a world with no emitter and no trail skips both sims after its first frame', async () => {
+        const { app, particleUpdates, trailUpdates } = makeApp(false);
+        await app.tick(STEP);
+        await app.tick(STEP);
+        await app.tick(STEP);
+        expect(particleUpdates()).toBe(1);
+        expect(trailUpdates()).toBe(1);
     });
 });

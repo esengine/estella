@@ -146,12 +146,12 @@ export class RectAnchorsPlugin implements Plugin {
             [Res(ScreenLayout)],
             (screen: ScreenLayoutData) => alignFrame(world, screen),
             { name: SystemLabel.RectAnchors, runWhenPaused: true },
-        ), { runBefore: [SystemLabel.UILayoutLate] });
+        ), { runBefore: [SystemLabel.UILayoutLate], activeWhen: [RectAnchors] });
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem(
             [Res(ScreenLayout)],
             (screen: ScreenLayoutData) => alignFrame(world, screen),
             { name: SystemLabel.RectAnchorsLate, runWhenPaused: true },
-        ), { runAfter: [SystemLabel.RectAnchors], runBefore: [SystemLabel.UIRenderOrder] });
+        ), { runAfter: [SystemLabel.RectAnchors], runBefore: [SystemLabel.UIRenderOrder], activeWhen: [RectAnchors] });
     }
 }
 

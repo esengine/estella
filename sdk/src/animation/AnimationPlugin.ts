@@ -18,7 +18,7 @@ import type { CppRegistry } from '../wasm';
 import { engineApi } from '../ecs/bridge/engineApi';
 import { log } from '../util/logger';
 import { Tween, TweenAPI } from './Tween';
-import { SpriteAnimation, SpriteAnimationAPI, type SpriteAnimClip } from './SpriteAnimator';
+import { SpriteAnimation, SpriteAnimationAPI, SpriteAnimator, SpriteMotionPlayback, type SpriteAnimClip } from './SpriteAnimator';
 import { appRegistryAsset } from '../asset/registryLookup';
 import { playModeOnly } from '../ecs/env';
 import { installCoverFade } from '../render/coverFade';
@@ -79,7 +79,7 @@ export class AnimationPlugin implements Plugin {
                 tweenAPI.update(time.delta);
             },
             { name: 'TweenSystem' }
-        ), { runIf: playModeOnly });
+        ), { runIf: () => playModeOnly() && app.getResource(Tween).hasWork() });
 
         // A `.esanim` comes from THIS app's realm, whose slots answer to the
         // authored ref as well as the resolved path. A code registration still
@@ -92,7 +92,7 @@ export class AnimationPlugin implements Plugin {
                 animApi.update(world, time.delta);
             },
             { name: 'SpriteAnimatorSystem' }
-        ), { runAfter: [SystemLabel.Tween, SystemLabel.Animator], runIf: playModeOnly });
+        ), { runAfter: [SystemLabel.Tween, SystemLabel.Animator], runIf: playModeOnly, activeWhen: [SpriteAnimator, SpriteMotionPlayback] });
     }
 
     cleanup(app?: App): void {

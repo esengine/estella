@@ -79,9 +79,14 @@ export class UILayoutPlugin implements Plugin {
             if (changed !== false) layoutGen.generation++;
         };
 
+        // A world with no UI has nothing to lay out, but the frame after its last node goes is solved once more, which clears what
+        // the layout held for it. World transforms are composed either way: gameplay's Update reads them from this pass.
+        let hadNodes = true;
         const layoutFn = (screen: ScreenLayoutData) => {
             if (!screen.valid) return;
-            solve(screen);
+            const hasNodes = world.queryEntities([UINode]).length > 0;
+            if (hasNodes || hadNodes) solve(screen);
+            hadNodes = hasNodes;
             world.ensureTransformsComposed();
         };
 
@@ -103,7 +108,7 @@ export class UILayoutPlugin implements Plugin {
             [Res(ScreenLayout)],
             layoutOnlyFn,
             { name: 'UILayoutLateSystem', runWhenPaused: true }
-        ), { runAfter: [SystemLabel.ListView], runBefore: [SystemLabel.UIRenderOrder] });
+        ), { runAfter: [SystemLabel.ListView], runBefore: [SystemLabel.UIRenderOrder], activeWhen: [UINode] });
     }
 }
 

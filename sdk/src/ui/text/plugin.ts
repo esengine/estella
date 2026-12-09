@@ -405,7 +405,7 @@ export class TextPlugin implements Plugin {
                 state.collected = true;
             }
             app.measureFrameScope('render.textLayout', () => this.layoutAll(app, api!));
-        }, { name: 'TextLayoutSystem', runWhenPaused: true }), { runBefore: ['RenderSystem'] });
+        }, { name: 'TextLayoutSystem', runWhenPaused: true }), { runBefore: ['RenderSystem'], activeWhen: [Text] });
 
         // Two passes, because there are two lists: the world's glyphs go into the
         // camera being collected, the screen's into the frame's overlay.

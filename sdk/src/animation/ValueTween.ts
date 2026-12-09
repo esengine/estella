@@ -82,6 +82,11 @@ export class ValueTweenManager {
         return id;
     }
 
+    /** Whether a value tween or a core sequence it watches is still running. */
+    busy(): boolean {
+        return this.entries_.size > 0 || this.cppSequences_.size > 0;
+    }
+
     update(dt: number): void {
         if (this.updating_) return;
         this.updating_ = true;

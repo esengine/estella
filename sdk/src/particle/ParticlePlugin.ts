@@ -113,7 +113,7 @@ export class ParticlePlugin implements Plugin {
                 for (const hit of particle.collisionEvents) events.send(hit);
             },
             { name: 'ParticleSystem' }
-        ), { runIf: fxPreviewOrPlayMode });
+        ), { runIf: fxPreviewOrPlayMode, activeWhen: [ParticleEmitter] });
 
         // A one-shot removes itself once it has run its course. A running game only: the editor's preview runs particles too,
         // and must never delete an entity of the scene being edited.

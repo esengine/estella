@@ -10,18 +10,22 @@
  *
  *   node tools/render-submit-cost.mjs                                   # the synthetic scene, every material spread
  *   node tools/render-submit-cost.mjs --scene bistro                    # the Bistro example
+ *   node tools/render-submit-cost.mjs --scene sprites2d                 # a 2D scene: sprites, a tilemap, 2D lights, shadows, GI
  *   node tools/render-submit-cost.mjs --only unique --count 8192        # one spread, more entities
  *   node tools/render-submit-cost.mjs --profile --top 40                # also sample the CPU, by function
  *   node tools/render-submit-cost.mjs --no-export --dir <package>       # an already exported package (A/B builds)
  *
  * The synthetic scene is `--count` static entities in a grid, all in view, cycling the six closed built-in meshes, in
  * one of three material spreads: `shared` (one material, what an engine should merge), `mats64` (64 materials, a game),
- * `unique` (a material each, the worst case). A function-level profile names wasm functions only from a names build
+ * `unique` (a material each, the worst case). The 2D scene is `--count` sprites over a 512 x 512 tilemap seen from above, in three
+ * spreads: `plain` (unlit, what a simple 2D game draws), `lit` (lit sprites and tiles, eight shadowed lamps, a wall in every
+ * sixteenth sprite) and `gi` (lit, with 2D global illumination). A function-level profile names wasm functions only from a names build
  * (see the wasm-size notes: ESTELLA_WASM_NAMES=1 with --profiling-funcs).
  */
 import { chromium } from 'playwright';
 import { spawnSync } from 'node:child_process';
 import { writeFile, mkdir, rm } from 'node:fs/promises';
+import { deflateSync } from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { serveHost } from './lib/staticServer.mjs';
@@ -66,7 +70,7 @@ const ONLY = ARGS.only ? new Set(ARGS.only.split(',')) : null;
 const SHOT = ARGS.shot;
 const OUT = ARGS.out ?? path.join(ROOT, 'output', 'perf', `render-submit-${SCENE}.json`);
 const MESHES = ['cube', 'sphere', 'capsule', 'cylinder', 'cone', 'plane'];
-const SPREADS = SCENE === 'synthetic' ? ['shared', 'mats64', 'unique'] : ['scene'];
+const SPREADS = SCENE === 'synthetic' ? ['shared', 'mats64', 'unique'] : SCENE === 'sprites2d' ? ['plain', 'lit', 'gi'] : ['scene'];
 
 /** What the exporter cooks an asset by: a uuid and its type, beside it. */
 const meta = (file, type) => writeFile(`${file}.meta`, JSON.stringify({ uuid: randomUUID(), version: '2.0', type, importer: {} }));
@@ -104,6 +108,120 @@ async function writeSynthetic(dir, spread) {
       { type: 'Transform', data: { position: { x: x * spacing, y: 0, z: z * spacing }, rotation: { x: 0, y: Math.sin(turn / 2), z: 0, w: Math.cos(turn / 2) } } },
       { type: 'MeshRenderer', data: { mesh: `builtin:${MESHES[i % MESHES.length]}`, material: `assets/materials/m${i % materials}.esmaterial`, lit: true, opaque: true, cullBackfaces: true, color: { r: 1, g: 1, b: 1, a: 1 } } },
     ] });
+  }
+  await writeFile(path.join(dir, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 'Main', entities }));
+  await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
+}
+
+/** An RGBA picture as a PNG file's bytes: rows unfiltered, deflated. */
+function png(width, height, pixel) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 'latin1');
+    data.copy(out, 8);
+    out.writeUInt32BE(crc(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  };
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) raw.set(pixel(x, y), y * (width * 4 + 1) + 1 + x * 4);
+  }
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/** A tilemap's chunks blob (TMAP, version 2: chunk size, id mask and flip H, V, D bits as the engine's constants have them) filled by @p tileAt. */
+function tilemapBlob(cells, tileAt) {
+  const chunkSize = 16, chunks = cells / chunkSize;
+  const out = Buffer.alloc(20 + chunks * chunks * (8 + chunkSize * chunkSize * 2));
+  out.writeUInt32LE(0x50414d54, 0);
+  [chunkSize, 0x1fff, 0x2000, 0x4000, 0x8000, 0].forEach((v, i) => out.writeUInt16LE(v, 4 + i * 2));
+  out.writeUInt32LE(chunks * chunks, 16);
+  let at = 20;
+  for (let cy = 0; cy < chunks; cy++) {
+    for (let cx = 0; cx < chunks; cx++) {
+      out.writeInt32LE(cx, at); out.writeInt32LE(cy, at + 4); at += 8;
+      for (let ty = 0; ty < chunkSize; ty++) for (let tx = 0; tx < chunkSize; tx++, at += 2) out.writeUInt16LE(tileAt(cx * chunkSize + tx, cy * chunkSize + ty), at);
+    }
+  }
+  return out.toString('base64url');
+}
+
+/**
+ * The 2D project: an orthographic camera over a 512 x 512 tilemap of 16-unit cells and `--count` 24-unit sprites spread over
+ * the view (two atlases, four frames each), in one spread: `plain`, `lit` (lit sprites and tiles, eight shadowed point lights,
+ * a ShadowCaster2D on every sixteenth sprite) or `gi` (lit, and a GlobalIllumination2D with eight emitters).
+ */
+async function writeSprites2D(dir, spread) {
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  for (const sub of ['assets/scenes', 'assets/textures']) await mkdir(path.join(dir, sub), { recursive: true });
+  await writeFile(path.join(dir, 'project.esproject'), JSON.stringify({ name: 'RenderSubmitCost2D', version: '1.0', defaultScene: 'assets/scenes/main.esscene' }));
+  const texture = async (name, size, pixel) => {
+    const file = path.join(dir, `assets/textures/${name}.png`);
+    await writeFile(file, png(size, size, pixel));
+    await meta(file, 'texture');
+    return `assets/textures/${name}.png`;
+  };
+  // Two sprite atlases of four 32-pixel frames, and a tileset of four 16-pixel tiles.
+  const atlases = [];
+  for (let a = 0; a < 2; a++) {
+    atlases.push(await texture(`atlas${a}`, 64, (x, y) => {
+      const frame = (x >> 5) + 2 * (y >> 5), dx = (x & 31) - 15.5, dy = (y & 31) - 15.5;
+      return dx * dx + dy * dy < 196 ? [80 + 40 * frame, 200 - 60 * a, 120 + 30 * frame, 255] : [0, 0, 0, 0];
+    }));
+  }
+  const tileset = await texture('tiles', 32, (x, y) => {
+    const tile = (x >> 4) + 2 * (y >> 4);
+    return [60 + 30 * tile, 110 + 20 * tile, 70, 255];
+  });
+  const lit = spread !== 'plain';
+  const W = Number(ARGS.w), H = Number(ARGS.h);
+  const entities = [
+    { id: 0, name: 'Camera', parent: null, children: [], visible: true, components: [
+      { type: 'Transform', data: { position: { x: 4096, y: 4096, z: 10 } } },
+      { type: 'Camera', data: { projectionType: 1, orthoSize: H / 2, isActive: true } }] },
+    { id: 1, name: 'Ground', parent: null, children: [], visible: true, components: [
+      { type: 'Transform', data: {} },
+      { type: 'TilemapLayer', data: { cellSize: { x: 16, y: 16 }, tileset, tilesetColumns: 2, visible: true, lit,
+        chunks: tilemapBlob(512, (x, y) => 1 + ((x * 7 + y * 13) % 4)) } }] },
+    { id: 2, name: 'Ambient', parent: null, children: [], visible: true, components: [
+      { type: 'Transform', data: {} }, { type: 'Light', data: { type: 2, intensity: lit ? 0.25 : 1, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 } } }] },
+  ];
+  let id = 10;
+  if (lit) {
+    for (let l = 0; l < 8; l++) {
+      const x = 4096 - W / 2 + W * ((l % 4) + 0.5) / 4, y = 4096 - H / 2 + H * (Math.floor(l / 4) + 0.5) / 2;
+      entities.push({ id: id++, name: `Lamp${l}`, parent: null, children: [], visible: true, components: [
+        { type: 'Transform', data: { position: { x, y, z: 0 } } },
+        { type: 'Light', data: { type: 0, intensity: 1.2, radius: Math.min(W, H) / 2, enabled: true, color: { r: 1, g: 0.9, b: 0.8, a: 1 } } }] });
+      if (spread === 'gi') {
+        entities.push({ id: id++, name: `Glow${l}`, parent: null, children: [], visible: true, components: [
+          { type: 'Transform', data: { position: { x, y, z: 0 } } },
+          { type: 'Emitter2D', data: { color: { r: 1, g: 0.7, b: 0.4, a: 1 }, intensity: 4, size: { x: 24, y: 24 }, enabled: true } }] });
+      }
+    }
+    if (spread === 'gi') {
+      entities.push({ id: id++, name: 'GI', parent: null, children: [], visible: true, components: [
+        { type: 'GlobalIllumination2D', data: { intensity: 1, resolution: 0.5, bounce: 0.5, enabled: true } }] });
+    }
+  }
+  const side = Math.ceil(Math.sqrt(COUNT * W / H));
+  for (let i = 0; i < COUNT; i++) {
+    const gx = i % side, gy = Math.floor(i / side), rows = Math.ceil(COUNT / side);
+    const frame = i % 4;
+    const components = [
+      { type: 'Transform', data: { position: { x: 4096 - W / 2 + W * (gx + 0.5) / side, y: 4096 - H / 2 + H * (gy + 0.5) / rows, z: 0 } } },
+      { type: 'Sprite', data: { texture: atlases[i % 2], size: { x: 24, y: 24 }, uvOffset: { x: (frame & 1) * 0.5, y: (frame >> 1) * 0.5 },
+        uvScale: { x: 0.5, y: 0.5 }, color: { r: 1, g: 1, b: 1, a: 1 }, order: 1, lit } },
+    ];
+    if (lit && i % 16 === 0) components.push({ type: 'ShadowCaster2D', data: { size: { x: 16, y: 16 }, enabled: true } });
+    entities.push({ id: id++, name: `S${i}`, parent: null, children: [], visible: true, components });
   }
   await writeFile(path.join(dir, 'assets/scenes/main.esscene'), JSON.stringify({ version: '1.0', name: 'Main', entities }));
   await meta(path.join(dir, 'assets/scenes/main.esscene'), 'scene');
@@ -320,9 +438,9 @@ try {
     if (ONLY && !ONLY.has(spread)) continue;
     const dir = path.resolve(ARGS.dir ?? path.join(ROOT, 'output', 'perf', `submit-${SCENE}-${spread}`));
     if (!NO_EXPORT) {
-      if (SCENE === 'synthetic') {
-        const project = path.join(ROOT, 'output', 'perf', `submit-project-${spread}`);
-        await writeSynthetic(project, spread);
+      if (SCENE === 'synthetic' || SCENE === 'sprites2d') {
+        const project = path.join(ROOT, 'output', 'perf', `submit-project-${SCENE}-${spread}`);
+        await (SCENE === 'synthetic' ? writeSynthetic(project, spread) : writeSprites2D(project, spread));
         exportProject(project, dir);
       } else {
         exportProject(path.join(ROOT, 'examples', SCENE), dir);

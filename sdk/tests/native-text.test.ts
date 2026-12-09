@@ -22,6 +22,7 @@ import { setNativeTextSubmit, TEXT_VERTEX_FLOATS } from '../src/ui/text/submit';
 import { Camera, Canvas, Transform } from '../src/ecs/component';
 import { SdfTextRenderer } from '../src/ui/text/text-renderer';
 import { Text, TextRenderMode } from '../src/ui/core/text';
+import { UINode } from '../src/ui/core/ui-node';
 import { UICameraInfo } from '../src/ui/core/ui-camera-info';
 import { PTR_ACCESSORS } from '../src/ecs/bridge/ptrAccessors.generated';
 import { installRegistryOpDefaults } from './helpers/nativeRegistryOps';
@@ -417,6 +418,8 @@ describe('a frame on the native core', () => {
         await app.tick(0);
 
         const entity = buildScene(app, setScene);
+        // A UI node, which is what the layout is solved for: a world with none skips it.
+        app.world.insert(app.world.spawn(), UINode, {});
         calls.length = 0;   // watch one frame, with the scene in place
         await app.tick(1 / 60);
 

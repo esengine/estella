@@ -40,7 +40,7 @@ export class TrailPlugin implements Plugin {
                 trail.update(time.delta);
             },
             { name: 'TrailSystem' }
-        ), { runIf: fxPreviewOrPlayMode });
+        ), { runIf: fxPreviewOrPlayMode, activeWhen: [TrailRenderer] });
     }
 
     cleanup(app?: App): void {
