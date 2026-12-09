@@ -2071,9 +2071,13 @@ export class TerrainPlugin implements Plugin {
             return;
         }
         const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 || !RuntimeConfig.terrainPagesOnWorkers ? null : this.ownPager(built, source));
+        let activeRequests = 0;
+        if (built.pageRequestsInFlight >= limit) {
+            for (const key of asked) if (built.wanted.has(key)) activeRequests++;
+        }
         let refused: { key: string; node: TerrainNode } | undefined;
-        // When obsolete worker requests still fill the queue, let point sources start the new page locally.
-        if (pager && (built.pageRequestsInFlight < limit || built.pageRequestsInFlight === asked.size)) {
+        // A full worker queue can serve an older cut. Let the current cut start work locally.
+        if (pager && (built.pageRequestsInFlight < limit || activeRequests === built.pageRequestsInFlight)) {
             while (built.pageRequestsInFlight < limit) {
                 const { value: next, done } = orderedPages.next();
                 if (done) break;
@@ -2124,9 +2128,12 @@ export class TerrainPlugin implements Plugin {
             bakes.mark(built, 'Building the terrain', progress());
             return;
         }
-        for (const { key, node } of built.pageRequestsInFlight < limit ? remainingPages() : []) {
+        // Old reads may still be in flight. Reserve at most one more batch and keep the usual limit for the current cut.
+        const regionLimit = built.pageRequestsInFlight < limit ? limit
+            : Math.min(2 * limit, built.pageRequestsInFlight + Math.max(0, limit - activeRequests));
+        if (built.pageRequestsInFlight < regionLimit) for (const { key, node } of remainingPages()) {
             if (asked.has(key)) continue;
-            if (built.pageRequestsInFlight >= limit) break;
+            if (built.pageRequestsInFlight >= regionLimit) break;
             const image = makePage(source, node.x0, node.z0, node.size, repaint);
             if (image instanceof Promise) {
                 request(key, image, false);

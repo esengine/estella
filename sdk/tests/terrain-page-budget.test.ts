@@ -498,15 +498,16 @@ describe('incremental terrain pages', () => {
         expect(built.pageRequestsInFlight).toBe(0);
     });
 
-    it('uses the local page budget when obsolete requests fill the worker queue', () => {
+    it.each([false, true])('uses the local page budget when obsolete worker requests fill the queue (same edit=%s)', sameEdit => {
         const terrains = new Terrains();
         const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
         const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
         let requests = 0, samples = 0;
         terrains.setPager(() => { requests++; return new Promise<PageImage>(() => {}); });
-        const key = '0:0:0';
+        const key = '0:0:0', limit = RuntimeConfig.terrainPagesInFlight;
+        const oldKeys = sameEdit ? Array.from({ length: limit }, (_, i) => `0:${i + 1}:0`) : [];
         const built = {
-            epoch: 1, edits: 1, asked: new Set<string>(), pageRequestsInFlight: RuntimeConfig.terrainPagesInFlight, table: new PageTable(PAGE_SIDE * 2),
+            epoch: 1, edits: 1, asked: new Set(oldKeys), pageRequestsInFlight: limit, table: new PageTable(PAGE_SIDE * 2),
             wanted: new Map([[key, { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 }]]),
             pageWork: undefined as { key: string } | undefined,
         };
@@ -516,6 +517,54 @@ describe('incremental terrain pages', () => {
         expect(requests).toBe(0);
         expect(built.pageWork?.key).toBe(key);
         expect(samples).toBe(32);
+    });
+
+    it('allows region pages for the new view while the abandoned view fills the queue', async () => {
+        const plugin = new TerrainPlugin();
+        const terrains = new Terrains();
+        const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
+        const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
+        const limit = RuntimeConfig.terrainPagesInFlight;
+        const table = new PageTable(PAGE_SIDE * 8);
+        const built = { epoch: 1, edits: 0, heights: 1, asked: new Set<string>(), pageRequestsInFlight: 0, table,
+            wanted: new Map<string, TerrainNode>() };
+        const pending: Array<() => void> = [];
+        const calls: number[] = [];
+        const source: TerrainSource = {
+            infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0],
+            region: (x, _z, _step, count) => {
+                calls.push(x);
+                return new Promise(resolve => pending.push(() => resolve({ heights: new Float32Array(count * count).fill(5) })));
+            },
+        };
+        plugin['uploadPage'] = () => {};
+        const look = (from: number) => {
+            built.wanted = new Map(Array.from({ length: limit + 2 }, (_, i) => {
+                const ix = from + i;
+                return [`0:${ix}:0`, { level: 0, ix, iz: 0, x0: ix * 32, z0: 0, size: 32 }];
+            }));
+            plugin['makePages'](app, built as never, source, [from * 32, 0, 0], { x: 0, y: 0, z: 0 });
+        };
+
+        look(0);
+        expect(calls).toHaveLength(limit);
+        look(1000);
+        expect(calls).toHaveLength(limit * 2);
+        expect(calls[limit]).toBe(32000 - 0.5);
+        look(2000);
+        expect(calls).toHaveLength(limit * 2);
+
+        pending[0]!();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(table.size).toBe(0);
+        look(2000);
+        expect(calls).toHaveLength(limit * 2 + 1);
+        pending.at(-1)!();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(table.get('0:2000:0')?.min).toBeCloseTo(5, 3);
     });
 
     it('skips worker uploads for abandoned cuts and accepts a pending page after the eye returns', async () => {
