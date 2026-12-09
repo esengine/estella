@@ -2,65 +2,91 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
 import type { PageTable } from './pages';
-import { FACES, sphereNodeKey, type SphereNode } from './sphere';
+import { FACES, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+
+const FALLBACK_RANGES = [0.875, 0.75, 0.5, 0.25, 0.125] as const;
+
+export interface PlanetPageSelection {
+    tree: SphereTreeParams;
+    eye: readonly [number, number, number];
+    levels: number;
+    finest: number;
+    share: number;
+    nodes: readonly SphereNode[];
+}
 
 export interface PlanetPageCut {
     /** The distance-selected cut that the atlas should load. */
     target: ReadonlyMap<string, SphereNode>;
-    /** A complete cut for the same selection, with a common minimum level. */
+    /** A complete cut for the eye, possibly with shorter LOD ranges. */
     ready: ReadonlyMap<string, SphereNode>;
+    range0: number;
     /** The coarsest coverage, kept resident as the eye travels between cuts. */
     roots: ReadonlyMap<string, SphereNode>;
     wanted: ReadonlyMap<string, SphereNode>;
 }
 
 export interface PlanetPageCutCache {
-    selection?: { table: PageTable; revision: number; chosen: readonly SphereNode[]; levels: number; cut: PlanetPageCut };
+    selection?: {
+        table: PageTable;
+        revision: number;
+        view: PlanetPageSelection;
+        fallbacks: Map<number, ReadonlyMap<string, SphereNode>>;
+        cut: PlanetPageCut;
+    };
 }
 
-/** A partially resident cut can join nodes at distances where their morph ranges do not meet. */
-export function resolvePlanetPageCut(table: PageTable, chosen: readonly SphereNode[], levels: number,
+/** Use a complete distance cut so neighbouring patches morph with the same ranges. */
+export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection,
                                      cache: PlanetPageCutCache): PlanetPageCut {
     const previous = cache.selection;
-    if (previous?.table === table && previous.revision === table.revision
-        && previous.chosen === chosen && previous.levels === levels) return previous.cut;
+    const sameView = previous?.view === view;
+    if (sameView && previous.table === table && previous.revision === table.revision) return previous.cut;
 
-    const target = new Map<string, SphereNode>();
-    for (const node of chosen) target.set(sphereNodeKey(node), node);
+    const target = sameView ? previous.cut.target : nodeMap(view.nodes);
+    const fallbacks = sameView ? previous.fallbacks : new Map<number, ReadonlyMap<string, SphereNode>>();
     const wanted = new Map<string, SphereNode>();
-    const roots = previous?.levels === levels ? previous.cut.roots : planetRoots(levels);
-    for (const [key, root] of roots) {
-        const page = table.get(key);
-        if (!page || page.stale) wanted.set(key, root);
-    }
-    let ready = target;
-    for (let floor = 0; floor < levels; floor++) {
+    const roots = previous?.view.levels === view.levels ? previous.cut.roots : planetRoots(view.levels);
+    const check = (nodes: ReadonlyMap<string, SphereNode>): boolean => {
         let complete = true;
-        for (const [key, node] of ready) {
+        for (const [key, node] of nodes) {
             const page = table.get(key);
             if (!page) complete = false;
             if (!page || page.stale) wanted.set(key, node);
         }
-        if (complete) break;
-
-        // Raising the finest level uniformly is another valid distance-selected cut.
-        // Keep requesting the finer pages while this coarser cut is displayed.
-        const next = new Map<string, SphereNode>();
-        if (floor + 1 < levels) {
-            for (const [key, node] of ready) {
-                if (node.level > floor) next.set(key, node);
-                else {
-                    const parent = { face: node.face, level: floor + 1, ix: node.ix >> 1, iz: node.iz >> 1 };
-                    next.set(sphereNodeKey(parent), parent);
-                }
+        return complete;
+    };
+    const haveRoots = check(roots);
+    const targetRange = view.tree.range0 * view.share;
+    let range0 = targetRange;
+    let ready = target;
+    if (!check(target)) {
+        ready = haveRoots ? roots : new Map();
+        // Shrinking the range lets the far side fall back without hiding fine ground near the eye.
+        // These cuts only add ancestors of the target, which already fit in the atlas budget.
+        for (const scale of FALLBACK_RANGES) {
+            if (target.size <= roots.size) break;
+            const nextRange = targetRange * scale;
+            let candidate = fallbacks.get(scale);
+            if (!candidate) {
+                candidate = nodeMap(selectSphereNodes({ ...view.tree, range0: nextRange }, ...view.eye, view.levels, view.finest));
+                fallbacks.set(scale, candidate);
             }
+            if (!check(candidate)) continue;
+            ready = candidate;
+            range0 = nextRange;
+            break;
         }
-        ready = next;
     }
-
-    const cut = { target, ready, roots, wanted };
-    cache.selection = { table, revision: table.revision, chosen, levels, cut };
+    const cut = { target, ready, range0, roots, wanted };
+    cache.selection = { table, revision: table.revision, view, fallbacks, cut };
     return cut;
+}
+
+function nodeMap(nodes: readonly SphereNode[]): ReadonlyMap<string, SphereNode> {
+    const map = new Map<string, SphereNode>();
+    for (const node of nodes) map.set(sphereNodeKey(node), node);
+    return map;
 }
 
 function planetRoots(levels: number): ReadonlyMap<string, SphereNode> {

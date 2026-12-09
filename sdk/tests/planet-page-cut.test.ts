@@ -3,13 +3,17 @@
 
 import { describe, expect, it } from 'vitest';
 import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
-import { canHoldPlanetPageCut, resolvePlanetPageCut } from '../src/terrain/planetPageCut';
-import { FACES, sphereNodeKey, type SphereNode } from '../src/terrain/sphere';
+import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageSelection } from '../src/terrain/planetPageCut';
+import { FACES, fitSphereRange, levelsFor, selectSphereNodes, sphereNodeKey, type SphereNode } from '../src/terrain/sphere';
 
 const roots = FACES.map((_, face) => ({ face, level: 1, ix: 0, iz: 0 }));
 const children = (face: number): SphereNode[] =>
     [0, 1, 2, 3].map(i => ({ face, level: 0, ix: i % 2, iz: i >> 1 }));
 const keys = (nodes: readonly SphereNode[]) => new Set(nodes.map(sphereNodeKey));
+const selection = (nodes: readonly SphereNode[]): PlanetPageSelection => ({
+    tree: { radius: 1, minHeight: 0, maxHeight: 0, leafSize: 1, range0: 1 },
+    eye: [10, 0, 0], levels: 2, finest: 0, share: 1, nodes,
+});
 const load = (table: PageTable, nodes: readonly SphereNode[]): void => {
     for (const key of keys(nodes)) expect(table.claim(key, 0, 1)).not.toBeNull();
 };
@@ -17,9 +21,9 @@ const load = (table: PageTable, nodes: readonly SphereNode[]): void => {
 describe('planet page cuts', () => {
     it('shows complete cuts while one face finishes ahead of its neighbour', () => {
         const table = new PageTable(PAGE_SIDE * 4);
-        const chosen = [...roots.filter(r => r.face !== 0 && r.face !== 3), ...children(0), ...children(3)];
+        const chosen = selection([...roots.filter(r => r.face !== 0 && r.face !== 3), ...children(0), ...children(3)]);
         const cache = {};
-        const resolve = () => resolvePlanetPageCut(table, chosen, 2, cache);
+        const resolve = () => resolvePlanetPageCut(table, chosen, cache);
         load(table, [...roots.filter(r => r.face !== 3), ...children(0)]);
         let cut = resolve();
         expect(cut.ready.size).toBe(0);
@@ -34,7 +38,7 @@ describe('planet page cuts', () => {
         load(table, children(3));
         cut = resolve();
         expect(cut.ready).toBe(cut.target);
-        expect(new Set(cut.ready.keys())).toEqual(keys(chosen));
+        expect(new Set(cut.ready.keys())).toEqual(keys(chosen.nodes));
         expect(cut.wanted.size).toBe(0);
     });
 
@@ -44,8 +48,8 @@ describe('planet page cuts', () => {
         for (const [side, canHold] of [[3, false], [4, true]] as const) {
             const table = new PageTable(PAGE_SIDE * side);
             load(table, previous);
-            const previousCut = resolvePlanetPageCut(table, previous, 2, {}).ready;
-            const nextCut = resolvePlanetPageCut(table, chosen, 2, {});
+            const previousCut = resolvePlanetPageCut(table, selection(previous), {}).ready;
+            const nextCut = resolvePlanetPageCut(table, selection(chosen), {});
             expect(canHoldPlanetPageCut(table, nextCut, previousCut)).toBe(canHold);
         }
     });
@@ -55,9 +59,35 @@ describe('planet page cuts', () => {
         const chosen = [...roots.slice(1), ...children(0)];
         load(table, chosen);
 
-        const cut = resolvePlanetPageCut(table, chosen, 2, {});
+        const cut = resolvePlanetPageCut(table, selection(chosen), {});
         expect(cut.ready).toBe(cut.target);
         expect(new Set(cut.wanted.keys())).toEqual(keys([roots[0]!]));
         expect(new Set(cut.roots.keys())).toEqual(keys(roots));
+    });
+
+    it('keeps fine ground near the eye while two far-side pages are still loading', () => {
+        const table = new PageTable(PAGE_SIDE * 30);
+        const tree = { radius: 1024, minHeight: 0, maxHeight: 20, leafSize: 32, range0: 400 };
+        const eye = [1080, 26, 9] as const;
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const chosen = { tree, eye, levels, finest: 0, ...fitSphereRange(tree, eye, levels, 0, 765, 1) };
+        const delayedKeys = ['1:4:0:0', '1:4:3:3'];
+        const delayed = chosen.nodes.filter(node => delayedKeys.includes(sphereNodeKey(node)));
+        expect(delayed).toHaveLength(2);
+        const cache = {};
+        const initial = resolvePlanetPageCut(table, chosen, cache);
+        load(table, [...initial.wanted.values()].filter(node => !delayedKeys.includes(sphereNodeKey(node))));
+
+        const waiting = resolvePlanetPageCut(table, chosen, cache);
+        expect(waiting.range0).toBeLessThan(tree.range0 * chosen.share);
+        expect([...waiting.ready.values()].some(node => node.face === 0 && node.level === 0)).toBe(true);
+        expect(new Set(waiting.ready.keys())).toEqual(keys(selectSphereNodes({ ...tree, range0: waiting.range0 }, ...eye, levels)));
+        expect(new Set(waiting.wanted.keys())).toEqual(new Set(delayedKeys));
+
+        load(table, delayed);
+        const settled = resolvePlanetPageCut(table, chosen, cache);
+        expect(settled.ready).toBe(settled.target);
+        expect(settled.range0).toBe(tree.range0 * chosen.share);
+        expect(settled.wanted.size).toBe(0);
     });
 });

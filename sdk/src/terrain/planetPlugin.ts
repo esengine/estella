@@ -31,7 +31,7 @@ import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
 import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
-import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache } from './planetPageCut';
+import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection } from './planetPageCut';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
@@ -176,7 +176,7 @@ interface Built extends PlanetAtlas {
     requestCentres?: { radius: number; levels: number; points: Map<string, [number, number, number]> };
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
-    cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
+    cut?: PlanetPageSelection & { budget: number; held: number };
     pageCut?: PlanetPageCutCache;
     visibleCut?: { nodes: ReadonlyMap<string, SphereNode>; eye: readonly [number, number, number]; range0: number; lodRadius: number };
     placement?: NodePlacement;
@@ -490,7 +490,7 @@ export class PlanetPlugin implements Plugin {
         if (previous && previous.tree === tree && previous.budget === budget && previous.finest === finest && previous.held === built.fit
             && previous.eye[0] === eye[0] && previous.eye[1] === eye[1] && previous.eye[2] === eye[2]) return previous;
         const fit = fitSphereRange(tree, eye, levels, finest, budget, built.fit);
-        const cut = { tree, eye, budget, finest, held: built.fit, ...fit };
+        const cut = { tree, eye, levels, budget, finest, held: built.fit, ...fit };
         built.fit = cut.share;
         built.cut = cut;
         return cut;
@@ -498,20 +498,19 @@ export class PlanetPlugin implements Plugin {
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
     private draw(app: App, entity: Entity, built: Built): void {
-        const tree = built.tree!, src = built.source!;
+        const tree = built.tree!;
         const t = app.world.get(entity, Transform) as TransformData;
         const eye = this.eye(app, t, tree);
         const cut = this.cutOf(built, eye);
-        const { nodes: chosen, share } = cut;
         const table = built.table;
         table.tick();
 
-        const pageCut = resolvePlanetPageCut(table, chosen, src.levels, built.pageCut ??= {});
+        const pageCut = resolvePlanetPageCut(table, cut, built.pageCut ??= {});
         built.wanted.clear();
         for (const [key, node] of pageCut.wanted) built.wanted.set(key, node);
         const previous = built.visibleCut;
         const view = previous && canHoldPlanetPageCut(table, pageCut, previous.nodes) ? previous : {
-            nodes: pageCut.ready, eye, range0: tree.range0 * share,
+            nodes: pageCut.ready, eye, range0: pageCut.range0,
             lodRadius: sphereLodRadius(tree, Math.hypot(...eye)),
         };
         built.visibleCut = view;
@@ -520,7 +519,7 @@ export class PlanetPlugin implements Plugin {
         for (const key of view.nodes.keys()) table.touch(key);
         if (pageCut.ready !== pageCut.target) for (const key of pageCut.target.keys()) table.touch(key);
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
-        this.makePages(app, entity, built, eye, chosen.length, pageCut.roots);
+        this.makePages(app, entity, built, eye, cut.nodes.length, pageCut.roots);
         this.pack(app, built);
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };

@@ -134,7 +134,7 @@ describe('a planet as a cube', () => {
         table.claim(first, -30, 200);
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
         plugin['eye'] = () => eye;
-        plugin['cutOf'] = () => ({ nodes: chosen, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
+        plugin['cutOf'] = () => ({ tree: planet, eye, levels: 2, finest: 0, budget: 1, held: 1, nodes: chosen, share: 1 });
         plugin['pack'] = () => {};
         let placed = false;
         const other = sphereNodeKey({ face: 3, level: 1, ix: 0, iz: 0 });
@@ -158,7 +158,9 @@ describe('a planet as a cube', () => {
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
         const plugin = new PlanetPlugin();
         plugin['eye'] = () => [0, 4410, 0];
-        plugin['cutOf'] = () => ({ nodes: chosen, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
+        plugin['cutOf'] = () => ({
+            tree: planet, eye: [0, 4410, 0], levels: 2, finest: 0, budget: 13, held: 1, nodes: chosen, share: 1,
+        });
         plugin['pack'] = () => {};
         plugin['makePages'] = () => {};
         let drawn: string[] = [];
@@ -169,7 +171,7 @@ describe('a planet as a cube', () => {
         for (const node of [...otherRoots, root]) table.claim(sphereNodeKey(node), -30, 200);
         table.claim(sphereNodeKey(children[0]!), -30, 200);
         draw();
-        expect(drawn).toEqual([...otherRoots, root].map(sphereNodeKey));
+        expect(new Set(drawn)).toEqual(new Set([...otherRoots, root].map(sphereNodeKey)));
         expect([...built.wanted.keys()]).toEqual(children.slice(1).map(sphereNodeKey));
 
         for (const child of children.slice(1)) table.claim(sphereNodeKey(child), -30, 200);
@@ -189,7 +191,9 @@ describe('a planet as a cube', () => {
 
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
         plugin['eye'] = () => [0, 4410, 0];
-        plugin['cutOf'] = () => ({ nodes: chosen, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
+        plugin['cutOf'] = () => ({
+            tree: planet, eye: [0, 4410, 0], levels: 2, finest: 0, budget: 13, held: 1, nodes: chosen, share: 1,
+        });
         plugin['pack'] = () => {};
         plugin['makePages'] = () => expect(table.claim('new', -30, 200)).toBeDefined();
         plugin['place'] = (_app, _entity, _built, pages) => expect(pages.size).toBe(chosen.length);
