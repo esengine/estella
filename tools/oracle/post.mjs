@@ -210,6 +210,23 @@ function parentedLocalVolume() {
   ], about: 'The local volume grades the view at its parent-composed world position' };
 }
 
+function localGradeDefaults() {
+  const id = 'oracle-local-grade-defaults';
+  const exposure = -0.25, contrast = 0.5, saturation = 0.3;
+  // The eye is 80 units outside the box, at 20% of the local effect's influence.
+  const factor = 0.2;
+  const oracle = patches({ id, colours: COLOURS, effects: [fx('colorGrade', { u_exposure: exposure })],
+    out: c => grade(c, { exposure, contrast: 1 + (contrast - 1) * factor, saturation: 1 + (saturation - 1) * factor }),
+    about: 'A local grade fades from the active global grade’s implicit contrast and saturation defaults' });
+  const next = oracle.doc.entities.length;
+  oracle.doc.entities.push({ id: next, name: 'Local grade', parent: null, children: [], visible: true, components: [
+    transform([100, 400, 0]),
+    { type: 'PostProcessVolume', data: { isGlobal: false, priority: 1, weight: 1, shape: 'box', size: { x: 20, y: 20, z: 20 },
+      blendDistance: 100, effects: [fx('colorGrade', { u_contrast: contrast, u_saturation: saturation })] } },
+  ] });
+  return oracle;
+}
+
 const HIGHLIGHT_PATCHES = [[0.03, 0.05, 0.08], [0.18, 0.18, 0.18], [0.39, 0.25, 0.2], [0.4, 0.4, 0.4],
   [0.7, 0.35, 0.2], [0.95, 0.95, 0.95], [1.5, 0.9, 0.2], [4, 0.8, 0.15]];
 
@@ -489,6 +506,7 @@ export const POST_SCENES = [
   gradeSkyCoverage(false),
   gradeSkyCoverage(true),
   parentedLocalVolume(),
+  localGradeDefaults(),
   preciseFarDepth(),
   preciseFarDepth(true),
   preciseFarDepth(false, 3700000),

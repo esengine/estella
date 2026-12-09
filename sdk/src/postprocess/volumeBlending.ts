@@ -204,10 +204,11 @@ export function blendVolumeEffects(
                     }
                 }
                 for (const [key, value] of params.floats) {
-                    const prev = existing.uniforms.get(key) ?? 0;
-                    const heading = def?.uniforms.find((u) => u.name === key)?.volumeBlend === 'heading';
+                    const uniform = def?.uniforms.find((u) => u.name === key);
+                    // An active effect already renders with its default when a lower-priority volume leaves this parameter unset.
+                    const prev = existing.uniforms.get(key) ?? (uniform ? uniformInUnits(uniform).defaultValue : 0);
                     let mixed = scalar.lerp(prev, value, factor);
-                    if (heading) {
+                    if (uniform?.volumeBlend === 'heading') {
                         mixed = factor === 1 ? value : scalar.mod(prev + shortestAngleDelta(prev, value) * factor, 360);
                     }
                     existing.uniforms.set(key, mixed);
