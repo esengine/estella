@@ -95,6 +95,19 @@ const cameraQuat = (pitch, yaw) => {
   return { w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w };
 };
 
+/** The share of pixel (x, y) inside the sun's disc: its soft edge averaged over the pixel's area, as the sky draws a disc under 2.5 pixels wide. */
+function sunDiscShare(x, y, sun, { pitch, yaw, fov = FOV, size = 1, steps = 32 }) {
+  const [inner, outer] = [0.425, 0.575].map(edge => (2 * Math.sin((0.265 * size * edge * Math.PI) / 180)) ** 2);
+  let share = 0;
+  for (let j = 0; j < steps; j++) {
+    for (let i = 0; i < steps; i++) {
+      const ray = pixelDir(x + (i + 0.5) / steps - 0.5, y + (j + 0.5) / steps - 0.5, pitch, yaw, fov);
+      share += 1 - smoothstep(inner, outer, ray.reduce((sum, value, k) => sum + (value - sun[k]) ** 2, 0));
+    }
+  }
+  return share / steps ** 2;
+}
+
 const sunVector = (elevation, azimuth) => {
   const el = (elevation * Math.PI) / 180, az = (azimuth * Math.PI) / 180;
   return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
@@ -139,9 +152,11 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
     }
   }
   if (disc) {
-    // The pixel at the middle of the frame looks along the sun: its disc, which adds the sun's own transmitted light to the dome.
+    // The frame's middle is the corner of four pixels, so the disc lies over a part of each: that share of the sun's own transmitted
+    // light is added to the dome.
     const j = SIZE / 2, dir = pixelDir(j, j, pitch, yaw, fov), trans = sunTransmittance(sun, altitude, haze);
-    const col = domeRef(dir, sun, { altitude, haze, intensity }).map((v, k) => v + trans[k] * sunBrightness);
+    const share = sunDiscShare(j, j, sun, { pitch, yaw, fov });
+    const col = domeRef(dir, sun, { altitude, haze, intensity }).map((v, k) => v + trans[k] * sunBrightness * share);
     expect.push({ x: j / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(col.map(clamp01)), tol, dir });
   }
   return { id, doc, colorSpace, quality, expect: expect.map(({ dir, ...e }) => e), range: [Math.min(...expect.map((e) => Math.min(...e.rgb))), Math.max(...expect.map((e) => Math.max(...e.rgb)))],
@@ -1453,8 +1468,11 @@ function twilightCloudLight({ upper, baked = false, elevation = -1.8 }) {
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(47, 0) });
   // The observer and the low deck are inside the planet's shadow. The upper deck still sees sunset.
   const rgb = upper ? saturatedUpperCloud({ elevation, ray: pixelDir(128, 128, 47, 0, 26), haze: 0.6 }) : [6, 8, 17];
-  return { id, doc, colorSpace: 'linear', steps: baked ? 48 : 12,
-    expect: [{ x: 0.5, y: 0.5, rgb, tol: upper ? 7 : 3 }],
+  const tol = upper ? 7 : 3;
+  // A deck that covers the sky after sunset is one colour across the frame: the count is what says the deck drew it.
+  const whole = elevation > 0 ? {} : { uniform: true, count: [{ rgb, tol, atLeast: Math.round(SIZE * SIZE * 0.9) }] };
+  return { id, doc, colorSpace: 'linear', steps: baked ? 48 : 12, ...whole,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol }],
     about: elevation > 0 ? 'Low sunlight crosses the upper cloud from the top to its visible underside'
       : upper ? 'High clouds receive direct sunlight through the base after the observer has lost sight of the sun'
       : 'Clouds inside the planet shadow receive only ambient twilight' };

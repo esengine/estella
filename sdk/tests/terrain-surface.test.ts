@@ -23,6 +23,7 @@ import { makePage, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '.
 import { buildPatchMesh } from '../src/terrain/patch';
 import { sampleHeight, terrainNormal } from '../src/terrain/heightfield';
 import { SculptMode } from '../src/terrain/sculpt';
+import type { GroundEdit } from '../src/terrain/groundEdit';
 import { CollisionGeometryRes, type CollisionPiece } from '../src/runtime/collisionGeometry';
 import { RigidBody3D, SphereCollider3D } from '../src/physics3d/Physics3DComponents';
 import { Physics3D, Physics3DPlugin, Physics3DRuntime } from '../src/physics3d/Physics3DPlugin';
@@ -363,7 +364,8 @@ describe('collision tiles', () => {
         const terrains = app.getResource(TerrainsRes);
         const before = terrains.built_.get(entity)!;
         expect(before.table.atlasSize).toBe(1024);
-        const edit = terrains.groundEdit(entity)!;
+        // Ground over an area is edited as one field.
+        const edit = terrains.groundEdit(entity) as GroundEdit;
         const beforeHeight = terrains.heightAt(0, 0)!;
         edit.paint(0, 0, 0, 18, 0.5, 1);
         const beforePaint = terrains.paintAt(0, 0);
@@ -383,7 +385,7 @@ describe('collision tiles', () => {
         expect(after).not.toBe(before);
         expect(after.table.atlasSize).toBe(change === 'resizing the atlas' ? 512 : 1024);
         expect(after.data.material).toBe(change === 'changing the material' ? 77 : 0);
-        expect(terrains.groundEdit(entity)!.field).toBe(edit.field);
+        expect((terrains.groundEdit(entity) as GroundEdit).field).toBe(edit.field);
         expect(terrains.heightAt(0, 0)).toBe(sculpted);
         expect(terrains.paintAt(0, 0)).toEqual(painted);
 
