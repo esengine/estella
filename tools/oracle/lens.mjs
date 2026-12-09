@@ -37,6 +37,31 @@ function placeCamera(doc, drop) {
   cam.components[0].data.position = { x: 0, y: FLOOR_TOP + drop, z: 0 };
 }
 
+function outlineDepthStep(effect) {
+  const id = effect === 'depthOutline' ? 'oracle-depth-outline-wide-depth-range' : 'oracle-edge-outline-wide-depth-range';
+  const tone = [0.7, 0.58, 0.35];
+  // The panel fills the middle half of the image at 300 units. Its left edge
+  // overlaps a same-colour floor at 400 units and its right edge borders sky.
+  const panelWidth = 300 * Math.tan(25 * Math.PI / 180);
+  const doc = scene(id, () => [
+    eye(false, 400, { fov: 50, nearPlane: 0.001, farPlane: 15000, clearFlags: 3 }),
+    mesh('Far floor', 'cube', [-125, -0.5, 0], [2.5, 0.01, 2], tone, { lit: false }),
+    mesh('Near panel', 'cube', [0, 99.5, 0], [panelWidth / 100, 0.01, 1], tone, { lit: false }),
+    volume([fx(effect, { u_thickness: 2 })]),
+  ]);
+  const base = encodeLinear8(tone);
+  return {
+    id, doc, colorSpace: 'linear', counters: { 'render.depth.logarithmic': 1 },
+    expect: [
+      { x: 62 / 255, y: 128 / 255, rgb: base, tol: 5 },
+      { x: 64 / 255, y: 128 / 255, rgb: [0, 0, 0], tol: 3 },
+      { x: 68 / 255, y: 128 / 255, rgb: base, tol: 5 },
+      { x: 190 / 255, y: 128 / 255, rgb: [0, 0, 0], tol: 3 },
+    ],
+    about: 'A same-colour depth step and the sky border both draw on the near panel without a line on the far floor',
+  };
+}
+
 function snowCoverWideDepthRange() {
   const id = 'oracle-snow-cover-wide-depth-range';
   const doc = scene(id, () => [
@@ -677,6 +702,8 @@ function flareSmallHalo(radiusPixels) {
 export const LENS_SCENES = [
   motionBlurOcclusion(),
   snowCoverWideDepthRange(),
+  outlineDepthStep('depthOutline'),
+  outlineDepthStep('edgeOutline'),
   flareEdge(),
   flareHalo(512, 256),
   flareHalo(256, 512),

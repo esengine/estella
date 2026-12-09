@@ -136,6 +136,28 @@ void main() {
 `;
 }
 
+// Compare a plane's second difference: a slope changes depth across pixels, but only a depth step
+// makes one side farther without making the other side nearer. Perspective planes are affine in reciprocal depth.
+const OUTLINE_DEPTH_GLSL = `float outlineDepthEdge(ivec2 here, ivec2 size, int radius, float depth) {
+    vec4 around = vec4(depthAt(here - ivec2(radius, 0), size), depthAt(here + ivec2(radius, 0), size),
+                       depthAt(here - ivec2(0, radius), size), depthAt(here + ivec2(0, radius), size));
+    if (any(greaterThanEqual(around, vec4(1.0)))) return 1.0;
+
+    vec4 delta;
+    if (u_perspectiveClipPlanes.z > 0.5) {
+        delta = vec4(screenDepthDelta(around.x, depth), screenDepthDelta(around.y, depth),
+                     screenDepthDelta(around.z, depth), screenDepthDelta(around.w, depth));
+    } else {
+        // For perspective, (1 - depth) + near / (far - near) is proportional to reciprocal view depth.
+        // Orthographic depth is already affine, and its camera plane is at the middle of the depth range.
+        float nearPlane = u_perspectiveClipPlanes.x;
+        float farPlane = u_perspectiveClipPlanes.y;
+        float scale = u_camera.w > 0.5 ? 1.0 - depth + nearPlane / max(farPlane - nearPlane, 1e-6) : abs(depth - 0.5);
+        delta = (around - depth) / max(scale, 1e-6);
+    }
+    return 0.5 * max(delta.x + delta.y, delta.z + delta.w);
+}`;
+
 export const basicEffects = {
     createLutGrade(): ShaderHandle {
         // True LUT color grading: a 2D-packed 32^3 LUT (1024x32 — 32 slices of
@@ -658,16 +680,11 @@ void main() {
         return Material.compileShader(source);
     },
     createDepthOutline(): ShaderHandle {
-        // The silhouette, not the shading: `outline` Sobels scene LUMA and draws
-        // an edge wherever the picture changes, while this reads DEPTH, so an
-        // edge is a place the geometry steps — at any contrast, including none.
-
-        // Depth is compared as a RATIO, which is what makes one threshold hold
-        // across the view: an absolute 0.001 is a wall up close and a kilometre
-        // out. Fetched by texel — the pass is 1:1 and depth is not filterable.
+        // Draw depth silhouettes in black, including where the two surfaces have the same colour.
         const source = `#pragma shader "PP Depth Outline"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_intensity float default(1) range(0,1)
 #pragma param u_threshold float default(0.01) range(0.0005,0.2)
 #pragma param u_thickness float default(1) range(1,4)
@@ -680,29 +697,18 @@ uniform sampler2D u_texture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-float depthAt(ivec2 texel, ivec2 size) {
-    return texelFetch(u_sceneDepth, clamp(texel, ivec2(0), size - ivec2(1)), 0).r;
-}
+${SSAO_GLSL}
+${OUTLINE_DEPTH_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
     ivec2 size = textureSize(u_sceneDepth, 0);
-    ivec2 here = ivec2(gl_FragCoord.xy);
-    int step = int(max(u_thickness, 1.0));
+    ivec2 here = screenTexel(v_texCoord, size);
+    float depth = depthAt(here, size);
+    if (depth >= 1.0 || u_intensity <= 0.0) { fragColor = src; return; }
 
-    float d = depthAt(here, size);
-    // Nothing was drawn here: the cleared far plane has no silhouette to find,
-    // and testing it would ring the whole frame in an outline.
-    if (d >= 1.0) { fragColor = src; return; }
-
-    float dl = depthAt(here + ivec2(-step, 0), size);
-    float dr = depthAt(here + ivec2( step, 0), size);
-    float dd = depthAt(here + ivec2(0, -step), size);
-    float du = depthAt(here + ivec2(0,  step), size);
-    // The NEAREST neighbour only: an edge belongs to the surface in front, so
-    // the far side of a silhouette does not get a second outline of its own.
-    float far = max(max(dl, dr), max(dd, du));
-    float edge = clamp(((far - d) / max(d, 1e-6) - u_threshold) * 20.0, 0.0, 1.0);
+    int radius = int(max(u_thickness, 1.0));
+    float edge = clamp((outlineDepthEdge(here, size, radius, depth) - u_threshold) * 20.0, 0.0, 1.0);
     fragColor = vec4(mix(src.rgb, vec3(0.0), edge * u_intensity), src.a);
 }
 #pragma end
@@ -711,17 +717,11 @@ void main() {
         return Material.compileShader(source);
     },
     createEdgeOutline(): ShaderHandle {
-        // A line wherever the scene's SURFACE changes: where the depth steps (a silhouette, one thing in front of another) or the normal turns (a
-        // crease, a fold, the edge of a face), in a colour of the author's choosing. `depthOutline` reads the depth alone and draws in black, so a cube
-        // standing on a floor has only its outline; this finds its edges too, which is what an inked, toon look needs.
-        //
-        // Distance is the world distance from the camera, compared as a RATIO so one threshold holds across the view: the window depth the buffer
-        // holds is nowhere near linear (a perspective view puts everything past the first few percent of its range within a hair of 1), so a ratio of
-        // THAT finds no edge at all. The normal is the scene's own, written beside its colour by the shaders that write one (`#pragma gbuffer`):
-        // a pixel nothing wrote one for takes part in the silhouette and not in the crease.
+        // The same silhouettes as depth outline, plus creases between pixels that wrote a surface normal.
         const source = `#pragma shader "PP Edge Outline"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_intensity float default(1) range(0,1)
 #pragma param u_depthThreshold float default(0.01) range(0.0005,0.2)
 #pragma param u_normalThreshold float default(0.4) range(0.02,1.5)
@@ -741,11 +741,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 ${GBUFFER_GLSL}
 
-// How far the surface at a texel is from the camera: along the view ray for a perspective view, along the view axis for an orthographic one.
-float viewDistance(ivec2 t, ivec2 size) {
-    vec3 P = worldAt(t, size);
-    return u_camera.w > 0.5 ? length(P - u_camera.xyz) : abs(dot(P, u_camera.xyz));
-}
+${OUTLINE_DEPTH_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -753,29 +749,19 @@ void main() {
     ivec2 here = screenTexel(v_texCoord, size);
     int step = int(max(u_thickness, 1.0));
 
-    // Nothing was drawn here: the cleared far plane has no silhouette to find, and testing it would ring the whole frame.
-    if (depthAt(here, size) >= 1.0 || u_intensity <= 0.0) { fragColor = src; return; }
-    float d = viewDistance(here, size);
+    float depth = depthAt(here, size);
+    if (depth >= 1.0 || u_intensity <= 0.0) { fragColor = src; return; }
 
-    ivec2 offsets[4] = ivec2[4](ivec2(-step, 0), ivec2(step, 0), ivec2(0, -step), ivec2(0, step));
-    Surface mine = readSurface(here);
-    float around[4];
+    float silhouette = clamp((outlineDepthEdge(here, size, step, depth) - u_depthThreshold) * 20.0, 0.0, 1.0);
     float crease = 0.0;
-    for (int i = 0; i < 4; ++i) {
-        ivec2 at = here + offsets[i];
-        // The cleared far plane beside a surface is a silhouette too, at the far side of anything: it counts as very far away.
-        around[i] = depthAt(at, size) >= 1.0 ? d * 1000.0 : viewDistance(at, size);
-        if (mine.known) {
-            Surface other = readSurface(clamp(at, ivec2(0), size - ivec2(1)));
-            // How far the two surfaces face apart; only between two that wrote a normal.
+    Surface mine = readSurface(here);
+    if (mine.known) {
+        ivec2 offsets[4] = ivec2[4](ivec2(-step, 0), ivec2(step, 0), ivec2(0, -step), ivec2(0, step));
+        for (int i = 0; i < 4; ++i) {
+            Surface other = readSurface(clamp(here + offsets[i], ivec2(0), size - ivec2(1)));
             if (other.known) crease = max(crease, 1.0 - dot(mine.normal, other.normal));
         }
     }
-    // How much farther the two neighbours along an axis are than this pixel, on average: a step has it, and so does nothing else. A plane seen
-    // at a grazing angle changes distance fast but steadily, which is no edge, and the far side of a step has nearer neighbours, which is no
-    // second outline of its own.
-    float lap = max((around[0] + around[1]) * 0.5 - d, (around[2] + around[3]) * 0.5 - d) / max(d, 1e-3);
-    float silhouette = clamp((lap - u_depthThreshold) * 20.0, 0.0, 1.0);
     float fold = clamp((crease - u_normalThreshold) * 8.0, 0.0, 1.0);
     float edge = max(silhouette, fold) * u_intensity * u_lineColor.a;
     fragColor = vec4(mix(src.rgb, u_lineColor.rgb, edge), src.a);
