@@ -1,0 +1,288 @@
+{
+ "version": 4,
+ "name": "oracle-subsurface-boundary-wide-depth-range",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "w": 1
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.0002,
+      "farPlane": 5000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 50,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Flush red",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -23.315382907749928,
+       "y": 23.315382907749928,
+       "z": -100.5
+      },
+      "scale": {
+       "x": 0.4663076581549986,
+       "y": 0.4663076581549986,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-subsurface-boundary-wide-depth-range.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Flush blue",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 23.315382907749928,
+       "y": 23.315382907749928,
+       "z": -100.5
+      },
+      "scale": {
+       "x": 0.4663076581549986,
+       "y": 0.4663076581549986,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 0,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-subsurface-boundary-wide-depth-range.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Near red",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -23.315382907749928,
+       "y": -23.315382907749928,
+       "z": -100.5
+      },
+      "scale": {
+       "x": 0.4663076581549986,
+       "y": 0.4663076581549986,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-subsurface-boundary-wide-depth-range.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Far blue",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 34.973074361624896,
+       "y": -34.973074361624896,
+       "z": -150.5
+      },
+      "scale": {
+       "x": 0.6994614872324979,
+       "y": 0.6994614872324979,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 0,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-subsurface-boundary-wide-depth-range.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "subsurface",
+        "enabled": true,
+        "uniforms": {
+         "u_width": 0.9
+        },
+        "colors": {
+         "u_color": {
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

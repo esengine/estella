@@ -4,7 +4,7 @@
  * @file  lens.mjs — oracle scenes for rain, depth of field, light shafts and lens flare.
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
-import { scene, camera, mesh, sun, entity, transform, volume, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
+import { scene, camera, mesh, ambient, sun, entity, transform, volume, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
 import { axisAngle, encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep, highlightCompression } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
@@ -35,6 +35,40 @@ function motionBlurOcclusion() {
 function placeCamera(doc, drop) {
   const cam = doc.entities.find((e) => e.name === 'Camera');
   cam.components[0].data.position = { x: 0, y: FLOOR_TOP + drop, z: 0 };
+}
+
+function subsurfaceDepthBoundary() {
+  const id = 'oracle-subsurface-boundary-wide-depth-range';
+  const material = `${id}.esmaterial`;
+  const red = [1, 0, 0], blue = [0, 0, 1];
+  const panel = (name, depth, side, row, color) => {
+    const span = depth * Math.tan(25 * Math.PI / 180);
+    return mesh(name, 'cube', [side * span / 2, row * span / 2, -depth - 0.5],
+      [span / 100, span / 100, 0.01], color, { material: `/scenes/${material}`, castShadows: false });
+  };
+  const doc = scene(id, () => [
+    eye(false, 400, { fov: 50, nearPlane: 0.0002, farPlane: 5000, clearFlags: 3 }),
+    ambient(1),
+    panel('Flush red', 100, -1, 1, red), panel('Flush blue', 100, 1, 1, blue),
+    panel('Near red', 100, -1, -1, red), panel('Far blue', 150, 1, -1, blue),
+    volume([fx('subsurface', { u_width: 0.9 }, { u_color: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const at = (x, y, rgb, tol = 5) => ({ x: x / 255, y: y / 255, rgb, tol });
+  return {
+    id, doc, colorSpace: 'linear', counters: { 'render.depth.logarithmic': 1 },
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_subsurface: 1, u_roughness: 1, u_metallic: 0, u_specular: 0 },
+    } },
+    expect: [
+      at(124, 64, [255, 0, 0]), at(127, 64, [215, 0, 149], 13), at(128, 64, [149, 0, 215], 13),
+      at(127, 192, [255, 0, 0]), at(128, 192, [0, 0, 255]),
+    ],
+    about: 'Scattering softens a same-depth colour transition without carrying colour across a depth step',
+  };
 }
 
 function outlineDepthStep(effect) {
@@ -702,6 +736,7 @@ function flareSmallHalo(radiusPixels) {
 export const LENS_SCENES = [
   motionBlurOcclusion(),
   snowCoverWideDepthRange(),
+  subsurfaceDepthBoundary(),
   outlineDepthStep('depthOutline'),
   outlineDepthStep('edgeOutline'),
   flareEdge(),

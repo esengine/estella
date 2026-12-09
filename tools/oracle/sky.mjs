@@ -806,6 +806,17 @@ function heightFogDiagonalSilhouette(withForeground = false) {
       : 'Fog preserves the depth of a partially covered ridge corner beside diagonal geometry' };
 }
 
+function subsurfaceBeforeSkyEdge() {
+  const id = 'oracle-subsurface-before-sky-edge';
+  const reference = distanceFogOnPartialDepth();
+  reference.doc.name = id;
+  const panel = reference.doc.entities[1].components[1].data;
+  panel.color = { r: 1, g: 0, b: 0, a: 1 };
+  const effects = reference.doc.entities[3].components[1].data.effects;
+  effects.splice(0, effects.length, { type: 'subsurface', enabled: true, uniforms: {} }, effects[0]);
+  return { ...reference, id, about: 'Subsurface passes preserve coverage for unmarked surfaces before the sky composite' };
+}
+
 function froxelFogOnSkyEdge(order) {
   const id = `oracle-sky-edge-${order}`;
   const { doc } = distanceFogOnPartialDepth();
@@ -1712,6 +1723,7 @@ export const SKY_SCENES = [
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),
   heightFogThinRidge(true),
+  subsurfaceBeforeSkyEdge(),
   froxelFogOnSkyEdge('froxel'),
   froxelFogOnSkyEdge('height-froxel'),
   froxelFogOnSkyEdge('froxel-height'),

@@ -23,12 +23,13 @@ import { qualityUniformMax, qualityUniformParam } from './qualityParams';
 
 export const subsurfacePasses = {
     createSubsurface(axis: 0 | 1): ShaderHandle {
-        const dir = axis === 0 ? 'vec2(1.0, 0.0)' : 'vec2(0.0, 1.0)';
+        const dir = axis === 0 ? 'ivec2(1, 0)' : 'ivec2(0, 1)';
         // The last pass gives the alpha back; the first keeps the mark for the second to read.
         const outAlpha = axis === 0 ? 'c.a' : '1.0';
         const source = `#pragma shader "PP Subsurface ${axis.toFixed(0)}"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_width float default(8) range(0.1,80)
 #pragma param u_strength float default(1) range(0,1)
 #pragma param u_color color default(1,0.45,0.25,1)
@@ -48,38 +49,68 @@ bool scatters(float a) { return a < 0.9985 && a > 0.9; }
 
 void main() {
     vec4 c = texture(u_texture, v_texCoord);
-    if (!scatters(c.a)) { fragColor = vec4(c.rgb, ${outAlpha}); return; }
+    if (!scatters(c.a)) { fragColor = c; return; }
 
-    ivec2 dsize = textureSize(u_sceneDepth, 0);
-    ivec2 t = screenTexel(v_texCoord, dsize);
-    float d = depthAt(t, dsize);
-    vec2 cuv = uvOfTexel(t, dsize);
+    ivec2 colorSize = textureSize(u_texture, 0);
+    ivec2 depthSize = textureSize(u_sceneDepth, 0);
+    ivec2 pixel = screenTexel(v_texCoord, colorSize);
+    ivec2 t = screenTexel(v_texCoord, depthSize);
+    float d = depthAt(t, depthSize);
+    if (d >= 1.0) { fragColor = c; return; }
+    vec2 cuv = uvOfTexel(t, depthSize);
     vec3 P = worldFromDepth(cuv, d);
-    float worldPerTexel = max(length(worldFromDepth(cuv + vec2(1.0 / float(dsize.x), 0.0), d) - P), 1e-6);
-    // How far the widest colour reaches, in texels: a world length, so the blur keeps its size as the camera moves away.
+    ivec2 axis = ${dir};
+    vec2 axisUv = vec2(axis);
+    vec3 lateral = worldFromDepth(cuv + axisUv / vec2(depthSize), d) - P;
+    float worldPerTexel = max(length(lateral) * dot(axisUv, vec2(depthSize) / vec2(colorSize)), 1e-6);
+    float nearZ = sceneClipNearZ();
+    bool logarithmic = u_perspectiveClipPlanes.z > 0.5;
+    float nearPlane = u_perspectiveClipPlanes.x;
+    float farPlane = u_perspectiveClipPlanes.y;
+    bool authoredPerspective = u_camera.w > 0.5 && nearPlane > 0.0 && farPlane > nearPlane;
+    float clipRatio = nearPlane / max(farPlane - nearPlane, 1e-6);
+    float logSpan = log2(max(farPlane, 1e-8) / max(nearPlane, 1e-8));
+    vec3 eyeToP = P - u_camera.xyz;
+    vec2 clipAxis = 2.0 * axisUv / vec2(depthSize);
+    vec4 inversePixel = u_inverseViewProjection * vec4(clipAxis, 0.0, 0.0);
+    vec4 inverseDepth = u_inverseViewProjection[2] * (1.0 - nearZ);
+    float centreW = (u_inverseViewProjection * vec4(cuv * 2.0 - 1.0, mix(nearZ, 1.0, d), 1.0)).w;
+    float radius = u_width * 1.6;
+
+    // How far the widest colour reaches in the colour target's texels.
     float reach = min(u_width / worldPerTexel, 48.0);
     if (reach < 0.75) { fragColor = vec4(c.rgb, ${outAlpha}); return; }
 
     // Each colour's share of the widest: the brightest of the tint reaches all the way, the others less.
     vec3 k = max(u_color.rgb / max(max(u_color.r, u_color.g), u_color.b), vec3(0.12));
-    vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
     float n = clamp(floor(u_sssTaps), 1.0, float(${qualityUniformMax('subsurfaceSamples')}));
     vec3 sum = c.rgb;
     vec3 weight = vec3(1.0);
-    for (int i = 1; i <= ${qualityUniformMax('subsurfaceSamples')}; ++i) {
-        if (float(i) > n) break;
+    const int MAX_TAPS = ${qualityUniformMax('subsurfaceSamples')};
+    for (int i = -MAX_TAPS; i <= MAX_TAPS; ++i) {
+        if (i == 0 || float(abs(i)) > n) continue;
         float x = float(i) / n;
-        vec3 w = exp(-0.5 * (x * x) / (0.25 * k * k));
-        for (int side = -1; side <= 1; side += 2) {
-            vec2 uv = v_texCoord + ${dir} * (float(side) * x * reach) * texel;
-            vec4 s = texture(u_texture, uv);
-            if (!scatters(s.a)) continue;
-            float ds = depthAt(screenTexel(uv, dsize), dsize);
-            // Another surface, nearer or further than can be reached across this one, does not scatter into it.
-            if (length(worldFromDepth(uv, ds) - P) > u_width * 1.6) continue;
-            sum += s.rgb * w;
-            weight += w;
+        ivec2 tap = clamp(pixel + int(round(x * reach)) * axis, ivec2(0), colorSize - ivec2(1));
+        vec4 s = texelFetch(u_texture, tap, 0);
+        if (!scatters(s.a)) continue;
+        ivec2 depthTexel = screenTexel(uvOfTexel(tap, colorSize), depthSize);
+        float ds = depthAt(depthTexel, depthSize);
+        if (ds >= 1.0) continue;
+        // Reuse the centre's ray and a one-pixel displacement to compare world positions.
+        // A projected tap's colour and depth both come from the same texel.
+        float pixelsAcross = dot(vec2(depthTexel - t), axisUv);
+        vec3 across;
+        if (authoredPerspective) {
+            float ratio = logarithmic ? exp2((ds - d) * logSpan) : (1.0 - d + clipRatio) / (1.0 - ds + clipRatio);
+            across = lateral * (pixelsAcross * ratio) + eyeToP * (ratio - 1.0);
+        } else {
+            vec4 delta = inversePixel * pixelsAcross + inverseDepth * (ds - d);
+            across = (delta.xyz - P * delta.w) / (centreW + delta.w);
         }
+        if (dot(across, across) > radius * radius) continue;
+        vec3 w = exp(-0.5 * (x * x) / (0.25 * k * k));
+        sum += s.rgb * w;
+        weight += w;
     }
     fragColor = vec4(mix(c.rgb, sum / weight, u_strength), ${outAlpha});
 }
