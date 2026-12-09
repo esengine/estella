@@ -1878,6 +1878,14 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       ],
       "tooltip": "Draw mode: Auto infers from tile size and the texture's 9-slice border; the others override it.",
     },
+    "imageOffset": {
+      "advanced": true,
+      "tooltip": "Where the image starts inside the sprite's box, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 0.",
+    },
+    "imageScale": {
+      "advanced": true,
+      "tooltip": "How much of the sprite's box the image covers, as a fraction of the box. Written by the build for an image packed without its empty border; leave at 1.",
+    },
     "layer": {
       "enumSource": "sortingLayers",
       "step": 1,

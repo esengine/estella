@@ -7916,6 +7916,7 @@ filter: "linear" | "nearest" | undefined
 mipmaps: boolean | undefined
 sliceBorder: { left: number; right: number; top: number; bottom: number; } | undefined
 srgb: boolean | undefined
+use: "data" | undefined
 wrap: "clamp" | "mirror" | "repeat" | undefined
 ```
 

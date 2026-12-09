@@ -478,6 +478,7 @@ groundPoint: (entity: Entity, x: number, y: number, z: number) => [number, numbe
 nearest: (x: number, y: number, z: number) => Entity | null
 paintOf: (entity: Entity) => PlanetPainter | null
 paintRevision: number
+paintRevisionOf: (entity: Entity) => number
 planets: Map<number, PlanetFacts>
 remotePaintOf: (entity: Entity) => RemotePaint | null
 setPaint: (entity: Entity, painter: PlanetPainter | null, remote?: RemotePaint | null) => void
