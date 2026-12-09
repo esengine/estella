@@ -75,6 +75,17 @@ registerPlanetProvider({
     sample: ({ count }) => ({ heights: new Float32Array(count) }),
 });
 registerPlanetProvider({
+    id: 'verify-planet-morph-seam', versions: [1],
+    range: () => [0, 12],
+    sample: ({ count, directions, radius }) => {
+        const heights = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+            heights[i] = 6 + 6 * Math.sin(directions[i * 3 + 2]! * radius * 0.8);
+        }
+        return { heights };
+    },
+});
+registerPlanetProvider({
     id: 'verify-wide-height-range', versions: [1],
     range: () => [0, 128],
     sample: ({ count }) => ({ heights: new Float32Array(count) }),

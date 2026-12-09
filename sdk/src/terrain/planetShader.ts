@@ -14,24 +14,24 @@ import { layerParams, LAYER_SURFACE_GLSL } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL } from './lodMorphShader';
+import { FACES } from './sphere';
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 
-// Functions more than one of this file's shaders is written with, once each in both languages.
-const PN_A_GLSL = `vec3 pnA(int f) {
-    if (f == 0) return vec3(0.0, 0.0, -1.0);
-    if (f == 1) return vec3(0.0, 0.0, 1.0);
-    if (f == 2 || f == 3 || f == 4) return vec3(1.0, 0.0, 0.0);
-    return vec3(-1.0, 0.0, 0.0);
+// Use the same cube axes for page sampling on the CPU and rendering on the GPU.
+function faceAxisGlsl(name: string, axis: keyof typeof FACES[number]): string {
+    const vector = (values: readonly number[]) => `vec3(${values.map(value => value.toFixed(1)).join(', ')})`;
+    const branches = FACES.slice(0, -1).map((face, i) => `    if (f == ${i}) return ${vector(face[axis])};`);
+    return `vec3 ${name}(int f) {
+${branches.join('\n')}
+    return ${vector(FACES[FACES.length - 1]![axis])};
 }`;
-const PN_B_GLSL = `vec3 pnB(int f) {
-    if (f == 2) return vec3(0.0, 0.0, -1.0);
-    if (f == 3) return vec3(0.0, 0.0, 1.0);
-    return vec3(0.0, 1.0, 0.0);
-}`;
+}
+
+const PN_A_GLSL = faceAxisGlsl('pnA', 'a');
+const PN_B_GLSL = faceAxisGlsl('pnB', 'b');
 
 // The return trip for the frame that planetPages.ts encodes into its height atlas.
-const PN_SURFACE_NORMAL_GLSL = `vec3 pnSurfaceNormal(int f, vec3 up, vec2 tangent) {
-    vec3 a = pnA(f);
+const PN_SURFACE_NORMAL_GLSL = `vec3 pnSurfaceNormal(vec3 a, vec3 up, vec2 tangent) {
     vec3 eu = normalize(a - up * dot(a, up));
     vec3 ev = cross(up, eu);
     float radial = sqrt(max(1.0 - dot(tangent, tangent), 0.0));
@@ -76,20 +76,12 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 #pragma feature ES_VERTEX_WORLD_POSITION
 
 #pragma vertexoffset
-// The three directions that make a cube face's frame: its normal, and where u and v grow (terrain/sphere.ts, FACES).
-vec3 pnN(int f) {
-    if (f == 0) return vec3(1.0, 0.0, 0.0);
-    if (f == 1) return vec3(-1.0, 0.0, 0.0);
-    if (f == 2) return vec3(0.0, 1.0, 0.0);
-    if (f == 3) return vec3(0.0, -1.0, 0.0);
-    if (f == 4) return vec3(0.0, 0.0, 1.0);
-    return vec3(0.0, 0.0, -1.0);
-}
+${faceAxisGlsl('pnN', 'normal')}
 ${PN_A_GLSL}
 ${PN_B_GLSL}
 // The direction from the planet's centre to the point (u, v) of a face: the cube point, its coordinates spread by tangent, normalised.
-vec3 pnDirection(int f, float u, float v) {
-    return normalize(pnN(f) + tan(u * 0.78539816) * pnA(f) + tan(v * 0.78539816) * pnB(f));
+vec3 pnDirection(vec3 faceNormal, vec3 axisU, vec3 axisV, float u, float v) {
+    return normalize(faceNormal + tan(u * 0.78539816) * axisU + tan(v * 0.78539816) * axisV);
 }
 ${GROUND_NORMAL_DECODE_GLSL}
 ${PN_SURFACE_NORMAL_GLSL}
@@ -112,21 +104,24 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float span = 2.0 / exp2(u_planetLevels - 1.0 - level);
     float u0 = -1.0 + ix * span, v0 = -1.0 + iz * span;
     int f = int(face + 0.5);
+    vec3 faceNormal = pnN(f), axisU = pnA(f), axisV = pnB(f);
     // The tint holds the page's corner plus half a texel (so it is never zero); its first sample is one texel in, past the border.
     vec2 page = tint.xy * u_atlasTexels + 0.5;
-    vec2 g = uv * u_patchCells;
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
     vec2 originalTexel = page + uv * u_pageTexels + 0.5;
     float h0 = pnPageHeight(originalTexel);
     // Selection measures the reference shell rather than the vertex's actual height.
-    vec3 p0 = pnDirection(f, u0 + uv.x * span, v0 + uv.y * span) * u_terrainLodRadius;
+    vec3 p0 = pnDirection(faceNormal, axisU, axisV, u0 + uv.x * span, v0 + uv.y * span) * u_terrainLodRadius;
     float k = groundLodMorph(level, u_planetLevels, u_lodRange0, distance(u_terrainEye.xyz, p0));
-    g -= fract(g * 0.5) * 2.0 * k;
+    // Across cube faces the same world axis may run in opposite UV directions.
+    // Collapse toward its negative end on both faces so their shared vertices follow the same path.
+    vec2 snapDirection = -vec2(dot(axisU, vec3(1.0)), dot(axisV, vec3(1.0)));
+    vec2 g = groundLodGrid(uv * u_patchCells, snapDirection, k);
     vec2 q = g / u_patchCells;
     vec2 texel = page + q * u_pageTexels + 0.5;
     float h = h0;
     if (any(notEqual(texel, originalTexel))) h = pnPageHeight(texel);
-    vec3 dir = pnDirection(f, u0 + q.x * span, v0 + q.y * span);
+    vec3 dir = pnDirection(faceNormal, axisU, axisV, u0 + q.x * span, v0 + q.y * span);
     vec3 P = dir * (u_planetRadius + h);
     // Adjacent patches have different culling boxes. Keep their edge vertices in the same space.
 #ifdef ES_VERTEX_WORLD_POSITION
@@ -135,7 +130,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     local = (u_planetCenter.xyz + P - model[3].xyz) / boxSize;
 #endif
     vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba);
-    vec3 n = pnSurfaceNormal(f, dir, nxz);
+    vec3 n = pnSurfaceNormal(axisU, dir, nxz);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
     localNormal = n * boxSize;
     // The fragment reads the page where the vertex is, and the face: the colour carries them, divided by the tint it is multiplied by on the way.
@@ -202,7 +197,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     int f = int(v_color.z + 0.5);
     vec4 paint = texture(u_paintPages, v_color.xy);
     vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
-    vec3 N = pnSurfaceNormal(f, up, nxz);
+    vec3 N = pnSurfaceNormal(pnA(f), up, nxz);
 
     vec3 albedo;
     vec3 rel = P - u_planetCenter.xyz;

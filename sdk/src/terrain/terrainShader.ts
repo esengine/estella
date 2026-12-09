@@ -247,12 +247,11 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 page = tint.xy * u_atlasTexels + 0.5;
     vec2 heights = tnPageRange(page);
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
-    vec2 g = uv * u_patchCells;
     // Selection measures the patch's height range, so a valley does not morph ahead of its selected level.
     vec2 offset = cornerOnTerrain + uv * size - u_terrainLocalEye;
     float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
-    g -= fract(g * 0.5) * 2.0 * k;
+    vec2 g = groundLodGrid(uv * u_patchCells, vec2(-1.0), k);
     // Clip the mesh here so colour, depth and shadows rasterize the same footprint.
     vec4 bounds = tnPatchBounds(cornerOnTerrain, size);
     vec2 low = bounds.xy, high = bounds.zw;
@@ -330,11 +329,10 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let level = floor(tint.z * ${TERRAIN_LEVEL_ENCODING}.0 + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
     let heights = tnPageRange(page);
-    var g = uv * mc.u_patchCells;
     let offset = cornerOnTerrain + uv * size - mc.u_terrainLocalEye;
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
-    g = g - fract(g * 0.5) * 2.0 * k;
+    let g = groundLodGrid(uv * mc.u_patchCells, vec2f(-1.0), k);
     let bounds = tnPatchBounds(cornerOnTerrain, size);
     let low = bounds.xy;
     let high = bounds.zw;

@@ -260,6 +260,34 @@ for (const spherical of [false, true]) {
 }
 
 {
+  const id = 'oracle-planet-morph-seam';
+  const radius = 1024;
+  const radial = 110, across = 96;
+  const rotation = mulQ(axisAngle([0, 1, 0], 90), axisAngle([1, 0, 0], Math.atan2(radial - across, radial + across) * 180 / Math.PI));
+  const position = [(radius + radial + across) * Math.SQRT1_2, (-radius - radial + across) * Math.SQRT1_2, 0];
+  const red = { r: 1, g: 0.02, b: 0.02, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize: 8, farPlane: 350 });
+    eye.components[0] = transform(position, rotation);
+    return [eye, ambient(1), entity('Ridges crossing two planet faces', [transform([0, 0, 0]), {
+      type: 'Planet', data: {
+        radius, cellSize: 2, detail: 1, provider: 'verify-planet-morph-seam', collision: false, macroVariation: 0,
+        layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+      },
+    }])];
+  });
+  const expect = [0.25, 0.75].map(y => ({ x: 0.5, y, rgb: [255, 52, 52], tol: 20 }));
+  const count = [{ rgb: [0, 0, 0], tol: 4, atMost: 0 }];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 120, stableRasterization: true, expect, count,
+    about: 'Resident planet ridges stay closed along a reversed cube-face seam during an LOD morph' });
+  const moved = `${id}-moved`;
+  const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.z', value: 3.5, steps: 12 };
+  TERRAIN_SCENES.push({ id: moved, doc: { ...doc, name: moved }, colorSpace: 'linear', warm: true, steps: 120,
+    stableRasterization: true, expect, count, setField,
+    about: 'A camera pan along a planet face seam keeps the resident ground closed' });
+}
+
+{
   const id = 'oracle-terrain-translation-frame';
   const colour = { r: 0.8, g: 0.02, b: 0.02, a: 1 };
   const doc = scene(id, () => {
