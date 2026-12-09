@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
 import type { PageTable } from './pages';
-import { FACES, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, faceOf, nodeAt, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
 import { stitchableSphereCut } from './planetEdgeStitch';
 
 const FALLBACK_RANGES = [0.875, 0.75, 0.5, 0.25, 0.125] as const;
@@ -19,6 +19,7 @@ export interface PlanetPageSelection {
 }
 
 export interface PlanetPageCut {
+    levels: number;
     /** The distance-selected cut that the atlas should load. */
     target: ReadonlyMap<string, SphereNode>;
     /** A complete cut for the eye, possibly with shorter LOD ranges. */
@@ -91,7 +92,7 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
             break;
         }
     }
-    const cut = { target, ready, range0, roots, wanted };
+    const cut = { levels: view.levels, target, ready, range0, roots, wanted };
     cache.selection = { table, revision: table.revision, view, fallbacks, cut };
     return cut;
 }
@@ -111,13 +112,25 @@ function planetRoots(levels: number): ReadonlyMap<string, SphereNode> {
     return roots;
 }
 
+/** Decide which complete cut has the finer patch under this eye. */
+function finerUnderEye(previous: ReadonlyMap<string, SphereNode>, ready: ReadonlyMap<string, SphereNode>,
+                       levels: number, eye: readonly [number, number, number]): boolean {
+    const { face, u, v } = faceOf(...eye);
+    for (let level = levels - 1; level >= 0; level--) {
+        const key = sphereNodeKey(nodeAt(levels, face, level, u, v));
+        if (previous.has(key)) return false;
+        if (ready.has(key)) return true;
+    }
+    return false;
+}
+
 /** Keep nearby detail during streaming while both cuts fit in the atlas. */
 export function canHoldPlanetPageCut(table: PageTable, cut: PlanetPageCut, previous: PlanetVisibleCut,
                                     eye: readonly [number, number, number]): boolean {
-    if (cut.ready === cut.target || previous.nodes.size <= cut.ready.size) return false;
-    const [x, y, z] = previous.eye;
-    // A jump moves the area the finer pages cover. The new cut places its detail around the new eye.
-    if (cut.ready.size && Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z) > previous.range0) return false;
+    if (cut.ready === cut.target || cut.ready === previous.nodes || !previous.nodes.size) return false;
+    // The finest LOD range can be much shorter than the resident patch. Use
+    // actual coverage at the new eye to decide whether that detail is useful.
+    if (cut.ready.size && !finerUnderEye(previous.nodes, cut.ready, cut.levels, eye)) return false;
     const required = new Set(cut.target.keys());
     for (const key of cut.roots.keys()) required.add(key);
     for (const key of cut.wanted.keys()) required.add(key);

@@ -6,7 +6,7 @@ import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
 import { PAGE_SHARE } from '../src/terrain/pageFit';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection } from '../src/terrain/planetPageCut';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
-import { FACES, fitSphereRange, levelsFor, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode } from '../src/terrain/sphere';
+import { FACES, direction, fitSphereRange, levelsFor, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode } from '../src/terrain/sphere';
 
 const roots = FACES.map((_, face) => ({ face, level: 1, ix: 0, iz: 0 }));
 const children = (face: number): SphereNode[] =>
@@ -128,6 +128,33 @@ describe('planet page cuts', () => {
             expect(canHoldPlanetPageCut(table, nextCut, displayed, [10, 0.5, 0])).toBe(canHold);
             expect(canHoldPlanetPageCut(table, nextCut, displayed, [-10, 0, 0])).toBe(false);
         }
+    });
+
+    it('keeps the finer resident ground under the eye during a small-atlas camera pan', () => {
+        const table = new PageTable(512);
+        const tree = { radius: 4096, minHeight: 0, maxHeight: 0.12, leafSize: 1.6, range0: 3 };
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const budget = Math.floor(table.capacity * PAGE_SHARE);
+        const eyeAt = (u: number) => direction(4, u, 0.003).map(value => value * (tree.radius + 3)) as [number, number, number];
+        const select = (eye: ReturnType<typeof eyeAt>, held: number) => ({
+            tree, eye, levels, ...fitSphereRange(tree, eye, levels, levels - 12, budget, held),
+        });
+        const cache = {};
+        const start = select(eyeAt(-109 / 110), 1);
+        load(table, [...resolvePlanetPageCut(table, start, cache).wanted.values()]);
+        const resident = resolvePlanetPageCut(table, start, cache);
+        expect(resident.ready).toBe(resident.target);
+
+        const end = select(eyeAt(-109 / 110 + 0.0025), start.share);
+        const waiting = resolvePlanetPageCut(table, end, cache);
+        expect(waiting.ready).toBe(waiting.roots);
+        const visible = { nodes: resident.ready, eye: start.eye, range0: resident.range0, lodRadius: tree.radius };
+        expect(canHoldPlanetPageCut(table, waiting, visible, end.eye)).toBe(true);
+
+        load(table, [...waiting.wanted.values()]);
+        const settled = resolvePlanetPageCut(table, end, cache);
+        expect(settled.ready).toBe(settled.target);
+        expect(canHoldPlanetPageCut(table, settled, visible, end.eye)).toBe(false);
     });
 
     it('requests missing coarse coverage even when every visible page is ready', () => {

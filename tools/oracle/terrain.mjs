@@ -537,6 +537,49 @@ for (const seam of [false, true]) {
 }
 
 {
+  const id = 'oracle-planet-local-cut-pan';
+  const radius = 4096, height = 3;
+  const startU = -109 / 110, v = 0.003;
+  const radial = (u) => norm([Math.tan(u * Math.PI / 4), Math.tan(v * Math.PI / 4), 1]);
+  const start = radial(startU).map(value => value * (radius + height));
+  const normal = radial(startU + 0.0025);
+  const finish = normal.map(value => value * (radius + height));
+  const yaw = Math.atan2(normal[0], normal[2]);
+  const pitch = -Math.asin(normal[1]);
+  const rotation = mulQ(axisAngle([0, 1, 0], yaw * 180 / Math.PI), axisAngle([1, 0, 0], pitch * 180 / Math.PI));
+  const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const at = (across, altitude) => normal.map((value, axis) => value * (radius + altitude) + right[axis] * across);
+  function plate(name, across, altitude, color) {
+    const panel = mesh(name, 'cube', at(across, altitude), [0.007, 0.03, 0.00016], color, { lit: false });
+    panel.components[0].data.rotation = rotation;
+    return panel;
+  }
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ projectionType: 0, fov: 50, nearPlane: 0.2, farPlane: 100, clearFlags: 3 });
+    eye.components[0] = transform(start, rotation);
+    return [
+      eye, ambient(1),
+      entity('Planet', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius, cellSize: 0.05, provider: 'verify-planet-shallow-rise', collision: false, macroVariation: 0,
+        layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+      } }]),
+      plate('Below the ground', -0.45, 0.025, [0, 1, 0]),
+      plate('Above the ground', 0.45, 0.085, [0, 0, 1]),
+    ];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 110, stepWaitMs: 15,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainAtlasSize: 512, planetDrawLevels: 12, renderScale: 1 } } },
+    setField: { entity: doc.entities[0].id, component: 'Transform', key: 'position', value: { x: finish[0], y: finish[1], z: finish[2] }, steps: 2 },
+    expect: [
+      { x: 0.35, y: 0.5, rgb: [255, 23, 23], tol: 8 },
+      { x: 0.65, y: 0.5, rgb: [0, 0, 255], tol: 3 },
+    ],
+    count: [{ rgb: [0, 0, 0], tol: 4, atMost: 0 }, { rgb: [0, 255, 0], tol: 3, atMost: 0 }],
+    about: 'An eight-metre camera move keeps resident near-ground detail while replacement pages load in a small atlas' });
+}
+
+{
 
   const id = 'oracle-planet-tall-tree';
   const radius = 1048576, fov = 50;
