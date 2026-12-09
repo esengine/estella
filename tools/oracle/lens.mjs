@@ -718,6 +718,31 @@ function flareHDRRange(intensity) {
       : 'A representable flare and scene colour keep their hue when their sum exceeds the HDR range' };
 }
 
+function flareTintedHighlight() {
+  const id = 'oracle-lens-flare-tinted-highlight';
+  const peak = 2.4, threshold = 1.2, intensity = 0.55;
+  const warm = [1, 0.5, 0.25];
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Twilight backdrop', 'cube', [0, -8, 0], [2, 0.01, 2], [0.045, 0.069, 0.10], { lit: false }),
+    mesh('Distant ridge in shadow', 'cube', [-9, -5, 64], [0.94, 0.01, 0.96], [0.035, 0.035, 0.035], { lit: false }),
+    mesh('Distant ridge in light', 'cube', [72, -5, 64], [0.68, 0.01, 0.96], [0.075, 0.075, 0.075], { lit: false }),
+    mesh('Warm HDR source', 'sphere', [-38, 0, -41], [0.34, 0.012, 0.34], warm.map(v => v * peak), { lit: false }),
+    mesh('White HDR source', 'sphere', [42, 0, -46], [0.22, 0.012, 0.22], [peak, peak, peak], { lit: false }),
+    volume([fx('lensFlare', { u_threshold: threshold, u_intensity: intensity, u_ghosts: 1, u_haloWidth: 0, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  const expect = [[32, 41, 0.035, warm], [44, 41, 0.075, warm], [-42, 46, 0.035, [1, 1, 1]]].map(([x, z, surface, tint]) => {
+    const sample = probe(x, z);
+    const edge = 1 - Math.hypot(...sample.at) / (200 * Math.SQRT1_2);
+    const luma = [0.2126, 0.7152, 0.0722];
+    const gain = dot(tint.map(channel => Math.max(channel * peak - threshold, 0)), luma) / dot(tint, luma);
+    const rgb = encodeLinear8(tint.map(channel => surface + channel * gain * intensity * edge ** 3));
+    return { ...sample, rgb, tol: 4 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, about: 'The flare threshold preserves the source hue over dark and light slopes' };
+}
+
 function flareHaloFringe(radius) {
   const id = `oracle-lens-flare-halo-fringe-${radius === 0.25 ? 'inner' : 'outer'}`;
   const width = 512, height = 256, fringe = 0.05;
@@ -771,6 +796,7 @@ export const LENS_SCENES = [
   flareGhostOverlap(),
   flareExpandedGhost(0.5),
   flareExpandedGhost(0.48),
+  flareTintedHighlight(),
   flareHDRRange(4),
   flareHDRRange(1.5),
   flareSmallHalo(0),

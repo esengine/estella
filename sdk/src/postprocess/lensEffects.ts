@@ -159,7 +159,11 @@ ${FIT_HDR_TARGET_GLSL}
 vec3 highlightAt(vec2 uv) {
     // The camera frame is the light source for these reflections. Outside it there is no recorded highlight.
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
-    return max(texture(u_texture, uv).rgb - u_threshold, 0.0);
+    vec3 colour = max(texture(u_texture, uv).rgb, vec3(0.0));
+    // Keep the thresholded brightness with a single gain so it cannot change the source hue.
+    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float excess = dot(max(colour - u_threshold, vec3(0.0)), luma);
+    return colour * (excess / max(dot(colour, luma), 1e-6));
 }
 
 vec3 bright(vec2 uv, vec2 spread) {
