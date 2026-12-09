@@ -526,15 +526,15 @@ function backlitRidge(mode = 'clear') {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
-function perspectiveBacklitRidge(nearPlane = 0.1) {
-  const id = `oracle-sky-perspective-backlit-ridge${nearPlane < 0.1 ? '-wide' : ''}`;
+function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '' } = {}) {
+  const id = `oracle-sky-perspective-backlit-ridge${suffix}`;
   const elevation = 12, fov = 36, farPlane = 200000;
   const rotation = cameraQuat(elevation, 0);
   const density = -Math.log(0.65) / 100000;
   const rocks = [
     { name: 'Near shaded rock', x: -210, y: 130, depth: 1000, light: 0.04 },
-    { name: 'Distant shaded slope', x: -10000, y: 13000, depth: 100000, light: 0.04 },
-    { name: 'Distant exposed slope', x: 10000, y: 13000, depth: 100000, light: 0.16 },
+    { name: 'Distant shaded slope', x: -distantDepth * 0.1, y: distantDepth * 0.13, depth: distantDepth, light: 0.04 },
+    { name: 'Distant exposed slope', x: distantDepth * 0.1, y: distantDepth * 0.13, depth: distantDepth, light: 0.16 },
   ];
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov, nearPlane, farPlane }),
@@ -558,6 +558,7 @@ function perspectiveBacklitRidge(nearPlane = 0.1) {
   });
   expect.push({ x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 2 });
   return { id, doc, colorSpace: 'linear', warm: true, expect,
+    ...(suffix ? { counters: { 'render.depth.logarithmic': 1 } } : {}),
     about: 'A clipped sun preserves near and distant slopes, with perspective fog applied over their individual ray lengths' };
 }
 
@@ -1738,7 +1739,8 @@ export const SKY_SCENES = [
   backlitRidge('fog'),
   backlitRidge('shoulder'),
   perspectiveBacklitRidge(),
-  perspectiveBacklitRidge(0.01),
+  perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),
+  perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-silhouette' }),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

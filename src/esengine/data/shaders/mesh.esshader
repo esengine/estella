@@ -208,6 +208,11 @@ void main() {
 #endif
 #endif
     gl_Position = u_projection * world;
+#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+    // At the authored near plane, z = -w. At distance, z/w approaches 0.5
+    // so the fragment writer can enforce the far plane before encoding depth.
+    if (u_perspectiveClipPlanes.z > 0.5) gl_Position.z = 0.5 * gl_Position.w - 1.5 * u_perspectiveClipPlanes.x;
+#endif
     v_texCoord = a_texCoord;
     // A material's hook may leave a colour of its own for the fragment (a terrain tells it where in its pages the vertex lies).
 #if defined(PREPASS_COVERAGE)
@@ -570,6 +575,12 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 
     var out : VSOut;
     out.pos = frame.projection * world;
+#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+    if (frame.perspectiveClipPlanes.z > 0.5) {
+        // WebGPU's near clip is z = 0.
+        out.pos.z = 0.5 * (out.pos.w - frame.perspectiveClipPlanes.x);
+    }
+#endif
     out.v_texCoord = v.a_texCoord;
 #if defined(PREPASS_COVERAGE)
     out.v_coverageAlpha = v.a_color.a * esInstanceTint().a;

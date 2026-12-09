@@ -1025,6 +1025,11 @@ void main() {
 #endif
 #endif
     gl_Position = u_projection * world;
+#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+
+
+    if (u_perspectiveClipPlanes.z > 0.5) gl_Position.z = 0.5 * gl_Position.w - 1.5 * u_perspectiveClipPlanes.x;
+#endif
     v_texCoord = a_texCoord;
 
 #if defined(PREPASS_COVERAGE)
@@ -1376,11 +1381,11 @@ fn esPrevBone(joint : u32) -> mat4x4f {
              + v.a_weights.y * skin.bones[v.a_joints.y]
              + v.a_weights.z * skin.bones[v.a_joints.z]
              + v.a_weights.w * skin.bones[v.a_joints.w];
-    let world = pose * vec4f(local, 1.0);
+)esshader"
+    R"esshader(    let world = pose * vec4f(local, 1.0);
 #else
 #ifdef ES_VERTEX_WORLD_POSITION
-)esshader"
-    R"esshader(    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);
+    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);
 #else
     let world = esInstanceModel() * vec4f(local, 1.0);
 #endif
@@ -1388,6 +1393,12 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 
     var out : VSOut;
     out.pos = frame.projection * world;
+#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+    if (frame.perspectiveClipPlanes.z > 0.5) {
+
+        out.pos.z = 0.5 * (out.pos.w - frame.perspectiveClipPlanes.x);
+    }
+#endif
     out.v_texCoord = v.a_texCoord;
 #if defined(PREPASS_COVERAGE)
     out.v_coverageAlpha = v.a_color.a * esInstanceTint().a;
