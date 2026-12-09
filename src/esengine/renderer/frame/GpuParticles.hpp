@@ -74,9 +74,10 @@ public:
     /// An emitter collided with the depth last frame, so the scene must draw into a target whose depth can be read.
     bool wantsDepth() const { return wantsDepth_; }
 
-    /// Copies the scene's depth for next frame's kernel, once a frame. @p clip is the view that drew it, in the device's clip range.
+    /// Copies depth for the next frame's kernel. @p jitterNdc must stay alive through graph execution
+    /// and hold the raster jitter set by the scene pass.
     void declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 sceneW, u32 sceneH,
-                          const glm::mat4& clip, const glm::vec4& clipPlanes);
+                          const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& clipPlanes);
 
     /// Adds the compute pass for what was submitted. The resource it writes must be named by the pass that draws the result.
     rg::ResourceId declare(rg::RenderGraph& graph);
@@ -182,7 +183,7 @@ public:
 
     void declare(rg::RenderGraph& graph, std::vector<rg::ResourceId>& dependencies);
     void declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 width, u32 height,
-                          const glm::mat4& clip, const glm::vec4& clipPlanes);
+                          const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& clipPlanes);
     void setDepthGridMax(u32 texels);
     bool wantsDepth() const { return wantsDepth_; }
     u32 drawnSlots() const;

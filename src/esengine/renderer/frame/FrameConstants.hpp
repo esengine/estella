@@ -91,6 +91,16 @@ inline glm::vec4 cameraFromViewProjection(const glm::mat4& viewProjection) {
     return glm::vec4(-glm::vec3(axis) / len, 0.0f);
 }
 
+/// Shift clip XY by a fixed amount after the divide, keeping clip Z and W unchanged.
+inline glm::mat4 jitterViewProjection(const glm::mat4& viewProjection, const glm::vec2& jitterNdc) {
+    glm::mat4 jittered = viewProjection;
+    for (int col = 0; col < 4; ++col) {
+        jittered[col][0] += jitterNdc.x * viewProjection[col][3];
+        jittered[col][1] += jitterNdc.y * viewProjection[col][3];
+    }
+    return jittered;
+}
+
 /**
  * @brief The projection @p p as a device keeping @p range wants it.
  *

@@ -87,6 +87,25 @@ int main() {
     CHECK(nearRel(pGl.x, pWgpu.x) && nearRel(pGl.y, pWgpu.y) && nearRel(pGl.z, pWgpu.z),
           "the perspective viewpoint is invariant under the conversion");
 
+    const glm::vec2 jitter(0.002f, -0.003f);
+    const glm::vec4 surface(4.0f, 8.0f, 280.0f, 1.0f);
+    for (const auto& projection : {cam, persp}) {
+        const auto raster = toClipDepthRange(jitterViewProjection(projection, jitter), ClipDepthRange::ZeroToOne);
+        const glm::vec4 projected = raster * surface;
+        const glm::vec4 unshifted = toClipDepthRange(projection, ClipDepthRange::ZeroToOne) * surface;
+        const glm::vec2 shift = glm::vec2(projected) / projected.w - glm::vec2(unshifted) / unshifted.w;
+        CHECK(near(shift.x, jitter.x) && near(shift.y, jitter.y), "raster jitter moves the depth lookup by the scene's NDC shift");
+        CHECK(projected.z == unshifted.z && projected.w == unshifted.w, "raster jitter preserves depth and clip W");
+        const glm::dmat4 preciseRaster(raster);
+        const glm::dvec4 texel = preciseRaster * glm::dvec4(surface);
+        const glm::dvec4 hit = glm::inverse(preciseRaster) * (texel / texel.w);
+        const glm::dvec4 staleHit = glm::inverse(glm::dmat4(toClipDepthRange(projection, ClipDepthRange::ZeroToOne)))
+                                  * (texel / texel.w);
+        CHECK(glm::length(glm::dvec3(hit / hit.w) - glm::dvec3(surface)) < 1e-6
+              && glm::length(glm::dvec3(staleHit / staleHit.w) - glm::dvec3(surface)) > 0.01,
+              "reconstructing a displaced texel with the unshifted view misses its surface");
+    }
+
     const glm::vec3 orbitEye{320.0f, 84.0f, -510.0f};
     const auto orbitView = math::lookAt(orbitEye, {-60.0f, 15.0f, 0.0f}, {0, 1, 0});
     const auto distant = math::perspective(0.9f, 1.3f, 750000.0f, 2e7f) * orbitView;

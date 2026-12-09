@@ -1136,7 +1136,7 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
 }
 
 void GpuParticles::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 sceneW, u32 sceneH,
-                                    const glm::mat4& clip, const glm::vec4& clipPlanes) {
+                                    const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& clipPlanes) {
     if (!wantsDepth_ || depthCopied_ || scene == rg::kNoResource || !device_.supportsCompute()) return;
     depthCopied_ = true;
     rg::TargetDesc token;
@@ -1152,7 +1152,7 @@ void GpuParticles::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene
     pass.dependencies = {scene};
     pass.write = graph.createTarget(token);
     const glm::dvec3 origin = renderOrigin();
-    pass.execute = [this, &graph, scene, sceneW, sceneH, clip, clipPlanes, origin](const rg::PassContext&) {
+    pass.execute = [this, &graph, scene, sceneW, sceneH, viewProjection, &jitterNdc, clipPlanes, origin](const rg::PassContext&) {
         if (retired()) return;
         const TextureHandle depth = graph.depthTextureOf(scene);
         if (depth == TextureHandle::Invalid) { depthValid_ = false; return; }
@@ -1186,10 +1186,10 @@ void GpuParticles::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene
         };
         if (device_.dispatchCompute(depthCopy_, bindings, 3, (w + 7) / 8, (h + 7) / 8)) {
             depthValid_ = true;
-            depthClip_ = clip;
-            depthWorld_ = glm::inverse(clip);
+            depthClip_ = toClipDepthRange(jitterViewProjection(viewProjection, jitterNdc), device_.clipDepthRange());
+            depthWorld_ = glm::inverse(depthClip_);
             depthOrigin_ = glm::vec3(origin);
-            depthCamera_ = cameraFromViewProjection(clip);
+            depthCamera_ = cameraFromViewProjection(depthClip_);
             depthClipPlanes_ = clipPlanes;
         }
     };
@@ -1443,8 +1443,9 @@ void GpuParticleWorlds::declare(rg::RenderGraph& graph, std::vector<rg::Resource
 }
 
 void GpuParticleWorlds::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene,
-                                         u32 width, u32 height, const glm::mat4& clip, const glm::vec4& clipPlanes) {
-    for (auto* gpu : pass_) gpu->declareDepthCopy(graph, scene, width, height, clip, clipPlanes);
+                                         u32 width, u32 height, const glm::mat4& viewProjection,
+                                         const glm::vec2& jitterNdc, const glm::vec4& clipPlanes) {
+    for (auto* gpu : pass_) gpu->declareDepthCopy(graph, scene, width, height, viewProjection, jitterNdc, clipPlanes);
 }
 
 void GpuParticleWorlds::setDepthGridMax(u32 texels) {
