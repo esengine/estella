@@ -183,7 +183,7 @@ frame must go through the post-processing chain.
 |---|---|---|
 | `u_sceneColor` | The opaque scene behind the surface: water, refracting glass. | After the opaque scene; other blended draws land over it by depth. |
 | `u_sceneDepthMap` | The opaque scene's distance from the camera at each pixel (`texel(data)`). | After the opaque scene. |
-| `u_screenColor` | The whole frame drawn so far, blended draws and particles included: distortion, heat haze. On screen UI, the frame under its layer, with mips for a blur ([UI overview](/docs/ui/overview/)). | After every other draw. |
+| `u_screenColor` | The whole frame drawn so far, blended draws and particles included: distortion, heat haze, 2D water. While a material that declares it is loaded, every frame is drawn through the post-processing chain to take the copy. On screen UI, the frame under its layer, with mips for a blur ([UI overview](/docs/ui/overview/)). | After every other draw. |
 
 ## Switches and features
 

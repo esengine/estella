@@ -191,6 +191,8 @@ let module: MaterialCore | null = null;
 let nextMaterialId = 1;
 let nextMaterialRevision = 1;
 let declarationsRevision = 0;
+/** readsScreenColor's answer, and the materials and declarations it was worked out for. */
+const screenReaders = { answer: false, revision: -1, count: -1, next: -1 };
 const materials = new Map<MaterialHandle, MaterialData>();
 
 /** @internal Changes when a live material's shader declarations or the connected core can change. */
@@ -627,6 +629,23 @@ export const Material = {
      * Every live material whose shader declares `param`: what a value that belongs to the whole scene (the weather's wind) is written to, without
      * asking each sprite which material it wears.
      */
+    /**
+     * Whether a live material's shader reads the picture behind it (`u_screenColor`): the copy it reads is only taken in a frame drawn
+     * through the chain. Worked out again only when materials come or go or a shader is declared.
+     */
+    readsScreenColor(): boolean {
+        if (screenReaders.revision !== declarationsRevision || screenReaders.count !== materials.size || screenReaders.next !== nextMaterialId) {
+            screenReaders.answer = false;
+            for (const handle of materials.keys()) {
+                if (materialDeclaresUniform(handle, 'u_screenColor')) { screenReaders.answer = true; break; }
+            }
+            screenReaders.revision = declarationsRevision;
+            screenReaders.count = materials.size;
+            screenReaders.next = nextMaterialId;
+        }
+        return screenReaders.answer;
+    },
+
     materialsDeclaring(param: string): MaterialHandle[] {
         const found: MaterialHandle[] = [];
         for (const handle of materials.keys()) {

@@ -77,6 +77,24 @@ The built-in templates are listed in code as `BUILTIN_SHADER_TEMPLATES`. A mater
 | **Matcap** | `matcap` | Colour looked up in a picture of a lit sphere (`u_matcap`) by the direction the surface faces the camera. No lamps and no shadow reads: one texture read, suited to phones. `u_baseBlend` multiplies the base colour in. |
 | **Particle** | `particle` | For a `ParticleEmitter`: a particle fades as it nears the scene behind it (`u_softness`, world units) and its texture erodes with age (`u_erosion`, `u_erosionEdge`). See [Particle materials](/docs/world/particles/rendering/#particle-materials). |
 | **Distortion** | `distortion` | Bends the picture already drawn behind it: heat haze, a shockwave, a lens. The texture's alpha sets where and how much (`u_strength`, `u_radial`, `u_dispersion`). Works on particles and meshes. |
+| **Water 2D** | `water-2d` | Side-on water for a sprite: a moving surface along its top edge, the scene behind it bent, tinted deeper with depth and mirrored near the surface, with a foam line. See [Side-on 2D water](#side-on-2d-water). |
+
+### Side-on 2D water
+
+A sprite drawn with the **Water 2D** template is a body of water seen from the side. Its surface rests `u_headroom`
+world units below the sprite's top edge, the room its waves move in, and moves with two waves (`u_waveHeight`,
+`u_waveLength`, `u_waveSpeed`). Below it, the scene behind is bent by `u_refraction`, tinted from `u_color` to
+`u_deepColor` over `u_depth` world units, and mirrored about the surface by `u_reflection` over its first
+`u_reflectionDepth`; `u_foamColor` and `u_foamWidth` draw the line. The sprite's texture alpha shapes the pool.
+
+A **`Water2D`** component on the same entity makes the surface ripple. A `RigidBody2D` that crosses it starts a
+ripple where it crossed, as high as it was fast (`splashStrength` world units per 100 a second, at most `maxSplash`),
+spreading both ways at `u_rippleSpeed`; eight ripples run at once, a new one taking the oldest. A script starts one
+with `app.getResource(Water2DSplashes).splash(waterEntity, worldX, height)`. Each water entity draws with an instance
+of its material of its own in play, so two pools of one material ripple apart.
+
+The water reads the picture behind it (`u_screenColor`): while such a material is loaded, each frame is drawn through
+the post-processing chain, one extra copy of the picture, with or without effects.
 
 ### Module templates
 

@@ -19,6 +19,7 @@ import { log } from '../util/logger';
 import { planPresent, RenderResolution, type PresentPlan } from '../camera/presentPlan';
 import type { QualityController } from './quality';
 import { RenderDemand } from './renderDemand';
+import { Material } from './material';
 
 // Match RenderFrame::selectSceneDepthEncoding: only four 24-bit depth steps
 // cover the last half of the view at this ratio.
@@ -437,7 +438,9 @@ export class RenderPipeline {
             && clip !== undefined && clip.clipNear > 0 && clip.clipFar / clip.clipNear >= WIDE_PERSPECTIVE_DEPTH_RATIO
             && overScreenCallbacks.entries.size === 0
             && this.ensurePostProcess();
-        const usePostProcess = useStack || !plan.oneToOne || depthCapture;
+        // A material that reads the picture behind it (water, a heat haze) needs the copy only a frame drawn through the chain takes.
+        const readsScreen = pp !== null && Material.readsScreenColor() && this.ensurePostProcess();
+        const usePostProcess = useStack || !plan.oneToOne || depthCapture || readsScreen;
         const scene: Viewport = plan.oneToOne && !depthCapture
             ? vp
             : { x: 0, y: 0, w: plan.renderWidth, h: plan.renderHeight };
@@ -446,9 +449,9 @@ export class RenderPipeline {
         if (pp && (usePostProcess || pp.isInitialized())) {
             pp.resize(scene.w, scene.h);
             pp.setOutputViewport(present.x, present.y, present.w, present.h);
-            // A letterbox at 1x or an isolated depth capture needs a present
+            // A letterbox at 1x, an isolated depth capture or a frame read behind needs a present
             // even when the source and destination rects are the same size.
-            pp.setPresentRequired(!plan.oneToOne || depthCapture);
+            pp.setPresentRequired(!plan.oneToOne || depthCapture || readsScreen);
             pp.setPresentPixelArt(params.pixelArt === true);
         }
         if (usePostProcess) pp!.begin();
@@ -486,7 +489,7 @@ export class RenderPipeline {
 
         if (usePostProcess) {
             pp!.end();
-            if (depthCapture) pp!.setPresentRequired(false);
+            if (depthCapture || readsScreen) pp!.setPresentRequired(false);
             if (useStack) pp!._resetAfterCamera();
         }
     }

@@ -205,6 +205,7 @@ const DISPOSITION = {
   SurfaceImpact: ['owed', 'no committed example gives a body one yet; the first example with bullets or thrown crates against a material carries it'],
   SurfaceMaterial: ['owed', 'no committed example gives an entity a physical material yet; the first example whose footsteps change with the ground carries it'],
   SwayPusher: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
+  Water2D: ['owed', 'no committed example places one yet; the 2D water fixture is a render check, not an authored scene'],
   FogOfWar: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   SightViewer: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],
   SightTarget: ['owed', 'no committed example places one yet; it arrives with the top-down example CoverFade is owed'],

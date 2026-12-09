@@ -67,6 +67,21 @@ import { Aside } from '@astrojs/starlight/components';
 | **Matcap** | `matcap` | 按表面朝向相机的方向，在一张受光球体的图片（`u_matcap`）中查找颜色。不读取灯光与阴影，只读取一次纹理，适用于手机。`u_baseBlend` 将基础色乘入。 |
 | **Particle** | `particle` | 用于 `ParticleEmitter`：粒子接近其后方场景时淡出（`u_softness`，世界单位），纹理随粒子年龄侵蚀（`u_erosion`、`u_erosionEdge`）。见[粒子材质](/docs/zh-cn/world/particles/rendering/#粒子材质)。 |
 | **Distortion** | `distortion` | 扭曲其后方已绘制的画面：热浪、冲击波、透镜。纹理 alpha 决定扭曲位置与强度（`u_strength`、`u_radial`、`u_dispersion`）。可用于粒子与网格。 |
+| **Water 2D** | `water-2d` | 精灵的横版水面：顶边是运动的水面，其后方画面被折射、随深度加深着色并在水面附近镜像，带泡沫线。见[横版 2D 水面](#横版-2d-水面)。 |
+
+### 横版 2D 水面
+
+用 **Water 2D** 模板绘制的精灵是一片侧视的水体。水面静止在精灵顶边以下 `u_headroom` 世界单位处（波浪活动的空间），
+随两道波浪运动（`u_waveHeight`、`u_waveLength`、`u_waveSpeed`）。水面以下，后方画面按 `u_refraction` 折射，在 `u_depth`
+世界单位内由 `u_color` 渐变到 `u_deepColor`，并在水面以下的 `u_reflectionDepth` 内按 `u_reflection` 镜像水面以上的画面；
+`u_foamColor` 与 `u_foamWidth` 绘制水线。精灵纹理的 alpha 决定水池的形状。
+
+同一实体上的 **`Water2D`** 组件让水面产生涟漪。穿过水面的 `RigidBody2D` 在穿过处激起涟漪，高度随其速度（每秒 100 世界单位
+对应 `splashStrength` 世界单位，最多 `maxSplash`），以 `u_rippleSpeed` 向两侧扩散；同时最多八道涟漪，新涟漪替换最早的一道。
+脚本可用 `app.getResource(Water2DSplashes).splash(waterEntity, worldX, height)` 激起涟漪。运行时每个水体实体使用其材质的
+独立实例，因此同一材质的两片水互不影响。
+
+水面会读取其后方的画面（`u_screenColor`）：只要加载了此类材质，每帧都会经过后处理链绘制，无论有无效果，多一次画面复制。
 
 ### 模块模板
 

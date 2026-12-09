@@ -28,6 +28,7 @@ import { spriteLibraryPicture } from '../spritelib/libraryPictures';
 import { installSight } from '../render/sight';
 import { installFogOfWar } from '../render/fogOfWar';
 import { installSwayPush } from '../render/swayPush';
+import { installWater2D } from '../render/water2d';
 import { installWindField } from '../render/windField';
 import { installFootsteps } from '../render/footsteps';
 import { SystemLabel } from '../ecs/systemLabels';
@@ -68,6 +69,7 @@ export class AnimationPlugin implements Plugin {
         // After the sight system, whose walls it casts rays against.
         cleanups.push(installFogOfWar(app));
         cleanups.push(installSwayPush(app));
+        cleanups.push(installWater2D(app));
         cleanups.push(installWindField(app));
         cleanups.push(installFootsteps(app));
 
