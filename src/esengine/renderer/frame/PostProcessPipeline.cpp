@@ -1182,7 +1182,7 @@ bool PostProcessPipeline::supportsLogarithmicSceneDepth() const {
 
 SceneDistanceFog PostProcessPipeline::sceneDistanceFog() const {
     if (!inFrame_ || bypass_ || !scene_has_depth_ || scene_samples_ <= 1
-        || background_sky_ || screenCaptureActive_
+        || background_sky_
         || device_.clipDepthRange() != ClipDepthRange::MinusOneToOne) return {};
 
     const auto first = std::find_if(passes_.begin(), passes_.end(),

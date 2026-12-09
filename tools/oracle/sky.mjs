@@ -11,7 +11,7 @@
  *
  * Probes keep clear of the sun's disc and its glow, and the scenes carry no clouds, no moon and no stars (the sun is well up).
  */
-import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
+import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, HALF, SIZE } from './scene.mjs';
 import { entity, transform, volume } from './scene.mjs';
 import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
 
@@ -985,6 +985,33 @@ function distanceFogWithAlphaCoverage() {
   };
 }
 
+function distanceFogWithScreenEffect() {
+  const id = 'oracle-distance-fog-overlapping-depth-with-screen-effect';
+  const edge = SIZE / 2;
+  const edgeX = ((edge + 0.5) / SIZE - 0.5) * 2 * HALF;
+  const red = [1, 0, 0];
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }),
+    mesh('Near red panel', 'cube', [edgeX - 45, 300, 0], [0.9, 0.02, 1.1], red, { lit: false }),
+    mesh('Distant red panel', 'cube', [0, -400, 0], [1.6, 0.02, 1.5], red, { lit: false }),
+    volume([
+      { type: 'distanceFog', enabled: true, uniforms: { u_fogNear: 200, u_fogFar: 500 },
+        colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } },
+      { type: 'verifySky', enabled: true, uniforms: {} },
+    ]),
+  ]);
+  // The near panel covers half the samples in the edge pixel. The others see
+  // the distant panel through opaque fog. The screen grade halves the exposure.
+  const sample = (x, coverage, tol = 4) => ({ x: x / (SIZE - 1), y: 0.5,
+    rgb: encodeLinear8([0.5 * coverage, 0, 0]), tol });
+  return {
+    id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
+    expect: [sample(80, 1), sample(176, 0)], webglExpect: [sample(edge, 0.5, 8)],
+    screenEffect: { type: 'colorGrade', uniforms: { u_exposure: -1 } },
+    about: 'A screen grade preserves distance fog on multisampled surfaces that overlap at different depths',
+  };
+}
+
 function skyBehindCutoutAndBackdrop(kind = 'backdrop') {
   const layered = kind === 'layered';
   const refraction = layered || kind === 'refraction';
@@ -1824,6 +1851,7 @@ export const SKY_SCENES = [
   distanceFogPerspectiveFragmentRange(),
   distanceFogOnPartialDepth(),
   distanceFogOnPartialDepth(true),
+  distanceFogWithScreenEffect(),
   heightFogOnSkyEdge(0),
   heightFogOnSkyEdge(0.5),
   heightFogThinRidge(),
