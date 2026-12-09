@@ -294,6 +294,9 @@ enum class GfxPixelFormat : u8 {
     RGBA32F,
     DepthComponent24,
     Depth24Stencil8,
+    /// Two half floats: a target that holds a pair (a point, a vector) at half the
+    /// bytes of RGBA16F; gated on GfxDevice::supportsFloatTargets as that one is.
+    RG16F,
 };
 
 /** @brief Bytes one pixel occupies in the CALLER's upload buffer — the single
@@ -305,6 +308,7 @@ inline u32 gfxBytesPerPixel(GfxPixelFormat fmt) {
     case GfxPixelFormat::RGB8:    return 3;
     case GfxPixelFormat::RGBA16F: return 8;
     case GfxPixelFormat::RGBA32F: return 16;
+    case GfxPixelFormat::RG16F:   return 4;
     default:                      return 4;
     }
 }

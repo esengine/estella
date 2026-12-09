@@ -165,6 +165,7 @@ inline WGPUTextureFormat toWGPUTextureFormat(GfxPixelFormat fmt) {
     case GfxPixelFormat::SRGB8_ALPHA8:     return WGPUTextureFormat_RGBA8UnormSrgb;
     case GfxPixelFormat::RGBA16F:          return WGPUTextureFormat_RGBA16Float;
     case GfxPixelFormat::RGBA32F:          return WGPUTextureFormat_RGBA32Float;
+    case GfxPixelFormat::RG16F:            return WGPUTextureFormat_RG16Float;
     case GfxPixelFormat::DepthComponent24: return WGPUTextureFormat_Depth24Plus;
     case GfxPixelFormat::Depth24Stencil8:  return WGPUTextureFormat_Depth24PlusStencil8;
     default:                               return WGPUTextureFormat_RGBA8Unorm;

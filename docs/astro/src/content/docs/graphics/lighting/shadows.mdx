@@ -199,7 +199,9 @@ two lights of different colours from opposite sides tint both sides alike.
 
 At 1920×1080 with `resolution` 0.5 the whole gather takes about 1.4 ms of GPU time on a desktop GPU (RTX 3060, WebGL2
 and WebGPU alike) with the default `margin`, and about 0.9 ms with `margin` 0. Most of it is the cascades and the jump
-flooding.
+flooding. The jump flooding only answers where things stand, not how bright they are, so it is kept from one frame to the
+next while every wall, emitter and glowing sprite stands where it stood and the camera has not moved. Under a still
+camera, only the cascades are paid for each frame.
 
 Limits of this version:
 

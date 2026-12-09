@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace esengine {
 
@@ -315,11 +316,11 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         }
     }
 
-    const auto target = [&](u32 tw, u32 th, bool linear) {
+    const auto target = [&](u32 tw, u32 th, bool linear, GfxPixelFormat format = GfxPixelFormat::RGBA16F) {
         rg::TargetDesc desc;
         desc.width = tw;
         desc.height = th;
-        desc.format = GfxPixelFormat::RGBA16F;
+        desc.format = format;
         desc.linearFilter = linear;
         return graph_.createTarget(desc);
     };
@@ -341,15 +342,70 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         if (read != rg::kNoResource) sceneReads.push_back(read);
     }
     radiance_2d_passes_.push_back({kRcScene, sceneReads, scene, 0, sceneVertices, "radiance-2d-scene"});
-    rg::ResourceId seeds = target(width, height, false);
-    radiance_2d_passes_.push_back({kRcSeed, {scene}, seeds, quad(0, 0, 0, 0), 6, "radiance-2d-seed"});
-    u32 jump = 1;
-    while (jump * 2 < std::max(width, height)) jump *= 2;
-    for (; jump >= 1; jump /= 2) {
-        const rg::ResourceId next = target(width, height, false);
-        radiance_2d_passes_.push_back({kRcJump, {seeds}, next, quad(static_cast<f32>(jump), 0, 0, 0), 6, "radiance-2d-jump"});
-        seeds = next;
+    // The seeds and the jumps hold a point each, two numbers: half the bytes of the scene's targets, which the cascades read at
+    // every step of every ray.
+    //
+    // The jumps answer where everything that fills the gather stands, and nothing of how bright it is: what fills it is every
+    // wall, emitter and glowing sprite drawn into the scene, and where it lands is the view and the size. A frame where all of
+    // that is as it was, byte for byte, reads the last frame's answer instead of jumping again.
+    std::vector<f32>& fieldOf = radiance_2d_field_of_;
+    fieldOf.clear();
+    const auto put = [&fieldOf](const void* data, usize bytes) {
+        const usize at = fieldOf.size();
+        fieldOf.resize(at + (bytes + sizeof(f32) - 1) / sizeof(f32), 0.0f);
+        std::memcpy(fieldOf.data() + at, data, bytes);
+    };
+    {
+        const u32 size[2] = {width, height};
+        put(size, sizeof(size));
+        put(&radiance_2d_view_projection_, sizeof(radiance_2d_view_projection_));
+        for (u32 v = 0; v < sceneVertices; ++v) put(radiance_2d_vertices_.data() + v * kRadiance2DFloats, 2 * sizeof(f32));
+        for (const Radiance2DGlow& run : radiance_2d_glows_) {
+            const u64 pictures[4] = {run.picture, run.map, device_.textureRevision(TextureHandle{run.picture}),
+                                     device_.textureRevision(TextureHandle{run.map})};
+            put(pictures, sizeof(pictures));
+            put(radiance_2d_vertices_.data() + run.firstVertex * kRadiance2DFloats, run.vertexCount * kRadiance2DFloats * sizeof(f32));
+        }
     }
+    const u64 generation = device_.deviceGeneration();
+    if (!history.field || history.field->getSpecification().width != width || history.field->getSpecification().height != height) {
+        FramebufferSpec spec;
+        spec.width = width;
+        spec.height = height;
+        spec.depthStencil = false;
+        spec.linearFilter = false;
+        spec.colorFormat = GfxPixelFormat::RG16F;
+        history.field = Framebuffer::create(device_, spec);
+        history.fieldValid = false;
+    }
+    const bool fieldHeld = history.field && history.fieldValid && history.fieldGeneration == generation
+        && history.fieldOf.size() == fieldOf.size()
+        && std::memcmp(history.fieldOf.data(), fieldOf.data(), fieldOf.size() * sizeof(f32)) == 0;
+    rg::ResourceId seeds = rg::kNoResource;
+    if (fieldHeld) seeds = graph_.importTexture(history.field->getColorAttachment(), width, height);
+    if (seeds == rg::kNoResource) {
+        seeds = target(width, height, false, GfxPixelFormat::RG16F);
+        radiance_2d_passes_.push_back({kRcSeed, {scene}, seeds, quad(0, 0, 0, 0), 6, "radiance-2d-seed"});
+        u32 jump = 1;
+        while (jump * 2 < std::max(width, height)) jump *= 2;
+        for (; jump >= 1; jump /= 2) {
+            // The last jump's answer goes into the kept field, which the next frame may read in its place.
+            rg::ResourceId next = rg::kNoResource;
+            if (jump == 1 && history.field) {
+                next = graph_.importTarget(history.field->handle(), width, height, /*output=*/false, history.field->getColorAttachment());
+            }
+            const bool kept = next != rg::kNoResource;
+            if (!kept) next = target(width, height, false, GfxPixelFormat::RG16F);
+            radiance_2d_passes_.push_back({kRcJump, {seeds}, next, quad(static_cast<f32>(jump), 0, 0, 0), 6, "radiance-2d-jump", kept});
+            seeds = next;
+            if (jump == 1) {
+                history.fieldValid = kept;
+                history.fieldOf = fieldOf;
+                history.fieldGeneration = generation;
+            }
+        }
+    }
+    ES_PROFILE_COUNTER("render.radiance2d.fieldKept", fieldHeld ? 1 : 0);
     // How a cascade takes the next one's light: one ray and a filter after it, or a ray to each of the four probes round it.
     const bool smooth = settings->smooth;
     rg::ResourceId above = rg::kNoResource;
@@ -367,7 +423,12 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     const u32 next = history.valid ? 1u - history.latest : 0u;
     Framebuffer& out = *history.light[next];
     radiance_2d_light_ = graph_.importTarget(out.handle(), lightWidth, lightHeight, /*output=*/false, out.getColorAttachment());
-    if (radiance_2d_light_ == rg::kNoResource) { radiance_2d_passes_.clear(); return; }
+    if (radiance_2d_light_ == rg::kNoResource) {
+        // None of this frame's passes run, the jumps included: the kept field holds nothing worked out.
+        history.fieldValid = false;
+        radiance_2d_passes_.clear();
+        return;
+    }
     radiance_2d_passes_.push_back({kRcFluence, {above}, radiance_2d_light_, quad(0, 0, 0, 0), 6, "radiance-2d-light"});
     radiance_2d_intensity_ = settings->intensity;
     history.latest = next;
@@ -439,7 +500,7 @@ void RenderFrame::declareRadiance2DPasses() {
         pass.clear = step.variant == kRcScene;
         pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = pass.clearColor[3] = 0.0f;
         // The light goes into a target the graph does not own, which the scene reads through a pinned unit.
-        pass.keep = step.variant == kRcFluence;
+        pass.keep = step.variant == kRcFluence || step.keep;
         pass.execute = [this, i](const rg::PassContext&) { executeRadiance2DPass(i); };
         graph_.addPass(std::move(pass));
     }

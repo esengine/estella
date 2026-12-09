@@ -1623,8 +1623,12 @@ private:
         u32 firstVertex = 0;
         u32 vertexCount = 0;
         const char* name = "";
+        /// Writes a target the graph does not own and something reads after the frame: kept though no pass reads it now.
+        bool keep = false;
     };
     std::vector<Radiance2DPass> radiance_2d_passes_;
+    /// Scratch: what this frame's jump field is worked out from (see Radiance2DHistory::fieldOf).
+    std::vector<f32> radiance_2d_field_of_;
     /// Glowing sprites drawn into the gather's scene after its walls and emitters: a run of vertices and the two pictures they read
     /// (the sprite's own, for where it is, and its material's emissive map), runs that share both merged.
     struct Radiance2DGlow {
@@ -1655,6 +1659,13 @@ private:
         u32 latest = 0;
         bool valid = false;
         glm::mat4 viewProjection{1.0f};
+        /// The jumps' answer (each texel's nearest texel that holds anything), kept with what it was worked out from: where
+        /// everything that fills the gather stands, through which view, at what size, on which device. A frame whose
+        /// `fieldOf` is the same reads it instead of jumping again.
+        Unique<Framebuffer> field;
+        std::vector<f32> fieldOf;
+        u64 fieldGeneration = 0;
+        bool fieldValid = false;
     };
     std::unordered_map<u32, Radiance2DHistory> radiance_2d_history_;
     bool radiance_2d_shaders_tried_ = false;
