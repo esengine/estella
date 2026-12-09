@@ -118,10 +118,8 @@ function orbitalScatterWeight(radius: number): number {
     return smoothstep(R_A - 2 * H_R, R_A, radius);
 }
 
-/** The air between p and the top of the atmosphere along d as (Rayleigh, Mie, ozone) optical depth, or null where the planet is in the way. */
-function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, dz: number): [number, number, number] | null {
-    const b = px * dx + py * dy + pz * dz;
-    const pp = px * px + py * py + pz * pz;
+/** Optical depths to the top of the atmosphere from p along d, using |p|² and p·d. Null when the planet blocks the ray. */
+function lightDepth(pp: number, b: number): [number, number, number] | null {
     // Match the atmosphere shader: an inward ray starting on the surface hits at t = 0.
     if (b < 0 && b * b >= pp - R_E * R_E) return null;
     const halfChord = sphereHalfChord(pp, b, R_A);
@@ -137,14 +135,13 @@ function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, 
     const growth = focus * stepSize / steps;
     let ds = (1 - focus) * stepSize + growth;
     let mid = start + ds * 0.5;
-    const direction2 = dx * dx + dy * dy + dz * dz;
     let r = 0, m = 0;
     for (let j = 0; j < steps; j++) {
         // Use the same two Gauss–Legendre nodes as the sky drawn behind the scene.
         const offset = ds * 0.2886751346;
         const t0 = mid - offset, t1 = mid + offset;
-        const h0 = Math.sqrt(Math.max(pp + t0 * (2 * b + t0 * direction2), 0)) - R_E;
-        const h1 = Math.sqrt(Math.max(pp + t1 * (2 * b + t1 * direction2), 0)) - R_E;
+        const h0 = Math.sqrt(Math.max(pp + t0 * (2 * b + t0), 0)) - R_E;
+        const h1 = Math.sqrt(Math.max(pp + t1 * (2 * b + t1), 0)) - R_E;
         r += (Math.exp(-h0 / H_R) + Math.exp(-h1 / H_R)) * (0.5 * ds);
         m += (Math.exp(-h0 / H_M) + Math.exp(-h1 / H_M)) * (0.5 * ds);
         mid += ds + growth;
@@ -154,7 +151,8 @@ function lightDepth(px: number, py: number, pz: number, dx: number, dy: number, 
 }
 
 function directSunTransmission(sun: readonly number[], altitude: number, haze: number): number[] {
-    const depth = lightDepth(0, R_E + altitude, 0, sun[0]!, sun[1]!, sun[2]!);
+    const radius = R_E + altitude;
+    const depth = lightDepth(radius * radius, radius * sun[1]!);
     return depth ? BETA_R.map((r, c) => Math.exp(-(r * depth[0] + BETA_M * haze * 1.1 * depth[1] + BETA_O[c]! * depth[2]))) : [0, 0, 0];
 }
 
@@ -163,34 +161,46 @@ function meanStepTransmission(tau: number, transmission: number): number {
     return tau < 1e-3 ? 1 - 0.5 * tau : (1 - transmission) / tau;
 }
 
-/** The sky's radiance along dir, single scattering and the even glow of the rest (the effect's `scatter`, SKY_GLOW and all). */
-function scatter(dir: readonly number[], sun: readonly number[], alt: number, haze: number, stopAtGround: boolean,
-                 out: Float64Array, transmission?: Float64Array): void {
+interface SkyRayStep {
+    rayleigh: number;
+    mie: number;
+    toEyeR: number;
+    toEyeG: number;
+    toEyeB: number;
+    sunSampleDistance: number;
+    sunSampleRadiusSquared: number;
+}
+
+interface SkyRayPath {
+    steps: readonly SkyRayStep[];
+    transmission: readonly [number, number, number];
+}
+
+const VACUUM_RAY: SkyRayPath = { steps: [], transmission: [1, 1, 1] };
+
+/** Segment geometry and view extinction depend on elevation, independent of the ray's azimuth. */
+function skyRayPath(viewY: number, alt: number, haze: number, stopAtGround: boolean): SkyRayPath {
     const oy = R_E + alt;
-    const along = oy * dir[1]!;
-    const halfChord = sphereHalfChord(oy * oy, along, R_A);
+    const radiusSquared = oy * oy;
+    const along = oy * viewY;
+    const halfChord = sphereHalfChord(radiusSquared, along, R_A);
     const start = Math.max(0, -along - halfChord);
     let end = -along + halfChord;
     if (stopAtGround) {
-        const ground = sphereHalfChord(oy * oy, along, R_E);
+        const ground = sphereHalfChord(radiusSquared, along, R_E);
         if (ground >= 0) end = -along - ground;
     }
     const len = end - start;
-    if (halfChord < 0 || len <= 0) { out.fill(0); transmission?.fill(1); return; }
+    if (halfChord < 0 || len <= 0) return VACUUM_RAY;
     const turn = clamp01((-along - start) / len) * (stopAtGround ? 1 : orbitalScatterWeight(oy));
     const N = 16;
-    const mu = dir[0]! * sun[0]! + dir[1]! * sun[1]! + dir[2]! * sun[2]!;
-    const g = 0.76;
-    const phaseR = 3 / (16 * Math.PI) * (1 + mu * mu);
-    const phaseM = 3 / (8 * Math.PI) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * (1 + g * g - 2 * g * mu) ** 1.5);
+    const steps: SkyRayStep[] = [];
     let viewR = 1, viewG = 1, viewB = 1;
-    let rR = 0, rG = 0, rB = 0, mR = 0, mG = 0, mB = 0, gR = 0, gG = 0, gB = 0;
     const kM = BETA_M * haze * 1.1;
     for (let i = 0; i < N; i++) {
         const a = skyStepFraction(i / N, turn), b = skyStepFraction((i + 1) / N, turn);
         const ds = len * (b - a), t = start + len * (a + b) * 0.5;
-        const px = dir[0]! * t, py = oy + dir[1]! * t, pz = dir[2]! * t;
-        const h = Math.hypot(px, py, pz) - R_E;
+        const h = Math.sqrt(radiusSquared + t * (2 * along + t)) - R_E;
         const dR = Math.exp(-h / H_R) * ds, dM = Math.exp(-h / H_M) * ds, dO = ozoneDensity(h) * ds;
         const tauR = BETA_R[0] * dR + kM * dM + BETA_O[0] * dO;
         const tauG = BETA_R[1] * dR + kM * dM + BETA_O[1] * dO;
@@ -202,8 +212,28 @@ function scatter(dir: readonly number[], sun: readonly number[], alt: number, ha
         viewR *= stepR; viewG *= stepG; viewB *= stepB;
         // Use the green channel to locate the view-transmission-weighted sunlight sample.
         const centroid = tauG < 0.1 ? 0.5 - tauG / 12 : 1 / tauG - stepG / (1 - stepG);
-        const offset = ds * (centroid - 0.5);
-        const ol = lightDepth(px + dir[0]! * offset, py + dir[1]! * offset, pz + dir[2]! * offset, sun[0]!, sun[1]!, sun[2]!);
+        const sunSampleDistance = t + ds * (centroid - 0.5);
+        const sunSampleRadiusSquared = radiusSquared + sunSampleDistance * (2 * along + sunSampleDistance);
+        steps.push({ rayleigh: dR, mie: dM, toEyeR, toEyeG, toEyeB, sunSampleDistance, sunSampleRadiusSquared });
+    }
+    return { steps, transmission: [viewR, viewG, viewB] };
+}
+
+/** Single scattering and an approximation to the remaining sky glow along one ray. */
+function scatter(dir: readonly number[], sun: readonly number[], alt: number, haze: number, stopAtGround: boolean,
+                 out: Float64Array, path = skyRayPath(dir[1]!, alt, haze, stopAtGround)): void {
+    if (path.steps.length === 0) { out.fill(0); return; }
+    const mu = dir[0]! * sun[0]! + dir[1]! * sun[1]! + dir[2]! * sun[2]!;
+    // The sun ray starts at the eye plus the view direction times the sample distance.
+    const sunAtEye = (R_E + alt) * sun[1]!;
+    const g = 0.76;
+    const phaseR = 3 / (16 * Math.PI) * (1 + mu * mu);
+    const phaseM = 3 / (8 * Math.PI) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * (1 + g * g - 2 * g * mu) ** 1.5);
+    let rR = 0, rG = 0, rB = 0, mR = 0, mG = 0, mB = 0, gR = 0, gG = 0, gB = 0;
+    const kM = BETA_M * haze * 1.1;
+    for (const step of path.steps) {
+        const { rayleigh: dR, mie: dM, toEyeR, toEyeG, toEyeB, sunSampleDistance, sunSampleRadiusSquared } = step;
+        const ol = lightDepth(sunSampleRadiusSquared, sunAtEye + sunSampleDistance * mu);
         if (!ol) continue;
         const sr = Math.exp(-(BETA_R[0] * ol[0] + kM * ol[1] + BETA_O[0] * ol[2]));
         const sg = Math.exp(-(BETA_R[1] * ol[0] + kM * ol[1] + BETA_O[1] * ol[2]));
@@ -219,11 +249,6 @@ function scatter(dir: readonly number[], sun: readonly number[], alt: number, ha
     out[0] = (rR * BETA_R[0] * phaseR + mR * kMs + gR * SKY_GLOW) * SUN_I;
     out[1] = (rG * BETA_R[1] * phaseR + mG * kMs + gG * SKY_GLOW) * SUN_I;
     out[2] = (rB * BETA_R[2] * phaseR + mB * kMs + gB * SKY_GLOW) * SUN_I;
-    if (transmission) {
-        transmission[0] = viewR;
-        transmission[1] = viewG;
-        transmission[2] = viewB;
-    }
 }
 
 interface CloudParams {
@@ -398,7 +423,7 @@ export function skyRadianceAt(dir: readonly number[], input: SkyEnvironmentInput
 
 /** {@link skyRadianceAt}, answering also how much of the light behind the clouds along dir comes through them (1 = clear). */
 function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput, out: Float64Array,
-                             orbitalTransmission?: Float64Array): number {
+                             path?: SkyRayPath, forceOrbital = false): number {
     let through = 1;
     const P = input.params;
     const sun = input.sun;
@@ -410,7 +435,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const altitude = P('u_altitude');
     const horizon = skyHorizonY(altitude);
     const belowHorizon = dir[1]! < horizon;
-    const orbit = orbitalTransmission ? 1 : orbitalScatterWeight(R_E + altitude);
+    const orbit = forceOrbital ? 1 : orbitalScatterWeight(R_E + altitude);
     if (belowHorizon && orbit < 1) {
         const horizontal = Math.hypot(dir[0]!, dir[2]!);
         const tangent = Math.sqrt(1 - horizon * horizon);
@@ -426,7 +451,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
             for (let c = 0; c < 3; c++) dome[c] = mix(dome[c]!, groundRay[c]!, orbit);
         }
     } else {
-        scatter(dir, sun, altitude, haze, belowHorizon, dome, orbitalTransmission);
+        scatter(dir, sun, altitude, haze, belowHorizon, dome, path);
     }
     const k = 0.55 * P('u_intensity');
     dome[0]! *= k; dome[1]! *= k; dome[2]! *= k;
@@ -516,10 +541,14 @@ function skyCloudAnchor({ eye, params: P }: SkyEnvironmentInput) {
 export function skyPanorama(input: SkyEnvironmentInput, width = SKY_PANORAMA_WIDTH): Panorama {
     const frame = planetSkyFrame(input);
     const anchor = skyCloudAnchor(input);
+    const values = new Map<string, number>();
     const params = (name: string): number => {
-        const value = input.params(name);
-        if (name === 'u_cloudDriftX' || name === 'u_cloud2DriftX') return value + anchor.x;
-        if (name === 'u_cloudDriftZ' || name === 'u_cloud2DriftZ') return value + anchor.z;
+        const cached = values.get(name);
+        if (cached !== undefined) return cached;
+        let value = input.params(name);
+        if (name === 'u_cloudDriftX' || name === 'u_cloud2DriftX') value += anchor.x;
+        if (name === 'u_cloudDriftZ' || name === 'u_cloud2DriftZ') value += anchor.z;
+        values.set(name, value);
         return value;
     };
     const panorama = localSkyPanorama({ ...input, sun: frame?.toLocal(...input.sun) ?? input.sun, params }, width);
@@ -552,10 +581,13 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     const horizonY = skyHorizonY(altitude);
     const horizonV = Math.acos(horizonY) / Math.PI;
     const belowHorizon = Math.floor(horizonV * height + 0.5);
+    const haze = input.params('u_haze') * (1 + clamp01(input.params('u_overcast')) * 2);
     for (let y = 0; y < belowHorizon; y++) {
+        const v = (y + 0.5) / height;
+        const path = skyRayPath(Math.cos(Math.PI * v), altitude, haze, false);
         for (let x = 0; x < width; x++) {
-            const dir = panoramaDirection((x + 0.5) / width, (y + 0.5) / height);
-            const t = skyRadianceAndClouds(dir, input, c);
+            const dir = panoramaDirection((x + 0.5) / width, v);
+            const t = skyRadianceAndClouds(dir, input, c, path);
             const o = (y * width + x) * 3;
             rgb[o] = c[0]!; rgb[o + 1] = c[1]!; rgb[o + 2] = c[2]!;
             if (dir[1] <= 0) continue;
@@ -576,9 +608,10 @@ function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     }
     // A panorama column has one azimuth. Its rows below the horizon blend
     // the same horizon colour into the ground by elevation.
+    const tangentPath = skyRayPath(Math.cos(Math.PI * horizonV), altitude, haze, false);
     for (let x = 0; x < width; x++) {
         const tangent = panoramaDirection((x + 0.5) / width, horizonV);
-        skyRadianceAt(tangent, input, horizon);
+        skyRadianceAndClouds(tangent, input, horizon, tangentPath);
         for (let y = belowHorizon; y < height; y++) {
             const t = groundBlend[y - belowHorizon]!;
             const o = (y * width + x) * 3;
@@ -605,7 +638,7 @@ function orbitalSkyPanorama(input: SkyEnvironmentInput, width: number, height: n
     const albedo = clamp01(input.params('u_groundAlbedo'));
     if (albedo > 0) groundIrradiance(input, [0, 0, 0], 1, ground, 0);
     const light = new Float64Array(3);
-    const transmission = new Float64Array(3);
+    const haze = input.params('u_haze') * (1 + clamp01(input.params('u_overcast')) * 2);
     for (let y = 0; y < height; y++) {
         const start = y / height, end = (y + 1) / height;
         const middle = (start + end) * 0.5;
@@ -627,13 +660,16 @@ function orbitalSkyPanorama(input: SkyEnvironmentInput, width: number, height: n
             samples.push({ v: middle, weight: 1 });
         }
         const total = samples.reduce((sum, sample) => sum + sample.weight, 0);
+        const rays = samples.map(({ v, weight }) => ({
+            v, weight: weight / total, path: skyRayPath(Math.cos(Math.PI * v), altitude, haze, v > horizon),
+        }));
         for (let x = 0; x < width; x++) {
             const u = (x + 0.5) / width, index = (y * width + x) * 3;
-            for (const { v, weight } of samples) {
-                skyRadianceAndClouds(panoramaDirection(u, v), input, light, transmission);
+            for (const { v, weight, path } of rays) {
+                skyRadianceAndClouds(panoramaDirection(u, v), input, light, path, true);
                 const bounce = v > horizon ? albedo : 0;
                 for (let c = 0; c < 3; c++) {
-                    rgb[index + c]! += (light[c]! + bounce * ground[c]! * transmission[c]!) * (weight / total);
+                    rgb[index + c]! += (light[c]! + bounce * ground[c]! * path.transmission[c]!) * weight;
                 }
             }
         }

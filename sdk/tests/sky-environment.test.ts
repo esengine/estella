@@ -121,12 +121,11 @@ describe('sky environment', () => {
         inside.forEach((channel, i) => expect(Math.abs(channel - outside[i]!)).toBeLessThan(0.005));
     });
 
-    it('keeps the orbital limb in an environment texel even when the texel centre misses it', () => {
+    it.each([16, 32])('keeps the orbital limb in environment column %i when the texel centre misses it', x => {
         const sky = clear(24, { u_altitude: 5000, u_groundAlbedo: 0 });
         const panorama = skyPanorama(sky, 64);
         const litGround = skyPanorama(clear(24, { u_altitude: 5000, u_groundAlbedo: 0.3 }), 64);
-        const u = 0.5 + 0.5 / panorama.width;
-        const x = panorama.width / 2;
+        const u = (x + 0.5) / panorama.width;
         const vacuum = (24 * panorama.width + x) * 3;
         expect(litGround.rgb.slice(vacuum, vacuum + 3)).toEqual(panorama.rgb.slice(vacuum, vacuum + 3));
         for (const y of [25, 26, 27, 29]) {
