@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
-import { SCENE_COPY_GLSL } from './shaderLib';
+import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL } from './shaderLib';
 
 export const PARTICLE = `#pragma shader "Particle"
 #pragma version 300 es
 #pragma domain Unlit
 #pragma feature PARTICLE_WORLD
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_softness float default(0.5) range(0,8)
 #pragma param u_erosion float default(0) range(0,1) ui(slider)
 #pragma param u_erosionEdge float default(0.2) range(0.01,1)
@@ -48,6 +49,7 @@ void main() {
         }
     }
 #endif
+${SCENE_LOG_DEPTH_GLSL}
     fragColor = vec4(tex.rgb * v_color.rgb, alpha);
 }
 #pragma end

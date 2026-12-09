@@ -157,6 +157,7 @@ const PARTICLE_LIT = `#pragma shader "Lit Particle"
 #pragma version 300 es
 #pragma domain Lit
 #pragma feature PARTICLE_WORLD
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_tint color default(1,1,1,1)
 #pragma param u_translucency float default(1) range(0,1) ui(slider)
 
@@ -197,6 +198,7 @@ void main() {
 #else
     vec3 lit = applyLighting2DLayer(base.rgb, vec3(0.0, 0.0, 1.0), v_worldPos, v_lightLayer);
 #endif
+${SCENE_LOG_DEPTH_GLSL}
     fragColor = vec4(lit, base.a);
 #ifdef ES_GBUFFER
     fragSurface = vec4(0.5, 0.5, 1.0, 0.0);
