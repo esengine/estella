@@ -1534,17 +1534,26 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     // The resolved sky defines whether direct sunlight reaches the eye's local atmosphere.
     // Keep the ambient fog colour and extinction even when the direct light is occluded.
     float sunVisible = follow ? skySunVisibility(sun) : 1.0;
-    // Only reduce the glow when the volume pass can replace it with scattered scene sunlight.
-    bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance;
     float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
     float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0) * sunVisible;
-    // Blend the resolved glow with marched light so a bright sun cannot saturate the analytic share again.
-    if (useVolume) glowWeight *= 1.0 - u_volumetric;
+    bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance
+        && u_inscatter != 0.0 && sunVisible > 0.0;
+    float volumeOpacity = opacity;
+    if (useVolume) {
+        float volumeShare = 1.0;
+        if (len > u_volumeRange) {
+            float volumeTau = heightFogOpticalDepth(entry, dir, u_volumeRange);
+            volumeOpacity = fogOpacity(volumeTau, exp(-volumeTau));
+            volumeShare = opacity > 0.0 ? clamp(volumeOpacity / opacity, 0.0, 1.0) : 0.0;
+        }
+        // Marched light replaces the glow only in the air covered by the volume.
+        glowWeight *= 1.0 - u_volumetric * volumeShare;
+    }
     vec3 colour = mix(fog, sunTint, glowWeight);
     vec3 result = mix(src, colour * coverage, clamp(amount, 0.0, 1.0));
 
     // Thin geometry can have no compatible ray in the reduced-resolution pass.
-    if (useVolume && u_inscatter != 0.0 && sunVisible > 0.0) {
+    if (useVolume) {
         mat3 cloudFrame = fogCloudFrame();
         vec3 cloudSun = cloudFrame * sun;
         float cloudFade = fogCloudFade(cloudSun.y);
@@ -1559,12 +1568,6 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
             visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
             volumeStepShare = 1.0;
             volumeJitterShift = 0.0;
-        }
-        // The volume only traces the near part of this ray. Farther air still contributes to extinction.
-        float volumeOpacity = opacity;
-        if (len > u_volumeRange) {
-            float volumeTau = heightFogOpticalDepth(entry, dir, u_volumeRange);
-            volumeOpacity = fogOpacity(volumeTau, exp(-volumeTau));
         }
         float phase = phaseHG(dot(dir, sun));
         float lit = volumeOpacity * mix(visibility.r, visibility.g, u_cloudShade * cloudFade);

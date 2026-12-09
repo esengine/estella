@@ -278,6 +278,35 @@ function fogCutScene(id) {
   return doc;
 }
 
+function heightFogBeyondVolume() {
+  const id = 'oracle-height-fog-beyond-volume';
+  const distances = [75, 100, 250, 600];
+  const start = 99, range = 100, density = 0.004;
+  const doc = scene(id, () => [
+    camera(),
+    ...distances.map((distance, i) => mesh(`Ridge ${distance}`, 'cube', [-75 + 50 * i, 0, -distance - 1],
+      [0.49, 1.6, 0.02], [0, 0, 0], { lit: false, castShadows: false })),
+    sun(FOG_CUT_SUN, 1, [1, 0.65, 0.35], { meshShadows: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1,
+      u_startDistance: start, u_volumeRange: range, u_temporal: 0,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const opacity = distance => -Math.expm1(-density * Math.max(distance - start, 0));
+  const expect = distances.map((distance, i) => {
+    const marched = opacity(Math.min(distance, range));
+    const analytic = opacity(distance) - marched;
+    const light = (analytic + marched * phaseHG(1)) * 0.5;
+    const rgb = encodeLinear8([1, 0.65, 0.35].map(c => srgbDecode(c) * light));
+    return { x: (i + 0.5) / distances.length, y: 0.5, rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'A short volumetric range replaces the analytic sunlight only in the air it marches' };
+}
+
 function volumetricFogSunCut(change = 'direction', volumetric = true) {
   const prefix = volumetric ? 'oracle-volumetric-sun' : 'oracle-height-fog-sun';
   const id = change === 'direction' ? `${prefix}-cut` : `${prefix}-${change}-cut`;
@@ -379,7 +408,12 @@ function volumetricFogCameraCut({ enterShadow = false, advance = false, surface 
   const caster = doc.entities[2];
   const casterStart = caster.components[0].data.position;
   const edit = { entity: moveCaster ? caster.id : cameraEntity.id, component: 'Transform', key: 'position' };
-  const lit = enterShadow ? 0 : -Math.expm1(-density * range) * phaseHG(Math.cos(elevation * Math.PI / 180)) * intensity * 0.5;
+  const alignment = Math.cos(elevation * Math.PI / 180);
+  const marched = -Math.expm1(-density * range);
+  const full = -Math.expm1(-density * (surface ? 10000 : 100000));
+  const analytic = (full - marched) * alignment ** SUN_EXPONENT;
+  const direct = enterShadow ? 0 : marched * phaseHG(alignment);
+  const lit = (analytic + direct) * intensity * 0.5;
   const rgb = encodeLinear8([lit, lit, lit]);
   return { id, doc, colorSpace: 'linear', warm: true, uniform: enterShadow,
     setField: [
@@ -387,7 +421,8 @@ function volumetricFogCameraCut({ enterShadow = false, advance = false, surface 
       { ...edit, value: moveCaster ? { ...casterStart, x: -casterStart.x } : end, steps: 1 },
     ],
     expect: [0.35, 0.5, 0.65].map(x => ({ x, y: 0.5, rgb, tol: 3 })),
-    ...(enterShadow ? { count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }] } : {}),
+    // The distant glow still varies with view-ray angle across the perspective frame.
+    ...(enterShadow ? { count: [{ rgb, tol: 7, atLeast: SIZE * SIZE }] } : {}),
     about: moveCaster ? 'Moving a shadow caster updates the fog while the camera and scene depth stay fixed'
       : surface ? 'Fog in front of a distant slope follows the changed path through nearby shadows'
       : 'Sky fog measures the current shadowed path when the camera moves without turning' };
@@ -436,7 +471,10 @@ function orthographicSkyFogHistory() {
     return Math.exp(-density * before) - Math.exp(-density * after);
   };
   const probe = (x, y, blocked) => {
-    const light = (full - (blocked ? shadow(y) : 0)) * phaseHG(Math.cos(sunAngle)) * intensity * 0.5;
+    const alignment = Math.cos(sunAngle);
+    const tail = Math.exp(-density * range) - Math.exp(-density * 100000);
+    const lit = (full - (blocked ? shadow(y) : 0)) * phaseHG(alignment);
+    const light = (lit + tail * alignment ** SUN_EXPONENT) * intensity * 0.5;
     return { x, y, rgb: encodeLinear8(sunlight.map(tint => light * srgbDecode(tint))), tol: 8 };
   };
   return { id, doc, colorSpace: 'linear', warm: true, steps: 72,
@@ -771,8 +809,10 @@ function volumetricFogVerticalUpsampling() {
   });
   const expect = ridges.flatMap(([x, distance]) => [60, 61, 62, 63, 64, 65].map(row => {
     const height = (0.5 - (row + 0.5) / size) * 2 * half;
-    const opacity = -Math.expm1(-density * Math.min(distance, range) * Math.exp(-falloff * height));
-    const scatter = opacity * phaseHG(1) * intensity * 0.5;
+    const rayDensity = density * Math.exp(-falloff * height);
+    const opacity = -Math.expm1(-rayDensity * distance);
+    const marched = -Math.expm1(-rayDensity * Math.min(distance, range));
+    const scatter = (opacity - marched + marched * phaseHG(1)) * intensity * 0.5;
     return { x: 0.5 + x / (2 * half), y: row / (size - 1), rgb: encodeLinear8([1, 0.8, 0.55].map(channel => srgbDecode(channel) * scatter)), tol: 4 };
   }));
   return { id, doc, size, colorSpace: 'linear', expect,
@@ -1257,6 +1297,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogOvercastCut(),
   volumetricFogSteepGradient(),
   heightFogThinExtinction(),
+  heightFogBeyondVolume(),
   rebasedHeightFog(false),
   rebasedHeightFog(true),
   volumetricFogBlendAtLowSun(),

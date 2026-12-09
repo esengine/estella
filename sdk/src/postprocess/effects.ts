@@ -805,7 +805,7 @@ registerEffect({
         // building's shadow is dark fog and the gap between two of them a beam. 0 is the glow alone; it needs a
         // directional light that casts a shadow, and costs 24 taps a pixel.
         { name: 'u_volumetric', label: 'Volumetric Light', min: 0, max: 1, step: 0.01, defaultValue: 0, volumeBlend: 'setting' },
-        // How far from the camera the air is walked: past it the fog still dims, but takes no shafts.
+        // How far from the camera the air is walked: beyond it, the fog keeps its analytic glow without traced shafts.
         { name: 'u_volumeRange', label: 'Volumetric Range', min: 100, max: 1000000, step: 100, defaultValue: 3000, worldUnits: 1, volumeBlend: 'setting' },
         // The shafts are walked with half the steps each frame, from a place that moves frame to frame, and averaged with what the
         // frames before walked where the camera saw the same surface: the full walk's light for half its cost. A texel with no such
