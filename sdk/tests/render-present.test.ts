@@ -35,6 +35,7 @@ function fakePostProcess(hasStack: boolean) {
         resize: vi.fn(),
         setOutputViewport: vi.fn(),
         setPresentRequired: vi.fn(),
+        setPresentPixelArt: vi.fn(),
         begin: vi.fn(),
         end: vi.fn(),
         _applyForCamera: vi.fn(),
@@ -46,7 +47,7 @@ function fakePostProcess(hasStack: boolean) {
 const VP = { x: 0, y: 0, w: 1244, h: 700 };   // an editor play panel
 const DESIGN_WORLD_HEIGHT = 1080;
 
-function run(policy: RenderResolution | undefined, hasStack: boolean, renderTarget = 0, presentationTarget = 0) {
+function run(policy: RenderResolution | undefined, hasStack: boolean, renderTarget = 0, presentationTarget = 0, pixelArt?: boolean) {
     const pp = fakePostProcess(hasStack);
     const pipeline = new RenderPipeline();
     pipeline.setPostProcess(pp as never);
@@ -61,6 +62,7 @@ function run(policy: RenderResolution | undefined, hasStack: boolean, renderTarg
         worldHeight: DESIGN_WORLD_HEIGHT,
         renderPolicy: policy,
         renderTarget,
+        pixelArt,
     });
     return pp;
 }
@@ -111,6 +113,11 @@ describe('renderCamera — the render size and the present rect', () => {
         // No stack means no per-camera effect state to apply or unwind.
         expect(pp._applyForCamera).not.toHaveBeenCalled();
         expect(pp._resetAfterCamera).not.toHaveBeenCalled();
+    });
+
+    it('tells the present whether the camera shows pixel art, and says no when it is not told', () => {
+        expect(run(RenderResolution.Design, false, 0, 0, true).setPresentPixelArt).toHaveBeenCalledWith(true);
+        expect(run(RenderResolution.Design, false).setPresentPixelArt).toHaveBeenCalledWith(false);
     });
 
     it('SAYS a present is needed, because the rects alone cannot', () => {

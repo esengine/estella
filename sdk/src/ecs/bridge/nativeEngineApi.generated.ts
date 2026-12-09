@@ -154,6 +154,7 @@ export interface NativeEngineApi {
     postprocess_setPassContinuesEffect?(passName: string): void;
     postprocess_setPassScale?(passName: string, scale: number): void;
     postprocess_setPassTexture?(passName: string, uniform: string, textureHandle: number): void;
+    postprocess_setPresentPixelArt?(pixelArt: boolean): void;
     postprocess_setPresentRequired?(required: boolean): void;
     postprocess_setScreenUniformFloat?(passName: string, uniform: string, value: number): void;
     postprocess_setScreenUniformVec4?(passName: string, uniform: string, x: number, y: number, z: number, w: number): void;
@@ -640,6 +641,7 @@ export function createNativeEngineApi(
     bind('postprocess_setPassContinuesEffect', 'es_postprocess_setPassContinuesEffect', false);
     bind('postprocess_setPassScale', 'es_postprocess_setPassScale', false);
     bind('postprocess_setPassTexture', 'es_postprocess_setPassTexture', false);
+    bind('postprocess_setPresentPixelArt', 'es_postprocess_setPresentPixelArt', false);
     bind('postprocess_setPresentRequired', 'es_postprocess_setPresentRequired', false);
     bind('postprocess_setScreenUniformFloat', 'es_postprocess_setScreenUniformFloat', false);
     bind('postprocess_setScreenUniformVec4', 'es_postprocess_setScreenUniformVec4', false);

@@ -2615,8 +2615,10 @@ clearColor: { x: number; y: number; z: number; w: number; } | undefined
 clearFlags: number
 cullingMask: number | undefined
 elapsed: number
+independentScreenDepth: boolean | undefined
 parallaxCenter: Readonly<Vec2> | undefined
 perspectiveClip: Readonly<{ clipNear: number; clipFar: number; }> | undefined
+pixelArt: boolean | undefined
 registry: { _cpp: CppRegistry; }
 renderOrigin: Readonly<Vec3> | undefined
 renderPolicy: RenderResolution | undefined
@@ -9200,6 +9202,7 @@ setBypass: (bypass: boolean) => void
 setMsaaSamples: (samples: number) => void
 setOutputTransform: (transform: OutputTransform) => void
 setOutputViewport: (x: number, y: number, w: number, h: number) => void
+setPresentPixelArt: (pixelArt: boolean) => void
 setPresentRequired: (required: boolean) => void
 setQualityFilter: (profile: Readonly<QualityProfile> | null) => void
 setScreenStack: (stack: PostProcessStack | null) => void

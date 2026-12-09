@@ -99,6 +99,9 @@ void postprocess_setOutputViewport(u32 x, u32 y, u32 w, u32 h);
 /** Say the frame needs a present even when the two rects look alike; see
  *  PostProcessPipeline::setPresentRequired. */
 void postprocess_setPresentRequired(bool required);
+/** The picture is pixel art: a stretch by a factor that is not whole keeps every texel square; see
+ *  PostProcessPipeline::setPresentPixelArt. */
+void postprocess_setPresentPixelArt(bool pixelArt);
 
 void postprocess_beginScreenCapture();
 void postprocess_endScreenCapture();

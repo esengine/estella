@@ -496,6 +496,7 @@ postprocess_setOutputViewport: (x: number, y: number, w: number, h: number) => v
 postprocess_setPassContinuesEffect: (name: string) => void
 postprocess_setPassScale: (name: string, scale: number) => void
 postprocess_setPassTexture: (passName: string, uniform: string, textureHandle: number) => void
+postprocess_setPresentPixelArt: ((pixelArt: boolean) => void) | undefined
 postprocess_setPresentRequired: ((required: boolean) => void) | undefined
 postprocess_setScreenUniformFloat: (passName: string, uniform: string, value: number) => void
 postprocess_setScreenUniformVec4: (passName: string, uniform: string, x: number, y: number, z: number, w: number) => void

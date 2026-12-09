@@ -78,6 +78,13 @@ describe('pixel-perfect: whole world units on pixel edges', () => {
         expect(a.halfH).toBeCloseTo(90.3);
     });
 
+    it('a pixel-perfect orthographic camera says it shows pixel art; a perspective one does not', () => {
+        expect(buildCameraInfo(pov({}), 800, 600, null, [], 0).pixelPerfect).toBe(true);
+        expect(buildCameraInfo(pov({ pixelPerfect: false }), 800, 600, null, [], 0).pixelPerfect).toBe(false);
+        expect(buildCameraInfo(pov({ projection: ProjectionType.Perspective, fov: 60 }), 800, 600, null, [], 0).pixelPerfect)
+            .toBe(false);
+    });
+
     it('without pixel-perfect a Surface camera is left exactly as authored', () => {
         const cam = buildCameraInfo(pov({ orthoSize: 100.7, x: 0.3, pixelPerfect: false }), 800, 600, null, [], 0);
         expect(cam.halfH).toBeCloseTo(100.7);

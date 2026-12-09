@@ -115,18 +115,24 @@ void PostProcessPipeline::setViewExposure(f32 ev) {
  * The blit the current output transform needs. Compiled on first use rather
  * than at init: a project that never asks for a curve never pays for one.
  */
-resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, OutputTransform transform, bool lut, bool intermediate) {
-    const u32 key = (upscale ? 1u : 0u) | (static_cast<u32>(transform) << 1) | (lut ? 8u : 0u) | (intermediate ? 16u : 0u);
+resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, bool pixelArt, OutputTransform transform, bool lut, bool intermediate) {
+    pixelArt = pixelArt && upscale;
+    const u32 key = (upscale ? 1u : 0u) | (static_cast<u32>(transform) << 1) | (lut ? 8u : 0u) | (intermediate ? 16u : 0u)
+        | (pixelArt ? 32u : 0u);
     if (key == 0) return blitShader_;
     if (const auto it = blitVariants_.find(key); it != blitVariants_.end()) return it->second;
     std::vector<std::string> features;
     if (upscale) features.push_back("ES_UPSCALE");
     if (intermediate) features.push_back("ES_COPY_EXACT");
+    if (pixelArt) features.push_back("ES_UPSCALE_PIXEL");
     if (transform == OutputTransform::Neutral) features.push_back("ES_TONEMAP_NEUTRAL");
     if (transform == OutputTransform::ACES) features.push_back("ES_TONEMAP");
     if (lut) features.push_back("ES_DISPLAY_LUT");
     const resource::ShaderHandle handle = compileBlit(features);
-    if (!handle.isValid()) ES_LOG_ERROR("PostProcessPipeline: the last pass would not compile with upscale={} curve={} lut={}", upscale, static_cast<u32>(transform), lut);
+    if (!handle.isValid()) {
+        ES_LOG_ERROR("PostProcessPipeline: the last pass would not compile with upscale={} pixelArt={} curve={} lut={}", upscale, pixelArt,
+                     static_cast<u32>(transform), lut);
+    }
     blitVariants_[key] = handle;
     return handle;
 }
@@ -136,18 +142,23 @@ resource::ShaderHandle PostProcessPipeline::outputShader() {
     // can do without), then the resampling, then the curve. Never a black frame.
     const bool upscale = presentUpscales();
     if (compositesToScreen()) {
-        const auto shader = blitVariant(upscale, OutputTransform::None, false, true);
-        return shader.isValid() ? shader : blitVariant(false, OutputTransform::None, false, true);
+        for (const bool pixelArt : {present_pixel_art_, false}) {
+            const auto shader = blitVariant(upscale, pixelArt, OutputTransform::None, false, true);
+            if (shader.isValid()) return shader;
+        }
+        return blitVariant(false, false, OutputTransform::None, false, true);
     }
     const bool lut = displayLutActive();
-    const struct { bool upscale; OutputTransform transform; bool lut; } wants[] = {
-        {upscale, output_transform_, lut},
-        {upscale, output_transform_, false},
-        {false, output_transform_, false},
-        {false, OutputTransform::None, false},
+    const bool pixelArt = present_pixel_art_;
+    const struct { bool upscale; bool pixelArt; OutputTransform transform; bool lut; } wants[] = {
+        {upscale, pixelArt, output_transform_, lut},
+        {upscale, pixelArt, output_transform_, false},
+        {upscale, false, output_transform_, false},
+        {false, false, output_transform_, false},
+        {false, false, OutputTransform::None, false},
     };
     for (const auto& w : wants) {
-        const resource::ShaderHandle handle = blitVariant(w.upscale, w.transform, w.lut);
+        const resource::ShaderHandle handle = blitVariant(w.upscale, w.pixelArt, w.transform, w.lut);
         if (handle.isValid()) return handle;
     }
     return blitShader_;

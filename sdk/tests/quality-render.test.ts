@@ -24,7 +24,7 @@ describe('quality present', () => {
         pipeline.setQuality(q);
         const pp = { setQualityFilter: vi.fn(), getStack: () => null,
             isInitialized: vi.fn(() => true), init: vi.fn(() => false), resize: vi.fn(), setOutputViewport: vi.fn(),
-            setPresentRequired: vi.fn(), begin: vi.fn(), end: vi.fn() };
+            setPresentRequired: vi.fn(), setPresentPixelArt: vi.fn(), begin: vi.fn(), end: vi.fn() };
         if (post) pipeline.setPostProcess(pp as unknown as PostProcessAPI);
         const submit = vi.spyOn(pipeline, 'submitScene').mockImplementation(() => {});
         return { pipeline, q, pp, submit };

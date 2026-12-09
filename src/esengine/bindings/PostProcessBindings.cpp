@@ -308,6 +308,12 @@ void postprocess_setPresentRequired(bool required) {
     }
 }
 
+void postprocess_setPresentPixelArt(bool pixelArt) {
+    if (g_postProcessPipeline) {
+        g_postProcessPipeline->setPresentPixelArt(pixelArt);
+    }
+}
+
 void postprocess_beginScreenCapture() {
     if (!g_postProcessPipeline) return;
     g_postProcessPipeline->beginScreenCapture(ctx().state().viewport_width, ctx().state().viewport_height);

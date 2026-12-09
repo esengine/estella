@@ -35,7 +35,8 @@ the level's **Min render scale**, and raises it again when frames have headroom;
 frame rate** (`targetFps`, default 60, range 15–120) is the frame rate it aims for.
 
 A scene drawn below the screen's size is upscaled with a Catmull-Rom filter clamped to the neighbouring texels, which
-keeps edges sharper than a bilinear copy without haloing; an integer scale factor is an exact copy.
+keeps edges sharper than a bilinear copy without haloing; an integer scale factor is an exact copy. Under a
+`pixelPerfect` camera the stretch averages the texels each screen pixel covers instead, so pixel art stays square.
 
 ### Device rules
 

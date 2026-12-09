@@ -747,6 +747,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("postprocess_clearPasses", ES_RENDER_BIND(postprocess_clearPasses));
     emscripten::function("postprocess_setOutputViewport", ES_RENDER_BIND(postprocess_setOutputViewport));
     emscripten::function("postprocess_setPresentRequired", ES_RENDER_BIND(postprocess_setPresentRequired));
+    emscripten::function("postprocess_setPresentPixelArt", ES_RENDER_BIND(postprocess_setPresentPixelArt));
     emscripten::function("postprocess_beginScreenCapture", ES_RENDER_BIND(postprocess_beginScreenCapture));
     emscripten::function("postprocess_endScreenCapture", ES_RENDER_BIND(postprocess_endScreenCapture));
     emscripten::function("postprocess_executeScreenPasses", ES_RENDER_BIND(postprocess_executeScreenPasses));

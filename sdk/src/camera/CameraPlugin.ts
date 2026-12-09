@@ -83,6 +83,8 @@ interface CameraInfo {
     cullingMask: number;
     /** Offscreen target this camera draws into; 0 = the screen. */
     renderTarget: number;
+    /** The camera snaps to the pixel grid (`Camera.pixelPerfect`): what it shows is pixel art. */
+    pixelPerfect: boolean;
 }
 
 function acquireCameraInfo(pool: CameraInfo[], index: number): CameraInfo {
@@ -107,6 +109,7 @@ function acquireCameraInfo(pool: CameraInfo[], index: number): CameraInfo {
         clipFar: 0,
         cullingMask: 0xFFFFFFFF,
         renderTarget: 0,
+        pixelPerfect: false,
     };
     pool.push(info);
     return info;
@@ -469,6 +472,7 @@ export function buildCameraInfo(
     cam.clipFar = clipFar;
     cam.cullingMask = pov.cullingMask;
     cam.renderTarget = pov.renderTarget;
+    cam.pixelPerfect = pov.pixelPerfect && pov.projection === ProjectionType.Orthographic;
     return cam;
 }
 
@@ -1275,6 +1279,7 @@ export function cameraPlugin(
                                     // render size matches, so worldPerPixel lands on 1.
                                     worldHeight: 2 * cam.halfH,
                                     renderPolicy,
+                                    pixelArt: cam.pixelPerfect,
                                 });
                             }
                             pipeline.endScreenCapture();
@@ -1405,7 +1410,8 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
                 independentScreenDepth,
                 renderOrigin: cam.renderOrigin, parallaxCenter: parallaxCenterFor(anchor, cam.renderOrigin),
                 viewportPixels: cam.viewport, clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
-                clearColor, cullingMask: cam.cullingMask, worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget });
+                clearColor, cullingMask: cam.cullingMask, worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget,
+                pixelArt: cam.pixelPerfect });
             drewCamera = true;
         }
         if (!target) pipeline.endScreenCapture();

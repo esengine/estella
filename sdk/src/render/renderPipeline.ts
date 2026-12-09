@@ -109,6 +109,8 @@ export interface CameraRenderParams {
     worldHeight?: number;
     /** How the render resolution is chosen for the frame output; intermediate targets use their own resolution. */
     renderPolicy?: RenderResolution;
+    /** The camera shows pixel art (`Camera.pixelPerfect`): a present stretched by a factor that is not whole keeps every texel square. */
+    pixelArt?: boolean;
     /**
      * Draw the scene the previous camera collected, from this view, rather than collecting it again: a headset's second eye,
      * after a first collected for a view covering both (Renderer.setCollectView). Collects as usual when there is none.
@@ -447,6 +449,7 @@ export class RenderPipeline {
             // A letterbox at 1x or an isolated depth capture needs a present
             // even when the source and destination rects are the same size.
             pp.setPresentRequired(!plan.oneToOne || depthCapture);
+            pp.setPresentPixelArt(params.pixelArt === true);
         }
         if (usePostProcess) pp!.begin();
 

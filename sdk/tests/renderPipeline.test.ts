@@ -41,6 +41,7 @@ vi.mock('../src/postprocess', () => ({
         setQualityFilter: vi.fn(),
         setOutputViewport: vi.fn(),
         setPresentRequired: vi.fn(),
+        setPresentPixelArt: vi.fn(),
         _applyForCamera: vi.fn(),
         _resetAfterCamera: vi.fn(),
         _beginRenderedFrame: vi.fn(),

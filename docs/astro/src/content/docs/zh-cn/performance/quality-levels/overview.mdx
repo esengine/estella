@@ -30,7 +30,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 **动态分辨率**（`dynamicResolution`，默认关闭）在 GPU 压力下降低场景的渲染比例，最低到档位的 **Min render scale**，帧时间有余量时再提高；UI 保持显示分辨率。**目标帧率**（`targetFps`，默认 60，范围 15–120）是它追求的帧率。
 
-以低于屏幕尺寸绘制的场景使用钳制到相邻纹素的 Catmull-Rom 滤波放大，比双线性复制更锐利且不产生光晕；整数倍缩放时为精确复制。
+以低于屏幕尺寸绘制的场景使用钳制到相邻纹素的 Catmull-Rom 滤波放大，比双线性复制更锐利且不产生光晕；整数倍缩放时为精确复制。`pixelPerfect` 相机下则按每个屏幕像素覆盖的纹素做面积平均，像素画保持方正。
 
 ### 设备规则
 

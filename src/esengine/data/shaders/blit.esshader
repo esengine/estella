@@ -21,7 +21,18 @@ uniform highp sampler2D u_selectionMask;
 #endif
 out vec4 fragColor;
 
-#ifdef ES_UPSCALE
+#ifdef ES_UPSCALE_PIXEL
+// Pixel art stretched by a factor that is not whole: each screen pixel is the average of the texels its own square covers,
+// one bilinear tap placed where that average falls. A texel stays a square of 2 or 3 pixels with a one-pixel edge between.
+vec4 upscale(vec2 uv) {
+    vec2 size = vec2(textureSize(u_texture, 0));
+    vec2 pos = uv * size;
+    vec2 box = clamp(vec2(abs(dFdx(pos.x)), abs(dFdy(pos.y))), vec2(1e-5), vec2(1.0));
+    vec2 start = pos - 0.5 * box;
+    vec2 into = clamp((fract(start) - (1.0 - box)) / box, 0.0, 1.0);
+    return textureLod(u_texture, (floor(start) + 0.5 + into) / size, 0.0);
+}
+#elif defined(ES_UPSCALE)
 // The picture is being stretched over more pixels than it has. A bilinear copy softens every edge by the stretch; this is
 // Catmull-Rom (Jimenez's five taps of the hardware filter) clamped to what the four nearest texels span, so it sharpens an
 // edge without drawing the halo a plain cubic does.
@@ -198,7 +209,17 @@ void main() {
 #pragma end
 
 #pragma fragment wgsl
-#ifdef ES_UPSCALE
+#ifdef ES_UPSCALE_PIXEL
+// See the GLSL twin. Called from fs_main's own uniform flow, as a derivative must be.
+fn upscale(uv : vec2f) -> vec4f {
+    let size = vec2f(textureDimensions(t0, 0));
+    let pos = uv * size;
+    let box = clamp(vec2f(abs(dpdx(pos.x)), abs(dpdy(pos.y))), vec2f(1e-5), vec2f(1.0));
+    let start = pos - 0.5 * box;
+    let into = clamp((fract(start) - (vec2f(1.0) - box)) / box, vec2f(0.0), vec2f(1.0));
+    return textureSampleLevel(t0, s0, (floor(start) + vec2f(0.5) + into) / size, 0.0);
+}
+#elif defined(ES_UPSCALE)
 fn upscale(uv : vec2f) -> vec4f {
     let size = vec2f(textureDimensions(t0, 0));
     let pos = uv * size;

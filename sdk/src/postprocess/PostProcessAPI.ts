@@ -27,7 +27,7 @@ type PostProcessCore = Required<Pick<NonNullable<EngineApi>,
     | 'postprocess_setPassTexture'
     | 'postprocess_setUniformFloat' | 'postprocess_setUniformVec4'
     | 'postprocess_setBypass' | 'postprocess_setOutputTransform' | 'postprocess_setMsaaSamples'
-    | 'postprocess_setPresentRequired'
+    | 'postprocess_setPresentRequired' | 'postprocess_setPresentPixelArt'
     | 'postprocess_setOutputViewport'
     | 'postprocess_beginScreenCapture' | 'postprocess_endScreenCapture'
     | 'postprocess_executeScreenPasses' | 'postprocess_addScreenPass'
@@ -572,6 +572,16 @@ export class PostProcessAPI {
             getModule().postprocess_setPresentRequired?.(required);
         } catch (e) {
             handleWasmError(e, 'PostProcess.setPresentRequired');
+        }
+    }
+
+    /** The picture is pixel art: a stretch by a factor that is not whole averages the texels each screen pixel covers, so
+     *  every texel stays square. A core built before it answers nothing and keeps the sharpening filter. */
+    setPresentPixelArt(pixelArt: boolean): void {
+        try {
+            getModule().postprocess_setPresentPixelArt?.(pixelArt);
+        } catch (e) {
+            handleWasmError(e, 'PostProcess.setPresentPixelArt');
         }
     }
 

@@ -482,6 +482,9 @@ public:
     /// A compute pass reads the scene's depth, which only a scene drawn into a target of the graph's has.
     void setComputeNeedsDepth(bool needs) { compute_needs_depth_ = needs; }
     void setPresentRequired(bool required) { present_required_ = required; }
+    /// The picture is pixel art: a stretch by a factor that is not whole averages the texels each screen pixel covers, so
+    /// every texel stays a square with a one-pixel edge, where the default sharpening filter softens it over several.
+    void setPresentPixelArt(bool pixelArt) { present_pixel_art_ = pixelArt; }
     /** @brief An editor selection is outlined this frame: a screen effect, so the scene is drawn where its depth can be read. */
     void setSelectionWanted(bool wanted) { selection_wanted_ = wanted; }
 
@@ -760,7 +763,7 @@ private:
     /// The blit variant the current output transform, present and display LUT need, compiled on demand.
     resource::ShaderHandle outputShader();
     /// The variant of the blit with these features, or an invalid handle when it does not compile.
-    resource::ShaderHandle blitVariant(bool upscale, OutputTransform transform, bool lut, bool intermediate = false);
+    resource::ShaderHandle blitVariant(bool upscale, bool pixelArt, OutputTransform transform, bool lut, bool intermediate = false);
     bool compositesToScreen() const { return screenCaptureActive_ && output_target_fbo_ == FramebufferHandle::Default; }
     /// Binds what every variant of the blit declares: its parameter block (the display LUT's amount) and the table's texture.
     void bindBlitInputs(const resource::ShaderHandle& shader);
@@ -848,6 +851,7 @@ private:
     u32 output_vp_x_ = 0;
     u32 output_vp_y_ = 0;
     bool present_required_ = false;
+    bool present_pixel_art_ = false;
     bool present_over_ = false;
     bool background_sky_ = false;
     bool compute_needs_depth_ = false;

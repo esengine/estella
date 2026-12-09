@@ -69,7 +69,7 @@ const enableProjectFit = defineSystem([Res(ScreenScaling)], (fit) => {
 | `RenderResolution` | Value | Behaviour |
 |---|---|---|
 | `Surface` | `0` | Renders directly to the screen. Each sprite is scaled individually, so a non-integer texel-to-pixel ratio can show seams at sprite boundaries. |
-| `Design` | `1` | Renders at the size the camera's world height requires (one world unit = one rendered pixel), then scales that single image to the screen. No seams between sprites; slightly soft at non-integer ratios. |
+| `Design` | `1` | Renders at the size the camera's world height requires (one world unit = one rendered pixel), then scales that single image to the screen. No seams between sprites; slightly soft at non-integer ratios, except under a `pixelPerfect` camera, whose texels stay square. |
 | `IntegerMultiple` | `2` | As `Design`, but the image is presented at a whole multiple of its size, with black bars where that does not fill the screen. |
 
 ## UI layout box
@@ -147,6 +147,9 @@ moves by sub-pixel amounts.
 - With the `design` or `integer` render resolution the scene is already drawn at one world unit per pixel of its own
   target; the camera's projection is that target's exact size, and the position snaps to the target's pixels, not the
   window's.
+- **Stretch.** Where `design` stretches that image by a factor that is not whole, a pixel-perfect camera's picture is
+  stretched by averaging the texels each screen pixel covers: every texel stays a square of two or three pixels with a
+  one-pixel edge, where the default filter (Catmull-Rom, for art that is not pixel art) softens it over several.
 - The snapped view is also used for screen ↔ world conversion, so picking matches what is drawn.
 - The editor's navigation view never snaps; the flag applies during play and at runtime.
 

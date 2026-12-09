@@ -426,7 +426,18 @@ uniform highp sampler2D u_selectionMask;
 #endif
 out vec4 fragColor;
 
-#ifdef ES_UPSCALE
+#ifdef ES_UPSCALE_PIXEL
+
+
+vec4 upscale(vec2 uv) {
+    vec2 size = vec2(textureSize(u_texture, 0));
+    vec2 pos = uv * size;
+    vec2 box = clamp(vec2(abs(dFdx(pos.x)), abs(dFdy(pos.y))), vec2(1e-5), vec2(1.0));
+    vec2 start = pos - 0.5 * box;
+    vec2 into = clamp((fract(start) - (1.0 - box)) / box, 0.0, 1.0);
+    return textureLod(u_texture, (floor(start) + 0.5 + into) / size, 0.0);
+}
+#elif defined(ES_UPSCALE)
 
 
 
@@ -603,7 +614,17 @@ void main() {
 #pragma end
 
 #pragma fragment wgsl
-#ifdef ES_UPSCALE
+#ifdef ES_UPSCALE_PIXEL
+
+fn upscale(uv : vec2f) -> vec4f {
+    let size = vec2f(textureDimensions(t0, 0));
+    let pos = uv * size;
+    let box = clamp(vec2f(abs(dpdx(pos.x)), abs(dpdy(pos.y))), vec2f(1e-5), vec2f(1.0));
+    let start = pos - 0.5 * box;
+    let into = clamp((fract(start) - (vec2f(1.0) - box)) / box, vec2f(0.0), vec2f(1.0));
+    return textureSampleLevel(t0, s0, (floor(start) + vec2f(0.5) + into) / size, 0.0);
+}
+#elif defined(ES_UPSCALE)
 fn upscale(uv : vec2f) -> vec4f {
     let size = vec2f(textureDimensions(t0, 0));
     let pos = uv * size;
@@ -714,7 +735,8 @@ fn displayLookup(c : vec3f) -> vec3f {
     return c;
 #endif
 #ifdef ES_COPY
-    return vec4f(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
+)esshader"
+    R"esshader(    return vec4f(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
 #endif
 #ifdef ES_RGBM
     if (c.a <= 0.001) { return vec4f(0.0); }
