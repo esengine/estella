@@ -711,6 +711,37 @@ function volumetricFogSteepGradient() {
   return { id, doc, colorSpace: 'linear', expect, about: 'A distant silhouette through thin, steeply layered fog has stable sunlight across neighboring rays' };
 }
 
+function volumetricFogVerticalUpsampling() {
+  const id = 'oracle-volumetric-vertical-upsampling';
+  const size = 128, half = 4800, range = 3000, density = 0.004, falloff = 0.03;
+  const intensity = 0.65, black = [0, 0, 0];
+  const ridges = [[-2050, 2000], [2050, 4200]];
+  const doc = scene(id, () => [
+    camera({ orthoSize: half, farPlane: 12000 }),
+    ...ridges.map(([x, distance]) => mesh(`Ridge at ${distance} units`, 'cube',
+      [x, 0, -distance - 1], [37, 45, 0.02], black, { lit: false, castShadows: false })),
+    sun(sunAim(0, 180), intensity, [1, 0.8, 0.55], { meshShadows: true, shadowExtent: 10000 }),
+    mesh('Off-axis shadow caster', 'cube', [0, 3000, -900], [1, 1, 1], black, { lit: false }),
+    volume([{
+      type: 'heightFog', enabled: true,
+      uniforms: { u_density: density, u_heightFalloff: falloff, u_skyFog: 0,
+        u_inscatter: 1, u_volumetric: 1, u_followSun: 1, u_volumeRange: range, u_temporal: 0 },
+      colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
+    }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const expect = ridges.flatMap(([x, distance]) => [60, 61, 62, 63, 64, 65].map(row => {
+    const height = (0.5 - (row + 0.5) / size) * 2 * half;
+    const opacity = -Math.expm1(-density * Math.min(distance, range) * Math.exp(-falloff * height));
+    const scatter = opacity * phaseHG(1) * intensity * 0.5;
+    return { x: 0.5 + x / (2 * half), y: row / (size - 1), rgb: encodeLinear8([1, 0.8, 0.55].map(channel => srgbDecode(channel) * scatter)), tol: 4 };
+  }));
+  return { id, doc, size, colorSpace: 'linear', expect,
+    about: 'Volumetric fog respects the local density gradient when reconstructing light on a distant ridge' };
+}
+
 function volumetricFogWithoutSceneSun() {
   const id = 'oracle-volumetric-no-scene-sun';
   const distance = 100, density = 0.01;
@@ -1147,6 +1178,7 @@ function heightFogHdrRange() {
 
 export const VOLUMETRIC_SCENES = [
   heightFogHdrRange(),
+  volumetricFogVerticalUpsampling(),
   froxelTransmission(false),
   froxelTransmission(true),
   froxelTransmission(false, 0.00003),
