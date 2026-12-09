@@ -450,6 +450,32 @@ function waterPixelFootprint(mode) {
       : 'Water ' + mode + ' uses its minification filter when far from world zero' };
 }
 
+function waterOrthographicSpray(raised) {
+  const id = raised ? 'oracle-water-orthographic-spray-raised' : 'oracle-water-orthographic-spray';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 1400, farPlane: 4000 });
+    view.components[0].data.position.y = raised ? 1800 : 110;
+    return [view,
+      sun(sunAim(60, 35), 1.15),
+      entity('Shallow shelf', [transform([0, -52, 0]), { type: 'Terrain', data: {
+        sizeX: 3200, sizeZ: 3200, height: 0, cellSize: 64, collision: false,
+      } }]),
+      entity('Zone', [transform([0, 0, 0]), { type: 'WaterZone', data: {
+        sizeX: 3200, sizeZ: 3200, resolution: 128, surf: 1.3, surfLength: 460, spray: 1,
+        waveLength: 600, cellSize: 32, cells: 64, rings: 3, ripples: 0, farDistance: false,
+      } }]),
+      entity('Lake', [transform([0, 0, 0]), { type: 'WaterBody', data: {
+        form: 1, sizeX: 2330, sizeZ: 1850, waveHeight: 55, shoreWidth: 0,
+      } }]),
+    ];
+  });
+  // Pale blue pixels between droplets and green water are plentiful in
+  // face-on mist, but almost entirely absent when seen edge-on.
+  const count = [{ rgb: [124, 173, 149], tol: 5, atLeast: 90 }];
+  return { id, doc, size: 512, steps: 48, stepWaitMs: 20, colorSpace: 'linear', warm: true, count,
+    about: 'Orthographic breaker spray keeps the same projected shape as the camera moves along its view axis' };
+}
+
 function waterOrthographicWaves({ distant = false, shift = 0, unresolved = false } = {}) {
   const group = distant ? 'oracle-water-orthographic-distant-waves' : 'oracle-water-orthographic-waves';
   const id = unresolved ? group + '-unresolved' : shift ? group + '-shifted' : group;
@@ -863,6 +889,8 @@ export const WATER_SCENES = [
   waterPixelFootprint('distant'),
   waterPixelFootprint('ripple'),
   waterPixelFootprint('detail'),
+  waterOrthographicSpray(false),
+  waterOrthographicSpray(true),
   waterOrthographicWaves(),
   waterOrthographicWaves({ shift: -16000 }),
   waterOrthographicWaves({ unresolved: true }),

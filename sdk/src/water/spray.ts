@@ -173,7 +173,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float speed = length(velocity);
     vec3 dir = speed > 1e-4 ? velocity / speed : vec3(0.0, 1.0, 0.0);
     vec3 tail = head - dir * (mist ? 0.0 : speed * u_sprayShape.y);
-    vec3 view = normalize((head + tail) * 0.5 - eye);
+    // The spray grid is centered on the eye, but the quad faces the current view ray.
+    vec3 center = (esInstanceModel() * vec4((head + tail) * 0.5, 1.0)).xyz;
+    vec3 view = -viewDirection(center);
     vec3 across = cross(dir, view);
     float lean = length(across);
     across = lean > 1e-3 ? across / lean : normalize(cross(view, abs(view.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
@@ -314,7 +316,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     var dir = vec3f(0.0, 1.0, 0.0);
     if (speed > 1e-4) { dir = velocity / speed; }
     let tail = head - dir * (speed * streak);
-    let view = normalize((head + tail) * 0.5 - eye);
+    let center = (esInstanceModel() * vec4f((head + tail) * 0.5, 1.0)).xyz;
+    let view = -viewDirection(center);
     var across = cross(dir, view);
     let lean = length(across);
     if (lean > 1e-3) { across = across / lean; }
