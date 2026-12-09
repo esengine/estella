@@ -297,6 +297,31 @@ for (const [view, distance] of [['low', 40], ['high', 480]]) {
     about: 'The same orthographic ground footprint stays populated when the camera moves back along an angled view ray' });
 }
 
+for (const [view, orthoSize] of [['near', 35], ['wide', 95]]) {
+  const id = `oracle-foliage-orthographic-band-${view}`;
+  const material = 'oracle-foliage-orthographic-band.esmaterial';
+  const source = TERRAIN_SCENES.find(o => o.id === 'oracle-foliage-orthographic-streaming-low');
+  const doc = structuredClone(source.doc);
+  doc.name = id;
+  doc.entities[0].components[1].data.orthoSize = orthoSize;
+  Object.assign(doc.entities.at(-1).components[1].data, {
+    material: `/scenes/${material}`, farKeep: 0.42, farGrow: 3.2, farLevels: 1,
+  });
+  const files = view === 'near' ? { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_baseColor: { r: 0.10, g: 0.29, b: 0.08, a: 1 }, u_tipColor: { r: 0.49, g: 0.66, b: 0.18, a: 1 },
+      u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0, u_groundNormal: 0,
+    },
+  } } : undefined;
+  // A wide frame keeps a visible cover of blades without the extra cover
+  // from drawing the full mesh over the far mesh.
+  const count = [{ rgb: [115, 142, 75], tol: 28,
+    ...(view === 'near' ? { atLeast: 7000 } : { atLeast: 1000, atMost: 3500 }) }];
+  TERRAIN_SCENES.push({ ...source, id, doc, files, count,
+    about: 'Orthographic foliage draws a single level of detail per field cell' });
+}
+
 for (const [view, distance] of [['low', 40], ['high', 550]]) {
   const id = `oracle-terrain-ortho-oblique-${view}`;
   const red = { r: 1, g: 0, b: 0, a: 1 };

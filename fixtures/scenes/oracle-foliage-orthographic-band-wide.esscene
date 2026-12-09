@@ -1,0 +1,194 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-orthographic-band-wide",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 34.64101615137754,
+       "z": 20
+      },
+      "rotation": {
+       "x": -0.49999999999999994,
+       "y": 0,
+       "z": 0,
+       "w": 0.8660254037844387
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 95,
+      "nearPlane": 1,
+      "farPlane": 900,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.65
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.8194911538891424,
+       "x": -0.4266000929333181,
+       "y": 0.33944435018565994,
+       "z": 0.1767035442026031
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.6
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Soil",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -1,
+       "z": 0
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.02,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.11,
+       "g": 0.061,
+       "b": 0.032,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Grass field",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "sizeX": 136,
+      "sizeZ": 112,
+      "cellSize": 20,
+      "count": 36,
+      "seed": 5,
+      "minScale": 0.9,
+      "maxScale": 1.25,
+      "bladeHeight": 5.5,
+      "bladeWidth": 1.65,
+      "bladeLean": 0.55,
+      "lodDistance": 68,
+      "drawDistance": 85,
+      "castShadows": false,
+      "material": "/scenes/oracle-foliage-orthographic-band.esmaterial",
+      "farKeep": 0.42,
+      "farGrow": 3.2,
+      "farLevels": 1
+     }
+    }
+   ]
+  }
+ ]
+}

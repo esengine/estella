@@ -18,7 +18,7 @@ vi.mock('../src/terrain/layerArrays', async (original) => {
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { Transform, MeshRenderer, registerComponent } from '../src/ecs/component';
+import { Camera, ProjectionType, Transform, MeshRenderer, getComponent, ensureBuiltinComponentsRegistered, registerComponent } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
 import type { MeshData } from '../src/asset/meshFormat';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
@@ -55,6 +55,29 @@ function spies() {
     vi.spyOn(Material, 'get').mockImplementation(() => undefined);
     return released;
 }
+
+it('replaces distance bands with one screen LOD per cell when a view turns orthographic', async () => {
+    ensureBuiltinComponentsRegistered();
+    spies();
+    const { app } = boot();
+    const eye = app.world.spawn();
+    app.world.insert(eye, Transform, {});
+    app.world.insert(eye, Camera, { projectionType: ProjectionType.Perspective, isActive: true });
+    const lod = getComponent('LODGroup')!;
+    try {
+        await frames(app, 24);
+        expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(8);
+        app.world.set(eye, Camera, { ...app.world.get(eye, Camera), projectionType: ProjectionType.Orthographic });
+        await frames(app, 24);
+        const cells = app.world.getEntitiesWithComponents([MeshRenderer]);
+        expect(cells).toHaveLength(4);
+        for (const cell of cells) expect(app.world.get(cell, lod)).toMatchObject({ cullSize: 0, lod1: expect.any(Number) });
+        app.world.set(eye, Camera, { ...app.world.get(eye, Camera), projectionType: ProjectionType.Perspective });
+        await frames(app, 24);
+        expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(8);
+        expect(app.world.getEntitiesWithComponents([lod])).toHaveLength(0);
+    } finally { app.quit(); }
+});
 
 it('fills rectangular cells after the field is translated and scaled', async () => {
     const { app, entity } = boot();

@@ -26,6 +26,7 @@ import type { Entity } from '../types';
 import { TerrainsRes } from '../terrain/terrainPlugin';
 import { Material, clearMaterialUniforms, materialDeclaresUniform, setRuntimeMaterialUniform } from '../render/material';
 import { holdShaderWarmup } from '../render/shaderWarmup';
+import { renderViewpoint } from '../camera/RenderViewpoint';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { isEditor, isPlayMode } from '../ecs/env';
@@ -360,6 +361,7 @@ export class FoliagePlugin implements Plugin {
             const revision = (terrains?.revision_ ?? 0) * 100003 + (water?.revision_ ?? 0);
             const waiting = !!terrains?.loading || !!water?.baking;
             const detail = qualityProfileOf(app).detailScale;
+            const orthographic = renderViewpoint(app)?.perspective === false;
             for (const entity of app.world.getEntitiesWithComponents([Foliage, Transform])) {
                 const authored = app.world.get(entity, Foliage) as FoliageData;
                 const data: FoliageData = detail === 1 ? authored : { ...authored, lodDistance: authored.lodDistance * detail, drawDistance: authored.drawDistance * detail };
@@ -394,7 +396,7 @@ export class FoliagePlugin implements Plugin {
                 this.wash(app, entity, built);
                 if (built.instance) applyLegacyWind(built.instance, wind);
                 const zones = zonesOf(app, data.zoneWorld);
-                this.layer(app, entity, built, `${revision}:${zones?.revision ?? 0}`, waiting);
+                this.layer(app, entity, built, `${revision}:${zones?.revision ?? 0}`, waiting, orthographic);
             }
         }, { name: 'FoliageSystem' }));
     }
@@ -446,15 +448,17 @@ export class FoliagePlugin implements Plugin {
      * The field's cells as a layer of chunks: the area's grid, wanted out to `drawDistance` round the streaming sources, grown again
      * (each old cell kept till its new one stands) when a field, the ground or the water changes.
      */
-    private layer(app: App, entity: Entity, built: BuiltFoliage, revision: string, waiting: boolean): void {
+    private layer(app: App, entity: Entity, built: BuiltFoliage, revision: string, waiting: boolean, orthographic: boolean): void {
         const t = app.world.get(entity, Transform) as TransformData;
         const data = built.data, cells = this.cellsAcross(data);
         const area = fieldArea(t, data.sizeX, data.sizeZ);
         const assets = app.getResource(Assets);
-        const generation = `${built.epoch}:${revision}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${area.gridAxes?.join() ?? ""}`;
+        // A parallel view selects one mesh per cell by its projected size.
+        // Perspective fields can stream each distance band on its own.
+        const far = orthographic ? 0 : farLevelsOf(data, !!built.source);
+        const generation = `${built.epoch}:${revision}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${area.gridAxes?.join() ?? ""}:${far}`;
         built.generation = generation;
         const away = waiting || built.loading ? null : this.awayFor(app, entity, built, revision, t.worldPosition.y, area);
-        const far = farLevelsOf(data, !!built.source);
         const side = Math.max(1, data.cellSize);
         for (let level = 0; level <= FAR_LEVELS; level++) {
             if (level > far) { chunksOf(app).remove(layerOf(entity, level)); continue; }
@@ -590,7 +594,7 @@ export class FoliagePlugin implements Plugin {
         // Plants thin, each by its own number, to what the next far version keeps before it takes over, and to none at the draw distance.
         if (built.instance) {
             const thins = !built.source || !data.farCards;
-            Material.setUniform(built.instance, 'u_thinLevels', farLevelsOf(data, !!built.source));
+            Material.setUniform(built.instance, 'u_thinLevels', only === null ? 0 : farLevelsOf(data, !!built.source));
             Material.setUniform(built.instance, 'u_bladeWidth', built.source ? 0 : data.bladeWidth);
             Material.setUniform(built.instance, 'u_bladeHeight', built.source ? 0 : data.bladeHeight);
             Material.setUniform(built.instance, 'u_thinGrow', Math.max(data.farGrow, 1));
@@ -674,10 +678,13 @@ export class FoliagePlugin implements Plugin {
             const radius = lodSphereRadius(handles.length > 1 ? meshes : [meshes[0]]);
             const step = Math.max(data.farStep, 1.01);
             const sizeAt = (level: number): number => (handles[level] ? lodSizeAtDistance(radius, data.lodDistance * Math.pow(step, level - 1)) : 0);
+            // An orthographic field moving from distance bands to screen LOD
+            // still has its draw limit from the ground cells' streaming radius.
+            const cullSize = farLevelsOf(data, !!built.source) > 0 ? 0 : lodCullSizeWithin(radius, data.drawDistance);
             world.insert(cell, lodDef, {
                 lod1: handles[1] ?? 0, lod2: handles[2] ?? 0, lod3: handles[3] ?? 0,
                 lod1Size: sizeAt(1), lod2Size: sizeAt(2), lod3Size: sizeAt(3),
-                cullSize: lodCullSizeWithin(radius, data.drawDistance), hysteresis: 0.1, enabled: true,
+                cullSize, hysteresis: 0.1, enabled: true,
             });
         }
         // Counted, so the instance outlives a change of material for as long as this cell does: a cell of the old generation stands
