@@ -706,7 +706,7 @@ describe('a planet node\'s page', () => {
     const src = (height: (d: [number, number, number]) => number) => ({
         provider: {
             id: 't', versions: [1], range: () => [-50, 250] as [number, number],
-            sample: ({ directions, count }: { directions: Float32Array; count: number }) => {
+            sample: ({ directions, count }: { directions: Float32Array; count: number }): { heights: Float32Array } | Promise<{ heights: Float32Array }> => {
                 const heights = new Float32Array(count);
                 for (let i = 0; i < count; i++) heights[i] = height([directions[i * 3]!, directions[i * 3 + 1]!, directions[i * 3 + 2]!]);
                 return { heights };
