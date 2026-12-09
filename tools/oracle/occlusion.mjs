@@ -402,7 +402,13 @@ function dynamicGiWideDepthRange() {
     quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.depth.logarithmic': 1 },
     files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
       depthTest: true, depthWrite: true, cull: 0, properties: { u_roughness: 1, u_emissive: { r: 0.8, g: 0, b: 0, a: 1 } } } },
-    expect: [
+    // Dynamic GI is computed in compute passes, which WebGL2 does not have: there the effect draws nothing, and what the scene
+    // still proves is that the distant wall and floor are drawn at all.
+    webglExpect: [
+      { x: 40 / 160, y: 90 / 160, rgb: [255, 28, 28], tol: 10 },
+      { x: 148 / 160, y: 47 / 160, rgb: [131, 131, 131], tol: 4 },
+    ],
+    webgpuExpect: [
       { x: 60 / 160, y: 90 / 160, rgb: [194, 131, 131], tol: 14 },
       // Full-resolution references on either side of the wall's depth boundary.
       { x: 33 / 160, y: 124 / 160, rgb: [143, 131, 131], tol: 7 },
