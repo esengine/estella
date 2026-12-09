@@ -100,6 +100,115 @@ fn tnHorizon(localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> TnHorizon {
 }
 `;
 
+const TERRAIN_JOIN_GLSL = `
+ivec4 tnJoinRecord(vec2 page, int record) {
+    float side = u_pageTexels + 3.0;
+    int perRow = int(floor(u_atlasTexels / side)), width = int(u_atlasTexels);
+    ivec2 own = ivec2(floor(page / side));
+    int index = (own.y * perRow + own.x) * 8 + record;
+    ivec2 pos = ivec2(index % width, int(u_terrainPageJoins) + index / width);
+    return ivec4(round(texelFetch(u_heightPages, pos, 0) * 255.0));
+}
+vec2 tnJoinOffset(ivec4 info) {
+    return vec2(info.w & 15, info.w >> 4) - 4.0;
+}
+vec2 tnJoinPage(ivec4 info) {
+    float side = u_pageTexels + 3.0;
+    int perRow = int(floor(u_atlasTexels / side));
+    int slot = info.x | (info.y << 8);
+    return vec2(slot % perRow, slot / perRow) * side + 1.0;
+}
+// The blend eases inward and tapers near perpendicular edges to keep adjacent detailed pages aligned.
+vec2 tnOverviewBand(vec2 grid) {
+    vec2 inset = min(grid, vec2(u_patchCells) - grid);
+    float nearEdge = min(inset.x, inset.y), nearCorner = max(inset.x, inset.y) - nearEdge;
+    int side = inset.x < inset.y ? int(grid.x > u_patchCells * 0.5) : 2 + int(grid.y > u_patchCells * 0.5);
+    float weight = (1.0 - smoothstep(0.0, 4.0, nearEdge)) * smoothstep(0.0, 4.0, nearCorner);
+    return vec2(float(side), weight);
+}
+vec2 tnJoinEdge(vec2 at, int side) {
+    if (side < 2) at.x = float(side);
+    else at.y = float(side - 2);
+    return at;
+}
+`;
+
+const TERRAIN_JOIN_WGSL = `
+fn tnJoinRecord(page : vec2f, record : i32) -> vec4i {
+    let side = mc.u_pageTexels + 3.0;
+    let perRow = i32(floor(mc.u_atlasTexels / side));
+    let width = i32(mc.u_atlasTexels);
+    let own = vec2i(floor(page / side));
+    let index = (own.y * perRow + own.x) * 8 + record;
+    let pos = vec2i(index % width, i32(mc.u_terrainPageJoins) + index / width);
+    return vec4i(round(textureLoad(u_heightPages, pos, 0) * 255.0));
+}
+fn tnJoinOffset(info : vec4i) -> vec2f {
+    return vec2f(f32(info.w & 15), f32(info.w >> 4)) - vec2f(4.0);
+}
+fn tnJoinPage(info : vec4i) -> vec2f {
+    let side = mc.u_pageTexels + 3.0;
+    let perRow = i32(floor(mc.u_atlasTexels / side));
+    let slot = info.x | (info.y << 8);
+    return vec2f(f32(slot % perRow), f32(slot / perRow)) * side + vec2f(1.0);
+}
+fn tnOverviewBand(grid : vec2f) -> vec2f {
+    let inset = min(grid, vec2f(mc.u_patchCells) - grid);
+    let nearEdge = min(inset.x, inset.y);
+    let nearCorner = max(inset.x, inset.y) - nearEdge;
+    let side = select(2 + select(0, 1, grid.y > mc.u_patchCells * 0.5), select(0, 1, grid.x > mc.u_patchCells * 0.5), inset.x < inset.y);
+    let weight = (1.0 - smoothstep(0.0, 4.0, nearEdge)) * smoothstep(0.0, 4.0, nearCorner);
+    return vec2f(f32(side), weight);
+}
+fn tnJoinEdge(at : vec2f, side : i32) -> vec2f {
+    if (side < 2) { return vec2f(f32(side), at.y); }
+    return vec2f(at.x, f32(side - 2));
+}
+`;
+
+// Keep the detailed normal's per-pixel filtering while using the same band as the vertex slope.
+const TERRAIN_JOIN_NORMAL_GLSL = `
+${TERRAIN_JOIN_GLSL}
+vec2 tnTransitionNormal(vec2 uv, vec2 nxz, out float weight) {
+    weight = 0.0;
+    if (u_terrainPageJoins < 0.5) return nxz;
+    float side = u_pageTexels + 3.0;
+    vec2 texel = uv * u_atlasTexels;
+    vec2 page = floor(texel / side) * side + 1.0;
+    vec2 at = clamp((texel - page - 0.5) / u_pageTexels, vec2(0.0), vec2(1.0));
+    vec2 band = tnOverviewBand(at * u_patchCells);
+    if (band.y <= 0.0) return nxz;
+    int edge = int(band.x);
+    ivec4 info = tnJoinRecord(page, edge);
+    if ((info.z & 128) == 0) return nxz;
+    vec2 otherAt = (tnJoinEdge(at, edge) + tnJoinOffset(info)) / exp2(float(info.z & 127));
+    vec2 other = tnJoinPage(info) + clamp(otherAt, vec2(0.0), vec2(1.0)) * u_pageTexels + 0.5;
+    vec2 coarse = decodeGroundNormalAxes(textureLod(u_heightPages, other / u_atlasTexels, 0.0).ba);
+    weight = band.y;
+    return mix(nxz, coarse, weight);
+}
+`;
+
+const TERRAIN_JOIN_NORMAL_WGSL = `
+${TERRAIN_JOIN_WGSL}
+fn tnTransitionNormal(uv : vec2f, nxz : vec2f) -> vec2f {
+    if (mc.u_terrainPageJoins < 0.5) { return nxz; }
+    let side = mc.u_pageTexels + 3.0;
+    let texel = uv * mc.u_atlasTexels;
+    let page = floor(texel / side) * side + vec2f(1.0);
+    let at = clamp((texel - page - vec2f(0.5)) / mc.u_pageTexels, vec2f(0.0), vec2f(1.0));
+    let band = tnOverviewBand(at * mc.u_patchCells);
+    if (band.y <= 0.0) { return nxz; }
+    let edge = i32(band.x);
+    let info = tnJoinRecord(page, edge);
+    if ((info.z & 128) == 0) { return nxz; }
+    let otherAt = (tnJoinEdge(at, edge) + tnJoinOffset(info)) / exp2(f32(info.z & 127));
+    let other = tnJoinPage(info) + clamp(otherAt, vec2f(0.0), vec2f(1.0)) * mc.u_pageTexels + vec2f(0.5);
+    let coarse = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, other / mc.u_atlasTexels, 0.0).ba);
+    return mix(nxz, coarse, band.y);
+}
+`;
+
 const TERRAIN_PAGE_HEIGHT_GLSL = `
 vec4 tnPatchBounds(vec2 corner, float size) {
     // Unbounded pages keep their full patch and sampling border.
@@ -133,20 +242,14 @@ vec2 tnPageSampleOffset(vec2 at, vec2 low, vec2 high, float samples) {
     return start + (grid - cellLow) / max(cellHigh - cellLow, vec2(1e-6));
 }
 // A streamed page can use different height data from its coarser neighbor.
-vec4 tnReadJoin(vec2 page, int record, vec2 at, vec2 corner, float size) {
-    float side = u_pageTexels + 3.0;
-    int perRow = int(floor(u_atlasTexels / side)), width = int(u_atlasTexels);
-    ivec2 own = ivec2(floor(page / side));
-    int linear = (own.y * perRow + own.x) * 8 + record;
-    ivec2 pos = ivec2(linear % width, int(u_terrainPageJoins) + linear / width);
-    ivec4 info = ivec4(round(texelFetch(u_heightPages, pos, 0) * 255.0));
-    if (info.z == 0) return vec4(-1.0);
-    vec2 offset = vec2(info.w & 15, info.w >> 4) - 4.0;
-    float scale = exp2(float(info.z));
+${TERRAIN_JOIN_GLSL}
+vec4 tnReadJoin(ivec4 info, vec2 at, vec2 corner, float size) {
+    if ((info.z & 127) == 0) return vec4(-1.0);
+    vec2 offset = tnJoinOffset(info);
+    float scale = exp2(float(info.z & 127));
     vec2 otherAt = (at + offset) / scale;
     if (any(lessThan(otherAt, vec2(-1e-6))) || any(greaterThan(otherAt, vec2(1.000001)))) return vec4(-1.0);
-    int slot = info.x | (info.y << 8);
-    vec2 other = vec2(slot % perRow, slot / perRow) * side + 1.0;
+    vec2 other = tnJoinPage(info);
     vec4 limits = tnPatchBounds(corner - offset * size, size * scale);
     vec2 sampleAt = clamp(otherAt, max(limits.xy, vec2(0.0)), min(limits.zw, vec2(1.0)));
     return vec4(other + tnPageSampleOffset(sampleAt, limits.xy, limits.zw, u_pageTexels) + 0.5, other);
@@ -156,28 +259,21 @@ vec4 tnVertexSample(vec2 page, vec2 texel, vec2 grid, vec2 at, vec2 corner, floa
     int x = grid.x <= 0.0 ? 0 : (grid.x >= u_patchCells ? 1 : -1);
     int z = grid.y <= 0.0 ? 2 : (grid.y >= u_patchCells ? 3 : -1);
     vec4 joined = vec4(-1.0);
-    if (x >= 0 && z >= 0) joined = tnReadJoin(page, 4 + x + (z - 2) * 2, at, corner, size);
-    if (joined.x < 0.0 && x >= 0) joined = tnReadJoin(page, x, at, corner, size);
-    if (joined.x < 0.0 && z >= 0) joined = tnReadJoin(page, z, at, corner, size);
+    if (x >= 0 && z >= 0) joined = tnReadJoin(tnJoinRecord(page, 4 + x + (z - 2) * 2), at, corner, size);
+    if (joined.x < 0.0 && x >= 0) joined = tnReadJoin(tnJoinRecord(page, x), at, corner, size);
+    if (joined.x < 0.0 && z >= 0) joined = tnReadJoin(tnJoinRecord(page, z), at, corner, size);
     return joined.x >= 0.0 ? joined : vec4(texel, page);
 }
-// Ease the detailed mesh into the overview on the inside of a joined edge.
-// Fade out toward perpendicular sides so that both pages of an unstitched edge keep their shared vertices.
 vec4 tnOverviewTransition(vec2 page, vec2 grid, vec2 at, vec2 corner, float size, uint edges, out float weight) {
     weight = 0.0;
-    float step = size / u_pageTexels;
-    // The high bit of each edge record identifies a coarser neighbor.
-    if (u_terrainPageJoins < 0.5 || (edges & 170u) == 0u || step >= u_terrainOverviewSpacing || step * 2.0 < u_terrainOverviewSpacing) return vec4(-1.0);
-    vec2 inset = min(grid, vec2(u_patchCells) - grid);
-    float nearEdge = min(inset.x, inset.y), nearCorner = max(inset.x, inset.y) - nearEdge;
-    if (nearEdge <= 0.0 || nearEdge >= 4.0 || nearCorner <= 0.0) return vec4(-1.0);
-    int side = inset.x < inset.y ? int(grid.x > u_patchCells * 0.5) : 2 + int(grid.y > u_patchCells * 0.5);
-    if (((edges >> uint(2 * side)) & 3u) != 2u) return vec4(-1.0);
-    vec2 edgeAt = at;
-    if (side < 2) edgeAt.x = float(side);
-    else edgeAt.y = float(side - 2);
-    vec4 edgeRead = tnReadJoin(page, side, edgeAt, corner, size);
-    if (edgeRead.x >= 0.0) weight = (1.0 - smoothstep(0.0, 4.0, nearEdge)) * smoothstep(0.0, 4.0, nearCorner);
+    if (u_terrainPageJoins < 0.5 || (edges & 170u) == 0u) return vec4(-1.0);
+    vec2 band = tnOverviewBand(grid);
+    if (band.y <= 0.0 || any(lessThanEqual(grid, vec2(0.0))) || any(greaterThanEqual(grid, vec2(u_patchCells)))) return vec4(-1.0);
+    int side = int(band.x);
+    ivec4 info = tnJoinRecord(page, side);
+    if ((info.z & 128) == 0) return vec4(-1.0);
+    vec4 edgeRead = tnReadJoin(info, tnJoinEdge(at, side), corner, size);
+    if (edgeRead.x >= 0.0) weight = band.y;
     return edgeRead;
 }
 `;
@@ -404,21 +500,14 @@ fn tnPageSampleOffset(at : vec2f, low : vec2f, high : vec2f, samples : f32) -> v
     let cellHigh = min(start + vec2f(1.0), high * samples);
     return start + (grid - cellLow) / max(cellHigh - cellLow, vec2f(1e-6));
 }
-fn tnReadJoin(page : vec2f, record : i32, at : vec2f, corner : vec2f, size : f32) -> vec4f {
-    let side = mc.u_pageTexels + 3.0;
-    let perRow = i32(floor(mc.u_atlasTexels / side));
-    let width = i32(mc.u_atlasTexels);
-    let own = vec2i(floor(page / side));
-    let linear = (own.y * perRow + own.x) * 8 + record;
-    let pos = vec2i(linear % width, i32(mc.u_terrainPageJoins) + linear / width);
-    let info = vec4i(round(textureLoad(u_heightPages, pos, 0) * 255.0));
-    if (info.z == 0) { return vec4f(-1.0); }
-    let offset = vec2f(f32(info.w & 15), f32(info.w >> 4)) - vec2f(4.0);
-    let scale = exp2(f32(info.z));
+${TERRAIN_JOIN_WGSL}
+fn tnReadJoin(info : vec4i, at : vec2f, corner : vec2f, size : f32) -> vec4f {
+    if ((info.z & 127) == 0) { return vec4f(-1.0); }
+    let offset = tnJoinOffset(info);
+    let scale = exp2(f32(info.z & 127));
     let otherAt = (at + offset) / scale;
     if (any(otherAt < vec2f(-1e-6)) || any(otherAt > vec2f(1.000001))) { return vec4f(-1.0); }
-    let slot = info.x | (info.y << 8);
-    let other = vec2f(f32(slot % perRow), f32(slot / perRow)) * side + vec2f(1.0);
+    let other = tnJoinPage(info);
     let limits = tnPatchBounds(corner - offset * size, size * scale);
     let sampleAt = clamp(otherAt, max(limits.xy, vec2f(0.0)), min(limits.zw, vec2f(1.0)));
     return vec4f(other + tnPageSampleOffset(sampleAt, limits.xy, limits.zw, mc.u_pageTexels) + vec2f(0.5), other);
@@ -428,27 +517,22 @@ fn tnVertexSample(page : vec2f, texel : vec2f, grid : vec2f, at : vec2f, corner 
     let x = select(select(-1, 1, grid.x >= mc.u_patchCells), 0, grid.x <= 0.0);
     let z = select(select(-1, 3, grid.y >= mc.u_patchCells), 2, grid.y <= 0.0);
     var joined = vec4f(-1.0);
-    if (x >= 0 && z >= 0) { joined = tnReadJoin(page, 4 + x + (z - 2) * 2, at, corner, size); }
-    if (joined.x < 0.0 && x >= 0) { joined = tnReadJoin(page, x, at, corner, size); }
-    if (joined.x < 0.0 && z >= 0) { joined = tnReadJoin(page, z, at, corner, size); }
+    if (x >= 0 && z >= 0) { joined = tnReadJoin(tnJoinRecord(page, 4 + x + (z - 2) * 2), at, corner, size); }
+    if (joined.x < 0.0 && x >= 0) { joined = tnReadJoin(tnJoinRecord(page, x), at, corner, size); }
+    if (joined.x < 0.0 && z >= 0) { joined = tnReadJoin(tnJoinRecord(page, z), at, corner, size); }
     if (joined.x >= 0.0) { return joined; }
     return vec4f(texel, page);
 }
 fn tnOverviewTransition(page : vec2f, grid : vec2f, at : vec2f, corner : vec2f, size : f32, edges : u32, weight : ptr<function, f32>) -> vec4f {
     *weight = 0.0;
-    let step = size / mc.u_pageTexels;
-    if (mc.u_terrainPageJoins < 0.5 || (edges & 170u) == 0u || step >= mc.u_terrainOverviewSpacing || step * 2.0 < mc.u_terrainOverviewSpacing) { return vec4f(-1.0); }
-    let inset = min(grid, vec2f(mc.u_patchCells) - grid);
-    let nearEdge = min(inset.x, inset.y);
-    let nearCorner = max(inset.x, inset.y) - nearEdge;
-    if (nearEdge <= 0.0 || nearEdge >= 4.0 || nearCorner <= 0.0) { return vec4f(-1.0); }
-    let side = select(2 + select(0, 1, grid.y > mc.u_patchCells * 0.5), select(0, 1, grid.x > mc.u_patchCells * 0.5), inset.x < inset.y);
-    if (((edges >> u32(2 * side)) & 3u) != 2u) { return vec4f(-1.0); }
-    var edgeAt = at;
-    if (side < 2) { edgeAt.x = f32(side); }
-    else { edgeAt.y = f32(side - 2); }
-    let edgeRead = tnReadJoin(page, side, edgeAt, corner, size);
-    if (edgeRead.x >= 0.0) { *weight = (1.0 - smoothstep(0.0, 4.0, nearEdge)) * smoothstep(0.0, 4.0, nearCorner); }
+    if (mc.u_terrainPageJoins < 0.5 || (edges & 170u) == 0u) { return vec4f(-1.0); }
+    let band = tnOverviewBand(grid);
+    if (band.y <= 0.0 || any(grid <= vec2f(0.0)) || any(grid >= vec2f(mc.u_patchCells))) { return vec4f(-1.0); }
+    let side = i32(band.x);
+    let info = tnJoinRecord(page, side);
+    if ((info.z & 128) == 0) { return vec4f(-1.0); }
+    let edgeRead = tnReadJoin(info, tnJoinEdge(at, side), corner, size);
+    if (edgeRead.x >= 0.0) { *weight = band.y; }
     return edgeRead;
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
@@ -621,7 +705,6 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_terrainPageJoins float default(0) ui(hidden)
-#pragma param u_terrainOverviewSpacing float default(0) ui(hidden)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
 #pragma param u_terrainLevels float default(16) range(1,${TERRAIN_LEVEL_ENCODING})
 #pragma param u_terrainLodHeight float default(0)
@@ -706,6 +789,7 @@ vec3 tnRead(sampler2D layer, vec2 p, float tile, float t, float far, vec2 gx, ve
     return c;
 }
 
+${TERRAIN_JOIN_NORMAL_GLSL}
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -724,7 +808,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         // Helper fragments on grazing triangles can extrapolate past the one-texel border.
         vec2 pageUv = clamp(v_color.xy, v_color.zw, v_color.zw + vec2((u_pageTexels + 2.0) / u_atlasTexels));
         paint = textureLod(u_paintPages, pageUv, 0.0);
-        vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, pageUv, 0.0).ba);
+        float overviewWeight;
+        vec2 nxz = tnTransitionNormal(pageUv, decodeGroundNormalAxes(textureLod(u_heightPages, pageUv, 0.0).ba), overviewWeight);
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     vec4 w = max(paint, vec4(0.0));
@@ -857,6 +942,7 @@ ${SCENE_SURFACE_OUT_WGSL}
 ${PACK_NORMAL_WGSL}
 #endif
 
+${TERRAIN_JOIN_NORMAL_WGSL}
 #if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
 @fragment fn fs_main(v : VSOut) -> FragOut {
 #else
@@ -879,7 +965,7 @@ ${PACK_NORMAL_WGSL}
     if (mc.u_terrainPages > 0.5) {
         let pageUv = clamp(v.v_color.xy, v.v_color.zw, v.v_color.zw + vec2f((mc.u_pageTexels + 2.0) / mc.u_atlasTexels));
         paint = textureSampleLevel(u_paintPages, u_paintPages_s, pageUv, 0.0);
-        let pageNormal = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba);
+        let pageNormal = tnTransitionNormal(pageUv, decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba));
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
     var w = max(paint, vec4f(0.0));
@@ -1006,7 +1092,6 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
 #pragma param u_terrainPageJoins float default(0) ui(hidden)
-#pragma param u_terrainOverviewSpacing float default(0) ui(hidden)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
 #pragma param u_terrainLevels float default(16) range(1,${TERRAIN_LEVEL_ENCODING})
 #pragma param u_terrainLodHeight float default(0)
@@ -1128,6 +1213,7 @@ ${TERRAIN_GROUND_GLSL}
 ${BRUSH_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
 ${TERRAIN_WETNESS_GLSL}
+${TERRAIN_JOIN_NORMAL_GLSL}
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -1140,8 +1226,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The layers are anchored in world space. Bounds and area maps use terrain-local coordinates.
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
+    float overviewWeight = 0.0;
     if (u_terrainPages > 0.5) {
-        vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
+        vec2 nxz = tnTransitionNormal(v_color.xy, decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba), overviewWeight);
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     // Gradients taken here, where every lane runs. Near the eye a layer is read without repeat, far off a wider tile is mixed in.
@@ -1168,9 +1255,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel);
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5);
-    float cacheBlend = 1.0;
+    // Baked normals follow the original slope. Fade to live shading as the mesh eases into the overview.
+    float cacheBlend = 1.0 - overviewWeight;
     if (baked && u_surfaceUp > 0.0 && u_surfaceUp < 1.0) {
-        cacheBlend = smoothstep(u_surfaceUp, min(1.0, u_surfaceUp + 0.1), N.y);
+        cacheBlend *= smoothstep(u_surfaceUp, min(1.0, u_surfaceUp + 0.1), N.y);
         baked = cacheBlend > 0.0;
     }
     if (baked && u_surfaceSharp > 0.0) {

@@ -19,7 +19,7 @@ describe('streamed terrain page joins', () => {
         const a = table.claim(key(lower), 0, 20)!, b = table.claim(key(upper), 15, 50)!;
         const joins = new PageJoins(table);
         const upload = vi.fn<(y: number, height: number, bytes: Uint8Array) => void>();
-        joins.sync(drawn, upload);
+        joins.sync(drawn, 0, upload);
         const [y, rows, bytes] = upload.mock.calls[0]!;
         expect(y).toBe(table.perRow * PAGE_SIDE);
         expect(y + rows).toBeLessThan(table.atlasSize);
@@ -32,15 +32,19 @@ describe('streamed terrain page joins', () => {
         expect(entry(b.slot, 5)).toEqual([owner.slot, 0, 1, 3 + 5 * 16]);
         expect(entry(owner.slot, 0)).toEqual([0, 0, 0, 0]);
 
-        joins.sync(new Map(drawn), upload);
+        joins.sync(new Map(drawn), 0, upload);
         expect(upload).toHaveBeenCalledTimes(1);
         table.claim(key(coarse), -6, 90);
-        joins.sync(drawn, upload);
+        joins.sync(drawn, 0, upload);
         expect(joins.bounds.get(key(lower))).toEqual([-6, 90]);
         expect(upload).toHaveBeenCalledTimes(1);
         joins.clear();
-        joins.sync(drawn, upload);
+        joins.sync(drawn, 0, upload);
         expect(upload).toHaveBeenCalledTimes(2);
+        joins.sync(drawn, 0.75, upload);
+        const transition = upload.mock.calls[2]![2];
+        expect(transition[(a.slot * 8 + 1) * 4 + 2]).toBe(128 + 1);
+        expect(transition[(a.slot * 8 + 7) * 4 + 2]).toBe(1);
     });
 
     it('fits below the page atlas at every terrain quality size', () => {

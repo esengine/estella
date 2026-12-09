@@ -1768,7 +1768,6 @@ export class TerrainPlugin implements Plugin {
         const b = source.bounds;
         set('u_terrainBounds', b ? { x: b[0], y: b[1], z: b[2], w: b[3] } : { x: -1e9, y: -1e9, z: 1e9, w: 1e9 });
         const tiled = source instanceof ModifiedSource ? source.base : source;
-        if (built.pageJoins && tiled instanceof TiledSource) set('u_terrainOverviewSpacing', tiled.overviewPageSpacing);
         set('u_terrainUnbounded', Number(b === null));
         const wash = b && built.data.colorMap ? built.data.colorMapStrength : 0;
         const shade = b && built.data.occlusionMap ? built.data.occlusionStrength : 0;
@@ -1827,8 +1826,10 @@ export class TerrainPlugin implements Plugin {
             }
             this.releasePreviousDraw(app, built);
         }
-        built.pageJoins?.sync(drawn, (y, height, bytes) =>
-            updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes));
+        if (tiled instanceof TiledSource) {
+            built.pageJoins?.sync(drawn, tiled.overviewPageSpacing, (y, height, bytes) =>
+                updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes));
+        }
         this.place(app, drawRoot, built, drawn, surfaces);
     }
 

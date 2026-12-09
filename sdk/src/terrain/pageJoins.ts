@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { PAGE_SIDE, type PageTable } from './pages';
+import { PAGE_SIDE, pageSampleStep, type PageTable } from './pages';
 import { nodeKey, PATCH_SIDES, terrainCornerKey, terrainMorphEdges, type TerrainNode } from './quadtree';
 
 const RECORDS = 8; // Four edges followed by four corners.
+const OVERVIEW_JOIN = 128; // The high bit of the level delta byte.
 type Upload = (y: number, height: number, bytes: Uint8Array) => void;
 
 /** Join records go below the pages and above the last row reserved for height ranges. */
@@ -21,6 +22,7 @@ export class PageJoins {
     private next: Uint8Array;
     private drawn?: ReadonlyMap<string, TerrainNode>;
     private revision = -1;
+    private overviewSpacing = 0;
     readonly bounds = new Map<string, readonly [number, number]>();
 
     constructor(private readonly table: PageTable) {
@@ -36,11 +38,12 @@ export class PageJoins {
         this.bounds.clear();
     }
 
-    sync(drawn: ReadonlyMap<string, TerrainNode>, upload: Upload): void {
+    sync(drawn: ReadonlyMap<string, TerrainNode>, overviewSpacing: number, upload: Upload): void {
         const table = this.table;
-        if (this.drawn === drawn && this.revision === table.revision) return;
+        if (this.drawn === drawn && this.revision === table.revision && this.overviewSpacing === overviewSpacing) return;
         this.drawn = drawn;
         this.revision = table.revision;
+        this.overviewSpacing = overviewSpacing;
         this.next.fill(0);
         this.bounds.clear();
         const edges = new Map<string, number>();
@@ -70,7 +73,8 @@ export class PageJoins {
                 const offset = (page.slot * RECORDS + i) * 4;
                 this.next[offset] = other.slot & 255;
                 this.next[offset + 1] = other.slot >> 8;
-                this.next[offset + 2] = delta;
+                const overview = i < 4 && pageSampleStep(node.size) < overviewSpacing && pageSampleStep(owner.size) >= overviewSpacing;
+                this.next[offset + 2] = delta | (overview ? OVERVIEW_JOIN : 0);
                 this.next[offset + 3] = (x + 4) | ((z + 4) << 4);
                 min = Math.min(min, other.min);
                 max = Math.max(max, other.max);
