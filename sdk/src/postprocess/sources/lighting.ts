@@ -66,9 +66,9 @@ float estimateAO(ivec2 c, ivec2 size, float d, vec2 cuv, vec3 P) {
     float dr = depthAt(c + ivec2( 1, 0), size);
     float dd = depthAt(c + ivec2(0, -1), size);
     float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P
+    vec3 ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P
                                         : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P
+    vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P
                                         : P - worldAt(c + ivec2(0, -1), size);
     vec3 N = normalize(cross(ax, ay));
     // Which side each pick came from decides the sign of the cross; the camera
@@ -1659,6 +1659,7 @@ void main() {
         const source = `#pragma shader "PP Light Shafts"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_hasSceneDepth float default(1)
 #pragma param u_hasResolvedCoverage float default(0) ui(hidden)
 #pragma param u_sceneCoverageSource texture default(black)
@@ -2154,6 +2155,7 @@ void main() {
         const source = `#pragma shader "PP SSAO"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 ${SSAO_AO_PARAMS}
 
 #pragma fragment
@@ -2193,6 +2195,7 @@ void main() {
         const source = `#pragma shader "PP SSAO Blur ${axis.toFixed(0)}"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_aoBlurRadius float default(3) range(0,3)
 
 #pragma fragment
@@ -2241,9 +2244,9 @@ void main() {
         // Off the far plane there is no surface to agree with; the Gaussian
         // alone would let the sky pull the edge of a silhouette toward white.
         ivec2 away = (dt - dc) * ${step};
-        float onPlane = d + slope * float(away.x + away.y);
+        float planeDelta = slope * float(away.x + away.y);
         float w = dj >= 1.0 ? 0.0
-                            : g * (1.0 - clamp(abs(dj - onPlane) * perDepth / tol, 0.0, 1.0));
+                            : g * (1.0 - clamp(abs(aoDepthPlaneGap(dj, d, planeDelta)) * perDepth / tol, 0.0, 1.0));
         sum += texelFetch(u_texture, t, 0).r * w;
         wsum += w;
     }
@@ -2268,6 +2271,7 @@ void main() {
         const source = `#pragma shader "PP ${gtao ? 'GTAO' : 'SSAO'} Composite"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 ${gtao ? GTAO_AO_PARAMS : SSAO_AO_PARAMS}
 #pragma param u_aoOnly float default(0) range(0,1)
 
@@ -2319,9 +2323,9 @@ void main() {
 
         ivec2 dt = aoDepthTexel(uv, dsize);
         float dj = depthAt(dt, dsize);
-        float onPlane = d + dot(slope, vec2(dt - dc));
+        float planeDelta = dot(slope, vec2(dt - dc));
         float w = dj >= 1.0 ? 0.0
-                            : bw * (1.0 - clamp(abs(dj - onPlane) * perDepth / tol, 0.0, 1.0));
+                            : bw * (1.0 - clamp(abs(aoDepthPlaneGap(dj, d, planeDelta)) * perDepth / tol, 0.0, 1.0));
         sum += texelFetch(u_texture, t, 0).r * w;
         wsum += w;
     }

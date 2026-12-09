@@ -58,10 +58,10 @@ function radiusTest({ id, effect, radius }) {
 }
 
 /** Flatness test: a camera 32 degrees down over a big floor; no pixel of it may be darkened. */
-function flatFloor({ id, effect }) {
+function flatFloor({ id, effect, nearPlane = 1 }) {
   const FOV = 50, PITCH = -32, EYE = [0, 250, 300], FLOOR_TOP = 5;
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov: FOV, nearPlane: 1, farPlane: 4000 }), mesh('Floor', 'cube', [0, 0, 0], [8, 0.1, 8], [FLOOR, FLOOR, FLOOR], { lit: false }),
+    camera({ projectionType: 0, fov: FOV, nearPlane, farPlane: 4000 }), mesh('Floor', 'cube', [0, 0, 0], [8, 0.1, 8], [FLOOR, FLOOR, FLOOR], { lit: false }),
     volume([fx(effect, effect === 'ssao' ? { u_radius: 40, u_intensity: 1, u_bias: 0.12, u_power: 1.6 } : { u_radius: 40, u_intensity: 1, u_power: 1.4, u_thickness: 0.5 })]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
@@ -272,6 +272,7 @@ export const OCCLUSION_SCENES = [
   sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),
   flatFloor({ id: 'oracle-gtao-flat', effect: 'gtao' }),
+  flatFloor({ id: 'oracle-gtao-flat-wide-depth-range', effect: 'gtao', nearPlane: 0.00001 }),
   radiusTest({ id: 'oracle-ssao-radius', effect: 'ssao', radius: 30 }),
   radiusTest({ id: 'oracle-ssao-radius-small', effect: 'ssao', radius: 12 }),
   radiusTest({ id: 'oracle-gtao-radius', effect: 'gtao', radius: 30 }),

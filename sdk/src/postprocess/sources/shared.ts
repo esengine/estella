@@ -70,9 +70,22 @@ vec3 worldAt(ivec2 t, ivec2 size) {
     return worldFromDepth(uvOfTexel(q, size), depthAt(q, size));
 }
 /// World distance along the view ray per unit of window depth, at THIS pixel.
+/// Use a screen-linear value before extrapolating a plane. Negative reciprocal
+/// view depth is linear across a perspective surface. Multiplying by the
+/// centre's view depth makes the delta dimensionless and keeps the centre at zero.
+float screenDepthDelta(float sampleDepth, float centreDepth) {
+    if (u_perspectiveClipPlanes.z <= 0.5) return sampleDepth - centreDepth;
+    float span = log2(u_perspectiveClipPlanes.y) - log2(u_perspectiveClipPlanes.x);
+    return 1.0 - exp2((centreDepth - sampleDepth) * span);
+}
 /// One derivative here replaces an un-projection per tap. Measured rather than
 /// assumed, so it holds for both projections.
 float worldPerDepth(vec2 uv, float d, vec3 P) {
+    if (u_perspectiveClipPlanes.z > 0.5) {
+        // The derivative of distance with respect to relative reciprocal depth
+        // at the centre of the tap is the distance to that centre.
+        return max(length(P - u_camera.xyz), 1e-6);
+    }
     float e = max((1.0 - d) * 0.01, 1e-5);
     // Signed so the probe stays inside the depth range at the far plane.
     float de = d + e > 1.0 ? -e : e;
@@ -90,12 +103,15 @@ export const OBJECT_MOTION_DEPTH_GLSL = `bool objectMotionMatchesDepth(vec4 velo
 export const AO_GRID_GLSL = `ivec2 aoDepthTexel(vec2 uv, ivec2 size) {
     return screenTexel(uv + vec2(2e-7), size);
 }
-/// The window depth's change per texel along an axis on texel c's surface (the step to the nearer neighbour). Depth is linear over the
-/// screen along a plane, so a tap n texels on is compared with d + slope * n: held to d, a blur over a floor seen at a glance runs one
-/// way only. A strand a texel wide has no plane (both steps leave it, past the limit and not in line): 0, and its taps are held to d.
+float aoDepthPlaneGap(float sampleDepth, float centreDepth, float planeDelta) {
+    if (u_perspectiveClipPlanes.z <= 0.5) return sampleDepth - (centreDepth + planeDelta);
+    return screenDepthDelta(sampleDepth, centreDepth) - planeDelta;
+}
+/// Depth change per texel along the surface. A strand a texel wide has no plane
+/// to continue when its two neighbours are both past the limit and disagree.
 float depthSlope(ivec2 c, ivec2 axis, ivec2 size, float d, float limit) {
-    float ahead = depthAt(c + axis, size) - d;
-    float behind = d - depthAt(c - axis, size);
+    float ahead = screenDepthDelta(depthAt(c + axis, size), d);
+    float behind = -screenDepthDelta(depthAt(c - axis, size), d);
     float nearer = abs(ahead) < abs(behind) ? ahead : behind;
     return abs(nearer) > limit && abs(ahead - behind) > limit ? 0.0 : nearer;
 }`;

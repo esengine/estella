@@ -1818,6 +1818,7 @@ ${HASH21_GLSL}
         const source = `#pragma shader "PP Rain"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_intensity float default(1) range(0,2)
 #pragma param u_wetness float default(1) range(0,1)
 #pragma param u_wind float default(0.15) range(-1,1)
@@ -2046,9 +2047,9 @@ void main() {
         float dr = depthAt(c + ivec2( 1, 0), size);
         float dd = depthAt(c + ivec2(0, -1), size);
         float du = depthAt(c + ivec2(0,  1), size);
-        ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P
+        ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P
                                         : P - worldAt(c + ivec2(-1, 0), size);
-        vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P
+        vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P
                                             : P - worldAt(c + ivec2(0, -1), size);
         vec3 N = normalize(cross(ax, ay));
         if (dot(N, viewDirection(P)) < 0.0) N = -N;
