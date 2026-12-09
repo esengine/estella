@@ -81,17 +81,20 @@ bounds: readonly [number, number, number, number]
 ensureSplats: (second: boolean) => { a: Splat; b: Splat | null; }
 field: Heightfield
 height: (x: number, z: number) => number | null
+heightFilterRadius: 2 | 1
 infinite: false
 maxHeight: number
 minHeight: number
 normal: (x: number, z: number) => [number, number, number] | null
+pageNormal: (x: number, z: number, ground?: Pick<TerrainSource, "height">) => [number, number, number]
+pageSlopeRadius: readonly [x: number, z: number]
 paint: (x: number, z: number, h: number, ny: number) => LayerWeights
 paintLayout: TerrainPaintTarget[] | undefined
 paintShared: (x: number, z: number, h: number, ny: number) => LayerWeights
 splats: () => { a: Splat | null; b: Splat | null; }
 toData: () => FieldSourceData
 static fromData: (d: FieldSourceData) => FieldSource
-static new (field: Heightfield, data: Pick<TerrainData, "dirtHeight" | "height" | "rockSlope" | "sizeX" | "sizeZ" | "snowHeight"> & { smooth?: boolean; }, splat: Splat | null, flow: Float32Array | null, range?: readonly [number, number], splat2?: Splat | null, paintLayout?: TerrainPaintTarget[] | undefined): FieldSource
+static new (field: Heightfield, data: FieldSourceData["params"], splat: Splat | null, flow: Float32Array | null, range?: readonly [number, number], splat2?: Splat | null, paintLayout?: TerrainPaintTarget[] | undefined): FieldSource
 static prototype: FieldSource
 ```
 
@@ -813,6 +816,7 @@ heights: Float32Array<ArrayBufferLike>
 paint2: Float32Array<ArrayBufferLike> | undefined
 paint: Float32Array<ArrayBufferLike> | undefined
 paintFallback: ((x: number, z: number, h: number, ny: number) => LayerWeights) | undefined
+paintFallbackShared: ((x: number, z: number, h: number, ny: number) => LayerWeights) | undefined
 paintMask: Uint8Array<ArrayBufferLike> | undefined
 ```
 
@@ -1152,7 +1156,7 @@ readonly ["grass", "dirt", "snow", "rock"]
 
 ## paintWeights — function @experimental
 ```
-(h: number, ny: number, t: Pick<TerrainData, "dirtHeight" | "rockSlope" | "snowHeight">): [number, number, number, number]
+(h: number, ny: number, t: Pick<TerrainData, "dirtHeight" | "rockSlope" | "snowHeight">, out?: [number, number, number, number]): [number, number, number, number]
 ```
 
 ## parentOf — function @experimental

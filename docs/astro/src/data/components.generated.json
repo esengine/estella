@@ -5179,6 +5179,17 @@
           "type": "number",
           "default": "0",
           "doc": "Distance (metres) past which the third mesh is used. 0 = never."
+        },
+        {
+          "key": "distanceRange",
+          "type": "enum",
+          "default": "MeshBounds",
+          "doc": "Near Band ends at Draw Distance. Far Band starts at Min Distance. The shared boundary is measured from the placement origin.",
+          "values": [
+            "MeshBounds",
+            "NearBand",
+            "FarBand"
+          ]
         }
       ]
     },
