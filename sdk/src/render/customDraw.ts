@@ -37,6 +37,8 @@ export interface DrawCallbackOptions {
 export interface OverScreenDrawOptions extends DrawCallbackOptions {
     /** Draw after absolute callbacks in the scene's render coordinates when the frame has an origin. */
     readonly renderSpace?: boolean;
+    /** Whether the callback needs scene depth on the output surface. A function is queried before the scene renders. Defaults to true. */
+    readonly usesSceneDepth?: boolean | (() => boolean);
 }
 
 /** @internal */
@@ -46,11 +48,17 @@ export interface DrawRegistration<T> {
     readonly scene: string;
     readonly world?: World;
     readonly renderSpace: boolean;
+    readonly usesSceneDepth: boolean | (() => boolean);
     readonly registry: ReturnType<World['getCppRegistry']> | undefined;
     release(): void;
 }
 
 type DrawKey = string | symbol;
+
+function drawsIn<T>(entry: DrawRegistration<T>, registry: NonNullable<ReturnType<World['getCppRegistry']>>,
+    scenes: ReadonlySet<string> | null): boolean {
+    return (!entry.world || entry.registry === registry) && (!entry.scene || !scenes || scenes.has(entry.scene));
+}
 
 /** Each name has a global installation or one per world. Stable slots preserve drawing order on replacement. */
 class DrawCallbacks<T> {
@@ -65,8 +73,7 @@ class DrawCallbacks<T> {
         let started = false;
         for (const [key, entry] of ordered) {
             if (renderSpace !== undefined && entry.renderSpace !== renderSpace) continue;
-            if (this.entries.get(key) !== entry || (entry.world && entry.registry !== registry)) continue;
-            if (entry.scene && scenes && !scenes.has(entry.scene)) continue;
+            if (this.entries.get(key) !== entry || !drawsIn(entry, registry, scenes)) continue;
             if (!started) { begin(); started = true; }
             try { draw(entry.fn); }
             catch (error) {
@@ -77,9 +84,23 @@ class DrawCallbacks<T> {
         return started;
     }
 
+    needsSceneDepth(registry: NonNullable<ReturnType<World['getCppRegistry']>>, scenes: ReadonlySet<string> | null): boolean {
+        for (const entry of this.entries.values()) {
+            if (!drawsIn(entry, registry, scenes)) continue;
+            const need = entry.usesSceneDepth;
+            try {
+                if (typeof need === 'function' ? need() : need) return true;
+            } catch (error) {
+                log.error('render', `could not read depth requirement for '${entry.name}'`, error);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private readonly slots_ = new Map<DrawKey, Map<World | undefined, DrawKey>>();
 
-    register(name: DrawKey, fn: T, { world, scene = '', renderSpace = false }: OverScreenDrawOptions = {}): () => void {
+    register(name: DrawKey, fn: T, { world, scene = '', renderSpace = false, usesSceneDepth = true }: OverScreenDrawOptions = {}): () => void {
         let slots = this.slots_.get(name);
         if (!slots) this.slots_.set(name, slots = new Map());
         let key = slots.get(world) ?? slots.get(undefined);
@@ -97,7 +118,7 @@ class DrawCallbacks<T> {
         const slot = key ?? (world ? Symbol(label) : name);
         slots.set(world, slot);
         const entry: DrawRegistration<T> = {
-            name: label, fn, scene, world, renderSpace,
+            name: label, fn, scene, world, renderSpace, usesSceneDepth,
             get registry() { return world?.getCppRegistry(); },
             release: () => {
                 if (this.entries.get(slot) !== entry) return;

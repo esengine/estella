@@ -30,7 +30,7 @@ import {
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerDrawCallback, registerPreSceneDrawCallback,
-    renderCameraFrame, captureTargetPixels, syncScreenCameras,
+    renderCameraFrame, captureTargetPixels, syncScreenCameras, registerOverScreenDrawCallback,
     setRenderOriginStep, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig, TerrainsRes, flattenModifier,
     PostProcess, getEffectDef,
 } from 'esengine';
@@ -1223,6 +1223,13 @@ const api = {
             Draw.setDepthTest(true);
             for (const [from, to] of guides) Draw.line3DScreen(from, to, { r: 1, g: 0.6, b: 0, a: 1 }, 6);
         }, { world: app.world });
+    },
+
+    setOverScreenGuide(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
+        if (!app) throw new Error('setOverScreenGuide before boot');
+        registerOverScreenDrawCallback('verify:screen-guide', () => {
+            Draw.line3DScreen(from, to, { r: 0, g: 1, b: 0.9, a: 1 }, 6);
+        }, { world: app.world, usesSceneDepth: false });
     },
 
     // Editor doors, absent by design: these need an editor SESSION (a hit test

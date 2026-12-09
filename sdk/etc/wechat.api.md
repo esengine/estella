@@ -7710,6 +7710,7 @@ width: number | undefined
 ```
 renderSpace: boolean | undefined
 scene: string | undefined
+usesSceneDepth: boolean | (() => boolean) | undefined
 world: World | undefined
 ```
 

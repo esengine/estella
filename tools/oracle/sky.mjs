@@ -690,6 +690,23 @@ function perspectiveRidgeInCameraPreview() {
     about: 'The offscreen color preview of an inactive perspective camera retains distant geometry without a post-processing stack' };
 }
 
+function perspectiveRidgeWithScreenGuide() {
+  const ridge = perspectiveRidgeDepthPrecision();
+  const id = 'oracle-perspective-ridge-with-screen-guide';
+  ridge.doc.name = id;
+  const depth = 1000, rotation = cameraQuat(12, 0);
+  const overScreenGuide = [-0.245, -0.054].map(offset => {
+    const [x, y, z] = rotate(rotation, [offset * depth, -0.13 * depth, -depth]);
+    return { x, y, z };
+  });
+  const colors = [[0, 255, 230], [0, 255, 230], [26, 140, 209], [0, 0, 0]];
+  const expect = ridge.expect.map((point, i) => ({ ...point, rgb: colors[i] }));
+  expect.push({ ...probeFrom(-0.1, 0.112, 1, 36), rgb: [10, 10, 10], tol: 3 });
+  return { ...ridge, id, colorSpace: 'gamma', play: true, overScreenGuide, expect,
+    counters: { 'render.depth.logarithmic': 1 },
+    about: 'A color-only screen overlay keeps both the guide and the distant slopes visible without a post-processing stack' };
+}
+
 function perspectiveRidgeWithScreenEffect() {
   const ridge = perspectiveRidgeWithoutEffects();
   const id = 'oracle-perspective-ridge-with-screen-effect';
@@ -1991,6 +2008,7 @@ export const SKY_SCENES = [
   perspectiveRidgeDepthPrecision(true),
   perspectiveRidgesInSplitViews(),
   perspectiveRidgeInCameraPreview(),
+  perspectiveRidgeWithScreenGuide(),
   perspectiveRidgeWithScreenEffect(),
   perspectiveRidgeWithUnderlay(),
   fogAgainstSky(true),

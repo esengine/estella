@@ -432,12 +432,12 @@ export class RenderPipeline {
             && (!plan.oneToOne || this.ensurePostProcess());
         const clip = params.perspectiveClip;
         const wideDepthRatio = getWidePerspectiveDepthRatio();
-        const independentDepth = target === 0
-            ? params.independentScreenDepth === true && overScreenCallbacks.entries.size === 0
-            : params.colorOnlyTarget === true;
-        const depthCapture = plan.oneToOne && independentDepth
+        const depthCapture = plan.oneToOne
             && (clearFlags & ClearFlags.Depth) !== 0
             && wideDepthRatio > 0 && clip !== undefined && clip.clipNear > 0 && clip.clipFar / clip.clipNear >= wideDepthRatio
+            && (target === 0
+                ? params.independentScreenDepth === true && !overScreenCallbacks.needsSceneDepth(registry._cpp, this.activeScenes_)
+                : params.colorOnlyTarget === true)
             && this.ensurePostProcess();
         // A material that reads the picture behind it (water, a heat haze) needs the copy only a frame drawn through the chain takes.
         const readsScreen = pp !== null && Material.readsScreenColor() && this.ensurePostProcess();

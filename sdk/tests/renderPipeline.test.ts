@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('../src/render/renderer', () => ({
+    getWidePerspectiveDepthRatio: () => 2 ** 21,
     Renderer: {
         init: vi.fn(),
         resize: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('../src/render/renderer', () => ({
         setViewport: vi.fn(),
         setCullingMask: vi.fn(),
         setViewId: vi.fn(),
+        setPerspectiveClipPlanes: vi.fn(),
         updateTransforms: vi.fn(),
         beginFrame: vi.fn(),
         primarySun: vi.fn(),
@@ -143,6 +145,29 @@ describe('RenderPipeline', () => {
         // Once a frame: a second call has no camera left to draw through.
         pipeline.renderOverScreen();
         expect(Renderer.drawOverScreen).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps precise depth when qualifying screen callbacks only draw color', () => {
+        let handlesNeedDepth = false;
+        registerOverScreenDrawCallback('hud', vi.fn(), { usesSceneDepth: false });
+        registerOverScreenDrawCallback('handles', vi.fn(), { usesSceneDepth: () => handlesNeedDepth });
+        registerOverScreenDrawCallback('inactive', vi.fn(), { scene: 'hidden' });
+        pipeline.setActiveScenes(new Set(['shown']));
+        const view = { registry, viewProjection, viewportPixels: { x: 0, y: 0, w: 100, h: 100 },
+            clearFlags: 3, elapsed: 0, independentScreenDepth: true,
+            perspectiveClip: { clipNear: 0.05, clipFar: 200000 } };
+
+        pipeline.renderCamera(view);
+        expect(postProcessFixture.begin).toHaveBeenCalledTimes(1);
+
+        handlesNeedDepth = true;
+        pipeline.renderCamera(view);
+        expect(postProcessFixture.begin).toHaveBeenCalledTimes(1);
+
+        handlesNeedDepth = false;
+        registerOverScreenDrawCallback('legacy', vi.fn());
+        pipeline.renderCamera(view);
+        expect(postProcessFixture.begin).toHaveBeenCalledTimes(1);
     });
 
     it('draws render-space overlays through the captured relative projection and origin', () => {
