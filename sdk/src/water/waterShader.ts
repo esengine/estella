@@ -1397,8 +1397,12 @@ float waterReflectionWeight(ivec2 pixel, vec2 size, float weight, float hitDist,
 
 /// What a ray from p along r meets in the scene copy, with confidence in alpha.
 vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
-    // Every length here is a share of how far off the water is: a step, and how thick what the ray meets is taken to be. None is a number of units.
-    float stride = max(eyeDist * 0.03, 1e-4);
+    bool perspective = u_camera.w > 0.5;
+    // In orthographic views the signed depth is relative to the render origin.
+    // The vertical projection row gives the inverse world-space half-height.
+    float traceScale = perspective ? eyeDist
+        : 1.0 / max(length(vec3(u_projection[0][1], u_projection[1][1], u_projection[2][1])), 1e-20);
+    float stride = max(traceScale * 0.03, 1e-4);
     float travelled = stride;
     for (int i = 0; i < ${MOST_WATER_REFLECTION_STEPS}; ++i) {
         if (float(i) >= u_reflectSteps) break;
@@ -1407,14 +1411,14 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
         if (clip.w <= 1e-4) break;
         vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
-        float qDist = u_camera.w > 0.5 ? length(q - u_camera.xyz) : -dot(q, u_camera.xyz);
+        float qDist = perspective ? length(q - u_camera.xyz) : -dot(q, u_camera.xyz);
         // r how far the picture is, g whether it holds nothing there (the sky, painted after this copy was taken): nothing to meet, and the sky the lighting gave stays.
         vec4 scene = sceneDepthAt(uv);
         float sceneDist = sceneDistance(scene);
         // The ray has gone behind something the picture holds: that is what it met, if it did not skip clean through a thin one.
         // Fading toward the picture's edge: a reflection that runs off screen thins away instead of stopping on a line.
         vec2 edge = min(uv, 1.0 - uv);
-        float thickness = stride * 2.0 + qDist * 0.002;
+        float thickness = stride * 2.0 + (perspective ? qDist : traceScale) * 0.002;
         if (scene.g < 0.5 && sceneDist < qDist && qDist - sceneDist < thickness) {
             // Bilinear colour can otherwise pick up a foreground object beside the depth-tested hit.
             ivec2 size = textureSize(u_sceneColor, 0);

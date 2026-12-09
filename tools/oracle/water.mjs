@@ -528,6 +528,34 @@ function waterReflectionDepthEdge(below = false) {
       : 'A reflection keeps the colour of its receiver beside a foreground depth edge' };
 }
 
+function waterOrthographicReflection(shift = 0) {
+  const id = shift ? 'oracle-water-orthographic-reflection-shifted' : 'oracle-water-orthographic-reflection';
+  const material = 'oracle-water-reflection-depth-edge.esmaterial';
+  const doc = scene(id, () => {
+    const point = (x, y, z) => [x, y - shift / 2, z - shift * Math.sqrt(3) / 2];
+    const view = camera({ clearFlags: 3 });
+    view.components[0] = transform(point(0, 60, 60 * Math.sqrt(3)), axisAngle([1, 0, 0], -30));
+    return [
+      view,
+      mesh('Lake bed', 'cube', point(0, -42, 0), [4, 0.04, 7], [0.01, 0.035, 0.06], { lit: false }),
+      mesh('Shore wall', 'cube', point(0, 15, -26), [1.2, 0.2, 0.02], [0.8, 0, 0], { lit: false }),
+      mesh('Water', 'cube', point(0, -1, 0), [3.6, 0.02, 3.4], [1, 1, 1],
+        { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+    ];
+  });
+  // The wall is above the center of the frame. Its reflection crosses the
+  // center and must leave the blue bed visible further down in both placements.
+  const fresnel = 0.2 + 0.8 * 0.5 ** 5;
+  const mirror = fresnel * 0.9;
+  const bed = [0.01, 0.035, 0.06].map(channel => channel * (1 - fresnel));
+  const reflected = bed.map((channel, index) => channel * (1 - mirror) + (index === 0 ? 0.8 * mirror : 0));
+  const expect = [
+    [95, [0.8, 0, 0]], [123, reflected], [128, reflected], [139, bed],
+  ].map(([row, color]) => ({ x: 0.5, y: row / (SIZE - 1), rgb: encodeLinear8(color), tol: 4 }));
+  return { id, doc, colorSpace: 'linear', warm: true, expect,
+    about: 'An orthographic water reflection follows the framing when the whole scene translates along the view ray' };
+}
+
 function planetSeaDepth(offset = 0) {
   const id = offset ? 'oracle-planet-sea-offset-depth' : 'oracle-planet-sea-depth';
   const materialName = `${id}_m0.esmaterial`;
@@ -800,6 +828,8 @@ export const WATER_SCENES = [
   waterPixelFootprint('detail'),
   waterReflectionDepthEdge(),
   waterReflectionDepthEdge(true),
+  waterOrthographicReflection(),
+  waterOrthographicReflection(100),
   planetSeaDepth(),
   planetSeaSphericalBed(false),
   planetSeaSphericalBed(true),
