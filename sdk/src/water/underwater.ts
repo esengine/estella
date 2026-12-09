@@ -358,11 +358,11 @@ function smoothstep(t: number): number {
 }
 
 /** The water's optical state at a specific view's eye. */
-function sampleUnderwater(app: App, eye: Vec3, near: number): UnderwaterState | null {
+function sampleUnderwater(app: App, eye: Vec3, near: number, orthographicHalfSpan?: number): UnderwaterState | null {
     if (!app.hasResource(WatersRes)) return null;
     const waters = app.getResource(WatersRes);
     if (waters.meshView > 0) return null;
-    const reach = lensReach(near);
+    const reach = orthographicHalfSpan ?? lensReach(near);
     const sample = waters.sample(eye.x, eye.y, eye.z);
     if (!sample || !(sample.depth < reach)) return null;
     const instance = waters.instance_;
@@ -417,7 +417,7 @@ function sampleUnderwater(app: App, eye: Vec3, near: number): UnderwaterState | 
 export class UnderwaterPlugin implements Plugin {
     name = 'underwater';
     build(app: App): void {
-        setUnderwaterResolver(app.world, (eye, near) => sampleUnderwater(app, eye, near));
+        setUnderwaterResolver(app.world, (eye, near, orthographicHalfSpan) => sampleUnderwater(app, eye, near, orthographicHalfSpan));
     }
 
     cleanup(app?: App): void {

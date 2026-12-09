@@ -27,6 +27,9 @@ interface ResolvedViewpoint extends Viewpoint {
 /** The renderer's primary screen view, or its first view when rendering only to textures. @internal */
 export const RenderViewpoint = defineResource<ResolvedViewpoint | null>(null, 'RenderViewpoint');
 
+/** World-Y half span of each resolved orthographic camera plane, including the editor view. @internal */
+export const OrthographicViewSpans = defineResource<ReadonlyMap<number, number> | null>(null, 'OrthographicViewSpans');
+
 /** An authored camera selected for the screen. Undefined lets authoring and stand-alone UI use a scene camera. */
 export function renderScreenCamera(app: App): Entity | null | undefined {
     if (!app.hasResource(RenderViewpoint)) return undefined;

@@ -7,7 +7,7 @@ import { defineSystem, GetWorld } from '../ecs/system';
 import type { World } from '../ecs/world';
 import type { App } from '../app/app';
 import { EditorView, editorViewClipNear, editorViewEye } from '../camera/EditorView';
-import { RenderViewpoint } from '../camera/RenderViewpoint';
+import { OrthographicViewSpans, RenderViewpoint } from '../camera/RenderViewpoint';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
@@ -687,13 +687,14 @@ function collectVolumes(query: VolumeSource): { data: PostProcessVolumeData; tx:
 // system-access: the World composes the volumes' and cameras' transforms before they are read, and answers whether each camera's eye
 // is under the water the scene's water registered with it, which no query names.
 export const postProcessVolumeSystem = defineSystem(
-    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld(), Res(RenderViewpoint)],
+    [Res(PostProcess), Query(PostProcessVolume, Transform), Query(Camera, Transform), GetWorld(), Res(RenderViewpoint), Res(OrthographicViewSpans)],
     (
         api: PostProcessAPI,
         volumeQuery: VolumeSource,
         cameraQuery: Iterable<[Entity, CameraData, TransformData]>,
         world: World,
         viewpoint,
+        orthographicSpans,
     ) => {
         // Scene updates may have moved a volume or its parent since the previous draw.
         world?.ensureTransformsComposed();
@@ -721,8 +722,9 @@ export const postProcessVolumeSystem = defineSystem(
             }
             // Where the camera IS: a camera under a player has a local position near zero.
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
-            const submerged = underwaterAt(world, p, cameraData.nearPlane);
             const perspective = cameraData.projectionType !== ProjectionType.Orthographic;
+            const submerged = perspective ? underwaterAt(world, p, cameraData.nearPlane)
+                : underwaterAt(world, p, 0, orthographicSpans?.get(cameraEntity) ?? 0);
             const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView, hasWetGround(api), submerged, perspective, api);
             if (!skies.hasGameView) {
                 // The main scene camera supplies the environment and the wind of the shared cloud field.
@@ -743,8 +745,8 @@ export const postProcessVolumeSystem = defineSystem(
  */
 export function editorViewVolumeSystem(app: App) {
     return defineSystem(
-        [Res(PostProcess), Query(PostProcessVolume, Transform)],
-        (api: PostProcessAPI, volumeQuery: VolumeSource) => {
+        [Res(PostProcess), Query(PostProcessVolume, Transform), Res(OrthographicViewSpans)],
+        (api: PostProcessAPI, volumeQuery: VolumeSource, orthographicSpans) => {
             const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
             const eye = EDITOR_VIEW_ENTITY as Entity;
             if (!view || !view.active || !app.getResource(PostProcessVolumeConfigResource).enabled) {
@@ -757,7 +759,8 @@ export function editorViewVolumeSystem(app: App) {
             const volumes = collectVolumes(volumeQuery);
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const skies = skiesOf(api);
-            const submerged = view.perspective ? underwaterAt(app.world, at, editorViewClipNear(view)) : null;
+            const submerged = view.perspective ? underwaterAt(app.world, at, editorViewClipNear(view))
+                : underwaterAt(app.world, editorViewEye(view), 0, orthographicSpans?.get(eye) ?? 0);
             const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView, hasWetGround(api), submerged, view.perspective, api);
             skies.editor = lightingSky(effects, at, eye);
             skies.editorRain = rainOf(effects, at);

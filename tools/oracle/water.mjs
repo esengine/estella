@@ -202,6 +202,38 @@ function underwaterOrthographicWaterline({ rebased = false, managed = false } = 
     about: 'Orthographic underwater light fades with each ray’s depth and skips geometry behind the camera plane' };
 }
 
+function orthographicLensTouchesWater({ rolled = false, dry = false } = {}) {
+  const id = `oracle-water-orthographic-lens-${dry ? 'clear' : rolled ? 'rolled' : 'submerged-edge'}`;
+  const level = rolled ? 983040 : 0;
+  const height = level + (dry ? 130 : rolled ? 70 : 45);
+  const half = rolled ? 50 : 100, distance = 160, density = 0.025;
+  const colour = [0.62, 0.52, 0.38];
+  const doc = scene(id, () => [
+    camera({ orthoSize: half }),
+    mesh('Shore wall', 'cube', [0, height, -distance - 1], [2, 2, 0.02], colour, { lit: false }),
+    entity('Zone', [transform([0, level, 0]), {
+      type: 'WaterZone', data: { sizeX: 800, sizeZ: 800, resolution: 64, surf: 0, ripples: 0, farDistance: false },
+    }]),
+    entity('Still water', [transform([0, level, 0]), { type: 'WaterBody', data: {
+      form: 0, waveHeight: 0, shoreWidth: 0, underwaterLook: 1,
+      underwaterDensity: density * 100, underwaterCaustics: 0,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: dry ? 45 : height, z: 0 }, rotation: axisAngle([0, 0, 1], rolled ? 90 : 0),
+  });
+  const underwater = colour.map((v, k) => v * Math.exp(-ABSORPTION[k] * density * distance));
+  const positions = rolled ? [[0.07, 0.5], [0.4, 0.5], [0.9, 0.5]] : [[0.5, 0.2], [0.5, 0.6], [0.5, 0.9]];
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 12,
+    ...(rolled ? { width: 512, height: SIZE, originStep: 512 } : {}),
+    ...(dry ? { uniform: true, setField: {
+      entity: doc.entities[0].id, component: 'Transform', key: 'position.y', value: height, steps: 4,
+    } } : {}),
+    quality: { mode: 'low', asyncShaderCompile: false },
+    expect: positions.map(([x, y], i) => ({ x, y, rgb: encodeLinear8(!dry && (rolled ? i === 0 : i === 2) ? underwater : colour), tol: 4 })),
+    about: 'A WaterBody uses the orthographic image plane to resolve which rays start under the surface' };
+}
+
 function underwaterSplitView() {
   const id = 'oracle-water-underwater-split-view';
   const color = [0.8, 0.8, 0.8];
@@ -969,6 +1001,9 @@ export const WATER_SCENES = [
   underwaterOrthographicWaterline(),
   underwaterOrthographicWaterline({ rebased: true }),
   underwaterOrthographicWaterline({ managed: true }),
+  orthographicLensTouchesWater(),
+  orthographicLensTouchesWater({ rolled: true }),
+  orthographicLensTouchesWater({ dry: true }),
   underwaterFarPlane(),
   underwaterWideDepthRange(),
   waterRefractionBank(),

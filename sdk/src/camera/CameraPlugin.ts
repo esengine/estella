@@ -27,7 +27,7 @@ import type { Entity, Vec3 } from '../types';
 import { UICameraInfo, type UICameraData } from '../ui/core/ui-camera-info';
 import { CameraCommit, cameraCommitChanged, type CameraCommitData } from './CameraCommit';
 import { CameraView, CameraViewAPI, PresentedCameraView, presentedCameraView } from './Camera';
-import { RenderViewpoint } from './RenderViewpoint';
+import { OrthographicViewSpans, RenderViewpoint } from './RenderViewpoint';
 import { ScreenLayout, screenLayoutRect, screenProjection } from '../ui/core/screen-layout';
 import { ScreenOverlay } from '../ui/core/screen-overlay';
 import { Camera, ProjectionType, SceneOwner, ClearFlags, Transform } from '../ecs/component';
@@ -79,6 +79,7 @@ interface CameraInfo {
     cameraZ: number;
     perspective: boolean;
     orthoForward?: Vec3;
+    orthoVerticalSpan: number;
     clipNear: number;
     clipFar: number;
     cullingMask: number;
@@ -106,6 +107,7 @@ function acquireCameraInfo(pool: CameraInfo[], index: number): CameraInfo {
         cameraY: 0,
         cameraZ: 0,
         perspective: false,
+        orthoVerticalSpan: 0,
         clipNear: 0,
         clipFar: 0,
         cullingMask: 0xFFFFFFFF,
@@ -422,6 +424,7 @@ export function buildCameraInfo(
     cam.cameraZ = pov.z;
     cam.perspective = pov.projection === ProjectionType.Perspective;
     cam.orthoForward = cam.perspective ? undefined : { x: -view[2], y: -view[6], z: -view[10] };
+    cam.orthoVerticalSpan = Math.abs(view[4]) * halfW + Math.abs(view[5]) * halfH;
     cam.clipNear = clipNear;
     cam.clipFar = clipFar;
     cam.cullingMask = pov.cullingMask;
@@ -857,6 +860,12 @@ function cameraPassTarget(cam: CameraInfo, screenTarget = 0): number | null {
 
 function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, height: number, cameras: CameraInfo[]): void {
     publishScreenLayout(app, frameCanvas.fit, width, height);
+    let spans: Map<number, number> | null = null;
+    for (const camera of cameras) {
+        if (camera.perspective || !hasViewportPixels(camera)) continue;
+        (spans ??= new Map()).set(camera.entity, camera.orthoVerticalSpan);
+    }
+    app.insertResource(OrthographicViewSpans, spans);
     const uiCam = app.getResource(UICameraInfo);
     uiCam.screenW = width;
     uiCam.screenH = height;

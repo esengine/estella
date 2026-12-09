@@ -48,7 +48,7 @@ export interface UnderwaterState {
     causticBodies?: CausticBodies | null;
 }
 
-type UnderwaterResolver = (eye: Vec3, nearPlane: number) => UnderwaterState | null;
+type UnderwaterResolver = (eye: Vec3, nearPlane: number, orthographicHalfSpan?: number) => UnderwaterState | null;
 const resolvers = new WeakMap<World, UnderwaterResolver>();
 
 /** Installs the world's water query without requiring water in every post-process build. */
@@ -58,8 +58,8 @@ export function setUnderwaterResolver(world: World, resolve: UnderwaterResolver 
 }
 
 /** Samples the water at this view's eye, including a lens that straddles the waterline. */
-export function underwaterAt(world: World, eye: Vec3, nearPlane: number): UnderwaterState | null {
-    return resolvers.get(world)?.(eye, nearPlane) ?? null;
+export function underwaterAt(world: World, eye: Vec3, nearPlane: number, orthographicHalfSpan?: number): UnderwaterState | null {
+    return resolvers.get(world)?.(eye, nearPlane, orthographicHalfSpan) ?? null;
 }
 
 /**

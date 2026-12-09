@@ -17,9 +17,9 @@ import { editorViewVolumeSystem, postProcessVolumeSystem, cleanupVolumeSystem, P
 import { PostProcess, PostProcessAPI } from '../src/postprocess/PostProcessAPI';
 import { postProcessPlugin } from '../src/postprocess/PostProcessPlugin';
 import { registerAgxEffectSources } from '../src/postprocess/sources/agx';
-import { setUnderwaterResolver } from '../src/postprocess/underwater';
+import { setUnderwaterResolver, type UnderwaterState } from '../src/postprocess/underwater';
 import { registerUnderwaterEffect } from '../src/water/underwater';
-import type { Entity } from '../src/types';
+import type { Entity, Vec3 } from '../src/types';
 import type { ShaderHandle } from '../src/render/material';
 
 function volumeApi() {
@@ -175,6 +175,31 @@ describe('which cameras a volume gives a stack to', () => {
         expect(api.getStack(eye)).not.toBeNull();
         view.y = 5;
         system._fn(api, []);
+        expect(api.getStack(eye)).toBeNull();
+        cleanupVolumeSystem(api);
+        setUnderwaterResolver(app.world, null);
+    });
+
+    it('uses the resolved orthographic editor plane when only the bottom of the view is submerged', () => {
+        registerUnderwaterEffect();
+        const app = App.new();
+        const api = volumeApi();
+        api.volumeShaders.set('underwater', 0 as ShaderHandle);
+        app.insertResource(PostProcessVolumeConfigResource, { enabled: true });
+        app.insertResource(EditorView, { ...DEFAULT_EDITOR_VIEW, active: true, y: 45 });
+        const resolve = vi.fn((eye: Vec3, _near: number, halfSpan?: number): UnderwaterState | null => eye.y < (halfSpan ?? 0) ? ({
+            amount: 1, depth: 0, absorption: [0.45, 0.09, 0.05],
+            density: 0.006, scatter: [0.03, 0.2, 0.28],
+            plane: [0, 1, 0, 0], band: 0.25,
+            causticStrength: 0, causticScale: 10, causticSpeed: 0,
+        }) : null);
+        setUnderwaterResolver(app.world, resolve);
+        const system = editorViewVolumeSystem(app) as unknown as { _fn: (...args: unknown[]) => void };
+        const eye = EDITOR_VIEW_ENTITY as Entity;
+        system._fn(api, [], new Map([[eye, 100]]));
+        expect(resolve).toHaveBeenCalledWith({ x: 0, y: 45, z: 0 }, 0, 100);
+        expect(api.getStack(eye)).not.toBeNull();
+        system._fn(api, [], new Map([[eye, 30]]));
         expect(api.getStack(eye)).toBeNull();
         cleanupVolumeSystem(api);
         setUnderwaterResolver(app.world, null);
