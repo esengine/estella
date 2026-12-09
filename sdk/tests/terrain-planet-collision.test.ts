@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { FACES, direction, facePlace, faceOf } from '../src/terrain/sphere';
+import { FACES, MAX_PLANET_TREE_LEVELS, direction, facePlace, faceOf } from '../src/terrain/sphere';
 import { tileOf } from '../src/terrain/planetCollision';
 import { buildPatchMesh } from '../src/terrain/patch';
 import { PATCH_CELLS } from '../src/terrain/pages';
@@ -22,10 +22,13 @@ const src = {
 } as unknown as PlanetPageSource;
 
 describe('a planet\'s collision tiles', () => {
-    it('are wound to face out on every face', () => {
+    it.each([
+        { levels: src.levels, radius, ix: 3, iz: 5 },
+        { levels: MAX_PLANET_TREE_LEVELS, radius: 2 ** (MAX_PLANET_TREE_LEVELS - 1) * 16 / (Math.PI / 2), ix: 0, iz: 0 },
+    ])('are wound to face out on every face with $levels tree levels', ({ levels, radius, ix, iz }) => {
         const patch = buildPatchMesh(PATCH_CELLS, true);
         for (let face = 0; face < 6; face++) {
-            const tile = tileOf(src, { face, level: 0, ix: 3, iz: 5 }, 'k') as Awaited<ReturnType<typeof tileOf>>;
+            const tile = tileOf({ ...src, levels, radius }, { face, level: 0, ix, iz }, 'k') as Awaited<ReturnType<typeof tileOf>>;
             expect(tile.indices).toEqual(patch.indices);
             const p = tile.positions, i = tile.indices;
             let facing = 0;

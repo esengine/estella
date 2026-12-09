@@ -48,9 +48,8 @@ import type { PageRequest } from '../worldgen/planWorker';
 import type { PlanetSamples } from './planetProvider';
 import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
-import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, MAX_PLANET_TREE_LEVELS, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
@@ -349,8 +348,8 @@ export class PlanetPlugin implements Plugin {
         const [minHeight, maxHeight] = provider.range(data.seed, data.generatorVersion, data.radius);
         const leafSize = PATCH_CELLS * Math.max(data.cellSize, 1e-3);
         const levels = levelsFor(data.radius, leafSize);
-        if (levels > MOST_PLANET_LEVELS) {
-            built.failure = `a planet of radius ${data.radius} m with ${data.cellSize} m cells needs ${levels} levels of tree; ${MOST_PLANET_LEVELS} is the most (raise cellSize)`;
+        if (levels > MAX_PLANET_TREE_LEVELS) {
+            built.failure = `a planet of radius ${data.radius} m with ${data.cellSize} m cells needs ${levels} levels of tree; ${MAX_PLANET_TREE_LEVELS} is the most (raise cellSize)`;
             return built;
         }
         built.provider = provider;
@@ -821,7 +820,9 @@ export class PlanetPlugin implements Plugin {
                 edgeMorph = sphereEdgeMorph(levels, n, drawn);
                 edges.set(key, edgeMorph);
             }
-            const b = n.level + 1 + 16 * n.face + 128 * edgeMorph;
+            // Drawn nodes are limited by quality from the root down, regardless of the tree's absolute depth.
+            const depth = levels - 1 - n.level;
+            const b = depth + 1 + 16 * n.face + 128 * edgeMorph;
             const a = n.ix * 2048 + n.iz + 1;
             const { position, scale } = this.pageBox(page, tree, levels, n);
             const t = world.get(e, Transform) as TransformData;

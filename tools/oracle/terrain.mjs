@@ -486,6 +486,37 @@ for (const [view, altitude] of [['low', 40], ['high', 500]]) {
 }
 
 {
+  const id = 'oracle-planet-tall-tree';
+  const radius = 1048576, fov = 50;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ projectionType: 0, fov, nearPlane: 20000, farPlane: 8 * radius, clearFlags: 3 });
+    eye.components[0] = transform([0, 0, 3 * radius]);
+    return [
+      eye, ambient(0.85), sun(sunAim(35, 30), 0.35),
+      mesh('Deep space', 'cube', [0, 0, -3 * radius], [8 * radius / 100, 8 * radius / 100, 1],
+        [0.018, 0.034, 0.085], { lit: false, castShadows: false }),
+      entity('Planet', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius, cellSize: 0.5, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+        layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+      } }]),
+    ];
+  });
+  const projectedRadius = (SIZE / 2) * Math.tan(Math.asin(1 / 3)) / Math.tan(fov * Math.PI / 360);
+  const discArea = Math.PI * projectedRadius ** 2;
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 24, stepWaitMs: 15,
+    count: [{ rgb: [255, 0, 0], tol: 65, atLeast: Math.floor(0.99 * discArea), atMost: Math.ceil(1.01 * discArea) }],
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { planetDrawLevels: 1, terrainAtlasSize: 512, renderScale: 1 } } },
+    expect: [
+      { x: 0.5, y: 0.5, rgb: [255, 0, 0], tol: 25 },
+      { x: 0.5, y: 0.25, rgb: [255, 0, 0], tol: 30 },
+      { x: 0.25, y: 0.5, rgb: [255, 0, 0], tol: 30 },
+      { x: 0.90, y: 0.5, rgb: encodeLinear8([0.018, 0.034, 0.085]), tol: 4 },
+    ],
+    about: 'A planet renders its whole sphere from orbit when requested surface detail gives the tree more than sixteen levels' });
+}
+
+{
   const id = 'oracle-planet-morph-seam';
   const radius = 1024;
   const radial = 110, across = 96;

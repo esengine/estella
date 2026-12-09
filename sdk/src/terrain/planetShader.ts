@@ -5,7 +5,7 @@
  * @brief The Planet built-in shader: ground on a sphere, from the pages of its quadtree nodes, painted by four layer colours.
  *
  * Every node is the one shared patch (terrain/patch.ts) as flat ground is, and its instance says which node it is: the tint holds the page's corner in the
- * atlas (x and y), the level and the face (z: level + 1 + 16 * face), and the node's place on its face (w: ix * 2048 + iz + 1, exact in a float for up to eleven levels
+ * atlas (x and y), the depth below the root and the face (z: depth + 1 + 16 * face), and the node's place on its face (w: ix * 2048 + iz + 1, exact in a float for up to eleven levels
  * a side). The model is the node's box in the planet's space, which is only what culling reads. The vertex stage works the point out from that: the direction
  * on the cube face, pushed out to the radius plus the page's height; it hands the fragment stage the page and the face to find its normal and paint by.
  */
@@ -15,7 +15,7 @@ import { GROUND_NORMAL_DECODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL } from './lodMorphShader';
 import { GROUND_EDGE_BAND_GLSL } from './groundEdgeBand';
-import { FACES } from './sphere';
+import { FACES, MAX_PLANET_TREE_LEVELS } from './sphere';
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 
 // Use the same cube axes for page sampling on the CPU and rendering on the GPU.
@@ -68,7 +68,7 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 #pragma param u_pageTexels float default(64) range(1,1024) ui(slider)
 #pragma param u_patchCells float default(32) range(1,512) ui(slider)
 #pragma param u_planetRadius float default(4000) range(1,100000000) ui(slider)
-#pragma param u_planetLevels float default(8) range(1,16) ui(slider)
+#pragma param u_planetLevels float default(8) range(1,${MAX_PLANET_TREE_LEVELS}) ui(slider)
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
 #pragma param u_terrainLodRadius float default(0)
@@ -108,11 +108,12 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float node = mod(tint.z - 1.0, 128.0);
     float edges = floor((tint.z - 1.0) / 128.0);
     float face = floor(node / 16.0);
-    float level = node - face * 16.0;
+    float depth = node - face * 16.0;
+    float level = u_planetLevels - 1.0 - depth;
     float at = tint.w - 1.0;
     float ix = floor(at / 2048.0);
     float iz = at - ix * 2048.0;
-    float span = 2.0 / exp2(u_planetLevels - 1.0 - level);
+    float span = 2.0 / exp2(depth);
     float u0 = -1.0 + ix * span, v0 = -1.0 + iz * span;
     int f = int(face + 0.5);
     vec3 faceNormal = pnN(f), axisU = pnA(f), axisV = pnB(f);

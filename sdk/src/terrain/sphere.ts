@@ -19,6 +19,10 @@ import type { Vec3 } from '../types';
 import { v3 } from '../math/vec3';
 import { fitPageRange } from './pageFit';
 
+// The provider receives float32 directions, so keep the finest page samples
+// from becoming much smaller than their angular precision.
+export const MAX_PLANET_TREE_LEVELS = 19;
+
 /** The six faces of the cube: the outward normal, and the directions u and v grow along. Each is a right-handed frame (a x b = normal). */
 export const FACES: readonly { normal: readonly [number, number, number]; a: readonly [number, number, number]; b: readonly [number, number, number] }[] = [
     { normal: [1, 0, 0], a: [0, 0, -1], b: [0, 1, 0] },
