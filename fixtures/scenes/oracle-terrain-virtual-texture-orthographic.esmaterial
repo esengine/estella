@@ -8,7 +8,6 @@
   "properties": {
     "u_layerRelief": 0,
     "u_antiTile": 0,
-    "u_macroVariation": 0,
-    "u_surfaceSharp": 0.7
+    "u_macroVariation": 0
   }
 }

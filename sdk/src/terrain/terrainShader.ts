@@ -858,7 +858,7 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 #pragma param u_surfaceUp float default(0.65) range(0,1) ui(slider)
 // The fewest texels of its page a pixel may be given and still be drawn from it: at 0.7, ground seen so close that a page would be
 // spread over more pixels than it has texels is drawn from the layers, where a page reads blurred. 0 draws every page.
-#pragma param u_surfaceSharp float default(0) range(0,2) ui(slider)
+#pragma param u_surfaceSharp float default(0.7) range(0,2) ui(slider)
 `;
 
 // What the ground is at a point before it is lit (its colour, its normal with the layers' maps on it, its roughness and its occlusion),

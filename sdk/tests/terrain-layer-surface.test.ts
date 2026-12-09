@@ -75,7 +75,7 @@ describe('the ground\'s layers are one piece of shader code', () => {
 
     it('draws a page only where a pixel is given enough of its texels, in both languages, and every page by default', () => {
         const code = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source);
-        expect(code).toContain('#pragma param u_surfaceSharp float default(0)');
+        expect(code).toContain('#pragma param u_surfaceSharp float default(0.7)');
         // Measure the page coordinates before branching and apply the threshold in either projection.
         expect(code).toContain('pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel)');
         expect(code).toContain('if (baked && u_surfaceSharp > 0.0)');

@@ -858,7 +858,7 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
         properties: { u_layerRelief: checkSharpness ? 0 : 0.2, u_antiTile: 0, u_macroVariation: 0,
-          ...(checkSharpness ? { u_surfaceSharp: 0.7 } : {}) } },
+          ...(rolled ? { u_surfaceSharp: 0.7 } : {}) } },
       [soil]: { ...layer(1.5), albedo: '/scenes/oracle-terrain-displaced-strata.png', mask: '/scenes/oracle-terrain-relief-mask.png' },
     },
     about: orthographic ? 'A magnified orthographic view reads live terrain layers when baked pages lack the required detail'
@@ -979,8 +979,9 @@ for (const displaced of [false, true]) {
   TERRAIN_SCENES.push({ ...orthographicTexture, id, doc,
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
-        properties: { u_surfaceUp: 0.65, u_triplanarFrom: 0, u_wallBreak: 0, u_macroVariation: 0, u_antiTile: 0,
-          ...(displaced ? { u_surfaceUp: 0, u_surfaceSharp: 0, u_triplanarFrom: 0.22, u_layerDisplace: 1 } : {}) } },
+        // Isolate the slope transition from the independent page magnification transition.
+        properties: { u_surfaceUp: 0.65, u_triplanarFrom: 0, u_wallBreak: 0, u_macroVariation: 0, u_antiTile: 0, u_surfaceSharp: 0,
+          ...(displaced ? { u_surfaceUp: 0, u_triplanarFrom: 0.22, u_layerDisplace: 1 } : {}) } },
       [soil]: { ...layer(1.8), albedo: '/scenes/oracle-terrain-displaced-strata.png', mask: '/scenes/oracle-terrain-relief-mask.png' },
     },
     // Where the page and the live layers are mixed, the share comes from an 8-bit normal read between two texels: rasterisers weigh

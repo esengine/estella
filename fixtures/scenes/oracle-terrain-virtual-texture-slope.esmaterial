@@ -11,6 +11,7 @@
     "u_triplanarFrom": 0,
     "u_wallBreak": 0,
     "u_macroVariation": 0,
-    "u_antiTile": 0
+    "u_antiTile": 0,
+    "u_surfaceSharp": 0
   }
 }
