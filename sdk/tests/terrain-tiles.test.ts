@@ -46,6 +46,25 @@ const exact = (x: number, z: number): number => {
 };
 
 describe('ground kept as tiles', () => {
+    it('keeps unrelated tile paint buffers out of a region and marks mixed samples', async () => {
+        const { source, files } = world();
+        source.doc.tiles[1]!.splat2 = 'rock.png';
+        files.set('rock.png', { width: 1, height: 1, pixels: Uint8Array.of(255, 0, 0, 0) });
+        await source.readTile(1, 0);
+        const unpainted = await source.region(-300, -300, 1, 3);
+        expect(unpainted.paint).toBeUndefined();
+        expect(unpainted.paint2).toBeUndefined();
+        expect(unpainted.paintMask).toBeUndefined();
+        expect(unpainted.paintFallback).toBeDefined();
+
+        const entering = await source.region(-161, -300, 1, 3);
+        expect([...entering.paintMask!]).toEqual([0, 1, 1, 0, 1, 1, 0, 1, 1]);
+        expect(entering.paint2?.[4]).toBe(1);
+        const leaving = await source.region(-1, -300, 1, 3);
+        expect([...leaving.paintMask!]).toEqual([1, 0, 0, 1, 0, 0, 1, 0, 0]);
+        expect(leaving.paint2?.[0]).toBe(1);
+    });
+
     it('normalizes both legacy paint banks and uses procedural ground where both banks are empty', async () => {
         const { source: base, files } = world();
         const primary = { width: 2, height: 1, pixels: Uint8Array.of(0, 0, 0, 0, 64, 64, 0, 0) };

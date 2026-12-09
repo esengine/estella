@@ -807,16 +807,10 @@ export class TiledSource implements TerrainSource {
 
     private fromTiles(x0: number, z0: number, spacing: number, count: number, curve: CurveGrid | null): TerrainRegionSamples {
         const heights = new Float32Array(count * count);
-        let anyPaint = false, anySecond = false;
-        for (const t of this.tiles_.values()) {
-            if (t.splat2) { anyPaint = true; anySecond = true; break; }
-            if (t.splat) anyPaint = true;
-        }
-        const painted = this.overviewSplat !== null || this.overviewSplat2 !== null || anyPaint;
-        const p1 = painted ? new Float32Array(count * count * 4) : undefined;
-        const second = this.overviewSplat2 !== null || anySecond;
-        const p2 = painted && second ? new Float32Array(count * count * 4) : undefined;
+        let p1: Float32Array | undefined, p2: Float32Array | undefined;
         let paintMask: Uint8Array | undefined;
+        let paintTile: Tile | undefined, useTilePaint = false;
+        let splat = this.overviewSplat, splat2 = this.overviewSplat2;
         const n = this.doc.tileSamples - 1;
         const window = curve ? this.curveWindow(curve) : null;
         const acrossX = this.samplesX - 1, acrossZ = this.samplesZ - 1, lastX = this.doc.tilesX - 1, lastZ = this.doc.tilesZ - 1;
@@ -837,18 +831,27 @@ export class TiledSource implements TerrainSource {
             const curved = tile && window ? this.curvedIn(window, x, z) : null;
             heights[k] = tile ? this.params.height * (curved ?? bilinear(tile.field.data, tile.field.width, at.lx, at.lz))
                 : this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
-            if (!p1) continue;
-            const useTile = hasPaint(tile);
-            const splat = useTile ? tile.splat : this.overviewSplat, splat2 = useTile ? tile.splat2 : this.overviewSplat2;
+            if (tile !== paintTile) {
+                paintTile = tile;
+                const own = hasPaint(tile);
+                useTilePaint = own;
+                splat = own ? tile.splat : this.overviewSplat;
+                splat2 = own ? tile.splat2 : this.overviewSplat2;
+            }
             if (!splat && !splat2) {
-                // Allocate only on a page that actually needs a procedural fallback.
-                paintMask ??= new Uint8Array(heights.length).fill(1, 0, k);
+                // If the page already sampled an authored map, its earlier samples are valid until the first gap.
+                if (p1 && !paintMask) paintMask = new Uint8Array(heights.length).fill(1, 0, k);
                 continue;
             }
+            if (!p1) {
+                p1 = new Float32Array(heights.length * 4);
+                // A first painted sample after the start leaves the preceding samples procedural.
+                if (k > 0) paintMask = new Uint8Array(heights.length);
+            }
             if (paintMask) paintMask[k] = 1;
-            const su = useTile ? at.lx / n : u, sv = useTile ? at.lz / n : v;
+            const su = useTilePaint ? at.lx / n : u, sv = useTilePaint ? at.lz / n : v;
             if (splat) sampleSplat(p1, k * 4, splat, su, sv);
-            if (p2 && splat2) sampleSplat(p2, k * 4, splat2, su, sv);
+            if (splat2) sampleSplat(p2 ??= new Float32Array(p1.length), k * 4, splat2, su, sv);
         }
         return this.materialRegion(heights, p1, p2, paintMask);
     }
