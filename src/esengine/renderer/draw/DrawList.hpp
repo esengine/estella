@@ -30,6 +30,20 @@ class DrawList {
 public:
     void clear();
     void push(const DrawCommand& cmd);
+    /**
+     * @brief Pushes one command that draws several entities' geometry, laid side by side in submission order, as the merge
+     *        would have joined their own commands: it counts as @p members' commands, merged.
+     * @details For a caller that knows its draws would merge (the same key, consecutive, nothing between them) and so need not
+     *          push each. The members are what a captured frame lists for the draw.
+     */
+    void pushRun(DrawCommand cmd, std::span<const Entity> members);
+    /** @brief The entities a command pushed by pushRun stands for (none for a command of one entity). */
+    std::span<const Entity> runMembersOf(const DrawCommand& cmd) const {
+        if (cmd.members_at == ~0u) return {};
+        return {run_members_.data() + cmd.members_at, cmd.entity_count};
+    }
+    /** @brief The draws pushed so far this frame, in the order they came: what a caller that keeps its own may copy out. */
+    const DrawCommand& commandAt(u32 index) const { return commands_[index]; }
 
     // Sorts, then coalesces contiguous compatible commands — combining up to 8 textures
     // into one multi-texture batch and stamping each command's per-vertex sampler slot
@@ -111,6 +125,7 @@ public:
     void setSceneDistanceFog(bool enabled) { scene_distance_fog_ = enabled; }
     bool supportsSceneDistanceFog(GfxDevice& device) const;
     void setLayerlessVisible(bool visible) { layerless_visible_ = visible; }
+    bool layerlessVisible() const { return layerless_visible_; }
     /** @brief Whether a draw is of a material that does not work without a picture of the scene (MaterialStore::needsScenePicture). */
     bool anyNeedsScenePicture(const MaterialStore& materials) const;
     /// Whether the list holds a blended draw that does not refract: what has to be ordered against a refracting surface by where it is, not by when it was drawn.
@@ -329,6 +344,10 @@ private:
     /// starting at run_first_[draw]: a run only ever grows at the list's end.
     std::vector<Entity> run_entities_;
     std::vector<u32> run_first_;
+    /// The entities of commands pushed as runs (pushRun), each run's starting at its command's members_at.
+    std::vector<Entity> run_members_;
+    /// Commands that runs stand for beyond their one: counted as merged away.
+    u32 premerged_ = 0;
     /// One draw's run of coefficients, rebuilt per draw — reused so a frame of
     /// merged draws does not allocate per draw.
     std::vector<glm::vec4> probe_run_;

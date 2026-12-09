@@ -143,6 +143,9 @@ struct DrawCommand {
     RenderStage stage = RenderStage::Transparent;
     i32 layer = 0;
     u32 entity_count = 1;
+    /// A command pushed for a run of entities at once (DrawList::pushRun): where in the list's members its entity_count
+    /// entities start. ~0u for a command of one entity, which is `entity`.
+    u32 members_at = ~0u;
     // > 0 selects an instanced draw: index_count indices drawn instance_count times,
     // with per-instance attributes based at vertex_byte_offset (see LayoutId::ParticleInstance).
     u32 instance_count = 0;

@@ -1001,6 +1001,76 @@ TEST_CASE("finalize: adjacent same-key Batch draws with different textures merge
     CHECK(verts[7].texIndex == 1.0f);
 }
 
+// A caller that knows its draws would merge pushes them as one (DrawList::pushRun): it counts as each of them, merged.
+TEST_CASE("pushRun: one command stands for its members, counted and listed as the merge would have them") {
+    Harness h;
+    BatchVertex quads[8] = {
+        { {0, 0, 0}, 0xFFFFFFFFu, {0, 0} }, { {1, 0, 0}, 0xFFFFFFFFu, {1, 0} },
+        { {1, 1, 0}, 0xFFFFFFFFu, {1, 1} }, { {0, 1, 0}, 0xFFFFFFFFu, {0, 1} },
+        { {2, 0, 0}, 0xFFFFFFFFu, {0, 0} }, { {3, 0, 0}, 0xFFFFFFFFu, {1, 0} },
+        { {3, 1, 0}, 0xFFFFFFFFu, {1, 1} }, { {2, 1, 0}, 0xFFFFFFFFu, {0, 1} },
+    };
+    const u32 vertexAt = h.pool.appendVertices(LayoutId::Batch, quads, sizeof(quads));
+    const u32 indexAt = h.pool.appendQuadIndices(LayoutId::Batch, vertexAt / sizeof(BatchVertex), 2);
+    const Entity members[2] = {Entity(11), Entity(12)};
+    BatchDrawKey key = quadKey(42);
+    key.entity = members[0];
+    pushBatchDraw(h.list, h.clips, vertexAt, 8, indexAt, 12, key, members);
+    BatchDrawKey after = quadKey(42);
+    after.entity = Entity(13);
+    appendQuad(h.pool, h.list, h.clips, quads, after);
+
+    REQUIRE(h.list.commandCount() == 2);
+    CHECK(h.list.sourceEntityCount(RenderType::Sprite) == 3);
+    h.list.finalize(h.pool);
+    REQUIRE(h.list.mergedDrawCallCount() == 1);
+    CHECK(h.list.mergedAwayCount() == 2);
+    CHECK(h.list.command(0).index_count == 18);
+    const auto listed = h.list.runEntities(0);
+    REQUIRE(listed.size() == 3);
+    CHECK(listed[0] == Entity(11));
+    CHECK(listed[1] == Entity(12));
+    CHECK(listed[2] == Entity(13));
+}
+
+// A run of several textures names each vertex's slot in its own set; joining a head, each moves to its texture's slot there.
+TEST_CASE("finalize: a run of several textures joins a head with every vertex moved to its texture's slot") {
+    Harness h;
+    BatchVertex quad[4] = {
+        { {0, 0, 0}, 0xFFFFFFFFu, {0, 0} }, { {1, 0, 0}, 0xFFFFFFFFu, {1, 0} },
+        { {1, 1, 0}, 0xFFFFFFFFu, {1, 1} }, { {0, 1, 0}, 0xFFFFFFFFu, {0, 1} },
+    };
+    appendQuad(h.pool, h.list, h.clips, quad, quadKey(42));
+    // The run: a quad of texture 43 (its slot 0), then one of 42 (its slot 1).
+    BatchVertex run[8];
+    for (u32 i = 0; i < 8; ++i) {
+        run[i] = quad[i % 4];
+        run[i].texIndex = i < 4 ? 0.0f : 1.0f;
+    }
+    const u32 vertexAt = h.pool.appendVertices(LayoutId::Batch, run, sizeof(run));
+    const u32 indexAt = h.pool.appendQuadIndices(LayoutId::Batch, vertexAt / sizeof(BatchVertex), 2);
+    const Entity members[2] = {Entity(21), Entity(22)};
+    const u32 textures[2] = {43, 42};
+    BatchDrawKey key = quadKey(43);
+    key.entity = members[0];
+    pushBatchDraw(h.list, h.clips, vertexAt, 8, indexAt, 12, key, members, textures);
+    CHECK(h.list.command(1).texture_count == 2);
+
+    h.list.finalize(h.pool);
+    REQUIRE(h.list.mergedDrawCallCount() == 1);
+    const DrawCommand& merged = h.list.command(0);
+    CHECK(merged.index_count == 18);
+    REQUIRE(merged.texture_count == 2);
+    CHECK(merged.texture_ids[0] == 42);
+    CHECK(merged.texture_ids[1] == 43);
+    const auto* verts = reinterpret_cast<const BatchVertex*>(h.pool.vertexData(LayoutId::Batch));
+    CHECK(verts[3].texIndex == 0.0f);
+    CHECK(verts[4].texIndex == 1.0f);
+    CHECK(verts[7].texIndex == 1.0f);
+    CHECK(verts[8].texIndex == 0.0f);
+    CHECK(verts[11].texIndex == 0.0f);
+}
+
 TEST_CASE("finalize: material draws with different textures stay apart, the same texture still merges") {
     // A material's shader samples the sprite at slot 0 alone, so a merged run that
     // gave the second sprite slot 1 drew it with the first sprite's picture.
@@ -1295,10 +1365,12 @@ TEST_CASE("sprites: collection observes changes to optional components and activ
     ecs::TransformSystem transforms;
     transforms.ensureComposed(registry);
     CHECK(vertices() == 4);
+    // Written as the engine's writers do: with the component's change stamp, which is what a kept draw is asked by.
     auto& opacity = registry.emplace<ecs::GroupOpacity>(parent);
     opacity.opacity = 0.0f;
     CHECK(vertices() == 0);
     opacity.enabled = false;
+    registry.markChanged<ecs::GroupOpacity>(parent);
     CHECK(vertices() == 4);
     registry.setEntityEnabled(parent, false);
     CHECK(vertices() == 0);
@@ -1437,11 +1509,13 @@ TEST_CASE("sprites: affine parents preserve every draw mode and mirrored tile gr
             CHECK(h.pool.vertexBytesUsed(LayoutId::Batch) > 0);
             for (auto zeroAxis : {0, 1}) {
                 sprite.size[zeroAxis] = 0;
+                registry.markChanged<ecs::Sprite>(entity);
                 h.pool.beginFrame();
                 h.list.clear();
                 plugin.collect(collect);
                 CHECK(h.pool.vertexBytesUsed(LayoutId::Batch) == 0);
                 sprite.size = {20, 30};
+                registry.markChanged<ecs::Sprite>(entity);
             }
             resources.shutdown();
         }
@@ -1760,6 +1834,7 @@ TEST_CASE("flat geometry: collapsed parent bases skip uploads and recover") {
             for (bool collapsed : {true, false, true}) {
                 transform.cachedMatrix_[1] = collapsed ? glm::vec4(.5f, .5f, 0, 0) : glm::vec4(.5f, -.5f, 0, 0);
                 transform.decomposed_ = false;
+                registry.markChanged<ecs::Transform>(entity);
                 h.pool.beginFrame();
                 h.list.clear();
                 if (ui) uiPlugin.collect(collect);

@@ -27,6 +27,25 @@ void rewriteTexIndex(TransientBufferPool& pool, const DrawCommand& cmd, i32 slot
     for (u32 k = 0; k < cmd.vertex_count; ++k) verts[k].texIndex = withTextureSlot(verts[k].texIndex, slot);
 }
 
+/// A draw of several textures (a run pushed whole) joining a head: each vertex's slot moved to where its texture is in the head.
+void remapTexIndex(TransientBufferPool& pool, const DrawCommand& cmd, const i32* slots) {
+    auto* verts = reinterpret_cast<BatchVertex*>(pool.vertexData(LayoutId::Batch) + cmd.vertex_byte_offset);
+    for (u32 k = 0; k < cmd.vertex_count; ++k) {
+        const i32 own = static_cast<i32>(verts[k].texIndex) & ((1 << BATCH_SLOT_BITS) - 1);
+        verts[k].texIndex = withTextureSlot(verts[k].texIndex, slots[own]);
+    }
+}
+
+/// How many of @p source's textures @p head does not hold yet.
+u32 texturesNew(const DrawCommand& head, const DrawCommand& source) {
+    u32 fresh = 0;
+    for (u8 s = 0; s < source.texture_count; ++s) {
+        const auto* end = head.texture_ids + head.texture_count;
+        if (std::find(head.texture_ids, end, source.texture_ids[s]) == end) ++fresh;
+    }
+    return fresh;
+}
+
 /**
  * Copy a draw's instance records to the end of the stream. When appending to
  * a run, require the allocation to start immediately after its existing records.
@@ -80,6 +99,8 @@ void DrawList::clear() {
     probe_slots_.clear();
     run_entities_.clear();
     run_first_.clear();
+    run_members_.clear();
+    premerged_ = 0;
     merged_draw_calls_ = 0;
     skipped_for_program_ = 0;
     depth_required_ = false;
@@ -111,6 +132,16 @@ void DrawList::push(const DrawCommand& cmd) {
     if (type < entity_counts_.size()) entity_counts_[type] += cmd.entity_count;
     commands_.push_back(cmd);
     ui_stencil_required_ = ui_stencil_required_ || (cmd.state_flags & CMD_STATE_UI_STENCIL);
+}
+
+void DrawList::pushRun(DrawCommand cmd, std::span<const Entity> members) {
+    if (members.size() > 1) {
+        cmd.members_at = static_cast<u32>(run_members_.size());
+        cmd.entity_count = static_cast<u32>(members.size());
+        run_members_.insert(run_members_.end(), members.begin(), members.end());
+        premerged_ += cmd.entity_count - 1;
+    }
+    push(cmd);
 }
 
 void DrawList::finalize(TransientBufferPool& pool) {
@@ -228,12 +259,8 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 // use that copy. Existing samplers still fit at the slot ceiling.
                 if ((blocker == BatchBreak::None || blocker == BatchBreak::IndexGap)
                     && head.layout_id == LayoutId::Batch && source.texture_count >= 1
-                    && head.texture_count >= head.textureSlotBudget()) {
-                    const auto* begin = head.texture_ids;
-                    const auto* end = begin + head.texture_count;
-                    if (std::find(begin, end, source.texture_ids[0]) == end) {
-                        blocker = BatchBreak::TextureSlots;
-                    }
+                    && head.texture_count + texturesNew(head, source) > head.textureSlotBudget()) {
+                    blocker = BatchBreak::TextureSlots;
                 }
                 if (blocker == BatchBreak::IndexGap && head.layout_id == LayoutId::Batch
                     && joinBatchIndexRanges(pool, head, source)) {
@@ -266,8 +293,15 @@ void DrawList::finalize(TransientBufferPool& pool) {
                         // Multi-texture: give this command's texture a slot in the head's set
                         // (or bail to a new draw if all 8 slots are taken), then stamp its verts.
                         const u8 slotBudget = head.textureSlotBudget();
-                        i32 slot = head.addTextureSlot(source.texture_ids[0], slotBudget);
-                        if (slot >= 0) {
+                        if (source.texture_count > 1) {
+                            // Checked above to fit whole: every one of its textures takes a slot in the head.
+                            i32 slots[MAX_CMD_TEXTURE_SLOTS];
+                            for (u8 s = 0; s < source.texture_count; ++s) slots[s] = head.addTextureSlot(source.texture_ids[s], slotBudget);
+                            remapTexIndex(pool, source, slots);
+                            head.index_count += source.index_count;
+                            head.entity_count += source.entity_count;
+                            didMerge = true;
+                        } else if (i32 slot = head.addTextureSlot(source.texture_ids[0], slotBudget); slot >= 0) {
                             // Staging verts default to texIndex 0, so only a non-zero slot
                             // needs the per-vertex rewrite; a same-texture merge reuses
                             // slot 0 and is already correct.
@@ -298,7 +332,12 @@ void DrawList::finalize(TransientBufferPool& pool) {
                 // so it needs no rewrite (this is the common single-texture case).
                 ++writeIdx;
             }
-            if (source.entity != INVALID_ENTITY) run_entities_.push_back(source.entity);
+            if (source.members_at != ~0u) {
+                const auto first = run_members_.begin() + source.members_at;
+                run_entities_.insert(run_entities_.end(), first, first + source.entity_count);
+            } else if (source.entity != INVALID_ENTITY) {
+                run_entities_.push_back(source.entity);
+            }
         }
         if constexpr (usePermutation) commands_.swap(output);
         else commands_.resize(writeIdx);
@@ -308,7 +347,7 @@ void DrawList::finalize(TransientBufferPool& pool) {
     if (reordered) mergeCommands(std::true_type{});
     else mergeCommands(std::false_type{});
 
-    merged_away_ = count - merged_draw_calls_;
+    merged_away_ = count + premerged_ - merged_draw_calls_;
     // Before the pool uploads: the entries are texels of the same record texture the records are.
     writeEntries(pool);
 }

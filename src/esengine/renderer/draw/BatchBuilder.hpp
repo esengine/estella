@@ -175,7 +175,8 @@ bool batchEntityVisible(const DrawList& drawList, const ClipState& clips,
  */
 void pushBatchDraw(DrawList& drawList, const ClipState& clips,
                    u32 vertexByteOffset, u32 vertexCount, u32 indexOffset, u32 indexCount,
-                   const BatchDrawKey& key);
+                   const BatchDrawKey& key, std::span<const Entity> members = {},
+                   std::span<const u32> textures = {});
 
 /**
  * @brief Pushes a DrawCommand for vertices ALREADY resident in the Batch stream at @p vertexByteOffset.

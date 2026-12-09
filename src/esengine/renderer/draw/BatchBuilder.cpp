@@ -53,7 +53,7 @@ void pushBatchCommandImpl(TransientBufferPool& pool, DrawList& drawList, const C
 
 void pushBatchDraw(DrawList& drawList, const ClipState& clips,
                    u32 vertexByteOffset, u32 vertexCount, u32 indexOffset, u32 indexCount,
-                   const BatchDrawKey& key) {
+                   const BatchDrawKey& key, std::span<const Entity> members, std::span<const u32> textures) {
     if (indexCount == 0) return;
     const u32 entity = key.entity.id();
     const auto* clip = clips.getEntry(entity);
@@ -146,6 +146,11 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     // textureless, so execute() must not touch sampler units for it).
     cmd.texture_count = (key.layoutId == LayoutId::Batch || key.textureId != 0) ? 1 : 0;
     cmd.texture_ids[0] = key.textureId;
+    // A run of the Batch stream whose vertices already name their slots in this set (see DrawList::pushRun).
+    if (key.layoutId == LayoutId::Batch && textures.size() > 1 && textures.size() <= MAX_CMD_TEXTURE_SLOTS) {
+        std::copy(textures.begin(), textures.end(), cmd.texture_ids);
+        cmd.texture_count = static_cast<u8>(textures.size());
+    }
     // Slot 1 belongs to the draw, so it is only ever bound where the shader
     // declares it — the Batch stream picks its extra slots per vertex instead.
     if (key.normalTextureId != 0 && cmd.texture_count == 1 && key.layoutId != LayoutId::Batch) {
@@ -192,7 +197,8 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
         clip->applyTo(cmd);
         if (clip->soft.edge != glm::vec4(0.0f)) cmd.clip_index = drawList.addClip(clip->soft);
     }
-    drawList.push(cmd);
+    if (members.size() > 1) drawList.pushRun(cmd, members);
+    else drawList.push(cmd);
 }
 
 void pushBatchCommand(TransientBufferPool& pool, DrawList& drawList, const ClipState& clips,
