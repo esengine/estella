@@ -1399,6 +1399,25 @@ void waterSun(out vec4 dir, out vec4 color, out ivec2 tiles) {
     }
 }
 
+float waterInterfaceFresnel(float cosV, bool below) {
+    if (below) {
+        // Water-to-air rays outside Snell's window are reflected in full.
+        float sinT = WATER_IOR * sqrt(max(1.0 - cosV * cosV, 0.0));
+        if (sinT >= 1.0) return 1.0;
+        cosV = sqrt(max(1.0 - sinT * sinT, 0.0));
+    }
+    return u_reflectance + (1.0 - u_reflectance) * pow(1.0 - cosV, 5.0);
+}
+
+vec3 waterMediumRadiance(vec3 shallow, vec3 deep) {
+    vec4 sunDir, sunCol;
+    ivec2 sunTiles;
+    waterSun(sunDir, sunCol, sunTiles);
+    vec3 skyIn = max(u_ambient.rgb + 0.282095 * u_envIrradiance[0].rgb * u_envTint.rgb, vec3(0.0));
+    vec3 sunIn = sunDir.w > 0.5 ? sunCol.rgb * sunCol.a * max(sunDir.y, 0.0) : vec3(0.0);
+    return mix(shallow, deep, 0.5) * (skyIn + sunIn);
+}
+
 ${SURFACE_SUN_VISIBILITY_GLSL}
 
 float waterReflectionWeight(ivec2 pixel, vec2 size, float weight, float hitDist, float thickness) {
@@ -1500,20 +1519,44 @@ ${SCENE_LOG_DEPTH_GLSL}
     float waveSpan = perspective ? waterDist / (u_waveLength * 220.0) : footprint / u_waveLength;
     vec2 wp = waveLocal + (uvWaves ? u_origin : u_renderOrigin.xz);
 
-    // Distant ocean only needs the deep water and its reflected sky. Keep the shore
-    // field, screen-space refraction, and the optical atlas out of this draw.
+    // The apron uses the open ocean's colours. It needs no shore field, optical
+    // atlas, or reflection trace.
     if (farSurface) {
         vec3 up = vec3(0,1,0);
         float crest;
         vec2 oceanSlope = waveSlope(wp, time, waveSpan, crest) * u_oceanWaves;
         oceanSlope *= 1.0 - smoothstep(0.12 * u_waveLength, 0.35 * u_waveLength, footprint);
         vec3 oceanNormal = normalize(vec3(-oceanSlope.x, 1.0, -oceanSlope.y));
+        bool below = viewDir.y < 0.0;
+        if (below) oceanNormal = -oceanNormal;
         float roughness = viewFilteredRoughness(u_roughness, viewKernel);
+#ifdef ES_SURFACE_ONLY
+        fragColor = vec4(0.0);
+#else
         SurfaceExt distant = surfaceExtNone(oceanNormal);
         distant.misc.x = 0.0;
         distant.coat = vec4(1.0,roughness,max(u_reflectance,1e-4),0.0);
-        vec3 deep = mix(u_deepColor.rgb,u_oceanLook.rgb*u_deepColor.rgb/max(u_shallowColor.rgb,vec3(1e-3)),u_oceanLook.a);
-        fragColor = vec4(applyLightingSurface(deep,up,P,viewDir,0.0,1.0,0.0,1.0,distant),1.0);
+        vec3 shallow = mix(u_shallowColor.rgb, u_oceanLook.rgb, u_oceanLook.a);
+        vec3 deep = mix(u_deepColor.rgb, u_oceanLook.rgb * u_deepColor.rgb / max(u_shallowColor.rgb, vec3(1e-3)), u_oceanLook.a);
+        vec3 color = applyLightingSurface(below ? vec3(0.0) : deep, below ? -up : up, P, viewDir, 0.0, 1.0, 0.0, 1.0, distant);
+        if (below) {
+            float fresnel = waterInterfaceFresnel(clamp(dot(oceanNormal, viewDir), 0.0, 1.0), true);
+            color += waterMediumRadiance(shallow, deep) * fresnel;
+            if (fresnel < 1.0) {
+                // The flat apron reads straight through to the opaque scene.
+                // The sky behind an empty ray is drawn later, so use its radiance.
+                vec2 uv = sceneCopyUv(P);
+                bool haveColor = texture(u_sceneColor, vec2(0.5)).a < 0.75;
+                bool haveDepth = haveColor && sceneDepthAt(vec2(0.5)).a < 0.75;
+                vec3 bent = refract(-viewDir, oceanNormal, WATER_IOR);
+                vec3 through = haveColor ? texture(u_sceneColor, uv).rgb : vec3(0.0);
+                if ((!haveColor || (haveDepth && sceneDepthAt(uv).g > 0.5)) && dot(bent, bent) > 0.5)
+                    through = envRadiance(normalize(bent), 0.0, reflectionColumn(), P);
+                color += through * (1.0 - fresnel);
+            }
+        }
+        fragColor = vec4(color, 1.0);
+#endif
 #ifdef ES_GBUFFER
         fragSurface = packWaterSurface(oceanNormal, roughness);
         fragAlbedo = vec4(0.0);
@@ -1827,14 +1870,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     g_shadowHard = 1.0;
     ext.coat = vec4(1.0, roughness, max(u_reflectance, 1e-4), 0.0);
     vec3 lit = applyLightingSurface(albedo, Nbody, P, viewDir, 0.0, 1.0, 0.0, 1.0, ext);
-    float cosV = clamp(dot(N, viewDir), 0.0, 1.0);
-    float fresnel = u_reflectance + (1.0 - u_reflectance) * pow(1.0 - cosV, 5.0);
-    if (below) {
-        // Out of the water the glancing rays are reflected whole: Snell's window, a cone of sky overhead in a mirror of the water below it.
-        float sinT = WATER_IOR * sqrt(max(1.0 - cosV * cosV, 0.0));
-        float cosT = sqrt(max(1.0 - sinT * sinT, 0.0));
-        fresnel = sinT >= 1.0 ? 1.0 : u_reflectance + (1.0 - u_reflectance) * pow(1.0 - cosT, 5.0);
-    }
+    float fresnel = waterInterfaceFresnel(clamp(dot(N, viewDir), 0.0, 1.0), below);
     vec3 down = below ? vec3(1.0) : exp(-u_absorption.rgb * (u_density * receiverDepth * u_bedShade));
     vec3 seen = behind * transmit * down * (1.0 - fresnel) * (1.0 - foam);
     // Both sides trace the same scene copy. Keep one call so drivers that inline the ray march only compile it once.
@@ -1851,13 +1887,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 mirror = vec3(0.0);
     if (below && fresnel > 0.0) {
         // Use the light from open water for rays the trace misses or skips.
-        vec4 sunDir, sunCol;
-        ivec2 sunTiles;
-        waterSun(sunDir, sunCol, sunTiles);
-        vec3 skyIn = max(u_ambient.rgb + 0.282095 * u_envIrradiance[0].rgb * u_envTint.rgb, vec3(0.0));
-        vec3 sunIn = sunDir.w > 0.5 ? sunCol.rgb * sunCol.a * max(sunDir.y, 0.0) : vec3(0.0);
-        vec3 medium = mix(shallowColor, deepColor, 0.5) * (skyIn + sunIn);
-        mirror = mix(medium, met.rgb, met.a);
+        mirror = mix(waterMediumRadiance(shallowColor, deepColor), met.rgb, met.a);
     }
     seen += mirror * fresnel * (1.0 - foam);
     vec3 color = lit + seen;

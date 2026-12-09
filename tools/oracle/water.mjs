@@ -717,14 +717,18 @@ function waterReflectionDepthEdge(below = false) {
       : 'A reflection keeps the colour of its receiver beside a foreground depth edge' };
 }
 
-function underwaterReflectionFallback() {
-  const id = 'oracle-water-underwater-reflection-fallback';
+function underwaterReflectionFallback(mode = 'mirror') {
+  const id = mode === 'mirror' ? 'oracle-water-underwater-reflection-fallback' : `oracle-water-far-surface-${mode}`;
+  const window = mode === 'snell-window';
   const sea = [0.025, 0.2, 0.35];
+  const shore = [0.55, 0.12, 0.04];
   const doc = scene(id, () => {
     const eye = camera({ clearFlags: 3, orthoSize: 48 });
-    eye.components[0] = transform([0, -40, 40], axisAngle([1, 0, 0], 30));
+    eye.components[0] = transform([0, -40, 40], axisAngle([1, 0, 0], window ? 70 : 30));
     return [eye, ambient(1),
-      ...[-1, 1].map((side, i) => mesh(i ? 'Screen reflection off' : 'Screen reflection on',
+      ...(window ? [mesh('Rock above the surface', 'cube', [0, 26, 17], [2, 0.4, 0.27], shore, { lit: false })] : []),
+      ...[-1, 1].map((side, i) => mesh(mode === 'mirror' ? (i ? 'Screen reflection off' : 'Screen reflection on')
+        : (i ? 'Ocean apron' : 'Tiled water'),
         'cube', [side * 48, 0, -140], [0.96, 0.01, 4.8], [1, 1, 1],
         { material: `/scenes/${id}-${i}.esmaterial`, opaque: false, castShadows: false })),
     ];
@@ -734,18 +738,21 @@ function underwaterReflectionFallback() {
     version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
     properties: {
       u_shallowColor: color, u_deepColor: color, u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0,
-      u_detailStrength1: 0, u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 1 - i,
+      u_detailStrength1: 0, u_density: 0, u_foamWidth: 0, u_foamCrest: 0,
+      ...(mode === 'mirror' ? { u_mirror: 1 - i } : { u_mirror: 0, u_farSurface: i }),
       u_edgeSoftness: 0, u_causticStrength: 0,
     },
   }]));
-  // At 60 degrees to the normal all light reflects. Both sides see the same
-  // ambient-lit open water, whether the screen ray missed or was skipped.
-  const rgb = encodeLinear8(sea.map(channel => channel + 0.05));
-  return { id, doc, files, colorSpace: 'linear', warm: true, uniform: true,
+  // At 60 degrees to the normal the surface reflects open water in full.
+  // At 20 degrees it transmits about 98% of the rock's light.
+  const rgb = encodeLinear8(sea.map((channel, i) => window ? 0.98 * shore[i] + 0.02 * channel + 0.02 : channel + 0.05));
+  return { id, doc, files, colorSpace: 'linear', warm: true,
+    ...(!window ? { uniform: true, count: [{ rgb, tol: 3, atLeast: Math.floor(SIZE * SIZE * 0.95) }] } : {}),
     expect: [0.25, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 3 })),
-    count: [{ rgb, tol: 3, atLeast: Math.floor(SIZE * SIZE * 0.95) }],
-    twins: { pairs: [[0.25, 0.5, 0.75, 0.5]], tol: 2 },
-    about: 'With screen reflections disabled, a fully reflected underwater ray still sees the ambient-lit water' };
+    twins: { pairs: (window ? [0.15, 0.5, 0.85] : [0.5]).map(y => [0.25, y, 0.75, y]), tol: 2 },
+    about: mode === 'mirror' ? 'With screen reflections disabled, a fully reflected underwater ray still sees the ambient-lit water'
+      : window ? 'Rock above the water stays visible through both the tiled water and the ocean apron'
+      : 'A totally reflected ray sees the same open water under the ocean apron as under the tiled water' };
 }
 
 function waterOrthographicReflection(shift = 0) {
@@ -1064,6 +1071,8 @@ export const WATER_SCENES = [
   waterReflectionDepthEdge(),
   waterReflectionDepthEdge(true),
   underwaterReflectionFallback(),
+  underwaterReflectionFallback('reflection'),
+  underwaterReflectionFallback('snell-window'),
   waterOrthographicReflection(),
   waterOrthographicReflection(100),
   planetSeaDepth(),
