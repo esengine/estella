@@ -27,11 +27,11 @@ describe('the ground\'s layers are one piece of shader code', () => {
         for (const code of [glsl!, wgsl!]) {
             // The mip follows the vertex spacing, including the coarser footprint at a shared corner.
             expect(code).toMatch(/log2\(spacing \* texels \/ tile\)/);
-            expect(code).toMatch(/footprintMorph = k;/);
+            expect(code).toMatch(/footprintMorph = mix\(k, 1\.0, overviewWeight\);/);
             expect(code).toMatch(/u_patchCells \* exp2\(footprintMorph\)\) \* (mc\.)?u_layerDisplace \* n\.y \* n\.y/);
             // Read where the fragment reads it: the world's own place, in the layer's repeats, about its middle height.
             expect(code).toMatch(/tnVertexLayerHeight\(world \/ tile, .*lod\) - 0\.5\) \* tile/);
-            expect(code).toMatch(/(frame\.renderOrigin|u_renderOrigin)\.xz, paintA, paintB/);
+            expect(code).toMatch(/(frame\.renderOrigin|u_renderOrigin)\.xz, paint\.a, paint\.b/);
         }
         // The four-layer Terrain shader has no layer heights to stand on.
         expect(TERRAIN_SHADER_TEMPLATE.source).not.toContain('tnVertexDisplace');
@@ -54,10 +54,10 @@ describe('the ground\'s layers are one piece of shader code', () => {
         }
         // A page is baked for every eye, and a planet's ground is not read this way: neither leans.
         const bake = TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source;
-        expect(bake).toMatch(/tnGround\([^;]*, vec3\(0\.0\), 0\.0\);/);
-        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\), 0\.0\);/);
+        expect(bake).toMatch(/tnGround\([^;]*, vec3\(0\.0\), 0\.0, 0\.0\);/);
+        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\), 0\.0, 0\.0\);/);
         const planetTwin = withWgslTwin(PLANET_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1];
-        expect(planetTwin).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\), 0\.0\);/);
+        expect(planetTwin).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\), 0\.0, 0\.0\);/);
         const twin = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1]!;
         expect(twin).toContain('fn tnRelief(');
     });
@@ -69,7 +69,7 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code).toMatch(/pixelFootprintMajorAxis\(dpx, dpy\)/);
             expect(code).toMatch(/lean\s*\*=\s*smoothstep\(0\.5, 1\.5, pixels\)/);
             expect(code).toMatch(/cacheBlend\s*\*=\s*(?:\()?1\.0\s*-\s*smoothstep\(0\.25, 0\.5, pixels\)/);
-            expect(code).toMatch(/tnGround\(Pw, localXZ,[^;]*viewDir, orthoFootprint\)/);
+            expect(code).toMatch(/tnGround\(Pw, localXZ,[^;]*viewDir, orthoFootprint, tnOverviewPaintSoftness\(overview\.z\)\)/);
         }
     });
 
@@ -221,12 +221,15 @@ describe('the ground\'s layers are one piece of shader code', () => {
         const fragment = source.split('#pragma fragment\n')[1]!;
         const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1]!;
         for (const code of [fragment, wgsl]) {
-            const [cached, live] = code.split(/if\s*\(\s*\(?\s*!baked\s*\)?\s*\|\|\s*\(?\s*cacheBlend\s*<\s*1\.0\s*\)?\s*\)\s*\{/);
-            expect(cached).toBeDefined();
-            expect(live).toBeDefined();
+            const [helpers, main] = code.split(/(?:void main|fn es_main)\(/);
+            const [cached, live] = main!.split(/if\s*\(\s*\(?\s*!baked\s*\)?\s*\|\|\s*\(?\s*cacheBlend\s*<\s*1\.0\s*\)?\s*\)\s*\{/);
             expect(cached).toMatch(/g\.ao = b\.z;/);
-            expect(cached).not.toMatch(/texture\w*\(\s*u_paintPages\b/);
-            expect(live!.match(/texture\w*\(\s*u_paintPages\b/g)).toHaveLength(2);
+            expect(cached).not.toMatch(/tnLayerPaint\(|tnReadLayerPaint\(|texture\w*\(\s*u_paintPages\b/);
+            expect(live).toMatch(/tnLayerPaint\([^;]*overview\)/);
+            expect(helpers!.match(/texture\w*\(\s*u_paintPages\b/g)).toHaveLength(2);
+            expect(helpers).toContain('tnReadLayerPaint(overview.xy)');
+            expect(helpers).toMatch(/mix\(detail\.a, coarse\.a, overview\.z\)/);
+            expect(helpers).toMatch(/mix\(detail\.b, coarse\.b, overview\.z\)/);
         }
     });
 });

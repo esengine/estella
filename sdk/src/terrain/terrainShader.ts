@@ -166,46 +166,59 @@ fn tnJoinEdge(at : vec2f, side : i32) -> vec2f {
 }
 `;
 
-// Keep the detailed normal's per-pixel filtering while using the same band as the vertex slope.
-const TERRAIN_JOIN_NORMAL_GLSL = `
+// Reuse one lookup for the filtered normal and both banks of paint in the transition band.
+const TERRAIN_JOIN_SAMPLE_GLSL = `
 ${TERRAIN_JOIN_GLSL}
-vec2 tnTransitionNormal(vec2 uv, vec2 nxz, out float weight) {
-    weight = 0.0;
-    if (u_terrainPageJoins < 0.5) return nxz;
+// Let coarse and detail paint mix in the middle of the band without sharpening it into a false material edge.
+float tnOverviewPaintSoftness(float weight) {
+    return 4.0 * weight * (1.0 - weight);
+}
+vec3 tnOverviewSample(vec2 uv) {
+    if (u_terrainPageJoins < 0.5) return vec3(0.0);
     float side = u_pageTexels + 3.0;
     vec2 texel = uv * u_atlasTexels;
     vec2 page = floor(texel / side) * side + 1.0;
     vec2 at = clamp((texel - page - 0.5) / u_pageTexels, vec2(0.0), vec2(1.0));
     vec2 band = tnOverviewBand(at * u_patchCells);
-    if (band.y <= 0.0) return nxz;
+    if (band.y <= 0.0) return vec3(0.0);
     int edge = int(band.x);
     ivec4 info = tnJoinRecord(page, edge);
-    if ((info.z & 128) == 0) return nxz;
+    if ((info.z & 128) == 0) return vec3(0.0);
     vec2 otherAt = (tnJoinEdge(at, edge) + tnJoinOffset(info)) / exp2(float(info.z & 127));
     vec2 other = tnJoinPage(info) + clamp(otherAt, vec2(0.0), vec2(1.0)) * u_pageTexels + 0.5;
-    vec2 coarse = decodeGroundNormalAxes(textureLod(u_heightPages, other / u_atlasTexels, 0.0).ba);
-    weight = band.y;
-    return mix(nxz, coarse, weight);
+    return vec3(other / u_atlasTexels, band.y);
+}
+vec2 tnOverviewNormal(vec3 overview, vec2 nxz) {
+    if (overview.z <= 0.0) return nxz;
+    vec2 coarse = decodeGroundNormalAxes(textureLod(u_heightPages, overview.xy, 0.0).ba);
+    return mix(nxz, coarse, overview.z);
 }
 `;
 
-const TERRAIN_JOIN_NORMAL_WGSL = `
+const TERRAIN_JOIN_SAMPLE_WGSL = `
 ${TERRAIN_JOIN_WGSL}
-fn tnTransitionNormal(uv : vec2f, nxz : vec2f) -> vec2f {
-    if (mc.u_terrainPageJoins < 0.5) { return nxz; }
+fn tnOverviewPaintSoftness(weight : f32) -> f32 {
+    return 4.0 * weight * (1.0 - weight);
+}
+fn tnOverviewSample(uv : vec2f) -> vec3f {
+    if (mc.u_terrainPageJoins < 0.5) { return vec3f(0.0); }
     let side = mc.u_pageTexels + 3.0;
     let texel = uv * mc.u_atlasTexels;
     let page = floor(texel / side) * side + vec2f(1.0);
     let at = clamp((texel - page - vec2f(0.5)) / mc.u_pageTexels, vec2f(0.0), vec2f(1.0));
     let band = tnOverviewBand(at * mc.u_patchCells);
-    if (band.y <= 0.0) { return nxz; }
+    if (band.y <= 0.0) { return vec3f(0.0); }
     let edge = i32(band.x);
     let info = tnJoinRecord(page, edge);
-    if ((info.z & 128) == 0) { return nxz; }
+    if ((info.z & 128) == 0) { return vec3f(0.0); }
     let otherAt = (tnJoinEdge(at, edge) + tnJoinOffset(info)) / exp2(f32(info.z & 127));
     let other = tnJoinPage(info) + clamp(otherAt, vec2f(0.0), vec2f(1.0)) * mc.u_pageTexels + vec2f(0.5);
-    let coarse = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, other / mc.u_atlasTexels, 0.0).ba);
-    return mix(nxz, coarse, band.y);
+    return vec3f(other / mc.u_atlasTexels, band.y);
+}
+fn tnOverviewNormal(overview : vec3f, nxz : vec2f) -> vec2f {
+    if (overview.z <= 0.0) { return nxz; }
+    let coarse = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, overview.xy, 0.0).ba);
+    return mix(nxz, coarse, overview.z);
 }
 `;
 
@@ -370,11 +383,48 @@ fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32
 
 // The ground's vertices from its pages (pages.ts), shared by both terrain shaders: a node's patch placed and sized by its instance, its
 // heights read from the atlas, and each vertex slid onto the coarser level's grid toward the end of its range.
+const TERRAIN_LAYER_PAINT_GLSL = `
+struct TnPaint { vec4 a; vec4 b; };
+TnPaint tnReadLayerPaint(vec2 uv) {
+    vec4 b = vec4(0.0);
+    if (u_pairedPaint > 0.5) {
+        uv.y *= 0.5;
+        b = textureLod(u_paintPages, uv + vec2(0.0, 0.5), 0.0);
+    }
+    return TnPaint(textureLod(u_paintPages, uv, 0.0), b);
+}
+TnPaint tnLayerPaint(vec2 uv, vec3 overview) {
+    TnPaint detail = tnReadLayerPaint(uv);
+    if (overview.z <= 0.0) return detail;
+    TnPaint coarse = tnReadLayerPaint(overview.xy);
+    return TnPaint(mix(detail.a, coarse.a, overview.z), mix(detail.b, coarse.b, overview.z));
+}
+`;
+
+const TERRAIN_LAYER_PAINT_WGSL = `
+struct TnPaint { a : vec4f, b : vec4f };
+fn tnReadLayerPaint(uv : vec2f) -> TnPaint {
+    var at = uv;
+    var b = vec4f(0.0);
+    if (mc.u_pairedPaint > 0.5) {
+        at.y *= 0.5;
+        b = textureSampleLevel(u_paintPages, u_paintPages_s, at + vec2f(0.0, 0.5), 0.0);
+    }
+    return TnPaint(textureSampleLevel(u_paintPages, u_paintPages_s, at, 0.0), b);
+}
+fn tnLayerPaint(uv : vec2f, overview : vec3f) -> TnPaint {
+    let detail = tnReadLayerPaint(uv);
+    if (overview.z <= 0.0) { return detail; }
+    let coarse = tnReadLayerPaint(overview.xy);
+    return TnPaint(mix(detail.a, coarse.a, overview.z), mix(detail.b, coarse.b, overview.z));
+}
+`;
+
 const terrainVertex = (surface: boolean): string => `#pragma depthinput u_heightPages
 #pragma vertexoffset
 ${GROUND_NORMAL_DECODE_GLSL}
 ${TERRAIN_PAGE_HEIGHT_GLSL}
-${LOD_MORPH_GLSL}${surface ? TERRAIN_DISPLACE_GLSL : ''}
+${LOD_MORPH_GLSL}${surface ? TERRAIN_DISPLACE_GLSL + TERRAIN_LAYER_PAINT_GLSL : ''}
 // A node is the shared patch (0 to 1 in x and z) placed and sized by its instance: its model is its square (x and z) and its box
 // (y, from its page's least height to its most), and its tint names its page (x and y, the page's corner in the atlas) and level (z).
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
@@ -421,23 +471,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float displacement = 0.0;
     // Ground that faces up is lifted by its layers' height; a wall's layers are read from its sides, and it stays where it is.
     if (u_layerDisplace > 0.0) {
-        vec2 paintUV = vertexRead.xy / u_atlasTexels;
-        vec4 paintB = vec4(0.0);
-        if (u_pairedPaint > 0.5) {
-            paintUV.y *= 0.5;
-            paintB = textureLod(u_paintPages, paintUV + vec2(0.0, 0.5), 0.0);
-        }
-        vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
-        float footprintMorph = k;
-        if (overviewWeight > 0.0) {
-            vec2 overviewUV = overview.xy / u_atlasTexels;
-            if (u_pairedPaint > 0.5) {
-                overviewUV.y *= 0.5;
-                paintB = mix(paintB, textureLod(u_paintPages, overviewUV + vec2(0.0, 0.5), 0.0), overviewWeight);
-            }
-            paintA = mix(paintA, textureLod(u_paintPages, overviewUV, 0.0), overviewWeight);
-            footprintMorph = mix(footprintMorph, 1.0, overviewWeight);
-        }
+        TnPaint paint = tnLayerPaint(vertexRead.xy / u_atlasTexels, vec3(overview.xy / u_atlasTexels, overviewWeight));
+        float footprintMorph = mix(k, 1.0, overviewWeight);
         // An odd edge vertex can collapse onto the corner during the morph.
         if ((g.x <= 0.0 || g.x >= u_patchCells) && (g.y <= 0.0 || g.y >= u_patchCells)) {
             uint index = uint(g.x >= u_patchCells) + 2u * uint(g.y >= u_patchCells);
@@ -445,7 +480,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             uint cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) footprintMorph = float(cornerLevel - 1u);
         }
-        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paintA, paintB, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
+        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paint.a, paint.b, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
         h += displacement;
     }` : ''}
     local = vec3(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
@@ -471,7 +506,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 #pragma end
 
 #pragma vertexoffset wgsl
-${LOD_MORPH_WGSL}${surface ? TERRAIN_DISPLACE_WGSL : ''}
+${LOD_MORPH_WGSL}${surface ? TERRAIN_DISPLACE_WGSL + TERRAIN_LAYER_PAINT_WGSL : ''}
 fn tnPatchBounds(corner : vec2f, size : f32) -> vec4f {
     if (mc.u_terrainUnbounded > 0.5) { return vec4f(-1.0, -1.0, 2.0, 2.0); }
     return (mc.u_terrainBounds - corner.xyxy) / size;
@@ -575,30 +610,15 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
 ${surface ? `    var displacement = 0.0;
     if (mc.u_layerDisplace > 0.0) {
-        var paintUV = vertexRead.xy / mc.u_atlasTexels;
-        var paintB = vec4f(0.0);
-        if (mc.u_pairedPaint > 0.5) {
-            paintUV.y = paintUV.y * 0.5;
-            paintB = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV + vec2f(0.0, 0.5), 0.0);
-        }
-        var paintA = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV, 0.0);
-        var footprintMorph = k;
-        if (overviewWeight > 0.0) {
-            var overviewUV = overview.xy / mc.u_atlasTexels;
-            if (mc.u_pairedPaint > 0.5) {
-                overviewUV.y *= 0.5;
-                paintB = mix(paintB, textureSampleLevel(u_paintPages, u_paintPages_s, overviewUV + vec2f(0.0, 0.5), 0.0), overviewWeight);
-            }
-            paintA = mix(paintA, textureSampleLevel(u_paintPages, u_paintPages_s, overviewUV, 0.0), overviewWeight);
-            footprintMorph = mix(footprintMorph, 1.0, overviewWeight);
-        }
+        let paint = tnLayerPaint(vertexRead.xy / mc.u_atlasTexels, vec3f(overview.xy / mc.u_atlasTexels, overviewWeight));
+        var footprintMorph = mix(k, 1.0, overviewWeight);
         if ((g.x <= 0.0 || g.x >= mc.u_patchCells) && (g.y <= 0.0 || g.y >= mc.u_patchCells)) {
             let index = select(0u, 1u, g.x >= mc.u_patchCells) + select(0u, 2u, g.y >= mc.u_patchCells);
             let corners = u32(round(fract(tint.w) * ${TERRAIN_CORNER_ENCODING}.0));
             let cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) { footprintMorph = f32(cornerLevel - 1u); }
         }
-        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paintA, paintB, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
+        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paint.a, paint.b, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
         h += displacement;
     }
 ` : ''}    *local = vec3f(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
@@ -789,7 +809,7 @@ vec3 tnRead(sampler2D layer, vec2 p, float tile, float t, float far, vec2 gx, ve
     return c;
 }
 
-${TERRAIN_JOIN_NORMAL_GLSL}
+${TERRAIN_JOIN_SAMPLE_GLSL}
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -804,23 +824,26 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
+    vec3 overview = vec3(0.0);
     if (u_terrainPages > 0.5) {
         // Helper fragments on grazing triangles can extrapolate past the one-texel border.
         vec2 pageUv = clamp(v_color.xy, v_color.zw, v_color.zw + vec2((u_pageTexels + 2.0) / u_atlasTexels));
         paint = textureLod(u_paintPages, pageUv, 0.0);
-        float overviewWeight;
-        vec2 nxz = tnTransitionNormal(pageUv, decodeGroundNormalAxes(textureLod(u_heightPages, pageUv, 0.0).ba), overviewWeight);
+        overview = tnOverviewSample(pageUv);
+        if (overview.z > 0.0) paint = mix(paint, textureLod(u_paintPages, overview.xy, 0.0), overview.z);
+        vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(textureLod(u_heightPages, pageUv, 0.0).ba));
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
+    float softness = tnOverviewPaintSoftness(overview.z);
     vec4 w = max(paint, vec4(0.0));
     w /= max(dot(w, vec4(1.0)), 1e-4);
     // Each layer's say wanders by slow noise of its own, so where two meet the edge is ragged, not the paint's gradient.
     vec4 wander = vec4(tnNoise(Pw.xz / (u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (u_tile1 * 2.3) + 11.0),
                        tnNoise(Pw.xz / (u_tile2 * 2.3) + 23.0), tnNoise(Pw.xz / (u_tile3 * 2.3) + 37.0));
-    w *= mix(vec4(1.0), 0.35 + 1.3 * wander, u_blendNoise);
+    w *= mix(vec4(1.0), 0.35 + 1.3 * wander, u_blendNoise * (1.0 - softness));
     w /= max(dot(w, vec4(1.0)), 1e-4);
     // The strongest layer wins its seam more cleanly the higher the sharpness.
-    w = pow(w, vec4(u_sharpness));
+    w = pow(w, vec4(mix(u_sharpness, 1.0, softness)));
     w /= max(dot(w, vec4(1.0)), 1e-4);
 
     // Only the layers the ground has are read, from gradients taken here, where every lane runs. Near the eye each is read a second time
@@ -942,7 +965,7 @@ ${SCENE_SURFACE_OUT_WGSL}
 ${PACK_NORMAL_WGSL}
 #endif
 
-${TERRAIN_JOIN_NORMAL_WGSL}
+${TERRAIN_JOIN_SAMPLE_WGSL}
 #if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
 @fragment fn fs_main(v : VSOut) -> FragOut {
 #else
@@ -962,19 +985,25 @@ ${TERRAIN_JOIN_NORMAL_WGSL}
     let Pw = P + frame.renderOrigin.xyz;
     let localXZ = select(Pw.xz - mc.u_terrainOrigin.xz, P.xz - mc.u_terrainFrameOrigin.xz, mc.u_terrainPages > 0.5);
     var paint = v.v_color;
+    var overview = vec3f(0.0);
     if (mc.u_terrainPages > 0.5) {
         let pageUv = clamp(v.v_color.xy, v.v_color.zw, v.v_color.zw + vec2f((mc.u_pageTexels + 2.0) / mc.u_atlasTexels));
         paint = textureSampleLevel(u_paintPages, u_paintPages_s, pageUv, 0.0);
-        let pageNormal = tnTransitionNormal(pageUv, decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba));
+        overview = tnOverviewSample(pageUv);
+        if (overview.z > 0.0) {
+            paint = mix(paint, textureSampleLevel(u_paintPages, u_paintPages_s, overview.xy, 0.0), overview.z);
+        }
+        let pageNormal = tnOverviewNormal(overview, decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba));
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
+    let softness = tnOverviewPaintSoftness(overview.z);
     var w = max(paint, vec4f(0.0));
     w = w / max(dot(w, vec4f(1.0)), 1e-4);
     let wander = vec4f(tnNoise(Pw.xz / (mc.u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (mc.u_tile1 * 2.3) + 11.0),
                        tnNoise(Pw.xz / (mc.u_tile2 * 2.3) + 23.0), tnNoise(Pw.xz / (mc.u_tile3 * 2.3) + 37.0));
-    w = w * mix(vec4f(1.0), vec4f(0.35) + 1.3 * wander, vec4f(mc.u_blendNoise));
+    w = w * mix(vec4f(1.0), vec4f(0.35) + 1.3 * wander, vec4f(mc.u_blendNoise * (1.0 - softness)));
     w = w / max(dot(w, vec4f(1.0)), 1e-4);
-    w = pow(w, vec4f(mc.u_sharpness));
+    w = pow(w, vec4f(mix(mc.u_sharpness, 1.0, softness)));
     w = w / max(dot(w, vec4f(1.0)), 1e-4);
 
     // Derivatives taken here, in uniform control flow; the layers are read only where the ground has them.
@@ -1135,7 +1164,7 @@ float tnSideProjection(vec3 N) {
     // Gentle ground reads the top plane alone.
     return smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
 }
-TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye, float orthoFootprint) {
+TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
     float side = tnSideProjection(N);
     vec3 planes = vec3(0.0, 1.0, 0.0);
     if (side > 0.0) {
@@ -1147,7 +1176,7 @@ TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 
     if (u_strataWarp > 0.0 && (planes.x > 0.0 || planes.z > 0.0)) {
         bedY += (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
     }
-    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye, toEye, orthoFootprint);
+    TnSurface layers = tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z), dpx, dpy, N, planes, eye, toEye, orthoFootprint, overviewSoftness);
     TnGround g;
     g.colour = layers.albedo;
     // Broad variation follows the layers that made this surface, including
@@ -1213,7 +1242,8 @@ ${TERRAIN_GROUND_GLSL}
 ${BRUSH_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
 ${TERRAIN_WETNESS_GLSL}
-${TERRAIN_JOIN_NORMAL_GLSL}
+${TERRAIN_JOIN_SAMPLE_GLSL}
+${TERRAIN_LAYER_PAINT_GLSL}
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -1226,9 +1256,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The layers are anchored in world space. Bounds and area maps use terrain-local coordinates.
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
-    float overviewWeight = 0.0;
+    vec3 overview = vec3(0.0);
     if (u_terrainPages > 0.5) {
-        vec2 nxz = tnTransitionNormal(v_color.xy, decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba), overviewWeight);
+        overview = tnOverviewSample(v_color.xy);
+        vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba));
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     // Gradients taken here, where every lane runs. Near the eye a layer is read without repeat, far off a wider tile is mixed in.
@@ -1256,7 +1287,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5);
     // Baked normals follow the original slope. Fade to live shading as the mesh eases into the overview.
-    float cacheBlend = 1.0 - overviewWeight;
+    float cacheBlend = 1.0 - overview.z;
     if (baked && u_surfaceUp > 0.0 && u_surfaceUp < 1.0) {
         cacheBlend *= smoothstep(u_surfaceUp, min(1.0, u_surfaceUp + 0.1), N.y);
         baked = cacheBlend > 0.0;
@@ -1325,17 +1356,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
     if (!baked || cacheBlend < 1.0) {
         // The baked page already includes the paint; only the live layers need its weights.
-        vec4 paintA = v_color, paintB = vec4(0.0);
-        if (u_terrainPages > 0.5) {
-            vec2 paintUV = v_color.xy;
-            if (u_pairedPaint > 0.5) {
-                paintUV.y *= 0.5;
-                paintB = textureLod(u_paintPages, paintUV + vec2(0.0, 0.5), 0.0);
-            }
-            paintA = textureLod(u_paintPages, paintUV, 0.0);
-        }
-        TnGround live = tnGround(Pw, localXZ, N, paintA, paintB, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
-                                 viewDir, orthoFootprint);
+        TnPaint paint = TnPaint(v_color, vec4(0.0));
+        if (u_terrainPages > 0.5) paint = tnLayerPaint(v_color.xy, overview);
+        TnGround live = tnGround(Pw, localXZ, N, paint.a, paint.b, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
+                                 viewDir, orthoFootprint, tnOverviewPaintSoftness(overview.z));
         if (baked) {
             g.colour = mix(live.colour, g.colour, cacheBlend);
             g.N = normalize(mix(live.N, g.N, cacheBlend));
@@ -1422,7 +1446,7 @@ void main() {
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
     float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
-    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0);
+    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0, 0.0);
     // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
     if (u_bakeA.w < 0.5) {
         fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);

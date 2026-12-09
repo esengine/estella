@@ -274,7 +274,9 @@ struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
 // plane is read (x, top, z), summing to one. eye: its distance, which softens each layer's repeat. toEye: the unit way to the eye (zero: no relief).
 // orthoFootprint: world units per pixel across its widest axis in a parallel view (zero for a perspective view or bake).
-TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint) {
+TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
+    float blendNoise = u_blendNoise * (1.0 - overviewSoftness);
+    float sharpness = mix(u_sharpness, 1.0, overviewSoftness);
     int count = int(u_layerCount + 0.5);
     // Each painted layer's say, broken up by noise of its own so where two meet the edge is ragged, not the paint's gradient. Three
     // octaves: the slow one moves where the edge runs, the two finer break it up at the size of a paint texel and below. The four with
@@ -288,7 +290,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     // Keep faint paint on the general path, where the normalization floor can affect it.
     bool single = dot(activeA + activeB, vec4(1.0)) == 1.0
         && dot(activeA, paintA) + dot(activeB, paintB) >= 1e-3
-        && u_blendNoise >= 0.0 && u_blendNoise <= 1.0 && u_sharpness > 0.0;
+        && blendNoise >= 0.0 && blendNoise <= 1.0 && sharpness > 0.0;
     if (single) {
         id.x = int(dot(activeA, vec4(0.0, 1.0, 2.0, 3.0)) + dot(activeB, vec4(4.0, 5.0, 6.0, 7.0)));
         wt.x = 1.0;
@@ -298,12 +300,12 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             float raw = i < 4 ? tnPick(paintA, i) : tnPick(paintB, i - 4);
             if (raw <= 0.0) continue;
             float v = raw;
-            if (u_blendNoise != 0.0) {
+            if (blendNoise != 0.0) {
                 float tileSize = tnTile(i);
                 float wander = tnNoise(at.xz / (tileSize * 2.3) + float(i) * 11.0 + 3.0) * 0.5
                              + tnNoise(at.xz / (tileSize * 0.45) + float(i) * 7.0 + 17.0) * 0.3
                              + tnNoise(at.xz / (tileSize * 0.11) + float(i) * 5.0 + 29.0) * 0.2;
-                v *= mix(1.0, 0.35 + 1.3 * wander, u_blendNoise);
+                v *= mix(1.0, 0.35 + 1.3 * wander, blendNoise);
             }
             sum += v;
             if (v > wt.w) {
@@ -316,7 +318,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         // Ground no layer here has a say in (paint that names only layers that are not packed yet, or none at all) is the first
         // layer's: it is drawn as ground, where with no weight at all it was black.
         if (sum <= 0.0) { wt = vec4(1.0, 0.0, 0.0, 0.0); id = ivec4(0); sum = 1.0; }
-        wt = pow(wt / max(sum, 1e-4), vec4(u_sharpness));
+        wt = pow(wt / max(sum, 1e-4), vec4(sharpness));
         wt /= max(dot(wt, vec4(1.0)), 1e-4);
     }
 
@@ -413,6 +415,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         float w = tnPick(wt, k);
         if (w > 1e-3) byHeight += w * tnHeightBlend(tnPickId(id, k));
     }
+    byHeight *= 1.0 - overviewSoftness;
     vec4 weights = wt;
     if (byHeight != 0.0) {
         bvec4 painted = greaterThan(wt, vec4(1e-3));
@@ -547,7 +550,9 @@ fn tnNearFar(eye : f32, scale : f32) -> vec2f {
     return vec2f((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * mc.u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
 }
 struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f, tileScale : f32 };
-fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32, toEye : vec3f, orthoFootprint : f32) -> TnSurface {
+fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32, toEye : vec3f, orthoFootprint : f32, overviewSoftness : f32) -> TnSurface {
+    let blendNoise = mc.u_blendNoise * (1.0 - overviewSoftness);
+    let sharpness = mix(mc.u_sharpness, 1.0, overviewSoftness);
     let count = i32(mc.u_layerCount + 0.5);
     var wt = vec4f(0.0);
     var id = vec4i(0);
@@ -556,7 +561,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     let activeB = max(sign(paintB), vec4f(0.0)) * step(vec4f(5.0, 6.0, 7.0, 8.0), vec4f(f32(count)));
     let single = dot(activeA + activeB, vec4f(1.0)) == 1.0
         && dot(activeA, paintA) + dot(activeB, paintB) >= 1e-3
-        && mc.u_blendNoise >= 0.0 && mc.u_blendNoise <= 1.0 && mc.u_sharpness > 0.0;
+        && blendNoise >= 0.0 && blendNoise <= 1.0 && sharpness > 0.0;
     if (single) {
         id.x = i32(dot(activeA, vec4f(0.0, 1.0, 2.0, 3.0)) + dot(activeB, vec4f(4.0, 5.0, 6.0, 7.0)));
         wt.x = 1.0;
@@ -567,12 +572,12 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             if (i < 4) { raw = paintA[i]; } else { raw = paintB[i - 4]; }
             if (raw <= 0.0) { continue; }
             var v = raw;
-            if (mc.u_blendNoise != 0.0) {
+            if (blendNoise != 0.0) {
                 let tileSize = tnTile(i);
                 let wander = tnNoise(at.xz / (tileSize * 2.3) + vec2f(f32(i) * 11.0 + 3.0)) * 0.5
                            + tnNoise(at.xz / (tileSize * 0.45) + vec2f(f32(i) * 7.0 + 17.0)) * 0.3
                            + tnNoise(at.xz / (tileSize * 0.11) + vec2f(f32(i) * 5.0 + 29.0)) * 0.2;
-                v *= mix(1.0, 0.35 + 1.3 * wander, mc.u_blendNoise);
+                v *= mix(1.0, 0.35 + 1.3 * wander, blendNoise);
             }
             sum = sum + v;
             if (v > wt.w) {
@@ -584,7 +589,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         }
         // See the GLSL twin: ground no layer has a say in is the first layer's.
         if (sum <= 0.0) { wt = vec4f(1.0, 0.0, 0.0, 0.0); id = vec4i(0); sum = 1.0; }
-        wt = pow(wt / max(sum, 1e-4), vec4f(mc.u_sharpness));
+        wt = pow(wt / max(sum, 1e-4), vec4f(sharpness));
         wt = wt / max(dot(wt, vec4f(1.0)), 1e-4);
     }
 
@@ -676,6 +681,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     for (var k = 0; k < 4; k = k + 1) {
         if (wt[k] > 1e-3) { byHeight = byHeight + wt[k] * tnHeightBlend(id[k]); }
     }
+    byHeight *= 1.0 - overviewSoftness;
     var weights = wt;
     if (byHeight != 0.0) {
         let painted = wt > vec4f(1e-3);
