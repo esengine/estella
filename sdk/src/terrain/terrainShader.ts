@@ -132,6 +132,35 @@ vec2 tnPageSampleOffset(vec2 at, vec2 low, vec2 high, float samples) {
     vec2 cellHigh = min(start + 1.0, high * samples);
     return start + (grid - cellLow) / max(cellHigh - cellLow, vec2(1e-6));
 }
+// A streamed page can use different height data from its coarser neighbor.
+vec4 tnReadJoin(vec2 page, int record, vec2 at, vec2 corner, float size) {
+    float side = u_pageTexels + 3.0;
+    int perRow = int(floor(u_atlasTexels / side)), width = int(u_atlasTexels);
+    ivec2 own = ivec2(floor(page / side));
+    int linear = (own.y * perRow + own.x) * 8 + record;
+    ivec2 pos = ivec2(linear % width, int(u_terrainPageJoins) + linear / width);
+    ivec4 info = ivec4(round(texelFetch(u_heightPages, pos, 0) * 255.0));
+    if (info.z == 0) return vec4(-1.0);
+    vec2 offset = vec2(info.w & 15, info.w >> 4) - 4.0;
+    float scale = exp2(float(info.z));
+    vec2 otherAt = (at + offset) / scale;
+    if (any(lessThan(otherAt, vec2(-1e-6))) || any(greaterThan(otherAt, vec2(1.000001)))) return vec4(-1.0);
+    int slot = info.x | (info.y << 8);
+    vec2 other = vec2(slot % perRow, slot / perRow) * side + 1.0;
+    vec4 limits = tnPatchBounds(corner - offset * size, size * scale);
+    vec2 sampleAt = clamp(otherAt, max(limits.xy, vec2(0.0)), min(limits.zw, vec2(1.0)));
+    return vec4(other + tnPageSampleOffset(sampleAt, limits.xy, limits.zw, u_pageTexels) + 0.5, other);
+}
+vec4 tnVertexSample(vec2 page, vec2 texel, vec2 grid, vec2 at, vec2 corner, float size) {
+    if (u_terrainPageJoins < 0.5) return vec4(texel, page);
+    int x = grid.x <= 0.0 ? 0 : (grid.x >= u_patchCells ? 1 : -1);
+    int z = grid.y <= 0.0 ? 2 : (grid.y >= u_patchCells ? 3 : -1);
+    vec4 joined = vec4(-1.0);
+    if (x >= 0 && z >= 0) joined = tnReadJoin(page, 4 + x + (z - 2) * 2, at, corner, size);
+    if (joined.x < 0.0 && x >= 0) joined = tnReadJoin(page, x, at, corner, size);
+    if (joined.x < 0.0 && z >= 0) joined = tnReadJoin(page, z, at, corner, size);
+    return joined.x >= 0.0 ? joined : vec4(texel, page);
+}
 `;
 
 // The layers' own height under a vertex, for ground that stands up out of its plane close to: each painted layer's mask height read at
@@ -246,7 +275,6 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float level = floor(patchInfo + 0.5) - 1.0;
     // The tint holds the page's corner plus half a texel (so it is never zero); its first sample is one texel in, past the border.
     vec2 page = tint.xy * u_atlasTexels + 0.5;
-    vec2 heights = tnPageRange(page);
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
     // Selection measures the patch's height range, so a valley does not morph ahead of its selected level.
     vec2 offset = cornerOnTerrain + uv * size - u_terrainLocalEye;
@@ -265,13 +293,14 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 low = bounds.xy, high = bounds.zw;
     vec2 at = clamp(g / u_patchCells, low, high);
     vec2 texel = page + tnPageSampleOffset(at, low, high, u_pageTexels) + 0.5;
-    float h = tnPageHeight(texel, heights);
-    vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba);
+    vec4 vertexRead = tnVertexSample(page, texel, g, at, cornerOnTerrain, size);
+    float h = tnPageHeight(vertexRead.xy, tnPageRange(vertexRead.zw));
+    vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, vertexRead.xy / u_atlasTexels, 0.0).ba);
     vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);${surface ? `
     float displacement = 0.0;
     // Ground that faces up is lifted by its layers' height; a wall's layers are read from its sides, and it stays where it is.
     if (u_layerDisplace > 0.0) {
-        vec2 paintUV = texel / u_atlasTexels;
+        vec2 paintUV = vertexRead.xy / u_atlasTexels;
         vec4 paintB = vec4(0.0);
         if (u_pairedPaint > 0.5) {
             paintUV.y *= 0.5;
@@ -341,6 +370,36 @@ fn tnPageSampleOffset(at : vec2f, low : vec2f, high : vec2f, samples : f32) -> v
     let cellHigh = min(start + vec2f(1.0), high * samples);
     return start + (grid - cellLow) / max(cellHigh - cellLow, vec2f(1e-6));
 }
+fn tnReadJoin(page : vec2f, record : i32, at : vec2f, corner : vec2f, size : f32) -> vec4f {
+    let side = mc.u_pageTexels + 3.0;
+    let perRow = i32(floor(mc.u_atlasTexels / side));
+    let width = i32(mc.u_atlasTexels);
+    let own = vec2i(floor(page / side));
+    let linear = (own.y * perRow + own.x) * 8 + record;
+    let pos = vec2i(linear % width, i32(mc.u_terrainPageJoins) + linear / width);
+    let info = vec4i(round(textureLoad(u_heightPages, pos, 0) * 255.0));
+    if (info.z == 0) { return vec4f(-1.0); }
+    let offset = vec2f(f32(info.w & 15), f32(info.w >> 4)) - vec2f(4.0);
+    let scale = exp2(f32(info.z));
+    let otherAt = (at + offset) / scale;
+    if (any(otherAt < vec2f(-1e-6)) || any(otherAt > vec2f(1.000001))) { return vec4f(-1.0); }
+    let slot = info.x | (info.y << 8);
+    let other = vec2f(f32(slot % perRow), f32(slot / perRow)) * side + vec2f(1.0);
+    let limits = tnPatchBounds(corner - offset * size, size * scale);
+    let sampleAt = clamp(otherAt, max(limits.xy, vec2f(0.0)), min(limits.zw, vec2f(1.0)));
+    return vec4f(other + tnPageSampleOffset(sampleAt, limits.xy, limits.zw, mc.u_pageTexels) + vec2f(0.5), other);
+}
+fn tnVertexSample(page : vec2f, texel : vec2f, grid : vec2f, at : vec2f, corner : vec2f, size : f32) -> vec4f {
+    if (mc.u_terrainPageJoins < 0.5) { return vec4f(texel, page); }
+    let x = select(select(-1, 1, grid.x >= mc.u_patchCells), 0, grid.x <= 0.0);
+    let z = select(select(-1, 3, grid.y >= mc.u_patchCells), 2, grid.y <= 0.0);
+    var joined = vec4f(-1.0);
+    if (x >= 0 && z >= 0) { joined = tnReadJoin(page, 4 + x + (z - 2) * 2, at, corner, size); }
+    if (joined.x < 0.0 && x >= 0) { joined = tnReadJoin(page, x, at, corner, size); }
+    if (joined.x < 0.0 && z >= 0) { joined = tnReadJoin(page, z, at, corner, size); }
+    if (joined.x >= 0.0) { return joined; }
+    return vec4f(texel, page);
+}
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     if (mc.u_terrainPages < 0.5) { return; }
     let tint = esInstanceTint();
@@ -353,7 +412,6 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let patchInfo = tint.z * ${TERRAIN_LEVEL_ENCODING}.0;
     let level = floor(patchInfo + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
-    let heights = tnPageRange(page);
     let offset = cornerOnTerrain + uv * size - mc.u_terrainLocalEye;
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     var k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
@@ -370,12 +428,13 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let high = bounds.zw;
     let at = clamp(g / mc.u_patchCells, low, high);
     let texel = page + tnPageSampleOffset(at, low, high, mc.u_pageTexels) + vec2f(0.5);
-    var h = tnPageHeight(texel, heights);
-    let nxz = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba);
+    let vertexRead = tnVertexSample(page, texel, g, at, cornerOnTerrain, size);
+    var h = tnPageHeight(vertexRead.xy, tnPageRange(vertexRead.zw));
+    let nxz = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, vertexRead.xy / mc.u_atlasTexels, 0.0).ba);
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
 ${surface ? `    var displacement = 0.0;
     if (mc.u_layerDisplace > 0.0) {
-        var paintUV = texel / mc.u_atlasTexels;
+        var paintUV = vertexRead.xy / mc.u_atlasTexels;
         var paintB = vec4f(0.0);
         if (mc.u_pairedPaint > 0.5) {
             paintUV.y = paintUV.y * 0.5;
@@ -495,6 +554,7 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_patchCells float default(32) range(1,512) ui(slider)
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
+#pragma param u_terrainPageJoins float default(0) ui(hidden)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
 #pragma param u_terrainLevels float default(16) range(1,${TERRAIN_LEVEL_ENCODING})
 #pragma param u_terrainLodHeight float default(0)
@@ -878,6 +938,7 @@ ${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its re
 #pragma param u_patchCells float default(32) range(1,512) ui(slider)
 #pragma param u_heightRange vec2 default(0,1)
 #pragma param u_terrainPageRanges float default(0)
+#pragma param u_terrainPageJoins float default(0) ui(hidden)
 #pragma param u_lodRange0 float default(100) range(0,1000000) ui(slider)
 #pragma param u_terrainLevels float default(16) range(1,${TERRAIN_LEVEL_ENCODING})
 #pragma param u_terrainLodHeight float default(0)

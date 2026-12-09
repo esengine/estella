@@ -49,6 +49,7 @@ import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
+import { PageJoins, pageJoinRows } from './pageJoins';
 import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
@@ -407,6 +408,7 @@ interface Built {
     paint2: number;
     pairedPaint: boolean;
     pageRanges?: PageRangeRow;
+    pageJoins?: PageJoins;
     /** The atlases' render targets (heights, paint, then paint2), where pages can be drawn into them, and the device they were last whole on. */
     targets: RenderTargetHandle[];
     atlasGeneration: number;
@@ -497,6 +499,7 @@ function forgetPages(built: Built): void {
     built.table.clear();
     built.placement = undefined;
     built.pageRanges?.clear();
+    built.pageJoins?.clear();
     built.surfacePlan = undefined;
 }
 
@@ -1572,6 +1575,12 @@ export class TerrainPlugin implements Plugin {
                 built.pageRanges = new PageRangeRow(built.table.capacity);
                 set('u_terrainPageRanges', 1);
             }
+            const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
+            if (base instanceof TiledSource && pageJoinRows(built.table)
+                && Material.materialsDeclaring('u_terrainPageJoins').includes(built.instance)) {
+                built.pageJoins = new PageJoins(built.table);
+                set('u_terrainPageJoins', built.pageJoins.firstRow);
+            }
             set('u_paintPages', Material.tex(built.paint));
             if (layered) {
                 if (built.pairedPaint) set('u_pairedPaint', 1);
@@ -1816,6 +1825,8 @@ export class TerrainPlugin implements Plugin {
             }
             this.releasePreviousDraw(app, built);
         }
+        built.pageJoins?.sync(drawn, (y, height, bytes) =>
+            updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes));
         this.place(app, drawRoot, built, drawn, surfaces);
     }
 
@@ -2391,8 +2402,10 @@ export class TerrainPlugin implements Plugin {
             // The rounded surface slot is unchanged. Its fraction holds four two-bit displacement corner levels.
             const a = (surface === undefined ? 1 : 2 + surface) + (joins?.corners ?? 0) / TERRAIN_CORNER_ENCODING;
             // Compare in the registry's float32 precision, including fractional heights and cell sizes.
-            const x = Math.fround(n.x0), y = Math.fround(page.min - padding), z = Math.fround(n.z0);
-            const size = Math.fround(n.size), height = Math.fround(Math.max(page.max - page.min + padding * 2, 1e-3));
+            const joined = built.pageJoins?.bounds.get(key);
+            const min = joined?.[0] ?? page.min, max = joined?.[1] ?? page.max;
+            const x = Math.fround(n.x0), y = Math.fround(min - padding), z = Math.fround(n.z0);
+            const size = Math.fround(n.size), height = Math.fround(Math.max(max - min + padding * 2, 1e-3));
             if (pose) readProjection(world, e, Transform, pose);
             const t = pose ? pose as TransformData : world.get(e, Transform);
             if (t.position.x !== x || t.position.y !== y || t.position.z !== z || t.scale.x !== size || t.scale.y !== height) {
@@ -2453,6 +2466,7 @@ export class TerrainPlugin implements Plugin {
         built.pageDraws = undefined;
         built.pageMaker = undefined;
         built.pageRanges = undefined;
+        built.pageJoins = undefined;
         releaseLayerArrays(built.arrays);
         built.arrays = [];
         built.packed = '';

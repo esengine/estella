@@ -145,7 +145,7 @@ export function nodeKey(level: number, ix: number, iz: number): string {
     return `${level}:${ix}:${iz}`;
 }
 
-const PATCH_SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+export const PATCH_SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
 
 function coarseTerrainNeighbour(node: TerrainNode, dx: number, dz: number, highest: number,
                                 drawn: ReadonlyMap<string, TerrainNode>): TerrainNode | undefined {
@@ -247,18 +247,19 @@ export function terrainMorphEdges(node: TerrainNode, drawn: ReadonlyMap<string, 
     return edges;
 }
 
+export function terrainCornerKey(node: TerrainNode, x: number, z: number): string {
+    const stride = 2 ** node.level;
+    return `${(node.ix + x) * stride}:${(node.iz + z) * stride}`;
+}
+
 interface TerrainDisplacementData { edges: number; corners: number }
 
 /** Use the coarsest incident grid at a shared displacement sample, including diagonal neighbours. */
 export function terrainDisplacementData(drawn: ReadonlyMap<string, TerrainNode>): Map<string, TerrainDisplacementData> {
     const joins = new Map<string, { finest: number; coarsest: number }>();
     const data = new Map<string, TerrainDisplacementData>();
-    const sample = (node: TerrainNode, x: number, z: number): string => {
-        const stride = 2 ** node.level;
-        return `${(node.ix + x) * stride}:${(node.iz + z) * stride}`;
-    };
     const record = (node: TerrainNode, x: number, z: number): void => {
-        const key = sample(node, x, z);
+        const key = terrainCornerKey(node, x, z);
         const join = joins.get(key);
         if (join) {
             join.finest = Math.min(join.finest, node.level);
@@ -279,7 +280,7 @@ export function terrainDisplacementData(drawn: ReadonlyMap<string, TerrainNode>)
     for (const [key, node] of drawn) {
         const entry = data.get(key)!;
         for (let corner = 0; corner < 4; corner++) {
-            const { finest, coarsest } = joins.get(sample(node, corner & 1, corner >> 1))!;
+            const { finest, coarsest } = joins.get(terrainCornerKey(node, corner & 1, corner >> 1))!;
             if (finest === coarsest) continue;
             // An edge-balanced cut can differ by at most two levels across a diagonal.
             entry.corners |= Math.min(coarsest - node.level + 1, 3) << (corner * 2);
