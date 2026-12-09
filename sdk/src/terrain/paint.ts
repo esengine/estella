@@ -12,6 +12,8 @@ const smooth = (a: number, b: number, x: number): number => {
     return t * t * (3 - 2 * t);
 };
 
+const MIN_LEGACY_PAINT_WEIGHT = 0.001;
+
 /** Writes the interpolated weights of one splatmap bank at normalized terrain coordinates. */
 export function sampleSplat(out: number[] | Float32Array, offset: number, splat: Splat, u: number, v: number): void {
     const fx = Math.min(Math.max(u, 0), 1) * (splat.width - 1);
@@ -43,8 +45,18 @@ export function sampleSplatBanks(out: number[] | Float32Array, a: Splat | null, 
 export function normalizeLegacyPaint(weights: number[]): boolean {
     let sum = 0;
     for (const weight of weights) sum += weight;
-    if (!(sum > 0.001)) return false;
+    if (!(sum > MIN_LEGACY_PAINT_WEIGHT)) return false;
     for (let i = 0; i < weights.length; i++) weights[i] = weights[i]! / sum;
+    return true;
+}
+
+/** Normalize a stored sample across both banks in place, retaining a blank sample for procedural paint. */
+export function normalizeLegacyPaintBanks(first: Float32Array, second: Float32Array | undefined, at: number): boolean {
+    let sum = first[at]! + first[at + 1]! + first[at + 2]! + first[at + 3]!;
+    if (second) sum = sum + second[at]! + second[at + 1]! + second[at + 2]! + second[at + 3]!;
+    if (!(sum > MIN_LEGACY_PAINT_WEIGHT)) return false;
+    for (let c = at; c < at + 4; c++) first[c] = first[c]! / sum;
+    if (second) for (let c = at; c < at + 4; c++) second[c] = second[c]! / sum;
     return true;
 }
 

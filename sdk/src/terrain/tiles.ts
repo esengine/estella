@@ -10,7 +10,7 @@
  *          made from it alone; a finer one uses it wherever a tile is missing. A height where no tile is in memory is not known yet (null),
  *          as with a provider: collision and queries try again once it is.
  */
-import { normalizeLegacyPaint, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
+import { normalizeLegacyPaint, normalizeLegacyPaintBanks, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import { curveBetween, heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
 import { overlappingTerrainTiles, terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
@@ -773,23 +773,23 @@ export class TiledSource implements TerrainSource {
     }
 
     private materialRegion(heights: Float32Array, paint?: Float32Array, paint2?: Float32Array, paintMask?: Uint8Array): TerrainRegionSamples {
-        if (paint) {
-            const layout = this.paintLayout?.length ? this.paintLayout : undefined;
-            const raw = Array<number>(8).fill(0);
-            const weights = layout ? Array<number>(8) : raw;
-            if (layout?.some(t => t.materialIndex >= 4)) paint2 ??= new Float32Array(paint.length);
+        const layout = this.paintLayout;
+        if (paint && layout?.length) {
+            const raw = Array<number>(8), weights = Array<number>(8);
+            if (layout.some(t => t.materialIndex >= 4)) paint2 ??= new Float32Array(paint.length);
             for (let at = 0; at < paint.length; at += 4) {
-                const sample = at / 4;
-                if (paintMask && !paintMask[sample]) continue;
+                if (paintMask && !paintMask[at / 4]) continue;
                 for (let c = 0; c < 4; c++) { raw[c] = paint[at + c]!; raw[c + 4] = paint2?.[at + c] ?? 0; }
-                if (layout) {
-                    writeMaterialPaintWeights(raw, layout, weights);
-                } else if (!normalizeLegacyPaint(raw)) {
+                writeMaterialPaintWeights(raw, layout, weights);
+                for (let c = 0; c < 4; c++) { paint[at + c] = weights[c]!; if (paint2) paint2[at + c] = weights[c + 4]!; }
+            }
+        } else if (paint) {
+            for (let at = 0, sample = 0; at < paint.length; at += 4, sample++) {
+                if (paintMask && !paintMask[sample]) continue;
+                if (!normalizeLegacyPaintBanks(paint, paint2, at)) {
                     paintMask ??= new Uint8Array(heights.length).fill(1);
                     paintMask[sample] = 0;
-                    continue;
                 }
-                for (let c = 0; c < 4; c++) { paint[at + c] = weights[c]!; if (paint2) paint2[at + c] = weights[c + 4]!; }
             }
         }
         if (paint && !paintMask) return { heights, paint, paint2 };

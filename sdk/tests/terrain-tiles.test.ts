@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { HeightmapFormat, sampleHeight, type Heightfield } from '../src/terrain/heightfield';
 import { TiledSource, parseTerrainTiles, type TerrainImage, type TerrainTilesDocument } from '../src/terrain/tiles';
 import { terrainPaintTargets } from '../src/terrain/paintLayers';
+import { normalizeLegacyPaint, normalizeLegacyPaintBanks } from '../src/terrain/paint';
 import { makePage, PAGE_SIDE, PAGE_TEXELS } from '../src/terrain/pages';
 import { FieldSource, ModifiedSource } from '../src/terrain/source';
 import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
@@ -46,6 +47,17 @@ const exact = (x: number, z: number): number => {
 };
 
 describe('ground kept as tiles', () => {
+    it('normalizes a stored weight sample like a point query without changing adjacent samples', () => {
+        const first = Float32Array.of(0, 0, 0, 0, 0.123, 0.068, 0.2, 0.123);
+        const second = Float32Array.of(0, 0, 0, 0, 0.6, 0, 1 / 255, 0.231);
+        const point = [...first.slice(4), ...second.slice(4)];
+        expect(normalizeLegacyPaint(point)).toBe(true);
+        expect(normalizeLegacyPaintBanks(first, second, 4)).toBe(true);
+        expect([...first.slice(4), ...second.slice(4)]).toEqual(point.map(Math.fround));
+        expect(normalizeLegacyPaintBanks(first, second, 0)).toBe(false);
+        expect([...first.slice(0, 4), ...second.slice(0, 4)]).toEqual(Array(8).fill(0));
+    });
+
     it('keeps unrelated tile paint buffers out of a region and marks mixed samples', async () => {
         const { source, files } = world();
         source.doc.tiles[1]!.splat2 = 'rock.png';
