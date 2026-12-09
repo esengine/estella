@@ -112,7 +112,7 @@ world.insert(volume, PostProcessVolume, {
 | `localExposure` | `autoExposure` 之后、`tonemap` 之前 | 它在场景光上工作，拉向自动曝光定下的中灰。 |
 | `colorGrade`（分离色调、增益/偏移、抬升） | `tonemap` 之后 | 这些控制作用于显示范围的值。 |
 | `taa` | 所有需要它平均噪点的效果之后 | 时间性 pass 只处理排在它之前的效果。 |
-| `agx`、`palette` | 最后 | AgX 输出显示线性值；Palette 对最终画面做量化。 |
+| `agx`、`palette` | 最后 | AgX 将颜色映射到显示范围。Palette 对最终画面做量化。 |
 
 典型的效果链：`autoExposure` → `bloom` → `tonemap` → `colorGrade` → `vignette`。
 

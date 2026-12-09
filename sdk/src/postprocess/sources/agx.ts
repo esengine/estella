@@ -96,15 +96,23 @@ vec3 sampleLook(vec3 t) {
 
 void main() {
     vec4 color = texture(u_texture, v_texCoord);
-    vec3 e = TO_EGAMUT * max(color.rgb, vec3(0.0));
+    vec3 sceneLight = max(color.rgb, vec3(0.0));
+#ifndef ES_LINEAR
+    sceneLight = srgbToLinear(sceneLight);
+#endif
+    vec3 e = TO_EGAMUT * sceneLight;
     if (u_contrast != 1.0) {
         // AgX Log: through the luminance compensation, into the inset gamut, log-encoded, and the contrast about 0.4 (the log of 18% grey).
         vec3 t = (encodeLog(TO_LOOK * decodeLog(sampleLook(encodeLog(e)))) - 0.4) * u_contrast + 0.4;
         e = FROM_LOOK * decodeLog(t);
     }
     vec3 encoded = sampleBase(encodeLog(e));
-    // Back to display-linear: the blit that follows applies the display's own encode.
-    fragColor = vec4(pow(encoded, vec3(2.4)), color.a);
+    vec3 displayLight = pow(encoded, vec3(2.4));
+#ifndef ES_LINEAR
+    // A gamma chain stores sRGB codes. A linear chain lets its final blit encode the display.
+    displayLight = linearToSrgb(displayLight);
+#endif
+    fragColor = vec4(displayLight, color.a);
 }
 #pragma end
 

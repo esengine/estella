@@ -124,7 +124,7 @@ Effects run in the order of `effects[]` on a volume, or the order passes are add
 | `localExposure` | After `autoExposure`, before `tonemap` | It pulls toward the middle grey the auto exposure set, on scene light. |
 | `colorGrade` (split toning, gain/offset, lift) | After `tonemap` | These controls act on display-range values. |
 | `taa` | After every effect whose noise it averages | A temporal pass resolves only what runs before it. |
-| `agx`, `palette` | Last | AgX outputs display-linear values; Palette quantizes the final picture. |
+| `agx`, `palette` | Last | AgX maps colours for display. Palette quantizes the final picture. |
 
 A typical chain: `autoExposure` → `bloom` → `tonemap` → `colorGrade` → `vignette`.
 

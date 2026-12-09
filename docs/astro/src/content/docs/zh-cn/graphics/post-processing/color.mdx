@@ -38,7 +38,8 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## AgX
 
-`agx` 是 Blender 使用的 AgX 视图变换。它接收场景线性输入、输出显示线性值，因此放在效果链最后，并将输出变换设为**无**。它自带查找表（`esengine/fx-agx` 组）。
+`agx` 是 Blender 使用的 AgX 视图变换。把它放在效果链最后，并将输出变换设为**无**。
+在线性项目中它读写线性值，在 Gamma 项目中它会处理 sRGB 转换。它自带查找表（`esengine/fx-agx` 组）。
 
 | 参数 | 标签 | 默认值 | 说明 |
 |---|---|---|---|

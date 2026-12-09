@@ -44,8 +44,9 @@ and shadows are deeper. three.js also multiplies exposure by 1/0.6 before this c
 
 ## AgX
 
-`agx` is the AgX view transform used by Blender. It takes scene-linear input and outputs display-linear values, so it runs
-last in the chain with the output transform set to **None**. It brings its own lookup tables (the `esengine/fx-agx` group).
+`agx` is the AgX view transform used by Blender. Put it last in the chain with the output transform set to **None**.
+It reads and writes linear values in linear projects and handles the sRGB conversion in gamma projects. It brings its
+own lookup tables (the `esengine/fx-agx` group).
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|
