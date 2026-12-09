@@ -163,6 +163,20 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
+function pixelSunTransmission(x, y, pitch, sun, radius, altitude) {
+  const rgb = [0, 0, 0];
+  const steps = 64;
+  const inner = Math.cos(radius * 0.85), outer = Math.cos(radius * 1.15);
+  for (let j = 0; j < steps; j++) for (let i = 0; i < steps; i++) {
+    const ray = pixelDir(x + (i + 0.5) / steps - 0.5, y + (j + 0.5) / steps - 0.5, pitch, 0);
+    const coverage = smoothstep(outer, inner, dot(ray, sun));
+    if (coverage <= 0) continue;
+    const light = sunTransmittance(ray, altitude, 0);
+    for (let c = 0; c < 3; c++) rgb[c] += light[c] * coverage / steps ** 2;
+  }
+  return rgb;
+}
+
 function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, brightness = 40, discTolerance = 12,
   about = 'Each ray through the sun disc is clipped at the planet horizon for the camera altitude' }) {
   const sun = sunVector(elevation, 180);
@@ -180,26 +194,33 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
   const horizon = [0.016, 0.024, 0.06].map(srgbDecode);
   const zenith = [0.003, 0.006, 0.02].map(srgbDecode);
   const radius = 0.265 * size * Math.PI / 180;
+  const horizonY = -Math.sqrt(altitude * (2 * R_E + altitude)) / (R_E + altitude);
   const expect = rows.map((y) => {
-    const dir = pixelDir(SIZE / 2, y, elevation, 0);
+    const x = SIZE / 2;
+    const dir = pixelDir(x, y, elevation, 0);
     const disc = smoothstep(Math.cos(radius * 1.15), Math.cos(radius * 0.85), dot(dir, sun));
-    const transmission = sunTransmittance(dir, altitude, 0);
+    const cutsPixel = pixelDir(x, y - 0.5, elevation, 0)[1] > horizonY
+      && pixelDir(x, y + 0.5, elevation, 0)[1] < horizonY;
+    const transmission = cutsPixel ? pixelSunTransmission(x, y, elevation, sun, radius, altitude)
+      : sunTransmittance(dir, altitude, 0).map(value => value * disc);
     const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
     const rgb = encodeLinear8(transmission.map((t, i) =>
-      clamp01(night * (zenith[i] * (1 - nearHorizon) + horizon[i] * nearHorizon) + brightness * disc * t)));
-    const tol = disc > 0 && transmission.some((t) => t > 0) ? discTolerance : 2;
-    return { x: (SIZE / 2) / (SIZE - 1), y: y / (SIZE - 1), rgb, tol };
+      clamp01(night * (zenith[i] * (1 - nearHorizon) + horizon[i] * nearHorizon) + brightness * t)));
+    const tol = transmission.some((t) => t > 0) ? discTolerance : 2;
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol };
   });
   return { id, doc, colorSpace: 'linear', expect,
     ...(uniform ? { uniform: true, count: [{ rgb: expect[0].rgb, tol: 7, atLeast: SIZE * SIZE }] } : {}),
     about };
 }
 
-function subpixelSunAtHorizon() {
-  const id = 'oracle-sky-subpixel-sun-at-horizon';
-  const altitude = 20, size = 0.2, brightness = 36;
-  const elevation = -Math.acos(R_E / (R_E + altitude)) * 180 / Math.PI;
-  // The sun sits between four raster samples while the planet cuts its disc in half.
+function integratedSunAtHorizon(resolved = false) {
+  const id = resolved ? 'oracle-sky-resolved-sun-at-horizon' : 'oracle-sky-subpixel-sun-at-horizon';
+  const altitude = resolved ? 0 : 20, size = resolved ? 12 : 0.2, brightness = resolved ? 7 : 36;
+  const elevation = resolved ? 0.45 : -Math.acos(R_E / (R_E + altitude)) * 180 / Math.PI;
+  // The sea-level horizon in the resolved case crosses a quarter of the way down row 128.
+  // The subpixel sun sits between four raster samples, cut in half by the planet.
+  const pitch = resolved ? Math.atan(0.5 * Math.tan(FOV * Math.PI / 360) / SIZE) * 180 / Math.PI : elevation;
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov: FOV }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
@@ -208,26 +229,20 @@ function subpixelSunAtHorizon() {
     } }]),
   ]);
   doc.entities[0].components[0].data.position = { x: 0, y: 0, z: 0 };
-  doc.entities[0].components[0].data.rotation = cameraQuat(elevation, 0);
+  doc.entities[0].components[0].data.rotation = cameraQuat(pitch, 0);
   const direction = sunVector(elevation, 180);
   const radius = 0.265 * size * Math.PI / 180;
   const night = 1 - smoothstep(-0.10, 0.12, direction[1]);
   const nightGlow = [0.016, 0.024, 0.06].map(c => srgbDecode(c) * night);
   const expect = [];
   for (let y = 126; y <= 129; y++) for (let x = 126; x <= 129; x++) {
-    const rgb = [...nightGlow];
-    const steps = 64;
-    for (let j = 0; j < steps; j++) for (let i = 0; i < steps; i++) {
-      const ray = pixelDir(x + (i + 0.5) / steps - 0.5, y + (j + 0.5) / steps - 0.5, elevation, 0);
-      const coverage = smoothstep(Math.cos(radius * 1.15), Math.cos(radius * 0.85), dot(ray, direction));
-      if (coverage <= 0) continue;
-      const light = sunTransmittance(ray, altitude, 0);
-      for (let c = 0; c < 3; c++) rgb[c] += light[c] * brightness * coverage / steps ** 2;
-    }
+    const rgb = pixelSunTransmission(x, y, pitch, direction, radius, altitude)
+      .map((value, c) => nightGlow[c] + brightness * value);
     expect.push({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 5 });
   }
   return { id, doc, colorSpace: 'linear', expect,
-    about: 'A subpixel sun partly above the planet horizon contributes light only on the visible side' };
+    about: resolved ? 'A resolved sun contributes only the area above the sea-level horizon in a partially covered pixel'
+      : 'A subpixel sun partly above the planet horizon contributes light only on the visible side' };
 }
 
 /** A sun smaller than one pixel has the same energy whether it falls at a pixel centre or at four corners. */
@@ -1979,7 +1994,8 @@ export const SKY_SCENES = [
   subpixelSun(false),
   subpixelSun(true, true),
   subpixelSun(false, true),
-  subpixelSunAtHorizon(),
+  integratedSunAtHorizon(),
+  integratedSunAtHorizon(true),
   polarClockSun(),
   moonlessStars(),
   starsAtAltitude(true),
