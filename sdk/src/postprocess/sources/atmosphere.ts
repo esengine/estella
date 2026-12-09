@@ -1769,12 +1769,15 @@ void main() {
     if (u_temporal > 0.5 && u_historyValid > 0.5 && u_atmosphereHistoryReset < 0.5 && shadowInputs != 0) {
         mat4 prevVP = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
         bool previousPerspective = length(vec3(prevVP[0].w, prevVP[1].w, prevVP[2].w)) > 0.5;
-        vec4 prev = sky ? prevVP * vec4(dir, 0.0) : prevVP * vec4(target, 1.0);
+        vec4 previousEntry = prevVP * vec4(entry, 1.0);
+        vec4 previousDirection = prevVP * vec4(dir, 0.0);
+        // Parallel sky rays leave from different points on the camera plane.
+        // Follow the actual march out to its end so a change in angle can still reject history.
+        vec4 prev = sky ? (perspective ? previousDirection : previousEntry + previousDirection * min(len, u_volumeRange))
+                        : prevVP * vec4(target, 1.0);
         if (previousPerspective == perspective && prev.w > 1e-6 && (sky || (prev.z >= -prev.w && prev.z <= prev.w))) {
             vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
             if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
-                vec4 previousEntry = prevVP * vec4(entry, 1.0);
-                vec4 previousDirection = sky ? prev : (prev - previousEntry) / len;
                 if (fogRayMatches(previousEntry, previousDirection, uv, len, perspective)) {
                     if (sky) {
                         reused = fogHistory(uv, true, 0.0, 0.0, shadowInputs, shadowStrength, past);

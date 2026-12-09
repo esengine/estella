@@ -410,6 +410,43 @@ function volumetricFogMediumCut(change) {
     about: `Volumetric fog uses its updated medium ${change} on the first frame` };
 }
 
+function orthographicSkyFogHistory() {
+  const id = 'oracle-volumetric-orthographic-sky-history';
+  const density = 0.003, range = 600, elevation = 25, intensity = 1.8;
+  const sunlight = [1, 0.9, 0.75];
+  const doc = scene(id, () => [
+    camera({ orthoSize: 20 }),
+    sun(sunAim(elevation, 180), intensity, sunlight, { meshShadows: true, shadowExtent: 1000 }),
+    mesh('Overhanging ridge', 'cube', [-100, 28, -85], [2, 0.04, 0.49], [0.06, 0.09, 0.12], { lit: false }),
+    mesh('Distant slope', 'cube', [0, -25, -260], [0.4, 0.27, 0.03], [0.04, 0.13, 0.18], { lit: false, castShadows: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 1, u_inscatter: 1, u_volumetric: 1,
+      u_volumeRange: range, u_fogSkyDistance: range, u_fogSteps: 8, u_temporal: 1,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const full = -Math.expm1(-density * range);
+  const sunAngle = elevation * Math.PI / 180;
+  const shadow = (y) => {
+    const height = (0.5 - y) * 40;
+    const before = Math.max(0, 60.5 - (30 - height) / Math.tan(sunAngle));
+    const after = Math.max(0, 109.5 - (26 - height) / Math.tan(sunAngle));
+    return Math.exp(-density * before) - Math.exp(-density * after);
+  };
+  const probe = (x, y, blocked) => {
+    const light = (full - (blocked ? shadow(y) : 0)) * phaseHG(Math.cos(sunAngle)) * intensity * 0.5;
+    return { x, y, rgb: encodeLinear8(sunlight.map(tint => light * srgbDecode(tint))), tol: 8 };
+  };
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 72,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [0.16, 0.25, 0.34, 0.44].flatMap(y => [0.12, 0.25, 0.38, 0.72].map(x => probe(x, y, x < 0.5))),
+    // Across one row the rays spend the same distance in shadow. Residual noise should stay below this tolerance.
+    twins: { pairs: [0.16, 0.25, 0.34, 0.44].map(y => [0.12, y, 0.25, y]), tol: 5 },
+    about: 'Orthographic sky haze converges around a partially shadowed ray without blurring into the lit half of the view' };
+}
+
 function volumetricFogRidgeDepth(shadows = false) {
   const id = shadows ? 'oracle-volumetric-shadow-ridge-depth' : 'oracle-volumetric-ridge-depth';
   const near = 750, far = 900, density = 0.001, intensity = 0.8;
@@ -1246,6 +1283,8 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogCameraCut({ surface: true }),
   volumetricFogCameraCut({ surface: true, advance: true }),
   volumetricFogCameraCut({ surface: true, advance: true, ortho: true }),
+  volumetricFogCameraCut({ advance: true, ortho: true }),
+  orthographicSkyFogHistory(),
   volumetricFogCameraCut({ moveCaster: true, enterShadow: true }),
   volumetricFogCameraCut({ moveCaster: true, surface: true }),
   volumetricFogSunCut('intensity'),
