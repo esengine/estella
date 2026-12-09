@@ -563,10 +563,11 @@ export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
     };
 }
 
-/** Give effects lit by the scene sun the same apparent horizon as the procedural sky. */
+/** Give effects lit by the sky's sun the same apparent horizon as the procedural sky. */
 export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>,
-                                   clockSharesSun: boolean): void {
-    const lit = [effects.get('lightShafts'), effects.get('heightFog')];
+                                   clockSharesSceneSun: boolean, clockAimsPreviewFog: boolean): void {
+    const fog = effects.get('heightFog');
+    const lit = [effects.get('lightShafts'), fog];
     for (const effect of lit) {
         if (effect?.enabled) effect.uniforms.set('u_skyHorizonWeight', 0);
     }
@@ -575,7 +576,8 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const P = skyParamsOf(sky);
     // The clock writes the sky's direction explicitly so the sky never draws the moon as the sun.
     // The scene key light still belongs to that sky when both share the clock.
-    if (P('u_followSun') <= 0.5 && !clockSharesSun) return;
+    const skyFollowsSceneSun = P('u_followSun') > 0.5 || clockSharesSceneSun;
+    if (!skyFollowsSceneSun && !clockAimsPreviewFog) return;
     // Keep Background blends the two skies. Only the procedural sky has a known horizon.
     const weight = 1 - clamp01(P('u_panorama'));
     if (weight <= 0) return;
@@ -584,7 +586,9 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const horizon = Math.asin(skyHorizonY(P('u_altitude')));
     const radius = SKY_SUN_RADIUS_DEGREES * P('u_sunSize') * 1.15 * Math.PI / 180;
     for (const effect of lit) {
-        if (!effect?.enabled || (effect.uniforms.get('u_followSun') ?? 1) <= 0.5) continue;
+        if (!effect?.enabled) continue;
+        const followsSceneSun = (effect.uniforms.get('u_followSun') ?? 1) > 0.5;
+        if (!(skyFollowsSceneSun && followsSceneSun) && !(effect === fog && clockAimsPreviewFog)) continue;
         effect.uniforms.set('u_skyHorizonWeight', weight);
         effect.uniforms.set('u_skyUpX', up[0]);
         effect.uniforms.set('u_skyUpY', up[1]);

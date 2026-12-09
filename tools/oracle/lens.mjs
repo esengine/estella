@@ -519,18 +519,20 @@ function brightLightShafts() {
 }
 
 function clockSunset(mode) {
-  const fog = mode === 'fog';
+  const preview = mode === 'fog-preview';
+  const fog = mode === 'fog' || preview;
   const altitude = mode === 'high' ? 20 : 0;
-  const id = `oracle-${fog ? 'height-fog' : 'shafts'}-clock-sunset${altitude ? '-altitude' : ''}`;
+  const id = `oracle-${fog ? 'height-fog' : 'shafts'}-clock-sunset${altitude ? '-altitude' : preview ? '-preview' : ''}`;
   const elevation = -1.05;
   // The clock strongly dims the sun here. Amplify the fixture's light so any leak is visible.
   const authoredIntensity = 2000, shaftIntensity = 0.65;
-  const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: authoredIntensity,
+  // The preview must use the clock's sun rather than an authored light already aligned with it.
+  const test = lightShafts({ id, ortho: false, sunElevation: preview ? 30 : elevation, sceneSun: authoredIntensity,
     intensity: shaftIntensity, tint: [1, 1, 1], wall: false });
   test.doc.entities.find(e => e.name === 'Sun').components[1].data.meshShadows = false;
   const effects = test.doc.entities.at(-1).components[1].data.effects;
   if (fog) effects[0] = fx('heightFog', { u_density: 0.001, u_heightFalloff: 0, u_skyFog: 0.75,
-    u_inscatter: 1, u_volumetric: 0.5 }, { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } });
+    u_inscatter: preview ? 2 : 1, u_volumetric: 0.5 }, { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } });
   effects.unshift(fx('skyAtmosphere', { u_altitude: altitude, u_intensity: 0, u_sunBrightness: 0,
     u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 1 }));
   test.doc.entities.push(
@@ -538,12 +540,23 @@ function clockSunset(mode) {
     mesh('Distant exposed slope', 'cube', [100, -115, -300], [2, 0.5, 0.01], [0.18, 0.18, 0.18], { lit: false }),
     entity('Clock', [
       transform([0, 0, 0]),
-      { type: 'TimeOfDay', data: { hour: 18.07, latitude: 0, declination: 0, north: 270, daySeconds: 0, drive: 3 } },
+      { type: 'TimeOfDay', data: { hour: 18.07, latitude: 0, declination: 0, north: 270, daySeconds: 0,
+        drive: preview ? 6 : 3 } },
     ]),
   );
   const height = Math.sin(elevation * Math.PI / 180);
   const night = 1 - smoothstep(-0.1, 0.12, height);
   const sky = [0.016, 0.024, 0.06].map(c => srgbDecode(c) * night * (fog ? 0.25 : 1));
+  if (preview) {
+    // The clock tints the ambient fog at dusk. The sun's directed glow is hidden.
+    const daylight = smoothstep(-0.12, 0.28, height);
+    const dusk = Math.exp(-height * height * 60) * 0.5;
+    const fogBrightness = 0.035 + 0.965 * daylight;
+    [0.95, 0.55, 0.35].forEach((c, i) => {
+      const nightTint = 1 - [0.3, 0.15, 0][i] * (1 - daylight);
+      sky[i] += 0.75 * srgbDecode(c * dusk * nightTint * fogBrightness);
+    });
+  }
   if (altitude) {
     // At 20 km the same clock light is visible over the lower horizon.
     const strength = smoothstep(-0.03, 0.3, height) ** 1.1 * authoredIntensity;
@@ -551,7 +564,7 @@ function clockSunset(mode) {
     const glow = strength * full * shaftIntensity;
     [1, 0.55, 0.3].forEach((c, i) => { sky[i] += srgbDecode(c) * glow; });
   }
-  return { ...test, play: true, steps: 14, expect: [{ x: 0.5, y: 0.48, rgb: encodeLinear8(sky), tol: 4 }],
+  return { ...test, play: !preview, steps: 14, expect: [{ x: 0.5, y: 0.48, rgb: encodeLinear8(sky), tol: 4 }],
     about: `Clock-driven ${fog ? 'height fog' : 'light shafts'} respect the ${altitude ? 'depressed' : 'ground'} sky horizon` };
 }
 
@@ -879,6 +892,7 @@ export const LENS_SCENES = [
   clockSunset('ground'),
   clockSunset('high'),
   clockSunset('fog'),
+  clockSunset('fog-preview'),
   brightLightShafts(),
   offscreenLightShafts(),
   offscreenLightShafts(0.96),

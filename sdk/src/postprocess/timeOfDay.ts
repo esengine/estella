@@ -186,8 +186,10 @@ function scaled(c: Rgba, k: number): Rgba {
  *
  * @details In the editor the scene's lights are not moved by the clock, so the effects that follow "the scene's sun" are
  *          told where the clock's sun is instead; in play they follow the light, which the clock has moved.
+ * @returns Whether height fog now uses the clock's sun directly for the editor preview.
  */
-export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: TimeOfDayState, drive: number, lightsApplied: boolean): void {
+export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: TimeOfDayState, drive: number, lightsApplied: boolean): boolean {
+    let previewFogUsesClockSun = false;
     if (drive & TimeDrive.Sky) {
         const sky = effects.get('skyAtmosphere');
         if (sky && sky.enabled) {
@@ -206,6 +208,7 @@ export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: T
                     // A scene light that goes dark or is refused must not be replaced by a second sun.
                     fog.uniforms.set('u_requireSceneSun', 1);
                 } else {
+                    previewFogUsesClockSun = true;
                     fog.uniforms.set('u_followSun', 0);
                     fog.uniforms.set('u_sunAzimuth', state.sunAzimuth);
                     fog.uniforms.set('u_sunElevation', state.sunElevation);
@@ -236,4 +239,5 @@ export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: T
             if (grade && grade.enabled) grade.uniforms.set('u_exposure', value(grade, 'colorGrade', 'u_exposure') + state.exposure * 1.5);
         }
     }
+    return previewFogUsesClockSun;
 }

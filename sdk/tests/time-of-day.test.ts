@@ -110,7 +110,7 @@ describe('applyTimeToEffects', () => {
             ['heightFog', effect({}, { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } })],
             ['autoExposure', effect({ u_bias: 0.1 })],
         ]);
-        applyTimeToEffects(effects, state, TimeDrive.All, false);
+        expect(applyTimeToEffects(effects, state, TimeDrive.All, false)).toBe(true);
         const sky = effects.get('skyAtmosphere')!;
         expect(sky.uniforms.get('u_followSun')).toBe(0);
         expect(sky.uniforms.get('u_sunElevation')).toBeCloseTo(state.sunElevation, 6);
@@ -123,7 +123,7 @@ describe('applyTimeToEffects', () => {
 
     it('requires a submitted scene sun for fog following a clock-driven light', () => {
         const effects = new Map<string, BlendedEffect>([['heightFog', effect({}, { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } })]]);
-        applyTimeToEffects(effects, timeOfDayAt(12), TimeDrive.All, true);
+        expect(applyTimeToEffects(effects, timeOfDayAt(12), TimeDrive.All, true)).toBe(false);
         const uniforms = effects.get('heightFog')!.uniforms;
         expect(uniforms.has('u_followSun')).toBe(false);
         expect(uniforms.get('u_requireSceneSun')).toBe(1);
@@ -132,7 +132,7 @@ describe('applyTimeToEffects', () => {
     it.each([false, true])('keeps a manually aimed fog glow when scene lights are clock-driven: %s', (lightsApplied) => {
         const fog = effect({ u_followSun: 0, u_sunAzimuth: 73, u_sunElevation: 12, u_inscatter: 0.8 },
             { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } });
-        applyTimeToEffects(new Map([['heightFog', fog]]), timeOfDayAt(1), TimeDrive.Fog, lightsApplied);
+        expect(applyTimeToEffects(new Map([['heightFog', fog]]), timeOfDayAt(1), TimeDrive.Fog, lightsApplied)).toBe(false);
         expect(Object.fromEntries(fog.uniforms)).toEqual({
             u_followSun: 0, u_sunAzimuth: 73, u_sunElevation: 12, u_inscatter: 0.8,
         });

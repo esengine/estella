@@ -1537,7 +1537,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     if (follow) sunTint = sunlight / max(peak, 1e-6);
     // The resolved sky defines whether direct sunlight reaches the eye's local atmosphere.
     // Keep the ambient fog colour and extinction even when the direct light is occluded.
-    float sunVisible = follow ? skySunVisibility(sun) : 1.0;
+    float sunVisible = (follow || u_followSun <= 0.5) ? skySunVisibility(sun) : 1.0;
     float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
     float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0) * sunVisible;
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance

@@ -581,7 +581,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     const clock = currentTimeOfDay();
     const clockDrive = currentTimeDrive();
     const clockLightsApplied = !!clock && timeLightsApplied();
-    if (clock) applyTimeToEffects(blended, clock, clockDrive, clockLightsApplied);
+    const previewFogUsesClockSun = !!clock && applyTimeToEffects(blended, clock, clockDrive, clockLightsApplied);
     const sky = blended.get('skyAtmosphere');
     if (drivesCloudClock) setSkyClockWind(sky, weather && (weatherDrive & WeatherDrive.Wind) ? weather.wind : 1);
     writeSkyClock(sky);
@@ -608,7 +608,8 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyUnderwaterToEffects(blended, underwater);
     // The weather and the water add effects the blend never saw.
     fillWorldUnitDefaults(blended);
-    applySkySunHorizon(blended, { x, y, z }, clockLightsApplied && (clockDrive & TimeDrive.Sky) !== 0);
+    const clockDrivesSky = (clockDrive & TimeDrive.Sky) !== 0;
+    applySkySunHorizon(blended, { x, y, z }, clockLightsApplied && clockDrivesSky, previewFogUsesClockSun && clockDrivesSky);
     // The sky ray length is a project setting, independent of the weight of individual fog volumes.
     blended.get('heightFog')?.uniforms.set('u_fogSkyDistance', HEIGHT_FOG_SKY_DISTANCE * worldUnitScale());
     if (sky) {
