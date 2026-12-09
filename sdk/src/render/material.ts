@@ -53,17 +53,32 @@ type PackedFloats = readonly [1 | 2 | 3 | 4, number, number, number, number];
 // Textures store their id, slot and whether that slot was explicit after the texture tag.
 type PackedUniform = PackedFloats | readonly [0, number, number, number, 0];
 
-export function packUniformFloats(value: Exclude<UniformValue, TextureRef>): PackedFloats {
+function packUniformFloatsIfChanged(value: Exclude<UniformValue, TextureRef>, previous?: readonly number[]): PackedFloats | undefined {
+    let arity: PackedFloats[0];
+    let x: number;
+    let y = 0, z = 0, w = 0;
     if (typeof value === 'number') {
-        return [1, value, 0, 0, 0];
+        arity = 1;
+        x = value;
+    } else if (Array.isArray(value)) {
+        arity = Math.max(1, Math.min(value.length, 4)) as PackedFloats[0];
+        x = value[0] ?? 0;
+        y = value[1] ?? 0;
+        z = value[2] ?? 0;
+        w = value[3] ?? 0;
+    } else {
+        x = value.x;
+        y = value.y;
+        if ('w' in value) { arity = 4; z = value.z; w = value.w; }
+        else if ('z' in value) { arity = 3; z = value.z; }
+        else { arity = 2; }
     }
-    if (Array.isArray(value)) {
-        const arity = Math.max(1, Math.min(value.length, 4)) as 1 | 2 | 3 | 4;
-        return [arity, value[0] ?? 0, value[1] ?? 0, value[2] ?? 0, value[3] ?? 0];
-    }
-    if ('w' in value) return [4, value.x, value.y, value.z, value.w];
-    if ('z' in value) return [3, value.x, value.y, value.z, 0];
-    return [2, value.x, value.y, 0, 0];
+    if (matchesSent(previous, arity, x, y, z, w)) return;
+    return [arity, x, y, z, w];
+}
+
+export function packUniformFloats(value: Exclude<UniformValue, TextureRef>): PackedFloats {
+    return packUniformFloatsIfChanged(value)!;
 }
 
 /** Triangle culling mode; mirrors the engine's CullMode. */
@@ -218,8 +233,8 @@ export function setRuntimeMaterialUniform(material: MaterialHandle, name: string
     }
     (data.runtimeUniforms_ ??= new Map()).set(name, value);
     if (module && data.pushed_) {
-        const packed = packUniformFloats(value);
-        if (!matchesSent(data.sent_?.get(name), packed)) pushChanged(material, data, name, packed);
+        const packed = packUniformFloatsIfChanged(value, data.sent_?.get(name));
+        if (packed) pushChanged(material, data, name, packed);
     } else {
         flushMaterial(material);
     }
@@ -383,10 +398,9 @@ function packUniform(value: UniformValue): PackedUniform {
         : packUniformFloats(value);
 }
 
-function matchesSent(previous: readonly number[] | undefined, packed: PackedUniform): boolean {
-    return !!previous && previous[0] === packed[0]
-        && Object.is(previous[1], packed[1]) && Object.is(previous[2], packed[2])
-        && Object.is(previous[3], packed[3]) && Object.is(previous[4], packed[4]);
+function matchesSent(previous: readonly number[] | undefined, arity: number, x: number, y: number, z: number, w: number): boolean {
+    return previous?.[0] === arity && Object.is(previous[1], x) && Object.is(previous[2], y)
+        && Object.is(previous[3], z) && Object.is(previous[4], w);
 }
 
 function pushUniform(handle: MaterialHandle, data: MaterialData, name: string, packed: PackedUniform, skipUnchanged: boolean): void {
@@ -399,7 +413,7 @@ function pushUniform(handle: MaterialHandle, data: MaterialData, name: string, p
             data.revision_ = nextMaterialRevision++;
         }
     } else {
-        if (skipUnchanged && matchesSent(previous, packed)) return;
+        if (skipUnchanged && matchesSent(previous, arity, x, y, z, w)) return;
         module.material_setUniform(handle, name, arity, x, y, z, w);
         data.revision_ = nextMaterialRevision++;
     }
@@ -771,8 +785,8 @@ export const Material = {
                         if (sent?.[0] === 0 && sent[1] === value.textureId && Object.is(sent[2], slot) && sent[3] === explicit) return;
                         pushChanged(material, data, name, [0, value.textureId, slot, explicit, 0]);
                     } else {
-                        const packed = packUniformFloats(value);
-                        if (!matchesSent(sent, packed)) pushChanged(material, data, name, packed);
+                        const packed = packUniformFloatsIfChanged(value, sent);
+                        if (packed) pushChanged(material, data, name, packed);
                     }
                 } else {
                     data.dirty_ = true;

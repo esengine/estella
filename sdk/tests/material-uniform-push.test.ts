@@ -59,6 +59,23 @@ describe('writing one uniform of a material', () => {
         expect(mock.material_setUniform).not.toHaveBeenCalled();
     });
 
+    it('compares reused vectors and arrays to the components last sent to the engine', () => {
+        const m = made();
+        const value = { x: 1, y: 2, z: 3, w: 4 };
+        Material.setUniform(m, 'u_c', value);
+        mock.material_setUniform.mockClear();
+
+        Material.setUniform(m, 'u_c', [1, 2, 3, 4, 5]);
+        Material.setUniform(m, 'u_c', value);
+        expect(mock.material_setUniform).not.toHaveBeenCalled();
+        expect(Material.getUniform(m, 'u_c')).toBe(value);
+
+        value.w = 6;
+        Material.setUniform(m, 'u_c', value);
+        expect(mock.material_setUniform).toHaveBeenCalledTimes(1);
+        expect(mock.material_setUniform).toHaveBeenCalledWith(m, 'u_c', 4, 1, 2, 3, 6);
+    });
+
     it('changes resolved revisions only along branches that receive a new uniform value', () => {
         const parent = made();
         const inheriting = Material.createInstance(parent);
