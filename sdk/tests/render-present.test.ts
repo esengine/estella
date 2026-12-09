@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('../src/render/renderer', () => ({
+    getWidePerspectiveDepthRatio: () => 2 ** 21,
     Renderer: {
         init: vi.fn(), resize: vi.fn(), begin: vi.fn(), flush: vi.fn(), end: vi.fn(),
         submitAll: vi.fn(), setStage: vi.fn(), setClearColor: vi.fn(),
