@@ -78,7 +78,8 @@ export class ComponentMutationReader {
         return true;
     }
 
-    read(): ComponentMutationBatch | null {
+    /** Observers that only invalidate their own cache can leave the world's projections alone. */
+    read({ refreshWorld = true }: { refreshWorld?: boolean } = {}): ComponentMutationBatch | null {
         if (!this.open()) return null;
         const world = this.world, api = this.api!, registry = this.registry!;
         const nativeSequence = api.registry_entityChangeSequence!(registry);
@@ -130,7 +131,7 @@ export class ComponentMutationReader {
                             if (!(flags & ENTITY_CHANGE_SUBTREE)) {
                                 for (const component of this.nativeTypes.values()) {
                                     note(component, entity, true);
-                                    world.refreshBuiltinMembership(entity, component);
+                                    if (refreshWorld) world.refreshBuiltinMembership(entity, component);
                                 }
                             }
                         }
@@ -138,16 +139,16 @@ export class ComponentMutationReader {
                         if (!component) continue;
                         const membership = !(flags & ENTITY_CHANGE_REPLACED);
                         note(component, entity, membership);
-                        world.refreshBuiltinMembership(entity, component);
+                        if (refreshWorld) world.refreshBuiltinMembership(entity, component);
                     }
                 });
         }
-        if (full) {
+        if (full && refreshWorld) {
             for (const entity of world.getAllEntities()) {
                 entities.add(entity);
                 for (const component of this.nativeTypes.values()) world.refreshBuiltinMembership(entity, component);
             }
-        } else if (roots.size) {
+        } else if (!full && roots.size) {
             const hasChildren = world.resolveHas(Children);
             const pending = [...roots], visited = new Set<Entity>();
             while (pending.length) {
@@ -157,7 +158,7 @@ export class ComponentMutationReader {
                 if (hasChildren?.(entity)) for (const child of world.get(entity, Children).entities) pending.push(child);
             }
         }
-        if (full || refreshPoses || roots.size || changed.has(Transform)) world.invalidateTransformComposition();
+        if (refreshWorld && (full || refreshPoses || roots.size || changed.has(Transform))) world.invalidateTransformComposition();
         return { full, reset, refreshPoses, entities, changed, nativeSequence, resetEpoch, writeSequence, topologySequence, checkpoint };
     }
 

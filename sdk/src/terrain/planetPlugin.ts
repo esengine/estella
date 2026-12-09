@@ -51,7 +51,7 @@ import { RuntimeConfig } from '../defaults';
 import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
-import { NodePlacementTracker, sameNodePlacement, type NodePlacement } from './nodePlacement';
+import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 
 /** The fields of the `Planet` component. @experimental */
 export interface PlanetData {
@@ -314,6 +314,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     cleanup(app?: App): void {
+        if (app) this.placementTracker_.dispose(app);
         this.layerRevisions_.stop();
         this.releaseHooks_?.();
         this.releaseHooks_ = undefined;
@@ -766,7 +767,10 @@ export class PlanetPlugin implements Plugin {
     private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, SphereNode>): void {
         const world = app.world, tree = built.tree!, levels = built.source!.levels;
         const placement = this.placementTracker_.capture(app, drawn, built.table, drawRoot, built.instance);
-        if (sameNodePlacement(built.placement, placement)) return;
+        if (this.placementTracker_.canReuse(app, built.nodes, built.placement, placement)) {
+            built.placement = placement;
+            return;
+        }
 
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;

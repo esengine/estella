@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { App } from '../src/app/app';
 import { MeshRenderer, Transform } from '../src/ecs/component';
+import { ComponentMutationReader, type ComponentMutationBatch } from '../src/ecs/ComponentMutationReader';
 import { readComponentProjection } from '../src/ecs/componentProjection';
 import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
@@ -10,8 +11,35 @@ import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
 import type { TerrainSource } from '../src/terrain/source';
 import { Terrain, TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
+import { NodePlacementTracker, type NodePlacement } from '../src/terrain/nodePlacement';
 
 describe('incremental terrain pages', () => {
+    it('reuses a stable cut across unrelated writes and refreshes it on node writes or a missing journal window', () => {
+        const tracker = new NodePlacementTracker();
+        const app = { world: { onCoreDisconnect: () => () => {} }, wasmModule: { registry_readEntityChanges() {} } } as unknown as App;
+        const nodes = new Map([['node', 2]]) as Parameters<NodePlacementTracker['canReuse']>[1];
+        const initial = { drawn: new Map(), registry: {}, revision: 10 } as unknown as NodePlacement;
+        const batch = (entities: number[], full = false) => ({ entities: new Set(entities), full } as unknown as ComponentMutationBatch);
+        const read = vi.spyOn(ComponentMutationReader.prototype, 'read')
+            .mockReturnValueOnce(batch([], true)).mockReturnValueOnce(batch([90]))
+            .mockReturnValueOnce(batch([2])).mockReturnValueOnce(null);
+        const commit = vi.spyOn(ComponentMutationReader.prototype, 'commit').mockImplementation(() => {});
+        const at = (revision: number) => ({ ...initial, revision });
+        try {
+            expect(tracker.canReuse(app, nodes, at(10), at(11))).toBe(false);
+            expect(tracker.canReuse(app, nodes, at(11), at(12))).toBe(true);
+            expect(tracker.canReuse(app, nodes, at(10), at(12))).toBe(false);
+            expect(tracker.canReuse(app, nodes, at(12), at(13))).toBe(false);
+            expect(tracker.canReuse(app, nodes, at(13), at(14))).toBe(false);
+            expect(read).toHaveBeenCalledTimes(4);
+            expect(read).toHaveBeenLastCalledWith({ refreshWorld: false });
+        } finally {
+            tracker.dispose(app);
+            read.mockRestore();
+            commit.mockRestore();
+        }
+    });
+
     it('hands off the terrain draw once the new cut covers the view and its layers are ready', () => {
         const plugin = new TerrainPlugin();
         const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };

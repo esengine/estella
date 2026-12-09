@@ -66,7 +66,7 @@ import { movers } from './movers';
 import { ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { DEFAULT_LAYER_SHADER_TILE } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
-import { NodePlacementTracker, sameNodePlacement, type NodePlacement } from './nodePlacement';
+import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
@@ -1299,6 +1299,7 @@ export class TerrainPlugin implements Plugin {
 
     cleanup(app?: App): void {
         if (!app?.hasResource(TerrainsRes)) return;
+        this.placementTracker_.dispose(app);
         this.ownerWatches_.get(app)?.();
         this.ownerWatches_.delete(app);
         const terrains = app.getResource(TerrainsRes);
@@ -2244,7 +2245,10 @@ export class TerrainPlugin implements Plugin {
         const table = built.table;
         const padding = drawn.size ? layerDisplacementPadding(built.instance) : 0;
         const placement = this.placementTracker_.capture(app, drawn, table, drawRoot, built.instance, padding, surfaces);
-        if (sameNodePlacement(built.placement, placement)) return;
+        if (this.placementTracker_.canReuse(app, built.nodes, built.placement, placement)) {
+            built.placement = placement;
+            return;
+        }
 
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
