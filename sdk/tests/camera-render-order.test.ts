@@ -127,7 +127,7 @@ describe('render order: transforms resolve before cameras are read', () => {
         const { app, module } = bootMockApp();
         const registry = module.getRegistry() as unknown as Record<string, unknown> & CppRegistry;
         const cameras = [
-            { name: 'secondary', x: 1000, priority: 0, clearFlags: 3, projectionType: ProjectionType.Orthographic },
+            { name: 'secondary', x: 1000, priority: 0, clearFlags: 3, projectionType: ProjectionType.Orthographic, orthoSize: 111 },
             { name: 'overlay', x: 2000, priority: 100, clearFlags: 2, projectionType: ProjectionType.Orthographic },
             { name: 'main', x: 100, priority: 10, clearFlags: 3, projectionType: ProjectionType.Perspective },
         ].map(({ name, x, ...camera }) => {
@@ -151,7 +151,9 @@ describe('render order: transforms resolve before cameras are read', () => {
             expect(app.getResource(RenderViewpoint)).toEqual({ ...expected, camera: cameras[2], onScreen: true });
             setViewTarget(app, cameras[0]!);
             await app.tick(1 / 60);
-            expect(app.getResource(RenderViewpoint)).toEqual({ position: { x: 1000, y: 40, z: 12 }, perspective: false, camera: cameras[0], onScreen: true });
+            expect(app.getResource(RenderViewpoint)).toEqual({
+                position: { x: 1000, y: 40, z: 12 }, perspective: false, orthoHalfHeight: 111, camera: cameras[0], onScreen: true,
+            });
         } finally {
             app.quit();
         }

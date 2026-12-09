@@ -866,6 +866,7 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
     app.insertResource(RenderViewpoint, eye ? {
         position: { x: eye.cameraX, y: eye.cameraY, z: eye.cameraZ },
         perspective: eye.perspective,
+        ...(eye.perspective ? {} : { orthoHalfHeight: eye.halfH }),
         camera: eye.entity >= 0 ? eye.entity as Entity : undefined,
         onScreen: cam !== null,
     } : null);

@@ -259,6 +259,25 @@ for (const spherical of [false, true]) {
     about: 'A fine patch retains its near-eye grid while the eye is within the terrain height range' });
 }
 
+for (const [view, altitude, orthoSize] of [['low', 100, 8], ['high', 1200, 8], ['wide', 1200, 80]]) {
+  const id = `oracle-terrain-ortho-lod-${view}`;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize, farPlane: 1800 });
+    eye.components[0].data.position.y = altitude;
+    return [eye, ambient(1), entity('Ridges one cell wide', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      heightmap: '/scenes/oracle-terrain-lod-height-range.png', height: 480, sizeX: 64, sizeZ: 64,
+      detail: 1, cellSize: 1, collision: false,
+      layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+    } }]), mesh('Plane between the tops and valleys', 'cube', [0, 12, 0], [0.2, 0.0002, 0.2], [0, 1, 0], { lit: false })];
+  });
+  const wide = view === 'wide';
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 30, expect: [
+    { x: 0.5 + 1 / (2 * orthoSize), y: 0.5, rgb: wide ? [0, 255, 0] : [255, 0, 0], tol: 28 },
+    { x: 0.5, y: 0.5, rgb: [0, 255, 0], tol: 4 },
+  ], about: wide ? 'Zooming out coarsens the terrain in an orthographic view' : 'Orthographic terrain at the same zoom keeps its ridges at different camera heights' });
+}
+
 {
   const id = 'oracle-planet-morph-seam';
   const radius = 1024;

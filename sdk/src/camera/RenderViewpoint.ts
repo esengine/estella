@@ -9,6 +9,8 @@ import { EditorView, editorViewpoint } from './EditorView';
 interface Viewpoint {
     position: Vec3;
     perspective: boolean;
+    /** Effective half-height of an orthographic view in world units. */
+    orthoHalfHeight?: number;
 }
 
 interface ResolvedViewpoint extends Viewpoint {
@@ -32,17 +34,18 @@ export function renderViewpoint(app: App): Viewpoint | null {
     if (app.hasResource(EditorView)) {
         const view = app.getResource(EditorView);
         const position = editorViewpoint(view);
-        if (position) return { position, perspective: view.perspective === true };
+        if (position) return view.perspective ? { position, perspective: true }
+            : { position, perspective: false, orthoHalfHeight: view.orthoSize };
     }
     if (app.hasResource(RenderViewpoint)) return app.getResource(RenderViewpoint);
 
     // A simulation can install terrain and water without installing the camera renderer.
     for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
         const camera = app.world.get(entity, Camera);
-        if (camera.isActive) return {
-            position: app.world.get(entity, Transform).worldPosition,
-            perspective: camera.projectionType === ProjectionType.Perspective,
-        };
+        if (!camera.isActive) continue;
+        const position = app.world.get(entity, Transform).worldPosition;
+        return camera.projectionType === ProjectionType.Perspective ? { position, perspective: true }
+            : { position, perspective: false, orthoHalfHeight: camera.orthoSize };
     }
     return null;
 }

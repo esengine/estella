@@ -1623,11 +1623,12 @@ export class TerrainPlugin implements Plugin {
         });
     }
 
-    private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean } | null {
+    private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean; orthoHalfHeight?: number } | null {
         const eye = renderViewpoint(app);
         if (!eye) return null;
         const { x, y, z } = eye.position;
-        return { position: [x - t.worldPosition.x, y - t.worldPosition.y, z - t.worldPosition.z], perspective: eye.perspective };
+        return { position: [x - t.worldPosition.x, y - t.worldPosition.y, z - t.worldPosition.z],
+            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight };
     }
 
     /** Select and retain the quadtree cut. */
@@ -1671,9 +1672,14 @@ export class TerrainPlugin implements Plugin {
         const source = built.source!;
         const eye = this.eye(app, t);
         const eyeAt: [number, number, number] = eye?.position ?? [0, source.maxHeight, 0];
+        // With orthographic projection altitude leaves the pixel footprint unchanged.
+        // Use the distance that gives the same half-height with a 60-degree lens.
+        const orthoHalfHeight = eye?.orthoHalfHeight ?? 0;
+        const lodEye: [number, number, number] = orthoHalfHeight > 0 && Number.isFinite(orthoHalfHeight)
+            ? [eyeAt[0], source.maxHeight + orthoHalfHeight * Math.sqrt(3), eyeAt[2]] : eyeAt;
         const table = built.table;
         // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
-        const fitted = this.cutOf(built, source, eyeAt);
+        const fitted = this.cutOf(built, source, lodEye);
         if (fitted.share < 1 && !built.fitSaid) {
             built.fitSaid = true;
             log.warn('terrain', `detail ${built.data.detail} asks for more pages than the ${table.capacity} there are; the ground is drawn at ${(built.data.detail * fitted.share).toFixed(2)}`);
@@ -1705,7 +1711,7 @@ export class TerrainPlugin implements Plugin {
         set('u_heightRange', { x: source.minHeight, y: Math.max(source.maxHeight - source.minHeight, 1e-6) });
         set('u_lodRange0', tree.range0);
         set('u_terrainLevels', tree.levels);
-        set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, eyeAt[1]));
+        set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, lodEye[1]));
         set('u_terrainOrigin', { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, w: 0 });
         this.setFrameOrigin(built.instance, t.worldPosition);
         // A shadow uses the view's LOD eye so it draws the same ground as the colour pass.
