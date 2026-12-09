@@ -143,15 +143,26 @@ void foliageStrandWiden(inout vec3 local, vec3 localNormal, vec2 uv, float wider
 #endif
 }
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
-    if (dot(es_vertexUv1, es_vertexUv1) > 0.0 && u_camera.w > 0.5) {
+    bool headCanFace = dot(es_vertexUv1, es_vertexUv1) > 0.0;
+#ifdef SHADOW_DEPTH
+    headCanFace = headCanFace && u_camera.w > 0.5;
+#endif
+    if (headCanFace) {
         // The vertex lies in the head's own plane, so where it sits across the ground says how high it sits too.
         vec3 facing = normalize(localNormal);
         vec3 seat = vec3(es_vertexUv1.x, abs(facing.y) > 0.2 ? -(facing.x * es_vertexUv1.x + facing.z * es_vertexUv1.y) / facing.y : 0.0, es_vertexUv1.y);
         vec3 pivot = local - seat;
         mat4 model = esInstanceModel();
-        vec3 toEye = u_camera.xyz - (model * vec4(pivot, 1.0)).xyz;
-        float turn = mix(u_faceEyeNear, u_faceEye, smoothstep(0.0, u_faceEyeBy, length(toEye)));
-        vec3 want = normalize(mix(facing, normalize(toEye * mat3(model)), turn));
+        vec3 worldPivot = (model * vec4(pivot, 1.0)).xyz;
+        bool perspective = u_camera.w > 0.5;
+        // Use the distance of a 60-degree view with the same half-height.
+        float viewDistance = perspective ? length(u_camera.xyz - worldPivot)
+            : viewPlaneWorldPerPixel(worldPivot) * u_viewport.y * 0.8660254;
+        float turn = mix(u_faceEyeNear, u_faceEye, smoothstep(0.0, u_faceEyeBy, viewDistance));
+        vec3 aim = normalize(viewDirection(worldPivot) * mat3(model));
+        // A double-sided head can face a parallel view on either side of its plane.
+        if (!perspective && dot(facing, aim) < 0.0) aim = -aim;
+        vec3 want = normalize(mix(facing, aim, turn));
         // The shortest turn from the way it faced to the way it faces now, of the seat and so of the vertex.
         vec3 axis = cross(facing, want);
         float c = dot(facing, want);
@@ -267,16 +278,25 @@ fn foliageStrandWiden(local : ptr<function, vec3f>, localNormal : vec3f, uv : ve
 #endif
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
-    if (dot(es_vertexUv1, es_vertexUv1) > 0.0 && frame.camera.w > 0.5) {
+    var headCanFace = dot(es_vertexUv1, es_vertexUv1) > 0.0;
+#ifdef SHADOW_DEPTH
+    headCanFace = headCanFace && frame.camera.w > 0.5;
+#endif
+    if (headCanFace) {
         let facing = normalize(*localNormal);
         var up = 0.0;
         if (abs(facing.y) > 0.2) { up = -(facing.x * es_vertexUv1.x + facing.z * es_vertexUv1.y) / facing.y; }
         var seat = vec3f(es_vertexUv1.x, up, es_vertexUv1.y);
         let pivot = *local - seat;
         let model = esInstanceModel();
-        let toEye = frame.camera.xyz - (model * vec4f(pivot, 1.0)).xyz;
-        let turn = mix(mc.u_faceEyeNear, mc.u_faceEye, smoothstep(0.0, mc.u_faceEyeBy, length(toEye)));
-        let want = normalize(mix(facing, normalize(toEye * mat3x3f(model[0].xyz, model[1].xyz, model[2].xyz)), vec3f(turn)));
+        let worldPivot = (model * vec4f(pivot, 1.0)).xyz;
+        let perspective = frame.camera.w > 0.5;
+        var viewDistance = viewPlaneWorldPerPixel(worldPivot) * tc.u_viewport.y * 0.8660254;
+        if (perspective) { viewDistance = length(frame.camera.xyz - worldPivot); }
+        let turn = mix(mc.u_faceEyeNear, mc.u_faceEye, smoothstep(0.0, mc.u_faceEyeBy, viewDistance));
+        var aim = normalize(viewDirection(worldPivot) * mat3x3f(model[0].xyz, model[1].xyz, model[2].xyz));
+        if (!perspective && dot(facing, aim) < 0.0) { aim = -aim; }
+        let want = normalize(mix(facing, aim, vec3f(turn)));
         let axis = cross(facing, want);
         let c = dot(facing, want);
         if (c > -0.999) { seat = seat * c + cross(axis, seat) + axis * (dot(axis, seat) / (1.0 + c)); }

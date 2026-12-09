@@ -198,8 +198,8 @@ describe('the head of a mesh plant that turns to the eye', () => {
         const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
         const source = FOLIAGE_SHADER_TEMPLATE.source;
         for (const p of ['u_faceEyeNear', 'u_faceEye', 'u_faceEyeBy']) expect(source).toContain(`#pragma param ${p} float`);
-        expect(source).toContain('mix(u_faceEyeNear, u_faceEye, smoothstep(0.0, u_faceEyeBy, length(toEye)))');
-        expect(source).toContain('mix(mc.u_faceEyeNear, mc.u_faceEye, smoothstep(0.0, mc.u_faceEyeBy, length(toEye)))');
+        expect(source).toContain('mix(u_faceEyeNear, u_faceEye, smoothstep(0.0, u_faceEyeBy, viewDistance))');
+        expect(source).toContain('mix(mc.u_faceEyeNear, mc.u_faceEye, smoothstep(0.0, mc.u_faceEyeBy, viewDistance))');
         expect(source.match(/dot\(es_vertexUv1, es_vertexUv1\) > 0\.0/g)).toHaveLength(2);
     });
 });

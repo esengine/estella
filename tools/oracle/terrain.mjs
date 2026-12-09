@@ -341,6 +341,38 @@ for (const faceEye of [false, true]) {
       : 'Grass with camera-facing disabled keeps its authored orientation' });
 }
 
+for (const [view, distance, faceEye] of [['on', 100, true], ['on-raised', 230, true], ['off', 100, false]]) {
+  const id = `oracle-foliage-orthographic-flower-${view}`;
+  const material = 'oracle-foliage-orthographic-flower.esmaterial';
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize: 29, farPlane: 900 });
+    const pitch = 27 * Math.PI / 180;
+    eye.components[0] = transform([0, distance * Math.sin(pitch), distance * Math.cos(pitch)], axisAngle([1, 0, 0], -27));
+    return [eye, ambient(0.85), sun(sunAim(56, 35), 0.45),
+      mesh('Soil', 'cube', [0, -1, 0], [2, 0.02, 2], [0.063, 0.038, 0.022], { lit: false }),
+      entity('Flower field', [transform([0, 0, 0]), { type: 'Foliage', data: {
+        mesh: '/scenes/oracle-foliage-flower.esmesh', material: `/scenes/${material}`,
+        sizeX: 74, sizeZ: 96, cellSize: 20, count: 9, seed: 6, minScale: 0.85, maxScale: 1.15,
+        lodDistance: 90, drawDistance: 115, farCards: false, farLevels: 1, faceEyeNear: faceEye ? 0.65 : 0,
+        faceEye: Number(faceEye), castShadows: false,
+      } }]),
+    ];
+  });
+  const files = view === 'on' ? { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_baseColor: { r: 0.055, g: 0.22, b: 0.045, a: 1 }, u_tipColor: { r: 1, g: 0.53, b: 0.035, a: 1 },
+      u_tipFrom: 0.88, u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0,
+    },
+  } } : undefined;
+  // A head turned toward the view exposes the yellow face instead of its edge.
+  const count = [{ rgb: [255, 199, 57], tol: 28,
+    ...(faceEye ? { atLeast: 13000 } : { atLeast: 5000, atMost: 11000 }) }];
+  TERRAIN_SCENES.push({ id, doc, files, colorSpace: 'linear', warm: true, steps: 48, stepWaitMs: 15, count,
+    about: faceEye ? 'Orthographic plant heads face the view using zoom to choose the strength'
+      : 'Plant heads keep their rest orientation when camera facing is disabled' });
+}
+
 for (const [view, distance] of [['low', 40], ['high', 550]]) {
   const id = `oracle-terrain-ortho-oblique-${view}`;
   const red = { r: 1, g: 0, b: 0, a: 1 };

@@ -1,0 +1,28 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:foliage",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_baseColor": {
+      "r": 0.055,
+      "g": 0.22,
+      "b": 0.045,
+      "a": 1
+    },
+    "u_tipColor": {
+      "r": 1,
+      "g": 0.53,
+      "b": 0.035,
+      "a": 1
+    },
+    "u_tipFrom": 0.88,
+    "u_windStrength": 0,
+    "u_wakeBend": 0,
+    "u_flutter": 0,
+    "u_specular": 0
+  }
+}

@@ -1,0 +1,193 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-orthographic-flower-on",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 45.399049973954675,
+       "z": 89.10065241883679
+      },
+      "rotation": {
+       "x": -0.2334453638559054,
+       "y": 0,
+       "z": 0,
+       "w": 0.9723699203976766
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 29,
+      "nearPlane": 1,
+      "farPlane": 900,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.85
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.8420820859319028,
+       "x": -0.44774298732316453,
+       "y": 0.2655074618310171,
+       "z": 0.14117282163205186
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.45
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Soil",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -1,
+       "z": 0
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.02,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.063,
+       "g": 0.038,
+       "b": 0.022,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Flower field",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "mesh": "/scenes/oracle-foliage-flower.esmesh",
+      "material": "/scenes/oracle-foliage-orthographic-flower.esmaterial",
+      "sizeX": 74,
+      "sizeZ": 96,
+      "cellSize": 20,
+      "count": 9,
+      "seed": 6,
+      "minScale": 0.85,
+      "maxScale": 1.15,
+      "lodDistance": 90,
+      "drawDistance": 115,
+      "farCards": false,
+      "farLevels": 1,
+      "faceEyeNear": 0.65,
+      "faceEye": 1,
+      "castShadows": false
+     }
+    }
+   ]
+  }
+ ]
+}
