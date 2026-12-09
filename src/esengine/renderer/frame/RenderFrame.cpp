@@ -613,7 +613,11 @@ void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager
     PassClear clear = camera_clear;
 #ifdef ES_ENABLE_POSTPROCESS
     data_pass_ = camera_clear.data;
-    if (post_process_) post_process_->setBackgroundSky(false);
+    if (post_process_) {
+        post_process_->setBackgroundSky(false);
+        const auto* rt = target_manager_.get(target);
+        post_process_->setOutputTarget(rt ? rt->getFramebuffer() : FramebufferHandle::Default);
+    }
     if (postEngaged()) {
         clear.x = 0;
         clear.y = 0;
@@ -709,12 +713,6 @@ void RenderFrame::openPass(const PassClear& clear, RenderTargetManager::Handle t
 
     if (usePostProcess) {
 #ifdef ES_ENABLE_POSTPROCESS
-        if (target != RenderTargetManager::INVALID_HANDLE) {
-            auto* rt = target_manager_.get(target);
-            if (rt) {
-                post_process_->setOutputTarget(rt->getFramebuffer());
-            }
-        }
         // Fresh begin: colors the capture's own load-op clear. When TS already
         // began the capture (renderCamera drives pp.begin first) this no-ops.
         post_process_->begin(pass.clearColorValue);

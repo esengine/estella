@@ -433,7 +433,7 @@ export class RenderPipeline {
         const depthCapture = plan.oneToOne && target === 0 && params.independentScreenDepth === true
             && (clearFlags & ClearFlags.Depth) !== 0
             && clip !== undefined && clip.clipNear > 0 && clip.clipFar / clip.clipNear >= WIDE_PERSPECTIVE_DEPTH_RATIO
-            && !this.screenEffectsActive && overScreenCallbacks.entries.size === 0
+            && overScreenCallbacks.entries.size === 0
             && this.ensurePostProcess();
         const usePostProcess = useStack || !plan.oneToOne || depthCapture;
         const scene: Viewport = plan.oneToOne && !depthCapture

@@ -31,6 +31,7 @@ import {
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
     textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerPreSceneDrawCallback,
     setRenderOriginStep, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig, TerrainsRes, flattenModifier,
+    PostProcess, getEffectDef,
 } from 'esengine';
 import type { App, SceneData, SceneEntityData, PrefabData, RenderSurfaceSource } from 'esengine';
 import type { ESEngineModule } from 'esengine/wasm';
@@ -362,6 +363,16 @@ async function boot(): Promise<void> {
         wasmBaseUrl: '/wasm',
     });
     app.enableStats();
+    const screenEffect = params.get('screenEffect');
+    if (screenEffect) {
+        const { type, uniforms } = JSON.parse(screenEffect) as { type: string; uniforms: Record<string, number> };
+        const shader = getEffectDef(type)?.factory?.();
+        if (!shader) throw new Error(`Cannot compile screen effect ${type}`);
+        const post = app.getResource(PostProcess);
+        const stack = post.createStack().addPass(type, shader);
+        for (const [name, value] of Object.entries(uniforms)) stack.setUniform(type, name, value);
+        post.setScreenStack(stack);
+    }
     if (runtimeConfig) applyBuildRuntimeConfig(app, JSON.parse(runtimeConfig));
     if (flattened && app.hasResource(TerrainsRes)) {
         const plots = JSON.parse(flattened) as { shape: Parameters<typeof flattenModifier>[1]; height: number; falloff: number }[];

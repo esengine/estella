@@ -310,7 +310,7 @@ void postprocess_setPresentRequired(bool required) {
 
 void postprocess_beginScreenCapture() {
     if (!g_postProcessPipeline) return;
-    g_postProcessPipeline->beginScreenCapture();
+    g_postProcessPipeline->beginScreenCapture(ctx().state().viewport_width, ctx().state().viewport_height);
 }
 
 void postprocess_endScreenCapture() {

@@ -452,10 +452,9 @@ public:
         // `initialized_` leads, and that is load-bearing: init refuses when the
         // blit shader will not compile, so a chain that cannot present degrades
         // to drawing straight at the surface rather than to a black frame.
-        return initialized_ && ((!bypass_ && !passes_.empty()) || linear_output_
-                                || output_transform_ != OutputTransform::None
-                                || displayLutActive()
-                                || view_exposure_ != 0.0f
+        const bool displayPass = !compositesToScreen() && (linear_output_ || output_transform_ != OutputTransform::None
+                                                          || displayLutActive() || view_exposure_ != 0.0f);
+        return initialized_ && ((!bypass_ && !passes_.empty()) || displayPass
                                 || presentScales() || present_required_ || compute_needs_depth_ || selection_wanted_);
     }
 
@@ -609,7 +608,7 @@ public:
     /**
      * @brief Begins screen-level capture (all camera output goes into screen FBO)
      */
-    void beginScreenCapture();
+    void beginScreenCapture(u32 width, u32 height);
 
     /**
      * @brief Ends screen-level capture
@@ -651,9 +650,9 @@ public:
      */
     bool isScreenCaptureActive() const { return screenCaptureActive_; }
 
-    /** @brief The surface the scene is currently rendering into: the screen-capture
-     *         FBO when the screen stack is live, the per-camera capture when
-     *         in-frame, else the default target. The main-pass load-op clear must
+    /** @brief The surface the scene is currently rendering into: its per-camera
+     *         capture, the screen composition surface, or the default target.
+     *         The main-pass load-op clear must
      *         land HERE — rebinding the default target mid-capture breaks the stack. */
     FramebufferHandle currentSceneFBO() const;
 
@@ -761,7 +760,8 @@ private:
     /// The blit variant the current output transform, present and display LUT need, compiled on demand.
     resource::ShaderHandle outputShader();
     /// The variant of the blit with these features, or an invalid handle when it does not compile.
-    resource::ShaderHandle blitVariant(bool upscale, OutputTransform transform, bool lut);
+    resource::ShaderHandle blitVariant(bool upscale, OutputTransform transform, bool lut, bool intermediate = false);
+    bool compositesToScreen() const { return screenCaptureActive_ && output_target_fbo_ == FramebufferHandle::Default; }
     /// Binds what every variant of the blit declares: its parameter block (the display LUT's amount) and the table's texture.
     void bindBlitInputs(const resource::ShaderHandle& shader);
     /// One variant of blit.esshader, by feature.
@@ -944,7 +944,7 @@ private:
     std::vector<PostProcessPass> screenPasses_;
 
     PostProcessPass* findScreenPass(const std::string& name);
-    void ensureScreenFBO();
+    void ensureScreenFBO(u32 width, u32 height);
 };
 
 }  // namespace esengine

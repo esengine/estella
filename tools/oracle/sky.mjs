@@ -610,6 +610,27 @@ function perspectiveRidgeWithoutEffects() {
     about: 'An independent perspective camera retains distant geometry without a post-processing stack' };
 }
 
+function perspectiveRidgeWithScreenEffect() {
+  const ridge = perspectiveRidgeWithoutEffects();
+  const id = 'oracle-perspective-ridge-with-screen-effect';
+  const doc = structuredClone(ridge.doc);
+  doc.name = id;
+  const plate = structuredClone(doc.entities.at(-1));
+  plate.id = doc.entities.length;
+  plate.name = 'Closer plate in front of the distant slope';
+  const { position, scale } = plate.components[0].data;
+  for (const axis of ['x', 'y', 'z']) {
+    position[axis] *= 0.92;
+    scale[axis] *= 0.92;
+  }
+  plate.components[1].data.color = { r: 0.1, g: 0.55, b: 0.82, a: 1 };
+  doc.entities.splice(doc.entities.length - 1, 0, plate);
+  const expect = [[0.25, 0.25, 0.25], [0.4, 0.4, 0.4], [0.1, 0.55, 0.82], [0, 0, 0]]
+    .map((color, i) => ({ ...ridge.expect[i], rgb: encodeLinear8(color.map(channel => channel * 0.5)) }));
+  return { ...ridge, id, doc, expect, colorSpace: 'linear', screenEffect: { type: 'colorGrade', uniforms: { u_exposure: -1 } },
+    about: 'The screen stack grades the composed camera picture after depth resolves overlapping far geometry' };
+}
+
 function fogAgainstSky(fogFirst, height = false) {
   const id = `oracle-${height ? 'height-fog' : 'froxel'}-${fogFirst ? 'before' : 'after'}-sky`;
   const elevation = 16, fogFar = height ? 100000 : 3000, density = Math.log(4) / fogFar, surfaceDepth = 600;
@@ -1792,6 +1813,7 @@ export const SKY_SCENES = [
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', farComponent: 'sprite' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-particle', farComponent: 'particle' }),
   perspectiveRidgeWithoutEffects(),
+  perspectiveRidgeWithScreenEffect(),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

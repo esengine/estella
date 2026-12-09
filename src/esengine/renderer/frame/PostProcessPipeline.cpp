@@ -115,12 +115,13 @@ void PostProcessPipeline::setViewExposure(f32 ev) {
  * The blit the current output transform needs. Compiled on first use rather
  * than at init: a project that never asks for a curve never pays for one.
  */
-resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, OutputTransform transform, bool lut) {
-    const u32 key = (upscale ? 1u : 0u) | (static_cast<u32>(transform) << 1) | (lut ? 8u : 0u);
+resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, OutputTransform transform, bool lut, bool intermediate) {
+    const u32 key = (upscale ? 1u : 0u) | (static_cast<u32>(transform) << 1) | (lut ? 8u : 0u) | (intermediate ? 16u : 0u);
     if (key == 0) return blitShader_;
     if (const auto it = blitVariants_.find(key); it != blitVariants_.end()) return it->second;
     std::vector<std::string> features;
     if (upscale) features.push_back("ES_UPSCALE");
+    if (intermediate) features.push_back("ES_COPY_EXACT");
     if (transform == OutputTransform::Neutral) features.push_back("ES_TONEMAP_NEUTRAL");
     if (transform == OutputTransform::ACES) features.push_back("ES_TONEMAP");
     if (lut) features.push_back("ES_DISPLAY_LUT");
@@ -134,6 +135,10 @@ resource::ShaderHandle PostProcessPipeline::outputShader() {
     // What the last pass is asked for, and then, where a variant would not compile, less of it: the look first (it is the part a flat frame
     // can do without), then the resampling, then the curve. Never a black frame.
     const bool upscale = presentUpscales();
+    if (compositesToScreen()) {
+        const auto shader = blitVariant(upscale, OutputTransform::None, false, true);
+        return shader.isValid() ? shader : blitVariant(false, OutputTransform::None, false, true);
+    }
     const bool lut = displayLutActive();
     const struct { bool upscale; OutputTransform transform; bool lut; } wants[] = {
         {upscale, output_transform_, lut},
@@ -308,11 +313,6 @@ void PostProcessPipeline::resize(u32 width, u32 height) {
 
     ensureGraph();
 
-    if (screenFBOCreated_) {
-        screenFBO_.reset();
-        screenFBOCreated_ = false;
-        ensureScreenFBO();
-    }
 }
 
 u32 PostProcessPipeline::addPass(const std::string& name, resource::ShaderHandle shader) {
@@ -1092,8 +1092,8 @@ void PostProcessPipeline::applyPassPipeline(const Shader& shader, bool over, boo
 }
 
 FramebufferHandle PostProcessPipeline::currentSceneFBO() const {
-    if (screenCaptureActive_ && screenFBOCreated_) return screenFBO_->handle();
     if (inFrame_ && graph_) return graph_->framebufferOf(sceneResource_);
+    if (screenCaptureActive_ && screenFBOCreated_) return screenFBO_->handle();
     return FramebufferHandle::Default;
 }
 
@@ -1806,7 +1806,9 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     // matters: blitPass sets its own viewport, so the graph's default never runs.
     const u32 outW = std::max(width_, output_vp_x_ + output_vp_w_);
     const u32 outH = std::max(height_, output_vp_y_ + output_vp_h_);
-    const rg::ResourceId out = graph_->importTarget(output_target_fbo_, outW, outH);
+    const rg::ResourceId out = compositesToScreen()
+        ? graph_->importTarget(screenFBO_->handle(), screenFBO_->getWidth(), screenFBO_->getHeight())
+        : graph_->importTarget(output_target_fbo_, outW, outH);
     const rg::TargetDesc desc = chainTarget(/*withDepth=*/false);
     const rg::TargetDesc blitDesc = blitSourceTarget(/*withDepth=*/false);
 
@@ -2148,11 +2150,11 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     selectionMask_ = rg::kNoResource;
 }
 
-void PostProcessPipeline::ensureScreenFBO() {
-    // This one PERSISTS across frames, so a colour-space change leaves it holding
-    // the format it was made under while the chain has moved on. Remade when it
-    // no longer matches.
-    if (screenFBOCreated_ && screenFBOFormat_ == interFormat()) return;
+void PostProcessPipeline::ensureScreenFBO(u32 width, u32 height) {
+    // The composition surface retains the whole screen even when cameras use
+    // different sizes for their own captures.
+    if (screenFBOCreated_ && screenFBOFormat_ == interFormat()
+        && screenFBO_->getWidth() == width && screenFBO_->getHeight() == height) return;
     screenFBO_.reset();
     screenFBOCreated_ = false;
 
@@ -2161,9 +2163,9 @@ void PostProcessPipeline::ensureScreenFBO() {
     // format + filter story as the capture/ping-pong chain (HDR in
     // linear+float mode; bilinear for the blur taps).
     spec.colorFormat = interFormat();
-    spec.width = width_;
-    spec.height = height_;
-    spec.depthStencil = false;
+    spec.width = width;
+    spec.height = height;
+    spec.depthStencil = true;
     spec.linearFilter = true;
 
     screenFBO_ = Framebuffer::create(device_, spec);
@@ -2176,14 +2178,15 @@ void PostProcessPipeline::ensureScreenFBO() {
     screenFBOCreated_ = true;
 }
 
-void PostProcessPipeline::beginScreenCapture() {
-    if (!initialized_ || screenCaptureActive_) return;
+void PostProcessPipeline::beginScreenCapture(u32 width, u32 height) {
+    if (!initialized_ || screenCaptureActive_ || width == 0 || height == 0) return;
 
-    ensureScreenFBO();
+    commitFormat();
+    ensureScreenFBO(width, height);
     if (!screenFBOCreated_) return;
 
     device_.beginRenderPass({screenFBO_->handle(), /*clearColor=*/true, /*clearDepth=*/true});
-    device_.setViewport(0, 0, width_, height_);
+    device_.setViewport(0, 0, width, height);
 
     screenCaptureActive_ = true;
 }
@@ -2208,6 +2211,12 @@ void PostProcessPipeline::executeScreenPasses() {
     sceneTexture_ = screenFBO_->getColorAttachment();
     screenFBO_->unbind();
 
+    const u32 cameraW = width_, cameraH = height_;
+    const glm::uvec4 cameraViewport{output_vp_x_, output_vp_y_, output_vp_w_, output_vp_h_};
+    output_target_fbo_ = FramebufferHandle::Default;
+    width_ = screenFBO_->getWidth();
+    height_ = screenFBO_->getHeight();
+    setOutputViewport(0, 0, width_, height_);
     // The composition surface every camera drew into is NOT a transient (it
     // outlives each camera graph), so this chain imports it and opens a graph
     // of its own.
@@ -2217,6 +2226,9 @@ void PostProcessPipeline::executeScreenPasses() {
     // and happens after the last of them ended, so no frame is declaring here.
     graph_->execute();
 
+    width_ = cameraW;
+    height_ = cameraH;
+    setOutputViewport(cameraViewport.x, cameraViewport.y, cameraViewport.z, cameraViewport.w);
     device->invalidatePipelineCache();
 }
 
