@@ -82,14 +82,18 @@ function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: numbe
     for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
         if (visit(p, top, i, k, ex, ey, ez, out, budget)) return out;
     }
-    return out;
+    return balanceTerrainCut(p, out, budget);
+}
+
+function withinTerrainBounds(p: QuadtreeParams, x0: number, z0: number, size: number): boolean {
+    return !p.bounds || (x0 < p.bounds[2] && z0 < p.bounds[3] && x0 + size > p.bounds[0] && z0 + size > p.bounds[1]);
 }
 
 function visit(p: QuadtreeParams, level: number, ix: number, iz: number, ex: number, ey: number, ez: number,
     out: TerrainNode[], budget: number): boolean {
     const size = p.leafSize * 2 ** level;
     const x0 = ix * size, z0 = iz * size;
-    if (p.bounds && (x0 >= p.bounds[2] || z0 >= p.bounds[3] || x0 + size <= p.bounds[0] || z0 + size <= p.bounds[1])) return false;
+    if (!withinTerrainBounds(p, x0, z0, size)) return false;
     if (level === 0 || boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) > levelRange(p, level - 1)) {
         out.push({ level, ix, iz, x0, z0, size });
         return out.length > budget;
@@ -147,6 +151,43 @@ export function nodeKey(level: number, ix: number, iz: number): string {
 }
 
 const PATCH_SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+
+/** Split coarse neighbours until every shared edge can use the two-to-one shader morph. */
+function balanceTerrainCut(p: QuadtreeParams, nodes: TerrainNode[], budget: number): TerrainNode[] {
+    // A fine node's parent was within range. Its box is at most two fine widths from a touching
+    // coarse neighbour's box, so this range already forces that neighbour to split.
+    if (p.levels < 3 || p.range0 > 2 * p.leafSize) return nodes;
+    const leaves = new Map<string, TerrainNode>();
+    for (const node of nodes) leaves.set(nodeKey(node.level, node.ix, node.iz), node);
+    for (const fine of leaves.values()) {
+        for (const [dx, dz] of PATCH_SIDES) {
+            // A coarse neighbour can touch this edge only if it lies on that level's grid line.
+            const boundary = dx ? fine.ix + Number(dx > 0) : fine.iz + Number(dz > 0);
+            const x = fine.ix + dx, z = fine.iz + dz;
+            for (let level = fine.level + 2, stride = 4; level < p.levels && boundary % stride === 0; level++, stride *= 2) {
+                const key = nodeKey(level, Math.floor(x / stride), Math.floor(z / stride));
+                let coarse = leaves.get(key);
+                if (!coarse) continue;
+                // Inserting children also queues their other edges in the map iteration.
+                while (coarse.level > fine.level + 1) {
+                    leaves.delete(nodeKey(coarse.level, coarse.ix, coarse.iz));
+                    const childLevel: number = coarse.level - 1;
+                    const size = coarse.size / 2;
+                    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+                        const ix = coarse.ix * 2 + i, iz = coarse.iz * 2 + j;
+                        const x0 = ix * size, z0 = iz * size;
+                        if (withinTerrainBounds(p, x0, z0, size)) leaves.set(nodeKey(childLevel, ix, iz), { level: childLevel, ix, iz, x0, z0, size });
+                    }
+                    if (leaves.size > budget) return [...leaves.values()];
+                    stride /= 2;
+                    coarse = leaves.get(nodeKey(childLevel, Math.floor(x / stride), Math.floor(z / stride)))!;
+                }
+                break;
+            }
+        }
+    }
+    return [...leaves.values()];
+}
 
 /** Two bits per edge, in -X, +X, -Z, +Z order. A shared edge uses the coarser patch's grid. */
 export function terrainMorphEdges(node: TerrainNode, drawn: ReadonlyMap<string, TerrainNode>): number {

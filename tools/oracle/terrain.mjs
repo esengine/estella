@@ -150,6 +150,28 @@ for (const infinite of [false, true]) {
     about: 'A shallow orthographic camera still sees endless ground after crossing a distant render origin' });
 }
 
+{
+  const id = 'oracle-terrain-low-detail-lod-seam';
+  const width = 640, height = 360;
+  const tint = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 40, nearPlane: 0.1, farPlane: 220, clearFlags: 3 });
+    view.components[0] = transform([43, 24, 22], mulQ(axisAngle([0, 1, 0], 90), axisAngle([1, 0, 0], -15)));
+    return [view, ambient(1), entity('Ridges', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 256, sizeZ: 256, height: 50, cellSize: 1, detail: 0.25, collision: false,
+      heightmap: '/scenes/oracle-terrain-low-detail-lod-seam.png',
+      layerColor0: tint, layerColor1: tint, layerColor2: tint, layerColor3: tint,
+    } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 56, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    // The first three points fell in separate holes between LOD 0 and LOD 2. The fourth is an interior reference.
+    expect: [[134, 158], [320, 178], [410, 180], [320, 330]].map(([x, y]) => ({
+      x: x / (width - 1), y: y / (height - 1), rgb: [109, 223, 133], tol: 12,
+    })),
+    about: 'Low-detail terrain closes the common edges where distant coarse patches meet its nearby ridges' });
+}
+
 for (const directional of [false, true]) {
   const id = directional ? 'oracle-terrain-relief-page-border' : 'oracle-terrain-ortho-lod-seam';
   const width = 640, height = 360;

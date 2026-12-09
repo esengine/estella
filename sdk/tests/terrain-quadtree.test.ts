@@ -30,6 +30,24 @@ describe('the ground\'s quadtree', () => {
         }
     });
 
+    it.each([false, true])('balances shared edges at low detail within the page budget (endless: %s)', (infinite) => {
+        const tree = (share: number): QuadtreeParams => ({
+            ...area, bounds: infinite ? null : [-121, -111, 116, 123], range0: 20 * share,
+        });
+        const fitted = fitRange(tree, 43, 24, 22, 80);
+        expect(fitted.share).toBe(1);
+        expect(fitted.nodes.length).toBeLessThanOrEqual(80);
+        expect(fitted.nodes.some(n => n.level === 0)).toBe(true);
+        for (const a of fitted.nodes) for (const b of fitted.nodes) {
+            const touchesX = a.x0 + a.size === b.x0 && a.z0 < b.z0 + b.size && b.z0 < a.z0 + a.size;
+            const touchesZ = a.z0 + a.size === b.z0 && a.x0 < b.x0 + b.size && b.x0 < a.x0 + a.size;
+            if (touchesX || touchesZ) expect(Math.abs(a.level - b.level)).toBeLessThanOrEqual(1);
+        }
+        for (let x = -120; x < 116; x += 7) for (let z = -110; z < 123; z += 7) {
+            expect(covers(fitted.nodes, x, z)).toBe(1);
+        }
+    });
+
     it('goes on round the eye for ground without end, as far as its top range', () => {
         const nodes = selectNodes({ ...area, bounds: null }, 5000, 10, -9000);
         expect(covers(nodes, 5000, -9000)).toBe(1);
