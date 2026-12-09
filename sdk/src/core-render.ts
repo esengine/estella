@@ -427,7 +427,7 @@ export { Footsteps, StepSurface, StepKind, surfaceAt, footAt, stampLook, type Fo
 export { decidePower, type PowerPolicy, type PowerDecision, type PowerLevel } from './render/power';
 export { SwayPusher, nearestPushers, SWAY_PUSHERS, type SwayPusherData, type PushValue } from './render/swayPush';
 export {
-    Water2D, Water2DSplashes, Water2DSplashQueue, rippleSlotFor, waterRest, splashHeight, WATER_2D_RIPPLE_UNIFORMS,
+    Water2D, Water2DSplashes, Water2DSplashQueue, rippleSlotFor, waterRest, waterBounds, splashHeight, WATER_2D_RIPPLE_UNIFORMS,
     type Water2DData, type RippleSlot,
 } from './render/water2d';
 export { WATER_2D_RIPPLES } from './render/water2dShader';

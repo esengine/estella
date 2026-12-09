@@ -78,6 +78,7 @@ The built-in templates are listed in code as `BUILTIN_SHADER_TEMPLATES`. A mater
 | **Particle** | `particle` | For a `ParticleEmitter`: a particle fades as it nears the scene behind it (`u_softness`, world units) and its texture erodes with age (`u_erosion`, `u_erosionEdge`). See [Particle materials](/docs/world/particles/rendering/#particle-materials). |
 | **Distortion** | `distortion` | Bends the picture already drawn behind it: heat haze, a shockwave, a lens. The texture's alpha sets where and how much (`u_strength`, `u_radial`, `u_dispersion`). Works on particles and meshes. |
 | **Water 2D** | `water-2d` | Side-on water for a sprite: a moving surface along its top edge, the scene behind it bent, tinted deeper with depth and mirrored near the surface, with a foam line. See [Side-on 2D water](#side-on-2d-water). |
+| **Water 2D Top** | `water-2d-top` | Top-down water for a sprite whose picture is its shape: waves and rings bend the ground beneath, tinted deeper away from the shore, with caustics in the shallows, foam along the shore and glints. See [Top-down 2D water](#top-down-2d-water). |
 
 ### Side-on 2D water
 
@@ -95,6 +96,23 @@ of its material of its own in play, so two pools of one material ripple apart.
 
 The water reads the picture behind it (`u_screenColor`): while such a material is loaded, each frame is drawn through
 the post-processing chain, one extra copy of the picture, with or without effects.
+
+### Top-down 2D water
+
+A sprite drawn with the **Water 2D Top** template is water seen from above: where its texture's alpha is over one half
+is water, and the rest, with everything past the sprite's edges, is shore. A plain sprite is a rectangular pool; a
+picture of a pond's shape is that pond. Four crossing waves (`u_waveHeight`, `u_waveLength`, `u_waveSpeed`) bend the
+ground beneath by `u_refraction` world units per unit of slope. The water is tinted from `u_color` at the shore to
+`u_deepColor` `u_depth` world units in. The shallows carry caustics (`u_caustics`, `u_causticScale`). Foam
+(`u_foamColor`) runs `u_shoreWidth` world units in from the shore and breaks up as it goes. The sky (`u_skyColor`,
+`u_reflection`) shows on the slopes, and glints (`u_glint`) flash in drifting patches where a wave turns toward
+`u_glintAngle`.
+
+The same **`Water2D`** component rings this water. A `RigidBody2D` that comes into the sprite's rectangle starts a ring
+there, as high as it was fast. One moving through it leaves a ring half as high every `wakeEvery` seconds. Rings spread
+at `u_rippleSpeed`. A script passes the y as well:
+`app.getResource(Water2DSplashes).splash(waterEntity, worldX, height, worldY)`. The shore is taken from the sprite's own
+picture, so the water's texture should not be a region of an atlas.
 
 ### Module templates
 

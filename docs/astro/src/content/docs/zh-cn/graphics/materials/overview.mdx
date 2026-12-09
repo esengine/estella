@@ -68,6 +68,7 @@ import { Aside } from '@astrojs/starlight/components';
 | **Particle** | `particle` | 用于 `ParticleEmitter`：粒子接近其后方场景时淡出（`u_softness`，世界单位），纹理随粒子年龄侵蚀（`u_erosion`、`u_erosionEdge`）。见[粒子材质](/docs/zh-cn/world/particles/rendering/#粒子材质)。 |
 | **Distortion** | `distortion` | 扭曲其后方已绘制的画面：热浪、冲击波、透镜。纹理 alpha 决定扭曲位置与强度（`u_strength`、`u_radial`、`u_dispersion`）。可用于粒子与网格。 |
 | **Water 2D** | `water-2d` | 精灵的横版水面：顶边是运动的水面，其后方画面被折射、随深度加深着色并在水面附近镜像，带泡沫线。见[横版 2D 水面](#横版-2d-水面)。 |
+| **Water 2D Top** | `water-2d-top` | 俯视水面，精灵的图片就是水的形状：波浪与涟漪折射水下的地面，离岸越远颜色越深，浅水有焦散，岸边有泡沫，波面有闪光。见[俯视 2D 水面](#俯视-2d-水面)。 |
 
 ### 横版 2D 水面
 
@@ -82,6 +83,19 @@ import { Aside } from '@astrojs/starlight/components';
 独立实例，因此同一材质的两片水互不影响。
 
 水面会读取其后方的画面（`u_screenColor`）：只要加载了此类材质，每帧都会经过后处理链绘制，无论有无效果，多一次画面复制。
+
+### 俯视 2D 水面
+
+用 **Water 2D Top** 模板绘制的精灵是从上方看到的水：纹理 alpha 大于一半的地方是水，其余部分以及精灵边界以外都算岸。普通精灵
+就是一个矩形水池；画一张池塘形状的图，就是那个池塘。四道交错的波浪（`u_waveHeight`、`u_waveLength`、`u_waveSpeed`）按每单位
+坡度 `u_refraction` 世界单位折射水下的地面。水的颜色从岸边的 `u_color` 渐变到离岸 `u_depth` 世界单位处的 `u_deepColor`。
+浅水区有焦散（`u_caustics`、`u_causticScale`）。泡沫（`u_foamColor`）从岸边向内延伸 `u_shoreWidth` 世界单位，越往里越碎。
+天空（`u_skyColor`、`u_reflection`）映在波面的斜坡上，波面朝向 `u_glintAngle` 的地方会在缓慢漂移的区域里闪光（`u_glint`）。
+
+同一个 **`Water2D`** 组件也让这种水面产生涟漪。进入精灵矩形的 `RigidBody2D` 在进入处激起一圈涟漪，高度随其速度。在水中移动的
+物体每隔 `wakeEvery` 秒留下一圈高度减半的涟漪。涟漪以 `u_rippleSpeed` 扩散。脚本需要同时给出 y：
+`app.getResource(Water2DSplashes).splash(waterEntity, worldX, height, worldY)`。岸的位置取自精灵自身的图片，因此水的纹理
+不应是图集中的一个区域。
 
 ### 模块模板
 

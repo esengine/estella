@@ -12700,6 +12700,13 @@
           "range": "≥ 0, step 1"
         },
         {
+          "key": "wakeEvery",
+          "type": "number",
+          "default": "0.3",
+          "doc": "Top-down water: seconds between the rings a body moving through it leaves behind; 0 for none.",
+          "range": "≥ 0, step 0.05"
+        },
+        {
           "key": "enabled",
           "type": "boolean",
           "default": "true"
@@ -12707,7 +12714,8 @@
       ],
       "animatable": [
         "splashStrength",
-        "maxSplash"
+        "maxSplash",
+        "wakeEvery"
       ]
     },
     {

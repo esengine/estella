@@ -951,6 +951,9 @@ export const SCENES = [
   // the backdrop is untouched; below, the left mirrors the block and the right the grey, and the deep water is its deep
   // colour. With no copy of the picture behind (a frame that took none), both sides would read the same plain tint.
   { id: "water2d", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/water2d.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/water2d.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.5,\"y\":0.333,\"rgb\":[128,128,128],\"tol\":10},{\"x\":0.25,\"y\":0.593,\"rgb\":[152,61,74],\"tol\":30},{\"x\":0.75,\"y\":0.593,\"rgb\":[97,117,130],\"tol\":30},{\"x\":0.75,\"y\":0.967,\"rgb\":[17,38,69],\"tol\":25}]" } },
+  // Top-down 2D water (still): a pond over a grey ground and a red strip. Outside it the ground is untouched; near the
+  // shore the red shows through a light tint, further in it darkens to the deep colour, and a band of foam runs along the shore.
+  { id: "water2d-top", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/water2d-top.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/water2d-top.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.5,\"y\":0.1,\"rgb\":[128,128,128],\"tol\":10},{\"x\":0.2167,\"y\":0.5,\"rgb\":[143,55,66],\"tol\":30},{\"x\":0.3,\"y\":0.5,\"rgb\":[79,40,66],\"tol\":25},{\"x\":0.5,\"y\":0.5,\"rgb\":[43,76,102],\"tol\":25},{\"x\":0.5,\"y\":0.26,\"rgb\":[225,231,232],\"tol\":35}]" } },
   // Trail, floor collision and force fields — fixtures that existed with nothing
   // running them. Probe-less for the reason `particles` is; each claims its path
   // still produces a frame. PR tier: half a second each, otherwise unwatched.

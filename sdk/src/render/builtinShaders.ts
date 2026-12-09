@@ -14,7 +14,7 @@
 import { deriveGroundBlend } from './groundBlendShader';
 import { deriveTree } from './treeShader';
 import { DISTORTION, PARTICLE } from './vfxShaders';
-import { WATER_2D } from './water2dShader';
+import { WATER_2D, WATER_2D_TOP } from './water2dShader';
 import { paramDefaultValue, reflectEsshader } from './shaderReflect';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS } from './windFieldShader';
 import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
@@ -1213,6 +1213,9 @@ export const BUILTIN_SHADER_TEMPLATES: readonly BuiltinShaderTemplate[] = [
     template('water-2d', 'Water 2D',
         'Side-on water for a sprite: a moving surface along its top edge, the scene behind bent, tinted and mirrored below it.',
         WATER_2D),
+    template('water-2d-top', 'Water 2D Top',
+        'Top-down water for a sprite whose picture is its shape: waves and rings bend the ground beneath, deeper away from the shore, with caustics, foam and glints.',
+        WATER_2D_TOP),
 ];
 
 /** The module a built-in shader ships in, for the error a project gets when its material names a shader whose module it did not install. */
