@@ -876,10 +876,11 @@ private:
     u64 depth_movers_render_ = 0;
     /// The first render after the latest occluder change (counted across all views).
     u64 depth_occlusion_valid_from_ = 0;
-    /// The blocks of this render's grid something that moves stands in.
-    std::vector<u8> depth_occlusion_mask_;
+    /// Rebasing and bounds are read during collection. The raster view projects them into the readback grid.
+    std::vector<std::pair<glm::vec3, glm::vec3>> depth_occlusion_mover_bounds_;
     void trackDepthOcclusionMovers(ecs::Registry& registry);
-    void markDepthOcclusionMovers(ecs::Registry& registry);
+    void collectDepthOcclusionMoverBounds(ecs::Registry& registry);
+    void markDepthOcclusionMovers(const glm::mat4& rasterView, std::vector<u8>& mask) const;
     std::unordered_map<u32, DepthOcclusionGrid> depth_occlusion_;
     Unique<Framebuffer> depth_occlusion_target_;
     /// This render's grid: the view it is for and whether its pass is in the graph (and so needs reading back after it).

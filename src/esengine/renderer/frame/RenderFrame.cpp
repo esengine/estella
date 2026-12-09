@@ -2233,6 +2233,7 @@ void RenderFrame::takeDepthOcclusion(ecs::Registry& registry) {
             depth_occlusion_texels_ = grid.cellsTaken;
         }
     }
+    if (grid.readback == ReadbackHandle::Invalid) collectDepthOcclusionMoverBounds(registry);
     if (grid.valid) depth_occlusion_age_ = static_cast<u32>(grid.renders - grid.render);
     // How much of the grid a drawn frame blocked, and how many renders old the frame was.
     ES_PROFILE_COUNTER("render.cull.depthTexels", depth_occlusion_texels_);
@@ -2272,13 +2273,12 @@ void RenderFrame::declareDepthOcclusionPass() {
         // A scene drawn straight into a target the graph does not own (no post chain) has no depth to read: no grid this render.
         const TextureHandle depth = graph_.depthTextureOf(scene_resource_);
         if (depth == TextureHandle::Invalid) return;
+        depth_occlusion_view_projection_ = jitterViewProjection(view_projection_, scene_jitter_);
         post_process_->reduceOcclusionDepth(depth);
         depth_occlusion_reduced_ = true;
     };
     graph_.addPass(std::move(reduce));
     depth_occlusion_drawn_ = true;
-    depth_occlusion_view_projection_ = view_projection_;
-    it->second.pendingMovers = depth_occlusion_mask_;
 #endif
 }
 
@@ -2290,7 +2290,9 @@ void RenderFrame::requestDepthOcclusionReadback() {
     if (it == depth_occlusion_.end()) return;
     DepthOcclusionGrid& grid = it->second;
     grid.readback = device_.requestReadback(depth_occlusion_target_->handle(), OcclusionView::kSize, OcclusionView::kSize);
+    if (grid.readback == ReadbackHandle::Invalid) return;
     grid.pendingViewProjection = depth_occlusion_view_projection_;
+    markDepthOcclusionMovers(grid.pendingViewProjection, grid.pendingMovers);
     grid.pendingClipPlanes = perspective_clip_planes_;
     grid.pendingOrigin = renderOrigin();
     grid.pendingRender = grid.renders;
@@ -2306,7 +2308,6 @@ void RenderFrame::trackDepthOcclusionMovers(ecs::Registry& registry) {
         depth_movers_.clear();
         depth_occlusion_valid_from_ = depth_movers_render_;
         depth_movers_tick_ = registry.beginChangeRead();
-        markDepthOcclusionMovers(registry);
         return;
     }
     const u32 since = depth_movers_tick_;
@@ -2327,22 +2328,20 @@ void RenderFrame::trackDepthOcclusionMovers(ecs::Registry& registry) {
         if (depth_movers_render_ - at->second.second > kDepthOcclusionMoverRenders) at = depth_movers_.erase(at);
         else ++at;
     }
-    markDepthOcclusionMovers(registry);
 }
 
-void RenderFrame::markDepthOcclusionMovers(ecs::Registry& registry) {
+void RenderFrame::markDepthOcclusionMovers(const glm::mat4& rasterView, std::vector<u8>& mask) const {
     const u32 side = OcclusionView::kSize;
-    depth_occlusion_mask_.assign(static_cast<usize>(side) * side, 0);
-    u32 marked = 0;
+    mask.assign(static_cast<usize>(side) * side, 0);
     const f32 step = 2.0f / static_cast<f32>(side);
-    const auto markBox = [&](const glm::vec3& lo, const glm::vec3& hi) {
+    for (const auto& [lo, hi] : depth_occlusion_mover_bounds_) {
         glm::vec2 a(2.0f), b(-2.0f);
         for (u32 i = 0; i < 8; ++i) {
             const glm::vec3 corner((i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z);
-            const glm::vec4 clip = view_projection_ * glm::vec4(corner, 1.0f);
+            const glm::vec4 clip = rasterView * glm::vec4(corner, 1.0f);
             // Reaching behind the eye: it may stand in front of any block.
             if (clip.w <= OcclusionView::kMinW) {
-                std::fill(depth_occlusion_mask_.begin(), depth_occlusion_mask_.end(), u8{1});
+                std::fill(mask.begin(), mask.end(), u8{1});
                 return;
             }
             const glm::vec2 ndc = glm::vec2(clip) / clip.w;
@@ -2355,10 +2354,14 @@ void RenderFrame::markDepthOcclusionMovers(ecs::Registry& registry) {
         const i32 x1 = std::min(static_cast<i32>(side) - 1, static_cast<i32>(std::floor((b.x + 1.0f) / step)) + 1);
         const i32 y1 = std::min(static_cast<i32>(side) - 1, static_cast<i32>(std::floor((b.y + 1.0f) / step)) + 1);
         for (i32 y = y0; y <= y1; ++y) {
-            for (i32 x = x0; x <= x1; ++x) depth_occlusion_mask_[static_cast<usize>(y) * side + static_cast<usize>(x)] = 1;
+            for (i32 x = x0; x <= x1; ++x) mask[static_cast<usize>(y) * side + static_cast<usize>(x)] = 1;
         }
-        ++marked;
-    };
+    }
+}
+
+void RenderFrame::collectDepthOcclusionMoverBounds(ecs::Registry& registry) {
+    ES_PROFILE_SCOPE("render.collect.depthMoverBounds");
+    depth_occlusion_mover_bounds_.clear();
     const auto markEntity = [&](Entity entity) {
         const auto* mesh = registry.tryGet<ecs::MeshRenderer>(entity);
         auto* transform = registry.tryGet<ecs::Transform>(entity);
@@ -2381,14 +2384,14 @@ void RenderFrame::markDepthOcclusionMovers(ecs::Registry& registry) {
         transform->ensureDecomposed();
         glm::vec3 centre, half;
         orientedWorldAabb(rebased(transform->worldPosition), transform->worldRotation, transform->worldScale, lo, hi, centre, half);
-        markBox(centre - half, centre + half);
+        depth_occlusion_mover_bounds_.emplace_back(centre - half, centre + half);
     };
     for (const auto& [index, mover] : depth_movers_) {
         if (registry.valid(mover.first)) markEntity(mover.first);
     }
     auto skins = registry.activeView<ecs::MeshSkin, ecs::MeshRenderer>();
     for (auto entity : skins) markEntity(entity);
-    ES_PROFILE_COUNTER("render.cull.depthMovers", marked);
+    ES_PROFILE_COUNTER("render.cull.depthMovers", depth_occlusion_mover_bounds_.size());
 }
 
 /**

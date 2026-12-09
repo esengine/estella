@@ -494,8 +494,12 @@ void main() {
     ivec2 cell = ivec2(gl_FragCoord.xy);
 
 
-    ivec2 lo = cell * depthSize / 64;
-    ivec2 hi = ((cell + 1) * depthSize + 63) / 64;
+
+
+
+    ivec2 pad = ivec2(lessThan(depthSize, ivec2(64)));
+    ivec2 lo = max(cell * depthSize / 64 - pad, ivec2(0));
+    ivec2 hi = min(((cell + 1) * depthSize + 63) / 64 + pad, depthSize);
     float farthest = 0.0;
     for (int y = lo.y; y < hi.y; ++y) {
         for (int x = lo.x; x < hi.x; ++x) farthest = max(farthest, texelFetch(u_sceneDepth, ivec2(x, y), 0).r);
@@ -654,8 +658,9 @@ fn displayLookup(c : vec3f) -> vec3f {
 
     let depthSize = vec2i(textureDimensions(t7, 0));
     let cell = vec2i(v.pos.xy);
-    let lo = cell * depthSize / 64;
-    let hi = ((cell + vec2i(1)) * depthSize + vec2i(63)) / 64;
+    let pad = select(vec2i(0), vec2i(1), depthSize < vec2i(64));
+    let lo = max(cell * depthSize / 64 - pad, vec2i(0));
+    let hi = min(((cell + vec2i(1)) * depthSize + vec2i(63)) / 64 + pad, depthSize);
     var farthest = 0.0;
     for (var y = lo.y; y < hi.y; y += 1) {
         for (var x = lo.x; x < hi.x; x += 1) { farthest = max(farthest, textureLoad(t7, vec2i(x, y), 0)); }

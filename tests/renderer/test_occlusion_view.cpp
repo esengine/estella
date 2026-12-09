@@ -336,6 +336,29 @@ static void testDepthGridKeepsItsSourceSurface(const glm::mat4& vp) {
     CHECK(v.hidden({0.0f, 0.0f, -410.0f}, {20.0f, 20.0f, 2.5f}), "a separated bound still hides behind the copied plane");
 }
 
+static void testJitteredDepthGridEdge(const glm::mat4& vp) {
+    const u32 side = OcclusionView::kSize;
+    const glm::mat4 raster = jitterViewProjection(vp, {0.75f / side, 0.0f});
+    const glm::vec4 clip = raster * glm::vec4(0.0f, 0.0f, -100.0f, 1.0f);
+    std::vector<f32> grid(static_cast<usize>(side) * side, 1.0f);
+    for (u32 y = 0; y < side; ++y) {
+        for (u32 x = 0; x <= side / 2; ++x) grid[static_cast<usize>(y) * side + x] = clip.z / clip.w;
+    }
+    const glm::vec3 beside(0.023f * 300.0f / vp[0][0], 0.0f, -300.0f);
+    const glm::vec3 behind(-40.0f, 0.0f, -300.0f);
+    const glm::vec3 half(0.1f);
+    OcclusionView v;
+    v.begin(vp);
+    v.addDepthGrid(grid.data(), side, vp, 0.0f);
+    v.finish();
+    CHECK(v.hidden(beside, half), "the unshifted source would cull beside the jittered edge");
+    v.begin(vp);
+    v.addDepthGrid(grid.data(), side, raster, 0.0f);
+    v.finish();
+    CHECK(!v.hidden(beside, half), "reprojecting the raster view leaves the edge open");
+    CHECK(v.hidden(behind, half), "the jittered grid still occludes the solid interior");
+}
+
 static void testLogDepthGrid() {
     g_convention = "logarithmic";
     const glm::vec4 planes(0.01f, 200000.0f, 1.0f, 0.0f);
@@ -383,6 +406,7 @@ static void runAll(const char* name, const glm::mat4& vp) {
     testCoarserGridHidesLess(vp);
     testDepthGrid(vp);
     testDepthGridKeepsItsSourceSurface(vp);
+    testJitteredDepthGridEdge(vp);
 }
 
 int main() {
