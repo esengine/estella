@@ -1852,6 +1852,26 @@ uniform highp sampler2D u_rc2;
 const float RC_NOWHERE = -30000.0;
 
 
+
+float rcWallLean(vec2 toward) {
+    float m = clamp(length(toward) * 1.4142136, 0.0, 1.0);
+    float turn = m > 1e-4 ? fract(atan(toward.y, toward.x) / 6.2831853 + 1.0) : 0.0;
+    return 0.25 + 0.4 * (min(floor(turn * 32.0), 31.0) + 0.0625 + 0.8125 * m) / 32.0;
+}
+
+
+
+
+float rcWallFace(float a, vec2 n) {
+    float x = (a - 0.25) / 0.4 * 32.0;
+    float bin = floor(x);
+    float m = clamp((x - bin - 0.0625) / 0.8125, 0.0, 1.0);
+    float angle = (bin + 0.5) / 32.0 * 6.2831853;
+    return mix(1.0, clamp(0.5 + 2.0 * dot(vec2(cos(angle), sin(angle)), n), 0.0, 1.0), m);
+}
+
+
+
 const int RC_STEPS = 24;
 
 #ifdef ES_RC_CASCADE
@@ -1872,7 +1892,14 @@ vec4 rcMarch(vec2 origin, vec2 dir, float start, float end, bool own) {
 
             vec4 here = texelFetch(u_rc0, ivec2(nearest), 0);
             bool wall = here.a < 0.75;
-            if (!(inside && wall && t < 4.0)) return vec4(here.rgb, 0.0);
+            if (!(inside && wall && t < 4.0)) {
+                if (!wall) return vec4(here.rgb, 0.0);
+
+                vec2 back = clamp(p - dir * 1.5, vec2(0.5), vec2(size) - 0.5);
+                vec2 face = back - texelFetch(u_rc1, ivec2(back), 0).xy;
+                float len = length(face);
+                return vec4(here.rgb * rcWallFace(here.a, len > 1e-3 ? face / len : -dir), 0.0);
+            }
             t += 1.0;
         } else {
             inside = false;
@@ -1915,12 +1942,16 @@ void main() {
 
 
         vec3 back = vec3(0.0);
+        vec2 toward = vec2(0.0);
         if (v_data.z > 0.0 && v_last.x >= 0.0 && v_last.y >= 0.0 && v_last.x <= 1.0 && v_last.y <= 1.0) {
 
+
             float halfWidth = 0.5 - 0.5 / float(textureSize(u_rc0, 0).x);
-            back = texture(u_rc0, vec2(min(v_last.x * 0.5, halfWidth), v_last.y)).rgb * v_data.z;
+            float x = min(v_last.x * 0.5, halfWidth);
+            back = texture(u_rc0, vec2(x, v_last.y)).rgb * v_data.z;
+            toward = texture(u_rc0, vec2(x + 0.5, v_last.y)).rg;
         }
-        fragColor = vec4(back, 0.5);
+        fragColor = vec4(back, rcWallLean(toward));
     } else {
         fragColor = v_data;
     }
@@ -2068,6 +2099,21 @@ fn rcTexel(pos : vec4f, size : vec2i) -> vec2i {
     return vec2i(pos.xy);
 }
 
+fn rcWallLean(toward : vec2f) -> f32 {
+    let m = clamp(length(toward) * 1.4142136, 0.0, 1.0);
+    var turn = 0.0;
+    if (m > 1e-4) { turn = fract(atan2(toward.y, toward.x) / 6.2831853 + 1.0); }
+    return 0.25 + 0.4 * (min(floor(turn * 32.0), 31.0) + 0.0625 + 0.8125 * m) / 32.0;
+}
+
+fn rcWallFace(a : f32, n : vec2f) -> f32 {
+    let x = (a - 0.25) / 0.4 * 32.0;
+    let bin = floor(x);
+    let m = clamp((x - bin - 0.0625) / 0.8125, 0.0, 1.0);
+    let angle = (bin + 0.5) / 32.0 * 6.2831853;
+    return mix(1.0, clamp(0.5 + 2.0 * dot(vec2f(cos(angle), sin(angle)), n), 0.0, 1.0), m);
+}
+
 #ifdef ES_RC_CASCADE
 fn rcMarch(origin : vec2f, dir : vec2f, start : f32, end : f32, own : bool) -> vec4f {
     let size = vec2i(textureDimensions(t0, 0));
@@ -2082,7 +2128,15 @@ fn rcMarch(origin : vec2f, dir : vec2f, start : f32, end : f32, own : bool) -> v
         if (gap < 1.0) {
             let here = textureLoad(t0, vec2i(nearest), 0);
             let wall = here.a < 0.75;
-            if (!(inside && wall && t < 4.0)) { return vec4f(here.rgb, 0.0); }
+            if (!(inside && wall && t < 4.0)) {
+                if (!wall) { return vec4f(here.rgb, 0.0); }
+                let back = clamp(p - dir * 1.5, vec2f(0.5), vec2f(size) - vec2f(0.5));
+                let face = back - textureLoad(t1, vec2i(back), 0).xy;
+                let len = length(face);
+                var n = -dir;
+                if (len > 1e-3) { n = face / len; }
+                return vec4f(here.rgb * rcWallFace(here.a, n), 0.0);
+            }
             t += 1.0;
         } else {
             inside = false;
@@ -2119,12 +2173,16 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
 #ifdef ES_RC_SCENE
     if (v.v_data.w < 0.0) {
-        var back = vec3f(0.0);
+)esshader"
+    R"esshader(        var back = vec3f(0.0);
+        var toward = vec2f(0.0);
         if (v.v_data.z > 0.0 && all(v.v_last >= vec2f(0.0)) && all(v.v_last <= vec2f(1.0))) {
             let halfWidth = 0.5 - 0.5 / f32(textureDimensions(t0, 0).x);
-            back = textureSampleLevel(t0, s0, vec2f(min(v.v_last.x * 0.5, halfWidth), v.v_last.y), 0.0).rgb * v.v_data.z;
+            let x = min(v.v_last.x * 0.5, halfWidth);
+            back = textureSampleLevel(t0, s0, vec2f(x, v.v_last.y), 0.0).rgb * v.v_data.z;
+            toward = textureSampleLevel(t0, s0, vec2f(x + 0.5, v.v_last.y), 0.0).rg;
         }
-        return vec4f(back, 0.5);
+        return vec4f(back, rcWallLean(toward));
     }
     return v.v_data;
 #endif
@@ -2169,8 +2227,7 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
     let start = reach * f32((1 << u32(2 * level)) - 1) / 3.0;
     let stretch = reach * f32(1 << u32(2 * level));
     let angle = (f32(d) + 0.5) / f32(dirs) * 6.2831853;
-)esshader"
-    R"esshader(    let dir = vec2f(cos(angle), sin(angle));
+    let dir = vec2f(cos(angle), sin(angle));
     if (v.v_data.w > 1.5) {
 
         let upSide = side * 2;

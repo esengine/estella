@@ -181,7 +181,8 @@ light arriving at every point from every direction.
 
 Walls give light back. Each frame a caster gives out the light the previous frame found at it, times `bounce`, so a wall the
 lamp lights lights the floor round the corner. Each frame adds one more bounce. The previous frame's light is found through
-the previous frame's view, so a moving camera does not smear it.
+the previous frame's view, so a moving camera does not smear it. A wall gives back only on the faces the light reached: a
+thin wall lit from one side stays dark on the other, and light does not seep through a thick one.
 
 The gathered light also keeps which way it leans. A lit sprite with a normal map takes more of it on the texels turned toward
 where it comes from and less on those turned away, as if the light arrived 45 degrees above the plane; a sprite without one
