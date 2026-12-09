@@ -40,7 +40,7 @@ describe('incremental terrain pages', () => {
         }
     });
 
-    it('hands off the terrain draw once the new cut covers the view and its layers are ready', () => {
+    it.each(['ready', 'unavailable', 'stalled'])('hands off covered terrain when the replacement surfaces are %s', (surfaceState) => {
         const plugin = new TerrainPlugin();
         const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
         const right = { ...left, ix: 1, x0: 64 };
@@ -49,8 +49,10 @@ describe('incremental terrain pages', () => {
         const placed: number[] = [], retired: number[] = [];
         const build = (instance: number, layers: string[]) => ({
             data: { ...Terrain._default, layers }, instance, source: tree,
-            table: new PageTable(PAGE_SIDE * 2), targets: [], wanted: new Map(),
+            table: new PageTable(PAGE_SIDE * 2), targets: [], wanted: new Map(), pageDrawFrame: 0,
             packed: '', layerSources: { current: () => true, record: () => {} }, previousDraw: undefined,
+            surfaceOn: true, baked: { perRow: 2, rows: 1, failed: false },
+            surfacePlan: { requests: [{ key: '0:0:0' }, { key: '0:1:0' }] },
         });
         const old = build(1, []);
         old.table.claim('0:0:0', 0, 0);
@@ -60,7 +62,8 @@ describe('incremental terrain pages', () => {
         plugin['eye'] = () => null;
         plugin['makePages'] = () => {};
         plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, tree, input: [] });
-        plugin['surfaces'] = () => new Map();
+        const bakedSurfaces = new Map([['0:0:0', 0]]);
+        plugin['surfaces'] = () => bakedSurfaces;
         plugin['place'] = (_app, _root, built) => { placed.push(built.instance); };
         plugin['destroy'] = (_app, built) => { retired.push(built.instance); };
 
@@ -75,7 +78,14 @@ describe('incremental terrain pages', () => {
 
         next.packed = '["grass.esterrainlayer"]';
         draw();
-        expect(placed).toEqual([1, 1, 2]);
+        expect(placed).toEqual([1, 1, 1]);
+        expect(retired).toEqual([]);
+
+        if (surfaceState === 'ready') bakedSurfaces.set('0:1:0', 1);
+        if (surfaceState === 'unavailable') next.baked.failed = true;
+        if (surfaceState === 'stalled') next.pageDrawFrame = 1000;
+        draw();
+        expect(placed).toEqual([1, 1, 1, 2]);
         expect(retired).toEqual([1]);
         expect(next.previousDraw).toBeUndefined();
     });

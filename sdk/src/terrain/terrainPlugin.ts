@@ -318,6 +318,11 @@ export type TerrainPager = (x0: number, z0: number, size: number) => Promise<Pag
 
 const NO_SURFACES: ReadonlyMap<string, number> = new Map();
 
+interface TerrainDrawQuality {
+    detailScale: number;
+    surfaceTexels: number;
+}
+
 function surfaceTexelsOf(app: App): number {
     const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
     return (quality?.enabled ? quality.profile : defaultQualityProfile(isMiniGame() ? 'low' : 'high')).terrainSurfaceTexels;
@@ -354,6 +359,10 @@ interface Built {
     drawRoot?: Entity;
     /** The visible draw while replacing GPU resources. It shares this build's root. */
     previousDraw?: Built;
+    /** Frame when the replacement started warming its baked surface. */
+    surfaceHandoffStarted?: number;
+    /** Keep the displayed build's quality until its replacement is ready. */
+    drawQuality?: TerrainDrawQuality;
     active: boolean;
     /** The nodes drawn now, by key, and spare ones to place again. */
     nodes: Map<string, Entity>;
@@ -1208,6 +1217,7 @@ export class TerrainPlugin implements Plugin {
             // What the ground IS needs no renderer: a server or a test without one still makes the source and answers from it.
             const rendering = app.hasResource(Assets);
             this.quality_ = qualityProfileOf(app);
+            const drawQuality = { detailScale: this.quality_.detailScale, surfaceTexels: surfaceTexelsOf(app) };
             this.sweep(app, terrains);
             this.syncActivity(app, terrains);
             const entities = app.world.getEntitiesWithComponents([Terrain, Transform]);
@@ -1245,7 +1255,7 @@ export class TerrainPlugin implements Plugin {
                     built = {
                         signature, data: { ...data }, source: null, surface: null, epoch: (built?.epoch ?? 0) + 1, loading: true, cancel: null,
                         requestedAtlasSize, table: new PageTable(requestedAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
-                        active: drawRoot === undefined || active, drawRoot, previousDraw, paintTargets,
+                        active: drawRoot === undefined || active, drawRoot, previousDraw, drawQuality, paintTargets,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, mappedOcclusion: false, separateAreaMaps: false,
                         baked: null, surfaceOn: false, surfaceGen: 0, targets: [], atlasGeneration: 0, pageDrawFrame: 0,
@@ -1259,6 +1269,7 @@ export class TerrainPlugin implements Plugin {
                     continue;
                 }
                 built.data = { ...data };
+                built.drawQuality = drawQuality;
                 const tiled = built.source instanceof ModifiedSource ? built.source.base : built.source;
                 if (tiled instanceof TiledSource) tiled.budget = this.quality_.terrainTileBudgetMB * 1024 * 1024;
                 if (built.source instanceof ModifiedSource) {
@@ -1640,7 +1651,7 @@ export class TerrainPlugin implements Plugin {
     private cutOf(built: Built, source: TerrainSource, eye: readonly [number, number, number]) {
         const d = built.data;
         const leafSize = PATCH_CELLS * Math.max(d.cellSize, 1e-3);
-        const range = leafSize * 2.5 * Math.max(d.detail, 0.25) * this.quality_.detailScale;
+        const range = leafSize * 2.5 * Math.max(d.detail, 0.25) * (built.drawQuality?.detailScale ?? this.quality_.detailScale);
         const { bounds, minHeight, maxHeight } = source;
         const reach = bounds ? Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) : Math.max(d.drawDistance, leafSize);
         const budget = Math.floor(built.table.capacity * PAGE_SHARE);
@@ -1708,7 +1719,6 @@ export class TerrainPlugin implements Plugin {
                 this.draw(app, drawRoot, t, built.previousDraw);
                 return;
             }
-            this.releasePreviousDraw(app, built);
         }
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
@@ -1767,7 +1777,22 @@ export class TerrainPlugin implements Plugin {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, lodEye, eye?.perspective ?? true));
+        const surfaces = this.surfaces(app, built, drawn, tree, lodEye, eye?.perspective ?? true);
+        if (built.previousDraw) {
+            const cache = built.baked;
+            // A replacement with an active atlas can finish its admitted pages behind the displayed draw.
+            // The live material is the fallback if the device cannot bake or allocate the new atlas.
+            if (built.previousDraw.surfaceOn && built.surfaceOn && cache && !cache.failed
+                && built.surfacePlan?.requests.some((request, i) => i < cache.perRow * cache.rows && !surfaces.has(request.key))) {
+                built.surfaceHandoffStarted ??= built.pageDrawFrame;
+                if (built.pageDrawFrame - built.surfaceHandoffStarted < PAGE_DRAW_PATIENCE) {
+                    this.draw(app, drawRoot, t, built.previousDraw);
+                    return;
+                }
+            }
+            this.releasePreviousDraw(app, built);
+        }
+        this.place(app, drawRoot, built, drawn, surfaces);
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
@@ -1788,7 +1813,7 @@ export class TerrainPlugin implements Plugin {
                      eye: [number, number, number], perspective: boolean): ReadonlyMap<string, number> {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '' && !built.baked?.failed;
-        const texels = on ? surfaceTexelsOf(app) : 0;
+        const texels = on ? (built.drawQuality?.surfaceTexels ?? surfaceTexelsOf(app)) : 0;
         const layout = on ? surfaceAtlasLayout(texels, tree, Math.max(0, Math.floor(d.virtualTextureFrom)), this.surfaceTextureLimit(app)) : null;
         const shader = layout ? this.bakeShader(app) : 0;
         if (!layout || !shader) {
@@ -2309,6 +2334,7 @@ export class TerrainPlugin implements Plugin {
     private releasePreviousDraw(app: App, built: Built): void {
         const previous = built.previousDraw;
         built.previousDraw = undefined;
+        built.surfaceHandoffStarted = undefined;
         if (previous) this.destroy(app, previous);
     }
 
