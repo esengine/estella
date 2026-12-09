@@ -89,6 +89,9 @@ export const WorldSurface = { Plane: 0, Planet: 1 } as const;
 export const WorldGen: ComponentDef<WorldGenData> = defineComponent<WorldGenData>('WorldGen', {
     rules: '', version: 1, world: '', seed: 1, paintGround: true, surface: WorldSurface.Plane, seaLevel: 0, groundStep: GROUND_STEP,
 }, {
+    discoverAssets({ rules }) {
+        return typeof rules === 'string' && isRulesFile(rules) ? [{ type: 'world-rules', path: rules }] : [];
+    },
     fields: {
         rules: { tooltip: 'The rules the world is laid out by: a .esworld file, or the id of rules the game registered with registerWorldRules.' },
         version: { min: 1, step: 1, tooltip: 'The version of the rules the world was made with. A version the rules no longer have fails the world rather than laying out another one.' },

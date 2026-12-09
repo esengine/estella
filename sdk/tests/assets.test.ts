@@ -8,6 +8,8 @@ import { Animator } from '../src/animation/Animator';
 import { SpriteAnimator } from '../src/animation/SpriteAnimator';
 import { TimelinePlayer } from '../src/timeline/TimelinePlayerComponent';
 import { Terrain } from '../src/terrain/terrainPlugin';
+import { WorldGen } from '../src/worldgen/worldgenPlugin';
+import { WorldRulesAssetLoader } from '../src/worldgen/rulesAsset';
 import { discoverSceneAssets } from '../src/asset/discoverAssets';
 import { AnimatorControllerAssetLoader } from '../src/asset/loaders/AnimatorControllerAssetLoader';
 import { TimelineAssetLoader } from '../src/asset/loaders/TimelineAssetLoader';
@@ -199,6 +201,37 @@ it('discovers and resolves a tiled terrain document without eagerly fetching it'
         assets.resolveSceneAssetPaths(scene, result);
         expect(scene.entities[0]?.components[0]?.data.tiles).toBe(path);
         expect(backend.fetchText).not.toHaveBeenCalled();
+    } finally { result.scope.releaseAll(); }
+});
+
+it('prepares world rules before runtime acquisition and preserves names registered by code', async () => {
+    registerComponent(WorldGen._name, WorldGen);
+    const backend = createMockBackend();
+    const path = 'assets/worlds/forest.esworld';
+    const uuid = '@uuid:5feab5c1-48a4-46b1-9aa1-89eca1907e08';
+    vi.mocked(backend.fetchText).mockResolvedValue(JSON.stringify({
+        id: 'forest', versions: [1], biomes: [], recipes: [],
+        layers: [{ id: 'trees', spacing: 10, drawDistance: 100 }],
+    }));
+    const assets = Assets.create({ backend, module: mockModule });
+    assets.register(new WorldRulesAssetLoader());
+    assets.setAssetRefResolver(ref => ref === uuid || ref === path ? path : null);
+    const rulesRefs = [path, uuid, 'game:forest'];
+    const scene: SceneData = { version: '1.0', name: 'Forest', entities: rulesRefs.map((rules, id) => ({
+        id, name: rules, parent: null, children: [], components: [{ type: WorldGen._name, data: { rules } }],
+    })) };
+    const result = await assets.preloadSceneAssets(scene);
+    try {
+        expect(result.missing).toEqual([]);
+        expect(backend.fetchText).toHaveBeenCalledTimes(1);
+        expect(backend.fetchText).toHaveBeenCalledWith(backend.resolveUrl(path));
+        assets.resolveSceneAssetPaths(scene, result);
+        expect(scene.entities.map(entity => entity.components[0].data.rules)).toEqual(rulesRefs);
+        const receipt = await assets.acquireTyped('world-rules', uuid);
+        try {
+            expect(receipt.value).toMatchObject({ id: 'forest' });
+            expect(backend.fetchText).toHaveBeenCalledTimes(1);
+        } finally { receipt.release(); }
     } finally { result.scope.releaseAll(); }
 });
 
