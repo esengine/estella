@@ -8,12 +8,13 @@ import { MeshRenderer, Transform } from '../src/ecs/component';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
+import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
 import { registerPlanetProvider } from '../src/terrain/planetProvider';
 import { PlanetRegistry } from '../src/terrain/planetQuery';
 import { createMockModule } from './mocks/wasm';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
-    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, selectSphereNodes, sphereEdgeMorph, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };

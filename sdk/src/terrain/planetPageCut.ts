@@ -3,6 +3,7 @@
 
 import type { PageTable } from './pages';
 import { FACES, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { stitchableSphereCut } from './planetEdgeStitch';
 
 const FALLBACK_RANGES = [0.875, 0.75, 0.5, 0.25, 0.125] as const;
 
@@ -50,7 +51,7 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
     const sameView = previous?.view === view;
     if (sameView && previous.table === table && previous.revision === table.revision) return previous.cut;
 
-    const target = sameView ? previous.cut.target : nodeMap(view.nodes);
+    const target = sameView ? previous.cut.target : stitchableSphereCut(view.levels, nodeMap(view.nodes));
     const fallbacks = sameView ? previous.fallbacks : new Map<number, ReadonlyMap<string, SphereNode>>();
     const wanted = new Map<string, SphereNode>();
     const roots = previous?.view.levels === view.levels ? previous.cut.roots : planetRoots(view.levels);
@@ -76,7 +77,8 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
             const nextRange = targetRange * scale;
             let candidate = fallbacks.get(scale);
             if (!candidate) {
-                candidate = nodeMap(selectSphereNodes({ ...view.tree, range0: nextRange }, ...view.eye, view.levels, view.finest));
+                const nodes = selectSphereNodes({ ...view.tree, range0: nextRange }, ...view.eye, view.levels, view.finest);
+                candidate = stitchableSphereCut(view.levels, nodeMap(nodes));
                 fallbacks.set(scale, candidate);
             }
             if (!check(candidate)) continue;

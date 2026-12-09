@@ -32,6 +32,7 @@ import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
 import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection, type PlanetVisibleCut } from './planetPageCut';
+import { sphereEdgeMorph } from './planetEdgeStitch';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
@@ -48,7 +49,7 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereEdgeMorph, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
@@ -520,7 +521,7 @@ export class PlanetPlugin implements Plugin {
         for (const key of view.nodes.keys()) table.touch(key);
         if (pageCut.ready !== pageCut.target) for (const key of pageCut.target.keys()) table.touch(key);
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
-        this.makePages(app, entity, built, eye, cut.nodes.length, pageCut.roots);
+        this.makePages(app, entity, built, eye, pageCut.target.size, pageCut.roots);
         this.pack(app, built);
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };

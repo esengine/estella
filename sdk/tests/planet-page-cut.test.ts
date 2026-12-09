@@ -3,8 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
+import { PAGE_SHARE } from '../src/terrain/pageFit';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageSelection } from '../src/terrain/planetPageCut';
-import { FACES, fitSphereRange, levelsFor, selectSphereNodes, sphereNodeKey, type SphereNode } from '../src/terrain/sphere';
+import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
+import { FACES, fitSphereRange, levelsFor, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode } from '../src/terrain/sphere';
 
 const roots = FACES.map((_, face) => ({ face, level: 1, ix: 0, iz: 0 }));
 const children = (face: number): SphereNode[] =>
@@ -19,6 +21,37 @@ const load = (table: PageTable, nodes: readonly SphereNode[]): void => {
 };
 
 describe('planet page cuts', () => {
+    it('requests a stitchable cut even when the atlas forces a very short LOD range', () => {
+        const table = new PageTable(512);
+        const tree = { radius: 1024, minHeight: 0, maxHeight: 20, leafSize: 1.6, range0: 1 };
+        const eye = [690.3990820569355, 632.6896222512513, -463.764972147002] as const;
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const budget = Math.floor(table.capacity * PAGE_SHARE);
+        const chosen = { tree, eye, levels, finest: 0, ...fitSphereRange(tree, eye, levels, 0, budget, 1) };
+        const cache = {};
+        const cut = resolvePlanetPageCut(table, chosen, cache);
+
+        expect(chosen.nodes).toContainEqual({ face: 0, level: 4, ix: 56, iz: 63 });
+        expect(cut.target.has('0:4:56:63')).toBe(false);
+        expect(cut.target.has('0:5:28:31')).toBe(true);
+        expect(cut.target.has(sphereNodeKey({ face: 1, level: levels - 1, ix: 0, iz: 0 }))).toBe(true);
+        expect(cut.wanted.size).toBeLessThanOrEqual(budget);
+        for (const node of cut.target.values()) {
+            const edges = sphereEdgeMorph(levels, node, cut.target);
+            for (let shift = 0; shift < 12; shift += 3) expect((edges >> shift) & 7).toBeLessThanOrEqual(6);
+        }
+        for (let face = 0; face < FACES.length; face++) {
+            const area = [...cut.target.values()].filter(node => node.face === face)
+                .reduce((sum, node) => sum + nodeRect(levels, node).span ** 2, 0);
+            expect(area).toBe(4);
+        }
+
+        load(table, [...cut.wanted.values()]);
+        const settled = resolvePlanetPageCut(table, chosen, cache);
+        expect(settled.ready).toBe(settled.target);
+        expect(settled.wanted.size).toBe(0);
+    });
+
     it('shows complete cuts while one face finishes ahead of its neighbour', () => {
         const table = new PageTable(PAGE_SIDE * 4);
         const chosen = selection([...roots.filter(r => r.face !== 0 && r.face !== 3), ...children(0), ...children(3)]);
