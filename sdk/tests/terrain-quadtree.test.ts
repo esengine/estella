@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { fitRange, levelRange, orthographicGroundEye, parentOf, selectNodes, terrainLevelCount, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
+import { fitRange, levelRange, nodeKey, orthographicGroundEye, parentOf, selectNodes, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
 import { makePage, packPageHeightRange, PageRangeRow, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { NoiseSource, noised, type TerrainSource } from '../src/terrain/source';
 
@@ -60,6 +60,21 @@ describe('the ground\'s quadtree', () => {
 
     it('finds a node\'s parent', () => {
         expect(parentOf({ level: 0, ix: 3, iz: -1, x0: 96, z0: -32, size: 32 }, 32)).toEqual({ level: 1, ix: 1, iz: -1, x0: 64, z0: -64, size: 64 });
+    });
+
+    it('keeps a coarse edge in place and snaps the two adjacent fine edges, including at negative coordinates', () => {
+        const node = (level: number, ix: number, iz: number): TerrainNode => {
+            const size = 32 * 2 ** level;
+            return { level, ix, iz, size, x0: ix * size, z0: iz * size };
+        };
+        const coarse = node(1, -2, -2);
+        const fineA = node(0, -2, -4), fineB = node(0, -2, -3);
+        const levelMatch = node(1, -2, -1);
+        const drawn = new Map([coarse, fineA, fineB, levelMatch].map(n => [nodeKey(n.level, n.ix, n.iz), n]));
+        expect(terrainMorphEdges(coarse, drawn)).toBe(1 << 2);
+        expect(terrainMorphEdges(fineA, drawn)).toBe(2);
+        expect(terrainMorphEdges(fineB, drawn)).toBe(2);
+        expect(terrainMorphEdges(levelMatch, drawn)).toBe(0);
     });
 
     it.each([false, true])('covers a large terrain with fine cells within a small page budget (endless: %s)', (infinite) => {

@@ -18,6 +18,7 @@ import { fitPageRange } from './pageFit';
 
 /** Patch tint stores (level + 1) / this value, including the coarsest level. */
 export const TERRAIN_LEVEL_ENCODING = 64;
+export const TERRAIN_EDGE_ENCODING = 512;
 
 /** Double the root span (finite area) or range (endless terrain) until it covers the requested reach. */
 export function terrainLevelCount(base: number, reach: number): number {
@@ -143,6 +144,28 @@ export function parentOf(n: TerrainNode, leafSize: number): TerrainNode {
 /** A node's key, for the pages and the pool. */
 export function nodeKey(level: number, ix: number, iz: number): string {
     return `${level}:${ix}:${iz}`;
+}
+
+const PATCH_SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+
+/** Two bits per edge, in -X, +X, -Z, +Z order. A shared edge uses the coarser patch's grid. */
+export function terrainMorphEdges(node: TerrainNode, drawn: ReadonlyMap<string, TerrainNode>): number {
+    const { level, ix, iz } = node;
+    let edges = 0;
+    for (const [side, [dx, dz]] of PATCH_SIDES.entries()) {
+        const x = ix + dx, z = iz + dz;
+        if (drawn.has(nodeKey(level, x, z))) continue;
+        if (drawn.has(nodeKey(level + 1, Math.floor(x / 2), Math.floor(z / 2)))) {
+            edges |= 2 << (2 * side);
+            continue;
+        }
+        if (level === 0) continue;
+        const fx = 2 * x + Number(dx < 0), fz = 2 * z + Number(dz < 0);
+        if (drawn.has(nodeKey(level - 1, fx, fz)) || drawn.has(nodeKey(level - 1, fx + Math.abs(dz), fz + Math.abs(dx)))) {
+            edges |= 1 << (2 * side);
+        }
+    }
+    return edges;
 }
 
 

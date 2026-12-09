@@ -49,7 +49,7 @@ import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
-import { fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, orthographicLodDistance, parentOf, TERRAIN_LEVEL_ENCODING, terrainLevelCount, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, orthographicLodDistance, parentOf, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
@@ -2280,7 +2280,8 @@ export class TerrainPlugin implements Plugin {
             const surface = surfaces.get(key);
             const r = (ox + 0.5) / table.atlasSize;
             const g = (oy + 0.5) / table.atlasSize;
-            const b = (n.level + 1) / TERRAIN_LEVEL_ENCODING;
+            // Preserve the rounded level for custom shaders. The fractional part describes the drawn neighbours.
+            const b = (n.level + 1 + terrainMorphEdges(n, drawn) / TERRAIN_EDGE_ENCODING) / TERRAIN_LEVEL_ENCODING;
             const a = surface === undefined ? 1 : 2 + surface;
             // Compare in the registry's float32 precision, including fractional heights and cell sizes.
             const x = Math.fround(n.x0), y = Math.fround(page.min - padding), z = Math.fround(n.z0);

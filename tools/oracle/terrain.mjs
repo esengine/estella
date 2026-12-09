@@ -151,6 +151,24 @@ for (const infinite of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-ortho-lod-seam';
+  const width = 640, height = 360;
+  const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 65, farPlane: 2300 });
+    view.components[0] = transform([0, 137, -8192], axisAngle([1, 0, 0], -4));
+    return [view, ambient(1), entity('Endless hills', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      extent: 1, drawDistance: 1700, height: 110, cellSize: 3, detail: 1, collision: false,
+      sizeX: 1200, sizeZ: 1200, seed: 214, frequency: 3.2, octaves: 5, persistence: 0.48, ridged: 0.25,
+      layerColor0: green, layerColor1: green, layerColor2: green, layerColor3: green,
+    } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', originStep: 1024, warm: true, steps: 48, msaa: 1,
+    uniform: true, count: [{ rgb: [108, 231, 134], tol: 20, atLeast: width * height }],
+    about: 'Shallow orthographic hills cover the entire frame across resident LOD seams' });
+}
+
+{
   const id = 'oracle-planet-sea-translated-parent';
   const doc = scene(id, () => {
     const planet = x => entity('Planet', [transform([x, 0, 0]), { type: 'Planet', data: {

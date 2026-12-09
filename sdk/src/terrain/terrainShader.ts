@@ -15,7 +15,7 @@ import {
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
-import { TERRAIN_LEVEL_ENCODING } from './quadtree';
+import { TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
     PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, PIXEL_FOOTPRINT_GLSL, PIXEL_FOOTPRINT_WGSL,
     SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL,
@@ -242,7 +242,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // The instance corner and terrain origin use the same frame coordinates. The LOD eye is terrain-local.
     vec3 terrainFrameOrigin = u_terrainFrameOrigin.xyz;
     vec2 cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
-    float level = floor(tint.z * ${TERRAIN_LEVEL_ENCODING}.0 + 0.5) - 1.0;
+    float patchInfo = tint.z * ${TERRAIN_LEVEL_ENCODING}.0;
+    float level = floor(patchInfo + 0.5) - 1.0;
     // The tint holds the page's corner plus half a texel (so it is never zero); its first sample is one texel in, past the border.
     vec2 page = tint.xy * u_atlasTexels + 0.5;
     vec2 heights = tnPageRange(page);
@@ -251,6 +252,13 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 offset = cornerOnTerrain + uv * size - u_terrainLocalEye;
     float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
+    uint edges = uint(round(fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0));
+    uint edge = 0u;
+    if (uv.x <= 0.0) edge = edges & 3u;
+    else if (uv.x >= 1.0) edge = (edges >> 2u) & 3u;
+    if (edge == 0u && uv.y <= 0.0) edge = (edges >> 4u) & 3u;
+    else if (edge == 0u && uv.y >= 1.0) edge = (edges >> 6u) & 3u;
+    if (edge != 0u) k = float(edge - 1u);
     vec2 g = groundLodGrid(uv * u_patchCells, vec2(-1.0), k);
     // Clip the mesh here so colour, depth and shadows rasterize the same footprint.
     vec4 bounds = tnPatchBounds(cornerOnTerrain, size);
@@ -326,12 +334,20 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let corner = model[3].xyz;
     let terrainFrameOrigin = mc.u_terrainFrameOrigin.xyz;
     let cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
-    let level = floor(tint.z * ${TERRAIN_LEVEL_ENCODING}.0 + 0.5) - 1.0;
+    let patchInfo = tint.z * ${TERRAIN_LEVEL_ENCODING}.0;
+    let level = floor(patchInfo + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
     let heights = tnPageRange(page);
     let offset = cornerOnTerrain + uv * size - mc.u_terrainLocalEye;
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
-    let k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
+    var k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
+    let edges = u32(round(fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0));
+    var edge = 0u;
+    if (uv.x <= 0.0) { edge = edges & 3u; }
+    else if (uv.x >= 1.0) { edge = (edges >> 2u) & 3u; }
+    if (edge == 0u && uv.y <= 0.0) { edge = (edges >> 4u) & 3u; }
+    else if (edge == 0u && uv.y >= 1.0) { edge = (edges >> 6u) & 3u; }
+    if (edge != 0u) { k = f32(edge - 1u); }
     let g = groundLodGrid(uv * mc.u_patchCells, vec2f(-1.0), k);
     let bounds = tnPatchBounds(cornerOnTerrain, size);
     let low = bounds.xy;
