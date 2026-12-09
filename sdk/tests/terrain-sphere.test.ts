@@ -472,7 +472,7 @@ describe('a planet as a cube', () => {
         }
     });
 
-    it('keeps the stored node transform until the page bounds change', () => {
+    it('skips checking stable node placement and refreshes it after page or component changes', () => {
         const table = new PageTable(PAGE_SIDE);
         const node = { face: 0, level: levels - 1, ix: 0, iz: 0 };
         const key = sphereNodeKey(node);
@@ -483,10 +483,15 @@ describe('a planet as a cube', () => {
         let pose = Transform._default;
         let mesh = MeshRenderer._default;
         let transformWrites = 0;
+        let transformReads = 0;
+        let revision = 0;
+        const registry = { componentTypeId: (name: string) => name === Transform._cppName ? 1 : 2 };
         const toStored = ({ x, y, z }: typeof pose.position) => ({ x: Math.fround(x), y: Math.fround(y), z: Math.fround(z) });
         const world = {
-            valid: () => true, get: () => pose, tryGet: () => mesh,
+            getCppRegistry: () => registry, flushEngineStamps: () => {},
+            valid: () => true, get: () => { transformReads++; return pose; }, tryGet: () => mesh,
             insert: (_entity: number, component: unknown, value: unknown) => {
+                revision++;
                 if (component === Transform) {
                     const next = value as typeof pose;
                     pose = { ...next, position: toStored(next.position), scale: toStored(next.scale) };
@@ -496,16 +501,24 @@ describe('a planet as a cube', () => {
                 }
             },
         };
-        const place = () => plugin['place']({ world } as never, 1 as never, built as never, drawn);
+        const wasmModule = { registry_componentMutationRevision: () => revision };
+        const place = () => plugin['place']({ world, wasmModule } as never, 1 as never, built as never, drawn);
+        place();
         place();
         place();
         expect(transformWrites).toBe(1);
+        expect(transformReads).toBe(2);
 
         table.claim(key, -30, 200);
         place();
         place();
         expect(transformWrites).toBe(2);
         expect(pose.position.x + pose.scale.x).toBeCloseTo(4200);
+
+        mesh = { ...mesh, enabled: false };
+        revision++;
+        place();
+        expect(mesh.enabled).toBe(true);
     });
 
     it('has right-handed faces whose normals point out', () => {
