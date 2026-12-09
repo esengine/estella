@@ -404,6 +404,9 @@ function dynamicGiWideDepthRange() {
       depthTest: true, depthWrite: true, cull: 0, properties: { u_roughness: 1, u_emissive: { r: 0.8, g: 0, b: 0, a: 1 } } } },
     expect: [
       { x: 60 / 160, y: 90 / 160, rgb: [194, 131, 131], tol: 14 },
+      // Full-resolution references on either side of the wall's depth boundary.
+      { x: 33 / 160, y: 124 / 160, rgb: [143, 131, 131], tol: 7 },
+      { x: 55 / 160, y: 88 / 160, rgb: [197, 131, 131], tol: 7 },
       { x: 148 / 160, y: 47 / 160, rgb: [137, 131, 131], tol: 8 },
       { x: 1, y: 125 / 160, rgb: [143, 131, 131], tol: 10 },
     ],

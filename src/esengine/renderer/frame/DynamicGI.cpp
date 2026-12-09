@@ -832,8 +832,8 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
 }
 )WGSL";
 
-// Reuse the nearby gathers that agree with this surface's depth. A thin object can
-// miss the reduced grid completely; those pixels ask the probes at their own depth.
+// Interpolate only when the contributing gathers belong to this surface.
+// At boundaries, query the probes at the pixel instead of renormalizing an incomplete neighbourhood.
 const char* kComposite = R"WGSL(
 @group(0) @binding(13) var gathered : texture_2d<f32>;
 
@@ -851,23 +851,35 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     if (depth >= 1.0 || g.a <= 0.7 || albedo.a <= 0.5) { textureStore(outTex, pixel, scene); return; }
     let pos = worldFromDepth((vec2f(p) + 0.5) / vec2f(size), depth);
     let eye = surfaceEyeDepth(pos, depth);
+    let normal = decodeNormal(g);
     let depthTolerance = 0.03 * max(abs(eye), 1.0);
     let hs = vec2i(textureDimensions(gathered));
     let q = vec2f(p) * 0.5;
     let q0 = vec2i(floor(q));
     let f = q - vec2f(q0);
-    var E = vec3f(0.0); var total = 0.0;
+    var E = vec3f(0.0);
+    var allOnSurface = true;
     for (var k = 0; k < 4; k = k + 1) {
         let o = vec2i(k & 1, k >> 1);
-        let v = textureLoad(gathered, clamp(q0 + o, vec2i(0), hs - vec2i(1)), 0);
-        if (v.a == 0.0) { continue; }
-        let off = abs(unpackSceneDepthMarker(v.a) - eye) / depthTolerance;
-        if (off >= 1.0) { continue; }
-        let wb = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        let w = wb * (1.0 - smoothstep(0.0, 1.0, off));
-        E = E + v.rgb * w; total = total + w;
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        if (w <= 0.0) { continue; }
+        let sample = min(q0 + o, hs - vec2i(1));
+        let v = textureLoad(gathered, sample, 0);
+        if (v.a == 0.0 || abs(unpackSceneDepthMarker(v.a) - eye) >= depthTolerance) {
+            allOnSurface = false;
+            break;
+        }
+        let tap = sample * 2;
+        if (any(tap != p)) {
+            let adjacent = textureLoad(gbuffer, tap, 0);
+            if (adjacent.a <= 0.7 || dot(normal, decodeNormal(adjacent)) < 0.9) {
+                allOnSurface = false;
+                break;
+            }
+        }
+        E = E + v.rgb * w;
     }
-    if (total > 0.02) { E = E / total; } else { E = irradiance(p, size, depth, g).rgb; }
+    if (!allOnSurface) { E = irradiance(p, size, depth, g).rgb; }
     textureStore(outTex, pixel, vec4f(scene.rgb + albedo.rgb * E * gi.sdf.w, scene.a));
 }
 )WGSL";
@@ -1219,12 +1231,13 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
             auto& stats = context_.dynamicGI().stats;
             const f32 applyPixels = static_cast<f32>(ctx.width) * static_cast<f32>(ctx.height);
             stats.applyPixels = (p.skip & 4u) ? 0.0f : applyPixels;
-            // The common half-resolution path reads four additional gathered texels. One read of the five is the pixel beside it (steadyNormal).
+            // Half-resolution interpolation averages 2.25 covered taps per scene pixel, with up to one normal read per non-centre tap.
+            // The gather reads depth, normal and the nearby normal for steadyNormal.
             // Charge the gather across the actual output size; the additional probe lookup at depth edges is data dependent.
             const auto [gatherWidth, gatherHeight] = graph.extentOf(gathered);
             const f32 gatherPixels = static_cast<f32>(gatherWidth) * static_cast<f32>(gatherHeight);
             stats.applyLoadsPerPixel = p.halfRes
-                ? 4.0f + 4.0f + (3.0f + 4.0f * 5.0f) * gatherPixels / applyPixels : 5.0f + 4.0f * 5.0f;
+                ? 4.0f + 3.5f + (3.0f + 4.0f * 5.0f) * gatherPixels / applyPixels : 5.0f + 4.0f * 5.0f;
             stats.width = static_cast<f32>(ctx.width);
             stats.height = static_cast<f32>(ctx.height);
             stats.forcedAttachmentBytes = static_cast<f32>(width) * static_cast<f32>(height) * 12.0f;
