@@ -1,6 +1,0 @@
----
-section: Added
-commits:
-  - "feat(assets): an atlas packs an image without its empty border, and a Sprite draws it where it stood"
----
-**A packed atlas leaves out the empty border of each image.** Frames of a character drawn on a canvas larger than the character used to be packed whole, so most of an atlas page was empty; cropping them by hand made the animation shift from frame to frame. With **Pack atlases** ticked, a build now packs only the part of an image that has something drawn in it and records where that part stood, and a `Sprite` draws it at the same place, size and pivot as the whole image (new `Sprite.imageOffset` and `Sprite.imageScale`, set by the runtime). Six 128×128 frames that filled a 512×512 page fit a 256×256 one, and the picture differs by at most 1/255 on a few dozen pixels of an 800×600 frame. An image is cut only when every use of it in the build is a `Sprite` drawing the whole image or a whole frame of a sprite animation; UI images, nine-slices, tiles, sheets cut into cells, materials and labelled images stay whole. The new **Trim In Atlas** import setting (`trim`) keeps one image whole. The texture guide has a section on packing loose images into an atlas.

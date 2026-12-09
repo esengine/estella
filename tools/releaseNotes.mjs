@@ -11304,4 +11304,340 @@ export const NOTED = {
     { note: "Draw shaders with optional depth into colour-only targets on WebGPU." },
   "fix(render): wait for procedural scenery during shader warm-up":
     { note: "Keep the loading screen up while procedural scenery prepares." },
+  "feat(assets): an atlas packs an image without its empty border, and a Sprite draws it where it stood":
+    { note: "A packed atlas leaves out the empty border of each image." },
+  "fix(render): meter auto exposure by resolved surface coverage":
+    { note: "Auto Exposure meters antialiased edges by the area they cover." },
+  "fix(render): select precise depth for compatible wide perspective views":
+    { note: "Distant geometry survives very wide perspective camera ranges." },
+  "fix(render): clouds, still skies and impostors are not taken as made while their shaders compile":
+    { note: "A scene opening while shaders compile no longer takes unfinished bakes as finished." },
+  "fix(render): share logarithmic scene depth with built-in batches":
+    { internal: "Built-in batches can use the experimental logarithmic scene depth encoding in the perspective scene pass." },
+  "fix(render): preserve thin highlights in bloom":
+    { note: "Bloom preserves highlights as narrow as one pixel." },
+  "fix(water): a breaker's water goes to its curl no faster than the lip goes over, so a wave beginning to break shows no underside":
+    { note: "A wave just starting to break no longer shows flat blue shards near the camera." },
+  "perf(render): reduce CPU time for full-coverage GLES mipmaps":
+    { note: "Non-power-of-two textures load faster on WebGL and GLES." },
+  "fix(camera): honor explicit standby camera targets":
+    { note: "Camera cuts and timeline shots can select standby cameras." },
+  "fix(lighting): preserve independent directional fill through the day cycle":
+    { note: "Time of Day preserves independent directional fill lights." },
+  "fix(render): respect the sky horizon when the clock drives sunlight":
+    { note: "Sunset haze and light shafts follow the sky horizon when the clock drives the lighting." },
+  "fix(render): keep skies visible while cloud panoramas become ready":
+    { note: "Cloud panoramas take over without a black sky frame." },
+  "fix(render): refresh baked clouds when their panorama falls behind":
+    { note: "Baked clouds stay aligned as the camera moves." },
+  "fix(editor): a right-click inside a Content Browser selection keeps the selection, so the menu acts on all of it":
+    { note: "Right-clicking one of several selected assets in the Content Browser no longer drops the others." },
+  "fix(texture): preserve numeric PNG channels on packaged targets":
+    { note: "Data PNGs keep their numeric channels when loaded in packaged games." },
+  "fix(texture): resize data channels independently when cooking textures":
+    { note: "Resized Data PNGs retain every channel." },
+  "fix(render): integrate dense haze more accurately at low sun":
+    { note: "Low sunlight through dense haze keeps its colour." },
+  "fix(render): share logarithmic depth with distortion":
+    { note: "Distortion respects logarithmic camera depth." },
+  "fix(render): preserve sky coverage through depth of field":
+    { note: "Depth of field preserves the sky around blurred silhouettes." },
+  "fix(inspector): show one keyboard focus ring on dropdown buttons":
+    { note: "Inspector dropdowns show a single focus ring during keyboard navigation." },
+  "feat(editor): Unpack Sprite Sheet is offered on a cocos2d .plist and a Unity .tpsheet as on a sheet's .json":
+    { note: "The Content Browser offers Unpack Sprite Sheet for more atlas layouts." },
+  "fix(editor): Unpack Sprite Sheet is offered on a sheet whose pages are numbered - sheet.json beside sheet-0.png":
+    { note: "The Content Browser offers Unpack Sprite Sheet for more atlas layouts." },
+  "fix(render): meter fine highlights consistently at high resolution":
+    { note: "Auto exposure stays steadier as fine highlights move across a high-resolution view." },
+  "perf(render): specialize common GLES mip filter footprints":
+    { note: "WebGL and GLES generate mip levels faster for large textures." },
+  "fix(flipbook): the viewport preview writes a frame's whole image rect, so a sprite that carried a cut image draws the frame whole":
+    { note: "A flipbook previewed in the viewport draws each frame over the sprite's whole box." },
+  "fix(render): find the best fog depth match at diagonal edges":
+    { note: "Distant ridges keep consistent fog along diagonal edges." },
+  "fix(render): recover fog depth at diagonal silhouette corners":
+    { note: "Thin diagonal silhouettes keep their fog at multisampled corners." },
+  "fix(foliage): share logarithmic depth with scene geometry":
+    { note: "Foliage respects logarithmic camera depth." },
+  "fix(render): filter narrow highlights on glossy foliage":
+    { note: "Glossy foliage highlights stay steadier as the view moves." },
+  "fix(render): keep thin foliage widening out of shadow passes":
+    { note: "Thin grass casts shadows at its geometry width." },
+  "refactor(render): the GLSL scene-depth header names the perspective ray and depth-to-view helpers the WGSL one gained":
+    { internal: "The GLSL scene-depth header gains scenePerspectiveRay and scenePerspectiveDepthToView, the two helpers the WGSL header split out for GPU particle collisions, so the shader-blocks gate finds a twin for each; what a shader draws is unchanged." },
+  "fix(render): decode scene depth consistently for GPU particle collisions":
+    { note: "GPU particle collision uses the captured camera's depth encoding." },
+  "fix(render): align GPU particle collisions with temporal scene depth":
+    { note: "GPU particle depth collisions follow the camera sample used by temporal anti-aliasing." },
+  "fix(render): preserve sky coverage during colour grading":
+    { note: "Colour grading respects scene coverage before the sky is composited." },
+  "fix(render): honor the atmospheric horizon in height fog":
+    { note: "Height Fog follows the procedural sky's sunset." },
+  "feat(examples): add Last Basin colony defense":
+    { note: "Last Basin is a new 2D colony-defense example with seeded Tiled terrain." },
+  "fix(render): preserve HDR light shaft colour":
+    { note: "Strong light shafts keep their tint." },
+  "fix(render): keep light shaft brightness stable across sample counts":
+    { note: "Light Shafts keep their brightness as the sample count changes." },
+  "fix(render): shade scene sunlight shafts under clouds":
+    { note: "Screen-space shafts that follow the scene sun now dim under cloud shadows." },
+  "fix(render): honor translucent shaft occluders without MSAA":
+    { note: "Translucent surfaces attenuate light shafts with MSAA off." },
+  "fix(render): stop scene sunlight shafts below the sky horizon":
+    { note: "Light Shafts follow the horizon when they share the scene sun with Sky Atmosphere." },
+  "fix(native): the Dawn pipeline cache's callbacks compile where the host is built without exceptions":
+    { internal: "The Linux desktop host is built without C++ exceptions and stopped compiling when the pipeline cache's callbacks gained a try block; no release was built from that source." },
+  "fix(render): exclude transparent space from local exposure":
+    { note: "Local Exposure keeps thin objects from washing out against transparent space." },
+  "fix(render): preserve antialiased coverage in local exposure":
+    { note: "Local Exposure keeps antialiased edges from becoming too bright." },
+  "fix(render): meter local exposure before filtering highlights":
+    { note: "Thin highlights no longer darken their surroundings more than their area warrants." },
+  "fix(render): preserve occlusion ordering with logarithmic depth":
+    { note: "Depth occlusion respects the source camera's encoding." },
+  "fix(mcp): read field members and restore history in the fixture host":
+    { note: "MCP can read individual field members and undo or redo fixture scene edits." },
+  "perf(native): cache compiled Dawn pipelines between launches":
+    { note: "Native games reuse compiled graphics pipelines on subsequent launches." },
+  "feat(nav): a FlowField plans one way to the goals for a whole crowd, built in slices and repaired where a cell changes":
+    { note: "`FlowField` plans once for a whole crowd." },
+  "fix(texture): keep source edges in odd-sized mip levels":
+    { note: "Generated mip levels and streaming previews retain the edges of odd-sized textures." },
+  "fix(foliage): orient mesh plant heads in orthographic views":
+    { note: "Flower heads respond to camera-facing settings in orthographic views." },
+  "fix(foliage): select one mesh per orthographic grass cell":
+    { note: "Orthographic grass draws one level of detail per cell." },
+  "fix(foliage): turn camera-facing blades in orthographic views":
+    { note: "Camera-facing grass responds to orthographic views." },
+  "fix(foliage): stream ground cells under orthographic views":
+    { note: "Procedural foliage stays visible in angled orthographic views." },
+  "fix(terrain): anchor orthographic terrain detail to the view ray":
+    { note: "Angled orthographic views keep terrain ridges in detail as the camera moves back." },
+  "fix(render): scale orthographic water reflections by view size":
+    { note: "Water reflections stay aligned in orthographic views." },
+  "fix(render): face breaker spray along the orthographic view ray":
+    { note: "Water spray keeps its shape in orthographic views." },
+  "fix(render): filter orthographic waves by pixel footprint":
+    { note: "Orthographic water keeps its wave detail when a scene changes elevation." },
+  "fix(render): share logarithmic depth with particle materials":
+    { note: "Particle materials respect logarithmic camera depth." },
+  "fix(render): measure planet detail distance along spherical edges":
+    { note: "Fine detail stays visible on neighbouring planet faces." },
+  "fix(render): refresh planet clouds when the tangent frame changes":
+    { note: "Clouds and their light update immediately after a large camera move around a planet." },
+  "fix(terrain): retain coarse planet coverage across camera jumps":
+    { note: "Planet terrain stays visible when the camera jumps across the world." },
+  "fix(terrain): publish complete planet page cuts":
+    { note: "Planet terrain stays joined while detail pages load." },
+  "fix(terrain): retain planet pages when detail distance changes":
+    { note: "Planet ground stays visible when its detail distance changes." },
+  "fix(terrain): align planet morphing across cube faces":
+    { note: "Planet ridges stay joined across cube faces as their mesh detail changes." },
+  "perf(terrain): reuse stable planet node placement":
+    { note: "Stable planet terrain takes less CPU work per frame." },
+  "fix(terrain): keep orthographic planet detail tied to zoom":
+    { note: "Planets preserve surface detail as an orthographic camera moves along its viewing axis." },
+  "perf(render): sample only extrema for planet page bounds":
+    { note: "Planet pages take less CPU work to build their culling bounds." },
+  "fix(render): close pixel gaps in spherical terrain":
+    { note: "Close pixel gaps in spherical terrain." },
+  "fix(terrain): keep planet terrain visible during quality changes":
+    { note: "Planet terrain stays visible when quality changes resize its texture atlas." },
+  "fix(render): bound planet pages by their decoded heights":
+    { note: "Planet patches stay visible when height quantization moves them into view." },
+  "fix(terrain): keep planet pages visible during repainting":
+    { note: "Planet ground stays visible when its paint changes." },
+  "fix(render): filter planet seas in each wave direction":
+    { note: "Planet Sea keeps visible wave detail near the horizon." },
+  "fix(render): filter planetary ocean highlights across pixels":
+    { note: "Sun reflections on planetary oceans stay steadier at low render resolutions." },
+  "fix(render): measure planet sea beds by radial depth":
+    { note: "Planet Sea keeps its deep-water colour over objects beyond the sea sphere." },
+  "fix(render): identify opaque planetary seas in post-processing":
+    { note: "Opaque planetary seas are recognised as water by post-processing." },
+  "fix(render): preserve transparent planet seas through post-processing":
+    { note: "Transparent planetary seas retain the shallow bed and sky while post-processing sees the water surface." },
+  "fix(shader): translate vertex world position overrides to WGSL":
+    { note: "GLSL vertex hooks can override world position on WebGPU." },
+  "fix(worldgen): prepare world rules before the first frame":
+    { note: "Generated vegetation no longer waits for the first frame to start reading its rules." },
+  "fix(render): preserve coverage in the refraction scene copy":
+    { note: "Scene-colour copies retain coverage for transparent compositing." },
+  "perf(render): skip packing unchanged material uniforms":
+    { note: "Repeated material updates allocate less temporary data." },
+  "fix(render): fade directional shadows at the end of cascade coverage":
+    { note: "Sun shadows fade out at the edge of perspective cascade coverage." },
+  "fix(render): blend overlapping directional shadow cascades":
+    { note: "Directional shadow cascades blend across their shared edges." },
+  "fix(assets): the sheet importer's files are back - the commit before this one removed them instead of changing them":
+    { internal: "A commit removed the sheet importer's three files by mistake and the next put them back; nothing released ever lacked them." },
+  "feat(assets): a packed sprite sheet in the form Phaser 3 reads comes in with every one of its pages":
+    { note: "A TexturePacker sprite sheet can be imported." },
+  "feat(assets): a packed sprite sheet comes in from a cocos2d .plist and a Unity .tpsheet as from TexturePacker's JSON":
+    { note: "A TexturePacker sprite sheet can be imported." },
+  "fix(render): cancel sky lighting captures when the sky changes":
+    { note: "Sky lighting updates when a different sky takes over." },
+  "fix(render): fade the sky horizon with the retained background":
+    { note: "Blending the sky into a retained background keeps distant haze and light shafts from suddenly brightening at sunset." },
+  "perf(render): reuse sky lighting while hidden cloud layers drift":
+    { note: "Sky lighting skips recurring bakes caused by clouds below the camera." },
+  "fix(render): keep the atmospheric horizon in baked sky reflections":
+    { note: "At high altitude, sky reflections follow the visible horizon." },
+  "fix(render): integrate small sun discs over pixels":
+    { note: "Small suns keep steadier brightness at low render resolutions." },
+  "fix(render): integrate transmission across thick sky scattering steps":
+    { note: "Dense horizons keep their brightness at lower sky quality." },
+  "fix(render): keep subpixel sunsets visible at the horizon":
+    { note: "The visible part of a small sun survives sunset at low render resolutions." },
+  "perf(water): spray is worked out only where a wave is breaking, and its mist is half as many patches":
+    { note: "Spray costs far less where nothing is breaking." },
+  "fix(water): spray is not drawn for an eye under the water - it showed through the surface as hard white shapes":
+    { note: "Spray is not drawn from under the water." },
+  "fix(render): filter sway sprites using their bent texture coordinates":
+    { note: "Sway sprites filter compressed textures consistently across renderers." },
+  "fix(render): keep screen-space reflections at wide camera ranges":
+    { note: "Screen-space reflections retain precise depth in wide perspective views." },
+  "fix(render): size thin strands from camera depth":
+    { note: "Thin grass and hair use camera depth for their minimum screen width." },
+  "fix(render): stabilize subpixel atmospheric sun discs":
+    { note: "Small suns stay visible as they move across the screen." },
+  "fix(render): keep temporal occlusion aligned with the raster view":
+    { note: "Depth occlusion preserves thin details beside a wall when temporal anti-aliasing is active." },
+  "fix(terrain): keep queued atlas writes with their pages":
+    { note: "Terrain pages keep their atlas slots until their writes finish." },
+  "fix(terrain): shade baked waterlines at the rendered height":
+    { note: "Baked terrain follows the visible shoreline." },
+  "fix(terrain): fade cached terrain before displaced side projection":
+    { note: "Displaced terrain blends smoothly into its live rock layers." },
+  "fix(terrain): test cached page sharpness along its shortest pixel axis":
+    { note: "Tilted perspective views keep terrain layer detail at the virtual texture boundary." },
+  "fix(terrain): blend virtual texture pages near the slope limit":
+    { note: "Terrain texture detail changes gradually where gentle ground meets a steep slope." },
+  "fix(terrain): blend into virtual texture pages at the sharpness threshold":
+    { note: "Terrain texture detail changes gradually as the camera zooms." },
+  "fix(terrain): share the clipped mesh across terrain passes":
+    { note: "Finite terrain keeps its colour up to the clipped edge." },
+  "fix(terrain): preserve flat ground edits when changing materials":
+    { note: "Changing a flat terrain's material preserves its unsaved sculpting and paint." },
+  "fix(terrain): keep strata aligned on displaced slopes":
+    { note: "Displaced cliffs keep their rock bands aligned with and without virtual textures." },
+  "fix(terrain): blend anti-tiling into layer displacement":
+    { note: "Terrain relief transitions smoothly as anti-tiling is increased." },
+  "fix(terrain): interpolate the horizon between adjacent bearings":
+    { note: "Low sunlight follows the baked terrain horizon in its own direction." },
+  "fix(terrain): fade horizon shadows without moving them":
+    { note: "Terrain Horizon Shadow adjusts shadow darkness." },
+  "fix(terrain): keep horizon shadows without ambient occlusion":
+    { note: "Turning off baked ambient occlusion keeps distant terrain shadows." },
+  "fix(render): include terrain layer displacement in culling bounds":
+    { note: "Terrain stays visible when its material moves it into the camera view." },
+  "fix(terrain): keep the ground visible when adding or removing its last layer":
+    { note: "Terrain stays visible when you add its first texture layer or remove its last one." },
+  "fix(terrain): apply a reselected terrain layer after a canceled load":
+    { note: "Terrain applies the last layer you select." },
+  "fix(terrain): preserve flat normals in ground atlases":
+    { note: "Level terrain retains its upright normal under low sunlight." },
+  "perf(terrain): reuse stable flat terrain node placement":
+    { note: "Flat terrain takes less CPU work in steady views." },
+  "fix(terrain): keep orthographic detail tied to zoom":
+    { note: "Flat terrain keeps its geometric detail as an orthographic camera changes altitude." },
+  "fix(terrain): honor page sharpness in orthographic views":
+    { note: "Orthographic terrain views retain layer detail when zoomed in." },
+  "fix(terrain): render layer relief in orthographic views":
+    { note: "Angled orthographic cameras show terrain layer relief." },
+  "feat(terrain): a heightmap terrain's pages are drawn by the GPU - some 300 pages in 11 frames where the workers took 31, and no second copy of the heightmap":
+    { note: "A heightmap terrain's pages are drawn by the GPU." },
+  "feat(settings): Ground pages on the GPU - a project's switch for drawing a heightmap terrain's pages with the GPU, under Loading":
+    { note: "A heightmap terrain's pages are drawn by the GPU." },
+  "perf(terrain): a row of a terrain's pages is one draw - 300 pages in 7 frames where they took 11, 432 under modifiers in 7 where they took 12":
+    { note: "A heightmap terrain's pages are drawn a row of the atlas at a time." },
+  "feat(terrain): ground with a modifier laid over it has its pages drawn by the GPU too - 432 pages in 12 frames where the main thread took 21, and 41 against some 200 at a fifth of the CPU speed":
+    { note: "Ground with a modifier laid over it has its pages drawn by the GPU too." },
+  "fix(settings): Ground pages on the GPU says ground under a modifier is drawn by the GPU too":
+    { note: "Ground with a modifier laid over it has its pages drawn by the GPU too." },
+  "perf(terrain): reuse stable placement while other entities move":
+    { note: "Unrelated scene motion no longer makes steady terrain recheck its render nodes." },
+  "fix(terrain): preserve flat ground and edits when changing render quality":
+    { note: "Flat terrain stays visible and retains unsaved sculpting and paint when render quality changes." },
+  "fix(render): bound flat terrain by its decoded page heights":
+    { note: "Flat terrain stays visible when quantized heights move it into view." },
+  "fix(terrain): keep the first relief hit on material crests":
+    { note: "Terrain layer relief keeps the texture on the tops of ridges." },
+  "fix(terrain): fade relief by the longest pixel footprint axis":
+    { note: "Distant terrain relief keeps its lighting as the camera rolls." },
+  "fix(terrain): blend relief with each tiling projection":
+    { note: "Terrain relief blends smoothly between repeating and randomized tiles." },
+  "fix(terrain): keep surface atlas slots reserved for pending bakes":
+    { note: "Terrain surface pages keep their atlas slots while shaders compile." },
+  "fix(terrain): keep vertical sunlight on terrain with horizon shadows":
+    { note: "Terrain stays lit when the sun is directly overhead." },
+  "fix(terrain): preserve near relief with virtual textures":
+    { note: "Virtual-textured ground keeps near-camera parallax detail." },
+  "fix(example): reduce clear-sky glare in Terrain & Water":
+    { note: "Terrain & Water has a clearer backlit skyline." },
+  "fix(terrain): refresh the worker's ground normal encoding":
+    { note: "Terrain pages built in the background use the same normal encoding as the renderer." },
+  "feat(assets): a packed sprite sheet is imported by taking it apart - TexturePacker's JSON becomes its sprites as images and a clip for each run of numbered names":
+    { note: "A TexturePacker sprite sheet can be imported." },
+  "feat(editor): the Content Browser takes a packed sprite sheet apart - Unpack Sprite Sheet on a sheet's .json writes its sprites and clips into <sheet>.atlas/":
+    { note: "A TexturePacker sprite sheet can be imported." },
+  "feat(examples): expand Tide Signal combat and audio":
+    { note: "Tide Signal has two weapon modes, a charging enemy, and combat sound." },
+  "feat(examples): give Tide Signal a scrolling world and combat HUD":
+    { note: "Tide Signal now takes place on a larger scrolling relay complex." },
+  "feat(examples): add Tide Signal horde survival":
+    { note: "Tide Signal is a playable 2D horde-survival example." },
+  "feat(render): Toon draws a light along depth edges and a ring of shine across hair":
+    { note: "Toon draws an edge light and a ring of shine on hair." },
+  "fix(render): keep twilight on clouds above the planet shadow":
+    { note: "High clouds can catch sunset after the sun has dropped out of view." },
+  "fix(render): integrate direct sunlight inside upper clouds":
+    { note: "High clouds retain a thin lit edge at twilight without turning the whole sky bright." },
+  "fix(render): remove the sampling grid from upper clouds":
+    { note: "Upper clouds use fixed weighted samples through the layer." },
+  "fix(render): shade lower clouds beneath the upper deck":
+    { note: "Upper clouds cast shade on lower clouds." },
+  "fix(render): integrate upper cloud density along the sunlight path":
+    { note: "High cloud shadows and height fog account for the lower cloud density at the edges of a layer." },
+  "fix(water): key water bakes to the ground they sample":
+    { note: "Water zones bake against the ground that defines their shores." },
+  "fix(water): preserve texture gradients through water flow":
+    { note: "Water surface textures keep the correct filtering as they flow." },
+  "fix(render): derive water optical bake parameters from shader inputs":
+    { internal: "The water optical bake now takes the declarations for the parameters it reads from the visible water shader." },
+  "fix(water): filter distant surface detail in render-local space":
+    { note: "Distant water keeps its fine detail filtered in large worlds." },
+  "fix(render): recover water reflections at skipped silhouettes":
+    { note: "Water reflections have fewer gaps along object silhouettes." },
+  "perf(render): share the water reflection trace across both sides":
+    { note: "Water uses one screen-space reflection trace for views from above and below." },
+  "fix(water): a zone's ripples are laid along x and z, so a steep face no longer shows its triangles as facets":
+    { note: "The face of a wave no longer breaks into straight-edged facets up close." },
+  "perf(water): reuse river geometry across water field texels":
+    { note: "Water zones with rivers bake faster." },
+  "fix(render): blend directional shadow cascades in water lighting":
+    { note: "Shallow-water caustics and translucent wave crests recover sunlight gradually at the end of directional shadow coverage." },
+  "fix(render): blend directional shadow cascades in wave spray":
+    { note: "Wave spray and mist brighten gradually at the end of directional shadow coverage." },
+  "perf(render): keep water triangle ownership when splitting tile tiers":
+    { note: "Water tile changes spend less CPU time rebuilding the surface." },
+  "fix(water): flatten wind ripples that a pixel cannot resolve":
+    { note: "Unresolved ripples no longer change distant water brightness between graphics backends." },
+  "fix(postprocess): the rain and snow a weather brings take their lengths in the project's units":
+    { note: "Rain and snow brought by a weather are the right size in a project that is not at 100 units a metre." },
+  "fix(texture): use engine mip generation for odd-sized WebGL images":
+    { note: "Browser and editor previews keep image-edge colours in generated mipmaps." },
+  "fix(render): preserve odd-sized image edges in GLES mipmaps":
+    { note: "Runtime mipmaps retain image edges in WebGL and GLES." },
+  "fix(render): average the full texture footprint in WebGPU mipmaps":
+    { note: "WebGPU mipmaps preserve the full image at odd sizes." },
+  "fix(render): retain precise depth with occlusion, rain and light shafts":
+    { note: "Terrain and water stay visible across a wide camera depth range." },
+  "fix(examples): keep distant terrain visible in Wilds":
+    { note: "Wilds has lighter height fog." },
+  "feat(ecs): World.setPoses2D places many entities in one call into the engine":
+    { note: "`World.setPoses2D` moves a crowd in one call." },
+  "fix(worldgen): keep distant vegetation visible beyond the near chunks":
+    { note: "Distant vegetation stays visible across streaming boundaries." },
 };

@@ -1874,6 +1874,24 @@ export const SHIPPED = {
     { notCertifiable: "How far a terrain's texture is drawn sharp is a look, not a game act. sdk/tests/terrain-layer-surface.test.ts holds the surface a terrain's layers make." },
   "A large land is round close to as well.":
     { notCertifiable: "How ground curves between its samples is a look, not a game act. sdk/tests/terrain-tiles-smooth.test.ts holds that a land in tiles curves as one heightmap of the same samples does, within a tile, across a seam and at the area's edge." },
+  "A packed atlas leaves out the empty border of each image.":
+    { notCertifiable: "How an atlas page is packed is a build setting, not a game act. pipeline/tests/atlas-trim.test.ts holds which images may be cut, pipeline/tests/atlas-packer.test.ts the cut rect and where it lay, sdk/tests/atlas-catalog.test.ts that a Sprite row gets the cut part and its place; no check in the repo draws an exported game's trimmed atlas." },
+  "Last Basin is a new 2D colony-defense example with seeded Tiled terrain.":
+    { notCertifiable: "An example is a project, not a capability of the engine. Its own examples/last-basin/tools/check-web.mjs exports and runs it headless; no CI job runs that check." },
+  "`FlowField` plans once for a whole crowd.":
+    { notCertifiable: "Planning a crowd's way is an API, not a game act a golden project carries. sdk/tests/nav-flow-field.test.ts holds the costs, the steps, goals, walls and the time-sliced update." },
+  "A TexturePacker sprite sheet can be imported.":
+    { notCertifiable: "Importing a sheet is authoring, not a game act. pipeline/tests/packed-sheet-import.test.ts holds the JSON (hash, array, Phaser 3), cocos2d plist and text-sheet forms, rotation and multi-page sheets; desktop/scripts/editor-checks/content-browser-unpack-sheet.mjs runs the Content Browser command." },
+  "Tide Signal has two weapon modes, a charging enemy, and combat sound.":
+    { notCertifiable: "An example is a project, not a capability of the engine. Its own examples/tide-signal/tools/check-web.mjs runs it headless; no CI job runs that check." },
+  "Tide Signal now takes place on a larger scrolling relay complex.":
+    { notCertifiable: "An example is a project, not a capability of the engine. Its own examples/tide-signal/tools/check-web.mjs runs it headless; no CI job runs that check." },
+  "Tide Signal is a playable 2D horde-survival example.":
+    { notCertifiable: "An example is a project, not a capability of the engine. Its own examples/tide-signal/tools/check-web.mjs and check-mcp.mjs run it headless; no CI job runs them." },
+  "Toon draws an edge light and a ring of shine on hair.":
+    { notCertifiable: "How a character is shaded is a look, not a game act. The oracle-toon-edge-light and oracle-toon-hair-ring scenes of the render verification draw both, and sdk/tests/toon-shader.test.ts holds the shader's properties." },
+  "`World.setPoses2D` moves a crowd in one call.":
+    { notCertifiable: "Placing many entities at once is an API, not a game act a golden project carries. sdk/tests/world-set-poses-2d-wasm.test.ts holds it against the engine's own transforms." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
