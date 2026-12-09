@@ -428,7 +428,7 @@ function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
     const underwater = entries.find(([type, effect]) => type === 'underwater' && effect.enabled);
     const isFog = ([type, effect]: [string, BlendedEffect]): boolean =>
         effect.enabled && (type === 'heightFog' || type === 'froxelFog');
-    const movedFog = before.filter(isFog);
+    const atmosphericFog = entries.filter(isFog);
     const [skyType, skyEffect] = entries[sky]!;
     const movedOcclusion = new Set<string>();
     if (skyType !== 'skyAtmosphere' || (skyEffect.uniforms.get('u_panorama') ?? 0) <= 0.001) {
@@ -438,17 +438,16 @@ function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
             movedOcclusion.add(type);
         }
     }
-    if (!underwater && movedFog.length === 0 && movedOcclusion.size === 0) return effects;
-    const following = after.filter(entry => entry !== underwater && !movedOcclusion.has(entry[0]));
-    // Underwater needs the sky and surface to remain separate until it can
-    // attenuate each. Apply it after adjacent fog, before a screen effect flattens them.
-    if (underwater) {
-        const screenEffect = following.findIndex(entry => entry[1].enabled && !isFog(entry));
-        following.splice(screenEffect < 0 ? following.length : screenEffect, 0, underwater);
-    }
-    return new Map([...before.filter(entry => entry !== underwater && !isFog(entry)),
-        ...after.filter(([type]) => movedOcclusion.has(type)), entries[sky]!, ...movedFog,
-        ...following]);
+    // Keep the depth-dependent fog together while the sky and geometry are
+    // still separate. Underwater attenuates the light after its path through air.
+    return new Map([
+        ...before.filter(entry => entry !== underwater && !isFog(entry)),
+        ...after.filter(([type]) => movedOcclusion.has(type)),
+        entries[sky]!,
+        ...atmosphericFog,
+        ...(underwater ? [underwater] : []),
+        ...after.filter(entry => entry !== underwater && !isFog(entry) && !movedOcclusion.has(entry[0])),
+    ]);
 }
 
 function applyBlendedEffects(

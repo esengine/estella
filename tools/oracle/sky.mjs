@@ -865,8 +865,9 @@ function distanceFogPerspectiveFragmentRange() {
     webglExpect, about: 'Distance fog applied before MSAA resolve retains the range of a distant perspective surface' };
 }
 
-function heightFogOnSkyEdge(skyHaze) {
-  const id = skyHaze ? 'oracle-height-fog-hazy-sky-edge' : 'oracle-height-fog-clear-sky-edge';
+function heightFogOnSkyEdge(skyHaze, graded = false) {
+  const id = graded ? 'oracle-height-fog-graded-sky-edge'
+    : skyHaze ? 'oracle-height-fog-hazy-sky-edge' : 'oracle-height-fog-clear-sky-edge';
   const { doc } = distanceFogSkyEdge(false);
   doc.name = id;
   // Half of this pixel sees the black ridge at 100,000 units and half sees the sky.
@@ -897,15 +898,18 @@ function heightFogOnSkyEdge(skyHaze) {
   const ridge = [1, 0, 0].map(value => 0.75 * (value + scatter));
   const sky = background.map((value, i) => value * (1 - 0.75 * skyHaze) + ridge[i] * skyHaze);
   const edge = sky.map((value, i) => (value + ridge[i]) * 0.5);
+  if (graded) effects.splice(1, 0, { type: 'colorGrade', enabled: true, uniforms: { u_exposure: -1 } });
   if (!skyHaze) effects.splice(1, 0, { type: 'gtao', enabled: true, uniforms: {} });
   return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
     expect: [[63, sky], [64, edge], [65, ridge]].map(([x, rgb]) => ({
-      x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: x === 63 && !skyHaze ? 5 : 3,
-    })), about: 'Height fog uses the distinct sky and ridge paths at a multisampled silhouette' };
+      x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(graded ? rgb.map(value => value * 0.5) : rgb), tol: x === 63 && !skyHaze ? 5 : 3,
+    })), about: graded ? 'Grading sees the complete sky and ridge after their separate height fog paths'
+      : 'Height fog uses the distinct sky and ridge paths at a multisampled silhouette' };
 }
 
-function heightFogThinRidge(stacked = false) {
-  const id = stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
+function heightFogThinRidge(stacked = false, graded = false) {
+  const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
+    : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
   const rotation = cameraQuat(12, 0);
   const fov = 20, tanHalf = Math.tan(fov * Math.PI / 360);
   const near = 400, far = 100000, density = Math.log(4) / far;
@@ -925,6 +929,7 @@ function heightFogThinRidge(stacked = false) {
     panel('Distant slope', 60, 80, 120, 152, far, slope),
     volume([
       { type: 'verifySky', enabled: true, uniforms: {} },
+      ...(graded ? [{ type: 'colorGrade', enabled: true, uniforms: { u_exposure: -1 } }] : []),
       { type: 'heightFog', enabled: true, uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0 },
         colors: { u_fogColor: { r: 1, g: 0, b: 0, a: 1 } } },
       ...(stacked ? [{ type: 'froxelFog', enabled: true, uniforms: {
@@ -944,8 +949,9 @@ function heightFogThinRidge(stacked = false) {
   const edge = x => fog(ridge, near, x, 152).map((color, i) => (color + sky[i]) * 0.5);
   return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
     expect: [[63, 152, sky], [64, 151, fog(slope, far, 64, 151)], [64, 152, edge(64)], [65, 152, edge(65)]].map(([x, y, rgb]) => ({
-      x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4,
-    })), about: 'A one-pixel ridge does not borrow fog depth from a more distant surface next to it' };
+      x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(graded ? rgb.map(value => value * 0.5) : rgb), tol: 4,
+    })), about: graded ? 'The two fog effects share the preserved sky and ridge before grading the final colour'
+      : 'A one-pixel ridge does not borrow fog depth from a more distant surface next to it' };
 }
 
 function heightFogDiagonalSilhouette(withForeground = false) {
@@ -2040,10 +2046,12 @@ export const SKY_SCENES = [
   distanceFogWithScreenEffect(),
   heightFogOnSkyEdge(0),
   heightFogOnSkyEdge(0.5),
+  heightFogOnSkyEdge(0.5, true),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),
   heightFogThinRidge(true),
+  heightFogThinRidge(true, true),
   subsurfaceBeforeSkyEdge(),
   subsurfaceBeforeDistanceFog(),
   froxelFogOnSkyEdge('froxel'),
