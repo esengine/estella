@@ -8124,6 +8124,7 @@ entity: number
 ```
 filter: "linear" | "nearest" | undefined
 mipmaps: boolean | undefined
+outline: readonly number[] | undefined
 sliceBorder: { left: number; right: number; top: number; bottom: number; } | undefined
 srgb: boolean | undefined
 use: "data" | undefined
@@ -10362,7 +10363,7 @@ ReadonlyMap<string, string>
 
 ## RESOURCE_BINDINGS — const @experimental
 ```
-{ readonly createTexture: "es_rm_createTextureEx"; readonly createTextureBytes: "es_createTextureFromBytes"; readonly createTextureArray: "es_rm_createTextureArray"; readonly createTextureArrayBytes: "es_createTextureArrayFromBytes"; readonly createTextureKTX2: "es_createTextureKTX2"; readonly releaseTexture: "es_rm_releaseTexture"; readonly registerTextureWithPath: "es_rm_registerTextureWithPath"; readonly getTextureDimensions: "es_getTextureDimensions"; readonly getTextureRevision: "es_rm_getTextureRevision"; readonly setTextureMetadata: "es_rm_setTextureMetadata"; readonly wrapDeviceTexture: "es_rm_wrapDeviceTexture"; }
+{ readonly createTexture: "es_rm_createTextureEx"; readonly createTextureBytes: "es_createTextureFromBytes"; readonly createTextureArray: "es_rm_createTextureArray"; readonly createTextureArrayBytes: "es_createTextureArrayFromBytes"; readonly createTextureKTX2: "es_createTextureKTX2"; readonly releaseTexture: "es_rm_releaseTexture"; readonly registerTextureWithPath: "es_rm_registerTextureWithPath"; readonly getTextureDimensions: "es_getTextureDimensions"; readonly getTextureRevision: "es_rm_getTextureRevision"; readonly setTextureMetadata: "es_rm_setTextureMetadata"; readonly setTextureOutlinePoint: "es_rm_setTextureOutlinePoint"; readonly wrapDeviceTexture: "es_rm_wrapDeviceTexture"; }
 ```
 
 ## RETIRED_COMPONENT_TYPES — const @experimental

@@ -24,8 +24,9 @@ BatchPlugin::BatchTexture BatchPlugin::BatchTextures::resolve(resource::TextureH
     const auto* texture = ctx_.resources.getTexture(handle);
     if (!texture) return fallback_;
     BatchTexture result{texture->getId(), {static_cast<f32>(texture->getWidth()), static_cast<f32>(texture->getHeight())}};
-    if (const auto* metadata = ctx_.resources.getTextureMetadata(handle); metadata && metadata->sliceBorder.hasSlicing()) {
-        result.slice = metadata->sliceBorder;
+    if (const auto* metadata = ctx_.resources.getTextureMetadata(handle)) {
+        if (metadata->sliceBorder.hasSlicing()) result.slice = metadata->sliceBorder;
+        if (metadata->outline.size() >= 3) result.outline = &metadata->outline;
     }
     return result;
 }
@@ -83,6 +84,38 @@ void BatchPlugin::emitQuad(
     }
 
     appendQuad(buffers, draw_list, clips, verts, key);
+}
+
+void BatchPlugin::emitOutline(
+    TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
+    const glm::vec3& position, const glm::vec2& size, const glm::vec2& pivotNorm,
+    const glm::vec2& turn, const glm::vec2& uvOffset, const glm::vec2& uvScale,
+    const std::vector<glm::vec2>& outline, const glm::vec4& color, const BatchDrawKey& key
+) {
+    constexpr u32 kMaxCorners = 16;
+    const u32 count = static_cast<u32>(std::min<usize>(outline.size(), kMaxCorners));
+    if (count < 3 || uvScale.x == 0.0f || uvScale.y == 0.0f) return;
+    const u32 packedColor = packColor(color);
+    const bool rotates = rotatesQuad(turn);
+    BatchVertex verts[kMaxCorners];
+    for (u32 i = 0; i < count; ++i) {
+        // Where in the quad this point of the picture is drawn, as emitQuad places its corners.
+        const glm::vec2 t = (outline[i] - uvOffset) / uvScale;
+        const f32 lx = (t.x - pivotNorm.x) * size.x;
+        const f32 ly = (t.y - pivotNorm.y) * size.y;
+        verts[i].position = rotates
+            ? glm::vec3(position.x + lx * turn.x - ly * turn.y, position.y + lx * turn.y + ly * turn.x, position.z)
+            : glm::vec3(position.x + lx, position.y + ly, position.z);
+        verts[i].color = packedColor;
+        verts[i].texCoord = outline[i];
+    }
+    u32 indices[(kMaxCorners - 2) * 3];
+    for (u32 i = 1; i + 1 < count; ++i) {
+        indices[(i - 1) * 3] = 0;
+        indices[(i - 1) * 3 + 1] = i;
+        indices[(i - 1) * 3 + 2] = i + 1;
+    }
+    appendIndexedBatch(buffers, draw_list, clips, verts, count, indices, (count - 2) * 3, key);
 }
 
 void BatchPlugin::emitNineSlice(

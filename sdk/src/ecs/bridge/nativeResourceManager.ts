@@ -127,6 +127,9 @@ export function createNativeResourceManager(
         // A texture's nine-slice border, from its import settings. Without it a
         // UIVisual that takes its border from the texture draws as one stretched
         // quad on a device — the corners of a rounded panel come out square.
+        setTextureOutlinePoint: (handle, index, count, u, v): void => {
+            hostCallOpt(scope, RESOURCE_BINDINGS.setTextureOutlinePoint, [handle, index, count, u, v]);
+        },
         setTextureMetadata: (handle, left, right, top, bottom): void => {
             hostCallOpt(scope, RESOURCE_BINDINGS.setTextureMetadata, [handle, left, right, top, bottom]);
         },

@@ -35,6 +35,9 @@ const UNDRIVEN = {
     // A scene to measure and not to judge: it is handed to the render host by name when the cost of lit sprites is read
     // (docs/GPU_PERFORMANCE_OPTIONS.md), and a cost is a number for a machine, which no criterion here can hold.
     'sprite-lit-cost.esscene': 'what 32 layers of lit sprites cost a frame on each backend',
+    // The same, the layers a round picture drawn as its quad and as its outline: the cost the outline saves (GPU_PERFORMANCE_OPTIONS.md).
+    'sprite-outline-cost.esscene': 'what 32 layers of a round lit sprite drawn as its outline cost a frame',
+    'sprite-outline-cost-plain.esscene': 'what the same 32 layers cost drawn as whole quads',
 };
 
 const drivers = [];

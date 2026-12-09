@@ -211,6 +211,20 @@ box. An image that a script assigns to something other than a `Sprite` at run ti
 Trimming changes neither the size of a `Sprite` nor the natural size a clip reads with **Frame Sizes**: both stay the
 size of the source image.
 
+### Drawing a sprite as its outline
+
+A picture is shaded wherever its rectangle covers the screen, its clear corners included, and in 2D that shading is most
+of a frame's cost: 32 full-screen lit layers took 6.3 ms on a desktop GPU at 1080p and 1.7 ms at a quarter of the area.
+So the build works out, for each PNG it ships, a convex outline of up to eight corners round everything with any alpha,
+with a margin for filtering and smaller mips, and a `Sprite` that draws the whole picture is drawn as that outline rather
+than its rectangle. The picture is the same; only clear pixels are left out. A round picture drawn as its outline cost
+3.3 ms where its rectangles cost 6.0 ms.
+
+The build leaves the rectangle where an outline would save under a tenth of it, for an image read as data, for one drawn
+in 3D and for one packed into an atlas page (its empty border is cut instead, above). A sprite keeps its rectangle when it
+draws part of the picture (`uvOffset` / `uvScale`), tiles or slices it, or has a `material`: a material may draw past the
+picture's alpha (an outline, a sway). The editor and Play draw rectangles; the outline is in the exported build.
+
 ## Texture recipes
 
 An **`.esimage`** file is the source of a picture: layers of shapes, gradients, noise and grids, the file the image tools

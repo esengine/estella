@@ -112,6 +112,9 @@ void updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 hand
 
 void rm_setTextureMetadata(resource::ResourceManager& rm, u32 handleId,
                             f32 left, f32 right, f32 top, f32 bottom);
+/** One corner of the outline a whole-picture sprite of this texture is drawn as (TextureMetadata::outline): @p count
+ *  corners in all, this the @p index-th, (u, v) in 0..1. A count of 0 drops the outline. */
+void rm_setTextureOutlinePoint(resource::ResourceManager& rm, u32 handleId, u32 index, u32 count, f32 u, f32 v);
 
 }  // namespace esengine
 

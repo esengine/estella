@@ -8,6 +8,7 @@
 #include "../core/Types.hpp"
 #include "../core/Log.hpp"
 
+#include <algorithm>
 #include <limits>
 
 // Not under the emscripten guard below: this TU compiles for native too, and the
@@ -373,11 +374,24 @@ void updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 hand
 
 void rm_setTextureMetadata(resource::ResourceManager& rm, u32 handleId,
                             f32 left, f32 right, f32 top, f32 bottom) {
-    resource::TextureMetadata metadata;
+    // The border alone: an outline already set on the texture stays.
+    const auto* current = rm.getTextureMetadata(resource::TextureHandle(handleId));
+    resource::TextureMetadata metadata = current ? *current : resource::TextureMetadata{};
     metadata.sliceBorder.left = left;
     metadata.sliceBorder.right = right;
     metadata.sliceBorder.top = top;
     metadata.sliceBorder.bottom = bottom;
+    rm.setTextureMetadata(resource::TextureHandle(handleId), metadata);
+}
+
+void rm_setTextureOutlinePoint(resource::ResourceManager& rm, u32 handleId, u32 index, u32 count, f32 u, f32 v) {
+    // More corners than the build ever writes (eight, and up to four more where the picture's edge cuts them).
+    constexpr u32 kMaxCorners = 16;
+    if (count > kMaxCorners || (count > 0 && index >= count)) return;
+    const auto* current = rm.getTextureMetadata(resource::TextureHandle(handleId));
+    resource::TextureMetadata metadata = current ? *current : resource::TextureMetadata{};
+    metadata.outline.resize(count);
+    if (count > 0) metadata.outline[index] = {std::clamp(u, 0.0f, 1.0f), std::clamp(v, 0.0f, 1.0f)};
     rm.setTextureMetadata(resource::TextureHandle(handleId), metadata);
 }
 

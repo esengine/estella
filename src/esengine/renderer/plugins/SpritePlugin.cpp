@@ -99,6 +99,8 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         const bool mapBasis = parented || hasTiling;
         const glm::vec2 drawTurn = mapBasis ? glm::vec2(1.0f, 0.0f) : turn;
         const u32 vertexStart = buffers.vertexBytesUsed(LayoutId::Batch);
+        // Drawn as its picture's outline (a fan), not as quads: its vertices are one shape, whatever their count.
+        bool outlined = false;
 
         BatchDrawKey key{
             .stage = ctx.current_stage,
@@ -169,9 +171,17 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                 quadSize = finalSize * sprite.imageScale;
                 quadPivot = (sprite.pivot - from) / sprite.imageScale;
             }
-            emitQuad(buffers, draw_list, clips,
-                position, quadSize, quadPivot,
-                drawTurn, uvOff, uvSc, color, key);
+            // A picture drawn whole, by the built-in program, is drawn as its outline: its clear corners are left out rather than
+            // shaded to nothing. A material may draw past the picture's alpha (an outline, a sway), so it keeps the quad.
+            const bool wholePicture = std::abs(uvSc.x) == 1.0f && std::abs(uvSc.y) == 1.0f && quadSize == finalSize;
+            if (texture.outline && wholePicture && sprite.material == 0) {
+                outlined = true;
+                emitOutline(buffers, draw_list, clips, position, quadSize, quadPivot, drawTurn, uvOff, uvSc, *texture.outline, color, key);
+            } else {
+                emitQuad(buffers, draw_list, clips,
+                    position, quadSize, quadPivot,
+                    drawTurn, uvOff, uvSc, color, key);
+            }
         }
         if (mapBasis) {
             const glm::vec2 divisor = hasTiling ? glm::abs(finalSize) / sprite.size
@@ -201,7 +211,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                 for (u32 i = first; i < end; ++i) vertices[i].sdfBias = lane;
                 return;
             }
-            const u32 step = (end - first) % 4 == 0 ? 4 : std::max(end - first, 1u);
+            const u32 step = !outlined && (end - first) % 4 == 0 ? 4 : std::max(end - first, 1u);
             for (u32 q = first; q < end; q += step) {
                 glm::vec2 lo{vertices[q].position};
                 glm::vec2 hi = lo;

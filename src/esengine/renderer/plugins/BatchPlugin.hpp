@@ -46,6 +46,8 @@ protected:
         u32 id = 0;
         glm::vec2 size{0.0f};
         resource::SliceBorder slice{};
+        /// The outline a whole-picture sprite of it is drawn as (TextureMetadata::outline); null draws the rectangle.
+        const std::vector<glm::vec2>* outline = nullptr;
     };
 
     // The resolved values live only for one collect. The next pass sees resource
@@ -80,6 +82,17 @@ protected:
     bool applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const {
         return applyBatchMaterial(ctx, material, batch_shader_id_, key);
     }
+
+    /**
+     * @brief Emits a sprite as the convex @p outline of its picture (0..1, v up) rather than its whole quad: what the
+     *        quad would draw there, the same vertices' worth of position and uv, as a fan; nothing outside it.
+     * @details Only for a draw that samples the whole picture, mirrored or not (|uvScale| = 1): the outline is in the
+     *          picture's own 0..1, so a part of a picture would place it wrong.
+     */
+    void emitOutline(TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
+                     const glm::vec3& position, const glm::vec2& size, const glm::vec2& pivotNorm,
+                     const glm::vec2& turn, const glm::vec2& uvOffset, const glm::vec2& uvScale,
+                     const std::vector<glm::vec2>& outline, const glm::vec4& color, const BatchDrawKey& key);
 
     static bool rotatesQuad(const glm::vec2& turn) {
         // Match the quad's 0.001 radian cutoff around the identity turn.

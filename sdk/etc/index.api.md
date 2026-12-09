@@ -7917,6 +7917,7 @@ entity: number
 ```
 filter: "linear" | "nearest" | undefined
 mipmaps: boolean | undefined
+outline: readonly number[] | undefined
 sliceBorder: { left: number; right: number; top: number; bottom: number; } | undefined
 srgb: boolean | undefined
 use: "data" | undefined

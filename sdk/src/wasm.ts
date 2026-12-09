@@ -163,6 +163,8 @@ export interface CppResourceManager {
     releaseShader(handle: number): void;
     getShaderRefCount(handle: number): number;
     setTextureMetadata(handle: number, left: number, right: number, top: number, bottom: number): void;
+    /** One of @p count corners of the outline a whole-picture sprite of the texture is drawn as; absent on an older core. */
+    setTextureOutlinePoint?(handle: number, index: number, count: number, u: number, v: number): void;
     updateTextureSubregion(handle: number, x: number, y: number, width: number, height: number, pixels: number, pixelsLen: number): void;
     registerTextureWithPath(handle: number, path: string): void;
     setTextureBudget(bytes: number): void;

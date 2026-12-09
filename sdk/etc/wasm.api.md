@@ -315,6 +315,7 @@ restoreTextureContent: ((handle: number) => void) | undefined
 setRetainedBudget: ((bytes: number) => void) | undefined
 setTextureBudget: (bytes: number) => void
 setTextureMetadata: (handle: number, left: number, right: number, top: number, bottom: number) => void
+setTextureOutlinePoint: ((handle: number, index: number, count: number, u: number, v: number) => void) | undefined
 supportsCompressedFormat: ((format: number) => boolean) | undefined
 texturesAwaitingReupload: (() => string) | undefined
 trimTextureCache: () => number

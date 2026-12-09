@@ -381,6 +381,7 @@ export interface NativeEngineApi {
     rm_setRetainedBudget?(rm: unknown, bytes: number): void;
     rm_setTextureBudget?(rm: unknown, bytes: number): void;
     rm_setTextureMetadata?(rm: unknown, handleId: number, left: number, right: number, top: number, bottom: number): void;
+    rm_setTextureOutlinePoint?(rm: unknown, handleId: number, index: number, count: number, u: number, v: number): void;
     rm_supportsCompressedFormat?(rm: unknown, format: number): boolean;
     rm_texturesAwaitingReupload?(rm: unknown): string;
     rm_trimTextureCache?(rm: unknown): number;
@@ -868,6 +869,7 @@ export function createNativeEngineApi(
     bind('rm_setRetainedBudget', 'es_rm_setRetainedBudget', true);
     bind('rm_setTextureBudget', 'es_rm_setTextureBudget', true);
     bind('rm_setTextureMetadata', 'es_rm_setTextureMetadata', true);
+    bind('rm_setTextureOutlinePoint', 'es_rm_setTextureOutlinePoint', true);
     bind('rm_supportsCompressedFormat', 'es_rm_supportsCompressedFormat', true);
     bind('rm_texturesAwaitingReupload', 'es_rm_texturesAwaitingReupload', true);
     bind('rm_trimTextureCache', 'es_rm_trimTextureCache', true);

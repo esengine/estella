@@ -32,6 +32,8 @@ export interface ParsedTextureImportSettings {
     srgb?: boolean;
     mipmaps?: boolean;
     sliceBorder?: { left: number; right: number; top: number; bottom: number };
+    /** The convex outline a whole-picture sprite is drawn as: [u, v, ...] in 0..1, v from the bottom (the build writes it). */
+    outline?: readonly number[];
 }
 
 /**
@@ -45,6 +47,12 @@ function readSliceBorder(raw: unknown): ParsedTextureImportSettings['sliceBorder
     const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
     const border = { left: n(b.left), right: n(b.right), top: n(b.top), bottom: n(b.bottom) };
     return border.left || border.right || border.top || border.bottom ? border : undefined;
+}
+
+/** An outline of three to sixteen corners, every value in 0..1; anything else is not one, and the picture draws whole. */
+export function readTextureOutline(raw: unknown): readonly number[] | undefined {
+    if (!Array.isArray(raw) || raw.length % 2 !== 0 || raw.length < 6 || raw.length > 32) return undefined;
+    return raw.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1) ? raw as number[] : undefined;
 }
 
 /** Parse an importer block; undefined when it carries nothing the loader needs. */
@@ -62,8 +70,9 @@ export function textureImportSettingsFrom(
     const srgb = textureSrgbSetting(use, importer.sRGB);
     const mipmaps = typeof importer.mipmaps === 'boolean' ? importer.mipmaps : undefined;
     const sliceBorder = readSliceBorder(importer.sliceBorder);
-    return filter || wrap || srgb !== undefined || mipmaps !== undefined || sliceBorder
-        ? { ...(use === 'data' ? { use } : {}), filter, wrap, srgb, mipmaps, sliceBorder }
+    const outline = readTextureOutline(importer.outline);
+    return filter || wrap || srgb !== undefined || mipmaps !== undefined || sliceBorder || outline
+        ? { ...(use === 'data' ? { use } : {}), filter, wrap, srgb, mipmaps, sliceBorder, ...(outline ? { outline } : {}) }
         : undefined;
 }
 

@@ -972,6 +972,14 @@ export class Assets {
                 const b = settings.sliceBorder;
                 requireResourceManager().setTextureMetadata(result.handle, b.left, b.right, b.top, b.bottom);
             }
+            // The outline a whole-picture sprite of it is drawn as, corner by corner; a core without the call draws it whole.
+            if (settings?.outline) {
+                const rm = requireResourceManager();
+                const corners = settings.outline.length / 2;
+                for (let i = 0; i < corners; i++) {
+                    rm.setTextureOutlinePoint?.(result.handle, i, corners, settings.outline[2 * i]!, settings.outline[2 * i + 1]!);
+                }
+            }
             return { result, lease, path, releaseSize };
         } catch (error) {
             releaseSize?.();

@@ -18,6 +18,9 @@
 
 #include "../core/Types.hpp"
 
+#include <glm/vec2.hpp>
+#include <vector>
+
 namespace esengine::resource {
 
 // =============================================================================
@@ -61,6 +64,9 @@ struct SliceBorder {
  */
 struct TextureMetadata {
     SliceBorder sliceBorder;  ///< Nine-slice border configuration
+    /// The convex outline a whole-picture sprite is drawn as instead of its rectangle, in 0..1 of the picture (v from the
+    /// bottom, anticlockwise); empty draws the rectangle. Every texel with alpha lies inside it (the build works it out).
+    std::vector<glm::vec2> outline;
 };
 
 }  // namespace esengine::resource

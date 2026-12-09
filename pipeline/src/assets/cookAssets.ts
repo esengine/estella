@@ -27,6 +27,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { scanAssetDatabase, type AssetEntry, type AssetIndex } from './assetDb';
 import { packAtlas, decodePngImage, encodePagePng, type AtlasInputImage } from './atlasPacker';
+import { tightOutline } from './tightOutline';
 import { textureTrimmable, type TrimUser } from './atlasTrim';
 import { atlasTextureSettingsKey, textureImportSettingsFrom } from '../../../sdk/src/asset/textureImportSettings';
 // Per-asset texture cook settings (compress opt-out / format / size cap), read
@@ -547,6 +548,21 @@ async function numbersShippedAsData(root: string, entries: readonly AssetEntry[]
   return new Set(findings.map((f) => f.texture).filter((p) => byPath.get(p)?.type === 'texture'));
 }
 
+/** A PNG's tight outline (tightOutline.ts) rounded outward to five places, or undefined when it has none or will not decode. */
+function pngOutline(key: string, png: Uint8Array): number[] | undefined {
+  const size = pngSizeFromHeader(png);
+  if (!size || size.width > 4096 || size.height > 4096) return undefined;
+  try {
+    const image = decodePngImage(key, png);
+    const flat = image.rgba ? tightOutline(image.rgba, image.width, image.height) : null;
+    if (!flat) return undefined;
+    // Pulled away from the picture's middle as it is rounded, so a rounded corner still holds what the exact one did.
+    return flat.map((v) => (v < 0.5 ? Math.floor(v * 1e5) : Math.ceil(v * 1e5)) / 1e5);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function cookAssets(
   root: string,
   opts: {
@@ -1008,6 +1024,13 @@ export async function cookAssets(
           warnings.push(`${entry.path}: the build did not draw it, so it ships as its recipe and is drawn on the device — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
+      // A picture a sprite draws whole is drawn as its outline where that leaves enough of it clear out (tightOutline.ts):
+      // worked out from the picture before it is compressed, and shipped in its import settings. Not for one drawn in 3D.
+      let importer = entry.importer;
+      if (entry.type === 'texture' && ext.toLowerCase() === '.png' && textureUse(entry.importer?.use) !== 'data' && !roles.has(entry.uuid)) {
+        const outline = pngOutline(entry.path, data);
+        if (outline) importer = { ...entry.importer, outline };
+      }
       let tail: StreamTail | null = null;
       let compressedFormats: string[] | undefined;
       let sourceImageSize: CookManifestEntry['sourceImageSize'];
@@ -1267,7 +1290,7 @@ export async function cookAssets(
         path: outRel,
         sourcePath: entry.path,
         type: entry.type,
-        importer: entry.importer,
+        importer,
         ...(entry.labels?.length ? { labels: entry.labels } : {}),
         contentHash: hash,
         size: fromRecipe ? 0 : data.byteLength,

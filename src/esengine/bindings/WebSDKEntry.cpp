@@ -608,6 +608,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
         .function("getTextureRevision", ES_RENDER_BIND(rm_getTextureRevision))
         .function("getTextureDimensions", ES_RENDER_BIND(rm_getTextureDimensions))
         .function("setTextureMetadata", ES_RENDER_BIND(rm_setTextureMetadata))
+        .function("setTextureOutlinePoint", ES_RENDER_BIND(rm_setTextureOutlinePoint))
         .function("updateTextureSubregion", ES_RENDER_BIND(rm_updateTextureSubregion))
         .function("registerTextureWithPath", ES_RENDER_BIND(rm_registerTextureWithPath))
         .function("setTextureBudget", ES_RENDER_BIND(rm_setTextureBudget))
