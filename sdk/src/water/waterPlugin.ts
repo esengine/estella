@@ -1502,7 +1502,7 @@ export class WaterPlugin implements Plugin {
             .map((r): WaterRect => [r!.originX, r!.originZ, r!.originX + r!.size, r!.originZ + r!.size]);
         const distant = tiles.map((t) => waterTileIsDistant(layout, t, ox, oz, eye, lowY, highY, near, nearOnly));
         const selection = [ox, oz, Number(this.waters_.meshView > 0),
-            ...tiles.map((t, i) => (((t.level * 1024 + t.z) * 1024 + t.x) * 2) + Number(distant[i]))].join(',');
+            ...tiles.map((t, i) => (((t.level * 1024 + t.z) * 1024 + t.x) * 4) + Number(distant[i]) + 2 * Number(!!t.morphLocked))].join(',');
         if (selection !== s.visibleTiles) {
             const assets = app.getResource(Assets);
             const data = tiles.length ? buildWaterTiles(layout, tiles, this.waters_.meshView > 0, !!s.farMesh) : null;

@@ -19,6 +19,25 @@ const wet = () => 'wet' as const;
 const eye: [number, number, number] = [42, 0, 55];
 
 describe('water zone tiles', () => {
+    it('locks tiles forced by shore coverage and keeps their shared vertices fixed', () => {
+        const square = { ...layout, halfX: 2, halfZ: 2 };
+        const farEye: [number, number, number] = [20, 1000, 20];
+        const shore = selectWaterTiles(square, 0, 0, farEye, 0, 0, (_x, _z, span) => span === 40 ? 'mixed' : 'wet');
+        expect(shore).toHaveLength(4);
+        expect(shore.every(tile => tile.level === 1 && tile.morphLocked)).toBe(true);
+
+        const mesh = buildWaterTiles(square, [{ x: 0, z: 0, level: 0, morphLocked: true }, { x: 1, z: 0, level: 0 }], false, false);
+        const bytes = new DataView(mesh.vertices.buffer);
+        const color = mesh.channels[2]!.offset;
+        const vertices = Array.from({ length: mesh.vertexCount }, (_, i) => {
+            const at = i * mesh.vertexStride;
+            return { x: bytes.getFloat32(at, true), green: bytes.getUint8(at + color + 1) / 255 };
+        });
+        expect(vertices.filter(v => v.x === square.tile)).toHaveLength(square.divisions + 1);
+        expect(vertices.filter(v => v.x <= square.tile).every(v => v.green > 0.5 && v.green < 0.75)).toBe(true);
+        expect(vertices.filter(v => v.x > square.tile).every(v => v.green === 1)).toBe(true);
+    });
+
     it('covers the exact rectangular extents and stitches every interior triangle edge at mixed densities', () => {
         const tiles = selectWaterTiles(layout, 0, 0, eye, 0, 0, wet);
         expect(new Set(tiles.map((t) => t.level)).size).toBeGreaterThan(1);

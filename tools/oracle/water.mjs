@@ -202,6 +202,36 @@ function underwaterFarPlane() {
     about: 'Underwater shafts keep their direction for empty pixels at a distant far plane' };
 }
 
+function riverTileWinding() {
+  const id = 'oracle-water-river-tile-winding';
+  const width = 512, height = 384;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 50, nearPlane: 5, farPlane: 20000 });
+    view.components[0] = transform([0, 5600, 0], { x: -0.706489444943837, y: 0, z: 0, w: 0.7077235789366842 });
+    return [
+      view,
+      sun({ rotation: { x: -0.403, y: 0.2725, z: 0.1271, w: 0.8644 } }, 3),
+      entity('Water zone', [transform([0, 0, 0]), { type: 'WaterZone', data: {
+        sizeX: 40000, sizeZ: 40000, resolution: 256, surf: 0, ripples: 64, rippleSize: 2000,
+        rippleSpeed: 600, rippleDamping: 0.8, foamFade: 0.4, farDistance: false,
+      } }]),
+      entity('River', [transform([0, 0, 0]), { type: 'Spline', data: { closed: false, points: [
+        { x: -11490.66664678467, y: 0, z: -9641.814145298089, width: 5000 },
+        { x: 11490.66664678467, y: 0, z: 9641.814145298089, width: 5000 },
+      ] } }, { type: 'WaterBody', data: { form: 2, flowSpeed: 300, waveHeight: 25, shoreWidth: 60, affectsTerrain: false } }]),
+      mesh('River bed and banks', 'cube', [0, -110, 0], [240, 1, 240], [0.27, 0.22, 0.13], { lit: false }),
+    ];
+  });
+  return { id, doc, width, height, colorSpace: 'linear', outputTransform: 'neutral', msaa: 1, warm: true, steps: 24,
+    quality: { mode: 'high', asyncShaderCompile: false }, softwareWatchdogMs: 120_000,
+    expect: [[240, 180, [113, 128, 106]], [27, 350, [132, 118, 85]]].map(([x, y, rgb]) => ({
+      x: x / (width - 1), y: y / (height - 1), rgb, tol: 5,
+    })),
+    // Folded triangles select the underwater colour, creating cyan lines across the river.
+    count: [{ rgb: [106, 148, 143], tol: 4, atMost: 0 }],
+    about: 'River tiles held at a shoreline LOD keep their top faces during wave displacement' };
+}
+
 function underwaterWideDepthRange() {
   const id = 'oracle-underwater-wide-depth-range';
   const distance = 110000, density = 0.00002;
@@ -882,6 +912,7 @@ function planetSeaDistantBed() {
 
 export const WATER_SCENES = [
   underwaterSplitView(),
+  riverTileWinding(),
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
     'Under an ocean with the stock water material: the underwater look takes the Water shader\'s own density, 0.6 a metre'),
   underwaterScene('oracle-water-underwater-own', { underwaterLook: 1, underwaterDensity: 0.4, underwaterAbsorption: { r: 0.45, g: 0.09, b: 0.05, a: 1 } }, 0.4 / 100,

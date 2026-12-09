@@ -16,6 +16,8 @@ export interface WaterTile {
     x: number;
     z: number;
     level: number;
+    /** Its parent has to stay split to represent the shore or the zone's bounds. */
+    morphLocked?: true;
 }
 type Coverage = 'wet' | 'dry' | 'mixed';
 type Eye = readonly [number, number, number];
@@ -86,7 +88,7 @@ export function selectWaterTiles(
     const width = halfX * 2,
         height = halfZ * 2;
     const selected: WaterTile[] = [];
-    function visit(i: number, j: number, level: number): void {
+    function visit(i: number, j: number, level: number, morphLocked: boolean): void {
         if (i >= width || j >= height) return;
         const side = 2 ** level,
             x = originX + i * tile,
@@ -102,21 +104,17 @@ export function selectWaterTiles(
             Math.max(low - eye[1], 0, eye[1] - high),
             Math.max(z - eye[2], 0, eye[2] - z - span),
         );
-        if (
-            level > 0 &&
-            (i + side > width ||
-                j + side > height ||
-                distance < span * lodScale ||
-                (water === 'mixed' && (collapse < 0 || level < collapse)))
-        ) {
+        const mustSplit = i + side > width || j + side > height
+            || (water === 'mixed' && (collapse < 0 || level < collapse));
+        if (level > 0 && (mustSplit || distance < span * lodScale)) {
             const half = side / 2;
-            visit(i, j, level - 1);
-            visit(i + half, j, level - 1);
-            visit(i, j + half, level - 1);
-            visit(i + half, j + half, level - 1);
-        } else selected.push({ x: i, z: j, level });
+            visit(i, j, level - 1, mustSplit);
+            visit(i + half, j, level - 1, mustSplit);
+            visit(i, j + half, level - 1, mustSplit);
+            visit(i + half, j + half, level - 1, mustSplit);
+        } else selected.push({ x: i, z: j, level, ...(morphLocked ? { morphLocked: true } : {}) });
     }
-    visit(0, 0, Math.ceil(Math.log2(Math.max(width, height))));
+    visit(0, 0, Math.ceil(Math.log2(Math.max(width, height))), true);
     return selected;
 }
 
@@ -175,7 +173,7 @@ export function buildWaterTiles(layout: TileLayout, tiles: readonly WaterTile[],
     const face = (a: number, b: number, c: number) => {
         if (a !== b && b !== c && a !== c) indices.push(a, b, c);
     };
-    for (const { x, z, level } of tiles) {
+    for (const { x, z, level, morphLocked } of tiles) {
         const step = 2 ** level;
         const sides = [
             neighbour(x - 0.5, z + step / 2),
@@ -206,8 +204,13 @@ export function buildWaterTiles(layout: TileLayout, tiles: readonly WaterTile[],
                     if (boundary) shared.set(key, id);
                     positions.push(gx * unit, 0, gz * unit);
                     const outer = gx === 0 || gz === 0 || gx === width || gz === height;
-                    colours.push(edge / 15, apron && outer ? 0 : 1, 0, 1);
-                } else colours[id * 4] = Math.max(colours[id * 4]!, edge / 15);
+                    // Green marks the apron, a fixed shoreline/bounds vertex, or a morphable vertex.
+                    colours.push(edge / 15, apron && outer ? 0 : morphLocked ? 0.625 : 1, 0, 1);
+                } else {
+                    colours[id * 4] = Math.max(colours[id * 4]!, edge / 15);
+                    // A shared vertex stays in place when either tile needs it to hold the boundary.
+                    if (morphLocked) colours[id * 4 + 1] = Math.min(colours[id * 4 + 1]!, 0.625);
+                }
                 local[j * (n + 1) + i] = id;
             }
         for (let j = 0; j < n; j++)

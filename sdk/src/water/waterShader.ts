@@ -988,13 +988,16 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float cell = u_cellSize > 0.0 ? u_cellSize * exp2(es_vertexColor.r * 7.0) : 0.0;
     if (u_tileMorph.x > 0.0) {
         cell = u_cellSize * exp2(floor(es_vertexColor.r * 15.0 + 0.5));
-        float boundary = cell*u_tileMorph.x*u_tileMorph.y;
-        float morph = smoothstep(1.4*boundary,2.0*boundary,length(vec3(uv-u_tileEye,u_tileMorph.z)));
-        vec2 parent = floor(uv/(2.0*cell)+0.001)*(2.0*cell);
-        vec2 shift = es_vertexColor.g > 0.5 ? (parent-uv)*morph : vec2(0);
-        local.xz += shift;
-        p += shift;
-        cell *= 1.0+morph;
+        // Shoreline tiles whose parent stays split keep both their position and wave footprint.
+        if (es_vertexColor.g > 0.75) {
+            float boundary = cell*u_tileMorph.x*u_tileMorph.y;
+            float morph = smoothstep(1.4*boundary,2.0*boundary,length(vec3(uv-u_tileEye,u_tileMorph.z)));
+            vec2 parent = floor(uv/(2.0*cell)+0.001)*(2.0*cell);
+            vec2 shift = (parent-uv)*morph;
+            local.xz += shift;
+            p += shift;
+            cell *= 1.0+morph;
+        }
     }
     // The water's rest height there, how high its body's waves stand (a multiple of u_waveHeight, the weather's) and the share kept toward
     // the shore; and the surf running in on it, which a current carries none of.
@@ -1143,12 +1146,14 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     if (mc.u_cellSize > 0.0) { cell = mc.u_cellSize * exp2(es_vertexColor.r * 7.0); }
     if (mc.u_tileMorph.x > 0.0) {
         cell = mc.u_cellSize * exp2(floor(es_vertexColor.r * 15.0 + 0.5));
-        let bound = cell*mc.u_tileMorph.x*mc.u_tileMorph.y;
-        let morph = smoothstep(1.4*bound,2.0*bound,length(vec3f(uv-mc.u_tileEye,mc.u_tileMorph.z)));
-        let parent = floor(uv/(2.0*cell)+0.001)*(2.0*cell);
-        let shift = select(vec2f(0), (parent-uv)*morph, es_vertexColor.g>0.5);
-        (*local).x += shift.x; (*local).z += shift.y;
-        p += shift; cell *= 1.0+morph;
+        if (es_vertexColor.g > 0.75) {
+            let bound = cell*mc.u_tileMorph.x*mc.u_tileMorph.y;
+            let morph = smoothstep(1.4*bound,2.0*bound,length(vec3f(uv-mc.u_tileEye,mc.u_tileMorph.z)));
+            let parent = floor(uv/(2.0*cell)+0.001)*(2.0*cell);
+            let shift = (parent-uv)*morph;
+            (*local).x += shift.x; (*local).z += shift.y;
+            p += shift; cell *= 1.0+morph;
+        }
     }
     var zone = vec4f(0.0, 0.0, 1.0, 1.0);
     var field = vec4f(1e6, 0.0, 0.0, 1.0);
