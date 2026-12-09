@@ -1538,6 +1538,39 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 }
 
 {
+  const id = 'oracle-placed-foliage-orthographic-dolly';
+  const moveTo = (distance) => [0, distance / 2, distance * Math.sqrt(3) / 2];
+  const crown = [0.042, 0.43, 0.115];
+  const distant = [0.055, 0.33, 0.30];
+  const kind = (shape, tint) => ({
+    parts: [{ mesh: `builtin:${shape}`, lod1Mesh: '', material: '', texture: '', tint: [...tint, 1], opaque: true, castShadows: false }],
+    lodDistance: 16, drawDistance: 22, far: [], farDistance: 0,
+  });
+  const grove = [[-16, -8, 1], [-9, 4, 0.85], [-3, -12, 0.8], [1, 5, 1.05], [9, -4, 0.95], [15, 6, 0.9]];
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 23, farPlane: 240 });
+    view.components[0] = transform(moveTo(20), axisAngle([1, 0, 0], -30));
+    return [view, ambient(1),
+      mesh('Soil', 'cube', [0, -1, 0], [1.4, 0.02, 1.4], [0.18, 0.12, 0.075], { lit: false }),
+      entity('Hand-placed grove', [transform([0, 0, 0]), { type: 'PlacedFoliage', data: {
+        sizeX: 48, sizeZ: 80, cellSize: 8,
+        kinds: [kind('cube', [0.23, 0.12, 0.058]), kind('sphere', crown),
+          { ...kind('sphere', crown), far: kind('sphere', distant).parts, farDistance: 56 }],
+        records: [
+          ...grove.flatMap(([x, z, scale]) => [0, x, 2 * scale, z, 0, 0.035 * scale, 1, x, 5.5 * scale, z, 0, 0.078 * scale]),
+          ...[-15, -5, 5, 15].flatMap(x => [2, x, 1.6, -34, 0, 0.05]),
+        ],
+      } }]),
+    ];
+  });
+  const pose = moveTo(180);
+  const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position', value: { x: pose[0], y: pose[1], z: pose[2] }, steps: 72 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 36, stepWaitMs: 15, setField, expect: [],
+    count: [{ rgb: encodeLinear8(crown), tol: 17, atLeast: 4000 }, { rgb: encodeLinear8(distant), tol: 17, atLeast: 1200 }],
+    about: 'Hand-placed trees and their distant counterparts stay visible when an orthographic view dollies away along the same ray' });
+}
+
+{
   const id = 'oracle-foliage-scaled-distribution';
   const material = id + '.esmaterial';
   const white = { r: 1, g: 1, b: 1, a: 1 };

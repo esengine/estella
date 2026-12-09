@@ -214,7 +214,7 @@ export class PlacedFoliagePlugin implements Plugin {
         for (const kind of data.kinds) { reach = Math.max(reach, kind.drawDistance); if ((kind.far?.length ?? 0) > 0) farReach = Math.max(farReach, kind.farDistance); }
         const { x: rx, y: ry, z: rz, w: rw } = t.worldRotation;
         const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${rx}:${ry}:${rz}:${rw}`;
-        const grid = { ...area, sizeX, sizeZ, extent: [0, 0, cells.x, cells.z] as const, generation };
+        const grid = { ...area, cameraGround: t.worldPosition, sizeX, sizeZ, extent: [0, 0, cells.x, cells.z] as const, generation };
         /** A cell's entity at its centre, and where its plants stand relative to it. */
         const spawn = (cx: number, cz: number, name: string): { cell: GrownCell; by: Map<number, Plant[]> | null } | null => {
             const by = this.sort(built, cells).get(cz * 1000 + cx) ?? null;

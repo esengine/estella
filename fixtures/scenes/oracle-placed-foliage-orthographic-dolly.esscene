@@ -1,0 +1,323 @@
+{
+ "version": 4,
+ "name": "oracle-placed-foliage-orthographic-dolly",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 10,
+       "z": 17.32050807568877
+      },
+      "rotation": {
+       "x": -0.25881904510252074,
+       "y": 0,
+       "z": 0,
+       "w": 0.9659258262890683
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 23,
+      "nearPlane": 1,
+      "farPlane": 240,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Soil",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -1,
+       "z": 0
+      },
+      "scale": {
+       "x": 1.4,
+       "y": 0.02,
+       "z": 1.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.18,
+       "g": 0.12,
+       "b": 0.075,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Hand-placed grove",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PlacedFoliage",
+     "data": {
+      "sizeX": 48,
+      "sizeZ": 80,
+      "cellSize": 8,
+      "kinds": [
+       {
+        "parts": [
+         {
+          "mesh": "builtin:cube",
+          "lod1Mesh": "",
+          "material": "",
+          "texture": "",
+          "tint": [
+           0.23,
+           0.12,
+           0.058,
+           1
+          ],
+          "opaque": true,
+          "castShadows": false
+         }
+        ],
+        "lodDistance": 16,
+        "drawDistance": 22,
+        "far": [],
+        "farDistance": 0
+       },
+       {
+        "parts": [
+         {
+          "mesh": "builtin:sphere",
+          "lod1Mesh": "",
+          "material": "",
+          "texture": "",
+          "tint": [
+           0.042,
+           0.43,
+           0.115,
+           1
+          ],
+          "opaque": true,
+          "castShadows": false
+         }
+        ],
+        "lodDistance": 16,
+        "drawDistance": 22,
+        "far": [],
+        "farDistance": 0
+       },
+       {
+        "parts": [
+         {
+          "mesh": "builtin:sphere",
+          "lod1Mesh": "",
+          "material": "",
+          "texture": "",
+          "tint": [
+           0.042,
+           0.43,
+           0.115,
+           1
+          ],
+          "opaque": true,
+          "castShadows": false
+         }
+        ],
+        "lodDistance": 16,
+        "drawDistance": 22,
+        "far": [
+         {
+          "mesh": "builtin:sphere",
+          "lod1Mesh": "",
+          "material": "",
+          "texture": "",
+          "tint": [
+           0.055,
+           0.33,
+           0.3,
+           1
+          ],
+          "opaque": true,
+          "castShadows": false
+         }
+        ],
+        "farDistance": 56
+       }
+      ],
+      "records": [
+       0,
+       -16,
+       2,
+       -8,
+       0,
+       0.035,
+       1,
+       -16,
+       5.5,
+       -8,
+       0,
+       0.078,
+       0,
+       -9,
+       1.7,
+       4,
+       0,
+       0.029750000000000002,
+       1,
+       -9,
+       4.675,
+       4,
+       0,
+       0.0663,
+       0,
+       -3,
+       1.6,
+       -12,
+       0,
+       0.028000000000000004,
+       1,
+       -3,
+       4.4,
+       -12,
+       0,
+       0.062400000000000004,
+       0,
+       1,
+       2.1,
+       5,
+       0,
+       0.036750000000000005,
+       1,
+       1,
+       5.775,
+       5,
+       0,
+       0.0819,
+       0,
+       9,
+       1.9,
+       -4,
+       0,
+       0.03325,
+       1,
+       9,
+       5.225,
+       -4,
+       0,
+       0.0741,
+       0,
+       15,
+       1.8,
+       6,
+       0,
+       0.03150000000000001,
+       1,
+       15,
+       4.95,
+       6,
+       0,
+       0.0702,
+       2,
+       -15,
+       1.6,
+       -34,
+       0,
+       0.05,
+       2,
+       -5,
+       1.6,
+       -34,
+       0,
+       0.05,
+       2,
+       5,
+       1.6,
+       -34,
+       0,
+       0.05,
+       2,
+       15,
+       1.6,
+       -34,
+       0,
+       0.05
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
