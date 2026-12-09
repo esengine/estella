@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../src/render/renderer', () => ({ Renderer: {
+vi.mock('../src/render/renderer', () => ({ getWidePerspectiveDepthRatio: () => 2 ** 21, Renderer: {
     setViewport: vi.fn(), begin: vi.fn(), setCullingMask: vi.fn(),
     setViewId: vi.fn(), end: vi.fn(), beginFrame: vi.fn(), primarySun: vi.fn(),
 } }));
