@@ -198,7 +198,7 @@ function underwaterOrthographicWaterline({ rebased = false, managed = false } = 
     return [[0.25, water], [0.75, colour]].map(([x, rgb]) => ({ x, y: row / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4 }));
   });
   return { id, doc, colorSpace: 'linear', expect, ...(rebased ? { originStep: 512 } : {}),
-    ...(managed ? { warm: true, steps: 12, quality: { mode: 'low', asyncShaderCompile: false } } : {}),
+    ...(managed ? { steps: 12, stepWaitMs: 20, watchdogMs: 120_000, quality: { mode: 'low', asyncShaderCompile: false } } : {}),
     about: 'Orthographic underwater light fades with each ray’s depth and skips geometry behind the camera plane' };
 }
 
@@ -224,11 +224,14 @@ function orthographicLensTouchesWater({ rolled = false, dry = false } = {}) {
   });
   const underwater = colour.map((v, k) => v * Math.exp(-ABSORPTION[k] * density * distance));
   const positions = rolled ? [[0.07, 0.5], [0.4, 0.5], [0.9, 0.5]] : [[0.5, 0.2], [0.5, 0.6], [0.5, 0.9]];
-  return { id, doc, colorSpace: 'linear', warm: true, steps: 12,
+  // A cold WebGL2 run can spend more than the default watchdog in the water passes.
+  return { id, doc, colorSpace: 'linear', steps: 12, stepWaitMs: 20, watchdogMs: 120_000,
     ...(rolled ? { width: 512, height: SIZE, originStep: 512 } : {}),
-    ...(dry ? { uniform: true, setField: {
-      entity: doc.entities[0].id, component: 'Transform', key: 'position.y', value: height, steps: 4,
-    } } : {}),
+    ...(dry ? {
+      uniform: true,
+      count: [{ rgb: encodeLinear8(colour), tol: 4, atLeast: SIZE * SIZE }],
+      setField: { entity: doc.entities[0].id, component: 'Transform', key: 'position.y', value: height, steps: 4 },
+    } : {}),
     quality: { mode: 'low', asyncShaderCompile: false },
     expect: positions.map(([x, y], i) => ({ x, y, rgb: encodeLinear8(!dry && (rolled ? i === 0 : i === 2) ? underwater : colour), tol: 4 })),
     about: 'A WaterBody uses the orthographic image plane to resolve which rays start under the surface' };

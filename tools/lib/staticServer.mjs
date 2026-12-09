@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  staticServer.mjs — the loopback file server every headless host serves from.
+ * @file  staticServer.mjs — fixture resource resolution and loopback file serving for verification hosts.
  *
  * The scene fixtures behind the pixel gates live in `fixtures/`, engine-side, and
  * outlive any one host: the engine's own verification host and the editor's both
@@ -38,13 +38,31 @@ export const mimeOf = (file) => MIME[path.extname(file).toLowerCase()] ?? 'appli
 
 /** Reads `rel` under `root`, or null when it is absent or would escape the root. */
 async function readUnder(root, rel) {
-    const abs = path.join(root, rel);
-    if (!abs.startsWith(root)) return null;
+    const abs = path.resolve(root, rel);
+    const relative = path.relative(root, abs);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return null;
     try {
         return await readFile(abs);
     } catch {
         return null;
     }
+}
+
+/** The same response for both loopback HTTP and Chromium's in-process fixture route. */
+export async function hostResponse(dist, url) {
+    const missing = { status: 404, contentType: 'text/plain', body: 'not found' };
+    let rel;
+    try {
+        rel = decodeURIComponent(new URL(url, 'http://127.0.0.1').pathname).replace(/^\/+/, '') || 'index.html';
+    } catch {
+        return missing;
+    }
+    let body = (await readUnder(dist, rel)) ?? (await readUnder(FIXTURES, rel))
+        ?? (rel.startsWith('corpora/') ? await readUnder(CORPORA_ROOT, rel) : null);
+    if (!body) return missing;
+    // Derive the same WGSL twin from a fixture's GLSL source on either transport.
+    if (rel.endsWith('.esshader')) body = Buffer.from(await withDerivedTwin(body.toString('utf8')), 'utf8');
+    return { status: 200, contentType: mimeOf(rel), body };
 }
 
 /**
@@ -53,14 +71,8 @@ async function readUnder(root, rel) {
  */
 export function serveHost(dist) {
     const server = http.createServer(async (req, res) => {
-        const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'index.html';
-        let bytes = (await readUnder(dist, rel)) ?? (await readUnder(FIXTURES, rel))
-            ?? (rel.startsWith('corpora/') ? await readUnder(CORPORA_ROOT, rel) : null);
-        if (!bytes) return void res.writeHead(404).end('not found');
-        // A shader the fixtures keep as GLSL only gets its WGSL twin here, derived when asked for, not read from a committed copy.
-        if (rel.endsWith('.esshader')) bytes = Buffer.from(await withDerivedTwin(bytes.toString('utf8')), 'utf8');
-        res.writeHead(200, { 'content-type': mimeOf(rel) });
-        res.end(bytes);
+        const { status, contentType, body } = await hostResponse(dist, req.url);
+        res.writeHead(status, { 'content-type': contentType }).end(body);
     });
     return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }

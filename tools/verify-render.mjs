@@ -188,7 +188,8 @@ const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
 /** How long a scene's own watchdog gives it on this backend and machine. */
 function watchdogOf(scene) {
   const softwareWebgl = BACKEND === 'webgl2' && (softwareGpu || Boolean(process.env.ESTELLA_VERIFY_SOFTWARE_GPU));
-  return sceneWatchdogMs(BACKEND, scene.host, softwareWebgl ? scene.softwareWatchdogMs : 0);
+  return Math.max(scene.watchdogMs ?? 0,
+    sceneWatchdogMs(BACKEND, scene.host, softwareWebgl ? scene.softwareWatchdogMs : 0));
 }
 
 /** The environment a scene is run in, over the launcher's own. */

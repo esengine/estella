@@ -84,7 +84,7 @@ import { writeFile } from 'node:fs/promises';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { onRendererConsole } from '../lib/rendererConsole.mjs';
-import { serveHost } from '../lib/staticServer.mjs';
+import { hostResponse, serveHost } from '../lib/staticServer.mjs';
 import { checkSeam } from '../lib/seamProbe.mjs';
 import { checkNineSliceCorners } from '../lib/nineSliceProbe.mjs';
 import { applyFieldWrites } from './fieldWrites.mjs';
@@ -111,6 +111,7 @@ if (!HOSTS[HOST]) {
 }
 const DIST = HOSTS[HOST].dist;
 const PAGE = HOSTS[HOST].page;
+const FIXTURE_ORIGIN = 'http://estella-render.localhost';
 
 const SCENE = process.env.ESTELLA_VERIFY_SCENE ?? '/scenes/sprite-rendering.esscene';
 const MANIFEST = process.env.ESTELLA_VERIFY_MANIFEST ?? '/scenes/sprite-rendering.textures.json';
@@ -200,6 +201,10 @@ async function openRenderPage() {
     return null;
   }
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+  // Keep a secure localhost origin for WebGPU and workers, without a socket reset during a fixture load.
+  await page.context().route(`${FIXTURE_ORIGIN}/**`, async (route) => {
+    await route.fulfill(await hostResponse(DIST, route.request().url()));
+  });
   return { load: (url) => page.goto(url), exec: (code) => page.evaluate(code),
     onConsole: (listener) => page.on('console', (message) => listener(message.text(), message.type())) };
 }
@@ -329,8 +334,9 @@ function finish(result) {
 
 Promise.resolve(app?.whenReady()).then(async () => {
   try {
-    server = await serveHost(DIST);
-    const url = `http://127.0.0.1:${server.address().port}/${PAGE}?w=${W}&h=${H}&backend=${BACKEND}${COLORSPACE ? `&colorSpace=${COLORSPACE}` : ''}${OUTPUT_TRANSFORM ? `&outputTransform=${OUTPUT_TRANSFORM}` : ''}${MSAA ? `&msaa=${MSAA}` : ''}${PREPASS ? '&prepass=1' : ''}${PROBES_PER_OBJECT ? '&probesPerObject=1' : ''}${process.env.ESTELLA_VERIFY_WATER_WAVELETS ? `&waterWavelets=${process.env.ESTELLA_VERIFY_WATER_WAVELETS === '1' ? 1 : 0}` : ''}${TEXTURES ? `&textures=${TEXTURES}` : ''}${DEPTH_LAYERS ? `&depthLayers=${DEPTH_LAYERS}` : ''}${RENDER_RESOLUTION ? `&renderResolution=${RENDER_RESOLUTION}` : ''}${SEED ? `&seed=${SEED}` : ''}${process.env.ESTELLA_VERIFY_NO_COMPUTE === '1' ? '&noCompute=1' : ''}${process.env.ESTELLA_VERIFY_GL_TRACE ? '&gltrace=1' : ''}`;
+    if (electron) server = await serveHost(DIST);
+    const origin = server ? `http://127.0.0.1:${server.address().port}` : FIXTURE_ORIGIN;
+    const url = `${origin}/${PAGE}?w=${W}&h=${H}&backend=${BACKEND}${COLORSPACE ? `&colorSpace=${COLORSPACE}` : ''}${OUTPUT_TRANSFORM ? `&outputTransform=${OUTPUT_TRANSFORM}` : ''}${MSAA ? `&msaa=${MSAA}` : ''}${PREPASS ? '&prepass=1' : ''}${PROBES_PER_OBJECT ? '&probesPerObject=1' : ''}${process.env.ESTELLA_VERIFY_WATER_WAVELETS ? `&waterWavelets=${process.env.ESTELLA_VERIFY_WATER_WAVELETS === '1' ? 1 : 0}` : ''}${TEXTURES ? `&textures=${TEXTURES}` : ''}${DEPTH_LAYERS ? `&depthLayers=${DEPTH_LAYERS}` : ''}${RENDER_RESOLUTION ? `&renderResolution=${RENDER_RESOLUTION}` : ''}${SEED ? `&seed=${SEED}` : ''}${process.env.ESTELLA_VERIFY_NO_COMPUTE === '1' ? '&noCompute=1' : ''}${process.env.ESTELLA_VERIFY_GL_TRACE ? '&gltrace=1' : ''}`;
 
     const page = await openRenderPage();
     if (!page) return;
