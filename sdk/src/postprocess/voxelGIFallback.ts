@@ -68,6 +68,7 @@ export const voxelGIFallback = {
         const source = `#pragma shader "PP VoxelGI Voxels"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma highprecision
 #pragma gbuffer
 #pragma param u_voxelSize float default(40) range(0.01,400)
@@ -318,6 +319,7 @@ void main() {
         const source = `#pragma shader "PP VoxelGI Gather"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma highprecision
 #pragma gbuffer
 #pragma param u_voxelSize float default(40) range(0.01,400)
@@ -445,6 +447,7 @@ void main() {
         const source = `#pragma shader "PP VoxelGI Apply"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 // The scene's albedo, beside its surface record (alpha 1 where a surface wrote one); black is "none written".
 #pragma param u_sceneAlbedo texture default(black) texel(data)
 #pragma param u_intensity float default(1) range(0,4)
@@ -463,6 +466,16 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 ${GATHER_TEXEL}
 
+// Compare the logarithm of axial distance in either perspective depth encoding.
+float voxelDepthMetric(float depth) {
+    vec3 planes = u_perspectiveClipPlanes.xyz;
+    if (planes.z > 0.5) return depth * (log(planes.y) - log(planes.x));
+    if (u_camera.w > 0.5 && planes.x > 0.0 && planes.y > planes.x) {
+        return -log(1.0 - depth + depth * planes.x / planes.y);
+    }
+    return -log(1.0 - depth + 1e-6);
+}
+
 void main() {
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 t = screenTexel(v_texCoord, size);
@@ -476,6 +489,7 @@ void main() {
         // edge do not. The window is wider than the bilinear four, which is what smooths the rays' noise.
         vec2 gatherPosition = v_texCoord * vec2(low) - 0.5;
         ivec2 centre = ivec2(floor(gatherPosition));
+        float depthMetric = voxelDepthMetric(depth);
         float total = 0.0;
         vec3 acc = vec3(0.0);
         for (int dy = -1; dy <= 2; ++dy) {
@@ -487,8 +501,7 @@ void main() {
                 if (qd >= 1.0) continue;
                 vec2 nearv = abs(gatherPosition - vec2(q));
                 float spatial = max(1.0 - 0.4 * (nearv.x + nearv.y), 0.05);
-                // Depth is nonlinear: it is the ratio of what is left to the far plane that says how far apart two surfaces are.
-                float w = spatial * exp(-abs(log((1.0 - qd + 1e-6) / (1.0 - depth + 1e-6))) * 24.0);
+                float w = spatial * exp(-abs(voxelDepthMetric(qd) - depthMetric) * 24.0);
                 acc += sampleLight.rgb * w;
                 total += w;
             }

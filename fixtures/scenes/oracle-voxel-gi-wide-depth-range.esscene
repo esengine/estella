@@ -1,0 +1,201 @@
+{
+ "version": 4,
+ "name": "oracle-voxel-gi-wide-depth-range",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 120,
+       "z": 160
+      },
+      "rotation": {
+       "x": -0.31730465640509214,
+       "y": 0,
+       "z": 0,
+       "w": 0.9483236552061993
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.00001,
+      "farPlane": 5000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 50,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.32
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Floor",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -5,
+       "z": 0
+      },
+      "scale": {
+       "x": 3,
+       "y": 0.1,
+       "z": 3
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.7,
+       "g": 0.7,
+       "b": 0.7,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Red wall",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -34,
+       "y": 25,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.12,
+       "y": 0.5,
+       "z": 1.3
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0.025,
+       "b": 0.025,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "voxelGI",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 4,
+         "u_voxelSize": 8,
+         "u_range": 16,
+         "u_rays": 24,
+         "u_bias": 0.8,
+         "u_sunAlbedo": 0,
+         "u_bounceFeedback": 0,
+         "u_blend": 0.14
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

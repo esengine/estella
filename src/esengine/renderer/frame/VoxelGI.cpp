@@ -403,6 +403,16 @@ const char* kApply = R"WGSL(
 @group(0) @binding(7) var outTex : texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var giTex : texture_2d<f32>;
 
+// Compare the logarithm of axial distance in either perspective depth encoding.
+fn voxelDepthMetric(depth : f32) -> f32 {
+    let planes = frame.perspectiveClipPlanes;
+    if (planes.z > 0.5) { return depth * (log(planes.y) - log(planes.x)); }
+    if (frame.camera.w > 0.5 && planes.x > 0.0 && planes.y > planes.x) {
+        return -log(1.0 - depth + depth * planes.x / planes.y);
+    }
+    return -log(1.0 - depth + 1e-6);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id : vec3u) {
     let outputSize = vec2i(textureDimensions(outTex));
@@ -418,7 +428,9 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     if (depth < 1.0) {
         // A depth-weighted blend of the low-resolution texels around the pixel: the ones on the same surface count, the ones
         // across an edge do not. The window is wider than the bilinear four, which is what smooths the rays' noise.
-        let centre = vec2i(floor((vec2f(t) + 0.5) / f32(div) - 0.5));
+        let gatherPosition = (vec2f(p) + 0.5) / vec2f(outputSize) * vec2f(lowSize) - 0.5;
+        let centre = vec2i(floor(gatherPosition));
+        let depthMetric = voxelDepthMetric(depth);
         var total = 0.0;
         var acc = vec3f(0.0);
         for (var dy = -1; dy <= 2; dy = dy + 1) {
@@ -428,10 +440,9 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
                 if (sampleLight.a == 0.0) { continue; }
                 let qd = textureLoad(depthTex, gatherSceneTexel(q, size, div), 0);
                 if (qd >= 1.0) { continue; }
-                let near = abs(vec2f(t) / f32(div) - 0.5 - vec2f(q));
+                let near = abs(gatherPosition - vec2f(q));
                 let spatial = max(1.0 - 0.4 * (near.x + near.y), 0.05);
-                // Depth is nonlinear: it is the ratio of what is left to the far plane that says how far apart two surfaces are.
-                let w = spatial * exp(-abs(log((1.0 - qd + 1e-6) / (1.0 - depth + 1e-6))) * 24.0);
+                let w = spatial * exp(-abs(voxelDepthMetric(qd) - depthMetric) * 24.0);
                 acc = acc + sampleLight.rgb * w;
                 total = total + w;
             }

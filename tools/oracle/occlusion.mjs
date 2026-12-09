@@ -286,6 +286,7 @@ export const OCCLUSION_SCENES = [
   guardedFragmentDepth(),
   ssgiWallBounce(false),
   ssgiWallBounce(true),
+  voxelGiWideDepthRange(),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',
@@ -352,6 +353,31 @@ function ssgiWallBounce(orthographic) {
       { x: 200 / (SIZE - 1), y: 170 / (SIZE - 1), rgb: [91, 91, 91], tol: 4 },
     ],
     about: 'A red wall lights the nearby floor in screen-space GI while the floor outside its reach stays neutral',
+  };
+}
+
+function voxelGiWideDepthRange() {
+  const id = 'oracle-voxel-gi-wide-depth-range';
+  const doc = scene(id, () => {
+    const eye = camera({ projectionType: 0, nearPlane: 0.00001, farPlane: 5000, fov: 50, clearFlags: 3 });
+    Object.assign(eye.components[0].data, { position: { x: 0, y: 120, z: 160 }, rotation: axisAngle([1, 0, 0], -37) });
+    return [
+      eye, ambient(0.32),
+      mesh('Floor', 'cube', [0, -5, 0], [3, 0.1, 3], [0.7, 0.7, 0.7], { castShadows: false }),
+      mesh('Red wall', 'cube', [-34, 25, 0], [0.12, 0.5, 1.3], [1, 0.025, 0.025], { castShadows: false }),
+      volume([fx('voxelGI', { u_intensity: 4, u_voxelSize: 8, u_range: 16, u_rays: 24, u_bias: 0.8,
+        u_sunAlbedo: 0, u_bounceFeedback: 0, u_blend: 0.14 })]),
+    ];
+  });
+  return {
+    id, doc, colorSpace: 'linear', size: 160, steps: 32, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.depth.logarithmic': 1 },
+    expect: [
+      { x: 39 / 159, y: 90 / 159, rgb: [173, 33, 33], tol: 12 },
+      { x: 60 / 159, y: 90 / 159, rgb: [182, 137, 137], tol: 23 },
+      { x: 148 / 159, y: 47 / 159, rgb: [131, 131, 131], tol: 4 },
+    ],
+    about: 'Voxel GI keeps distant geometry and red bounce light visible throughout a wide camera depth range',
   };
 }
 
