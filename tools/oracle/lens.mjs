@@ -264,6 +264,38 @@ function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false }) {
 }
 
 
+function depthOfFieldSkyCoverage() {
+  const id = 'oracle-dof-sky-coverage';
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 50, clearFlags: 3 });
+    view.components[0] = transform([0, 30, 0], { x: 0, y: 0, z: 0, w: 1 });
+    const ridge = (name, x, y, z, size, color) => {
+      const surface = mesh(name, 'cube', [x, y, z], size, color, { lit: false });
+      surface.components[0].data.rotation = axisAngle([0, 0, 1], 45);
+      return surface;
+    };
+    return [
+      view,
+      ridge('Distant ridge', 63, -98, -410, [1.7, 1.7, 0.02], [0.10, 0.18, 0.24]),
+      ridge('Middle ridge', -62, -96, -300, [1.7, 1.7, 0.02], [0.06, 0.12, 0.12]),
+      mesh('Focused foreground', 'cube', [0, -56, -161], [1.8, 0.65, 0.02], [0.025, 0.05, 0.04], { lit: false }),
+      volume([
+        fx('depthOfField', { u_focusDistance: 160, u_focusRange: 4, u_aperture: 26, u_maxBlur: 16 }),
+        fx('skyAtmosphere', { u_followSun: 0, u_sunElevation: 35, u_sunBrightness: 0, u_clouds: 0, u_stars: 0 }),
+      ]),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', expect: [
+    // Uncovered blue sky keeps its colour. At the ridge the sky shows through the blurred edge,
+    // while the interior and the focused foreground keep their authored colours.
+    { x: 32 / 255, y: 64 / 255, rgb: [138, 177, 217], tol: 9 },
+    { x: 72 / 255, y: 143 / 255, rgb: [113, 132, 134], tol: 20 },
+    { x: 72 / 255, y: 155 / 255, rgb: encodeLinear8([0.06, 0.12, 0.12]), tol: 6 },
+    { x: 128 / 255, y: 235 / 255, rgb: encodeLinear8([0.025, 0.05, 0.04]), tol: 4 },
+  ],
+    about: 'Depth of field retains the sky and softens ridge silhouettes without blurring the focused foreground' };
+}
+
 // ---- light shafts ----------------------------------------------------------------------------------------------------------------
 
 /**
@@ -653,6 +685,7 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
   depthOfField({ id: 'oracle-dof-wide-focus-plane', ortho: false, fov: 100, range: 4 }),
   depthOfField({ id: 'oracle-dof-wide-autofocus-plane', ortho: false, fov: 100, range: 4, autofocus: true }),
+  depthOfFieldSkyCoverage(),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
   lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),

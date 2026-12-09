@@ -2032,8 +2032,7 @@ void main() {
     /**
      * Depth of field, pass 2 of 3: how blurred each pixel is. The circle of confusion comes from how far the surface is
      * from the focus the first pass settled on (at unit 0), past the slab that stays sharp, as a share of its distance — the
-     * thin-lens ratio, capped — and travels in the alpha of the scene (unit 1), so the pass that gathers does not have to find
-     * a depth for every tap. A float target: a blur of 11.4 pixels is not a share of 255.
+     * thin-lens ratio, capped — and travels in a float texture so the gather can read the radius at each tap.
      */
     createDofCoc(): ShaderHandle {
         const source = `#pragma shader "PP DoF Circle"
@@ -2049,7 +2048,6 @@ precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
-uniform sampler2D u_sceneTexture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
@@ -2057,7 +2055,6 @@ ${SSAO_GLSL}
 ${DOF_FOCUS_DEPTH_GLSL}
 
 void main() {
-    vec4 src = texture(u_sceneTexture, v_texCoord);
     float focus = texture(u_texture, vec2(0.5)).r;
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 texel = screenTexel(v_texCoord, size);
@@ -2067,7 +2064,7 @@ void main() {
         float dist = dofFocusDepth(texel, size, depth);
         coc = min(u_aperture * max(abs(dist - focus) - u_focusRange, 0.0) / max(dist, 1e-3), u_maxBlur);
     }
-    fragColor = vec4(src.rgb, coc);
+    fragColor = vec4(coc, 0.0, 0.0, 1.0);
 }
 #pragma end
 
@@ -2076,9 +2073,8 @@ void main() {
     },
     /**
      * Depth of field, pass 3 of 3: the blur. A pixel gathers its neighbours over its own circle, counting a neighbour
-     * only to the extent that neighbour's own circle reaches back (read from the previous pass's alpha, so a sharp object in
-     * front of a blurred background does not bleed into it while a blurred foreground spreads over what is behind). The taps
-     * lie on a spiral inside a disc, or inside an n-sided polygon when `u_blades` is 3 or more — the shape of the lens's
+     * only to the extent that neighbour's own circle reaches back. The taps lie on a spiral inside a disc or, when
+     * `u_blades` is 3 or more, inside an n-sided polygon. Colour and coverage use the same weights for sky compositing.
      */
     createDofGather(): ShaderHandle {
         const GLSL = `
@@ -2106,14 +2102,15 @@ precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
+uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
 ${GLSL}
 
 void main() {
-    vec4 src = texture(u_texture, v_texCoord);
-    float coc = src.a;
-    if (coc < 0.5) { fragColor = vec4(src.rgb, 1.0); return; }
+    vec4 src = texture(u_sceneTexture, v_texCoord);
+    float coc = texture(u_texture, v_texCoord).r;
+    if (coc < 0.5) { fragColor = src; return; }
 
     vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
     // The taps shift along their spiral by a fraction of one, a different one at each pixel: the pattern stays whole and
@@ -2121,7 +2118,7 @@ void main() {
     float jitter = ign(gl_FragCoord.xy);
     float turn = radians(u_bokehRotation);
     float centre = 1.0 + u_highlight * smoothstep(1.0, 6.0, dot(src.rgb, vec3(0.2126, 0.7152, 0.0722)));
-    vec3 sum = src.rgb * centre;
+    vec4 sum = src * centre;
     float wsum = centre;
     float taps = clamp(floor(u_dofTaps), 1.0, float(TAPS_MAX));
     for (int i = 0; i < TAPS_MAX; ++i) {
@@ -2131,14 +2128,14 @@ void main() {
         float a = k * 2.39996323;
         vec2 disc = shapeTap(vec2(cos(a), sin(a)) * r, u_blades, turn);
         vec2 uv = v_texCoord + disc * coc * texel;
-        vec4 tap = texture(u_texture, uv);
+        vec4 tap = texture(u_sceneTexture, uv);
         // Gathered only to the extent that tap's own blur reaches back here.
-        float w = clamp(tap.a / max(length(disc) * coc, 0.5), 0.0, 1.0);
+        float w = clamp(texture(u_texture, uv).r / max(length(disc) * coc, 0.5), 0.0, 1.0);
         w *= 1.0 + u_highlight * smoothstep(1.0, 6.0, dot(tap.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        sum += tap.rgb * w;
+        sum += tap * w;
         wsum += w;
     }
-    fragColor = vec4(sum / wsum, 1.0);
+    fragColor = sum / wsum;
 }
 #pragma end
 
