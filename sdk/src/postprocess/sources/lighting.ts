@@ -16,7 +16,7 @@ import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
 import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_COVERAGE_PARAM, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL,
     SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
-    SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL } from './shared';
+    SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -1684,6 +1684,7 @@ const int SAMPLES_MAX = ${qualityUniformMax('lightShaftSamples')};
 ${IGN_GLSL}
 ${FIT_HDR_TARGET_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
+${RAY_START_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -1696,6 +1697,12 @@ void main() {
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
     float sunVisibility = skySunVisibility(sun);
+    if (follow && sunVisibility > 0.0 && u_shadowParams.x > 0.5) {
+        // The cloud atlas already records the light reaching this view's altitude.
+        int slot = int(u_shadowParams.z) - 1;
+        int cloudTile = int(u_lights[slot].spot.x) - 1;
+        if (cloudTile >= 0) sunVisibility *= cloudShadow3D(viewRayOrigin(vec2(0.5)), cloudTile);
+    }
     if (sunVisibility <= 0.0) { fragColor = src; return; }
     bool hasDepth = u_hasSceneDepth > 0.5;
     bool hasCoverage = u_hasResolvedCoverage > 0.5;

@@ -321,6 +321,26 @@ function lightShaftsFollowIntensity(strength) {
     : 'A dimmed scene sun contributes proportionally dimmer screen-space shafts' };
 }
 
+function lightShaftsThroughClouds(above = false, manual = false) {
+  const id = `oracle-shafts-cloud-shadow${above ? '-above' : manual ? '-manual-sun' : ''}`;
+  const test = lightShafts({ id, ortho: false, sunElevation: 20, sceneSun: 1, intensity: 1.1 });
+  const effects = test.doc.entities.at(-1).components[1].data.effects;
+  if (manual) effects[0].uniforms.u_followSun = 0;
+  // Keep a black background to measure the shafts alone. The cloud atlas still shades the scene sun.
+  effects.unshift(fx('skyAtmosphere', {
+    u_panorama: 1, u_sunBrightness: 0, u_altitude: above ? 10 : 0, u_clouds: 1, u_overcast: 1,
+    u_cloudShadow: 1, u_cloudBase: 1, u_cloudThickness: 6, u_unitsPerKm: 1000, u_windSpeed: 0,
+  }));
+  if (!above && !manual) {
+    // This dense slab is opaque along the sun ray. The cloud-shadow pass limits the attenuation to 80%.
+    test.expect = test.expect.map(p => p.y < 0.5
+      ? { ...p, rgb: encodeLinear8(p.rgb.map(c => srgbDecode(c / 255) * 0.2)), tol: 5 } : p);
+  }
+  return { ...test, steps: 24, about: above ? 'A camera above the cloud slab still sees the scene sun shafts'
+    : manual ? 'Manually aimed screen-space shafts remain independent of the scene sun cloud map'
+      : 'The shadow cast by a dense cloud slab dims the screen-space shafts of the scene sun' };
+}
+
 function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0) {
   const elevation = -3, id = `oracle-shafts-sky-horizon-${planet ? 'planet' : panorama ? 'panorama-blend' : altitude === 0 ? 'ground' : 'altitude'}`;
   const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: 2,
@@ -644,6 +664,9 @@ export const LENS_SCENES = [
   lightShaftsAtSkyHorizon(20),
   lightShaftsAtSkyHorizon(0, true),
   lightShaftsAtSkyHorizon(0, false, 0.25),
+  lightShaftsThroughClouds(),
+  lightShaftsThroughClouds(true),
+  lightShaftsThroughClouds(false, true),
   clockSunset('ground'),
   clockSunset('high'),
   clockSunset('fog'),
