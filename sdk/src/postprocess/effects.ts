@@ -775,7 +775,7 @@ registerEffect({
     ],
     uniforms: [
         // Per WORLD unit at the base height: the share of light a unit of fog takes out.
-        { name: 'u_density', label: 'Density', min: 0, max: 0.05, step: 0.0001, defaultValue: 0.0015, worldUnits: -1, volumeBlend: 'setting' },
+        { name: 'u_density', label: 'Density', min: 0, max: 0.05, step: 0.00001, defaultValue: 0.0015, worldUnits: -1, volumeBlend: 'setting' },
         // How fast the fog thins with height; 0 is a fog of one density at every height.
         { name: 'u_heightFalloff', label: 'Height Falloff', min: 0, max: 0.1, step: 0.0005, defaultValue: 0.003, worldUnits: -1, volumeBlend: 'setting' },
         // Where the fog is thickest: the floor of the country it lies in. The slider spans a sea to a high plain; a dial takes
