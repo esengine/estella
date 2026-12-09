@@ -119,19 +119,21 @@ export class FieldSource implements TerrainSource {
     }
 
     /**
-     * The splatmaps a brush paints into, made where the ground had none: the first from the paint the ground has now (by height and
-     * slope), the second (layers 5 to 8) empty, and only when `second` says it is wanted. They are as fine as the field, to 1024 a side.
+     * The splatmaps a brush paints into, as fine as the field up to 1024 per side. Seed the first from height and slope only
+     * when there are no authored weights. Make an empty second map when `second` asks for layers 5 to 8.
      */
     ensureSplats(second: boolean): { a: Splat; b: Splat | null } {
         const f = this.field, width = Math.min(f.width, 1024), height = Math.min(f.height, 1024);
         if (!this.splat) {
             const pixels = new Uint8Array(width * height * 4);
-            const sx = this.data.sizeX, sz = this.data.sizeZ;
-            for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
-                const x = (i / (width - 1) - 0.5) * sx, z = (j / (height - 1) - 0.5) * sz;
-                const h = this.height(x, z) ?? this.minHeight, n = this.pageNormal(x, z);
-                const w = initialPaintWeights(paintWeights((h - this.minHeight) / this.span, n[1], this.data), this.paintLayout);
-                writeWeightBytes(pixels, (j * width + i) * 4, w);
+            if (!this.splat2) {
+                const sx = this.data.sizeX, sz = this.data.sizeZ;
+                for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+                    const x = (i / (width - 1) - 0.5) * sx, z = (j / (height - 1) - 0.5) * sz;
+                    const h = this.height(x, z) ?? this.minHeight, n = this.pageNormal(x, z);
+                    const w = initialPaintWeights(paintWeights((h - this.minHeight) / this.span, n[1], this.data), this.paintLayout);
+                    writeWeightBytes(pixels, (j * width + i) * 4, w);
+                }
             }
             this.splat = { width, height, pixels };
         }

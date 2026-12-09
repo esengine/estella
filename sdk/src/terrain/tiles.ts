@@ -603,18 +603,22 @@ export class TiledSource implements TerrainSource {
     overviewSplats(make: boolean, second: boolean): { a: Splat | null; b: Splat | null } {
         const w = this.overview.width, h = this.overview.height;
         if (make && !this.overviewSplat) {
-            const pixels = new Uint8Array(w * h * 4), d = this.overview.data;
-            const ex = this.params.sizeX / Math.max(w - 1, 1), ez = this.params.sizeZ / Math.max(h - 1, 1);
-            const height = this.params.height;
-            for (let j = 0; j < h; j++) {
-                const back = Math.max(j - 1, 0), front = Math.min(j + 1, h - 1);
-                const spanZ = Math.max(front - back, 1) * ez;
-                for (let i = 0; i < w; i++) {
-                    const left = Math.max(i - 1, 0), right = Math.min(i + 1, w - 1);
-                    const sx = (d[j * w + right]! - d[j * w + left]!) * height / (Math.max(right - left, 1) * ex);
-                    const sz = (d[front * w + i]! - d[back * w + i]!) * height / spanZ;
-                    const weights = initialPaintWeights(paintWeights(d[j * w + i]!, 1 / Math.hypot(sx, 1, sz), this.params), this.paintLayout);
-                    writeWeightBytes(pixels, (j * w + i) * 4, weights);
+            const pixels = new Uint8Array(w * h * 4);
+            // An authored second bank already determines the overview's paint. Leave the new bank empty until the stroke reaches it.
+            if (!this.overviewSplat2) {
+                const d = this.overview.data;
+                const ex = this.params.sizeX / Math.max(w - 1, 1), ez = this.params.sizeZ / Math.max(h - 1, 1);
+                const height = this.params.height;
+                for (let j = 0; j < h; j++) {
+                    const back = Math.max(j - 1, 0), front = Math.min(j + 1, h - 1);
+                    const spanZ = Math.max(front - back, 1) * ez;
+                    for (let i = 0; i < w; i++) {
+                        const left = Math.max(i - 1, 0), right = Math.min(i + 1, w - 1);
+                        const sx = (d[j * w + right]! - d[j * w + left]!) * height / (Math.max(right - left, 1) * ex);
+                        const sz = (d[front * w + i]! - d[back * w + i]!) * height / spanZ;
+                        const weights = initialPaintWeights(paintWeights(d[j * w + i]!, 1 / Math.hypot(sx, 1, sz), this.params), this.paintLayout);
+                        writeWeightBytes(pixels, (j * w + i) * 4, weights);
+                    }
                 }
             }
             this.overviewSplat = { width: w, height: h, pixels };

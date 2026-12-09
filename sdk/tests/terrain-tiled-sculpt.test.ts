@@ -24,7 +24,7 @@ function image(width: number, at: (i: number, j: number) => number): TerrainImag
     return { width, height: width, pixels };
 }
 
-function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path: string) => Promise<void> | undefined, overviewPaint?: [Splat, Splat?], smooth = false) {
+function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path: string) => Promise<void> | undefined, overviewPaint?: [Splat | null, Splat?], smooth = false) {
     const files = new Map<string, TerrainImage>();
     const doc: TerrainTilesDocument = { version: 1, tileSamples: T, tilesX: TILES, tilesZ: TILES, format: HeightmapFormat.RedGreen16, overview: 'o.png', tiles: [] };
     for (let tz = 0; tz < TILES; tz++) for (let tx = 0; tx < TILES; tx++) {
@@ -74,6 +74,24 @@ function stitched(source: TiledSource): Float32Array {
 const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
 
 describe('brushes on ground kept as tiles', () => {
+    it('preserves distant secondary-only paint when a stroke adds the overview primary bank', async () => {
+        const extra: Splat = { width: 5, height: 5, pixels: Uint8Array.from({ length: 100 }, (_, i) => i % 4 === 0 ? 64 : 0) };
+        const { source, edit } = tiled(undefined, undefined, undefined, [null, extra]);
+        await loadAll(source);
+        const far = () => source.region(60, 60, source.overviewSpacing, 1);
+        const initial = await far();
+        expect(initial.paint2?.[0]).toBe(1);
+        edit.begin();
+        edit.paint(0, -160, -160, 20, 0.5, 1);
+        const patch = edit.end()!;
+        expect(patch.overview.splat).not.toBeNull();
+        expect(await far()).toEqual(initial);
+        await edit.apply(patch, 'before');
+        expect(await far()).toEqual(initial);
+        await edit.apply(patch, 'after');
+        expect(await far()).toEqual(initial);
+    });
+
     it('keeps both inherited overview banks on the first dab in an unpainted tile', async () => {
         const solid = (weight: number): Splat => ({
             width: 5, height: 5, pixels: Uint8Array.from({ length: 100 }, (_, i) => i % 4 === 0 ? weight : 0),

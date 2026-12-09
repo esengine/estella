@@ -237,6 +237,22 @@ describe('Terrains.load', () => {
 });
 
 describe('GroundEdit', () => {
+    it('preserves secondary-only paint when adding the first weight map', () => {
+        const b: Splat = { width: 65, height: 65, pixels: Uint8Array.from({ length: 65 * 65 * 4 }, (_, i) => i % 4 === 0 ? 64 : 0) };
+        const source = new FieldSource(flat(65), data, null, null, undefined, b);
+        const modified = new ModifiedSource(source, () => [], { x: 0, y: 0, z: 0 }, 1);
+        const edit = new GroundEdit({ remake: () => {} }, source, modified, 100, 100);
+        const before = source.paint(20, 20, 25, 1);
+        expect(before[4]).toBe(1);
+        edit.begin();
+        edit.paint(0, 0, 0, 5, 0.5, 1);
+        const patch = edit.end()!;
+        expect(source.paint(20, 20, 25, 1)).toEqual(before);
+        expect(source.paint(0, 0, 25, 1)[4]).toBe(0);
+        edit.apply(patch, 'before');
+        expect(source.paint(0, 0, 25, 1)).toEqual(before);
+    });
+
     it('paints mismatched splatmaps at their own resolutions and undoes both maps', () => {
         const a = { width: 9, height: 5, pixels: Uint8Array.from({ length: 9 * 5 * 4 }, (_, i) => i % 4 === 0 ? 255 : 0) };
         const b = { width: 33, height: 33, pixels: Uint8Array.from({ length: 33 * 33 * 4 }, (_, i) => i % 8 === 5 ? 200 : 0) };
