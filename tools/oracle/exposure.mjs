@@ -522,12 +522,57 @@ function exposureSkyAfterColorPass() {
     about: 'The meter excludes the sky background even after a colour pass no longer carries the separate sky layer' };
 }
 
+function exposureWithoutSamples(mode) {
+  const id = `oracle-exposure-no-samples-${mode}`;
+  const bright = 0.42, dark = 0.04;
+  const sky = [0.1, 0.2, 0.9];
+  const empty = 600, shade = 1200;
+  const startsEmpty = mode === 'acquire';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    view.components[0] = transform([startsEmpty ? empty : 0, 0, 0]);
+    return [
+      view,
+      mesh('Lit ground', 'cube', [0, 0, -400], [4, 4, 0.02], [bright, bright, bright], { lit: false }),
+      mesh('Shaded ground', 'cube', [shade, 0, -400], [4, 4, 0.02], [dark, dark, dark], { lit: false }),
+      volume([fx('verifySky', {}), fx('autoExposure', { u_meterSkyWeight: 0 })]),
+      ...(mode === 'bounds' ? [volume([fx('autoExposure', { u_meterSkyWeight: 0, u_minEV: -0.5 })])] : []),
+    ];
+  });
+  if (mode === 'bounds') {
+    const [pose, post] = doc.entities.at(-1).components;
+    pose.data.position.x = empty;
+    Object.assign(post.data, { isGlobal: false, priority: 1, shape: 'sphere', size: { x: 100, y: 100, z: 100 }, blendDistance: 0 });
+  }
+  const move = { entity: 0, component: 'Transform', key: 'position.x' };
+  const setField = startsEmpty ? [{ ...move, value: shade, steps: 1 }]
+    : [{ ...move, value: empty, steps: 90 }];
+  const heldEv = settledEv(bright, {});
+  if (mode === 'resume') setField.push({ ...move, value: shade, steps: 1 });
+  const target = settledEv(dark, {});
+  const resumed = target + (heldEv - target) * Math.exp(-3 / 60);
+  const rgb = encodeLinear8(mode === 'hold' || mode === 'bounds'
+    ? sky.map(c => c * 2 ** (mode === 'bounds' ? Math.max(heldEv, -0.5) : heldEv))
+    : [dark, dark, dark].map(c => c * 2 ** (startsEmpty ? target : resumed)));
+  const tol = 3;
+  return { id, doc, setField, colorSpace: 'linear', warm: true, uniform: true,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol }], count: [{ rgb, tol, atLeast: SIZE * SIZE }],
+    about: startsEmpty ? 'An all-sky start takes its first actual exposure from the ground when it enters the view'
+      : mode === 'resume' ? 'Exposure resumes adapting from the last measured view after a sky-only interval'
+      : mode === 'bounds' ? 'A sky-only interval still respects new exposure bounds'
+      : 'Exposure holds its last measured value while only excluded sky is visible' };
+}
+
 export const EXPOSURE_SCENES = [
   exposureAntialiasedCoverage(),
   exposureSkyCoverage(),
   exposureSkyCoverage(true),
   exposureSkyCoverage(false, 0.25),
   exposureSkyAfterColorPass(),
+  exposureWithoutSamples('hold'),
+  exposureWithoutSamples('resume'),
+  exposureWithoutSamples('acquire'),
+  exposureWithoutSamples('bounds'),
   vignette({ id: 'oracle-vignette', colour: [0.5, 0.5, 0.5], intensity: 0.8, softness: 0.6 }),
   vignette({ id: 'oracle-vignette-hard', colour: [0.7, 0.4, 0.2], intensity: 1, softness: 0.2 }),
   bloomUniform({ id: 'oracle-bloom-knee', colour: [0.5, 0.5, 0.5], threshold: 0.4, intensity: 1.0, radius: 1 }),

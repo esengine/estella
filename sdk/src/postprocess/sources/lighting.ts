@@ -1979,19 +1979,29 @@ void main() {
             totals += m.rg + m.ba / 255.0;
         }
     }
-    // Weighted by how much of each block counted; a picture with nothing to measure
-    // is left at the exposure the author's compensation alone asks for.
-    float meanLog = totals.y > 1e-3 ? (totals.x / totals.y) * EXPOSURE_LOG_SPAN + EXPOSURE_LOG_MIN : log2(0.18);
-    // The exposure that takes the scene's mean to 18% grey, plus what the author asked for.
-    float target = clamp(log2(0.18) - meanLog + u_bias, u_minEV, u_maxEV);
-    float prev = decodeExposureEV(texture(u_feedback, vec2(0.5)).rgb);
-    float ev = target;
-    if (u_historyValid > 0.5) {
-        float rate = target > prev ? u_speedUp : u_speedDown;
-        ev = prev + (target - prev) * (1.0 - exp(-clamp(u_time.y, 0.0, 0.25) * rate));
+    vec4 history = texture(u_feedback, vec2(0.5));
+    bool measuredBefore = u_historyValid > 0.5 && history.a > 0.5;
+    bool measuredNow = totals.y > 1e-3;
+    float ev = measuredBefore ? decodeExposureEV(history.rgb) : u_bias;
+    if (!measuredNow && measuredBefore && ev >= u_minEV && ev <= u_maxEV) {
+        // Copy the packed EV unchanged so a long hold cannot accumulate rounding error.
+        fragColor = history;
+        return;
     }
-    // A moving camera can enter a volume with new bounds while retaining its exposure history.
-    fragColor = vec4(encodeExposureEV(clamp(ev, u_minEV, u_maxEV)), 1.0);
+    if (measuredNow) {
+        float meanLog = (totals.x / totals.y) * EXPOSURE_LOG_SPAN + EXPOSURE_LOG_MIN;
+        // The exposure that takes the scene's mean to 18% grey, plus what the author asked for.
+        float target = clamp(log2(0.18) - meanLog + u_bias, u_minEV, u_maxEV);
+        if (measuredBefore) {
+            float rate = target > ev ? u_speedUp : u_speedDown;
+            ev += (target - ev) * (1.0 - exp(-clamp(u_time.y, 0.0, 0.25) * rate));
+        } else {
+            ev = target;
+        }
+    }
+    // An empty meter holds the last measurement. Mark compensation-only frames separately
+    // so the first frame with a subject can meter it immediately. Bounds still apply.
+    fragColor = vec4(encodeExposureEV(clamp(ev, u_minEV, u_maxEV)), (measuredBefore || measuredNow) ? 1.0 : 0.0);
 }
 #pragma end
 
