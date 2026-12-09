@@ -93,6 +93,15 @@ describe('a terrain\'s baked surface pages', () => {
         expect([...cache.update([node('a'), node('b'), node('c')], 1, 2, 2).keys()]).toEqual(['a', 'b']);
     });
 
+    it('consumes completed bake results when an atlas is discarded between frames', () => {
+        const cache = new SurfaceCache(16, 1, 1);
+        cache.update([node('a')], 1, 2, 1);
+        engine.draw();
+        expect(engine.tickets.size).toBe(2);
+        cache.release();
+        expect(engine.tickets.size).toBe(0);
+    });
+
     it('keeps a slot reserved while its shader compiles, even after the camera leaves the page', () => {
         const cache = new SurfaceCache(16, 1, 1);
         cache.update([node('leaving')], 1, 2, 1);
@@ -171,6 +180,11 @@ describe('a terrain\'s baked surface pages', () => {
         cache.update([node('a')], 1, 2, 4);
         expect(cache.failed).toBe(true);
         expect(cache.update([node('a')], 1, 2, 4).size).toBe(0);
+        engine.generation = 3;
+        expect(cache.update([node('a')], 1, 2, 4).size).toBe(0);
+        expect(cache.failed).toBe(false);
+        engine.draw();
+        expect(cache.update([node('a')], 1, 2, 4).get('a')).toBe(0);
         cache.release();
         expect(engine.released).toEqual([7]);
     });

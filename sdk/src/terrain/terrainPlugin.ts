@@ -323,6 +323,18 @@ interface TerrainDrawQuality {
     surfaceTexels: number;
 }
 
+interface SurfaceAtlasReplacement {
+    cache: SurfaceCache;
+    generation: number;
+    started: number;
+    refused?: boolean;
+}
+
+function pendingSurfacePages(cache: Pick<SurfaceCache, 'perRow' | 'rows'>, requests: readonly SurfaceRequest[],
+                             slots: ReadonlyMap<string, number>): boolean {
+    return requests.some((request, i) => i < cache.perRow * cache.rows && !slots.has(request.key));
+}
+
 function surfaceTexelsOf(app: App): number {
     const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
     return (quality?.enabled ? quality.profile : defaultQualityProfile(isMiniGame() ? 'low' : 'high')).terrainSurfaceTexels;
@@ -425,6 +437,7 @@ interface Built {
     baked: SurfaceCache | null;
     surfaceOn: boolean;
     surfacePerspective?: boolean;
+    surfaceReplacement?: SurfaceAtlasReplacement;
     surfacePlan?: {
         table: PageTable;
         revision: number;
@@ -1783,7 +1796,7 @@ export class TerrainPlugin implements Plugin {
             // A replacement with an active atlas can finish its admitted pages behind the displayed draw.
             // The live material is the fallback if the device cannot bake or allocate the new atlas.
             if (built.previousDraw.surfaceOn && built.surfaceOn && cache && !cache.failed
-                && built.surfacePlan?.requests.some((request, i) => i < cache.perRow * cache.rows && !surfaces.has(request.key))) {
+                && built.surfacePlan && pendingSurfacePages(cache, built.surfacePlan.requests, surfaces)) {
                 built.surfaceHandoffStarted ??= built.pageDrawFrame;
                 if (built.pageDrawFrame - built.surfaceHandoffStarted < PAGE_DRAW_PATIENCE) {
                     this.draw(app, drawRoot, t, built.previousDraw);
@@ -1812,39 +1825,21 @@ export class TerrainPlugin implements Plugin {
     private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, tree: QuadtreeParams,
                      eye: [number, number, number], perspective: boolean): ReadonlyMap<string, number> {
         const d = built.data;
-        const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '' && !built.baked?.failed;
+        const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '';
         const texels = on ? (built.drawQuality?.surfaceTexels ?? surfaceTexelsOf(app)) : 0;
         const layout = on ? surfaceAtlasLayout(texels, tree, Math.max(0, Math.floor(d.virtualTextureFrom)), this.surfaceTextureLimit(app)) : null;
         const shader = layout ? this.bakeShader(app) : 0;
         if (!layout || !shader) {
-            if (!layout && built.baked) { bakesOf(app).clear(built.baked); built.baked.release(); built.baked = null; }
-            if (!layout) built.surfacePlan = undefined;
+            if (!layout) {
+                this.clearSurfaceReplacement(app, built);
+                if (built.baked) { bakesOf(app).clear(built.baked); built.baked.release(); built.baked = null; }
+                built.surfacePlan = undefined;
+            }
             if (built.surfaceOn) Material.setUniform(built.instance, 'u_surfaceOn', 0);
             built.surfaceOn = false;
             return NO_SURFACES;
         }
-        if (built.baked && (built.baked.texels !== texels || built.baked.perRow !== layout.perRow || built.baked.rows !== layout.rows)) {
-            bakesOf(app).clear(built.baked);
-            built.baked.release();
-            built.baked = null;
-            if (built.surfaceOn) Material.setUniform(built.instance, 'u_surfaceOn', 0);
-            built.surfaceOn = false;
-        }
         if (!drawn.size) return NO_SURFACES;
-        if (!built.baked) built.baked = new SurfaceCache(texels, layout.perRow, layout.rows);
-        const cache = built.baked;
-        const texture = cache.texture();
-        if (!texture) return NO_SURFACES;
-        if (!built.surfaceOn || built.surfacePerspective !== perspective) {
-            const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-            set('u_surfacePages', Material.tex(texture));
-            set('u_surfaceTexels', cache.texels);
-            set('u_surfacePerRow', cache.perRow);
-            set('u_surfaceAtlas', { x: cache.width, y: cache.height, z: (cache.texels + 2) / cache.width, w: perspective ? 1 : 0 });
-            set('u_surfaceOn', 1);
-            built.surfacePerspective = perspective;
-            built.surfaceOn = true;
-        }
         // Read the same bindings as the bake. Either map can be inherited from the authored material or overridden by the component.
         const rm = getResourceManager();
         const mapSource = (mapName: string, strengthName: string): string => {
@@ -1860,12 +1855,82 @@ export class TerrainPlugin implements Plugin {
         // Track the authored parent. The terrain instance carries per-frame draw uniforms unrelated to its baked surface.
         const common = `${built.surfaceGen}:${materialRevision(d.material)}:${perspective ? tree.range0 : 'ortho'}:${colourSource}:${occlusionSource}`;
         const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common, perspective);
+        const prior = built.baked;
+        const ready = this.updateSurfaceAtlas(app, built, texels, layout, requests, shader);
+        const cache = built.baked!;
+        const texture = cache.allocatedTexture;
+        if (texture && (!built.surfaceOn || prior !== cache || built.surfacePerspective !== perspective)) {
+            const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
+            set('u_surfacePages', Material.tex(texture));
+            set('u_surfaceTexels', cache.texels);
+            set('u_surfacePerRow', cache.perRow);
+            set('u_surfaceAtlas', { x: cache.width, y: cache.height, z: (cache.texels + 2) / cache.width, w: perspective ? 1 : 0 });
+            set('u_surfaceOn', 1);
+            built.surfacePerspective = perspective;
+            built.surfaceOn = true;
+        }
+        return ready;
+    }
+
+    private updateSurfaceAtlas(app: App, built: Built, texels: number, layout: { perRow: number; rows: number },
+                               requests: readonly SurfaceRequest[], shader: number): ReadonlyMap<string, number> {
+        const { perRow, rows } = layout;
+        const matches = (cache: SurfaceCache): boolean => cache.texels === texels && cache.perRow === perRow && cache.rows === rows;
+        const active = built.baked ??= new SurfaceCache(texels, perRow, rows);
+        if (matches(active)) {
+            this.clearSurfaceReplacement(app, built);
+            return this.bakeSurfacePages(app, built, active, requests, shader);
+        }
+
+        const generation = deviceGeneration();
+        let replacement = built.surfaceReplacement;
+        if (!replacement || replacement.generation !== generation || !matches(replacement.cache)) {
+            this.clearSurfaceReplacement(app, built);
+            replacement = { cache: new SurfaceCache(texels, perRow, rows), generation, started: built.pageDrawFrame };
+            built.surfaceReplacement = replacement;
+        }
+        if (!replacement.refused) {
+            const incoming = replacement.cache;
+            if (incoming.texture()) {
+                const ready = this.bakeSurfacePages(app, built, incoming, requests, shader);
+                if (!incoming.failed) {
+                    if (built.surfaceOn && !active.failed && pendingSurfacePages(incoming, requests, ready)
+                        && built.pageDrawFrame - replacement.started < PAGE_DRAW_PATIENCE) {
+                        // Only the replacement gets the bake budget. Old slots are usable only for unchanged requests.
+                        return active.update(requests, built.instance, shader, 0);
+                    }
+                    bakesOf(app).clear(active);
+                    active.release();
+                    built.baked = incoming;
+                    built.surfaceReplacement = undefined;
+                    return ready;
+                }
+            }
+            bakesOf(app).clear(incoming);
+            incoming.release();
+            replacement.refused = true;
+        }
+        return this.bakeSurfacePages(app, built, active, requests, shader);
+    }
+
+    private bakeSurfacePages(app: App, built: Built, cache: SurfaceCache, requests: readonly SurfaceRequest[],
+                             shader: number): ReadonlyMap<string, number> {
         const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn
         // from theirs.
         const wanted = Math.min(requests.length, cache.perRow * cache.rows);
-        bakesOf(app).mark(cache, "Baking the ground's surface", wanted > 0 && !cache.failed ? ready.size / wanted : 1);
+        bakesOf(app).mark(cache, "Baking the ground's surface", wanted > 0 && cache.allocatedTexture && !cache.failed ? ready.size / wanted : 1);
         return ready;
+    }
+
+    private clearSurfaceReplacement(app: App, built: Built): void {
+        const replacement = built.surfaceReplacement;
+        if (!replacement) return;
+        if (!replacement.refused) {
+            bakesOf(app).clear(replacement.cache);
+            replacement.cache.release();
+        }
+        built.surfaceReplacement = undefined;
     }
 
     private surfaceTextureLimit(app: App): number {
@@ -2377,6 +2442,7 @@ export class TerrainPlugin implements Plugin {
         built.packed = '';
         built.layerSources = undefined;
         if (built.baked) bakesOf(app).clear(built.baked);
+        this.clearSurfaceReplacement(app, built);
         built.baked?.release();
         built.baked = null;
         built.surfacePlan = undefined;
@@ -2460,9 +2526,11 @@ export class TerrainPlugin implements Plugin {
             const bakes = bakesOf(app);
             bakes.clear(built);
             if (built.baked) bakes.clear(built.baked);
+            if (built.surfaceReplacement) bakes.clear(built.surfaceReplacement.cache);
             if (built.previousDraw) {
                 bakes.clear(built.previousDraw);
                 if (built.previousDraw.baked) bakes.clear(built.previousDraw.baked);
+                if (built.previousDraw.surfaceReplacement) bakes.clear(built.previousDraw.surfaceReplacement.cache);
             }
         }
     }

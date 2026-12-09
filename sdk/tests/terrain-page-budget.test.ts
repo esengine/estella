@@ -9,6 +9,7 @@ import { RuntimeConfig } from '../src/defaults';
 import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolvePageCut, type PageCutCache, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
+import { SurfaceCache, type SurfaceRequest } from '../src/terrain/surfaceCache';
 import type { TerrainSource } from '../src/terrain/source';
 import { Terrain, TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 import { NodePlacementTracker, type NodePlacement } from '../src/terrain/nodePlacement';
@@ -107,6 +108,53 @@ describe('incremental terrain pages', () => {
         expect(measured).toEqual([]);
         expect([...order].map(request => request.key)).toEqual(['first', 'second', 'far']);
         expect(measured).toEqual([30, 10, 10]);
+    });
+
+    it('keeps the current surface atlas and slots until the replacement is ready', () => {
+        const plugin = new TerrainPlugin();
+        const active = new SurfaceCache(128, 2, 1);
+        const built = { baked: active, surfaceOn: true, instance: 1, pageDrawFrame: 0 };
+        const bakes = { mark: vi.fn(), clear: vi.fn() };
+        const app = { hasResource: () => true, getResource: () => bakes } as unknown as App;
+        const requests: SurfaceRequest[] = [{ key: 'ground', source: 'stable', level: 0, x0: 0, z0: 0, size: 32, pageX: 0, pageY: 0 }];
+        let ready = false, refuse = false;
+        const released: number[] = [];
+        const calls: [number, number][] = [];
+        const mocks = [
+            vi.spyOn(SurfaceCache.prototype, 'texture').mockImplementation(function (this: SurfaceCache) {
+                return this.texels === 64 && refuse ? 0 : this.texels;
+            }),
+            vi.spyOn(SurfaceCache.prototype, 'update').mockImplementation(function (this: SurfaceCache, _requests, _material, _shader, budget) {
+                calls.push([this.texels, budget]);
+                if (this.texels === 128) return new Map([['ground', 0]]);
+                return ready ? new Map([['ground', 1]]) : new Map();
+            }),
+            vi.spyOn(SurfaceCache.prototype, 'release').mockImplementation(function (this: SurfaceCache) { released.push(this.texels); }),
+        ];
+        const update = (size: number) => plugin['updateSurfaceAtlas'](app, built as never, size, { perRow: 2, rows: 1 }, requests, 1);
+        try {
+            expect(update(64).get('ground')).toBe(0);
+            expect(built.baked).toBe(active);
+            expect(calls).toEqual([[64, 2], [128, 0]]);
+            expect(released).toEqual([]);
+
+            update(128);
+            expect(released).toEqual([64]);
+            refuse = true;
+            expect(update(64).get('ground')).toBe(0);
+            expect(update(64).get('ground')).toBe(0);
+            expect(released).toEqual([64, 64]);
+            update(128);
+            expect(released).toEqual([64, 64]);
+
+            refuse = false;
+            ready = true;
+            expect(update(64).get('ground')).toBe(1);
+            expect(built.baked.texels).toBe(64);
+            expect(released.at(-1)).toBe(128);
+        } finally {
+            for (const mock of mocks) mock.mockRestore();
+        }
     });
 
     it('keeps settled surface requests and refreshes their order and page sources as the ground changes', () => {

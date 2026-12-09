@@ -113,6 +113,8 @@ export class SurfaceCache {
         return this.texture_;
     }
 
+    get allocatedTexture(): number { return this.texture_; }
+
     /** Whether a bake failed outright (no target, shader or material that bakes): the ground is drawn from its layers. */
     get failed(): boolean { return this.failed_; }
 
@@ -127,13 +129,15 @@ export class SurfaceCache {
      */
     update(requests: readonly SurfaceRequest[], material: number, shader: number, budget: number): Map<string, number> {
         const ready = new Map<string, number>();
-        if (this.failed_ || !this.texture()) return ready;
+        if (!this.texture()) return ready;
         const tick = ++this.tick_;
         // A lost device kept the target and zeroed it: every page is drawn again.
         if (this.generation_ !== deviceGeneration()) {
             this.generation_ = deviceGeneration();
+            this.failed_ = false;
             for (const page of this.pages_.values()) { page.source = ''; page.ready = false; page.tickets = null; }
         }
+        if (this.failed_) return ready;
         for (const page of this.pages_.values()) this.poll(page);
         if (this.failed_) return ready;
         const capacity = this.perRow * this.rows;
@@ -176,6 +180,10 @@ export class SurfaceCache {
     release(): void {
         if (this.texture_) getResourceManager()?.releaseTexture(this.texture_);
         if (this.target_) Renderer.releaseRenderTarget(this.target_);
+        // Releasing the target cancels queued writes. Consume any results that finished before it was released.
+        for (const page of this.pages_.values()) {
+            for (const i of [0, 1] as const) if (page.tickets && !page.done[i]) Renderer.bakeState(page.tickets[i]);
+        }
         this.target_ = 0;
         this.texture_ = 0;
         this.pages_.clear();
