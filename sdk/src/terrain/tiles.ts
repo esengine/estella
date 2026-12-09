@@ -75,7 +75,7 @@ export class TiledSource implements TerrainSource {
     private readonly preserveDuringRead_ = new Set<string>();
     private readonly failedReads_ = new Set<string>();
     // Render and collision pages can still depend on detail after its CPU pixels have been evicted.
-    private readonly evictedTiles_ = new Set<string>();
+    private readonly evictedTiles_ = new Map<string, { splat: boolean; splat2: boolean }>();
     private changed_: Set<TerrainTileEntry> | null = null;
     private readonly importedHeights_ = new Map<string, Heightfield>();
     private readonly dirty_ = new Set<string>();
@@ -349,7 +349,7 @@ export class TiledSource implements TerrainSource {
         for (const [key, tile] of order) {
             if (this.bytes_ <= this.budget) break;
             this.tiles_.delete(key);
-            this.evictedTiles_.add(key);
+            this.evictedTiles_.set(key, { splat: tile.splat !== null, splat2: tile.splat2 !== null });
             this.near_ = undefined;
             this.bytes_ -= tile.bytes;
             this.evictions_++;
@@ -423,16 +423,15 @@ export class TiledSource implements TerrainSource {
             this.overviewRefreshPending_ = true;
             if (!this.readingOverview_) void this.refreshOverview();
         }
-        const candidates = new Set([...this.failedReads_, ...this.reading_.keys(), ...this.tiles_.keys(), ...this.evictedTiles_]);
+        const candidates = new Set([...this.failedReads_, ...this.reading_.keys(), ...this.tiles_.keys(), ...this.evictedTiles_.keys()]);
         for (const key of candidates) {
             if (this.dirty_.has(key)) continue;
             const entry = this.entries_.get(key)!;
             if (matches(entry.height) || (entry.splat && matches(entry.splat)) || (entry.splat2 && matches(entry.splat2))) {
                 // A pending read may have opened the previous file before the source changed.
                 if (this.reading_.has(key)) this.refreshQueued_.add(key);
-                else if (this.tiles_.has(key) || this.failedReads_.has(key)) void this.readInBackground(key, true);
-                // Let the next page or collision request read the new file only if it still needs the tile.
-                else (this.changed_ ??= new Set()).add(entry);
+                // Keep existing pages until the replacement data can be read, even after CPU eviction.
+                else void this.readInBackground(key, true);
             }
         }
     }
@@ -715,6 +714,9 @@ export class TiledSource implements TerrainSource {
         // An unavailable paint image can be transient during a write. Keep the last paint until its new pixels are ready.
         const splat = asSplat(a) ?? previous?.splat ?? null;
         const splat2 = asSplat(b) ?? previous?.splat2 ?? null;
+        const evicted = this.evictedTiles_.get(key);
+        const missing = evicted?.splat && !splat ? entry.splat : evicted?.splat2 && !splat2 ? entry.splat2 : undefined;
+        if (missing) throw new Error(`the paint of terrain tile ${key} (${missing}) could not be read`);
         return { field, splat, splat2, used: 0, bytes: field.data.byteLength + (splat?.pixels.byteLength ?? 0) + (splat2?.pixels.byteLength ?? 0) };
     }
 

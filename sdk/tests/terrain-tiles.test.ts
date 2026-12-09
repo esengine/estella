@@ -383,7 +383,7 @@ describe('ground kept as tiles', () => {
         expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
     });
 
-    it.each(['height', 'splat', 'splat2'] as const)('invalidates pages when an evicted tile changes its %s', async channel => {
+    it.each(['height', 'splat', 'splat2'] as const)('keeps pages until an evicted tile can replace its %s', async channel => {
         const { source: base, files } = world();
         const tile = { ...base.doc.tiles[0]!, splat: 'paint.png', splat2: 'paint2.png' };
         const paint = (pixels: number[]) => ({ width: 1, height: 1, pixels: Uint8Array.from(pixels) });
@@ -400,11 +400,18 @@ describe('ground kept as tiles', () => {
         expect(source.stats().resident).toBe(0);
         expect(source.takeChangedBounds()).toBeNull();
 
+        // The cache's render page is still good while a rewrite makes the file briefly unreadable.
+        files.delete(tile[channel]);
+        source.refreshTileImages(ref => ref === tile[channel]);
+        await vi.waitFor(() => expect(source.stats().reading).toBe(0));
+        expect(source.stats().resident).toBe(0);
+        expect(source.takeChangedBounds()).toBeNull();
+
         const replacement = channel === 'height' ? image(T, T, () => 0.75) : paint([0, 0, 0, 255]);
         files.set(tile[channel], replacement);
-        const calls = read.mock.calls.length;
         source.refreshTileImages(ref => ref === tile[channel]);
-        expect(read.mock.calls).toHaveLength(calls);
+        expect(source.takeChangedBounds()).toBeNull();
+        await vi.waitFor(() => expect(source.stats().resident).toBe(1));
         expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
         expect(source.takeChangedBounds()).toBeNull();
 
