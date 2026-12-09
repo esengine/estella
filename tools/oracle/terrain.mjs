@@ -150,22 +150,26 @@ for (const infinite of [false, true]) {
     about: 'A shallow orthographic camera still sees endless ground after crossing a distant render origin' });
 }
 
-{
-  const id = 'oracle-terrain-ortho-lod-seam';
+for (const directional of [false, true]) {
+  const id = directional ? 'oracle-terrain-relief-page-border' : 'oracle-terrain-ortho-lod-seam';
   const width = 640, height = 360;
-  const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
+  const tint = directional ? { r: 0.45, g: 0.45, b: 0.45, a: 1 } : { r: 0.15, g: 0.8, b: 0.24, a: 1 };
   const doc = scene(id, () => {
     const view = camera({ clearFlags: 3, orthoSize: 65, farPlane: 2300 });
     view.components[0] = transform([0, 137, -8192], axisAngle([1, 0, 0], -4));
-    return [view, ambient(1), entity('Endless hills', [transform([0, 0, 0]), { type: 'Terrain', data: {
+    const lights = directional ? [ambient(0.32, [0.83, 0.91, 1]), sun(sunAim(32, 128), 1.6, [1, 0.88, 0.72])] : [ambient(1)];
+    return [view, ...lights, entity('Endless hills', [transform([0, 0, 0]), { type: 'Terrain', data: {
       extent: 1, drawDistance: 1700, height: 110, cellSize: 3, detail: 1, collision: false,
       sizeX: 1200, sizeZ: 1200, seed: 214, frequency: 3.2, octaves: 5, persistence: 0.48, ridged: 0.25,
-      layerColor0: green, layerColor1: green, layerColor2: green, layerColor3: green,
+      layerColor0: tint, layerColor1: tint, layerColor2: tint, layerColor3: tint,
     } }])];
   });
-  TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', originStep: 1024, warm: true, steps: 48, msaa: 1,
-    uniform: true, count: [{ rgb: [108, 231, 134], tol: 20, atLeast: width * height }],
-    about: 'Shallow orthographic hills cover the entire frame across resident LOD seams' });
+  // All four default layer textures are white. Relief is flat and should leave the painted slopes in their ordinary lighting range.
+  const lit = directional ? { rgb: [170, 153, 136], tol: 42 } : { rgb: [108, 231, 134], tol: 20 };
+  TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', outputTransform: directional ? 'neutral' : undefined,
+    originStep: 1024, warm: true, steps: 48, msaa: 1, uniform: true, count: [{ ...lit, atLeast: width * height }],
+    about: directional ? 'Grazing hills with flat relief keep their ordinary lighting at the atlas border'
+      : 'Shallow orthographic hills cover the entire frame across resident LOD seams' });
 }
 
 {

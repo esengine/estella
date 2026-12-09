@@ -291,7 +291,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         surf = (vec2(col * 2.0, row) * (u_surfaceTexels + 2.0) + 1.0 + at * u_surfaceTexels) / u_surfaceAtlas.xy;
     }
     es_vertexColor = vec4(texel / u_atlasTexels, surf) / tint;` : `
-    es_vertexColor = vec4(texel / u_atlasTexels, 1.0, 1.0) / tint;`}
+    // Keep the first border texel centre constant across this patch for the relief derivatives.
+    es_vertexColor = vec4(texel, page - 0.5) / u_atlasTexels / tint;`}
 }
 #pragma end
 
@@ -376,7 +377,8 @@ ${surface ? `    var surf = vec2f(-1.0);
         let col = slot - row * mc.u_surfacePerRow;
         surf = (vec2f(col * 2.0, row) * (mc.u_surfaceTexels + 2.0) + 1.0 + at * mc.u_surfaceTexels) / mc.u_surfaceAtlas.xy;
     }
-    es_vertexColor = vec4f(texel / mc.u_atlasTexels, surf) / tint;` : `    es_vertexColor = vec4f(texel / mc.u_atlasTexels, 1.0, 1.0) / tint;`}
+    es_vertexColor = vec4f(texel / mc.u_atlasTexels, surf) / tint;` : `
+    es_vertexColor = vec4f(texel, page - vec2f(0.5)) / mc.u_atlasTexels / tint;`}
 }
 #pragma end
 
@@ -543,8 +545,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
     if (u_terrainPages > 0.5) {
-        paint = texture(u_paintPages, v_color.xy);
-        vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
+        // Helper fragments on grazing triangles can extrapolate past the one-texel border.
+        vec2 pageUv = clamp(v_color.xy, v_color.zw, v_color.zw + vec2((u_pageTexels + 2.0) / u_atlasTexels));
+        paint = textureLod(u_paintPages, pageUv, 0.0);
+        vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, pageUv, 0.0).ba);
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     vec4 w = max(paint, vec4(0.0));
@@ -694,11 +698,11 @@ ${PACK_NORMAL_WGSL}
 #endif
     let Pw = P + frame.renderOrigin.xyz;
     let localXZ = select(Pw.xz - mc.u_terrainOrigin.xz, P.xz - mc.u_terrainFrameOrigin.xz, mc.u_terrainPages > 0.5);
-    let pagePaint = textureSample(u_paintPages, u_paintPages_s, v.v_color.xy);
-    let pageNormal = decodeGroundNormalAxes(textureSample(u_heightPages, u_heightPages_s, v.v_color.xy).ba);
     var paint = v.v_color;
     if (mc.u_terrainPages > 0.5) {
-        paint = pagePaint;
+        let pageUv = clamp(v.v_color.xy, v.v_color.zw, v.v_color.zw + vec2f((mc.u_pageTexels + 2.0) / mc.u_atlasTexels));
+        paint = textureSampleLevel(u_paintPages, u_paintPages_s, pageUv, 0.0);
+        let pageNormal = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba);
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
     var w = max(paint, vec4f(0.0));
