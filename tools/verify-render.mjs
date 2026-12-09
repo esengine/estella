@@ -11,11 +11,12 @@
  *   node tools/verify-render.mjs --tier pr --backend webgpu --budget 35 --shard 1/2
  *   node tools/verify-render.mjs --tier nightly --only spine,video
  *   node tools/verify-render.mjs --tier pr --batch        one Electron for the scenes that pass (render-host/batch.mjs)
+ *   node tools/verify-render.mjs --headless --only oracle-shafts-multisample-silhouette --screenshots build/render-shots
  */
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { TIERS, SCENES, scenesAtTier, sceneWatchdogMs } from './renderScenes.mjs';
 import { retryOnDeadGpu, deadGpuVerdict, failureLines, gpuFailed, launchNeverHappenedVerdict, resultMeasured } from './lib/deadGpu.mjs';
 import { runTool } from './lib/runTool.mjs';
@@ -25,13 +26,14 @@ import { ROOT } from './lib/repo.mjs';
 
 const DESKTOP = path.join(ROOT, 'desktop');
 
-const ARGS = toolArgs({ tier: 'pr', host: '', only: '', backend: 'webgl2', budget: '', shard: '', batch: false, 'no-build': false, 'no-xvfb': false, 'allow-stale-engine': false });
+const ARGS = toolArgs({ tier: 'pr', host: '', only: '', backend: 'webgl2', budget: '', shard: '', batch: false, headless: false,
+  screenshots: '', 'no-build': false, 'no-xvfb': false, 'allow-stale-engine': false });
 
 const TIER = ARGS.tier;
 // Which host's scenes to run. The engine's gates stand on their own, so a
 // checkout without the editor submodule runs `--host engine` and is not quietly
 // short a hundred checks — it says which list it took.
-const HOST_FILTER = ARGS.host;
+const HOST_FILTER = ARGS.host || (ARGS.headless ? 'engine' : '');
 const ONLY = ARGS.only;
 const BACKEND = ARGS.backend;
 const BUDGET = ARGS.budget;
@@ -58,6 +60,10 @@ if (HOST_FILTER && !['engine', 'editor'].includes(HOST_FILTER)) {
   console.error(`verify-render: unknown host "${HOST_FILTER}" (have: engine, editor)`);
   process.exit(2);
 }
+if (ARGS.headless && (ARGS.batch || HOST_FILTER !== 'engine')) {
+  console.error('verify-render: --headless runs engine scenes individually in Chromium.');
+  process.exit(2);
+}
 if (!['webgl2', 'webgpu'].includes(BACKEND)) {
   console.error(`verify-render: unknown backend "${BACKEND}" (have: webgl2, webgpu)`);
   process.exit(2);
@@ -72,7 +78,7 @@ if (BUDGET && !(Number(BUDGET) > 0)) {
   process.exit(2);
 }
 // The launcher reads the display environment on import, after --no-xvfb takes effect.
-const { NEEDS_XVFB, runWithElectronDisplay, runElectron, spawnElectron } = await import('./lib/electronRun.mjs');
+const { NEEDS_XVFB, runWithElectronDisplay, runElectron, spawnElectron } = ARGS.headless ? {} : await import('./lib/electronRun.mjs');
 if (NEEDS_XVFB) {
   const run = runWithElectronDisplay(process.argv.slice(1), { cwd: ROOT, stdio: 'inherit' });
   if (run.error) throw run.error;
@@ -119,6 +125,10 @@ const configured = selected.map((scene) => ({
 }));
 const scenes = HOST_FILTER ? configured.filter((scene) => scene.host === HOST_FILTER) : configured;
 const dropped = selected.length - scenes.length;
+if (ARGS.headless && only && dropped) {
+  console.error(`verify-render: --headless cannot run editor scenes: ${configured.filter((scene) => scene.host === 'editor').map((scene) => scene.id).join(', ')}`);
+  process.exit(2);
+}
 if (dropped) console.log(`  not on this host: ${dropped} scene(s)`);
 const hostsUsed = new Set(scenes.map((scene) => scene.host));
 console.log(`render ${only ? `${scenes.length} named scene(s)` : `${TIER}: ${scenes.length} scene(s)`} on ${BACKEND}`
@@ -170,6 +180,9 @@ if (hostsUsed.has('editor')) {
     'pnpm --filter @estella/editor exec vite build');
 }
 
+const screenshots = ARGS.screenshots ? path.resolve(ARGS.screenshots) : null;
+if (screenshots) mkdirSync(screenshots, { recursive: true });
+
 const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
 
 /** How long a scene's own watchdog gives it on this backend and machine. */
@@ -183,6 +196,7 @@ const sceneEnv = (scene) => ({
   ESTELLA_VERIFY_TIMEOUT_MS: String(watchdogOf(scene)),
   ESTELLA_VERIFY_HOST: scene.host,
   ...scene.env,
+  ...(screenshots ? { ESTELLA_VERIFY_OUT: path.join(screenshots, `${scene.id}-${BACKEND}.png`) } : {}),
 });
 
 /**
@@ -200,12 +214,13 @@ function runScene(scene) {
   const RUNNER = 'tools/render-host/run.mjs';
   const watchdog = watchdogOf(scene);
   const at = Date.now();
-  const r = runElectron([RUNNER], {
+  const opts = {
     cwd: ROOT,
     encoding: 'utf8',
     timeout: watchdog + LAUNCH_MARGIN_MS,
     env: sceneEnv(scene),
-  });
+  };
+  const r = ARGS.headless ? runTool(process.execPath, [RUNNER], opts) : runElectron([RUNNER], opts);
   return judged(r, Date.now() - at);
 }
 

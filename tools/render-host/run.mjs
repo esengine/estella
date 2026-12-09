@@ -3,7 +3,7 @@
 /**
  * @file  Headless render verification runner (docs/REARCH_EDITOR_AUTOMATION.md P1).
  *
- * A standalone Electron entry — NOT the editor's production main — that proves a
+ * A standalone render entry for Electron or headless Chromium that proves a
  * scene renders by driving the headless render host: it static-serves the built
  * dist/ over loopback http (an http origin is required; the engine resolves its
  * wasm glue from location.origin, which file:// roots wrong), opens a show:false
@@ -11,8 +11,8 @@
  * the frame is actually rasterized (color variation, not a uniform clear).
  *
  * This is the repeatable, in-repo form of the capability — `pnpm verify:render`.
- * It runs by Electron (for a real WebGL2 context), so it imports only `electron`
- * and node built-ins. Parametrize via env to point it at other scenes:
+ * `verify-render.mjs --headless` runs the same driver in Playwright's Chromium.
+ * Parametrize via env to point it at other scenes:
  *   ESTELLA_VERIFY_SCENE     scene url   (default the dev sprite scene)
  *   ESTELLA_VERIFY_MANIFEST  texture manifest url
  *   ESTELLA_VERIFY_W / _H    capture size (default 640×480)
@@ -66,7 +66,6 @@
  *   ESTELLA_VERIFY_SHOTS      more frames of the same run (JSON [{ writes, steps, out, probe }]): fields written, frames stepped, a PNG, water heights
  *   ESTELLA_VERIFY_TIMEOUT_MS  how long this run may take before it reports one
  */
-import { app, BrowserWindow } from 'electron';
 import { ROOT } from '../lib/repo.mjs';
 
 // The launcher that started this reads its output through a pipe. If that launcher is stopped, the pipe is gone and the next line printed
@@ -74,7 +73,12 @@ import { ROOT } from '../lib/repo.mjs';
 // Under batch.mjs this file is loaded once per scene, in one Electron that outlives each of them: the scene reports its
 // end to the batch instead of ending the process, and what belongs to the process is set up by the batch, once.
 const BATCH = globalThis.__estellaRenderBatch ?? null;
-if (!BATCH) for (const stream of [process.stdout, process.stderr]) stream.on('error', () => app.exit(0));
+const electron = process.versions.electron ? await import('electron') : null;
+const app = electron?.app;
+if (!BATCH) for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {
+  if (app) app.exit(0);
+  else process.exit(0);
+});
 import os from 'node:os';
 import { writeFile } from 'node:fs/promises';
 import { appendFileSync, writeFileSync } from 'node:fs';
@@ -141,41 +145,67 @@ const RENDER_RESOLUTION = process.env.ESTELLA_VERIFY_RENDER_RESOLUTION ?? '';
 const QUALITY = process.env.ESTELLA_VERIFY_QUALITY;
 
 // Headless / GPU-less (CI) WebGL2 falls back to SwiftShader; harmless with a GPU.
-app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+const switches = [['enable-unsafe-swiftshader']];
 // CI's Linux runner has no GPU and rasterises in software, which is a different
 // machine from any developer's. Reproducing a CI-only failure needs that
 // machine, so ask for it explicitly rather than guessing from a log.
-if (process.env.ESTELLA_VERIFY_SOFTWARE_GPU) app.commandLine.appendSwitch('disable-gpu');
+if (process.env.ESTELLA_VERIFY_SOFTWARE_GPU) switches.push(['disable-gpu']);
 // The GPU process runs its own sandbox, which ELECTRON_DISABLE_SANDBOX does not
 // reach: on a runner with no device it died before any scene drew, on every
 // retry. Harmless with a GPU — this is a headless verifier, not a shipped app.
-app.commandLine.appendSwitch('disable-gpu-sandbox');
+if (app) switches.push(['disable-gpu-sandbox']);
 // ...and on Linux there is no GPU process at all. One Electron per scene meant
 // 85 races between the page asking for WebGL2 and the service able to answer,
 // and two in three lost. Same SwiftShader in-process, so the same pixels.
-if (process.platform === 'linux') app.commandLine.appendSwitch('in-process-gpu');
+if (app && process.platform === 'linux') switches.push(['in-process-gpu']);
 // Pins the profile for anything that goes through the compositor (a screenshot
 // for a human). The pixel assertions do not: a composited read is colour
 // managed, turning rgb(0,255,0) into rgb(58,254,32) switch or no switch.
-app.commandLine.appendSwitch('force-color-profile', 'srgb');
+switches.push(['force-color-profile', 'srgb']);
 // ...and the same for the SIZE of a device pixel: this canvas is never attached to
 // a document, so its rect is zeros and a client coordinate reaches the hit test as
 // `client * devicePixelRatio` — whatever the machine's display happens to scale by.
-app.commandLine.appendSwitch('force-device-scale-factor', '1');
+switches.push(['force-device-scale-factor', '1']);
 // WebGPU: the unsafe flag covers non-default platforms (Linux CI); the optional
 // software adapter (ESTELLA_VERIFY_WEBGPU_ADAPTER=swiftshader) gives GPU-less
 // runners a real Dawn adapter through the bundled SwiftShader Vulkan — the
 // WebGPU analog of the WebGL fallback above.
 if (BACKEND === 'webgpu') {
-  app.commandLine.appendSwitch('enable-unsafe-webgpu');
+  switches.push(['enable-unsafe-webgpu']);
   if (process.env.ESTELLA_VERIFY_WEBGPU_ADAPTER) {
-    app.commandLine.appendSwitch('use-webgpu-adapter', process.env.ESTELLA_VERIFY_WEBGPU_ADAPTER);
+    switches.push(['use-webgpu-adapter', process.env.ESTELLA_VERIFY_WEBGPU_ADAPTER]);
   }
 }
-process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
+if (app) {
+  for (const args of switches) app.commandLine.appendSwitch(...args);
+  process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
+}
+
+let server;
+let browser;
+
+async function openRenderPage() {
+  if (electron) {
+    // useContentSize: the capture rectangle is the page, not the outer frame.
+    const win = new electron.BrowserWindow({ show: false, width: W, height: H, useContentSize: true,
+      webPreferences: { offscreen: false } });
+    return { load: (url) => win.loadURL(url), exec: (code) => win.webContents.executeJavaScript(code, true),
+      onConsole: (listener) => onRendererConsole(win.webContents, listener) };
+  }
+  const { chromium } = await import('playwright');
+  browser = await chromium.launch({ channel: 'chromium', headless: true,
+    args: [...switches.map((args) => '--' + args.join('=')), '--ignore-gpu-blocklist'] });
+  if (finished) {
+    await browser.close();
+    return null;
+  }
+  const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+  return { load: (url) => page.goto(url), exec: (code) => page.evaluate(code),
+    onConsole: (listener) => page.on('console', (message) => listener(message.text(), message.type())) };
+}
 
 let finished = false;
-function finish(result, server) {
+function finish(result) {
   // One verdict a scene: its watchdog and its own run can both arrive, and under a batch the later one would be read
   // as the next scene's.
   if (finished) return;
@@ -280,9 +310,9 @@ function finish(result, server) {
   } catch {
     /* ignore */
   }
+  clearTimeout(watchdog);
   if (BATCH) {
-    clearTimeout(watchdog);
-    for (const open of BrowserWindow.getAllWindows()) open.destroy();
+    for (const open of electron.BrowserWindow.getAllWindows()) open.destroy();
     // A scene that ran out its time may still be running behind this verdict, so the batch ends with it.
     BATCH.done(ok ? 0 : 1, /^timeout after /.test(result.error ?? ''));
     return;
@@ -290,27 +320,26 @@ function finish(result, server) {
   // app.exit, not process.exitCode + app.quit: Electron leaves the process with
   // status 0 on quit whatever exitCode says, so the FAIL above was printed and
   // then reported as a pass to everything that ran this.
-  app.exit(ok ? 0 : 1);
+  if (app) app.exit(ok ? 0 : 1);
+  else {
+    process.exitCode = ok ? 0 : 1;
+    browser?.close().catch((error) => console.error(`verify-render: ${error.message}`));
+  }
 }
 
-app.whenReady().then(async () => {
-  let server;
+Promise.resolve(app?.whenReady()).then(async () => {
   try {
     server = await serveHost(DIST);
     const url = `http://127.0.0.1:${server.address().port}/${PAGE}?w=${W}&h=${H}&backend=${BACKEND}${COLORSPACE ? `&colorSpace=${COLORSPACE}` : ''}${OUTPUT_TRANSFORM ? `&outputTransform=${OUTPUT_TRANSFORM}` : ''}${MSAA ? `&msaa=${MSAA}` : ''}${PREPASS ? '&prepass=1' : ''}${PROBES_PER_OBJECT ? '&probesPerObject=1' : ''}${process.env.ESTELLA_VERIFY_WATER_WAVELETS ? `&waterWavelets=${process.env.ESTELLA_VERIFY_WATER_WAVELETS === '1' ? 1 : 0}` : ''}${TEXTURES ? `&textures=${TEXTURES}` : ''}${DEPTH_LAYERS ? `&depthLayers=${DEPTH_LAYERS}` : ''}${RENDER_RESOLUTION ? `&renderResolution=${RENDER_RESOLUTION}` : ''}${SEED ? `&seed=${SEED}` : ''}${process.env.ESTELLA_VERIFY_NO_COMPUTE === '1' ? '&noCompute=1' : ''}${process.env.ESTELLA_VERIFY_GL_TRACE ? '&gltrace=1' : ''}`;
 
-    // useContentSize: the capture rectangle must be the page area, not the
-    // outer frame (the same trap the parity runner documents).
-    const win = new BrowserWindow({
-      show: false, width: W, height: H, useContentSize: true,
-      webPreferences: { offscreen: false },
-    });
+    const page = await openRenderPage();
+    if (!page) return;
     // ESTELLA_VERIFY_GL_TRACE=<file>: every shader compiled, program linked, program used and draw made, in order, written to the
     // file as the page makes them — with each program's sources — so a GPU process that dies mid-frame leaves the call it died on as
     // the last line. Lines arrive through the console because the page may not live to be asked.
     const GL_TRACE = process.env.ESTELLA_VERIFY_GL_TRACE || '';
     if (GL_TRACE) writeFileSync(GL_TRACE, '');
-    onRendererConsole(win.webContents, (msg) => {
+    page.onConsole((msg) => {
       if (GL_TRACE && msg.startsWith('GLTRACE ')) { appendFileSync(GL_TRACE, msg.slice(8) + '\n'); return; }
       // `webgpu` spelled out: "webgl" does not match it, so the second backend's
       // boot — including which adapter served it — was the one thing never shown.
@@ -324,9 +353,9 @@ app.whenReady().then(async () => {
     if (process.env.ESTELLA_VERIFY_RUNTIME) options.set('runtime', process.env.ESTELLA_VERIFY_RUNTIME);
     if (process.env.ESTELLA_VERIFY_FLATTEN) options.set('flatten', process.env.ESTELLA_VERIFY_FLATTEN);
     if (process.env.ESTELLA_VERIFY_ORIGIN_STEP) options.set('originStep', process.env.ESTELLA_VERIFY_ORIGIN_STEP);
-    await win.loadURL(options.size > 0 ? `${url}&${options}` : url);
+    await page.load(options.size > 0 ? `${url}&${options}` : url);
 
-    const exec = (code) => win.webContents.executeJavaScript(code, true);
+    const { exec } = page;
     let deviceLoss = null;
     let meshResident = null;
     let meshAsset = null;
@@ -1540,9 +1569,9 @@ app.whenReady().then(async () => {
       skinWeights = { H0, H1, dA, dJoints, back,
         ok: H0.hot > 20 && H1.hot > 20 && dA.differing > 300 && dJoints.differing > 300 && back.max === 0 };
     }
-    finish({ ok: true, studio, shading, lightingSplit, clusterView, skinWeights, entityCount, missingAssets, drawCalls, draws, counters, gpuPasses, gpuFrame, frameDebug, edge, cutoutEdge, minified, profile, capture, expect, twins, nineSlice, count, seam, resize, preview, meshPreview, grid, deviceLoss, roundtrip, meshResident, meshAsset, meshMaterial, meshPrefab, setField, animator, pick, cameraTarget }, server);
+    finish({ ok: true, studio, shading, lightingSplit, clusterView, skinWeights, entityCount, missingAssets, drawCalls, draws, counters, gpuPasses, gpuFrame, frameDebug, edge, cutoutEdge, minified, profile, capture, expect, twins, nineSlice, count, seam, resize, preview, meshPreview, grid, deviceLoss, roundtrip, meshResident, meshAsset, meshMaterial, meshPrefab, setField, animator, pick, cameraTarget });
   } catch (e) {
-    finish({ ok: false, error: String((e && e.stack) || e) }, server);
+    finish({ ok: false, error: String((e && e.stack) || e) });
   }
 });
 
