@@ -320,10 +320,12 @@ export class TiledSource implements TerrainSource {
         const detailedSpacing = Math.min(this.params.sizeX / (this.samplesX - 1), this.params.sizeZ / (this.samplesZ - 1));
         const curve = this.heightFilterRadius === 2 && spacing < detailedSpacing
             ? this.curveGrid(x0, z0, x1, z1) : null;
-        const keys = curve ? this.curveTiles(curve) : this.keysOver(x0, z0, x1, z1);
-        // For strict reads, a missing detail tile is still an error. A missing outer slope sample can be extrapolated.
-        const primary = curve && !options?.allowOverview ? new Set(this.keysOver(x0, z0, x1, z1)) : null;
-        const required = (key: string): boolean => !options?.allowOverview && (!primary || primary.has(key));
+        const a = this.locate(x0, z0), b = this.locate(x1, z1);
+        const [left, back, right, front] = this.sharedTileRange(a, b);
+        const keys = curve ? this.curveTiles(curve, left, back, right, front) : tileKeys(left, back, right, front);
+        // Strict reads still require the tiles under the page. Shared edges and outer slopes can use a fallback.
+        const primary = !options?.allowOverview ? new Set(tileKeys(a.tx, a.tz, b.tx, b.tz)) : null;
+        const required = (key: string): boolean => primary?.has(key) ?? false;
         const missing = keys.filter(k => !this.tiles_.has(k) && this.entries_.has(k) && (required(k) || !this.failedReads_.has(k)));
         for (const k of keys) this.tile(k);
         if (missing.length === 0) return this.fromTiles(x0, z0, spacing, count, curve);
@@ -505,11 +507,7 @@ export class TiledSource implements TerrainSource {
 
     /** @internal Authored tiles in a closed rectangle, including its shared edges. */
     *heightTilesOver(x0: number, z0: number, x1: number, z1: number): Iterable<TerrainTileEntry> {
-        const a = this.locate(x0, z0), b = this.locate(x1, z1);
-        const x = Math.max(a.tx + Math.min(sharedTileOffset(a.lx, this.doc.tileSamples - 1), 0), 0);
-        const z = Math.max(a.tz + Math.min(sharedTileOffset(a.lz, this.doc.tileSamples - 1), 0), 0);
-        const right = Math.min(b.tx + Math.max(sharedTileOffset(b.lx, this.doc.tileSamples - 1), 0), this.doc.tilesX - 1);
-        const front = Math.min(b.tz + Math.max(sharedTileOffset(b.lz, this.doc.tileSamples - 1), 0), this.doc.tilesZ - 1);
+        const [x, z, right, front] = this.sharedTileRange(this.locate(x0, z0), this.locate(x1, z1));
         if ((right - x + 1) * (front - z + 1) > this.entries_.size) {
             for (const tile of this.entries_.values()) {
                 if (tile.x >= x && tile.x <= right && tile.z >= z && tile.z <= front) yield tile;
@@ -752,16 +750,23 @@ export class TiledSource implements TerrainSource {
         return tile;
     }
 
-    private keysOver(x0: number, z0: number, x1: number, z1: number): string[] {
-        const a = this.locate(x0, z0), b = this.locate(x1, z1);
-        return tileKeys(a.tx, a.tz, b.tx, b.tz);
+    /** A closed rectangle includes the tiles that can supply a sample from across a shared edge. */
+    private sharedTileRange(a: TileSample, b: TileSample): [left: number, back: number, right: number, front: number] {
+        const n = this.doc.tileSamples - 1;
+        return [
+            Math.max(0, a.tx + Math.min(sharedTileOffset(a.lx, n), 0)),
+            Math.max(0, a.tz + Math.min(sharedTileOffset(a.lz, n), 0)),
+            Math.min(this.doc.tilesX - 1, b.tx + Math.max(sharedTileOffset(b.lx, n), 0)),
+            Math.min(this.doc.tilesZ - 1, b.tz + Math.max(sharedTileOffset(b.lz, n), 0)),
+        ];
     }
 
-    private curveTiles({ ix0, iz0, ix1, iz1 }: CurveGrid): string[] {
+    private curveTiles({ ix0, iz0, ix1, iz1 }: CurveGrid, left: number, back: number, right: number, front: number): string[] {
         const n = this.doc.tileSamples - 1;
         const tileAtSample = (sample: number, tiles: number): number => clamp(Math.floor(sample / n), 0, tiles - 1);
-        return tileKeys(tileAtSample(ix0, this.doc.tilesX), tileAtSample(iz0, this.doc.tilesZ),
-            tileAtSample(ix1, this.doc.tilesX), tileAtSample(iz1, this.doc.tilesZ));
+        // At the first sample of a tile the previous tile also holds its height.
+        return tileKeys(Math.min(left, tileAtSample(ix0 - 1, this.doc.tilesX)), Math.min(back, tileAtSample(iz0 - 1, this.doc.tilesZ)),
+            Math.max(right, tileAtSample(ix1, this.doc.tilesX)), Math.max(front, tileAtSample(iz1, this.doc.tilesZ)));
     }
 
     private fromOverview(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples {

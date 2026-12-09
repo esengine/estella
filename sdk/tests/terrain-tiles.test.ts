@@ -312,6 +312,23 @@ describe('ground kept as tiles', () => {
         expect(surface.tile(tx, tz)).toBeNull();
     });
 
+    it.each([false, true])('uses the authored edge on the first regional read at a sparse tile corner (smooth=%s)', async smooth => {
+        const { source: base, files } = world();
+        const edge = { ...base.doc.tiles[0]!, splat: 'edge.png' };
+        const overview = { ...base.overview, data: new Float32Array(base.overview.data.length) };
+        files.set(edge.height, image(T, T, () => 0.8));
+        files.set(edge.splat, { width: 1, height: 1, pixels: Uint8Array.of(0, 0, 255, 0) });
+        const cold = () => new TiledSource({ ...base.doc, tiles: [edge] }, { ...params, smooth }, overview, null, null,
+            async path => files.get(path) ?? null);
+        for (const [x, z] of [[-160, -240], [-240, -160], [-160, -160]] as const) {
+            const source = cold();
+            const region = await source.region(x, z, 0.5, 2, { allowOverview: true });
+            expect(region.heights[0]).toBeCloseTo(80);
+            expect(region.paint?.slice(0, 4)).toEqual(Float32Array.of(0, 0, 1, 0));
+            expect(region.heights[3]).toBe(0);
+        }
+    });
+
     it('reports a height tile whose dimensions do not match the manifest grid', async () => {
         const { source, files } = world();
         files.set('t0_0.png', image(8, T, () => 0.5));
