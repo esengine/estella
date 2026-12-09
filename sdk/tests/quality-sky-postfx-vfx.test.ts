@@ -113,7 +113,10 @@ describe('the step and sample counts of the sky, fog and the lens effects', () =
         }
         const sss = compiled(() => fx.createSubsurface!(0));
         expect(sss).toContain('#pragma param u_sssTaps float default(6) range(1,6)');
-        expect(sss).toContain('for (int i = 1; i <= 6; ++i)');
+        expect(sss).toContain('const int MAX_TAPS = 6;');
+        expect(sss).toContain('for (int i = -MAX_TAPS; i <= MAX_TAPS; ++i)');
+        expect(sss).toContain('float n = clamp(floor(u_sssTaps), 1.0, float(6));');
+        expect(sss).toContain('if (i == 0 || float(abs(i)) > n) continue;');
     });
 });
 
