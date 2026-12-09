@@ -63,7 +63,7 @@ for (const s of SCENES) {
 // The oracle scenes are generated from tools/oracle/, next to the numbers they must draw. A hand-edited fixture, or an edit to the
 // generator that was never written out, would leave a scene and its expectation describing different frames.
 {
-  const { ORACLE } = await import('./oracle/index.mjs');
+  const { ORACLE, oraclePixelProbes } = await import('./oracle/index.mjs');
   for (const o of ORACLE) {
     const file = path.join(FIXTURES, 'scenes', `${o.id}.esscene`);
     const want = JSON.stringify(o.doc, null, 1) + String.fromCharCode(10);
@@ -76,7 +76,10 @@ for (const s of SCENES) {
         fail(`"${name}" is not what tools/oracle generates — run node tools/make-oracle-scenes.mjs`);
       }
     }
-    if (!o.expect?.length && !o.twins?.pairs?.length && !o.count?.length) fail(`"${o.id}" has no probes`);
+    if (o.twins?.pairs?.length || o.count?.length) continue;
+    for (const backend of ['webgl2', 'webgpu']) {
+      if (!oraclePixelProbes(o, backend).length) fail(`"${o.id}" has no ${backend} probes`);
+    }
   }
 }
 
