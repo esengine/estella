@@ -1309,10 +1309,11 @@ export interface MeshInstancesPtrData {
     shadowDistance: number;
     lod2Mesh: number;
     lod2Distance: number;
+    distanceRange: number;
 }
 
 export function fillMeshInstances(
-    f32: Float32Array, u32: Uint32Array, _u8: Uint8Array,
+    f32: Float32Array, u32: Uint32Array, u8: Uint8Array,
     ptr: number, out: MeshInstancesPtrData,
 ): void {
     out.lod1Mesh = u32[ptr >> 2];
@@ -1322,10 +1323,11 @@ export function fillMeshInstances(
     out.shadowDistance = f32[(ptr + 16) >> 2];
     out.lod2Mesh = u32[(ptr + 20) >> 2];
     out.lod2Distance = f32[(ptr + 24) >> 2];
+    out.distanceRange = u8[ptr + 28];
 }
 
 export function writeMeshInstances(
-    f32: Float32Array, u32: Uint32Array, _u8: Uint8Array,
+    f32: Float32Array, u32: Uint32Array, u8: Uint8Array,
     ptr: number, data: MeshInstancesPtrData,
 ): void {
     u32[ptr >> 2] = data.lod1Mesh;
@@ -1335,6 +1337,7 @@ export function writeMeshInstances(
     f32[(ptr + 16) >> 2] = data.shadowDistance;
     u32[(ptr + 20) >> 2] = data.lod2Mesh;
     f32[(ptr + 24) >> 2] = data.lod2Distance;
+    u8[ptr + 28] = data.distanceRange;
 }
 
 export function createMeshInstancesData(): MeshInstancesPtrData {
@@ -1346,6 +1349,7 @@ export function createMeshInstancesData(): MeshInstancesPtrData {
         shadowDistance: 0,
         lod2Mesh: 0,
         lod2Distance: 0,
+        distanceRange: 0,
     };
 }
 

@@ -649,6 +649,50 @@ void testMeshTextureWants() {
           "uncached orthographic placement collection reports the same texture sizes");
 }
 
+void testPlacementHandoff() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    ecs::Registry registry;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    frame.addPlugin(std::make_unique<MeshPlugin>());
+    frame.init(kW, kH);
+
+    constexpr u32 count = 64;
+    const auto near = spawnMesh(registry, makeBox(resources, true), {0, 0, -20}, glm::vec3(1.0f));
+    const auto far = spawnMesh(registry, makeBox(resources, true, 6), {0, 0, -20}, glm::vec3(2.0f));
+    registry.emplace<ecs::MeshInstances>(near).drawDistance = 20.0f;
+    auto& farSet = registry.emplace<ecs::MeshInstances>(far);
+    farSet.minDistance = 20.0f;
+    farSet.drawDistance = 50.0f;
+    place(registry, near, std::vector(count, glm::vec3(0.0f)));
+    place(registry, far, std::vector(count, glm::vec3(0.0f)));
+    const auto perspective = glm::perspective(glm::radians(60.0f), 1.0f, 1.0f, 100.0f);
+
+    drawFrame(frame, registry, perspective);
+    CHECK(frame.stats().triangles == count * 14, "ordinary distance limits still retain both intersecting bounds");
+    registry.patch<ecs::MeshInstances>(near).distanceRange = ecs::MeshInstanceRange::NearBand;
+    registry.patch<ecs::MeshInstances>(far).distanceRange = ecs::MeshInstanceRange::FarBand;
+    drawFrame(frame, registry, perspective);
+    CHECK(frame.stats().triangles == count * 2, "changing range mode hands the exact boundary to the proxy");
+
+    for (bool audit : {false, true}) {
+        registry.setChangeAudit(audit);
+        const auto at = [&](f32 distance) {
+            moveTo(registry, near, {0, 0, -distance});
+            moveTo(registry, far, {0, 0, -distance});
+            drawFrame(frame, registry, perspective);
+            return frame.stats().triangles;
+        };
+        CHECK(at(19.5f) == count * 12, "only the detailed placements draw before the boundary");
+        CHECK(at(20.0f) == count * 2, "only the proxies draw on the boundary");
+        CHECK(at(20.5f) == count * 2, "only the proxies draw after the boundary");
+        CHECK(at(51.0f) == count * 2, "the proxies' outer limit still considers their bounds");
+        CHECK(at(54.0f) == 0, "proxies wholly outside their outer limit are culled");
+    }
+}
+
 void testPlacementCulling() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -831,6 +875,7 @@ int main() {
     testPlainShadowTextureInputs();
     testDepthPrepassCaptureEntries();
     testMeshTextureWants();
+    testPlacementHandoff();
     testPlacementCulling();
     testLargePlacementViewSelection();
     testPlacementPlaneMask();

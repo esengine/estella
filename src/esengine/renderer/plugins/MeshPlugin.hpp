@@ -136,6 +136,7 @@ private:
                 f32 shadowDistance = 0.0f;
                 f32 lodDistance = 0.0f;
                 f32 lod2Distance = 0.0f;
+                u8 distanceRange = 0;
                 bool eyeKnown = false;
                 bool measuring = false;
                 bool operator==(const Inputs&) const = default;

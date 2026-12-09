@@ -197,6 +197,13 @@ struct MeshMorph {
 // MeshInstances Component
 // =============================================================================
 
+ES_ENUM()
+enum class MeshInstanceRange : u8 {
+    MeshBounds,
+    NearBand,
+    FarBand,
+};
+
 /**
  * @brief Many placements of the one mesh a @ref MeshRenderer draws, as ONE renderable.
  *
@@ -237,6 +244,10 @@ struct MeshInstances {
     /** @brief Distance from the placement origin at which the third mesh takes over. 0 = never. */
     ES_PROPERTY(tooltip="Distance (metres) past which the third mesh is used. 0 = never.")
     f32 lod2Distance{0.0f};
+
+    /** @brief At a shared LOD boundary, use the placement origin so different meshes choose the same side. */
+    ES_PROPERTY(enum=MeshInstanceRange, optional, tooltip="Near Band ends at Draw Distance. Far Band starts at Min Distance. The shared boundary is measured from the placement origin.")
+    MeshInstanceRange distanceRange{MeshInstanceRange::MeshBounds};
 
     /** @brief Sixteen floats an instance: the model's three rows (translation in .w) then its tint RGBA, which is
      *         multiplied into the renderer's colour. Set by meshInstances_set, not by reflection. */

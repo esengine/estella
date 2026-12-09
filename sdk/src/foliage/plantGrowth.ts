@@ -19,6 +19,7 @@ import { defineResource } from '../ecs/resource';
 import { getComponent, MeshRenderer, RuntimeOnly, Transform, type MeshRendererData } from '../ecs/component';
 import { engineApi } from '../ecs/bridge/engineApi';
 import type { CppRegistry } from '../wasm';
+import { MeshInstanceRange } from '../wasm/wasm.generated';
 import { withScratch } from '../wasm/wasmScratch';
 import { Assets } from '../asset/AssetPlugin';
 import { AssetScope, ownedAssetLease, type AssetLease } from '../asset/AssetLease';
@@ -184,7 +185,8 @@ export class PlantGrowth {
      * Makes one entity under `parent` for an instance set that draws `part`'s mesh. `from` and `to` are the distances
      * from the eye between which a plant is drawn (0 for no limit); `lod` is the distance past which the part's cheaper mesh stands in, and `shadow` the one past which it casts no shadow. All of them are scaled by the quality level's `detailScale`.
      */
-    private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow?: number, far = false, lod2 = 0, nearDrawLimit?: number): Entity {
+    private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow?: number,
+                  far = false, lod2 = 0, nearDrawLimit?: number, distanceRange = MeshInstanceRange.MeshBounds): Entity {
         const world = app.world;
         // The quality level's share of the kind's distances: a weaker device changes to the cheaper mesh sooner and draws less far.
         const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
@@ -210,7 +212,7 @@ export class PlantGrowth {
         if (placements) world.insert(e, placements, {
             lod1Mesh: part.lod1, lodDistance: part.lod1 ? lod : 0,
             lod2Mesh: part.lod2 ?? 0, lod2Distance: part.lod2 ? lod2 : 0,
-            minDistance: from, drawDistance: to, shadowDistance,
+            minDistance: from, drawDistance: to, shadowDistance, distanceRange,
         });
         world.setParent(e, parent);
         return e;
@@ -274,7 +276,9 @@ export class PlantGrowth {
         for (const [kindIndex, plants] of byKind) {
             const kind = kinds[kindIndex], parts = ready.kinds[kindIndex];
             if (!kind || !parts) continue;
-            const nearDrawLimit = ready.far[kindIndex]?.length && kind.farDistance > 0 ? cell.nearDrawLimit : undefined;
+            const hasFar = !!ready.far[kindIndex]?.length && kind.farDistance > 0;
+            const nearDrawLimit = hasFar ? cell.nearDrawLimit : undefined;
+            const distanceRange = hasFar ? MeshInstanceRange.NearBand : MeshInstanceRange.MeshBounds;
             if (nearDrawLimit === 0) continue;
             // Every mesh part and LOD in this kind receives the same transforms.
             let records: Float32Array | undefined;
@@ -287,7 +291,7 @@ export class PlantGrowth {
                     try {
                         const parent = cell.drawBand?.parentOf(kindIndex) ?? entity;
                         const mesh = this.place(app, parent, `${kindIndex}:${j}`, r, kind.lodDistance, 0,
-                            kind.drawDistance, kind.shadowDistance, false, kind.lod2Distance ?? 0, nearDrawLimit);
+                            kind.drawDistance, kind.shadowDistance, false, kind.lod2Distance ?? 0, nearDrawLimit, distanceRange);
                         this.track(app, cell, mesh, kindIndex, plants, false, packed);
                     } catch (error) {
                         failed = true;
@@ -315,10 +319,11 @@ export class PlantGrowth {
             const kept = thinPlants(plants, kind.farKeep ?? 1, thinnedBy);
             if (kept.length === 0) continue;
             const parent = cell.drawBand?.parentOf(kindIndex) ?? entity;
+            const distanceRange = ready.kinds[kindIndex]?.length ? MeshInstanceRange.FarBand : MeshInstanceRange.MeshBounds;
             let records: Float32Array | undefined;
             const packed = () => records ??= buildPlacements(kept);
             for (const r of parts) this.track(app, cell, this.place(app, parent, `far ${kindIndex}`, r, 0,
-                kind.drawDistance, kind.farDistance, 0, true, 0, cell.nearDrawLimit), kindIndex, kept, false, packed);
+                kind.drawDistance, kind.farDistance, 0, true, 0, cell.nearDrawLimit, distanceRange), kindIndex, kept, false, packed);
             cell.drawBand?.ready(kindIndex);
         }
     }

@@ -205,6 +205,12 @@ export enum MaskMode {
     Stencil = 1,
 }
 
+export enum MeshInstanceRange {
+    MeshBounds = 0,
+    NearBand = 1,
+    FarBand = 2,
+}
+
 /**
  * The engine's `ParticleColliderShape`, generated from the C++ enum.
  *
@@ -791,6 +797,7 @@ export interface MeshInstances {
     shadowDistance: number;
     lod2Mesh: number;
     lod2Distance: number;
+    distanceRange: number;
 }
 
 export interface MeshLightmap {

@@ -241,6 +241,11 @@ EMSCRIPTEN_BINDINGS(esengine_enums) {
         .value("Scissor", esengine::ecs::MaskMode::Scissor)
         .value("Stencil", esengine::ecs::MaskMode::Stencil);
 
+    enum_<esengine::ecs::MeshInstanceRange>("MeshInstanceRange")
+        .value("MeshBounds", esengine::ecs::MeshInstanceRange::MeshBounds)
+        .value("NearBand", esengine::ecs::MeshInstanceRange::NearBand)
+        .value("FarBand", esengine::ecs::MeshInstanceRange::FarBand);
+
     enum_<esengine::ecs::ParticleColliderShape>("ParticleColliderShape")
         .value("Sphere", esengine::ecs::ParticleColliderShape::Sphere)
         .value("Box", esengine::ecs::ParticleColliderShape::Box)
@@ -904,6 +909,7 @@ struct MeshInstancesJS {
     f32 shadowDistance;
     u32 lod2Mesh;
     f32 lod2Distance;
+    i32 distanceRange;
 };
 
 void meshinstancesApplyJS(esengine::ecs::MeshInstances& c, const MeshInstancesJS& js) {
@@ -914,6 +920,7 @@ void meshinstancesApplyJS(esengine::ecs::MeshInstances& c, const MeshInstancesJS
     c.shadowDistance = js.shadowDistance;
     c.lod2Mesh = resource::MeshHandle(js.lod2Mesh);
     c.lod2Distance = js.lod2Distance;
+    c.distanceRange = static_cast<MeshInstanceRange>(js.distanceRange);
 }
 
 esengine::ecs::MeshInstances meshinstancesFromJS(const MeshInstancesJS& js) {
@@ -931,6 +938,7 @@ MeshInstancesJS meshinstancesToJS(const esengine::ecs::MeshInstances& c) {
     js.shadowDistance = c.shadowDistance;
     js.lod2Mesh = c.lod2Mesh.id();
     js.lod2Distance = c.lod2Distance;
+    js.distanceRange = static_cast<i32>(c.distanceRange);
     return js;
 }
 
@@ -2251,7 +2259,8 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
         .field("drawDistance", &MeshInstancesJS::drawDistance)
         .field("shadowDistance", &MeshInstancesJS::shadowDistance)
         .field("lod2Mesh", &MeshInstancesJS::lod2Mesh)
-        .field("lod2Distance", &MeshInstancesJS::lod2Distance);
+        .field("lod2Distance", &MeshInstancesJS::lod2Distance)
+        .field("distanceRange", &MeshInstancesJS::distanceRange);
 
     value_object<MeshLightmapJS>("MeshLightmap")
         .field("lightmap", &MeshLightmapJS::lightmap)
@@ -4922,6 +4931,7 @@ static_assert(offsetof(esengine::ecs::MeshInstances, drawDistance) == 12, "ABI o
 static_assert(offsetof(esengine::ecs::MeshInstances, shadowDistance) == 16, "ABI offset drift: esengine::ecs::MeshInstances.shadowDistance (EHT expected 16)");
 static_assert(offsetof(esengine::ecs::MeshInstances, lod2Mesh) == 20, "ABI offset drift: esengine::ecs::MeshInstances.lod2Mesh (EHT expected 20)");
 static_assert(offsetof(esengine::ecs::MeshInstances, lod2Distance) == 24, "ABI offset drift: esengine::ecs::MeshInstances.lod2Distance (EHT expected 24)");
+static_assert(offsetof(esengine::ecs::MeshInstances, distanceRange) == 28, "ABI offset drift: esengine::ecs::MeshInstances.distanceRange (EHT expected 28)");
 static_assert(offsetof(esengine::ecs::MeshLightmap, lightmap) == 0, "ABI offset drift: esengine::ecs::MeshLightmap.lightmap (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::MeshLightmap, scaleOffset) == 4, "ABI offset drift: esengine::ecs::MeshLightmap.scaleOffset (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::MeshRenderer, texture) == 0, "ABI offset drift: esengine::ecs::MeshRenderer.texture (EHT expected 0)");
@@ -5233,7 +5243,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "4c38c931824da017";
+static const char* kEsAbiLayoutHash = "71997aea31342ba5";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

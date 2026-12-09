@@ -7,7 +7,7 @@
 import type { AssetFieldType } from '../scene/scene';
 import type { FieldMeta } from './component';
 import type { Color, Entity, Quat, Vec2, Vec3, Vec4 } from '../types';
-import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, CanvasScaleMode, ClearFlags, Dimension, EmitterShape, FlexDirection, FlexWrap, ForceFieldType, JustifyContent, LightPulse, LightType, MaskMode, Padding, ParticleColliderShape, ParticleCollisionFallback, ParticleCollisionMode, ParticleEasing, ParticleRenderMode, ProjectionType, ReflectionAxis, ReflectionQuality, ReflectionUpdate, ScrollMovement, ShapeType, SimulationSpace, SkinCacheMode, SpringBoneShape, SpriteDrawMode, SpriteMaskInteraction, SubEmitterTrigger, TextAlign, TilemapOrientation, TilemapStaggerAxis, TilemapStaggerIndex, UIDisplay, UIFillMethod, UIFillOrigin, UIPointerEvents, UIPositionType, UIVisualFit, UIVisualType } from '../wasm/wasm.generated';
+import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, CanvasScaleMode, ClearFlags, Dimension, EmitterShape, FlexDirection, FlexWrap, ForceFieldType, JustifyContent, LightPulse, LightType, MaskMode, MeshInstanceRange, Padding, ParticleColliderShape, ParticleCollisionFallback, ParticleCollisionMode, ParticleEasing, ParticleRenderMode, ProjectionType, ReflectionAxis, ReflectionQuality, ReflectionUpdate, ScrollMovement, ShapeType, SimulationSpace, SkinCacheMode, SpringBoneShape, SpriteDrawMode, SpriteMaskInteraction, SubEmitterTrigger, TextAlign, TilemapOrientation, TilemapStaggerAxis, TilemapStaggerIndex, UIDisplay, UIFillMethod, UIFillOrigin, UIPointerEvents, UIPositionType, UIVisualFit, UIVisualType } from '../wasm/wasm.generated';
 
 /**
  * Single-source-of-truth hash of the C++/TS boundary ABI (component
@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = '4c38c931824da017';
+export const ABI_LAYOUT_HASH = '71997aea31342ba5';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -717,6 +717,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             shadowDistance: 0,
             lod2Mesh: 0,
             lod2Distance: 0,
+            distanceRange: 0,
         },
         assetFields: [{ field: 'lod1Mesh', type: 'mesh' as AssetFieldType }, { field: 'lod2Mesh', type: 'mesh' as AssetFieldType }],
         entityFields: [],
@@ -730,6 +731,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             shadowDistance: { tooltip: "Distance (metres) past which an instance casts no shadow. 0 = as far as it is drawn." },
             lod2Mesh: { tooltip: "The mesh used past the second LOD distance. Needs the same channels as the mesh." },
             lod2Distance: { tooltip: "Distance (metres) past which the third mesh is used. 0 = never." },
+            distanceRange: { enum: [{ label: 'MeshBounds', value: 0 }, { label: 'NearBand', value: 1 }, { label: 'FarBand', value: 2 }], tooltip: "Near Band ends at Draw Distance. Far Band starts at Min Distance. The shared boundary is measured from the placement origin." },
         },
     },
     MeshLightmap: {
@@ -1938,6 +1940,7 @@ export interface MeshInstancesData {
     shadowDistance: number;
     lod2Mesh: number;
     lod2Distance: number;
+    distanceRange?: MeshInstanceRange;
 }
 
 export interface MeshLightmapData {

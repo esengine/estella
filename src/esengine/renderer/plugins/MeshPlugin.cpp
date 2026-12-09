@@ -1210,6 +1210,17 @@ void wantTexturesOf(const RenderFrameContext& ctx, const ecs::MeshRenderer& mesh
     if (material) for (const auto& b : material->textures) if (b.texture.isValid()) ctx.frame->wantTextureSide(b.texture.id(), side);
 }
 
+bool placementPastDrawDistance(const ecs::MeshInstances& set, f32 centreDistance, f32 radius, f32 originDistance) {
+    if (set.drawDistance <= 0.0f) return false;
+    if (set.distanceRange == ecs::MeshInstanceRange::NearBand) return originDistance >= set.drawDistance;
+    return centreDistance - radius > set.drawDistance;
+}
+
+bool placementBeforeMinDistance(const ecs::MeshInstances& set, f32 centreDistance, f32 radius, f32 originDistance) {
+    if (set.distanceRange == ecs::MeshInstanceRange::FarBand) return originDistance < set.minDistance;
+    return centreDistance + radius < set.minDistance;
+}
+
 template <typename Emit>
 void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect, const ecs::MeshInstances& set,
                     const ecs::MeshRenderer& mesh, const glm::vec3& position, const glm::quat& rotation,
@@ -1231,6 +1242,7 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
     const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
         || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
+    const bool readsBandOrigin = readsCentreDistance && set.distanceRange != ecs::MeshInstanceRange::MeshBounds;
     const bool needsRadius = readsCentreDistance || shadowDepth;
     const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
     reach = {};
@@ -1240,16 +1252,18 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
         glm::vec3 centre, half;
         placement_bounds::transformedBox(entityLinear, r, at, localCentre, localHalf, centre, half);
         const f32 radius = needsRadius ? glm::length(half) : 0.0f;
+        const f32 originDistance = readsBandOrigin ? glm::distance(at, ctx.view_eye) : 0.0f;
         f32 centreDistance = 0.0f;
         if (readsCentreDistance) {
             centreDistance = glm::distance(centre, ctx.view_eye);
-            if (set.drawDistance > 0.0f && centreDistance - radius > set.drawDistance) { ++tooFar; continue; }
-            if (centreDistance + radius < set.minDistance) continue;
+            if (placementPastDrawDistance(set, centreDistance, radius, originDistance)) { ++tooFar; continue; }
+            if (placementBeforeMinDistance(set, centreDistance, radius, originDistance)) continue;
             if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - radius > set.shadowDistance) continue;
         }
         if (!collect.visible(centre, half, false)) { ++outside; continue; }
         if (shadowDepth && !collect.castsIntoView(centre, radius)) { ++outside; continue; }
-        const u32 level = choosesLod ? geometry.levelAt(glm::distance(at, ctx.view_eye), lod1, lod2) : 0;
+        const u32 level = choosesLod
+            ? geometry.levelAt(readsBandOrigin ? originDistance : glm::distance(at, ctx.view_eye), lod1, lod2) : 0;
         lists[level].push_back(i);
         if (measuring) {
             // The placement's own scale is the longest column of its 3x3, read as the record is written below.
@@ -1310,6 +1324,7 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
     const bool shadowDepth = ctx.purpose == RenderPurpose::ShadowDepth;
     const bool readsCentreDistance = eyeKnown && (measuring || set.drawDistance > 0.0f
         || set.minDistance > 0.0f || (shadowDepth && set.shadowDistance > 0.0f));
+    const bool readsBandOrigin = readsCentreDistance && set.distanceRange != ecs::MeshInstanceRange::MeshBounds;
     reach = {};
     // The union encloses the exact boxes used by the per-instance frustum tests.
     // Group occlusion has already been tested, and individual placements only test the frustum.
@@ -1334,6 +1349,7 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
             .shadowDistance = shadowDepth ? set.shadowDistance : 0.0f,
             .lodDistance = lod1,
             .lod2Distance = lod2,
+            .distanceRange = static_cast<u8>(set.distanceRange),
             .eyeKnown = eyeKnown,
             .measuring = measuring,
         };
@@ -1354,11 +1370,12 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
         const f32 entityGrow = measuring ? std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z)}) : 0.0f;
         for (u32 i = 0; i < count; ++i) {
             const auto& inst = proxy.instances[i];
+            const f32 originDistance = readsBandOrigin ? glm::distance(inst.at, ctx.view_eye) : 0.0f;
             f32 centreDistance = 0.0f;
             if (readsCentreDistance) {
                 centreDistance = glm::distance(inst.centre, ctx.view_eye);
-                if (set.drawDistance > 0.0f && centreDistance - inst.radius > set.drawDistance) { ++selection.tooFar; continue; }
-                if (centreDistance + inst.radius < set.minDistance) continue;
+                if (placementPastDrawDistance(set, centreDistance, inst.radius, originDistance)) { ++selection.tooFar; continue; }
+                if (placementBeforeMinDistance(set, centreDistance, inst.radius, originDistance)) continue;
                 if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
             }
             if (planesToCheck && !collect.visible(inst.centre, inst.half, false, planesToCheck)) {
@@ -1366,7 +1383,8 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
                 continue;
             }
             if (shadowDepth && !collect.castsIntoView(inst.centre, inst.radius)) { ++selection.outside; continue; }
-            const u32 level = choosesLod ? geometry.levelAt(glm::distance(inst.at, ctx.view_eye), lod1, lod2) : 0;
+            const u32 level = choosesLod
+                ? geometry.levelAt(readsBandOrigin ? originDistance : glm::distance(inst.at, ctx.view_eye), lod1, lod2) : 0;
             selection.lists[level].push_back(i);
             if (measuring) {
                 const f32 gap = eyeKnown ? std::max(centreDistance - inst.radius, 1e-3f) : 1.0f;
