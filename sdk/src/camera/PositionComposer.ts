@@ -19,7 +19,7 @@
 import { defineComponent, Transform, Camera, type CameraData } from '../ecs/component';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
-import { cameraAspect } from './cameraAspect';
+import { cameraAspect, type CameraAspectInput } from './cameraAspect';
 import { placeCamera } from './cameraPlace';
 
 type Vec3 = { x: number; y: number; z: number };
@@ -149,7 +149,7 @@ export function composeStep(
 }
 
 /** Moves every camera with a PositionComposer so its target sits where the composition holds it (a position stage). */
-export function positionComposerUpdate(world: World, dt: number, screenAspect: number): void {
+export function positionComposerUpdate(world: World, dt: number, screen: CameraAspectInput): void {
   for (const e of world.getEntitiesWithComponents([PositionComposer, Transform, Camera])) {
     const data = world.get(e, PositionComposer);
     const target = data.target as Entity;
@@ -158,7 +158,7 @@ export function positionComposerUpdate(world: World, dt: number, screenAspect: n
     const camT = world.get(e, Transform);
     const tp = world.get(target, Transform).worldPosition;
     const point = { x: tp.x + data.offsetX, y: tp.y + data.offsetY, z: tp.z + data.offsetZ };
-    const next = composeStep(camT.worldPosition, camT.worldRotation, point, camera, cameraAspect(camera, screenAspect), data, dt);
+    const next = composeStep(camT.worldPosition, camT.worldRotation, point, camera, cameraAspect(camera, screen), data, dt);
     if (next !== camT.worldPosition) placeCamera(world, e, camT, next);
   }
 }

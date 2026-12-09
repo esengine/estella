@@ -21,6 +21,7 @@
  *          noise per camera before the director blends, shake on
  *          the blended view after it.
  */
+import type { CameraAspectInput } from './cameraAspect';
 import { defineComponent, Name } from '../ecs/component';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
@@ -165,12 +166,11 @@ export function syncCameraBrain(world: World, director: CameraDirectorState): vo
 }
 
 /**
- * One frame of every camera's pipeline, stage by stage. `screenAspect` is the width over the height of the screen the
- * cameras draw on (0 while it is not known), each camera measured by its share of it (cameraAspect.ts); `director` is
- * null where no view is resolved; `collision` is what the deoccluder sweeps with (the 3D physics plugin's), or null.
+ * Advance each camera's rig using the render surface for its viewport. The director is absent when no view is
+ * resolved. The optional collision probe comes from the 3D physics plugin and supports deocclusion.
  */
 export function cameraRigUpdate(
-  world: World, dt: number, screenAspect: number, director: CameraDirectorState | null,
+  world: World, dt: number, screen: CameraAspectInput, director: CameraDirectorState | null,
   collision: CameraCollisionProbe | null = null,
 ): void {
   if (director) syncCameraBrain(world, director);
@@ -184,11 +184,11 @@ export function cameraRigUpdate(
   targetGroupUpdate(world);
   followUpdate(world, dt);
   dollyUpdate(world, dt);
-  positionComposerUpdate(world, dt, screenAspect);
-  lookAtUpdate(world, dt, screenAspect);
-  groupFramingUpdate(world, dt, screenAspect);
+  positionComposerUpdate(world, dt, screen);
+  lookAtUpdate(world, dt, screen);
+  groupFramingUpdate(world, dt, screen);
   deoccluderUpdate(world, dt, collision);
-  cameraBoundsUpdate(world, screenAspect);
+  cameraBoundsUpdate(world, screen);
   // Impulse sources asked to fire (their flag set by a timeline, a visual script or the inspector) go off where they are.
   impulseSourceUpdate(world);
 }

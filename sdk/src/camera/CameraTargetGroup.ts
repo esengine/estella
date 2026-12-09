@@ -16,7 +16,7 @@
 import { defineComponent, Transform, Camera } from '../ecs/component';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
-import { cameraAspect } from './cameraAspect';
+import { cameraAspect, type CameraAspectInput } from './cameraAspect';
 import { placeCamera } from './cameraPlace';
 import { FollowTarget } from './FollowTarget';
 import { LookAtTarget } from './LookAtTarget';
@@ -241,7 +241,7 @@ function groupOf(world: World, e: Entity, framing: GroupFramingData): Entity | n
 }
 
 /** Sizes every GroupFraming camera's shot to its group (a finalize stage). */
-export function groupFramingUpdate(world: World, dt: number, screenAspect: number): void {
+export function groupFramingUpdate(world: World, dt: number, screen: CameraAspectInput): void {
   for (const e of world.getEntitiesWithComponents([GroupFraming, Transform, Camera])) {
     const framing = world.get(e, GroupFraming);
     const g = groupOf(world, e, framing);
@@ -252,7 +252,7 @@ export function groupFramingUpdate(world: World, dt: number, screenAspect: numbe
     if (!center) continue;
     const camera = world.get(e, Camera);
     const camT = world.get(e, Transform);
-    const aspect = cameraAspect(camera, screenAspect);
+    const aspect = cameraAspect(camera, screen);
     const box = groupBoxInView(camT.worldPosition, camT.worldRotation, center, members, Math.max(0, groupData.radius));
     const need = neededHalfHeight(box.halfW, box.halfH, aspect, framing.mode, framing.framingSize);
     const k = framing.damping > 0 ? 1 - Math.exp(-dt / framing.damping) : 1;

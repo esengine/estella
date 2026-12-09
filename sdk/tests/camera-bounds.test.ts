@@ -5,11 +5,13 @@
  *        and the fact that it constrains where a camera IS rather than what
  *        moved it there.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { World } from '../src/ecs/world';
 import { Transform, Camera, ProjectionType } from '../src/ecs/component';
 import { CameraBounds, cameraBoundsUpdate, clampCameraAxis } from '../src/camera/CameraBounds';
 import { FollowTarget, followUpdate } from '../src/camera/FollowTarget';
+import { Renderer } from '../src/render/renderer';
+import { RenderTexture } from '../src/render/renderTexture';
 import type { Entity } from '../src/types';
 import { createMockModule } from './mocks/wasm';
 
@@ -77,6 +79,23 @@ describe('cameraBoundsUpdate', () => {
         const e = spawnCamera(-4000, 3000, { minX: -2000, maxX: 2000 });
         cameraBoundsUpdate(world);
         expect(at(e)).toEqual({ x: -1040, y: 3000 });
+    });
+
+    it('clamps an offscreen camera with the snapped aspect of its own render target', () => {
+        const create = vi.spyOn(Renderer, 'createRenderTarget').mockReturnValue(9);
+        const target = RenderTexture.create({ width: 129, height: 257 });
+        try {
+            const e = spawnCamera(-4000, 0, { minX: -2000, maxX: 2000 });
+            world.update(e, Camera, camera => {
+                camera.renderTarget = target.target;
+                camera.viewport = { x: 0.5, y: 0, z: 0.5, w: 0.5 };
+            });
+            cameraBoundsUpdate(world, 2);
+            expect(at(e).x).toBe(-2000 + 540 * 64 / 128);
+        } finally {
+            RenderTexture.release(target);
+            create.mockRestore();
+        }
     });
 
     // Half extents under perspective depend on how far away the subject is,

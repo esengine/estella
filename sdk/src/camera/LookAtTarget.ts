@@ -13,7 +13,7 @@
 import { defineComponent, Transform, Camera } from '../ecs/component';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
-import { cameraAspect } from './cameraAspect';
+import { cameraAspect, type CameraAspectInput } from './cameraAspect';
 
 export interface LookAtTargetData {
   /** Entity to look at (0 = none). */
@@ -188,7 +188,7 @@ export function aimLens(fovDegrees: number, aspect: number): AimLens {
  * Turns every perspective camera with a LookAtTarget toward its target. Writes the camera's own rotation: under a
  * parent, the world turn it wants is taken back through the parent's.
  */
-export function lookAtUpdate(world: World, dt: number, screenAspect: number): void {
+export function lookAtUpdate(world: World, dt: number, screen: CameraAspectInput): void {
   for (const e of world.getEntitiesWithComponents([LookAtTarget, Transform, Camera])) {
     const aim = world.get(e, LookAtTarget);
     const target = aim.target as Entity;
@@ -202,7 +202,7 @@ export function lookAtUpdate(world: World, dt: number, screenAspect: number): vo
       y: tgtT.worldPosition.y + aim.offsetY,
       z: tgtT.worldPosition.z + aim.offsetZ,
     };
-    const lens = aimLens(camera.fov, cameraAspect(camera, screenAspect));
+    const lens = aimLens(camera.fov, cameraAspect(camera, screen));
     const next = aimStep(camT.worldPosition, camT.worldRotation, point, lens, aim, dt);
     // Aimed already, to what a Transform holds: not written, so a still shot stamps no change every frame.
     if (!next || sameTurn(next, camT.worldRotation)) continue;

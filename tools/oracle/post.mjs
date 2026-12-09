@@ -404,6 +404,29 @@ function logarithmicDepthSplitView() {
     about: 'Each viewport encodes the same view depth using the clip range of its own camera' };
 }
 
+function boundedSplitView() {
+  const id = 'oracle-bounded-split-view';
+  const outside = [0.63, 0.04, 0.28], ground = [0.04, 0.32, 0.27], right = [0.04, 0.12, 0.52];
+  const floor = (name, x, width, rgb) => mesh(name, 'cube', [x, 0, 0], [width / 100, 0.02, 2.4], rgb, { lit: false });
+  const doc = scene(id, () => {
+    const leftView = camera({ clearFlags: 3, viewport: { x: 0, y: 0, z: 0.5, w: 1 } });
+    leftView.components[0].data.position.x = -1050;
+    leftView.components.push({ type: 'CameraBounds', data: { minX: -1000, maxX: -600 } });
+    const rightView = camera({ clearFlags: 3, priority: 1, viewport: { x: 0.5, y: 0, z: 0.5, w: 1 } });
+    rightView.components[0].data.position.x = 400;
+    return [leftView, rightView, floor('Outside the level', -1100, 200, outside), floor('Level', -800, 400, ground),
+      floor('Other camera', 400, 240, right),
+      mesh('Left landmark', 'cube', [-900, 15, 0], [0.45, 0.3, 0.45], [0.85, 0.42, 0.06], { lit: false }),
+      mesh('Right landmark', 'cube', [400, 15, 0], [0.45, 0.3, 0.45], [0.64, 0.72, 0.92], { lit: false }),
+    ];
+  });
+  const expect = [[0.05, ground], [0.45, ground], [0.55, right], [0.95, right]].map(([x, rgb]) => ({
+    x, y: 0.35, rgb: encodeLinear8(rgb), tol: 3,
+  }));
+  return { id, doc, width: 512, height: SIZE, play: true, colorSpace: 'linear', expect,
+    about: 'Camera bounds use the projection’s viewport aspect when every camera is split-screen' };
+}
+
 function localExposureThinHighlights(odd = false) {
   const id = `oracle-local-exposure-thin-highlights${odd ? '-odd-size' : ''}`;
   const width = odd ? SIZE + 1 : SIZE, height = odd ? SIZE - 1 : SIZE;
@@ -507,6 +530,7 @@ export const POST_SCENES = [
   gradeSkyCoverage(true),
   parentedLocalVolume(),
   localGradeDefaults(),
+  boundedSplitView(),
   preciseFarDepth(),
   preciseFarDepth(true),
   preciseFarDepth(false, 3700000),

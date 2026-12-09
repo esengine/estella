@@ -38,7 +38,8 @@ import { EditorViewShading, DEFAULT_EDITOR_VIEW_SHADING, pushEditorViewShading, 
 import type { ViewShading } from '../render/renderer';
 import { EditorView, DEFAULT_EDITOR_VIEW, editorViewStandoff, editorViewEye, editorViewClipFar, editorViewClipNear, type EditorViewData } from './EditorView';
 import { ScreenScaling, SCREEN_FIT_OFF } from './ScreenScaling';
-import { viewportPixels, planPresent, RenderResolution } from './presentPlan';
+import { planPresent, RenderResolution } from './presentPlan';
+import { cameraViewportPixels } from './cameraAspect';
 import { CameraDirector, CameraEvent, createDirectorState, pickActive, resolveMainPOV, type CameraDirectorState, type CameraEventPayload } from './CameraDirector';
 import { EventWriter, type EventWriterInstance } from '../ecs/event';
 import { Input } from '../input/input';
@@ -370,10 +371,7 @@ export function buildCameraInfo(
 ): CameraInfo {
     // Projection and pixel snapping must use the same surface the render pass
     // uses; a portrait target on a landscape window otherwise stretches the view.
-    const target = pov.renderTarget ? renderTargetSize(pov.renderTarget) : null;
-    width = target?.width ?? width;
-    height = target?.height ?? height;
-    const viewport = viewportPixels({ x: pov.viewport.x, y: pov.viewport.y, w: pov.viewport.z, h: pov.viewport.w }, width, height);
+    const viewport = cameraViewportPixels(pov, { width, height });
     const aspect = Math.max(1, viewport.w) / Math.max(1, viewport.h);
     let projection: Float32Array;
     let halfW = 0;
@@ -907,6 +905,8 @@ function cameraPassTarget(cam: CameraInfo, screenTarget = 0): number | null {
 function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, height: number, cameras: CameraInfo[]): void {
     publishScreenLayout(app, frameCanvas.fit, width, height);
     const uiCam = app.getResource(UICameraInfo);
+    uiCam.screenW = width;
+    uiCam.screenH = height;
     const cam = primaryScreenCamera(cameras);
     const eye = cam ?? cameras.find(camera => cameraPassTarget(camera) !== null);
     app.insertResource(RenderViewpoint, eye ? {
@@ -934,8 +934,6 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
         uiCam.vpY = box.y + (shown?.y ?? 0);
         uiCam.vpW = shown?.width ?? box.w;
         uiCam.vpH = shown?.height ?? box.h;
-        uiCam.screenW = width;
-        uiCam.screenH = height;
         // The box UI lays out within, from the fit the camera was built from (the frame's Canvas). The editor's free-zoom
         // view gets the fixed design box so UI doesn't reflow with the zoom (see uiLayoutRect), and a selected device
         // preset overrides its aspect (uiPreviewAspect; 0 in a shipped game keeps the design aspect).
@@ -1318,11 +1316,9 @@ export function cameraPlugin(
             app.addSystemToSchedule(Schedule.PostUpdate, defineSystem(
                 [Res(Time)],
                 (time: TimeData) => {
-                    // The main view's own pixels, as last drawn (UICameraInfo is synced before Update): the UI layout's
-                    // box is in design units, which held a 16:9 design on a square screen and put an off-centre target
-                    // twice as far off as asked.
+                    // Each rig measures its own viewport from the full surface. The primary camera can itself be split-screen.
                     const view = app.getResource(UICameraInfo);
-                    const aspect = view.vpH > 0 ? view.vpW / view.vpH : 0;
+                    const screen = { width: view.screenW, height: view.screenH };
                     const director = app.hasResource(CameraDirector) ? app.getResource(CameraDirector) : null;
                     const collision = app.hasResource(CameraCollision) ? app.getResource(CameraCollision) : null;
                     // The targets' world poses are resolved when the frame draws; read before that they are the previous
@@ -1330,7 +1326,7 @@ export function cameraPlugin(
                     // render system makes again, which then finds nothing to do.
                     const cpp = app.world.getCppRegistry();
                     if (cpp) Renderer.updateTransforms({ _cpp: cpp });
-                    cameraRigUpdate(app.world, time.delta, aspect, director, collision);
+                    cameraRigUpdate(app.world, time.delta, screen, director, collision);
                 },
                 { name: 'CameraRigSystem' },
             ), { runIf: playModeOnly, activeWhen: [FollowTarget, CameraDolly, PositionComposer, LookAtTarget, CameraTargetGroup, GroupFraming, CameraDeoccluder, CameraBounds, CameraBrain, CameraImpulseSource, StateDrivenCamera] });
