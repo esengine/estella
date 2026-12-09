@@ -27,6 +27,7 @@ inline constexpr const char* BATCH = R"esshader(#pragma shader "Batch"
 
 
 #pragma feature INSTANCED
+#pragma feature ES_LOG_SCENE_DEPTH
 
 #pragma vertex
 layout(location = 0) in vec3 a_position;
@@ -190,6 +191,11 @@ void main() {
 #ifdef PREMULTIPLY_OUTPUT
     fragColor.rgb *= fragColor.a;
 #endif
+#ifdef ES_LOG_SCENE_DEPTH
+    gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
+        ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
+        : gl_FragCoord.z;
+#endif
 }
 #pragma end
 
@@ -285,7 +291,15 @@ struct VSOut {
 #endif
 };
 
+#ifdef ES_LOG_SCENE_DEPTH
+struct BatchFragmentOut {
+    @location(0) color : vec4f,
+    @builtin(frag_depth) depth : f32,
+};
+@fragment fn fs_main(v : VSOut) -> BatchFragmentOut {
+#else
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+#endif
     let idx = i32(v.v_texIndex + 0.5);
 
     if ((idx & 256) != 0 && ((i32(v.pos.x) + i32(v.pos.y)) & 1) != ((idx >> 9u) & 1)) { discard; }
@@ -369,7 +383,16 @@ struct VSOut {
 #ifdef PREMULTIPLY_OUTPUT
     result = vec4f(result.rgb * result.a, result.a);
 #endif
+#ifdef ES_LOG_SCENE_DEPTH
+    var depth = v.pos.z;
+)esshader"
+    R"esshader(    if (frame.perspectiveClipPlanes.z > 0.5) {
+        depth = sceneLogDepthForRaster(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
+    }
+    return BatchFragmentOut(result, depth);
+#else
     return result;
+#endif
 }
 #pragma end
 )esshader";

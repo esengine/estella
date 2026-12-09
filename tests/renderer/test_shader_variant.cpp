@@ -1074,6 +1074,25 @@ static void testSampleCoverageWrapper() {
           "WGSL adds a sample mask and preserves the colour and surface outputs");
 }
 
+static void testBatchSceneDepth() {
+    const auto batch = ShaderParser::parse(esengine::ShaderEmbeds::BATCH);
+    for (auto target : {ShaderTargetLanguage::GLSL_ES300, ShaderTargetLanguage::WGSL}) {
+        const std::vector<std::string> plainFeatures{"PREMULTIPLY_OUTPUT"};
+        const std::vector<std::string> logFeatures{"PREMULTIPLY_OUTPUT", "ES_LOG_SCENE_DEPTH"};
+        const auto plain = ShaderParser::assembleStage(batch, ShaderStage::Fragment, "", plainFeatures, target);
+        const auto log = ShaderParser::assembleStage(batch, ShaderStage::Fragment, "", logFeatures, target);
+        CHECK(!plain.empty() && !ShaderParser::fragmentWritesDepth(plain, target, plainFeatures),
+              "the ordinary batch still uses the rasterizer depth");
+        CHECK(!log.empty() && ShaderParser::fragmentWritesDepth(log, target, logFeatures),
+              "the depth-tested batch can use the same fragment encoding as meshes");
+        const char* depth = target == ShaderTargetLanguage::WGSL
+            ? "sceneLogDepthForRaster(1.0 / v.pos.w" : "sceneLogDepthForRaster(1.0 / gl_FragCoord.w";
+        const char* blend = target == ShaderTargetLanguage::WGSL ? "result.rgb * result.a" : "fragColor.rgb *= fragColor.a";
+        CHECK(log.find(depth) != std::string::npos && log.find(blend) != std::string::npos,
+              "the batch's depth variant retains its premultiplied blend output");
+    }
+}
+
 int main() {
     ParsedShader p = ShaderParser::parse(SRC);
     CHECK(p.valid, "shader parses");
@@ -1108,6 +1127,7 @@ int main() {
     testSoftClipWrap();
     testSceneDistanceFogOutput();
     testSampleCoverageWrapper();
+    testBatchSceneDepth();
 
     if (g_failures == 0) {
         std::printf("\nALL SHADER-VARIANT TESTS PASSED\n");

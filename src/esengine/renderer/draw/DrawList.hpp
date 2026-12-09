@@ -91,7 +91,8 @@ public:
     void execute(GfxDevice& device, TransientBufferPool& buffers,
                  MaterialStore& materials, u32 white_texture_id = 0,
                  FrameCapture* capture = nullptr,
-                 const PerDrawBlockSet& blocks = {}, Phase phase = Phase::All, DrawPass pass = DrawPass::Color);
+                 const PerDrawBlockSet& blocks = {}, Phase phase = Phase::All, DrawPass pass = DrawPass::Color,
+                 const std::function<u32(u32)>& sceneBatchProgram = {});
 
     /// Told, while a list executes, which shader the draws that follow use (and with nullptr that they are over): what lets a profiler time
     /// the scene a shader at a time. Empty costs nothing; a sink is installed only while someone is measuring.

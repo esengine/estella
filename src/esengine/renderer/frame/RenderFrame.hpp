@@ -755,6 +755,8 @@ public:
     u32 displayProgram(u32 program);
     /// @p program's PREMULTIPLY_OUTPUT twin when it is a batch variant that is not premultiplied already; else @p program.
     u32 premultipliedOutputProgram(u32 program);
+    u32 logarithmicBatchProgram(u32 program);
+    bool batchProgramFeatures(u32 program, std::vector<std::string>& features) const;
 
     static constexpr u32 STAGE_COUNT = 4;
 
@@ -1002,6 +1004,7 @@ private:
     std::unordered_map<std::string, resource::ShaderHandle> batch_variants_;
     /// A batch program and the PREMULTIPLY_OUTPUT twin it is drawn with under Multiply or Screen (itself when it has none).
     std::unordered_map<u32, u32> premultiplied_programs_;
+    std::unordered_map<u32, u32> logarithmic_batch_programs_;
     std::array<const resource::ShaderHandle*, static_cast<usize>(BatchVariant::Count)> batch_variant_handles_{};
     TransientBufferPool pool_;
     DrawList draw_list_;
@@ -1277,7 +1280,7 @@ private:
     void drawScene(DrawList::Phase phase = DrawList::Phase::All);
     /// Shared colour submission for scene and reflected views, including the quality policy's depth prepass and shader timings.
     void submitColorList(DrawList& list, TransientBufferPool& buffers, FrameCapture* capture,
-                         DrawList::Phase phase, const char* prepassCounter);
+                         DrawList::Phase phase, const char* prepassCounter, bool logarithmicDepth = false);
     /// Drops the atlas texture id the frame published; its target is the graph's
     /// to give back.
     void releaseFrameTargets();

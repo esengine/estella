@@ -305,7 +305,7 @@ bool RenderFrame::gpuDetailWanted() const {
 }
 
 void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, FrameCapture* capture,
-                                  DrawList::Phase phase, const char* prepassCounter) {
+                                  DrawList::Phase phase, const char* prepassCounter, bool logarithmicDepth) {
     const bool opaque = phase == DrawList::Phase::All || phase == DrawList::Phase::WithoutSceneColor || phase == DrawList::Phase::OpaqueOnly;
     const u32 prepassDraws = depth_prepass_ && opaque ? list.depthPrepassDraws() : 0u;
     const bool prepass = prepassDraws > 0;
@@ -328,9 +328,11 @@ void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, 
     // The depth half of a scene lit with its own occlusion: the colour follows once the occlusion is worked out from this depth.
     if (prepass_split_ == PrepassSplit::DepthOnly) return;
     if (detail) sinkFor("");
+    std::function<u32(u32)> batchProgram;
+    if (logarithmicDepth) batchProgram = [this](u32 program) { return logarithmicBatchProgram(program); };
     list.execute(device_, buffers, context_.materials(), context_.getWhiteTextureId(),
                  capture, context_.perDrawBlocks(), phase,
-                 prepass ? DrawList::DrawPass::ColorAfterPrepass : DrawList::DrawPass::Color);
+                 prepass ? DrawList::DrawPass::ColorAfterPrepass : DrawList::DrawPass::Color, batchProgram);
     if (detail) {
         running_pass_timer_->segment("tail");
         list.setShaderRunSink(nullptr);
@@ -421,7 +423,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
 #endif
         draw_list_.setLayerAlpha(true);
         draw_list_.setSceneDistanceFog(scene_distance_fog_.range.z > 0.0f);
-        submitColorList(draw_list_, pool_, &frame_capture_, phase, "render.prepass.draws");
+        submitColorList(draw_list_, pool_, &frame_capture_, phase, "render.prepass.draws", perspective_clip_planes_.z > 0.5f);
         draw_list_.setLayerAlpha(false);
         draw_list_.setSceneDistanceFog(false);
         draw_list_.setGBufferPass(false);
@@ -4907,46 +4909,46 @@ u32 RenderFrame::batchProgram(const std::vector<std::string>& features) {
     return shader ? shader->getProgramId() : 0;
 }
 
-u32 RenderFrame::displayProgram(u32 program) {
-    static const std::string kDisplay = "DISPLAY_OUTPUT";
-    std::vector<std::string> features;
-    bool found = false;
+bool RenderFrame::batchProgramFeatures(u32 program, std::vector<std::string>& features) const {
     for (const auto& [key, handle] : batch_variants_) {
-        Shader* shader = resource_manager_.getShader(handle);
+        const Shader* shader = resource_manager_.getShader(handle);
         if (!shader || shader->getProgramId() != program) continue;
-        size_t from = 0;
-        while (from < key.size()) {
+        for (size_t from = 0; from < key.size();) {
             const size_t bar = key.find('|', from);
             const size_t to = bar == std::string::npos ? key.size() : bar;
             features.push_back(key.substr(from, to - from));
             from = to + 1;
         }
-        found = true;
-        break;
+        return true;
     }
-    if (!found || std::find(features.begin(), features.end(), kDisplay) != features.end()) return program;
+    return false;
+}
+
+u32 RenderFrame::displayProgram(u32 program) {
+    static const std::string kDisplay = "DISPLAY_OUTPUT";
+    std::vector<std::string> features;
+    if (!batchProgramFeatures(program, features) || std::ranges::find(features, kDisplay) != features.end()) return program;
     features.push_back(kDisplay);
     return batchProgram(features);
+}
+
+u32 RenderFrame::logarithmicBatchProgram(u32 program) {
+    if (const auto it = logarithmic_batch_programs_.find(program); it != logarithmic_batch_programs_.end()) return it->second;
+    std::vector<std::string> features;
+    u32 variant = program;
+    if (program != 0 && batchProgramFeatures(program, features)) {
+        features.emplace_back("ES_LOG_SCENE_DEPTH");
+        variant = batchProgram(features);
+    }
+    logarithmic_batch_programs_.emplace(program, variant);
+    return variant;
 }
 
 u32 RenderFrame::premultipliedOutputProgram(u32 program) {
     static const std::string kOut = "PREMULTIPLY_OUTPUT", kPremultiplied = "PREMULTIPLIED_COLOR";
     if (auto it = premultiplied_programs_.find(program); it != premultiplied_programs_.end()) return it->second;
     std::vector<std::string> features;
-    bool found = false;
-    for (const auto& [key, handle] : batch_variants_) {
-        Shader* shader = resource_manager_.getShader(handle);
-        if (!shader || shader->getProgramId() != program) continue;
-        size_t from = 0;
-        while (from < key.size()) {
-            const size_t bar = key.find('|', from);
-            const size_t to = bar == std::string::npos ? key.size() : bar;
-            if (to > from) features.push_back(key.substr(from, to - from));
-            from = to + 1;
-        }
-        found = true;
-        break;
-    }
+    const bool found = batchProgramFeatures(program, features);
     // Not a batch variant (a material's own program, a plugin's), or one premultiplied already (a premultiplied-alpha source such
     // as a Spine page): drawn as it is.
     const auto has = [&](const std::string& f) { return std::find(features.begin(), features.end(), f) != features.end(); };
