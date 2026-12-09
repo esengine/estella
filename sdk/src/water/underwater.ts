@@ -32,6 +32,7 @@ import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qua
 export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_absorption color default(0.45,0.09,0.05,1)
 #pragma param u_scatterColor color default(0.03,0.2,0.28,1)
 #pragma param u_density float default(${WATER_DENSITY}) range(0,0.04)

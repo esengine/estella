@@ -202,6 +202,24 @@ function underwaterFarPlane() {
     about: 'Underwater shafts keep their direction for empty pixels at a distant far plane' };
 }
 
+function underwaterWideDepthRange() {
+  const id = 'oracle-underwater-wide-depth-range';
+  const distance = 110000, density = 0.00002;
+  const receiver = [0.8, 0.6, 0.3];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, nearPlane: 0.01, farPlane: 200000, fov: 60, clearFlags: 3 });
+    view.components[0] = transform([0, 0, 0], { x: 0, y: 0, z: 0, w: 1 });
+    return [view, mesh('Distant receiver', 'cube', [0, 0, -distance - 500], [420, 220, 10], receiver, { lit: false }),
+      volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: 200000, u_density: density, u_shaftStrength: 0,
+      } }])];
+  });
+  const transmitted = receiver.map((color, channel) => color * Math.exp(-ABSORPTION[channel] * density * distance));
+  return { id, doc, colorSpace: 'linear', counters: { 'render.depth.logarithmic': 1 },
+    expect: [{ x: 0.5, y: 0.5, rgb: encodeLinear8(transmitted), tol: 5 }],
+    about: 'Underwater absorption reads the distance to a receiver at a wide perspective clip range' };
+}
+
 function waterRefractionBank(absorption = false) {
   const id = absorption ? 'oracle-water-refraction-depth' : 'oracle-water-refraction-bank';
   const materialName = `${id}_m0.esmaterial`;
@@ -877,6 +895,7 @@ export const WATER_SCENES = [
   underwaterLensExit(),
   underwaterRebasedWaterline(),
   underwaterFarPlane(),
+  underwaterWideDepthRange(),
   waterRefractionBank(),
   waterRefractionBank(true),
   waterRefractionShelfEdge(),
