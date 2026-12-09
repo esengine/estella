@@ -183,8 +183,10 @@ vec3 sampleLut(vec3 c) {
     float slice1 = min(slice0 + 1.0, size - 1.0);
     float u = (clamp(c.r, 0.0, 1.0) * (size - 1.0) + 0.5) / (size * size);
     float v = (clamp(c.g, 0.0, 1.0) * (size - 1.0) + 0.5) / size;
-    vec3 a = texture(u_lut, vec2(u + slice0 / size, v)).rgb;
-    vec3 d = texture(u_lut, vec2(u + slice1 / size, v)).rgb;
+    // UV jumps between slices. Screen-space derivatives would let anisotropic
+    // or mip filtering blend unrelated colors across the slice boundary.
+    vec3 a = textureLod(u_lut, vec2(u + slice0 / size, v), 0.0).rgb;
+    vec3 d = textureLod(u_lut, vec2(u + slice1 / size, v), 0.0).rgb;
     return mix(a, d, b - slice0);
 }
 

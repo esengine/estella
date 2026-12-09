@@ -140,6 +140,26 @@ function sceneLut({ id, colorSpace = 'linear', bound = true }) {
   };
 }
 
+function sceneLutHdrRamp() {
+  const id = 'oracle-scene-lut-hdr-ramp';
+  const material = `${id}.esmaterial`;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('HDR ramp', 'cube', [0, 0, 0], [4, 0.1, 4], [1, 1, 1], { lit: false, material: `/scenes/${material}` }),
+    volume([{ ...fx('lutGrade', { u_intensity: 1 }), textures: { u_lut: '/scenes/lut-grade/lut.png' } }]),
+  ]);
+  const expect = Array.from({ length: SIZE / 2 }, (_, i) => {
+    const x = i + SIZE / 4;
+    const blue = 1.6 * (x + 0.5) / SIZE;
+    // The LUT exchanges red and blue. Constant HDR red lands on the last column
+    // of each slice, so sampling across a slice edge makes an otherwise smooth ramp jump.
+    return { x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8(pbrNeutral([blue, 0.24, 1.6])), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', outputTransform: 'neutral', play: true, warm: true, steps: 12, expect,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'scene-lut-hdr-ramp.esshader', blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: {} } },
+    about: 'A graded HDR ramp stays continuous as its blue component crosses LUT slices' };
+}
+
 const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(colors ? { colors } : {}) });
 const perChannel = (f) => (c) => c.map(f);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -468,6 +488,7 @@ export const POST_SCENES = [
   signedToneMap('none', true),
   ...['aces', 'neutral', 'tonemap', 'fitted'].map(gammaToneMap),
   sceneLut({ id: 'oracle-scene-lut-hdr' }),
+  sceneLutHdrRamp(),
   sceneLut({ id: 'oracle-scene-lut-gamma', colorSpace: 'gamma' }),
   sceneLut({ id: 'oracle-scene-lut-unbound', bound: false }),
   patches({ id: 'oracle-highlight-compression', colours: HIGHLIGHT_PATCHES, outputTransform: 'neutral',

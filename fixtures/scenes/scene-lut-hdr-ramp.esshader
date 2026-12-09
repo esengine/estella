@@ -1,0 +1,12 @@
+#pragma shader "Scene LUT HDR Ramp"
+#pragma version 300 es
+#pragma domain Unlit
+
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+
+void main() {
+    fragColor = vec4(1.6, 0.24, 1.6 * gl_FragCoord.x / 256.0, 1.0);
+}
+#pragma end
