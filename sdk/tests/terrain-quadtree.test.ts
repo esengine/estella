@@ -39,14 +39,23 @@ describe('the ground\'s quadtree', () => {
 
     it('anchors orthographic LOD to the terrain seen along the center ray', () => {
         const forward = { x: 0, y: -0.8, z: -0.6 };
-        expect(orthographicGroundEye([5, 40, 20], forward, 0, 16, 24)).toEqual([5, 40, -4]);
-        expect(orthographicGroundEye([5, 120, 80], forward, 0, 16, 24)).toEqual([5, 40, -4]);
+        expect(orthographicGroundEye([5, 40, 20], forward, 0, 16, 24, area.bounds)).toEqual([5, 40, -4]);
+        expect(orthographicGroundEye([5, 120, 80], forward, 0, 16, 24, area.bounds)).toEqual([5, 40, -4]);
     });
 
     it('keeps the LOD anchor finite when the view ray is parallel to the ground', () => {
         const forward = { x: 0, y: 0, z: -1 };
-        expect(orthographicGroundEye([5, 12, 100], forward, 0, 16, 24)).toEqual([5, 40, 0]);
-        expect(orthographicGroundEye([5, 12, -400], forward, 0, 16, 24)).toEqual([5, 40, 0]);
+        const offset = [1000, 1200, 1200, 1400] as const;
+        expect(orthographicGroundEye([1005, 12, 1400], forward, 0, 16, 24, offset)).toEqual([1005, 40, 1300]);
+        expect(orthographicGroundEye([1005, 12, 900], forward, 0, 16, 24, offset)).toEqual([1005, 40, 1300]);
+    });
+
+    it('moves the shallow orthographic cut with the camera on endless terrain', () => {
+        const forward = { x: 0, y: -0.05, z: -Math.sqrt(1 - 0.05 ** 2) };
+        const origin = orthographicGroundEye([0, 12, 0], forward, 0, 16, 24, null);
+        const moved = orthographicGroundEye([1000, 12, -8000], forward, 0, 16, 24, null);
+        expect(moved[0] - origin[0]).toBe(1000);
+        expect(moved[2] - origin[2]).toBeCloseTo(-8000, 9);
     });
 
     it('finds a node\'s parent', () => {

@@ -1679,7 +1679,7 @@ export class TerrainPlugin implements Plugin {
         const eyeAt: [number, number, number] = eye?.position ?? [0, source.maxHeight, 0];
         const orthoDistance = orthographicLodDistance(eye?.orthoHalfHeight);
         const lodEye = eye?.orthoForward && orthoDistance !== undefined
-            ? orthographicGroundEye(eyeAt, eye.orthoForward, source.minHeight, source.maxHeight, orthoDistance) : eyeAt;
+            ? orthographicGroundEye(eyeAt, eye.orthoForward, source.minHeight, source.maxHeight, orthoDistance, source.bounds) : eyeAt;
         const table = built.table;
         // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
         const fitted = this.cutOf(built, source, lodEye);

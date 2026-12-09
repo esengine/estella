@@ -1,0 +1,129 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-endless-ortho-travel",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 12,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.03489949670250097,
+       "y": 0,
+       "z": 0,
+       "w": 0.9993908270190958
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 8,
+      "nearPlane": 1,
+      "farPlane": 800,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Endless terrain",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "extent": 1,
+      "drawDistance": 480,
+      "height": 0,
+      "cellSize": 2,
+      "detail": 0.25,
+      "collision": false,
+      "layerColor0": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.15,
+       "g": 0.8,
+       "b": 0.24,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
