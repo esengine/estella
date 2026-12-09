@@ -212,6 +212,7 @@ export function skyEffectSource(src: SkyEffectSource): string {
     return `#pragma shader "Sky ${src.label}"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma lights
 ${params}
 

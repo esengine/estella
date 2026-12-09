@@ -1658,7 +1658,31 @@ function customSky({ id, ortho, pitch, yaw, sunPitch, sunYaw, farPlane = 2000, i
 /** The one direction every ray of an orthographic camera looks along. */
 const pixelDirOrtho = (pitch, yaw) => norm(rotate(axisAngle([0, 1, 0], yaw), rotate(axisAngle([1, 0, 0], pitch), [0, 0, -1])));
 
+function customSkyWideDepthRange() {
+  const id = 'oracle-custom-sky-wide-depth-range';
+  const nearColor = [0.8, 0.2, 0.03], farColor = [0.06, 0.55, 0.2];
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 60, nearPlane: 0.001, farPlane: 1e9, clearFlags: 3 }),
+    mesh('Far ridge', 'cube', [0, 0, -100150], [700, 240, 1], farColor, { lit: false }),
+    mesh('Near ridge', 'cube', [-17500, 0, -100050], [350, 240, 1], nearColor, { lit: false }),
+    volume([{ type: 'verifySky', enabled: true, uniforms: {} }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: cameraQuat(0, 0),
+  });
+  return {
+    id, doc, colorSpace: 'linear', counters: { 'render.depth.logarithmic': 1 },
+    expect: [
+      { x: 0.5, y: 0.25, rgb: encodeLinear8([0.1, 0.2, 0.9]), tol: 3 },
+      { x: 0.33, y: 0.5, rgb: encodeLinear8(nearColor), tol: 3 },
+      { x: 0.67, y: 0.5, rgb: encodeLinear8(farColor), tol: 3 },
+    ],
+    about: 'A custom sky remains visible behind both distant ridges and the overlapping ridge in front keeps its colour',
+  };
+}
+
 export const SKY_SCENES = [
+  customSkyWideDepthRange(),
   skyDome({ id: 'oracle-sky-noon', elevation: 65, azimuth: 40, pitch: 35, yaw: 200 }),
   // A very distant far plane can round to infinity. The same directions still see the same sky.
   skyDome({ id: 'oracle-sky-distant-far-plane', elevation: 65, azimuth: 40, pitch: 35, yaw: 200, farPlane: 1e9 }),
