@@ -284,6 +284,8 @@ export const OCCLUSION_SCENES = [
   materialFragmentDepth(),
   depthEffectFirstMesh(),
   guardedFragmentDepth(),
+  ssgiWallBounce(false),
+  ssgiWallBounce(true),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',
@@ -323,6 +325,34 @@ function depthOcclusionSlit() {
       { x: (column - 1) / (width - 1), y: 0.5, rgb: encodeLinear8(wall), tol: 3 },
       { x: 95 / (width - 1), y: 0.5, rgb: encodeLinear8(wall), tol: 3 },
     ], about: 'A marker visible through a slit stays drawn when a depth grid cell ends inside its pixel' };
+}
+
+function ssgiWallBounce(orthographic) {
+  const id = orthographic ? 'oracle-ssgi-orthographic' : 'oracle-ssgi-wide-depth-range';
+  const doc = scene(id, () => {
+    const eye = camera({ projectionType: orthographic ? 1 : 0, orthoSize: 110,
+      nearPlane: orthographic ? 1 : 0.00001, farPlane: 5000, fov: 50, clearFlags: 3 });
+    Object.assign(eye.components[0].data, { position: { x: 0, y: 200, z: 260 }, rotation: axisAngle([1, 0, 0], -38) });
+    return [
+      eye, ambient(0.15),
+      mesh('Floor', 'cube', [0, -5, 0], [4, 0.1, 4], [0.7, 0.7, 0.7], { castShadows: false }),
+      mesh('Red wall', 'cube', [-50, 42, 0], [0.08, 0.84, 2.4], [0.92, 0.045, 0.025], { lit: false, castShadows: false }),
+      volume([fx('ssgi', { u_intensity: 1.2, u_radius: 110, u_thickness: 55, u_maxBounce: 2 })]),
+    ];
+  });
+  const [x, y, rgb] = orthographic ? [90, 183, [119, 93, 93]] : [100, 98, [150, 95, 94]];
+  // The floor beside the wall picks up red. The floor outside the bounce
+  // radius stays the grey given by ambient light alone.
+  return {
+    id, doc, colorSpace: 'linear', steps: 16, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    ...(orthographic ? {} : { counters: { 'render.depth.logarithmic': 1 } }),
+    expect: [
+      { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 13 },
+      { x: 200 / (SIZE - 1), y: 170 / (SIZE - 1), rgb: [91, 91, 91], tol: 4 },
+    ],
+    about: 'A red wall lights the nearby floor in screen-space GI while the floor outside its reach stays neutral',
+  };
 }
 
 function giAfterUpscaling({ id, effect, uniforms }) {

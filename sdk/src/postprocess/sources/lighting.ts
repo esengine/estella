@@ -1492,6 +1492,7 @@ vec3 cosineDirection(vec3 N, float u, float v) {
         const source = `#pragma shader "PP SSGI Gather"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_radius float default(150) range(0.05,1500)
 #pragma param u_thickness float default(30) range(0.01,300)
 #pragma param u_maxBounce float default(3) range(0.5,16)
@@ -1530,6 +1531,9 @@ void main() {
     vec3 gathered = vec3(0.0);
     float rays = clamp(floor(u_ssgiRays + 0.5), 1.0, float(SSGI_RAYS_MAX));
     float marchSteps = clamp(floor(u_ssgiSteps + 0.5), 1.0, float(SSGI_STEPS_MAX));
+    // Orthographic clip W is constant. Convert window-depth differences to world units using the projection's Z row.
+    vec3 depthRow = vec3(u_projection[0].z, u_projection[1].z, u_projection[2].z);
+    float orthoDepthScale = (1.0 - sceneClipNearZ()) / max(length(depthRow), 1e-12);
     for (int k = 0; k < SSGI_RAYS_MAX; ++k) {
         if (float(k) >= rays) break;
         float u = fract((float(k) + 0.5) / rays + rot);
@@ -1545,9 +1549,11 @@ void main() {
             vec2 uv = q.xy / q.w * 0.5 + 0.5;
             if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
             ivec2 tx = screenTexel(uv, size);
-            if (depthAt(tx, size) >= 1.0) continue;
-            float surface = (u_projection * vec4(worldAt(tx, size), 1.0)).w;
-            float behind = q.w - surface;
+            float surfaceDepth = depthAt(tx, size);
+            if (surfaceDepth >= 1.0) continue;
+            float behind = u_camera.w > 0.5
+                ? q.w - (u_projection * vec4(worldAt(tx, size), 1.0)).w
+                : (sceneDepthFromClip(q) - surfaceDepth) * orthoDepthScale;
             if (behind > u_thickness * 0.05 && behind < u_thickness) {
                 // What that surface gives out, less as it is further: the light of a far wall is spread thin.
                 vec3 hit = min(texture(u_texture, uv).rgb, vec3(u_maxBounce));
@@ -1573,6 +1579,7 @@ void main() {
         const source = `#pragma shader "PP SSGI Apply"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 // The scene's albedo, beside its surface record (alpha 1 where a surface wrote one); black is "none written".
 #pragma param u_sceneAlbedo texture default(black) texel(data)
 #pragma param u_intensity float default(1) range(0,4)
