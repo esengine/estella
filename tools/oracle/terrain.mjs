@@ -597,6 +597,8 @@ for (const layered of [false, true]) {
   const pairs = [39, 45, 53, 61, 69, 77, 83, 91].map(x => [x / (SIZE - 1), 0.5, (x + SIZE / 2) / (SIZE - 1), 0.5]);
   TERRAIN_SCENES.push({
     id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36, twins: { pairs, tol: 6 },
+    // Two plots bake their pages before the frame is read: 17 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
+    softwareWatchdogMs: 120_000,
     countersMin: { 'render.bakes.drawn': 4 },
     // The live slope gives two distinct reference bands, so an empty frame cannot satisfy the pairs.
     expect: [[167, [216, 163, 95]], [189, [117, 130, 165]]].map(([x, rgb]) => ({
@@ -717,7 +719,8 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
   const pairs = [[80, 200], [50, 220], [200, 220], [96, 190], [168, 148], [128, 176]]
     .map(([x, y]) => [x / (2 * SIZE - 1), y / (SIZE - 1), (x + SIZE) / (2 * SIZE - 1), y / (SIZE - 1)]);
   TERRAIN_SCENES.push({
-    ...crest, id, doc, width: 2 * SIZE,
+    // Two views of relief at twice the width: 15 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
+    ...crest, id, doc, width: 2 * SIZE, softwareWatchdogMs: 120_000,
     expect: [[167, 165, [176, 131, 104]], [80, 180, [49, 87, 130]]]
       .map(([x, y, rgb]) => ({ x: x / (2 * SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
     files: {

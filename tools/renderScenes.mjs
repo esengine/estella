@@ -1370,7 +1370,7 @@ export const SCENES = [
   // A hundred occluders and four lights with width, which the analytic path could not
   // have held: the counters are the capacity, the criteria above are the correctness.
   // 0.64ms of a frame here against 0.057ms with the casters off.
-  { id: "shadow2d-load", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_PLAY: "1", ESTELLA_VERIFY_SCENE: "/scenes/shadow2d-load.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/shadow2d-load.textures.json", ESTELLA_VERIFY_W: "1280", ESTELLA_VERIFY_H: "720", ESTELLA_VERIFY_STEPS: "6", ESTELLA_VERIFY_COUNTERS: "{\"render.shadow2d.occluders\":100,\"render.shadow2d.lights\":4}" } },
+  { id: "shadow2d-load", tier: "pr", webgpu: true, softwareWatchdogMs: 120_000, env: { ESTELLA_VERIFY_PLAY: "1", ESTELLA_VERIFY_SCENE: "/scenes/shadow2d-load.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/shadow2d-load.textures.json", ESTELLA_VERIFY_W: "1280", ESTELLA_VERIFY_H: "720", ESTELLA_VERIFY_STEPS: "6", ESTELLA_VERIFY_COUNTERS: "{\"render.shadow2d.occluders\":100,\"render.shadow2d.lights\":4}" } },
   // A mask with eight channels, all held by lights Light0 meets (the outer four share
   // three, the five beside it take the rest): Light0 goes without, which is a lit floor
   // rather than a dark one. The scene is asymmetric on purpose — a symmetric one cannot
