@@ -5,6 +5,7 @@ import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
+import { PlanetRegistry } from '../src/terrain/planetQuery';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
     FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
@@ -628,7 +629,7 @@ describe('a planet node\'s page', () => {
         expect(claim).toHaveBeenCalledTimes(2);
     });
 
-    it('drops an in-flight worker page when the planet is repainted', async () => {
+    it('keeps the resident page and drops an in-flight worker result when the planet is repainted', async () => {
         const plugin = new PlanetPlugin();
         plugin['pagesAway'] = () => true;
         const node = { face: 2, level: 3, ix: 3, iz: 4 };
@@ -638,14 +639,36 @@ describe('a planet node\'s page', () => {
         const pending = Promise.resolve(image);
         plugin['pageOf'] = () => pending;
         const table = new PageTable(PAGE_SIDE);
+        const resident = table.claim(key, 10, 20);
         const built = { table, tree: planet, source, wanted: new Map([[key, node]]), asked: new Set(), painted: 1, heights: 1 };
         const app = { hasResource: () => true, getResource: () => ({ mark: () => {} }) };
         plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 0);
         expect(built.asked.has(key)).toBe(true);
-        built.painted++;
+        plugin['refreshPaint'](built as never, 2);
         await pending;
-        expect(table.get(key)).toBeUndefined();
+        expect(table.get(key)).toBe(resident);
+        expect(table.get(key)).toMatchObject({ min: 10, max: 20, stale: true });
         expect(built.asked.size).toBe(0);
+    });
+
+    it('tracks paint changes independently for each planet', () => {
+        const registry = new PlanetRegistry();
+        const first = 1 as never, second = 2 as never;
+        const painter = () => [1, 0, 0, 0];
+        const remote = { keys: ['paint'], spec: () => ({}) };
+        registry.setPaint(first, painter, remote);
+        const firstRevision = registry.paintRevisionOf(first);
+        registry.setPaint(second, painter);
+        const secondRevision = registry.paintRevisionOf(second);
+        expect(registry.paintRevisionOf(first)).toBe(firstRevision);
+        expect(registry.remotePaintOf(first)).toBe(remote);
+        registry.setPaint(first, painter, remote);
+        expect(registry.paintRevisionOf(first)).not.toBe(firstRevision);
+        expect(registry.paintRevisionOf(second)).toBe(secondRevision);
+        registry.setPaint(first, null);
+        expect(registry.paintRevisionOf(first)).toBe(0);
+        expect(registry.remotePaintOf(first)).toBeNull();
+        expect(registry.paintOf(second)).toBe(painter);
     });
 
     it('holds the height the provider gave, over the range, and says up is up on level ground', async () => {

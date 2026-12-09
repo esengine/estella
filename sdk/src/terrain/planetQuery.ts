@@ -52,26 +52,30 @@ export interface RemotePaint {
 /** The planets of the app. @experimental */
 export class PlanetRegistry {
     readonly planets = new Map<Entity, PlanetFacts>();
-    private readonly painters_ = new Map<Entity, PlanetPainter>();
-    private readonly remote_ = new Map<Entity, RemotePaint>();
+    private readonly paints_ = new Map<Entity, { painter: PlanetPainter | null; remote: RemotePaint | null; revision: number }>();
     /** Bumped when a painter is set, changed or taken away, so the planet's pages are painted again. */
     paintRevision = 0;
 
     /** Sets what paints the planet `entity`'s ground (null takes it away); a planet paints with its provider's paint until then. */
     setPaint(entity: Entity, painter: PlanetPainter | null, remote: RemotePaint | null = null): void {
-        if (painter) this.painters_.set(entity, painter); else this.painters_.delete(entity);
-        if (remote) this.remote_.set(entity, remote); else this.remote_.delete(entity);
-        this.paintRevision++;
+        const revision = ++this.paintRevision;
+        if (painter || remote) this.paints_.set(entity, { painter, remote, revision });
+        else this.paints_.delete(entity);
+    }
+
+    /** The paint version of one planet, with zero denoting its provider's own paint. */
+    paintRevisionOf(entity: Entity): number {
+        return this.paints_.get(entity)?.revision ?? 0;
     }
 
     /** How a worker paints the planet `entity`'s ground as its painter does, when it can. */
     remotePaintOf(entity: Entity): RemotePaint | null {
-        return this.remote_.get(entity) ?? null;
+        return this.paints_.get(entity)?.remote ?? null;
     }
 
     /** What paints the planet `entity`'s ground, if anything does. */
     paintOf(entity: Entity): PlanetPainter | null {
-        return this.painters_.get(entity) ?? null;
+        return this.paints_.get(entity)?.painter ?? null;
     }
 
     /** The planet whose surface is nearest the position (a planet pulls from any distance), or null with none. */

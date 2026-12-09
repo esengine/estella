@@ -242,7 +242,10 @@ export class PlanetPlugin implements Plugin {
                 if (built.sea) this.setRenderCentre(built.sea.material, transform.worldPosition, true);
             }
         });
-        const stopDespawn = app.world.onDespawn(entity => this.dropPlanet(app, planets, registry, entity));
+        const stopDespawn = app.world.onDespawn(entity => {
+            if (registry.paintRevisionOf(entity)) registry.setPaint(entity, null);
+            this.dropPlanet(app, planets, registry, entity);
+        });
         this.releaseHooks_ = () => { stopOrigin(); stopDespawn(); };
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
@@ -272,13 +275,7 @@ export class PlanetPlugin implements Plugin {
                 const at = (app.world.get(entity, Transform) as TransformData).worldPosition;
                 const source = built.source;
                 source.paint = () => registry.paintOf(entity);
-                // A painter set, changed or taken away paints every page again.
-                if (built.painted !== registry.paintRevision) {
-                    built.painted = registry.paintRevision;
-                    built.pageWork = undefined;
-                    built.rootImages?.clear();
-                    built.table.clear();
-                }
+                this.refreshPaint(built, registry.paintRevisionOf(entity));
                 this.resizeAtlas(app, built, this.quality_.terrainAtlasSize);
                 registry.planets.set(entity, {
                     centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
@@ -350,6 +347,15 @@ export class PlanetPlugin implements Plugin {
         built.tree = { radius: data.radius, minHeight, maxHeight, leafSize, range0: leafSize * 2.5 * Math.max(data.detail, 0.25) };
         built.source = { provider, world: data.world, seed: data.seed, version: data.generatorVersion, radius: data.radius, levels, minHeight, maxHeight };
         return built;
+    }
+
+    /** Keep the resident geometry and paint until each page can take its new paint in place. */
+    private refreshPaint(built: Built, revision: number): void {
+        if (built.painted === revision) return;
+        built.painted = revision;
+        built.pageWork = undefined;
+        built.rootImages?.clear();
+        built.table.markStale(() => true);
     }
 
     /** The stock material: the Planet shader, compiled once. */
@@ -745,7 +751,7 @@ export class PlanetPlugin implements Plugin {
             if (!bakes.hasTime(built)) break;
         }
         // How much of what the eye wants is there. Pages made by a worker land between frames, so the ones made in this frame say nothing of it.
-        const wanting = [...built.wanted.keys()].filter((key) => !built.table.get(key)).length;
+        const wanting = built.wanted.size;
         bakes.mark(built, 'Building the planet', away ? chosen / (chosen + wanting || 1) : made === 0 ? 0 : 1 - built.wanted.size / (built.wanted.size + made));
     }
 
