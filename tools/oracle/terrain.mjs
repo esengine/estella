@@ -551,6 +551,26 @@ for (const [view, altitude] of [['low', 40], ['high', 500]]) {
 }
 
 {
+  const id = 'oracle-foliage-orthographic-clipped-anchor';
+  const ground = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-orthographic-clipped-anchor');
+  const doc = structuredClone(ground.doc);
+  doc.name = id;
+  const data = doc.entities.find(e => e.name === 'Endless green ground').components[1].data;
+  const soil = { r: 0.12, g: 0.075, b: 0.045, a: 1 };
+  for (const index of [0, 1, 2, 3]) data[`layerColor${index}`] = soil;
+  doc.entities.push({
+    id: doc.entities.length, name: 'Grass on the visible ground', parent: null, children: [], visible: true,
+    components: [transform([0, 0, -22]), { type: 'Foliage', data: {
+      sizeX: 56, sizeZ: 42, cellSize: 8, count: 22, seed: 5, minScale: 0.8, maxScale: 1.2,
+      bladeHeight: 3.2, bladeWidth: 0.85, bladeLean: 0.32, lodDistance: 32, drawDistance: 62, castShadows: false,
+    } }],
+  });
+  TERRAIN_SCENES.push({ ...ground, id, doc, expect: [], stepWaitMs: 15,
+    count: [{ rgb: [122, 139, 96], tol: 34, atLeast: 1500 }],
+    about: 'Grass remains on visible terrain after a shallow orthographic camera rises past its centre ray’s ground intersection' });
+}
+
+{
   const id = 'oracle-terrain-translation-frame';
   const colour = { r: 0.8, g: 0.02, b: 0.02, a: 1 };
   const doc = scene(id, () => {

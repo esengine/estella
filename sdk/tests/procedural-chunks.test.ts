@@ -80,6 +80,20 @@ describe('procedural chunks', () => {
         expect([...ground.live.keys()]).toEqual(['0,9']);
     });
 
+    it('streams ground within the orthographic clip depth and preserves explicit layer sources', () => {
+        const chunks = new ProceduralChunks();
+        const orthoForward = { x: 0, y: -0.12, z: -Math.sqrt(1 - 0.12 ** 2) };
+        chunks.sources_ = () => [{ x: 5, y: 16, z: 0, orthoForward, orthoHalfDepth: 40 }];
+        const settings = { cameraGround: { x: 0, y: 0, z: 0 }, loadRadius: 0, unloadRadius: 0 };
+        const ground = recording(settings);
+        const explicit = recording({ ...settings, sources: () => [{ x: 5, z: 24 }] });
+        chunks.set('ground', ground.layer);
+        chunks.set('explicit', explicit.layer);
+        chunks.step(always);
+        expect([...ground.live.keys()]).toEqual(['0,-4']);
+        expect([...explicit.live.keys()]).toEqual(['0,2']);
+    });
+
     it('uses the turned grid for streaming, world queries and invalidation', () => {
         const chunks = new ProceduralChunks();
         chunks.sources_ = () => [{ x: 105, z: 35 }];

@@ -39,7 +39,7 @@ import type { ViewShading } from '../render/renderer';
 import { EditorView, DEFAULT_EDITOR_VIEW, editorViewStandoff, editorViewEye, editorViewClipFar, editorViewClipNear, type EditorViewData } from './EditorView';
 import { ScreenScaling, SCREEN_FIT_OFF } from './ScreenScaling';
 import { RenderResolution } from './presentPlan';
-import { cameraViewportPixels, isFullFrame, orthographicFrame } from './cameraAspect';
+import { cameraFarPlane, cameraViewportPixels, isFullFrame, orthographicFrame } from './cameraAspect';
 import { CameraDirector, CameraEvent, createDirectorState, pickActive, resolveMainPOV, type CameraDirectorState, type CameraEventPayload } from './CameraDirector';
 import { EventWriter, type EventWriterInstance } from '../ecs/event';
 import { Input } from '../input/input';
@@ -358,7 +358,7 @@ export function buildCameraInfo(
     let projection: Float32Array;
     let halfW = 0;
     let halfH = 0;
-    let clipFar = Number.isFinite(pov.far) && pov.far > 0 ? pov.far : Camera._default.farPlane;
+    let clipFar = cameraFarPlane(pov.far);
     let clipNear = -clipFar;
     // Pixel-perfect is orthographic only (a perspective pixel grid is ill-defined), and is
     // exact for the unrotated 2D case. The snapped eye also drives cameraX/Y.

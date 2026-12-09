@@ -25,7 +25,8 @@ import type { App } from '../app/app';
 import { defineResource } from '../ecs/resource';
 import { defineSystem, Schedule } from '../ecs/system';
 import { Camera, ProjectionType, Transform, type CameraData, type TransformData } from '../ecs/component';
-import { EditorView, editorViewBasis, editorViewpoint } from '../camera/EditorView';
+import { EditorView, editorViewBasis, editorViewClipFar, editorViewpoint } from '../camera/EditorView';
+import { cameraFarPlane } from '../camera/cameraAspect';
 import { orthographicGroundPoint } from '../camera/orthographic';
 import { q } from '../math/quat';
 import type { Vec3 } from '../types';
@@ -52,7 +53,7 @@ export class ChunkWork<T> {
 /** A place a layer is wanted round, on the layer's plane (the ground by default), in world units. */
 export interface ChunkSource { x: number; z: number; /** Its height, where a layer is not on a plane (a planet's collision reads the whole position). */ y?: number }
 
-interface WorldChunkSource extends ChunkSource { orthoForward?: Vec3 }
+interface WorldChunkSource extends ChunkSource { orthoForward?: Vec3; orthoHalfDepth?: number }
 
 /** One kind of chunk: how it is cut, where it is wanted and how it is made. */
 export interface ChunkLayer<T> {
@@ -274,7 +275,7 @@ export class ProceduralChunks {
             const worldSources = d.sources ? [...d.sources()]
                 : d.plane === 'xy' ? world.map(s => ({ x: s.x, z: s.y ?? 0 }))
                 : ground ? world.map(s => s.orthoForward
-                    ? orthographicGroundPoint({ x: s.x, y: s.y ?? ground.y, z: s.z }, s.orthoForward, ground) : s)
+                    ? orthographicGroundPoint({ x: s.x, y: s.y ?? ground.y, z: s.z }, s.orthoForward, ground, s.orthoHalfDepth) : s)
                 : world;
             const sources = d.gridAxes ? worldSources.map(s => gridPoint(d, s)) : worldSources;
             // What decides the walk beside the sources: a layer that changes its reach or its cells is walked again.
@@ -502,7 +503,8 @@ function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
     if (app.hasResource(EditorView)) {
         const view = app.getResource(EditorView);
         const at = editorViewpoint(view);
-        if (at) return [cameraRays && !view.perspective ? { ...at, orthoForward: editorViewBasis(view).forward } : at];
+        if (at) return [cameraRays && !view.perspective
+            ? { ...at, orthoForward: editorViewBasis(view).forward, orthoHalfDepth: editorViewClipFar(view) } : at];
     }
     world.ensureTransformsComposed();
     const out: WorldChunkSource[] = [];
@@ -517,7 +519,7 @@ function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
         if (!camera.isActive) continue;
         const { worldPosition: at, worldRotation } = world.get(e, Transform) as TransformData;
         const ortho = cameraRays && camera.projectionType === ProjectionType.Orthographic;
-        out.push(ortho ? { ...at, orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }) } : { ...at });
+        out.push(ortho ? { ...at, orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }), orthoHalfDepth: cameraFarPlane(camera.farPlane) } : { ...at });
     }
     return out;
 }

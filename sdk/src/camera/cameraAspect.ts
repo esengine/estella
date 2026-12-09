@@ -4,7 +4,7 @@
  * @file    cameraAspect.ts
  * @brief   The shape of what a camera draws, as every stage of the camera pipeline (CameraRig.ts) measures it.
  */
-import type { CameraData } from '../ecs/component';
+import { Camera, type CameraData } from '../ecs/component';
 import { renderTargetSize } from '../render/renderTexture';
 import { planPresent, RenderResolution, viewportPixels } from './presentPlan';
 import { computeEffectiveOrthoSize, type CanvasScale } from './uiLayoutRect';
@@ -12,6 +12,10 @@ import { computeEffectiveOrthoSize, type CanvasScale } from './uiLayoutRect';
 type CameraViewport = Pick<CameraData, 'viewport'> & Partial<Pick<CameraData, 'renderTarget'>>;
 type SurfaceSize = { width: number; height: number };
 export type CameraAspectInput = (SurfaceSize & { fit?: CanvasScale | null; policy?: RenderResolution }) | number;
+
+export function cameraFarPlane(far: number): number {
+    return Number.isFinite(far) && far > 0 ? far : Camera._default.farPlane;
+}
 
 function targetSize(camera: CameraViewport): SurfaceSize | null {
     return camera.renderTarget ? renderTargetSize(camera.renderTarget) : null;
