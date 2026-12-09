@@ -14,6 +14,7 @@ import {
 } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
+import { GROUND_EDGE_BAND_GLSL, GROUND_EDGE_BAND_WGSL } from './groundEdgeBand';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
@@ -118,14 +119,7 @@ vec2 tnJoinPage(ivec4 info) {
     int slot = info.x | (info.y << 8);
     return vec2(slot % perRow, slot / perRow) * side + 1.0;
 }
-// The blend eases inward and tapers near perpendicular edges to keep adjacent detailed pages aligned.
-vec2 tnOverviewBand(vec2 grid) {
-    vec2 inset = min(grid, vec2(u_patchCells) - grid);
-    float nearEdge = min(inset.x, inset.y), nearCorner = max(inset.x, inset.y) - nearEdge;
-    int side = inset.x < inset.y ? int(grid.x > u_patchCells * 0.5) : 2 + int(grid.y > u_patchCells * 0.5);
-    float weight = (1.0 - smoothstep(0.0, 4.0, nearEdge)) * smoothstep(0.0, 4.0, nearCorner);
-    return vec2(float(side), weight);
-}
+${GROUND_EDGE_BAND_GLSL}
 vec2 tnJoinEdge(vec2 at, int side) {
     if (side < 2) at.x = float(side);
     else at.y = float(side - 2);
@@ -152,14 +146,7 @@ fn tnJoinPage(info : vec4i) -> vec2f {
     let slot = info.x | (info.y << 8);
     return vec2f(f32(slot % perRow), f32(slot / perRow)) * side + vec2f(1.0);
 }
-fn tnOverviewBand(grid : vec2f) -> vec2f {
-    let inset = min(grid, vec2f(mc.u_patchCells) - grid);
-    let nearEdge = min(inset.x, inset.y);
-    let nearCorner = max(inset.x, inset.y) - nearEdge;
-    let side = select(2 + select(0, 1, grid.y > mc.u_patchCells * 0.5), select(0, 1, grid.x > mc.u_patchCells * 0.5), inset.x < inset.y);
-    let weight = (1.0 - smoothstep(0.0, 4.0, nearEdge)) * smoothstep(0.0, 4.0, nearCorner);
-    return vec2f(f32(side), weight);
-}
+${GROUND_EDGE_BAND_WGSL}
 fn tnJoinEdge(at : vec2f, side : i32) -> vec2f {
     if (side < 2) { return vec2f(f32(side), at.y); }
     return vec2f(at.x, f32(side - 2));
@@ -179,7 +166,7 @@ vec3 tnOverviewSample(vec2 uv) {
     vec2 texel = uv * u_atlasTexels;
     vec2 page = floor(texel / side) * side + 1.0;
     vec2 at = clamp((texel - page - 0.5) / u_pageTexels, vec2(0.0), vec2(1.0));
-    vec2 band = tnOverviewBand(at * u_patchCells);
+    vec2 band = groundEdgeBand(at * u_patchCells, u_patchCells);
     if (band.y <= 0.0) return vec3(0.0);
     int edge = int(band.x);
     ivec4 info = tnJoinRecord(page, edge);
@@ -206,7 +193,7 @@ fn tnOverviewSample(uv : vec2f) -> vec3f {
     let texel = uv * mc.u_atlasTexels;
     let page = floor(texel / side) * side + vec2f(1.0);
     let at = clamp((texel - page - vec2f(0.5)) / mc.u_pageTexels, vec2f(0.0), vec2f(1.0));
-    let band = tnOverviewBand(at * mc.u_patchCells);
+    let band = groundEdgeBand(at * mc.u_patchCells, mc.u_patchCells);
     if (band.y <= 0.0) { return vec3f(0.0); }
     let edge = i32(band.x);
     let info = tnJoinRecord(page, edge);
@@ -280,7 +267,7 @@ vec4 tnVertexSample(vec2 page, vec2 texel, vec2 grid, vec2 at, vec2 corner, floa
 vec4 tnOverviewTransition(vec2 page, vec2 grid, vec2 at, vec2 corner, float size, uint edges, out float weight) {
     weight = 0.0;
     if (u_terrainPageJoins < 0.5 || (edges & 170u) == 0u) return vec4(-1.0);
-    vec2 band = tnOverviewBand(grid);
+    vec2 band = groundEdgeBand(grid, u_patchCells);
     if (band.y <= 0.0 || any(lessThanEqual(grid, vec2(0.0))) || any(greaterThanEqual(grid, vec2(u_patchCells)))) return vec4(-1.0);
     int side = int(band.x);
     ivec4 info = tnJoinRecord(page, side);
@@ -561,7 +548,7 @@ fn tnVertexSample(page : vec2f, texel : vec2f, grid : vec2f, at : vec2f, corner 
 fn tnOverviewTransition(page : vec2f, grid : vec2f, at : vec2f, corner : vec2f, size : f32, edges : u32, weight : ptr<function, f32>) -> vec4f {
     *weight = 0.0;
     if (mc.u_terrainPageJoins < 0.5 || (edges & 170u) == 0u) { return vec4f(-1.0); }
-    let band = tnOverviewBand(grid);
+    let band = groundEdgeBand(grid, mc.u_patchCells);
     if (band.y <= 0.0 || any(grid <= vec2f(0.0)) || any(grid >= vec2f(mc.u_patchCells))) { return vec4f(-1.0); }
     let side = i32(band.x);
     let info = tnJoinRecord(page, side);

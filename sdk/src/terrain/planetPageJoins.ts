@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+
+import { pageJoinRows } from './pageJoins';
+import { PAGE_SIDE, type PageTable } from './pages';
+import { sphereEdgeNeighbours } from './planetEdgeStitch';
+import { direction, facePlace, nodeRect, sphereNodeKey, type SphereNode } from './sphere';
+
+const RECORDS = 4;
+
+/** Pack the part of the coarse edge covered by the fine patch, including cube-face reversals. */
+export function planetPageJoin(levels: number, fine: SphereNode, edge: number, coarse: SphereNode,
+                               slot: number): readonly [number, number, number, number] {
+    const { u0, v0, span } = nodeRect(levels, fine);
+    const fixed = edge % 2 * span;
+    const start = edge < 2 ? direction(fine.face, u0 + fixed, v0) : direction(fine.face, u0, v0 + fixed);
+    const end = edge < 2 ? direction(fine.face, u0 + fixed, v0 + span) : direction(fine.face, u0 + span, v0 + fixed);
+    const first = facePlace(coarse.face, ...start)!, last = facePlace(coarse.face, ...end)!;
+    const rect = nodeRect(levels, coarse);
+    const fixedU = Math.abs(last.u - first.u) < Math.abs(last.v - first.v);
+    const side = fixedU ? Number(first.u > rect.u0 + rect.span / 2) : 2 + Number(first.v > rect.v0 + rect.span / 2);
+    const lo = fixedU ? (first.v - rect.v0) : (first.u - rect.u0);
+    const hi = fixedU ? (last.v - rect.v0) : (last.u - rect.u0);
+    const delta = coarse.level - fine.level;
+    const segment = Math.round(Math.min(lo, hi) / rect.span * 2 ** delta);
+    return [slot & 255, slot >> 8, (delta << 3) | (hi < lo ? 4 : 0) | side, (coarse.face << 5) | segment];
+}
+
+/** Store one coarse paint/normal address per fine edge in spare rows of the height atlas. */
+export class PlanetPageJoins {
+    static create(table: PageTable): PlanetPageJoins | undefined {
+        const rows = pageJoinRows(table, RECORDS);
+        return rows ? new PlanetPageJoins(table, rows) : undefined;
+    }
+
+    readonly firstRow: number;
+    private drawn?: ReadonlyMap<string, SphereNode>;
+    private revision = -1;
+    private previous?: Uint8Array;
+    private next: Uint8Array;
+
+    private constructor(private readonly table: PageTable, private readonly rows: number) {
+        this.firstRow = table.perRow * PAGE_SIDE;
+        this.next = new Uint8Array(table.atlasSize * rows * 4);
+    }
+
+    clear(): void {
+        this.drawn = undefined;
+        this.previous = undefined;
+    }
+
+    sync(drawn: ReadonlyMap<string, SphereNode>, levels: number, upload: (y: number, rows: number, data: Uint8Array) => void): void {
+        const { table } = this;
+        if (this.drawn === drawn && this.revision === table.revision) return;
+        this.drawn = drawn;
+        this.revision = table.revision;
+        this.next.fill(0);
+        for (const [key, fine] of drawn) {
+            const page = table.get(key)!;
+            let edge = 0;
+            for (const coarse of sphereEdgeNeighbours(levels, fine, drawn, fine.level + 1)) {
+                if (coarse) {
+                    const other = table.get(sphereNodeKey(coarse))!;
+                    this.next.set(planetPageJoin(levels, fine, edge, coarse, other.slot), (page.slot * RECORDS + edge) * 4);
+                }
+                edge++;
+            }
+        }
+        const old = this.previous;
+        if (!old || this.next.some((value, i) => value !== old[i])) upload(this.firstRow, this.rows, this.next);
+        this.previous = this.next;
+        this.next = old ?? new Uint8Array(this.next.length);
+    }
+}

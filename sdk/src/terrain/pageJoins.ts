@@ -8,8 +8,8 @@ const OVERVIEW_JOIN = 128; // The high bit of the level delta byte.
 type Upload = (y: number, height: number, bytes: Uint8Array) => void;
 
 /** Join records go below the pages and above the last row reserved for height ranges. */
-export function pageJoinRows(table: PageTable): number {
-    const rows = Math.ceil(table.capacity * RECORDS / table.atlasSize);
+export function pageJoinRows(table: PageTable, records = RECORDS): number {
+    const rows = Math.ceil(table.capacity * records / table.atlasSize);
     return table.perRow * PAGE_SIDE + rows < table.atlasSize ? rows : 0;
 }
 

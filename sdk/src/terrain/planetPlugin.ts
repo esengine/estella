@@ -33,6 +33,7 @@ import type { Color, Entity } from '../types';
 import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection, type PlanetVisibleCut } from './planetPageCut';
 import { sphereEdgeMorph } from './planetEdgeStitch';
+import { PlanetPageJoins } from './planetPageJoins';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
@@ -154,6 +155,7 @@ interface PlanetAtlas {
     table: PageTable;
     heights: number;
     paint: number;
+    joins?: PlanetPageJoins;
 }
 
 interface Built extends PlanetAtlas {
@@ -414,8 +416,12 @@ export class PlanetPlugin implements Plugin {
     }
 
     private createAtlas(app: App, table: PageTable): PlanetAtlas | undefined {
-        const [heights = 0, paint = 0] = createPageAtlases(app, 2, table.atlasSize, () => table.clear()).textures;
-        const atlas = { table, heights, paint };
+        const joins = PlanetPageJoins.create(table);
+        const [heights = 0, paint = 0] = createPageAtlases(app, 2, table.atlasSize, () => {
+            table.clear();
+            joins?.clear();
+        }).textures;
+        const atlas = { table, heights, paint, joins };
         if (heights && paint) return atlas;
         this.releaseAtlas(atlas);
         return undefined;
@@ -425,6 +431,7 @@ export class PlanetPlugin implements Plugin {
         Material.setUniform(built.instance, 'u_heightPages', Material.tex(atlas.heights));
         Material.setUniform(built.instance, 'u_paintPages', Material.tex(atlas.paint));
         Material.setUniform(built.instance, 'u_atlasTexels', atlas.table.atlasSize);
+        Material.setUniform(built.instance, 'u_planetPageJoins', atlas.joins?.firstRow ?? 0);
     }
 
     private uploadPage(app: App, atlas: PlanetAtlas, key: string, image: PlanetPagePixels): boolean {
@@ -523,6 +530,8 @@ export class PlanetPlugin implements Plugin {
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, pageCut.target.size, pageCut.roots);
         this.pack(app, built);
+        built.joins?.sync(view.nodes, cut.levels, (y, rows, data) =>
+            updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, rows, data));
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         this.setRenderCentre(built.instance, t.worldPosition);
@@ -878,6 +887,7 @@ export class PlanetPlugin implements Plugin {
         built.packed = '';
         built.layerSources = undefined;
         built.instance = built.mesh = built.heights = built.paint = 0;
+        built.joins = undefined;
     }
 
     private releaseAtlas(atlas: PlanetAtlas): void {

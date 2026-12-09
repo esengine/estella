@@ -6,7 +6,9 @@ import { direction, faceOf, nodeAt, nodeRect, sphereNodeKey, type SphereNode } f
 
 const MAX_EDGE_LEVEL_STEP = Math.log2(TERRAIN_PATCH_CELLS);
 
-function* sphereEdgeLevels(levels: number, node: SphereNode, drawn: ReadonlyMap<string, SphereNode>, from: number): Generator<number> {
+/** At least as coarse as the requested level, in order -u, +u, -v, +v. */
+export function* sphereEdgeNeighbours(levels: number, node: SphereNode, drawn: ReadonlyMap<string, SphereNode>,
+                                      from = node.level): Generator<SphereNode | undefined> {
     const { u0, v0, span } = nodeRect(levels, node);
     const u = u0 + span / 2, v = v0 + span / 2, over = span / 1024;
     const edges = [
@@ -17,14 +19,16 @@ function* sphereEdgeLevels(levels: number, node: SphereNode, drawn: ReadonlyMap<
         // The common edge must also lie on a grid line of the coarser patch.
         const last = line === 0 ? levels - 1 : node.level + 31 - Math.clz32(line & -line);
         if (last < from) {
-            yield levels;
+            yield undefined;
             continue;
         }
         const other = Math.abs(eu) <= 1 && Math.abs(ev) <= 1
             ? { face: node.face, u: eu, v: ev } : faceOf(...direction(node.face, eu, ev));
-        let level = from;
-        while (level <= last && !drawn.has(sphereNodeKey(nodeAt(levels, other.face, level, other.u, other.v)))) level++;
-        yield level <= last ? level : levels;
+        let neighbour: SphereNode | undefined;
+        for (let level = from; level <= last && !neighbour; level++) {
+            neighbour = drawn.get(sphereNodeKey(nodeAt(levels, other.face, level, other.u, other.v)));
+        }
+        yield neighbour;
     }
 }
 
@@ -48,8 +52,8 @@ export function stitchableSphereCut(levels: number, cut: ReadonlyMap<string, Sph
             if (node.ix % stride !== 0 && (node.ix + 1) % stride !== 0
                 && node.iz % stride !== 0 && (node.iz + 1) % stride !== 0) continue;
             let required = node.level;
-            for (const neighbour of sphereEdgeLevels(levels, node, cut, firstTooCoarse)) {
-                if (neighbour < levels) required = Math.max(required, neighbour - MAX_EDGE_LEVEL_STEP);
+            for (const neighbour of sphereEdgeNeighbours(levels, node, cut, firstTooCoarse)) {
+                if (neighbour) required = Math.max(required, neighbour.level - MAX_EDGE_LEVEL_STEP);
             }
             if (required > node.level) {
                 const parent = sphereAncestor(node, required);
@@ -72,9 +76,9 @@ export function stitchableSphereCut(levels: number, cut: ReadonlyMap<string, Sph
  * one keeps the current grid for a finer neighbour, and higher values snap to a coarser grid. */
 export function sphereEdgeMorph(levels: number, node: SphereNode, drawn: ReadonlyMap<string, SphereNode>): number {
     let packed = 0, weight = 1;
-    for (const level of sphereEdgeLevels(levels, node, drawn, node.level)) {
+    for (const neighbour of sphereEdgeNeighbours(levels, node, drawn)) {
         // A neighbour without a leaf at this level or any parent has smaller leaves along the edge.
-        const mode = level === levels ? 1 : level === node.level ? 0 : level - node.level + 1;
+        const mode = !neighbour ? 1 : neighbour.level === node.level ? 0 : neighbour.level - node.level + 1;
         packed += mode * weight;
         weight *= 8;
     }

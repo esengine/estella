@@ -9,6 +9,7 @@ import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
+import { planetPageJoin } from '../src/terrain/planetPageJoins';
 import { registerPlanetProvider } from '../src/terrain/planetProvider';
 import { PlanetRegistry } from '../src/terrain/planetQuery';
 import { createMockModule } from './mocks/wasm';
@@ -31,6 +32,34 @@ function* directions(count: number): Generator<[number, number, number]> {
 }
 
 describe('a planet as a cube', () => {
+    it('maps both endpoints of fine edges into the coarse atlas across all cube faces', () => {
+        const levels = 7;
+        for (let face = 0; face < FACES.length; face++) for (let edge = 0; edge < 4; edge++) {
+            const xEdge = edge < 2, high = edge % 2 === 1;
+            const line = high ? 63 : 0;
+            const fine = { face, level: 0, ix: xEdge ? line : 15, iz: xEdge ? 15 : line };
+            const { u0, v0, span } = nodeRect(levels, fine);
+            const outside = high ? 1.0001 : -1.0001;
+            const over = xEdge ? direction(face, outside, v0 + span / 2) : direction(face, u0 + span / 2, outside);
+            const across = faceOf(...over);
+            const coarse = nodeAt(levels, across.face, 5, across.u, across.v);
+            expect(coarse.face).not.toBe(face);
+            const [slotLow, slotHigh, flags, faceSegment] = planetPageJoin(levels, fine, edge, coarse, 467);
+            expect(slotLow | (slotHigh << 8)).toBe(467);
+            expect(faceSegment >> 5).toBe(coarse.face);
+            const side = flags & 3;
+            const rect = nodeRect(levels, coarse);
+            for (const end of [0, 1]) {
+                const tangent = ((faceSegment & 31) + ((flags & 4) ? 1 - end : end)) / 2 ** (flags >> 3);
+                const [u, v] = side < 2 ? [side, tangent] : [tangent, side - 2];
+                const decoded = direction(coarse.face, rect.u0 + u * rect.span, rect.v0 + v * rect.span);
+                const expected = xEdge ? direction(face, high ? 1 : -1, v0 + end * span)
+                    : direction(face, u0 + end * span, high ? 1 : -1);
+                decoded.forEach((axis, i) => expect(axis).toBeCloseTo(expected[i]!, 10));
+            }
+        }
+    });
+
     it('pins coarse edges and snaps fine edges across both tiles and cube faces', () => {
         const parents = FACES.map((_, face) => ({ face, level: 2, ix: 0, iz: 0 }));
         const left = { face: 0, level: 1, ix: 0, iz: 0 };

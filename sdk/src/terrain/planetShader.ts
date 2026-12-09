@@ -14,6 +14,7 @@ import { layerParams, LAYER_SURFACE_GLSL } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL } from './lodMorphShader';
+import { GROUND_EDGE_BAND_GLSL } from './groundEdgeBand';
 import { FACES } from './sphere';
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 
@@ -62,6 +63,7 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 #pragma param u_planetPages float default(0) range(0,1) ui(slider)
 #pragma param u_heightPages texture default(white) texel(data)
 #pragma param u_paintPages texture default(white) texel(data)
+#pragma param u_planetPageJoins float default(0)
 #pragma param u_atlasTexels float default(2048) range(1,16384) ui(slider)
 #pragma param u_pageTexels float default(64) range(1,1024) ui(slider)
 #pragma param u_patchCells float default(32) range(1,512) ui(slider)
@@ -149,8 +151,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec3 n = pnSurfaceNormal(axisU, dir, nxz);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
     localNormal = n * boxSize;
-    // The fragment reads the page where the vertex is, and the face: the colour carries them, divided by the tint it is multiplied by on the way.
-    es_vertexColor = vec4(texel / u_atlasTexels, face, 1.0) / tint;
+    // Carry the page coordinates, face and edge flags through the colour varying.
+    es_vertexColor = vec4(texel / u_atlasTexels, face + 8.0 * edges, 1.0) / tint;
 }
 #pragma end
 
@@ -180,6 +182,37 @@ out vec4 fragColor;
 ${PN_A_GLSL}
 ${PN_SURFACE_NORMAL_GLSL}
 ${LAYER_SURFACE_GLSL}
+${GROUND_EDGE_BAND_GLSL}
+void pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3 normal) {
+    const uint coarseMask = 6u | (6u << 3u) | (6u << 6u) | (6u << 9u);
+    if (u_planetPageJoins < 0.5 || (edges & coarseMask) == 0u) return;
+    vec2 texel = uv * u_atlasTexels;
+    float side = u_pageTexels + 3.0;
+    vec2 page = floor(texel / side);
+    vec2 at = clamp((texel - page * side - 1.5) / u_pageTexels, 0.0, 1.0);
+    vec2 band = groundEdgeBand(at * u_patchCells, u_patchCells);
+    float weight = band.y;
+    if (weight <= 0.0) return;
+    int edge = int(band.x);
+    uint mode = (edges >> uint(edge * 3)) & 7u;
+    if (mode < 2u) return;
+    int perRow = int(floor(u_atlasTexels / side)), width = int(u_atlasTexels);
+    int index = (int(page.y) * perRow + int(page.x)) * 4 + edge;
+    ivec2 recordAt = ivec2(index % width, int(u_planetPageJoins) + index / width);
+    ivec4 record = ivec4(round(texelFetch(u_heightPages, recordAt, 0) * 255.0));
+    int delta = record.z >> 3;
+    if (delta == 0) return;
+    int adjacentEdge = record.z & 3;
+    float t = edge < 2 ? at.y : at.x;
+    if ((record.z & 4) != 0) t = 1.0 - t;
+    t = (float(record.w & 31) + t) / exp2(float(delta));
+    vec2 coarseAt = adjacentEdge < 2 ? vec2(float(adjacentEdge), t) : vec2(t, float(adjacentEdge - 2));
+    int slot = record.x | (record.y << 8);
+    vec2 coarse = (vec2(slot % perRow, slot / perRow) * side + 1.5 + coarseAt * u_pageTexels) / u_atlasTexels;
+    paint = mix(paint, texture(u_paintPages, coarse), weight);
+    vec2 coarseAxes = decodeGroundNormalAxes(texture(u_heightPages, coarse).ba);
+    normal = normalize(mix(normal, pnSurfaceNormal(pnA(record.w >> 5), up, coarseAxes), weight));
+}
 // Value noise in three dimensions: a planet has no plane to lay a flat noise on.
 float pnHash(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -210,10 +243,12 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 P = vec3(v_worldPos.x, 0.0, v_worldPos.y);
 #endif
     vec3 up = normalize(P - u_planetCenter.xyz);
-    int f = int(v_color.z + 0.5);
+    uint faceEdges = uint(round(v_color.z));
+    int f = int(faceEdges & 7u);
     vec4 paint = texture(u_paintPages, v_color.xy);
     vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
     vec3 N = pnSurfaceNormal(pnA(f), up, nxz);
+    pnBlendPageEdge(v_color.xy, up, faceEdges >> 3u, paint, N);
 
     vec3 albedo;
     vec3 rel = P - u_planetCenter.xyz;
