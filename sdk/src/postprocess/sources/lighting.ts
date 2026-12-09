@@ -16,7 +16,7 @@ import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
 import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
     SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
-    SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
+    SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SURFACE_GLSL, RAY_START_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -1825,6 +1825,8 @@ void main() {
 #pragma param u_metering float default(0) range(0,2)
 #pragma param u_meterSize float default(0.35) range(0.02,1)
 ${SCENE_ALPHA_COVERAGE_PARAM}
+#pragma param u_skySource texture default(black)
+#pragma param u_hasSkySource float default(0) ui(hidden)
 #pragma highprecision
 
 #pragma fragment
@@ -1832,11 +1834,17 @@ precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
+uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${AUTO_EXPOSURE_METER_RANGE_GLSL}
 ${EXPOSURE_COVERAGE_GLSL}
 ${EXPOSURE_LUMINANCE_GLSL}
+${SKY_SURFACE_GLSL}
+
+float exposureLog(float lum) {
+    return log2(max(lum, exp2(EXPOSURE_LOG_MIN)));
+}
 
 void main() {
     vec2 meterSize = vec2(u_targetWidth, u_targetHeight);
@@ -1875,13 +1883,33 @@ void main() {
             // taking the log gives the bright pixel too much weight.
             ivec2 sourcePixel = clamp(ivec2((0.5 + offset) * vec2(sourceSize)), ivec2(0), sourceSize - 1);
             vec4 sampleColor = texelFetch(u_texture, sourcePixel, 0);
+            float meterWeight = centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0;
+            if (u_hasSkySource > 0.5 && sampleColor.a >= ${SCENE_FULL_COVERAGE_ALPHA}) {
+                vec2 uv = (vec2(sourcePixel) + 0.5) / vec2(sourceSize);
+                vec4 surface = texture(u_skySource, uv);
+                if (surface.a > 0.0 && surface.a < ${SCENE_FULL_COVERAGE_ALPHA}) {
+                    ivec2 size = textureSize(u_sceneDepth, 0);
+                    ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+                    float depth = texelFetch(u_sceneDepth, pixel, 0).r;
+                    if (!skySurface(pixel, size, surface.a, depth, true)) {
+                        // Log each side before averaging. A thin dark branch
+                        // keeps its share even against a much brighter sky.
+                        vec3 sky = max(sampleColor.rgb - surface.rgb, vec3(0.0));
+                        float foregroundLog = exposureLog(exposureLuminance(surface.rgb / surface.a));
+                        float skyLog = exposureLog(exposureLuminance(sky / (1.0 - surface.a)));
+                        sum += mix(skyLog, foregroundLog, surface.a) * meterWeight;
+                        weight += meterWeight;
+                        continue;
+                    }
+                }
+            }
             float coverage = exposureCoverage(sampleColor.a);
             float lum = exposureLuminance(sampleColor.rgb / coverage);
             // Zero luminance can be a visible shadow. Only empty transparent black has no weight.
             if (lum > 0.0 || sampleColor.a > 0.0) {
-                float w = coverage * (centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0);
+                float w = coverage * meterWeight;
                 // Keep dark surfaces in the meter and floor their moment at the packing limit of -12 EV.
-                sum += log2(max(lum, exp2(EXPOSURE_LOG_MIN))) * w;
+                sum += exposureLog(lum) * w;
                 weight += w;
             }
         }
