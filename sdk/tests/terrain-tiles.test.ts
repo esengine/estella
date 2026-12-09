@@ -6,7 +6,7 @@ import { TiledSource, parseTerrainTiles, type TerrainImage, type TerrainTilesDoc
 import { terrainPaintTargets } from '../src/terrain/paintLayers';
 import { normalizeLegacyPaint, normalizeLegacyPaintBanks, sampleSplat, sampleSplatPair } from '../src/terrain/paint';
 import { makePage, PAGE_SIDE, PAGE_TEXELS } from '../src/terrain/pages';
-import { FieldSource, ModifiedSource } from '../src/terrain/source';
+import { FieldSource, ModifiedSource, type LayerWeights } from '../src/terrain/source';
 import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
 import { coversTerrainTiles } from '../src/terrain/tileDocument';
 
@@ -47,6 +47,30 @@ const exact = (x: number, z: number): number => {
 };
 
 describe('ground kept as tiles', () => {
+    it.each([false, true])('encodes shared procedural paint without giving reused arrays to repaint (configured=%s)', async configured => {
+        const { source } = world();
+        if (configured) source.paintLayout = terrainPaintTargets(['grass', 'dirt', 'snow', 'rock', 'moss'], [
+            { name: 'grass', slot: 3, blend: 'weight', info: '', hardness: 0.5, physicalMaterial: '' },
+            { name: 'moss', slot: 0, blend: 'alpha', info: '', hardness: 0.5, physicalMaterial: '' },
+        ]);
+        const region = await source.region(-280, -280, 0.5, PAGE_SIDE);
+        const a = region.paintFallbackShared!(-280, -280, 44, 0.6);
+        expect(a).toEqual(region.paintFallback!(-280, -280, 44, 0.6));
+        expect(region.paintFallbackShared!(-280, -280, 60, 0.3)).toBe(a);
+        expect(a).toEqual(region.paintFallback!(-280, -280, 60, 0.3));
+        const page = await makePage(source, -280, -280, 32);
+        const seen: LayerWeights[] = [];
+        const snapshots: number[][] = [];
+        const repainted = await makePage(source, -280, -280, 32, (_x, _z, _h, _ny, weights) => {
+            if (seen.length < 2) { seen.push(weights); snapshots.push([...weights]); }
+            return weights;
+        });
+        expect(seen[0]).not.toBe(seen[1]);
+        expect(seen).toEqual(snapshots);
+        expect(repainted.paint).toEqual(page.paint);
+        expect(repainted.paint2).toEqual(page.paint2);
+    });
+
     it('samples aligned and mixed-resolution weight maps at texel centers, along rows and between texels', () => {
         const a = { width: 2, height: 2, pixels: Uint8Array.of(10, 20, 30, 40, 50, 60, 70, 80, 110, 120, 130, 140, 150, 160, 170, 180) };
         const b = { width: 2, height: 2, pixels: Uint8Array.from(a.pixels, value => 255 - value) };

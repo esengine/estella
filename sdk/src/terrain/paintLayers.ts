@@ -97,11 +97,17 @@ export function writeMaterialPaintWeights(raw: readonly number[], targets: reado
 /** Procedural height/slope paint seeds the base group. Independent overlays start empty. */
 export function initialPaintWeights(weights: readonly number[], targets?: readonly TerrainPaintTarget[]): readonly number[] {
     if (!targets?.length) return weights;
-    const raw = Array<number>(8).fill(0);
+    const raw = Array<number>(8);
+    writeInitialPaintWeights(weights, targets, raw);
+    return raw;
+}
+
+/** Seed the weighted layers into a caller-owned buffer. */
+export function writeInitialPaintWeights(weights: readonly number[], targets: readonly TerrainPaintTarget[], raw: number[]): void {
+    raw.fill(0);
     let sum = 0;
     for (const t of targets) if (t.materialIndex >= 0 && t.slot >= 0 && t.blend === 'weight') sum += raw[t.slot] = weights[t.slot] ?? 0;
     if (sum > 0) for (let i = 0; i < raw.length; i++) raw[i] = raw[i]! / sum;
-    return raw;
 }
 
 /** Carry the rounding remainder so four procedural channels never gain a 256th byte. */

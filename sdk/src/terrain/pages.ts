@@ -168,7 +168,7 @@ export type Repaint = (x: number, z: number, h: number, ny: number, w: LayerWeig
 
 /** Encodes a page's samples (row by row, one past each edge): heights and normals into one image, the paint into the other. */
 function encodePage(source: TerrainSource, x0: number, z0: number, step: number, h: Float32Array, given?: TerrainRegionSamples, repaint?: Repaint): PageImage {
-    return finishPage(encodePageJob(source, x0, z0, step, h, pageHeightRange(source), given, repaint));
+    return finishPage(encodePageJob(source, x0, z0, step, h, pageHeightRange(source), given, repaint, false));
 }
 
 function encodePaintBank(out: Uint8Array, at: number, weights: LayerWeights | Float32Array, start: number): void {
@@ -213,7 +213,7 @@ export function fieldPageSlopeRadius(source: TerrainSource): readonly [number, n
 }
 
 function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: number, h: Float32Array,
-    range: readonly [min: number, span: number], given?: TerrainRegionSamples, repaint?: Repaint,
+    range: readonly [min: number, span: number], given?: TerrainRegionSamples, repaint?: Repaint, sliced = true,
 ): Generator<number, PageImage, void> {
     const n = PAGE_SIDE;
     const [bx0, bz0, bx1, bz1] = source.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
@@ -227,6 +227,7 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
     const [low, span] = range;
     // Read into the bytes at once, so the source may hand each sample the array it handed the last. A repaint may keep what it is given.
     const shared = !repaint && !!source.paintShared;
+    const sharedFallback = !repaint && !!given?.paintFallbackShared;
     const base = source instanceof ModifiedSource ? source.base : source;
     const field = base instanceof FieldSource ? base : null;
     for (let j = 0; j < n; j++) {
@@ -259,13 +260,14 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
                 let w: LayerWeights = useRegionPaint
                     ? [p1?.[at] ?? 0, p1?.[at + 1] ?? 0, p1?.[at + 2] ?? 0, p1?.[at + 3] ?? 0,
                         ...(p2 ? [p2[at]!, p2[at + 1]!, p2[at + 2]!, p2[at + 3]!] : [])]
-                    : given?.paintFallback?.(x.position, z, h[k]!, ny)
+                    : (sharedFallback ? given!.paintFallbackShared!(x.position, z, h[k]!, ny)
+                        : given?.paintFallback?.(x.position, z, h[k]!, ny))
                         ?? (shared ? source.paintShared!(x.position, z, h[k]!, ny) : source.paint(x.position, z, h[k]!, ny));
                 if (repaint) w = repaint(x.position, z, h[k]!, ny, w);
                 encodePaintBank(paint, at, w, 0);
                 if (w.length > 4) encodePaintBank(paint2, at, w, 4);
             }
-            if ((k + 1) % 32 === 0) yield 0.4 + 0.6 * (k + 1) / (n * n);
+            if (sliced && (k + 1) % 32 === 0) yield 0.4 + 0.6 * (k + 1) / (n * n);
         }
     }
     return { heights, paint, paint2, ...decodedPageHeightBounds(min, max, range), heightRange: range };

@@ -11,7 +11,7 @@
  *          as with a provider: collision and queries try again once it is.
  */
 import { normalizeLegacyPaint, normalizeLegacyPaintBanks, paintWeights, sampleSplat, sampleSplatBanks, sampleSplatPair } from './paint';
-import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
+import { initialPaintWeights, materialPaintWeights, writeInitialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import { curveBetween, heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
 import { overlappingTerrainTiles, terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 import type { TerrainData } from './terrainPlugin';
@@ -303,7 +303,11 @@ export class TiledSource implements TerrainSource {
     }
 
     private proceduralPaint(h: number, ny: number): LayerWeights {
-        return initialPaintWeights(paintWeights((h - this.minHeight) / Math.max(this.maxHeight, 1e-6), ny, this.params), this.paintLayout);
+        return initialPaintWeights(this.slopePaint(h, ny), this.paintLayout);
+    }
+
+    private slopePaint(h: number, ny: number, out?: ReturnType<typeof paintWeights>): ReturnType<typeof paintWeights> {
+        return paintWeights((h - this.minHeight) / Math.max(this.maxHeight, 1e-6), ny, this.params, out);
     }
 
     region(x0: number, z0: number, spacing: number, count: number, options?: TerrainRegionOptions): TerrainRegionSamples | Promise<TerrainRegionSamples> {
@@ -796,7 +800,19 @@ export class TiledSource implements TerrainSource {
         }
         if (paint && !paintMask) return { heights, paint, paint2 };
         // An overview's unpainted samples must stay procedural even when detailed paint has loaded under them.
-        return { heights, paint, paint2, paintMask, paintFallback: (_x, _z, h, ny) => this.materialPaint(this.proceduralPaint(h, ny)) };
+        const base: ReturnType<typeof paintWeights> = [0, 0, 0, 0];
+        let raw: number[] | undefined, mapped: number[] | undefined;
+        return {
+            heights, paint, paint2, paintMask,
+            paintFallback: (_x, _z, h, ny) => this.materialPaint(this.proceduralPaint(h, ny)),
+            paintFallbackShared: (_x, _z, h, ny) => {
+                const weights = this.slopePaint(h, ny, base), layout = this.paintLayout;
+                if (!layout?.length) return weights;
+                writeInitialPaintWeights(weights, layout, raw ??= Array<number>(8));
+                writeMaterialPaintWeights(raw, layout, mapped ??= Array<number>(8));
+                return mapped;
+            },
+        };
     }
 
     /** The tile (tx, tz) if it is in memory, remembered for the next sample: nearly always the same tile. */

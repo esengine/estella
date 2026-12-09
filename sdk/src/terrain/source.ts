@@ -64,6 +64,8 @@ export interface TerrainRegionSamples {
     paint2?: Float32Array;
     paintMask?: Uint8Array;
     paintFallback?: TerrainSource['paint'];
+    /** Equivalent fallback whose weights may be reused. Read immediately and keep them out of user repaint callbacks. */
+    paintFallbackShared?: TerrainSource['paint'];
 }
 
 /** The weights of a terrain's layers at a point, in order: four or eight of them (a missing one weighs nothing). */
