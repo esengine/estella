@@ -1387,6 +1387,23 @@ function cloudShadowGrid() {
     about: 'Replacing a staged atlas preserves the pattern of a still cloud shadow' };
 }
 
+function cloudShadowRebasedGrid() {
+  const id = 'oracle-cloud-shadow-world-grid-rebased';
+  const test = cloudShadowGrid();
+  test.doc.name = id;
+  test.setField.steps = 8;
+  Object.assign(test.doc.entities[3].components[1].data.effects[0].uniforms, { u_cloudScale: 8 });
+  // Sample the stationary pattern after the replacement atlas is ready, using the same camera pan without rebasing as reference.
+  const expect = [[99, 120, 137], [114, 87, 159], [116, 127, 158], [62, 216, 172], [96, 131, 171]]
+    .map(([x, y, value]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: [value, value, value], tol: 4 }));
+  return { ...test, id, originStep: 63, steps: 8, expect,
+    countersMin: { 'render.shadow.cloudRecentres': 2 },
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      skipEffects: [], shadowAtlasSize: 512, shadowCellSize: 128, cloudShadowSamples: 3,
+    } } },
+    about: 'A staged cloud shadow atlas keeps its world-space texels when the camera crosses a render-origin boundary' };
+}
+
 function movingPlanetCloudShadow(ortho) {
   const id = 'oracle-cloud-shadow-planet-move' + (ortho ? '-ortho' : '');
   const aim = sunAim(12, 0);
@@ -1954,6 +1971,7 @@ export const SKY_SCENES = [
   cloudShadowMapEdge(),
   cloudShadowMapEdge(true),
   cloudShadowGrid(),
+  cloudShadowRebasedGrid(),
   cloudShadow({ id: 'oracle-cloud-shadow-under-perspective', ortho: false, altitude: 2.2, shadowed: true }),
   cloudShadow({ id: 'oracle-cloud-shadow-between-layers', ortho: false, altitude: 5, shadowed: true, upper: true }),
   independentSkySunShadow(),

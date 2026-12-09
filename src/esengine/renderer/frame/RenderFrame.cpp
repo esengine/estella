@@ -3338,11 +3338,8 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
             cloud_swap_ = true;
         } else if (!cloud_next_.active && !(keepAim && away <= cloudReach * 0.125f)) {
             const glm::vec3 aim = keepAim ? cloud_anchor_aim_ : cloud_sun_aim_;
-            const glm::mat4 rays = raysOf(aim);
-            glm::vec3 inLight = glm::vec3(rays * glm::vec4(seen, 1.0f));
-            inLight.x = std::floor(inLight.x / texel) * texel;
-            inLight.y = std::floor(inLight.y / texel) * texel;
-            const glm::dvec3 anchor = glm::dvec3(glm::vec3(glm::inverse(rays) * glm::vec4(inLight, 1.0f))) + origin;
+            const glm::mat3 lightRotation(raysOf(aim));
+            const glm::dvec3 anchor = origin + glm::dvec3(snapDirectionalShadowCentre(seen, lightRotation, origin, texel));
             // A cancelled stage cannot stand in for the current map. Draw the
             // new anchor at once if the camera still needs it.
             if (serves && !discardStage) {
