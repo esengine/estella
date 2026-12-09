@@ -2152,6 +2152,7 @@ void main() {
         const source = `#pragma shader "PP Snow Cover"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_amount float default(1) range(0,1)
 #pragma param u_snowLine float default(-100000) range(-100000,100000)
 #pragma param u_snowLineBand float default(100) range(0,100000)
@@ -2207,8 +2208,8 @@ void main() {
             float dr = depthAt(c + ivec2( 1, 0), size);
             float dd = depthAt(c + ivec2(0, -1), size);
             float du = depthAt(c + ivec2(0,  1), size);
-            vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
-            vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
+            vec3 ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
+            vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
             Ns = normalize(cross(ax, ay));
         }
         if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;

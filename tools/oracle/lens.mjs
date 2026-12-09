@@ -36,6 +36,26 @@ function placeCamera(doc, drop) {
   cam.components[0].data.position = { x: 0, y: FLOOR_TOP + drop, z: 0 };
 }
 
+function snowCoverWideDepthRange() {
+  const id = 'oracle-snow-cover-wide-depth-range';
+  const doc = scene(id, () => [
+    eye(false, 400, { nearPlane: 0.0003, farPlane: 9000, fov: 50 }),
+    mesh('Above the snow line', 'cube', [-110, 25, 0], [2, 0.05, 2], [0, 0, 0], { lit: false }),
+    mesh('Below the snow line', 'cube', [110, -25, 0], [2, 0.05, 2], [0, 0, 0], { lit: false }),
+    volume([fx('snowCover', { u_amount: 1, u_slopeLimit: 0.3, u_snowLine: 0, u_snowLineBand: 0 },
+      { u_snowColor: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  placeCamera(doc, 400);
+  return {
+    id, doc, colorSpace: 'linear', counters: { 'render.depth.logarithmic': 1 },
+    expect: [
+      { x: 0.25, y: 0.5, rgb: encodeLinear8([0.32, 0.32, 0.32]), tol: 5 },
+      { x: 0.75, y: 0.5, rgb: [0, 0, 0], tol: 3 },
+    ],
+    about: 'At wide clip ranges, snow covers the level slab above the snow line and leaves the lower one bare',
+  };
+}
+
 // ---- rain ------------------------------------------------------------------------------------------------------------------------
 
 // What the rain effect does to what it wets (atmosphere.ts createRain), at its defaults: a porous surface darkens by u_wetDarken of its
@@ -655,6 +675,7 @@ function flareSmallHalo(radiusPixels) {
 
 export const LENS_SCENES = [
   motionBlurOcclusion(),
+  snowCoverWideDepthRange(),
   flareEdge(),
   flareHalo(512, 256),
   flareHalo(256, 512),
