@@ -22,6 +22,7 @@ function motionBlurOcclusion() {
     volume([fx('motionBlur', { u_intensity: 2, u_maxBlur: 0.25 })]),
   ]);
   return { id, doc, colorSpace: 'linear', play: true, steps: 3,
+    counters: { 'render.depth.logarithmic': 1 },
     quality: { mode: 'off', asyncShaderCompile: false },
     setField: [{ entity: 1, component: 'Transform', key: 'position.x', value: 30, steps: 1 }],
     expect: [

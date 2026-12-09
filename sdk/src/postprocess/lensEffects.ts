@@ -31,6 +31,7 @@ export const lensEffects = {
         const source = `#pragma shader "PP MotionBlur"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_intensity float default(0.5) range(0,2)
 #pragma param u_maxBlur float default(0.05) range(0.002,0.25)
 #pragma param u_objectMotion float default(1) range(0,1)
