@@ -412,6 +412,7 @@ export interface PageCutCache<T> {
 export function resolvePageCut<T extends { level: number }>(
     table: PageTable, wanted: Map<string, T>, chosen: readonly T[], levels: number,
     keyOf: (node: T) => string, parentOf: (node: T) => T, cache?: PageCutCache<T>,
+    balance?: (drawn: Map<string, T>, highest: number) => void,
 ): ReadonlyMap<string, T> {
     wanted.clear();
     const revision = table.revision;
@@ -501,6 +502,8 @@ export function resolvePageCut<T extends { level: number }>(
         for (const [key, node] of missing) if (underFallback(node)) missing.delete(key);
         if (missing.size) retainUncoveredPages(table, drawn, previous, missing, keyOf, parentOf);
     }
+    // Keep the cut the renderer actually uses, including any adjustments made for temporary neighbours.
+    if (fallbacks || missing?.size) balance?.(drawn, maxLevel);
     if (cache) {
         cache.hasUncovered = hasUncovered;
         cache.lastDrawn = { table, drawn, maxLevel };

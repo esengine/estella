@@ -49,7 +49,7 @@ import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
-import { fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, orthographicLodDistance, parentOf, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, orthographicLodDistance, parentOf, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
@@ -1662,7 +1662,8 @@ export class TerrainPlugin implements Plugin {
     /** Resolve pages for the cut and request any missing or stale pages. */
     private visiblePages(built: Built, chosen: readonly TerrainNode[], tree: QuadtreeParams): ReadonlyMap<string, TerrainNode> {
         return resolvePageCut(built.table, built.wanted, chosen, tree.levels,
-            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), built.pageCut ??= {});
+            node => nodeKey(node.level, node.ix, node.iz), node => parentOf(node, tree.leafSize), built.pageCut ??= {},
+            (drawn, highest) => balanceResidentTerrainCut(drawn, built.wanted, tree.leafSize, highest, key => !!built.table.get(key)));
     }
 
     private setFrameOrigin(material: number, centre: Vec3): void {

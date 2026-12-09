@@ -263,6 +263,36 @@ describe('incremental terrain pages', () => {
         ]);
     });
 
+    it('joins resident detail to a coarse streaming fallback and restores it when neighbours arrive', () => {
+        const terrain = new TerrainPlugin();
+        const table = new PageTable(PAGE_SIDE * 4);
+        const wanted = new Map<string, TerrainNode>();
+        const pageCut: PageCutCache<TerrainNode> = {};
+        const tree = { leafSize: 32, levels: 3, range0: 20, bounds: null, minHeight: 0, maxHeight: 50 };
+        const node = (level: number, ix: number, iz: number): TerrainNode => {
+            const size = tree.leafSize * 2 ** level;
+            return { level, ix, iz, size, x0: ix * size, z0: iz * size };
+        };
+        const left = [node(1, -1, 0), node(1, -1, 1)];
+        const right = [node(0, 0, 0), node(0, 0, 1), node(0, 1, 0), node(0, 1, 1)];
+        const chosen = [...left, ...right];
+        const key = ({ level, ix, iz }: TerrainNode) => `${level}:${ix}:${iz}`;
+        const draw = () => terrain['visiblePages']({ table, wanted, pageCut } as never, chosen, tree);
+        for (const patch of right) table.claim(key(patch), 0, 10);
+        table.claim('2:-1:0', 0, 10);
+
+        draw();
+        expect(wanted.has('1:0:0')).toBe(true);
+        table.claim('1:0:0', 0, 10);
+        expect([...draw().keys()]).toEqual(['2:-1:0', '1:0:0']);
+        expect(pageCut.lastDrawn?.drawn.has('0:0:0')).toBe(false);
+        expect(pageCut.hasUncovered).toBe(false);
+
+        for (const patch of left) table.claim(key(patch), 0, 10);
+        expect([...draw().keys()]).toEqual(chosen.map(key));
+        expect(wanted.size).toBe(0);
+    });
+
     it.each([2, 3])('keeps resident detail while a missing parent loads with %i atlas slots per row', (side) => {
         const table = new PageTable(PAGE_SIDE * side);
         const keyOf = (node: TerrainNode) => `${node.level}:${node.ix}:${node.iz}`;
