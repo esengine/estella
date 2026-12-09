@@ -157,14 +157,22 @@ private:
             cache.dawnLoadCacheDataCallbackInfo.userdata1 = &diskCache_;
             cache.dawnLoadCacheDataCallbackInfo.callback = [](size_t keySize, const u8* key,
                                                              size_t valueSize, u8* value, void* data, void*) -> size_t {
+#ifdef __cpp_exceptions
                 try { return static_cast<DawnDiskCache*>(data)->load(key, keySize, value, valueSize); }
                 catch (...) { return 0; }
+#else
+                return static_cast<DawnDiskCache*>(data)->load(key, keySize, value, valueSize);
+#endif
             };
             cache.dawnStoreCacheDataCallbackInfo.userdata1 = &diskCache_;
             cache.dawnStoreCacheDataCallbackInfo.callback = [](size_t keySize, const u8* key,
                                                               size_t valueSize, const u8* value, void* data, void*) {
+#ifdef __cpp_exceptions
                 try { static_cast<DawnDiskCache*>(data)->store(key, keySize, value, valueSize); }
                 catch (...) { /* The compiled pipeline is still usable. */ }
+#else
+                static_cast<DawnDiskCache*>(data)->store(key, keySize, value, valueSize);
+#endif
             };
             cache.chain.next = dd.nextInChain;
             dd.nextInChain = &cache.chain;
