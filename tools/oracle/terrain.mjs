@@ -188,8 +188,9 @@ for (const directional of [false, true]) {
   });
   // All four default layer textures are white. Relief is flat and should leave the painted slopes in their ordinary lighting range.
   const lit = directional ? { rgb: [170, 153, 136], tol: 42 } : { rgb: [108, 231, 134], tol: 20 };
+  // 48 frames of 1200-cell hills at 640x360: 14 s on a software rasteriser with cores to spare, past 45 s on a runner's two.
   TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', outputTransform: directional ? 'neutral' : undefined,
-    originStep: 1024, warm: true, steps: 48, msaa: 1, uniform: true, count: [{ ...lit, atLeast: width * height }],
+    softwareWatchdogMs: 120_000, originStep: 1024, warm: true, steps: 48, msaa: 1, uniform: true, count: [{ ...lit, atLeast: width * height }],
     about: directional ? 'Grazing hills with flat relief keep their ordinary lighting at the atlas border'
       : 'Shallow orthographic hills cover the entire frame across resident LOD seams' });
 }
