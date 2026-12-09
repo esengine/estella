@@ -102,6 +102,19 @@ describe('sky environment', () => {
         expected.forEach((channel, i) => expect(panorama.rgb[offset + i]).toBeCloseTo(channel, 5));
     });
 
+    it('bakes the upper cloud shadow into the lower clouds', () => {
+        const lower = {
+            u_altitude: 0, u_intensity: 0, u_cloudBrightness: 1, u_cloudSilver: 0, u_haze: 0.6,
+            u_clouds: 1, u_cloudBase: 1.5, u_cloudThickness: 2.5,
+        };
+        const upper = { u_cloud2Coverage: 1, u_cloud2Base: 6, u_cloud2Thickness: 8, u_cloud2Scale: 0.05 };
+        const view: [number, number, number] = [0, 1, 1];
+        const sunlit = at(clear(25, lower), view);
+        const shaded = at(clear(25, { ...lower, ...upper }), view);
+        expect(sunlit[0]).toBeGreaterThan(0.05);
+        expect(shaded[0]).toBeLessThan(0.005);
+    });
+
     it('is brighter toward the sun, and redder there when the sun is low', () => {
         const low = clear(4);
         const toward = at(low, [0, 0.1, 1]);

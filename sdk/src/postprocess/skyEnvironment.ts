@@ -32,7 +32,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -235,6 +235,16 @@ function upperCloudColumn(h: number): number {
         + UPPER_CLOUD_BASE_FADE_END * (0.5 - integral(h / UPPER_CLOUD_BASE_FADE_END));
 }
 
+function upperCloudOpticalDepth(x: number, y: number, z: number, sun: readonly number[], sigma: number, p: CloudParams): number {
+    const c = p.c2;
+    const top = c.base + c.thick;
+    if (y >= top) return 0;
+    const t = (0.5 * (Math.max(c.base, y) + top) - y) / sun[1]!;
+    const h = clamp01((y - c.base) / c.thick);
+    return upperCloudField(x + sun[0]! * t + c.driftX, y + sun[1]! * t, z + sun[2]! * t + c.driftZ, p)
+        * sigma * c.thick * upperCloudColumn(h) / sun[1]!;
+}
+
 function upperCloudIntervalLight(viewDepth: number, sunStart: number, sunEnd: number): number {
     const end = sunEnd + viewDepth;
     const delta = Math.abs(end - sunStart);
@@ -271,6 +281,8 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
         const STEPS = p.steps;
         const ds = (tt - tb) / STEPS;
         const sigma = lowerExtinction;
+        const upperShade = p.c2.coverage > CLOUD_MIN_COVERAGE && p.c2.base + p.c2.thick > Math.max(p.alt, p.base)
+            ? smoothstep(CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_FULL_SUN_HEIGHT, sun[1]!) : 0;
         const phase = cloudPhase(cosS, p.silver);
         let trans = 1, lr = 0, lg = 0, lb = 0;
         for (let i = 0; i < STEPS && trans >= 0.02; i++) {
@@ -284,7 +296,11 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
                 const along = reach * k * k;
                 tau += cloudDensity(x + sun[0]! * along, y + sun[1]! * along, z + sun[2]! * along, p, 2) * reach * (2 * k - 1) * sigma;
             }
-            const energy = (Math.exp(-tau * 1.1) + 0.25 * Math.exp(-tau * 0.25)) * mix(1, 1 - Math.exp(-(d * sigma * ds + tau) * 3), 0.5);
+            let energy = (Math.exp(-tau * 1.1) + 0.25 * Math.exp(-tau * 0.25)) * mix(1, 1 - Math.exp(-(d * sigma * ds + tau) * 3), 0.5);
+            if (upperShade > 0) {
+                const upperDepth = upperCloudOpticalDepth(dir[0]! * t, y, dir[2]! * t, sun, upperExtinction, p);
+                energy *= mix(1, Math.exp(-upperDepth), upperShade);
+            }
             const tr = Math.exp(-d * sigma * ds);
             const w = trans * (1 - tr);
             lr += w * (sunL[0]! * energy * phase * 2 + amb[0]!);

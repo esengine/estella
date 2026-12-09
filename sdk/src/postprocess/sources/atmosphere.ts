@@ -8,7 +8,7 @@ import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
 import { registerEffectSources } from '../effectSources';
 import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
-import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
+import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
 import { SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
@@ -157,7 +157,7 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
     return (sumR * BETA_R * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
 }`;
 const CLOUD_FIELD_GLSL = `float cloudShadowFade(float sunHeight) {
-    return smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, 0.14, sunHeight);
+    return smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, ${CLOUD_SHADOW_FULL_SUN_HEIGHT}, sunHeight);
 }
 float cloudMaskAt(vec2 xz) {
     float m = textureLod(u_cloudMask, xz / u_cloudMaskTile, 0.0).r;
@@ -540,6 +540,9 @@ void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift,
         float ds = (tt - tb) / steps;
         float jitter = fract(cloudBayer(gl_FragCoord.xy) + cloudJitterShift);
         float sigma = lowerCloudExtinction(overcast);
+        float upperSigma = upperCloudExtinction(overcast);
+        float upperShade = u_cloud2Coverage > CLOUD_COVERAGE_MIN && u_cloud2Base + u_cloud2Thickness > max(base, origin.y)
+                         ? cloudShadowFade(sun.y) : 0.0;
         vec3 drift = windDrift;
         float trans = 1.0;
         float scattered = 0.0;
@@ -559,6 +562,11 @@ void cloudLayer(vec3 origin, vec3 dir, vec3 sun, float overcast, vec3 windDrift,
             }
             // Beer's law, with the light that scatters on through a cloud many times; and a little less at the very skin, where little has scattered yet.
             float energy = (exp(-tau * 1.1) + 0.25 * exp(-tau * 0.25)) * mix(1.0, 1.0 - exp(-(d * sigma * ds + tau) * 3.0), 0.5);
+            if (upperShade > 0.0) {
+                // The upper deck has its own drift. Evaluate it along the sun ray of this lower sample.
+                float upperDepth = upperCloudOpticalDepth(origin + dir * t, sun, u_cloudEvolve, upperSigma);
+                energy *= mix(1.0, exp(-upperDepth), upperShade);
+            }
             float ext = d * sigma * ds;
             float tr = exp(-ext);
             scattered += trans * (1.0 - tr) * energy;

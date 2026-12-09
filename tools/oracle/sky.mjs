@@ -426,7 +426,7 @@ function skyAmbientAnchoredClouds() {
     u_unitsPerKm: 1000, u_cloudShadow: 1, u_cloudBrightness: 3, u_windSpeed: 0,
   });
   // No directional light: the difference on the floor is from the baked sky alone.
-  const expect = [0.375, 0.5, 0.625].map((x) => ({ x, y: 0.5, rgb: [185, 176, 169], tol: 4 }));
+  const expect = [0.375, 0.5, 0.625].map((x) => ({ x, y: 0.5, rgb: [136, 136, 142], tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, about: 'World-anchored cloud layers light a surface from the same phase seen by the camera' };
 }
 
@@ -1290,9 +1290,9 @@ function planetCloudTangentCut() {
   const setField = [{ ...edit, value: 4000, steps: 24 }, { ...edit, value: -4000, steps: 1 }];
   // Match a full march at the destination with temporal feedback disabled.
   const expect = [
-    [25, 45, [179, 179, 182]], [216, 84, [179, 176, 178]],
-    [55, 126, [193, 187, 183]], [193, 168, [192, 185, 179]],
-    [79, 213, [174, 168, 164]], [216, 213, [201, 191, 182]],
+    [25, 45, [130, 139, 154]], [216, 84, [126, 132, 146]],
+    [55, 126, [114, 121, 135]], [193, 168, [107, 113, 127]],
+    [79, 213, [99, 105, 118]], [216, 213, [132, 132, 136]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 }));
   return { id, doc, colorSpace: 'linear', setField, expect,
     about: 'A camera cut across the planet equator draws clouds in the new tangent frame on its first frame' };
@@ -1475,6 +1475,20 @@ function evenUpperCloudSampling() {
     uniform: true, count: [{ rgb, tol, atLeast: SIZE * SIZE }],
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], cloudUpperSteps: 2 } } },
     about: 'A nearly uniform high cloud column has no screen-aligned grid at low sampling quality' };
+}
+
+function lowerCloudInShade(baked) {
+  const id = baked ? 'oracle-sky-baked-lower-cloud-in-shade' : 'oracle-sky-live-lower-cloud-in-shade';
+  const { doc } = twilightCloudLight({ upper: true, baked, elevation: 25 });
+  doc.name = id;
+  const atmosphere = doc.entities[1].components[1].data.effects[0];
+  Object.assign(atmosphere.uniforms, {
+    u_clouds: 1, u_cloudBase: 1.5, u_cloudThickness: 2.5, u_cloud2Coverage: 1, u_cloud2Base: 6,
+    u_cloud2Thickness: 8, u_cloud2Scale: 0.05,
+  });
+  return { id, doc, colorSpace: 'linear', steps: baked ? 60 : 16,
+    expect: [{ x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 5 }],
+    about: 'A dense high cloud shades the lower deck from direct sunlight' };
 }
 
 function renderedSunCut(baked) {
@@ -1708,6 +1722,8 @@ export const SKY_SCENES = [
   cloudLightingCut(true, true),
   upperCloudCoverageCut(false),
   upperCloudCoverageCut(true),
+  lowerCloudInShade(false),
+  lowerCloudInShade(true),
   cloudLayerHeightCut(false),
   cloudLayerHeightCut(true),
   cloudOvercastCut(false),
