@@ -428,6 +428,43 @@ function volumetricFogCameraCut({ enterShadow = false, advance = false, surface 
       : 'Sky fog measures the current shadowed path when the camera moves without turning' };
 }
 
+function volumetricFogPartialShadowReveal() {
+  const id = 'oracle-volumetric-partial-shadow-reveal';
+  const density = 0.003, range = 300, intensity = 1.8, elevation = 25;
+  const casterY = 25, casterZ = -130, halfHeight = 1, halfDepth = 47.5;
+  const black = [0, 0, 0];
+  const doc = scene(id, () => [
+    camera({ orthoSize: 20, farPlane: 1000 }),
+    sun(sunAim(elevation, 180), intensity, undefined, { meshShadows: true, shadowExtent: 1000 }),
+    mesh('Overhanging ridge', 'cube', [-100, casterY, casterZ], [2, halfHeight / 50, halfDepth / 50], black, { lit: false }),
+    mesh('Off-axis shadow caster', 'cube', [260, 150, -600], [0.1, 0.1, 0.1], black, { lit: false }),
+    mesh('Distant slope', 'cube', [0, 0, -500.5], [4, 4, 0.01], black, { lit: false, castShadows: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1,
+      u_volumeRange: range, u_temporal: 1,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const caster = doc.entities[2];
+  const start = caster.components[0].data.position;
+  const edit = { entity: caster.id, component: 'Transform', key: 'position' };
+  const elevationRad = elevation * Math.PI / 180;
+  const alignment = Math.cos(elevationRad);
+  const shadowStart = -casterZ - halfDepth - (casterY + halfHeight) / Math.tan(elevationRad);
+  const shadowEnd = -casterZ + halfDepth - (casterY - halfHeight) / Math.tan(elevationRad);
+  const shadow = Math.exp(-density * shadowStart) - Math.exp(-density * shadowEnd);
+  const marched = -Math.expm1(-density * range);
+  const tail = (Math.exp(-density * range) - Math.exp(-density * 500)) * alignment ** SUN_EXPONENT;
+  const fog = (shadowed) => intensity * 0.5 * (tail + (marched - shadowed) * phaseHG(alignment));
+  const probe = (x, light, tol) => ({ x, y: 0.5, rgb: encodeLinear8([light, light, light]), tol });
+  return { id, doc, colorSpace: 'linear', quality: { mode: 'off', asyncShaderCompile: false }, warm: true,
+    setField: [{ ...edit, value: start, steps: 24 }, { ...edit, value: { ...start, x: 100 }, steps: 1 }],
+    expect: [probe(0.25, fog(0), 3), probe(0.75, fog(shadow), 6)],
+    about: 'Fog follows a moving partial shadow on the first frame' };
+}
+
 function volumetricFogMediumCut(change) {
   const id = `oracle-volumetric-medium-${change}-cut`;
   const doc = fogCutScene(id);
@@ -1357,6 +1394,7 @@ export const VOLUMETRIC_SCENES = [
   orthographicSkyFogHistory(),
   volumetricFogCameraCut({ moveCaster: true, enterShadow: true }),
   volumetricFogCameraCut({ moveCaster: true, surface: true }),
+  volumetricFogPartialShadowReveal(),
   volumetricFogSunCut('intensity'),
   volumetricFogSunCut('colour'),
   volumetricFogSunCut('dim-colour'),

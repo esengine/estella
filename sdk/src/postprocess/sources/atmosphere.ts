@@ -296,7 +296,8 @@ mat3 fogCloudFrame() {
 }
 // Measure the fraction of unoccluded scattering lit by the sun, with and without cloud shade.
 // The composite restores scattering using the full-resolution ray's own optical depth.
-vec2 volumeVisibility(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStrength, mat3 cloudFrame, vec3 cloudSun, bool cloudShadowed) {
+vec2 volumeVisibility(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadowStrength, mat3 cloudFrame, vec3 cloudSun, bool cloudShadowed, out float largestStep) {
+    largestStep = 0.0;
     float range = min(len, u_volumeRange);
     float span = max(range - u_startDistance, 0.0);
     if (span <= 0.0) return vec2(1.0);
@@ -339,11 +340,14 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, ivec2 tiles, float shadow
         float scattered = transmit * fogOpacity(tau, stepTransmit);
         float visibility = surfaceShadowed ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
         float lit = scattered * mix(1.0, visibility, shadowStrength);
+        largestStep = max(largestStep, scattered);
         unoccluded += scattered;
         scatter += vec2(lit, lit * cloudTransmission);
         transmit *= stepTransmit;
     }
-    return unoccluded > 0.0 ? clamp(scatter / unoccluded, 0.0, 1.0) : vec2(1.0);
+    if (unoccluded <= 0.0) return vec2(1.0);
+    largestStep /= unoccluded;
+    return clamp(scatter / unoccluded, 0.0, 1.0);
 }`;
 const OPTICAL_DEPTH_GLSL = `${FOG_OPACITY_GLSL}
 float fogDensityAboveBase(float height) {
@@ -1565,7 +1569,8 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         if ((shadowStrength > 0.0 || cloudShadowed) && !upsampledVolume(len, depth, target, sky, visibility)) {
             volumeStepShare = 0.25;
             volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
-            visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
+            float unusedStep;
+            visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed, unusedStep);
             volumeStepShare = 1.0;
             volumeJitterShift = 0.0;
         }
@@ -1750,8 +1755,16 @@ bool fogRayMatches(vec4 previousEntry, vec4 previousDirection, vec2 previousUv, 
     return dot(shift, shift) <= 1.0;
 }
 
-bool surfaceFogChanged(float current, float previous) {
-    return abs(current - previous) > max(1e-4, 0.5 * max(current, previous));
+bool surfaceFogChanged(float current, float previous, float coarseStep) {
+    float delta = abs(current - previous);
+    // A clear ray scatters all its light, within half-float history precision.
+    // On a coarse march, jitter can remove a whole shadow sample from a static
+    // ray. Only lower the rejection threshold above that sampling uncertainty.
+    const float clear = 1.0 - 1.0 / 1024.0;
+    bool clearChanged = (current >= clear) != (previous >= clear);
+    float threshold = max(1e-4, 0.5 * max(current, previous));
+    if (clearChanged) threshold = min(threshold, max(0.125, 2.0 * coarseStep));
+    return delta > threshold;
 }
 
 void main() {
@@ -1820,15 +1833,17 @@ void main() {
         volumeStepShare = 0.5;
         volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }
-    vec2 visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
-    if (reused && (shadowInputs & FOG_SURFACE_SHADOW) != 0 && surfaceFogChanged(visibility.r, past.r)) {
+    float largestStep;
+    vec2 visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed, largestStep);
+    float coarseStep = largestStep * shadowStrength;
+    if (reused && (shadowInputs & FOG_SURFACE_SHADOW) != 0 && surfaceFogChanged(visibility.r, past.r, coarseStep)) {
         // Camera and depth can agree while a caster has moved. Use the surface visibility
-        // before cloud attenuation to detect a large change on this ray, then confirm it with
+        // before cloud attenuation to detect a change on this ray, then confirm it with
         // a full march rather than settling on a sparsely sampled first frame.
         volumeStepShare = 1.0;
         volumeJitterShift = 0.0;
-        visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
-        reused = !surfaceFogChanged(visibility.r, past.r);
+        visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed, largestStep);
+        reused = !surfaceFogChanged(visibility.r, past.r, coarseStep);
     }
     // Keep the existing shadow flags and fractional strength in the magnitude.
     // The sign shows that the ray reached the end of the shadowed volume.
