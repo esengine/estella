@@ -537,8 +537,16 @@ vec3 acesFitted(vec3 x) {
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
-    vec3 c = src.rgb * exp2(u_exposure);
-    fragColor = vec4(u_curve > 0.5 ? acesFitted(c) : acesFilmic(c), src.a);
+    vec3 c = src.rgb;
+#ifndef ES_LINEAR
+    c = srgbToLinear(c);
+#endif
+    c *= exp2(u_exposure);
+    c = u_curve > 0.5 ? acesFitted(c) : acesFilmic(c);
+#ifndef ES_LINEAR
+    c = linearToSrgb(c);
+#endif
+    fragColor = vec4(c, src.a);
 }
 #pragma end
 

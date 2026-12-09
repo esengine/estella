@@ -32,6 +32,7 @@ In code: `createWebApp(module, { outputTransform: 'none' | 'aces' | 'neutral' })
 
 `tonemap` applies an ACES curve inside the chain, so effects after it see display-range values. With the HDR chain it
 receives over-range input ([HDR chain](/docs/graphics/post-processing/overview/#hdr-chain)).
+In gamma projects, both the Tonemap effect and the project output transforms decode sRGB before the curve and encode the result.
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|

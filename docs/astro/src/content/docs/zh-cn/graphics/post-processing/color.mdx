@@ -27,6 +27,7 @@ import { Aside } from '@astrojs/starlight/components';
 ## 色调映射
 
 `tonemap` 在效果链内应用 ACES 曲线，其后的效果看到的是显示范围的值。在 HDR 链路下它接收超范围输入（[HDR 链路](/docs/zh-cn/graphics/post-processing/overview/#hdr-链路)）。
+在 Gamma 项目里，Tonemap 效果和项目输出变换都会先将 sRGB 解码为线性光，应用曲线后再编码回 sRGB。
 
 | 参数 | 标签 | 默认值 | 说明 |
 |---|---|---|---|

@@ -8,7 +8,7 @@
  * engine's own effects, the formula their shader source states) to the patch colour; no frame was read to write it.
  */
 import { scene, camera, entity, transform, mesh, volume, ambient, probe, probeFrom, SIZE } from './scene.mjs';
-import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, scale, smoothstep, axisAngle, highlightCompression } from './formulas.mjs';
+import { encodeLinear8, encodeGamma8, clamp01, acesNarkowicz, pbrNeutral, srgbDecode, srgbEncode, scale, smoothstep, axisAngle, highlightCompression } from './formulas.mjs';
 
 const SLOTS = [[-75, -50], [-25, -50], [25, -50], [75, -50], [-75, 50], [-25, 50], [25, 50], [75, 50]];
 
@@ -90,10 +90,11 @@ function gradeHDR(fused) {
   });
 }
 
+// For grey inputs the fitted ACES colour transforms preserve the scalar.
+const acesFitGrey = v => clamp01((v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081));
+
 function signedToneMap(outputTransform, fitted = false) {
   const manual = outputTransform === 'none';
-  // For grey inputs the fitted ACES colour transforms preserve the scalar.
-  const acesFitGrey = v => clamp01((v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081));
   const curve = outputTransform === 'neutral' ? pbrNeutral : perChannel(fitted ? acesFitGrey : acesNarkowicz);
   return patches({
     id: manual ? `oracle-tonemap${fitted ? '-fitted' : ''}-signed-hdr` : `oracle-output-${outputTransform}-signed-hdr`,
@@ -101,6 +102,21 @@ function signedToneMap(outputTransform, fitted = false) {
     outputTransform, ...(manual ? { effects: [fx('tonemap', { u_curve: fitted ? 1 : 0 })] } : {}),
     out: c => curve(c.map(channel => Math.max(0, channel))),
     about: 'Tone mapping keeps below-black HDR channels from adding light to dark pixels',
+  });
+}
+
+function gammaToneMap(mode) {
+  const fitted = mode === 'fitted';
+  const manual = fitted || mode === 'tonemap';
+  const exposure = manual ? 0.75 : 0;
+  const colours = fitted ? GREYS.slice(0, 4) : [GREYS[2], COLOURS[0], COLOURS[5], COLOURS[2]];
+  const curve = mode === 'neutral' ? pbrNeutral : perChannel(fitted ? acesFitGrey : acesNarkowicz);
+  return patches({
+    id: `oracle-tonemap-gamma-${mode}`,
+    colorSpace: 'gamma', colours: colours.map(c => c.map(srgbEncode)),
+    ...(manual ? { effects: [fx('tonemap', { u_exposure: exposure, u_curve: fitted ? 1 : 0 })] } : { outputTransform: mode }),
+    out: c => curve(scale(c.map(srgbDecode), 2 ** exposure)).map(srgbEncode),
+    about: 'Tone mapping applies the linear-light curve and encodes the result in a gamma project',
   });
 }
 
@@ -430,6 +446,7 @@ export const POST_SCENES = [
   signedToneMap('neutral'),
   signedToneMap('none'),
   signedToneMap('none', true),
+  ...['aces', 'neutral', 'tonemap', 'fitted'].map(gammaToneMap),
   patches({ id: 'oracle-highlight-compression', colours: HIGHLIGHT_PATCHES, outputTransform: 'neutral',
     effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })],
     out: (c) => pbrNeutral(highlightCompression(c, 1.8, 0.4)), tol: 3,

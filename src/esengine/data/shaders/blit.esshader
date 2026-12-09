@@ -183,6 +183,10 @@ void main() {
     fragColor = vec4(h / (m * 8.0), m);
     return;
 #endif
+#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
+    // A gamma chain carries sRGB codes, while exposure and the curve operate on light.
+    c.rgb = srgbToLinear(c.rgb);
+#endif
     c = vec4(c.rgb * exp2(u_time.z), c.a);
 #ifdef ES_TONEMAP
     // The output transform: scene radiance can exceed 1.0 on an HDR target,
@@ -193,9 +197,8 @@ void main() {
 #ifdef ES_TONEMAP_NEUTRAL
     c = vec4(pbrNeutral(c.rgb), c.a);
 #endif
-#ifdef ES_LINEAR
-    // The one mandatory OETF: the chain upstream is linear (sRGB attachments
-    // decode on sample), the canvas backbuffer is plain UNORM.
+#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
+    // The curve returns display-linear values. The canvas backbuffer is plain UNORM.
     vec3 shown = linearToSrgb(c.rgb);
 #else
     vec3 shown = c.rgb;
@@ -339,6 +342,9 @@ fn displayLookup(c : vec3f) -> vec3f {
     m = ceil(m * 255.0) / 255.0;
     return vec4f(h / (m * 8.0), m);
 #endif
+#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
+    c = vec4f(srgbToLinear(c.rgb), c.a);
+#endif
     c = vec4f(c.rgb * exp2(tc.u_time.z), c.a);
 #ifdef ES_TONEMAP
     c = vec4f(acesFilmic(c.rgb), c.a);
@@ -346,7 +352,7 @@ fn displayLookup(c : vec3f) -> vec3f {
 #ifdef ES_TONEMAP_NEUTRAL
     c = vec4f(pbrNeutral(c.rgb), c.a);
 #endif
-#ifdef ES_LINEAR
+#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
     var shown = linearToSrgb(c.rgb);
 #else
     var shown = c.rgb;

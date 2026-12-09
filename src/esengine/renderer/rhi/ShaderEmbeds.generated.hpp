@@ -588,6 +588,10 @@ void main() {
     fragColor = vec4(h / (m * 8.0), m);
     return;
 #endif
+#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
+
+    c.rgb = srgbToLinear(c.rgb);
+#endif
     c = vec4(c.rgb * exp2(u_time.z), c.a);
 #ifdef ES_TONEMAP
 
@@ -598,8 +602,7 @@ void main() {
 #ifdef ES_TONEMAP_NEUTRAL
     c = vec4(pbrNeutral(c.rgb), c.a);
 #endif
-#ifdef ES_LINEAR
-
+#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
 
     vec3 shown = linearToSrgb(c.rgb);
 #else
@@ -727,7 +730,8 @@ fn displayLookup(c : vec3f) -> vec3f {
     return packSceneDistance(distanceToEye(worldFromDepth(v.v_texCoord, rawDepth)));
 #endif
 #ifdef ES_UPSCALE
-    var c = upscale(v.v_texCoord);
+)esshader"
+    R"esshader(    var c = upscale(v.v_texCoord);
 #else
     var c = textureSampleLevel(t0, s0, v.v_texCoord, 0.0);
 #endif
@@ -735,8 +739,7 @@ fn displayLookup(c : vec3f) -> vec3f {
     return c;
 #endif
 #ifdef ES_COPY
-)esshader"
-    R"esshader(    return vec4f(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
+    return vec4f(c.rgb, clamp(c.a, 0.0, 1.0) * 0.5);
 #endif
 #ifdef ES_RGBM
     if (c.a <= 0.001) { return vec4f(0.0); }
@@ -745,6 +748,9 @@ fn displayLookup(c : vec3f) -> vec3f {
     m = ceil(m * 255.0) / 255.0;
     return vec4f(h / (m * 8.0), m);
 #endif
+#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
+    c = vec4f(srgbToLinear(c.rgb), c.a);
+#endif
     c = vec4f(c.rgb * exp2(tc.u_time.z), c.a);
 #ifdef ES_TONEMAP
     c = vec4f(acesFilmic(c.rgb), c.a);
@@ -752,7 +758,7 @@ fn displayLookup(c : vec3f) -> vec3f {
 #ifdef ES_TONEMAP_NEUTRAL
     c = vec4f(pbrNeutral(c.rgb), c.a);
 #endif
-#ifdef ES_LINEAR
+#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
     var shown = linearToSrgb(c.rgb);
 #else
     var shown = c.rgb;
