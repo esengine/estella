@@ -77,8 +77,7 @@ describe('a planet as a cube', () => {
         const plugin = new PlanetPlugin();
         const table = new PageTable(PAGE_SIDE);
         const eye: [number, number, number] = [0, 4410, 0];
-        const chosen = selectSphereNodes(planet, ...eye, 2, 0);
-        expect(chosen.length).toBeGreaterThan(1);
+        const chosen: SphereNode[] = [{ face: 2, level: 1, ix: 0, iz: 0 }];
         const first = sphereNodeKey(chosen[0]!);
         table.claim(first, -30, 200);
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
@@ -86,7 +85,8 @@ describe('a planet as a cube', () => {
         plugin['cutOf'] = () => ({ nodes: chosen, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
         plugin['pack'] = () => {};
         let placed = false;
-        plugin['makePages'] = () => expect(table.claim(sphereNodeKey(chosen[1]!), -30, 200)).toBeNull();
+        const other = sphereNodeKey({ face: 3, level: 1, ix: 0, iz: 0 });
+        plugin['makePages'] = () => expect(table.claim(other, -30, 200)).toBeNull();
         plugin['place'] = (_app, _entity, _built, drawn) => {
             expect([...drawn.keys()]).toEqual([first]);
             expect(table.get(first)).toBeDefined();

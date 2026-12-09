@@ -30,7 +30,8 @@ import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
-import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, resolvePageCut, type Page, type PageCutCache, type PageImage } from './pages';
+import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
+import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache } from './planetPageCut';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
 import { bindLayerArrays, ImageRevisions, loadLayerArrays, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
@@ -47,7 +48,7 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereLodRadius, sphereNodeKey, type SphereNode, type SphereTreeParams } from './sphere';
+import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { PAGE_SHARE } from './pageFit';
 
 /** The fields of the `Planet` component. @experimental */
@@ -166,7 +167,8 @@ interface Built {
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
     cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
-    pageCut?: PageCutCache<SphereNode>;
+    pageCut?: PlanetPageCutCache;
+    visibleCut?: { nodes: ReadonlyMap<string, SphereNode>; eye: readonly [number, number, number]; range0: number; lodRadius: number };
     asked: Set<string>;
     pending: boolean;
     failure: string | null;
@@ -423,25 +425,34 @@ export class PlanetPlugin implements Plugin {
         const table = built.table;
         table.tick();
 
-        const drawn = resolvePageCut(table, built.wanted, chosen, src.levels, sphereNodeKey,
-            n => ({ face: n.face, level: n.level + 1, ix: n.ix >> 1, iz: n.iz >> 1 }), built.pageCut ??= {});
-        // The atlas must keep the pages this frame will place, including ancestor fallbacks.
-        for (const key of drawn.keys()) table.touch(key);
+        const pageCut = resolvePlanetPageCut(table, chosen, src.levels, built.pageCut ??= {});
+        built.wanted.clear();
+        for (const [key, node] of pageCut.wanted) built.wanted.set(key, node);
+        const previous = built.visibleCut;
+        const view = previous && canHoldPlanetPageCut(table, pageCut, previous.nodes) ? previous : {
+            nodes: pageCut.ready, eye, range0: tree.range0 * share,
+            lodRadius: sphereLodRadius(tree, Math.hypot(...eye)),
+        };
+        built.visibleCut = view;
+        // Keep the visible cut and pages arriving for its replacement in the atlas.
+        for (const key of view.nodes.keys()) table.touch(key);
+        if (pageCut.ready !== pageCut.target) for (const key of pageCut.target.keys()) table.touch(key);
+        if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, chosen.length);
         this.pack(app, built);
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         this.setRenderCentre(built.instance, t.worldPosition);
-        set('u_lodRange0', tree.range0 * share);
-        set('u_terrainLodRadius', sphereLodRadius(tree, Math.hypot(...eye)));
+        set('u_lodRange0', view.range0);
+        set('u_terrainLodRadius', view.lodRadius);
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
-        set('u_terrainEye', { x: eye[0], y: eye[1], z: eye[2], w: 1 });
+        set('u_terrainEye', { x: view.eye[0], y: view.eye[1], z: view.eye[2], w: 1 });
         const d = built.data;
         for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         set('u_tintLayers', d.tintLayers ? 1 : 0);
         set('u_macroScale', d.macroScale);
         set('u_macroVariation', d.macroVariation);
-        this.place(app, built.drawRoot!, built, drawn);
+        this.place(app, built.drawRoot!, built, view.nodes);
     }
 
     private setRenderCentre(material: number, centre: TransformData['worldPosition'], sphericalSea = false): void {
@@ -773,6 +784,8 @@ export class PlanetPlugin implements Plugin {
         built.spare.length = 0;
         built.wanted.clear();
         built.pageWork = undefined;
+        built.pageCut = undefined;
+        built.visibleCut = undefined;
         const rm = getResourceManager();
         for (const handle of [built.heights, built.paint]) {
             if (!handle) continue;
