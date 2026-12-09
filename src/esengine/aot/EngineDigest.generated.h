@@ -6,7 +6,7 @@
 
 /* One per address width, because the width is IN the digest: a host that
    took the other one would refuse every module built for it. */
-#define ES_ENGINE_ABI_DIGEST_32 0xc3923af047a0d1a6ULL
-#define ES_ENGINE_ABI_DIGEST_64 0x2de0b701c9291adaULL
+#define ES_ENGINE_ABI_DIGEST_32 0xd3920e149e1756dfULL
+#define ES_ENGINE_ABI_DIGEST_64 0x91801a770531e9dbULL
 #define ES_ENGINE_ABI_DIGEST \
     (sizeof(es_addr_t) == 8 ? ES_ENGINE_ABI_DIGEST_64 : ES_ENGINE_ABI_DIGEST_32)
