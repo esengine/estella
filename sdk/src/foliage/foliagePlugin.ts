@@ -467,6 +467,7 @@ export class FoliagePlugin implements Plugin {
                 async: away !== null,
                 waiting: waiting || built.loading,
                 ...area,
+                cameraGround: t.worldPosition,
                 sizeX: area.sizeX / cells.x, sizeZ: area.sizeZ / cells.z,
                 extent: [0, 0, cells.x, cells.z],
                 loadRadius: reach,

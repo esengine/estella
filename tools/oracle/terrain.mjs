@@ -278,6 +278,25 @@ for (const [view, altitude, orthoSize] of [['low', 100, 8], ['high', 1200, 8], [
   ], about: wide ? 'Zooming out coarsens the terrain in an orthographic view' : 'Orthographic terrain at the same zoom keeps its ridges at different camera heights' });
 }
 
+for (const [view, distance] of [['low', 40], ['high', 480]]) {
+  const id = `oracle-foliage-orthographic-streaming-${view}`;
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize: 35, farPlane: 900 });
+    eye.components[0] = transform([0, distance * Math.sqrt(3) / 2, distance / 2], axisAngle([1, 0, 0], -60));
+    return [eye, ambient(0.65), sun(sunAim(55, 45), 0.6),
+      mesh('Soil', 'cube', [0, -1, 0], [2, 0.02, 2], [0.11, 0.061, 0.032], { lit: false }),
+      entity('Grass field', [transform([0, 0, 0]), { type: 'Foliage', data: {
+        sizeX: 136, sizeZ: 112, cellSize: 20, count: 36, seed: 5, minScale: 0.9, maxScale: 1.25,
+        bladeHeight: 5.5, bladeWidth: 1.65, bladeLean: 0.55, lodDistance: 68, drawDistance: 85, castShadows: false,
+      } }]),
+    ];
+  });
+  // Count grass colors without depending on subpixel edges of individual blades.
+  const count = [{ rgb: [122, 139, 96], tol: 20, atLeast: 3000 }];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 48, stepWaitMs: 15, count,
+    about: 'The same orthographic ground footprint stays populated when the camera moves back along an angled view ray' });
+}
+
 for (const [view, distance] of [['low', 40], ['high', 550]]) {
   const id = `oracle-terrain-ortho-oblique-${view}`;
   const red = { r: 1, g: 0, b: 0, a: 1 };

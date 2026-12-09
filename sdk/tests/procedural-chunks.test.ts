@@ -57,6 +57,29 @@ describe('procedural chunks', () => {
         expect(log.made.length).toBe(before);
     });
 
+    it('holds the same ground cells when an orthographic fallback camera moves along its view ray', () => {
+        const chunks = new ProceduralChunks();
+        const orthoForward = { x: 0, y: -0.8, z: -0.6 };
+        chunks.sources_ = () => [{ x: 5, y: 40, z: 35, orthoForward }];
+        const ground = recording({ cameraGround: { x: 0, y: 0, z: 0 }, loadRadius: 0, unloadRadius: 0 });
+        const screen = recording({ plane: 'xy', loadRadius: 0, unloadRadius: 0 });
+        chunks.set('ground', ground.layer);
+        chunks.set('screen', screen.layer);
+        chunks.step(always);
+        expect([...ground.live.keys()]).toEqual(['0,0']);
+        expect([...screen.live.keys()]).toEqual(['0,4']);
+
+        chunks.sources_ = () => [{ x: 5, y: 120, z: 95, orthoForward }];
+        chunks.step(always);
+        expect(ground.log.made).toEqual(['0,0']);
+        expect(ground.log.released).toEqual([]);
+        expect([...screen.live.keys()]).toEqual(['0,12']);
+
+        chunks.sources_ = () => [{ x: 5, y: 120, z: 95 }];
+        chunks.step(always);
+        expect([...ground.live.keys()]).toEqual(['0,9']);
+    });
+
     it('uses the turned grid for streaming, world queries and invalidation', () => {
         const chunks = new ProceduralChunks();
         chunks.sources_ = () => [{ x: 105, z: 35 }];

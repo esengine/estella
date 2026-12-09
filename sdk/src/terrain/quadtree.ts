@@ -11,6 +11,7 @@
  *          same line: no crack, no skirt, and nothing pops as the eye moves.
  */
 
+import { orthographicGroundPoint } from '../camera/orthographic';
 import type { Vec3 } from '../types';
 
 import { fitPageRange } from './pageFit';
@@ -120,16 +121,9 @@ export function orthographicLodDistance(halfHeight: number | undefined): number 
 export function orthographicGroundEye(
     eye: readonly [number, number, number], forward: Vec3, minHeight: number, maxHeight: number, distance: number,
 ): [number, number, number] {
-    const { x, y, z } = forward;
-    const centreY = (minHeight + maxHeight) * 0.5;
-    const relativeY = eye[1] - centreY;
-    const closest = -(eye[0] * x + relativeY * y + eye[2] * z);
-    // Blend toward the closest point to the ground's center for nearly parallel
-    // rays, so intersecting the height plane cannot send the cut to the horizon.
-    const minVertical = 0.1;
-    const along = Math.abs(y) >= minVertical ? -relativeY / y
-        : closest - (relativeY + closest * y) * y / (minVertical * minVertical);
-    return [eye[0] + along * x, maxHeight + distance, eye[2] + along * z];
+    const point = orthographicGroundPoint({ x: eye[0], y: eye[1], z: eye[2] }, forward,
+        { x: 0, y: (minHeight + maxHeight) * 0.5, z: 0 });
+    return [point.x, maxHeight + distance, point.z];
 }
 
 /** The node one level up that holds this one. */

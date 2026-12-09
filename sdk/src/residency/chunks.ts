@@ -24,8 +24,11 @@ import { createAbort, type AbortHandle } from '../util/abort';
 import type { App } from '../app/app';
 import { defineResource } from '../ecs/resource';
 import { defineSystem, Schedule } from '../ecs/system';
-import { Camera, Transform, type CameraData, type TransformData } from '../ecs/component';
-import { EditorView, editorViewpoint } from '../camera/EditorView';
+import { Camera, ProjectionType, Transform, type CameraData, type TransformData } from '../ecs/component';
+import { EditorView, editorViewBasis, editorViewpoint } from '../camera/EditorView';
+import { orthographicGroundPoint } from '../camera/orthographic';
+import { q } from '../math/quat';
+import type { Vec3 } from '../types';
 import { WorldStreamingSource, type WorldStreamingSourceData } from './components';
 import { bakesOf } from '../runtime/bakes';
 import { holdShaderWarmup } from '../render/shaderWarmup';
@@ -49,8 +52,13 @@ export class ChunkWork<T> {
 /** A place a layer is wanted round, on the layer's plane (the ground by default), in world units. */
 export interface ChunkSource { x: number; z: number; /** Its height, where a layer is not on a plane (a planet's collision reads the whole position). */ y?: number }
 
+interface WorldChunkSource extends ChunkSource { orthoForward?: Vec3 }
+
 /** One kind of chunk: how it is cut, where it is wanted and how it is made. */
 export interface ChunkLayer<T> {
+    /** Footprint center for orthographic fallback cameras on this XZ layer. Explicit streaming sources still use their positions. */
+    cameraGround?: Vec3;
+
     /** What the layer is, for the progress shown while its chunks are made. */
     readonly label: string;
     /**
@@ -155,7 +163,7 @@ export class ProceduralChunks {
     private readonly layers_ = new Map<string, Layer<unknown>>();
     private deferredForBudget_ = false;
     /** @internal Set by the plugin: the world's own sources, sampled once a frame. */
-    sources_: () => ChunkSource[] = () => [];
+    sources_: () => WorldChunkSource[] = () => [];
     /** True while something else is showing this world (the editor's play realm has its own): no place is wanted, so every chunk is let go. */
     suspended = false;
 
@@ -262,7 +270,12 @@ export class ProceduralChunks {
         const wanted: { layer: Layer<unknown>; cx: number; cz: number; dist: number; work?: Chunk<unknown> }[] = [];
         for (const layer of this.layers_.values()) {
             const d = layer.def;
-            const worldSources = d.sources ? [...d.sources()] : d.plane === 'xy' ? world.map((s) => ({ x: s.x, z: s.y ?? 0 })) : world;
+            const ground = d.cameraGround;
+            const worldSources = d.sources ? [...d.sources()]
+                : d.plane === 'xy' ? world.map(s => ({ x: s.x, z: s.y ?? 0 }))
+                : ground ? world.map(s => s.orthoForward
+                    ? orthographicGroundPoint({ x: s.x, y: s.y ?? ground.y, z: s.z }, s.orthoForward, ground) : s)
+                : world;
             const sources = d.gridAxes ? worldSources.map(s => gridPoint(d, s)) : worldSources;
             // What decides the walk beside the sources: a layer that changes its reach or its cells is walked again.
             const from = `${d.loadRadius},${d.unloadRadius},${d.sizeX},${d.sizeZ},${d.originX},${d.originZ},${d.extent ? d.extent.join(',') : ''}|${d.gridAxes?.join(',') ?? ''}`;
@@ -481,13 +494,18 @@ function stateOf(c: Chunk<unknown>, generation: number | string): ChunkState {
 export const ProceduralChunksRes = defineResource<ProceduralChunks>(new ProceduralChunks(), 'ProceduralChunks');
 
 export function streamingSourcesOf(app: App): ChunkSource[] {
+    return worldChunkSources(app, false);
+}
+
+function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
     const world = app.world;
     if (app.hasResource(EditorView)) {
-        const at = editorViewpoint(app.getResource(EditorView));
-        if (at) return [{ x: at.x, y: at.y, z: at.z }];
+        const view = app.getResource(EditorView);
+        const at = editorViewpoint(view);
+        if (at) return [cameraRays && !view.perspective ? { ...at, orthoForward: editorViewBasis(view).forward } : at];
     }
     world.ensureTransformsComposed();
-    const out: ChunkSource[] = [];
+    const out: WorldChunkSource[] = [];
     for (const e of world.getEntitiesWithComponents([WorldStreamingSource, Transform])) {
         if (!(world.get(e, WorldStreamingSource) as WorldStreamingSourceData).enabled) continue;
         const p = (world.get(e, Transform) as TransformData).worldPosition;
@@ -495,9 +513,11 @@ export function streamingSourcesOf(app: App): ChunkSource[] {
     }
     if (out.length > 0) return out;
     for (const e of world.getEntitiesWithComponents([Camera, Transform])) {
-        if (!(world.get(e, Camera) as CameraData).isActive) continue;
-        const p = (world.get(e, Transform) as TransformData).worldPosition;
-        out.push({ x: p.x, y: p.y, z: p.z });
+        const camera = world.get(e, Camera) as CameraData;
+        if (!camera.isActive) continue;
+        const { worldPosition: at, worldRotation } = world.get(e, Transform) as TransformData;
+        const ortho = cameraRays && camera.projectionType === ProjectionType.Orthographic;
+        out.push(ortho ? { ...at, orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }) } : { ...at });
     }
     return out;
 }
@@ -506,7 +526,7 @@ export function streamingSourcesOf(app: App): ChunkSource[] {
 export function chunksOf(app: App): ProceduralChunks {
     if (!app.hasResource(ProceduralChunksRes)) {
         const chunks = new ProceduralChunks();
-        chunks.sources_ = () => streamingSourcesOf(app);
+        chunks.sources_ = () => worldChunkSources(app, true);
         const bakes = bakesOf(app);
         const shown = new Set<object>();
         const releaseWarmup = holdShaderWarmup(app, () => chunks.warmingUp);
