@@ -958,8 +958,10 @@ function volumetricFogOvercastCut() {
     about: 'A jump in overcast updates fog lighting at fixed cloud coverage' };
 }
 
-function froxelTransmission(lit) {
-  const id = lit ? 'oracle-froxel-scatter-inside-slice' : 'oracle-froxel-transmission-inside-slice';
+function froxelTransmission(lit, nearPlane = 1) {
+  const name = lit ? 'oracle-froxel-scatter-inside-slice' : 'oracle-froxel-transmission-inside-slice';
+  const wide = nearPlane < 1;
+  const id = wide ? name + '-wide-depth-range' : name;
   const density = 0.006, fov = 40, background = lit ? 0.04 : 0.8;
   const span = Math.tan(fov * Math.PI / 360);
   const patches = [60, 160, 280, 620].map((depth, i) => {
@@ -969,7 +971,7 @@ function froxelTransmission(lit) {
     return { x, depth, center: (x * 2 - 1) * depth * span, distance: Math.hypot(depth, depth * directionX) };
   });
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov, nearPlane: 1, farPlane: 5000 }),
+    camera({ projectionType: 0, fov, nearPlane, farPlane: 5000 }),
     ...patches.map(({ x, depth, center }) => mesh(`Slope ${x}`, 'cube', [center, 0, -depth - 1],
       [depth * span * 0.004, depth * span * 0.02, 0.02], [background, background, background], { lit: false, castShadows: false })),
     // The lamp's constant inner radius encloses each entire sampled slice.
@@ -987,6 +989,7 @@ function froxelTransmission(lit) {
     return { x, y: 0.5, rgb: encodeLinear8([value, value, value]), tol: 3 };
   });
   return { id, doc, colorSpace: 'linear', expect, warm: true,
+    ...(wide ? { counters: { 'render.depth.logarithmic': 1 } } : {}),
     about: 'Froxel fog integrates extinction and constant scattered light at surface depths inside a slice' };
 }
 
@@ -1119,6 +1122,8 @@ function froxelDepthHistory({ rebased = false, orthographic = false } = {}) {
 export const VOLUMETRIC_SCENES = [
   froxelTransmission(false),
   froxelTransmission(true),
+  froxelTransmission(false, 0.00003),
+  froxelTransmission(true, 0.00003),
   froxelOrthographicPlane(),
   froxelGridCut(),
   froxelAfterUpscaling(),

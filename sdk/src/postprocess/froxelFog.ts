@@ -282,6 +282,7 @@ void main() {
         return Material.compileShader(`#pragma shader "PP Froxel Apply"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma highprecision
 ${PARAMS}
 #pragma param u_hasSceneDepth float default(1)
