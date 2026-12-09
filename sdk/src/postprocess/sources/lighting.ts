@@ -2001,6 +2001,7 @@ void main() {
         const source = `#pragma shader "PP DoF Focus"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_focusDistance float default(600) range(1,5000)
 #pragma param u_autoFocus float default(0) range(0,1)
 #pragma param u_focusX float default(0.5) range(0,1)
@@ -2064,6 +2065,7 @@ void main() {
         const source = `#pragma shader "PP DoF Circle"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_focusRange float default(100) range(0,2000)
 #pragma param u_aperture float default(24) range(0,64)
 #pragma param u_maxBlur float default(14) range(1,32)

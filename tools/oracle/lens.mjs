@@ -226,7 +226,7 @@ function puddleRingRange({ id, metre = 100, drop, near = 1, rings = false }) {
  * min(aperture x (|distance - focus| - range) / distance, maxBlur) pixels. A step edge seen through a disc of that radius r gives, at a
  * pixel s pixels onto the white side, the white share  0.5 + (asin(s / r) + (s / r) x sqrt(1 - (s / r)^2)) / pi.
  */
-function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false }) {
+function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false, nearPlane }) {
   const DROP_NEAR = 400, DROP_FAR = 1000, FOCUS = 400, APERTURE = 24, MAX_BLUR = 8;
   const half = (drop) => (ortho ? 100 : drop * Math.tan((fov * Math.PI) / 360));
   // The world x of the frame's pixel boundary `px` on a plane `drop` below the camera.
@@ -237,7 +237,7 @@ function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false }) {
   const nearTop = FLOOR_TOP, farTop = FLOOR_TOP + DROP_NEAR - DROP_FAR; // the camera stands DROP_NEAR over the near plane
   const wide = fov > 40;
   const doc = scene(id, () => [
-    eye(ortho, DROP_NEAR, ortho ? {} : { fov }),
+    eye(ortho, DROP_NEAR, ortho ? {} : { fov, ...(nearPlane === undefined ? {} : { nearPlane }) }),
     // In the wide view, the white patch sits over continuous dark ground.
     // Both tops are inside the focus slab, with no exposed seam at their join.
     cubeSpan('NearBlack', nearTop - (wide ? 0.5 : 0), nearTop - 5, -2000, wide ? 0 : NEAR_EDGE, 0.0),
@@ -260,6 +260,7 @@ function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false }) {
   probeEdge(64, DROP_NEAR, [60, 63, 64, 67]);            // sharp: black, black, white, white
   probeEdge(192, DROP_FAR, [184, 188, 191, 192, 196, 200]); // blurred over 8 pixels
   return { id, doc, colorSpace: 'linear', expect, ...(autofocus ? { steps: 100 } : {}),
+    ...(nearPlane === undefined ? {} : { counters: { 'render.depth.logarithmic': 1 } }),
     about: `Depth of field, ${ortho ? 'orthographic' : 'perspective'}: the in-focus edge is sharp, the far one is blurred by the circle of confusion` };
 }
 
@@ -685,6 +686,8 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
   depthOfField({ id: 'oracle-dof-wide-focus-plane', ortho: false, fov: 100, range: 4 }),
   depthOfField({ id: 'oracle-dof-wide-autofocus-plane', ortho: false, fov: 100, range: 4, autofocus: true }),
+  depthOfField({ id: 'oracle-dof-wide-depth-range', ortho: false, fov: 100, range: 4, nearPlane: 0.0004 }),
+  depthOfField({ id: 'oracle-dof-autofocus-wide-depth-range', ortho: false, fov: 100, range: 4, autofocus: true, nearPlane: 0.0004 }),
   depthOfFieldSkyCoverage(),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
   lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,
