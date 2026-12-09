@@ -404,6 +404,8 @@ export class PageTable {
 export interface PageCutCache<T> {
     resident?: { table: PageTable; revision: number; chosen: readonly T[]; levels: number; drawn: ReadonlyMap<string, T> };
     lastDrawn?: { table: PageTable; drawn: ReadonlyMap<string, T>; maxLevel: number };
+    /** Some selected nodes have no resident page or ancestor. */
+    hasUncovered?: boolean;
 }
 
 /** Select resident pages and request missing pages or replacements for stale ones. */
@@ -421,6 +423,7 @@ export function resolvePageCut<T extends { level: number }>(
     const maxLevel = Math.max(levels - 1, history?.maxLevel ?? -1);
     const missing = previous?.size ? new Map<string, T>() : undefined;
     const drawn = new Map<string, T>();
+    let hasUncovered = false;
     let fallbacks: Set<string> | undefined;
     let coarsestFallback = -1;
     type Fallback = { key: string; node: T; page: Page };
@@ -466,7 +469,11 @@ export function resolvePageCut<T extends { level: number }>(
         }
         if (!page) {
             const fallback = findFallback(n, key);
-            if (!fallback) { missing?.set(selectedKey, node); continue; }
+            if (!fallback) {
+                hasUncovered = true;
+                missing?.set(selectedKey, node);
+                continue;
+            }
             ({ key, node: n, page } = fallback);
         }
         // A stale old root is temporary coverage; only the active cut's pages need rebuilding.
@@ -495,6 +502,7 @@ export function resolvePageCut<T extends { level: number }>(
         if (missing.size) retainUncoveredPages(table, drawn, previous, missing, keyOf, parentOf);
     }
     if (cache) {
+        cache.hasUncovered = hasUncovered;
         cache.lastDrawn = { table, drawn, maxLevel };
         if (wanted.size === 0) cache.resident = { table, revision, chosen, levels, drawn };
     }

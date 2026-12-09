@@ -9,9 +9,49 @@ import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolve
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
 import type { TerrainSource } from '../src/terrain/source';
-import { TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
+import { Terrain, TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 
 describe('incremental terrain pages', () => {
+    it('hands off the terrain draw once the new cut covers the view and its layers are ready', () => {
+        const plugin = new TerrainPlugin();
+        const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const right = { ...left, ix: 1, x0: 64 };
+        const tree = { leafSize: 64, levels: 1, range0: 64, bounds: null, minHeight: 0, maxHeight: 0 };
+        const app = {} as App;
+        const placed: number[] = [], retired: number[] = [];
+        const build = (instance: number, layers: string[]) => ({
+            data: { ...Terrain._default, layers }, instance, source: tree,
+            table: new PageTable(PAGE_SIDE * 2), targets: [], wanted: new Map(),
+            packed: '', layerSources: { current: () => true, record: () => {} }, previousDraw: undefined,
+        });
+        const old = build(1, []);
+        old.table.claim('0:0:0', 0, 0);
+        old.table.claim('0:1:0', 0, 0);
+        const next = { ...build(2, ['grass.esterrainlayer']), previousDraw: old };
+        const draw = () => plugin['draw'](app, 1 as never, Transform._default, next as never);
+        plugin['eye'] = () => null;
+        plugin['makePages'] = () => {};
+        plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, tree, input: [] });
+        plugin['surfaces'] = () => new Map();
+        plugin['place'] = (_app, _root, built) => { placed.push(built.instance); };
+        plugin['destroy'] = (_app, built) => { retired.push(built.instance); };
+
+        next.table.claim('0:0:0', 0, 0);
+        draw();
+        expect(placed).toEqual([1]);
+
+        next.table.claim('0:1:0', 0, 0);
+        draw();
+        expect(placed).toEqual([1, 1]);
+        expect(retired).toEqual([]);
+
+        next.packed = '["grass.esterrainlayer"]';
+        draw();
+        expect(placed).toEqual([1, 1, 2]);
+        expect(retired).toEqual([1]);
+        expect(next.previousDraw).toBeUndefined();
+    });
+
     it('measures requests only when their level is needed and preserves priority', () => {
         const wanted = new Map([
             ['far', { level: 0, distance: 30 }],
@@ -121,11 +161,13 @@ describe('incremental terrain pages', () => {
         table.claim('0:0:0', 0, 10);
         expect([...select()]).toEqual([['0:0:0', left]]);
         expect([...wanted.keys()]).toEqual(['0:1:0', '1:0:0']);
+        expect(cut.hasUncovered).toBe(true);
 
         table.claim('1:0:0', 0, 10);
         table.markStale(key => key === '1:0:0');
         expect([...select()]).toEqual([['1:0:0', parent]]);
         expect([...wanted.keys()]).toEqual(['0:1:0', '1:0:0']);
+        expect(cut.hasUncovered).toBe(false);
 
         table.claim('0:1:0', 0, 10);
         table.markStale(key => key === '0:0:0');
@@ -149,6 +191,7 @@ describe('incremental terrain pages', () => {
 
         table.clear();
         expect(select().size).toBe(0);
+        expect(cut.hasUncovered).toBe(true);
         expect([...wanted.keys()]).toEqual(['0:0:0', '1:0:0', '0:1:0']);
     });
 

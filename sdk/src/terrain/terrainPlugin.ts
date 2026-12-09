@@ -349,6 +349,8 @@ interface Built {
     mesh: number;
     instance: number;
     drawRoot?: Entity;
+    /** The visible draw during a change to or from the layered material. It shares this build's root. */
+    previousDraw?: Built;
     active: boolean;
     /** The nodes drawn now, by key, and spare ones to place again. */
     nodes: Map<string, Entity>;
@@ -540,7 +542,8 @@ export class Terrains {
     /** Project a brush on one terrain for the current view. Passing null clears the last
      * footprint. Returns false for a material without brush support so a tool can draw its outline. */
     previewBrush(entity: Entity | null, brush: Brush | null): boolean {
-        const material = entity !== null && brush ? this.built_.get(entity)?.instance ?? 0 : 0;
+        const built = entity !== null && brush ? this.built_.get(entity) : undefined;
+        const material = (built?.previousDraw ?? built)?.instance ?? 0;
         if (material !== this.previewMaterial_) {
             if (this.canPreview_) Material.setUniform(this.previewMaterial_, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
             if (this.boundMask_) Material.setUniform(this.previewMaterial_, 'u_sculptMask', Material.tex(0));
@@ -1184,7 +1187,9 @@ export class TerrainPlugin implements Plugin {
         const stopRebase = onRenderOriginPushed(app.world, () => {
             for (const [entity, built] of terrains.built_) {
                 const transform = app.world.tryGet(entity, Transform);
-                if (built.instance && transform) this.setFrameOrigin(built.instance, transform.worldPosition);
+                if (!transform) continue;
+                if (built.instance) this.setFrameOrigin(built.instance, transform.worldPosition);
+                if (built.previousDraw?.instance) this.setFrameOrigin(built.previousDraw.instance, transform.worldPosition);
             }
         });
         this.ownerWatches_.set(app, () => { stopDespawn(); stopRebase(); });
@@ -1211,14 +1216,27 @@ export class TerrainPlugin implements Plugin {
                     // Switching stock shaders rebuilds GPU objects; the live painted/edited source is still the same ground.
                     const keepSource = built?.signature === signature && !built.loading ? built.source : null;
                     const keepSurface = keepSource ? built!.surface : null;
-                    if (built) {
+                    const paintTargets = keepSource ? built!.paintTargets : undefined;
+                    let previousDraw: Built | undefined;
+                    let drawRoot: Entity | undefined;
+                    const active = built?.active ?? true;
+                    if (built && keepSource) {
+                        drawRoot = built.drawRoot;
+                        built.drawRoot = undefined;
+                        previousDraw = built.previousDraw ?? (built.nodes.size > 0 ? built : undefined);
+                        built.previousDraw = undefined;
+                        // The old renderer cannot publish a pending reload into the shared source.
+                        built.paintInputs = undefined;
+                        built.tileRefresh = undefined;
+                        if (built !== previousDraw) this.destroy(app, built);
+                    } else if (built) {
                         this.splineMeshes.drop(app, entity);
                         this.destroy(app, built);
                     }
                     built = {
                         signature, data: { ...data }, source: null, surface: null, epoch: (built?.epoch ?? 0) + 1, loading: true, cancel: null,
                         table: new PageTable(this.quality_.terrainAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
-                        active: true,
+                        active: drawRoot === undefined || active, drawRoot, previousDraw, paintTargets,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, mappedOcclusion: false, separateAreaMaps: false,
                         baked: null, surfaceOn: false, surfaceGen: 0, targets: [], atlasGeneration: 0, pageDrawFrame: 0,
@@ -1249,7 +1267,7 @@ export class TerrainPlugin implements Plugin {
                 }
                 this.updatePaintLayers(app, built);
                 this.collide(app, entity, built);
-                if (built.failure || built.loading || !built.source || !rendering) continue;
+                if (built.loading || !built.source || !rendering || (built.failure && !built.previousDraw)) continue;
                 const transform = app.world.get(entity, Transform);
                 const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'TerrainDrawRoot', transform.worldPosition);
                 built.drawRoot = drawRoot;
@@ -1257,8 +1275,9 @@ export class TerrainPlugin implements Plugin {
                     data.landscapeSpline?.segments.length ? this.eye(app, transform)?.position ?? null : null,
                     tiled instanceof TiledSource ? tiled : null,
                     transform.worldPosition, data.collisionLayer, data.friction);
-                if (!built.instance) {
-                    if (!built.pending) void this.prepare(app, built);
+                if (!built.instance || built.failure) {
+                    if (built.previousDraw) this.draw(app, drawRoot, transform, built.previousDraw);
+                    if (!built.pending && !built.failure) void this.prepare(app, built);
                     continue;
                 }
                 this.pack(app, built);
@@ -1667,6 +1686,15 @@ export class TerrainPlugin implements Plugin {
         // and a page chosen above and not yet marked was that one, gone by the time its node was placed.
         for (const key of drawn.keys()) table.touch(key);
         this.makePages(app, built, source, eyeAt, t.worldPosition);
+        if (built.previousDraw) {
+            const layers = built.data.layers ?? [];
+            const packing = layers.length > 0 && (built.packed !== JSON.stringify(layers) || !built.layerSources?.current());
+            if (built.pageCut?.hasUncovered || packing) {
+                this.draw(app, drawRoot, t, built.previousDraw);
+                return;
+            }
+            this.releasePreviousDraw(app, built);
+        }
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         set('u_heightRange', { x: source.minHeight, y: Math.max(source.maxHeight - source.minHeight, 1e-6) });
@@ -2256,12 +2284,23 @@ export class TerrainPlugin implements Plugin {
         }
     }
 
+    private releasePreviousDraw(app: App, built: Built): void {
+        const previous = built.previousDraw;
+        built.previousDraw = undefined;
+        if (previous) this.destroy(app, previous);
+    }
+
     private destroy(app: App, built: Built): void {
+        this.releasePreviousDraw(app, built);
         built.epoch++;
         built.cancel?.();
         built.cancel = null;
         bakesOf(app).clear(built);
         if (built.drawRoot !== undefined && app.world.valid(built.drawRoot)) app.world.despawn(built.drawRoot);
+        else {
+            // The replacement owns the shared root and its spline meshes.
+            for (const node of [...built.nodes.values(), ...built.spare]) if (app.world.valid(node)) app.world.despawn(node);
+        }
         built.drawRoot = undefined;
         built.nodes.clear();
         built.spare.length = 0;
@@ -2372,6 +2411,10 @@ export class TerrainPlugin implements Plugin {
             const bakes = bakesOf(app);
             bakes.clear(built);
             if (built.baked) bakes.clear(built.baked);
+            if (built.previousDraw) {
+                bakes.clear(built.previousDraw);
+                if (built.previousDraw.baked) bakes.clear(built.previousDraw.baked);
+            }
         }
     }
 
