@@ -383,6 +383,36 @@ describe('ground kept as tiles', () => {
         expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
     });
 
+    it.each(['height', 'splat', 'splat2'] as const)('invalidates pages when an evicted tile changes its %s', async channel => {
+        const { source: base, files } = world();
+        const tile = { ...base.doc.tiles[0]!, splat: 'paint.png', splat2: 'paint2.png' };
+        const paint = (pixels: number[]) => ({ width: 1, height: 1, pixels: Uint8Array.from(pixels) });
+        files.set(tile.splat, paint([255, 0, 0, 0]));
+        files.set(tile.splat2, paint([0, 0, 0, 0]));
+        const read = vi.fn(async (ref: string) => files.get(ref) ?? null);
+        const source = new TiledSource({ ...base.doc, tiles: [tile] }, params, base.overview, null, null, read);
+        const before = await makePage(source, -300, -300, 32);
+
+        const budget = source.budget;
+        source.budget = 0;
+        source.trim();
+        source.budget = budget;
+        expect(source.stats().resident).toBe(0);
+        expect(source.takeChangedBounds()).toBeNull();
+
+        const replacement = channel === 'height' ? image(T, T, () => 0.75) : paint([0, 0, 0, 255]);
+        files.set(tile[channel], replacement);
+        const calls = read.mock.calls.length;
+        source.refreshTileImages(ref => ref === tile[channel]);
+        expect(read.mock.calls).toHaveLength(calls);
+        expect(source.takeChangedBounds()).toEqual([[-320, -320, -160, -160]]);
+        expect(source.takeChangedBounds()).toBeNull();
+
+        const after = await makePage(source, -300, -300, 32);
+        const bank = channel === 'height' ? 'heights' : channel === 'splat' ? 'paint' : 'paint2';
+        expect(after[bank]).not.toEqual(before[bank]);
+    });
+
     it('reloads a changed resident tile while leaving its current detail visible until the replacement is ready', async () => {
         const { source, files, reads } = world();
         const x = -300, z = -300;

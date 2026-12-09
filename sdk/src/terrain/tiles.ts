@@ -74,6 +74,8 @@ export class TiledSource implements TerrainSource {
     private readonly refreshQueued_ = new Set<string>();
     private readonly preserveDuringRead_ = new Set<string>();
     private readonly failedReads_ = new Set<string>();
+    // Render and collision pages can still depend on detail after its CPU pixels have been evicted.
+    private readonly evictedTiles_ = new Set<string>();
     private changed_: Set<TerrainTileEntry> | null = null;
     private readonly importedHeights_ = new Map<string, Heightfield>();
     private readonly dirty_ = new Set<string>();
@@ -347,6 +349,7 @@ export class TiledSource implements TerrainSource {
         for (const [key, tile] of order) {
             if (this.bytes_ <= this.budget) break;
             this.tiles_.delete(key);
+            this.evictedTiles_.add(key);
             this.near_ = undefined;
             this.bytes_ -= tile.bytes;
             this.evictions_++;
@@ -412,7 +415,7 @@ export class TiledSource implements TerrainSource {
         void this.readInBackground(`${tx}:${tz}`);
     }
 
-    /** @internal Refreshes matching overview images and tiles that are resident, in flight, or failed. */
+    /** @internal Refreshes matching overview and tile images that may already contribute to the terrain. */
     refreshTileImages(matches: (ref: string) => boolean): void {
         const doc = this.doc;
         if (!this.overviewDirty_ && (matches(doc.overview)
@@ -420,14 +423,16 @@ export class TiledSource implements TerrainSource {
             this.overviewRefreshPending_ = true;
             if (!this.readingOverview_) void this.refreshOverview();
         }
-        const candidates = new Set([...this.failedReads_, ...this.reading_.keys(), ...this.tiles_.keys()]);
+        const candidates = new Set([...this.failedReads_, ...this.reading_.keys(), ...this.tiles_.keys(), ...this.evictedTiles_]);
         for (const key of candidates) {
             if (this.dirty_.has(key)) continue;
             const entry = this.entries_.get(key)!;
             if (matches(entry.height) || (entry.splat && matches(entry.splat)) || (entry.splat2 && matches(entry.splat2))) {
                 // A pending read may have opened the previous file before the source changed.
                 if (this.reading_.has(key)) this.refreshQueued_.add(key);
-                else void this.readInBackground(key, true);
+                else if (this.tiles_.has(key) || this.failedReads_.has(key)) void this.readInBackground(key, true);
+                // Let the next page or collision request read the new file only if it still needs the tile.
+                else (this.changed_ ??= new Set()).add(entry);
             }
         }
     }
@@ -680,6 +685,7 @@ export class TiledSource implements TerrainSource {
             const tile = have ? Object.assign(have, next) : next;
             tile.used = ++this.clock_;
             this.tiles_.set(key, tile);
+            this.evictedTiles_.delete(key);
             this.near_ = undefined;
             if (this.failedReads_.delete(key) || refresh) (this.changed_ ??= new Set()).add(entry);
             this.reads_++;
