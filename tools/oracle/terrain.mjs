@@ -825,7 +825,7 @@ for (const layered of [false, true]) {
   ]);
   const doc = scene(id, () => [camera({ clearFlags: 3, orthoSize: 50 }), ambient(1), plot(-19, true), plot(19, false)]);
   TERRAIN_SCENES.push({
-    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36,
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36, msaa: 4,
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
         properties: { u_layerDisplace: 0.1, u_wetLevel: 0.5, u_wetBand: 1, u_macroVariation: 0, u_antiTile: 0 } },
@@ -1271,7 +1271,7 @@ for (const yaw of [90, 270]) {
     } },
   ]);
   const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1), terrain(-30, false), terrain(30, true)]);
-  TERRAIN_SCENES.push({ id, doc, runtimeTextures: true, warm: true, steps: 12, colorSpace: 'linear',
+  TERRAIN_SCENES.push({ id, doc, runtimeTextures: true, warm: true, steps: 12, colorSpace: 'linear', msaa: 4,
     softwareWatchdogMs: 120_000,
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,

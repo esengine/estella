@@ -1050,6 +1050,16 @@ ${SCENE_LOG_DEPTH_GLSL}
         baked = cacheBlend > 0.0;
     }
     if (baked) {
+        // A multisampled edge can shade a covered sample using attributes extrapolated to an
+        // uncovered pixel centre. Use the live layers when that footprint can cross a page
+        // border, where the atlas would otherwise filter across unrelated squares.
+        float side = u_surfaceTexels + 2.0;
+        vec2 texelInPage = mod(pageTexel, vec2(side));
+        vec2 edge = min(texelInPage, side - texelInPage);
+        vec2 radius = 0.5 * (abs(pageDx) + abs(pageDy));
+        baked = all(greaterThanEqual(edge, max(vec2(0.5), radius)));
+    }
+    if (baked) {
         vec4 b = textureLod(u_surfacePages, v_color.zw + vec2(u_surfaceAtlas.z, 0.0), 0.0);
         // A texel beyond the atlas range marks its bilinear footprint for live shading.
         baked = b.a >= 1.0;
