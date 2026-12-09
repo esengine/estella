@@ -351,7 +351,7 @@ describe('collision tiles', () => {
     };
     const pieces = (app: App) => [...app.getResource(CollisionGeometryRes).entries()];
 
-    it('keeps the editable ground and its undo history when the quality profile resizes the atlas', async () => {
+    it.each(['resizing the atlas', 'changing the material'] as const)('keeps editable ground and undo history after %s', async change => {
         const plugin = new TerrainPlugin();
         plugin['prepare'] = async (_app, built) => { built.pending = true; };
         const app = boot(plugin);
@@ -376,10 +376,13 @@ describe('collision tiles', () => {
         expect(sculpted).toBeGreaterThan(beforeHeight + 2);
         expect(painted).not.toEqual(beforePaint);
 
-        quality.setMode('low');
+        if (change === 'resizing the atlas') quality.setMode('low');
+        else app.world.update(entity, Terrain, terrain => { terrain.material = 77; });
         await tick(app, 4);
         const after = terrains.built_.get(entity)!;
-        expect(after.table.atlasSize).toBe(512);
+        expect(after).not.toBe(before);
+        expect(after.table.atlasSize).toBe(change === 'resizing the atlas' ? 512 : 1024);
+        expect(after.data.material).toBe(change === 'changing the material' ? 77 : 0);
         expect(terrains.groundEdit(entity)!.field).toBe(edit.field);
         expect(terrains.heightAt(0, 0)).toBe(sculpted);
         expect(terrains.paintAt(0, 0)).toEqual(painted);

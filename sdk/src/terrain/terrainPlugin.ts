@@ -1078,10 +1078,10 @@ export function isGroundLoadingIn(app: App, area: readonly [number, number, numb
     return false;
 }
 
-/** What changes the ground source, independently of its renderer's page atlas. */
+/** What changes the ground source, independently of its render material and page atlas. */
 function signatureOf(data: TerrainData, at: { x: number; z: number }, images: string): string {
     const { paintLayers: _paint, landscapeSpline: _splines, layerColor0: _a, layerColor1: _b, layerColor2: _c, layerColor3: _d, detail: _e, drawDistance: _f, virtualTexture: _vt, virtualTextureFrom: _vtf,
-        collision: _g, collisionDistance: _h, collisionLayer: _i, friction: _j, colorMap: _k, colorMapStrength: _l, occlusionMap: _m, occlusionStrength: _n, horizonShadow: _hs, horizonMap: _hm, layers, ...rest } = data;
+        collision: _g, collisionDistance: _h, collisionLayer: _i, friction: _j, colorMap: _k, colorMapStrength: _l, occlusionMap: _m, occlusionStrength: _n, horizonShadow: _hs, horizonMap: _hm, material: _material, layers, ...rest } = data;
     // Which layers are only what the arrays are packed from; whether there are any is which shader the ground is drawn with.
     const shape = rest;
     // Ground read from a provider is the world's where the terrain stands: moved, it is read again; and a game's own provider is read
@@ -1216,8 +1216,9 @@ export class TerrainPlugin implements Plugin {
                 let built = terrains.built_.get(entity);
                 const shaderChanged = !!built?.data.layers?.length !== !!data.layers?.length;
                 const atlasChanged = rendering && built?.source && !built.loading && built.requestedAtlasSize !== requestedAtlasSize;
-                if (!built || built.signature !== signature || shaderChanged || atlasChanged) {
-                    // A new atlas or stock shader still draws the same editable ground.
+                const materialChanged = rendering && built?.source && (built.data.material || 0) !== (data.material || 0);
+                if (!built || built.signature !== signature || shaderChanged || atlasChanged || materialChanged) {
+                    // A new atlas or material still draws the same editable ground.
                     const keepSource = built?.signature === signature && !built.loading ? built.source : null;
                     const keepSurface = keepSource ? built!.surface : null;
                     const paintTargets = keepSource ? built!.paintTargets : undefined;
