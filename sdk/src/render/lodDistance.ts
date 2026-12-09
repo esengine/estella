@@ -23,6 +23,11 @@ export const LOD_REFERENCE_FOV_DEG = 60;
 
 const HALF_VIEW = Math.tan((LOD_REFERENCE_FOV_DEG / 2) * Math.PI / 180);
 
+/** Distance in the reference view that would produce the orthographic view's scale. */
+export function orthographicLodDistance(halfHeight: number | undefined): number | undefined {
+    return halfHeight !== undefined && halfHeight > 0 && Number.isFinite(halfHeight) ? halfHeight / HALF_VIEW : undefined;
+}
+
 /** A box as mesh data carries it. */
 export interface LodBox {
     aabbMin: readonly [number, number, number];

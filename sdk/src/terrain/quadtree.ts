@@ -116,12 +116,6 @@ export function heightRangeDistance(min: number, max: number, height: number): n
     return Math.max(min - height, 0, height - max);
 }
 
-/** Distance at which a 60-degree perspective view has this orthographic half-height. */
-export function orthographicLodDistance(halfHeight: number | undefined): number | undefined {
-    return halfHeight !== undefined && halfHeight > 0 && Number.isFinite(halfHeight)
-        ? halfHeight * Math.sqrt(3) : undefined;
-}
-
 /** Place the orthographic LOD eye over the ground beneath its center ray. */
 export function orthographicGroundEye(
     eye: readonly [number, number, number], forward: Vec3, minHeight: number, maxHeight: number, distance: number,

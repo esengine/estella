@@ -57,6 +57,8 @@ export interface GrownCell {
     nearDrawLimit?: number;
     /** Its placement sets, kept where a plant in it can change; absent, they are made and forgotten. */
     sets?: PlacementSet[];
+    /** @internal Allows paired representations to switch all parts of a kind together. */
+    drawBand?: { parentOf(kind: number): Entity; ready(kind: number): void };
 }
 
 /** Who decides what a cell's sets show, where its plants can be touched. */
@@ -253,8 +255,9 @@ export class PlantGrowth {
     placeTurned(app: App, cell: GrownCell, kinds: readonly PlacedKind[], ready: ReadyKinds, kindIndex: number): void {
         const kind = kinds[kindIndex], parts = ready.kinds[kindIndex], parent = cell.entity;
         if (!kind || !parts || parent === null || !app.world.valid(parent)) return;
+        const drawParent = cell.drawBand?.parentOf(kindIndex) ?? parent;
         parts.forEach((r, j) => {
-            const e = this.place(app, parent, `turned ${kindIndex}:${j}`, r, kind.lodDistance, 0, kind.drawDistance, kind.shadowDistance);
+            const e = this.place(app, drawParent, `turned ${kindIndex}:${j}`, r, kind.lodDistance, 0, kind.drawDistance, kind.shadowDistance);
             this.track(app, cell, e, kindIndex, [], true);
         });
     }
@@ -276,16 +279,21 @@ export class PlantGrowth {
             // Every mesh part and LOD in this kind receives the same transforms.
             let records: Float32Array | undefined;
             const packed = () => records ??= buildPlacements(plants);
+            let remaining = parts.length;
+            let failed = false;
             parts.forEach((r, j) => {
                 this.queue.push({ cell, run: () => {
                     if (!world.valid(entity)) return;
                     try {
-                        const mesh = this.place(app, entity, `${kindIndex}:${j}`, r, kind.lodDistance, 0,
+                        const parent = cell.drawBand?.parentOf(kindIndex) ?? entity;
+                        const mesh = this.place(app, parent, `${kindIndex}:${j}`, r, kind.lodDistance, 0,
                             kind.drawDistance, kind.shadowDistance, false, kind.lod2Distance ?? 0, nearDrawLimit);
                         this.track(app, cell, mesh, kindIndex, plants, false, packed);
                     } catch (error) {
+                        failed = true;
                         log.error('foliage', 'growing a piece of a cell of plants failed', error);
                     }
+                    if (--remaining === 0 && !failed) cell.drawBand?.ready(kindIndex);
                 } });
             });
         }
@@ -305,10 +313,13 @@ export class PlantGrowth {
             const parts = ready.far[kindIndex], kind = kinds[kindIndex];
             if (!kind || !parts || parts.length === 0 || kind.farDistance <= 0) continue;
             const kept = thinPlants(plants, kind.farKeep ?? 1, thinnedBy);
+            if (kept.length === 0) continue;
+            const parent = cell.drawBand?.parentOf(kindIndex) ?? entity;
             let records: Float32Array | undefined;
             const packed = () => records ??= buildPlacements(kept);
-            for (const r of parts) this.track(app, cell, this.place(app, entity, `far ${kindIndex}`, r, 0,
+            for (const r of parts) this.track(app, cell, this.place(app, parent, `far ${kindIndex}`, r, 0,
                 kind.drawDistance, kind.farDistance, 0, true, 0, cell.nearDrawLimit), kindIndex, kept, false, packed);
+            cell.drawBand?.ready(kindIndex);
         }
     }
 

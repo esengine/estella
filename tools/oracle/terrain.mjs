@@ -1571,6 +1571,32 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 }
 
 {
+  const id = 'oracle-placed-foliage-orthographic-detail';
+  const near = [0.065, 0.47, 0.13], far = [0.06, 0.33, 0.43];
+  const part = (shape, tint) => ({ mesh: `builtin:${shape}`, lod1Mesh: '', material: '', texture: '', tint: [...tint, 1], opaque: true, castShadows: false });
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 14, farPlane: 220, clearFlags: 3 });
+    view.components[0] = transform([0, 40, 0], axisAngle([1, 0, 0], -90));
+    return [view, ambient(1),
+      mesh('Soil', 'cube', [0, -1, 0], [2, 0.02, 2], [0.18, 0.12, 0.075], { lit: false }),
+      entity('Planted trees', [transform([0, 0, 0]), { type: 'PlacedFoliage', data: {
+        sizeX: 60, sizeZ: 60, cellSize: 10,
+        kinds: [{ parts: [part('sphere', near)], lodDistance: 20, drawDistance: 37, far: [part('plane', far)], farDistance: 75 }],
+        records: [[-8, -5], [-3, 5], [4, -3], [9, 6]].flatMap(([x, z]) => [0, x, 1.5, z, 0, 0.063]),
+      } }]),
+    ];
+  });
+  for (const [suffix, zoom] of [['', []], ['-wide', [29]], ['-return', [29, 14]]]) {
+    const name = id + suffix;
+    const order = suffix === '-wide' ? [far, near] : [near, far];
+    const setField = zoom.length ? zoom.map(value => ({ entity: doc.entities[0].id, component: 'Camera', key: 'orthoSize', value, steps: 12 })) : undefined;
+    TERRAIN_SCENES.push({ id: name, doc: { ...structuredClone(doc), name }, colorSpace: 'linear', warm: true, steps: 45, stepWaitMs: 15,
+      setField, expect: [], count: [{ rgb: encodeLinear8(order[0]), tol: 16, atLeast: 1500 }, { rgb: encodeLinear8(order[1]), tol: 16, atMost: 0 }],
+      about: 'A placed tree shows one representation per orthographic zoom level' });
+  }
+}
+
+{
   const id = 'oracle-foliage-scaled-distribution';
   const material = id + '.esmaterial';
   const white = { r: 1, g: 1, b: 1, a: 1 };

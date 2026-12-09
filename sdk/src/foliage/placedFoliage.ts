@@ -27,6 +27,10 @@ import type { Plant } from './builder';
 import { PLACED_STRIDE, type PlacedKind, type PlacedPart } from './plantKind';
 import { plantGrowthOf, prepareKinds, releaseKinds, type GrownCell, type ReadyKinds } from './plantGrowth';
 import { plantInteractionOf } from './plantInteraction';
+import { PlacedBands } from './placedBands';
+import { renderViewpoint } from '../camera/RenderViewpoint';
+import { orthographicLodDistance } from '../render/lodDistance';
+import { qualityProfileOf } from '../render/qualityRuntime';
 
 export { PLACED_STRIDE, type PlacedKind, type PlacedPart };
 
@@ -86,6 +90,7 @@ interface BuiltPlaced {
     ready: ReadyKinds | null;
     /** The records sorted into cells (`cz * 1000 + cx`), by kind, the first time a cell asks. */
     cells: Map<number, Map<number, Plant[]>> | null;
+    bands: PlacedBands;
     epoch: number;
     retired: boolean;
 }
@@ -144,17 +149,22 @@ export class PlacedFoliagePlugin implements Plugin {
                 this.retire(built);
                 field.built_.delete(entity);
             }
-            for (const entity of app.world.getEntitiesWithComponents([PlacedFoliage, Transform])) {
+            const entities = app.world.getEntitiesWithComponents([PlacedFoliage, Transform]);
+            if (!entities.length) return;
+            const distance = orthographicLodDistance(renderViewpoint(app)?.orthoHalfHeight);
+            const detail = qualityProfileOf(app).detailScale;
+            for (const entity of entities) {
                 const data = app.world.get(entity, PlacedFoliage) as PlacedFoliageData;
                 const signature = signatureOf(data);
                 let built = field.built_.get(entity);
                 if (!built || built.signature !== signature) {
                     if (built) this.retire(built);
-                    built = { signature, data: { ...data }, ready: null, cells: null, epoch: (built?.epoch ?? 0) + 1, retired: false };
+                    const bands = built?.bands ?? new PlacedBands(app.world);
+                    built = { signature, data: { ...data }, ready: null, cells: null, bands, epoch: (built?.epoch ?? 0) + 1, retired: false };
                     field.built_.set(entity, built);
                     void this.start(app, built);
                 }
-                this.layers(app, entity, built);
+                this.layers(app, entity, built, distance, detail);
             }
         }, { name: 'PlacedFoliageSystem' }));
     }
@@ -198,7 +208,7 @@ export class PlacedFoliagePlugin implements Plugin {
      * The cells as two layers of chunks: the near one, wanted out to the furthest `drawDistance` and grown a few milliseconds a piece, and the far one
      * (the hierarchical level of detail), wanted out to the furthest `farDistance` and cheap enough that the whole area stands at once.
      */
-    private layers(app: App, entity: Entity, built: BuiltPlaced): void {
+    private layers(app: App, entity: Entity, built: BuiltPlaced, orthoDistance: number | undefined, detail: number): void {
         const data = built.data, t = app.world.get(entity, Transform) as TransformData;
         const cells = this.cellsAcross(data);
         const area = fieldArea(t, data.sizeX, data.sizeZ);
@@ -215,6 +225,18 @@ export class PlacedFoliagePlugin implements Plugin {
         const { x: rx, y: ry, z: rz, w: rw } = t.worldRotation;
         const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${rx}:${ry}:${rz}:${rw}`;
         const grid = { ...area, cameraGround: t.worldPosition, sizeX, sizeZ, extent: [0, 0, cells.x, cells.z] as const, generation };
+        const bands = built.bands;
+        bands.setView(orthoDistance, data.kinds, detail);
+        const callbacks = (band: 'near' | 'far') => ({
+            publish: (cx: number, cz: number, cell: GrownCell) => {
+                if (cell.entity !== null) app.world.setParent(cell.entity, entity);
+                bands.publish(cell, cz * 1000 + cx, band);
+            },
+            release: (cx: number, cz: number, cell: GrownCell) => {
+                bands.release(cell, cz * 1000 + cx, band);
+                growth.release(app, cell);
+            },
+        });
         /** A cell's entity at its centre, and where its plants stand relative to it. */
         const spawn = (cx: number, cz: number, name: string): { cell: GrownCell; by: Map<number, Plant[]> | null } | null => {
             const by = this.sort(built, cells).get(cz * 1000 + cx) ?? null;
@@ -234,13 +256,13 @@ export class PlacedFoliagePlugin implements Plugin {
                 const made = spawn(cx, cz, 'PlacedCell');
                 if (made?.by) {
                     if (interactive) made.cell.sets = [];
+                    if (farReach > 0) bands.prepare(made.cell, cz * 1000 + cx, data.kinds, built.ready);
                     growth.growCell(app, made.cell, data.kinds, built.ready, made.by);
                     if (interactive) plantInteractionOf(app).addCell(made.cell, sourceOf(), data.kinds, built.ready, made.by, Math.max(data.sizeX / cells.x, data.sizeZ / cells.z) / 2);
                 }
                 return made?.cell ?? null;
             },
-            publish: (_cx, _cz, cell) => { if (cell.entity !== null) app.world.setParent(cell.entity, entity); },
-            release: (_cx, _cz, cell) => growth.release(app, cell),
+            ...callbacks('near'),
         });
         const farId = `${layerOf(entity)}:far`;
         if (farReach <= 0) { chunks.remove(farId); return; }
@@ -251,13 +273,13 @@ export class PlacedFoliagePlugin implements Plugin {
                 const made = spawn(cx, cz, 'FarCell');
                 if (made?.by) {
                     if (interactive) made.cell.sets = [];
+                    bands.prepare(made.cell, cz * 1000 + cx, data.kinds, built.ready);
                     growth.growFar(app, made.cell, data.kinds, built.ready, made.by);
                     if (interactive) plantInteractionOf(app).addFarCell(made.cell, sourceOf(), data.kinds, built.ready);
                 }
                 return made?.cell ?? null;
             },
-            publish: (_cx, _cz, cell) => { if (cell.entity !== null) app.world.setParent(cell.entity, entity); },
-            release: (_cx, _cz, cell) => growth.release(app, cell),
+            ...callbacks('far'),
         });
     }
 

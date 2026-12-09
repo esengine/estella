@@ -10,6 +10,7 @@ import type { Assets as AssetsApi } from '../src/asset/Assets';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
 import { PlacedFoliage, PlacedFoliagePlugin } from '../src/foliage/placedFoliage';
+import { PlacedBands } from '../src/foliage/placedBands';
 import { buildPlacements, PLACEMENT_FLOATS, type Plant } from '../src/foliage/builder';
 import { prepareKinds, releaseKinds, PlantGrowth, type GrownCell } from '../src/foliage/plantGrowth';
 import type { PlacedKind } from '../src/foliage/plantKind';
@@ -81,6 +82,37 @@ function boot(assets: AssetsApi) {
     return app;
 }
 const tick = async (app: App, count = 20) => { for (let n=0;n<count;n++) { await app.tick(1/60); await Promise.resolve(); } };
+
+it('keeps a placed proxy visible until all of the near parts are ready', async () => {
+    const assets = assetFixture();
+    const app = boot(assets.api);
+    const { world } = app;
+    const kinds = [{ ...kind, far: kind.parts, farDistance: 90 }];
+    const ready = await prepareKinds(assets.api, kinds);
+    const bands = new PlacedBands(world);
+    const near: GrownCell = { entity: world.spawn(), handles: [], dead: false };
+    const far: GrownCell = { entity: world.spawn(), handles: [], dead: false };
+    bands.setView(20, kinds, 1);
+    bands.prepare(far, 0, kinds, ready);
+    const farGroup = far.drawBand!.parentOf(0);
+    far.drawBand!.ready(0);
+    bands.publish(far, 0, 'far');
+    bands.prepare(near, 0, kinds, ready);
+    bands.publish(near, 0, 'near');
+    const nearGroup = near.drawBand!.parentOf(0);
+    expect(world.isEntitySelfActive(farGroup)).toBe(true);
+    expect(world.isEntitySelfActive(nearGroup)).toBe(false);
+
+    near.drawBand!.ready(0);
+    expect(world.isEntitySelfActive(farGroup)).toBe(false);
+    expect(world.isEntitySelfActive(nearGroup)).toBe(true);
+    bands.setView(40, kinds, 1);
+    expect(world.isEntitySelfActive(farGroup)).toBe(true);
+    expect(world.isEntitySelfActive(nearGroup)).toBe(false);
+    bands.release(far, 0, 'far');
+    expect(world.isEntitySelfActive(nearGroup)).toBe(true);
+    releaseKinds(ready);
+});
 
 describe('owned asset receipts', () => {
     it('disposes once after the last holder and never resurrects a spent receipt', () => {

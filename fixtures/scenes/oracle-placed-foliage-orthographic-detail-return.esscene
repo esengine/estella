@@ -1,0 +1,207 @@
+{
+ "version": 4,
+ "name": "oracle-placed-foliage-orthographic-detail-return",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 40,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865475,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 14,
+      "nearPlane": 1,
+      "farPlane": 220,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Soil",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -1,
+       "z": 0
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.02,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.18,
+       "g": 0.12,
+       "b": 0.075,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Planted trees",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PlacedFoliage",
+     "data": {
+      "sizeX": 60,
+      "sizeZ": 60,
+      "cellSize": 10,
+      "kinds": [
+       {
+        "parts": [
+         {
+          "mesh": "builtin:sphere",
+          "lod1Mesh": "",
+          "material": "",
+          "texture": "",
+          "tint": [
+           0.065,
+           0.47,
+           0.13,
+           1
+          ],
+          "opaque": true,
+          "castShadows": false
+         }
+        ],
+        "lodDistance": 20,
+        "drawDistance": 37,
+        "far": [
+         {
+          "mesh": "builtin:plane",
+          "lod1Mesh": "",
+          "material": "",
+          "texture": "",
+          "tint": [
+           0.06,
+           0.33,
+           0.43,
+           1
+          ],
+          "opaque": true,
+          "castShadows": false
+         }
+        ],
+        "farDistance": 75
+       }
+      ],
+      "records": [
+       0,
+       -8,
+       1.5,
+       -5,
+       0,
+       0.063,
+       0,
+       -3,
+       1.5,
+       5,
+       0,
+       0.063,
+       0,
+       4,
+       1.5,
+       -3,
+       0,
+       0.063,
+       0,
+       9,
+       1.5,
+       6,
+       0,
+       0.063
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
