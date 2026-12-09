@@ -3055,6 +3055,7 @@ entities: number[]
 ## ChunkLayer — interface @experimental
 ```
 async: boolean | undefined
+cameraGround: Vec3 | undefined
 discard: ((value: T) => void) | undefined
 extent: readonly [number, number, number, number] | null
 generation: string | number
@@ -9722,7 +9723,7 @@ pending: PendingSystemEntry[]
 ## ProceduralChunks — class @experimental
 ```
 @internal progress_: () => { label: string; progress: number; owner: object; }[]
-@internal sources_: () => ChunkSource[]
+@internal sources_: () => WorldChunkSource[]
 @internal warmingUp: boolean
 clear: () => void
 has: (id: string) => boolean

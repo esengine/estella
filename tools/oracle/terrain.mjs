@@ -915,8 +915,10 @@ TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('
   doc.name = id;
   // At this zoom the centre page covers more than the minimum, but is still within the transition.
   doc.entities[0].components[1].data.orthoSize = 18;
+  // Pages are made for the orthographic LOD eye over the ground (694c37bcf), which stands higher than the camera here,
+  // so the edge of the view at (215, 168) is already wholly the baked page, as (128, 48) is.
   TERRAIN_SCENES.push({ ...orthographicTexture, id, doc, files: undefined,
-    expect: [[215, 168, [165, 147, 151]], [127, 127, [198, 158, 127]], [128, 132, [199, 159, 126]],
+    expect: [[215, 168, [154, 143, 157]], [127, 127, [198, 158, 127]], [128, 132, [199, 159, 126]],
       [128, 48, [154, 143, 157]]].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
     about: 'A terrain with enough detail to begin using its baked page blends into it as the camera zooms out',
   });

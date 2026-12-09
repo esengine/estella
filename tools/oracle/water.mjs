@@ -472,7 +472,8 @@ function waterOrthographicSpray(raised) {
   // Pale blue pixels between droplets and green water are plentiful in
   // face-on mist, but almost entirely absent when seen edge-on.
   const count = [{ rgb: [124, 173, 149], tol: 5, atLeast: 90 }];
-  return { id, doc, size: 512, steps: 48, stepWaitMs: 20, colorSpace: 'linear', warm: true, count,
+  // A software rasteriser does not finish the mist's 48 steps at 512 pixels within a shard's budget; Metal runs it.
+  return { id, doc, size: 512, steps: 48, stepWaitMs: 20, colorSpace: 'linear', warm: true, count, softwareGpu: false,
     about: 'Orthographic breaker spray keeps the same projected shape as the camera moves along its view axis' };
 }
 
@@ -508,7 +509,8 @@ function waterOrthographicWaves({ distant = false, shift = 0, unresolved = false
     [96, 48, [175, 184, 190]], [64, 128, [43, 76, 92]], [128, 192, [63, 88, 103]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: unresolved ? flat : rgb, tol: 4 }));
   return { id, doc, files, colorSpace: 'linear', warm: true, expect,
-    ...(unresolved ? { count: [{ rgb: flat, tol: 4, atLeast: SIZE * SIZE }] } : {}),
+    // Every pixel is the one filtered colour: that is the answer, not a bare clear.
+    ...(unresolved ? { uniform: true, count: [{ rgb: flat, tol: 4, atLeast: SIZE * SIZE }] } : {}),
     about: unresolved ? 'Orthographic water filters waves smaller than a screen pixel'
       : 'Orthographic wave detail follows the projected footprint when the water and camera change elevation together' };
 }
