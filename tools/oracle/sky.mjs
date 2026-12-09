@@ -928,6 +928,41 @@ function froxelFogOnSkyEdge(order) {
     })), about: 'Local-light fog keeps separate sky and surface colours, including when stacked with height fog' };
 }
 
+function brightHeightFogBeforeFroxelAtSkyEdge() {
+  const id = 'oracle-height-fog-hdr-froxel-edge';
+  const { doc } = froxelFogOnSkyEdge('height-froxel');
+  doc.name = id;
+  doc.entities.pop(); // No local light. The froxel fog only attenuates each layer.
+  const [, heightFog, froxelFog] = doc.entities[3].components[1].data.effects;
+  const density = 0.004, surfaceDistance = 200, skyDistance = froxelFog.uniforms.u_far;
+  const cast = [200, 95, 55], compression = 4, stops = -2;
+  Object.assign(heightFog.uniforms, { u_density: density, u_skyFog: 1, u_fogSkyDistance: skyDistance });
+  heightFog.colors.u_fogColor = { r: cast[0], g: cast[1], b: cast[2], a: 1 };
+  doc.entities[3].components[1].data.effects.push(
+    { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: compression } },
+    { type: 'colorGrade', enabled: true, uniforms: { u_exposure: stops } },
+  );
+  const tint = cast.map(srgbDecode);
+  const haze = (rgb, distance) => rgb.map((channel, i) => {
+    const transmission = Math.exp(-density * distance);
+    return channel * transmission + tint[i] * (1 - transmission);
+  });
+  const sky = haze([0.1, 0.2, 0.9], skyDistance);
+  const surface = haze([0, 0, 0], surfaceDistance);
+  const skyTransmission = Math.exp(-froxelFog.uniforms.u_density * skyDistance);
+  const surfaceTransmission = Math.exp(-froxelFog.uniforms.u_density * surfaceDistance);
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => {
+    const total = sky.map((channel, i) => channel * (1 - coverage) + surface[i] * coverage);
+    const scale = Math.min(1, 65504 / Math.max(...total));
+    const fogged = sky.map((channel, i) => scale * (channel * (1 - coverage) * skyTransmission
+      + surface[i] * coverage * surfaceTransmission));
+    const display = highlightCompression(fogged, compression, 0).map(channel => channel * 2 ** stops);
+    return { x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(display), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8, expect,
+    about: 'Stacked fog retains the correct split between sky and surface at an HDR multisample edge' };
+}
+
 function distanceFogOnPartialDepth(overlapping = false) {
   const id = overlapping ? 'oracle-distance-fog-overlapping-depth' : 'oracle-distance-fog-partial-depth';
   const { doc, expect } = distanceFogSkyEdge(false);
@@ -1863,6 +1898,7 @@ export const SKY_SCENES = [
   froxelFogOnSkyEdge('froxel'),
   froxelFogOnSkyEdge('height-froxel'),
   froxelFogOnSkyEdge('froxel-height'),
+  brightHeightFogBeforeFroxelAtSkyEdge(),
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),

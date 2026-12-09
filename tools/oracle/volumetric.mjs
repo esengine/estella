@@ -13,7 +13,7 @@
  * shadow over part of the ray, `visible` is a ray from the air toward the sun that meets a box or does not.
  */
 import { scene, camera, mesh, sun, lamp, volume, entity, transform, turnPlanetScene, SIZE, HALF } from './scene.mjs';
-import { axisAngle, mulQ, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode, smoothstep } from './formulas.mjs';
+import { axisAngle, mulQ, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode, smoothstep, highlightCompression } from './formulas.mjs';
 
 const DENSITY = 0.0033, INSCATTER = 1.0, VOLUMETRIC = 0.8, SUN_EXPONENT = 8, FOV = 40, NEAR = 1;
 const FOG = [0.5, 0.6, 0.8];
@@ -1119,7 +1119,34 @@ function froxelDepthHistory({ rebased = false, orthographic = false } = {}) {
     about: 'Reprojected local fog looks up light between the previous depth slice centres' };
 }
 
+function heightFogHdrRange() {
+  const id = 'oracle-height-fog-hdr-range';
+  const cast = [200, 95, 55], density = 0.001, compression = 4;
+  const stops = -2;
+  const slopes = [[-60, 8], [0, 160], [60, 800]];
+  const doc = scene(id, () => [
+    camera(),
+    ...slopes.map(([x, distance]) => mesh(`Slope at ${distance} units`, 'cube',
+      [x, 399 - distance, 0], [0.56, 0.02, 1.45], [0, 0, 0], { lit: false })),
+    volume([
+      { type: 'heightFog', enabled: true, uniforms: { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0 },
+        colors: { u_fogColor: { r: cast[0], g: cast[1], b: cast[2], a: 1 } } },
+      { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: compression } },
+      { type: 'colorGrade', enabled: true, uniforms: { u_exposure: stops } },
+    ]),
+  ]);
+  const expect = slopes.map(([x, distance]) => {
+    const hazed = cast.map(channel => srgbDecode(channel) * -Math.expm1(-density * distance));
+    const hdrScale = Math.min(1, 65504 / Math.max(...hazed));
+    const display = highlightCompression(hazed.map(channel => channel * hdrScale), compression, 0);
+    return { x: x / (2 * HALF) + 0.5, y: 0.5, rgb: encodeLinear8(display.map(channel => channel * 2 ** stops)), tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'Height fog preserves the hue of bright haze through highlight compression on a half-float render target' };
+}
+
 export const VOLUMETRIC_SCENES = [
+  heightFogHdrRange(),
   froxelTransmission(false),
   froxelTransmission(true),
   froxelTransmission(false, 0.00003),

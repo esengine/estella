@@ -16,7 +16,8 @@ import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
 import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
-    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL, fogDepthAtSilhouetteGlsl } from './shared';
+    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
+    FIT_HDR_TARGET_GLSL, fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
@@ -1429,6 +1430,7 @@ ${VOLUME_SCATTER_GLSL}
 ${FOG_DEPTH_TEXEL_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
+${FIT_HDR_TARGET_GLSL}
 
 /// Keep taps on the same side of a silhouette, including edges between two surfaces.
 /// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
@@ -1560,13 +1562,16 @@ void main() {
     float surfaceDepth;
     if (skyFogLayers(v_texCoord, depth, geometry, surfaceDepth)) {
         vec3 surface = surfaceDepth < 1.0 ? fogLayer(geometry.rgb, geometry.a, surfaceDepth, false) : geometry.rgb;
-        if (u_skyGeometryOnly > 0.5) { fragColor = vec4(surface, geometry.a); return; }
         vec3 sky = fogLayer(max(src.rgb - geometry.rgb, vec3(0.0)), 1.0 - geometry.a, 1.0, true);
-        fragColor = vec4(surface + sky, src.a);
+        vec3 combined = surface + sky;
+        // The retained geometry and the combined colour must share a scale so the next fog can recover the sky by subtraction.
+        float scale = esHDRTargetScale(combined);
+        fragColor = (u_skyGeometryOnly > 0.5 ? vec4(surface, geometry.a) : vec4(combined, src.a));
+        fragColor.rgb *= scale;
         return;
     }
     if (u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }
-    fragColor = vec4(fogLayer(src.rgb, 1.0, depth, depth >= 1.0), src.a);
+    fragColor = vec4(esFitHDRTarget(fogLayer(src.rgb, 1.0, depth, depth >= 1.0)), src.a);
 }
 #pragma end
 

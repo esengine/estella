@@ -37,14 +37,17 @@ export const EXPOSURE_LUMINANCE_GLSL = `float exposureLuminance(vec3 colour) {
 }`;
 
 /** Keep finite linear HDR results representable when the pass writes a half-float target. */
-export const FIT_HDR_TARGET_GLSL = `vec3 esFitHDRTarget(vec3 colour) {
+export const FIT_HDR_TARGET_GLSL = `float esHDRTargetScale(vec3 colour) {
 #ifdef ES_LINEAR
     // One scale for all signed channels keeps their ratios for later grading and tone mapping.
     vec3 magnitude = abs(colour);
     float peak = max(magnitude.r, max(magnitude.g, magnitude.b));
-    if (peak > 65504.0) colour *= 65504.0 / peak;
+    if (peak > 65504.0) return 65504.0 / peak;
 #endif
-    return colour;
+    return 1.0;
+}
+vec3 esFitHDRTarget(vec3 colour) {
+    return colour * esHDRTargetScale(colour);
 }`;
 
 /**
