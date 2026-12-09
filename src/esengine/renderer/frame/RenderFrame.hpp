@@ -1211,8 +1211,9 @@ private:
     /// blending so a fragment keeps the darkest claim on it. The graph cleared the target.
     void executeShadow2DPass(u32 mask);
 
-    /// Fills the vertices of mask @p mask (0: channels 0 to 3, 1: channels 4 to 7) with the geometry its pass draws.
-    void buildShadow2DGeometry(u32 mask);
+    /// Fills the vertices of mask @p mask (0: channels 0 to 3, 1: channels 4 to 7) with the geometry its pass draws; answers
+    /// false when what they were built from has not changed and they were kept as they stood.
+    bool buildShadow2DGeometry(u32 mask);
 
     /// Frees the mask's own GPU objects. Called while the device is still valid.
     void releaseShadow2DResources();
@@ -1479,6 +1480,7 @@ private:
         f32 winding = 1.0f;
         /// A single edge (two points) rather than a closed shape: only its own right-hand side is outside (a tile wall's).
         bool open = false;
+        bool operator==(const ShadowRing2D&) const = default;
     };
 
     /** @brief A light whose 2D shadows the frame draws, and the mask channel it owns. */
@@ -1499,6 +1501,7 @@ private:
         /// A light of the tiled list, past the loop's sixteen.
         bool tiled = false;
         bool directional = false;
+        bool operator==(const Shadow2DLight&) const = default;
     };
 
     std::vector<glm::vec2> shadow_points_2d_;
@@ -1524,6 +1527,8 @@ private:
     std::unordered_map<u64, TileShadowEdges2D> tile_shadow_edges_2d_;
     tilemap::TilemapWorlds* tilemap_worlds_ = nullptr;
     std::vector<Shadow2DLight> shadow_2d_lights_;
+    /// Scratch: one mask's lights, in order (buildShadow2DGeometry).
+    std::vector<Shadow2DLight> shadow_2d_mine_;
     /// How many casting lights the last collect could give no channel.
     u32 shadow_2d_unplaced_ = 0;
     /// The mask as a graph resource: the 2D shadow pass writes it, the scene reads it
@@ -1537,6 +1542,19 @@ private:
         std::vector<f32> vertices;
         BufferHandle vbo = BufferHandle::Invalid;
         u32 vboBytes = 0;
+        /// What the vertices were built from (buildShadow2DGeometry): the shapes, their points, the samples a source takes, and
+        /// this mask's lights in order with each one's floats in `vertices`. The same inputs build the same vertices, so a frame
+        /// whose inputs match keeps them, and one where only some lights moved builds those lights alone.
+        std::vector<ShadowRing2D> builtRings;
+        std::vector<glm::vec2> builtPoints;
+        std::vector<Shadow2DLight> builtLights;
+        std::vector<std::pair<u32, u32>> builtRanges;
+        u32 builtSamples = 0;
+        bool built = false;
+        /// The vertices stand in vbo as they are now, uploaded on this device generation.
+        bool uploaded = false;
+        u64 uploadedOn = 0;
+        std::vector<f32> scratch;
     };
     Shadow2DMask shadow_2d_masks_[2];
     /// One array per target size a camera draws at, kept while some camera still draws at it (see prepareFrameScreen).

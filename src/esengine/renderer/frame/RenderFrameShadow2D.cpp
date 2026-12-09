@@ -21,6 +21,7 @@
 #ifdef ES_ENABLE_TILEMAP
 #include "../../ecs/components/TilemapLayer.hpp"
 #include "../../tilemap/TilemapWorlds.hpp"
+#include <cstring>
 #include <map>
 #endif
 
@@ -321,6 +322,8 @@ void RenderFrame::releaseShadow2DResources() {
         if (mask.vbo != BufferHandle::Invalid) device_.deleteBuffer(mask.vbo);
         mask.vbo = BufferHandle::Invalid;
         mask.vboBytes = 0;
+        mask.uploaded = false;
+        mask.built = false;
     }
     if (shadow_2d_layout_ != VertexLayoutHandle::Invalid) device_.deleteVertexLayout(shadow_2d_layout_);
     shadow_2d_layout_ = VertexLayoutHandle::Invalid;
@@ -577,16 +580,13 @@ void RenderFrame::collectTileShadows2D(ecs::Registry& registry) {
 #endif
 }
 
-void RenderFrame::buildShadow2DGeometry(u32 maskIndex) {
+bool RenderFrame::buildShadow2DGeometry(u32 maskIndex) {
     ES_PROFILE_SCOPE("render.shadow2d.geometry");
-    std::vector<f32>& vertices = shadow_2d_masks_[maskIndex].vertices;
-    vertices.clear();
-    // One silhouette is two triangles, and the worst case is every ring seen by every
-    // sample of every light. Reserved once so the frame's growth is not a re-alloc.
-    vertices.reserve(shadow_rings_2d_.size() * shadow_2d_lights_.size()
-                     * shadow_2d_soft_samples_ * 6 * kShadow2DFloats);
+    Shadow2DMask& mask = shadow_2d_masks_[maskIndex];
+    std::vector<f32>* out = nullptr;
 
-    auto vertex = [&vertices](const glm::vec2& p, f32 shadow, u32 channel) {
+    auto vertex = [&out](const glm::vec2& p, f32 shadow, u32 channel) {
+        std::vector<f32>& vertices = *out;
         vertices.push_back(p.x);
         vertices.push_back(p.y);
         vertices.push_back(shadow);
@@ -601,9 +601,8 @@ void RenderFrame::buildShadow2DGeometry(u32 maskIndex) {
         vertex(c, sc, channel);
     };
 
-    for (const Shadow2DLight& light : shadow_2d_lights_) {
-        // Each mask draws the lights whose channel it carries, as that channel of its own four.
-        if (light.channel / SHADOW_2D_MASK_CHANNELS != maskIndex) continue;
+    // One light's shadows, every shape it reaches.
+    const auto emitLight = [&](const Shadow2DLight& light) {
         const u32 channel = light.channel % SHADOW_2D_MASK_CHANNELS;
         // A source with width is sampled across, each sample throwing its silhouette at its own share; the shares add, which is the
         // soft edge. A penumbra made of samples IS banded: sixteen is where the bands stop reading as rays from the corner that threw them.
@@ -695,7 +694,52 @@ void RenderFrame::buildShadow2DGeometry(u32 maskIndex) {
                 triangle(pts[lo], share, farHi, share, farLo, share, channel);
             }
         }
+    };
+
+    // Each mask draws the lights whose channel it carries, as that channel of its own four.
+    std::vector<Shadow2DLight>& mine = shadow_2d_mine_;
+    mine.clear();
+    for (const Shadow2DLight& light : shadow_2d_lights_) {
+        if (light.channel / SHADOW_2D_MASK_CHANNELS == maskIndex) mine.push_back(light);
     }
+    // The same shapes, points and samples as the vertices were built from: a light that is also the same keeps its geometry.
+    const bool shapesHeld = mask.built && mask.builtSamples == shadow_2d_soft_samples_ && mask.builtRings == shadow_rings_2d_
+        && mask.builtPoints.size() == shadow_points_2d_.size()
+        && (shadow_points_2d_.empty()
+            || std::memcmp(mask.builtPoints.data(), shadow_points_2d_.data(), shadow_points_2d_.size() * sizeof(glm::vec2)) == 0);
+    if (shapesHeld && mine == mask.builtLights) {
+        ES_PROFILE_COUNTER("render.shadow2d.lightsBuilt", 0);
+        return false;
+    }
+    std::vector<f32>& next = mask.scratch;
+    next.clear();
+    // One silhouette is two triangles, and the worst case is every ring seen by every
+    // sample of every light. Reserved once so the frame's growth is not a re-alloc.
+    next.reserve(shadow_rings_2d_.size() * mine.size() * shadow_2d_soft_samples_ * 6 * kShadow2DFloats);
+    out = &next;
+    std::vector<std::pair<u32, u32>> ranges;
+    ranges.reserve(mine.size());
+    u32 built = 0;
+    for (usize i = 0; i < mine.size(); ++i) {
+        const u32 start = static_cast<u32>(next.size());
+        if (shapesHeld && i < mask.builtLights.size() && mine[i] == mask.builtLights[i]) {
+            const auto [from, count] = mask.builtRanges[i];
+            next.insert(next.end(), mask.vertices.begin() + from, mask.vertices.begin() + from + count);
+        } else {
+            emitLight(mine[i]);
+            ++built;
+        }
+        ranges.emplace_back(start, static_cast<u32>(next.size()) - start);
+    }
+    mask.vertices.swap(next);
+    mask.builtRanges = std::move(ranges);
+    mask.builtLights = mine;
+    mask.builtRings = shadow_rings_2d_;
+    mask.builtPoints = shadow_points_2d_;
+    mask.builtSamples = shadow_2d_soft_samples_;
+    mask.built = true;
+    ES_PROFILE_COUNTER("render.shadow2d.lightsBuilt", built);
+    return true;
 }
 
 void RenderFrame::declareShadow2DPass() {
@@ -722,7 +766,7 @@ void RenderFrame::executeShadow2DPass(u32 maskIndex) {
     ES_PROFILE_SCOPE("render.shadow2d");
     // Named before anything can return: a mask with no geometry is still cleared, and a light that holds one of its channels reads it.
     mask.textureId = static_cast<u32>(graph_.textureOf(mask.resource));
-    buildShadow2DGeometry(maskIndex);
+    const bool rebuilt = buildShadow2DGeometry(maskIndex);
     // What the mask cost, in the unit it is spent in: a shadow is triangles now, and
     // neither the count nor the occluders behind it shows in a pixel.
     ES_PROFILE_COUNTER("render.shadow2d.triangles",
@@ -737,6 +781,7 @@ void RenderFrame::executeShadow2DPass(u32 maskIndex) {
     const u32 bytes = static_cast<u32>(mask.vertices.size() * sizeof(f32));
     if (mask.vbo == BufferHandle::Invalid || bytes > mask.vboBytes) {
         if (mask.vbo != BufferHandle::Invalid) device_.deleteBuffer(mask.vbo);
+        mask.uploaded = false;
         // Grown in steps rather than to the exact size: the geometry follows how many
         // lights are moving, and a re-create every frame is a re-create every frame.
         mask.vboBytes = std::max(bytes * 2u, 4096u);
@@ -744,7 +789,13 @@ void RenderFrame::executeShadow2DPass(u32 maskIndex) {
             {GfxBufferUsage::Vertex, mask.vboBytes, /*dynamic=*/true}, GfxContent::transient(), nullptr);
         if (mask.vbo == BufferHandle::Invalid) return;
     }
-    device_.updateBuffer(mask.vbo, 0, mask.vertices.data(), bytes);
+    // Geometry the buffer already holds, on the device it was written to, is not written again.
+    const u64 generation = device_.deviceGeneration();
+    if (rebuilt || !mask.uploaded || mask.uploadedOn != generation) {
+        device_.updateBuffer(mask.vbo, 0, mask.vertices.data(), bytes);
+        mask.uploaded = true;
+        mask.uploadedOn = generation;
+    }
 
     Shader* shader = resource_manager_.getShader(shadow_2d_shader_);
     if (!shader) return;

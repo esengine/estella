@@ -1091,6 +1091,9 @@ export const SCENES = [
   // Twelve occluders, the twelfth being the one the probes are about — a cap on how
   // many a frame carries drops whichever it collected last.
   { id: "shadow2d-many-occluders", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/mat-lit-shadow-many.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/mat-lit-shadow-many.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.25,\"y\":0.5,\"rgb\":[0,255,0],\"tol\":60},{\"x\":0.75,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":40}]" } },
+  // Two shadowed lamps; after the scene has drawn, the green one moves. Its shadows are built again where it stands now while
+  // the red one's are kept as they were: newly lit and newly shadowed floor read as the move left them, and the red one's stay.
+  { id: "shadow2d-light-moves", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/shadow2d-light-moves.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/shadow2d-light-moves.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "4", ESTELLA_VERIFY_SET_FIELD: "{\"entity\":2,\"component\":\"Transform\",\"key\":\"position\",\"value\":{\"x\":-150,\"y\":60,\"z\":0},\"steps\":10}", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.5647,\"y\":0.3765,\"rgb\":[181,197,0],\"tol\":12},{\"x\":0.502,\"y\":0.6275,\"rgb\":[177,0,0],\"tol\":12},{\"x\":0.5333,\"y\":0.1882,\"rgb\":[154,0,0],\"tol\":12}]" } },
   // The same red-over-blue image as a PNG and as a KTX2, side by side: a
   // transcode that arrives upside down swaps the KTX2 pair and nothing else,
   // which a criterion probing only one half — or only the colours — cannot see.
