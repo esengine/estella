@@ -301,8 +301,10 @@ for (const spherical of [false, true]) {
     { entity: warpCamera.id, component: 'Transform', key: 'rotation', value: rotation, steps: i === poses.length - 2 ? 2 : 32 },
   ]);
   const quality = { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainAtlasSize: 512, planetDrawLevels: 12 } } };
+  // The last pose looks at nothing but ground, so the frame is the ground's one colour.
+  const covered = [...count, { rgb: expect[0].rgb, tol: expect[0].tol, atLeast: SIZE * SIZE }];
   TERRAIN_SCENES.push({ id: warp, doc: warpDoc, colorSpace: 'linear', warm: true, steps: 64,
-    stableRasterization: true, count, expect, setField: jumps, quality,
+    stableRasterization: true, uniform: true, count: covered, expect, setField: jumps, quality,
     about: 'Repeated jumps around a planet keep complete coarse coverage in a small terrain atlas' });
 }
 

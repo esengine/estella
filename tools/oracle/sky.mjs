@@ -1504,8 +1504,11 @@ function lowerCloudInShade(baked) {
     u_clouds: 1, u_cloudBase: 1.5, u_cloudThickness: 2.5, u_cloud2Coverage: 1, u_cloud2Base: 6,
     u_cloud2Thickness: 8, u_cloud2Scale: 0.05,
   });
+  // The shaded deck fills the frame and no light reaches it: every pixel is the answer.
+  const dark = { rgb: [0, 0, 0], tol: 5 };
   return { id, doc, colorSpace: 'linear', steps: baked ? 60 : 16,
-    expect: [{ x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 5 }],
+    uniform: true, count: [{ ...dark, atLeast: SIZE * SIZE }],
+    expect: [{ x: 0.5, y: 0.5, ...dark }],
     about: 'A dense high cloud shades the lower deck from direct sunlight' };
 }
 
