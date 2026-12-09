@@ -2169,7 +2169,12 @@ export const GOLDEN = [
     // Its small sprites live in a `<name>.atlas/` folder, so the cook packs them
     // into one page and the package samples frames the editor never sees. The
     // count is the claim: packing that quietly stops still passes parity.
-    atlas: { packed: 7 },
+    // The ship's picture has a clear margin on its left and below, and its pivot
+    // stands where the ship's centre is, so it plays as before: the cook cuts
+    // that margin away, and the package must put the cut ship back where the
+    // editor draws it whole - parity and the ship's pixel above read that. The
+    // hearts are UI images, which are packed whole.
+    atlas: { packed: 7, trimmed: 1 },
   },
   {
     id: 'model-import',
@@ -2628,11 +2633,12 @@ export function safeAreaFor(g) {
  * What a project asks of the texture cook, or null when it claims nothing.
  * `packed` is how many of its textures must come out of the cook inside an atlas
  * page — a count, because packing that silently stops still draws the same frame
- * and therefore still passes parity.
+ * and therefore still passes parity. `trimmed` is how many of those were packed
+ * without their clear border: cutting that stops draws the same frame too.
  */
 export function atlasFor(g) {
   if (!g.atlas) return null;
-  return { packed: g.atlas.packed };
+  return { packed: g.atlas.packed, trimmed: g.atlas.trimmed ?? 0 };
 }
 
 /**

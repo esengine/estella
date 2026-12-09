@@ -413,23 +413,25 @@ for (const { id, target } of pairs) {
   // working still draws the same frame from nine standalone textures.
   const atlas = atlasFor(golden);
   if (atlas) {
-    let packed = 0;
+    let packed = 0, trimmed = 0;
     try {
       const manifest = JSON.parse(readFileSync(path.join(out, 'asset-manifest.json'), 'utf8'));
       for (const group of Object.values(manifest.groups ?? {})) {
         for (const asset of Object.values(group.assets ?? {})) {
           if (asset.metadata?.atlasPage !== undefined) packed++;
+          if (asset.metadata?.atlasTrim) trimmed++;
         }
       }
     } catch (e) {
       packed = -1;
     }
-    const ok = packed === atlas.packed;
+    const ok = packed === atlas.packed && trimmed === atlas.trimmed;
     results.push({
       id, target, stage: 'atlas', ok,
-      why: ok ? '' : `${packed} texture(s) came out packed, the project claims ${atlas.packed}`,
+      why: ok ? '' : `${packed} texture(s) came out packed and ${trimmed} cut to what is drawn in them, `
+        + `the project claims ${atlas.packed} and ${atlas.trimmed}`,
     });
-    console.log(`${ok ? '✓' : '✗'} ${id} ${target} — atlas: ${packed} texture(s) packed into a page`);
+    console.log(`${ok ? '✓' : '✗'} ${id} ${target} — atlas: ${packed} texture(s) packed into a page, ${trimmed} cut to what is drawn`);
   }
   // Did anything reach the audio output? A frame cannot answer it: the control
   // that starts the sound redraws itself either way. So drive the toggle and read
