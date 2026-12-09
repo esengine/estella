@@ -15,7 +15,7 @@ import {
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
-import { TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
+import { TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
     PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, PIXEL_FOOTPRINT_GLSL, PIXEL_FOOTPRINT_WGSL,
     SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL,
@@ -278,7 +278,15 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             paintB = textureLod(u_paintPages, paintUV + vec2(0.0, 0.5), 0.0);
         }
         vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
-        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paintA, paintB, size / u_patchCells * exp2(k)) * u_layerDisplace * n.y * n.y;
+        float footprintMorph = k;
+        // An odd edge vertex can collapse onto the corner during the morph.
+        if ((g.x <= 0.0 || g.x >= u_patchCells) && (g.y <= 0.0 || g.y >= u_patchCells)) {
+            uint index = uint(g.x >= u_patchCells) + 2u * uint(g.y >= u_patchCells);
+            uint corners = uint(round(fract(tint.w) * ${TERRAIN_CORNER_ENCODING}.0));
+            uint cornerLevel = (corners >> (2u * index)) & 3u;
+            if (cornerLevel != 0u) footprintMorph = float(cornerLevel - 1u);
+        }
+        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paintA, paintB, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
         h += displacement;
     }` : ''}
     local = vec3(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
@@ -374,7 +382,14 @@ ${surface ? `    var displacement = 0.0;
             paintB = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV + vec2f(0.0, 0.5), 0.0);
         }
         let paintA = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV, 0.0);
-        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paintA, paintB, size / mc.u_patchCells * exp2(k)) * mc.u_layerDisplace * n.y * n.y;
+        var footprintMorph = k;
+        if ((g.x <= 0.0 || g.x >= mc.u_patchCells) && (g.y <= 0.0 || g.y >= mc.u_patchCells)) {
+            let index = select(0u, 1u, g.x >= mc.u_patchCells) + select(0u, 2u, g.y >= mc.u_patchCells);
+            let corners = u32(round(fract(tint.w) * ${TERRAIN_CORNER_ENCODING}.0));
+            let cornerLevel = (corners >> (2u * index)) & 3u;
+            if (cornerLevel != 0u) { footprintMorph = f32(cornerLevel - 1u); }
+        }
+        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paintA, paintB, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
         h += displacement;
     }
 ` : ''}    *local = vec3f(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);

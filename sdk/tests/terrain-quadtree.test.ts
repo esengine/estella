@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { fitRange, levelRange, nodeKey, orthographicGroundEye, parentOf, selectNodes, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
+import { fitRange, levelRange, nodeKey, orthographicGroundEye, parentOf, selectNodes, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
 import { makePage, packPageHeightRange, PageRangeRow, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { NoiseSource, noised, type TerrainSource } from '../src/terrain/source';
 
@@ -99,6 +99,26 @@ describe('the ground\'s quadtree', () => {
         expect(terrainMorphEdges(fineA, drawn)).toBe(2);
         expect(terrainMorphEdges(fineB, drawn)).toBe(2);
         expect(terrainMorphEdges(levelMatch, drawn)).toBe(0);
+    });
+
+    it('uses the coarsest displacement footprint at diagonal joins and coarse edge midpoints', () => {
+        const node = (level: number, ix: number, iz: number): TerrainNode => {
+            const size = 32 * 2 ** level;
+            return { level, ix, iz, size, x0: ix * size, z0: iz * size };
+        };
+        const key = (n: TerrainNode) => nodeKey(n.level, n.ix, n.iz);
+        const coarse = node(2, 0, 0);
+        const west = node(1, -1, 0), westHalf = node(1, -1, 1), north = node(1, 0, -1);
+        const diagonal = node(0, -1, -1);
+        const data = terrainDisplacementData(new Map([coarse, west, westHalf, north, diagonal].map(n => [key(n), n])));
+        const corner = (n: TerrainNode, index: number) => (data.get(key(n))!.corners >> (2 * index)) & 3;
+        expect(corner(coarse, 0)).toBe(1);
+        expect(corner(west, 1)).toBe(2);
+        expect(corner(north, 2)).toBe(2);
+        expect(corner(diagonal, 3)).toBe(3);
+        expect(corner(west, 3)).toBe(2);
+        expect(corner(westHalf, 1)).toBe(2);
+        expect(corner(coarse, 3)).toBe(0);
     });
 
     it.each([false, true])('covers a large terrain with fine cells within a small page budget (endless: %s)', (infinite) => {

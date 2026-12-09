@@ -49,7 +49,7 @@ import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
-import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, parentOf, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
@@ -2361,6 +2361,7 @@ export class TerrainPlugin implements Plugin {
         // Native can copy a row into a reusable buffer without building a new Transform.
         // On Wasm the ordinary read already uses the heap, and a second read on writes costs more.
         const pose: Partial<TransformData> | undefined = app.wasmModule ? undefined : {};
+        const displacement = padding > 0 ? terrainDisplacementData(drawn) : undefined;
         for (const [key, n] of drawn) {
             // Draw already marked this page in use before it made any pages.
             const page = table.get(key)!;
@@ -2382,8 +2383,11 @@ export class TerrainPlugin implements Plugin {
             const r = (ox + 0.5) / table.atlasSize;
             const g = (oy + 0.5) / table.atlasSize;
             // Preserve the rounded level for custom shaders. The fractional part describes the drawn neighbours.
-            const b = (n.level + 1 + terrainMorphEdges(n, drawn) / TERRAIN_EDGE_ENCODING) / TERRAIN_LEVEL_ENCODING;
-            const a = surface === undefined ? 1 : 2 + surface;
+            const joins = displacement?.get(key);
+            const edges = joins?.edges ?? terrainMorphEdges(n, drawn);
+            const b = (n.level + 1 + edges / TERRAIN_EDGE_ENCODING) / TERRAIN_LEVEL_ENCODING;
+            // The rounded surface slot is unchanged. Its fraction holds four two-bit displacement corner levels.
+            const a = (surface === undefined ? 1 : 2 + surface) + (joins?.corners ?? 0) / TERRAIN_CORNER_ENCODING;
             // Compare in the registry's float32 precision, including fractional heights and cell sizes.
             const x = Math.fround(n.x0), y = Math.fround(page.min - padding), z = Math.fround(n.z0);
             const size = Math.fround(n.size), height = Math.fround(Math.max(page.max - page.min + padding * 2, 1e-3));

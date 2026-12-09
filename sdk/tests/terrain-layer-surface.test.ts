@@ -25,10 +25,10 @@ describe('the ground\'s layers are one piece of shader code', () => {
         expect(layers).toContain('#pragma param u_layerDisplace float default(0)');
         const [glsl, wgsl] = layers.split('#pragma vertexoffset').slice(1).map(part => part.split('#pragma end')[0]!);
         for (const code of [glsl!, wgsl!]) {
-            // The mip is the one whose texels are as wide as the vertices are apart, and a vertex sliding onto the coarser grid reads
-            // the coarser mip as it goes: two levels that share an edge read the same height there.
+            // The mip follows the vertex spacing, including the coarser footprint at a shared corner.
             expect(code).toMatch(/log2\(spacing \* texels \/ tile\)/);
-            expect(code).toMatch(/u_patchCells \* exp2\(k\)\) \* (mc\.)?u_layerDisplace \* n\.y \* n\.y/);
+            expect(code).toMatch(/footprintMorph = k;/);
+            expect(code).toMatch(/u_patchCells \* exp2\(footprintMorph\)\) \* (mc\.)?u_layerDisplace \* n\.y \* n\.y/);
             // Read where the fragment reads it: the world's own place, in the layer's repeats, about its middle height.
             expect(code).toMatch(/tnVertexLayerHeight\(world \/ tile, .*lod\) - 0\.5\) \* tile/);
             expect(code).toMatch(/(frame\.renderOrigin|u_renderOrigin)\.xz, paintA, paintB/);

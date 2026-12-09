@@ -19,6 +19,7 @@ import { fitPageRange } from './pageFit';
 /** Patch tint stores (level + 1) / this value, including the coarsest level. */
 export const TERRAIN_LEVEL_ENCODING = 64;
 export const TERRAIN_EDGE_ENCODING = 512;
+export const TERRAIN_CORNER_ENCODING = 512;
 
 /** Double the root span (finite area) or range (endless terrain) until it covers the requested reach. */
 export function terrainLevelCount(base: number, reach: number): number {
@@ -244,6 +245,47 @@ export function terrainMorphEdges(node: TerrainNode, drawn: ReadonlyMap<string, 
         }
     }
     return edges;
+}
+
+interface TerrainDisplacementData { edges: number; corners: number }
+
+/** Use the coarsest incident grid at a shared displacement sample, including diagonal neighbours. */
+export function terrainDisplacementData(drawn: ReadonlyMap<string, TerrainNode>): Map<string, TerrainDisplacementData> {
+    const joins = new Map<string, { finest: number; coarsest: number }>();
+    const data = new Map<string, TerrainDisplacementData>();
+    const sample = (node: TerrainNode, x: number, z: number): string => {
+        const stride = 2 ** node.level;
+        return `${(node.ix + x) * stride}:${(node.iz + z) * stride}`;
+    };
+    const record = (node: TerrainNode, x: number, z: number): void => {
+        const key = sample(node, x, z);
+        const join = joins.get(key);
+        if (join) {
+            join.finest = Math.min(join.finest, node.level);
+            join.coarsest = Math.max(join.coarsest, node.level);
+        } else {
+            joins.set(key, { finest: node.level, coarsest: node.level });
+        }
+    };
+    for (const [key, node] of drawn) {
+        const edges = terrainMorphEdges(node, drawn);
+        data.set(key, { edges, corners: 0 });
+        for (let corner = 0; corner < 4; corner++) record(node, corner & 1, corner >> 1);
+        // Two fine edges can meet at the midpoint of an otherwise continuous coarse edge.
+        for (const [side, [dx, dz]] of PATCH_SIDES.entries()) {
+            if (((edges >> (side * 2)) & 3) === 1) record(node, (1 + dx) / 2, (1 + dz) / 2);
+        }
+    }
+    for (const [key, node] of drawn) {
+        const entry = data.get(key)!;
+        for (let corner = 0; corner < 4; corner++) {
+            const { finest, coarsest } = joins.get(sample(node, corner & 1, corner >> 1))!;
+            if (finest === coarsest) continue;
+            // An edge-balanced cut can differ by at most two levels across a diagonal.
+            entry.corners |= Math.min(coarsest - node.level + 1, 3) << (corner * 2);
+        }
+    }
+    return data;
 }
 
 

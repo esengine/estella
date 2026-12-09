@@ -2055,6 +2055,27 @@ for (const baked of [false, true]) {
     about: `Material displacement tilts the lighting normal on ${baked ? 'baked pages' : 'live terrain layers'}` });
 }
 
+for (const baked of [false, true]) {
+  const mode = baked ? 'baked' : 'live';
+  const source = TERRAIN_SCENES.find(o => o.id === `oracle-terrain-displacement-light-${mode}`);
+  const id = `oracle-terrain-displacement-corner-${mode}`;
+  const doc = structuredClone(source.doc);
+  doc.name = id;
+  // Move the shared corner off the periodic mask's repeat seam, where the
+  // different mip levels would otherwise happen to return the same height.
+  const offset = baked ? 1.25 : 0.85;
+  doc.entities.at(-1).components[0].data.position.x = offset;
+  const [x, y, z, yaw, pitch] = baked ? [59, 24, 53, 35, -35] : [43, 28, 43, 30, -36];
+  doc.entities[0].components[0] = transform([x + offset, y, z], mulQ(axisAngle([0, 1, 0], yaw), axisAngle([1, 0, 0], pitch)));
+  const pixels = baked ? [[217, 47], [222, 51], [225, 54]] : [[211, 100], [213, 102], [221, 109]];
+  const rgb = baked ? [195, 232, 150] : [199, 237, 153];
+  const { width, height } = source;
+  TERRAIN_SCENES.push({ ...source, id, doc,
+    expect: pixels.map(([px, py]) => ({ x: px / (width - 1), y: py / (height - 1), rgb, tol: 10 })),
+    count: [{ rgb: [0, 0, 0], tol: 0, atMost: 0 }],
+    about: `The ${mode} terrain covers the corners and collapsed edge vertices shared by different detail levels` });
+}
+
 {
   const id = 'oracle-terrain-displacement-anti-tile';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
