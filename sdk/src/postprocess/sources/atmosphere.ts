@@ -1453,16 +1453,12 @@ ${SKY_FOG_LAYERS_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
 ${FIT_HDR_TARGET_GLSL}
 
-/// Keep taps on the same side of a silhouette, including edges between two surfaces.
-/// Sky rays have the same fixed length, so only surface taps need depth reconstruction.
+/// Keep taps on the same side of a silhouette unless both rays marched the entire fog volume.
 bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 visibility) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
+    bool fullLength = len >= u_volumeRange;
     float depthReach = 0.0;
-    if (!sky) {
-        // The same percentage of ray length can span a large gap at a distant silhouette.
-        depthReach = fogDepthReach(v_texCoord, 1.0 / vec2(hsize), depth, target);
-    }
     vec2 hf = v_texCoord * vec2(hsize) - 0.5;
     ivec2 base = ivec2(floor(hf));
     vec2 fr = hf - vec2(base);
@@ -1472,17 +1468,21 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 vis
         ivec2 o = ivec2(j & 1, j >> 1);
         ivec2 t = clamp(base + o, ivec2(0), hsize - ivec2(1));
         vec4 tap = texelFetch(u_texture, t, 0);
-        if (sky ? tap.a >= 0.0 : tap.a <= 0.0) continue;
+        if (tap.a == 0.0) continue;
         float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
-        if (!sky) {
-            vec2 uv = uvOfTexel(t, hsize);
-            float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
-            if (dj <= rayStartDepth()) continue;
-            float lj = length(worldFromDepth(uv, dj) - viewRayOrigin(uv));
-            // Rays that end before the fog starts hold no light for the surface behind them.
-            if (lj <= u_startDistance) continue;
-            // A tap across a depth edge must contribute zero even if it is the only tap.
-            w *= 1.0 - smoothstep(0.0, depthReach, abs(lj - len));
+        // The shadow visibility of a full-length ray is independent of what lies beyond the volume.
+        if (!fullLength || tap.b >= 0.0) {
+            if (sky != (tap.a < 0.0)) continue;
+            if (!sky) {
+                vec2 uv = uvOfTexel(t, hsize);
+                float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
+                if (dj <= rayStartDepth()) continue;
+                float lj = length(worldFromDepth(uv, dj) - viewRayOrigin(uv));
+                // Rays that end before the fog starts hold no light for the surface behind them.
+                if (lj <= u_startDistance) continue;
+                if (depthReach == 0.0) depthReach = fogDepthReach(v_texCoord, 1.0 / vec2(hsize), depth, target);
+                w *= 1.0 - smoothstep(0.0, depthReach, abs(lj - len));
+            }
         }
         sum += tap.rg * w;
         wsum += w;
@@ -1717,10 +1717,11 @@ bool fogHistory(vec2 uv, bool sky, float expected, float reach, int shadowInputs
         ivec2 o = ivec2(i & 1, i >> 1);
         vec4 tap = texelFetch(u_feedback, clamp(base + o, ivec2(0), size - 1), 0);
         if (sky ? tap.a >= 0.0 : (tap.a <= 0.0 || abs(tap.a - expected) > reach)) continue;
-        int previousInputs = int(tap.b);
+        float previousShadow = abs(tap.b);
+        int previousInputs = int(previousShadow);
         if ((previousInputs & FOG_SURFACE_SHADOW) != (shadowInputs & FOG_SURFACE_SHADOW)) continue;
         // The fractional part stores half the strength. Allow half a float16 step at the highest flag value.
-        if (abs(fract(tap.b) - shadowStrength * 0.5) > 1.0 / 1024.0) continue;
+        if (abs(fract(previousShadow) - shadowStrength * 0.5) > 1.0 / 1024.0) continue;
         // Before sunrise the ray has no cloud transmission to reuse once clouds can shadow it.
         if ((previousInputs & shadowInputs) != shadowInputs) continue;
         float weight = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
@@ -1829,7 +1830,10 @@ void main() {
         visibility = volumeVisibility(entry, dir, len, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed);
         reused = !surfaceFogChanged(visibility.r, past.r);
     }
-    fragColor = vec4(reused ? mix(past, visibility, 0.2) : visibility, float(shadowInputs) + shadowStrength * 0.5, mark);
+    // Keep the existing shadow flags and fractional strength in the magnitude.
+    // The sign shows that the ray reached the end of the shadowed volume.
+    float shadowData = float(shadowInputs) + shadowStrength * 0.5;
+    fragColor = vec4(reused ? mix(past, visibility, 0.2) : visibility, len >= u_volumeRange ? -shadowData : shadowData, mark);
 }
 #pragma end
 

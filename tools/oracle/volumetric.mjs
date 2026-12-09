@@ -517,6 +517,35 @@ function volumetricFogRidgeDepth(shadows = false) {
     : 'A thin and a wide ridge at the same depth receive the same unoccluded fog light' };
 }
 
+function volumetricFogBeyondRidge() {
+  const id = 'oracle-volumetric-shared-horizon-rays';
+  const half = 20, near = 4, far = 500, range = 140, density = 0.035, elevation = 25, intensity = 1.8;
+  const pixelWidth = 2 * half / SIZE;
+  const ridge = (name, x, distance) => mesh(name, 'cube',
+    [(x + 0.5 - SIZE / 2) * pixelWidth, 0, -distance - 0.5],
+    [0.8 * pixelWidth / 100, 0.4, 0.01], [0, 0, 0], { lit: false, castShadows: false });
+  const doc = scene(id, () => [
+    camera({ orthoSize: half }),
+    ridge('Distant one-pixel ridge', 128, far),
+    ridge('Nearby one-pixel ridge', 176, near),
+    sun(sunAim(elevation, 180), intensity, undefined, { meshShadows: true, shadowExtent: 200 }),
+    mesh('Narrow overhanging caster', 'cube', [0, 24.5, -66],
+      [1, 0.006, 0.08], [0, 0, 0], { lit: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 1, u_inscatter: 1, u_volumetric: 1,
+      u_volumeRange: range, u_temporal: 1,
+    }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+  ]);
+  doc.entities[0].components[0] = transform([0, 0, 0], { x: 0, y: 0, z: 0, w: 1 });
+  const alignment = Math.cos(elevation * Math.PI / 180);
+  const nearFog = -Math.expm1(-near * density) * phaseHG(alignment) * intensity * 0.5;
+  const x = pixel => pixel / (SIZE - 1);
+  return { id, doc, colorSpace: 'linear', steps: 72, quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [0.48, 0.5, 0.52].map(y => ({ x: x(176), y, rgb: encodeLinear8([nearFog, nearFog, nearFog]), tol: 4 })),
+    twins: { pairs: [0.43, 0.48, 0.5, 0.52, 0.57].map(y => [x(128), y, x(127), y]), tol: 5 },
+    about: 'A ridge beyond the marched fog volume shares the sky rays while nearby terrain stops its own rays' };
+}
+
 function volumetricFogStartEdge() {
   const id = 'oracle-volumetric-start-edge';
   const near = 490, far = 550, start = 500, density = 0.02, intensity = 0.35;
@@ -1336,6 +1365,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogMediumCut('start'),
   volumetricFogRidgeDepth(),
   volumetricFogRidgeDepth(true),
+  volumetricFogBeyondRidge(),
   volumetricFogStartEdge(),
   volumetricFogQuantizedFarEdge(),
   volumetricFogStartHistory(),
