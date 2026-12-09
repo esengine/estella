@@ -383,13 +383,12 @@ export const SKY_FOG_LAYERS_PARAMS = `#pragma param u_skySource texture default(
 #pragma param u_sampledDepthResolve float default(0) ui(hidden)
 #pragma param u_skyGeometryOnly float default(0) ui(hidden)`;
 
-/** What the sky filled and what the surface covered, for fog compositors that keep those layers separate. */
-export const SKY_FOG_LAYERS_GLSL = `${SKY_SURFACE_GLSL}
-
-float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
+/** Recover a surface depth when a multisample resolve selected a clear sample. */
+export function fogDepthAtSilhouetteGlsl(guide: string): string {
+    return `float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
     // GL may resolve a clear sample even though colour has covered samples.
     // Compare the unfogged surface colours, removing coverage before comparing neighbours.
-    vec4 centre = texture(u_skyDepthGuide, uv);
+    vec4 centre = texture(${guide}, uv);
     if (centre.a <= 0.0) return 1.0;
     vec3 colour = centre.rgb / centre.a;
     float depth = 1.0;
@@ -407,7 +406,7 @@ float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
         ivec2 tap = clamp(pixel + offset, ivec2(0), size - 1);
         float candidate = texelFetch(u_sceneDepth, tap, 0).r;
         if (candidate <= rayStartDepth() || candidate >= 1.0) continue;
-        vec4 neighbour = texture(u_skyDepthGuide, (vec2(tap) + 0.5) / vec2(size));
+        vec4 neighbour = texture(${guide}, (vec2(tap) + 0.5) / vec2(size));
         if (neighbour.a <= 0.0) continue;
         vec3 other = neighbour.rgb / neighbour.a;
         vec3 delta = colour - other;
@@ -417,7 +416,12 @@ float depthAtSilhouette(vec2 uv, ivec2 pixel, ivec2 size) {
         best = min(best, difference);
     }
     return depth;
+}`;
 }
+
+/** What the sky filled and what the surface covered, for fog compositors that keep those layers separate. */
+export const SKY_FOG_LAYERS_GLSL = `${SKY_SURFACE_GLSL}
+${fogDepthAtSilhouetteGlsl('u_skyDepthGuide')}
 
 bool skyFogLayers(vec2 uv, float depth, out vec4 geometry, out float surfaceDepth) {
     geometry = vec4(0.0);

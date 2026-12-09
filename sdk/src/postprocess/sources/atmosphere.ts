@@ -16,7 +16,7 @@ import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
 import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
-    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL } from './shared';
+    SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL, fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
@@ -2308,6 +2308,9 @@ void main() {
 #pragma param u_fogFar float default(60) range(0,500)
 #pragma param u_intensity float default(1) range(0,1)
 #pragma param u_fogCoverage float default(0) ui(hidden)
+#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)
+#pragma param u_sampledDepthResolve float default(0) ui(hidden)
+#pragma param u_sceneColor texture default(black)
 #pragma param u_hasSceneDepth float default(1)
 
 #pragma fragment
@@ -2319,11 +2322,19 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${RAY_START_GLSL}
-${FOG_DEPTH_TEXEL_GLSL}
+${FOG_VIEW_DEPTH_GLSL}
+${fogDepthAtSilhouetteGlsl('u_sceneColor')}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
     float depth = readFogDepth(v_texCoord);
+    // A resolved colour can contain geometry even when WebGL chose a clear depth sample.
+    if (depth >= 1.0 && u_hasSceneDepth > 0.5 && u_fogCoverage > 0.5
+        && u_sampledDepthResolve > 0.5 && u_sceneAlphaIsCoverage > 0.5
+        && src.a > 0.0 && src.a < ${SCENE_FULL_COVERAGE_ALPHA}) {
+        ivec2 size = textureSize(u_sceneDepth, 0);
+        depth = depthAtSilhouette(v_texCoord, fogDepthTexel(v_texCoord, size), size);
+    }
     if (depth >= 1.0 || depth <= rayStartDepth()) { fragColor = src; return; }
 
     vec3 world = worldFromDepth(v_texCoord, depth);

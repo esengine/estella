@@ -806,6 +806,14 @@ function heightFogDiagonalSilhouette(withForeground = false) {
       : 'Fog preserves the depth of a partially covered ridge corner beside diagonal geometry' };
 }
 
+function subsurfaceBeforeDistanceFog() {
+  const id = 'oracle-subsurface-before-distance-fog-edge';
+  const reference = distanceFogOnPartialDepth();
+  reference.doc.name = id;
+  reference.doc.entities[3].components[1].data.effects.unshift({ type: 'subsurface', enabled: true, uniforms: {} });
+  return { ...reference, id, about: 'Distance fog shades the covered part of a resolved silhouette even after subsurface scattering' };
+}
+
 function subsurfaceBeforeSkyEdge() {
   const id = 'oracle-subsurface-before-sky-edge';
   const reference = distanceFogOnPartialDepth();
@@ -1724,6 +1732,7 @@ export const SKY_SCENES = [
   heightFogDiagonalSilhouette(true),
   heightFogThinRidge(true),
   subsurfaceBeforeSkyEdge(),
+  subsurfaceBeforeDistanceFog(),
   froxelFogOnSkyEdge('froxel'),
   froxelFogOnSkyEdge('height-froxel'),
   froxelFogOnSkyEdge('froxel-height'),
