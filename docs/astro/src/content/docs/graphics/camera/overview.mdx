@@ -80,7 +80,7 @@ The SDK authoring defaults target 2D: Orthographic, active, `orthoSize` 540.
 | `priority` | number | `0` | Selection order among active cameras (higher wins). |
 | `viewport` | Vec4 | `{0,0,1,1}` | Screen rectangle in 0–1: `x`, `y`, then width in `z` and height in `w`. |
 | `clearFlags` | `ClearFlags` | `ColorAndDepth` | Buffers cleared before rendering: `Nothing` / `Color` / `Depth` / `ColorAndDepth`. |
-| `pixelPerfect` | boolean | `false` | Snaps the camera to the world pixel grid so pixel art renders without sub-pixel shimmer (Orthographic). |
+| `pixelPerfect` | boolean | `false` | Snaps the camera's position and zoom to the pixel grid so pixel art renders crisp, without seams or sub-pixel shimmer (Orthographic). The zoom only widens. |
 | `cullingMask` | number | all layers | Bitmask of the sorting layers this camera renders (bit *i* = layer *i*). |
 | `renderTarget` | number | `0` | `RenderTexture` the camera draws into instead of the screen, as its `target` (`0` = screen); set from a script at run time. |
 | `showFrustum` | boolean | `false` | Editor only: draws the camera's whole view volume, near face to far. When off, the gizmo outlines what the camera frames on the content plane, which is empty for a camera aimed away from that plane. |

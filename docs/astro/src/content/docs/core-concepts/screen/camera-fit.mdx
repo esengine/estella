@@ -134,17 +134,23 @@ Rendering → Layer names). The editor viewport ignores the mask and shows every
 
 ## Pixel-perfect cameras
 
-`Camera.pixelPerfect` (default `false`) snaps the camera position to the **world-space pixel grid** before the view
-matrix is built, so static pixel art samples the same texels every frame instead of shimmering when the camera moves
-by sub-pixel amounts.
+`Camera.pixelPerfect` (default `false`) puts every whole world unit on a **pixel edge** of the image the scene is
+drawn into, so a sprite whose texels are whole units draws crisp, without seams, and does not shimmer when the camera
+moves by sub-pixel amounts.
 
 - Orthographic cameras only.
-- One grid cell is one rendered pixel: `worldPerPixel = 2 × halfHeight / viewportHeightInDevicePixels`. It follows the
-  current fit and window size.
-- The snapped position is also used for screen ↔ world conversion, so picking matches what is drawn.
+- **Zoom.** With the `surface` render resolution, the zoom is snapped to a whole number of pixels per world unit
+  (or of world units per pixel, when zoomed out). It only ever widens: 2.98 pixels a unit becomes 2, so the camera
+  never shows less of the world than its `orthoSize` and the fit ask for. A tween of `orthoSize` therefore steps.
+- **Position.** The edges of the view, not its centre, are snapped to the pixel grid, so an odd-sized window does
+  not put every texel edge half a pixel off.
+- With the `design` or `integer` render resolution the scene is already drawn at one world unit per pixel of its own
+  target; the camera's projection is that target's exact size, and the position snaps to the target's pixels, not the
+  window's.
+- The snapped view is also used for screen ↔ world conversion, so picking matches what is drawn.
 - The editor's navigation view never snaps; the flag applies during play and at runtime.
 
-Snapping quantizes camera motion; it is intended for pixel-art games.
+Snapping quantizes camera motion and zoom; it is intended for pixel-art games.
 
 ## Project Display settings
 

@@ -38,7 +38,7 @@ import { EditorViewShading, DEFAULT_EDITOR_VIEW_SHADING, pushEditorViewShading, 
 import type { ViewShading } from '../render/renderer';
 import { EditorView, DEFAULT_EDITOR_VIEW, editorViewStandoff, editorViewEye, editorViewClipFar, editorViewClipNear, type EditorViewData } from './EditorView';
 import { ScreenScaling, SCREEN_FIT_OFF } from './ScreenScaling';
-import { viewportPixels } from './presentPlan';
+import { viewportPixels, planPresent, RenderResolution } from './presentPlan';
 import { CameraDirector, CameraEvent, createDirectorState, pickActive, resolveMainPOV, type CameraDirectorState, type CameraEventPayload } from './CameraDirector';
 import { EventWriter, type EventWriterInstance } from '../ecs/event';
 import { Input } from '../input/input';
@@ -270,6 +270,20 @@ export function snapToPixelGrid(value: number, worldPerPixel: number): number {
 }
 
 /**
+ * The half-height nearest @p halfH at which one world unit is a whole number of pixels,
+ * or a whole number of units is one pixel, across @p pixels. Never less world than asked:
+ * a texel edge only meets a pixel edge at such a ratio, which is what "crisp" needs.
+ */
+function wholePixelHalfHeight(halfH: number, pixels: number): number {
+    if (!(halfH > 0) || !(pixels > 0)) return halfH;
+    const pixelsPerUnit = pixels / (2 * halfH);
+    // The epsilon keeps an exact ratio that float division left a hair under it.
+    return pixelsPerUnit >= 1
+        ? pixels / (2 * Math.floor(pixelsPerUnit + 1e-9))
+        : pixels * Math.ceil(1 / pixelsPerUnit - 1e-9) / 2;
+}
+
+/**
  * The Camera fields a POV is read from. Named as a shape rather than as one
  * registry's return type, because the editor reads the same fields off its own
  * projected World.
@@ -349,6 +363,7 @@ export function buildCameraInfo(
     canvas: CanvasScale | null,
     pool: CameraInfo[],
     index: number,
+    policy: RenderResolution = RenderResolution.Surface,
 ): CameraInfo {
     // Projection and pixel snapping must use the same surface the render pass
     // uses; a portrait target on a landscape window otherwise stretches the view.
@@ -362,6 +377,10 @@ export function buildCameraInfo(
     let halfH = 0;
     let clipFar = Number.isFinite(pov.far) && pov.far > 0 ? pov.far : Camera._default.farPlane;
     let clipNear = -clipFar;
+    // Pixel-perfect is orthographic only (a perspective pixel grid is ill-defined), and is
+    // exact for the unrotated 2D case. The snapped eye also drives cameraX/Y.
+    let camX = pov.x;
+    let camY = pov.y;
 
     if (pov.projection === ProjectionType.Orthographic) {
         halfH = pov.orthoSize;
@@ -379,7 +398,28 @@ export function buildCameraInfo(
             );
         }
         halfW = halfH * aspect;
+        // The image the scene is drawn into, and so the pixels a texel edge must meet.
+        let gridW = Math.max(1, viewport.w);
+        let gridH = Math.max(1, viewport.h);
+        if (policy !== RenderResolution.Surface && (pov.renderTarget ?? 0) === 0) {
+            // A policy draws one world unit to one pixel of its own target. The projection is
+            // that target's exact size; the authored half-height it rounds from is off by < 0.5.
+            const plan = planPresent(policy, 2 * halfH, viewport.w, viewport.h);
+            halfH = plan.renderHeight / 2;
+            halfW = plan.renderWidth / 2;
+            gridW = plan.renderWidth;
+            gridH = plan.renderHeight;
+        } else if (pov.pixelPerfect) {
+            halfH = wholePixelHalfHeight(halfH, gridH);
+            halfW = halfH * aspect;
+        }
         projection = ortho(-halfW, halfW, -halfH, halfH, clipNear, clipFar);
+        if (pov.pixelPerfect) {
+            // The view's EDGES go on the grid, not its centre: an odd pixel count puts a
+            // centred eye half a pixel off every texel edge.
+            camX = snapToPixelGrid(pov.x - halfW, (2 * halfW) / gridW) + halfW;
+            camY = snapToPixelGrid(pov.y - halfH, (2 * halfH) / gridH) + halfH;
+        }
     } else {
         // A zero near plane collapses every perspective depth to the clear value.
         // Use the component defaults for invalid bounds while preserving a valid authored plane.
@@ -387,19 +427,6 @@ export function buildCameraInfo(
             ? pov.near : Math.min(Camera._default.nearPlane, clipFar / 2);
         if (clipFar <= clipNear) clipFar = Math.max(Camera._default.farPlane, clipNear * 2);
         projection = perspective(pov.fov * Math.PI / 180, aspect, clipNear, clipFar);
-    }
-
-    // Pixel-perfect: snap the camera onto the world-space pixel grid before building
-    // the view, so static pixel art doesn't shimmer. Orthographic only (a perspective
-    // pixel grid is ill-defined); snapped in world space, which is exact for the common
-    // unrotated 2D case. The snapped position also drives cameraX/Y so screen↔world stays
-    // consistent with what's rendered.
-    let camX = pov.x;
-    let camY = pov.y;
-    if (pov.pixelPerfect && pov.projection === ProjectionType.Orthographic) {
-        const worldPerPixel = (2 * halfH) / Math.max(1, viewport.h);
-        camX = snapToPixelGrid(pov.x, worldPerPixel);
-        camY = snapToPixelGrid(pov.y, worldPerPixel);
     }
 
     // Three ways to say where the eye is, one view: an orbit turns around a focus
@@ -649,6 +676,11 @@ function includeDirectedCameras(
     if (shot && include(shot.to) && shot.from !== null) include(shot.from);
 }
 
+/** The project's render policy, or Surface when nothing set one. */
+function presentPolicy(app: App): RenderResolution {
+    return (app.hasResource(ScreenScaling) ? app.getResource(ScreenScaling).renderPolicy : undefined) ?? RenderResolution.Surface;
+}
+
 function resolveCameras(
     app: App,
     module: ESEngineModule | null,
@@ -701,12 +733,15 @@ function resolveCameras(
         const eye = mainViews[0] ?? overlays[0];
         if (eye) followRenderOrigin(eye.x, eye.y, eye.z);
     }
+    // The one project-level render policy the frame presents with (see renderCamera): a camera's projection is that
+    // target's exact size, so building the view and drawing it cannot disagree about the pixel grid.
+    const policy = presentPolicy(app);
     const out: CameraInfo[] = [];
-    for (const p of offscreen) out.push(buildCameraInfo(p, width, height, canvas, pool, out.length));
-    for (const p of mainViews) out.push(buildCameraInfo(p, width, height, canvas, pool, out.length));
+    for (const p of offscreen) out.push(buildCameraInfo(p, width, height, canvas, pool, out.length, policy));
+    for (const p of mainViews) out.push(buildCameraInfo(p, width, height, canvas, pool, out.length, policy));
     // Sub-viewport cameras render on top (minimaps, picture-in-picture).
     for (const p of overlays) {
-        out.push(buildCameraInfo(p, width, height, canvas, pool, out.length));
+        out.push(buildCameraInfo(p, width, height, canvas, pool, out.length, policy));
     }
     return out;
 }
@@ -1341,7 +1376,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
             const pov = previewCameraPOV(app.world, entity as Entity);
             if (!pov) return false;
             if (!target) followRenderOrigin(pov.x, pov.y, pov.z);
-            cameras = [buildCameraInfo({ ...pov, renderTarget: 0 }, width, height, frameCanvas.fit, [], 0)];
+            cameras = [buildCameraInfo({ ...pov, renderTarget: 0 }, width, height, frameCanvas.fit, [], 0, presentPolicy(app))];
         }
         if (!cameras.length) return false;
         pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, app.world);
