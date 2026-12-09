@@ -285,6 +285,25 @@ for (const spherical of [false, true]) {
   TERRAIN_SCENES.push({ id: moved, doc: { ...doc, name: moved }, colorSpace: 'linear', warm: true, steps: 120,
     stableRasterization: true, expect, count, setField,
     about: 'A camera pan along a planet face seam keeps the resident ground closed' });
+
+  const warp = 'oracle-planet-camera-warp';
+  const warpDoc = structuredClone(doc);
+  warpDoc.name = warp;
+  const poses = [[0, 90], [0, -90], [0, 0], [0, 180], [85, 0], [-85, 0], [-24, 136], [26, 41], [70, 75], [-60, 160], [-45, 90], [40, 5]]
+    .map(([pitch, yaw]) => {
+      const { rotation, shines } = sunAim(pitch, yaw);
+      return transform(shines.map(v => -1100 * v), rotation).data;
+    });
+  const warpCamera = warpDoc.entities[0];
+  warpCamera.components[0].data = poses[0];
+  const jumps = poses.slice(1).flatMap(({ position, rotation }, i) => [
+    { entity: warpCamera.id, component: 'Transform', key: 'position', value: position, steps: 0 },
+    { entity: warpCamera.id, component: 'Transform', key: 'rotation', value: rotation, steps: i === poses.length - 2 ? 2 : 32 },
+  ]);
+  const quality = { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainAtlasSize: 512, planetDrawLevels: 12 } } };
+  TERRAIN_SCENES.push({ id: warp, doc: warpDoc, colorSpace: 'linear', warm: true, steps: 64,
+    stableRasterization: true, count, expect, setField: jumps, quality,
+    about: 'Repeated jumps around a planet keep complete coarse coverage in a small terrain atlas' });
 }
 
 {

@@ -1,0 +1,129 @@
+{
+ "version": 4,
+ "name": "oracle-planet-camera-warp",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1100,
+       "y": 0,
+       "z": 2.4424906541753444e-13
+      },
+      "rotation": {
+       "w": 0.7071067811865476,
+       "x": 0,
+       "y": 0.7071067811865475,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 8,
+      "nearPlane": 1,
+      "farPlane": 350,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ridges crossing two planet faces",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 1024,
+      "cellSize": 2,
+      "detail": 1,
+      "provider": "verify-planet-morph-seam",
+      "collision": false,
+      "macroVariation": 0,
+      "layerColor0": {
+       "r": 1,
+       "g": 0.02,
+       "b": 0.02,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 1,
+       "g": 0.02,
+       "b": 0.02,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 1,
+       "g": 0.02,
+       "b": 0.02,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 1,
+       "g": 0.02,
+       "b": 0.02,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

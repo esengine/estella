@@ -49,4 +49,15 @@ describe('planet page cuts', () => {
             expect(canHoldPlanetPageCut(table, nextCut, previousCut)).toBe(canHold);
         }
     });
+
+    it('requests missing coarse coverage even when every visible page is ready', () => {
+        const table = new PageTable(PAGE_SIDE * 4);
+        const chosen = [...roots.slice(1), ...children(0)];
+        load(table, chosen);
+
+        const cut = resolvePlanetPageCut(table, chosen, 2, {});
+        expect(cut.ready).toBe(cut.target);
+        expect(new Set(cut.wanted.keys())).toEqual(keys([roots[0]!]));
+        expect(new Set(cut.roots.keys())).toEqual(keys(roots));
+    });
 });

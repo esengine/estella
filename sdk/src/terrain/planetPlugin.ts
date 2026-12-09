@@ -434,7 +434,8 @@ export class PlanetPlugin implements Plugin {
             lodRadius: sphereLodRadius(tree, Math.hypot(...eye)),
         };
         built.visibleCut = view;
-        // Keep the visible cut and pages arriving for its replacement in the atlas.
+        // A distant jump can need the coarsest cut even when none of its pages were visible.
+        for (const key of pageCut.roots.keys()) table.touch(key);
         for (const key of view.nodes.keys()) table.touch(key);
         if (pageCut.ready !== pageCut.target) for (const key of pageCut.target.keys()) table.touch(key);
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);

@@ -98,13 +98,15 @@ describe('a planet as a cube', () => {
     });
 
     it('replaces a fallback with its children only once the sibling pages are ready', () => {
-        const table = new PageTable(PAGE_SIDE * 3);
+        const table = new PageTable(PAGE_SIDE * 4);
         const root = { face: 2, level: 1, ix: 0, iz: 0 };
+        const otherRoots = FACES.map((_, face) => ({ ...root, face })).filter(node => node.face !== root.face);
         const children = [0, 1, 2, 3].map(i => ({ face: root.face, level: 0, ix: i % 2, iz: i >> 1 }));
+        const chosen = [...otherRoots, ...children];
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
         const plugin = new PlanetPlugin();
         plugin['eye'] = () => [0, 4410, 0];
-        plugin['cutOf'] = () => ({ nodes: children, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
+        plugin['cutOf'] = () => ({ nodes: chosen, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
         plugin['pack'] = () => {};
         plugin['makePages'] = () => {};
         let drawn: string[] = [];
@@ -112,16 +114,37 @@ describe('a planet as a cube', () => {
         const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
         const draw = () => plugin['draw']({ world } as never, 1 as never, built as never);
 
-        table.claim(sphereNodeKey(root), -30, 200);
+        for (const node of [...otherRoots, root]) table.claim(sphereNodeKey(node), -30, 200);
         table.claim(sphereNodeKey(children[0]!), -30, 200);
         draw();
-        expect(drawn).toEqual([sphereNodeKey(root)]);
+        expect(drawn).toEqual([...otherRoots, root].map(sphereNodeKey));
         expect([...built.wanted.keys()]).toEqual(children.slice(1).map(sphereNodeKey));
 
         for (const child of children.slice(1)) table.claim(sphereNodeKey(child), -30, 200);
         draw();
-        expect(drawn).toEqual(children.map(sphereNodeKey));
+        expect(drawn).toEqual(chosen.map(sphereNodeKey));
         expect(built.wanted.size).toBe(0);
+    });
+
+    it('keeps the undisplayed root while loading pages into a full atlas', () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(PAGE_SIDE * 4);
+        const roots = FACES.map((_, face) => ({ face, level: 1, ix: 0, iz: 0 }));
+        const children = [0, 1, 2, 3].map(i => ({ face: 0, level: 0, ix: i % 2, iz: i >> 1 }));
+        const chosen = [...roots.slice(1), ...children];
+        for (const node of [...roots, ...children]) table.claim(sphereNodeKey(node), -30, 200);
+        for (let i = roots.length + children.length; i < table.capacity; i++) table.claim(`old:${i}`, -30, 200);
+
+        const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
+        plugin['eye'] = () => [0, 4410, 0];
+        plugin['cutOf'] = () => ({ nodes: chosen, share: 1 } as ReturnType<PlanetPlugin['cutOf']>);
+        plugin['pack'] = () => {};
+        plugin['makePages'] = () => expect(table.claim('new', -30, 200)).toBeDefined();
+        plugin['place'] = (_app, _entity, _built, pages) => expect(pages.size).toBe(chosen.length);
+        const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
+        plugin['draw']({ world } as never, 1 as never, built as never);
+
+        for (const root of roots) expect(table.get(sphereNodeKey(root))).toBeDefined();
     });
 
     it('waits for a worker slot before measuring the next page requests', () => {
