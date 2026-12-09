@@ -1652,12 +1652,13 @@ export class TerrainPlugin implements Plugin {
         });
     }
 
-    private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean; orthoHalfHeight?: number; orthoForward?: Vec3 } | null {
+    private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean;
+        orthoHalfHeight?: number; orthoHalfDepth?: number; orthoForward?: Vec3 } | null {
         const eye = renderViewpoint(app);
         if (!eye) return null;
         const { x, y, z } = eye.position;
         return { position: [x - t.worldPosition.x, y - t.worldPosition.y, z - t.worldPosition.z],
-            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight, orthoForward: eye.orthoForward };
+            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight, orthoHalfDepth: eye.orthoHalfDepth, orthoForward: eye.orthoForward };
     }
 
     /** Select and retain the quadtree cut. */
@@ -1711,7 +1712,8 @@ export class TerrainPlugin implements Plugin {
         const eyeAt: [number, number, number] = eye?.position ?? [0, source.maxHeight, 0];
         const orthoDistance = orthographicLodDistance(eye?.orthoHalfHeight);
         const lodEye = eye?.orthoForward && orthoDistance !== undefined
-            ? orthographicGroundEye(eyeAt, eye.orthoForward, source.minHeight, source.maxHeight, orthoDistance, source.bounds) : eyeAt;
+            ? orthographicGroundEye(eyeAt, eye.orthoForward, source.minHeight, source.maxHeight, orthoDistance, source.bounds, eye.orthoHalfDepth)
+            : eyeAt;
         const table = built.table;
         // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
         const fitted = this.cutOf(built, source, lodEye);

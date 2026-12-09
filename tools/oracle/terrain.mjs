@@ -532,6 +532,25 @@ for (const [view, altitude] of [['low', 40], ['high', 500]]) {
 }
 
 {
+  const id = 'oracle-terrain-orthographic-clipped-anchor';
+  const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 24, farPlane: 40, clearFlags: 3 });
+    view.components[0] = transform([0, 4, 0], axisAngle([1, 0, 0], -6));
+    return [view, ambient(1), entity('Scene background', [transform([0, 0, 0]), { type: 'Canvas', data: {
+      designResolution: { x: SIZE, y: SIZE }, backgroundColor: { r: 0.09, g: 0.2, b: 0.34, a: 1 },
+    } }]), entity('Endless green ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      extent: 1, height: 0, cellSize: 0.25, detail: 1, drawDistance: 22, collision: false,
+      layerColor0: green, layerColor1: green, layerColor2: green, layerColor3: green,
+    } }]), mesh('Reference boulder', 'sphere', [7, 0.9, -19], [0.044, 0.042, 0.05], [0.55, 0.38, 0.24], { lit: false })];
+  });
+  const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.y', value: 16, steps: 90 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 50, setField,
+    expect: [0.27, 0.5, 0.73].map(x => ({ x, y: 0.82, rgb: encodeLinear8([green.r, green.g, green.b]), tol: 12 })),
+    about: 'A rising orthographic camera still draws visible ground when its centre ray meets terrain past the far clip plane' });
+}
+
+{
   const id = 'oracle-terrain-translation-frame';
   const colour = { r: 0.8, g: 0.02, b: 0.02, a: 1 };
   const doc = scene(id, () => {

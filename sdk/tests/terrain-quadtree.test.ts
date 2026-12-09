@@ -76,6 +76,12 @@ describe('the ground\'s quadtree', () => {
         expect(moved[2] - origin[2]).toBeCloseTo(-8000, 9);
     });
 
+    it.each([-16, 16])('keeps the terrain cut inside the orthographic depth interval at height %s', height => {
+        const forward = { x: 0, y: -0.12, z: -Math.sqrt(1 - 0.12 ** 2) };
+        const [, , z] = orthographicGroundEye([0, height, 0], forward, 0, 0, 24, null, 40);
+        expect(z).toBeCloseTo(forward.z * Math.sign(height) * 40, 9);
+    });
+
     it('finds a node\'s parent', () => {
         expect(parentOf({ level: 0, ix: 3, iz: -1, x0: 96, z0: -32, size: 32 }, 32)).toEqual({ level: 1, ix: 1, iz: -1, x0: 64, z0: -64, size: 64 });
     });

@@ -152,7 +152,7 @@ describe('render order: transforms resolve before cameras are read', () => {
             setViewTarget(app, cameras[0]!);
             await app.tick(1 / 60);
             expect(app.getResource(RenderViewpoint)).toEqual({
-                position: { x: 1000, y: 40, z: 12 }, perspective: false, orthoHalfHeight: 111,
+                position: { x: 1000, y: 40, z: 12 }, perspective: false, orthoHalfHeight: 111, orthoHalfDepth: 1000,
                 orthoForward: { x: -0, y: -0, z: -1 }, camera: cameras[0], onScreen: true,
             });
         } finally {

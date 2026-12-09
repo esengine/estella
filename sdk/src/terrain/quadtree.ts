@@ -125,7 +125,7 @@ export function orthographicLodDistance(halfHeight: number | undefined): number 
 /** Place the orthographic LOD eye over the ground beneath its center ray. */
 export function orthographicGroundEye(
     eye: readonly [number, number, number], forward: Vec3, minHeight: number, maxHeight: number, distance: number,
-    bounds: QuadtreeParams['bounds'],
+    bounds: QuadtreeParams['bounds'], clipHalfDepth?: number,
 ): [number, number, number] {
     // A near-horizontal ray needs a nearby reference. Endless ground follows
     // the camera instead of pulling its streaming cut back to the terrain origin.
@@ -134,7 +134,7 @@ export function orthographicGroundEye(
         y: (minHeight + maxHeight) * 0.5,
         z: bounds ? (bounds[1] + bounds[3]) * 0.5 : eye[2],
     };
-    const point = orthographicGroundPoint({ x: eye[0], y: eye[1], z: eye[2] }, forward, center);
+    const point = orthographicGroundPoint({ x: eye[0], y: eye[1], z: eye[2] }, forward, center, clipHalfDepth);
     return [point.x, maxHeight + distance, point.z];
 }
 

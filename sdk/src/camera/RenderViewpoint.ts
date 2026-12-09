@@ -5,13 +5,15 @@ import { Camera, ProjectionType, Transform } from '../ecs/component';
 import { defineResource } from '../ecs/resource';
 import { q } from '../math/quat';
 import type { Entity, Vec3 } from '../types';
-import { EditorView, editorViewBasis, editorViewpoint } from './EditorView';
+import { EditorView, editorViewBasis, editorViewClipFar, editorViewpoint } from './EditorView';
 
 interface Viewpoint {
     position: Vec3;
     perspective: boolean;
     /** Effective half-height of an orthographic view in world units. */
     orthoHalfHeight?: number;
+    /** Orthographic clipping is symmetric around the camera plane. */
+    orthoHalfDepth?: number;
     orthoForward?: Vec3;
 }
 
@@ -37,7 +39,8 @@ export function renderViewpoint(app: App): Viewpoint | null {
         const view = app.getResource(EditorView);
         const position = editorViewpoint(view);
         if (position) return view.perspective ? { position, perspective: true }
-            : { position, perspective: false, orthoHalfHeight: view.orthoSize, orthoForward: editorViewBasis(view).forward };
+            : { position, perspective: false, orthoHalfHeight: view.orthoSize, orthoHalfDepth: editorViewClipFar(view),
+                orthoForward: editorViewBasis(view).forward };
     }
     if (app.hasResource(RenderViewpoint)) return app.getResource(RenderViewpoint);
 
@@ -47,7 +50,9 @@ export function renderViewpoint(app: App): Viewpoint | null {
         if (!camera.isActive) continue;
         const { worldPosition: position, worldRotation } = app.world.get(entity, Transform);
         return camera.projectionType === ProjectionType.Perspective ? { position, perspective: true }
-            : { position, perspective: false, orthoHalfHeight: camera.orthoSize, orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }) };
+            : { position, perspective: false, orthoHalfHeight: camera.orthoSize,
+                orthoHalfDepth: Number.isFinite(camera.farPlane) && camera.farPlane > 0 ? camera.farPlane : Camera._default.farPlane,
+                orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }) };
     }
     return null;
 }
