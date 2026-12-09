@@ -45,7 +45,7 @@ describe('a packed sheet description', () => {
         expect(keyed.related).toEqual(['sheet-1.json']);
     });
 
-    it('reads every page of the form Phaser 3 takes, each with its own image', () => {
+    it('reads every page of a sheet of several pages, each with its own image', () => {
         const row = (filename: string) => ({ filename, rotated: false, trimmed: false, sourceSize: { w: 4, h: 4 },
             spriteSourceSize: { x: 0, y: 0, w: 4, h: 4 }, frame: { x: 0, y: 0, w: 4, h: 4 } });
         const text = JSON.stringify({ textures: [
@@ -122,9 +122,9 @@ describe('a cocos2d property list', () => {
     });
 });
 
-describe('a sheet written for Unity', () => {
+describe('a text sheet', () => {
     const text = [
-        '#', '# Sprite sheet data for Unity.', '#',
+        '#', '# Sprite sheet data.', '#',
         ':format=40300', ':texture=hero.png', ':size=64x32', ':pivotpoints=enabled', ':borders=disabled', '',
         'walk_1;2;4;8;6; 0.5;0; 0;0;0;0', 'coin;20;0;4;4; 0.5;0.5; 0;0;0;0', '',
     ].join('\n');
@@ -313,8 +313,8 @@ describe('importing a packed sheet into a project', () => {
             const dir = path.join(root, 'assets/art');
             // hero.png is 16x8 with red at (0,0), green at (4,0), blue at (8,0): from the bottom those rows start 4 up.
             writeFileSync(path.join(dir, 'hero.tpsheet'), ':format=40300\n:texture=hero.png\n:size=16x8\n\nrun_1;0;4;4;4; 0.5;0; 0;0;0;0\nrun_2;4;4;4;4; 0.5;0; 0;0;0;0\n');
-            const unity = (await run(root, 'assets/art/hero.tpsheet'))!;
-            expect(unity.products).toEqual(['assets/art/hero.atlas/run_1.png', 'assets/art/hero.atlas/run_2.png', 'assets/art/hero.atlas/run.esanim']);
+            const text = (await run(root, 'assets/art/hero.tpsheet'))!;
+            expect(text.products).toEqual(['assets/art/hero.atlas/run_1.png', 'assets/art/hero.atlas/run_2.png', 'assets/art/hero.atlas/run.esanim']);
             expect(at(PNG.sync.read(readFileSync(path.join(dir, 'hero.atlas/run_2.png'))), 0, 0)).toEqual(GREEN);
             const clip = JSON.parse(readFileSync(path.join(dir, 'hero.atlas/run.esanim'), 'utf8'));
             expect(clip.frames[0]).toEqual({ texture: 'assets/art/hero.atlas/run_1.png', pivot: { x: 0.5, y: 0 } });

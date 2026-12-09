@@ -76,8 +76,8 @@ and the editor cannot disagree about whether a build fits.
 
 import-source uses the editor's converters and the source's saved import settings.
 It writes an Aseprite sheet and animation clips, a layered PSD's sprites and prefab,
-a packed sprite sheet's sprites and clips (TexturePacker's JSON, cocos2d .plist or Unity
-.tpsheet, into <sheet>.atlas/),
+a packed sprite sheet's sprites and clips (TexturePacker's JSON, cocos2d .plist or
+.tpsheet text, into <sheet>.atlas/),
 a model's geometry and prefab, or a panorama's environment. Explicit flags override
 the matching setting for this invocation. Scene exports read the generated assets.
 

@@ -52,7 +52,7 @@ function rectOf(v: unknown): Rect | null {
     return x === null || y === null || w === null || h === null || w < 0 || h < 0 ? null : { x, y, w, h };
 }
 
-/** A sheet's opening, as far as a file's head shows it: `frames` first (inside the first of `textures` for Phaser 3), and a sprite's `frame` rectangle inside. */
+/** A sheet's opening, as far as a file's head shows it: `frames` first (inside the first of `textures` for a sheet of several pages), and a sprite's `frame` rectangle inside. */
 const SHEET_HEAD = /^﻿?\s*\{\s*(?:"textures"\s*:\s*\[\s*\{[\s\S]*?)?"frames"\s*:\s*[[{][\s\S]*?"frame"\s*:\s*\{\s*"[xywh]"\s*:/;
 
 /**
@@ -198,16 +198,16 @@ function parseCocosSheet(text: string): PackedSheet {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// TexturePacker's sheet for Unity
+// TexturePacker's text sheet
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
  * A `.tpsheet`: a line per sprite, `name;x;y;w;h;pivotX;pivotY;…`, measured from the page's bottom-left with up as positive.
- * Unity draws no sprite turned on its side, so none is.
+ * The form has no way to say a sprite is turned on its side, so none is.
  * It says nothing of the picture a sprite was cut from, so a sprite comes in at the size it was packed and its pivot, which
  * the sheet does keep, is what lines an animation's frames up.
  */
-function parseUnitySheet(text: string): PackedSheet {
+function parseTextSheet(text: string): PackedSheet {
     const header = new Map<string, string>(), rows: string[][] = [];
     for (const raw of text.split(/\r?\n/)) {
         const line = raw.trim();
@@ -245,7 +245,7 @@ export function settleSheet(sheet: PackedSheet, pageHeight: number): PackedSheet
 export const PACKED_SHEET_EXTENSIONS = ['.json', '.plist', '.tpsheet'] as const;
 
 /**
- * Every page a description holds. One, except for the form Phaser 3 reads: its file lists each page of a pack under
+ * Every page a description holds. One, except for the form of several pages: its file lists each page of a pack under
  * `textures`, with the page's image and its sprites.
  */
 export function parsePackedSheetPages(fileName: string, text: string): PackedSheet[] {
@@ -259,11 +259,11 @@ export function parsePackedSheetPages(fileName: string, text: string): PackedShe
     return [parsePackedSheetFile(fileName, text)];
 }
 
-/** Read a sheet's description in the form its file name says: JSON, cocos2d's property list or TexturePacker's sheet for Unity. */
+/** Read a sheet's description in the form its file name says: JSON, cocos2d's property list or TexturePacker's text sheet. */
 export function parsePackedSheetFile(fileName: string, text: string): PackedSheet {
     const lower = fileName.toLowerCase();
     if (lower.endsWith('.plist')) return parseCocosSheet(text);
-    if (lower.endsWith('.tpsheet')) return parseUnitySheet(text);
+    if (lower.endsWith('.tpsheet')) return parseTextSheet(text);
     return parsePackedSheet(text);
 }
 
