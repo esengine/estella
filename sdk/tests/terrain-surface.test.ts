@@ -32,6 +32,8 @@ import type { Entity } from '../src/types';
 import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/worldUnits';
 import { HAS_WASM, hasSideModule, loadSideModule, loadWasmModule } from './helpers/loadWasm';
 import { reservePromise } from '../src/util/reservePromise';
+import { QualityController } from '../src/render/quality';
+import { Quality } from '../src/render/qualityRuntime';
 
 // These scenes are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
 beforeAll(() => setWorldUnitsPerMeter(1));
@@ -322,14 +324,14 @@ describe('a ray against the surface', () => {
 });
 
 describe('collision tiles', () => {
-    const boot = (): App => {
+    const boot = (plugin = new TerrainPlugin()): App => {
         setDefaultContext(new AppContext());
         setEditorMode(false);
         setPlayMode(false);
         const app = App.new();
         const module = createMockModule();
         app.connectCpp(module.getRegistry(), module);
-        app.addPlugin(new TerrainPlugin());
+        app.addPlugin(plugin);
         return app;
     };
     // The mock engine composes no transforms: an entity without a parent is given its world pose as well.
@@ -348,6 +350,44 @@ describe('collision tiles', () => {
         return e;
     };
     const pieces = (app: App) => [...app.getResource(CollisionGeometryRes).entries()];
+
+    it('keeps the editable ground and its undo history when the quality profile resizes the atlas', async () => {
+        const plugin = new TerrainPlugin();
+        plugin['prepare'] = async (_app, built) => { built.pending = true; };
+        const app = boot(plugin);
+        app.insertResource(Assets, {} as never);
+        const quality = new QualityController({ mode: 'high', profiles: { high: { terrainAtlasSize: 1024 }, low: { terrainAtlasSize: 512 } } });
+        app.insertResource(Quality, quality);
+        const entity = spawn(app, { extent: TerrainExtent.Area, sizeX: 96, sizeZ: 96, erosion: 0, collision: false });
+        await tick(app, 5);
+        const terrains = app.getResource(TerrainsRes);
+        const before = terrains.built_.get(entity)!;
+        expect(before.table.atlasSize).toBe(1024);
+        const edit = terrains.groundEdit(entity)!;
+        const beforeHeight = terrains.heightAt(0, 0)!;
+        edit.paint(0, 0, 0, 18, 0.5, 1);
+        const beforePaint = terrains.paintAt(0, 0);
+        edit.begin();
+        edit.sculpt(SculptMode.Raise, 0, 0, 18, 0.5, 3);
+        edit.paint(1, 0, 0, 18, 0.5, 1);
+        const patch = edit.end()!;
+        const painted = terrains.paintAt(0, 0);
+        const sculpted = terrains.heightAt(0, 0)!;
+        expect(sculpted).toBeGreaterThan(beforeHeight + 2);
+        expect(painted).not.toEqual(beforePaint);
+
+        quality.setMode('low');
+        await tick(app, 4);
+        const after = terrains.built_.get(entity)!;
+        expect(after.table.atlasSize).toBe(512);
+        expect(terrains.groundEdit(entity)!.field).toBe(edit.field);
+        expect(terrains.heightAt(0, 0)).toBe(sculpted);
+        expect(terrains.paintAt(0, 0)).toEqual(painted);
+
+        edit.apply(patch, 'before');
+        expect(terrains.heightAt(0, 0)).toBeCloseTo(beforeHeight);
+        expect(terrains.paintAt(0, 0)).toEqual(beforePaint);
+    });
 
     it.each(['direct', 'layer info'] as const)('loads %s physical material bindings and keeps the live material during reload', async mode => {
         const app = boot();

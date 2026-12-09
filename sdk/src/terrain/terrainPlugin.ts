@@ -343,13 +343,15 @@ interface Built {
     loading: boolean;
     /** The erosion in hand, to stop if the terrain is rebuilt. */
     cancel: (() => void) | null;
+    /** Profile size before applying any device limit to the atlas layout. */
+    requestedAtlasSize: number;
     table: PageTable;
     heights: number;
     paint: number;
     mesh: number;
     instance: number;
     drawRoot?: Entity;
-    /** The visible draw during a change to or from the layered material. It shares this build's root. */
+    /** The visible draw while replacing GPU resources. It shares this build's root. */
     previousDraw?: Built;
     active: boolean;
     /** The nodes drawn now, by key, and spare ones to place again. */
@@ -1076,8 +1078,8 @@ export function isGroundLoadingIn(app: App, area: readonly [number, number, numb
     return false;
 }
 
-/** What, changed, rebuilds the ground: everything but the colours, the colour map, the detail and the collision, which are read each frame. */
-function signatureOf(data: TerrainData, at: { x: number; z: number }, images: string, atlasSize: number): string {
+/** What changes the ground source, independently of its renderer's page atlas. */
+function signatureOf(data: TerrainData, at: { x: number; z: number }, images: string): string {
     const { paintLayers: _paint, landscapeSpline: _splines, layerColor0: _a, layerColor1: _b, layerColor2: _c, layerColor3: _d, detail: _e, drawDistance: _f, virtualTexture: _vt, virtualTextureFrom: _vtf,
         collision: _g, collisionDistance: _h, collisionLayer: _i, friction: _j, colorMap: _k, colorMapStrength: _l, occlusionMap: _m, occlusionStrength: _n, horizonShadow: _hs, horizonMap: _hm, layers, ...rest } = data;
     // Which layers are only what the arrays are packed from; whether there are any is which shader the ground is drawn with.
@@ -1087,7 +1089,7 @@ function signatureOf(data: TerrainData, at: { x: number; z: number }, images: st
     const fromProvider = data.extent === TerrainExtent.Infinite || (!data.heightmap && !data.tiles);
     const where = fromProvider ? `@${at.x},${at.z}` : '';
     const late = fromProvider && data.provider !== NOISE_PROVIDER ? `#${terrainProvidersRevision()}` : '';
-    return `${JSON.stringify(shape)}${where}${late}${images}@${atlasSize}`;
+    return `${JSON.stringify(shape)}${where}${late}${images}`;
 }
 
 function configuredPaint(app: App, data: TerrainData): TerrainPaintTarget[] {
@@ -1209,11 +1211,13 @@ export class TerrainPlugin implements Plugin {
             for (const entity of entities) {
                 const data = app.world.get(entity, Terrain) as TerrainData;
                 const images = this.images_.of(app, [data.heightmap, data.splatmap, data.splatmap2]);
-                const signature = signatureOf(data, (app.world.get(entity, Transform) as TransformData).worldPosition, images, this.quality_.terrainAtlasSize);
+                const signature = signatureOf(data, (app.world.get(entity, Transform) as TransformData).worldPosition, images);
+                const requestedAtlasSize = this.quality_.terrainAtlasSize;
                 let built = terrains.built_.get(entity);
                 const shaderChanged = !!built?.data.layers?.length !== !!data.layers?.length;
-                if (!built || built.signature !== signature || shaderChanged) {
-                    // Switching stock shaders rebuilds GPU objects; the live painted/edited source is still the same ground.
+                const atlasChanged = rendering && built?.source && !built.loading && built.requestedAtlasSize !== requestedAtlasSize;
+                if (!built || built.signature !== signature || shaderChanged || atlasChanged) {
+                    // A new atlas or stock shader still draws the same editable ground.
                     const keepSource = built?.signature === signature && !built.loading ? built.source : null;
                     const keepSurface = keepSource ? built!.surface : null;
                     const paintTargets = keepSource ? built!.paintTargets : undefined;
@@ -1235,7 +1239,7 @@ export class TerrainPlugin implements Plugin {
                     }
                     built = {
                         signature, data: { ...data }, source: null, surface: null, epoch: (built?.epoch ?? 0) + 1, loading: true, cancel: null,
-                        table: new PageTable(this.quality_.terrainAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
+                        requestedAtlasSize, table: new PageTable(requestedAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
                         active: drawRoot === undefined || active, drawRoot, previousDraw, paintTargets,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
                         paint2: 0, pairedPaint: false, arrays: [], packed: '', packing: false, washed: false, mappedOcclusion: false, separateAreaMaps: false,
