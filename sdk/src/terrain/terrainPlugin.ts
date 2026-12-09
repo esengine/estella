@@ -66,6 +66,7 @@ import { movers } from './movers';
 import { ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { DEFAULT_LAYER_SHADER_TILE } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
+import { NodePlacementTracker, sameNodePlacement, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
@@ -356,6 +357,7 @@ interface Built {
     active: boolean;
     /** The nodes drawn now, by key, and spare ones to place again. */
     nodes: Map<string, Entity>;
+    placement?: NodePlacement;
     spare: Entity[];
     /** Pages wanted and not made yet, by key. */
     wanted: Map<string, TerrainNode>;
@@ -470,6 +472,7 @@ function forgetPages(built: Built): void {
     if (built.pageDraws?.size || built.pageBakeProbe) dropPageDraws(built);
     built.pageBakeReady = undefined;
     built.table.clear();
+    built.placement = undefined;
     built.pageRanges?.clear();
     built.surfacePlan = undefined;
 }
@@ -1161,6 +1164,7 @@ export class TerrainPlugin implements Plugin {
     private readonly ownerWatches_ = new WeakMap<App, () => void>();
     private surfaceTextureLimit_: { generation: number; size: number } | undefined;
     private readonly splineMeshes = new LandscapeRenderer();
+    private readonly placementTracker_ = new NodePlacementTracker();
     name = 'terrain';
     /** No terrain, no work; the frame after the last one goes still runs its sweep. */
     readonly activeWhen = [Terrain];
@@ -2238,6 +2242,10 @@ export class TerrainPlugin implements Plugin {
     private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
         const world = app.world;
         const table = built.table;
+        const padding = drawn.size ? layerDisplacementPadding(built.instance) : 0;
+        const placement = this.placementTracker_.capture(app, drawn, table, drawRoot, built.instance, padding, surfaces);
+        if (sameNodePlacement(built.placement, placement)) return;
+
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
             built.nodes.delete(key);
@@ -2246,8 +2254,6 @@ export class TerrainPlugin implements Plugin {
             if (mr.enabled) world.insert(e, MeshRenderer, { ...mr, enabled: false });
             built.spare.push(e);
         }
-        if (drawn.size === 0) return;
-        const padding = layerDisplacementPadding(built.instance);
         // Native can copy a row into a reusable buffer without building a new Transform.
         // On Wasm the ordinary read already uses the heap, and a second read on writes costs more.
         const pose: Partial<TransformData> | undefined = app.wasmModule ? undefined : {};
@@ -2292,6 +2298,7 @@ export class TerrainPlugin implements Plugin {
                 } as Partial<MeshRendererData>);
             }
         }
+        built.placement = placement;
     }
 
     private releasePreviousDraw(app: App, built: Built): void {
@@ -2312,6 +2319,7 @@ export class TerrainPlugin implements Plugin {
             for (const node of [...built.nodes.values(), ...built.spare]) if (app.world.valid(node)) app.world.despawn(node);
         }
         built.drawRoot = undefined;
+        built.placement = undefined;
         built.nodes.clear();
         built.spare.length = 0;
         built.wanted.clear();

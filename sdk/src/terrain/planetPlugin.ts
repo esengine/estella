@@ -24,10 +24,7 @@ import { CullMode, Material, MATERIAL_FORMAT_VERSION } from '../render/material'
 import { BlendMode } from '../render/blend';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
-import { ENTITY_CHANGE_NO_COMPONENT } from '../wasm/constants.generated';
-import type { CppRegistry } from '../wasm';
 import { renderViewpoint } from '../camera/RenderViewpoint';
-import { engineApi } from '../ecs/bridge/engineApi';
 import { log } from '../util/logger';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
@@ -54,6 +51,7 @@ import { RuntimeConfig } from '../defaults';
 import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
+import { NodePlacementTracker, sameNodePlacement, type NodePlacement } from './nodePlacement';
 
 /** The fields of the `Planet` component. @experimental */
 export interface PlanetData {
@@ -181,10 +179,7 @@ interface Built extends PlanetAtlas {
     cut?: { tree: SphereTreeParams; eye: readonly [number, number, number]; budget: number; finest: number; held: number; share: number; nodes: SphereNode[] };
     pageCut?: PlanetPageCutCache;
     visibleCut?: { nodes: ReadonlyMap<string, SphereNode>; eye: readonly [number, number, number]; range0: number; lodRadius: number };
-    placement?: {
-        drawn: ReadonlyMap<string, SphereNode>; table: PageTable; pageRevision: number;
-        drawRoot: Entity; material: number; registry: CppRegistry; revision: number;
-    };
+    placement?: NodePlacement;
     asked: Set<string>;
     pending: boolean;
     failure: string | null;
@@ -236,7 +231,7 @@ export class PlanetPlugin implements Plugin {
     private readonly layerRevisions_ = new ImageRevisions();
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
     private readonly pageBoxes_ = new WeakMap<Page, PlanetPageBox>();
-    private placementTypes_?: { registry: CppRegistry; transform: number; mesh: number };
+    private readonly placementTracker_ = new NodePlacementTracker();
 
     build(app: App): void {
         const planets = new Planets();
@@ -322,7 +317,6 @@ export class PlanetPlugin implements Plugin {
         this.layerRevisions_.stop();
         this.releaseHooks_?.();
         this.releaseHooks_ = undefined;
-        this.placementTypes_ = undefined;
         const planets = this.planets_;
         if (app && planets) for (const [entity, built] of planets.built_) { this.destroy(app, built); removePlanetCollision(app, entity); }
         planets?.built_.clear();
@@ -768,33 +762,11 @@ export class PlanetPlugin implements Plugin {
         return box;
     }
 
-    private placementRevision(app: App): { registry: CppRegistry; revision: number } | undefined {
-        const core = engineApi(app), world = app.world, registry = world.getCppRegistry();
-        if (!registry?.componentTypeId || !core?.registry_componentMutationRevision) return undefined;
-        if (this.placementTypes_?.registry !== registry) {
-            this.placementTypes_ = {
-                registry, transform: registry.componentTypeId(Transform._cppName), mesh: registry.componentTypeId(MeshRenderer._cppName),
-            };
-        }
-        const { transform, mesh } = this.placementTypes_;
-        if (transform < 0 || mesh < 0) return undefined;
-        world.flushEngineStamps();
-        const entities = core.registry_componentMutationRevision(registry, ENTITY_CHANGE_NO_COMPONENT, false);
-        const transforms = core.registry_componentMutationRevision(registry, transform, false);
-        const meshes = core.registry_componentMutationRevision(registry, mesh, false);
-        if (!(entities >= 0 && transforms >= 0 && meshes >= 0)) return undefined;
-        // All three stamps advance from the same registry counter.
-        return { registry, revision: Math.max(entities, transforms, meshes) };
-    }
-
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
     private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, SphereNode>): void {
         const world = app.world, tree = built.tree!, levels = built.source!.levels;
-        const stamp = this.placementRevision(app), previous = built.placement;
-        const table = built.table, pageRevision = table.revision, material = built.instance;
-        if (stamp && previous?.drawn === drawn && previous.table === table && previous.pageRevision === pageRevision
-            && previous.drawRoot === drawRoot && previous.material === material
-            && previous.registry === stamp.registry && previous.revision === stamp.revision) return;
+        const placement = this.placementTracker_.capture(app, drawn, built.table, drawRoot, built.instance);
+        if (sameNodePlacement(built.placement, placement)) return;
 
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
@@ -835,7 +807,7 @@ export class PlanetPlugin implements Plugin {
                 } as Partial<MeshRendererData>);
             }
         }
-        built.placement = stamp && { ...stamp, drawn, table, pageRevision, drawRoot, material };
+        built.placement = placement;
     }
 
     private syncDrawRootActivity(app: App, entity: Entity, drawRoot: Entity): void {

@@ -98,9 +98,9 @@ describe('incremental terrain pages', () => {
     });
 
     it.each([
-        { backend: 'native', wasmModule: undefined },
-        { backend: 'WebAssembly', wasmModule: {} },
-    ])('updates reused terrain nodes only when placement or surface slots change ($backend)', ({ wasmModule }) => {
+        { backend: 'native', wasm: false },
+        { backend: 'WebAssembly', wasm: true },
+    ])('updates reused terrain nodes only when placement or surface slots change ($backend)', ({ wasm }) => {
         const terrain = new TerrainPlugin();
         const table = new PageTable(PAGE_SIDE * 2);
         const key = '0:0:0';
@@ -110,33 +110,50 @@ describe('incremental terrain pages', () => {
         const mesh = { ...MeshRenderer._default, enabled: true, material: 1, color: { r: 0, g: 0, b: 0, a: 1 } };
         const components = new Map<unknown, typeof pose | typeof mesh>([[Transform, pose], [MeshRenderer, mesh]]);
         const writes: unknown[] = [];
+        let revision = 0, meshReads = 0;
+        const registry = { componentTypeId: () => 1 };
         const world = {
+            getCppRegistry: () => registry, flushEngineStamps: () => {},
             valid: () => true,
             get: (_entity: number, component: unknown) => components.get(component),
-            tryGet: (_entity: number, component: unknown) => components.get(component) ?? null,
+            tryGet: (_entity: number, component: unknown) => { meshReads++; return components.get(component) ?? null; },
             [readComponentProjection]: (_entity: number, component: unknown, into: Record<string, unknown>) =>
                 Object.assign(into, components.get(component)),
             insert: (_entity: number, component: unknown, data: typeof pose | typeof mesh) => {
                 writes.push(component);
                 components.set(component, data);
+                revision++;
             },
         };
         const built = { table, nodes: new Map([[key, 2]]), spare: [] as number[], instance: 1, mesh: 3 };
-        const surfaces = new Map<string, number>();
+        let surfaces = new Map<string, number>();
+        const wasmModule = wasm ? { registry_componentMutationRevision: () => revision } : undefined;
         table.claim(key, 4.1, 9);
         const place = (nodes = drawn) => terrain['place']({ world, wasmModule } as never, 1 as never, built as never, nodes, surfaces);
 
         place();
         expect(writes.splice(0)).toEqual([MeshRenderer]);
         place();
+        place();
         expect(writes).toEqual([]);
+        expect(meshReads).toBe(wasm ? 2 : 3);
 
         table.claim(key, 6, 12);
-        surfaces.set(key, 7);
+        surfaces = new Map([[key, 7]]);
         place();
         expect(writes.splice(0)).toEqual([Transform, MeshRenderer]);
         expect(components.get(Transform)).toMatchObject({ rotation: pose.rotation, position: { y: 6 }, scale: { y: 6 } });
         expect(components.get(MeshRenderer)).toMatchObject({ color: { a: 9 } });
+
+        place();
+        const reads = meshReads;
+        surfaces = new Map(surfaces);
+        place();
+        expect(meshReads).toBe(reads + (wasm ? 0 : 1));
+        surfaces = new Map([[key, 8]]);
+        place();
+        expect(writes.splice(0)).toEqual([MeshRenderer]);
+        expect(components.get(MeshRenderer)).toMatchObject({ color: { a: 10 } });
 
         place(new Map());
         expect(built.spare).toEqual([2]);
