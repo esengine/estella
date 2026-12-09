@@ -48,7 +48,7 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { PAGE_SHARE } from './pageFit';
 
 /** The fields of the `Planet` component. @experimental */
@@ -145,7 +145,15 @@ export const Planet: ComponentDef<PlanetData> = /* @__PURE__ */ defineComponent<
 /** The most layers a planet draws: one paint atlas of four weights. */
 const MAX_LAYERS = 4;
 
-interface Built {
+type PlanetPagePixels = Pick<PageImage, 'heights' | 'paint' | 'min' | 'max'>;
+
+interface PlanetAtlas {
+    table: PageTable;
+    heights: number;
+    paint: number;
+}
+
+interface Built extends PlanetAtlas {
     signature: string;
     data: PlanetData;
     provider: PlanetProvider | null;
@@ -154,9 +162,9 @@ interface Built {
     tree: SphereTreeParams | null;
     epoch: number;
     draws: number;
-    table: PageTable;
-    heights: number;
-    paint: number;
+    /** CPU copies of the six coarse pages, to populate a replacement atlas before displaying it. */
+    rootImages?: Map<string, PlanetPagePixels>;
+    refusedAtlasSize?: number;
     mesh: number;
     instance: number;
     drawRoot?: Entity;
@@ -257,10 +265,6 @@ export class PlanetPlugin implements Plugin {
                 }
                 built.data = { ...data };
                 if (built.failure || !built.source || !built.tree) continue;
-                if (built.table.atlasSize !== this.quality_.terrainAtlasSize && !built.pending) {
-                    this.releaseDraw(app, built);
-                    built.table = new PageTable(this.quality_.terrainAtlasSize);
-                }
                 const range0 = built.tree.leafSize * 2.5 * Math.max(data.detail, 0.25) * this.quality_.detailScale;
                 if (range0 !== built.tree.range0) {
                     built.tree = { ...built.tree, range0 };
@@ -272,8 +276,10 @@ export class PlanetPlugin implements Plugin {
                 if (built.painted !== registry.paintRevision) {
                     built.painted = registry.paintRevision;
                     built.pageWork = undefined;
+                    built.rootImages?.clear();
                     built.table.clear();
                 }
+                this.resizeAtlas(app, built, this.quality_.terrainAtlasSize);
                 registry.planets.set(entity, {
                     centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
                     height: (dx, dy, dz) => sampleAt(source, dx, dy, dz)?.heights[0] ?? null,
@@ -367,18 +373,17 @@ export class PlanetPlugin implements Plugin {
             if (built.epoch !== epoch || built.draws !== draws) return;
             const assets = app.getResource(Assets);
             built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS, true));
-            [built.heights = 0, built.paint = 0] = createPageAtlases(app, 2, built.table.atlasSize, () => built.table.clear()).textures;
+            const atlas = this.createAtlas(app, built.table);
+            if (atlas) Object.assign(built, atlas);
             built.instance = Material.createInstance(material);
-            if (!built.mesh || !built.heights || !built.paint || !built.instance) {
+            if (!built.mesh || !atlas || !built.instance) {
                 built.failure = 'the engine refused the planet\'s mesh, atlases or material';
                 log.warn('planet', built.failure);
                 return;
             }
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-            set('u_heightPages', Material.tex(built.heights));
-            set('u_paintPages', Material.tex(built.paint));
+            this.bindAtlas(built, atlas);
             set('u_planetPages', 1);
-            set('u_atlasTexels', built.table.atlasSize);
             set('u_pageTexels', PAGE_TEXELS);
             set('u_patchCells', PATCH_CELLS);
             set('u_planetRadius', built.data.radius);
@@ -391,6 +396,64 @@ export class PlanetPlugin implements Plugin {
         } finally {
             built.pending = false;
         }
+    }
+
+    private createAtlas(app: App, table: PageTable): PlanetAtlas | undefined {
+        const [heights = 0, paint = 0] = createPageAtlases(app, 2, table.atlasSize, () => table.clear()).textures;
+        const atlas = { table, heights, paint };
+        if (heights && paint) return atlas;
+        this.releaseAtlas(atlas);
+        return undefined;
+    }
+
+    private bindAtlas(built: Built, atlas: PlanetAtlas): void {
+        Material.setUniform(built.instance, 'u_heightPages', Material.tex(atlas.heights));
+        Material.setUniform(built.instance, 'u_paintPages', Material.tex(atlas.paint));
+        Material.setUniform(built.instance, 'u_atlasTexels', atlas.table.atlasSize);
+    }
+
+    private uploadPage(app: App, atlas: PlanetAtlas, key: string, image: PlanetPagePixels): boolean {
+        const page = atlas.table.claim(key, image.min, image.max);
+        if (!page) return false;
+        const [ox, oy] = atlas.table.origin(page.slot);
+        updateTextureSubregion(app.wasmModule, atlas.heights, ox, oy, PAGE_SIDE, PAGE_SIDE, image.heights);
+        updateTextureSubregion(app.wasmModule, atlas.paint, ox, oy, PAGE_SIDE, PAGE_SIDE, image.paint);
+        return true;
+    }
+
+    private resizeAtlas(app: App, built: Built, size: number): void {
+        if (built.table.atlasSize === size) {
+            built.refusedAtlasSize = undefined;
+            return;
+        }
+        if (built.pending || built.refusedAtlasSize === size) return;
+        if (!built.instance) {
+            built.table = new PageTable(size);
+            return;
+        }
+        const roots = built.rootImages;
+        if (!roots || roots.size !== FACES.length) return;
+
+        // Build the replacement's complete surface while the old atlas still backs the draws.
+        let atlas: PlanetAtlas | undefined;
+        try {
+            atlas = this.createAtlas(app, new PageTable(size));
+            if (!atlas) throw new Error('the engine refused the replacement atlas');
+            for (const [key, image] of roots) {
+                if (!this.uploadPage(app, atlas, key, image)) throw new Error('the replacement atlas cannot fit the coarse pages');
+            }
+        } catch (e) {
+            if (atlas) this.releaseAtlas(atlas);
+            built.refusedAtlasSize = size;
+            log.warn('planet', `replacing the atlas at ${size} texels failed`, e);
+            return;
+        }
+        const old = { table: built.table, heights: built.heights, paint: built.paint };
+        this.forgetAtlasWork(built);
+        this.bindAtlas(built, atlas);
+        Object.assign(built, atlas);
+        built.refusedAtlasSize = undefined;
+        this.releaseAtlas(old);
     }
 
     private eye(app: App, t: TransformData): [number, number, number] | null {
@@ -439,7 +502,7 @@ export class PlanetPlugin implements Plugin {
         for (const key of view.nodes.keys()) table.touch(key);
         if (pageCut.ready !== pageCut.target) for (const key of pageCut.target.keys()) table.touch(key);
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
-        this.makePages(app, entity, built, eye, chosen.length);
+        this.makePages(app, entity, built, eye, chosen.length, pageCut.roots);
         this.pack(app, built);
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
@@ -621,7 +684,8 @@ export class PlanetPlugin implements Plugin {
     }
 
     /** Makes the wanted pages, coarse and near first, for as long as the frame can spare. */
-    private makePages(app: App, entity: Entity, built: Built, eye: [number, number, number], chosen: number): void {
+    private makePages(app: App, entity: Entity, built: Built, eye: [number, number, number], chosen: number,
+                      roots?: ReadonlyMap<string, SphereNode>): void {
         const bakes = bakesOf(app);
         if (built.wanted.size === 0) {
             built.pageWork = undefined;
@@ -632,11 +696,11 @@ export class PlanetPlugin implements Plugin {
         const src = built.source!;
         let made = 0;
         const store = (key: string, image: PageImage): boolean => {
-            const page = built.table.claim(key, image.min, image.max);
-            if (!page) return false;
-            const [ox, oy] = built.table.origin(page.slot);
-            updateTextureSubregion(app.wasmModule, built.heights, ox, oy, PAGE_SIDE, PAGE_SIDE, image.heights);
-            updateTextureSubregion(app.wasmModule, built.paint, ox, oy, PAGE_SIDE, PAGE_SIDE, image.paint);
+            if (!this.uploadPage(app, built, key, image)) return false;
+            if (roots?.has(key)) {
+                const { heights, paint, min, max } = image;
+                (built.rootImages ??= new Map()).set(key, { heights, paint, min, max });
+            }
             return true;
         };
         const epoch = built.epoch, draws = built.draws, painted = built.painted, asked = built.asked;
@@ -775,24 +839,24 @@ export class PlanetPlugin implements Plugin {
         built.drawRoot = undefined;
     }
 
-    private releaseDraw(app: App, built: Built): void {
+    private forgetAtlasWork(built: Built): void {
         built.draws++;
         built.asked = new Set();
+        built.wanted.clear();
+        built.pageWork = undefined;
+        built.pageCut = undefined;
+        built.visibleCut = undefined;
+    }
+
+    private releaseDraw(app: App, built: Built): void {
+        this.forgetAtlasWork(built);
+        built.rootImages?.clear();
         bakesOf(app).clear(built);
         const world = app.world;
         for (const e of [...built.nodes.values(), ...built.spare]) if (world.valid(e)) world.despawn(e);
         built.nodes.clear();
         built.spare.length = 0;
-        built.wanted.clear();
-        built.pageWork = undefined;
-        built.pageCut = undefined;
-        built.visibleCut = undefined;
-        const rm = getResourceManager();
-        for (const handle of [built.heights, built.paint]) {
-            if (!handle) continue;
-            withdrawTextureContent(handle);
-            rm?.releaseTexture(handle);
-        }
+        this.releaseAtlas(built);
         if (built.instance) Material.release(built.instance);
         if (built.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(built.mesh);
         releaseLayerArrays(built.arrays);
@@ -800,7 +864,16 @@ export class PlanetPlugin implements Plugin {
         built.packed = '';
         built.layerSources = undefined;
         built.instance = built.mesh = built.heights = built.paint = 0;
-        built.table.clear();
+    }
+
+    private releaseAtlas(atlas: PlanetAtlas): void {
+        const rm = getResourceManager();
+        for (const handle of [atlas.heights, atlas.paint]) {
+            if (!handle) continue;
+            withdrawTextureContent(handle);
+            rm?.releaseTexture(handle);
+        }
+        atlas.table.clear();
     }
 }
 

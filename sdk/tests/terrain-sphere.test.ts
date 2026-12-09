@@ -147,6 +147,57 @@ describe('a planet as a cube', () => {
         for (const root of roots) expect(table.get(sphereNodeKey(root))).toBeDefined();
     });
 
+    it('fills all coarse pages before switching the planet to a smaller atlas', () => {
+        const plugin = new PlanetPlugin();
+        const previous = new PageTable(1024);
+        const rootImages = new Map(FACES.map((_, face) => [
+            sphereNodeKey({ face, level: 1, ix: 0, iz: 0 }),
+            { min: face, max: face + 1, heights: new Uint8Array(4), paint: new Uint8Array(4) },
+        ]));
+        const oldRequests = new Set(['pending']);
+        const built = {
+            table: previous, heights: 1, paint: 2, instance: 3, rootImages,
+            draws: 5, asked: oldRequests, wanted: new Map(),
+        } as Parameters<PlanetPlugin['resizeAtlas']>[1];
+        plugin['createAtlas'] = (_app, table) => ({ table, heights: 4, paint: 5 });
+        plugin['uploadPage'] = (_app, atlas, key, image) => Boolean(atlas.table.claim(key, image.min, image.max));
+        plugin['bindAtlas'] = (active, replacement) => {
+            expect(active.table).toBe(previous);
+            for (const [key, image] of rootImages) expect(replacement.table.get(key)?.min).toBe(image.min);
+        };
+        const release = vi.fn();
+        plugin['releaseAtlas'] = release;
+
+        plugin['resizeAtlas']({} as never, built, 512);
+
+        expect(built.table.atlasSize).toBe(512);
+        expect(built.instance).toBe(3);
+        expect(built.asked).not.toBe(oldRequests);
+        expect(built.draws).toBe(6);
+        expect(release).toHaveBeenCalledOnce();
+        expect(release).toHaveBeenCalledWith({ table: previous, heights: 1, paint: 2 });
+    });
+
+    it('keeps the current atlas when a replacement cannot be allocated', () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(1024);
+        const built = { table, heights: 1, paint: 2, instance: 3, rootImages: new Map() } as Parameters<PlanetPlugin['resizeAtlas']>[1];
+        const allocate = vi.fn(() => undefined);
+        plugin['createAtlas'] = allocate;
+        plugin['releaseAtlas'] = vi.fn();
+        plugin['resizeAtlas']({} as never, built, 512);
+        expect(allocate).not.toHaveBeenCalled();
+
+        const image = { min: 0, max: 1, heights: new Uint8Array(4), paint: new Uint8Array(4) };
+        FACES.forEach((_, face) => built.rootImages!.set(sphereNodeKey({ face, level: 1, ix: 0, iz: 0 }), image));
+        const app = {} as never;
+        plugin['resizeAtlas'](app, built, 512);
+        plugin['resizeAtlas'](app, built, 512);
+        expect(allocate).toHaveBeenCalledOnce();
+        expect(built.table).toBe(table);
+        expect(plugin['releaseAtlas']).not.toHaveBeenCalled();
+    });
+
     it('waits for a worker slot before measuring the next page requests', () => {
         const plugin = new PlanetPlugin();
         plugin['pagesAway'] = () => true;
