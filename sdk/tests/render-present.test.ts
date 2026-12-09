@@ -15,7 +15,7 @@ vi.mock('../src/render/renderer', () => ({
         submitAll: vi.fn(), setStage: vi.fn(), setClearColor: vi.fn(),
         setViewport: vi.fn(), setCullingMask: vi.fn(), setViewId: vi.fn(),
         updateTransforms: vi.fn(),
-        beginFrame: vi.fn(),
+        beginFrame: vi.fn(), setPerspectiveClipPlanes: vi.fn(),
         primarySun: vi.fn(),
     },
 }));
@@ -68,6 +68,29 @@ function run(policy: RenderResolution | undefined, hasStack: boolean, renderTarg
 beforeEach(() => vi.clearAllMocks());
 
 describe('renderCamera — the render size and the present rect', () => {
+    it('isolates very wide perspective depth only when the screen cameras clear independently', () => {
+        const pp = fakePostProcess(false);
+        const pipeline = new RenderPipeline();
+        pipeline.setPostProcess(pp as never);
+        vi.spyOn(pipeline, 'submitScene').mockImplementation(() => {});
+        const view = {
+            registry: { _cpp: {} as never }, viewProjection: new Float32Array(16),
+            viewportPixels: { x: 200, y: 50, w: 800, h: 600 },
+            clearFlags: 3, elapsed: 0,
+            perspectiveClip: { clipNear: 0.03, clipFar: 200000 },
+        };
+
+        pipeline.renderCamera({ ...view, independentScreenDepth: false });
+        expect(pp.begin).not.toHaveBeenCalled();
+
+        pipeline.renderCamera({ ...view, independentScreenDepth: true });
+        expect(pp.begin).toHaveBeenCalledTimes(1);
+        expect(pp.resize).toHaveBeenCalledWith(800, 600);
+        expect(pp.setOutputViewport).toHaveBeenCalledWith(200, 50, 800, 600);
+        expect(Renderer.setViewport).toHaveBeenLastCalledWith(0, 0, 800, 600);
+        expect(pp.setPresentRequired.mock.calls).toEqual([[true], [false]]);
+    });
+
     it('THE CHANGE: under a render policy the two calls carry different numbers', () => {
         const pp = run(RenderResolution.Design, /*hasStack=*/false);
 

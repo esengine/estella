@@ -7,6 +7,7 @@
 
 import type { CppRegistry } from '../wasm';
 import type { App } from '../app/app';
+import { ClearFlags } from '../ecs/component';
 import type { World } from '../ecs/world';
 import type { Entity, Vec3 } from '../types';
 import { Renderer } from './renderer';
@@ -18,6 +19,10 @@ import { log } from '../util/logger';
 import { planPresent, RenderResolution, type PresentPlan } from '../camera/presentPlan';
 import type { QualityController } from './quality';
 import { RenderDemand } from './renderDemand';
+
+// Match RenderFrame::selectSceneDepthEncoding: only four 24-bit depth steps
+// cover the last half of the view at this ratio.
+const WIDE_PERSPECTIVE_DEPTH_RATIO = 2 ** 22;
 
 type PassCallback = (registry: { _cpp: CppRegistry }, viewProjection?: Float32Array) => void;
 type PassStill = (registry: { _cpp: CppRegistry }) => boolean;
@@ -84,6 +89,8 @@ export interface CameraRenderParams {
     renderViewProjection?: Float32Array;
     /** The resolved clip distances for a perspective camera with a standard projection. */
     perspectiveClip?: Readonly<{ clipNear: number; clipFar: number }>;
+    /** The screen's cameras clear their depth independently. */
+    independentScreenDepth?: boolean;
     /** The world origin of `renderViewProjection`, for render-space over-screen callbacks. */
     renderOrigin?: Readonly<Vec3>;
     /** Editor parallax center in render space, for callbacks that align to a layer. */
@@ -414,9 +421,6 @@ export class RenderPipeline {
                 quality?.setLimitation('resolution-present-unavailable', true);
             }
         }
-        const scene: Viewport = plan.oneToOne
-            ? vp
-            : { x: 0, y: 0, w: plan.renderWidth, h: plan.renderHeight };
         const present: Viewport = plan.oneToOne
             ? vp
             : { x: vp.x + plan.x, y: vp.y + plan.y, w: plan.width, h: plan.height };
@@ -425,15 +429,24 @@ export class RenderPipeline {
         pp?.setQualityFilter(quality?.enabled ? quality.profile : null);
         const useStack = pp !== null && cameraEntity !== undefined && pp.getStack(cameraEntity) !== null
             && (!plan.oneToOne || this.ensurePostProcess());
-        const usePostProcess = useStack || !plan.oneToOne;
+        const clip = params.perspectiveClip;
+        const depthCapture = plan.oneToOne && target === 0 && params.independentScreenDepth === true
+            && (clearFlags & ClearFlags.Depth) !== 0
+            && clip !== undefined && clip.clipNear > 0 && clip.clipFar / clip.clipNear >= WIDE_PERSPECTIVE_DEPTH_RATIO
+            && !this.screenEffectsActive && overScreenCallbacks.entries.size === 0
+            && this.ensurePostProcess();
+        const usePostProcess = useStack || !plan.oneToOne || depthCapture;
+        const scene: Viewport = plan.oneToOne && !depthCapture
+            ? vp
+            : { x: 0, y: 0, w: plan.renderWidth, h: plan.renderHeight };
 
         if (useStack) pp._applyForCamera(cameraEntity);
         if (pp && (usePostProcess || pp.isInitialized())) {
             pp.resize(scene.w, scene.h);
             pp.setOutputViewport(present.x, present.y, present.w, present.h);
-            // A letterbox at 1x is the same size as its chain and merely offset, so
-            // the engine cannot read the need for it off the rects.
-            pp.setPresentRequired(!plan.oneToOne);
+            // A letterbox at 1x or an isolated depth capture needs a present
+            // even when the source and destination rects are the same size.
+            pp.setPresentRequired(!plan.oneToOne || depthCapture);
         }
         if (usePostProcess) pp!.begin();
 
@@ -470,6 +483,7 @@ export class RenderPipeline {
 
         if (usePostProcess) {
             pp!.end();
+            if (depthCapture) pp!.setPresentRequired(false);
             if (useStack) pp!._resetAfterCamera();
         }
     }

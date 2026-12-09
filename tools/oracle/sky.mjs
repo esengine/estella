@@ -591,6 +591,25 @@ function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffi
       : 'A clipped sun preserves near and distant slopes, with perspective fog applied over their individual ray lengths' };
 }
 
+function perspectiveRidgeWithoutEffects() {
+  const id = 'oracle-perspective-ridge-without-effects';
+  const ridge = perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000 });
+  const doc = structuredClone(ridge.doc);
+  doc.name = id;
+  doc.entities.pop();
+  const lights = [0.25, 0.4, 0.72];
+  for (const [index, object] of doc.entities.slice(1).entries()) {
+    const light = lights[index];
+    object.components[1].data.color = { r: light, g: light, b: light, a: 1 };
+  }
+  const expect = [...lights, 0].map((light, i) => {
+    const channel = Math.round(light * 255);
+    return { ...ridge.expect[i], rgb: [channel, channel, channel] };
+  });
+  return { id, doc, play: true, warm: true, steps: 12, expect, counters: { 'render.depth.logarithmic': 1 },
+    about: 'An independent perspective camera retains distant geometry without a post-processing stack' };
+}
+
 function fogAgainstSky(fogFirst, height = false) {
   const id = `oracle-${height ? 'height-fog' : 'froxel'}-${fogFirst ? 'before' : 'after'}-sky`;
   const elevation = 16, fogFar = height ? 100000 : 3000, density = Math.log(4) / fogFar, surfaceDepth = 600;
@@ -1772,6 +1791,7 @@ export const SKY_SCENES = [
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-silhouette' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', farComponent: 'sprite' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-particle', farComponent: 'particle' }),
+  perspectiveRidgeWithoutEffects(),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

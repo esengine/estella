@@ -889,6 +889,11 @@ function hasViewportPixels(cam: CameraInfo): boolean {
     return cam.viewport.w > 0 && cam.viewport.h > 0;
 }
 
+function screenCamerasClearDepth(cameras: CameraInfo[]): boolean {
+    return cameras.every(cam => cam.renderTarget !== 0 || !hasViewportPixels(cam)
+        || (cam.clearFlags & ClearFlags.Depth) !== 0);
+}
+
 function cameraPassTarget(cam: CameraInfo, screenTarget = 0): number | null {
     if (!hasViewportPixels(cam)) return null;
     if (cam.renderTarget === 0) return screenTarget;
@@ -1242,6 +1247,7 @@ export function cameraPlugin(
                                 ? app.getResource(ScreenScaling).renderPolicy
                                 : undefined;
                             const xrRig = xr ? primaryScreenCamera(cameras) : null;
+                            const independentScreenDepth = !xr && screenCamerasClearDepth(cameras);
                             for (const cam of cameras) {
                                 if (xr && cam.renderTarget === 0) {
                                     // A headset shows one camera, through both eyes; another drawing to the screen has no screen there.
@@ -1255,6 +1261,7 @@ export function cameraPlugin(
                                     viewProjection: cam.viewProjection,
                                     renderViewProjection: cam.renderViewProjection,
                                     perspectiveClip: cam.perspective ? cam : undefined,
+                                    independentScreenDepth,
                                     renderOrigin: cam.renderOrigin,
                                     parallaxCenter: parallaxCenterFor(anchor ?? undefined, cam.renderOrigin),
                                     viewportPixels: cam.viewport,
@@ -1389,11 +1396,13 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
             Renderer.end();
         }
         if (!target) pipeline.beginScreenCapture();
+        const independentScreenDepth = !target && screenCamerasClearDepth(cameras);
         for (const cam of cameras) {
             const passTarget = cameraPassTarget(cam, target);
             if (passTarget === null) continue;
             pipeline.renderCamera({ registry: { _cpp: registry }, viewProjection: cam.viewProjection, renderViewProjection: cam.renderViewProjection,
                 perspectiveClip: cam.perspective ? cam : undefined,
+                independentScreenDepth,
                 renderOrigin: cam.renderOrigin, parallaxCenter: parallaxCenterFor(anchor, cam.renderOrigin),
                 viewportPixels: cam.viewport, clearFlags: cam.clearFlags, elapsed, cameraEntity: cam.entity,
                 clearColor, cullingMask: cam.cullingMask, worldHeight: 2 * cam.halfH, renderPolicy: policy, renderTarget: passTarget });
