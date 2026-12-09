@@ -160,6 +160,27 @@ function sceneLutHdrRamp() {
     about: 'A graded HDR ramp stays continuous as its blue component crosses LUT slices' };
 }
 
+function linearAtlasData() {
+  const id = 'oracle-linear-atlas-data';
+  const material = `${id}.esmaterial`;
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Data atlas', 'cube', [0, 0, 0], [4, 0.1, 4], [1, 1, 1], { lit: false, material: `/scenes/${material}` }),
+  ]);
+  // Take each tile's last texel on either side of the screen-space UV jump.
+  // The unmipped fixture stores blue slice number in red and the red coordinate in blue.
+  const expect = [4, 8, 10, 12, 15, 21, 23, 26].flatMap(slice => {
+    const edge = Math.ceil(slice * SIZE / 31 - 0.5);
+    return [edge - 1, edge].map(x => ({
+      x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([Math.floor((x + 0.5) * 31 / SIZE) / 31, 0.24, 1]), tol: 3,
+    }));
+  });
+  return { id, doc, colorSpace: 'linear', runtimeTextures: true, play: true, warm: true, steps: 12, expect,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'linear-atlas-data.esshader', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: { u_atlas: '/scenes/lut-grade/lut.png' } } },
+    about: 'A linear-filtered data atlas without mipmaps keeps its edge texels when UVs jump between tiles' };
+}
+
 const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(colors ? { colors } : {}) });
 const perChannel = (f) => (c) => c.map(f);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -489,6 +510,7 @@ export const POST_SCENES = [
   ...['aces', 'neutral', 'tonemap', 'fitted'].map(gammaToneMap),
   sceneLut({ id: 'oracle-scene-lut-hdr' }),
   sceneLutHdrRamp(),
+  linearAtlasData(),
   sceneLut({ id: 'oracle-scene-lut-gamma', colorSpace: 'gamma' }),
   sceneLut({ id: 'oracle-scene-lut-unbound', bound: false }),
   patches({ id: 'oracle-highlight-compression', colours: HIGHLIGHT_PATCHES, outputTransform: 'neutral',

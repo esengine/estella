@@ -55,12 +55,15 @@ u32 dsVariantOf(WGPUTextureFormat format) {
 
 
 
+constexpr u8 kSamplerHasMipChain = 1u << 6;
+
 u8 packSamplerKey(TextureFilter minFilter, TextureFilter magFilter,
-                  TextureWrap wrapS, TextureWrap wrapT) {
+                  TextureWrap wrapS, TextureWrap wrapT, bool hasMipChain) {
     return static_cast<u8>((minFilter == TextureFilter::Nearest ? 1u : 0u) |
                            (magFilter == TextureFilter::Nearest ? 2u : 0u) |
                            (static_cast<u32>(wrapS) << 2) |
-                           (static_cast<u32>(wrapT) << 4));
+                           (static_cast<u32>(wrapT) << 4) |
+                           (hasMipChain ? kSamplerHasMipChain : 0u));
 }
 }  // namespace
 
@@ -1171,7 +1174,7 @@ bool WebGPUDevice::makeTexture(const TextureDesc& desc, const void* pixels, Text
 
     out = TextureRec{texture, view, sampleView,
                      desc.width, desc.height, td.format, desc.format,
-                     packSamplerKey(desc.minFilter, desc.magFilter, desc.wrapS, desc.wrapT),
+                     packSamplerKey(desc.minFilter, desc.magFilter, desc.wrapS, desc.wrapT, td.mipLevelCount > 1),
                      td.sampleCount, td.mipLevelCount};
     out.storage = storage;
     out.layers = layers;
@@ -1281,7 +1284,7 @@ bool WebGPUDevice::backendCreateCompressedTexture(u32 id, const TextureDesc& des
     textures_[id] = TextureRec{texture, view, view,
                                desc.width, desc.height, wgpuFmt, desc.format,
                                packSamplerKey(desc.minFilter, desc.magFilter,
-                                              desc.wrapS, desc.wrapT)};
+                                              desc.wrapS, desc.wrapT, levels > 1)};
     invalidateTextureGroups();
     return true;
 }
@@ -1373,7 +1376,9 @@ void WebGPUDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {
     // its params key and the bind group pairs it with a cached sampler object.
     auto it = textures_.find(id);
     if (it == textures_.end()) return;
-    const u8 key = packSamplerKey(desc.minFilter, desc.magFilter, desc.wrapS, desc.wrapT);
+    // A sampling edit changes filtering and wrap. The uploaded mip chain belongs to the texture.
+    const bool hasMipChain = (it->second.samplerKey & kSamplerHasMipChain) != 0;
+    const u8 key = packSamplerKey(desc.minFilter, desc.magFilter, desc.wrapS, desc.wrapT, hasMipChain);
     if (it->second.samplerKey == key) return;
     it->second.samplerKey = key;
     invalidateTextureGroups();
@@ -1681,9 +1686,9 @@ WGPUSampler WebGPUDevice::samplerFor(u8 key) {
     sd.mipmapFilter = (key & 1u) ? WGPUMipmapFilterMode_Nearest : WGPUMipmapFilterMode_Linear;
     sd.lodMinClamp = 0.0f;
     sd.lodMaxClamp = 32.0f;
-    // Sharpened at a slant (a floor, a hair card, a sleeve seen edge-on): the sampler takes extra samples along the footprint's long side.
-    // WebGPU allows it only when every filter is linear, so a nearest-filtered sampler stays at one.
-    sd.maxAnisotropy = (key & 3u) == 0u ? 16 : 1;
+    // Match GL: only mipmapped linear textures get extra samples along the footprint's long side.
+    // A base-level atlas or data texture keeps its ordinary bilinear footprint.
+    sd.maxAnisotropy = (key & kSamplerHasMipChain) && (key & 3u) == 0u ? 16 : 1;
     WGPUSampler sampler = wgpuDeviceCreateSampler(device_, &sd);
     samplers_[key] = sampler;
     return sampler;
@@ -3739,7 +3744,7 @@ bool WebGPUDevice::backendDispatchCompute(u32 id, const GfxComputeBinding* bindi
         }
         case GfxComputeBinding::Kind::Sampler:
             le.sampler.type = WGPUSamplerBindingType_Filtering;
-            ge.sampler = samplerFor(packSamplerKey(b.filter, b.filter, TextureWrap::ClampToEdge, TextureWrap::ClampToEdge));
+            ge.sampler = samplerFor(packSamplerKey(b.filter, b.filter, TextureWrap::ClampToEdge, TextureWrap::ClampToEdge, false));
             break;
         }
         key += "/";

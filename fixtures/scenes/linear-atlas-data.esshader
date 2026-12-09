@@ -1,0 +1,16 @@
+#pragma shader "Linear Atlas Data"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_atlas texture default(white) texel(data)
+
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+
+void main() {
+    float slice = floor(gl_FragCoord.x * 31.0 / 256.0);
+    float x = (slice * 32.0 + 31.5) / 1024.0;
+    float y = (0.24 * 31.0 + 0.5) / 32.0;
+    fragColor = texture(u_atlas, vec2(x, y));
+}
+#pragma end
