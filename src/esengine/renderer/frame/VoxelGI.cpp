@@ -92,7 +92,7 @@ fn voxelDepthMarker(world : vec3f) -> f32 {
     if (frame.camera.w <= 0.5) {
         depth = dot(world - worldFromDepth(vec2f(0.5), 0.5), -frame.camera.xyz);
     }
-    return select(1.0, -1.0, depth < 0.0) * sqrt(abs(depth) + 1.0);
+    return packSceneDepthMarker(depth);
 }
 fn readVoxelHistory(historyTex : texture_2d<f32>, world : vec3f, sampleUv : vec2f, depth : f32) -> vec4f {
     if (gi.view.y <= 0.5) { return vec4f(0.0); }
@@ -109,7 +109,7 @@ fn readVoxelHistory(historyTex : texture_2d<f32>, world : vec3f, sampleUv : vec2
     if (held.a == 0.0) { return vec4f(0.0); }
     var expected = prev.w;
     if (!perspective) { expected = prev.z / length(vec3f(vp[0].z, vp[1].z, vp[2].z)); }
-    let recorded = sign(held.a) * (held.a * held.a - 1.0);
+    let recorded = unpackSceneDepthMarker(held.a);
     let reach = 2.0 * length(worldFromDepth(sampleUv + 1.0 / vec2f(size), depth) - world);
     return select(vec4f(0.0), held, abs(recorded - expected) <= reach + max(abs(expected), 1.0) / 256.0);
 }
@@ -589,8 +589,8 @@ bool VoxelGI::ensure(u32 gridSize) {
     };
     const std::string common = join(kFrameConstantsWGSL, kCommon);
     return make(maintain_, readWriteCache(common + kMaintain), "maintain")
-        && make(inject_, common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kMapScreenTexelWGSL + kSurface + kInject, "inject")
-        && make(gather_, readOnlyCache(common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kSurface + kGather), "gather")
+        && make(inject_, common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kPackedSceneDepthWGSL + kMapScreenTexelWGSL + kSurface + kInject, "inject")
+        && make(gather_, readOnlyCache(common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kPackedSceneDepthWGSL + kSurface + kGather), "gather")
         && make(apply_, common + kMapScreenTexelWGSL + kApply, "apply")
         && make(sunInject_, common + kSun, "sun");
 }

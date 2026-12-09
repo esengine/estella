@@ -230,7 +230,7 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32, slack : f32) -> vec4
     let b = instBase(i);
     let wmin = insts[b + 7u];
     let wmax = insts[b + 8u];
-    if (any(point < wmin.xyz - vec3f(tol)) || any(point > wmax.xyz + vec3f(tol))) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+    if (any(point < wmin.xyz - vec3f(tol)) || any(point > wmax.xyz + vec3f(tol))) { return vec4f(0.0); }
     let r0 = insts[b + 4u]; let r1 = insts[b + 5u]; let r2 = insts[b + 6u];
     let local = vec3f(dot(r0.xyz, point) + r0.w, dot(r1.xyz, point) + r1.w, dot(r2.xyz, point) + r2.w);
     var d = vec3f(dot(r0.xyz, dir), dot(r1.xyz, dir), dot(r2.xyz, dir));
@@ -306,7 +306,7 @@ fn lookupIn(i : u32, point : vec3f, dir : vec3f, tol : f32, slack : f32) -> vec4
         weights[axis] = weight;
     }
     let nearest = min(offs[0], min(offs[1], offs[2]));
-    if (nearest > 1e29) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+    if (nearest > 1e29) { return vec4f(0.0); }
     var sum = vec3f(0.0);
     var total = 0.0;
     for (var axis = 0u; axis < 3u; axis = axis + 1u) {
@@ -546,6 +546,13 @@ fn viewDirection(p : vec3f) -> vec3f {
     if (frame.camera.w > 0.5) { return normalize(frame.camera.xyz - p); }
     return frame.camera.xyz;
 }
+// Perspective uses ray length. Orthographic rays are parallel and start on the camera plane.
+fn surfaceEyeDepth(pos : vec3f, depth : f32) -> f32 {
+    if (frame.camera.w > 0.5) { return length(pos - frame.camera.xyz); }
+    let z = vec3f(frame.projection[0].z, frame.projection[1].z, frame.projection[2].z);
+    return (depth - 0.5) / max(length(z), 1e-12);
+}
+
 // The normal of the surface at pixel t, where the G-buffer's own (n) may not be one: a pixel two surfaces share holds, multisampled and
 // resolved, the mean of two octahedral codes, which is neither normal nor between them (a wall facing -z is a corner of the code's square)
 // and turns with how much of the pixel each surface has. Such a pixel's normal is held by the pixels along the edge and by neither side.
@@ -566,7 +573,7 @@ fn steadyNormal(t : vec2i, size : vec2i, n : vec3f, eyeDistance : f32) -> vec3f 
         var m = decodeNormal(g);
         if (dot(m, viewDirection(at)) < 0.0) { m = -m; }
         if (dot(m, n) > 0.9) { agree = agree + 1; continue; }
-        let off = (length(at - frame.camera.xyz) - eyeDistance) / (0.03 * eyeDistance);
+        let off = (surfaceEyeDepth(at, depth) - eyeDistance) / (0.03 * max(abs(eyeDistance), 1.0));
         sum = sum + m / (1.0 + off * off);
     }
     let len = length(sum);
@@ -619,7 +626,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
             var n = decodeNormal(g);
             let pos = worldFromDepth((vec2f(t) + 0.5) / vec2f(size), depth);
             if (dot(n, viewDirection(pos)) < 0.0) { n = -n; }
-            let eye = length(pos - frame.camera.xyz);
+            let eye = surfaceEyeDepth(pos, depth);
             n = steadyNormal(t, size, n, eye);
             let up = liftAt(pos, n);
             let base = clearOrigin(pos + n * up, true);
@@ -672,7 +679,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
                     let r = textureLoad(probeHist, nb, 0);
                     let g2 = textureLoad(probeHist, nb + vec2i(1, 0), 0);
                     let b2 = textureLoad(probeHist, nb + vec2i(2, 0), 0);
-                    if (r.w <= 0.0 || abs(r.w - eyeDistance) > 0.03 * eyeDistance) { continue; }
+                    if (r.w == 0.0 || abs(unpackSceneDepthMarker(r.w) - eyeDistance) > 0.03 * max(abs(eyeDistance), 1.0)) { continue; }
                     let facing = dot(histNormal(g2.w, b2.w), probeNormal);
                     if (facing < 0.95) { continue; }
                     let w = select(0.3, 1.0, ox == 0 && oy == 0);
@@ -681,7 +688,8 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
             }
             // A probe that has not moved (the eye is where it was, to a five-hundredth of the distance) keeps five times the history: what is left of the
             // grain after the neighbours is blotches a few probes wide, which on a still wall read as dirt.
-            let a = select(gi.trace.z, gi.trace.z * 0.2, abs(hr.w - eyeDistance) < 2e-3 * eyeDistance);
+            let still = hr.w != 0.0 && abs(unpackSceneDepthMarker(hr.w) - eyeDistance) < 2e-3 * max(abs(eyeDistance), 1.0);
+            let a = select(gi.trace.z, gi.trace.z * 0.2, still);
             // None agrees, the probe's own last frame among them (its normal changed: it stands on an edge), and there is nothing to mix.
             if (hW > 0.0) { vr = mix(hR / hW, vr, a); vg = mix(hG / hW, vg, a); vb = mix(hB / hW, vb, a); }
         }
@@ -689,7 +697,7 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         // depth and the G-buffer and rebuild a world position for each probe it looks at, for every pixel.
         textureStore(probeGeo, vec2i(i32(wg.x) * 2, i32(wg.y)), vec4f(probePos, eyeDistance));
         textureStore(probeGeo, vec2i(i32(wg.x) * 2 + 1, i32(wg.y)), vec4f(probeNormal, select(0.0, 1.0, valid)));
-        textureStore(probeOut, base, vec4f(vr, eyeDistance));
+        textureStore(probeOut, base, vec4f(vr, select(0.0, packSceneDepthMarker(eyeDistance), valid)));
         let packedN = packHistNormal(probeNormal);
         textureStore(probeOut, base + vec2i(1, 0), vec4f(vg, packedN.x));
         textureStore(probeOut, base + vec2i(2, 0), vec4f(vb, packedN.y));
@@ -732,12 +740,13 @@ fn probeTerm(tile : vec2i, q : vec2f, radius : f32, pos : vec3f, n : vec3f, eye 
     return true;
 }
 
-// The light the probes round pixel p give it (rgb), and how far the pixel is from the eye (a).
+// RGB is the light from the nearby probes. Alpha holds the packed surface depth for the reduced-resolution pass.
 fn irradiance(p : vec2i, size : vec2i, depth : f32, g : vec4f) -> vec4f {
     var n = decodeNormal(g);
     let pos = worldFromDepth((vec2f(p) + 0.5) / vec2f(size), depth);
     if (dot(n, viewDirection(pos)) < 0.0) { n = -n; }
-    n = steadyNormal(p, size, n, length(pos - frame.camera.xyz));
+    let eyeDepth = surfaceEyeDepth(pos, depth);
+    n = steadyNormal(p, size, n, eyeDepth);
     let tiles = vec2i(gi.counts.zw);
     // The probes round the pixel: probe (tx, ty) stands at pixel (tx * spacing + spacing / 2, ...). The four nearest are asked first (a pixel
     // in the open has all it needs there); only where they are on another plane or face another way, as at the corner of two walls, are the
@@ -745,7 +754,7 @@ fn irradiance(p : vec2i, size : vec2i, depth : f32, g : vec4f) -> vec4f {
     let spacing = i32(gi.misc.z);
     let q = (vec2f(p) - vec2f(f32(spacing / 2))) / f32(spacing);
     let q0 = vec2i(floor(q));
-    let eye = max(length(pos - frame.camera.xyz), 1.0);
+    let eye = max(abs(eyeDepth), 1.0);
     var E = vec3f(0.0);
     var total = 0.0;
     var Erelaxed = vec3f(0.0);
@@ -784,7 +793,7 @@ fn irradiance(p : vec2i, size : vec2i, depth : f32, g : vec4f) -> vec4f {
         }
     }
     if (total > 0.05) { E = E / total; } else if (totalRelaxed > 1e-5) { E = Erelaxed / totalRelaxed; } else { E = vec3f(0.0); }
-    return vec4f(E, eye);
+    return vec4f(E, packSceneDepthMarker(eyeDepth));
 }
 )WGSL";
 
@@ -808,17 +817,17 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
 )WGSL";
 
 // The cheaper way, in two: one pixel in four asks the probes (this), and every pixel takes its light from the four of those round it (kComposite).
-// outTex is half the picture a side; a is the distance from the eye, or -1 where there is no surface.
+// Each gather texel holds light and packed surface depth. Zero alpha marks no surface.
 const char* kGather = R"WGSL(
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id : vec3u) {
     let size = vec2i(textureDimensions(depthTex));
     let h = vec2i(id.xy);
-    if (h.x * 2 >= size.x + 1 || h.y * 2 >= size.y + 1) { return; }
+    if (any(h >= vec2i(textureDimensions(outTex)))) { return; }
     let p = min(h * 2, size - vec2i(1));
     let depth = textureLoad(depthTex, p, 0);
     let g = textureLoad(gbuffer, p, 0);
-    if (depth >= 1.0 || g.a <= 0.7) { textureStore(outTex, h, vec4f(0.0, 0.0, 0.0, -1.0)); return; }
+    if (depth >= 1.0 || g.a <= 0.7) { textureStore(outTex, h, vec4f(0.0)); return; }
     textureStore(outTex, h, irradiance(p, size, depth, g));
 }
 )WGSL";
@@ -841,7 +850,8 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     let albedo = textureLoad(albedoTex, p, 0);
     if (depth >= 1.0 || g.a <= 0.7 || albedo.a <= 0.5) { textureStore(outTex, pixel, scene); return; }
     let pos = worldFromDepth((vec2f(p) + 0.5) / vec2f(size), depth);
-    let eye = max(length(pos - frame.camera.xyz), 1.0);
+    let eye = surfaceEyeDepth(pos, depth);
+    let depthTolerance = 0.03 * max(abs(eye), 1.0);
     let hs = vec2i(textureDimensions(gathered));
     let q = vec2f(p) * 0.5;
     let q0 = vec2i(floor(q));
@@ -850,10 +860,11 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     for (var k = 0; k < 4; k = k + 1) {
         let o = vec2i(k & 1, k >> 1);
         let v = textureLoad(gathered, clamp(q0 + o, vec2i(0), hs - vec2i(1)), 0);
-        let off = (v.a - eye) / (0.03 * eye);
-        if (v.a < 0.0 || abs(off) >= 1.0) { continue; }
+        if (v.a == 0.0) { continue; }
+        let off = abs(unpackSceneDepthMarker(v.a) - eye) / depthTolerance;
+        if (off >= 1.0) { continue; }
         let wb = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        let w = wb * (1.0 - smoothstep(0.0, 1.0, abs(off)));
+        let w = wb * (1.0 - smoothstep(0.0, 1.0, off));
         E = E + v.rgb * w; total = total + w;
     }
     if (total > 0.02) { E = E / total; } else { E = irradiance(p, size, depth, g).rgb; }
@@ -931,7 +942,7 @@ bool DynamicGI::ensure() {
         return true;
     };
     const std::string common = join(kFrameConstantsWGSL, kCommon);
-    const std::string surface = common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kSurface;
+    const std::string surface = common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kPackedSceneDepthWGSL + kSurface;
     return make(cardLight_, readWriteCards(common + kCardLight), "card light") && make(probe_, surface + kProbe, "probe")
         && make(apply_, surface + kApply + kMapScreenTexelWGSL + kApplyFull, "apply")
         && make(gather_, surface + kApply + kGather, "gather")
@@ -1154,8 +1165,8 @@ rg::ResourceId DynamicGI::declare(rg::RenderGraph& graph, rg::ResourceId input, 
     rg::ResourceId gathered = rg::kNoResource;
     if (params.halfRes) {
         rg::TargetDesc half;
-        half.width = std::max(width / 2, 1u);
-        half.height = std::max(height / 2, 1u);
+        half.width = (width + 1) / 2;
+        half.height = (height + 1) / 2;
         half.format = GfxPixelFormat::RGBA16F;
         half.storage = true;
         half.linearFilter = false;

@@ -1162,7 +1162,7 @@ bool PostProcessPipeline::supportsLogarithmicSceneDepth() const {
     if (bypass_) return true;
     return std::ranges::all_of(passes_, [this](const PostProcessPass& pass) {
         if (!pass.enabled) return true;
-        if (pass.nativeKind == "voxelGI") return true;
+        if (pass.nativeKind == "voxelGI" || pass.nativeKind == "dynamicGI") return true;
         if (pass.isCompute) return !pass.usesComputeDepth;
         const auto* layout = context_.materials().layoutFor(pass.shader);
         return layout && (!layout->readsSceneDepth || layout->readsLogarithmicSceneDepth);

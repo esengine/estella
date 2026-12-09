@@ -20,6 +20,16 @@ struct FrameConstants {
 @group(0) @binding(0) var<uniform> frame : FrameConstants;
 )WGSL";
 
+// The signed square root preserves depth precision in half-float histories and reserves zero for no surface.
+inline constexpr char kPackedSceneDepthWGSL[] = R"WGSL(
+fn packSceneDepthMarker(depth : f32) -> f32 {
+    return select(1.0, -1.0, depth < 0.0) * sqrt(abs(depth) + 1.0);
+}
+fn unpackSceneDepthMarker(marker : f32) -> f32 {
+    return sign(marker) * (marker * marker - 1.0);
+}
+)WGSL";
+
 // Perspective depth can also be read by a compute pass using a previous view.
 inline constexpr char kPerspectiveSceneDepthWGSL[] = R"WGSL(
 

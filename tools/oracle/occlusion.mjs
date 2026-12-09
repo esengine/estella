@@ -287,6 +287,7 @@ export const OCCLUSION_SCENES = [
   ssgiWallBounce(false),
   ssgiWallBounce(true),
   voxelGiWideDepthRange(),
+  dynamicGiWideDepthRange(),
   giAfterUpscaling({ id: 'oracle-voxel-gi-after-upscaling', effect: 'voxelGI',
     uniforms: { u_intensity: 1, u_rays: 1, u_sunAlbedo: 0, u_bounceFeedback: 0 } }),
   giAfterUpscaling({ id: 'oracle-dynamic-gi-after-upscaling', effect: 'dynamicGI',
@@ -378,6 +379,35 @@ function voxelGiWideDepthRange() {
       { x: 148 / 159, y: 47 / 159, rgb: [131, 131, 131], tol: 4 },
     ],
     about: 'Voxel GI keeps distant geometry and red bounce light visible throughout a wide camera depth range',
+  };
+}
+
+function dynamicGiWideDepthRange() {
+  const id = 'oracle-dynamic-gi-wide-depth-range';
+  const material = `${id}.esmaterial`;
+  const scale = 460;
+  const doc = scene(id, () => {
+    const eye = camera({ projectionType: 0, nearPlane: 0.001, farPlane: 1e8, fov: 50, clearFlags: 3 });
+    Object.assign(eye.components[0].data, { position: { x: 0, y: 120 * scale, z: 160 * scale }, rotation: axisAngle([1, 0, 0], -37) });
+    return [
+      eye, ambient(0.32),
+      mesh('Receiver floor', 'cube', [0, -5 * scale, 0], [3 * scale, 0.1 * scale, 3 * scale], [0.7, 0.7, 0.7], { castShadows: false }),
+      mesh('Emissive red wall', 'cube', [-34 * scale, 25 * scale, 0], [0.12 * scale, 0.5 * scale, 1.3 * scale], [0.7, 0.02, 0.02],
+        { castShadows: false, material: `/scenes/${material}` }),
+      volume([fx('dynamicGI', { u_intensity: 2, u_cellSize: 700, u_halfRes: 1, u_probeSpacing: 12, u_probeStride: 2, u_cardSlices: 1 })]),
+    ];
+  });
+  return {
+    id, doc, colorSpace: 'linear', size: 161, play: true, steps: 90, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, counters: { 'render.depth.logarithmic': 1 },
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: { u_roughness: 1, u_emissive: { r: 0.8, g: 0, b: 0, a: 1 } } } },
+    expect: [
+      { x: 60 / 160, y: 90 / 160, rgb: [194, 131, 131], tol: 14 },
+      { x: 148 / 160, y: 47 / 160, rgb: [137, 131, 131], tol: 8 },
+      { x: 1, y: 125 / 160, rgb: [143, 131, 131], tol: 10 },
+    ],
+    about: 'Half-resolution Dynamic GI keeps the distant wall and floor visible without overflowing probe depths',
   };
 }
 
