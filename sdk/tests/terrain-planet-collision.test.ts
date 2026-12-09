@@ -51,6 +51,22 @@ describe('a planet\'s collision tiles', () => {
         }
     });
 
+    it('keeps centimetre-scale heights close to a large planet\'s cube corner', () => {
+        const large = {
+            ...src, radius: 2 ** 21, levels: MAX_PLANET_TREE_LEVELS,
+            provider: { ...src.provider, sample: ({ count }: { count: number }) => ({ heights: new Float32Array(count).fill(0.06) }) },
+        };
+        const tile = tileOf(large, { face: 0, level: 0, ix: 1, iz: 1 }, 'k') as Awaited<ReturnType<typeof tileOf>>;
+        const [x, y, z] = tile.origin;
+        const p = tile.positions;
+        let maxError = 0;
+        for (let i = 0; i < p.length; i += 3) {
+            const height = Math.hypot(x + p[i]!, y + p[i + 1]!, z + p[i + 2]!) - large.radius;
+            maxError = Math.max(maxError, Math.abs(height - 0.06));
+        }
+        expect(maxError).toBeLessThan(1e-5);
+    });
+
     it('share the edge two neighbours meet at', () => {
         const a = tileOf(src, { face: 4, level: 0, ix: 3, iz: 5 }, 'a') as Awaited<ReturnType<typeof tileOf>>;
         const b = tileOf(src, { face: 4, level: 0, ix: 4, iz: 5 }, 'b') as Awaited<ReturnType<typeof tileOf>>;

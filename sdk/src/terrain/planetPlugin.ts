@@ -49,7 +49,7 @@ import type { PlanetSamples } from './planetProvider';
 import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
-import { FACES, MAX_PLANET_TREE_LEVELS, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, MAX_PLANET_TREE_LEVELS, facePlace, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
@@ -171,6 +171,7 @@ interface Built extends PlanetAtlas {
     refusedAtlasSize?: number;
     mesh: number;
     instance: number;
+    renderCentre?: TransformData['worldPosition'];
     drawRoot?: Entity;
     nodes: Map<string, Entity>;
     spare: Entity[];
@@ -246,8 +247,8 @@ export class PlanetPlugin implements Plugin {
             for (const [entity, built] of planets.built_) {
                 const transform = app.world.tryGet(entity, Transform);
                 if (!transform) continue;
-                if (built.instance) this.setRenderCentre(built.instance, transform.worldPosition);
-                if (built.sea) this.setRenderCentre(built.sea.material, transform.worldPosition, true);
+                if (built.instance) this.setGroundCentre(built, transform.worldPosition);
+                if (built.sea) this.setSeaCentre(built.sea.material, transform.worldPosition);
             }
         });
         const stopDespawn = app.world.onDespawn(entity => {
@@ -533,7 +534,7 @@ export class PlanetPlugin implements Plugin {
             updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, rows, data));
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-        this.setRenderCentre(built.instance, t.worldPosition);
+        this.setGroundCentre(built, t.worldPosition);
         set('u_lodRange0', view.range0);
         set('u_terrainLodRadius', view.lodRadius);
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
@@ -546,10 +547,39 @@ export class PlanetPlugin implements Plugin {
         this.place(app, built.drawRoot!, built, view.nodes);
     }
 
-    private setRenderCentre(material: number, centre: TransformData['worldPosition'], sphericalSea = false): void {
+    private setGroundCentre(built: Built, centre: TransformData['worldPosition']): void {
+        const o = renderOrigin();
+        const x = centre.x - o.x, y = centre.y - o.y, z = centre.z - o.z;
+        const last = built.renderCentre;
+        if (last && last.x === x && last.y === y && last.z === z) return;
+        built.renderCentre = { x, y, z };
+        const material = built.instance;
+        Material.setUniform(material, 'u_planetCenter', { x, y, z, w: 0 });
+
+        const radius = built.data.radius;
+        const distance = Math.hypot(x, y, z);
+        // Above this radius world-space float coordinates start losing millimetres.
+        // Only views near the surface need a second reference point.
+        if (radius < 65536 || Math.abs(distance - radius) > radius * 0.5) {
+            Material.setUniform(material, 'u_planetAnchor', { x: 0, y: 0, z: 0, w: 0 });
+            return;
+        }
+        const nx = -x / distance, ny = -y / distance, nz = -z / distance;
+        Material.setUniform(material, 'u_planetAnchor', { x: nx, y: ny, z: nz, w: 1 });
+        const altitude = radius - distance;
+        Material.setUniform(material, 'u_planetAnchorPosition', { x: nx * altitude, y: ny * altitude, z: nz * altitude, w: 0 });
+        for (let face = 0; face < FACES.length; face++) {
+            const uv = facePlace(face, nx, ny, nz);
+            if (!uv) continue;
+            const u = Math.fround(uv.u), v = Math.fround(uv.v);
+            Material.setUniform(material, `u_planetAnchorFace${face}`, { x: u, y: v, z: uv.u - u, w: uv.v - v });
+        }
+    }
+
+    private setSeaCentre(material: number, centre: TransformData['worldPosition']): void {
         // Use the same origin as the nodes' boxes, subtracting before the uniform is narrowed to float.
         const o = renderOrigin();
-        Material.setUniform(material, 'u_planetCenter', { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z, w: Number(sphericalSea) });
+        Material.setUniform(material, 'u_planetCenter', { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z, w: 1 });
     }
 
     /** The sea: a sphere at the sea level standing at the planet, made when the planet has one and let go when it has not. */
@@ -568,7 +598,7 @@ export class PlanetPlugin implements Plugin {
     private updateSea(app: App, entity: Entity, sea: NonNullable<Built['sea']>, d: PlanetData): void {
         const world = app.world;
         const planet = world.tryGet(entity, Transform);
-        if (planet) this.setRenderCentre(sea.material, planet.worldPosition, true);
+        if (planet) this.setSeaCentre(sea.material, planet.worldPosition);
         const r = d.radius + d.seaLevel;
         const t = world.get(sea.entity, Transform) as TransformData;
         if (t.scale.x !== r) world.insert(sea.entity, Transform, { ...t, scale: { x: r, y: r, z: r } });

@@ -1,0 +1,221 @@
+{
+ "version": 4,
+ "name": "oracle-planet-shallow-rise-face-seam",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 6.057233179956695,
+       "y": 0,
+       "z": 6.057233179956695
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0.3826834323650898,
+       "z": 0,
+       "w": 0.9238795325112867
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.5,
+      "farPlane": 120,
+      "isActive": true,
+      "priority": 0,
+      "fov": 50,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Planet",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1482910,
+       "y": 0,
+       "z": -1482910
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 2097152,
+      "cellSize": 0.5,
+      "provider": "verify-planet-shallow-rise",
+      "collision": false,
+      "macroVariation": 0,
+      "layerColor0": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Below the raised ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -0.5011822155485334,
+       "y": 0,
+       "z": 1.3372954155364902
+      },
+      "scale": {
+       "x": 0.02,
+       "y": 0.08,
+       "z": 0.0002
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0.3826834323650898,
+       "z": 0,
+       "w": 0.9238795325112867
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Above the raised ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.3797218224076833,
+       "y": 0,
+       "z": -0.45875580867734056
+      },
+      "scale": {
+       "x": 0.02,
+       "y": 0.08,
+       "z": 0.0002
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0.3826834323650898,
+       "z": 0,
+       "w": 0.9238795325112867
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 0,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  }
+ ]
+}

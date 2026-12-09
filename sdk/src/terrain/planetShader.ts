@@ -30,6 +30,11 @@ ${branches.join('\n')}
 
 const PN_A_GLSL = faceAxisGlsl('pnA', 'a');
 const PN_B_GLSL = faceAxisGlsl('pnB', 'b');
+const PN_ANCHOR_PARAMS = FACES.map((_, face) => `#pragma param u_planetAnchorFace${face} vec4 default(0,0,0,0) ui(hidden)`).join('\n');
+const PN_ANCHOR_FACE_GLSL = `vec4 pnAnchorFace(int face) {
+${FACES.slice(0, -1).map((_, i) => `    if (face == ${i}) return u_planetAnchorFace${i};`).join('\n')}
+    return u_planetAnchorFace${FACES.length - 1};
+}`;
 
 // The return trip for the frame that planetPages.ts encodes into its height atlas.
 const PN_SURFACE_NORMAL_GLSL = `vec3 pnSurfaceNormal(vec3 a, vec3 up, vec2 tangent) {
@@ -74,6 +79,9 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 #pragma param u_terrainLodRadius float default(0)
 #pragma param u_planetCenter vec4 default(0,0,0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
+#pragma param u_planetAnchor vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetAnchorPosition vec4 default(0,0,0,0) ui(hidden)
+${PN_ANCHOR_PARAMS}
 
 #pragma feature ES_VERTEX_WORLD_POSITION
 
@@ -81,9 +89,10 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 ${faceAxisGlsl('pnN', 'normal')}
 ${PN_A_GLSL}
 ${PN_B_GLSL}
+const float PN_QUARTER_PI = 0.78539816;
 // The direction from the planet's centre to the point (u, v) of a face: the cube point, its coordinates spread by tangent, normalised.
 vec3 pnDirection(vec3 faceNormal, vec3 axisU, vec3 axisV, float u, float v) {
-    return normalize(faceNormal + tan(u * 0.78539816) * axisU + tan(v * 0.78539816) * axisV);
+    return normalize(faceNormal + tan(u * PN_QUARTER_PI) * axisU + tan(v * PN_QUARTER_PI) * axisV);
 }
 ${GROUND_NORMAL_DECODE_GLSL}
 ${PN_SURFACE_NORMAL_GLSL}
@@ -99,6 +108,33 @@ float pnEdgeGrid(float cell, float morphed, float mode, float direction) {
     float stepSize = min(exp2(mode - 1.0), u_patchCells);
     float group = cell / stepSize;
     return (direction < 0.0 ? floor(group) : ceil(group)) * stepSize;
+}
+${PN_ANCHOR_FACE_GLSL}
+vec3 pnShell(int face, vec3 faceNormal, vec3 axisU, vec3 axisV, vec2 corner, vec2 offset, vec2 slope, vec3 dir, float cubeLength) {
+    vec3 shell = u_planetCenter.xyz + dir * u_planetRadius;
+    if (u_planetAnchor.w < 0.5) return shell;
+    vec3 anchor = u_planetAnchor.xyz;
+    float projection = dot(anchor, faceNormal);
+    if (projection <= 0.5) return shell;
+
+    // Subtract face coordinates before adding the vertex offset. The angular
+    // difference then retains the bits that would be lost by adding it first.
+    vec4 base = pnAnchorFace(face);
+    vec2 deltaUV = (corner - base.xy) + (offset - base.zw);
+    // Away from the anchor the unshifted sphere has enough precision. Limit
+    // the tangent subtraction to angles well clear of its singularities.
+    float faceDistance = max(abs(deltaUV.x), abs(deltaUV.y));
+    if (faceDistance >= 0.5) return shell;
+    float anchorLength = 1.0 / projection;
+    vec2 anchorSlope = vec2(dot(anchor, axisU), dot(anchor, axisV)) * anchorLength;
+    vec2 deltaSlope = tan(deltaUV * PN_QUARTER_PI) * (1.0 + slope * anchorSlope);
+    vec3 deltaCube = deltaSlope.x * axisU + deltaSlope.y * axisV;
+
+    // Difference of the two normalized cube directions, with their length
+    // difference evaluated as a difference of squares to avoid cancellation.
+    float deltaLength = dot(2.0 * anchor * anchorLength + deltaCube, deltaCube) / (cubeLength + anchorLength);
+    vec3 delta = (deltaCube - anchor * deltaLength) * (u_planetRadius / cubeLength);
+    return mix(u_planetAnchorPosition.xyz + delta, shell, smoothstep(0.25, 0.5, faceDistance));
 }
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (u_planetPages < 0.5) return;
@@ -140,13 +176,19 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 texel = page + q * u_pageTexels + 0.5;
     float h = h0;
     if (any(notEqual(texel, originalTexel))) h = pnPageHeight(texel);
-    vec3 dir = pnDirection(faceNormal, axisU, axisV, u0 + q.x * span, v0 + q.y * span);
-    vec3 P = dir * (u_planetRadius + h);
+    vec2 corner = vec2(u0, v0);
+    vec2 offset = q * span;
+    vec2 slope = tan((corner + offset) * PN_QUARTER_PI);
+    vec3 cube = faceNormal + slope.x * axisU + slope.y * axisV;
+    float cubeLength = length(cube);
+    vec3 dir = cube / cubeLength;
+    vec3 shell = pnShell(f, faceNormal, axisU, axisV, corner, offset, slope, dir, cubeLength);
+    vec3 relief = dir * h;
     // Adjacent patches have different culling boxes. Keep their edge vertices in the same space.
 #ifdef ES_VERTEX_WORLD_POSITION
-    es_vertexWorldPosition = vec4(u_planetCenter.xyz + P, 1.0);
+    es_vertexWorldPosition = vec4(shell + relief, 1.0);
 #else
-    local = (u_planetCenter.xyz + P - model[3].xyz) / boxSize;
+    local = ((shell - model[3].xyz) + relief) / boxSize;
 #endif
     vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba);
     vec3 n = pnSurfaceNormal(axisU, dir, nxz);

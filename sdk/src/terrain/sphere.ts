@@ -117,7 +117,8 @@ export function nodeDirections(levels: number, node: SphereNode, cells: number, 
     return dirs;
 }
 
-function writeNodeDirections(levels: number, node: SphereNode, cells: number, border: number, dirs: Float32Array | Float64Array): void {
+/** Project the sample grid into a caller-owned float32 or float64 buffer. */
+export function writeNodeDirections(levels: number, node: SphereNode, cells: number, border: number, dirs: Float32Array | Float64Array): void {
     const { u0, v0, span } = nodeRect(levels, node);
     const step = span / cells, side = cells + 1 + 2 * border;
     const u = new Float64Array(side), v = new Float64Array(side);

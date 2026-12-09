@@ -16,7 +16,7 @@ import type { Entity } from '../types';
 import { chunksOf } from '../residency/chunks';
 import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { movers } from './movers';
-import { direction, facePlace, nodeDirections, nodeRect, type SphereNode } from './sphere';
+import { direction, facePlace, nodeRect, writeNodeDirections, type SphereNode } from './sphere';
 import type { PlanetPageSource } from './planetPages';
 import { copyCollisionPatchIndices, TERRAIN_PATCH_CELLS as TILE_CELLS } from './patchTopology';
 
@@ -37,7 +37,10 @@ interface Tile { key: string; origin: [number, number, number]; positions: Float
 export function tileOf(src: PlanetPageSource, node: SphereNode, key: string): Tile | Promise<Tile> {
     const n = TILE_CELLS + 1;
     const { u0, v0, span } = nodeRect(src.levels, node);
-    const dirs = nodeDirections(src.levels, node, TILE_CELLS);
+    // Narrow the provider's input to float32, but keep precise directions until
+    // the collision vertices have been made local to this tile.
+    const dirs = new Float64Array(n * n * 3);
+    writeNodeDirections(src.levels, node, TILE_CELLS, 0, dirs);
     const build = (h: Float32Array): Tile => {
         const mid = direction(node.face, u0 + span / 2, v0 + span / 2);
         const origin: [number, number, number] = [mid[0] * src.radius, mid[1] * src.radius, mid[2] * src.radius];
@@ -53,7 +56,7 @@ export function tileOf(src: PlanetPageSource, node: SphereNode, key: string): Ti
         const outward = cross[0]! * mid[0] + cross[1]! * mid[1] + cross[2]! * mid[2] > 0;
         return { key, origin, positions, indices: copyCollisionPatchIndices(outward) };
     };
-    const got = src.provider.sample({ world: src.world, seed: src.seed, version: src.version, radius: src.radius, directions: dirs, count: n * n });
+    const got = src.provider.sample({ world: src.world, seed: src.seed, version: src.version, radius: src.radius, directions: new Float32Array(dirs), count: n * n });
     return got instanceof Promise ? got.then((r) => build(r.heights)) : build(got.heights);
 }
 

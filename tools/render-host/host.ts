@@ -77,6 +77,11 @@ registerPlanetProvider({
     sample: ({ count }) => ({ heights: new Float32Array(count) }),
 });
 registerPlanetProvider({
+    id: 'verify-planet-shallow-rise', versions: [1],
+    range: () => [0, 0.12],
+    sample: ({ count }) => ({ heights: new Float32Array(count).fill(0.06) }),
+});
+registerPlanetProvider({
     id: 'verify-planet-morph-seam', versions: [1],
     range: () => [0, 12],
     sample: ({ count, directions, radius }) => {
