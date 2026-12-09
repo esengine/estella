@@ -932,6 +932,8 @@ registerEffect({
         { name: 'u_metering', label: 'Metering (0 avg, 1 centre, 2 spot)', min: 0, max: 2, step: 1, defaultValue: 0 },
         // How far the centre-weighted falloff, or the spot, reaches: a share of the picture's height... of its width from the centre.
         { name: 'u_meterSize', label: 'Meter Size', min: 0.02, max: 1, step: 0.01, defaultValue: 0.35 },
+        // Lower the sky's contribution to the meter in backlit views. This leaves its displayed colour in the same exposure.
+        { name: 'u_meterSkyWeight', label: 'Sky Meter Weight', min: 0, max: 1, step: 0.01, defaultValue: 1 },
     ],
     // A few texels measure the picture, one texel keeps the exposure from frame to frame,
     // and the last pass applies it to the scene.

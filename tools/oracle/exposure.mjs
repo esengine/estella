@@ -471,15 +471,16 @@ function exposureAntialiasedCoverage() {
   ], about: 'Automatic exposure meters resolved bright edges in surface light, weighted by their actual coverage' };
 }
 
-function exposureSkyCoverage(fogged = false) {
-  const id = fogged ? 'oracle-exposure-fogged-sky-coverage' : 'oracle-exposure-sky-coverage';
+function exposureSkyCoverage(fogged = false, skyWeight = 1) {
+  const id = skyWeight < 1 ? 'oracle-exposure-weighted-sky-coverage'
+    : fogged ? 'oracle-exposure-fogged-sky-coverage' : 'oracle-exposure-sky-coverage';
   const dark = 0.018, sky = [0.1, 0.2, 0.9], density = 0.004;
   const effects = [fx('verifySky', {})];
   if (fogged) effects.push({
     ...fx('heightFog', { u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 0 }),
     colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } },
   });
-  effects.push(fx('autoExposure', {}));
+  effects.push(fx('autoExposure', skyWeight < 1 ? { u_meterSkyWeight: skyWeight } : {}));
   const doc = scene(id, () => {
     const view = camera({ clearFlags: 3, orthoSize: SIZE / 2 });
     view.components[0] = transform([0, 0, 0]);
@@ -493,18 +494,40 @@ function exposureSkyCoverage(fogged = false) {
   // The left half is solid. Another eighth of the frame is covered by the
   // branches. A mixed pixel adds half a sample to each side of the meter.
   const ground = dark * Math.exp(fogged ? -density * 399.5 : 0);
-  const gain = 2 ** settledEv(ground ** 0.625 * lum(sky) ** 0.375, {});
+  const skyArea = 0.375 * skyWeight;
+  const skyShare = skyArea / (0.625 + skyArea);
+  const gain = 2 ** settledEv(ground ** (1 - skyShare) * lum(sky) ** skyShare, {});
   return { id, doc, colorSpace: 'linear', warm: true, msaa: 4, expect: [
     { x: frac(64), y: 0.5, rgb: encodeLinear8(sky.map(() => ground * gain)), tol: 3 },
     { x: frac(192), y: 0.5, rgb: encodeLinear8(sky.map(c => (c + ground) * 0.5 * gain)), tol: 3 },
     { x: frac(193), y: 0.5, rgb: encodeLinear8(sky.map(c => c * gain)), tol: 3 },
-  ], about: 'Exposure gives partially covered sky and shaded surfaces separate weight in the log-luminance meter' };
+  ], about: skyWeight < 1 ? 'The configured sky weight applies to both uncovered sky and the sky share of a mixed pixel'
+    : 'Exposure gives partially covered sky and shaded surfaces separate weight in the log-luminance meter' };
+}
+
+function exposureSkyAfterColorPass() {
+  const id = 'oracle-exposure-sky-weight-after-color';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    view.components[0] = transform([0, 0, 0]);
+    return [
+      view,
+      mesh('Shaded ridge', 'cube', [-50, 0, -400], [1, 2, 0.02], [0.04, 0.04, 0.04], { lit: false }),
+      volume([fx('verifySky', {}), fx('colorGrade', { u_saturation: 0.95 }),
+        fx('autoExposure', { u_meterSkyWeight: 0 })]),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', warm: true,
+    expect: [{ x: 0.25, y: 0.5, rgb: encodeLinear8([0.18, 0.18, 0.18]), tol: 3 }],
+    about: 'The meter excludes the sky background even after a colour pass no longer carries the separate sky layer' };
 }
 
 export const EXPOSURE_SCENES = [
   exposureAntialiasedCoverage(),
   exposureSkyCoverage(),
   exposureSkyCoverage(true),
+  exposureSkyCoverage(false, 0.25),
+  exposureSkyAfterColorPass(),
   vignette({ id: 'oracle-vignette', colour: [0.5, 0.5, 0.5], intensity: 0.8, softness: 0.6 }),
   vignette({ id: 'oracle-vignette-hard', colour: [0.7, 0.4, 0.2], intensity: 1, softness: 0.2 }),
   bloomUniform({ id: 'oracle-bloom-knee', colour: [0.5, 0.5, 0.5], threshold: 0.4, intensity: 1.0, radius: 1 }),

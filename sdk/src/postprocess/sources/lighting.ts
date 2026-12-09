@@ -1825,6 +1825,8 @@ void main() {
 #pragma param u_targetHeight float default(16)
 #pragma param u_metering float default(0) range(0,2)
 #pragma param u_meterSize float default(0.35) range(0.02,1)
+#pragma param u_meterSkyWeight float default(1) range(0,1)
+#pragma param u_hasSceneDepth float default(0) ui(hidden)
 ${SCENE_ALPHA_COVERAGE_PARAM}
 ${EXPOSURE_SKY_LAYER_PARAMS}
 #pragma highprecision
@@ -1844,6 +1846,19 @@ ${EXPOSURE_SKY_LAYER_GLSL}
 
 float exposureLog(float lum) {
     return log2(max(lum, exp2(EXPOSURE_LOG_MIN)));
+}
+
+bool exposureBackground(vec2 uv) {
+    if (u_hasSceneDepth < 0.5) return false;
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+    if (texelFetch(u_sceneDepth, pixel, 0).r < 1.0) return false;
+    // A colour pass can lose the separated sky layer. Keep samples near a
+    // depth silhouette in the meter when the resolved depth could miss it.
+    return !skyDepthCovers(pixel + ivec2(1, 0), size)
+        && !skyDepthCovers(pixel + ivec2(-1, 0), size)
+        && !skyDepthCovers(pixel + ivec2(0, 1), size)
+        && !skyDepthCovers(pixel + ivec2(0, -1), size);
 }
 
 void main() {
@@ -1870,6 +1885,7 @@ void main() {
     }
     float sum = 0.0;
     float weight = 0.0;
+    float skyWeight = clamp(u_meterSkyWeight, 0.0, 1.0);
     // Stratify the samples over the region that this measurement texel represents.
     // The pattern spans the same part of the view at every render resolution.
     for (int j = 0; j < 4; ++j) {
@@ -1892,9 +1908,14 @@ void main() {
                 // keeps its share even against a much brighter sky.
                 float foregroundLog = exposureLog(exposureLuminance(surface.rgb / surface.a));
                 float skyLog = exposureLog(exposureLuminance(sky / (1.0 - surface.a)));
-                sum += mix(skyLog, foregroundLog, surface.a) * meterWeight;
-                weight += meterWeight;
+                sum += mix(skyLog * skyWeight, foregroundLog, surface.a) * meterWeight;
+                weight += mix(skyWeight, 1.0, surface.a) * meterWeight;
                 continue;
+            }
+            if (skyWeight < 1.0) {
+                bool background = u_hasSkySource > 0.5 && sampleColor.a >= ${SCENE_FULL_COVERAGE_ALPHA}
+                    ? surface.a <= 0.0 : exposureBackground(uv);
+                if (background) meterWeight *= skyWeight;
             }
             float coverage = exposureCoverage(sampleColor.a);
             float lum = exposureLuminance(sampleColor.rgb / coverage);
