@@ -137,12 +137,14 @@ export class GroundEdit {
         const o = this.modified.origin;
         const dab = { mode, brush: { ...profile, x: x - o.x, z: z - o.z, radius, falloff }, amount: mode <= SculptMode.Lower || mode === SculptMode.Clay ? amount / this.span : amount,
             target: target === undefined ? undefined : (target - this.minHeight) / this.span };
-        const span = reach(this.field.width, this.field.height, this.sizeX, this.sizeZ, dab.brush);
-        if (this.open_ && span) this.open_.heights.keep(this.field.data, span);
+        if (this.open_) {
+            const span = reach(this.field.width, this.field.height, this.sizeX, this.sizeZ, dab.brush);
+            if (span) this.open_.heights.keep(this.field.data, span);
+        }
         const hit = sculptField(this.field, this.sizeX, this.sizeZ, dab);
         if (!hit) return;
         if (this.open_) this.open_.h = unionDirty(this.open_.h, hit);
-        this.remake(x, z, radius, this.field);
+        this.remakeGrid(this.field, hit, this.source.heightFilterRadius);
     }
 
     /** One dab of paint at the world position (x, z). Layers 5 to 8 make the second splatmap if there is none. */
@@ -163,7 +165,7 @@ export class GroundEdit {
         const hit = paintSplat(a, b, this.sizeX, this.sizeZ, dab);
         if (!hit) return;
         if (this.open_) { this.open_.s = unionDirty(this.open_.s, hit); if (b) this.open_.s2 = unionDirty(this.open_.s2, hit); }
-        this.remake(x, z, radius, a);
+        this.remakeGrid(a, hit);
     }
 
     private paintOnMixedGrids(a: Splat, b: Splat | null, dab: PaintDab): void {
@@ -236,12 +238,12 @@ export class GroundEdit {
     /** Lays a patch's `before` or its `after` back over the ground. */
     apply(patch: GroundPatch, side: 'before' | 'after'): void {
         const { a, b } = this.source.splats();
-        const restore = <T extends Texels>(piece: Piece<T> | null, pixels: T, grid: { width: number; height: number }, stride: number) => {
+        const restore = <T extends Texels>(piece: Piece<T> | null, pixels: T, grid: { width: number; height: number }, stride: number, radius?: number) => {
             if (!piece) return;
             put(pixels, piece, side, stride);
-            this.remakeGrid(grid, piece.rect);
+            this.remakeGrid(grid, piece.rect, radius);
         };
-        restore(patch.heights, this.field.data, this.field, 1);
+        restore(patch.heights, this.field.data, this.field, 1, this.source.heightFilterRadius);
         if (a) restore(patch.splat, a.pixels, a, 4);
         if (b) restore(patch.splat2, b.pixels, b, 4);
     }
@@ -256,17 +258,12 @@ export class GroundEdit {
         return this.source.splats();
     }
 
-    private remakeGrid(grid: { width: number; height: number }, dirty: Dirty): void {
+    private remakeGrid(grid: { width: number; height: number }, dirty: Dirty, radius = 1): void {
         const x = this.origin.x - this.sizeX / 2, z = this.origin.z - this.sizeZ / 2;
         this.host.remake([
-            x + gridFootprint(dirty.i0 - 1, grid.width) * this.sizeX, z + gridFootprint(dirty.j0 - 1, grid.height) * this.sizeZ,
-            x + gridFootprint(dirty.i1 + 1, grid.width) * this.sizeX, z + gridFootprint(dirty.j1 + 1, grid.height) * this.sizeZ,
+            x + gridFootprint(dirty.i0 - radius, grid.width) * this.sizeX, z + gridFootprint(dirty.j0 - radius, grid.height) * this.sizeZ,
+            x + gridFootprint(dirty.i1 + radius, grid.width) * this.sizeX, z + gridFootprint(dirty.j1 + radius, grid.height) * this.sizeZ,
         ]);
-    }
-
-    private remake(x: number, z: number, radius: number, grid: { width: number }): void {
-        const pad = Math.max(this.sizeX / Math.max(grid.width - 1, 1), 0);
-        this.host.remake([x - radius - pad, z - radius - pad, x + radius + pad, z + radius + pad]);
     }
 }
 

@@ -586,8 +586,7 @@ export class PageBaker {
         if (this.source_ !== source) {
             this.release();
             this.source_ = source;
-            const p = source.toData().params;
-            const curved = p.smooth && source.field.width >= 3 && source.field.height >= 3 ? ['PAGE_CURVED'] : [];
+            const curved = source.heightFilterRadius === 2 ? ['PAGE_CURVED'] : [];
             const heights = this.compile(curved), paint = this.compile([...curved, 'PAGE_PAINT']);
             if (!heights || !paint) return false;
             for (const out of [OUT_HEIGHTS, OUT_PAINT, OUT_PAINT2, OUT_RANGE]) {

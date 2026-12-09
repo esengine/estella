@@ -283,6 +283,35 @@ describe('GroundEdit', () => {
         expect(z1).toBeLessThan(20);
     });
 
+    it.each([false, true])('refreshes rectangular heightmap samples and their interpolation on stroke, undo and redo (smooth=%s)', smooth => {
+        const field = { width: 129, height: 9, data: new Float32Array(129 * 9).fill(0.5) };
+        const source = new FieldSource(field, { ...data, sizeX: 64, sizeZ: 128, smooth }, null, null);
+        const modified = new ModifiedSource(source, () => [], { x: 6, y: 0, z: -4 }, 1);
+        const remake = vi.fn();
+        const edit = new GroundEdit({ remake }, source, modified, 64, 128);
+        const padX = smooth ? 1 : 0.5, padZ = smooth ? 32 : 16;
+        // The next row is 16 units away, even though columns are only half a unit apart.
+        const bounds = [6 - 0.5 - padX, -20 - padZ, 6 + 0.5 + padX, -20 + padZ];
+        edit.begin();
+        edit.sculpt(SculptMode.Raise, 6, -20, 0.8, 0.5, 5);
+        const patch = edit.end()!;
+        edit.apply(patch, 'before');
+        edit.apply(patch, 'after');
+        expect(remake.mock.calls).toEqual([[bounds], [bounds], [bounds]]);
+    });
+
+    it('refreshes each axis of a rectangular splatmap on paint and undo', () => {
+        const source = new FieldSource(flat(65), { ...data, sizeX: 64, sizeZ: 128, smooth: true },
+            { width: 129, height: 9, pixels: new Uint8Array(129 * 9 * 4) }, null);
+        const modified = new ModifiedSource(source, () => [], { x: 6, y: 0, z: -4 }, 1);
+        const remake = vi.fn();
+        const edit = new GroundEdit({ remake }, source, modified, 64, 128);
+        edit.begin();
+        edit.paint(3, 6, -20, 0.8, 0.5, 1);
+        edit.apply(edit.end()!, 'before');
+        expect(remake.mock.calls).toEqual([[[5, -36, 7, -4]], [[5, -36, 7, -4]]]);
+    });
+
     it.each([SculptMode.Raise, SculptMode.Clay])('undoes and redoes a full stroke in sculpt mode %i', mode => {
         const { edit, field } = make();
         edit.begin();

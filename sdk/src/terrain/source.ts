@@ -93,6 +93,8 @@ export class FieldSource implements TerrainSource {
     readonly minHeight: number;
     readonly maxHeight: number;
     readonly pageSlopeRadius: readonly [x: number, z: number];
+    /** Farthest height sample the field's interpolation can read, in texels. */
+    readonly heightFilterRadius: 1 | 2;
 
     constructor(
         readonly field: Heightfield,
@@ -108,7 +110,8 @@ export class FieldSource implements TerrainSource {
         // A page's shading uses the same footprint at every LOD. Retain at least the finest mesh cell's
         // width on each side so a dense, low-precision height image does not turn its quantization into stripes.
         const cell = Math.max(data.cellSize ?? 0, 0);
-        const texels = data.smooth && field.width >= 3 && field.height >= 3 ? 0.25 : 1;
+        this.heightFilterRadius = data.smooth && field.width >= 3 && field.height >= 3 ? 2 : 1;
+        const texels = this.heightFilterRadius === 2 ? 0.25 : 1;
         this.pageSlopeRadius = [
             Math.max(cell, data.sizeX * texels / Math.max(field.width - 1, 1)),
             Math.max(cell, data.sizeZ * texels / Math.max(field.height - 1, 1)),
