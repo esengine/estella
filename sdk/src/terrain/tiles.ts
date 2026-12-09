@@ -167,6 +167,12 @@ export class TiledSource implements TerrainSource {
     }
 
     /** @internal Farthest detailed sample the tile's height interpolation can read, in texels. */
+    /** Pages at or above this spacing can use the overview alone on both axes. */
+    get overviewPageSpacing(): number {
+        const z = this.params.sizeZ / Math.max(this.overview.height - 1, 1);
+        return Math.max(this.overviewSpacing, z) * 0.999;
+    }
+
     get heightFilterRadius(): 1 | 2 {
         return this.params.smooth ? 2 : 1;
     }
@@ -308,9 +314,7 @@ export class TiledSource implements TerrainSource {
     }
 
     region(x0: number, z0: number, spacing: number, count: number, options?: TerrainRegionOptions): TerrainRegionSamples | Promise<TerrainRegionSamples> {
-        // A square sample grid can use the overview alone once it is coarse enough on both axes.
-        const overviewSpacingZ = this.params.sizeZ / Math.max(this.overview.height - 1, 1);
-        if (spacing >= Math.max(this.overviewSpacing, overviewSpacingZ) * 0.999) return this.fromOverview(x0, z0, spacing, count);
+        if (spacing >= this.overviewPageSpacing) return this.fromOverview(x0, z0, spacing, count);
         const far = spacing * (count - 1), x1 = x0 + far, z1 = z0 + far;
         // Detailed pages at different resolutions must agree wherever they share a sample.
         const curve = this.heightFilterRadius === 2 ? this.curveGrid(x0, z0, x1, z1) : null;
