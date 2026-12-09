@@ -18,7 +18,9 @@
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
-import { EXPOSURE_COVERAGE_GLSL, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './sources/shared';
+import { SCENE_FULL_COVERAGE_ALPHA } from '../render/shaderLib';
+import { EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
+    EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './sources/shared';
 
 /** A log luminance in two channels of any target, 16 bits of it: the stops from -12 to 16 over the two. */
 const LOCAL_EXPOSURE_LOG_GLSL = `
@@ -56,20 +58,25 @@ export const localExposurePasses = {
 #pragma domain PostProcess
 #pragma param u_passSize vec4 default(1,1,0,0)
 ${SCENE_ALPHA_COVERAGE_PARAM}
+${EXPOSURE_SKY_LAYER_PARAMS}
 
 #pragma fragment
 precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
+uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${LOCAL_EXPOSURE_LOG_GLSL}
 ${EXPOSURE_COVERAGE_GLSL}
 ${EXPOSURE_LUMINANCE_GLSL}
+${EXPOSURE_SKY_LAYER_GLSL}
 
 void main() {
     ivec2 sourceSize = textureSize(u_texture, 0);
+    bool hasSkyLayers = u_hasSkySource > 0.5;
+    bool alignedLayers = hasSkyLayers && all(equal(sourceSize, textureSize(u_skySource, 0)));
     vec2 cell = floor(v_texCoord * u_passSize.xy);
     vec2 low = cell * vec2(sourceSize) / u_passSize.xy;
     vec2 high = (cell + 1.0) * vec2(sourceSize) / u_passSize.xy;
@@ -82,13 +89,27 @@ void main() {
         float h = min(high.y, float(y + 1)) - max(low.y, float(y));
         for (int x = int(low.x); x < end.x; ++x) {
             vec4 sampleColor = texelFetch(u_texture, ivec2(x, y), 0);
+            float area = (min(high.x, float(x + 1)) - max(low.x, float(x))) * h;
+            if (hasSkyLayers && sampleColor.a >= ${SCENE_FULL_COVERAGE_ALPHA}) {
+                vec2 uv = (vec2(float(x), float(y)) + 0.5) / vec2(sourceSize);
+                vec4 surface;
+                if (alignedLayers) surface = texelFetch(u_skySource, ivec2(x, y), 0);
+                else surface = textureLod(u_skySource, uv, 0.0);
+                if (exposureSkyMix(uv, surface.a)) {
+                    vec3 sky = max(sampleColor.rgb - surface.rgb, vec3(0.0));
+                    float foregroundLog = localLog(exposureLuminance(surface.rgb / surface.a));
+                    float skyLog = localLog(exposureLuminance(sky / (1.0 - surface.a)));
+                    sum += mix(skyLog, foregroundLog, surface.a) * area;
+                    weight += area;
+                    continue;
+                }
+            }
             float coverage = exposureCoverage(sampleColor.a);
             float luminance = exposureLuminance(sampleColor.rgb / coverage);
             // As in average exposure, opaque black is a shadow and empty transparent black is not a sample.
             if (sampleColor.a <= 0.0 && luminance <= 0.0) continue;
-            float area = (min(high.x, float(x + 1)) - max(low.x, float(x))) * h * coverage;
-            sum += localLog(luminance) * area;
-            weight += area;
+            sum += localLog(luminance) * area * coverage;
+            weight += area * coverage;
         }
     }
     vec2 packed = weight > 0.0 ? packLocalLog(sum / weight) : LOCAL_LOG_EMPTY;
@@ -163,6 +184,8 @@ void main() {
 #pragma param u_middle float default(0) range(-4,4)
 #pragma param u_edge float default(0.5) range(0.1,8)
 ${SCENE_ALPHA_COVERAGE_PARAM}
+${EXPOSURE_SKY_LAYER_PARAMS}
+#pragma param u_skyGeometryOnly float default(0) ui(hidden)
 
 #pragma fragment
 precision highp float;
@@ -170,18 +193,18 @@ precision highp float;
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
 uniform sampler2D u_sceneTexture;
+uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${LOCAL_EXPOSURE_LOG_GLSL}
 ${EXPOSURE_COVERAGE_GLSL}
 ${EXPOSURE_LUMINANCE_GLSL}
+${EXPOSURE_SKY_LAYER_GLSL}
+${EXPOSURE_GAIN_GLSL}
 ${FIT_HDR_TARGET_GLSL}
 
-void main() {
-    vec4 scene = texture(u_sceneTexture, v_texCoord);
-    float coverage = exposureCoverage(scene.a);
-    vec3 colour = scene.rgb / coverage;
-    float own = localLog(exposureLuminance(colour));
+vec3 exposeLocal(vec3 colour, float coverage) {
+    float own = localLog(exposureLuminance(colour / coverage));
     ivec2 size = textureSize(u_texture, 0);
     vec2 q = v_texCoord * vec2(size) - 0.5;
     ivec2 q0 = ivec2(floor(q));
@@ -205,11 +228,24 @@ void main() {
     float away = base - middle;
     float pulled = middle + away * (away > 0.0 ? u_highlightContrast : u_shadowContrast);
     float gain = exp2(pulled - base + (own - base) * (u_detail - 1.0));
-#ifdef ES_LINEAR
-    fragColor = vec4(esFitHDRTarget(scene.rgb * gain), scene.a);
-#else
-    fragColor = vec4(linearToSrgb(srgbToLinear(colour) * gain) * coverage, scene.a);
-#endif
+    return applyExposureGain(colour, coverage, gain);
+}
+
+void main() {
+    vec4 scene = texture(u_sceneTexture, v_texCoord);
+    vec4 surface;
+    vec3 sky;
+    bool keepSurface = u_skyGeometryOnly > 0.5;
+    if (exposureSkyLayers(v_texCoord, scene, surface, sky)) {
+        // Give each part of the silhouette the same guide it would read on
+        // its own side of the edge, then combine the two exposed colours.
+        vec3 foreground = exposeLocal(surface.rgb, surface.a);
+        vec3 combined = foreground + exposeLocal(sky, 1.0 - surface.a);
+        float scale = esHDRTargetScale(combined);
+        fragColor = keepSurface ? vec4(foreground * scale, surface.a) : vec4(combined * scale, scene.a);
+        return;
+    }
+    fragColor = keepSurface ? surface : vec4(esFitHDRTarget(exposeLocal(scene.rgb, exposureCoverage(scene.a))), scene.a);
 }
 #pragma end
 

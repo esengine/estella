@@ -495,6 +495,33 @@ function localExposureCoverage(mode) {
       : 'Visible black still counts as a shadow in local exposure' };
 }
 
+function localExposureSkyEdge(global = false) {
+  const id = global ? 'oracle-local-exposure-after-auto-sky-edge' : 'oracle-local-exposure-sky-edge';
+  const shade = [0.018, 0.018, 0.018], sky = [0.1, 0.2, 0.9], contrast = 0.25;
+  const edge = 64.5;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: SIZE / 2 });
+    view.components[0] = transform([0, 0, 0]);
+    const left = edge - SIZE / 2, right = SIZE / 2;
+    return [view, mesh('Shaded ridge', 'cube', [(left + right) / 2, 0, -100], [(right - left) / 100, SIZE / 100, 0.02],
+      shade, { lit: false }), volume([
+      fx('verifySky', {}),
+      ...(global ? [fx('autoExposure', {})] : []),
+      fx('localExposure', { u_highlightContrast: contrast, u_shadowContrast: contrast, u_edge: 0.1 }),
+    ])];
+  });
+  const luminance = rgb => rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  const fraction = edge / SIZE;
+  const gain = global ? 0.18 / (luminance(sky) ** fraction * luminance(shade) ** (1 - fraction)) : 1;
+  const expose = rgb => rgb.map(c => c * gain * (0.18 / (luminance(rgb) * gain)) ** (1 - contrast));
+  const exposedShade = expose(shade), exposedSky = expose(sky);
+  const mix = exposedShade.map((c, i) => (c + exposedSky[i]) * 0.5);
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true,
+    expect: [[42, exposedSky], [63, exposedSky], [64, mix], [65, exposedShade], [85, exposedShade]]
+      .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8(rgb), tol: 5 })),
+    about: 'A half-covered ridge retains its own local exposure beside the sky, including after automatic exposure' };
+}
+
 function gradeSkyCoverage(fused) {
   const id = `oracle-grade-sky-coverage${fused ? '-fused' : ''}`;
   const color = [0.10, 0.24, 0.05], contrast = 1.4, offset = 0.12;
@@ -545,6 +572,8 @@ export const POST_SCENES = [
   localExposureCoverage('transparent-padding'),
   localExposureCoverage('opaque-black'),
   localExposureCoverage('msaa-edge'),
+  localExposureSkyEdge(),
+  localExposureSkyEdge(true),
   gradeSkyCoverage(false),
   gradeSkyCoverage(true),
   parentedLocalVolume(),

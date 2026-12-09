@@ -14,9 +14,10 @@ import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
-import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
+import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
+    EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
     SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
-    SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SURFACE_GLSL, RAY_START_GLSL } from './shared';
+    SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 
@@ -1825,8 +1826,7 @@ void main() {
 #pragma param u_metering float default(0) range(0,2)
 #pragma param u_meterSize float default(0.35) range(0.02,1)
 ${SCENE_ALPHA_COVERAGE_PARAM}
-#pragma param u_skySource texture default(black)
-#pragma param u_hasSkySource float default(0) ui(hidden)
+${EXPOSURE_SKY_LAYER_PARAMS}
 #pragma highprecision
 
 #pragma fragment
@@ -1840,7 +1840,7 @@ out vec4 fragColor;
 ${AUTO_EXPOSURE_METER_RANGE_GLSL}
 ${EXPOSURE_COVERAGE_GLSL}
 ${EXPOSURE_LUMINANCE_GLSL}
-${SKY_SURFACE_GLSL}
+${EXPOSURE_SKY_LAYER_GLSL}
 
 float exposureLog(float lum) {
     return log2(max(lum, exp2(EXPOSURE_LOG_MIN)));
@@ -1884,24 +1884,17 @@ void main() {
             ivec2 sourcePixel = clamp(ivec2((0.5 + offset) * vec2(sourceSize)), ivec2(0), sourceSize - 1);
             vec4 sampleColor = texelFetch(u_texture, sourcePixel, 0);
             float meterWeight = centerWeighted ? (exp(-2.0 * distanceSquared / (radius * radius)) + 0.04) / 1.04 : 1.0;
-            if (u_hasSkySource > 0.5 && sampleColor.a >= ${SCENE_FULL_COVERAGE_ALPHA}) {
-                vec2 uv = (vec2(sourcePixel) + 0.5) / vec2(sourceSize);
-                vec4 surface = texture(u_skySource, uv);
-                if (surface.a > 0.0 && surface.a < ${SCENE_FULL_COVERAGE_ALPHA}) {
-                    ivec2 size = textureSize(u_sceneDepth, 0);
-                    ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
-                    float depth = texelFetch(u_sceneDepth, pixel, 0).r;
-                    if (!skySurface(pixel, size, surface.a, depth, true)) {
-                        // Log each side before averaging. A thin dark branch
-                        // keeps its share even against a much brighter sky.
-                        vec3 sky = max(sampleColor.rgb - surface.rgb, vec3(0.0));
-                        float foregroundLog = exposureLog(exposureLuminance(surface.rgb / surface.a));
-                        float skyLog = exposureLog(exposureLuminance(sky / (1.0 - surface.a)));
-                        sum += mix(skyLog, foregroundLog, surface.a) * meterWeight;
-                        weight += meterWeight;
-                        continue;
-                    }
-                }
+            vec2 uv = (vec2(sourcePixel) + 0.5) / vec2(sourceSize);
+            vec4 surface;
+            vec3 sky;
+            if (exposureSkyLayers(uv, sampleColor, surface, sky)) {
+                // Log each side before averaging. A thin dark branch
+                // keeps its share even against a much brighter sky.
+                float foregroundLog = exposureLog(exposureLuminance(surface.rgb / surface.a));
+                float skyLog = exposureLog(exposureLuminance(sky / (1.0 - surface.a)));
+                sum += mix(skyLog, foregroundLog, surface.a) * meterWeight;
+                weight += meterWeight;
+                continue;
             }
             float coverage = exposureCoverage(sampleColor.a);
             float lum = exposureLuminance(sampleColor.rgb / coverage);
@@ -1990,6 +1983,8 @@ void main() {
 #pragma version 300 es
 #pragma domain PostProcess
 ${SCENE_ALPHA_COVERAGE_PARAM}
+${EXPOSURE_SKY_LAYER_PARAMS}
+#pragma param u_skyGeometryOnly float default(0) ui(hidden)
 
 #pragma fragment
 precision highp float;
@@ -1998,22 +1993,33 @@ precision highp int;
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
 uniform sampler2D u_sceneTexture;
+uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 ${AUTO_EXPOSURE_HISTORY_GLSL}
 ${EXPOSURE_COVERAGE_GLSL}
+${EXPOSURE_SKY_LAYER_GLSL}
+${EXPOSURE_GAIN_GLSL}
 ${FIT_HDR_TARGET_GLSL}
 
 void main() {
-    float ev = decodeExposureEV(texture(u_texture, vec2(0.5)).rgb);
+    float gain = exp2(decodeExposureEV(texture(u_texture, vec2(0.5)).rgb));
     vec4 scene = texture(u_sceneTexture, v_texCoord);
+    bool keepSurface = u_skyGeometryOnly > 0.5;
 #ifdef ES_LINEAR
-    fragColor = vec4(esFitHDRTarget(scene.rgb * exp2(ev)), scene.a);
-#else
-    // Apply the gain to light, leaving the coverage factor outside the transfer curve.
-    float coverage = exposureCoverage(scene.a);
-    fragColor = vec4(linearToSrgb(srgbToLinear(scene.rgb / coverage) * exp2(ev)) * coverage, scene.a);
+    // One gain scales both layers of a linear frame.
+    if (!keepSurface) { fragColor = vec4(esFitHDRTarget(scene.rgb * gain), scene.a); return; }
 #endif
+    vec4 surface;
+    vec3 sky;
+    if (exposureSkyLayers(v_texCoord, scene, surface, sky)) {
+        vec3 foreground = applyExposureGain(surface.rgb, surface.a, gain);
+        vec3 combined = foreground + applyExposureGain(sky, 1.0 - surface.a, gain);
+        float scale = esHDRTargetScale(combined);
+        fragColor = keepSurface ? vec4(foreground * scale, surface.a) : vec4(combined * scale, scene.a);
+        return;
+    }
+    fragColor = keepSurface ? surface : vec4(applyExposureGain(scene.rgb, exposureCoverage(scene.a), gain), scene.a);
 }
 #pragma end
 

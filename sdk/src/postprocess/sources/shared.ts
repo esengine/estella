@@ -36,6 +36,14 @@ export const EXPOSURE_LUMINANCE_GLSL = `float exposureLuminance(vec3 colour) {
     return dot(colour, vec3(0.2126, 0.7152, 0.0722));
 }`;
 
+export const EXPOSURE_GAIN_GLSL = `vec3 applyExposureGain(vec3 colour, float coverage, float gain) {
+#ifdef ES_LINEAR
+    return colour * gain;
+#else
+    return linearToSrgb(srgbToLinear(colour / coverage) * gain) * coverage;
+#endif
+}`;
+
 /** Keep finite linear HDR results representable when the pass writes a half-float target. */
 export const FIT_HDR_TARGET_GLSL = `float esHDRTargetScale(vec3 colour) {
 #ifdef ES_LINEAR
@@ -362,6 +370,31 @@ fn skySurface(pixel : vec2i, size : vec2i, alpha : f32, depth : f32, covered : b
         && skyDepthCovers(pixel + vec2i(-1, 0), size)
         && skyDepthCovers(pixel + vec2i(0, 1), size)
         && skyDepthCovers(pixel + vec2i(0, -1), size);
+}`;
+
+export const EXPOSURE_SKY_LAYER_PARAMS = `#pragma param u_skySource texture default(black)
+#pragma param u_hasSkySource float default(0) ui(hidden)`;
+
+/** Use the same resolved coverage rule for both exposure effects as for the sky. */
+export const EXPOSURE_SKY_LAYER_GLSL = `${SKY_SURFACE_GLSL}
+bool exposureSkyMix(vec2 uv, float coverage) {
+    if (coverage <= 0.0 || coverage >= ${SCENE_FULL_COVERAGE_ALPHA}) return false;
+    // A coverage resolve already tells us which samples still show the sky.
+    if (u_sceneAlphaIsCoverage > 0.5) return true;
+    ivec2 size = textureSize(u_sceneDepth, 0);
+    ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+    float depth = texelFetch(u_sceneDepth, pixel, 0).r;
+    return !skySurface(pixel, size, coverage, depth, true);
+}
+
+bool exposureSkyLayers(vec2 uv, vec4 composed, out vec4 surface, out vec3 sky) {
+    surface = vec4(0.0);
+    sky = vec3(0.0);
+    if (u_hasSkySource < 0.5 || composed.a < ${SCENE_FULL_COVERAGE_ALPHA}) return false;
+    surface = textureLod(u_skySource, uv, 0.0);
+    if (!exposureSkyMix(uv, surface.a)) return false;
+    sky = max(composed.rgb - surface.rgb, vec3(0.0));
+    return true;
 }`;
 
 /** Beer–Lambert opacity, retaining the small difference from one in thin media. */
