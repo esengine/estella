@@ -164,6 +164,7 @@ struct MaterialUniformLayout {
     /// The shader reads the scene's surface record (ParsedShader::usesGBuffer).
     bool usesGBuffer = false;
     bool readsSceneDepth = false;
+    bool readsLogarithmicSceneDepth = false;
     /// The shader reads the frame's light block and shadow atlas (ParsedShader::usesLights).
     bool usesLights = false;
     /// The shader writes a measurement and wants a float target (ParsedShader::highPrecision).
@@ -372,6 +373,7 @@ public:
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
                     bool tangents = false, bool tipPass = false, bool opaque = false, bool surfaceOnly = false,
                     bool build = true, bool outlinePass = false) const;
+    u32 logarithmicDepthProgram(u32 program) const;
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }
     bool lightingDirect() const { return lighting_direct_; }

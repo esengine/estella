@@ -305,7 +305,7 @@ bool RenderFrame::gpuDetailWanted() const {
 }
 
 void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, FrameCapture* capture,
-                                  DrawList::Phase phase, const char* prepassCounter, bool logarithmicDepth) {
+                                  DrawList::Phase phase, const char* prepassCounter) {
     const bool opaque = phase == DrawList::Phase::All || phase == DrawList::Phase::WithoutSceneColor || phase == DrawList::Phase::OpaqueOnly;
     const u32 prepassDraws = depth_prepass_ && opaque ? list.depthPrepassDraws() : 0u;
     const bool prepass = prepassDraws > 0;
@@ -328,11 +328,9 @@ void RenderFrame::submitColorList(DrawList& list, TransientBufferPool& buffers, 
     // The depth half of a scene lit with its own occlusion: the colour follows once the occlusion is worked out from this depth.
     if (prepass_split_ == PrepassSplit::DepthOnly) return;
     if (detail) sinkFor("");
-    std::function<u32(u32)> batchProgram;
-    if (logarithmicDepth) batchProgram = [this](u32 program) { return logarithmicBatchProgram(program); };
     list.execute(device_, buffers, context_.materials(), context_.getWhiteTextureId(),
                  capture, context_.perDrawBlocks(), phase,
-                 prepass ? DrawList::DrawPass::ColorAfterPrepass : DrawList::DrawPass::Color, batchProgram);
+                 prepass ? DrawList::DrawPass::ColorAfterPrepass : DrawList::DrawPass::Color);
     if (detail) {
         running_pass_timer_->segment("tail");
         list.setShaderRunSink(nullptr);
@@ -423,7 +421,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
 #endif
         draw_list_.setLayerAlpha(true);
         draw_list_.setSceneDistanceFog(scene_distance_fog_.range.z > 0.0f);
-        submitColorList(draw_list_, pool_, &frame_capture_, phase, "render.prepass.draws", perspective_clip_planes_.z > 0.5f);
+        submitColorList(draw_list_, pool_, &frame_capture_, phase, "render.prepass.draws");
         draw_list_.setLayerAlpha(false);
         draw_list_.setSceneDistanceFog(false);
         draw_list_.setGBufferPass(false);
@@ -642,6 +640,7 @@ void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager
     frame_capture_.beginPass(CapturePass::Scene);
 
     openPass(clear, target);
+    scene_open_draw_count_ = device_.drawCount();
 
     // The rect this camera draws into, taken where the camera STATES it — a zero size
     // means the whole target, as it does to a pass. Read off the device at flush it is
@@ -921,12 +920,73 @@ void RenderFrame::publishFrameCounters() {
 #endif
 }
 
+void RenderFrame::selectSceneDepthEncoding() {
+#ifdef ES_ENABLE_POSTPROCESS
+    constexpr f32 kWideDepthRatio = 1e7f;
+    const f32 nearPlane = perspective_clip_planes_.x;
+    if (!(nearPlane > 0.0f && perspective_clip_planes_.y / nearPlane >= kWideDepthRatio)) return;
+
+    // Only an isolated scene whose depth starts clear and is wholly under the graph's control.
+    if (!postEngaged() || collect_view_set_ || replaying_ || !scene_clears_depth_
+        || scene_resource_ != post_process_->sceneResource() || scene_open_draw_count_ != device_.drawCount()
+        || (presented_overlay_draw_ && presented_overlay_draw_->hasDeferredDepthTest())) return;
+    if (!post_process_->supportsLogarithmicSceneDepth()) {
+        ES_PROFILE_COUNTER("render.depth.incompatiblePostProcess", 1u);
+        return;
+    }
+
+    auto ctx = makeContext();
+    std::unordered_map<u32, u32> variants;
+    const auto resolve = [&](u32 original) {
+        auto [entry, fresh] = variants.try_emplace(original, 0);
+        if (!fresh || original == 0) return entry->second;
+        u32 program = logarithmicBatchProgram(original);
+        if (program == original) {
+            program = context_.materials().logarithmicDepthProgram(original);
+            for (const auto& plugin : plugins_) {
+                if (program != 0) break;
+                program = plugin->logarithmicDepthProgram(ctx, original);
+            }
+        }
+        return entry->second = program;
+    };
+    const std::array lists{&draw_list_, &velocity_list_, &selection_list_};
+    for (const DrawList* list : lists) {
+        for (u32 i = 0; i < list->mergedDrawCallCount(); ++i) {
+            const auto& cmd = list->commands()[i];
+            if (!cmd.depth_test) continue;
+            if (resolve(cmd.shader_id) == 0 || (cmd.surface_shader_id != 0 && resolve(cmd.surface_shader_id) == 0)) {
+                ES_PROFILE_COUNTER("render.depth.incompatibleProgram", cmd.shader_id);
+                return;
+            }
+            // A generated material depth program may not have a matching variant. Its
+            // colour draw then uses the ordinary strict test against the scene.
+            if (cmd.depth_shader_id != 0) resolve(cmd.depth_shader_id);
+        }
+    }
+    for (const auto& [original, alternate] : variants) {
+        if (alternate == 0) continue;
+        const ShaderHandle program{alternate};
+        const bool ready = device_.skipPendingPrograms() ? device_.programReady(program) : device_.finishProgram(program);
+        if (!ready) {
+            ES_PROFILE_COUNTER("render.depth.waitingForProgram", 1u);
+            return;
+        }
+    }
+    if (variants.empty()) return;
+    for (DrawList* list : lists) list->useSceneDepthPrograms(variants);
+    perspective_clip_planes_.z = 1.0f;
+    ES_PROFILE_COUNTER("render.depth.logarithmic", 1u);
+#endif
+}
+
 void RenderFrame::end() {
     if (!in_frame_) return;
 
     if (!flushed_) {
         flush();
     }
+    selectSceneDepthEncoding();
 
     const bool usePostProcess = postEngaged();
 #ifdef ES_ENABLE_POSTPROCESS

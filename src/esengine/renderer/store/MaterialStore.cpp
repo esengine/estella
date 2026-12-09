@@ -382,6 +382,26 @@ u32 MaterialStore::prepassCoverageVariant(u32 shaderId, resource::ResourceManage
     return program;
 }
 
+u32 MaterialStore::logarithmicDepthProgram(u32 program) const {
+    const auto found = program_origins_.find(program);
+    if (!resources_ || found == program_origins_.end()) return 0;
+    ProgramOrigin origin = found->second;
+    // These depth-only programs were generated from the mesh template, not from the material fragment.
+    if (origin.shape & ((1ull << 37) | (1ull << 41))) return 0;
+    const auto source = sources_.find(origin.shaderId);
+    if (source == sources_.end() || !source->second.optionalSceneDepth) return 0;
+    if (std::ranges::find(origin.extra, "ES_LOG_SCENE_DEPTH") == origin.extra.end()) {
+        origin.extra.emplace_back("ES_LOG_SCENE_DEPTH");
+    }
+    constexpr u64 logarithmicShape = 1ull << 50;
+    const u32 alternate = variantForShader(origin.shaderId, *resources_, origin.shape | logarithmicShape,
+                                           std::move(origin.extra), "logarithmic scene depth", 0);
+    const auto variant = program_origins_.find(alternate);
+    if (variant == program_origins_.end() || !variant->second.fragmentDepth.value_or(false)) return 0;
+    if (programWritesGBuffer(program)) markGBufferProgram(alternate, programWritesAlbedo(program));
+    return alternate;
+}
+
 u32 MaterialStore::particleProgram(u32 materialId, resource::ResourceManager& resources) const {
     return variantProgram(materialId, resources, 1ull << 35, { "PARTICLE" }, "particles");
 }
@@ -568,6 +588,7 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
         layout.readsSceneDepth = (glsl != parsed.stages.end() && glsl->second.find("u_sceneDepth") != std::string::npos) ||
             (wgsl != parsed.wgslStages.end() && (wgsl->second.find("texture_depth_2d") != std::string::npos ||
                                                wgsl->second.find(wgslDepthName) != std::string::npos));
+        layout.readsLogarithmicSceneDepth = std::ranges::find(parsed.features, "ES_LOG_SCENE_DEPTH") != parsed.features.end();
     }
     layout.usesLights = parsed.usesLights;
     layout.unlit = parsed.domain == "Unlit" && !parsed.usesLights;

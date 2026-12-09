@@ -471,6 +471,11 @@ void MeshPlugin::init(RenderFrameContext& ctx) {
     }
     mesh_compiled_.fill(false);
     mesh_programs_.fill(0);
+    for (const auto& [variant, shader] : logarithmic_shaders_) {
+        if (shader.isValid()) ctx.resources.releaseShader(shader);
+    }
+    logarithmic_shaders_.clear();
+    variant_by_program_.clear();
     // A renderer rebuilt has resources rebuilt under it: nothing derived before is kept.
     proxies_.clear();
     proxy_slot_.clear();
@@ -488,7 +493,12 @@ void MeshPlugin::init(RenderFrameContext& ctx) {
  * geometry's own channels pick half of it; the draw's `lit` picks the other half,
  * and unlit geometry carrying normals still has to declare them.
  */
-u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
+u32 MeshPlugin::logarithmicDepthProgram(RenderFrameContext& ctx, u32 program) {
+    const auto original = variant_by_program_.find(program);
+    return original != variant_by_program_.end() ? meshProgram(ctx, original->second, true) : 0;
+}
+
+u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithmic) {
     const bool normals = (variant & 1u) != 0, lit = (variant & 2u) != 0;
     const bool normalMapped = (variant & 4u) != 0, skinned = (variant & 8u) != 0;
     const bool depthOnly = (variant & 16u) != 0, envMapped = (variant & 32u) != 0;
@@ -497,8 +507,17 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
     const bool tangents = (variant & 1024u) != 0, direct = (variant & 2048u) != 0;
     const bool scenePrepass = (variant & MESH_VARIANT_PREPASS) == MESH_VARIANT_PREPASS;
     const bool surfaceOnly = !scenePrepass && (variant & MESH_VARIANT_SURFACE) != 0;
-    if (mesh_compiled_[variant]) return mesh_programs_[variant];
-    mesh_compiled_[variant] = true;
+    if (logarithmic) {
+        if (depthOnly && !scenePrepass) return 0;
+        const auto existing = logarithmic_shaders_.find(variant);
+        if (existing != logarithmic_shaders_.end()) {
+            const Shader* shader = ctx.resources.getShader(existing->second);
+            return shader && shader->isValid() ? shader->getProgramId() : 0;
+        }
+    } else {
+        if (mesh_compiled_[variant]) return mesh_programs_[variant];
+        mesh_compiled_[variant] = true;
+    }
     // Counted because the cost of this function is entirely the times it does
     // NOT return above: every frame asks once per mesh, and only the first frame
     // that needs a variant pays for it. WHICH one is the other half — a readiness
@@ -532,6 +551,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
     // After the receiving features, not between them and the `else` they hang from: a lit draw that writes the
     // surface record still receives shadows and reflections.
     if (gbuffer) features.emplace_back("ES_GBUFFER");
+    if (logarithmic) features.emplace_back("ES_LOG_SCENE_DEPTH");
     // The surface pass's program: the G-buffer's outputs, the lighting taken out (see MaterialStore::meshProgram).
     if (surfaceOnly) features.emplace_back("ES_SURFACE_ONLY");
     if (direct) features.emplace_back("ES_LIGHT_DIRECT");
@@ -543,7 +563,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
     auto compile = [&](std::vector<std::string> features) -> u32 {
         const bool normalMapped = std::find(features.begin(), features.end(), "NORMAL_MAP")
                                 != features.end();
-        resource::ShaderHandle& handle = mesh_shaders_[variant];
+        resource::ShaderHandle& handle = logarithmic ? logarithmic_shaders_[variant] : mesh_shaders_[variant];
         handle = ctx.resources.createShaderWithBindings(
             resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Vertex, "", features, target),
             resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features, target),
@@ -563,10 +583,14 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant) {
         }
         return shader->getProgramId();
     };
-    mesh_programs_[variant] = compile(features);
+    const u32 program = compile(features);
+    if (!logarithmic) {
+        mesh_programs_[variant] = program;
+        if (program != 0) variant_by_program_.emplace(program, variant);
+    }
     // Said to the store the draw list asks, so the pipeline of a draw on this program declares the second output.
-    if (gbuffer && mesh_programs_[variant] != 0 && ctx.materials) ctx.materials->markGBufferProgram(mesh_programs_[variant], /*albedo=*/true);
-    return mesh_programs_[variant];
+    if (gbuffer && program != 0 && ctx.materials) ctx.materials->markGBufferProgram(program, /*albedo=*/true);
+    return program;
 }
 
 u32 MeshPlugin::previewProgram(RenderFrameContext& ctx, u32 variant) {

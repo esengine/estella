@@ -230,6 +230,7 @@ public:
      * @brief Gets the pass count
      */
     u32 getPassCount() const { return static_cast<u32>(passes_.size()); }
+    bool supportsLogarithmicSceneDepth() const;
 
     /**
      * @brief Gets a pass by index

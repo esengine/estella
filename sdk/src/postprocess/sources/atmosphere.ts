@@ -648,6 +648,7 @@ const SKY_CLOUD_PANORAMA_READ_GLSL = `vec4 readCloudPanorama(vec3 dir) {
 function skyCloudsSource(): string {
     return `#pragma shader "PP Sky Clouds"
 #pragma version 300 es
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
 #pragma param u_intensity float default(1) range(0,8)
 #pragma param u_panorama float default(0) range(0,1)
@@ -818,6 +819,7 @@ void main() {
 function skyCloudsBakeSource(): string {
     return `#pragma shader "PP Sky Clouds Bake"
 #pragma version 300 es
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
 #pragma param u_intensity float default(1) range(0,8)
 #pragma param u_panorama float default(0) range(0,1)
@@ -923,6 +925,7 @@ export const atmosphereEffects = {
     createSkyAtmosphere(): ShaderHandle {
         const source = `#pragma shader "PP Sky Atmosphere"
 #pragma version 300 es
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
 #pragma param u_skyLayers float default(1) ui(hidden)
 #pragma param u_intensity float default(1) range(0,8)
@@ -1327,6 +1330,7 @@ void main() {
     createHeightFog(): ShaderHandle {
         const source = `#pragma shader "PP Height Fog"
 #pragma version 300 es
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
 ${SKY_FOG_LAYERS_PARAMS}
 #pragma param u_hasSceneDepth float default(1)
@@ -1573,6 +1577,7 @@ void main() {
     createHeightFogVolume(): ShaderHandle {
         const source = `#pragma shader "PP Height Fog Volume"
 #pragma version 300 es
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
 #pragma param u_hasSceneDepth float default(1)
 #pragma param u_fogColor color default(0.62,0.7,0.8,1)
@@ -2294,6 +2299,7 @@ void main() {
         // fogging it to full would paint the sky the fog colour at any range.
         const source = `#pragma shader "PP Distance Fog"
 #pragma version 300 es
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
 #pragma param u_fogColor color default(0.6,0.68,0.78,1)
 #pragma param u_fogNear float default(10) range(0,500)

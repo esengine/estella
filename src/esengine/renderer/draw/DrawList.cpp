@@ -653,10 +653,18 @@ bool DrawList::supportsSceneDistanceFog(GfxDevice& device) const {
     return hasDepthWriter;
 }
 
+void DrawList::useSceneDepthPrograms(const std::unordered_map<u32, u32>& programs) {
+    for (auto& cmd : commands_) {
+        if (!cmd.depth_test) continue;
+        cmd.shader_id = programs.at(cmd.shader_id);
+        if (cmd.surface_shader_id != 0) cmd.surface_shader_id = programs.at(cmd.surface_shader_id);
+        if (cmd.depth_shader_id != 0) cmd.depth_shader_id = programs.at(cmd.depth_shader_id);
+    }
+}
+
 void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                        MaterialStore& materials, u32 white_texture_id,
-                       FrameCapture* capture, const PerDrawBlockSet& blocks, Phase phase, DrawPass pass,
-                       const std::function<u32(u32)>& sceneBatchProgram) {
+                       FrameCapture* capture, const PerDrawBlockSet& blocks, Phase phase, DrawPass pass) {
     const bool prepass = pass == DrawPass::DepthPrepass;
     const bool afterPrepass = pass == DrawPass::ColorAfterPrepass;
     const bool surfaceDepth = pass == DrawPass::SurfaceDepth;
@@ -760,15 +768,6 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             boundPipeline = PipelineHandle::Invalid;
             readyProgram = ShaderHandle::Invalid;
             desc.program = ShaderHandle{materials.outputProgram(cmd.shader_id, premultiply, softClip)};
-        }
-        if (sceneBatchProgram && cmd.depth_test && cmd.layout_id == LayoutId::Batch) {
-            const ShaderHandle variant{sceneBatchProgram(static_cast<u32>(desc.program))};
-            if (variant == ShaderHandle::Invalid) continue;
-            if (variant != desc.program) {
-                boundPipeline = PipelineHandle::Invalid;
-                readyProgram = ShaderHandle::Invalid;
-                desc.program = variant;
-            }
         }
         // Opaque is a blend mode, not a second switch beside one: a material that
         // says None is asking for the source to replace the destination, and any

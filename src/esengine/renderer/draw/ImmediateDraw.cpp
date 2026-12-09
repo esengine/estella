@@ -308,6 +308,15 @@ void ImmediateDraw::deferEnd() {
     inFrame_ = false;
 }
 
+bool ImmediateDraw::hasDeferredDepthTest() const {
+    if (!deferredGeometry_) return false;
+    if (deferredBatches_.empty()) return current_desc_.depthTest;
+    return std::ranges::any_of(deferredBatches_, [this](const DeferredBatch& batch) {
+        const auto* pipeline = device_.pipelineDesc(batch.pipeline);
+        return pipeline && pipeline->depthTest;
+    });
+}
+
 void ImmediateDraw::flushDeferred() {
     flushDeferred(ShaderHandle::Invalid);
 }

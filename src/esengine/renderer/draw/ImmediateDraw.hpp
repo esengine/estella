@@ -105,6 +105,7 @@ public:
 
     /** Whether a collection closed by deferEnd is waiting for its pass. */
     bool hasDeferred() const { return deferredGeometry_; }
+    bool hasDeferredDepthTest() const;
 
     /** The view-projection the current or last collection began with. */
     const glm::mat4& viewProjection() const { return viewProjection_; }

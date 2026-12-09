@@ -1174,6 +1174,7 @@ vec3 expand(vec3 c) { return c / max(1.0 - max(max(c.r, c.g), c.b), 1e-4); }`;
         const source = `#pragma shader "PP TAA"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_blend float default(0.1) range(0.02,1)
 #pragma param u_objectMotion float default(1) range(0,1)
 #pragma param u_historyValid float default(0) range(0,1)
@@ -1307,6 +1308,7 @@ vec3 expand(vec3 c) { return c / max(1.0 - max(max(c.r, c.g), c.b), 1e-4); }`;
         const source = `#pragma shader "PP TSR"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_blend float default(0.1) range(0.02,1)
 #pragma param u_clip float default(1.5) range(0.75,3)
 #pragma param u_sharpness float default(2) range(0.5,6)

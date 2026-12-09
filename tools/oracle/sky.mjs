@@ -526,8 +526,8 @@ function backlitRidge(mode = 'clear') {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
-function perspectiveBacklitRidge() {
-  const id = 'oracle-sky-perspective-backlit-ridge';
+function perspectiveBacklitRidge(nearPlane = 0.1) {
+  const id = `oracle-sky-perspective-backlit-ridge${nearPlane < 0.1 ? '-wide' : ''}`;
   const elevation = 12, fov = 36, farPlane = 200000;
   const rotation = cameraQuat(elevation, 0);
   const density = -Math.log(0.65) / 100000;
@@ -537,7 +537,7 @@ function perspectiveBacklitRidge() {
     { name: 'Distant exposed slope', x: 10000, y: 13000, depth: 100000, light: 0.16 },
   ];
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov, nearPlane: 0.1, farPlane }),
+    camera({ projectionType: 0, fov, nearPlane, farPlane }),
     ...rocks.map(({ name, x, y, depth, light }) => mesh(name, 'cube', rotate(rotation, [x, -y, -depth]),
       [depth * 0.0006, depth * 0.00045, 0.01], [light, light, light], { lit: false })),
     volume([
@@ -1695,6 +1695,7 @@ export const SKY_SCENES = [
   backlitRidge('fog'),
   backlitRidge('shoulder'),
   perspectiveBacklitRidge(),
+  perspectiveBacklitRidge(0.01),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

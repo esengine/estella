@@ -37,6 +37,7 @@ struct Transform;
 class MeshPlugin : public RenderTypePlugin {
 public:
     void init(RenderFrameContext& ctx) override;
+    u32 logarithmicDepthProgram(RenderFrameContext& ctx, u32 program) override;
     /// Resident geometry is the only thing the engine draws depth-only. A flat
     /// renderable's shadow is ShadowCaster2D's to cast, not the map's.
     bool castsShadows() const override { return true; }
@@ -76,9 +77,11 @@ private:
     /// after a device rebuild: with no handle to release, each rebuild left a
     /// dead shader in the pool and one more program the host never freed.
     std::array<resource::ShaderHandle, MESH_VARIANTS> mesh_shaders_{};
+    std::unordered_map<u32, u32> variant_by_program_;
+    std::unordered_map<u32, resource::ShaderHandle> logarithmic_shaders_;
     /// One entity's bone matrices while they are being built; reused per draw.
     std::vector<glm::mat4> pose_scratch_;
-    u32 meshProgram(RenderFrameContext& ctx, u32 variant);
+    u32 meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithmic = false);
     /**
      * The program a mesh draws with while its own is still compiling in the background: the mesh shader unlit, so the
      * texture, the vertex colour and the bake and nothing else, for the same vertex source and the same outputs. Small, and

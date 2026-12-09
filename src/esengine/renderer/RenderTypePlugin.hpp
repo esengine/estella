@@ -550,6 +550,7 @@ inline glm::vec3 flatHalfExtents(const glm::vec2& turn, const glm::vec3& half) {
 
 class RenderTypePlugin {
 public:
+    virtual u32 logarithmicDepthProgram(RenderFrameContext&, u32) { return 0; }
     virtual ~RenderTypePlugin() = default;
 
     virtual void init(RenderFrameContext& ctx) { (void)ctx; }

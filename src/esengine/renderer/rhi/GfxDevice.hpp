@@ -217,6 +217,7 @@ public:
      *          post-processing that the draw lists' own count leaves out. An instanced draw is one.
      */
     u32 takeDraws() { const u32 n = draws_; draws_ = 0; return n; }
+    u32 drawCount() const { return draws_; }
 
     /**
      * @brief Warns once when retainedBytes() grows past `bytes`; 0 never warns.

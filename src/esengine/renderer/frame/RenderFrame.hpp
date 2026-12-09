@@ -1278,9 +1278,10 @@ private:
     void releaseShadowFrameUbos();
     /// The scene pass's body: the draw, and the constants it needs current.
     void drawScene(DrawList::Phase phase = DrawList::Phase::All);
+    void selectSceneDepthEncoding();
     /// Shared colour submission for scene and reflected views, including the quality policy's depth prepass and shader timings.
     void submitColorList(DrawList& list, TransientBufferPool& buffers, FrameCapture* capture,
-                         DrawList::Phase phase, const char* prepassCounter, bool logarithmicDepth = false);
+                         DrawList::Phase phase, const char* prepassCounter);
     /// Drops the atlas texture id the frame published; its target is the graph's
     /// to give back.
     void releaseFrameTargets();
@@ -1697,6 +1698,7 @@ private:
     SceneDistanceFog scene_distance_fog_;
     glm::vec4 perspective_clip_planes_{0.0f};
     bool scene_clears_depth_ = false;
+    u32 scene_open_draw_count_ = 0;
     /// Whether the opaque scene is drawn twice, depth alone first. See DrawList::DrawPass.
     bool depth_prepass_ = false;
     bool probes_per_pixel_ = true;

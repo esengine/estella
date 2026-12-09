@@ -1157,6 +1157,17 @@ void PostProcessPipeline::begin(const f32* clearColor) {
     inFrame_ = true;
 }
 
+bool PostProcessPipeline::supportsLogarithmicSceneDepth() const {
+    if (!scene_has_depth_) return false;
+    if (bypass_) return true;
+    return std::ranges::all_of(passes_, [this](const PostProcessPass& pass) {
+        if (!pass.enabled) return true;
+        if (pass.isCompute) return !pass.usesComputeDepth;
+        const auto* layout = context_.materials().layoutFor(pass.shader);
+        return layout && (!layout->readsSceneDepth || layout->readsLogarithmicSceneDepth);
+    });
+}
+
 SceneDistanceFog PostProcessPipeline::sceneDistanceFog() const {
     if (!inFrame_ || bypass_ || !scene_has_depth_ || scene_samples_ <= 1
         || background_sky_ || screenCaptureActive_
