@@ -9,7 +9,7 @@
  *          has a waterline across it, soft by `u_band`), and for those that are:
  *            - the light has crossed the submerged part of the distance from the eye to what it came from, and
  *              the water takes it out colour by colour (red first: the same absorption and density the surface's material draws with) and gives back
- *              its own colour, which dims with the camera's depth;
+ *              its own colour, which dims with the depth where the ray starts;
  *            - what the camera sees is lit by the sun through the waves: a web of bright threads on what faces the sun and is not in shadow, from the
  *              pattern the surface draws (render/waterCaustics.ts), less the further the sun's light went through the water to reach it;
  *            - and the water between the camera and what it sees scatters the sun toward it: the same pattern marched along the ray, 24 steps, each
@@ -90,6 +90,9 @@ void main() {
     // A sky pixel has no surface and its far-plane point can be at infinity. Keep the derivative inputs finite at the edge.
     vec3 receiver = sky ? entry + dir * u_range : target;
     vec3 facing = cross(dFdx(receiver), dFdy(receiver));
+    bool ortho = u_camera.w <= 0.5;
+    // Orthographic views can draw layers behind the plane their view rays start on.
+    if (ortho && depth <= rayStartDepth()) { fragColor = src; return; }
 
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
     vec3 up = normalize(vec3(u_planeNx, u_planeNy, u_planeNz));
@@ -171,7 +174,14 @@ void main() {
     // The light a place in the water has to scatter came down through the water above it, colour by colour, on a slant (0.8: the
     // sky's light comes from all over it); u_lightFalloff is murk on top of that.
     vec3 dim = sigma / 0.8 + u_lightFalloff;
-    scatter *= (skyLight + direct) * exp(-dim * u_cameraDepth);
+    float scatterDepth = u_cameraDepth;
+    if (ortho) {
+        // Parallel rays start at different heights. Authored volumes keep their centre-depth setting;
+        // water bodies already measured the local surface for each ray at the waterline.
+        scatterDepth = max(u_managedSurface > 0.5 ? lensDepth
+            : u_cameraDepth + dot(up, rayStart(vec2(0.5)) - lens), 0.0);
+    }
+    scatter *= (skyLight + direct) * exp(-dim * scatterDepth);
     // What the water along the ray gives back is summed along it, not taken at the camera: the light it scatters dims with depth at
     // every place on the ray as it does at the eye (dim), so a ray going down gathers less than one going level and one
     // going up more, and the water is dark below and bright toward the surface. Each place gives sigma of the light there and loses
@@ -180,7 +190,7 @@ void main() {
     vec3 k = sigma + dim * descent;
     vec3 steady = step(vec3(1e-6), abs(k));
     vec3 gathered = steady * sigma * (1.0 - exp(min(-k * len, vec3(12.0)))) / (k * steady + (1.0 - steady)) + (1.0 - steady) * sigma * len;
-    vec3 col = colour * transmit + scatter * min(gathered, exp(min(dim * u_cameraDepth, vec3(12.0))));
+    vec3 col = colour * transmit + scatter * min(gathered, exp(min(dim * scatterDepth, vec3(12.0))));
 
     // Shafts: the sun scattered toward the eye by the water along the ray, wherever the shadow map says it gets in and in the pattern the waves throw.
     // The light of open, even water has an answer without walking the ray: what reaches a point s along it came down through

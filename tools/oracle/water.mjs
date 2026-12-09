@@ -12,7 +12,7 @@
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
 import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
-import { axisAngle, dot, encodeLinear8, norm, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, norm, srgbDecode, sunAim } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.6 a metre at 100 units a metre. */
 const WATER_DENSITY = 0.006;
@@ -159,6 +159,47 @@ function underwaterRebasedWaterline() {
   });
   return { id, doc, colorSpace: 'linear', originStep: 512, expect,
     about: 'A thin waterline keeps its blend and absorption when the lens is far above the world origin' };
+}
+
+function underwaterOrthographicWaterline({ rebased = false, managed = false } = {}) {
+  const id = `oracle-underwater-orthographic-waterline${managed ? '-water-body' : rebased ? '-rebased' : ''}`;
+  const height = rebased ? 983040 : 0;
+  const half = 100, atEye = 5, distance = 160, density = 0.025, falloff = 0.01;
+  const colour = [0.56, 0.55, 0.45], scatter = [0.35, 0.75, 1];
+  const doc = scene(id, () => [
+    camera({ orthoSize: half }),
+    mesh('Ahead of the camera plane', 'cube', [-50, height, -distance - 1], [1, 2, 0.02], colour, { lit: false }),
+    mesh('Behind the camera plane', 'cube', [50, height, distance + 1], [1, 2, 0.02], colour, { lit: false }),
+    ambient(1),
+    ...(managed ? [
+      entity('Zone', [transform([0, height, 0]), {
+        type: 'WaterZone', data: { sizeX: 800, sizeZ: 800, resolution: 64, surf: 0, ripples: 0, farDistance: false },
+      }]),
+      entity('Flat water', [transform([0, height + atEye, 0]), {
+        type: 'WaterBody', data: { form: 0, waveHeight: 0, shoreWidth: 0 },
+      }]),
+    ] : []),
+    volume([{ type: 'underwater', enabled: true, uniforms: {
+      u_planeD: height + atEye, u_cameraDepth: atEye, u_density: density, u_lightFalloff: falloff,
+      u_causticStrength: 0, u_shaftStrength: 0,
+    }, colors: { u_scatterColor: { r: scatter[0], g: scatter[1], b: scatter[2], a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: height, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const expect = [44, 124, 153, 189, 227].flatMap(row => {
+    const depth = atEye - half * (1 - 2 * (row + 0.5) / SIZE);
+    const water = depth <= 0 ? colour : colour.map((value, i) => {
+      const sigma = ABSORPTION[i] * density;
+      const transmission = Math.exp(-sigma * distance);
+      const lightAtDepth = Math.exp(-(sigma / 0.8 + falloff) * depth);
+      return value * transmission + srgbDecode(scatter[i]) * lightAtDepth * (1 - transmission);
+    });
+    return [[0.25, water], [0.75, colour]].map(([x, rgb]) => ({ x, y: row / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4 }));
+  });
+  return { id, doc, colorSpace: 'linear', expect, ...(rebased ? { originStep: 512 } : {}),
+    ...(managed ? { warm: true, steps: 12, quality: { mode: 'low', asyncShaderCompile: false } } : {}),
+    about: 'Orthographic underwater light fades with each ray’s depth and skips geometry behind the camera plane' };
 }
 
 function underwaterSplitView() {
@@ -925,6 +966,9 @@ export const WATER_SCENES = [
   underwaterLensEntry(),
   underwaterLensExit(),
   underwaterRebasedWaterline(),
+  underwaterOrthographicWaterline(),
+  underwaterOrthographicWaterline({ rebased: true }),
+  underwaterOrthographicWaterline({ managed: true }),
   underwaterFarPlane(),
   underwaterWideDepthRange(),
   waterRefractionBank(),
