@@ -144,7 +144,7 @@ describe('the packaged worker file', () => {
         setJobWorkerFactory(miniGameWorkerFactory(h, ['plan']));
         const field = new FieldSource({ width: 2, height: 2, data: Float32Array.of(0, 1, 0, 1) }, {
             sizeX: 64, sizeZ: 64, height: 0.1, rockSlope: 0.5, dirtHeight: 0.3, snowHeight: 0.8,
-        });
+        }, null, null);
         const pool = createJobPool('x', 1, { name: 'plan' })!;
         try {
             const ground = { kind: 'field', data: field.toData() };

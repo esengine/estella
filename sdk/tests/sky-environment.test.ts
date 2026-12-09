@@ -236,7 +236,7 @@ describe('sky environment', () => {
         expect(skyEnvironmentKey(clear(30, { ...between, u_cloud2DriftX: 2 }))).not.toBe(skyEnvironmentKey(still));
     });
 
-    it.each([
+    it.each<Record<string, number>>([
         { u_clouds: 0.9, u_cloudBase: 1, u_cloudThickness: 2 },
         { u_cloud2Coverage: 0.9, u_cloud2Base: 1, u_cloud2Thickness: 2 },
     ])('invalidates when a cloud deck crosses the eye within one altitude bucket', slab => {

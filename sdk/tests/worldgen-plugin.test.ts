@@ -104,7 +104,7 @@ describe('a generated world with no renderer', () => {
         const chunks = chunksOf(app);
         chunks.sources_ = () => [{ x: 0, z: 0 }];
         chunks.set('startup', {
-            label: 'Startup', sizeX: 10, sizeZ: 10, originX: 0, originZ: 0,
+            label: 'Startup', sizeX: 10, sizeZ: 10, originX: 0, originZ: 0, extent: null,
             loadRadius: 20, unloadRadius: 24, generation: 1,
             make: (x, z) => x === 0 && z === 0 ? chunk.promise : null,
             publish, release: () => {},
