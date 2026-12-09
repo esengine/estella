@@ -1,0 +1,17 @@
+#pragma shader "Exposure Fine Highlights Oracle"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_axis float default(0)
+#pragma param u_phase float default(0)
+
+#pragma fragment
+precision highp float;
+precision highp int;
+out vec4 fragColor;
+
+void main() {
+    int pixel = int(u_axis < 0.5 ? gl_FragCoord.x : gl_FragCoord.y);
+    float luminance = ((pixel + int(u_phase)) % 16 == 0) ? 16.0 : 0.04;
+    fragColor = vec4(vec3(luminance), 1.0);
+}
+#pragma end

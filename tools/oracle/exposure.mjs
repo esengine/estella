@@ -216,6 +216,30 @@ function exposureRepeatedHighlights(shifted) {
     about: 'Regular sunlit strips keep stable average exposure when their phase shifts across the metering grid' };
 }
 
+function exposureFineHighlights({ shifted = false, portrait = false } = {}) {
+  const suffix = portrait ? '-portrait' : shifted ? '-shifted' : '';
+  const id = `oracle-exposure-fine-highlights${suffix}`;
+  const material = `${id}.esmaterial`;
+  const width = portrait ? 256 : 2048, height = portrait ? 2048 : 256;
+  const axis = Number(portrait), phase = Number(shifted);
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }),
+    mesh('Distant sunlit slats', 'cube', [0, 0, 0], [20, 0.1, 20], [1, 1, 1],
+      { lit: false, material: `/scenes/${material}` }),
+    volume([fx('autoExposure', {})]),
+  ]);
+  // One bright pixel every sixteen fills the same area at either phase.
+  const gain = 2 ** settledEv(16 ** (1 / 16) * 0.04 ** (15 / 16), {});
+  const rgb = encodeLinear8([0.04, 0.04, 0.04].map(value => value * gain));
+  return { id, doc, colorSpace: 'linear', width, height,
+    expect: [{ x: (width / 2 + 3) / (width - 1), y: (height / 2 + 3) / (height - 1), rgb, tol: 3 }], files: {
+    [material]: {
+      version: '1.0', type: 'material', shader: 'exposure-fine-highlights.esshader',
+      blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties: { u_axis: axis, u_phase: phase },
+    },
+  }, about: 'One-pixel highlights retain the same share of average exposure at 2048 pixels, including after a one-pixel shift' };
+}
+
 function exposureHDRSky(striped = false) {
   const id = striped ? 'oracle-exposure-hdr-sky-striped' : 'oracle-exposure-hdr-sky';
   const shade = 0.5, sky = 4096, bias = 1;
@@ -468,6 +492,9 @@ export const EXPOSURE_SCENES = [
   exposureTransition({ id: 'oracle-exposure-darken-fast', frames: 30, darkenSpeed: 3 }),
   exposureTransition({ id: 'oracle-exposure-volume-bound', frames: 1, limit: 0 }),
   exposureMetered({ id: 'oracle-exposure-average', metering: 0 }),
+  exposureFineHighlights(),
+  exposureFineHighlights({ shifted: true }),
+  exposureFineHighlights({ portrait: true }),
   exposureBrightStripes(),
   exposureRepeatedHighlights(false),
   exposureRepeatedHighlights(true),

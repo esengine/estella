@@ -1814,11 +1814,12 @@ ${EXPOSURE_LUMINANCE_GLSL}
 void main() {
     vec2 meterSize = vec2(u_targetWidth, u_targetHeight);
     vec2 sampleStep = 0.25 / meterSize;
-    // Spread the sample offsets across cells to reduce bias from repeating highlights.
-    // The 16×16 grid uses every offset pair once, in the same order each frame.
+    // Distribute the phase of each horizontal stratum across all 64 rows, and
+    // vice versa for the vertical strata. Sharing a phase within a cell skipped
+    // every other source column at 2048 pixels and could miss whole sets of highlights.
     ivec2 cell = ivec2(v_texCoord * meterSize);
-    ivec2 phaseIndex = ivec2(cell.x + 3 * cell.y, 2 * cell.x + cell.y) & ivec2(15);
-    vec2 phase = (vec2(phaseIndex) + 0.5) / 16.0 - 0.5;
+    ivec2 phaseIndex = ivec2(cell.x + 3 * cell.y, cell.x + 2 * cell.y) & ivec2(15);
+    vec2 phaseBase = (vec2(phaseIndex) * 4.0 + 0.5) / 64.0 - 0.5;
     bool centerWeighted = u_metering >= 0.5 && u_metering < 1.5;
     bool spot = u_metering >= 1.5;
     float radius = max(u_meterSize, 0.02);
@@ -1838,6 +1839,7 @@ void main() {
     // The pattern spans the same part of the view at every render resolution.
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
+            vec2 phase = phaseBase + vec2(float(j), float(i)) / 64.0;
             vec2 offset = (v_texCoord - 0.5 + (vec2(float(i), float(j)) - 1.5 + phase) * sampleStep) * extent;
             vec2 relative = offset * aspect;
             float distanceSquared = dot(relative, relative);
