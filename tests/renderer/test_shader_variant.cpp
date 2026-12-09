@@ -1081,15 +1081,23 @@ static void testBatchSceneDepth() {
         const std::vector<std::string> logFeatures{"PREMULTIPLY_OUTPUT", "ES_LOG_SCENE_DEPTH"};
         const auto plain = ShaderParser::assembleStage(batch, ShaderStage::Fragment, "", plainFeatures, target);
         const auto log = ShaderParser::assembleStage(batch, ShaderStage::Fragment, "", logFeatures, target);
+        const auto vertex = ShaderParser::assembleStage(batch, ShaderStage::Vertex, "", logFeatures, target);
         CHECK(!plain.empty() && !ShaderParser::fragmentWritesDepth(plain, target, plainFeatures),
               "the ordinary batch still uses the rasterizer depth");
         CHECK(!log.empty() && ShaderParser::fragmentWritesDepth(log, target, logFeatures),
               "the depth-tested batch can use the same fragment encoding as meshes");
         const char* depth = target == ShaderTargetLanguage::WGSL
-            ? "sceneLogDepthForRaster(1.0 / v.pos.w" : "sceneLogDepthForRaster(1.0 / gl_FragCoord.w";
+            ? "sceneFragmentLogDepth(1.0 / v.pos.w" : "sceneFragmentLogDepth(1.0 / gl_FragCoord.w";
         const char* blend = target == ShaderTargetLanguage::WGSL ? "result.rgb * result.a" : "fragColor.rgb *= fragColor.a";
         CHECK(log.find(depth) != std::string::npos && log.find(blend) != std::string::npos,
               "the batch's depth variant retains its premultiplied blend output");
+        const auto clip = log.find("!(viewDepth >= clipPlanes.x && viewDepth < clipPlanes.y)");
+        const auto discard = log.find("discard;", clip);
+        const auto encode = log.find("return sceneLogDepthForRaster(viewDepth, clipPlanes, prepass)", clip);
+        CHECK(encode != std::string::npos && clip < discard && discard < encode,
+              "both camera clip planes discard fragments before encoding depth");
+        CHECK(vertex.find("sceneFragmentLogDepth") == std::string::npos,
+              "the clip guard belongs only to the fragment stage");
     }
 }
 

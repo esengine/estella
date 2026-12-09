@@ -189,7 +189,7 @@ void main() {
 #endif
 #ifdef ES_LOG_SCENE_DEPTH
     gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
-        ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
+        ? sceneFragmentLogDepth(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
         : gl_FragCoord.z;
 #endif
 }
@@ -382,7 +382,7 @@ struct BatchFragmentOut {
 #ifdef ES_LOG_SCENE_DEPTH
     var depth = v.pos.z;
     if (frame.perspectiveClipPlanes.z > 0.5) {
-        depth = sceneLogDepthForRaster(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
+        depth = sceneFragmentLogDepth(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
     }
     return BatchFragmentOut(result, depth);
 #else

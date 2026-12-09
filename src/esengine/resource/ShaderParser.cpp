@@ -3504,6 +3504,13 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
         inject(wgslMaterialTextureDecls(parsed, bodyText, &bodyText));
     }
     if (stage == ShaderStage::Fragment) {
+        inject(R"(
+fn sceneFragmentLogDepth(viewDepth : f32, clipPlanes : vec2f, prepass : bool) -> f32 {
+    // At extreme clip ratios, fixed-function clipping may round past an authored plane.
+    if (!(viewDepth >= clipPlanes.x && viewDepth < clipPlanes.y)) { discard; }
+    return sceneLogDepthForRaster(viewDepth, clipPlanes, prepass);
+}
+)");
         inject(wgslMaterialTextureDecls(parsed, bodyIt->second));
         const bool postLights = parsed.domain == "PostProcess" && parsed.usesLights;
         const bool meshShadows = lit && std::find(features.begin(), features.end(), "ES_RECEIVE_SHADOW") != features.end();
@@ -3805,6 +3812,15 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "}\n";
     assembled << kFrameHeader;
     headerLines += countNewlines(kFrameHeader);
+    if (stage == ShaderStage::Fragment) {
+        static const char* kFragmentSceneDepth =
+            "highp float sceneFragmentLogDepth(in highp float viewDepth, in highp vec2 clipPlanes, in bool prepass) {\n"
+            "    if (!(viewDepth >= clipPlanes.x && viewDepth < clipPlanes.y)) discard;\n"
+            "    return sceneLogDepthForRaster(viewDepth, clipPlanes, prepass);\n"
+            "}\n";
+        assembled << kFragmentSceneDepth;
+        headerLines += countNewlines(kFragmentSceneDepth);
+    }
 
     // Engine-owned frame block, injected into every stage (identical in both, so the
     // program links). u_time = (elapsed s, delta s, view exposure EV, 0); u_viewport = canvas

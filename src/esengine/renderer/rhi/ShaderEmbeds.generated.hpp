@@ -193,7 +193,7 @@ void main() {
 #endif
 #ifdef ES_LOG_SCENE_DEPTH
     gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
-        ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
+        ? sceneFragmentLogDepth(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
         : gl_FragCoord.z;
 #endif
 }
@@ -387,7 +387,7 @@ struct BatchFragmentOut {
     var depth = v.pos.z;
 )esshader"
     R"esshader(    if (frame.perspectiveClipPlanes.z > 0.5) {
-        depth = sceneLogDepthForRaster(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
+        depth = sceneFragmentLogDepth(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
     }
     return BatchFragmentOut(result, depth);
 #else
@@ -1259,7 +1259,7 @@ void main() {
     const bool prepass = false;
 #endif
     gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
-        ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, prepass)
+        ? sceneFragmentLogDepth(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, prepass)
         : gl_FragCoord.z;
 #endif
     meshFragment();
@@ -1564,7 +1564,7 @@ fn meshSceneDepth(pos : vec4f) -> f32 {
     let prepass = false;
 #endif
     if (frame.perspectiveClipPlanes.z > 0.5) {
-        return sceneLogDepthForRaster(1.0 / pos.w, frame.perspectiveClipPlanes.xy, prepass);
+        return sceneFragmentLogDepth(1.0 / pos.w, frame.perspectiveClipPlanes.xy, prepass);
     }
     return pos.z;
 }

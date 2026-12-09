@@ -95,7 +95,7 @@ void main() {
         for (const source of [PARTICLE, lit.source, DISTORTION]) {
             expect(source).toContain('#pragma feature ES_LOG_SCENE_DEPTH');
             const out = transpileFragment(source, ENGINE_SHADER_API);
-            expect(out).toContain('sceneLogDepthForRaster(1.0 / es_v.pos.w, frame.perspectiveClipPlanes.xy, false)');
+            expect(out).toContain('sceneFragmentLogDepth(1.0 / es_v.pos.w, frame.perspectiveClipPlanes.xy, false)');
             expect(out).toMatch(/#if [^\n]*!defined\(ES_LOG_SCENE_DEPTH\)\n@fragment fn fs_main[^\n]+ -> @location\(0\) vec4f/);
         }
     });

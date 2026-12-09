@@ -101,7 +101,7 @@ vec4 packWaterSurface(vec3 normal, float roughness) {
 
 export const SCENE_LOG_DEPTH_GLSL = `#ifdef ES_LOG_SCENE_DEPTH
     gl_FragDepth = u_perspectiveClipPlanes.z > 0.5
-        ? sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
+        ? sceneFragmentLogDepth(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)
         : gl_FragCoord.z;
 #endif`;
 
@@ -121,7 +121,7 @@ struct FragOut {
 export const SCENE_LOG_DEPTH_WGSL = `#ifdef ES_LOG_SCENE_DEPTH
     frag.depth = v.pos.z;
     if (frame.perspectiveClipPlanes.z > 0.5) {
-        frag.depth = sceneLogDepthForRaster(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
+        frag.depth = sceneFragmentLogDepth(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
     }
 #endif`;
 
