@@ -152,6 +152,7 @@ to their ambient light. `ambientOcclusion` scales it. A shader declared `#pragma
 | `resolution` | `0.5` | The size the light is worked out at, as a share of the camera's view on a side, from 0.125 to 1. Smaller is cheaper; small emitters and thin walls need more. |
 | `bounce` | `0.5` | How much of the light reaching a `ShadowCaster2D` it gives back, 0 to 1 (the walls' albedo). `0` is walls that only block. |
 | `smooth` | `false` | Merge the cascades with a ray to each probe of the next one (the bilinear fix). It removes the faint blotches round an emitter's light and the light a probe across a thin wall lends through it. The cascades cost about 2.4 times as much: at 1920×1080 the whole gather goes from about 1.3 to 2.4 ms. |
+| `emissive` | `1` | How much of a sprite's glow lights the scene: what its material adds as emissive (Lit's `u_emissive` times `u_emissiveStrength` and `u_emissiveMap`), times this. `0` leaves glowing sprites out of the gather. |
 | `margin` | `0.125` | How far past the view's edges the light is gathered, as a share of the view on each side, 0 to 1. Emitters and walls within it light and shade what is on screen. The cost grows with the area: 1.56 times at the default, 2.25 times at 0.25. |
 | `enabled` | `true` | Disabled, emitters give no light. |
 
@@ -183,6 +184,13 @@ Walls give light back. Each frame a caster gives out the light the previous fram
 lamp lights lights the floor round the corner. Each frame adds one more bounce. The previous frame's light is found through
 the previous frame's view, so a moving camera does not smear it. A wall gives back only on the faces the light reached: a
 thin wall lit from one side stays dark on the other, and light does not seep through a thick one.
+
+A sprite whose material glows lights the scene as well. Where a Lit material's emissive (`u_emissive` times
+`u_emissiveStrength` and `u_emissiveMap`) shows on its picture, that pixel is an emitter of its glow, as an `Emitter2D`
+would be, with no emitter to place or outline to trace: a lava tile's glowing cracks, a lit window or a sign light what is
+round them. Like an emitter, a glowing pixel stops the light that reaches it, and one too faint to light anything is left
+out. The sprite is placed as its plain quad, so a tiled or sliced sprite gives its picture stretched over its box, and one
+with a `parallax` other than 1 (a background) gives nothing. `emissive` scales it, and `0` leaves it out.
 
 The gathered light also keeps which way it leans. A lit sprite with a normal map takes more of it on the texels turned toward
 where it comes from and less on those turned away, as if the light arrived 45 degrees above the plane; a sprite without one

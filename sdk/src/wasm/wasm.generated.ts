@@ -684,6 +684,7 @@ export interface GlobalIllumination2D {
     bounce: number;
     margin: number;
     smooth: boolean;
+    emissive: number;
     enabled: boolean;
 }
 

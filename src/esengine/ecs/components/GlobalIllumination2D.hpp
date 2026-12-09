@@ -62,6 +62,16 @@ struct GlobalIllumination2D {
     ES_PROPERTY(tooltip="Merge the cascades with a ray to each probe of the next one (the bilinear fix): no faint grid far from an emitter and no light through thin walls, for about four times the cascades' cost.")
     bool smooth{false};
 
+    /**
+     * @brief How much of a sprite's glow lights the scene: what its material adds as emissive (Lit's emissive colour, strength
+     *        and map), times this. 0 leaves glowing sprites out of the gather.
+     * @details A glowing pixel is an emitter of its own glow, as an Emitter2D is, and stands in the light's way as one does; a
+     *          pixel whose glow is too faint to light anything is left out. The sprite is placed as its plain quad: a tiled or
+     *          sliced sprite gives its picture stretched over its box, and one with a parallax other than 1 is left out.
+     */
+    ES_PROPERTY(animatable, min=0, optional, tooltip="How much of a sprite's glow (its material's emissive) lights the scene around it. 0 leaves glowing sprites out.")
+    f32 emissive{1.0f};
+
     /** @brief Disabled, the scene has no 2D global illumination. */
     ES_PROPERTY()
     bool enabled{true};

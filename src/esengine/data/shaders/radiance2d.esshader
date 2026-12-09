@@ -1,9 +1,10 @@
 #pragma shader "Radiance2D"
 #pragma version 300 es
 
-// The 2D scene's global illumination, by radiance cascades (RenderFrameRadiance2D.cpp). Five variants, one per step:
+// The 2D scene's global illumination, by radiance cascades (RenderFrameRadiance2D.cpp). Six variants, one per step:
 //
 //   ES_RC_SCENE    what gives light and what stops it, drawn from world geometry: an emitter's colour, a wall's black, alpha 1.
+//   ES_RC_GLOW     drawn into the scene after it: a sprite whose material glows, as an emitter where its picture glows enough.
 //   ES_RC_SEED     each texel that holds anything names itself; the empty ones name nothing yet.
 //   ES_RC_JUMP     jump flooding: each texel keeps the nearest of the names its neighbours a step away hold. After the
 //                  last step every texel names the nearest texel that holds anything, which is how far a ray may skip.
@@ -12,27 +13,32 @@
 //   ES_RC_FLUENCE  the light at each probe of the lowest cascade, averaged over its directions: what a surface reads. The target
 //                  is twice as wide: the left half that light, the right half the way it leans (rg, -1 to 1).
 //
-// Every step but the first draws a quad over the whole target; `a_data` carries the step's numbers, the same at every
-// corner. A cascade is laid out direction first: its texture is a grid of tiles, one per direction, and each tile is a
+// Every step but the first two draws a quad over the whole target; `a_data` carries the step's numbers, the same at every
+// corner, and `a_uv` is read by the glow alone. A cascade is laid out direction first: its texture is a grid of tiles, one per direction, and each tile is a
 // small picture of the probes. So every cascade is the same size, and the next cascade's probes for one direction are
 // read with a filter that does not leave the tile.
 
 #pragma vertex
 layout(location = 0) in vec2 a_position;
 layout(location = 1) in vec4 a_data;
+layout(location = 2) in vec2 a_uv;
 
 flat out vec4 v_data;
-// A wall's uv in last frame's light, between its corners.
+// A wall's uv in last frame's light, between its corners; a glowing sprite's uv in its pictures.
 out vec2 v_last;
 
 void main() {
-#ifdef ES_RC_SCENE
+#if defined(ES_RC_SCENE) || defined(ES_RC_GLOW)
     gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
 #else
     gl_Position = vec4(a_position, 0.0, 1.0);
 #endif
     v_data = a_data;
+#ifdef ES_RC_GLOW
+    v_last = a_uv;
+#else
     v_last = a_data.xy;
+#endif
 }
 #pragma end
 
@@ -45,8 +51,10 @@ in vec2 v_last;
 out vec4 fragColor;
 
 uniform highp sampler2D u_rc0;
-#if defined(ES_RC_CASCADE)
+#if defined(ES_RC_CASCADE) || defined(ES_RC_GLOW)
 uniform highp sampler2D u_rc1;
+#endif
+#if defined(ES_RC_CASCADE)
 uniform highp sampler2D u_rc2;
 #endif
 
@@ -71,6 +79,9 @@ float rcWallFace(float a, vec2 n) {
     float angle = (bin + 0.5) / 32.0 * 6.2831853;
     return mix(1.0, clamp(0.5 + 2.0 * dot(vec2(cos(angle), sin(angle)), n), 0.0, 1.0), m);
 }
+
+// The faintest glow a sprite's pixel gives the gather as light: below it the pixel is left out, neither lighting nor blocking.
+const float RC_GLOW_FLOOR = 0.02;
 
 // The most steps one ray of one cascade takes. Each skips as far as the nearest thing that holds anything, so open space
 // costs a step or two and only grazing an outline costs many.
@@ -139,6 +150,13 @@ vec3 rcUpper(ivec2 tile, ivec2 probes, vec2 q) {
 #endif
 
 void main() {
+#ifdef ES_RC_GLOW
+    // What the sprite's material adds as its glow (its colour times its emissive map), where its picture is: an emitter of that
+    // light, and nothing where the glow is too faint to light anything, so a dim map does not stand in the light's way.
+    vec3 glow = v_data.rgb * texture(u_rc1, v_last).rgb * texture(u_rc0, v_last).a;
+    if (max(max(glow.r, glow.g), glow.b) < RC_GLOW_FLOOR) discard;
+    fragColor = vec4(glow, 1.0);
+#endif
 #ifdef ES_RC_SCENE
     if (v_data.w < 0.0) {
         // A wall: alpha 0.5, giving back what of last frame's light reached it (the light its own texels gathered, which walk out
@@ -263,6 +281,7 @@ void main() {
 struct VSIn {
     @location(0) a_position : vec2f,
     @location(1) a_data : vec4f,
+    @location(2) a_uv : vec2f,
 };
 struct VSOut {
     @builtin(position) pos : vec4f,
@@ -272,7 +291,7 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
-#ifdef ES_RC_SCENE
+#if defined(ES_RC_SCENE) || defined(ES_RC_GLOW)
     out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
 #else
     out.pos = vec4f(v.a_position, 0.0, 1.0);
@@ -280,7 +299,11 @@ struct VSOut {
     // Clip y turned over: a target's rows land bottom-up, as GL lays them (see WebGPUDevice::ensurePipeline).
     out.pos.y = -out.pos.y;
     out.v_data = v.a_data;
+#ifdef ES_RC_GLOW
+    out.v_last = v.a_uv;
+#else
     out.v_last = v.a_data.xy;
+#endif
     return out;
 }
 #pragma end
@@ -294,6 +317,7 @@ struct VSOut {
 
 const RC_NOWHERE : f32 = -30000.0;
 const RC_STEPS : i32 = 24;
+const RC_GLOW_FLOOR : f32 = 0.02;
 
 // The texel a fragment writes, as a load names it: its framebuffer position, in both APIs (the row a fragment lands on is
 // the row a load of the same index reads; the vertex stage's turn of clip y only decides which row the world's top lands on).
@@ -373,6 +397,11 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
 #endif
 
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+#ifdef ES_RC_GLOW
+    let glow = v.v_data.rgb * textureSampleLevel(t1, s1, v.v_last, 0.0).rgb * textureSampleLevel(t0, s0, v.v_last, 0.0).a;
+    if (max(max(glow.r, glow.g), glow.b) < RC_GLOW_FLOOR) { discard; }
+    return vec4f(glow, 1.0);
+#endif
 #ifdef ES_RC_SCENE
     if (v.v_data.w < 0.0) {
         var back = vec3f(0.0);

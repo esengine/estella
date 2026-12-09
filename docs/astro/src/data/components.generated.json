@@ -3564,6 +3564,13 @@
           "doc": "Merge the cascades with a ray to each probe of the next one (the bilinear fix): no faint grid far from an emitter and no light through thin walls, for about four times the cascades' cost."
         },
         {
+          "key": "emissive",
+          "type": "number",
+          "default": "1",
+          "doc": "How much of a sprite's glow (its material's emissive) lights the scene around it. 0 leaves glowing sprites out.",
+          "range": "≥ 0"
+        },
+        {
           "key": "enabled",
           "type": "boolean",
           "default": "true"
@@ -3571,7 +3578,8 @@
       ],
       "animatable": [
         "intensity",
-        "bounce"
+        "bounce",
+        "emissive"
       ]
     },
     {

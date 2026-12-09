@@ -1607,6 +1607,15 @@ private:
         const char* name = "";
     };
     std::vector<Radiance2DPass> radiance_2d_passes_;
+    /// Glowing sprites drawn into the gather's scene after its walls and emitters: a run of vertices and the two pictures they read
+    /// (the sprite's own, for where it is, and its material's emissive map), runs that share both merged.
+    struct Radiance2DGlow {
+        u32 firstVertex = 0;
+        u32 vertexCount = 0;
+        u32 picture = 0;
+        u32 map = 0;
+    };
+    std::vector<Radiance2DGlow> radiance_2d_glows_;
     /// Every pass's vertices, uploaded once by the first: position (world for the scene, clip for the rest) and four numbers.
     std::vector<f32> radiance_2d_vertices_;
     std::vector<glm::vec2> radiance_2d_points_;   ///< scratch: one outline, then its triangles
@@ -1620,7 +1629,7 @@ private:
     BufferHandle radiance_2d_vbo_ = BufferHandle::Invalid;
     u32 radiance_2d_vbo_bytes_ = 0;
     VertexLayoutHandle radiance_2d_layout_ = VertexLayoutHandle::Invalid;
-    resource::ShaderHandle radiance_2d_shaders_[5]{};
+    resource::ShaderHandle radiance_2d_shaders_[6]{};
     /// A view's last gathered light, kept for the next frame's bounce: two targets in turn, the one written last and the
     /// view-projection it was drawn through, so a wall finds where it stood in it.
     struct Radiance2DHistory {

@@ -5669,6 +5669,7 @@ BuiltinComponentDef<GlobalIllumination2DData>
 ## GlobalIllumination2DData — interface @experimental
 ```
 bounce: number
+emissive: number | undefined
 enabled: boolean
 intensity: number
 margin: number
@@ -17378,7 +17379,7 @@ BreakablePlugin
 
 ## cameraRigUpdate — function @experimental
 ```
-(world: World, dt: number, screenAspect: number, director: CameraDirectorState | null, collision?: CameraCollisionProbe | null): void
+(world: World, dt: number, screen: CameraAspectInput, director: CameraDirectorState | null, collision?: CameraCollisionProbe | null): void
 ```
 
 ## canCaptureFramePixels — function @experimental

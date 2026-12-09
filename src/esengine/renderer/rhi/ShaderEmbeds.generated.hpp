@@ -1815,22 +1815,28 @@ inline constexpr const char* RADIANCE2D = R"esshader(#pragma shader "Radiance2D"
 
 
 
+
 #pragma vertex
 layout(location = 0) in vec2 a_position;
 layout(location = 1) in vec4 a_data;
+layout(location = 2) in vec2 a_uv;
 
 flat out vec4 v_data;
 
 out vec2 v_last;
 
 void main() {
-#ifdef ES_RC_SCENE
+#if defined(ES_RC_SCENE) || defined(ES_RC_GLOW)
     gl_Position = u_projection * vec4(a_position, 0.0, 1.0);
 #else
     gl_Position = vec4(a_position, 0.0, 1.0);
 #endif
     v_data = a_data;
+#ifdef ES_RC_GLOW
+    v_last = a_uv;
+#else
     v_last = a_data.xy;
+#endif
 }
 #pragma end
 
@@ -1843,8 +1849,10 @@ in vec2 v_last;
 out vec4 fragColor;
 
 uniform highp sampler2D u_rc0;
-#if defined(ES_RC_CASCADE)
+#if defined(ES_RC_CASCADE) || defined(ES_RC_GLOW)
 uniform highp sampler2D u_rc1;
+#endif
+#if defined(ES_RC_CASCADE)
 uniform highp sampler2D u_rc2;
 #endif
 
@@ -1869,6 +1877,9 @@ float rcWallFace(float a, vec2 n) {
     float angle = (bin + 0.5) / 32.0 * 6.2831853;
     return mix(1.0, clamp(0.5 + 2.0 * dot(vec2(cos(angle), sin(angle)), n), 0.0, 1.0), m);
 }
+
+
+const float RC_GLOW_FLOOR = 0.02;
 
 
 
@@ -1937,6 +1948,13 @@ vec3 rcUpper(ivec2 tile, ivec2 probes, vec2 q) {
 #endif
 
 void main() {
+#ifdef ES_RC_GLOW
+
+
+    vec3 glow = v_data.rgb * texture(u_rc1, v_last).rgb * texture(u_rc0, v_last).a;
+    if (max(max(glow.r, glow.g), glow.b) < RC_GLOW_FLOOR) discard;
+    fragColor = vec4(glow, 1.0);
+#endif
 #ifdef ES_RC_SCENE
     if (v_data.w < 0.0) {
 
@@ -2061,6 +2079,7 @@ void main() {
 struct VSIn {
     @location(0) a_position : vec2f,
     @location(1) a_data : vec4f,
+    @location(2) a_uv : vec2f,
 };
 struct VSOut {
     @builtin(position) pos : vec4f,
@@ -2070,7 +2089,7 @@ struct VSOut {
 
 @vertex fn vs_main(v : VSIn) -> VSOut {
     var out : VSOut;
-#ifdef ES_RC_SCENE
+#if defined(ES_RC_SCENE) || defined(ES_RC_GLOW)
     out.pos = frame.projection * vec4f(v.a_position, 0.0, 1.0);
 #else
     out.pos = vec4f(v.a_position, 0.0, 1.0);
@@ -2078,7 +2097,11 @@ struct VSOut {
 
     out.pos.y = -out.pos.y;
     out.v_data = v.a_data;
+#ifdef ES_RC_GLOW
+    out.v_last = v.a_uv;
+#else
     out.v_last = v.a_data.xy;
+#endif
     return out;
 }
 #pragma end
@@ -2092,6 +2115,7 @@ struct VSOut {
 
 const RC_NOWHERE : f32 = -30000.0;
 const RC_STEPS : i32 = 24;
+const RC_GLOW_FLOOR : f32 = 0.02;
 
 
 
@@ -2157,7 +2181,8 @@ fn rcUpperAt(d : i32, upSide : i32, upProbes : vec2i, probe : vec2i) -> vec3f {
 }
 
 fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
-    let q = clamp(at, vec2f(0.0), vec2f(probes - vec2i(1)));
+)esshader"
+    R"esshader(    let q = clamp(at, vec2f(0.0), vec2f(probes - vec2i(1)));
     let lo = vec2i(floor(q));
     let f = q - vec2f(lo);
     let hi = min(lo + vec2i(1), probes - vec2i(1));
@@ -2171,10 +2196,14 @@ fn rcUpper(tile : vec2i, probes : vec2i, at : vec2f) -> vec3f {
 #endif
 
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+#ifdef ES_RC_GLOW
+    let glow = v.v_data.rgb * textureSampleLevel(t1, s1, v.v_last, 0.0).rgb * textureSampleLevel(t0, s0, v.v_last, 0.0).a;
+    if (max(max(glow.r, glow.g), glow.b) < RC_GLOW_FLOOR) { discard; }
+    return vec4f(glow, 1.0);
+#endif
 #ifdef ES_RC_SCENE
     if (v.v_data.w < 0.0) {
-)esshader"
-    R"esshader(        var back = vec3f(0.0);
+        var back = vec3f(0.0);
         var toward = vec2f(0.0);
         if (v.v_data.z > 0.0 && all(v.v_last >= vec2f(0.0)) && all(v.v_last <= vec2f(1.0))) {
             let halfWidth = 0.5 - 0.5 / f32(textureDimensions(t0, 0).x);

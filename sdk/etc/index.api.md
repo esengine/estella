@@ -5,7 +5,7 @@ Symbols: 115 public · 170 beta · 2554 experimental · 3 deprecated
 
 ## ABI_LAYOUT_HASH — const @experimental
 ```
-"2fca27b461c1ecb4"
+"4c38c931824da017"
 ```
 
 ## ANCHOR_AXES — const @experimental
@@ -5685,6 +5685,7 @@ BuiltinComponentDef<GlobalIllumination2DData>
 ## GlobalIllumination2DData — interface @experimental
 ```
 bounce: number
+emissive: number | undefined
 enabled: boolean
 intensity: number
 margin: number
@@ -17419,7 +17420,7 @@ BreakablePlugin
 
 ## cameraRigUpdate — function @experimental
 ```
-(world: World, dt: number, screenAspect: number, director: CameraDirectorState | null, collision?: CameraCollisionProbe | null): void
+(world: World, dt: number, screen: CameraAspectInput, director: CameraDirectorState | null, collision?: CameraCollisionProbe | null): void
 ```
 
 ## canCaptureFramePixels — function @experimental

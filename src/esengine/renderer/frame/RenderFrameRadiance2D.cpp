@@ -17,6 +17,9 @@
 #include "../../ecs/components/ShadowCaster2D.hpp"
 #include "../../ecs/components/Emitter2D.hpp"
 #include "../../ecs/components/GlobalIllumination2D.hpp"
+#include "../../ecs/components/Sprite.hpp"
+#include "../../ecs/components/Hierarchy.hpp"
+#include "../../ecs/components/UINode.hpp"
 #include "../../resource/ShaderParser.hpp"
 #include "../rhi/ShaderEmbeds.generated.hpp"
 #include "../../core/FrameProfiler.hpp"
@@ -28,12 +31,21 @@ namespace esengine {
 
 namespace {
 
-/// Floats one vertex carries: position, then the step's four numbers (an emitter's colour in the scene step).
-constexpr u32 kRadiance2DFloats = 6;
+/// Floats one vertex carries: position, the step's four numbers (an emitter's colour in the scene step), and a uv the glow reads.
+constexpr u32 kRadiance2DFloats = 8;
 
-enum Radiance2DVariant : u32 { kRcScene = 0, kRcSeed, kRcJump, kRcCascade, kRcFluence, kRcVariants };
+enum Radiance2DVariant : u32 { kRcScene = 0, kRcSeed, kRcJump, kRcCascade, kRcFluence, kRcGlow, kRcVariants };
 
-const char* const kRadiance2DFeatures[kRcVariants] = {"ES_RC_SCENE", "ES_RC_SEED", "ES_RC_JUMP", "ES_RC_CASCADE", "ES_RC_FLUENCE"};
+const char* const kRadiance2DFeatures[kRcVariants] = {"ES_RC_SCENE", "ES_RC_SEED", "ES_RC_JUMP", "ES_RC_CASCADE", "ES_RC_FLUENCE",
+                                                      "ES_RC_GLOW"};
+
+/// The index of the param @p name in @p layout, or -1.
+i32 layoutParam(const MaterialUniformLayout& layout, const char* name) {
+    for (usize i = 0; i < layout.params.size(); ++i) {
+        if (layout.params[i].name == name) return static_cast<i32>(i);
+    }
+    return -1;
+}
 
 /// The lowest cascade's stretch, in texels of the gather: as far as from one of its probes to the next.
 constexpr f32 kRadiance2DReach = 2.0f;
@@ -94,6 +106,7 @@ void triangulate(std::vector<glm::vec2>& points) {
 
 void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     radiance_2d_passes_.clear();
+    radiance_2d_glows_.clear();
     radiance_2d_vertices_.clear();
     radiance_2d_light_ = rg::kNoResource;
     radiance_2d_light_texture_ = 0;
@@ -161,7 +174,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     const auto wallVertex = [&](const glm::vec2& v) {
         const glm::vec4 clip = lastViewProjection * glm::vec4(v, 0.0f, 1.0f);
         const glm::vec2 uv = clip.w > 1e-6f ? glm::vec2(clip) / clip.w * 0.5f + 0.5f : glm::vec2(-1.0f);
-        radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, uv.x, uv.y, bounces ? bounce : 0.0f, -0.5f});
+        radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, uv.x, uv.y, bounces ? bounce : 0.0f, -0.5f, 0.0f, 0.0f});
     };
     const auto addShape = [&](const ecs::Transform& transform, const glm::vec2& size, const std::vector<glm::vec2>& path,
                               const glm::vec4& colour, bool wall) {
@@ -184,7 +197,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             if (wall) {
                 wallVertex(v);
             } else {
-                radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, colour.r, colour.g, colour.b, colour.a});
+                radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, colour.r, colour.g, colour.b, colour.a, 0.0f, 0.0f});
             }
         }
     };
@@ -226,6 +239,82 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     }
     const u32 sceneVertices = static_cast<u32>(radiance_2d_vertices_.size() / kRadiance2DFloats);
 
+    // Sprites whose material glows (declares u_emissive, as Lit does): each one's plain quad, its glow colour on every corner and
+    // its uv in its pictures, drawn over the walls and emitters by the glow step.
+    if (settings->emissive > 0.0f) {
+        const MaterialStore& store = context_.materials();
+        const auto nodes = registry.viewIfPresent<ecs::UINode>();
+        const auto parents = registry.viewIfPresent<ecs::Parent>();
+        const u32 white = context_.getWhiteTextureId();
+        const auto pictureOf = [&](resource::TextureHandle handle) -> u32 {
+            Texture* texture = handle.isValid() ? resource_manager_.getTexture(handle) : nullptr;
+            return texture ? texture->getId() : white;
+        };
+        auto sprites = registry.activeView<ecs::Transform, ecs::Sprite>();
+        for (auto entity : sprites) {
+            const auto& sprite = sprites.get<ecs::Sprite>(entity);
+            if (!sprite.enabled || sprite.material == 0 || nodes.contains(entity)) continue;
+            if (sprite.parallax != glm::vec2(1.0f) || sprite.size.x == 0.0f || sprite.size.y == 0.0f) continue;
+            const MaterialRecord* material = store.find(sprite.material);
+            const MaterialUniformLayout* layout = material ? store.layoutFor(material->shaderRef) : nullptr;
+            if (!layout) continue;
+            const i32 emissive = layoutParam(*layout, "u_emissive");
+            if (emissive < 0) continue;
+            const i32 strength = layoutParam(*layout, "u_emissiveStrength");
+            const i32 tint = layoutParam(*layout, "u_tint");
+            const f32 scale = settings->emissive * sprite.color.a * (strength >= 0 ? store.paramValue(*material, *layout, strength) : 1.0f)
+                            * (tint >= 0 ? store.paramValue(*material, *layout, tint, 3) : 1.0f);
+            const glm::vec3 glow = glm::vec3(store.paramValue(*material, *layout, emissive, 0), store.paramValue(*material, *layout, emissive, 1),
+                                             store.paramValue(*material, *layout, emissive, 2)) * scale;
+            if (std::max({glow.r, glow.g, glow.b}) <= 0.0f) continue;
+            u32 map = white;
+            if (const MaterialTextureSlot* slot = layout->findTexture("u_emissiveMap")) {
+                const MaterialTextureBinding* bound = material->textures.find(slot->unit);
+                const TextureHandle fallback = store.builtinDefault(*slot);
+                map = bound && bound->texture.isValid() ? pictureOf(bound->texture) : static_cast<u32>(fallback);
+            }
+
+            auto& transform = sprites.get<ecs::Transform>(entity);
+            transform.ensureDecomposed();
+            // Placed as the sprite plugin places a plain quad: turned and scaled with the entity, or through its whole matrix
+            // under a parent (which may shear), the part of the box a trimmed picture covers, mirrored as it is flipped.
+            const glm::vec3 p = rebased(transform.worldPosition);
+            const bool parented = parents.contains(entity);
+            const glm::vec2 turn = flatTurnZ(transform.worldRotation);
+            const glm::vec2 axisX = parented ? glm::vec2(transform.cachedMatrix_[0]) : glm::vec2(turn.x, turn.y) * transform.worldScale.x;
+            const glm::vec2 axisY = parented ? glm::vec2(transform.cachedMatrix_[1]) : glm::vec2(-turn.y, turn.x) * transform.worldScale.y;
+            glm::vec2 size = sprite.size;
+            glm::vec2 pivot = sprite.pivot;
+            if ((sprite.imageScale != glm::vec2(1.0f) || sprite.imageOffset != glm::vec2(0.0f))
+                && sprite.imageScale.x > 0.0f && sprite.imageScale.y > 0.0f) {
+                glm::vec2 from = sprite.imageOffset;
+                if (sprite.flipX) from.x = 1.0f - from.x - sprite.imageScale.x;
+                if (sprite.flipY) from.y = 1.0f - from.y - sprite.imageScale.y;
+                size *= sprite.imageScale;
+                pivot = (sprite.pivot - from) / sprite.imageScale;
+            }
+            glm::vec2 uvOffset = sprite.uvOffset;
+            glm::vec2 uvScale = sprite.uvScale;
+            if (sprite.flipX) { uvOffset.x += uvScale.x; uvScale.x = -uvScale.x; }
+            if (sprite.flipY) { uvOffset.y += uvScale.y; uvScale.y = -uvScale.y; }
+            const u32 first = static_cast<u32>(radiance_2d_vertices_.size() / kRadiance2DFloats);
+            const f32 corners[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+            for (const auto& k : corners) {
+                const glm::vec2 local = (glm::vec2(k[0], k[1]) - pivot) * size;
+                const glm::vec2 at = glm::vec2(p) + axisX * local.x + axisY * local.y;
+                const glm::vec2 uv = uvOffset + glm::vec2(k[0], k[1]) * uvScale;
+                radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {at.x, at.y, glow.r, glow.g, glow.b, 1.0f, uv.x, uv.y});
+            }
+            const u32 picture = pictureOf(sprite.texture);
+            if (!radiance_2d_glows_.empty() && radiance_2d_glows_.back().picture == picture && radiance_2d_glows_.back().map == map) {
+                radiance_2d_glows_.back().vertexCount += 6;
+            } else {
+                radiance_2d_glows_.push_back({first, 6, picture, map});
+            }
+            ++shapes;
+        }
+    }
+
     const auto target = [&](u32 tw, u32 th, bool linear) {
         rg::TargetDesc desc;
         desc.width = tw;
@@ -238,7 +327,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     const auto quad = [&](f32 a, f32 b, f32 c, f32 d) {
         const u32 first = static_cast<u32>(radiance_2d_vertices_.size() / kRadiance2DFloats);
         const f32 corners[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
-        for (const auto& k : corners) radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {k[0], k[1], a, b, c, d});
+        for (const auto& k : corners) radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {k[0], k[1], a, b, c, d, 0.0f, 0.0f});
         return first;
     };
 
@@ -330,10 +419,11 @@ bool RenderFrame::ensureRadiance2DShaders() {
     }
 
     VertexLayoutDesc layout;
-    layout.attributeCount = 2;
+    layout.attributeCount = 3;
     layout.strides[0] = kRadiance2DFloats * sizeof(f32);
     layout.attributes[0] = {0, 2, GfxDataType::Float, false, 0, 0};
     layout.attributes[1] = {1, 4, GfxDataType::Float, false, 2 * sizeof(f32), 0};
+    layout.attributes[2] = {2, 2, GfxDataType::Float, false, 6 * sizeof(f32), 0};
     radiance_2d_layout_ = device_.createVertexLayout(layout);
     return radiance_2d_layout_ != VertexLayoutHandle::Invalid;
 }
@@ -363,7 +453,8 @@ void RenderFrame::executeRadiance2DPass(u32 index) {
         const auto& history = radiance_2d_history_[view_id_];
         if (history.light[history.latest]) radiance_2d_light_texture_ = static_cast<u32>(history.light[history.latest]->getColorAttachment());
     }
-    if (step.vertexCount == 0) return;
+    const bool glows = step.variant == kRcScene && !radiance_2d_glows_.empty();
+    if (step.vertexCount == 0 && !glows) return;
 
     if (!radiance_2d_uploaded_) {
         const u32 bytes = static_cast<u32>(radiance_2d_vertices_.size() * sizeof(f32));
@@ -390,7 +481,19 @@ void RenderFrame::executeRadiance2DPass(u32 index) {
     if (step.variant == kRcScene) context_.updateCameraConstants(radiance_2d_view_projection_);
     device_.setVertexBuffer(0, radiance_2d_vbo_, 0);
     device_.setIndexBuffer(BufferHandle::Invalid);
-    device_.drawArrays(step.firstVertex, step.vertexCount);
+    if (step.vertexCount > 0) device_.drawArrays(step.firstVertex, step.vertexCount);
+    if (!glows) return;
+
+    // The glowing sprites, over what the scene drew: each run with its own two pictures in the units the glow reads.
+    Shader* glow = resource_manager_.getShader(radiance_2d_shaders_[kRcGlow]);
+    if (!glow) return;
+    desc.program = glow->handle();
+    device_.setPipeline(device_.createPipeline(desc));
+    for (const Radiance2DGlow& run : radiance_2d_glows_) {
+        device_.bindTexture(0, TextureHandle{run.picture});
+        device_.bindTexture(1, TextureHandle{run.map});
+        device_.drawArrays(run.firstVertex, run.vertexCount);
+    }
 }
 
 }  // namespace esengine

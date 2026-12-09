@@ -232,7 +232,8 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
             { name: 'bounce', type: 'f32', offset: 8 },
             { name: 'margin', type: 'f32', offset: 12 },
             { name: 'smooth', type: 'bool', offset: 16 },
-            { name: 'enabled', type: 'bool', offset: 17 },
+            { name: 'emissive', type: 'f32', offset: 20 },
+            { name: 'enabled', type: 'bool', offset: 24 },
         ],
     },
     GroupOpacity: {

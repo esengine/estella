@@ -251,6 +251,10 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
       "slider": true,
       "tooltip": "How much of the light reaching a ShadowCaster2D it gives back (the walls' albedo). 0 is walls that only block.",
     },
+    "emissive": {
+      "min": 0,
+      "tooltip": "How much of a sprite's glow (its material's emissive) lights the scene around it. 0 leaves glowing sprites out.",
+    },
     "intensity": {
       "min": 0,
       "tooltip": "What the gathered light is multiplied by before a surface adds it.",

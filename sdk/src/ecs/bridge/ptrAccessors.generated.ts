@@ -815,6 +815,7 @@ export interface GlobalIllumination2DPtrData {
     bounce: number;
     margin: number;
     smooth: boolean;
+    emissive: number;
     enabled: boolean;
 }
 
@@ -827,7 +828,8 @@ export function fillGlobalIllumination2D(
     out.bounce = f32[(ptr + 8) >> 2];
     out.margin = f32[(ptr + 12) >> 2];
     out.smooth = u8[ptr + 16] !== 0;
-    out.enabled = u8[ptr + 17] !== 0;
+    out.emissive = f32[(ptr + 20) >> 2];
+    out.enabled = u8[ptr + 24] !== 0;
 }
 
 export function writeGlobalIllumination2D(
@@ -839,7 +841,8 @@ export function writeGlobalIllumination2D(
     f32[(ptr + 8) >> 2] = data.bounce;
     f32[(ptr + 12) >> 2] = data.margin;
     u8[ptr + 16] = data.smooth ? 1 : 0;
-    u8[ptr + 17] = data.enabled ? 1 : 0;
+    f32[(ptr + 20) >> 2] = data.emissive;
+    u8[ptr + 24] = data.enabled ? 1 : 0;
 }
 
 export function createGlobalIllumination2DData(): GlobalIllumination2DPtrData {
@@ -849,6 +852,7 @@ export function createGlobalIllumination2DData(): GlobalIllumination2DPtrData {
         bounce: 0,
         margin: 0,
         smooth: false,
+        emissive: 0,
         enabled: false,
     };
 }
