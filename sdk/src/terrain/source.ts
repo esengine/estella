@@ -75,7 +75,7 @@ export interface Splat { width: number; height: number; pixels: Uint8Array }
 /** What an area's ground is made of, as plain data a worker can rebuild it from. */
 export interface FieldSourceData {
     field: Heightfield;
-    params: Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'> & { smooth?: boolean };
+    params: Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'> & { smooth?: boolean; cellSize?: number };
     splat: Splat | null;
     splat2: Splat | null;
     flow: Float32Array | null;
@@ -92,10 +92,11 @@ export class FieldSource implements TerrainSource {
     readonly bounds: readonly [number, number, number, number];
     readonly minHeight: number;
     readonly maxHeight: number;
+    readonly pageSlopeRadius: readonly [x: number, z: number];
 
     constructor(
         readonly field: Heightfield,
-        private readonly data: Pick<TerrainData, 'sizeX' | 'sizeZ' | 'height' | 'rockSlope' | 'dirtHeight' | 'snowHeight'> & { smooth?: boolean },
+        private readonly data: FieldSourceData['params'],
         private splat: Splat | null,
         private readonly flow: Float32Array | null,
         range: readonly [number, number] = [0, data.height],
@@ -104,6 +105,14 @@ export class FieldSource implements TerrainSource {
     ) {
         this.bounds = [-data.sizeX / 2, -data.sizeZ / 2, data.sizeX / 2, data.sizeZ / 2];
         [this.minHeight, this.maxHeight] = range;
+        // A page's shading uses the same footprint at every LOD. Retain at least the finest mesh cell's
+        // width on each side so a dense, low-precision height image does not turn its quantization into stripes.
+        const cell = Math.max(data.cellSize ?? 0, 0);
+        const texels = data.smooth && field.width >= 3 && field.height >= 3 ? 0.25 : 1;
+        this.pageSlopeRadius = [
+            Math.max(cell, data.sizeX * texels / Math.max(field.width - 1, 1)),
+            Math.max(cell, data.sizeZ * texels / Math.max(field.height - 1, 1)),
+        ];
     }
 
     /**
@@ -117,8 +126,8 @@ export class FieldSource implements TerrainSource {
             const sx = this.data.sizeX, sz = this.data.sizeZ;
             for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
                 const x = (i / (width - 1) - 0.5) * sx, z = (j / (height - 1) - 0.5) * sz;
-                const h = this.height(x, z) ?? this.minHeight, n = this.normal(x, z);
-                const w = initialPaintWeights(paintWeights((h - this.minHeight) / this.span, n ? n[1] : 1, this.data), this.paintLayout);
+                const h = this.height(x, z) ?? this.minHeight, n = this.pageNormal(x, z);
+                const w = initialPaintWeights(paintWeights((h - this.minHeight) / this.span, n[1], this.data), this.paintLayout);
                 writeWeightBytes(pixels, (j * width + i) * 4, w);
             }
             this.splat = { width, height, pixels };
@@ -140,7 +149,7 @@ export class FieldSource implements TerrainSource {
     toData(): FieldSourceData {
         const d = this.data;
         return {
-            field: this.field, params: { sizeX: d.sizeX, sizeZ: d.sizeZ, height: d.height, rockSlope: d.rockSlope, dirtHeight: d.dirtHeight, snowHeight: d.snowHeight, ...(d.smooth ? { smooth: true } : {}) },
+            field: this.field, params: { sizeX: d.sizeX, sizeZ: d.sizeZ, height: d.height, rockSlope: d.rockSlope, dirtHeight: d.dirtHeight, snowHeight: d.snowHeight, ...(d.smooth ? { smooth: true } : {}), ...(d.cellSize === undefined ? {} : { cellSize: d.cellSize }) },
             splat: this.splat, splat2: this.splat2, flow: this.flow, paintLayout: this.paintLayout, range: [this.minHeight, this.maxHeight],
         };
     }
@@ -160,6 +169,18 @@ export class FieldSource implements TerrainSource {
         const u = x / this.data.sizeX + 0.5, v = z / this.data.sizeZ + 0.5;
         if (u < 0 || u > 1 || v < 0 || v > 1) return null;
         return (this.data.smooth ? terrainNormalSmooth : terrainNormal)(this.field, u, v, this.data.sizeX, this.data.sizeZ, this.span);
+    }
+
+    /** The slope used for lighting and seeded layer weights, sampled independently of the page's level. */
+    pageNormal(x: number, z: number, ground: Pick<TerrainSource, 'height'> = this): [number, number, number] {
+        const [minX, minZ, maxX, maxZ] = this.bounds;
+        const [rx, rz] = this.pageSlopeRadius;
+        const left = Math.max(x - rx, minX), right = Math.min(x + rx, maxX);
+        const back = Math.max(z - rz, minZ), front = Math.min(z + rz, maxZ);
+        const sx = right > left ? ((ground.height(right, z) ?? this.minHeight) - (ground.height(left, z) ?? this.minHeight)) / (right - left) : 0;
+        const sz = front > back ? ((ground.height(x, front) ?? this.minHeight) - (ground.height(x, back) ?? this.minHeight)) / (front - back) : 0;
+        const len = Math.sqrt(sx * sx + 1 + sz * sz);
+        return [-sx / len, 1 / len, -sz / len];
     }
 
     private readonly sharedPaint_: number[] = [];

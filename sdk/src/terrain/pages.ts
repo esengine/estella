@@ -12,7 +12,7 @@
  *          Pages are made as the tree asks for them, coarse ones first, within a time budget a frame, and the least recently drawn give
  *          their slot up when the atlas is full. A node whose page is not made yet is drawn by an ancestor's.
  */
-import { ModifiedSource, type LayerWeights, type TerrainRegionSamples, type TerrainSource } from './source';
+import { FieldSource, ModifiedSource, type LayerWeights, type TerrainRegionSamples, type TerrainSource } from './source';
 import { encodeGroundNormalAxis } from './groundNormal';
 import { TERRAIN_PATCH_CELLS } from './patchTopology';
 
@@ -143,7 +143,8 @@ export function* makePageJob(source: TerrainSource, x0: number, z0: number, size
     const range = pageHeightRange(source);
     const [bx0, bz0, bx1, bz1] = source.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
     // Ground nothing is laid over here is read as itself: the terrain's source asks its modifiers at every sample, of every page.
-    const read = source instanceof ModifiedSource && !source.touched(x0 - step, z0 - step, x0 + (n - 2) * step, z0 + (n - 2) * step) ? source.base : source;
+    const [rx, rz] = fieldPageSlopeRadius(source);
+    const read = source instanceof ModifiedSource && !source.touched(x0 - step - rx, z0 - step - rz, x0 + size + step + rx, z0 + size + step + rz) ? source.base : source;
     for (let j = 0; j < n; j++) {
         const row = j * n;
         const z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
@@ -206,6 +207,11 @@ function pageSlopeAxis(origin: number, step: number, lo: number, hi: number) {
     });
 }
 
+export function fieldPageSlopeRadius(source: TerrainSource): readonly [number, number] {
+    const base = source instanceof ModifiedSource ? source.base : source;
+    return base instanceof FieldSource ? base.pageSlopeRadius : [0, 0];
+}
+
 function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: number, h: Float32Array,
     range: readonly [min: number, span: number], given?: TerrainRegionSamples, repaint?: Repaint,
 ): Generator<number, PageImage, void> {
@@ -221,6 +227,8 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
     const [low, span] = range;
     // Read into the bytes at once, so the source may hand each sample the array it handed the last. A repaint may keep what it is given.
     const shared = !repaint && !!source.paintShared;
+    const base = source instanceof ModifiedSource ? source.base : source;
+    const field = base instanceof FieldSource ? base : null;
     for (let j = 0; j < n; j++) {
         const axis = axisZ[j]!;
         const row = j * n, previous = axis.before * n, next = axis.after * n;
@@ -229,12 +237,15 @@ function* encodePageJob(source: TerrainSource, x0: number, z0: number, step: num
             const x = axisX[i]!;
             const k = row + i;
             const enc = encodePageHeight(h[k]!, low, span);
-            const hl = h[row + x.before]!, hr = h[row + x.after]!;
-            const hd = h[previous + i]!, hu = h[next + i]!;
-            const sx = x.span > 0 ? (hr - hl) / x.span : 0;
-            const sz = axis.span > 0 ? (hu - hd) / axis.span : 0;
-            const len = Math.sqrt(sx * sx + 1 + sz * sz);
-            const nx = -sx / len, ny = 1 / len, nz = -sz / len;
+            let nx: number, ny: number, nz: number;
+            if (field) {
+                [nx, ny, nz] = field.pageNormal(x.position, z, source);
+            } else {
+                const sx = x.span > 0 ? (h[row + x.after]! - h[row + x.before]!) / x.span : 0;
+                const sz = axis.span > 0 ? (h[next + i]! - h[previous + i]!) / axis.span : 0;
+                const len = Math.sqrt(sx * sx + 1 + sz * sz);
+                nx = -sx / len; ny = 1 / len; nz = -sz / len;
+            }
             heights[k * 4] = enc >> 8;
             heights[k * 4 + 1] = enc & 255;
             heights[k * 4 + 2] = encodeGroundNormalAxis(nx);

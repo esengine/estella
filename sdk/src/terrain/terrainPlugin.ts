@@ -52,7 +52,7 @@ import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type Terrai
 import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
-import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
+import { fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
@@ -516,14 +516,15 @@ function remakeGroundPages(built: Built, source: ModifiedSource, regions: readon
         built.table.markStale(() => true);
     } else {
         const leaf = PATCH_CELLS * Math.max(built.data.cellSize, 1e-3);
+        const [rx, rz] = fieldPageSlopeRadius(source);
         const origin = source.origin;
         built.table.markStale(key => {
             const [level, ix, iz] = key.split(':').map(Number) as [number, number, number];
             const size = leaf * 2 ** level, x0 = ix * size + origin.x, z0 = iz * size + origin.z;
             // Edge normals depend on the sample just outside the patch.
             const border = pageSampleStep(size);
-            return regions.some(b => x0 - border <= b[2] && x0 + size + border >= b[0]
-                && z0 - border <= b[3] && z0 + size + border >= b[1]);
+            return regions.some(b => x0 - border - rx <= b[2] && x0 + size + border + rx >= b[0]
+                && z0 - border - rz <= b[3] && z0 + size + border + rz >= b[1]);
         });
     }
     built.range = range;
@@ -2196,11 +2197,12 @@ export class TerrainPlugin implements Plugin {
         const modified = source instanceof ModifiedSource ? source : null;
         const targets = { heights: built.targets[0]!, paint: built.targets[1]!, paint2: built.targets[2] ?? 0, pairedOffset: built.pairedPaint ? table.atlasSize : 0 };
         const asks: PageAsk[] = [], asked: { key: string; draw: PageDraw }[] = [];
+        const [rx, rz] = base.pageSlopeRadius;
         for (const { key, node } of pages) {
             if (paced.asked >= limit) break;
             // The samples a modifier can reach are worked out here; the rest of the page, its slopes and its paint are the shader's.
             const step = pageSampleStep(node.size);
-            const laid = modified?.touched(node.x0 - step, node.z0 - step, node.x0 + node.size + step, node.z0 + node.size + step)
+            const laid = modified?.touched(node.x0 - step - rx, node.z0 - step - rz, node.x0 + node.size + step + rx, node.z0 + node.size + step + rz)
                 ? pageOverride(modified, node.x0, node.z0, node.size, range) : null;
             const staged = laid ? baker.stage(laid.texels) : 0;
             // Every staging slot is a page on its way: this one is asked for when one lands.

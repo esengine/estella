@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { FieldBounds, PageDrawPace, TERRAIN_PAGE_BAKE_SHADER_TEMPLATE, packFieldTexels, pageBakeFits, pageBakeLayout, pageBakeParams, pageBox, pageOverride, writePageParams } from '../src/terrain/pageBake';
+import { FieldBounds, PageDrawPace, TERRAIN_PAGE_BAKE_SHADER_TEMPLATE, packFieldTexels, pageBakeFits, pageBakeLayout, pageBox, pageOverride, writePageParams } from '../src/terrain/pageBake';
 import { PAGE_SIDE, PageTable, makePage, pageAxisRuns, pageHeightRange, pageSampleStep, type PageImage } from '../src/terrain/pages';
 import { FieldSource, ModifiedSource, flattenModifier, type TerrainModifier } from '../src/terrain/source';
 import { initialPaintWeights, materialPaintWeights, type TerrainPaintTarget } from '../src/terrain/paintLayers';
@@ -51,27 +51,7 @@ describe('the shader that draws a heightfield ground\'s pages', () => {
 });
 
 describe('what a page\'s draws are told', () => {
-    it('is the page\'s first sample as a whole number on the level\'s grid, so a sample two pages share is worked out the same in both', () => {
-        const bounds = [-128, -128, 128, 128] as const;
-        const left = pageBakeParams(-64, 0, 32, bounds, [0, 80]), right = pageBakeParams(-32, 0, 32, bounds, [0, 80]);
-        const step = pageSampleStep(32);
-        expect(left.a).toEqual([-129, -1, step, 0]);
-        // The left page's sample 65 and the right page's sample 1 stand on the shared edge.
-        expect(left.a[0] + 65).toBe(right.a[0] + 1);
-        // A page twice as wide stands on every second sample of the same grid.
-        const parent = pageBakeParams(-64, 0, 64, bounds, [0, 80]);
-        expect((parent.a[0] + 1) * parent.a[2]).toBe((left.a[0] + 1) * left.a[2]);
-        expect(left.b.slice(2)).toEqual([0, 80]);
-    });
-
-    it('says where the samples repeat the terrain\'s edge, as the CPU\'s pages find it', () => {
-        const unpack = (v: number) => ({ afterLow: v % 128, beforeHigh: Math.floor(v / 128) - 1 });
-        const bounds = [-100, -100, 100, 100] as const;
-        for (const [x0, size] of [[-128, 32], [96, 32], [-256, 512], [0, 32], [-100, 25]] as const) {
-            const { b } = pageBakeParams(x0, x0, size, bounds, [0, 1]);
-            expect(unpack(b[0])).toEqual(pageAxisRuns(x0, pageSampleStep(size), -100, 100));
-            expect(b[1]).toBe(b[0]);
-        }
+    it('finds where a CPU page extends past each terrain edge', () => {
         // Wholly on the ground: nothing repeats.
         expect(pageAxisRuns(0, 0.5, -100, 100)).toEqual({ afterLow: 1, beforeHigh: PAGE_SIDE - 2 });
         // Wholly off it: every sample is the edge's.
@@ -210,7 +190,6 @@ describe('a slot held for a page being drawn', () => {
 
     it('encodes over the range the ground has when it is asked', () => {
         const source = new FieldSource(hills(33), params, null, null, [-20, 60]);
-        expect(pageBakeParams(0, 0, 32, source.bounds, pageHeightRange(source)).b.slice(2)).toEqual([-20, 80]);
     });
 });
 
@@ -298,23 +277,39 @@ describe('the samples of a page that a modifier owns', () => {
         expect(height(laid.texels, 65, 65, range)).toBeCloseTo(200, 3);
         expect(laid.max).toBe(200);
     });
+
+    it('uses one slope and layer blend where fine and coarse pages meet, including an edit outside the shared height sample', () => {
+        const field = new FieldSource(hills(513), { ...params, cellSize: 1 }, null, null);
+        const modifier = flattenModifier('edge', { type: 'circle', x: 31, z: 16, radius: 0.4 }, 0, 0);
+        const edited = new ModifiedSource(field, () => [modifier], { x: 0, y: 0, z: 0 }, 1);
+        const sample = (i: number, j: number) => (j * PAGE_SIDE + i) * 4;
+        const fineAt = sample(65, 33), coarseAt = sample(1, 17);
+        for (const source of [field, edited]) {
+            const fine = makePage(source, 0, 0, 32) as PageImage;
+            const coarse = makePage(source, 32, 0, 64) as PageImage;
+            expect(fine.heights.slice(fineAt, fineAt + 4)).toEqual(coarse.heights.slice(coarseAt, coarseAt + 4));
+            expect(fine.paint.slice(fineAt, fineAt + 4)).toEqual(coarse.paint.slice(coarseAt, coarseAt + 4));
+        }
+        const laid = pageOverride(edited, 32, 0, 64, pageHeightRange(edited))!;
+        const normalAt = PAGE_SIDE * PAGE_SIDE * 4 + coarseAt;
+        const coarse = makePage(edited, 32, 0, 64) as PageImage;
+        expect(laid.texels[coarseAt + 3]).toBe(0);
+        expect(laid.texels[normalAt + 3]).toBeGreaterThanOrEqual(128);
+        expect(laid.texels.slice(normalAt, normalAt + 2)).toEqual(coarse.heights.slice(coarseAt + 2, coarseAt + 4));
+        expect(coarse.heights.slice(coarseAt + 2, coarseAt + 4)).not.toEqual((makePage(field, 32, 0, 64) as PageImage).heights.slice(coarseAt + 2, coarseAt + 4));
+    });
 });
 
 describe('what a slot of the atlas is told its page is', () => {
-    it('is sixteen bytes the shader reads back whole: the grid place, the level, the edges and the staging slot', () => {
-        const bytes = new Uint8Array(48).fill(7);
-        // A page off the ground's low corner, of a level three up, with samples handed over in the last staging slot.
-        const page = pageBakeParams(-256, 64, 256, [-100, -100, 100, 100], [0, 80]);
-        writePageParams(bytes, 16, page, 3, 256);
+    it('packs a level-relative grid, with the same world-space samples across levels', () => {
+        const bytes = new Uint8Array(48).fill(7), fine = { x0: -64, z0: 0, size: 32, level: 0, staged: 128 };
+        writePageParams(bytes, 12, fine);
+        writePageParams(bytes, 24, { ...fine, size: 64, level: 1, staged: 0 });
         const grid = (at: number) => bytes[at]! * 65536 + bytes[at + 1]! * 256 + bytes[at + 2]! - 8388608;
-        expect([grid(16), grid(20)]).toEqual([page.a[0], page.a[1]]);
-        expect(page.a[0]).toBeLessThan(0);
-        expect([bytes[19], bytes[23]]).toEqual([255, 3]);
-        expect([bytes[24]! + 128 * bytes[25]!, bytes[26]! + 128 * bytes[27]!]).toEqual([page.b[0], page.b[1]]);
-        expect(bytes[28]! + 256 * bytes[29]!).toBe(256);
-        // The slots either side are not written.
-        expect([...bytes.subarray(0, 16), ...bytes.subarray(32)].every(b => b === 7)).toBe(true);
-        // The level's step is the first level's doubled that many times, which is what the shader does with it.
-        expect(pageSampleStep(256) / 2 ** 3).toBe(pageSampleStep(32));
+        expect([grid(12), grid(16)]).toEqual([-129, -1]);
+        expect([bytes[15], bytes[19], bytes[31]]).toEqual([255, 0, 1]);
+        expect(bytes[20]! + 256 * bytes[21]!).toBe(128);
+        expect((grid(12) + 1) * pageSampleStep(32)).toBe((grid(24) + 1) * pageSampleStep(64));
+        expect([...bytes.subarray(0, 12), ...bytes.subarray(36)].every(b => b === 7)).toBe(true);
     });
 });

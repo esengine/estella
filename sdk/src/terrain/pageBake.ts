@@ -7,11 +7,11 @@
  *
  * @details The field is one texture (its heights in 24 bits of red, green and blue; how much of the grass the rain took, in alpha) and the
  *          splatmaps two more. The Terrain Page Bake shader reads them texel by texel and does what `makePage` does: the height at each
- *          of a page's samples, flat or curved between the field's samples; the slope from the samples either side, with the terrain
- *          edge's rule for the samples the border repeats; and the paint, from the splatmaps or by height and slope, through the
+ *          of a page's samples, flat or curved between the field's samples; the slope across the same terrain-space radius at
+ *          every level; and the paint, from the splatmaps or by height and slope, through the
  *          ground's layers. The pages a frame asks for are drawn a row of the atlas at a time (Renderer.bakeMaterial): one draw into
  *          the heights atlas, one into the paint atlas and one for the second paint, over the slots of that row from the first asked
- *          for to the last. What each page is (its place on its level's grid, its level, where it meets the terrain's edges) is in a
+ *          for to the last. What each page is (its place on its level's grid, its level and any staging slot) is in a
  *          small texture a slot wide, and a texel finds its page by where it is drawn; a slot nothing asked for is left as it was.
  *          What a page costs the main thread is then a few bytes written, where a draw of its own was a tenth of a millisecond.
  *
@@ -22,8 +22,8 @@
  *
  *          What is laid over the ground (a plot levelled, a bed cut) is code, which no shader runs. The samples a modifier can reach
  *          are worked out on the CPU, those alone, and handed to the draw in a staging texture (`pageOverride`); the shader takes a
- *          sample from there where there is one and from the field where there is none, and makes the slopes and the paint of both.
- *          A sample is a modifier's by where it stands, so every page that holds it is handed the same height for it.
+ *          height or slope from there when present and from the field otherwise. Every page sharing a sample gets the same
+ *          height and slope, including when a modifier changes the ground within the slope's radius.
  *
  *          The box of a page (its least and most height) is not read back: it comes from the field's own least and most over blocks
  *          of samples, which holds the curved ground too, as that never stands above or below the samples about it.
@@ -37,12 +37,13 @@ import { getResourceManager, provideTextureContent, withdrawTextureContent } fro
 import { TextureContent } from '../wasm';
 import type { Heightfield } from './heightfield';
 import type { TerrainPaintTarget } from './paintLayers';
-import { PAGE_SIDE, pageAxisRuns, pageSampleStep } from './pages';
-import { GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
-import type { FieldSource, ModifiedSource, Splat } from './source';
+import { PAGE_SIDE, pageSampleStep } from './pages';
+import { encodeGroundNormalAxis, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
+import { FieldSource, type ModifiedSource, type Splat } from './source';
 
-/** Pages along a side of the staging texture: as many pages as may be on their way at once (PageDrawPace.MOST). */
-export const PAGE_STAGE_SIDE = 16;
+/** Staging slots, each two page images tall, for many pages on their way at once. */
+const PAGE_STAGE_COLUMNS = 16;
+const PAGE_STAGE_ROWS = 8;
 
 /** What a draw of the Terrain Page Bake shader writes (u_pageOut.x). */
 const OUT_HEIGHTS = 0, OUT_PAINT = 1, OUT_PAINT2 = 2, OUT_RANGE = 3;
@@ -60,11 +61,11 @@ const TERRAIN_PAGE_BAKE = `#pragma shader "Terrain Page Bake"
 #pragma param u_field texture default(black) texel(data)
 #pragma param u_splatA texture default(black) texel(data)
 #pragma param u_splatB texture default(black) texel(data)
-// The samples modifiers own, a page to a slot: a height in 24 bits over the page's range, and in alpha whether there is one.
+// The samples modifiers own: one image of heights and one of normals per slot, with a presence bit in each.
 #pragma param u_override texture default(black) texel(data)
-// Four texels a slot of the atlas: the page drawn there, and whether one is asked for.
+// Three texels a slot of the atlas: the page drawn there, and whether one is asked for.
 #pragma param u_pageParams texture default(black) texel(data)
-// The field's samples along x and z; then each splatmap's.
+// The field's dimensions in samples, and the terrain-space slope radius on each axis.
 #pragma param u_fieldSize vec4 default(2,2,0,0)
 #pragma param u_splatSize vec4 default(1,1,1,1)
 // The ground's low corner on x and z, and its size.
@@ -168,34 +169,15 @@ vec2 pbAcross(vec2 place) {
     return clamp(place / u_ground.zw + 0.5, 0.0, 1.0);
 }
 
-float pbHeight(int i, int j, vec4 page) {
-    if (page.w > 0.5) {
-        float slot = page.w - 1.0, row = floor(slot / ${PAGE_STAGE_SIDE}.0);
-        vec4 laid = texelFetch(u_override, ivec2(int(slot - row * ${PAGE_STAGE_SIDE}.0) * ${PAGE_SIDE} + i, int(row) * ${PAGE_SIDE} + j), 0);
-        if (laid.a > 0.5) {
-            vec3 b = floor(laid.rgb * 255.0 + 0.5);
-            return u_bakeB.z + (b.r * 65536.0 + b.g * 256.0 + b.b) / 16777215.0 * u_bakeB.w;
-        }
-    }
-    vec2 f = pbAcross(pbPlace(i, j, page)) * (u_fieldSize.xy - 1.0);
+float pbHeight(vec2 across) {
+    vec2 f = across * (u_fieldSize.xy - 1.0);
     float ground = 0.0;
 #ifdef PAGE_CURVED
     ground = pbCurved(f);
 #else
     ground = pbFlat(f);
 #endif
-    return u_heights.x + ground * u_heights.y;
-}
-
-// The samples a slope is taken between along one axis: the ones either side, or past the samples that repeat the terrain's edge.
-ivec2 pbBetween(int i, float runs) {
-    int afterLow = int(mod(runs, 128.0)), beforeHigh = int(floor(runs / 128.0)) - 1;
-    int before = max(i - 1, 0), after = min(i + 1, ${PAGE_SIDE - 1});
-    if (after < afterLow || before > beforeHigh) {
-        if (i < afterLow && afterLow <= ${PAGE_SIDE - 1}) after = afterLow;
-        else if (i > beforeHigh && beforeHigh >= 0) before = beforeHigh;
-    }
-    return ivec2(before, after);
+    return ground;
 }
 
 ${['A', 'B'].map(m => `vec4 pbSplat${m}(vec2 size, vec2 across) {
@@ -226,37 +208,51 @@ void main() {
     vec2 pixel = floor(gl_FragCoord.xy) - vec2(0.0, u_bakeA.x);
     ivec2 cell = ivec2(floor(pixel / ${PAGE_SIDE}.0));
     ivec2 at = ivec2(pixel) - cell * ${PAGE_SIDE};
-    vec4 p0 = floor(texelFetch(u_pageParams, ivec2(cell.x * 4, cell.y), 0) * 255.0 + 0.5);
+    vec4 p0 = floor(texelFetch(u_pageParams, ivec2(cell.x * 3, cell.y), 0) * 255.0 + 0.5);
     if (p0.a < 0.5) discard;
-    vec4 p1 = floor(texelFetch(u_pageParams, ivec2(cell.x * 4 + 1, cell.y), 0) * 255.0 + 0.5);
-    vec4 p2 = floor(texelFetch(u_pageParams, ivec2(cell.x * 4 + 2, cell.y), 0) * 255.0 + 0.5);
-    vec4 p3 = floor(texelFetch(u_pageParams, ivec2(cell.x * 4 + 3, cell.y), 0) * 255.0 + 0.5);
+    vec4 p1 = floor(texelFetch(u_pageParams, ivec2(cell.x * 3 + 1, cell.y), 0) * 255.0 + 0.5);
+    vec4 p2 = floor(texelFetch(u_pageParams, ivec2(cell.x * 3 + 2, cell.y), 0) * 255.0 + 0.5);
     // A level's step is the first level's doubled, by doubling: a power worked out another way need not come out whole.
     float stride = u_bakeA.y;
     for (int k = 0; k < 24; k++) {
         if (float(k) < p1.a) stride *= 2.0;
     }
-    vec4 page = vec4(p0.r * 65536.0 + p0.g * 256.0 + p0.b - 8388608.0, p1.r * 65536.0 + p1.g * 256.0 + p1.b - 8388608.0, stride, p3.r + p3.g * 256.0);
-    ivec2 bx = pbBetween(at.x, p2.r + 128.0 * p2.g), bz = pbBetween(at.y, p2.b + 128.0 * p2.a);
-    // The sample's own height, then the four its slope is taken between: one piece of code run five times, not five copies of it.
+    vec4 page = vec4(p0.r * 65536.0 + p0.g * 256.0 + p0.b - 8388608.0, p1.r * 65536.0 + p1.g * 256.0 + p1.b - 8388608.0, stride, p2.r + p2.g * 256.0);
+    vec2 across = pbAcross(pbPlace(at.x, at.y, page));
+    vec4 laidHeight = vec4(0.0), laidNormal = vec4(0.0);
+    if (page.w > 0.5) {
+        float slot = page.w - 1.0, row = floor(slot / ${PAGE_STAGE_COLUMNS}.0);
+        ivec2 staged = ivec2(int(slot - row * ${PAGE_STAGE_COLUMNS}.0) * ${PAGE_SIDE}, int(row) * ${PAGE_SIDE * 2}) + at;
+        laidHeight = floor(texelFetch(u_override, staged, 0) * 255.0 + 0.5);
+        laidNormal = floor(texelFetch(u_override, staged + ivec2(0, ${PAGE_SIDE}), 0) * 255.0 + 0.5);
+    }
+    vec2 offset = u_fieldSize.zw / u_ground.zw;
+    vec2 before = max(across - offset, 0.0), after = min(across + offset, 1.0);
+    // The height and its four slope samples use the same field lookup. Modifiers can supply either independently.
     float h = 0.0;
     vec4 about = vec4(0.0);
     for (int k = 0; k < 5; k++) {
-        ivec2 p = k == 0 ? at : (k == 1 ? ivec2(bx.x, at.y) : (k == 2 ? ivec2(bx.y, at.y) : (k == 3 ? ivec2(at.x, bz.x) : ivec2(at.x, bz.y))));
-        float v = pbHeight(p.x, p.y, page);
-        if (k == 0) h = v;
-        else if (k == 1) about.x = v;
-        else if (k == 2) about.y = v;
-        else if (k == 3) about.z = v;
-        else about.w = v;
+        if (k == 0 && laidHeight.a > 0.5) {
+            h = u_bakeB.z + (laidHeight.r * 65536.0 + laidHeight.g * 256.0 + laidHeight.b) / 16777215.0 * u_bakeB.w;
+        } else if (k == 0 || laidNormal.a < 128.0) {
+            vec2 sampleAt = k == 0 ? across : (k == 1 ? vec2(before.x, across.y) : (k == 2 ? vec2(after.x, across.y) :
+                (k == 3 ? vec2(across.x, before.y) : vec2(across.x, after.y))));
+            float v = pbHeight(sampleAt);
+            if (k == 0) h = u_heights.x + v * u_heights.y;
+            else if (k == 1) about.x = v;
+            else if (k == 2) about.y = v;
+            else if (k == 3) about.z = v;
+            else about.w = v;
+        }
     }
-    float spanX = pbPlace(bx.y, at.y, page).x - pbPlace(bx.x, at.y, page).x, spanZ = pbPlace(at.x, bz.y, page).y - pbPlace(at.x, bz.x, page).y;
-    float sx = spanX > 0.0 ? (about.y - about.x) / spanX : 0.0;
-    float sz = spanZ > 0.0 ? (about.w - about.z) / spanZ : 0.0;
-    float len = sqrt(sx * sx + 1.0 + sz * sz);
-    vec3 n = vec3(-sx, 1.0, -sz) / len;
+    vec2 span = (after - before) * u_ground.zw;
+    float sx = span.x > 0.0 ? (about.y - about.x) * u_heights.y / span.x : 0.0;
+    float sz = span.y > 0.0 ? (about.w - about.z) * u_heights.y / span.y : 0.0;
+    vec3 n = normalize(vec3(-sx, 1.0, -sz));
+    if (laidNormal.a >= 128.0) {
+        n.y = (laidNormal.b * 128.0 + laidNormal.a - 128.0) / 32767.0;
+    }
 #ifdef PAGE_PAINT
-    vec2 across = pbAcross(pbPlace(at.x, at.y, page));
     bool laid = u_paintMode.z > 0.5;
     // The stored weights: what was painted, or what the height and the slope say.
     vec4 wa = vec4(0.0), wb = vec4(0.0);
@@ -318,7 +314,7 @@ void main() {
 #else
     float enc = pbRound(clamp((h - u_bakeB.z) / u_bakeB.w, 0.0, 1.0) * 65535.0);
     float high = floor(enc / 256.0);
-    fragColor = vec4(vec2(high, enc - high * 256.0) / 255.0, encodeGroundNormalAxes(n.xz));
+    fragColor = vec4(vec2(high, enc - high * 256.0) / 255.0, laidNormal.a >= 128.0 ? laidNormal.rg / 255.0 : encodeGroundNormalAxes(n.xz));
 #endif
 }
 #pragma end
@@ -463,47 +459,47 @@ export class PageDrawPace {
 }
 
 /**
- * The samples of the page of the node at (x0, z0), `size` wide, that a modifier can reach: each one's height as `source` gives it, in
- * 24 bits over `range`, with alpha saying it is there. Null when no modifier reaches a sample of the page. `min` and `max` are of
- * the samples inside the page (not its border), and are not finite when only the border is reached.
+ * The heights and slopes that a modifier can reach, one page image after the other. Heights use 24 bits over `range`;
+ * normals use the atlas bytes for x and z and fifteen bits for y. Each has a presence bit.
+ * The extrema cover modified interior heights. They are infinite if only slopes or border heights change.
  */
 export function pageOverride(source: ModifiedSource, x0: number, z0: number, size: number,
     range: readonly [min: number, span: number]): { texels: Uint8Array; min: number; max: number } | null {
     const n = PAGE_SIDE, step = pageSampleStep(size);
     const [bx0, bz0, bx1, bz1] = source.bounds ?? [-Infinity, -Infinity, Infinity, Infinity];
+    const field = source.base instanceof FieldSource ? source.base : null;
+    const [rx, rz] = field?.pageSlopeRadius ?? [0, 0];
+    const normalStart = n * n * 4;
     let texels: Uint8Array | null = null, min = Infinity, max = -Infinity;
     for (let j = 0; j < n; j++) {
         const z = Math.min(Math.max(z0 + (j - 1) * step, bz0), bz1);
         for (let i = 0; i < n; i++) {
             const x = Math.min(Math.max(x0 + (i - 1) * step, bx0), bx1);
-            if (!source.touched(x, z, x, z)) continue;
-            const h = source.height(x, z);
-            if (h === null) continue;
-            texels ??= new Uint8Array(n * n * 4);
-            const v = Math.round(Math.min(Math.max((h - range[0]) / range[1], 0), 1) * 16777215), at = (j * n + i) * 4;
-            texels[at] = v >>> 16;
-            texels[at + 1] = (v >>> 8) & 255;
-            texels[at + 2] = v & 255;
-            texels[at + 3] = 255;
-            if (i >= 1 && i <= n - 2 && j >= 1 && j <= n - 2) { min = Math.min(min, h); max = Math.max(max, h); }
+            const at = (j * n + i) * 4;
+            if (source.touched(x, z, x, z)) {
+                const h = source.height(x, z);
+                if (h !== null) {
+                    texels ??= new Uint8Array(normalStart * 2);
+                    const v = Math.round(Math.min(Math.max((h - range[0]) / range[1], 0), 1) * 16777215);
+                    texels[at] = v >>> 16;
+                    texels[at + 1] = (v >>> 8) & 255;
+                    texels[at + 2] = v & 255;
+                    texels[at + 3] = 255;
+                    if (i >= 1 && i <= n - 2 && j >= 1 && j <= n - 2) { min = Math.min(min, h); max = Math.max(max, h); }
+                }
+            }
+            if (field && source.touched(x - rx, z - rz, x + rx, z + rz)) {
+                texels ??= new Uint8Array(normalStart * 2);
+                const [nx, ny, nz] = field.pageNormal(x, z, source);
+                const up = Math.round(ny * 32767), pixel = normalStart + at;
+                texels[pixel] = encodeGroundNormalAxis(nx);
+                texels[pixel + 1] = encodeGroundNormalAxis(nz);
+                texels[pixel + 2] = up >>> 7;
+                texels[pixel + 3] = 128 + (up & 127);
+            }
         }
     }
     return texels ? { texels, min, max } : null;
-}
-
-/** The numbers one page's draws are given (u_bakeA, u_bakeB) for the node at (x0, z0), `size` wide, of a ground with these bounds. */
-export function pageBakeParams(x0: number, z0: number, size: number, bounds: readonly [number, number, number, number],
-    range: readonly [min: number, span: number]): { a: [number, number, number, number]; b: [number, number, number, number] } {
-    const step = pageSampleStep(size);
-    const runs = (origin: number, lo: number, hi: number): number => {
-        const { afterLow, beforeHigh } = pageAxisRuns(origin, step, lo, hi);
-        return afterLow + 128 * (beforeHigh + 1);
-    };
-    return {
-        // A node's corner is a whole number of its own sizes from the origin, so of steps too.
-        a: [Math.round(x0 / step) - 1, Math.round(z0 / step) - 1, step, 0],
-        b: [runs(x0, bounds[0], bounds[2]), runs(z0, bounds[1], bounds[3]), range[0], range[1]],
-    };
 }
 
 /** The layout of a ground's layers as the shader's tables. */
@@ -535,24 +531,19 @@ export interface PageAsk { slot: number; x0: number; z0: number; size: number; l
 /** The draws a page is waiting on, and which of them have landed. Pages drawn together hold the same one. */
 export interface PageDraws { tickets: number[]; done: boolean[] }
 
-/**
- * Writes a page's sixteen bytes at `at`: its first sample on its level's grid along x and z (three bytes each, from -2^23) with a
- * byte that says a page is asked for here and the level; where its samples repeat the terrain's edges along x and z (pageAxisRuns);
- * and its staging slot plus one.
- */
-export function writePageParams(bytes: Uint8Array, at: number, page: ReturnType<typeof pageBakeParams>, level: number, staged: number): void {
-    const grid = (v: number, to: number): void => {
-        const n = v + 8388608;
+/** The page's signed grid coordinates (three bytes each), presence byte, LOD and staging slot. */
+export function writePageParams(bytes: Uint8Array, at: number, page: Omit<PageAsk, 'slot'>): void {
+    const step = pageSampleStep(page.size);
+    const grid = (start: number, to: number): void => {
+        // A node's corner is a whole number of its own sizes from the origin. Include the outermost sample.
+        const n = Math.round(start / step) - 1 + 8388608;
         bytes[to] = (n >>> 16) & 255; bytes[to + 1] = (n >>> 8) & 255; bytes[to + 2] = n & 255;
     };
-    grid(page.a[0], at);
+    grid(page.x0, at);
     bytes[at + 3] = 255;
-    grid(page.a[1], at + 4);
-    bytes[at + 7] = level;
-    bytes[at + 8] = page.b[0] % 128; bytes[at + 9] = Math.floor(page.b[0] / 128);
-    bytes[at + 10] = page.b[1] % 128; bytes[at + 11] = Math.floor(page.b[1] / 128);
-    bytes[at + 12] = staged & 255; bytes[at + 13] = staged >>> 8;
-    bytes[at + 14] = 0; bytes[at + 15] = 0;
+    grid(page.z0, at + 4);
+    bytes[at + 7] = page.level;
+    bytes[at + 8] = page.staged & 255; bytes[at + 9] = page.staged >>> 8;
 }
 
 /** The targets a page is drawn into: the heights atlas, the paint atlas, and the second paint atlas or, paired, the paint atlas again. */
@@ -626,7 +617,7 @@ export class PageBaker {
         const layout = pageBakeLayout(data.paintLayout);
         const p = data.params;
         const values: Record<string, [number, number, number, number]> = {
-            u_fieldSize: [field.width, field.height, 0, 0],
+            u_fieldSize: [field.width, field.height, ...source.pageSlopeRadius],
             u_splatSize: [a?.width ?? 1, a?.height ?? 1, b?.width ?? 1, b?.height ?? 1],
             u_ground: [-p.sizeX / 2, -p.sizeZ / 2, p.sizeX, p.sizeZ],
             u_heights: [data.range[0], Math.max(data.range[1] - data.range[0], 1e-6), 0, data.flow && layout.rainLaid ? 1 : 0],
@@ -677,23 +668,23 @@ export class PageBaker {
             if (!span) rows.set(row, [column, column]);
             else { span[0] = Math.min(span[0], column); span[1] = Math.max(span[1], column); }
         };
-        for (const slot of params.asked) { bytes[slot * 16 + 3] = 0; widen(changed, slot); }
+        for (const slot of params.asked) { bytes[slot * 12 + 3] = 0; widen(changed, slot); }
         params.asked = [];
         let step0 = 1;
         for (const ask of asks) {
-            writePageParams(bytes, ask.slot * 16, pageBakeParams(ask.x0, ask.z0, ask.size, this.source_!.bounds, range), ask.level, ask.staged);
+            writePageParams(bytes, ask.slot * 12, ask);
             step0 = pageSampleStep(ask.size) / 2 ** ask.level;
             widen(changed, ask.slot);
             widen(drawn, ask.slot);
             params.asked.push(ask.slot);
         }
-        const module = this.app.wasmModule, width = perRow * 4;
+        const module = this.app.wasmModule, width = perRow * 3;
         if (!params.whole) {
             updateTextureSubregion(module, params.handle, 0, 0, width, perRow, bytes);
             params.whole = true;
         } else for (const [row, [from, to]] of changed) {
-            const at = (row * width + from * 4) * 4;
-            updateTextureSubregion(module, params.handle, from * 4, row, (to - from + 1) * 4, 1, bytes.subarray(at, at + (to - from + 1) * 16));
+            const at = (row * width + from * 3) * 4;
+            updateTextureSubregion(module, params.handle, from * 3, row, (to - from + 1) * 3, 1, bytes.subarray(at, at + (to - from + 1) * 12));
         }
         const rows = new Map<number, PageDraws>();
         for (const [row, [from, to]] of drawn) {
@@ -716,10 +707,10 @@ export class PageBaker {
             this.params_ = null;
         }
         if (this.params_) return this.params_;
-        const handle = createTextureFromPixels(this.app.wasmModule, { width: perRow * 4, height: perRow, pixels: null }, TextureContent.Composed, false,
+        const handle = createTextureFromPixels(this.app.wasmModule, { width: perRow * 3, height: perRow, pixels: null }, TextureContent.Composed, false,
             { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
         if (!handle) return null;
-        const made = { handle, perRow, bytes: new Uint8Array(perRow * perRow * 16), whole: false, asked: [] as number[] };
+        const made = { handle, perRow, bytes: new Uint8Array(perRow * perRow * 12), whole: false, asked: [] as number[] };
         // After a loss it comes back blank: its bytes are sent whole with the next pages asked for.
         provideTextureContent(handle, () => { made.whole = false; getResourceManager()?.restoreTextureContent?.(handle); return true; });
         for (const material of this.materials_) Material.setUniform(material, 'u_pageParams', Material.tex(handle));
@@ -743,19 +734,18 @@ export class PageBaker {
      */
     stage(texels: Uint8Array): number {
         if (!this.stage_) {
-            const side = PAGE_STAGE_SIDE * PAGE_SIDE;
-            const handle = createTextureFromPixels(this.app.wasmModule, { width: side, height: side, pixels: null }, TextureContent.Composed, false,
+            const handle = createTextureFromPixels(this.app.wasmModule, { width: PAGE_STAGE_COLUMNS * PAGE_SIDE, height: PAGE_STAGE_ROWS * PAGE_SIDE * 2, pixels: null }, TextureContent.Composed, false,
                 { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
             if (!handle) return 0;
             // After a loss it comes back blank, and whoever asked for the pages on their way asks for them again.
             provideTextureContent(handle, () => { getResourceManager()?.restoreTextureContent?.(handle); return true; });
             for (const material of this.materials_) Material.setUniform(material, 'u_override', Material.tex(handle));
-            this.stage_ = { handle, free: Array.from({ length: PAGE_STAGE_SIDE * PAGE_STAGE_SIDE }, (_, i) => PAGE_STAGE_SIDE * PAGE_STAGE_SIDE - 1 - i) };
+            this.stage_ = { handle, free: Array.from({ length: PAGE_STAGE_COLUMNS * PAGE_STAGE_ROWS }, (_, i) => PAGE_STAGE_COLUMNS * PAGE_STAGE_ROWS - 1 - i) };
         }
         const slot = this.stage_.free.pop();
         if (slot === undefined) return 0;
-        updateTextureSubregion(this.app.wasmModule, this.stage_.handle, (slot % PAGE_STAGE_SIDE) * PAGE_SIDE, Math.floor(slot / PAGE_STAGE_SIDE) * PAGE_SIDE,
-            PAGE_SIDE, PAGE_SIDE, texels);
+        updateTextureSubregion(this.app.wasmModule, this.stage_.handle, (slot % PAGE_STAGE_COLUMNS) * PAGE_SIDE, Math.floor(slot / PAGE_STAGE_COLUMNS) * PAGE_SIDE * 2,
+            PAGE_SIDE, PAGE_SIDE * 2, texels);
         return slot + 1;
     }
 
