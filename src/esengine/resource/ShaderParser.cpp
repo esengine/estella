@@ -2972,6 +2972,9 @@ R"(struct LightTerm { lit : vec3f, gloss : vec3f, extra : vec3f };
 // The layer of the sprite being lit, as its vertex wrote it (the layer plus 129; 0 when the surface has none to test), and whether a light's
 // range of layers, which rides in shadowMap.y above the tile count, takes it in. See packLightLayerRange.
 var<private> g_surfaceLayer : f32 = 0.0;
+// A highlight the 2D lights add up while applyLighting2DSpecular asks for one: its exponent (0 = none asked) and the sum.
+var<private> g_gloss2D : f32 = 0.0;
+var<private> g_specular2D : vec3f = vec3f(0.0);
 fn lightReachesLayer(rangeLane : f32) -> bool {
     if (rangeLane < 8.0 || g_surfaceLayer < 0.5) { return true; }
     let range = floor(rangeLane / 8.0);
@@ -3174,6 +3177,10 @@ fn shadeLight2D(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo 
                      shadowFactor3D(worldPos, N, L, vec2f(sh.x, sm.z), i32(sm.x), i32(sm.y % 8.0)),
                      fo.z);
     }
+    if (g_gloss2D > 0.0) {
+        let NdotH = max(dot(N, normalize(L + vec3f(0.0, 0.0, 1.0))), 1e-4);
+        g_specular2D += col.rgb * (col.a * atten * max(dot(N, L), 0.0) * pow(NdotH, g_gloss2D));
+    }
     return col.rgb * (col.a * max(dot(N, L), 0.0) * atten);
 }
 // `reach`: bit i set when loop light i can reach this quad at all (see the GLSL twin); the rest are not worked out.
@@ -3280,6 +3287,14 @@ fn applyLighting2DLayer(albedo : vec3f, N : vec3f, worldPos : vec2f, layerLane :
     var reach = 65535u;
     if (layerLane < 0.0) { reach = u32(reachLane) + 32768u; }
     return applyLighting2DReach(albedo, N, worldPos, 1.0, reach);
+}
+// See the GLSL twin.
+fn applyLighting2DSpecular(albedo : vec3f, N : vec3f, worldPos : vec2f, layerLane : f32, specular : vec3f, gloss : f32) -> vec3f {
+    g_gloss2D = max(gloss, 0.0);
+    g_specular2D = vec3f(0.0);
+    let lit = applyLighting2DLayer(albedo, N, worldPos, layerLane);
+    g_gloss2D = 0.0;
+    return lit + specular * g_specular2D;
 }
 )";
 
@@ -4866,6 +4881,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "highp vec3 lightResponseGloss(in highp float NdotH, in highp float facing, in highp float seen);\n"
             "#endif\n"
             "highp float g_surfaceLayer = 0.0;\n"
+            // A highlight the 2D lights add up while applyLighting2DSpecular asks for one: its exponent (0 = none asked) and the sum.
+            "highp float g_gloss2D = 0.0;\n"
+            "highp vec3 g_specular2D = vec3(0.0);\n"
             "bool lightReachesLayer(in highp float rangeLane) {\n"
             "    if (rangeLane < 8.0 || g_surfaceLayer < 0.5) return true;\n"
             "    highp float range = floor(rangeLane / 8.0);\n"
@@ -5237,6 +5255,10 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        atten *= mix(1.0, shadowFactor3D(worldPos, N, L, vec2(sh.x, sm.z),\n"
             "                                         int(sm.x), int(mod(sm.y, 8.0))), fo.z);\n"
             "    }\n"
+            "    if (g_gloss2D > 0.0) {\n"
+            "        highp float NdotH = max(dot(N, normalize(L + vec3(0.0, 0.0, 1.0))), 1e-4);\n"
+            "        g_specular2D += col.rgb * (col.a * atten * max(dot(N, L), 0.0) * pow(NdotH, g_gloss2D));\n"
+            "    }\n"
             "    lit += col.rgb * (col.a * max(dot(N, L), 0.0) * atten);\n"
             "}\n"
             // `reach`: bit i set when loop light i can reach this quad at all (lightReachMask2D, settled where the quad was submitted);
@@ -5318,6 +5340,16 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp float reach = floor(lane * 0.001953125);\n"
             "    g_surfaceLayer = lane - reach * 512.0;\n"
             "    return applyLighting2DReach(albedo, N, worldPos, 1.0, layerLane < 0.0 ? int(reach) + 32768 : 65535);\n"
+            "}\n"
+            // The same, with a highlight: each light adds a Blinn-Phong lobe seen from straight in front (the 2D eye looks down -Z),
+            // at most `specular` times the light, a tighter one smaller. `specular` is its colour and strength; `gloss` its exponent.
+            "highp vec3 applyLighting2DSpecular(highp vec3 albedo, highp vec3 N, highp vec2 worldPos, highp float layerLane,\n"
+            "                                   highp vec3 specular, highp float gloss) {\n"
+            "    g_gloss2D = max(gloss, 0.0);\n"
+            "    g_specular2D = vec3(0.0);\n"
+            "    highp vec3 lit = applyLighting2DLayer(albedo, N, worldPos, layerLane);\n"
+            "    g_gloss2D = 0.0;\n"
+            "    return lit + specular * g_specular2D;\n"
             "}\n";
         // Emitted only for a variant that has the feature, not behind an #ifdef:
         // a varying declared in dead text still reads as one to a tool that

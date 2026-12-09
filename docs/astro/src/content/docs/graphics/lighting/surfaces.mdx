@@ -51,7 +51,21 @@ void main() {
 #pragma end
 ```
 
-In the editor, **Content Browser → New Material → Lit** creates a lit material with a tint and an optional normal map.
+In the editor, **Content Browser → New Material → Lit** creates a lit material with a tint and an optional normal map,
+highlight and glow:
+
+| Parameter | Default | Description |
+|---|---|---|
+| `u_tint` | white | Multiplied into the picture. |
+| `u_normalMap` | flat | Per-pixel normals ([Normal maps](#normal-maps)). |
+| `u_specular` | `0` | Strength of each light's highlight, 0–1: at its peak it adds this much of the light. `0` adds none and costs nothing. |
+| `u_smoothness` | `0.5` | Size of the highlight: `0` broad, `1` small and sharp. A 2D light shines from as high as its radius reaches. |
+| `u_specularMap` | white | Its red channel scales `u_specular` per texel, so metal can shine where cloth does not. |
+| `u_emissive` | black | Glow colour, added after the lights, so it shows in the dark. |
+| `u_emissiveStrength` | `1` | Multiplies the glow; above 1 it reaches [Bloom](/docs/graphics/post-processing/overview/). |
+| `u_emissiveMap` | white | Multiplies the glow per texel: a window, an eye, a rune. |
+
+The highlight honours 2D shadows, light layers and each light's reach as the diffuse light does.
 A Material Graph with its domain set to `Lit` produces the same kind of material
 ([Materials & Shaders](/docs/graphics/materials/overview/)). From code:
 
@@ -98,6 +112,7 @@ highp vec3 lit = applyLightingPBR(
 |---|---|
 | `applyLighting2D(albedo, N, worldPos)` | `applyLightingPBR` with `metallic = 0`, `roughness = 1`, `specular = 0`. |
 | `applyLighting2DLayer(albedo, N, worldPos, layer)` | As above, honouring lights' layer ranges ([Layer range](/docs/graphics/lighting/lights/#layer-range)). |
+| `applyLighting2DSpecular(albedo, N, worldPos, layer, specular, gloss)` | As `applyLighting2DLayer`, plus a Blinn-Phong highlight per light seen from straight in front: `specular` its colour and strength, `gloss` its exponent (`0` for none). 2D shadows and light layers apply to it. |
 | `applyLightingPBR(albedo, N, P, V, metallic, roughness, specular, ao)` | Full BRDF. |
 | `viewDirection(worldPos)` | Unit vector toward the camera, from the eye position in the frame block. Constant for an orthographic camera; per-pixel for a perspective one. |
 

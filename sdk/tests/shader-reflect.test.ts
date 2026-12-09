@@ -131,7 +131,10 @@ describe('the built-in templates take their defaults from their own source', () 
   });
 
   it('leaves a texture param out — a stored "flatnormal" would read as an asset ref', () => {
-    expect(builtinShaderTemplate('sprite-lit')!.defaults).toEqual({ u_tint: { r: 1, g: 1, b: 1, a: 1 } });
+    expect(builtinShaderTemplate('sprite-lit')!.defaults).toEqual({
+      u_tint: { r: 1, g: 1, b: 1, a: 1 }, u_specular: 0, u_smoothness: 0.5,
+      u_emissive: { r: 0, g: 0, b: 0, a: 1 }, u_emissiveStrength: 1,
+    });
   });
 });
 

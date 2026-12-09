@@ -45,7 +45,22 @@ void main() {
 #pragma end
 ```
 
-在编辑器中，**内容浏览器 → 新建材质 → Lit** 创建一个带着色参数和可选法线贴图的受光材质。将域设为 `Lit` 的材质图生成同类材质（[材质与着色器](/docs/zh-cn/graphics/materials/overview/)）。代码方式：
+在编辑器中，**内容浏览器 → 新建材质 → Lit** 创建一个带着色参数、可选法线贴图、高光与自发光的受光材质：
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `u_tint` | 白色 | 与图像相乘。 |
+| `u_normalMap` | 平直 | 逐像素法线（[法线贴图](#法线贴图)）。 |
+| `u_specular` | `0` | 每盏光源高光的强度，0–1：峰值处叠加这么多的光。为 `0` 时不加高光，也没有开销。 |
+| `u_smoothness` | `0.5` | 高光大小：`0` 宽，`1` 小而锐利。2D 光源的照射高度等于其半径。 |
+| `u_specularMap` | 白色 | 红色通道逐纹素缩放 `u_specular`，让金属发亮而布料不亮。 |
+| `u_emissive` | 黑色 | 自发光颜色，在光照之后叠加，因此在黑暗中也可见。 |
+| `u_emissiveStrength` | `1` | 自发光倍数；大于 1 时可触发[泛光](/docs/zh-cn/graphics/post-processing/overview/)。 |
+| `u_emissiveMap` | 白色 | 逐纹素缩放自发光：窗户、眼睛、符文。 |
+
+高光与漫反射一样遵循 2D 阴影、光源层与每盏光源的照射范围。
+
+将域设为 `Lit` 的材质图生成同类材质（[材质与着色器](/docs/zh-cn/graphics/materials/overview/)）。代码方式：
 
 ```typescript
 import { Material, defineSystem, Query, Mut, Sprite } from 'esengine';
@@ -85,6 +100,7 @@ highp vec3 lit = applyLightingPBR(
 |---|---|
 | `applyLighting2D(albedo, N, worldPos)` | 取 `metallic = 0`、`roughness = 1`、`specular = 0` 的 `applyLightingPBR`。 |
 | `applyLighting2DLayer(albedo, N, worldPos, layer)` | 同上，并遵循光源的层范围（[层范围](/docs/zh-cn/graphics/lighting/lights/#层范围)）。 |
+| `applyLighting2DSpecular(albedo, N, worldPos, layer, specular, gloss)` | 同 `applyLighting2DLayer`，另为每盏光源加上从正前方观察的 Blinn-Phong 高光：`specular` 为其颜色与强度，`gloss` 为其指数（`0` 为无）。2D 阴影与光源层同样作用于高光。 |
 | `applyLightingPBR(albedo, N, P, V, metallic, roughness, specular, ao)` | 完整 BRDF。 |
 | `viewDirection(worldPos)` | 指向相机的单位向量，取自 frame 块中的相机位置。正交相机为常量，透视相机逐像素变化。 |
 

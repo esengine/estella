@@ -96,6 +96,12 @@ const SPRITE_LIT = `#pragma shader "Sprite Lit"
 #pragma domain Lit
 #pragma param u_tint color default(1,1,1,1)
 #pragma param u_normalMap texture default(flatnormal) texel(data)
+#pragma param u_specular float default(0) range(0,1) ui(slider) group(Specular)
+#pragma param u_smoothness float default(0.5) range(0,1) ui(slider) group(Specular)
+#pragma param u_specularMap texture default(white) texel(data) group(Specular)
+#pragma param u_emissive color default(0,0,0,1) group(Emissive)
+#pragma param u_emissiveStrength float default(1) range(0,16) group(Emissive)
+#pragma param u_emissiveMap texture default(white) group(Emissive)
 
 #pragma fragment
 precision mediump float;
@@ -113,9 +119,9 @@ uniform sampler2D u_textures[8];
 
 out vec4 fragColor;
 
-// Unset u_normalMap = flat normal, so lighting works with no normal map assigned.
-// Geometry that CARRIES normals is lit by them, and the map then perturbs that
-// frame instead of replacing it with the flat one a sprite has.
+// Unset u_normalMap = flat normal; geometry that CARRIES normals is lit by them and the map perturbs that frame.
+// u_specular 0 (the default) adds no highlight and costs nothing; u_specularMap's red scales it per texel.
+// The glow is added after the light, so it shows in the dark, and above 1 it blooms.
 void main() {
     vec4 base = texture(u_textures[0], v_texCoord) * v_color * u_tint;
 #ifdef MESH_NORMALS
@@ -126,7 +132,15 @@ void main() {
 #else
     vec3 N = sampleNormal(u_normalMap, v_texCoord);
 #endif
-    fragColor = vec4(applyLighting2DLayer(base.rgb, N, v_worldPos, v_lightLayer), base.a);
+    vec3 shown;
+    if (u_specular > 0.0) {
+        float strength = u_specular * texture(u_specularMap, v_texCoord).r;
+        shown = applyLighting2DSpecular(base.rgb, N, v_worldPos, v_lightLayer, vec3(strength), exp2(1.0 + 10.0 * u_smoothness));
+    } else {
+        shown = applyLighting2DLayer(base.rgb, N, v_worldPos, v_lightLayer);
+    }
+    shown += u_emissive.rgb * texture(u_emissiveMap, v_texCoord).rgb * u_emissiveStrength * v_color.a;
+    fragColor = vec4(shown, base.a);
 }
 #pragma end
 
@@ -143,7 +157,17 @@ void main() {
 #else
     let N = sampleNormalGrad(u_normalMap, u_normalMap_s, v.v_texCoord, duvx, duvy);
 #endif
-    return vec4f(applyLighting2DLayer(base.rgb, N, v.v_worldPos, v.v_lightLayer), base.a);
+    let gloss = textureSampleGrad(u_specularMap, u_specularMap_s, v.v_texCoord, duvx, duvy).r;
+    let glow = textureSampleGrad(u_emissiveMap, u_emissiveMap_s, v.v_texCoord, duvx, duvy).rgb;
+    var shown : vec3f;
+    if (mc.u_specular > 0.0) {
+        shown = applyLighting2DSpecular(base.rgb, N, v.v_worldPos, v.v_lightLayer, vec3f(mc.u_specular * gloss),
+                                        exp2(1.0 + 10.0 * mc.u_smoothness));
+    } else {
+        shown = applyLighting2DLayer(base.rgb, N, v.v_worldPos, v.v_lightLayer);
+    }
+    shown += mc.u_emissive.rgb * glow * mc.u_emissiveStrength * v.v_color.a;
+    return vec4f(shown, base.a);
 }
 #pragma end
 `;
