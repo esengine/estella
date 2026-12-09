@@ -160,6 +160,8 @@ describe('adjacent effects drawn as one pass', () => {
         expect(fused).not.toMatch(/\bu_intensity\b/);
         expect(fused).toContain('#pragma param u_sharpen_intensity float default(0.5)');
         expect(fused).toContain('#pragma param u_colorGrade_lift color default(0,0,0,1)');
+        expect(fused).toContain('#pragma param u_sceneAlphaIsCoverage float default(0)');
+        expect(fused).not.toContain('u_colorGrade_sceneAlphaIsCoverage');
         expect(withWgslTwin(fused)).toContain('fn fs_main(');
         expect(fusedShaderSource).toBeTypeOf('function');
     });

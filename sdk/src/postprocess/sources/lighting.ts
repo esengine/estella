@@ -14,7 +14,7 @@ import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
-import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_COVERAGE_PARAM, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL,
+import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
     SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
     SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
@@ -1797,7 +1797,7 @@ void main() {
 #pragma param u_targetHeight float default(16)
 #pragma param u_metering float default(0) range(0,2)
 #pragma param u_meterSize float default(0.35) range(0.02,1)
-${EXPOSURE_COVERAGE_PARAM}
+${SCENE_ALPHA_COVERAGE_PARAM}
 #pragma highprecision
 
 #pragma fragment
@@ -1934,7 +1934,7 @@ void main() {
         const source = `#pragma shader "PP Auto Exposure Apply"
 #pragma version 300 es
 #pragma domain PostProcess
-${EXPOSURE_COVERAGE_PARAM}
+${SCENE_ALPHA_COVERAGE_PARAM}
 
 #pragma fragment
 precision highp float;

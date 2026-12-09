@@ -18,7 +18,7 @@
  */
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
-import { EXPOSURE_COVERAGE_GLSL, EXPOSURE_COVERAGE_PARAM, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL } from './sources/shared';
+import { EXPOSURE_COVERAGE_GLSL, EXPOSURE_LUMINANCE_GLSL, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './sources/shared';
 
 /** A log luminance in two channels of any target, 16 bits of it: the stops from -12 to 16 over the two. */
 const LOCAL_EXPOSURE_LOG_GLSL = `
@@ -55,7 +55,7 @@ export const localExposurePasses = {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_passSize vec4 default(1,1,0,0)
-${EXPOSURE_COVERAGE_PARAM}
+${SCENE_ALPHA_COVERAGE_PARAM}
 
 #pragma fragment
 precision highp float;
@@ -162,7 +162,7 @@ void main() {
 #pragma param u_detail float default(1) range(0,2)
 #pragma param u_middle float default(0) range(-4,4)
 #pragma param u_edge float default(0.5) range(0.1,8)
-${EXPOSURE_COVERAGE_PARAM}
+${SCENE_ALPHA_COVERAGE_PARAM}
 
 #pragma fragment
 precision highp float;

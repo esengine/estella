@@ -359,6 +359,24 @@ function localExposureCoverage(mode) {
       : 'Visible black still counts as a shadow in local exposure' };
 }
 
+function gradeSkyCoverage(fused) {
+  const id = `oracle-grade-sky-coverage${fused ? '-fused' : ''}`;
+  const color = [0.10, 0.24, 0.05], contrast = 1.4, offset = 0.12;
+  const grade = fx('colorGrade', { u_contrast: contrast, u_offset: offset });
+  const sky = fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0 });
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: SIZE / 2 }),
+    mesh('Half-covered edge', 'cube', [0.5, 2, 0], [1.28, 0.01, 1.8], color, { lit: false }),
+    volume(fused ? [grade, fx('vignette', { u_intensity: 1, u_radius: 2, u_softness: 0.2 }), sky] : [grade, sky]),
+  ]);
+  const surface = color.map(value => 0.18 * (value / 0.18) ** contrast + offset);
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, expect: [
+    { x: 40 / 255, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+    { x: 64 / 255, y: 0.5, rgb: encodeLinear8(scale(surface, 0.5)), tol: 2 },
+    { x: 128 / 255, y: 0.5, rgb: encodeLinear8(surface), tol: 2 },
+  ], about: 'A colour grade before the sky retains the original coverage of the scene' };
+}
+
 function spriteSwayFootprint() {
   const id = 'oracle-sprite-sway-footprint', material = `${id}.esmaterial`;
   const texture = `/scenes/${id}.png`;
@@ -391,6 +409,8 @@ export const POST_SCENES = [
   localExposureCoverage('transparent-padding'),
   localExposureCoverage('opaque-black'),
   localExposureCoverage('msaa-edge'),
+  gradeSkyCoverage(false),
+  gradeSkyCoverage(true),
   parentedLocalVolume(),
   preciseFarDepth(),
   preciseFarDepth(true),

@@ -4,6 +4,7 @@ import { FIT_HDR_TARGET_GLSL } from './sources/shared';
 
 export interface EffectStage {
     params: readonly string[];
+    rendererParams?: readonly string[];
     glsl: string;
     fn: string;
     neighbours?: boolean;
@@ -54,8 +55,9 @@ ${body}
 }
 
 export function stageShaderSource(name: string, stage: EffectStage): string {
-    if (stage.neighbours) return shaderSource(name, stage.params, `${TAP}\n\n${stage.glsl}\n\n${NEIGHBOUR_MAIN(stage.fn, '')}`);
-    return shaderSource(name, stage.params, `${stage.glsl}
+    const params = [...(stage.rendererParams ?? []), ...stage.params];
+    if (stage.neighbours) return shaderSource(name, params, `${TAP}\n\n${stage.glsl}\n\n${NEIGHBOUR_MAIN(stage.fn, '')}`);
+    return shaderSource(name, params, `${stage.glsl}
 
 void main() {
     fragColor = esStageOutput(${stage.fn}(texture(u_texture, v_texCoord), v_texCoord));
@@ -104,5 +106,7 @@ ${apply(0, k, 'uv')}    return c;
 ${apply(0, stages.length, 'v_texCoord')}    fragColor = esStageOutput(c);
 }` : NEIGHBOUR_MAIN(stages[k]!.stage.fn, apply(k + 1, stages.length, 'v_texCoord')));
     const name = `PP ${stages.map((s) => s.effect).join(' + ')}`;
-    return shaderSource(name, parts.flatMap((p) => p.params), body.join('\n\n'));
+    // These uniforms are written by the renderer using their original names.
+    const rendererParams = new Set(stages.flatMap(({ stage }) => stage.rendererParams ?? []));
+    return shaderSource(name, [...rendererParams, ...parts.flatMap((p) => p.params)], body.join('\n\n'));
 }

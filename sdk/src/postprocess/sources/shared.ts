@@ -21,7 +21,7 @@ export const SKY_SUN_HORIZON_GLSL = `float skySunVisibility(vec3 sun) {
     return mix(1.0, visible, u_skyHorizonWeight);
 }`;
 
-export const EXPOSURE_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';
+export const SCENE_ALPHA_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';
 export const EXPOSURE_COVERAGE_GLSL = `float exposureCoverage(float alpha) {
     // Resolved edges carry premultiplied colour. Only the renderer can identify
     // coverage, and zero-alpha light can still be additive.
