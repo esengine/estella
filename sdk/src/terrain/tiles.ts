@@ -240,23 +240,25 @@ export class TiledSource implements TerrainSource {
         };
     }
 
-    /** Read every height the page's curves use once. Outside the terrain or unavailable tiles give NaN. */
-    private curveWindow({ ix0, iz0, ix1, iz1 }: CurveGrid): CurveWindow {
-        const width = ix1 - ix0 + 1, depth = iz1 - iz0 + 1;
-        const data = new Float32Array(width * depth);
-        for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) data[j * width + i] = this.sampleOf(ix0 + i, iz0 + j);
-        return { ix0, iz0, width, data };
-    }
-
-    /** `curvedAt`, read from a window of the samples: the same sixteen, the same curve. */
-    private curvedIn(window: CurveWindow, x: number, z: number): number | null {
-        const gx = clamp(x / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1), gz = clamp(z / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1);
-        const x1 = Math.min(Math.floor(gx), this.samplesX - 2), z1 = Math.min(Math.floor(gz), this.samplesZ - 2), fx = gx - x1, fz = gz - z1;
-        const { data, width } = window, at = (z1 - window.iz0) * width + x1 - window.ix0;
-        const b = curvedSpan(data, at, fx), c = curvedSpan(data, at + width, fx);
-        if (Number.isNaN(b) || Number.isNaN(c)) return null;
-        const a = curvedSpan(data, at - width, fx), d = curvedSpan(data, at + 2 * width, fx);
-        return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fz);
+    /** Interpolate each source row once at the page columns, then reuse it for the Z curves. */
+    private curveRows({ ix0, iz0, ix1, iz1 }: CurveGrid, columns: Float64Array): Float64Array {
+        const count = columns.length;
+        const raw = new Float32Array(ix1 - ix0 + 1);
+        // Keep full precision between the horizontal and vertical interpolation passes.
+        const rows = new Float64Array(count * (iz1 - iz0 + 1));
+        const offsets = new Int32Array(count), fractions = new Float64Array(count);
+        for (let i = 0; i < count; i++) {
+            const gx = columns[i]! * (this.samplesX - 1);
+            const x1 = Math.min(Math.floor(gx), this.samplesX - 2);
+            offsets[i] = x1 - ix0;
+            fractions[i] = gx - x1;
+        }
+        for (let iz = iz0; iz <= iz1; iz++) {
+            for (let i = 0; i < raw.length; i++) raw[i] = this.sampleOf(ix0 + i, iz);
+            const row = (iz - iz0) * count;
+            for (let i = 0; i < count; i++) rows[row + i] = curvedSpan(raw, offsets[i]!, fractions[i]!);
+        }
+        return rows;
     }
 
     private curvedRow(x1: number, iz: number, fx: number): number {
@@ -830,49 +832,55 @@ export class TiledSource implements TerrainSource {
         let paintTile: Tile | undefined, useTilePaint = false;
         let splat = this.overviewSplat, splat2 = this.overviewSplat2;
         const n = this.doc.tileSamples - 1;
-        const window = curve ? this.curveWindow(curve) : null;
+        const columns = new Float64Array(count);
+        for (let i = 0; i < count; i++) columns[i] = clamp((x0 + i * spacing) / this.params.sizeX + 0.5, 0, 1);
+        const rows = curve ? this.curveRows(curve, columns) : null;
         const acrossX = this.samplesX - 1, acrossZ = this.samplesZ - 1, lastX = this.doc.tilesX - 1, lastZ = this.doc.tilesZ - 1;
         // Where a sample lies is worked out here as `locate` does it, without its key: 4489 samples a page asked a map by a string each.
         const at: TileSample = { key: '', tx: 0, tz: 0, lx: 0, lz: 0 };
-        for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
-            const k = j * count + i, x = x0 + i * spacing, z = z0 + j * spacing;
-            const u = clamp(x / this.params.sizeX + 0.5, 0, 1), v = clamp(z / this.params.sizeZ + 0.5, 0, 1);
-            const gx = u * acrossX, gz = v * acrossZ;
-            at.tx = Math.min(Math.floor(gx / n), lastX); at.tz = Math.min(Math.floor(gz / n), lastZ);
-            at.lx = gx - at.tx * n; at.lz = gz - at.tz * n;
-            let resident = this.residentTile(at.tx, at.tz);
-            if (!resident) {
-                at.key = `${at.tx}:${at.tz}`;
-                resident = this.tileForSample(at);
+        for (let j = 0; j < count; j++) {
+            const v = clamp((z0 + j * spacing) / this.params.sizeZ + 0.5, 0, 1);
+            const gz = v * acrossZ, tz = Math.min(Math.floor(gz / n), lastZ), lz = gz - tz * n;
+            const z1 = Math.min(Math.floor(gz), acrossZ - 1);
+            const row = curve ? (z1 - curve.iz0) * count : 0;
+            for (let i = 0; i < count; i++) {
+                const k = j * count + i, u = columns[i]!, gx = u * acrossX;
+                at.tx = Math.min(Math.floor(gx / n), lastX); at.tz = tz;
+                at.lx = gx - at.tx * n; at.lz = lz;
+                let resident = this.residentTile(at.tx, at.tz);
+                if (!resident) {
+                    at.key = `${at.tx}:${at.tz}`;
+                    resident = this.tileForSample(at);
+                }
+                const tile = resident;
+                const curved = tile && rows ? curveFromRows(rows, count, row + i, gz - z1) : null;
+                heights[k] = tile ? this.params.height * (curved ?? bilinear(tile.field.data, tile.field.width, at.lx, at.lz))
+                    : this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
+                if (tile !== paintTile) {
+                    paintTile = tile;
+                    const own = hasPaint(tile);
+                    useTilePaint = own;
+                    splat = own ? tile.splat : this.overviewSplat;
+                    splat2 = own ? tile.splat2 : this.overviewSplat2;
+                }
+                if (!splat && !splat2) {
+                    // If the page already sampled an authored map, its earlier samples are valid until the first gap.
+                    if (p1 && !paintMask) paintMask = new Uint8Array(heights.length).fill(1, 0, k);
+                    continue;
+                }
+                if (!p1) {
+                    p1 = new Float32Array(heights.length * 4);
+                    // A first painted sample after the start leaves the preceding samples procedural.
+                    if (k > 0) paintMask = new Uint8Array(heights.length);
+                }
+                if (paintMask) paintMask[k] = 1;
+                const su = useTilePaint ? at.lx / n : u, sv = useTilePaint ? at.lz / n : v;
+                if (splat2) {
+                    p2 ??= new Float32Array(p1.length);
+                    if (splat) sampleSplatPair(p1, k * 4, splat, p2, k * 4, splat2, su, sv);
+                    else sampleSplat(p2, k * 4, splat2, su, sv);
+                } else if (splat) sampleSplat(p1, k * 4, splat, su, sv);
             }
-            const tile = resident;
-            const curved = tile && window ? this.curvedIn(window, x, z) : null;
-            heights[k] = tile ? this.params.height * (curved ?? bilinear(tile.field.data, tile.field.width, at.lx, at.lz))
-                : this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
-            if (tile !== paintTile) {
-                paintTile = tile;
-                const own = hasPaint(tile);
-                useTilePaint = own;
-                splat = own ? tile.splat : this.overviewSplat;
-                splat2 = own ? tile.splat2 : this.overviewSplat2;
-            }
-            if (!splat && !splat2) {
-                // If the page already sampled an authored map, its earlier samples are valid until the first gap.
-                if (p1 && !paintMask) paintMask = new Uint8Array(heights.length).fill(1, 0, k);
-                continue;
-            }
-            if (!p1) {
-                p1 = new Float32Array(heights.length * 4);
-                // A first painted sample after the start leaves the preceding samples procedural.
-                if (k > 0) paintMask = new Uint8Array(heights.length);
-            }
-            if (paintMask) paintMask[k] = 1;
-            const su = useTilePaint ? at.lx / n : u, sv = useTilePaint ? at.lz / n : v;
-            if (splat2) {
-                p2 ??= new Float32Array(p1.length);
-                if (splat) sampleSplatPair(p1, k * 4, splat, p2, k * 4, splat2, su, sv);
-                else sampleSplat(p2, k * 4, splat2, su, sv);
-            } else if (splat) sampleSplat(p1, k * 4, splat, su, sv);
         }
         return this.materialRegion(heights, p1, p2, paintMask);
     }
@@ -888,8 +896,12 @@ function tileKeys(x0: number, z0: number, x1: number, z1: number): string[] {
     return keys;
 }
 
-/** Samples (ix0, iz0) onward, `width` to a row. */
-interface CurveWindow { ix0: number; iz0: number; width: number; data: Float32Array }
+function curveFromRows(rows: Float64Array, width: number, at: number, fz: number): number | null {
+    const b = rows[at]!, c = rows[at + width]!;
+    if (Number.isNaN(b) || Number.isNaN(c)) return null;
+    const a = rows[at - width]!, d = rows[at + 2 * width]!;
+    return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fz);
+}
 
 /** The curve between samples `at` and `at + 1` of a row, a share `fx` along, with the one before and the one after where they are known. */
 function curvedSpan(data: Float32Array, at: number, fx: number): number {

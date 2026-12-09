@@ -52,17 +52,24 @@ describe('ground kept as tiles, curved between its samples', () => {
         const tiled = world(true), flat = world(false), field = new FieldSource(whole, params(true), null, null);
         await all(tiled);
         await all(flat);
-        const fine = await tiled.region(-40, -40, spacing / 8, 67);
-        for (const k of [0, 66, 67 * 33 + 20, 67 * 67 - 1]) {
-            const x = -40 + (k % 67) * spacing / 8, z = -40 + Math.floor(k / 67) * spacing / 8;
-            expect(fine.heights[k]!).toBeCloseTo(field.height(x, z)!, 3);
-        }
-        // A page whose border runs past the area's far corner reads the corner's ground, as the area's edge is read anywhere.
-        for (const [x0, z0] of [[SIZE / 2 - spacing * 3, SIZE / 2 - spacing * 3], [SIZE / 2 + 1, SIZE / 2 + 1], [-SIZE / 2 - 2, -SIZE / 2 - 2]] as const) {
-            const corner = await tiled.region(x0, z0, spacing / 8, 67);
-            for (const k of [0, 66, 67 * 33 + 20, 67 * 67 - 1]) {
-                const x = Math.min(Math.max(x0 + (k % 67) * spacing / 8, -SIZE / 2), SIZE / 2), z = Math.min(Math.max(z0 + Math.floor(k / 67) * spacing / 8, -SIZE / 2), SIZE / 2);
-                expect(corner.heights[k]!).toBeCloseTo(field.height(x, z)!, 3);
+        const count = 67;
+        const clamp = (v: number) => Math.min(Math.max(v, -SIZE / 2), SIZE / 2);
+        for (const [x0, z0, step] of [
+            [-40, -40, spacing / 8],
+            [-SIZE / 4 - 17.3, -SIZE / 4 - 9.8, spacing / 2.7],
+            [SIZE / 2 - 3 * spacing, SIZE / 2 - spacing, spacing / 8],
+            [SIZE / 2 + 1, SIZE / 2 + 1, spacing / 8],
+            [-SIZE / 2 - 2, -SIZE / 2 - 2, spacing / 8],
+        ] as const) {
+            const page = await tiled.region(x0, z0, step, count);
+            const pointHeights = Float32Array.from(page.heights, (_, k) => {
+                const x = clamp(x0 + (k % count) * step), z = clamp(z0 + Math.floor(k / count) * step);
+                return tiled.height(x, z)!;
+            });
+            expect(page.heights).toEqual(pointHeights);
+            for (const k of [0, count - 1, count * 33 + 20, count * count - 1]) {
+                const x = clamp(x0 + (k % count) * step), z = clamp(z0 + Math.floor(k / count) * step);
+                expect(page.heights[k]!).toBeCloseTo(field.height(x, z)!, 3);
             }
         }
         const own = await tiled.region(-SIZE / 2, -SIZE / 2, spacing, N), plain = await flat.region(-SIZE / 2, -SIZE / 2, spacing, N);
@@ -83,7 +90,10 @@ describe('ground kept as tiles, curved between its samples', () => {
     it('extrapolates a missing slope dependency while keeping strict reads for the tile under the page', async () => {
         const missing = ['2:1'], tiled = world(true, missing);
         const side = await tiled.region(-8, -85, 0.5, 9);
+        const pointHeights = Float32Array.from(side.heights, (_, k) =>
+            tiled.height(-8 + (k % 9) * 0.5, -85 + Math.floor(k / 9) * 0.5)!);
         expect(Array.from(side.heights).every(Number.isFinite)).toBe(true);
+        expect(side.heights).toEqual(pointHeights);
         await expect(tiled.region(4, -85, 0.5, 9)).rejects.toThrow('could not be read');
         missing.pop();
         tiled.refreshTileImages(ref => ref === 't2_1.png');
