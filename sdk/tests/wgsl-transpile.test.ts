@@ -90,9 +90,9 @@ void main() {
         expect(out.match(/es_fragDepth = es_in\.pos\.z;/g)).toHaveLength(2);
     });
 
-    it('keeps both built-in particle materials on the camera depth convention', () => {
+    it('keeps particle and distortion materials on the camera depth convention', () => {
         const lit = BUILTIN_SHADER_TEMPLATES.find(template => template.id === 'particle-lit')!;
-        for (const source of [PARTICLE, lit.source]) {
+        for (const source of [PARTICLE, lit.source, DISTORTION]) {
             expect(source).toContain('#pragma feature ES_LOG_SCENE_DEPTH');
             const out = transpileFragment(source, ENGINE_SHADER_API);
             expect(out).toContain('sceneLogDepthForRaster(1.0 / es_v.pos.w, frame.perspectiveClipPlanes.xy, false)');

@@ -59,6 +59,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 export const DISTORTION = `#pragma shader "Distortion"
 #pragma version 300 es
 #pragma domain Unlit
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_strength float default(0.03) range(0,0.25)
 #pragma param u_radial float default(0) range(0,1) ui(slider)
 #pragma param u_noiseScale float default(6) range(0.5,64)
@@ -106,6 +107,7 @@ void main() {
         texture(u_screenColor, clamp(uv + bend * split, lo, hi)).r,
         texture(u_screenColor, clamp(uv + bend, lo, hi)).g,
         texture(u_screenColor, clamp(uv + bend / split, lo, hi)).b);
+${SCENE_LOG_DEPTH_GLSL}
     fragColor = vec4(behind, smoothstep(0.0, 0.06, mask));
 }
 #pragma end
