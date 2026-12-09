@@ -243,22 +243,15 @@ export class TiledSource implements TerrainSource {
     }
 
     /** Interpolate each source row once at the page columns, then reuse it for the Z curves. */
-    private curveRows({ ix0, iz0, ix1, iz1 }: CurveGrid, columns: Float64Array): Float64Array {
-        const count = columns.length;
-        const raw = new Float32Array(ix1 - ix0 + 1);
+    private curveRows(x: CurveAxis, z: CurveAxis): Float64Array {
+        const count = x.offsets.length;
+        const raw = new Float32Array(x.samples.length);
         // Keep full precision between the horizontal and vertical interpolation passes.
-        const rows = new Float64Array(count * (iz1 - iz0 + 1));
-        const offsets = new Int32Array(count), fractions = new Float64Array(count);
-        for (let i = 0; i < count; i++) {
-            const gx = columns[i]! * (this.samplesX - 1);
-            const x1 = Math.min(Math.floor(gx), this.samplesX - 2);
-            offsets[i] = x1 - ix0;
-            fractions[i] = gx - x1;
-        }
-        for (let iz = iz0; iz <= iz1; iz++) {
-            for (let i = 0; i < raw.length; i++) raw[i] = this.sampleOf(ix0 + i, iz);
-            const row = (iz - iz0) * count;
-            for (let i = 0; i < count; i++) rows[row + i] = curvedSpan(raw, offsets[i]!, fractions[i]!);
+        const rows = new Float64Array(count * z.samples.length);
+        for (const [j, iz] of z.samples.entries()) {
+            for (let i = 0; i < raw.length; i++) raw[i] = this.sampleOf(x.samples[i]!, iz);
+            const row = j * count;
+            for (let i = 0; i < count; i++) rows[row + i] = curvedSpan(raw, x.offsets[i]!, x.fractions[i]!);
         }
         return rows;
     }
@@ -319,9 +312,8 @@ export class TiledSource implements TerrainSource {
         const overviewSpacingZ = this.params.sizeZ / Math.max(this.overview.height - 1, 1);
         if (spacing >= Math.max(this.overviewSpacing, overviewSpacingZ) * 0.999) return this.fromOverview(x0, z0, spacing, count);
         const far = spacing * (count - 1), x1 = x0 + far, z1 = z0 + far;
-        const detailedSpacing = Math.min(this.params.sizeX / (this.samplesX - 1), this.params.sizeZ / (this.samplesZ - 1));
-        const curve = this.heightFilterRadius === 2 && spacing < detailedSpacing
-            ? this.curveGrid(x0, z0, x1, z1) : null;
+        // Detailed pages at different resolutions must agree wherever they share a sample.
+        const curve = this.heightFilterRadius === 2 ? this.curveGrid(x0, z0, x1, z1) : null;
         const a = this.locate(x0, z0), b = this.locate(x1, z1);
         const [left, back, right, front] = this.sharedTileRange(a, b);
         const keys = curve ? this.curveTiles(curve, left, back, right, front) : tileKeys(left, back, right, front);
@@ -330,12 +322,12 @@ export class TiledSource implements TerrainSource {
         const required = (key: string): boolean => primary?.has(key) ?? false;
         const missing = keys.filter(k => !this.tiles_.has(k) && this.entries_.has(k) && (required(k) || !this.failedReads_.has(k)));
         for (const k of keys) this.tile(k);
-        if (missing.length === 0) return this.fromTiles(x0, z0, spacing, count, curve);
+        if (missing.length === 0) return this.fromTiles(x0, z0, spacing, count, curve !== null);
         const release = this.pinTiles(keys);
         const reads = missing.map(k => required(k) ? this.ensure(k) : this.readInBackground(k));
         return Promise.all(reads).then(() => {
             for (const k of keys) this.tile(k);
-            return this.fromTiles(x0, z0, spacing, count, curve);
+            return this.fromTiles(x0, z0, spacing, count, curve !== null);
         }).finally(() => {
             release();
             this.trim();
@@ -838,24 +830,27 @@ export class TiledSource implements TerrainSource {
         return tile;
     }
 
-    private fromTiles(x0: number, z0: number, spacing: number, count: number, curve: CurveGrid | null): TerrainRegionSamples {
+    private fromTiles(x0: number, z0: number, spacing: number, count: number, smooth: boolean): TerrainRegionSamples {
         const heights = new Float32Array(count * count);
         let p1: Float32Array | undefined, p2: Float32Array | undefined;
         let paintMask: Uint8Array | undefined;
         let paintTile: Tile | undefined, useTilePaint = false;
         let splat = this.overviewSplat, splat2 = this.overviewSplat2;
         const n = this.doc.tileSamples - 1;
-        const columns = new Float64Array(count);
-        for (let i = 0; i < count; i++) columns[i] = clamp((x0 + i * spacing) / this.params.sizeX + 0.5, 0, 1);
-        const rows = curve ? this.curveRows(curve, columns) : null;
+        const columns = new Float64Array(count), rows = new Float64Array(count);
+        for (let i = 0; i < count; i++) {
+            columns[i] = clamp((x0 + i * spacing) / this.params.sizeX + 0.5, 0, 1);
+            rows[i] = clamp((z0 + i * spacing) / this.params.sizeZ + 0.5, 0, 1);
+        }
         const acrossX = this.samplesX - 1, acrossZ = this.samplesZ - 1, lastX = this.doc.tilesX - 1, lastZ = this.doc.tilesZ - 1;
+        const curveZ = smooth ? curveAxis(rows, acrossZ) : null;
+        const curves = curveZ ? this.curveRows(curveAxis(columns, acrossX), curveZ) : null;
         // Where a sample lies is worked out here as `locate` does it, without its key: 4489 samples a page asked a map by a string each.
         const at: TileSample = { key: '', tx: 0, tz: 0, lx: 0, lz: 0 };
         for (let j = 0; j < count; j++) {
-            const v = clamp((z0 + j * spacing) / this.params.sizeZ + 0.5, 0, 1);
-            const gz = v * acrossZ, tz = Math.min(Math.floor(gz / n), lastZ), lz = gz - tz * n;
-            const z1 = Math.min(Math.floor(gz), acrossZ - 1);
-            const row = curve ? (z1 - curve.iz0) * count : 0;
+            const v = rows[j]!, gz = v * acrossZ;
+            const tz = Math.min(Math.floor(gz / n), lastZ), lz = gz - tz * n;
+            const row = (curveZ?.offsets[j] ?? 0) * count, fz = curveZ?.fractions[j] ?? 0;
             for (let i = 0; i < count; i++) {
                 const k = j * count + i, u = columns[i]!, gx = u * acrossX;
                 at.tx = Math.min(Math.floor(gx / n), lastX); at.tz = tz;
@@ -866,7 +861,7 @@ export class TiledSource implements TerrainSource {
                     resident = this.tileForSample(at);
                 }
                 const tile = resident;
-                const curved = tile && rows ? curveFromRows(rows, count, row + i, gz - z1) : null;
+                const curved = tile && curves ? curveFromRows(curves, count, row + i, fz) : null;
                 heights[k] = tile ? this.params.height * (curved ?? bilinear(tile.field.data, tile.field.width, at.lx, at.lz))
                     : this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
                 if (tile !== paintTile) {
@@ -907,6 +902,28 @@ function tileKeys(x0: number, z0: number, x1: number, z1: number): string[] {
     const keys: string[] = [];
     for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) keys.push(`${tx}:${tz}`);
     return keys;
+}
+
+interface CurveAxis {
+    samples: number[];
+    offsets: Int32Array;
+    fractions: Float64Array;
+}
+
+/** Pack just the four-sample spans the page reads. Coarse pages skip the samples between spans. */
+function curveAxis(positions: Float64Array, steps: number): CurveAxis {
+    const samples: number[] = [];
+    const offsets = new Int32Array(positions.length), fractions = new Float64Array(positions.length);
+    let end = -Infinity;
+    for (let i = 0; i < positions.length; i++) {
+        const at = positions[i]! * steps;
+        const cell = Math.min(Math.floor(at), steps - 1);
+        for (let sample = Math.max(cell - 1, end + 1); sample <= cell + 2; sample++) samples.push(sample);
+        end = cell + 2;
+        offsets[i] = samples.length - 3;
+        fractions[i] = at - cell;
+    }
+    return { samples, offsets, fractions };
 }
 
 function curveFromRows(rows: Float64Array, width: number, at: number, fz: number): number | null {

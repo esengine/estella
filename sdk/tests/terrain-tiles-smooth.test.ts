@@ -76,6 +76,17 @@ describe('ground kept as tiles, curved between its samples', () => {
         expect([...own.heights]).toEqual([...plain.heights]);
     });
 
+    it.each([1.25, 5.25])('uses the same detailed heights at shared samples with a spacing of %s texels', async stride => {
+        const tiled = world(true);
+        const x0 = -189.7, z0 = -143.9, step = spacing * stride;
+        const count = stride < 2 ? 13 : 7, fineCount = count * 2 - 1;
+        const coarse = await tiled.region(x0, z0, step, count);
+        const fine = await tiled.region(x0, z0, step / 2, fineCount);
+        const shared = Float32Array.from(coarse.heights, (_, k) =>
+            fine.heights[2 * Math.floor(k / count) * fineCount + 2 * (k % count)]!);
+        expect(coarse.heights).toEqual(shared);
+    });
+
     it.each([false, true])('makes the same curved region when a tile outside the page supplies its slope (overview fallback=%s)', async allowOverview => {
         const cold = world(true), warm = world(true);
         await all(warm);
