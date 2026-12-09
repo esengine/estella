@@ -113,7 +113,7 @@ export class TiledGroundEdit {
 
     paint(layer: number, x: number, z: number, radius: number, falloff: number, strength: number, erase = false, profile?: BrushProfile, settings?: TerrainPaintSettings): void {
         this.dab({ ...profile, x, z, radius, falloff }, 'paint', (win, sx, sz, brush) => {
-            const second = layer > 3 || (settings?.weighted ?? 0) > 15 || win.tiles.some(({ tile }) => tile.splat2);
+            const second = layer > 3 || (settings?.weighted ?? 0) > 15 || win.tiles.some(({ tile }) => this.source.tileUsesSecondPaintBank(tile));
             for (const { tile, tx, tz } of win.tiles) this.source.ensureTileSplats(tile, tx, tz, second);
             const a: Splat = { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat!.pixels, 4, 'splat') };
             const b: Splat | null = second ? { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat2!.pixels, 4, 'splat2') } : null;

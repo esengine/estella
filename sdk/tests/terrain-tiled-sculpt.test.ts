@@ -74,6 +74,33 @@ function stitched(source: TiledSource): Float32Array {
 const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
 
 describe('brushes on ground kept as tiles', () => {
+    it('keeps both inherited overview banks on the first dab in an unpainted tile', async () => {
+        const solid = (weight: number): Splat => ({
+            width: 5, height: 5, pixels: Uint8Array.from({ length: 100 }, (_, i) => i % 4 === 0 ? weight : 0),
+        });
+        const { source, edit } = tiled(undefined, undefined, undefined, [solid(64), solid(191)]);
+        await loadAll(source);
+        const x = -180, z = -180, away = -210;
+        const expected = source.paint(away, away, 0, 1);
+        expect(expected[4]).toBeCloseTo(191 / 255);
+        edit.begin();
+        edit.paint(0, x, z, 4, 0, 1);
+        const patch = edit.end()!;
+        expect(source.paint(away, away, 0, 1)).toEqual(expected);
+        expect(source.paint(x, z, 0, 1)[4]).toBe(0);
+        await edit.apply(patch, 'before');
+        expect(source.paint(x, z, 0, 1)).toEqual(expected);
+        await edit.apply(patch, 'after');
+        expect(source.paint(away, away, 0, 1)).toEqual(expected);
+        expect(source.paint(x, z, 0, 1)[4]).toBe(0);
+        const coarse = await source.region(away, away, source.overviewSpacing, 1);
+        expect(coarse.paint2?.[0]).toBeCloseTo(expected[4]!);
+        const saved = edit.saveImages();
+        const extra = saved.document?.tiles.find(tile => tile.x === 0 && tile.z === 0)?.splat2;
+        expect(extra).toBeDefined();
+        expect(saved.images.find(image => image.path === extra)?.pixels[0]).toBe(191);
+    });
+
     it.each([false, true])('refreshes the height interpolation across a tile seam on dab, undo and redo (smooth=%s)', async smooth => {
         const { source, edit, remade } = tiled(undefined, undefined, undefined, undefined, smooth);
         await loadAll(source);

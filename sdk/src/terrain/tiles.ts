@@ -568,24 +568,35 @@ export class TiledSource implements TerrainSource {
         this.trim();
     }
 
+    /** @internal Which weight banks the tile currently uses, including inherited overview paint. */
+    tileUsesSecondPaintBank(tile: Tile): boolean {
+        return hasPaint(tile) ? tile.splat2 !== null : this.overviewSplat2 !== null;
+    }
+
     /** @internal Gives a tile in memory its splatmaps where it has none, painted as the ground is painted now. */
     ensureTileSplats(tile: Tile, tx: number, tz: number, second: boolean): void {
+        const needsFirst = !tile.splat, needsSecond = !tile.splat2 && (second || this.tileUsesSecondPaintBank(tile));
+        if (!needsFirst && !needsSecond) return;
         const t = this.doc.tileSamples, n = t - 1;
         const sizeX = this.params.sizeX / this.doc.tilesX, sizeZ = this.params.sizeZ / this.doc.tilesZ;
-        const make = (layers: number): Splat => {
-            const pixels = new Uint8Array(t * t * 4);
-            for (let j = 0; j < t; j++) for (let i = 0; i < t; i++) {
-                const x = ((tx * n + i) / (this.samplesX - 1) - 0.5) * this.params.sizeX, z = ((tz * n + j) / (this.samplesZ - 1) - 0.5) * this.params.sizeZ;
-                const h = this.params.height * tile.field.data[j * t + i]!;
-                // A stroke has the tile it paints. Use its own slope where a neighbor is still streaming.
-                const normal = this.sampleNormalAt(x, z, false) ?? terrainNormal(tile.field, i / n, j / n, sizeX, sizeZ, this.params.height);
-                const w = this.rawPaint(x, z, h, normal[1]);
-                writeWeightBytes(pixels, (j * t + i) * 4, w, layers);
-            }
-            return { width: t, height: t, pixels };
-        };
-        if (!tile.splat) { tile.splat = make(0); tile.bytes += tile.splat.pixels.byteLength; this.bytes_ += tile.splat.pixels.byteLength; }
-        if (second && !tile.splat2) { tile.splat2 = make(4); tile.bytes += tile.splat2.pixels.byteLength; this.bytes_ += tile.splat2.pixels.byteLength; }
+        const first = needsFirst ? new Uint8Array(t * t * 4) : null;
+        const extra = needsSecond ? new Uint8Array(t * t * 4) : null;
+        // Read both banks before publishing either. Publishing the first map switches this tile off overview paint.
+        for (let j = 0; j < t; j++) for (let i = 0; i < t; i++) {
+            const x = ((tx * n + i) / (this.samplesX - 1) - 0.5) * this.params.sizeX, z = ((tz * n + j) / (this.samplesZ - 1) - 0.5) * this.params.sizeZ;
+            const h = this.params.height * tile.field.data[j * t + i]!;
+            // A stroke has the tile it paints. Use its own slope where a neighbor is still streaming.
+            const normal = this.sampleNormalAt(x, z, false) ?? terrainNormal(tile.field, i / n, j / n, sizeX, sizeZ, this.params.height);
+            const w = this.rawPaint(x, z, h, normal[1]);
+            const at = (j * t + i) * 4;
+            if (first) writeWeightBytes(first, at, w);
+            if (extra) writeWeightBytes(extra, at, w, 4);
+        }
+        if (first) tile.splat = { width: t, height: t, pixels: first };
+        if (extra) tile.splat2 = { width: t, height: t, pixels: extra };
+        const bytes = (first?.byteLength ?? 0) + (extra?.byteLength ?? 0);
+        tile.bytes += bytes;
+        this.bytes_ += bytes;
     }
 
     /** @internal The overview's splatmaps, made at the overview's size where it has none. */
