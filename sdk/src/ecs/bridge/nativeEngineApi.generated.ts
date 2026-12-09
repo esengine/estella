@@ -251,6 +251,7 @@ export interface NativeEngineApi {
     renderer_getText?(): number;
     renderer_getTextureBytes?(): number;
     renderer_getTriangles?(): number;
+    renderer_getWidePerspectiveDepthRatio?(): number;
     renderer_hasCapturedData?(): boolean;
     renderer_init?(width: number, height: number): void;
     renderer_keepScreenOverlay?(registry: unknown, hostStill: boolean): boolean;
@@ -739,6 +740,7 @@ export function createNativeEngineApi(
     bind('renderer_getText', 'es_renderer_getText', false);
     bind('renderer_getTextureBytes', 'es_renderer_getTextureBytes', false);
     bind('renderer_getTriangles', 'es_renderer_getTriangles', false);
+    bind('renderer_getWidePerspectiveDepthRatio', 'es_renderer_getWidePerspectiveDepthRatio', false);
     bind('renderer_hasCapturedData', 'es_renderer_hasCapturedData', false);
     bind('renderer_init', 'es_renderer_init', false);
     bind('renderer_keepScreenOverlay', 'es_renderer_keepScreenOverlay', true);

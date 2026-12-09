@@ -55,6 +55,15 @@ describe('render targets on a native core', () => {
         expect(() => createNativeRendererBackend({}).setPerspectiveClipPlanes?.(0.1, 1e9)).not.toThrow();
     });
 
+    it('reads the core depth threshold at backend creation and keeps an explicit unavailable value', () => {
+        const query = vi.fn(() => 2 ** 21);
+        const renderer = createNativeRendererBackend({ es_renderer_getWidePerspectiveDepthRatio: query });
+        expect(renderer.widePerspectiveDepthRatio).toBe(2 ** 21);
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(createNativeRendererBackend({ es_renderer_getWidePerspectiveDepthRatio: () => 0 }).widePerspectiveDepthRatio).toBe(0);
+        expect(createNativeRendererBackend({}).widePerspectiveDepthRatio).toBeUndefined();
+    });
+
     it('releases material shaders through the native resource manager', () => {
         const release = vi.fn();
         initResourceManager(createNativeResourceManager({ es_rm_releaseShader: release }));

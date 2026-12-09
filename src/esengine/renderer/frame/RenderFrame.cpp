@@ -920,12 +920,8 @@ void RenderFrame::publishFrameCounters() {
 
 void RenderFrame::selectSceneDepthEncoding() {
 #ifdef ES_ENABLE_POSTPROCESS
-    // With 24-bit depth, the back half of a perspective frustum spans roughly
-    // 2^24 * near / far steps. Switch at eight steps: projection rounding can
-    // already put an in-range silhouette at clear depth before four remain.
-    constexpr f32 kWideDepthRatio = static_cast<f32>(1u << 21);
     const f32 nearPlane = perspective_clip_planes_.x;
-    if (!(nearPlane > 0.0f && perspective_clip_planes_.y / nearPlane >= kWideDepthRatio)) return;
+    if (!(nearPlane > 0.0f && perspective_clip_planes_.y / nearPlane >= static_cast<f32>(widePerspectiveDepthRatio()))) return;
 
     // An isolated scene can keep precise depth after color-only underlays such
     // as the editor grid. Earlier depth-tested draws have already used linear depth.

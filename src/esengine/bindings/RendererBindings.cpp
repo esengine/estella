@@ -1819,6 +1819,14 @@ void renderer_setPerspectiveClipPlanes(f32 nearPlane, f32 farPlane) {
     if (auto* frame = g_renderFrame) frame->setPerspectiveClipPlanes(nearPlane, farPlane);
 }
 
+u32 renderer_getWidePerspectiveDepthRatio() {
+#ifdef ES_ENABLE_POSTPROCESS
+    return RenderFrame::widePerspectiveDepthRatio();
+#else
+    return 0;
+#endif
+}
+
 // The frame an immersive session shows is drawn into its layer's framebuffer, which the page does not own.
 i32 renderer_setScreenTarget(u32 nativeName) {
     return g_device && g_device->setScreenTarget(nativeName) ? 1 : 0;

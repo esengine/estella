@@ -169,6 +169,7 @@ export function createNativeRendererBackend(
         setPerspectiveClipPlanes: (nearPlane, farPlane): void => {
             optional(scope, RENDERER_OPTIONAL_BINDINGS.setPerspectiveClipPlanes)?.(nearPlane, farPlane);
         },
+        widePerspectiveDepthRatio: optional(scope, RENDERER_OPTIONAL_BINDINGS.getWidePerspectiveDepthRatio)?.(),
         lodInspect: (view, entity) => {
             const inspect = optional(scope, RENDERER_OPTIONAL_BINDINGS.lodInspect);
             const buffer = lodHeap();

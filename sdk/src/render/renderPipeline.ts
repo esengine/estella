@@ -10,7 +10,7 @@ import type { App } from '../app/app';
 import { ClearFlags } from '../ecs/component';
 import type { World } from '../ecs/world';
 import type { Entity, Vec3 } from '../types';
-import { Renderer } from './renderer';
+import { getWidePerspectiveDepthRatio, Renderer } from './renderer';
 import type { PostProcessAPI } from '../postprocess';
 import { screenOverlayPasses, type ScreenOverlayData } from '../ui/core/screen-overlay';
 import { Draw, beginPresentedDraw, endPresentedDraw, isDrawAPIReady } from './draw';
@@ -20,10 +20,6 @@ import { planPresent, RenderResolution, type PresentPlan } from '../camera/prese
 import type { QualityController } from './quality';
 import { RenderDemand } from './renderDemand';
 import { Material } from './material';
-
-// Match RenderFrame::selectSceneDepthEncoding: only four 24-bit depth steps
-// cover the last half of the view at this ratio.
-const WIDE_PERSPECTIVE_DEPTH_RATIO = 2 ** 22;
 
 type PassCallback = (registry: { _cpp: CppRegistry }, viewProjection?: Float32Array) => void;
 type PassStill = (registry: { _cpp: CppRegistry }) => boolean;
@@ -433,9 +429,10 @@ export class RenderPipeline {
         const useStack = pp !== null && cameraEntity !== undefined && pp.getStack(cameraEntity) !== null
             && (!plan.oneToOne || this.ensurePostProcess());
         const clip = params.perspectiveClip;
+        const wideDepthRatio = getWidePerspectiveDepthRatio();
         const depthCapture = plan.oneToOne && target === 0 && params.independentScreenDepth === true
             && (clearFlags & ClearFlags.Depth) !== 0
-            && clip !== undefined && clip.clipNear > 0 && clip.clipFar / clip.clipNear >= WIDE_PERSPECTIVE_DEPTH_RATIO
+            && wideDepthRatio > 0 && clip !== undefined && clip.clipNear > 0 && clip.clipFar / clip.clipNear >= wideDepthRatio
             && overScreenCallbacks.entries.size === 0
             && this.ensurePostProcess();
         // A material that reads the picture behind it (water, a heat haze) needs the copy only a frame drawn through the chain takes.

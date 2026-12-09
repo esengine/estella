@@ -854,6 +854,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_setCullingMask?(mask: number): void;
     renderer_setViewId?(view: number): void;
     renderer_setPerspectiveClipPlanes?(nearPlane: number, farPlane: number): void;
+    renderer_getWidePerspectiveDepthRatio?(): number;
     renderer_setScreenTarget?(nativeName: number): number;
     renderer_setShadowView?(matrixPtr: number): void;
     renderer_setTemporalView?(view: number): void;

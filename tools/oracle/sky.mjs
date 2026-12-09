@@ -650,6 +650,28 @@ function perspectiveRidgeDepthPrecision(guides = false) {
     about: 'At a 4000000:1 clip range WebGPU retains a distant silhouette and resolves two overlapping slopes by depth' };
 }
 
+function perspectiveRidgesInSplitViews() {
+  const source = perspectiveRidgeDepthPrecision();
+  const id = 'oracle-perspective-ridges-in-split-views';
+  const { doc } = source;
+  doc.name = id;
+  const left = doc.entities[0];
+  const right = structuredClone(left);
+  right.id = Math.max(...doc.entities.map(entity => entity.id)) + 1;
+  right.name = 'Right camera';
+  for (const [i, camera] of [left, right].entries()) {
+    Object.assign(camera.components[1].data, { priority: i, viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+  }
+  doc.entities.unshift(right);
+  const colors = [[10, 10, 10], [10, 10, 10], [26, 140, 209], [0, 0, 0]];
+  const expect = [0, 1].flatMap(half => source.expect.map((point, i) => ({
+    ...point, x: (point.x + half) * 0.5, rgb: colors[i],
+  })));
+  return { ...source, id, colorSpace: 'gamma', play: true, width: SIZE * 2, height: SIZE,
+    counters: { 'render.depth.logarithmic': 1 }, expect,
+    about: 'Two independently clearing cameras preserve wide-depth silhouettes without post-processing effects' };
+}
+
 function perspectiveRidgeWithScreenEffect() {
   const ridge = perspectiveRidgeWithoutEffects();
   const id = 'oracle-perspective-ridge-with-screen-effect';
@@ -1949,6 +1971,7 @@ export const SKY_SCENES = [
   perspectiveRidgeWithoutEffects(),
   perspectiveRidgeDepthPrecision(),
   perspectiveRidgeDepthPrecision(true),
+  perspectiveRidgesInSplitViews(),
   perspectiveRidgeWithScreenEffect(),
   perspectiveRidgeWithUnderlay(),
   fogAgainstSky(true),

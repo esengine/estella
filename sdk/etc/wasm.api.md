@@ -605,6 +605,7 @@ renderer_getTargetTexture: (handle: number) => number
 renderer_getText: () => number
 renderer_getTextureBytes: (() => number) | undefined
 renderer_getTriangles: () => number
+renderer_getWidePerspectiveDepthRatio: (() => number) | undefined
 renderer_hasCapturedData: () => boolean
 renderer_init: (width: number, height: number) => void
 renderer_keepScreenOverlay: ((registry: CppRegistry, hostStill: boolean) => boolean) | undefined

@@ -459,6 +459,9 @@ public:
      */
     void setViewId(u32 view) { view_id_ = view; }
     void setPerspectiveClipPlanes(f32 nearPlane, f32 farPlane);
+    // The back half of a 24-bit perspective depth buffer has roughly eight
+    // steps left here. Switch before projection rounding can reach clear depth.
+    static constexpr u32 widePerspectiveDepthRatio() { return 1u << 21; }
 
     /**
      * @brief The LOD decision @p view last made about @p entity: the level, what

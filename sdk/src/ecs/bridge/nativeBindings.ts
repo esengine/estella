@@ -214,6 +214,7 @@ export const RENDERER_OPTIONAL_BINDINGS = {
     /** The view a collect looks from; hosts predating it share one LOD memory. */
     setViewId: 'es_renderer_setViewId',
     setPerspectiveClipPlanes: 'es_renderer_setPerspectiveClipPlanes',
+    getWidePerspectiveDepthRatio: 'es_renderer_getWidePerspectiveDepthRatio',
     /** What a view decided about one object's level, and holding another level up
      *  to look at instead. An editor's questions — a host that binds neither runs
      *  no editor, and the game it does run is unaffected either way. */

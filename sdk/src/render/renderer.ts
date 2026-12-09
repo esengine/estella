@@ -104,6 +104,8 @@ export interface RendererBackend {
     setCullingMask(mask: number): void;
     setViewId(view: number): void;
     setPerspectiveClipPlanes?(nearPlane: number, farPlane: number): void;
+    /** @internal Core policy for isolated camera depth captures. */
+    widePerspectiveDepthRatio?: number;
     /**
      * Where the screen's frames are drawn: a framebuffer the platform owns (an immersive XR session's layer), by the
      * backend's own name for it, or 0 for the default one. False when this core cannot draw there (a swapchain backend,
@@ -242,6 +244,12 @@ let lightStatusPtr: number = 0;
 /** AtlasRefusal, in the order ShadowAtlas.hpp declares it. */
 let backend: RendererBackend | null = null;
 
+/** Core policy for isolated depth captures. Zero means the core has no such path. */
+export function getWidePerspectiveDepthRatio(): number {
+    // Older cores omit the query. Keep their original SDK capture policy.
+    return backend?.widePerspectiveDepthRatio ?? 2 ** 22;
+}
+
 function engine(): EngineApi | null {
     return (module as EngineApi | null) ?? nativeEngineApi();
 }
@@ -370,6 +378,7 @@ function wasmBackend(m: ESEngineModule): RendererBackend {
         setCullingMask: (mask) => m.renderer_setCullingMask?.(mask >>> 0),
         setViewId: (view) => m.renderer_setViewId?.(view >>> 0),
         setPerspectiveClipPlanes: (nearPlane, farPlane) => m.renderer_setPerspectiveClipPlanes?.(nearPlane, farPlane),
+        widePerspectiveDepthRatio: m.renderer_getWidePerspectiveDepthRatio?.(),
         setTemporalView: (view) => m.renderer_setTemporalView?.(view >>> 0),
         setCollectView: (viewProjection) => {
             if (!m.renderer_setCollectView) return;
