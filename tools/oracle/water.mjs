@@ -717,6 +717,37 @@ function waterReflectionDepthEdge(below = false) {
       : 'A reflection keeps the colour of its receiver beside a foreground depth edge' };
 }
 
+function underwaterReflectionFallback() {
+  const id = 'oracle-water-underwater-reflection-fallback';
+  const sea = [0.025, 0.2, 0.35];
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize: 48 });
+    eye.components[0] = transform([0, -40, 40], axisAngle([1, 0, 0], 30));
+    return [eye, ambient(1),
+      ...[-1, 1].map((side, i) => mesh(i ? 'Screen reflection off' : 'Screen reflection on',
+        'cube', [side * 48, 0, -140], [0.96, 0.01, 4.8], [1, 1, 1],
+        { material: `/scenes/${id}-${i}.esmaterial`, opaque: false, castShadows: false })),
+    ];
+  });
+  const color = { r: sea[0], g: sea[1], b: sea[2], a: 1 };
+  const files = Object.fromEntries([0, 1].map(i => [`${id}-${i}.esmaterial`, {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_shallowColor: color, u_deepColor: color, u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0,
+      u_detailStrength1: 0, u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 1 - i,
+      u_edgeSoftness: 0, u_causticStrength: 0,
+    },
+  }]));
+  // At 60 degrees to the normal all light reflects. Both sides see the same
+  // ambient-lit open water, whether the screen ray missed or was skipped.
+  const rgb = encodeLinear8(sea.map(channel => channel + 0.05));
+  return { id, doc, files, colorSpace: 'linear', warm: true, uniform: true,
+    expect: [0.25, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 3 })),
+    count: [{ rgb, tol: 3, atLeast: Math.floor(SIZE * SIZE * 0.95) }],
+    twins: { pairs: [[0.25, 0.5, 0.75, 0.5]], tol: 2 },
+    about: 'With screen reflections disabled, a fully reflected underwater ray still sees the ambient-lit water' };
+}
+
 function waterOrthographicReflection(shift = 0) {
   const id = shift ? 'oracle-water-orthographic-reflection-shifted' : 'oracle-water-orthographic-reflection';
   const material = 'oracle-water-reflection-depth-edge.esmaterial';
@@ -1032,6 +1063,7 @@ export const WATER_SCENES = [
   waterOrthographicWaves({ distant: true, shift: -16000 }),
   waterReflectionDepthEdge(),
   waterReflectionDepthEdge(true),
+  underwaterReflectionFallback(),
   waterOrthographicReflection(),
   waterOrthographicReflection(100),
   planetSeaDepth(),

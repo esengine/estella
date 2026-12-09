@@ -1846,12 +1846,11 @@ ${SCENE_LOG_DEPTH_GLSL}
         if (!below) away.y = abs(away.y);
         met = waterReflect(P, away, waterDist);
     }
-    // From below the water is a mirror past the critical angle, and what it mirrors is the world under it: the picture, followed along the reflected ray.
+    // From below the surface reflects the light scattered in the water. A screen
+    // hit supplies a reflection of the world under it where that is available.
     vec3 mirror = vec3(0.0);
-    if (below && traceMirror) {
-        // Where the mirrored ray leaves the picture it meets only more water: the light the water itself scatters, as the underwater
-        // effect fogs with (the sky's light and the sun's, given back in the water's colour), not a dark stand-in that turns the
-        // underside black wherever the trace misses.
+    if (below && fresnel > 0.0) {
+        // Use the light from open water for rays the trace misses or skips.
         vec4 sunDir, sunCol;
         ivec2 sunTiles;
         waterSun(sunDir, sunCol, sunTiles);

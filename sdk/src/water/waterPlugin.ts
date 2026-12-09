@@ -328,7 +328,7 @@ export interface WaterBreakerSample {
     strength: number;
 }
 
-/** What the quality level lets water spend: waves summed, the ripple grid's side, whether waves lift the geometry, the mirror from below, the sun's light through it. */
+/** What the quality level lets water spend: waves, ripple grid size, surface displacement, screen reflections and caustics. */
 export interface WaterQuality {
     waves: number;
     rippleCells: number;
@@ -356,7 +356,7 @@ export const FULL_WATER: WaterQuality = {
 
 /**
  * What water is allowed: the active quality profile when the project has a quality policy running; else the low profile on a minigame, which has the least to spend and
- * gets the lite water (flat geometry, no mirror, no web of light) without anyone asking; else everything.
+ * gets the lite water (flat geometry, without tracing screen reflections or drawing caustics); else everything.
  */
 export function waterQualityOf(profile: Readonly<QualityProfile> | null, miniGame: boolean): WaterQuality {
     const p = profile ?? (miniGame ? defaultQualityProfile('low') : null);

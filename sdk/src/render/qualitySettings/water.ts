@@ -54,8 +54,8 @@ export const WATER_SETTINGS = [
         preference: false,
         label: { en: 'Water mirror', zh: '水体镜面' },
         description: {
-            en: 'Whether the surface seen from below mirrors the world under it (a screen-space march per pixel).',
-            zh: '从水下看水面时，是否映出它下面的世界（逐像素的屏幕空间步进）。',
+            en: 'Trace objects in the screen image for water reflections. From below, the surface still reflects light scattered by the water when this is off.',
+            zh: '开启后沿屏幕空间追踪物体，计算水面倒影。关闭后，从水下看水面仍可看到水体散射光的反射。',
         },
     },
     {
