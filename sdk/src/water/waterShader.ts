@@ -734,23 +734,31 @@ vec2 surfaceSlope(vec2 wp, float time, float waveSpan, vec4 px, vec4 zone, bool 
         }
     }
 #endif
-    vec2 slope;
-    if (dot(flow, flow) > 1e-6) {
-        // A current: what lies on the surface rides it (the waves, the wind's ripples, the rain's rings, the detail). Two copies of it are
-        // carried downstream a cycle at a time, each fading in as the other fades out, so the moment one is put back is hidden by the other.
-        vec3 phase = waterFlowPhase(time);
-        float crest0, crest1, area0, area1;
-        // Named copy0/copy1 because a t or s followed by a number is a texture unit's name (ShaderParser::materialOverflowUnits).
-        vec2 at0 = wp - flow * phase.x, at1 = wp - flow * phase.y;
-        // Move each footprint with the texture it samples, including changes in the current.
-        vec4 px0 = px - flowPx * phase.x, px1 = px - flowPx * phase.y;
-        vec2 copy0 = waterSurface(at0, time, waveSpan, px0, damp, calm, crest0, area0) + detailSlope(at0, time, px0) * calm;
-        vec2 copy1 = waterSurface(at1, time, waveSpan, px1, damp, calm, crest1, area1) + detailSlope(at1, time, px1) * calm;
-        slope = mix(copy1, copy0, phase.z);
-        crest = mix(crest1, crest0, phase.z);
-        area = mix(area1, area0, phase.z);
-    } else {
-        slope = waterSurface(wp, time, waveSpan, px, damp, calm, crest, area) + detailSlope(wp, time, px) * calm;
+    // A current blends two copies carried downstream over alternating phases. Keep one sampling
+    // body so drivers that inline the waves and ripples don't compile one copy per phase plus a still-water copy.
+    bool flowing = dot(flow, flow) > 1e-6;
+    vec3 phase = flowing ? waterFlowPhase(time) : vec3(0.0);
+    int samples = flowing ? 2 : 1;
+    vec2 slope = vec2(0.0);
+    crest = 0.0;
+    area = 1.0;
+    for (int i = 0; i < samples; ++i) {
+        float drift = i == 0 ? phase.x : phase.y;
+        vec2 at = wp - flow * drift;
+        // The footprint travels with the texture, including changes in current across a pixel.
+        vec4 footprint = px - flowPx * drift;
+        float sampleCrest, sampleArea;
+        vec2 sampleSlope = waterSurface(at, time, waveSpan, footprint, damp, calm, sampleCrest, sampleArea)
+                         + detailSlope(at, time, footprint) * calm;
+        if (i == 0) {
+            slope = sampleSlope;
+            crest = sampleCrest;
+            area = sampleArea;
+        } else {
+            slope = mix(sampleSlope, slope, phase.z);
+            crest = mix(sampleCrest, crest, phase.z);
+            area = mix(sampleArea, area, phase.z);
+        }
     }
     slope += ripSlope + rainSlope + toSea * (surfRise * u_geoWaves);
     return slope;

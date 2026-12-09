@@ -110,28 +110,21 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
                     out vec3 ray, out float travel, out float focus) {
     ray = meanRay;
     travel = max(depth, 0.0) / max(dot(meanRay, up), 0.08);
-    focus = 0.0;
-    vec2 entry = receiver.xz + meanRay.xz * travel;
-    if (u_causticRect.z <= 0.0) {
-        // Unmanaged material previews and the explicit low-cost quality tier.
-        if (u_causticRect.z == 0.0 && depth > 0.0)
-            focus = causticPattern(entry / max(u_causticScale,1e-4), time*u_causticSpeed, u_causticLayers);
-        return true;
-    }
-    // Past the baked field (outside its window, or deeper than its slices) the pattern is the procedural one the cheapest tier draws, so the
-    // bed does not end its light in a square round the camera; the baked field fades into it over its border.
-    // Only a receiver asks for it (a shaft's march would pay for it at every step), and only where the bake does not fully cover it.
-    bool wantFar = surface && depth > 0.0;
+    bool baked = u_causticRect.z > 0.0;
     float planeDepth = u_causticElevation.z - receiver.y;
     float stepDepth = u_causticElevation.w;
-    if (planeDepth < -stepDepth || planeDepth >= ${CAUSTIC_SLICES - 1}.0 * stepDepth) {
-        if (wantFar) focus = causticPattern(entry / max(u_causticScale,1e-4), time*u_causticSpeed, u_causticLayers);
-        return true;
+    vec2 uv = vec2(0.0);
+    float fade = 0.0;
+    if (baked && planeDepth >= -stepDepth && planeDepth < ${CAUSTIC_SLICES - 1}.0 * stepDepth) {
+        uv = (receiver.xz + meanRay.xz * (planeDepth/max(meanRay.y,0.08)) - u_causticRect.xy) / u_causticRect.z;
+        vec2 edge = min(uv, 1.0-uv);
+        fade = smoothstep(0.025,0.09,min(edge.x,edge.y)) * (1.0-smoothstep(${CAUSTIC_SLICES - 2}.0,${CAUSTIC_SLICES - 1}.0,planeDepth/stepDepth));
     }
-    vec2 uv = (receiver.xz + meanRay.xz * (planeDepth/max(meanRay.y,0.08)) - u_causticRect.xy) / u_causticRect.z;
-    vec2 edge = min(uv, 1.0-uv);
-    float fade = smoothstep(0.025,0.09,min(edge.x,edge.y)) * (1.0-smoothstep(${CAUSTIC_SLICES - 2}.0,${CAUSTIC_SLICES - 1}.0,planeDepth/stepDepth));
-    float far = wantFar && fade < 1.0 ? causticPattern(entry / max(u_causticScale,1e-4), time*u_causticSpeed, u_causticLayers) : 0.0;
+    // A procedural pattern serves previews and the low tier. A baked receiver uses it outside
+    // the field and through its border fade. Share the call across these paths for inlining drivers.
+    bool wantPattern = depth > 0.0 && (u_causticRect.z == 0.0 || (baked && surface)) && fade < 1.0;
+    vec2 entry = receiver.xz + meanRay.xz * travel;
+    float far = wantPattern ? causticPattern(entry / max(u_causticScale,1e-4), time*u_causticSpeed, u_causticLayers) : 0.0;
     focus = far;
     if (fade <= 0.0) return true;
     int n = textureSize(u_causticField,0).y;
