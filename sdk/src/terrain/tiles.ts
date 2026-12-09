@@ -228,16 +228,21 @@ export class TiledSource implements TerrainSource {
         return curveBetween(Number.isNaN(a) ? 2 * b - c : a, b, c, Number.isNaN(d) ? 2 * c - b : d, fz);
     }
 
-    /**
-     * The area's samples about a square of points `spacing` apart, two samples past it each way: what `curvedIn` curves a page's points
-     * through, each sample found once where sixteen were found for every point. NaN where a sample is not in memory.
-     */
-    private curveWindow(x0: number, z0: number, spacing: number, count: number): CurveWindow {
-        const far = spacing * (count - 1);
-        const ix0 = Math.min(Math.floor(clamp(x0 / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1)), this.samplesX - 2) - 1;
-        const iz0 = Math.min(Math.floor(clamp(z0 / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1)), this.samplesZ - 2) - 1;
-        const width = Math.floor(clamp((x0 + far) / this.params.sizeX + 0.5, 0, 1) * (this.samplesX - 1)) + 3 - ix0;
-        const depth = Math.floor(clamp((z0 + far) / this.params.sizeZ + 0.5, 0, 1) * (this.samplesZ - 1)) + 3 - iz0;
+    /** The same sample bounds for loading curve dependencies and reading their heights. */
+    private curveGrid(x0: number, z0: number, x1: number, z1: number): CurveGrid {
+        const cellAt = (p: number, size: number, samples: number): number =>
+            Math.min(Math.floor(clamp(p / size + 0.5, 0, 1) * (samples - 1)), samples - 2);
+        return {
+            ix0: cellAt(x0, this.params.sizeX, this.samplesX) - 1,
+            iz0: cellAt(z0, this.params.sizeZ, this.samplesZ) - 1,
+            ix1: cellAt(x1, this.params.sizeX, this.samplesX) + 2,
+            iz1: cellAt(z1, this.params.sizeZ, this.samplesZ) + 2,
+        };
+    }
+
+    /** Read every height the page's curves use once. Outside the terrain or unavailable tiles give NaN. */
+    private curveWindow({ ix0, iz0, ix1, iz1 }: CurveGrid): CurveWindow {
+        const width = ix1 - ix0 + 1, depth = iz1 - iz0 + 1;
         const data = new Float32Array(width * depth);
         for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) data[j * width + i] = this.sampleOf(ix0 + i, iz0 + j);
         return { ix0, iz0, width, data };
@@ -305,17 +310,22 @@ export class TiledSource implements TerrainSource {
         // A square sample grid can use the overview alone once it is coarse enough on both axes.
         const overviewSpacingZ = this.params.sizeZ / Math.max(this.overview.height - 1, 1);
         if (spacing >= Math.max(this.overviewSpacing, overviewSpacingZ) * 0.999) return this.fromOverview(x0, z0, spacing, count);
-        const far = x0 + spacing * (count - 1), farZ = z0 + spacing * (count - 1);
-        const keys = this.keysOver(x0, z0, far, farZ);
-        const missing = keys.filter((k) =>
-            !this.tiles_.has(k) && this.entries_.has(k) && !(options?.allowOverview && this.failedReads_.has(k)));
+        const far = spacing * (count - 1), x1 = x0 + far, z1 = z0 + far;
+        const detailedSpacing = Math.min(this.params.sizeX / (this.samplesX - 1), this.params.sizeZ / (this.samplesZ - 1));
+        const curve = this.heightFilterRadius === 2 && spacing < detailedSpacing
+            ? this.curveGrid(x0, z0, x1, z1) : null;
+        const keys = curve ? this.curveTiles(curve) : this.keysOver(x0, z0, x1, z1);
+        // For strict reads, a missing detail tile is still an error. A missing outer slope sample can be extrapolated.
+        const primary = curve && !options?.allowOverview ? new Set(this.keysOver(x0, z0, x1, z1)) : null;
+        const required = (key: string): boolean => !options?.allowOverview && (!primary || primary.has(key));
+        const missing = keys.filter(k => !this.tiles_.has(k) && this.entries_.has(k) && (required(k) || !this.failedReads_.has(k)));
         for (const k of keys) this.tile(k);
-        if (missing.length === 0) return this.fromTiles(x0, z0, spacing, count);
+        if (missing.length === 0) return this.fromTiles(x0, z0, spacing, count, curve);
         const release = this.pinTiles(keys);
-        const reads = missing.map((k) => options?.allowOverview ? this.readInBackground(k) : this.ensure(k));
+        const reads = missing.map(k => required(k) ? this.ensure(k) : this.readInBackground(k));
         return Promise.all(reads).then(() => {
             for (const k of keys) this.tile(k);
-            return this.fromTiles(x0, z0, spacing, count);
+            return this.fromTiles(x0, z0, spacing, count, curve);
         }).finally(() => {
             release();
             this.trim();
@@ -446,7 +456,9 @@ export class TiledSource implements TerrainSource {
         if (!changed) return null;
         const [x0, z0] = this.bounds;
         const sx = this.params.sizeX / this.doc.tilesX, sz = this.params.sizeZ / this.doc.tilesZ;
-        return [...changed].map(({ x, z }) => [x0 + x * sx, z0 + z * sz, x0 + (x + 1) * sx, z0 + (z + 1) * sz]);
+        const padX = this.heightFilterRadius === 2 ? 2 * this.params.sizeX / (this.samplesX - 1) : 0;
+        const padZ = this.heightFilterRadius === 2 ? 2 * this.params.sizeZ / (this.samplesZ - 1) : 0;
+        return [...changed].map(({ x, z }) => [x0 + x * sx - padX, z0 + z * sz - padZ, x0 + (x + 1) * sx + padX, z0 + (z + 1) * sz + padZ]);
     }
 
     /** @internal Publish committed heights to resident tiles and to reads that can still return the previous file. */
@@ -721,9 +733,14 @@ export class TiledSource implements TerrainSource {
 
     private keysOver(x0: number, z0: number, x1: number, z1: number): string[] {
         const a = this.locate(x0, z0), b = this.locate(x1, z1);
-        const keys: string[] = [];
-        for (let tz = a.tz; tz <= b.tz; tz++) for (let tx = a.tx; tx <= b.tx; tx++) keys.push(`${tx}:${tz}`);
-        return keys;
+        return tileKeys(a.tx, a.tz, b.tx, b.tz);
+    }
+
+    private curveTiles({ ix0, iz0, ix1, iz1 }: CurveGrid): string[] {
+        const n = this.doc.tileSamples - 1;
+        const tileAtSample = (sample: number, tiles: number): number => clamp(Math.floor(sample / n), 0, tiles - 1);
+        return tileKeys(tileAtSample(ix0, this.doc.tilesX), tileAtSample(iz0, this.doc.tilesZ),
+            tileAtSample(ix1, this.doc.tilesX), tileAtSample(iz1, this.doc.tilesZ));
     }
 
     private fromOverview(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples {
@@ -773,7 +790,7 @@ export class TiledSource implements TerrainSource {
         return tile;
     }
 
-    private fromTiles(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples {
+    private fromTiles(x0: number, z0: number, spacing: number, count: number, curve: CurveGrid | null): TerrainRegionSamples {
         const heights = new Float32Array(count * count);
         let anyPaint = false, anySecond = false;
         for (const t of this.tiles_.values()) {
@@ -786,9 +803,7 @@ export class TiledSource implements TerrainSource {
         const p2 = painted && second ? new Float32Array(count * count * 4) : undefined;
         let paintMask: Uint8Array | undefined;
         const n = this.doc.tileSamples - 1;
-        // Samples no farther apart than the area's own lie on them, where a curve and a flat patch are the same ground.
-        const curve = !!this.params.smooth && spacing < Math.min(this.params.sizeX / (this.samplesX - 1), this.params.sizeZ / (this.samplesZ - 1));
-        const window = curve ? this.curveWindow(x0, z0, spacing, count) : null;
+        const window = curve ? this.curveWindow(curve) : null;
         const acrossX = this.samplesX - 1, acrossZ = this.samplesZ - 1, lastX = this.doc.tilesX - 1, lastZ = this.doc.tilesZ - 1;
         // Where a sample lies is worked out here as `locate` does it, without its key: 4489 samples a page asked a map by a string each.
         const at: TileSample = { key: '', tx: 0, tz: 0, lx: 0, lz: 0 };
@@ -825,6 +840,14 @@ export class TiledSource implements TerrainSource {
 }
 
 const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
+
+interface CurveGrid { ix0: number; iz0: number; ix1: number; iz1: number }
+
+function tileKeys(x0: number, z0: number, x1: number, z1: number): string[] {
+    const keys: string[] = [];
+    for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) keys.push(`${tx}:${tz}`);
+    return keys;
+}
 
 /** Samples (ix0, iz0) onward, `width` to a row. */
 interface CurveWindow { ix0: number; iz0: number; width: number; data: Float32Array }

@@ -21,11 +21,12 @@ describe('ground kept as tiles, curved between its samples', () => {
         const doc: TerrainTilesDocument = { version: 1, tileSamples: T, tilesX: TILES, tilesZ: TILES, format: HeightmapFormat.RedGreen16, overview: 'o.png', tiles: [] };
         for (let tz = 0; tz < TILES; tz++) for (let tx = 0; tx < TILES; tx++) {
             const name = `t${tx}_${tz}.png`;
-            if (!without.includes(`${tx}:${tz}`)) files.set(name, image(T, T, (i, j) => wide((tx * (T - 1) + i) / (N - 1), (tz * (T - 1) + j) / (N - 1))));
+            files.set(name, image(T, T, (i, j) => wide((tx * (T - 1) + i) / (N - 1), (tz * (T - 1) + j) / (N - 1))));
             doc.tiles.push({ x: tx, z: tz, height: name });
         }
         const overview: Heightfield = { width: 5, height: 5, data: Float32Array.from({ length: 25 }, (_, k) => wide((k % 5) / 4, Math.floor(k / 5) / 4) / 65535) };
-        return new TiledSource(doc, params(smooth), overview, null, null, async (path) => files.get(path) ?? null);
+        return new TiledSource(doc, params(smooth), overview, null, null, async path =>
+            without.some(key => path === `t${key.replace(':', '_')}.png`) ? null : files.get(path) ?? null);
     };
     const all = async (source: TiledSource): Promise<void> => {
         for (let tz = 0; tz < TILES; tz++) for (let tx = 0; tx < TILES; tx++) await source.readTile(tx, tz).catch(() => null);
@@ -66,6 +67,30 @@ describe('ground kept as tiles, curved between its samples', () => {
         }
         const own = await tiled.region(-SIZE / 2, -SIZE / 2, spacing, N), plain = await flat.region(-SIZE / 2, -SIZE / 2, spacing, N);
         expect([...own.heights]).toEqual([...plain.heights]);
+    });
+
+    it.each([false, true])('makes the same curved region when a tile outside the page supplies its slope (overview fallback=%s)', async allowOverview => {
+        const cold = world(true), warm = world(true);
+        await all(warm);
+        const x = -8, z = -85, step = 0.5, count = 9;
+        const actual = await cold.region(x, z, step, count, { allowOverview });
+        const expected = await warm.region(x, z, step, count);
+        expect(actual.heights).toEqual(expected.heights);
+        expect(cold.tileAt(2, 1)).toBeDefined();
+        expect(cold.tileAt(3, 1)).toBeUndefined();
+    });
+
+    it('extrapolates a missing slope dependency while keeping strict reads for the tile under the page', async () => {
+        const missing = ['2:1'], tiled = world(true, missing);
+        const side = await tiled.region(-8, -85, 0.5, 9);
+        expect(Array.from(side.heights).every(Number.isFinite)).toBe(true);
+        await expect(tiled.region(4, -85, 0.5, 9)).rejects.toThrow('could not be read');
+        missing.pop();
+        tiled.refreshTileImages(ref => ref === 't2_1.png');
+        await tiled.readTile(2, 1);
+        expect(tiled.takeChangedBounds()).toEqual([[-40, -200, 200, 40]]);
+        const recovered = await tiled.region(-8, -85, 0.5, 9);
+        expect(recovered.heights).not.toEqual(side.heights);
     });
 
     it('runs on as the ground was going where the tile beyond is not in memory, and joins flat where the four about a point are not', async () => {
