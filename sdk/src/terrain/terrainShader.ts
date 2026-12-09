@@ -268,6 +268,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float h = tnPageHeight(texel, heights);
     vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, texel / u_atlasTexels, 0.0).ba);
     vec3 n = vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);${surface ? `
+    float displacement = 0.0;
     // Ground that faces up is lifted by its layers' height; a wall's layers are read from its sides, and it stays where it is.
     if (u_layerDisplace > 0.0) {
         vec2 paintUV = texel / u_atlasTexels;
@@ -277,11 +278,15 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             paintB = textureLod(u_paintPages, paintUV + vec2(0.0, 0.5), 0.0);
         }
         vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
-        h += tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paintA, paintB, size / u_patchCells * exp2(k)) * u_layerDisplace * n.y * n.y;
+        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paintA, paintB, size / u_patchCells * exp2(k)) * u_layerDisplace * n.y * n.y;
+        h += displacement;
     }` : ''}
     local = vec3(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
-    localNormal = vec3(n.x * size, n.y * rise, n.z * size);
+    localNormal = vec3(n.x * size, n.y * rise, n.z * size);${surface ? `
+    // Paged layers recover their smooth normal from the atlas in the fragment.
+    // Carry the interpolated vertical displacement in worldNormal.y for their slope correction.
+    if (u_layerDisplace > 0.0) localNormal.y = displacement * rise;` : ''}
     // The fragment reads the page where the vertex is: the colour carries it, divided by the tint it is multiplied by on the way.${surface ? `
     // And where the node's baked surface is (tint w is 2 + its slot; 1 none): its page's x and y, or below zero.
     vec2 surf = vec2(-1.0);
@@ -360,7 +365,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     var h = tnPageHeight(texel, heights);
     let nxz = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, texel / mc.u_atlasTexels, 0.0).ba);
     let n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y);
-${surface ? `    if (mc.u_layerDisplace > 0.0) {
+${surface ? `    var displacement = 0.0;
+    if (mc.u_layerDisplace > 0.0) {
         var paintUV = texel / mc.u_atlasTexels;
         var paintB = vec4f(0.0);
         if (mc.u_pairedPaint > 0.5) {
@@ -368,11 +374,13 @@ ${surface ? `    if (mc.u_layerDisplace > 0.0) {
             paintB = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV + vec2f(0.0, 0.5), 0.0);
         }
         let paintA = textureSampleLevel(u_paintPages, u_paintPages_s, paintUV, 0.0);
-        h += tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paintA, paintB, size / mc.u_patchCells * exp2(k)) * mc.u_layerDisplace * n.y * n.y;
+        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paintA, paintB, size / mc.u_patchCells * exp2(k)) * mc.u_layerDisplace * n.y * n.y;
+        h += displacement;
     }
 ` : ''}    *local = vec3f(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
     *localNormal = vec3f(n.x * size, n.y * rise, n.z * size);
-${surface ? `    var surf = vec2f(-1.0);
+${surface ? `    if (mc.u_layerDisplace > 0.0) { (*localNormal).y = displacement * rise; }
+    var surf = vec2f(-1.0);
     let slot = floor(tint.w + 0.5) - 2.0;
     if (mc.u_surfaceOn > 0.5 && slot >= 0.0) {
         let row = floor(slot / mc.u_surfacePerRow);
@@ -994,6 +1002,18 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
     // Gradients taken here, where every lane runs. Near the eye a layer is read without repeat, far off a wider tile is mixed in.
     vec3 dpx = dFdx(P), dpy = dFdy(P);
+#ifdef MESH_NORMALS
+    vec2 displacementSlope = vec2(0.0);
+    if (u_terrainPages > 0.5 && u_layerDisplace > 0.0) {
+        vec2 lift = vec2(dFdx(v_worldNormal.y), dFdy(v_worldNormal.y));
+        vec2 jacobian = vec2(dpx.x * dpy.z, dpx.z * dpy.x);
+        float det = jacobian.x - jacobian.y;
+        // Invert the projected ground footprint. An edge-on triangle may have no usable footprint.
+        if (abs(det) > max(dot(abs(jacobian), vec2(1e-5)), 1e-20)) {
+            displacementSlope = vec2(dot(lift, vec2(dpy.z, -dpx.z)), dot(lift, vec2(-dpy.x, dpx.x))) / det;
+        }
+    }
+#endif
     TnGround g;
     // A node whose surface is baked reads its page (v_color.zw, from the vertex hook), unless the ground is steep there: a page seen
     // from above stretches down a cliff, and the layers are read on the cliff's own planes instead.
@@ -1093,6 +1113,13 @@ ${SCENE_LOG_DEPTH_GLSL}
             g = live;
         }
     }
+#ifdef MESH_NORMALS
+    // A vertical offset shears the ground normal by its horizontal gradient. Apply it
+    // to the chosen normal so both cached and live detail follow the displaced mesh.
+    if (u_terrainPages > 0.5 && u_layerDisplace > 0.0) {
+        g.N = normalize(g.N - g.N.y * vec3(displacementSlope.x, 0.0, displacementSlope.y));
+    }
+#endif
     // The waterline follows the rendered surface, including displacement and LOD morphing.
     // Apply it after choosing the surface so cached and live ground use the same height.
     float wet = tnWetness(P.y);

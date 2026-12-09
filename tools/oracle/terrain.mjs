@@ -2026,6 +2026,35 @@ for (const rises of [true, false]) {
   });
 }
 
+for (const baked of [false, true]) {
+  const id = `oracle-terrain-displacement-light-${baked ? 'baked' : 'live'}`;
+  const material = 'oracle-terrain-displacement-light.esmaterial';
+  const soil = 'oracle-terrain-displacement-light.esterrainlayer';
+  const width = 640, height = 360;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 48, nearPlane: 0.1, farPlane: 350, clearFlags: 3 });
+    view.components[0] = transform([43, 28, 43], mulQ(axisAngle([0, 1, 0], 30), axisAngle([1, 0, 0], -36)));
+    return [view, ambient(0.3), sun(sunAim(48, 108), 1),
+      entity('Striped ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 256, sizeZ: 256, height: 0, cellSize: 1, detail: 0.5, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+        virtualTexture: baked, virtualTextureFrom: 0,
+      } }])];
+  });
+  // Only the blue channel of the mask varies. The dark and bright samples are
+  // opposite faces of the displacement, and the middle sample sits on level ground.
+  const expect = [[302, 338, [104, 124, 79]], [45, 202, [199, 237, 153]], [205, 330, [183, 218, 141]]]
+    .map(([x, y, rgb]) => ({ x: x / (width - 1), y: y / (height - 1), rgb, tol: 8 }));
+  TERRAIN_SCENES.push({ id, doc, width, height, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 80, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, expect,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true,
+        depthWrite: true, properties: { u_layerDisplace: 0.1, u_antiTile: 0, u_macroVariation: 0, u_surfaceUp: 0, u_surfaceSharp: 0 } },
+      [soil]: { ...layer(22), tint: [0.45, 0.67, 0.25], mask: '/scenes/oracle-terrain-displacement-stripes.png' },
+    },
+    about: `Material displacement tilts the lighting normal on ${baked ? 'baked pages' : 'live terrain layers'}` });
+}
+
 {
   const id = 'oracle-terrain-displacement-anti-tile';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
