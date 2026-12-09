@@ -1881,7 +1881,7 @@ export const SHIPPED = {
   "`FlowField` plans once for a whole crowd.":
     { notCertifiable: "Planning a crowd's way is an API, not a game act a golden project carries. sdk/tests/nav-flow-field.test.ts holds the costs, the steps, goals, walls and the time-sliced update." },
   "A TexturePacker sprite sheet can be imported.":
-    { notCertifiable: "Importing a sheet is authoring, not a game act. pipeline/tests/packed-sheet-import.test.ts holds the JSON (hash, array, Phaser 3), cocos2d plist and text-sheet forms, rotation and multi-page sheets; desktop/scripts/editor-checks/content-browser-unpack-sheet.mjs runs the Content Browser command." },
+    { notCertifiable: "Importing a sheet is authoring, not a game act. pipeline/tests/packed-sheet-import.test.ts holds the JSON (keyed and list), property-list and text-sheet forms, rotation and sheets of several pages; desktop/scripts/editor-checks/content-browser-unpack-sheet.mjs runs the Content Browser command." },
   "Tide Signal has two weapon modes, a charging enemy, and combat sound.":
     { notCertifiable: "An example is a project, not a capability of the engine. Its own examples/tide-signal/tools/check-web.mjs runs it headless; no CI job runs that check." },
   "Tide Signal now takes place on a larger scrolling relay complex.":
