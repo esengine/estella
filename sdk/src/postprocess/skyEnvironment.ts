@@ -548,7 +548,8 @@ export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
 }
 
 /** Give effects lit by the scene sun the same apparent horizon as the procedural sky. */
-export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>): void {
+export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>,
+                                   clockSharesSun: boolean): void {
     const lit = [effects.get('lightShafts'), effects.get('heightFog')];
     for (const effect of lit) {
         if (effect?.enabled) effect.uniforms.set('u_skyHorizonWeight', 0);
@@ -556,7 +557,9 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const sky = effects.get('skyAtmosphere');
     if (!sky?.enabled) return;
     const P = skyParamsOf(sky);
-    if (P('u_followSun') <= 0.5) return;
+    // The clock writes the sky's direction explicitly so the sky never draws the moon as the sun.
+    // The scene key light still belongs to that sky when both share the clock.
+    if (P('u_followSun') <= 0.5 && !clockSharesSun) return;
     // Keep Background blends the two skies. Only the procedural sky has a known horizon.
     const weight = 1 - clamp01(P('u_panorama'));
     if (weight <= 0) return;

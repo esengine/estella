@@ -30,7 +30,7 @@ import { applyWetGroundToEffects, hasWetGround } from './wetGroundState';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
 import { runtimeTextureHandle, runtimeTextureRef } from './runtimeTextures';
 import { applyUnderwaterToEffects, underwaterAt, type UnderwaterState } from './underwater';
-import { applyTimeToEffects, currentTimeOfDay, currentTimeDrive, timeLightsApplied } from './timeOfDay';
+import { applyTimeToEffects, currentTimeOfDay, currentTimeDrive, timeLightsApplied, TimeDrive } from './timeOfDay';
 
 export interface PostProcessVolumeConfig {
     enabled: boolean;
@@ -551,7 +551,9 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     const weatherDrive = currentWeatherDrive();
     if (weather) applyWeatherToEffects(blended, weather, weatherDrive, dryingGround);
     const clock = currentTimeOfDay();
-    if (clock) applyTimeToEffects(blended, clock, currentTimeDrive(), timeLightsApplied());
+    const clockDrive = currentTimeDrive();
+    const clockLightsApplied = !!clock && timeLightsApplied();
+    if (clock) applyTimeToEffects(blended, clock, clockDrive, clockLightsApplied);
     const sky = blended.get('skyAtmosphere');
     if (drivesCloudClock) setSkyClockWind(sky, weather && (weatherDrive & WeatherDrive.Wind) ? weather.wind : 1);
     writeSkyClock(sky);
@@ -579,7 +581,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     applyUnderwaterToEffects(blended, underwater);
     // The weather and the water add effects the blend never saw.
     fillWorldUnitDefaults(blended);
-    applySkySunHorizon(blended, { x, y, z });
+    applySkySunHorizon(blended, { x, y, z }, clockLightsApplied && (clockDrive & TimeDrive.Sky) !== 0);
     // The sky ray length is a project setting, independent of the weight of individual fog volumes.
     blended.get('heightFog')?.uniforms.set('u_fogSkyDistance', HEIGHT_FOG_SKY_DISTANCE * worldUnitScale());
     if (sky) {

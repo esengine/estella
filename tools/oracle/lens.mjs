@@ -4,7 +4,7 @@
  * @file  lens.mjs — oracle scenes for rain, depth of field, light shafts and lens flare.
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
-import { scene, camera, mesh, sun, volume, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
+import { scene, camera, mesh, sun, entity, transform, volume, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
 import { axisAngle, encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep, highlightCompression } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
@@ -368,6 +368,43 @@ function brightLightShafts() {
     about: 'Bright screen-space shafts retain their colour through the HDR shoulder' };
 }
 
+function clockSunset(mode) {
+  const fog = mode === 'fog';
+  const altitude = mode === 'high' ? 20 : 0;
+  const id = `oracle-${fog ? 'height-fog' : 'shafts'}-clock-sunset${altitude ? '-altitude' : ''}`;
+  const elevation = -1.05;
+  // The clock strongly dims the sun here. Amplify the fixture's light so any leak is visible.
+  const authoredIntensity = 2000, shaftIntensity = 0.65;
+  const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: authoredIntensity,
+    intensity: shaftIntensity, tint: [1, 1, 1], wall: false });
+  test.doc.entities.find(e => e.name === 'Sun').components[1].data.meshShadows = false;
+  const effects = test.doc.entities.at(-1).components[1].data.effects;
+  if (fog) effects[0] = fx('heightFog', { u_density: 0.001, u_heightFalloff: 0, u_skyFog: 0.75,
+    u_inscatter: 1, u_volumetric: 0.5 }, { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } });
+  effects.unshift(fx('skyAtmosphere', { u_altitude: altitude, u_intensity: 0, u_sunBrightness: 0,
+    u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 1 }));
+  test.doc.entities.push(
+    mesh('Distant slope in shade', 'cube', [-100, -105, -300], [2, 0.5, 0.01], [0.04, 0.04, 0.04], { lit: false }),
+    mesh('Distant exposed slope', 'cube', [100, -115, -300], [2, 0.5, 0.01], [0.18, 0.18, 0.18], { lit: false }),
+    entity('Clock', [
+      transform([0, 0, 0]),
+      { type: 'TimeOfDay', data: { hour: 18.07, latitude: 0, declination: 0, north: 270, daySeconds: 0, drive: 3 } },
+    ]),
+  );
+  const height = Math.sin(elevation * Math.PI / 180);
+  const night = 1 - smoothstep(-0.1, 0.12, height);
+  const sky = [0.016, 0.024, 0.06].map(c => srgbDecode(c) * night * (fog ? 0.25 : 1));
+  if (altitude) {
+    // At 20 km the same clock light is visible over the lower horizon.
+    const strength = smoothstep(-0.03, 0.3, height) ** 1.1 * authoredIntensity;
+    const full = (1 - 0.96 ** 40) / (1 - 0.96) / 40;
+    const glow = strength * full * shaftIntensity;
+    [1, 0.55, 0.3].forEach((c, i) => { sky[i] += srgbDecode(c) * glow; });
+  }
+  return { ...test, play: true, steps: 14, expect: [{ x: 0.5, y: 0.48, rgb: encodeLinear8(sky), tol: 4 }],
+    about: `Clock-driven ${fog ? 'height fog' : 'light shafts'} respect the ${altitude ? 'depressed' : 'ground'} sky horizon` };
+}
+
 function offscreenLightShafts() {
   const id = 'oracle-shafts-offscreen-edge';
   const fov = 70, distance = 300, edge = 0.94, intensity = 0.65, wallLight = 0.04;
@@ -607,6 +644,9 @@ export const LENS_SCENES = [
   lightShaftsAtSkyHorizon(20),
   lightShaftsAtSkyHorizon(0, true),
   lightShaftsAtSkyHorizon(0, false, 0.25),
+  clockSunset('ground'),
+  clockSunset('high'),
+  clockSunset('fog'),
   brightLightShafts(),
   offscreenLightShafts(),
   lightShaftSilhouette(),
