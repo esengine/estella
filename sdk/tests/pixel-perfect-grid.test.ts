@@ -14,7 +14,7 @@ const pov = (over: Partial<CameraPOV>): CameraPOV => ({
     entity: -1, isActive: true, x: 0, y: 0, z: 0, rotation: 0,
     projection: ProjectionType.Orthographic, orthoSize: 100, fov: 0, near: 0, far: 1000,
     viewport: { x: 0, y: 0, z: 1, w: 1 }, clearFlags: ClearFlags.ColorAndDepth,
-    priority: 0, pixelPerfect: true, ...over,
+    priority: 0, pixelPerfect: true, cullingMask: 0xFFFFFFFF, renderTarget: 0, ...over,
 });
 
 /** Where world (x, y) lands in a W x H image, in pixels from its left / bottom edge. */
