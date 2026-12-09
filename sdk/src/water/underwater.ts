@@ -26,7 +26,8 @@ import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
 import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData } from './waterPlugin';
 import { IGN_GLSL, PHASE_HG_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
-import { RAY_START_GLSL, VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
+import { FIT_HDR_TARGET_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS,
+    VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qualitySettings/water';
 
 export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
@@ -51,6 +52,8 @@ ${CAUSTIC_FIELD_PARAMS}
 #pragma param u_causticLevel float default(0)
 #pragma param u_lensSurface texture default(black) texel(data)
 #pragma param u_managedSurface float default(0)
+#pragma param u_hasSceneDepth float default(1) ui(hidden)
+${SKY_FOG_LAYERS_PARAMS}
 #pragma param u_shaftStrength float default(0.5) range(0,4)
 #pragma param u_shaftRange float default(2000) range(10,100000) unit(length)
 #pragma param u_shaftSteps float default(${MOST_WATER_SHAFT_STEPS}) range(1,${MOST_WATER_SHAFT_STEPS})
@@ -73,26 +76,21 @@ ${CAUSTICS_GLSL}
 ${RAY_START_GLSL}
 ${SUN_MESH_SHADOW_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
+${FOG_VIEW_DEPTH_GLSL}
+${SKY_FOG_LAYERS_GLSL}
+${FIT_HDR_TARGET_GLSL}
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way water glows around the sun.
 ${PHASE_HG_GLSL}
 
-void main() {
-    vec4 src = texture(u_texture, v_texCoord);
-    ivec2 size = textureSize(u_sceneDepth, 0);
-    float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
-    bool sky = depth >= 1.0;
+vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facing) {
     vec3 lens = rayStart(v_texCoord);
     vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
     vec3 dir = sky ? esViewRayDirection(v_texCoord) : normalize(target - entry);
-    // The face of what is seen, from how the picture's own world positions change from one pixel to the next (taken here, before any branch).
-    // A sky pixel has no surface and its far-plane point can be at infinity. Keep the derivative inputs finite at the edge.
-    vec3 receiver = sky ? entry + dir * u_range : target;
-    vec3 facing = cross(dFdx(receiver), dFdy(receiver));
     bool ortho = u_camera.w <= 0.5;
     // Orthographic views can draw layers behind the plane their view rays start on.
-    if (ortho && depth <= rayStartDepth()) { fragColor = src; return; }
+    if (ortho && depth <= rayStartDepth()) return src;
 
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
     vec3 up = normalize(vec3(u_planeNx, u_planeNy, u_planeNz));
@@ -115,7 +113,7 @@ void main() {
         }
     }
     float wet = smoothstep(-u_band, u_band, immersion);
-    if (wet <= 0.0 || u_amount <= 0.0) { fragColor = src; return; }
+    if (wet <= 0.0 || u_amount <= 0.0) return src;
 
     // The lens mask lives at the near plane, but light also crossed the water in
     // front of that plane. Keep any part of that interval that lies under water.
@@ -149,7 +147,7 @@ void main() {
     float slant = max(dot(sunWater, lightUp), 0.08);
 
     // Managed surfaces arrive already lit. The standalone procedural effect has no world-space field.
-    vec3 colour = src.rgb;
+    vec3 colour = src;
     if (u_causticRect.z == 0.0 && !sky && sunny && (u_causticStrength > 0.0 || u_causticBodyOcean.w > 0.5)) {
         vec3 normal = dot(facing, facing) > 1e-12 ? normalize(facing) : up;
         if (dot(normal, dir) > 0.0) normal = -normal;
@@ -190,7 +188,7 @@ void main() {
     vec3 k = sigma + dim * descent;
     vec3 steady = step(vec3(1e-6), abs(k));
     vec3 gathered = steady * sigma * (1.0 - exp(min(-k * len, vec3(12.0)))) / (k * steady + (1.0 - steady)) + (1.0 - steady) * sigma * len;
-    vec3 col = colour * transmit + scatter * min(gathered, exp(min(dim * scatterDepth, vec3(12.0))));
+    vec3 col = colour * transmit + coverage * scatter * min(gathered, exp(min(dim * scatterDepth, vec3(12.0))));
 
     // Shafts: the sun scattered toward the eye by the water along the ray, wherever the shadow map says it gets in and in the pattern the waves throw.
     // The light of open, even water has an answer without walking the ray: what reaches a point s along it came down through
@@ -249,9 +247,41 @@ void main() {
             kept = even > 1e-6 ? lit / even : 1.0;
         }
         vec3 sunTint = sunColor.rgb / max(max(sunColor.r, sunColor.g), max(sunColor.b, 1e-3));
-        col += sunTint * open * (phase * kept) * extinction * 0.5 * waterSunFlux(max(cosUp, 0.0), slant) * u_shaftStrength * clamp(sunColor.a, 0.0, 8.0) * 8.0;
+        col += coverage * sunTint * open * (phase * kept) * extinction * 0.5 * waterSunFlux(max(cosUp, 0.0), slant) * u_shaftStrength * clamp(sunColor.a, 0.0, 8.0) * 8.0;
     }
-    fragColor = vec4(mix(src.rgb, col, u_amount * wet), src.a);
+    return mix(src, col, u_amount * wet);
+}
+
+void main() {
+    vec4 src = texture(u_texture, v_texCoord);
+    float depth = readFogDepth(v_texCoord);
+    // Take the receiver derivatives before branching on pixel coverage. Empty
+    // rays have no receiver, and their far-plane point may be at infinity.
+    vec3 receiver = depth < 1.0 ? worldFromDepth(v_texCoord, depth)
+        : viewRayOrigin(v_texCoord) + esViewRayDirection(v_texCoord) * u_range;
+    vec3 facing = cross(dFdx(receiver), dFdy(receiver));
+    vec4 geometry;
+    float surfaceDepth;
+    bool split = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
+    bool keepGeometry = u_skyGeometryOnly > 0.5;
+    if (keepGeometry && !split) { fragColor = geometry; return; }
+
+    // Only mixed pixels walk a second ray. Keep one shading call so inlining
+    // backends do not get a copy of the underwater shaft loop for each layer.
+    vec3 surface = vec3(0.0);
+    vec3 combined = vec3(0.0);
+    for (int layer = 0; layer < (split ? 2 : 1); ++layer) {
+        bool skyLayer = layer == 1;
+        vec3 base = !split ? src.rgb : skyLayer ? max(src.rgb - geometry.rgb, vec3(0.0)) : geometry.rgb;
+        float coverage = !split ? 1.0 : skyLayer ? 1.0 - geometry.a : geometry.a;
+        float layerDepth = !split ? depth : skyLayer ? 1.0 : surfaceDepth;
+        vec3 shaded = split && !skyLayer && surfaceDepth >= 1.0 ? base
+            : underwaterLayer(base, coverage, layerDepth, layerDepth >= 1.0, facing);
+        if (!skyLayer) surface = shaded;
+        combined += shaded;
+    }
+    float scale = split ? esHDRTargetScale(combined) : 1.0;
+    fragColor = keepGeometry ? vec4(surface * scale, geometry.a) : vec4(combined * scale, src.a);
 }
 #pragma end
 

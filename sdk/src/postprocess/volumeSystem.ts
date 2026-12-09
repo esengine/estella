@@ -415,7 +415,7 @@ function withDistanceFogBeforeSky(effects: ResolvedEffects): ResolvedEffects {
 
 /** Surface occlusion shades geometry before the sky fills its uncovered samples. Volume fog reads both layers. */
 function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
-    if (!effects.get('heightFog')?.enabled && !effects.get('froxelFog')?.enabled) return effects;
+    if (!effects.get('heightFog')?.enabled && !effects.get('froxelFog')?.enabled && !effects.get('underwater')?.enabled) return effects;
     const entries = [...effects];
     let sky = -1;
     for (const [i, [type, effect]] of entries.entries()) {
@@ -425,6 +425,7 @@ function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
 
     const before = entries.slice(0, sky);
     const after = entries.slice(sky + 1);
+    const underwater = entries.find(([type, effect]) => type === 'underwater' && effect.enabled);
     const isFog = ([type, effect]: [string, BlendedEffect]): boolean =>
         effect.enabled && (type === 'heightFog' || type === 'froxelFog');
     const movedFog = before.filter(isFog);
@@ -437,10 +438,17 @@ function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
             movedOcclusion.add(type);
         }
     }
-    if (movedFog.length === 0 && movedOcclusion.size === 0) return effects;
-    return new Map([...before.filter(entry => !isFog(entry)),
+    if (!underwater && movedFog.length === 0 && movedOcclusion.size === 0) return effects;
+    const following = after.filter(entry => entry !== underwater && !movedOcclusion.has(entry[0]));
+    // Underwater needs the sky and surface to remain separate until it can
+    // attenuate each. Apply it after adjacent fog, before a screen effect flattens them.
+    if (underwater) {
+        const screenEffect = following.findIndex(entry => entry[1].enabled && !isFog(entry));
+        following.splice(screenEffect < 0 ? following.length : screenEffect, 0, underwater);
+    }
+    return new Map([...before.filter(entry => entry !== underwater && !isFog(entry)),
         ...after.filter(([type]) => movedOcclusion.has(type)), entries[sky]!, ...movedFog,
-        ...after.filter(([type]) => !movedOcclusion.has(type))]);
+        ...following]);
 }
 
 function applyBlendedEffects(

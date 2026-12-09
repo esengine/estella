@@ -259,6 +259,34 @@ function underwaterSplitView() {
   ], about: 'Each split-screen camera sees the water at its own eye' };
 }
 
+function underwaterSkyEdge(waterFirst = false) {
+  const id = waterFirst ? 'oracle-underwater-before-sky-edge' : 'oracle-underwater-after-sky-edge';
+  const ledge = [0.8, 0.35, 0.1], sky = [0.1, 0.2, 0.9];
+  const absorption = [0.4, 0.32, 0.24];
+  const density = 0.01, depth = 100, range = 600;
+  const background = { type: 'verifySky', enabled: true, uniforms: {} };
+  const grade = { type: 'colorGrade', enabled: true, uniforms: { u_exposure: 0 } };
+  const fog = { type: 'underwater', enabled: true,
+    uniforms: { u_density: density, u_range: range, u_shaftStrength: 0, u_causticStrength: 0 },
+    colors: { u_absorption: { r: absorption[0], g: absorption[1], b: absorption[2], a: 1 },
+      u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } } };
+  const doc = scene(id, () => {
+    const view = camera();
+    view.components[0] = transform([0, -300, 0], axisAngle([1, 0, 0], 0));
+    const left = 64.5 * 200 / SIZE - 100, right = 53;
+    return [view, mesh('Submerged ledge', 'cube', [(left + right) / 2, -300, -depth - 1], [(right - left) / 100, 1.2, 0.02],
+      ledge, { lit: false }), volume(waterFirst ? [fog, background] : [background, grade, fog])];
+  });
+  const shade = (color, distance) => color.map((c, i) => c * Math.exp(-absorption[i] * density * distance));
+  const darkSky = shade(sky, range), litLedge = shade(ledge, depth);
+  const edge = litLedge.map((c, i) => (c + darkSky[i]) * 0.5);
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true,
+    expect: [[63, darkSky], [64, edge], [65, litLedge]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8(rgb), tol: 4,
+    })),
+    about: 'An underwater silhouette applies separate transmission to surface and sky samples in either authored effect order' };
+}
+
 function underwaterFarPlane() {
   const id = 'oracle-underwater-distant-far-plane';
   const height = 1250;
@@ -1046,6 +1074,8 @@ export const WATER_SCENES = [
   orthographicLensTouchesWater({ rolled: true }),
   orthographicLensTouchesWater({ dry: true }),
   underwaterFarPlane(),
+  underwaterSkyEdge(),
+  underwaterSkyEdge(true),
   underwaterWideDepthRange(),
   waterRefractionBank(),
   waterRefractionBank(true),
