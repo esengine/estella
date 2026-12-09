@@ -105,7 +105,12 @@ public:
 
     /** Whether a collection closed by deferEnd is waiting for its pass. */
     bool hasDeferred() const { return deferredGeometry_; }
-    bool hasDeferredDepthTest() const;
+    struct DeferredDepthUsage {
+        bool streamed = false;
+        bool instanced = false;
+    };
+    DeferredDepthUsage deferredDepthUsage() const;
+    void useDeferredDepthPrograms(ShaderHandle streamed, ShaderHandle instanced);
 
     /** The view-projection the current or last collection began with. */
     const glm::mat4& viewProjection() const { return viewProjection_; }
@@ -360,7 +365,7 @@ private:
     glm::vec3 viewForward_{0.0f, 0.0f, -1.0f};
     /// Canonical (OpenGL-depth) lens for cutting 3D lines before ribbon expansion.
     glm::mat4 viewProjection_{1.0f};
-    glm::mat4 inverseViewProjection_{1.0f};
+    glm::dmat4 inverseViewProjection_{1.0};
     f32 viewportWidth_ = 1.0f;
     f32 viewportHeight_ = 1.0f;
 

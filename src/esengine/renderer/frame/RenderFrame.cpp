@@ -929,8 +929,7 @@ void RenderFrame::selectSceneDepthEncoding() {
 
     // Only an isolated scene whose depth starts clear and is wholly under the graph's control.
     if (!postEngaged() || collect_view_set_ || replaying_ || !scene_clears_depth_
-        || scene_resource_ != post_process_->sceneResource() || scene_open_draw_count_ != device_.drawCount()
-        || (presented_overlay_draw_ && presented_overlay_draw_->hasDeferredDepthTest())) return;
+        || scene_resource_ != post_process_->sceneResource() || scene_open_draw_count_ != device_.drawCount()) return;
     if (!post_process_->supportsLogarithmicSceneDepth()) {
         ES_PROFILE_COUNTER("render.depth.incompatiblePostProcess", 1u);
         return;
@@ -965,16 +964,26 @@ void RenderFrame::selectSceneDepthEncoding() {
             if (cmd.depth_shader_id != 0) resolve(cmd.depth_shader_id);
         }
     }
+    const auto programReady = [this](ShaderHandle program) {
+        const bool ready = program != ShaderHandle::Invalid
+            && (device_.skipPendingPrograms() ? device_.programReady(program) : device_.finishProgram(program));
+        if (!ready) { ES_PROFILE_COUNTER("render.depth.waitingForProgram", 1u); }
+        return ready;
+    };
     for (const auto& [original, alternate] : variants) {
         if (alternate == 0) continue;
-        const ShaderHandle program{alternate};
-        const bool ready = device_.skipPendingPrograms() ? device_.programReady(program) : device_.finishProgram(program);
-        if (!ready) {
-            ES_PROFILE_COUNTER("render.depth.waitingForProgram", 1u);
-            return;
-        }
+        if (!programReady(ShaderHandle{alternate})) return;
     }
     if (variants.empty()) return;
+    if (presented_overlay_draw_) {
+        // Deferred world overlays share the scene pass and its camera constants.
+        // Select both encodings together, even when a variant is still linking.
+        const auto usage = presented_overlay_draw_->deferredDepthUsage();
+        const ShaderHandle streamed{usage.streamed ? batchProgram({"ES_LOG_SCENE_DEPTH"}) : 0};
+        const ShaderHandle instanced{usage.instanced ? batchProgram({"INSTANCED", "ES_LOG_SCENE_DEPTH"}) : 0};
+        if ((usage.streamed && !programReady(streamed)) || (usage.instanced && !programReady(instanced))) return;
+        if (usage.streamed || usage.instanced) presented_overlay_draw_->useDeferredDepthPrograms(streamed, instanced);
+    }
     for (DrawList* list : lists) list->useSceneDepthPrograms(variants);
     perspective_clip_planes_.z = 1.0f;
     ES_PROFILE_COUNTER("render.depth.logarithmic", 1u);

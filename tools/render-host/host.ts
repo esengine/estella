@@ -29,7 +29,7 @@ import {
     planarReflectionStatus,
     EditorViewLighting, EditorViewShading, EditorView, EditorGrid, installEditorGrid, editorViewHalfHeight, setEditorViewHalfHeight,
     ProfileRecorder, AnimatorController, Timeline, onDeviceRestored, Schedule, defineSystem, parseQualityConfig,
-    textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerPreSceneDrawCallback,
+    textureImportSettingsFrom, shadersCompiled, warmShaders, defineSkyEffect, WatersRes, Draw, registerDrawCallback, registerPreSceneDrawCallback,
     setRenderOriginStep, registerPlanetProvider, registerTerrainProvider, applyBuildRuntimeConfig, TerrainsRes, flattenModifier,
     PostProcess, getEffectDef,
 } from 'esengine';
@@ -1196,6 +1196,14 @@ const api = {
         if (!app) throw new Error('setPreSceneGuide before boot');
         registerPreSceneDrawCallback('verify:guide', () => {
             Draw.line3DScreen(from, to, { r: 0, g: 1, b: 0.9, a: 1 }, 10);
+        }, { world: app.world });
+    },
+
+    setDepthTestedSceneGuides(guides: Array<[{ x: number; y: number; z: number }, { x: number; y: number; z: number }]>): void {
+        if (!app) throw new Error('setDepthTestedSceneGuides before boot');
+        registerDrawCallback('verify:depth-guides', () => {
+            Draw.setDepthTest(true);
+            for (const [from, to] of guides) Draw.line3DScreen(from, to, { r: 1, g: 0.6, b: 0, a: 1 }, 6);
         }, { world: app.world });
     },
 

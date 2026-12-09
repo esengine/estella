@@ -71,22 +71,16 @@ bool clipLineToNearPlane(glm::vec3& from, glm::vec3& to, const glm::mat4& viewPr
 }
 
 /** Unproject one framebuffer-pixel offset at an anchor's clip depth. */
-bool screenOffsetPoint(const glm::mat4& inverseViewProjection,
-                       const glm::vec4& clipAnchor,
-                       const glm::vec2& offset,
-                       f32 viewportWidth, f32 viewportHeight,
+bool screenOffsetPoint(const glm::dmat4& inverseViewProjection,
+                       const glm::vec3& anchor, f32 clipW,
+                       const glm::vec2& ndcOffset,
                        glm::vec3& point) {
-    const glm::vec4 clip = clipAnchor + glm::vec4(
-        2.0f * offset.x * clipAnchor.w / viewportWidth,
-        2.0f * offset.y * clipAnchor.w / viewportHeight,
-        0.0f, 0.0f);
-    const glm::vec4 world = inverseViewProjection * clip;
-    if (!std::isfinite(world.x) || !std::isfinite(world.y)
-        || !std::isfinite(world.z) || !std::isfinite(world.w)
-        || std::abs(world.w) < 1e-9f) {
-        return false;
-    }
-    point = glm::vec3(world) / world.w;
+    // Keep the original point: projecting and unprojecting it can round its
+    // depth away near a distant far plane. Only invert the screen-space delta.
+    const glm::dvec4 delta = inverseViewProjection * glm::dvec4(glm::dvec2(ndcOffset) * static_cast<f64>(clipW), 0.0, 0.0);
+    const f64 w = 1.0 + delta.w;
+    if (!std::isfinite(w) || std::abs(w) < 1e-9) return false;
+    point = glm::vec3((glm::dvec3(anchor) + glm::dvec3(delta)) / w);
     return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
 }
 
@@ -191,13 +185,14 @@ void ImmediateDraw::begin(const glm::mat4& viewProjection, i32 viewportWidth, i3
     // A prior phase may have left another pipeline bound; force our pipeline to re-apply.
     device_.invalidatePipelineCache();
 
-    // Near-centre to far-centre through the inverse: one direction that works for
+    // Near-centre toward the middle through the inverse: one direction that works for
     // both projections, where a perspective camera's own position does not.
-    inverseViewProjection_ = glm::inverse(viewProjection);
-    const glm::vec4 nearPoint = inverseViewProjection_ * glm::vec4(0.0f, 0.0f, -1.0f, 1.0f);
-    const glm::vec4 farPoint = inverseViewProjection_ * glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
-    const glm::vec3 forward = glm::vec3(farPoint) / farPoint.w - glm::vec3(nearPoint) / nearPoint.w;
-    if (glm::length(forward) > 0.0001f) viewForward_ = glm::normalize(forward);
+    inverseViewProjection_ = glm::inverse(glm::dmat4(viewProjection));
+    const glm::dvec4 nearPoint = inverseViewProjection_ * glm::dvec4(0.0, 0.0, -1.0, 1.0);
+    const glm::dvec4 midPoint = inverseViewProjection_ * glm::dvec4(0.0, 0.0, 0.0, 1.0);
+    const glm::dvec3 forward = glm::dvec3(midPoint) / midPoint.w - glm::dvec3(nearPoint) / nearPoint.w;
+    const f64 length = glm::length(forward);
+    if (std::isfinite(length) && length > 0.0001) viewForward_ = glm::vec3(forward / length);
 
     pool_.beginFrame();
     deferredBatches_.clear();
@@ -308,13 +303,26 @@ void ImmediateDraw::deferEnd() {
     inFrame_ = false;
 }
 
-bool ImmediateDraw::hasDeferredDepthTest() const {
-    if (!deferredGeometry_) return false;
-    if (deferredBatches_.empty()) return current_desc_.depthTest;
-    return std::ranges::any_of(deferredBatches_, [this](const DeferredBatch& batch) {
+ImmediateDraw::DeferredDepthUsage ImmediateDraw::deferredDepthUsage() const {
+    DeferredDepthUsage usage;
+    if (!deferredGeometry_) return usage;
+    for (const auto& batch : deferredBatches_) {
         const auto* pipeline = device_.pipelineDesc(batch.pipeline);
-        return pipeline && pipeline->depthTest;
-    });
+        if (pipeline && pipeline->depthTest) {
+            (batch.mesh != 0 ? usage.instanced : usage.streamed) = true;
+        }
+    }
+    return usage;
+}
+
+void ImmediateDraw::useDeferredDepthPrograms(ShaderHandle streamed, ShaderHandle instanced) {
+    for (auto& batch : deferredBatches_) {
+        const auto* pipeline = device_.pipelineDesc(batch.pipeline);
+        if (!pipeline || !pipeline->depthTest) continue;
+        PipelineDesc depth = *pipeline;
+        depth.program = batch.mesh != 0 ? instanced : streamed;
+        batch.pipeline = device_.createPipeline(depth);
+    }
 }
 
 void ImmediateDraw::flushDeferred() {
@@ -498,23 +506,11 @@ void ImmediateDraw::line3DScreen(const glm::vec3& from, const glm::vec3& to,
         normal.y * thickness / viewportHeight_,
     };
 
-    const auto unproject = [this](const glm::vec4& clip, glm::vec3& point) {
-        const glm::vec4 world = inverseViewProjection_ * clip;
-        if (!std::isfinite(world.x) || !std::isfinite(world.y) ||
-            !std::isfinite(world.z) || !std::isfinite(world.w) ||
-            std::abs(world.w) < 1e-9f) {
-            return false;
-        }
-        point = glm::vec3(world) / world.w;
-        return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
-    };
-    const glm::vec4 fromOffset{ndcOffset * clipFrom.w, 0.0f, 0.0f};
-    const glm::vec4 toOffset{ndcOffset * clipTo.w, 0.0f, 0.0f};
     std::array<glm::vec3, 4> points;
-    if (!unproject(clipFrom - fromOffset, points[0]) ||
-        !unproject(clipFrom + fromOffset, points[1]) ||
-        !unproject(clipTo + toOffset, points[2]) ||
-        !unproject(clipTo - toOffset, points[3])) {
+    if (!screenOffsetPoint(inverseViewProjection_, clippedFrom, clipFrom.w, -ndcOffset, points[0]) ||
+        !screenOffsetPoint(inverseViewProjection_, clippedFrom, clipFrom.w, ndcOffset, points[1]) ||
+        !screenOffsetPoint(inverseViewProjection_, clippedTo, clipTo.w, ndcOffset, points[2]) ||
+        !screenOffsetPoint(inverseViewProjection_, clippedTo, clipTo.w, -ndcOffset, points[3])) {
         return;
     }
     const u32 packed = packColor(color);
@@ -549,10 +545,9 @@ void ImmediateDraw::line3DScreenOffset(const glm::vec3& anchor,
 
     glm::vec3 from;
     glm::vec3 to;
-    if (!screenOffsetPoint(inverseViewProjection_, clipAnchor, fromOffset,
-                           viewportWidth_, viewportHeight_, from)
-        || !screenOffsetPoint(inverseViewProjection_, clipAnchor, toOffset,
-                              viewportWidth_, viewportHeight_, to)) return;
+    const glm::vec2 pixelsToNdc{2.0f / viewportWidth_, 2.0f / viewportHeight_};
+    if (!screenOffsetPoint(inverseViewProjection_, anchor, clipAnchor.w, fromOffset * pixelsToNdc, from)
+        || !screenOffsetPoint(inverseViewProjection_, anchor, clipAnchor.w, toOffset * pixelsToNdc, to)) return;
     line3DScreen(from, to, color, thickness);
 }
 

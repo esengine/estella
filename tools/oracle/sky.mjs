@@ -610,8 +610,8 @@ function perspectiveRidgeWithoutEffects() {
     about: 'An independent perspective camera retains distant geometry without a post-processing stack' };
 }
 
-function perspectiveRidgeDepthPrecision() {
-  const id = 'oracle-perspective-ridge-depth-precision';
+function perspectiveRidgeDepthPrecision(guides = false) {
+  const id = `oracle-perspective-ridge-depth-precision${guides ? '-guides' : ''}`;
   const ridge = perspectiveBacklitRidge({ nearPlane: 0.05, distantDepth: 180000 });
   const { doc } = ridge;
   doc.name = id;
@@ -630,6 +630,21 @@ function perspectiveRidgeDepthPrecision() {
   doc.entities.push(front);
   const colors = [[0.04, 0.04, 0.04], [0.04, 0.04, 0.04], blue, [0, 0, 0]];
   const expect = ridge.expect.map((point, i) => ({ ...point, rgb: encodeLinear8(colors[i]) }));
+  if (guides) {
+    const rotation = cameraQuat(12, 0);
+    const depthTestedSceneGuides = [[-0.1, 190000], [0.1, 170000]].map(([center, depth]) =>
+      [-0.046, 0.046].map(offset => {
+        const [x, y, z] = rotate(rotation, [(offset + center) * depth, -0.13 * depth, -depth]);
+        return { x, y, z };
+      }));
+    const orange = [255, 153, 0];
+    expect[2] = { ...expect[2], rgb: orange };
+    expect.push({ ...probeFrom(-0.062, 0.13, 1, 36), rgb: orange, tol: 3 });
+    expect.push({ ...probeFrom(0.1, 0.119, 1, 36), rgb: encodeLinear8(blue), tol: 3 });
+    return { id, doc, colorSpace: 'linear', steps: 8, stepWaitMs: 20, expect, depthTestedSceneGuides,
+      quality: { mode: 'off', asyncShaderCompile: false },
+      about: 'Depth-tested world guides leave logarithmic depth active and remain visible only in front of the far slopes' };
+  }
   return { id, doc, colorSpace: 'linear', steps: 8, stepWaitMs: 20,
     quality: { mode: 'off', asyncShaderCompile: false }, expect,
     about: 'At a 4000000:1 clip range WebGPU retains a distant silhouette and resolves two overlapping slopes by depth' };
@@ -1918,6 +1933,7 @@ export const SKY_SCENES = [
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-particle', farComponent: 'particle' }),
   perspectiveRidgeWithoutEffects(),
   perspectiveRidgeDepthPrecision(),
+  perspectiveRidgeDepthPrecision(true),
   perspectiveRidgeWithScreenEffect(),
   fogAgainstSky(true),
   fogAgainstSky(false),

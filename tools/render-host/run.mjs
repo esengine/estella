@@ -22,6 +22,7 @@
  *   ESTELLA_VERIFY_GRID_EXPECT  what that diff must be: "frame" (default) or "nothing"
  *   ESTELLA_VERIFY_GRID_RESPACE  respace the drawn grid; the frame must change with it
  *   ESTELLA_VERIFY_PRE_SCENE_GUIDE  draw a world-space guide before scene geometry (JSON endpoints)
+ *   ESTELLA_VERIFY_DEPTH_TESTED_SCENE_GUIDES  draw world-space guides against scene depth (JSON endpoint pairs)
  *   ESTELLA_VERIFY_DEVICE_LOSS  1 | auto | roundtrip (lose the device; roundtrip compares the frame)
  *   ESTELLA_VERIFY_LOSS_GRID  draw the editor grid through a roundtrip (value = spacing)
  *   ESTELLA_VERIFY_DEPTH_LAYERS  bitmask of layers resolved by depth (2.5D)
@@ -382,6 +383,10 @@ Promise.resolve(app?.whenReady()).then(async () => {
     if (process.env.ESTELLA_VERIFY_PRE_SCENE_GUIDE) {
       const [from, to] = JSON.parse(process.env.ESTELLA_VERIFY_PRE_SCENE_GUIDE);
       await exec(`window.__estellaHeadless.api.setPreSceneGuide(${JSON.stringify(from)}, ${JSON.stringify(to)})`);
+    }
+    if (process.env.ESTELLA_VERIFY_DEPTH_TESTED_SCENE_GUIDES) {
+      const guides = JSON.parse(process.env.ESTELLA_VERIFY_DEPTH_TESTED_SCENE_GUIDES);
+      await exec(`window.__estellaHeadless.api.setDepthTestedSceneGuides(${JSON.stringify(guides)})`);
     }
     // Opt-in play mode (ESTELLA_VERIFY_PLAY=1): runs the SDK plugin updates — particle
     // emission/simulation, animation — so time-driven content actually renders.
