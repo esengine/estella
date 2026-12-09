@@ -79,7 +79,7 @@ effect immediately.
 | `parallaxFactor` | Vec2 | `{1, 1}` | Scroll factor relative to the camera. |
 | `visible` | boolean | `true` | Shows or hides the layer. |
 | `lit` | boolean | `false` | Lit by the scene's 2D lights, with a flat normal and the layer tint as albedo. `false` renders unlit. |
-| `castShadows` | boolean | `false` | Its painted tiles cast [2D shadows](/docs/graphics/lighting/shadows/#2d-shadows) (orthogonal grids). The edges between painted cells and empty ones cast as `ShadowCaster2D` walls would: a wall stays lit on the side the light falls on, and the shadows follow tile edits. |
+| `castShadows` | boolean | `false` | Its painted tiles cast [2D shadows](/docs/graphics/lighting/shadows/#2d-shadows), on any grid. The edges between painted cells and empty ones cast as `ShadowCaster2D` walls would: a wall stays lit on the side the light falls on, and the shadows follow tile edits. |
 | `material` | material | none | The material the tiles draw with, as a sprite's `material`; it takes precedence over `lit`. See [Tile materials](#tile-materials). |
 
 ### Tile materials

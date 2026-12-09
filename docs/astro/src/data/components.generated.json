@@ -11052,7 +11052,7 @@
           "key": "castShadows",
           "type": "boolean",
           "default": "false",
-          "doc": "Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on. Orthogonal grids."
+          "doc": "Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on."
         }
       ],
       "animatable": [

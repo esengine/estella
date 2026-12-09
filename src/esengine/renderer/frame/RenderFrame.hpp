@@ -1512,8 +1512,9 @@ private:
         bool built = false;
         bool seen = false;
         std::vector<glm::vec2> points;
-        /// Its painted cells as rectangles (min x, min y, max x, max y in its own units), merged within each chunk: what 2D GI fills.
-        std::vector<glm::vec4> cells;
+        /// Its painted cells as triangles (three points each, its own units): what 2D GI fills. An orthogonal layer's are its cells
+        /// merged into rectangles within each chunk; another grid's, each cell's diamond or hexagon.
+        std::vector<glm::vec2> fill;
         /// Where it stands this frame (collectTileShadows2D): placed when its origin entity has a Transform.
         bool placed = false;
         glm::vec3 origin{0.0f};

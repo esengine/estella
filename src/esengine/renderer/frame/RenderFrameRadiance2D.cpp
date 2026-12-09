@@ -208,9 +208,8 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
                 return glm::vec2{edges.origin.x + local.x * edges.turn.x - local.y * edges.turn.y,
                                  edges.origin.y + local.x * edges.turn.y + local.y * edges.turn.x};
             };
-            for (const glm::vec4& r : edges.cells) {
-                const glm::vec2 c[4] = {place(r.x, r.y), place(r.z, r.y), place(r.z, r.w), place(r.x, r.w)};
-                for (const u32 i : {0u, 1u, 2u, 0u, 2u, 3u}) wallVertex(c[i]);
+            for (usize i = 0; i + 2 < edges.fill.size(); i += 3) {
+                for (usize k = i; k < i + 3; ++k) wallVertex(place(edges.fill[k].x, edges.fill[k].y));
                 ++shapes;
             }
         }

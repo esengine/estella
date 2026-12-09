@@ -98,8 +98,8 @@ struct TilemapLayer {
                 tooltip="The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is.")
     u32 material{0};
 
-    /** @brief Its painted tiles stop 2D light (orthogonal grids): the edges between painted cells and empty ones cast the shadows a ShadowCaster2D would, starting behind the wall, and follow tile edits. */
-    ES_PROPERTY(optional, tooltip="Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on. Orthogonal grids.")
+    /** @brief Its painted tiles stop 2D light, on any grid (a cell's square, diamond or hexagon): the edges between painted cells and empty ones cast the shadows a ShadowCaster2D would, starting behind the wall, and follow tile edits. */
+    ES_PROPERTY(optional, tooltip="Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on.")
     bool castShadows{false};
 
     // Runtime-only; not ES_PROPERTY so it isn't serialized.

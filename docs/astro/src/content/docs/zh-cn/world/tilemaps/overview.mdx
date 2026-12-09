@@ -69,7 +69,7 @@ description: 瓦片地图参考——三种创作途径、创建瓦片地图图�
 | `parallaxFactor` | Vec2 | `{1, 1}` | 相对相机的滚动系数。 |
 | `visible` | boolean | `true` | 显示或隐藏图层。 |
 | `lit` | boolean | `false` | 受场景 2D 光照影响，使用平直法线并以图层着色作为反照率。`false` 时不受光照。 |
-| `castShadows` | boolean | `false` | 已绘制的瓦片投射 [2D 阴影](/docs/zh-cn/graphics/lighting/shadows/#2d-阴影)（正交网格）。已绘制格子与空格子之间的边如同 `ShadowCaster2D` 墙体一样投影：墙在受光一侧保持明亮，阴影随瓦片编辑更新。 |
+| `castShadows` | boolean | `false` | 已绘制的瓦片投射 [2D 阴影](/docs/zh-cn/graphics/lighting/shadows/#2d-阴影)，适用于所有网格。已绘制格子与空格子之间的边如同 `ShadowCaster2D` 墙体一样投影：墙在受光一侧保持明亮，阴影随瓦片编辑更新。 |
 | `material` | material | 无 | 绘制瓦片所用的材质，与精灵的 `material` 相同；优先于 `lit`。见[瓦片材质](#瓦片材质)。 |
 
 ### 瓦片材质

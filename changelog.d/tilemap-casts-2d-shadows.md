@@ -7,4 +7,4 @@ commits:
 as `ShadowCaster2D` occluders would, without placing one per wall: the edges between painted and empty cells cast, merged
 along each line, and they follow tile edits (a dug or built wall changes its shadow). A wall stays lit on the side the
 light falls on and shadows only what is behind it. The painted cells are walls to 2D global illumination as well,
-stopping its light and bouncing it as `ShadowCaster2D` walls do. Orthogonal grids.
+stopping its light and bouncing it as `ShadowCaster2D` walls do. Any grid: a cell's square, diamond or hexagon.

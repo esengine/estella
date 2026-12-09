@@ -62,6 +62,30 @@ public:
         return fallback;
     }
 
+    /**
+     * @brief A cell's outline round its center(), anticlockwise (y up): the shape contains() tests, so what is drawn,
+     *        queried and lit agree. A rectangle, a diamond (isometric, staggered) or a hexagon. Returns how many corners.
+     */
+    u32 corners(glm::vec2 (&out)[6]) const {
+        if (type_ == GridType::Orthogonal) {
+            out[0] = {-hw_, -hh_}; out[1] = {hw_, -hh_}; out[2] = {hw_, hh_}; out[3] = {-hw_, hh_};
+            return 4;
+        }
+        const f32 halfSide = side_ * .5f;
+        if (halfSide <= 0.0f) {
+            out[0] = {0, -hh_}; out[1] = {hw_, 0}; out[2] = {0, hh_}; out[3] = {-hw_, 0};
+            return 4;
+        }
+        if (axis_x_) {
+            out[0] = {-halfSide, -hh_}; out[1] = {halfSide, -hh_}; out[2] = {hw_, 0};
+            out[3] = {halfSide, hh_}; out[4] = {-halfSide, hh_}; out[5] = {-hw_, 0};
+        } else {
+            out[0] = {0, -hh_}; out[1] = {hw_, -halfSide}; out[2] = {hw_, halfSide};
+            out[3] = {0, hh_}; out[4] = {-hw_, halfSide}; out[5] = {-hw_, -halfSide};
+        }
+        return 6;
+    }
+
 private:
     static i32 floor(f32 value) { return static_cast<i32>(std::floor(value)); }
     bool staggered() const { return type_ == GridType::StaggeredIsometric || type_ == GridType::Hexagonal; }

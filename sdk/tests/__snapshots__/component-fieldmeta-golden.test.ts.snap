@@ -1981,7 +1981,7 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
   },
   "TilemapLayer": {
     "castShadows": {
-      "tooltip": "Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on. Orthogonal grids.",
+      "tooltip": "Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on.",
     },
     "hexSideLength": {
       "min": 0,

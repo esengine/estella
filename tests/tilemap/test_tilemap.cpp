@@ -14,6 +14,35 @@ using namespace esengine::tilemap;
 
 static Entity E(u32 idx) { return Entity::make(idx, 1); }
 
+// A cell's corners (TileGrid::corners) run anticlockwise round the same shape cellAt reads: just inside each side is the
+// cell, just past it is another. What lights a tile wall and what a query finds there agree.
+TEST_CASE("tile_grid_corners_outline_the_cell_cell_at_reads") {
+    using esengine::tilemap::GridType;
+    using esengine::tilemap::TileGrid;
+    const TileGrid grids[] = {
+        {GridType::Orthogonal, 32, 32, 0, false, false}, {GridType::Isometric, 64, 32, 0, false, false},
+        {GridType::StaggeredIsometric, 64, 32, 0, false, false}, {GridType::Hexagonal, 32, 28, 14, false, false},
+        {GridType::Hexagonal, 28, 32, 14, true, true},
+    };
+    for (const TileGrid& grid : grids) {
+        glm::vec2 corners[6];
+        const esengine::u32 count = grid.corners(corners);
+        REQUIRE(count >= 4);
+        for (const glm::ivec2 cell : {glm::ivec2{3, 4}, glm::ivec2{4, 3}, glm::ivec2{-2, 5}}) {
+            const glm::vec2 c = grid.center(cell.x, cell.y);
+            float twiceArea = 0.0f;
+            for (esengine::u32 i = 0; i < count; ++i) {
+                const glm::vec2 a = corners[i], b = corners[(i + 1) % count];
+                twiceArea += a.x * b.y - a.y * b.x;
+                const glm::vec2 in = c + (a + b) * 0.5f * 0.9f, out = c + (a + b) * 0.5f * 1.1f;
+                CHECK(grid.cellAt(in.x, in.y) == cell);
+                CHECK(grid.cellAt(out.x, out.y) != cell);
+            }
+            CHECK(twiceArea > 0.0f);
+        }
+    }
+}
+
 TEST_CASE("tilemap_replacement_has_a_distinct_generation") {
     TilemapSystem sys;
     sys.initLayer(E(0), 2, 2, 16, 16);

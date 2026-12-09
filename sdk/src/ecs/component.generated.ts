@@ -1411,7 +1411,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             opacity: { min: 0, max: 1, slider: true, tooltip: "Layer transparency (0 = invisible, 1 = opaque)." },
             lit: { tooltip: "Receive 2D lights: Light entities light this layer's tiles (flat normal)." },
             material: { tooltip: "The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is.", category: "Materials" },
-            castShadows: { tooltip: "Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on. Orthogonal grids." },
+            castShadows: { tooltip: "Its painted tiles cast 2D shadows, as a ShadowCaster2D on each wall would; a wall stays lit on the side the light falls on." },
         },
     },
     TrailRenderer: {

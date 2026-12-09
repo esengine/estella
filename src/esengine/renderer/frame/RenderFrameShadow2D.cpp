@@ -380,22 +380,26 @@ inline glm::vec2 extrude(const glm::vec2& p, const glm::vec2& from, f32 reach) {
 #ifdef ES_ENABLE_TILEMAP
 namespace {
 
+/// Whether a layer's cell holds a tile (and lies inside a finite layer's bounds).
+bool tilePainted(const tilemap::TilemapSystem::LayerData& layer, i32 tx, i32 ty) {
+    const i32 n = static_cast<i32>(tilemap::CHUNK_SIZE);
+    const auto floorDiv = [](i32 a, i32 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    if (!layer.infinite && (tx < 0 || ty < 0 || static_cast<u32>(tx) >= layer.width || static_cast<u32>(ty) >= layer.height)) {
+        return false;
+    }
+    const auto it = layer.chunks.find({floorDiv(tx, n), floorDiv(ty, n)});
+    if (it == layer.chunks.end()) return false;
+    const i32 lx = tx - it->first.x * n;
+    const i32 ly = ty - it->first.y * n;
+    return (it->second.tiles[ly * n + lx] & tilemap::TILE_ID_MASK) != tilemap::EMPTY_TILE;
+}
+
 /// The edges between a layer's painted cells and empty ones, in its own units (an orthogonal grid: cell (x, y) spans x to x + 1
 /// across and -y - 1 to -y down, in cells), as point pairs whose right-hand side is the empty cell. Sides along one line merge.
 void tileBoundaryEdges(const tilemap::TilemapSystem::LayerData& layer, std::vector<glm::vec2>& out) {
     out.clear();
     const i32 n = static_cast<i32>(tilemap::CHUNK_SIZE);
-    const auto floorDiv = [](i32 a, i32 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
-    const auto painted = [&](i32 tx, i32 ty) {
-        if (!layer.infinite && (tx < 0 || ty < 0 || static_cast<u32>(tx) >= layer.width || static_cast<u32>(ty) >= layer.height)) {
-            return false;
-        }
-        const auto it = layer.chunks.find({floorDiv(tx, n), floorDiv(ty, n)});
-        if (it == layer.chunks.end()) return false;
-        const i32 lx = tx - it->first.x * n;
-        const i32 ly = ty - it->first.y * n;
-        return (it->second.tiles[ly * n + lx] & tilemap::TILE_ID_MASK) != tilemap::EMPTY_TILE;
-    };
+    const auto painted = [&](i32 tx, i32 ty) { return tilePainted(layer, tx, ty); };
     // Open sides by (facing: 0 up, 1 down, 2 left, 3 right; the row or column they lie on), each holding where along it they are.
     std::map<std::pair<i32, i32>, std::vector<i32>> sides;
     for (const auto& [coord, chunk] : layer.chunks) {
@@ -433,9 +437,9 @@ void tileBoundaryEdges(const tilemap::TilemapSystem::LayerData& layer, std::vect
     }
 }
 
-/// A layer's painted cells as rectangles in its own units (min x, min y, max x, max y), each chunk's merged greedily: a run
-/// along a row, grown down while the rows below are painted as far.
-void tileCellRects(const tilemap::TilemapSystem::LayerData& layer, std::vector<glm::vec4>& out) {
+/// A layer's painted cells as triangles in its own units, an orthogonal layer's merged greedily within each chunk: a run along
+/// a row, grown down while the rows below are painted as far, two triangles to the rectangle.
+void tileCellRects(const tilemap::TilemapSystem::LayerData& layer, std::vector<glm::vec2>& out) {
     out.clear();
     const i32 n = static_cast<i32>(tilemap::CHUNK_SIZE);
     const f32 w = layer.tile_width;
@@ -467,7 +471,44 @@ void tileCellRects(const tilemap::TilemapSystem::LayerData& layer, std::vector<g
                 }
                 const f32 tx = static_cast<f32>(coord.x * n + lx);
                 const f32 ty = static_cast<f32>(coord.y * n + ly);
-                out.push_back({tx * w, -(ty + static_cast<f32>(down)) * h, (tx + static_cast<f32>(across)) * w, -ty * h});
+                const glm::vec2 lo{tx * w, -(ty + static_cast<f32>(down)) * h};
+                const glm::vec2 hi{(tx + static_cast<f32>(across)) * w, -ty * h};
+                out.insert(out.end(), {lo, {hi.x, lo.y}, hi, lo, hi, {lo.x, hi.y}});
+            }
+        }
+    }
+}
+
+/// A grid other than an orthogonal one (isometric, staggered, hexagonal): each painted cell's outline (TileGrid::corners) as
+/// triangles into @p fill, and each of its sides whose neighbour across (the cell just past the side's middle) is empty into
+/// @p edges, ordered so the empty side is on the right. Its own units, as the tiles are drawn.
+void tileCellShapes(const tilemap::TilemapSystem::LayerData& layer, std::vector<glm::vec2>& edges, std::vector<glm::vec2>& fill) {
+    edges.clear();
+    fill.clear();
+    const i32 n = static_cast<i32>(tilemap::CHUNK_SIZE);
+    const tilemap::TileGrid grid = layer.grid();
+    glm::vec2 corners[6];
+    const u32 count = grid.corners(corners);
+    const f32 reach = 0.25f * std::min(layer.tile_width, layer.tile_height);
+    for (const auto& [coord, chunk] : layer.chunks) {
+        for (i32 ly = 0; ly < n; ++ly) {
+            for (i32 lx = 0; lx < n; ++lx) {
+                const i32 tx = coord.x * n + lx;
+                const i32 ty = coord.y * n + ly;
+                if (!tilePainted(layer, tx, ty)) continue;
+                const glm::vec2 c = grid.center(tx, ty);
+                for (u32 i = 1; i + 1 < count; ++i) fill.insert(fill.end(), {c + corners[0], c + corners[i], c + corners[i + 1]});
+                for (u32 i = 0; i < count; ++i) {
+                    const glm::vec2 a = c + corners[i];
+                    const glm::vec2 b = c + corners[(i + 1) % count];
+                    const glm::vec2 out = glm::vec2(b.y - a.y, a.x - b.x);
+                    const f32 len = std::sqrt(out.x * out.x + out.y * out.y);
+                    if (len < 1e-6f) continue;
+                    const glm::ivec2 across = grid.cellAt((a.x + b.x) * 0.5f + out.x / len * reach, (a.y + b.y) * 0.5f + out.y / len * reach);
+                    if ((across.x != tx || across.y != ty) && tilePainted(layer, across.x, across.y)) continue;
+                    edges.push_back(a);
+                    edges.push_back(b);
+                }
             }
         }
     }
@@ -489,14 +530,18 @@ void RenderFrame::collectTileShadows2D(ecs::Registry& registry) {
     }
     for (const auto& [entity, layer] : system->allLayers()) {
         const auto* comp = registry.tryGet<ecs::TilemapLayer>(entity);
-        if (!comp || !comp->castShadows || layer.grid_type != tilemap::GridType::Orthogonal) continue;
+        if (!comp || !comp->castShadows) continue;
         auto& edges = tile_shadow_edges_2d_[world | static_cast<u32>(entity)];
         edges.seen = true;
         const glm::vec2 cell{layer.tile_width, layer.tile_height};
         if (!edges.built || edges.generation != layer.generation || edges.revision != layer.edit_revision
             || edges.erased != layer.chunks_erased || edges.cell != cell) {
-            tileBoundaryEdges(layer, edges.points);
-            tileCellRects(layer, edges.cells);
+            if (layer.grid_type == tilemap::GridType::Orthogonal) {
+                tileBoundaryEdges(layer, edges.points);
+                tileCellRects(layer, edges.fill);
+            } else {
+                tileCellShapes(layer, edges.points, edges.fill);
+            }
             edges.generation = layer.generation;
             edges.revision = layer.edit_revision;
             edges.erased = layer.chunks_erased;
