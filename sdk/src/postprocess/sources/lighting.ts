@@ -956,6 +956,7 @@ function contactShadowsPass(kind: 'march' | 'apply'): ShaderHandle {
     const source = `#pragma shader "PP Contact Shadows ${kind === 'march' ? 'March' : 'Apply'}"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_intensity float default(0.6) range(0,1)
 #pragma param u_length float default(60) range(5,600)
 #pragma param u_thickness float default(8) range(0.5,80)
@@ -995,10 +996,17 @@ ${kind === 'march' ? BLUE_NOISE_GLSL : ''}
 
 const float CONTACT_OFF_SCREEN = -1e9;
 
+// Orthographic clip W is constant. The projection's Z row gives the
+// conversion from a window-depth difference to axial world units.
+float contactOrthographicDepthScale() {
+    vec3 depthRow = vec3(u_projection[0].z, u_projection[1].z, u_projection[2].z);
+    return (1.0 - sceneClipNearZ()) / max(length(depthRow), 1e-12);
+}
+
 // How far behind what the depth buffer shows the point at distance t along the ray is, in view depth; negative in front of it.
 // CONTACT_OFF_SCREEN where the ray has left the picture, and a large negative where it crosses the sky. The ray is given in clip
 // space, where a projection keeps it straight: the point t along it is qP + qL * t.
-float behindAt(vec4 qP, vec4 qL, float t, ivec2 size) {
+float behindAt(vec4 qP, vec4 qL, float t, ivec2 size, float orthoDepthScale) {
     vec4 q = qP + qL * t;
     if (q.w <= 1e-4) return CONTACT_OFF_SCREEN;
     vec2 uv = q.xy / q.w * 0.5 + 0.5;
@@ -1006,6 +1014,7 @@ float behindAt(vec4 qP, vec4 qL, float t, ivec2 size) {
     ivec2 tx = screenTexel(uv, size);
     float d = depthAt(tx, size);
     if (d >= 1.0) return -1e8;
+    if (orthoDepthScale > 0.0) return (sceneDepthFromClip(q) - d) * orthoDepthScale;
     return q.w - sceneViewDepth(uvOfTexel(tx, size), d);
 }
 
@@ -1019,6 +1028,7 @@ vec3 surfaceAt(vec4 qP, vec4 qL, float t, ivec2 size) {
 float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float slack, float lift, ivec2 size) {
     vec4 qP = u_projection * vec4(P, 1.0);
     vec4 qL = u_projection * vec4(L, 0.0);
+    float orthoDepthScale = u_camera.w > 0.5 ? 0.0 : contactOrthographicDepthScale();
     float occluded = 0.0;
     // A sample is in front of the picture, in the thin layer just under a surface (a blocker), or deeper than a wall is thick
     // (behind something, which may be a thin thing far in front and no blocker at all). A step can jump the layer: a ray
@@ -1033,7 +1043,7 @@ float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float sla
     for (int i = 0; i < CONTACT_SHADOW_STEPS_MAX; ++i) {
         if (float(i) >= steps) break;
         float t = (float(i) + jitter + 0.5) / steps * u_length;
-        float behind = behindAt(qP, qL, t, size);
+        float behind = behindAt(qP, qL, t, size, orthoDepthScale);
         if (behind == CONTACT_OFF_SCREEN) break;
         bool front = behind <= u_thickness * 0.08 + t * 0.01 + slack;
         bool deep = behind >= u_thickness;
@@ -1047,7 +1057,7 @@ float marchOccluded(vec3 P, vec3 L, vec3 N, float jitter, float steps, float sla
             float hi = t;
             for (int k = 0; k < 6; ++k) {
                 float mid = 0.5 * (lo + hi);
-                float b = behindAt(qP, qL, mid, size);
+                float b = behindAt(qP, qL, mid, size, orthoDepthScale);
                 bool midFront = b <= u_thickness * 0.08 + mid * 0.01 + slack;
                 bool midDeep = b >= u_thickness;
                 if (!midFront && !midDeep && dot(surfaceAt(qP, qL, mid, size) - P, N) <= lift) midFront = true;
@@ -1085,7 +1095,9 @@ bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 ligh
     P = worldFromDepth(uvOfTexel(c, size), d);
     // A contact shadow is a detail of what is near. Far off, the depth buffer is too coarse to tell a surface from the
     // one behind it, and a ray skimming distant ground finds blockers in its own rounding: it fades out over distance.
-    viewDepth = (u_projection * vec4(P, 1.0)).w;
+    // The camera plane is at mid-depth in an orthographic view.
+    viewDepth = u_camera.w > 0.5 ? (u_projection * vec4(P, 1.0)).w
+                                 : abs(d - 0.5) * contactOrthographicDepthScale();
     near = 1.0 - smoothstep(u_fadeStart, max(u_fadeEnd, u_fadeStart + 1.0), viewDepth);
     if (near <= 0.0) return false;
     // What the buffer can resolve grows with distance, so the test for being in front of a surface does too.
@@ -1097,8 +1109,8 @@ bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 ligh
     float dr = depthAt(c + ivec2( 1, 0), size);
     float dd = depthAt(c + ivec2(0, -1), size);
     float du = depthAt(c + ivec2(0,  1), size);
-    vec3 ax = abs(dr - d) < abs(dl - d) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
-    vec3 ay = abs(du - d) < abs(dd - d) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
+    vec3 ax = abs(screenDepthDelta(dr, d)) < abs(screenDepthDelta(dl, d)) ? worldAt(c + ivec2(1, 0), size) - P : P - worldAt(c + ivec2(-1, 0), size);
+    vec3 ay = abs(screenDepthDelta(du, d)) < abs(screenDepthDelta(dd, d)) ? worldAt(c + ivec2(0, 1), size) - P : P - worldAt(c + ivec2(0, -1), size);
     N = normalize(cross(ax, ay));
     if (dot(N, viewDirection(P)) < 0.0) N = -N;
     facing = smoothstep(0.02, 0.25, dot(N, L));

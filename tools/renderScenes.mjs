@@ -539,6 +539,29 @@ export const SCENES = [
   { id: "contact-shadow-convex", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/contact-shadow-convex.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_COLORSPACE: "linear", ESTELLA_VERIFY_MINIFIED: "{\"box\":[0,0.414,0.4,0.473],\"maxRipple\":2,\"minMean\":200}", ESTELLA_VERIFY_EDGE: "{\"box\":[0.156,0.742,0.43,0.918],\"lit\":250,\"dark\":185,\"maxJag\":0.22,\"columns\":true}", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.39,\"y\":0.832,\"rgb\":[185,185,185],\"tol\":15}]" } },
   // The march at half size, read back at full size: the edge stays within a third of a pixel of straight and the lit ground beside it stays lit.
   { id: "contact-shadow-convex-half", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_QUALITY: "{\"mode\":\"high\",\"profiles\":{\"high\":{\"contactShadowResolution\":0.5}}}", ESTELLA_VERIFY_SCENE: "/scenes/contact-shadow-convex.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_COLORSPACE: "linear", ESTELLA_VERIFY_MINIFIED: "{\"box\":[0,0.414,0.4,0.473],\"maxRipple\":2,\"minMean\":200}", ESTELLA_VERIFY_EDGE: "{\"box\":[0.156,0.742,0.43,0.918],\"lit\":250,\"dark\":185,\"maxJag\":0.3,\"columns\":true}", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.39,\"y\":0.832,\"rgb\":[185,185,185],\"tol\":15}]" } },
+  {
+    id: 'contact-shadow-convex-wide-depth', tier: 'pr', webgpu: true, env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/contact-shadow-convex.esscene', ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256',
+      ESTELLA_VERIFY_STEPS: '2', ESTELLA_VERIFY_COLORSPACE: 'linear', ESTELLA_VERIFY_MSAA: '1',
+      ESTELLA_VERIFY_SET_FIELD: JSON.stringify({ entity: 0, component: 'Camera', key: 'nearPlane', value: 0.00001, steps: 2 }),
+      ESTELLA_VERIFY_COUNTERS: JSON.stringify({ 'render.depth.logarithmic': 1 }),
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([{ x: 0.39, y: 0.832, rgb: [190, 190, 190], tol: 15 }]),
+    },
+  },
+  {
+    id: 'contact-shadow-convex-orthographic', tier: 'pr', webgpu: true, env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/contact-shadow-convex.esscene', ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256',
+      ESTELLA_VERIFY_STEPS: '2', ESTELLA_VERIFY_COLORSPACE: 'linear', ESTELLA_VERIFY_MSAA: '1',
+      ESTELLA_VERIFY_SET_FIELD: JSON.stringify([
+        { entity: 0, component: 'Camera', key: 'orthoSize', value: 45, steps: 0 },
+        { entity: 0, component: 'Camera', key: 'projectionType', value: 1, steps: 2 },
+      ]),
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 81 / 255, y: 202 / 255, rgb: [206, 206, 206], tol: 15 },
+        { x: 81 / 255, y: 210 / 255, rgb: [255, 255, 255], tol: 8 },
+      ]),
+    },
+  },
   // A SOURCE WITH SIZE. The light's half-extent, the blocker's distance from it and the
   // receiver's are the whole penumbra, so these probes read a soft edge here and a hard
   // one in the gate below, where the same scene's caster stands near what it falls on.
