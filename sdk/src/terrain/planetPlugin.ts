@@ -896,9 +896,9 @@ function sampleAt(source: PlanetPageSource, dx: number, dy: number, dz: number):
     return got;
 }
 
-/** What, changed, makes the planet again: everything but the colours and the wander, which are read each frame. */
+/** Only changes to the sampled ground or page grid require rebuilding the planet. */
 function signatureOf(d: PlanetData): string {
-    return JSON.stringify([d.radius, d.provider, d.world, d.generatorVersion, d.seed, d.cellSize, d.detail]);
+    return JSON.stringify([d.radius, d.provider, d.world, d.generatorVersion, d.seed, d.cellSize]);
 }
 
 export const planetPlugin = /* @__PURE__ */ new PlanetPlugin();

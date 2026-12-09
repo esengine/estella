@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it, vi } from 'vitest';
+import { App } from '../src/app/app';
+import { Assets } from '../src/asset/AssetPlugin';
 import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
+import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
+import { registerPlanetProvider } from '../src/terrain/planetProvider';
 import { PlanetRegistry } from '../src/terrain/planetQuery';
+import { createMockModule } from './mocks/wasm';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
     FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
@@ -25,6 +30,44 @@ function* directions(count: number): Generator<[number, number, number]> {
 }
 
 describe('a planet as a cube', () => {
+    it('updates detail distance without rebuilding the sampled ground or its resident pages', async () => {
+        setDefaultContext(new AppContext());
+        const app = App.new();
+        const module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        app.insertResource(Assets, {} as never);
+        const plugin = new PlanetPlugin();
+        plugin['prepare'] = async (_app, built) => { built.pending = true; };
+        app.addPlugin(plugin);
+
+        const provider = 'detail-distance-test';
+        const range = vi.fn((): [number, number] => [0, 1]);
+        registerPlanetProvider({ id: provider, versions: [1], range, sample: ({ count }) => ({ heights: new Float32Array(count) }) });
+        const entity = app.world.spawn();
+        app.world.insert(entity, Transform, {});
+        app.world.insert(entity, Planet, { provider, detail: 1, collision: false });
+        await app.tick(1 / 60);
+
+        const built = plugin['planets_']!.built_.get(entity)!;
+        const range0 = built.tree!.range0;
+        const key = sphereNodeKey({ face: 0, level: built.source!.levels - 1, ix: 0, iz: 0 });
+        const page = built.table.claim(key, 0, 1);
+        expect(page).toBeTruthy();
+        app.world.insert(entity, Planet, { ...built.data, detail: 2 });
+        await app.tick(1 / 60);
+
+        expect(plugin['planets_']!.built_.get(entity)).toBe(built);
+        expect(built.table.get(key)).toBe(page);
+        expect(built.tree!.range0).toBe(range0 * 2);
+        expect(range).toHaveBeenCalledTimes(1);
+
+        app.world.insert(entity, Planet, { ...built.data, seed: 2 });
+        await app.tick(1 / 60);
+        expect(plugin['planets_']!.built_.get(entity)).not.toBe(built);
+        expect(range).toHaveBeenCalledTimes(2);
+        plugin.cleanup(app);
+    });
+
     it('ranks waiting pages from the new eye while reusing their centres', () => {
         const plugin = new PlanetPlugin();
         const left = { face: 2, level: 0, ix: 2, iz: 2 };
