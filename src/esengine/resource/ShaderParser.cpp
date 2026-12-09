@@ -3475,6 +3475,7 @@ ShaderParser::AssembledStage assembleWGSLStage(const ParsedShader& parsed,
     }
     inject(kFrameConstantsWGSL);
     inject(kFrameHeaderWGSL);
+    inject(kPerspectiveSceneDepthWGSL);
     inject(kSceneDepthWGSL);
     inject(kTimeHeaderWGSL);
     if (parsed.materialBlockSize > 0) {

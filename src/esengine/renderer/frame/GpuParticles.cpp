@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #include "./GpuParticles.hpp"
 #include "./GpuParticleFeedback.hpp"
+#include "./FrameConstants.hpp"
+#include "./SceneDepthWGSL.hpp"
 #include "../rhi/GfxDevice.hpp"
 #include "../rhi/ParticleInstanceData.hpp"
 #include "../../core/Log.hpp"
@@ -89,8 +91,9 @@ struct ParamsBlock {
     f32 depthOrigin[4];                     // the render origin it was seen from
     f32 p16[4];     // orbitalVelocity.xyz (radians a second about the emitter's axes), radialVelocity
     f32 p17[4];     // shapeArc (radians), shape inner radius (fraction), render alignment, unused
+    f32 depthCamera[4], depthClipPlanes[4]; // the previous eye and its depth encoding
 };
-static_assert(sizeof(ParamsBlock) == 109 * 16, "the kernel's Params is 109 vec4s");
+static_assert(sizeof(ParamsBlock) == 111 * 16, "the kernel's Params is 111 vec4s");
 constexpr u32 kJobStride = 2048;  // a uniform binding starts on a multiple of 256
 static_assert(sizeof(ParamsBlock) <= kJobStride && kJobStride % 256 == 0);
 constexpr u32 kMaxJobs = 64;
@@ -121,6 +124,7 @@ struct Params {
     depthClip: mat4x4<f32>, depthWorld: mat4x4<f32>,
     depthOrigin: vec4<f32>,
     p16: vec4<f32>, p17: vec4<f32>,
+    depthCamera: vec4<f32>, depthClipPlanes: vec4<f32>,
 };
 struct EventRec { at: vec4<f32>, vel: vec4<f32>, normal: vec4<f32> };
 struct Events { count: atomic<u32>, head: u32, capacity: u32, pad: u32, rec: array<EventRec> };
@@ -306,26 +310,42 @@ fn depthAt(tx: i32, ty: i32) -> f32 {
     if (tx < 0 || ty < 0 || tx >= w || ty >= h) { return 1.0; }
     return depthGrid[u32(ty * w + tx)];
 }
-fn unproject(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+fn hasPerspectiveDepth() -> bool {
+    return P.depthCamera.w > 0.5 && P.depthClipPlanes.x > 0.0 && P.depthClipPlanes.y > P.depthClipPlanes.x;
+}
+fn unproject(uv: vec2<f32>, depth: f32, perspective: bool) -> vec3<f32> {
+    if (perspective) {
+        let viewDepth = scenePerspectiveDepthToView(depth, P.depthClipPlanes.xyz);
+        return P.depthCamera.xyz + scenePerspectiveRay(P.depthClip, uv) * viewDepth;
+    }
     let world = P.depthWorld * vec4<f32>(uv * 2.0 - 1.0, depth, 1.0);
     return world.xyz / world.w;
 }
-fn texelSurface(tx: i32, ty: i32, depth: f32) -> vec3<f32> {
-    return unproject((vec2<f32>(f32(tx), f32(ty)) + 0.5) / vec2<f32>(f32(P.p14.z), f32(P.p14.w)), depth);
+fn texelSurface(tx: i32, ty: i32, depth: f32, perspective: bool) -> vec3<f32> {
+    return unproject((vec2<f32>(f32(tx), f32(ty)) + 0.5) / vec2<f32>(f32(P.p14.z), f32(P.p14.w)), depth, perspective);
 }
 fn depthHit(point: vec3<f32>, vel: vec3<f32>, dt: f32) -> bool {
     let rel = point - P.depthOrigin.xyz;
     let clip = P.depthClip * vec4<f32>(rel, 1.0);
     if (clip.w <= 0.0) { return false; }
     let ndc = clip.xyz / clip.w;
-    if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0 || ndc.z < 0.0 || ndc.z > 1.0) { return false; }
+    if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0) { return false; }
+    let perspective = hasPerspectiveDepth();
+    if (perspective) {
+        if (clip.w < P.depthClipPlanes.x || clip.w > P.depthClipPlanes.y) { return false; }
+    } else if (ndc.z < 0.0 || ndc.z > 1.0) { return false; }
     let uv = (ndc.xy + 1.0) * 0.5;
     let tx = i32(uv.x * f32(P.p14.z));
     let ty = i32(uv.y * f32(P.p14.w));
     let depth = depthAt(tx, ty);
     if (depth >= 1.0) { return false; }
-    let ray = normalize(unproject(uv, 1.0) - unproject(uv, 0.0));
-    let surface = texelSurface(tx, ty, depth);
+    var ray: vec3<f32>;
+    if (perspective) {
+        ray = normalize(scenePerspectiveRay(P.depthClip, uv));
+    } else {
+        ray = normalize(unproject(uv, 1.0, false) - unproject(uv, 0.0, false));
+    }
+    let surface = texelSurface(tx, ty, depth, perspective);
     let behind = dot(rel - surface, ray);
     // A particle may cross more than the thickness in a step, and still have hit what it crossed.
     if (behind < 0.0 || behind > max(P.p13.z, length(vel) * dt)) { return false; }
@@ -340,8 +360,8 @@ fn depthHit(point: vec3<f32>, vel: vec3<f32>, dt: f32) -> bool {
     let hx = select(l, r, useR);
     let hy = select(u, d, useD);
     if (hx < 1.0 && hy < 1.0) {
-        let across = texelSurface(select(tx - 1, tx + 1, useR), ty, hx) - surface;
-        let along = texelSurface(tx, select(ty - 1, ty + 1, useD), hy) - surface;
+        let across = texelSurface(select(tx - 1, tx + 1, useR), ty, hx, perspective) - surface;
+        let along = texelSurface(tx, select(ty - 1, ty + 1, useD), hy, perspective) - surface;
         let n = cross(across, along);
         let size = length(n);
         if (size > 1e-8) {
@@ -856,7 +876,8 @@ bool GpuParticles::ensureKernel() {
 #else
     if (!device_.supportsCompute()) return false;
     std::string log;
-    kernel_ = device_.createCompute(GfxComputeSource{GfxShaderLanguage::WGSL, kKernel, "main"}, &log);
+    const std::string source = std::string(kPerspectiveSceneDepthWGSL) + kKernel;
+    kernel_ = device_.createCompute(GfxComputeSource{GfxShaderLanguage::WGSL, source.c_str(), "main"}, &log);
     if (kernel_ == ComputeHandle::Invalid) {
         ES_LOG_ERROR("GpuParticles: the kernel did not compile: {}", log);
         failed_ = true;
@@ -1114,7 +1135,8 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
     return true;
 }
 
-void GpuParticles::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 sceneW, u32 sceneH, const glm::mat4& clip) {
+void GpuParticles::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 sceneW, u32 sceneH,
+                                    const glm::mat4& clip, const glm::vec4& clipPlanes) {
     if (!wantsDepth_ || depthCopied_ || scene == rg::kNoResource || !device_.supportsCompute()) return;
     depthCopied_ = true;
     rg::TargetDesc token;
@@ -1130,7 +1152,7 @@ void GpuParticles::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene
     pass.dependencies = {scene};
     pass.write = graph.createTarget(token);
     const glm::dvec3 origin = renderOrigin();
-    pass.execute = [this, &graph, scene, sceneW, sceneH, clip, origin](const rg::PassContext&) {
+    pass.execute = [this, &graph, scene, sceneW, sceneH, clip, clipPlanes, origin](const rg::PassContext&) {
         if (retired()) return;
         const TextureHandle depth = graph.depthTextureOf(scene);
         if (depth == TextureHandle::Invalid) { depthValid_ = false; return; }
@@ -1167,6 +1189,8 @@ void GpuParticles::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene
             depthClip_ = clip;
             depthWorld_ = glm::inverse(clip);
             depthOrigin_ = glm::vec3(origin);
+            depthCamera_ = cameraFromViewProjection(clip);
+            depthClipPlanes_ = clipPlanes;
         }
     };
     graph.addPass(std::move(pass));
@@ -1263,6 +1287,8 @@ void GpuParticles::run() {
             std::memcpy(job.block.depthClip, &depthClip_[0][0], sizeof(job.block.depthClip));
             std::memcpy(job.block.depthWorld, &depthWorld_[0][0], sizeof(job.block.depthWorld));
             set4(job.block.depthOrigin, depthOrigin_.x, depthOrigin_.y, depthOrigin_.z, 0.0f);
+            set4(job.block.depthCamera, depthCamera_.x, depthCamera_.y, depthCamera_.z, depthCamera_.w);
+            set4(job.block.depthClipPlanes, depthClipPlanes_.x, depthClipPlanes_.y, depthClipPlanes_.z, depthClipPlanes_.w);
         }
         std::memcpy(staging_.data() + i * kJobStride, &job.block, sizeof(ParamsBlock));
     }
@@ -1417,8 +1443,8 @@ void GpuParticleWorlds::declare(rg::RenderGraph& graph, std::vector<rg::Resource
 }
 
 void GpuParticleWorlds::declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene,
-                                         u32 width, u32 height, const glm::mat4& clip) {
-    for (auto* gpu : pass_) gpu->declareDepthCopy(graph, scene, width, height, clip);
+                                         u32 width, u32 height, const glm::mat4& clip, const glm::vec4& clipPlanes) {
+    for (auto* gpu : pass_) gpu->declareDepthCopy(graph, scene, width, height, clip, clipPlanes);
 }
 
 void GpuParticleWorlds::setDepthGridMax(u32 texels) {

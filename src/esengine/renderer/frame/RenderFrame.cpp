@@ -1135,7 +1135,8 @@ void RenderFrame::end() {
         declareDepthOcclusionPass();
 #ifdef ES_ENABLE_GPU_PARTICLES
         if (gpu_particles_) {
-            gpu_particles_->declareDepthCopy(graph_, scene_resource_, width_, height_, toClipDepthRange(view_projection_, device_.clipDepthRange()));
+            gpu_particles_->declareDepthCopy(graph_, scene_resource_, width_, height_,
+                                            toClipDepthRange(view_projection_, device_.clipDepthRange()), perspective_clip_planes_);
         }
 #endif
         if (glass) {

@@ -578,8 +578,8 @@ bool VoxelGI::ensure(u32 gridSize) {
     };
     const std::string common = join(kFrameConstantsWGSL, kCommon);
     return make(maintain_, readWriteCache(common + kMaintain), "maintain")
-        && make(inject_, common + kSceneDepthWGSL + kMapScreenTexelWGSL + kSurface + kInject, "inject")
-        && make(gather_, readOnlyCache(common + kSceneDepthWGSL + kSurface + kGather), "gather")
+        && make(inject_, common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kMapScreenTexelWGSL + kSurface + kInject, "inject")
+        && make(gather_, readOnlyCache(common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kSurface + kGather), "gather")
         && make(apply_, common + kMapScreenTexelWGSL + kApply, "apply")
         && make(sunInject_, common + kSun, "sun");
 }

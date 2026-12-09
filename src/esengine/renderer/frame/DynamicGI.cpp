@@ -931,7 +931,7 @@ bool DynamicGI::ensure() {
         return true;
     };
     const std::string common = join(kFrameConstantsWGSL, kCommon);
-    const std::string surface = common + kSceneDepthWGSL + kSurface;
+    const std::string surface = common + kPerspectiveSceneDepthWGSL + kSceneDepthWGSL + kSurface;
     return make(cardLight_, readWriteCards(common + kCardLight), "card light") && make(probe_, surface + kProbe, "probe")
         && make(apply_, surface + kApply + kMapScreenTexelWGSL + kApplyFull, "apply")
         && make(gather_, surface + kApply + kGather, "gather")

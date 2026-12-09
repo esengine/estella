@@ -20,13 +20,8 @@ struct FrameConstants {
 @group(0) @binding(0) var<uniform> frame : FrameConstants;
 )WGSL";
 
-// The frame's inverse projection uses WebGPU's [0, 1] clip depth. Near the
-// clear value, combine the far-plane columns before applying the depth delta
-// so rounding in the inverse projection does not erase the remaining distance.
-inline constexpr char kSceneDepthWGSL[] = R"WGSL(
-fn sceneClipNearZ() -> f32 { return 0.0; }
-
-fn sceneDepthFromClip(clip : vec4f) -> f32 { return clip.z / clip.w; }
+// Perspective depth can also be read by a compute pass using a previous view.
+inline constexpr char kPerspectiveSceneDepthWGSL[] = R"WGSL(
 
 // Logarithmic depth encodes axial distance. Clip planes must have 0 < near < far.
 fn sceneLogDepth(viewDepth : f32, clipPlanes : vec2f) -> f32 {
@@ -50,14 +45,35 @@ fn sceneLogDepthForRaster(viewDepth : f32, clipPlanes : vec2f, prepass : bool) -
 
 // Solve the clip X, Y and W equations for a perspective ray with W = 1.
 // These rows do not depend on the near and far planes or the eye's translation.
-fn perspectiveRayPerViewDepth(uv : vec2f) -> vec3f {
-    let p = frame.projection;
+fn scenePerspectiveRay(projection : mat4x4f, uv : vec2f) -> vec3f {
+    let p = projection;
     let x = vec3f(p[0].x, p[1].x, p[2].x);
     let y = vec3f(p[0].y, p[1].y, p[2].y);
     let w = vec3f(p[0].w, p[1].w, p[2].w);
     let rayX = cross(y, w);
     let ndc = uv * 2.0 - 1.0;
     return (rayX * ndc.x + cross(w, x) * ndc.y + cross(x, y)) / dot(x, rayX);
+}
+
+fn scenePerspectiveDepthToView(depth : f32, planes : vec3f) -> f32 {
+    if (depth == 0.0) { return planes.x; }
+    if (depth == 1.0) { return planes.y; }
+    if (planes.z > 0.5) { return sceneViewDepthFromLogDepth(depth, planes.xy); }
+    // Reciprocal axial distance varies linearly with window depth.
+    return 1.0 / ((1.0 - depth) / planes.x + depth / planes.y);
+}
+)WGSL";
+
+// The frame's inverse projection uses WebGPU's [0, 1] clip depth. Near the
+// clear value, combine the far-plane columns before applying the depth delta
+// so rounding in the inverse projection does not erase the remaining distance.
+inline constexpr char kSceneDepthWGSL[] = R"WGSL(
+fn sceneClipNearZ() -> f32 { return 0.0; }
+
+fn sceneDepthFromClip(clip : vec4f) -> f32 { return clip.z / clip.w; }
+
+fn perspectiveRayPerViewDepth(uv : vec2f) -> vec3f {
+    return scenePerspectiveRay(frame.projection, uv);
 }
 
 fn worldFromPerspectiveViewDepth(uv : vec2f, viewDepth : f32) -> vec3f {
@@ -72,14 +88,9 @@ fn scenePerspectiveBoundaryDepth(depth : f32) -> f32 {
 }
 
 fn sceneAuthoredPerspectiveViewDepth(depth : f32) -> f32 {
-    let planes = frame.perspectiveClipPlanes.xy;
+    let planes = frame.perspectiveClipPlanes.xyz;
     if (frame.camera.w <= 0.5 || planes.x <= 0.0 || planes.y <= planes.x || depth < 0.0 || depth > 1.0) { return 0.0; }
-    let boundary = scenePerspectiveBoundaryDepth(depth);
-    if (boundary > 0.0) { return boundary; }
-    if (frame.perspectiveClipPlanes.z > 0.5) { return sceneViewDepthFromLogDepth(depth, planes); }
-    // Reciprocal axial distance varies linearly with window depth. Near the far
-    // plane the inverse matrix can lose these small terms to cancellation.
-    return 1.0 / ((1.0 - depth) / planes.x + depth / planes.y);
+    return scenePerspectiveDepthToView(depth, planes);
 }
 
 fn sceneViewDepth(uv : vec2f, depth : f32) -> f32 {

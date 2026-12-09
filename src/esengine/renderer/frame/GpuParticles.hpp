@@ -75,7 +75,8 @@ public:
     bool wantsDepth() const { return wantsDepth_; }
 
     /// Copies the scene's depth for next frame's kernel, once a frame. @p clip is the view that drew it, in the device's clip range.
-    void declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 sceneW, u32 sceneH, const glm::mat4& clip);
+    void declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 sceneW, u32 sceneH,
+                          const glm::mat4& clip, const glm::vec4& clipPlanes);
 
     /// Adds the compute pass for what was submitted. The resource it writes must be named by the pass that draws the result.
     rg::ResourceId declare(rg::RenderGraph& graph);
@@ -152,6 +153,8 @@ private:
     glm::mat4 depthClip_{1.0f};
     glm::mat4 depthWorld_{1.0f};
     glm::vec3 depthOrigin_{0.0f};
+    glm::vec4 depthCamera_{0.0f};
+    glm::vec4 depthClipPlanes_{0.0f};
     bool failed_ = false;
     u64 frame_ = 0;
     u32 lastDispatches_ = 0;
@@ -178,7 +181,8 @@ public:
     GpuParticles& forWorld(const Shared<particle::ParticleSystem>& system);
 
     void declare(rg::RenderGraph& graph, std::vector<rg::ResourceId>& dependencies);
-    void declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 width, u32 height, const glm::mat4& clip);
+    void declareDepthCopy(rg::RenderGraph& graph, rg::ResourceId scene, u32 width, u32 height,
+                          const glm::mat4& clip, const glm::vec4& clipPlanes);
     void setDepthGridMax(u32 texels);
     bool wantsDepth() const { return wantsDepth_; }
     u32 drawnSlots() const;
