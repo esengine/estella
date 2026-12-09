@@ -644,7 +644,7 @@ void RenderFrame::openView(const glm::mat4& view_projection, RenderTargetManager
     frame_capture_.beginPass(CapturePass::Scene);
 
     openPass(clear, target);
-    scene_open_draw_count_ = device_.drawCount();
+    scene_open_depth_tested_draws_ = device_.depthTestedDrawCount();
 
     // The rect this camera draws into, taken where the camera STATES it — a zero size
     // means the whole target, as it does to a pass. Read off the device at flush it is
@@ -927,9 +927,11 @@ void RenderFrame::selectSceneDepthEncoding() {
     const f32 nearPlane = perspective_clip_planes_.x;
     if (!(nearPlane > 0.0f && perspective_clip_planes_.y / nearPlane >= kWideDepthRatio)) return;
 
-    // Only an isolated scene whose depth starts clear and is wholly under the graph's control.
+    // An isolated scene can keep precise depth after color-only underlays such
+    // as the editor grid. Earlier depth-tested draws have already used linear depth.
     if (!postEngaged() || collect_view_set_ || replaying_ || !scene_clears_depth_
-        || scene_resource_ != post_process_->sceneResource() || scene_open_draw_count_ != device_.drawCount()) return;
+        || scene_resource_ != post_process_->sceneResource()
+        || scene_open_depth_tested_draws_ != device_.depthTestedDrawCount()) return;
     if (!post_process_->supportsLogarithmicSceneDepth()) {
         ES_PROFILE_COUNTER("render.depth.incompatiblePostProcess", 1u);
         return;

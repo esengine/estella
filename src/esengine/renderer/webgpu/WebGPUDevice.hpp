@@ -685,6 +685,7 @@ private:
     WGPURenderPassEncoder pass_ = nullptr;
     WGPURenderPipeline pass_pipeline_ = nullptr;
     u32 pass_pipeline_id_ = 0;  ///< Valid while pass_pipeline_ is set on the current encoder.
+    bool pass_depth_tested_ = true;
     WGPUBindGroupLayout pass_uniform_layout_ = nullptr;
     WGPUBindGroupLayout pass_texture_layout_ = nullptr;
     void* surface_window_ = nullptr;        ///< Native window the surface was made for.

@@ -218,6 +218,8 @@ public:
      */
     u32 takeDraws() { const u32 n = draws_; draws_ = 0; return n; }
     u32 drawCount() const { return draws_; }
+    /** A monotonic tally of draws that might have used the depth attachment. */
+    u32 depthTestedDrawCount() const { return depth_tested_draws_; }
 
     /**
      * @brief Warns once when retainedBytes() grows past `bytes`; 0 never warns.
@@ -1014,7 +1016,10 @@ protected:
     }
 
     /** @brief A backend has issued one draw (see takeDraws). */
-    void countDraw() { ++draws_; }
+    void countDraw(bool depthTested = true) {
+        ++draws_;
+        depth_tested_draws_ += static_cast<u32>(depthTested);
+    }
 
     // =========================================================================
     // Backend primitives. `id` is the handle's value; the backend maps it to its
@@ -1184,6 +1189,7 @@ private:
     u32 owed_count_ = 0;
     usize retained_bytes_ = 0;
     u32 draws_ = 0;
+    u32 depth_tested_draws_ = 0;
     usize retained_budget_ = 0;
     bool over_retained_budget_ = false;
     ShaderHandle current_program_ = ShaderHandle::Invalid;

@@ -1663,6 +1663,7 @@ bool WebGPUDevice::bindPassPipeline() {
     pass_texture_layout_ = built.textureLayout;
     pass_pipeline_ = pipeline;
     pass_pipeline_id_ = bound_pipeline_;
+    pass_depth_tested_ = desc->depthTest;
     return true;
 }
 
@@ -2756,7 +2757,7 @@ void WebGPUDevice::drawElements(u32 indexCount, GfxDataType indexType, u32 index
 void WebGPUDevice::drawArrays(u32 firstVertex, u32 vertexCount) {
     if (!isDeviceUsable() || !pass_) return;
     flushBindGroup();
-    countDraw();
+    countDraw(!pass_pipeline_ || pass_depth_tested_);
     wgpuRenderPassEncoderDraw(pass_, vertexCount, 1, firstVertex, 0);
 }
 
@@ -2773,7 +2774,7 @@ void WebGPUDevice::drawElementsInstanced(u32 indexCount, GfxDataType indexType, 
     }
     flushBindGroup();
     const u32 indexSize = (indexType == GfxDataType::UnsignedShort) ? 2 : 4;
-    countDraw();
+    countDraw(!pass_pipeline_ || pass_depth_tested_);
     wgpuRenderPassEncoderDrawIndexed(pass_, indexCount, instanceCount,
                                      indexByteOffset / indexSize, 0, 0);
 }

@@ -1757,7 +1757,7 @@ private:
     SceneDistanceFog scene_distance_fog_;
     glm::vec4 perspective_clip_planes_{0.0f};
     bool scene_clears_depth_ = false;
-    u32 scene_open_draw_count_ = 0;
+    u32 scene_open_depth_tested_draws_ = 0;
     /// Whether the opaque scene is drawn twice, depth alone first. See DrawList::DrawPass.
     bool depth_prepass_ = false;
     bool probes_per_pixel_ = true;

@@ -671,6 +671,21 @@ function perspectiveRidgeWithScreenEffect() {
     about: 'The screen stack grades the composed camera picture after depth resolves overlapping far geometry' };
 }
 
+function perspectiveRidgeWithUnderlay() {
+  const ridge = perspectiveRidgeDepthPrecision();
+  const id = 'oracle-perspective-ridge-with-underlay';
+  ridge.doc.name = id;
+  const depth = 190000;
+  const rotation = cameraQuat(12, 0);
+  const preSceneGuide = [-0.146, -0.054].map(offset => {
+    const [x, y, z] = rotate(rotation, [offset * depth, -0.13 * depth, -depth]);
+    return { x, y, z };
+  });
+  return { ...ridge, id, preSceneGuide, counters: { 'render.depth.logarithmic': 1 },
+    expect: [...ridge.expect, { ...probeFrom(-0.062, 0.13, 1, 36), rgb: [0, 255, 230], tol: 3 }],
+    about: 'The scene keeps precise depth after a color-only underlay, with the distant slope covering the line' };
+}
+
 function fogAgainstSky(fogFirst, height = false) {
   const id = `oracle-${height ? 'height-fog' : 'froxel'}-${fogFirst ? 'before' : 'after'}-sky`;
   const elevation = 16, fogFar = height ? 100000 : 3000, density = Math.log(4) / fogFar, surfaceDepth = 600;
@@ -1935,6 +1950,7 @@ export const SKY_SCENES = [
   perspectiveRidgeDepthPrecision(),
   perspectiveRidgeDepthPrecision(true),
   perspectiveRidgeWithScreenEffect(),
+  perspectiveRidgeWithUnderlay(),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

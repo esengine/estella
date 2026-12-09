@@ -1590,7 +1590,7 @@ u32 GLDevice::primitiveMode() const {
 void GLDevice::drawElements(u32 indexCount, GfxDataType indexType, u32 byteOffset) {
     if (!isDeviceUsable()) return;
     prepareVertexState();
-    countDraw();
+    countDraw(cap_state_[kCapDepthTest] != 0);
     glDrawElements(primitiveMode(), static_cast<GLsizei>(indexCount), toGLDataType(indexType),
                    reinterpret_cast<const void*>(static_cast<uintptr_t>(byteOffset)));
 }
@@ -1598,7 +1598,7 @@ void GLDevice::drawElements(u32 indexCount, GfxDataType indexType, u32 byteOffse
 void GLDevice::drawArrays(u32 first, u32 vertexCount) {
     if (!isDeviceUsable()) return;
     prepareVertexState();
-    countDraw();
+    countDraw(cap_state_[kCapDepthTest] != 0);
     glDrawArrays(primitiveMode(), static_cast<GLint>(first), static_cast<GLsizei>(vertexCount));
 }
 
@@ -1619,7 +1619,7 @@ void GLDevice::drawElementsInstancedMulti(GfxDataType indexType, const u32* coun
         multi_instances_[k] = static_cast<i32>(instanceCounts[k]);
         multi_offsets_[k] = reinterpret_cast<const void*>(static_cast<uintptr_t>(byteOffsets[k]));
         // Counted as the draws they are: a draw count that halved because they shared a call would read as work saved on the GPU.
-        countDraw();
+        countDraw(cap_state_[kCapDepthTest] != 0);
     }
     glMultiDrawElementsInstancedWEBGL(primitiveMode(), multi_counts_.data(), toGLDataType(indexType), multi_offsets_.data(),
                                       multi_instances_.data(), static_cast<GLsizei>(drawCount));
@@ -1631,7 +1631,7 @@ void GLDevice::drawElementsInstancedMulti(GfxDataType indexType, const u32* coun
 void GLDevice::drawElementsInstanced(u32 indexCount, GfxDataType indexType, u32 byteOffset, u32 instanceCount) {
     if (!isDeviceUsable()) return;
     prepareVertexState();
-    countDraw();
+    countDraw(cap_state_[kCapDepthTest] != 0);
     glDrawElementsInstanced(primitiveMode(), static_cast<GLsizei>(indexCount), toGLDataType(indexType),
                             reinterpret_cast<const void*>(static_cast<uintptr_t>(byteOffset)),
                             static_cast<GLsizei>(instanceCount));
