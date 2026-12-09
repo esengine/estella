@@ -163,6 +163,14 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
 }
 
+function skyBelowAtmosphereGround() {
+  const reference = skyDome({ id: 'oracle-sky-below-atmosphere-ground', elevation: 30, azimuth: 30,
+    pitch: 24, yaw: 180, altitude: 0, haze: 1.2, intensity: 0.8, tol: 12 });
+  reference.doc.entities.at(-1).components[1].data.effects[0].uniforms.u_altitude = -0.4;
+  return { ...reference, count: [{ rgb: [0, 0, 0], tol: 4, atMost: 0 }],
+    about: 'A camera below the atmospheric model ground sees the sea-level sky without a black horizon band' };
+}
+
 function pixelSunTransmission(x, y, pitch, sun, radius, altitude) {
   const rgb = [0, 0, 0];
   const steps = 64;
@@ -1977,6 +1985,7 @@ export const SKY_SCENES = [
   skyDome({ id: 'oracle-sky-low-sun', elevation: 8, azimuth: 40, pitch: 25, yaw: 215 }),
   // Near the horizon and outside the sun glow, a long light ray must count the dense air near its start.
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
+  skyBelowAtmosphereGround(),
   // Dense haze needs an accurate sunlight path even within the broad glow, where the sun disc is disabled.
   skyDome({ id: 'oracle-sky-dense-haze-low-sun', elevation: 2, azimuth: 180, pitch: 2, yaw: 0,
     haze: 8, intensity: 1.05, sunBrightness: 0, glow: true, disc: false, twilight: true,

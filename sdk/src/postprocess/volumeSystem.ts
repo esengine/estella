@@ -587,6 +587,9 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     writeSkyClock(sky);
     const masks: [number, number] = [0, 0];
     if (sky?.enabled) {
+        // The atmosphere starts at its ground sphere. Resolve the height once
+        // for the visible sky, lighting, cloud shadows and the fog horizon.
+        if ((sky.uniforms.get('u_altitude') ?? 0) < 0) sky.uniforms.set('u_altitude', 0);
         for (const [index, [name, tile]] of CLOUD_MASKS.entries()) {
             const handle = resolveVolumeTexture(api, sky.textures.get(name));
             masks[index] = handle;

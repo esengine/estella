@@ -643,6 +643,13 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         const resolve = (x: number) => effectsAt(volumes, x, 0, 0).get(type)!.uniforms;
         expect(resolve(0).get('u_skyHorizonWeight')).toBe(1);
         expect(resolve(0).get('u_skyHorizonMax')).toBeLessThan(-0.07);
+        skyUniforms.u_altitude = 0;
+        const seaLevelHorizon = resolve(0).get('u_skyHorizonMax');
+        skyUniforms.u_altitude = -0.4;
+        const belowGround = effectsAt(volumes, 0, 0, 0);
+        expect(belowGround.get('skyAtmosphere')!.uniforms.get('u_altitude')).toBe(0);
+        expect(belowGround.get(type)!.uniforms.get('u_skyHorizonMax')).toBe(seaLevelHorizon);
+        expect(skyUniforms.u_altitude).toBe(-0.4);
         expect(resolve(20).get('u_skyHorizonWeight')).toBe(0);
         skyUniforms.u_panorama = 0.01;
         expect(resolve(0).get('u_skyHorizonWeight')).toBeCloseTo(0.99);
