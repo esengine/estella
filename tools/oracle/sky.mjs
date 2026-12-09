@@ -610,6 +610,31 @@ function perspectiveRidgeWithoutEffects() {
     about: 'An independent perspective camera retains distant geometry without a post-processing stack' };
 }
 
+function perspectiveRidgeDepthPrecision() {
+  const id = 'oracle-perspective-ridge-depth-precision';
+  const ridge = perspectiveBacklitRidge({ nearPlane: 0.05, distantDepth: 180000 });
+  const { doc } = ridge;
+  doc.name = id;
+  doc.entities.pop(); // Isolate depth from the sky and fog.
+  const front = structuredClone(doc.entities.at(-1));
+  front.id = Math.max(...doc.entities.map(entity => entity.id)) + 1;
+  front.name = 'Closer blue slope';
+  const { position, scale } = front.components[0].data;
+  for (const axis of ['x', 'y', 'z']) {
+    // Move along the same view ray and retain the projected footprint.
+    position[axis] *= 0.985;
+    scale[axis] *= 0.985;
+  }
+  const blue = [0.1, 0.55, 0.82];
+  front.components[1].data.color = { r: blue[0], g: blue[1], b: blue[2], a: 1 };
+  doc.entities.push(front);
+  const colors = [[0.04, 0.04, 0.04], [0.04, 0.04, 0.04], blue, [0, 0, 0]];
+  const expect = ridge.expect.map((point, i) => ({ ...point, rgb: encodeLinear8(colors[i]) }));
+  return { id, doc, colorSpace: 'linear', steps: 8, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false }, expect,
+    about: 'At a 4000000:1 clip range WebGPU retains a distant silhouette and resolves two overlapping slopes by depth' };
+}
+
 function perspectiveRidgeWithScreenEffect() {
   const ridge = perspectiveRidgeWithoutEffects();
   const id = 'oracle-perspective-ridge-with-screen-effect';
@@ -1892,6 +1917,7 @@ export const SKY_SCENES = [
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', farComponent: 'sprite' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-particle', farComponent: 'particle' }),
   perspectiveRidgeWithoutEffects(),
+  perspectiveRidgeDepthPrecision(),
   perspectiveRidgeWithScreenEffect(),
   fogAgainstSky(true),
   fogAgainstSky(false),
