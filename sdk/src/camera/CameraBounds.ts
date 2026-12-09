@@ -13,7 +13,7 @@
  * component left at its defaults constrains nothing.
  */
 import { defineComponent, Transform, Camera, ProjectionType } from '../ecs/component';
-import { cameraAspect, type CameraAspectInput } from './cameraAspect';
+import { cameraAspect, cameraViewportPixels, orthographicFrame, type CameraAspectInput } from './cameraAspect';
 import type { World } from '../ecs/world';
 
 export interface CameraBoundsData {
@@ -60,9 +60,17 @@ export function cameraBoundsUpdate(world: World, screen: CameraAspectInput = 0):
         if (camera.projectionType !== ProjectionType.Orthographic) continue;
         const bounds = world.get(e, CameraBounds);
         const transform = world.get(e, Transform);
-        const halfHeight = camera.orthoSize;
-        const drawn = cameraAspect(camera, screen);
-        const halfWidth = halfHeight * (drawn > 0 ? drawn : camera.aspectRatio > 0 ? camera.aspectRatio : 1);
+        const viewport = typeof screen === 'number' ? null : cameraViewportPixels(camera, screen);
+        let halfHeight = camera.orthoSize;
+        let halfWidth: number;
+        if (viewport && viewport.w > 0 && viewport.h > 0 && typeof screen !== 'number') {
+            const frame = orthographicFrame(camera, viewport, screen.fit, screen.policy);
+            halfWidth = frame.halfW;
+            halfHeight = frame.halfH;
+        } else {
+            const drawn = cameraAspect(camera, screen);
+            halfWidth = halfHeight * (drawn > 0 ? drawn : camera.aspectRatio > 0 ? camera.aspectRatio : 1);
+        }
         const x = clampCameraAxis(transform.position.x, halfWidth, bounds.minX, bounds.maxX);
         const y = clampCameraAxis(transform.position.y, halfHeight, bounds.minY, bounds.maxY);
         if (x === transform.position.x && y === transform.position.y) continue;

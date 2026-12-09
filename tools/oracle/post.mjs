@@ -427,6 +427,25 @@ function boundedSplitView() {
     about: 'Camera bounds use the projection’s viewport aspect when every camera is split-screen' };
 }
 
+function boundedFittedView() {
+  const id = 'oracle-bounded-fitted-view';
+  const ground = [0.04, 0.32, 0.27], outside = [0.63, 0.04, 0.28];
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    view.components[0].data.position.x = -1100;
+    view.components.push({ type: 'CameraBounds', data: { minX: -1000, maxX: -400 } });
+    return [view,
+      entity('Wide design, fixed width', [transform([0, 0, 0]), { type: 'Canvas', data: { designResolution: { x: 400, y: 200 }, scaleMode: 0 } }]),
+      mesh('Level', 'cube', [-700, 0, 0], [6, 0.02, 5], ground, { lit: false }),
+      mesh('Outside the level', 'cube', [-1200, 0, 0], [4, 0.02, 5], outside, { lit: false }),
+      mesh('Gate', 'cube', [-800, 10, 0], [0.85, 0.2, 0.6], [0.85, 0.42, 0.06], { lit: false }),
+    ];
+  });
+  return { id, doc, play: true, colorSpace: 'linear', expect: [0.05, 0.95].map(x => ({
+    x, y: 0.35, rgb: encodeLinear8(ground), tol: 3,
+  })), about: 'A square display preserves the wide design’s orthographic framing and keeps the level edge in bounds' };
+}
+
 function localExposureThinHighlights(odd = false) {
   const id = `oracle-local-exposure-thin-highlights${odd ? '-odd-size' : ''}`;
   const width = odd ? SIZE + 1 : SIZE, height = odd ? SIZE - 1 : SIZE;
@@ -531,6 +550,7 @@ export const POST_SCENES = [
   parentedLocalVolume(),
   localGradeDefaults(),
   boundedSplitView(),
+  boundedFittedView(),
   preciseFarDepth(),
   preciseFarDepth(true),
   preciseFarDepth(false, 3700000),

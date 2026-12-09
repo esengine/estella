@@ -32,14 +32,14 @@ import { ScreenLayout, screenLayoutRect, screenProjection } from '../ui/core/scr
 import { ScreenOverlay } from '../ui/core/screen-overlay';
 import { Camera, ProjectionType, SceneOwner, ClearFlags, Transform } from '../ecs/component';
 import { canvasRootEntities } from '../ui/core/canvas-roots';
-import { uiLayoutRect, computeEffectiveOrthoSize, EDITOR_VIEW_ENTITY, type CanvasScale } from './uiLayoutRect';
+import { uiLayoutRect, EDITOR_VIEW_ENTITY, type CanvasScale } from './uiLayoutRect';
 import { EditorViewLighting, DEFAULT_EDITOR_VIEW_LIGHTING, pushEditorViewLighting } from './EditorViewLighting';
 import { EditorViewShading, DEFAULT_EDITOR_VIEW_SHADING, pushEditorViewShading, pushEditorViewWeights, pushEditorViewSelection } from './EditorViewShading';
 import type { ViewShading } from '../render/renderer';
 import { EditorView, DEFAULT_EDITOR_VIEW, editorViewStandoff, editorViewEye, editorViewClipFar, editorViewClipNear, type EditorViewData } from './EditorView';
 import { ScreenScaling, SCREEN_FIT_OFF } from './ScreenScaling';
-import { planPresent, RenderResolution } from './presentPlan';
-import { cameraViewportPixels } from './cameraAspect';
+import { RenderResolution } from './presentPlan';
+import { cameraViewportPixels, isFullFrame, orthographicFrame } from './cameraAspect';
 import { CameraDirector, CameraEvent, createDirectorState, pickActive, resolveMainPOV, type CameraDirectorState, type CameraEventPayload } from './CameraDirector';
 import { EventWriter, type EventWriterInstance } from '../ecs/event';
 import { Input } from '../input/input';
@@ -215,10 +215,6 @@ function runningScenes(app: App): Set<string> | undefined {
     return running.length > 0 ? new Set(running) : undefined;
 }
 
-// computeEffectiveOrthoSize + the UI layout box math live in ./uiLayoutRect
-// (pure, unit-tested). buildCameraInfo applies the former for design-resolution
-// scaling; syncUICameraInfo uses the latter for the UI layout rect.
-
 // =============================================================================
 // Camera POV (authored view parameters, decoupled from the baked matrix)
 // =============================================================================
@@ -271,20 +267,6 @@ export interface CameraPOV {
  */
 export function snapToPixelGrid(value: number, worldPerPixel: number): number {
     return worldPerPixel > 0 ? Math.round(value / worldPerPixel) * worldPerPixel : value;
-}
-
-/**
- * The half-height nearest @p halfH at which one world unit is a whole number of pixels,
- * or a whole number of units is one pixel, across @p pixels. Never less world than asked:
- * a texel edge only meets a pixel edge at such a ratio, which is what "crisp" needs.
- */
-function wholePixelHalfHeight(halfH: number, pixels: number): number {
-    if (!(halfH > 0) || !(pixels > 0)) return halfH;
-    const pixelsPerUnit = pixels / (2 * halfH);
-    // The epsilon keeps an exact ratio that float division left a hair under it.
-    return pixelsPerUnit >= 1
-        ? pixels / (2 * Math.floor(pixelsPerUnit + 1e-9))
-        : pixels * Math.ceil(1 / pixelsPerUnit - 1e-9) / 2;
 }
 
 /**
@@ -384,36 +366,10 @@ export function buildCameraInfo(
     let camY = pov.y;
 
     if (pov.projection === ProjectionType.Orthographic) {
-        halfH = pov.orthoSize;
-        if (canvas && (pov.renderTarget ?? 0) === 0 && isFullFrame(pov.viewport)) {
-            // The fit adapts the camera's OWN size to the screen's aspect — it does
-            // not replace it. orthoSize is the camera's half-height at the design
-            // aspect, so it stays the zoom a script or a tween drives; it used to be
-            // discarded for designResolution.y / 2 whenever a Canvas or the project
-            // fit was active, and zooming did nothing. The UI box is the design's,
-            // not the camera's (see uiLayoutRect), so a zoom does not reflow UI.
-            const designAspect = canvas.designResolution.x / canvas.designResolution.y;
-            halfH = computeEffectiveOrthoSize(
-                pov.orthoSize, designAspect, aspect,
-                canvas.scaleMode, canvas.matchWidthOrHeight,
-            );
-        }
-        halfW = halfH * aspect;
-        // The image the scene is drawn into, and so the pixels a texel edge must meet.
-        let gridW = Math.max(1, viewport.w);
-        let gridH = Math.max(1, viewport.h);
-        if (policy !== RenderResolution.Surface && (pov.renderTarget ?? 0) === 0) {
-            // A policy draws one world unit to one pixel of its own target. The projection is
-            // that target's exact size; the authored half-height it rounds from is off by < 0.5.
-            const plan = planPresent(policy, 2 * halfH, viewport.w, viewport.h);
-            halfH = plan.renderHeight / 2;
-            halfW = plan.renderWidth / 2;
-            gridW = plan.renderWidth;
-            gridH = plan.renderHeight;
-        } else if (pov.pixelPerfect) {
-            halfH = wholePixelHalfHeight(halfH, gridH);
-            halfW = halfH * aspect;
-        }
+        const frame = orthographicFrame(pov, viewport, canvas, policy);
+        const { gridW, gridH } = frame;
+        halfW = frame.halfW;
+        halfH = frame.halfH;
         projection = ortho(-halfW, halfW, -halfH, halfH, clipNear, clipFar);
         if (pov.pixelPerfect) {
             // The view's EDGES go on the grid, not its centre: an odd pixel count puts a
@@ -561,9 +517,6 @@ export function collectCameras(
     cameras.sort((a, b) => a.priority - b.priority);
     return cameras;
 }
-
-const isFullFrame = (v: { x: number; y: number; z: number; w: number }): boolean =>
-    v.x === 0 && v.y === 0 && v.z === 1 && v.w === 1;
 
 // =============================================================================
 // Editor View (dedicated editor camera — overrides scene cameras when active)
@@ -1318,13 +1271,15 @@ export function cameraPlugin(
                 (time: TimeData) => {
                     // Each rig measures its own viewport from the full surface. The primary camera can itself be split-screen.
                     const view = app.getResource(UICameraInfo);
-                    const screen = { width: view.screenW, height: view.screenH };
+                    const cpp = app.world.getCppRegistry();
+                    const fit = cpp && app.world.getEntitiesWithComponents([CameraBounds]).length > 0
+                        ? resolveFrameCanvas(app, module, cpp, app.world, runningScenes(app)).fit : null;
+                    const screen = { width: view.screenW, height: view.screenH, fit, policy: presentPolicy(app) };
                     const director = app.hasResource(CameraDirector) ? app.getResource(CameraDirector) : null;
                     const collision = app.hasResource(CameraCollision) ? app.getResource(CameraCollision) : null;
                     // The targets' world poses are resolved when the frame draws; read before that they are the previous
                     // frame's, and every stage framed a moving target a frame late. Resolving them now is the pass the
                     // render system makes again, which then finds nothing to do.
-                    const cpp = app.world.getCppRegistry();
                     if (cpp) Renderer.updateTransforms({ _cpp: cpp });
                     cameraRigUpdate(app.world, time.delta, screen, director, collision);
                 },

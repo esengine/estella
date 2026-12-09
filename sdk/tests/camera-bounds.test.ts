@@ -98,6 +98,19 @@ describe('cameraBoundsUpdate', () => {
         }
     });
 
+    it('keeps the full pixel-perfect projection inside the level', () => {
+        const e = spawnCamera(-2000, 0, { minX: -1000, maxX: 1000 });
+        world.update(e, Camera, camera => {
+            camera.orthoSize = 100;
+            camera.pixelPerfect = true;
+        });
+
+        cameraBoundsUpdate(world, { width: 255, height: 255 });
+
+        // A one-unit pixel makes the projection 255 world units wide.
+        expect(at(e).x).toBe(-1000 + 127.5);
+    });
+
     // Half extents under perspective depend on how far away the subject is,
     // which orthoSize does not describe — clamping against it would be a number
     // that means nothing here.

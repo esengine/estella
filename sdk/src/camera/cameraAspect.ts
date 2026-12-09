@@ -6,11 +6,12 @@
  */
 import type { CameraData } from '../ecs/component';
 import { renderTargetSize } from '../render/renderTexture';
-import { viewportPixels } from './presentPlan';
+import { planPresent, RenderResolution, viewportPixels } from './presentPlan';
+import { computeEffectiveOrthoSize, type CanvasScale } from './uiLayoutRect';
 
 type CameraViewport = Pick<CameraData, 'viewport'> & Partial<Pick<CameraData, 'renderTarget'>>;
 type SurfaceSize = { width: number; height: number };
-export type CameraAspectInput = SurfaceSize | number;
+export type CameraAspectInput = (SurfaceSize & { fit?: CanvasScale | null; policy?: RenderResolution }) | number;
 
 function targetSize(camera: CameraViewport): SurfaceSize | null {
     return camera.renderTarget ? renderTargetSize(camera.renderTarget) : null;
@@ -31,4 +32,39 @@ export function cameraAspect(camera: CameraViewport, screen: CameraAspectInput):
     if (typeof surface === 'number') return surface > 0 && vp.w > 0 ? surface * vp.z / vp.w : 0;
     const { w, h } = pixelRect(vp, surface);
     return w > 0 && h > 0 ? w / h : 0;
+}
+
+export function isFullFrame(vp: CameraData['viewport']): boolean {
+    return vp.x === 0 && vp.y === 0 && vp.z === 1 && vp.w === 1;
+}
+
+/** Round up to a half-height where a world unit covers whole pixels, or vice versa. */
+function wholePixelHalfHeight(halfH: number, pixels: number): number {
+    if (!(halfH > 0) || !(pixels > 0)) return halfH;
+    const pixelsPerUnit = pixels / (2 * halfH);
+    // Keep exact ratios that float division left a hair under an integer.
+    return pixelsPerUnit >= 1
+        ? pixels / (2 * Math.floor(pixelsPerUnit + 1e-9))
+        : pixels * Math.ceil(1 / pixelsPerUnit - 1e-9) / 2;
+}
+
+/** The orthographic projection and sampling grid used for a camera's effective view. */
+export function orthographicFrame(camera: CameraViewport & Pick<CameraData, 'orthoSize' | 'pixelPerfect'>,
+    viewport: { w: number; h: number }, fit: CanvasScale | null = null, policy = RenderResolution.Surface) {
+    let gridW = Math.max(1, viewport.w), gridH = Math.max(1, viewport.h);
+    const aspect = gridW / gridH;
+    let halfH = camera.orthoSize;
+    if (fit && !camera.renderTarget && isFullFrame(camera.viewport)) {
+        // Fit the camera's own zoom to the design. The UI layout keeps the design's separate box.
+        halfH = computeEffectiveOrthoSize(halfH, fit.designResolution.x / fit.designResolution.y, aspect,
+            fit.scaleMode, fit.matchWidthOrHeight);
+    }
+    if (policy !== RenderResolution.Surface && !camera.renderTarget) {
+        const plan = planPresent(policy, 2 * halfH, viewport.w, viewport.h);
+        gridW = plan.renderWidth;
+        gridH = plan.renderHeight;
+        return { halfW: gridW / 2, halfH: gridH / 2, gridW, gridH };
+    }
+    if (camera.pixelPerfect) halfH = wholePixelHalfHeight(halfH, gridH);
+    return { halfW: halfH * aspect, halfH, gridW, gridH };
 }
