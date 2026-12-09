@@ -102,6 +102,25 @@ describe('sky environment', () => {
         expected.forEach((channel, i) => expect(panorama.rgb[offset + i]).toBeCloseTo(channel, 5));
     });
 
+    it('keeps vacuum dark and integrates the sunlit air along the orbital limb', () => {
+        const sky = clear(24, { u_altitude: 5000, u_intensity: 0.8 });
+        expect(at(sky, sunAt(-54))).toEqual([0, 0, 0]);
+        const limb = at(sky, sunAt(-55.78));
+        const ground = at(sky, sunAt(-57));
+        // Space, the limb, and the ray that stops on the near surface are distinct.
+        expect(limb[2]).toBeGreaterThan(0.28);
+        expect(limb[2]).toBeLessThan(0.38);
+        expect(ground[2]).toBeGreaterThan(limb[2]!);
+        expect(ground[2]).toBeLessThan(0.58);
+    });
+
+    it('keeps the ground-facing sky continuous when the camera exits the atmosphere', () => {
+        const ray = sunAt(-12);
+        const inside = at(clear(24, { u_altitude: 59.9 }), ray);
+        const outside = at(clear(24, { u_altitude: 60.1 }), ray);
+        inside.forEach((channel, i) => expect(Math.abs(channel - outside[i]!)).toBeLessThan(0.005));
+    });
+
     it('bakes the upper cloud shadow into the lower clouds', () => {
         const lower = {
             u_altitude: 0, u_intensity: 0, u_cloudBrightness: 1, u_cloudSilver: 0, u_haze: 0.6,

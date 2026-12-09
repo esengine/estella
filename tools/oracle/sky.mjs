@@ -46,13 +46,17 @@ function lightDepth(p, d, steps) {
 }
 
 export function scatterRef(dir, sun, alt, haze, N = 480, M = 96) {
-  const o = [0, R_E + alt, 0], len = sphereFar(o, dir, R_A), ds = len / N, mu = dot(dir, sun);
+  const o = [0, R_E + alt, 0], start = Math.max(0, sphereNear(o, dir, R_A));
+  const ground = alt > R_A - R_E ? sphereNear(o, dir, R_E) : -1;
+  const end = ground > 0 ? ground : sphereFar(o, dir, R_A);
+  if (end <= start) return [0, 0, 0];
+  const ds = (end - start) / N, mu = dot(dir, sun);
   const phaseR = (3 / (16 * Math.PI)) * (1 + mu * mu);
   const phaseM = (3 / (8 * Math.PI)) * (((1 - G * G) * (1 + mu * mu)) / ((2 + G * G) * Math.pow(1 + G * G - 2 * G * mu, 1.5)));
   let odR = 0, odM = 0, odO = 0;
   const sumR = [0, 0, 0], sumM = [0, 0, 0], sumG = [0, 0, 0];
   for (let i = 0; i < N; i++) {
-    const p = along(o, dir, ds * (i + 0.5)), h = height(p);
+    const p = along(o, dir, start + ds * (i + 0.5)), h = height(p);
     const dR = Math.exp(-h / H_R) * ds, dM = Math.exp(-h / H_M) * ds, dO = ozone(h) * ds;
     const midR = odR + dR * 0.5, midM = odM + dM * 0.5, midO = odO + dO * 0.5;
     odR += dR; odM += dM; odO += dO;
@@ -169,6 +173,31 @@ function skyBelowAtmosphereGround() {
   reference.doc.entities.at(-1).components[1].data.effects[0].uniforms.u_altitude = -0.4;
   return { ...reference, count: [{ rgb: [0, 0, 0], tol: 4, atMost: 0 }],
     about: 'A camera below the atmospheric model ground sees the sea-level sky without a black horizon band' };
+}
+
+function orbitAtmosphere() {
+  const id = 'oracle-sky-orbit-atmosphere';
+  const altitude = 5000, pitch = -55.5, fov = 4, elevation = 24, azimuth = 180;
+  const haze = 1, intensity = 0.8;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: altitude, u_followSun: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth,
+      u_intensity: intensity, u_haze: haze, u_clouds: 0, u_moon: 0, u_stars: 0, u_sunBrightness: 0,
+    } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 },
+    rotation: cameraQuat(pitch, 0),
+  });
+  const sun = sunVector(elevation, azimuth);
+  const expect = [26, 104, 134, 145, 172, 208, 237].map(y => {
+    const ray = pixelDir(128, y, pitch, 0, fov);
+    const rgb = encodeLinear8(scatterRef(ray, sun, altitude, haze).map(v => v * 0.55 * intensity));
+    return { x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 6 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'From orbit the atmosphere scatters only along the visible path through its shell' };
 }
 
 function pixelSunTransmission(x, y, pitch, sun, radius, altitude) {
@@ -1986,6 +2015,7 @@ export const SKY_SCENES = [
   // Near the horizon and outside the sun glow, a long light ray must count the dense air near its start.
   skyDome({ id: 'oracle-sky-horizon-low-sun', elevation: 4, azimuth: 40, pitch: 1.5, yaw: 180, haze: 2, grid: 7, minElevation: 0, maxElevation: 10, tol: 15 }),
   skyBelowAtmosphereGround(),
+  orbitAtmosphere(),
   // Dense haze needs an accurate sunlight path even within the broad glow, where the sun disc is disabled.
   skyDome({ id: 'oracle-sky-dense-haze-low-sun', elevation: 2, azimuth: 180, pitch: 2, yaw: 0,
     haze: 8, intensity: 1.05, sunBrightness: 0, glow: true, disc: false, twilight: true,

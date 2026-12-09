@@ -11,7 +11,7 @@ import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
-import { SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
+import { SKY_ATMOSPHERE_RADIUS_KM, SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
@@ -26,12 +26,9 @@ const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUn
 const FOG_LEVEL_PARAMS = ['fogVolumeSteps', 'fogCloudSamples'].map(qualityUniformParam).join(String.fromCharCode(10));
 const FOG_SKY_DISTANCE_PARAM = `#pragma param u_fogSkyDistance float default(${HEIGHT_FOG_SKY_DISTANCE}) range(0.01,1000000000)`;
 // Functions more than one of this file's shaders is written with, once each in both languages.
-const SPHERE_HIT_GLSL = `vec2 sphereHit(vec3 o, vec3 d, float r) {
-    float b = dot(o, d);
-    float disc = b * b - (dot(o, o) - r * r);
-    if (disc < 0.0) return vec2(-1.0);
-    float s = sqrt(disc);
-    return vec2(-b - s, -b + s);
+const SPHERE_HALF_CHORD_GLSL = `float sphereHalfChord(float radiusSquared, float along, float radius) {
+    float discriminant = along * along - (radiusSquared - radius * radius);
+    return discriminant < 0.0 ? -1.0 : sqrt(discriminant);
 }`;
 const LIGHT_DEPTH_GLSL = `const int LIGHT_DEPTH_STEPS_MAX = ${qualityUniformMax('skyLightDepthSteps')};
 ${SKY_OZONE_GLSL}
@@ -42,14 +39,18 @@ vec4 lightDepth(vec3 p, vec3 d) {
     float aboveGround = radius2 - R_E * R_E;
     // At the surface, an inward ray enters the ground at t = 0.
     if (b < 0.0 && b2 >= aboveGround) return vec4(0.0);
-    float len = -b + sqrt(max(0.0, b2 - (radius2 - R_A * R_A)));
+    float halfChord = sphereHalfChord(radius2, b, R_A);
+    if (halfChord < 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    float start = max(0.0, -b - halfChord);
+    float len = -b + halfChord - start;
+    if (len <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
     float n = clamp(floor(u_lightDepthSteps), 1.0, float(LIGHT_DEPTH_STEPS_MAX));
     // Outgoing rays start in their densest air. Bias samples toward that end and fade to uniform spacing for rays that initially descend.
-    float focus = smoothstep(-0.02 * R_E, 0.0, b);
+    float focus = smoothstep(-0.02 * R_E, 0.0, b + start);
     float stepSize = len / n;
     float growth = focus * stepSize / n;
     float ds = (1.0 - focus) * stepSize + growth;
-    float mid = 0.5 * ds;
+    float mid = start + 0.5 * ds;
     vec2 od = vec2(0.0);
     // Only the radius of each sample is needed. Reuse the ray's dot products
     // instead of constructing and measuring a new point at every step.
@@ -114,9 +115,30 @@ vec3 cloudSunTransmission(vec3 sun, float haze, float altitude, float base, floa
     vec3 cloudSun = directSunTransmission(vec3(0.0, R_E + center, 0.0), sun, haze);
     return mix(cloudSun, eyeSun, smoothstep(0.0, ${CLOUD_SUN_TWILIGHT_END}, sun.y));
 }
-vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
+// From outside the atmosphere, cluster steps near the tangent or the ground.
+// Inside it, retain the usual quadratic spacing away from the eye.
+float skyStepFraction(float t, float turn) {
+    if (t < turn) return t * (2.0 - t / turn);
+    float beyond = t - turn;
+    return turn < 1.0 ? turn + beyond * beyond / (1.0 - turn) : 1.0;
+}
+float orbitalScatterWeight(float radius) {
+    return smoothstep(R_A - 2.0 * H_R, R_A, radius);
+}
+vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
     vec3 o = vec3(0.0, R_E + alt, 0.0);
-    float len = sphereHit(o, dir, R_A).y;
+    float along = o.y * dir.y;
+    float radiusSquared = o.y * o.y;
+    float halfChord = sphereHalfChord(radiusSquared, along, R_A);
+    float start = max(0.0, -along - halfChord);
+    float end = -along + halfChord;
+    if (stopAtGround) {
+        float ground = sphereHalfChord(radiusSquared, along, R_E);
+        if (ground >= 0.0) end = -along - ground;
+    }
+    float len = end - start;
+    if (halfChord < 0.0 || len <= 0.0) return vec3(0.0);
+    float turn = clamp((-along - start) / len, 0.0, 1.0) * (stopAtGround ? 1.0 : orbitalScatterWeight(o.y));
     float N = clamp(floor(u_scatterSteps), 1.0, float(SCATTER_STEPS_MAX));
     float mu = dot(dir, sun);
     float g = 0.76;
@@ -128,9 +150,9 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
     vec3 sumG = vec3(0.0);
     for (int i = 0; i < SCATTER_STEPS_MAX; ++i) {
         if (float(i) >= N) break;
-        float a = float(i) / N, b = float(i + 1) / N;
-        float ds = len * (b * b - a * a);
-        vec3 p = o + dir * (len * (a * a + b * b) * 0.5);
+        float a = skyStepFraction(float(i) / N, turn), b = skyStepFraction(float(i + 1) / N, turn);
+        float ds = len * (b - a);
+        vec3 p = o + dir * (start + len * (a + b) * 0.5);
         float h = length(p) - R_E;
         vec3 dens = vec3(exp(-h / vec2(H_R, H_M)), ozoneDensity(h)) * ds;
         vec3 tau = BETA_R * dens.x + BETA_M * haze * 1.1 * dens.y + BETA_O * dens.z;
@@ -154,7 +176,6 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, out vec3 sunTrans) {
         }
         viewTransmission *= stepTransmission;
     }
-    sunTrans = directSunTransmission(o, sun, haze);
     return (sumR * BETA_R * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
 }`;
 const CLOUD_FIELD_GLSL = `float cloudShadowFade(float sunHeight) {
@@ -999,7 +1020,7 @@ uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
 const float R_E = ${SKY_GROUND_RADIUS_KM.toFixed(1)};
-const float R_A = 6420.0;
+const float R_A = ${SKY_ATMOSPHERE_RADIUS_KM.toFixed(1)};
 const vec3 BETA_R = vec3(0.0058, 0.0135, 0.0331);
 const float BETA_M = 0.021;
 const float H_R = 8.0;
@@ -1021,8 +1042,7 @@ vec3 lin(vec3 c) {
     return srgbToLinear(c);
 }
 
-/// Where a ray from o along d meets the sphere of radius r about the planet's centre: the two distances, or -1 for a miss.
-${SPHERE_HIT_GLSL}
+${SPHERE_HALF_CHORD_GLSL}
 
 /// The turn that takes up to +Y by the shortest way: the sky is worked out where up is +Y, so on a round world it is worked out in the frame of the ground the camera stands on.
 ${planetSkyFrameSource()}
@@ -1216,21 +1236,25 @@ void main() {
     float celestialVisibility = 1.0 - overcast;
     float haze = u_haze * (1.0 + overcast * 2.0);
 
-    // A ray above the geometric horizon can descend before it leaves the atmosphere.
-    // For the ground-facing backdrop, extend the colour of the tangent ray.
+    // Keep the tangent backdrop at terrestrial heights, fading to the near-side
+    // atmospheric path as the eye rises through the thin upper atmosphere.
     float radius = R_E + u_altitude;
     float horizon = -sqrt(u_altitude * (R_E + radius)) / radius;
-    vec3 sdir = dir;
-    if (dir.y < horizon) {
+    bool belowHorizon = dir.y < horizon;
+    float orbit = orbitalScatterWeight(radius);
+    vec3 col;
+    if (belowHorizon && orbit < 1.0) {
         float horizontal = length(dir.xz);
         vec2 heading = horizontal > 1e-6 ? dir.xz / horizontal : vec2(0.0, 1.0);
-        sdir = vec3(heading.x, 0.0, heading.y) * sqrt(1.0 - horizon * horizon);
+        vec3 sdir = vec3(heading.x, 0.0, heading.y) * sqrt(1.0 - horizon * horizon);
         sdir.y = horizon;
+        float shade = 1.0 - 0.75 * smoothstep(0.0, 0.3, horizon - dir.y);
+        col = scatter(sdir, sun, u_altitude, haze, false) * shade;
+        if (orbit > 0.0) col = mix(col, scatter(dir, sun, u_altitude, haze, true), orbit);
+    } else {
+        col = scatter(dir, sun, u_altitude, haze, belowHorizon);
     }
-    vec3 sunTrans;
-    vec3 col = scatter(sdir, sun, u_altitude, haze, sunTrans) * 0.55 * u_intensity;
-    // Below the horizon there is no sky, only the dimmer light the ground sends up.
-    col *= 1.0 - 0.75 * smoothstep(0.0, 0.3, horizon - dir.y);
+    col *= 0.55 * u_intensity;
     // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.
     float night = 1.0 - smoothstep(-0.10, 0.12, se);
     col += mix(lin(vec3(0.003, 0.006, 0.02)), lin(vec3(0.016, 0.024, 0.06)), pow(1.0 - max(dir.y, 0.0), 3.0)) * night;
@@ -1298,6 +1322,7 @@ void main() {
         const float G = 0.86;
         float phase = 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosd, 1.5);
         vec3 ambient = dome * 0.7 + lin(vec3(0.55, 0.65, 0.9)) * (0.015 * night);
+        vec3 sunTrans = directSunTransmission(vec3(0.0, radius, 0.0), sun, haze);
         vec3 direct = vec3(0.0);
         if (se >= ${CLOUD_SUN_TWILIGHT_END}) {
             direct = sunTrans * (D.x + D.y);
