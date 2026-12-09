@@ -264,6 +264,16 @@ describe('what a blade of grass and a leaf are given to be shaped and lit by', (
         expect(source).toContain('max((frame.projection * vec4f(at, 1.0)).w, 1e-3)');
     });
 
+    it('supports logarithmic camera depth without a depth output in the default WGSL variant', async () => {
+        const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
+        const source = FOLIAGE_SHADER_TEMPLATE.source;
+        expect(source).toContain('#pragma feature ES_LOG_SCENE_DEPTH');
+        expect(source).toContain('sceneLogDepthForRaster(1.0 / gl_FragCoord.w, u_perspectiveClipPlanes.xy, false)');
+        const twin = withWgslTwin(source);
+        expect(twin).toContain('sceneLogDepthForRaster(1.0 / es_v.pos.w, frame.perspectiveClipPlanes.xy, false)');
+        expect(twin).toMatch(/#if !defined\(ES_GBUFFER\) && !defined\(ES_LOG_SCENE_DEPTH\)\n@fragment fn fs_main[^\n]+ -> @location\(0\) vec4f/);
+    });
+
     it('lights a plant as the ground it stands on by its ground normal, and as itself by default', async () => {
         const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
         const source = FOLIAGE_SHADER_TEMPLATE.source;

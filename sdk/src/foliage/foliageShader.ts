@@ -8,7 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
-import { PACK_NORMAL_GLSL, VIEW_PLANE_PIXEL_GLSL, VIEW_PLANE_PIXEL_WGSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_PLANE_PIXEL_GLSL, VIEW_PLANE_PIXEL_WGSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL } from '../render/areaMapShader';
 
 
@@ -26,6 +26,7 @@ fn foliageHalfWidth(v : f32, wider : f32) -> f32 { return mc.u_bladeWidth * 0.5 
 const FOLIAGE = `#pragma shader "Foliage"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_baseColor color default(0.14,0.30,0.08,1)
 #pragma param u_tipColor color default(0.55,0.72,0.25,1)
 // How far up the plant the tip's colour begins: 0 runs from the root (a blade), 0.85 keeps a stem the base colour under a head of the tip's.
@@ -492,6 +493,7 @@ void main() {
         ext.trans = vec4(u_translucency, u_thickness, 0.0, 0.0);
     }
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, u_specular, mix(u_rootOcclusion, 1.0, height), ext);
+${SCENE_LOG_DEPTH_GLSL}
     fragColor = vec4(lit, alpha);
 #ifdef ES_GBUFFER
     fragSurface = vec4(packNormal(N), roughness, 0.75);
