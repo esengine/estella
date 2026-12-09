@@ -48,9 +48,12 @@ describe('planet page cuts', () => {
         for (const [side, canHold] of [[3, false], [4, true]] as const) {
             const table = new PageTable(PAGE_SIDE * side);
             load(table, previous);
+            if (canHold) load(table, [roots[0]!]);
             const previousCut = resolvePlanetPageCut(table, selection(previous), {}).ready;
             const nextCut = resolvePlanetPageCut(table, selection(chosen), {});
-            expect(canHoldPlanetPageCut(table, nextCut, previousCut)).toBe(canHold);
+            const displayed = { nodes: previousCut, eye: [10, 0, 0] as const, range0: 1, lodRadius: 1 };
+            expect(canHoldPlanetPageCut(table, nextCut, displayed, [10, 0.5, 0])).toBe(canHold);
+            expect(canHoldPlanetPageCut(table, nextCut, displayed, [-10, 0, 0])).toBe(false);
         }
     });
 

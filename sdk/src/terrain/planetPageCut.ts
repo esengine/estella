@@ -26,6 +26,13 @@ export interface PlanetPageCut {
     wanted: ReadonlyMap<string, SphereNode>;
 }
 
+export interface PlanetVisibleCut {
+    nodes: ReadonlyMap<string, SphereNode>;
+    eye: readonly [number, number, number];
+    range0: number;
+    lodRadius: number;
+}
+
 export interface PlanetPageCutCache {
     selection?: {
         table: PageTable;
@@ -98,14 +105,18 @@ function planetRoots(levels: number): ReadonlyMap<string, SphereNode> {
     return roots;
 }
 
-/** Keep the finer previous cut when its pages and the new cut's working set fit together. */
-export function canHoldPlanetPageCut(table: PageTable, cut: PlanetPageCut, previous: ReadonlyMap<string, SphereNode>): boolean {
-    if (cut.ready === cut.target || previous.size <= cut.ready.size) return false;
+/** Keep nearby detail during streaming while both cuts fit in the atlas. */
+export function canHoldPlanetPageCut(table: PageTable, cut: PlanetPageCut, previous: PlanetVisibleCut,
+                                    eye: readonly [number, number, number]): boolean {
+    if (cut.ready === cut.target || previous.nodes.size <= cut.ready.size) return false;
+    const [x, y, z] = previous.eye;
+    // A jump moves the area the finer pages cover. The new cut places its detail around the new eye.
+    if (cut.ready.size && Math.hypot(eye[0] - x, eye[1] - y, eye[2] - z) > previous.range0) return false;
     const required = new Set(cut.target.keys());
     for (const key of cut.roots.keys()) required.add(key);
     for (const key of cut.wanted.keys()) required.add(key);
     for (const key of cut.ready.keys()) required.add(key);
-    for (const key of previous.keys()) {
+    for (const key of previous.nodes.keys()) {
         if (!table.get(key)) return false;
         required.add(key);
     }

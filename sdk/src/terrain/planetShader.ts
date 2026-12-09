@@ -91,13 +91,22 @@ ${LOD_MORPH_GLSL}
 float pnPageHeight(vec2 texel) {
     return u_heightRange.x + samplePageHeight(texel) * u_heightRange.y;
 }
+float pnEdgeGrid(float cell, float morphed, float mode, float direction) {
+    if (mode < 0.5) return morphed;
+    if (mode < 1.5) return cell;
+    float stepSize = min(exp2(mode - 1.0), u_patchCells);
+    float group = cell / stepSize;
+    return (direction < 0.0 ? floor(group) : ceil(group)) * stepSize;
+}
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (u_planetPages < 0.5) return;
     vec4 tint = esInstanceTint();
     mat4 model = esInstanceModel();
     vec3 boxSize = vec3(max(model[0][0], 1e-6), max(model[1][1], 1e-6), max(model[2][2], 1e-6));
-    float face = floor((tint.z - 1.0) / 16.0);
-    float level = tint.z - 1.0 - face * 16.0;
+    float node = mod(tint.z - 1.0, 128.0);
+    float edges = floor((tint.z - 1.0) / 128.0);
+    float face = floor(node / 16.0);
+    float level = node - face * 16.0;
     float at = tint.w - 1.0;
     float ix = floor(at / 2048.0);
     float iz = at - ix * 2048.0;
@@ -116,7 +125,14 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // Across cube faces the same world axis may run in opposite UV directions.
     // Collapse toward its negative end on both faces so their shared vertices follow the same path.
     vec2 snapDirection = -vec2(dot(axisU, vec3(1.0)), dot(axisV, vec3(1.0)));
-    vec2 g = groundLodGrid(uv * u_patchCells, snapDirection, k);
+    vec2 grid = uv * u_patchCells;
+    vec2 g = groundLodGrid(grid, snapDirection, k);
+    // The coarse side stays on its own grid while the fine side collapses to it, even if
+    // the distance would start morphing the coarse side or leaves the fine side unmorphed.
+    if (uv.x == 0.0) g.y = pnEdgeGrid(grid.y, g.y, mod(edges, 8.0), snapDirection.y);
+    if (uv.x == 1.0) g.y = pnEdgeGrid(grid.y, g.y, mod(floor(edges / 8.0), 8.0), snapDirection.y);
+    if (uv.y == 0.0) g.x = pnEdgeGrid(grid.x, g.x, mod(floor(edges / 64.0), 8.0), snapDirection.x);
+    if (uv.y == 1.0) g.x = pnEdgeGrid(grid.x, g.x, floor(edges / 512.0), snapDirection.x);
     vec2 q = g / u_patchCells;
     vec2 texel = page + q * u_pageTexels + 0.5;
     float h = h0;

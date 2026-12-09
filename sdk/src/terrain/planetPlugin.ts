@@ -31,7 +31,7 @@ import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
 import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
-import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection } from './planetPageCut';
+import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection, type PlanetVisibleCut } from './planetPageCut';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
@@ -48,7 +48,7 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereEdgeMorph, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
@@ -178,8 +178,9 @@ interface Built extends PlanetAtlas {
     fit: number;
     cut?: PlanetPageSelection & { budget: number; held: number };
     pageCut?: PlanetPageCutCache;
-    visibleCut?: { nodes: ReadonlyMap<string, SphereNode>; eye: readonly [number, number, number]; range0: number; lodRadius: number };
+    visibleCut?: PlanetVisibleCut;
     placement?: NodePlacement;
+    edges?: { drawn: ReadonlyMap<string, SphereNode>; values: Map<string, number> };
     asked: Set<string>;
     pageRequestsInFlight: number;
     pending: boolean;
@@ -509,7 +510,7 @@ export class PlanetPlugin implements Plugin {
         built.wanted.clear();
         for (const [key, node] of pageCut.wanted) built.wanted.set(key, node);
         const previous = built.visibleCut;
-        const view = previous && canHoldPlanetPageCut(table, pageCut, previous.nodes) ? previous : {
+        const view = previous && canHoldPlanetPageCut(table, pageCut, previous, eye) ? previous : {
             nodes: pageCut.ready, eye, range0: pageCut.range0,
             lodRadius: sphereLodRadius(tree, Math.hypot(...eye)),
         };
@@ -777,6 +778,8 @@ export class PlanetPlugin implements Plugin {
             built.placement = placement;
             return;
         }
+        if (built.edges?.drawn !== drawn) built.edges = { drawn, values: new Map() };
+        const edges = built.edges.values;
 
         for (const [key, e] of built.nodes) {
             if (drawn.has(key)) continue;
@@ -803,7 +806,12 @@ export class PlanetPlugin implements Plugin {
             // The tint names the page, the level and the face, and the node's place on its face (see the Planet shader's hook).
             const r = (ox + 0.5) / built.table.atlasSize;
             const g = (oy + 0.5) / built.table.atlasSize;
-            const b = n.level + 1 + 16 * n.face;
+            let edgeMorph = edges.get(key);
+            if (edgeMorph === undefined) {
+                edgeMorph = sphereEdgeMorph(levels, n, drawn);
+                edges.set(key, edgeMorph);
+            }
+            const b = n.level + 1 + 16 * n.face + 128 * edgeMorph;
             const a = n.ix * 2048 + n.iz + 1;
             const { position, scale } = this.pageBox(page, tree, levels, n);
             const t = world.get(e, Transform) as TransformData;

@@ -13,7 +13,7 @@ import { PlanetRegistry } from '../src/terrain/planetQuery';
 import { createMockModule } from './mocks/wasm';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
-    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, selectSphereNodes, sphereEdgeMorph, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };
@@ -30,6 +30,23 @@ function* directions(count: number): Generator<[number, number, number]> {
 }
 
 describe('a planet as a cube', () => {
+    it('pins coarse edges and snaps fine edges across both tiles and cube faces', () => {
+        const parents = FACES.map((_, face) => ({ face, level: 2, ix: 0, iz: 0 }));
+        const left = { face: 0, level: 1, ix: 0, iz: 0 };
+        const fine = { face: 0, level: 0, ix: 3, iz: 0 };
+        const nodes = [
+            ...parents.slice(1), left, { ...left, iz: 1 }, { ...left, ix: 1, iz: 1 },
+            fine, { ...fine, iz: 1 }, { ...fine, ix: 2 }, { ...fine, ix: 2, iz: 1 },
+        ];
+        const cut = new Map(nodes.map(node => [sphereNodeKey(node), node]));
+        const edge = (node: SphereNode, index: number) => Math.floor(sphereEdgeMorph(3, node, cut) / 8 ** index) % 8;
+        expect(edge(fine, 0)).toBe(0); // same level
+        expect(edge(fine, 1)).toBe(3); // two levels coarser, across the cube boundary
+        expect(edge(parents[5]!, 0)).toBe(1);
+        expect(edge({ ...fine, ix: 2 }, 0)).toBe(2); // one level coarser, on the same face
+        expect(edge(left, 1)).toBe(1);
+    });
+
     it('selects orthographic detail on the facing shell even when the centre ray is offset', () => {
         const forward = { x: 0, y: -1, z: 0 };
         const near = orthographicSphereEye({ x: 3, y: 20, z: 0 }, forward, 5, 10);

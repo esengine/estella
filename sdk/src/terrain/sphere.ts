@@ -329,3 +329,23 @@ export function nodeAt(levels: number, face: number, level: number, u: number, v
 
 /** A key that names a node, for the pages and the children a terrain keeps by it. */
 export const sphereNodeKey = (n: SphereNode): string => `${n.face}:${n.level}:${n.ix}:${n.iz}`;
+
+/** Four base-8 edge values, in the order -u, +u, -v, +v. Zero keeps the normal morph,
+ * one keeps the current grid for a finer neighbour, and higher values snap to a coarser grid. */
+export function sphereEdgeMorph(levels: number, node: SphereNode, drawn: ReadonlyMap<string, SphereNode>): number {
+    const { u0, v0, span } = nodeRect(levels, node);
+    const u = u0 + span / 2, v = v0 + span / 2, over = span / 1024;
+    const edges = [[u0 - over, v], [u0 + span + over, v], [u, v0 - over], [u, v0 + span + over]] as const;
+    let packed = 0;
+    for (let edge = 0; edge < edges.length; edge++) {
+        const [eu, ev] = edges[edge]!;
+        const other = Math.abs(eu) <= 1 && Math.abs(ev) <= 1
+            ? { face: node.face, u: eu, v: ev } : faceOf(...direction(node.face, eu, ev));
+        let level = node.level;
+        while (level < levels && !drawn.has(sphereNodeKey(nodeAt(levels, other.face, level, other.u, other.v)))) level++;
+        // A neighbour without a leaf at this level or any parent has smaller leaves along the edge.
+        const mode = level === levels ? 1 : level === node.level ? 0 : Math.min(7, level - node.level + 1);
+        packed += mode * 8 ** edge;
+    }
+    return packed;
+}
