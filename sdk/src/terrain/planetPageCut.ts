@@ -13,6 +13,8 @@ export interface PlanetPageSelection {
     levels: number;
     finest: number;
     share: number;
+    /** Load intermediate cuts while the target streams, when the budget reserves their pages. */
+    streamAncestors?: boolean;
     nodes: readonly SphereNode[];
 }
 
@@ -55,12 +57,12 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
     const fallbacks = sameView ? previous.fallbacks : new Map<number, ReadonlyMap<string, SphereNode>>();
     const wanted = new Map<string, SphereNode>();
     const roots = previous?.view.levels === view.levels ? previous.cut.roots : planetRoots(view.levels);
-    const check = (nodes: ReadonlyMap<string, SphereNode>): boolean => {
+    const check = (nodes: ReadonlyMap<string, SphereNode>, request = true): boolean => {
         let complete = true;
         for (const [key, node] of nodes) {
             const page = table.get(key);
             if (!page) complete = false;
-            if (!page || page.stale) wanted.set(key, node);
+            if (request && (!page || page.stale)) wanted.set(key, node);
         }
         return complete;
     };
@@ -71,7 +73,8 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
     if (!check(target)) {
         ready = haveRoots ? roots : new Map();
         // Shrinking the range lets the far side fall back without hiding fine ground near the eye.
-        // These cuts only add ancestors of the target, which already fit in the atlas budget.
+        // When ancestors have no reserved slots, keep room for every page of the next cut.
+        const required = view.streamAncestors === false ? new Set([...roots.keys(), ...target.keys()]) : null;
         for (const scale of FALLBACK_RANGES) {
             if (target.size <= roots.size) break;
             const nextRange = targetRange * scale;
@@ -81,7 +84,8 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
                 candidate = stitchableSphereCut(view.levels, nodeMap(nodes));
                 fallbacks.set(scale, candidate);
             }
-            if (!check(candidate)) continue;
+            if (!check(candidate, required === null)) continue;
+            if (required && new Set([...required, ...candidate.keys()]).size > table.capacity) continue;
             ready = candidate;
             range0 = nextRange;
             break;

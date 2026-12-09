@@ -179,7 +179,7 @@ interface Built extends PlanetAtlas {
     requestCentres?: { radius: number; levels: number; points: Map<string, [number, number, number]> };
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     fit: number;
-    cut?: PlanetPageSelection & { budget: number; held: number };
+    cut?: PlanetPageSelection & { budget: number; held: number; requestedFinest: number };
     pageCut?: PlanetPageCutCache;
     visibleCut?: PlanetVisibleCut;
     placement?: NodePlacement;
@@ -493,13 +493,13 @@ export class PlanetPlugin implements Plugin {
     private cutOf(built: Built, eye: readonly [number, number, number]): NonNullable<Built['cut']> {
         const tree = built.tree!;
         const levels = built.source!.levels;
-        const finest = Math.max(0, levels - this.quality_.planetDrawLevels);
+        const requestedFinest = Math.max(0, levels - this.quality_.planetDrawLevels);
         const budget = Math.floor(built.table.capacity * PAGE_SHARE);
         const previous = built.cut;
-        if (previous && previous.tree === tree && previous.budget === budget && previous.finest === finest && previous.held === built.fit
+        if (previous && previous.tree === tree && previous.budget === budget && previous.requestedFinest === requestedFinest && previous.held === built.fit
             && previous.eye[0] === eye[0] && previous.eye[1] === eye[1] && previous.eye[2] === eye[2]) return previous;
-        const fit = fitSphereRange(tree, eye, levels, finest, budget, built.fit);
-        const cut = { tree, eye, levels, budget, finest, held: built.fit, ...fit };
+        const fit = fitSphereRange(tree, eye, levels, requestedFinest, budget, built.fit);
+        const cut = { tree, eye, levels, budget, requestedFinest, held: built.fit, ...fit };
         built.fit = cut.share;
         built.cut = cut;
         return cut;

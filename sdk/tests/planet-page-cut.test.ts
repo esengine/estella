@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
 import { PAGE_SHARE } from '../src/terrain/pageFit';
-import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageSelection } from '../src/terrain/planetPageCut';
+import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection } from '../src/terrain/planetPageCut';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
 import { FACES, fitSphereRange, levelsFor, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode } from '../src/terrain/sphere';
 
@@ -27,7 +27,7 @@ describe('planet page cuts', () => {
         const eye = [690.3990820569355, 632.6896222512513, -463.764972147002] as const;
         const levels = levelsFor(tree.radius, tree.leafSize);
         const budget = Math.floor(table.capacity * PAGE_SHARE);
-        const chosen = { tree, eye, levels, finest: 0, ...fitSphereRange(tree, eye, levels, 0, budget, 1) };
+        const chosen = { tree, eye, levels, ...fitSphereRange(tree, eye, levels, 0, budget, 1) };
         const cache = {};
         const cut = resolvePlanetPageCut(table, chosen, cache);
 
@@ -75,6 +75,46 @@ describe('planet page cuts', () => {
         expect(cut.wanted.size).toBe(0);
     });
 
+    it('reserves scarce pages for the target and the roots while streaming a small atlas', () => {
+        const table = new PageTable(512);
+        const tree = { radius: 2 ** 21, minHeight: 0, maxHeight: 0.12, leafSize: 16, range0: 30 };
+        const eye = [(tree.radius + 8) * Math.SQRT1_2, 0, (tree.radius + 8) * Math.SQRT1_2] as const;
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const budget = Math.floor(table.capacity * PAGE_SHARE);
+        const chosen = { tree, eye, levels, ...fitSphereRange(tree, eye, levels, levels - 12, budget, 1) };
+        const cache = {};
+        const cold = resolvePlanetPageCut(table, chosen, cache);
+
+        const needed = new Set([...cold.target.keys(), ...cold.roots.keys()]);
+        expect(needed.size).toBeLessThanOrEqual(budget);
+        expect(new Set(cold.wanted.keys())).toEqual(needed);
+        load(table, [...cold.roots.values()]);
+        const waiting = resolvePlanetPageCut(table, chosen, cache);
+        expect(waiting.ready).toBe(waiting.roots);
+
+        load(table, [...waiting.wanted.values()]);
+        const settled = resolvePlanetPageCut(table, chosen, cache);
+        expect(settled.ready).toBe(settled.target);
+        expect(settled.wanted.size).toBe(0);
+    });
+
+    it('does not display a cached fallback that would block the next cut from loading', () => {
+        const table = new PageTable(PAGE_SIDE * 4);
+        const chosen: PlanetPageSelection = {
+            ...selection([...roots.slice(2), ...children(0), ...children(1)]),
+            streamAncestors: false,
+        };
+        const cache: PlanetPageCutCache = {};
+        resolvePlanetPageCut(table, chosen, cache);
+        const fallback = [...roots.filter(node => node.face !== 2 && node.face !== 3), ...children(2), ...children(3)];
+        cache.selection!.fallbacks.set(0.875, new Map(fallback.map(node => [sphereNodeKey(node), node])));
+        load(table, [...roots, ...fallback]);
+
+        const cut = resolvePlanetPageCut(table, chosen, cache);
+        expect(new Set(cut.ready.keys())).toEqual(keys(roots));
+        expect(new Set(cut.wanted.keys())).toEqual(keys([...children(0), ...children(1)]));
+    });
+
     it('keeps a previous complete cut only while its replacement fits beside it', () => {
         const previous = [...roots.filter(r => r.face !== 0), ...children(0)];
         const chosen = [...roots.filter(r => r.face !== 3), ...children(3)];
@@ -106,7 +146,7 @@ describe('planet page cuts', () => {
         const tree = { radius: 1024, minHeight: 0, maxHeight: 20, leafSize: 32, range0: 400 };
         const eye = [1080, 26, 9] as const;
         const levels = levelsFor(tree.radius, tree.leafSize);
-        const chosen = { tree, eye, levels, finest: 0, ...fitSphereRange(tree, eye, levels, 0, 765, 1) };
+        const chosen = { tree, eye, levels, ...fitSphereRange(tree, eye, levels, 0, 765, 1) };
         const delayedKeys = ['1:4:0:0', '1:4:3:3'];
         const delayed = chosen.nodes.filter(node => delayedKeys.includes(sphereNodeKey(node)));
         expect(delayed).toHaveLength(2);

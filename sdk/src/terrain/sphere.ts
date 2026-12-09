@@ -313,16 +313,38 @@ function visit(p: Pick<SphereTreeParams, 'range0'>, levels: number, finest: numb
     }
 }
 
-/** Fit the planet's draw range and reserve slots for ancestor pages while the leaves stream in. */
-export function fitSphereRange(p: SphereTreeParams, eye: readonly [number, number, number], levels: number, finest: number, pages: number, held: number): { share: number; nodes: SphereNode[] } {
+/** Fit a complete planet cut and reserve the pages needed to stream it. */
+export function fitSphereRange(p: SphereTreeParams, eye: readonly [number, number, number], levels: number, finest: number, pages: number, held: number): {
+    share: number; nodes: SphereNode[]; finest: number; streamAncestors: boolean;
+} {
     // In a full quadtree forest with six roots and L leaves, there are (L - 6) / 3 ancestors.
     const leaves = Math.max(FACES.length, Math.floor((3 * pages + FACES.length) / 4));
     const view = sphereEye(p, ...eye);
     const projected = FACES.map(face => projectEye(view, face));
-    const fit = fitPageRange((share, limit) =>
-        selectSphereWithinBudget({ range0: p.range0 * share }, view, projected, levels, finest, limit), leaves, held);
-    if (fit.nodes.length <= leaves) return fit;
-    return { share: fit.share, nodes: selectSphereWithinBudget(p, view, projected, levels, levels - 1, Infinity) };
+    const select = (share: number, floor: number, limit: number) =>
+        selectSphereWithinBudget({ range0: p.range0 * share }, view, projected, levels, floor, limit);
+    const fit = fitPageRange((share, limit) => select(share, finest, Math.min(limit, leaves)), leaves, held);
+    if (fit.nodes.length <= leaves) return { ...fit, finest, streamAncestors: true };
+
+    // Shortening the range may still split several patches around the same point.
+    // Reserve the six roots for streaming and spend the rest on the target cut.
+    // Intermediate ancestors can still be drawn if they are already resident.
+    const pageCount = (nodes: readonly SphereNode[]): number =>
+        nodes.length + FACES.length - nodes.filter(node => node.level === levels - 1).length;
+    let tooFine = finest - 1;
+    let finestFit = levels - 1;
+    let nodes = select(fit.share, finestFit, pages);
+    while (finestFit - tooFine > 1) {
+        const floor = Math.floor((tooFine + finestFit) / 2);
+        const candidate = select(fit.share, floor, pages);
+        if (pageCount(candidate) > pages) {
+            tooFine = floor;
+        } else {
+            finestFit = floor;
+            nodes = candidate;
+        }
+    }
+    return { share: fit.share, nodes, finest: finestFit, streamAncestors: false };
 }
 
 /** The node of `level` on `face` that holds (u, v). */

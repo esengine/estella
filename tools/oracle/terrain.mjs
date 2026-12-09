@@ -486,7 +486,7 @@ for (const [view, altitude] of [['low', 40], ['high', 500]]) {
 }
 
 for (const seam of [false, true]) {
-  const id = 'oracle-planet-shallow-rise' + (seam ? '-face-seam' : '');
+  const baseId = 'oracle-planet-shallow-rise' + (seam ? '-face-seam' : '');
   const radius = 2 ** 21;
   const red = { r: 1, g: 0, b: 0, a: 1 };
   // Aim straight at the common edge of the +X and +Z faces in the seam case.
@@ -503,7 +503,7 @@ for (const seam of [false, true]) {
     panel.components[0].data.rotation = yaw;
     return panel;
   }
-  const doc = scene(id, () => {
+  const buildScene = () => {
     const eye = camera({ projectionType: 0, fov: 50, nearPlane: 0.5, farPlane: 120, clearFlags: 3 });
     eye.components[0] = transform(at(0, 8), yaw);
     return [
@@ -515,20 +515,29 @@ for (const seam of [false, true]) {
       plate('Below the raised ground', -1.3, 0.025, [0, 1, 0]),
       plate('Above the raised ground', 1.3, 0.085, [0, 0, 1]),
     ];
-  });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 96, stepWaitMs: 15,
-    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainAtlasSize: 2048, planetDrawLevels: 12, renderScale: 1 } } },
-    expect: [
-      { x: 0.35, y: 0.5, rgb: [255, 23, 23], tol: 8 },
-      { x: 0.5, y: 0.5, rgb: [255, 23, 23], tol: 8 },
-      { x: 0.65, y: 0.5, rgb: [0, 0, 255], tol: 3 },
-    ],
-    count: [{ rgb: [0, 255, 0], tol: 3, atMost: 0 }, { rgb: [0, 0, 255], tol: 3, atLeast: 16500 }],
-    about: seam ? 'Shallow terrain keeps its height across adjacent faces of a large planet'
-      : 'Near a large planet, shallow terrain sits between two reference planes at different heights' });
+  };
+  for (const terrainAtlasSize of [2048, 512]) {
+    const id = baseId + (terrainAtlasSize === 512 ? '-small-atlas' : '');
+    TERRAIN_SCENES.push({ id, doc: scene(id, buildScene), colorSpace: 'linear', warm: true, steps: 96, stepWaitMs: 15,
+      quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainAtlasSize, planetDrawLevels: 12, renderScale: 1 } } },
+      expect: [
+        { x: 0.35, y: 0.5, rgb: [255, 23, 23], tol: 8 },
+        { x: 0.5, y: 0.5, rgb: [255, 23, 23], tol: 8 },
+        { x: 0.65, y: 0.5, rgb: [0, 0, 255], tol: 3 },
+      ],
+      // At the smaller budget, the mesh still approximates the curved surface at its edges.
+      count: [
+        { rgb: [0, 255, 0], tol: 3, atMost: terrainAtlasSize === 512 ? (seam ? 512 : 4800) : 0 },
+        { rgb: [0, 0, 255], tol: 3, atLeast: 16500 },
+      ],
+      about: terrainAtlasSize === 512 ? 'A small atlas preserves near-ground detail and reduces occlusion errors along a lower reference plane'
+        : seam ? 'Shallow terrain keeps its height across adjacent faces of a large planet'
+        : 'Near a large planet, shallow terrain sits between two reference planes at different heights' });
+  }
 }
 
 {
+
   const id = 'oracle-planet-tall-tree';
   const radius = 1048576, fov = 50;
   const red = { r: 1, g: 0, b: 0, a: 1 };

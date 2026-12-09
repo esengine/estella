@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { PAGE_SHARE } from '../src/terrain/pageFit';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { Assets } from '../src/asset/AssetPlugin';
@@ -181,7 +182,7 @@ describe('a planet as a cube', () => {
         table.claim(first, -30, 200);
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
         plugin['eye'] = () => eye;
-        plugin['cutOf'] = () => ({ tree: planet, eye, levels: 2, finest: 0, budget: 1, held: 1, nodes: chosen, share: 1 });
+        plugin['cutOf'] = () => ({ tree: planet, eye, levels: 2, finest: 0, requestedFinest: 0, budget: 1, held: 1, nodes: chosen, share: 1 });
         plugin['pack'] = () => {};
         let placed = false;
         const other = sphereNodeKey({ face: 3, level: 1, ix: 0, iz: 0 });
@@ -206,7 +207,7 @@ describe('a planet as a cube', () => {
         const plugin = new PlanetPlugin();
         plugin['eye'] = () => [0, 4410, 0];
         plugin['cutOf'] = () => ({
-            tree: planet, eye: [0, 4410, 0], levels: 2, finest: 0, budget: 13, held: 1, nodes: chosen, share: 1,
+            tree: planet, eye: [0, 4410, 0], levels: 2, finest: 0, requestedFinest: 0, budget: 13, held: 1, nodes: chosen, share: 1,
         });
         plugin['pack'] = () => {};
         plugin['makePages'] = () => {};
@@ -239,7 +240,7 @@ describe('a planet as a cube', () => {
         const built = { table, tree: planet, source: { levels: 2 }, wanted: new Map(), instance: 0, data: Planet._default };
         plugin['eye'] = () => [0, 4410, 0];
         plugin['cutOf'] = () => ({
-            tree: planet, eye: [0, 4410, 0], levels: 2, finest: 0, budget: 13, held: 1, nodes: chosen, share: 1,
+            tree: planet, eye: [0, 4410, 0], levels: 2, finest: 0, requestedFinest: 0, budget: 13, held: 1, nodes: chosen, share: 1,
         });
         plugin['pack'] = () => {};
         plugin['makePages'] = () => expect(table.claim('new', -30, 200)).toBeDefined();
@@ -390,7 +391,7 @@ describe('a planet as a cube', () => {
         const levels = levelsFor(tree.radius, tree.leafSize);
         const eye = [0, 4810, 0] as const;
         const preferred = selectSphereNodes(tree, ...eye, levels, 0);
-        expect(fitSphereRange(tree, eye, levels, 0, 4096, 1)).toEqual({ share: 1, nodes: preferred });
+        expect(fitSphereRange(tree, eye, levels, 0, 4096, 1)).toEqual({ share: 1, nodes: preferred, finest: 0, streamAncestors: true });
 
         const budget = 166;
         const fit = fitSphereRange(tree, eye, levels, 0, budget, 1);
@@ -413,6 +414,32 @@ describe('a planet as a cube', () => {
         }
         expect(coverage).toEqual([1, 1, 1, 1, 1, 1]);
         expect(pages.size).toBeLessThanOrEqual(budget);
+    });
+
+    it.each([
+        ['face centre', [0, 0, 1]],
+        ['cube edge', [Math.SQRT1_2, 0, Math.SQRT1_2]],
+        ['cube corner', [1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3)]],
+    ] as const)('keeps the deepest affordable complete cut on a small atlas at the %s', (_where, normal) => {
+        const tree = { radius: 2 ** 21, minHeight: 0, maxHeight: 0.12, leafSize: 16, range0: 30 };
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const eye = normal.map(n => n * (tree.radius + 8)) as [number, number, number];
+        const budget = Math.floor(new PageTable(512).capacity * PAGE_SHARE);
+        const fit = fitSphereRange(tree, eye, levels, levels - 12, budget, 1);
+        const deepest = Math.min(...fit.nodes.map(node => node.level));
+        expect(deepest).toBeLessThan(levels - 1);
+        expect(fit.finest).toBe(deepest);
+
+        expect(fit.streamAncestors).toBe(false);
+        expect(fitSphereRange(tree, eye, levels, deepest, budget, fit.share).finest).toBe(deepest);
+        const coverage = FACES.map(() => 0);
+        for (const node of fit.nodes) coverage[node.face]! += 4 ** (node.level - (levels - 1));
+        expect(coverage).toEqual([1, 1, 1, 1, 1, 1]);
+        const pagesWithRoots = (nodes: readonly SphereNode[]): number =>
+            nodes.length + FACES.length - nodes.filter(node => node.level === levels - 1).length;
+        expect(pagesWithRoots(fit.nodes)).toBeLessThanOrEqual(budget);
+        const nextFiner = selectSphereNodes({ ...tree, range0: tree.range0 * fit.share }, ...eye, levels, deepest - 1);
+        expect(pagesWithRoots(nextFiner)).toBeGreaterThan(budget);
     });
 
     it('ranks each face relative to the current eye, including from the planet centre', () => {
