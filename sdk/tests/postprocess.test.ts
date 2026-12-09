@@ -485,9 +485,9 @@ describe('PostProcess API', () => {
             expect(withWgslTwin(linear)).toContain('mc.u_contrast');
             expect(withWgslTwin(linear)).not.toContain('- 0.5');
             expect(linear).not.toContain('- 0.5');
-            expect(gamma).toContain('return vec4(clamp(c, 0.0, 1.0), src.a);');
+            expect(gamma).toContain('return vec4(clamp(c, 0.0, 1.0) * coverage, src.a);');
             expect(linear).toContain('c += u_curve * (cc * cc * (3.0 - 2.0 * cc) - cc);');
-            expect(linear).toContain('return vec4(max(c, vec3(0.0)), src.a);');
+            expect(linear).toContain('return vec4(max(c, vec3(0.0)) * coverage, src.a);');
             expect(withWgslTwin(linear)).toContain('max(c, vec3f(0.0))');
         });
 
