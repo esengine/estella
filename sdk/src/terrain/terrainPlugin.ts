@@ -49,7 +49,7 @@ import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
-import { fitRange, heightRangeDistance, nodeKey, orthographicLodDistance, parentOf, TERRAIN_LEVEL_ENCODING, terrainLevelCount, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, orthographicLodDistance, parentOf, TERRAIN_LEVEL_ENCODING, terrainLevelCount, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
@@ -1628,12 +1628,12 @@ export class TerrainPlugin implements Plugin {
         });
     }
 
-    private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean; orthoHalfHeight?: number } | null {
+    private eye(app: App, t: TransformData): { position: [number, number, number]; perspective: boolean; orthoHalfHeight?: number; orthoForward?: Vec3 } | null {
         const eye = renderViewpoint(app);
         if (!eye) return null;
         const { x, y, z } = eye.position;
         return { position: [x - t.worldPosition.x, y - t.worldPosition.y, z - t.worldPosition.z],
-            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight };
+            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight, orthoForward: eye.orthoForward };
     }
 
     /** Select and retain the quadtree cut. */
@@ -1677,10 +1677,9 @@ export class TerrainPlugin implements Plugin {
         const source = built.source!;
         const eye = this.eye(app, t);
         const eyeAt: [number, number, number] = eye?.position ?? [0, source.maxHeight, 0];
-        // With orthographic projection altitude leaves the pixel footprint unchanged.
         const orthoDistance = orthographicLodDistance(eye?.orthoHalfHeight);
-        const lodEye: [number, number, number] = orthoDistance === undefined
-            ? eyeAt : [eyeAt[0], source.maxHeight + orthoDistance, eyeAt[2]];
+        const lodEye = eye?.orthoForward && orthoDistance !== undefined
+            ? orthographicGroundEye(eyeAt, eye.orthoForward, source.minHeight, source.maxHeight, orthoDistance) : eyeAt;
         const table = built.table;
         // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
         const fitted = this.cutOf(built, source, lodEye);
@@ -1700,7 +1699,7 @@ export class TerrainPlugin implements Plugin {
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
         // and a page chosen above and not yet marked was that one, gone by the time its node was placed.
         for (const key of drawn.keys()) table.touch(key);
-        this.makePages(app, built, source, eyeAt, t.worldPosition);
+        this.makePages(app, built, source, lodEye, t.worldPosition);
         if (built.previousDraw) {
             const layers = built.data.layers ?? [];
             const packing = layers.length > 0 && (built.packed !== JSON.stringify(layers) || !built.layerSources?.current());
@@ -1719,7 +1718,7 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainOrigin', { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, w: 0 });
         this.setFrameOrigin(built.instance, t.worldPosition);
         // A shadow uses the view's LOD eye so it draws the same ground as the colour pass.
-        set('u_terrainLocalEye', { x: eyeAt[0], y: eyeAt[2] });
+        set('u_terrainLocalEye', { x: lodEye[0], y: lodEye[2] });
         // Keep the absolute eye available to existing custom terrain materials.
         set('u_terrainEye', { x: eyeAt[0] + t.worldPosition.x, y: eyeAt[1] + t.worldPosition.y, z: eyeAt[2] + t.worldPosition.z, w: 1 });
         const b = source.bounds;
@@ -1767,7 +1766,7 @@ export class TerrainPlugin implements Plugin {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, eyeAt, eye?.perspective ?? true));
+        this.place(app, drawRoot, built, drawn, this.surfaces(app, built, drawn, tree, lodEye, eye?.perspective ?? true));
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */

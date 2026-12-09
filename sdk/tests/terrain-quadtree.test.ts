@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { fitRange, levelRange, parentOf, selectNodes, terrainLevelCount, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
+import { fitRange, levelRange, orthographicGroundEye, parentOf, selectNodes, terrainLevelCount, type QuadtreeParams, type TerrainNode } from '../src/terrain/quadtree';
 import { makePage, packPageHeightRange, PageRangeRow, pageRangesFit, PageTable, PAGE_SIDE } from '../src/terrain/pages';
 import { NoiseSource, noised, type TerrainSource } from '../src/terrain/source';
 
@@ -35,6 +35,18 @@ describe('the ground\'s quadtree', () => {
         expect(covers(nodes, 5000, -9000)).toBe(1);
         expect(covers(nodes, 5000 + levelRange(area, 4) * 0.9, -9000)).toBe(1);
         expect(nodes.every((n) => n.size === 32 * 2 ** n.level)).toBe(true);
+    });
+
+    it('anchors orthographic LOD to the terrain seen along the center ray', () => {
+        const forward = { x: 0, y: -0.8, z: -0.6 };
+        expect(orthographicGroundEye([5, 40, 20], forward, 0, 16, 24)).toEqual([5, 40, -4]);
+        expect(orthographicGroundEye([5, 120, 80], forward, 0, 16, 24)).toEqual([5, 40, -4]);
+    });
+
+    it('keeps the LOD anchor finite when the view ray is parallel to the ground', () => {
+        const forward = { x: 0, y: 0, z: -1 };
+        expect(orthographicGroundEye([5, 12, 100], forward, 0, 16, 24)).toEqual([5, 40, 0]);
+        expect(orthographicGroundEye([5, 12, -400], forward, 0, 16, 24)).toEqual([5, 40, 0]);
     });
 
     it('finds a node\'s parent', () => {

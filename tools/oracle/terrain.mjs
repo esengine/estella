@@ -278,6 +278,30 @@ for (const [view, altitude, orthoSize] of [['low', 100, 8], ['high', 1200, 8], [
   ], about: wide ? 'Zooming out coarsens the terrain in an orthographic view' : 'Orthographic terrain at the same zoom keeps its ridges at different camera heights' });
 }
 
+for (const [view, distance] of [['low', 40], ['high', 550]]) {
+  const id = `oracle-terrain-ortho-oblique-${view}`;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize: 8, farPlane: 1800 });
+    const pitch = 65 * Math.PI / 180;
+    eye.components[0] = transform([0, 2 + distance * Math.sin(pitch), distance * Math.cos(pitch)], axisAngle([1, 0, 0], -65));
+    return [eye, ambient(1), entity('Ridges one cell wide', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      heightmap: '/scenes/oracle-terrain-lod-height-range.png', height: 64, sizeX: 64, sizeZ: 64,
+      detail: 1, cellSize: 1, collision: false,
+      layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+    } }]), mesh('Plane between the tops and valleys', 'cube', [0, 2, 0], [0.24, 0.0002, 0.24], [0, 1, 0], { lit: false })];
+  });
+  // At either end of the same view ray, the ridge tops must break through
+  // the green reference plane while the valleys stay below it.
+  const expect = [
+    { x: 112 / (SIZE - 1), y: 0.5, rgb: [255, 0, 0], tol: 28 },
+    { x: 128 / (SIZE - 1), y: 0.5, rgb: [0, 255, 0], tol: 4 },
+    { x: 144 / (SIZE - 1), y: 0.5, rgb: [255, 0, 0], tol: 28 },
+  ];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 30, expect,
+    about: 'The same orthographic ground footprint holds its ridges when the camera moves back along an angled view ray' });
+}
+
 for (const [view, altitude] of [['low', 40], ['high', 500]]) {
   const id = `oracle-planet-ortho-lod-${view}`;
   const radius = 32, orthoSize = 2, offset = 0.4;
