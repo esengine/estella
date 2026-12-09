@@ -1404,6 +1404,8 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
         : 1.0 / max(length(vec3(u_projection[0][1], u_projection[1][1], u_projection[2][1])), 1e-20);
     float stride = max(traceScale * 0.03, 1e-4);
     float travelled = stride;
+    float previousGap = -1.0;
+    float previousDepth = 0.0;
     for (int i = 0; i < ${MOST_WATER_REFLECTION_STEPS}; ++i) {
         if (float(i) >= u_reflectSteps) break;
         vec3 q = p + r * travelled;
@@ -1415,11 +1417,30 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
         // r how far the picture is, g whether it holds nothing there (the sky, painted after this copy was taken): nothing to meet, and the sky the lighting gave stays.
         vec4 scene = sceneDepthAt(uv);
         float sceneDist = sceneDistance(scene);
-        // The ray has gone behind something the picture holds: that is what it met, if it did not skip clean through a thin one.
-        // Fading toward the picture's edge: a reflection that runs off screen thins away instead of stopping on a line.
-        vec2 edge = min(uv, 1.0 - uv);
+        float gap = qDist - sceneDist;
         float thickness = stride * 2.0 + (perspective ? qDist : traceScale) * 0.002;
-        if (scene.g < 0.5 && sceneDist < qDist && qDist - sceneDist < thickness) {
+        bool hit = scene.g < 0.5 && gap > 0.0 && gap < thickness;
+
+        // A growing step can pass through the previous surface and leave its
+        // silhouette in the same step. Check between the two samples if the
+        // ray was close to entering that surface and now sees farther away.
+        if (previousGap >= 0.0 && previousGap < stride && (scene.g >= 0.5 || sceneDist > previousDepth + stride)) {
+            vec3 middle = q - r * (stride * 0.5);
+            vec4 middleClip = u_projection * vec4(middle, 1.0);
+            vec2 middleUv = middleClip.xy / middleClip.w * 0.5 + 0.5;
+            vec4 middleScene = sceneDepthAt(middleUv);
+            float middleDepth = sceneDistance(middleScene);
+            float middleRayDepth = perspective ? length(middle - u_camera.xyz) : -dot(middle, u_camera.xyz);
+            float middleGap = middleRayDepth - middleDepth;
+            if (middleScene.g < 0.5 && middleGap > 0.0 && middleGap < thickness && abs(middleDepth - previousDepth) < stride) {
+                uv = middleUv;
+                sceneDist = middleDepth;
+                hit = true;
+            }
+        }
+        if (hit) {
+            // Reflections fade at the edge of the screen.
+            vec2 edge = min(uv, 1.0 - uv);
             // Bilinear colour can otherwise pick up a foreground object beside the depth-tested hit.
             ivec2 size = textureSize(u_sceneColor, 0);
             WaterColorFootprint taps = waterColorFootprint(uv, size);
@@ -1432,6 +1453,8 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
             if (total <= 1e-6) return vec4(0.0);
             return vec4(filteredWaterColor(uv, taps, weights, total), smoothstep(0.0, 0.08, min(edge.x, edge.y)));
         }
+        previousGap = scene.g < 0.5 ? -gap : -1.0;
+        previousDepth = sceneDist;
         stride *= u_reflectGrowth;
         travelled += stride;
     }

@@ -543,14 +543,14 @@ function waterOrthographicReflection(shift = 0) {
         { material: `/scenes/${material}`, opaque: false, castShadows: false }),
     ];
   });
-  // The wall is above the center of the frame. Its reflection crosses the
-  // center and must leave the blue bed visible further down in both placements.
+  // The reflection crosses the center. The two rows near its lower edge
+  // used to miss the wall when a step skipped across the wall's silhouette.
   const fresnel = 0.2 + 0.8 * 0.5 ** 5;
   const mirror = fresnel * 0.9;
   const bed = [0.01, 0.035, 0.06].map(channel => channel * (1 - fresnel));
   const reflected = bed.map((channel, index) => channel * (1 - mirror) + (index === 0 ? 0.8 * mirror : 0));
   const expect = [
-    [95, [0.8, 0, 0]], [123, reflected], [128, reflected], [139, bed],
+    [95, [0.8, 0, 0]], [123, reflected], [128, reflected], [131, reflected], [132, reflected], [139, bed],
   ].map(([row, color]) => ({ x: 0.5, y: row / (SIZE - 1), rgb: encodeLinear8(color), tol: 4 }));
   return { id, doc, colorSpace: 'linear', warm: true, expect,
     about: 'An orthographic water reflection follows the framing when the whole scene translates along the view ray' };
