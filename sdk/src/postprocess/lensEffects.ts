@@ -14,6 +14,16 @@ import { FIT_HDR_TARGET_GLSL, OBJECT_MOTION_DEPTH_GLSL, SSAO_GLSL } from './sour
 import { IGN_GLSL } from '../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
 
+const FLARE_HIGHLIGHT_GLSL = `
+vec3 flareHighlight(vec3 rgb) {
+    vec3 colour = max(rgb, vec3(0.0));
+    // Keep the thresholded brightness with a single gain so it cannot change the source hue.
+    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float excess = dot(max(colour - u_threshold, vec3(0.0)), luma);
+    return colour * (excess / max(dot(colour, luma), 1e-6));
+}
+`;
+
 export const lensEffects = {
     /**
      * Motion blur: each pixel is smeared along the way it moved since the last frame.
@@ -135,12 +145,12 @@ vec4 esFilmGrain(vec4 color, vec2 at) {
      * lens throws round the centre. Only what is brighter than `u_threshold` takes part, and each ghost is taken
      * with a little chromatic spread, since a lens does not bend every colour the same. Added over the picture.
      */
-    createLensFlare(): ShaderHandle {
+    createLensFlare(prefiltered = false): ShaderHandle {
         const source = `#pragma shader "PP LensFlare"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_intensity float default(0.4) range(0,4)
-#pragma param u_threshold float default(1.2) range(0,8)
+${prefiltered ? '' : '#pragma param u_threshold float default(1.2) range(0,8)'}
 #pragma param u_ghosts float default(5) range(1,8)
 #pragma param u_dispersal float default(0.35) range(0.05,1)
 #pragma param u_haloWidth float default(0.45) range(0,1)
@@ -155,15 +165,12 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 ${FIT_HDR_TARGET_GLSL}
+${prefiltered ? '' : FLARE_HIGHLIGHT_GLSL}
 
 vec3 highlightAt(vec2 uv) {
     // The camera frame is the light source for these reflections. Outside it there is no recorded highlight.
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
-    vec3 colour = max(texture(u_texture, uv).rgb, vec3(0.0));
-    // Keep the thresholded brightness with a single gain so it cannot change the source hue.
-    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-    float excess = dot(max(colour - u_threshold, vec3(0.0)), luma);
-    return colour * (excess / max(dot(colour, luma), 1e-6));
+    return ${prefiltered ? 'texture(u_texture, uv).rgb' : 'flareHighlight(texture(u_texture, uv).rgb)'};
 }
 
 vec3 bright(vec2 uv, vec2 spread) {
@@ -218,7 +225,65 @@ void main() {
 `;
         return Material.compileShader(source);
     },
-    /** The second pass of the lens flare: the flare, worked out at half size, laid over the picture it came from. */
+    /** Extract the highlights from source texels before averaging them into the half-size texture. */
+    createLensFlarePrefilter(): ShaderHandle {
+        const source = `#pragma shader "PP LensFlare Prefilter"
+#pragma version 300 es
+#pragma domain PostProcess
+#pragma highprecision
+#pragma param u_threshold float default(1.2) range(0,8)
+#pragma param u_passSize vec4 default(1,1,0,0) ui(hidden)
+
+#pragma fragment
+precision highp float;
+
+in vec2 v_texCoord;
+uniform sampler2D u_texture;
+out vec4 fragColor;
+
+${FLARE_HIGHLIGHT_GLSL}
+${FIT_HDR_TARGET_GLSL}
+
+vec3 flareTexel(ivec2 p) {
+    return flareHighlight(texelFetch(u_texture, p, 0).rgb);
+}
+
+void main() {
+    ivec2 size = textureSize(u_texture, 0);
+    ivec2 target = ivec2(u_passSize.xy);
+    ivec2 cell = clamp(ivec2(v_texCoord * vec2(target)), ivec2(0), target - 1);
+    if (all(equal(size, target * 2))) {
+        ivec2 p = cell * 2;
+        vec3 sum = flareTexel(p) + flareTexel(p + ivec2(1, 0))
+                 + flareTexel(p + ivec2(0, 1)) + flareTexel(p + ivec2(1, 1));
+        fragColor = vec4(esFitHDRTarget(sum * 0.25), 1.0);
+        return;
+    }
+    // Odd dimensions make the output footprint overlap partial source texels.
+    vec2 span = vec2(size) / vec2(target);
+    vec2 start = vec2(cell) * span;
+    vec2 end = min(vec2(cell + 1) * span, vec2(size));
+    ivec2 first = ivec2(floor(start));
+    vec3 sum = vec3(0.0);
+    float weight = 0.0;
+    for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) {
+        ivec2 p = first + ivec2(x, y);
+        vec2 base = vec2(p);
+        vec2 overlap = max(min(end, base + 1.0) - max(start, base), vec2(0.0));
+        float area = overlap.x * overlap.y;
+        if (area > 0.0) {
+            sum += flareTexel(p) * area;
+            weight += area;
+        }
+    }
+    fragColor = vec4(esFitHDRTarget(sum / max(weight, 1e-6)), 1.0);
+}
+#pragma end
+
+`;
+        return Material.compileShader(source);
+    },
+    /** Lay the flare over the picture it came from. */
     createLensFlareComposite(): ShaderHandle {
         const source = `#pragma shader "PP LensFlare Composite"
 #pragma version 300 es

@@ -225,6 +225,7 @@ describe('what the engine is told', () => {
         expect(s.ssao_ao).toBe(0.25);
         expect(s.ssao_blur_y).toBe(0.25);
         expect(s.fog_volume).toBe(0.125);
+        expect(s.lensflare_prefilter).toBe(0.5);
         expect(s.lensflare_flare).toBe(0.5);
         expect(s.bloom_prefilter).toBe(0.5);
         expect(s.bloom_down_1).toBe(0.25);

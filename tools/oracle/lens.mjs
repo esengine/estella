@@ -743,6 +743,44 @@ function flareTintedHighlight() {
   return { id, doc, colorSpace: 'linear', expect, about: 'The flare threshold preserves the source hue over dark and light slopes' };
 }
 
+function flareThinHighlights(size = SIZE) {
+  const id = `oracle-lens-flare-thin-highlights${size === SIZE ? '' : '-odd'}`;
+  const grey = value => [value, value, value];
+  const strip = (name, x, z, light) => mesh(name, 'cube', [x + 0.5 - size / 2, 0, z],
+    [0.01, 0.01, 0.22], grey(light), { lit: false });
+  const doc = scene(id, () => [
+    camera({ orthoSize: size / 2 }),
+    mesh('Dark ground', 'cube', [0, -4, 0], [3, 0.01, 3], grey(0.01), { lit: false }),
+    strip('Above-threshold light', 80, -42, 1.6),
+    strip('Below-threshold light', 156, -42, 0.8),
+    volume([fx('lensFlare', { u_threshold: 1.2, u_intensity: 3, u_ghosts: 1, u_haloWidth: 0, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  const half = Math.floor(size / 2), span = size / half;
+  const source = cell => 0.4 * Math.max(0, Math.min((cell + 1) * span, 81) - Math.max(cell * span, 80)) / span;
+  const filter = x => {
+    const cell = Math.floor(x), fraction = x - cell;
+    return source(cell) * (1 - fraction) + source(cell + 1) * fraction;
+  };
+  const ghost = (x, y) => {
+    const mirror = half - 1 - x;
+    // At the middle of the strip, all of the vertical taps see the same value.
+    const filtered = 0.7 * source(mirror) + 0.15 * (filter(mirror - 2 / span) + filter(mirror + 2 / span));
+    const edge = 1 - Math.hypot(x + 0.5 - half / 2, y + 0.5 - half / 2) / (half * Math.SQRT1_2);
+    return filtered * edge ** 3 * 3;
+  };
+  const x = size - 81, y = Math.round((0.5 + 42 / size) * (size - 1));
+  const halfX = (x + 0.5) / span - 0.5, halfY = (y + 0.5) / span - 0.5;
+  let light = 0.01;
+  for (const i of [Math.floor(halfX), Math.floor(halfX) + 1])
+    for (const j of [Math.floor(halfY), Math.floor(halfY) + 1])
+      light += ghost(i, j) * (1 - Math.abs(halfX - i)) * (1 - Math.abs(halfY - j));
+  const expect = [{ x: x / (size - 1), y: y / (size - 1), rgb: encodeLinear8(grey(light)), tol: 5 },
+    { x: (size - 157) / (size - 1), y: y / (size - 1), rgb: encodeLinear8(grey(0.01)), tol: 2 }];
+  return { id, doc, width: size, height: size, colorSpace: 'linear', expect,
+    about: 'A one-pixel highlight seeds a flare before the camera samples are reduced' };
+}
+
 function flareHaloFringe(radius) {
   const id = `oracle-lens-flare-halo-fringe-${radius === 0.25 ? 'inner' : 'outer'}`;
   const width = 512, height = 256, fringe = 0.05;
@@ -797,6 +835,8 @@ export const LENS_SCENES = [
   flareExpandedGhost(0.5),
   flareExpandedGhost(0.48),
   flareTintedHighlight(),
+  flareThinHighlights(),
+  flareThinHighlights(257),
   flareHDRRange(4),
   flareHDRRange(1.5),
   flareSmallHalo(0),
