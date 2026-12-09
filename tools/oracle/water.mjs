@@ -450,6 +450,43 @@ function waterPixelFootprint(mode) {
       : 'Water ' + mode + ' uses its minification filter when far from world zero' };
 }
 
+function waterOrthographicWaves({ distant = false, shift = 0, unresolved = false } = {}) {
+  const group = distant ? 'oracle-water-orthographic-distant-waves' : 'oracle-water-orthographic-waves';
+  const id = unresolved ? group + '-unresolved' : shift ? group + '-shifted' : group;
+  const material = group + '.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: unresolved ? 16384 : 160 });
+    view.components[0].data.position.y += shift;
+    const extent = unresolved ? 400 : 6;
+    return [view,
+      sun(sunAim(66, 35), 1.6),
+      mesh('Water', 'cube', [0, shift - 1, 0], [extent, 0.02, extent], [1, 1, 1],
+        { material: '/scenes/' + material, opaque: false, castShadows: false }),
+    ];
+  });
+  const blue = { r: 0.014, g: 0.055, b: 0.085, a: 1 };
+  const files = shift || unresolved ? undefined : { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
+    depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_farSurface: distant ? 1 : 0, u_oceanWaves: 1,
+      u_waveLength: 64, u_waveHeight: 5, u_waveSpeed: 0, u_waveCount: 4, u_geoWaves: 0, u_waveDirection: 17,
+      u_roughness: 0.26, u_reflectance: 0.18, u_shallowColor: blue, u_deepColor: blue,
+      u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_edgeSoftness: 0, u_causticStrength: 0, u_crestScatter: 0,
+    },
+  } };
+  // Close up, the wave facets remain visible at both elevations. Zoomed
+  // out, each pixel spans 128 units, twice the longest wavelength.
+  const flat = [110, 125, 135];
+  const expect = [
+    [96, 48, [175, 184, 190]], [64, 128, [43, 76, 92]], [128, 192, [63, 88, 103]],
+  ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: unresolved ? flat : rgb, tol: 4 }));
+  return { id, doc, files, colorSpace: 'linear', warm: true, expect,
+    ...(unresolved ? { count: [{ rgb: flat, tol: 4, atLeast: SIZE * SIZE }] } : {}),
+    about: unresolved ? 'Orthographic water filters waves smaller than a screen pixel'
+      : 'Orthographic wave detail follows the projected footprint when the water and camera change elevation together' };
+}
+
 function waterSubpixelGlint(betweenPixels, distant = false) {
   const id = distant ? 'oracle-water-glint-distant' : betweenPixels ? 'oracle-water-glint-between-pixels' : 'oracle-water-glint-on-pixel';
   const material = `${id}.esmaterial`;
@@ -826,6 +863,11 @@ export const WATER_SCENES = [
   waterPixelFootprint('distant'),
   waterPixelFootprint('ripple'),
   waterPixelFootprint('detail'),
+  waterOrthographicWaves(),
+  waterOrthographicWaves({ shift: -16000 }),
+  waterOrthographicWaves({ unresolved: true }),
+  waterOrthographicWaves({ distant: true }),
+  waterOrthographicWaves({ distant: true, shift: -16000 }),
   waterReflectionDepthEdge(),
   waterReflectionDepthEdge(true),
   waterOrthographicReflection(),

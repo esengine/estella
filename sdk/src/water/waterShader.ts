@@ -582,13 +582,12 @@ vec3 peakedWave(vec2 at, vec2 along, float k, float run, float far, float turnCo
 }
 // The slope at p as waveSlope gives it, and the chop's move's Jacobian less the identity (rows: d/dx, d/dz of the x move, then of the z
 // move), per unit of u_waveHeight's waves: waves.ts waveChopAt.
-vec2 waveSlopeFold(vec2 p, float time, float dist, out float crest, out vec4 fold) {
+vec2 waveSlopeFold(vec2 p, float time, float far, out float crest, out vec4 fold) {
     float base = radians(u_waveDirection);
     vec2 along = vec2(sin(base), cos(base));
     vec4 bend = waterBend(p, u_waveLength);
     float k = 6.2831853 / u_waveLength;
     float run = sqrt(u_waveGravity * k) * u_waveSpeed * time;
-    float far = dist / (u_waveLength * 220.0);
     vec3 squeeze = vec3(0.0);
 ${SLOPES_GLSL}
     vec2 slope = sum.xy * u_waveHeight;
@@ -597,9 +596,9 @@ ${SLOPES_GLSL}
     fold = vec4(squeeze.x + squeeze.y * bend.w, squeeze.x * bend.z + squeeze.y, squeeze.y + squeeze.z * bend.w, squeeze.y * bend.z + squeeze.z);
     return vec2(slope.x + slope.y * bend.w, slope.y + slope.x * bend.z);
 }
-vec2 waveSlope(vec2 p, float time, float dist, out float crest) {
+vec2 waveSlope(vec2 p, float time, float waveSpan, out float crest) {
     vec4 fold;
-    return waveSlopeFold(p, time, dist, crest, fold);
+    return waveSlopeFold(p, time, waveSpan, crest, fold);
 }
 // The slope of the chopped surface from the slope where its water rested: through the inverse transpose of the move (I + fold), whose
 // determinant is how much of its area the surface keeps there (below 1 squeezed, at 0 folded over).
@@ -635,10 +634,10 @@ vec3 waveletSlope(vec2 p, vec4 px) {
     if (any(lessThan(rel, vec2(0.0))) || any(greaterThan(rel, vec2(1.0)))) return vec3(0.0, 0.0, 1.0);
     return waveField(p, 0.5 * min(length(px.xy), length(px.zw))).gba;
 }
-vec2 waterSurface(vec2 p, float time, float dist, vec4 px, float amp, float calm, out float crest, out float area) {
+vec2 waterSurface(vec2 p, float time, float waveSpan, vec4 px, float amp, float calm, out float crest, out float area) {
     vec3 wavelet = waveletSlope(p, px);
     vec4 fold;
-    vec2 slope = (waveSlopeFold(p, time, dist, crest, fold) + wavelet.xy) * amp;
+    vec2 slope = (waveSlopeFold(p, time, waveSpan, crest, fold) + wavelet.xy) * amp;
     slope = waterChopSlope(slope, fold * amp, area);
     // Where something stands in the swell's way, the ripples on it and its crests go with it: the water in a breakwater's shadow is still,
     // not only lower. Where the shallows lift the swell they stay as the open sea's.
@@ -673,7 +672,7 @@ vec3 waterFlowPhase(float time) {
     float ph0 = fract(time / cycle);
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
-vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
+vec2 surfaceSlope(vec2 wp, float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
                   vec4 flowPx, float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
                   out float rainNear, out float area) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
@@ -745,13 +744,13 @@ vec2 surfaceSlope(vec2 wp, float time, float waterDist, vec4 px, vec4 zone, bool
         vec2 at0 = wp - flow * phase.x, at1 = wp - flow * phase.y;
         // Move each footprint with the texture it samples, including changes in the current.
         vec4 px0 = px - flowPx * phase.x, px1 = px - flowPx * phase.y;
-        vec2 copy0 = waterSurface(at0, time, waterDist, px0, damp, calm, crest0, area0) + detailSlope(at0, time, px0) * calm;
-        vec2 copy1 = waterSurface(at1, time, waterDist, px1, damp, calm, crest1, area1) + detailSlope(at1, time, px1) * calm;
+        vec2 copy0 = waterSurface(at0, time, waveSpan, px0, damp, calm, crest0, area0) + detailSlope(at0, time, px0) * calm;
+        vec2 copy1 = waterSurface(at1, time, waveSpan, px1, damp, calm, crest1, area1) + detailSlope(at1, time, px1) * calm;
         slope = mix(copy1, copy0, phase.z);
         crest = mix(crest1, crest0, phase.z);
         area = mix(area1, area0, phase.z);
     } else {
-        slope = waterSurface(wp, time, waterDist, px, damp, calm, crest, area) + detailSlope(wp, time, px) * calm;
+        slope = waterSurface(wp, time, waveSpan, px, damp, calm, crest, area) + detailSlope(wp, time, px) * calm;
     }
     slope += ripSlope + rainSlope + toSea * (surfRise * u_geoWaves);
     return slope;
@@ -1473,7 +1472,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     float time = u_time.x;
     vec3 viewDir = viewDirection(P);
     float viewKernel = viewSpecularKernel(viewDir);
-    float waterDist = u_camera.w > 0.5 ? length(P - u_camera.xyz) : -dot(P, u_camera.xyz);
+    bool perspective = u_camera.w > 0.5;
+    float waterDist = perspective ? length(P - u_camera.xyz) : -dot(P, u_camera.xyz);
 
     bool farSurface = u_farSurface > 0.5 && u_waterMeshView < 0.5;
     bool uvWaves = !farSurface && u_waveSpace > 0.5 && u_tileMorph.x <= 0.0;
@@ -1482,6 +1482,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     // it so moving across a pixel is still visible to the filter far from world zero.
     vec4 px = vec4(dFdx(waveLocal), dFdy(waveLocal));
     float footprint = max(length(px.xy), length(px.zw));
+    // An orthographic pixel covers the same span at any distance. Its signed
+    // depth is relative to the render origin and only used for depth tests.
+    float waveSpan = perspective ? waterDist / (u_waveLength * 220.0) : footprint / u_waveLength;
     vec2 wp = waveLocal + (uvWaves ? u_origin : u_renderOrigin.xz);
 
     // Distant ocean only needs the deep water and its reflected sky. Keep the shore
@@ -1489,7 +1492,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     if (farSurface) {
         vec3 up = vec3(0,1,0);
         float crest;
-        vec2 oceanSlope = waveSlope(wp, time, waterDist, crest) * u_oceanWaves;
+        vec2 oceanSlope = waveSlope(wp, time, waveSpan, crest) * u_oceanWaves;
         oceanSlope *= 1.0 - smoothstep(0.12 * u_waveLength, 0.35 * u_waveLength, footprint);
         vec3 oceanNormal = normalize(vec3(-oceanSlope.x, 1.0, -oceanSlope.y));
         float roughness = viewFilteredRoughness(u_roughness, viewKernel);
@@ -1521,7 +1524,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     float crest, ripFoam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 slope = surfaceSlope(wp, time, waterDist, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
+    vec2 slope = surfaceSlope(wp, time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // Rain softens the reflection more where its rings are too fine to draw.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
