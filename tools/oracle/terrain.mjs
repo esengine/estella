@@ -322,6 +322,25 @@ for (const [view, orthoSize] of [['near', 35], ['wide', 95]]) {
     about: 'Orthographic foliage draws a single level of detail per field cell' });
 }
 
+for (const faceEye of [false, true]) {
+  const id = `oracle-foliage-orthographic-facing-${faceEye ? 'on' : 'off'}`;
+  const material = id + '.esmaterial';
+  const source = TERRAIN_SCENES.find(o => o.id === 'oracle-foliage-orthographic-band-near');
+  const doc = structuredClone(source.doc);
+  doc.name = id;
+  const pitch = 42 * Math.PI / 180;
+  doc.entities[0].components[0] = transform([0, 85 * Math.sin(pitch), 85 * Math.cos(pitch)], axisAngle([1, 0, 0], -42));
+  doc.entities.at(-1).components[1].data.material = `/scenes/${material}`;
+  const base = Object.values(source.files)[0];
+  const files = { [material]: { ...base, properties: { ...base.properties, u_bladeFaceEye: Number(faceEye) } } };
+  // Looking across the field, the turned blades expose more of their faces.
+  const count = [{ rgb: [115, 142, 75], tol: 28,
+    ...(faceEye ? { atLeast: 16000 } : { atLeast: 13000, atMost: 15750 }) }];
+  TERRAIN_SCENES.push({ ...source, id, doc, files, count,
+    about: faceEye ? 'Grass with camera-facing blades turns toward a parallel view direction'
+      : 'Grass with camera-facing disabled keeps its authored orientation' });
+}
+
 for (const [view, distance] of [['low', 40], ['high', 550]]) {
   const id = `oracle-terrain-ortho-oblique-${view}`;
   const red = { r: 1, g: 0, b: 0, a: 1 };

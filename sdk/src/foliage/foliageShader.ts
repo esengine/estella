@@ -159,18 +159,26 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         local = pivot + seat;
         localNormal = want;
     }
-    if (u_bladeWidth > 0.0 && u_bladeFaceEye > 0.0 && u_camera.w > 0.5) {
-        // About the blade's own middle line: its uv says which edge this is and how far up, its normal which way its flat lies.
+    bool faceView = u_bladeWidth > 0.0 && u_bladeFaceEye > 0.0;
+#ifdef SHADOW_DEPTH
+    // Parallel shadow passes use the light's view, so keep the blade's own shape there.
+    faceView = faceView && u_camera.w > 0.5;
+#endif
+    if (faceView) {
+        // Turn about the blade's own middle line. Its uv says where its two edges are.
         vec2 flat2 = normalize(vec2(localNormal.z, -localNormal.x) + vec2(1e-6, 0.0));
         float out2 = (uv.x * 2.0 - 1.0) * u_bladeWidth * 0.5 * (1.0 - uv.y * 0.85);
         mat4 placed = esInstanceModel();
         vec3 mid = local - vec3(flat2.x, 0.0, flat2.y) * out2;
-        vec3 eyeAt = (u_camera.xyz - (placed * vec4(mid, 1.0)).xyz) * mat3(placed);
-        vec2 across = normalize(vec2(eyeAt.z, -eyeAt.x) + vec2(1e-6, 0.0));
-        vec2 turned = normalize(mix(flat2, dot(across, flat2) < 0.0 ? -across : across, u_bladeFaceEye));
-        local = mid + vec3(turned.x, 0.0, turned.y) * out2;
-        float level = length(localNormal.xz);
-        localNormal.xz = vec2(-turned.y, turned.x) * level;
+        vec3 eyeAt = viewDirection((placed * vec4(mid, 1.0)).xyz) * mat3(placed);
+        // Straight above or below there is no horizontal direction to face.
+        if (dot(eyeAt.xz, eyeAt.xz) > dot(eyeAt, eyeAt) * 1e-8) {
+            vec2 across = normalize(vec2(eyeAt.z, -eyeAt.x));
+            vec2 turned = normalize(mix(flat2, dot(across, flat2) < 0.0 ? -across : across, u_bladeFaceEye));
+            local = mid + vec3(turned.x, 0.0, turned.y) * out2;
+            float level = length(localNormal.xz);
+            localNormal.xz = vec2(-turned.y, turned.x) * level;
+        }
     }
     float weight = es_vertexColor.r;
     float phase = es_vertexColor.g * 6.2831853;
@@ -275,19 +283,25 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
         *local = pivot + seat;
         *localNormal = want;
     }
-    if (mc.u_bladeWidth > 0.0 && mc.u_bladeFaceEye > 0.0 && frame.camera.w > 0.5) {
+    var faceView = mc.u_bladeWidth > 0.0 && mc.u_bladeFaceEye > 0.0;
+#ifdef SHADOW_DEPTH
+    faceView = faceView && frame.camera.w > 0.5;
+#endif
+    if (faceView) {
         let flat2 = normalize(vec2f((*localNormal).z, -(*localNormal).x) + vec2f(1e-6, 0.0));
         let out2 = (uv.x * 2.0 - 1.0) * mc.u_bladeWidth * 0.5 * (1.0 - uv.y * 0.85);
         let placed = esInstanceModel();
         let mid = *local - vec3f(flat2.x, 0.0, flat2.y) * out2;
-        let eyeAt = (frame.camera.xyz - (placed * vec4f(mid, 1.0)).xyz) * mat3x3f(placed[0].xyz, placed[1].xyz, placed[2].xyz);
-        var across = normalize(vec2f(eyeAt.z, -eyeAt.x) + vec2f(1e-6, 0.0));
-        if (dot(across, flat2) < 0.0) { across = -across; }
-        let turned = normalize(mix(flat2, across, vec2f(mc.u_bladeFaceEye)));
-        *local = mid + vec3f(turned.x, 0.0, turned.y) * out2;
-        let level = length((*localNormal).xz);
-        (*localNormal).x = -turned.y * level;
-        (*localNormal).z = turned.x * level;
+        let eyeAt = viewDirection((placed * vec4f(mid, 1.0)).xyz) * mat3x3f(placed[0].xyz, placed[1].xyz, placed[2].xyz);
+        if (dot(eyeAt.xz, eyeAt.xz) > dot(eyeAt, eyeAt) * 1e-8) {
+            var across = normalize(vec2f(eyeAt.z, -eyeAt.x));
+            if (dot(across, flat2) < 0.0) { across = -across; }
+            let turned = normalize(mix(flat2, across, vec2f(mc.u_bladeFaceEye)));
+            *local = mid + vec3f(turned.x, 0.0, turned.y) * out2;
+            let level = length((*localNormal).xz);
+            (*localNormal).x = -turned.y * level;
+            (*localNormal).z = turned.x * level;
+        }
     }
     let weight = es_vertexColor.r;
     let phase = es_vertexColor.g * 6.2831853;
