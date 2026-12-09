@@ -10,10 +10,13 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { App } from '../src/app/app';
+import { Assets, type AssetsData } from '../src/asset/AssetPlugin';
 import { DEFAULT_EDITOR_VIEW, EditorView } from '../src/camera/EditorView';
 import { EDITOR_VIEW_ENTITY } from '../src/camera/uiLayoutRect';
-import { editorViewVolumeSystem, postProcessVolumeSystem, cleanupVolumeSystem, PostProcessVolumeConfigResource } from '../src/postprocess/volumeSystem';
-import { PostProcessAPI } from '../src/postprocess/PostProcessAPI';
+import { editorViewVolumeSystem, postProcessVolumeSystem, cleanupVolumeSystem, PostProcessVolumeConfigResource, setVolumeTextureResources } from '../src/postprocess/volumeSystem';
+import { PostProcess, PostProcessAPI } from '../src/postprocess/PostProcessAPI';
+import { postProcessPlugin } from '../src/postprocess/PostProcessPlugin';
+import { registerAgxEffectSources } from '../src/postprocess/sources/agx';
 import { setUnderwaterResolver } from '../src/postprocess/underwater';
 import { registerUnderwaterEffect } from '../src/water/underwater';
 import type { Entity } from '../src/types';
@@ -34,6 +37,78 @@ const vignette = { type: 'vignette', enabled: true, uniforms: { u_intensity: 0.4
 
 const run = (api: unknown, volumes: unknown[], cameras: unknown[], world?: App['world']) =>
     (postProcessVolumeSystem as unknown as { _fn: (...a: unknown[]) => void })._fn(api, volumes, cameras, world);
+
+describe('volume texture bindings', () => {
+    const eye = 10 as Entity;
+    const grade = { type: 'lutGrade', enabled: true, uniforms: {}, textures: { u_lut: 'look.png' } };
+    const display = { type: 'displayLut', enabled: true, uniforms: {}, textures: { u_lut: 'look.png' } };
+    const volume = [1, { isGlobal: true, priority: 0, weight: 1, effects: [grade, display] }, at(0, 0, 0)];
+
+    function makeApp(handle: () => number) {
+        const app = App.new();
+        app.insertResource(Assets, { getTexture: (ref: string) => ref === 'look.png' ? { handle: handle() } : undefined } as AssetsData);
+        postProcessPlugin.build(app);
+        const api = app.getResource(PostProcess);
+        api.volumeShaders.set('lutGrade', 0 as ShaderHandle);
+        return { app, api, draw: () => run(api, [volume], [[eye, camera(3), at(0, 0, 0)]]) };
+    }
+
+    function textures(api: PostProcessAPI, cameraEntity: Entity = eye) {
+        const stack = api.getStack(cameraEntity)!;
+        return [stack.passes[0]!.textureUniforms.get('u_lut') ?? 0, stack.displayLut.texture];
+    }
+
+    it('keeps the scene and display LUTs in the assets of their own game or editor app', () => {
+        const editor = makeApp(() => 11);
+        const game = makeApp(() => 21);
+        editor.app.insertResource(EditorView, { ...DEFAULT_EDITOR_VIEW, active: true });
+        const view = editorViewVolumeSystem(editor.app) as unknown as { _fn: (...args: unknown[]) => void };
+        game.draw();
+        view._fn(editor.api, [volume]);
+        expect(textures(game.api)).toEqual([21, 21]);
+        expect(textures(editor.api, EDITOR_VIEW_ENTITY as Entity)).toEqual([11, 11]);
+    });
+
+    it('rebinds unchanged volume references when a texture arrives, changes or is evicted', () => {
+        let handle = 0;
+        const { api, draw } = makeApp(() => handle);
+        for (handle of [0, 7, 8, 0]) {
+            draw();
+            expect(textures(api)).toEqual([handle, handle]);
+        }
+    });
+
+    it('binds a display-only stack when the amount becomes positive and releases it at zero', () => {
+        const { api } = makeApp(() => 7);
+        for (const amount of [0, 0.5, 0]) {
+            const effect = { ...display, uniforms: { u_intensity: amount } };
+            run(api, [[1, { isGlobal: true, priority: 0, weight: 1, effects: [effect] }, at(0, 0, 0)]],
+                [[eye, camera(3), at(0, 0, 0)]]);
+            expect(api.getStack(eye)?.displayLut ?? null).toEqual(amount ? { texture: 7, amount } : null);
+        }
+    });
+
+    it('uploads and caches the built-in AgX tables through each app’s own texture creator', () => {
+        registerAgxEffectSources();
+        const first = new PostProcessAPI();
+        const second = new PostProcessAPI();
+        const firstUpload = vi.fn(() => 11);
+        const secondUpload = vi.fn(() => 21);
+        setVolumeTextureResources(first, { resolve: () => 0, create: firstUpload });
+        setVolumeTextureResources(second, { resolve: () => 0, create: secondUpload });
+        for (const [api, handle] of [[first, 11], [second, 21]] as const) {
+            api.volumeShaders.set('agx', 0 as ShaderHandle);
+            for (const shader of [0, 1]) {
+                const effect = { type: 'agx', enabled: true, shader, uniforms: {} };
+                run(api, [[1, { isGlobal: true, priority: 0, weight: 1, effects: [effect] }, at(0, 0, 0)]],
+                    [[eye, camera(3), at(0, 0, 0)]]);
+                expect([...api.getStack(eye)!.passes[0]!.textureUniforms.values()]).toEqual([handle, handle, handle]);
+            }
+        }
+        expect(firstUpload).toHaveBeenCalledTimes(3);
+        expect(secondUpload).toHaveBeenCalledTimes(3);
+    });
+});
 
 describe('which cameras a volume gives a stack to', () => {
     it('gives none to a camera that draws over another camera (clears depth only, or nothing)', () => {

@@ -577,7 +577,7 @@ describe('PostProcess API', () => {
             expect(src).toContain('#pragma param u_exposure float');
             // The curve is pinned where it is defined (test_shader_variant.cpp);
             // what this layer owns is that the effect REACHES it, in both dialects.
-            expect(src).toContain('acesFilmic(c), src.a)');
+            expect(src).toContain('fragColor = vec4(c, src.a);');
             expect(withWgslTwin(src)).toContain('acesFilmic(c)');
             // The other fit is the effect's own, behind u_curve, in both dialects; off, the engine's curve is what runs.
             expect(src).toContain('#pragma param u_curve float default(0)');

@@ -461,7 +461,8 @@ export function rainDropsSystem(app: App) {
     const system = defineSystem([], () => {
         if (failed || !app.hasResource(PostProcess) || !app.hasResource(Assets)) return;
         const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
-        const rain = resolvedRain(app.getResource(PostProcess), !!view?.active);
+        const api = app.getResource(PostProcess);
+        const rain = resolvedRain(api, !!view?.active);
         const unit = worldUnitsPerMeter();
         const drops = rain ? rainFall(rain.effect, rain.windDirection, unit) : null;
         // The splashes are a system of their own, as the falling drops are (real rain is too dense to tell which drop threw a splash):
@@ -524,7 +525,7 @@ export function rainDropsSystem(app: App) {
             Material.setUniform(material, 'u_rainWorld', { x: unit, y: worldGravity() * unit, z: life, w: speed });
             const tint = rain.effect.colors.get(fall.color) ?? rain.effect.colors.get('u_streakColor');
             if (tint) Material.setUniform(material, 'u_rainTint', { x: tint.r, y: tint.g, z: tint.b, w: tint.a });
-            const sprite = resolveVolumeTexture(rain.effect.textures.get(fall.texture));
+            const sprite = resolveVolumeTexture(api, rain.effect.textures.get(fall.texture));
             Material.setUniform(material, 'u_rainSpriteOn', sprite ? 1 : 0);
             if (sprite) Material.setUniform(material, 'u_rainSprite', { __textureRef: true, textureId: sprite });
             layer.coverRevision = cover.bind(material, layer.coverRevision);

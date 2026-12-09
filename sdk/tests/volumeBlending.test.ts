@@ -656,26 +656,25 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
     });
 
     it('enables cloud-mask sampling only while the texture is available', async () => {
-        const { effectsAt, setVolumeTextureResolver } = await import('../src/postprocess/volumeSystem');
+        const { effectsAt, setVolumeTextureResources } = await import('../src/postprocess/volumeSystem');
+        const { PostProcessAPI } = await import('../src/postprocess/PostProcessAPI');
         const data = {
             isGlobal: true, priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 10, y: 10, z: 10 },
             effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: { u_cloudMaskTile: 4 }, textures: { u_cloudMask: 'clouds.png' } }],
         };
         let handle = 0;
-        setVolumeTextureResolver(() => handle);
-        const resolveSky = () => effectsAt([{ data, tx: { x: 0, y: 0, z: 0 } }], 0, 0, 0).get('skyAtmosphere')!;
-        try {
-            expect(resolveSky().uniforms.get('u_cloudMaskTile')).toBe(0);
-            expect(resolveSky().textures.has('u_cloudMask')).toBe(false);
-            handle = 7;
-            expect(resolveSky().uniforms.get('u_cloudMaskTile')).toBe(4);
-            expect(resolveSky().textures.get('u_cloudMask')).toBe('@runtime:u_cloudMask#7');
-            handle = 8;
-            expect(resolveSky().textures.get('u_cloudMask')).toBe('@runtime:u_cloudMask#8');
-            expect(data.effects[0]!.textures.u_cloudMask).toBe('clouds.png');
-        } finally {
-            setVolumeTextureResolver(null);
-        }
+        const api = new PostProcessAPI();
+        setVolumeTextureResources(api, { resolve: () => handle, create: () => 0 });
+        const resolveSky = () => effectsAt([{ data, tx: { x: 0, y: 0, z: 0 } }], 0, 0, 0,
+            undefined, false, false, null, true, api).get('skyAtmosphere')!;
+        expect(resolveSky().uniforms.get('u_cloudMaskTile')).toBe(0);
+        expect(resolveSky().textures.has('u_cloudMask')).toBe(false);
+        handle = 7;
+        expect(resolveSky().uniforms.get('u_cloudMaskTile')).toBe(4);
+        expect(resolveSky().textures.get('u_cloudMask')).toBe('@runtime:u_cloudMask#7');
+        handle = 8;
+        expect(resolveSky().textures.get('u_cloudMask')).toBe('@runtime:u_cloudMask#8');
+        expect(data.effects[0]!.textures.u_cloudMask).toBe('clouds.png');
     });
 
     it('are the global volume\'s anywhere, and a local volume\'s only where the eye is inside it', async () => {

@@ -41,17 +41,35 @@ export const PostProcessVolumeConfigResource = defineResource<PostProcessVolumeC
     'PostProcessVolumeConfig'
 );
 
-// Texture-param refs resolve through the App's Assets (set by PostProcessPlugin);
-// preloaded by PostProcessVolume's discoverAssets, so lookups are cache hits.
-let volumeTextureResolver: ((ref: string) => number) | null = null;
+interface VolumeTextureResources {
+    resolve(ref: string): number;
+    create(pixels: BuiltinTexture): number;
+}
 
-export function setVolumeTextureResolver(resolver: ((ref: string) => number) | null): void {
-    volumeTextureResolver = resolver;
+const volumeTextureResources = new WeakMap<PostProcessAPI, VolumeTextureResources>();
+
+export function setVolumeTextureResources(api: PostProcessAPI, resources: VolumeTextureResources): void {
+    volumeTextureResources.set(api, resources);
 }
 
 /** The texture a volume's texture param names, or 0 where it names none or it is not loaded. */
-export function resolveVolumeTexture(ref: string | undefined): number {
-    return ref && volumeTextureResolver ? volumeTextureResolver(ref) : 0;
+export function resolveVolumeTexture(api: PostProcessAPI | undefined, ref: string | undefined): number {
+    if (!ref) return 0;
+    return runtimeTextureHandle(ref) ?? (api ? volumeTextureResources.get(api)?.resolve(ref) ?? 0 : 0);
+}
+
+// Resolve each enabled reference once per view. A texture may arrive or be replaced
+// while the authored reference and all effect settings stay the same.
+function resolveEffectTextures(api: PostProcessAPI, effects: ResolvedEffects): Map<string, number> | undefined {
+    let textures: Map<string, number> | undefined;
+    for (const data of effects.values()) {
+        if (!data.enabled) continue;
+        for (const ref of data.textures.values()) {
+            textures ??= new Map();
+            if (!textures.has(ref)) textures.set(ref, resolveVolumeTexture(api, ref));
+        }
+    }
+    return textures;
 }
 
 function getOrCreateShader(api: PostProcessAPI, key: string, factory: () => ShaderHandle): ShaderHandle {
@@ -67,36 +85,28 @@ function applyTextures(
     stack: ReturnType<PostProcessAPI['createStack']>,
     passName: string,
     textures: Map<string, string>,
+    resolved: ReadonlyMap<string, number> | undefined,
 ): void {
-    if (textures.size === 0 || !volumeTextureResolver) return;
     for (const [uniformName, ref] of textures) {
-        const handle = runtimeTextureHandle(ref) ?? volumeTextureResolver(ref);
+        const handle = resolved?.get(ref);
         if (handle) stack.setTexture(passName, uniformName, handle);
     }
 }
 
-/** Uploads the pixels of a texture an effect brings itself: set by the plugin, which is the one that knows the App's module. */
-type BuiltinTextureMaker = (pixels: BuiltinTexture) => number;
-let builtinTextureMaker: BuiltinTextureMaker | null = null;
-
-export function setBuiltinTextureMaker(maker: BuiltinTextureMaker | null): void {
-    builtinTextureMaker = maker;
-}
-
 /** The textures an effect brings itself, made once per App and per maker from the pixels its source group installed: effects that name one maker share its texture. */
-const builtinTextureCache = new WeakMap<PostProcessAPI, Map<unknown, number>>();
+const builtinTextureCache = new WeakMap<PostProcessAPI, Map<() => BuiltinTexture, number>>();
 
 function applyBuiltinTextures(api: PostProcessAPI, stack: ReturnType<PostProcessAPI['createStack']>, passName: string,
                               def: NonNullable<ReturnType<typeof getEffectDef>>, named: Map<string, string>): void {
-    if (!def.builtinTextures) return;
+    const resources = volumeTextureResources.get(api);
+    if (!def.builtinTextures || !resources) return;
     let cache = builtinTextureCache.get(api);
     if (!cache) builtinTextureCache.set(api, cache = new Map());
     for (const [uniformName, make] of Object.entries(def.builtinTextures)) {
         if (named.has(uniformName)) continue;
         let handle = cache.get(make);
         if (handle === undefined) {
-            if (!builtinTextureMaker) return;
-            handle = builtinTextureMaker(make());
+            handle = resources.create(make());
             cache.set(make, handle);
         }
         stack.setTexture(passName, uniformName, handle);
@@ -106,11 +116,11 @@ function applyBuiltinTextures(api: PostProcessAPI, stack: ReturnType<PostProcess
 export type ResolvedEffects = Map<string, BlendedEffect>;
 
 /** What the output stages among the effects ask of the last pass: the display look's table (a texture handle) and amount. */
-function displayLutOf(effects: ResolvedEffects): { texture: number; amount: number } {
+function displayLutOf(effects: ResolvedEffects, resolved: ReadonlyMap<string, number> | undefined): { texture: number; amount: number } {
     for (const [type, data] of effects) {
         if (!data.enabled || getEffectDef(type)?.stage !== 'output' || type !== 'displayLut') continue;
         const ref = data.textures.get('u_lut');
-        const texture = ref && volumeTextureResolver ? volumeTextureResolver(ref) : 0;
+        const texture = ref ? resolved?.get(ref) ?? 0 : 0;
         const amount = data.uniforms.get('u_intensity') ?? getEffectDef(type)?.uniforms.find((u) => u.name === 'u_intensity')?.defaultValue ?? 1;
         return { texture, amount };
     }
@@ -225,14 +235,20 @@ function rejectStaleFroxelHistory(stack: object, effect: BlendedEffect | undefin
     lastFroxelSampling.set(stack, sampling);
 }
 
-function shapeSignature(effects: ResolvedEffects): string {
+function textureSignature(textures: ReadonlyMap<string, string>, resolved: ReadonlyMap<string, number> | undefined): string {
+    let sig = '';
+    for (const [name, ref] of textures) sig += name + '=' + ref + '@' + (resolved?.get(ref) ?? 0) + ';';
+    return sig;
+}
+
+function shapeSignature(effects: ResolvedEffects, resolved: ReadonlyMap<string, number> | undefined): string {
     let sig = '';
     for (const [type, data] of effects) {
         if (!data.enabled) continue;
         sig += type + ':' + (data.shader ?? 0) + ':';
         for (const k of data.uniforms.keys()) sig += k + ',';
         sig += '|';
-        for (const [k, ref] of data.textures) sig += k + '=' + ref + ';';
+        sig += textureSignature(data.textures, resolved);
         sig += '|';
         for (const k of data.colors.keys()) sig += k + ',';
         // Pass presence and shader choice are both part of the stack's shape.
@@ -270,8 +286,6 @@ function writeFallbackFloats(
 }
 
 function writeValues(stack: ReturnType<PostProcessAPI['createStack']>, effects: ResolvedEffects): void {
-    const look = displayLutOf(effects);
-    stack.setDisplayLut(look.texture, look.amount);
     for (const [effectType, effectData] of effects) {
         const def = getEffectDef(effectType);
         if (!effectData.enabled || !def || def.stage) continue;
@@ -289,14 +303,14 @@ function writeValues(stack: ReturnType<PostProcessAPI['createStack']>, effects: 
 }
 
 /** Stable string of the enabled effects (type + uniforms + textures). */
-function effectsSignature(effects: ResolvedEffects): string {
+function effectsSignature(effects: ResolvedEffects, resolved: ReadonlyMap<string, number> | undefined): string {
     let sig = '';
     for (const [type, data] of effects) {
         if (!data.enabled) continue;
         sig += type + ':' + (data.shader ?? 0) + ':';
         for (const [k, v] of data.uniforms) sig += k + '=' + v + ';';
         sig += '|';
-        for (const [k, ref] of data.textures) sig += k + '=' + ref + ';';
+        sig += textureSignature(data.textures, resolved);
         sig += '|';
         for (const [k, c] of data.colors) sig += k + '=' + c.r + ',' + c.g + ',' + c.b + ',' + c.a + ';';
         sig += '#';
@@ -456,14 +470,19 @@ function applyBlendedEffects(
     // The rebuild below re-uploads the whole pass list + uniforms across the wasm
     // boundary; skip it when the resolved effect set is identical to last frame
     // (a static scene, or a fixed-weight global volume, never changes it).
-    const sig = effectsSignature(effects);
+    const textures = resolveEffectTextures(api, effects);
+    const sig = effectsSignature(effects, textures);
     if (lastEffectSig.get(stack) === sig) return;
     lastEffectSig.set(stack, sig);
 
+    const look = displayLutOf(effects, textures);
+
     // The same effects with other numbers: write the numbers.
-    const shape = shapeSignature(effects);
+    const shape = shapeSignature(effects, textures);
     if (lastShapeSig.get(stack) === shape) {
         writeValues(stack, effects);
+        stack.setDisplayLut(look.texture, look.amount);
+        updateVolumeStackBinding(api, camera, stack);
         return;
     }
     lastShapeSig.set(stack, shape);
@@ -488,7 +507,7 @@ function applyBlendedEffects(
                 stack.addPass(subPass.name, shader, subPass.scale ?? 1, continuesEffect, subPass.minScale);
                 continuesEffect = true;
                 writePassFloats(stack, subPass.name, effectData.uniforms, subPass.uniforms);
-                applyTextures(stack, subPass.name, effectData.textures);
+                applyTextures(stack, subPass.name, effectData.textures, textures);
                 applyBuiltinTextures(api, stack, subPass.name, def, effectData.textures);
                 applyColors(stack, subPass.name, effectData.colors);
             }
@@ -519,18 +538,20 @@ function applyBlendedEffects(
             for (const [uniformName, uniformValue] of effectData.uniforms) {
                 stack.setUniform(effectType, uniformName, uniformValue);
             }
-            applyTextures(stack, effectType, effectData.textures);
+            applyTextures(stack, effectType, effectData.textures, textures);
             applyBuiltinTextures(api, stack, effectType, def, effectData.textures);
             applyColors(stack, effectType, effectData.colors);
         }
     }
 
-    const look = displayLutOf(effects);
     stack.setDisplayLut(look.texture, look.amount);
+    updateVolumeStackBinding(api, camera, stack);
+}
 
+function updateVolumeStackBinding(api: PostProcessAPI, camera: Entity, stack: ReturnType<PostProcessAPI['createStack']>): void {
     // A stack with only a display look has no pass, and is still the camera's.
     if (stack.enabledPassCount > 0 || stack.displayLut.amount > 0) {
-        api.bind(camera, stack);
+        if (api.getStack(camera) !== stack) api.bind(camera, stack);
     } else if (api.getStack(camera) === stack) {
         api.unbind(camera);
     }
@@ -539,7 +560,7 @@ function applyBlendedEffects(
 /** The effects the scene's volumes resolve to for an eye at (x, y, z): blended, then moved by the weather, the time of day, the clouds and the water. */
 export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[], x: number, y: number, z: number,
     sun?: [number, number, number] | null, drivesCloudClock = false, dryingGround = false,
-    underwater: UnderwaterState | null = null, perspective = true): ResolvedEffects {
+    underwater: UnderwaterState | null = null, perspective = true, api?: PostProcessAPI): ResolvedEffects {
     const activeVolumes: ActiveVolume[] = [];
     for (const { data, tx } of volumes) {
         const factor = computeVolumeFactor(data, tx, x, y, z);
@@ -560,8 +581,7 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     const masks: [number, number] = [0, 0];
     if (sky?.enabled) {
         for (const [index, [name, tile]] of CLOUD_MASKS.entries()) {
-            const ref = sky.textures.get(name);
-            const handle = ref ? runtimeTextureHandle(ref) ?? resolveVolumeTexture(ref) : 0;
+            const handle = resolveVolumeTexture(api, sky.textures.get(name));
             masks[index] = handle;
             // Only sample a mask that is available. Give the live pass and the bake the same resolved texture.
             if (handle) sky.textures.set(name, runtimeTextureRef(name, handle));
@@ -703,7 +723,7 @@ export const postProcessVolumeSystem = defineSystem(
             const p = cameraTransform.worldPosition ?? cameraTransform.position;
             const submerged = underwaterAt(world, p, cameraData.nearPlane);
             const perspective = cameraData.projectionType !== ProjectionType.Orthographic;
-            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView, hasWetGround(api), submerged, perspective);
+            const effects = effectsAt(volumes, p.x, p.y, p.z, api._renderedSunOf(cameraEntity), !skies.hasGameView, hasWetGround(api), submerged, perspective, api);
             if (!skies.hasGameView) {
                 // The main scene camera supplies the environment and the wind of the shared cloud field.
                 skies.game = lightingSky(effects, p, cameraEntity);
@@ -738,7 +758,7 @@ export function editorViewVolumeSystem(app: App) {
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const skies = skiesOf(api);
             const submerged = view.perspective ? underwaterAt(app.world, at, editorViewClipNear(view)) : null;
-            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView, hasWetGround(api), submerged, view.perspective);
+            const effects = effectsAt(volumes, at.x, at.y, at.z, api._renderedSunOf(eye), !skies.hasGameView, hasWetGround(api), submerged, view.perspective, api);
             skies.editor = lightingSky(effects, at, eye);
             skies.editorRain = rainOf(effects, at);
             applyBlendedEffects(api, eye, effects, view.perspective, at);
