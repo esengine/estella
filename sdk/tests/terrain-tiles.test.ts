@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { HeightmapFormat, sampleHeight, type Heightfield } from '../src/terrain/heightfield';
 import { TiledSource, parseTerrainTiles, type TerrainImage, type TerrainTilesDocument } from '../src/terrain/tiles';
 import { terrainPaintTargets } from '../src/terrain/paintLayers';
-import { normalizeLegacyPaint, normalizeLegacyPaintBanks } from '../src/terrain/paint';
+import { normalizeLegacyPaint, normalizeLegacyPaintBanks, sampleSplat, sampleSplatPair } from '../src/terrain/paint';
 import { makePage, PAGE_SIDE, PAGE_TEXELS } from '../src/terrain/pages';
 import { FieldSource, ModifiedSource } from '../src/terrain/source';
 import { TerrainSurface, TILE_CELLS } from '../src/terrain/surface';
@@ -47,6 +47,23 @@ const exact = (x: number, z: number): number => {
 };
 
 describe('ground kept as tiles', () => {
+    it('samples aligned and mixed-resolution weight maps at texel centers, along rows and between texels', () => {
+        const a = { width: 2, height: 2, pixels: Uint8Array.of(10, 20, 30, 40, 50, 60, 70, 80, 110, 120, 130, 140, 150, 160, 170, 180) };
+        const b = { width: 2, height: 2, pixels: Uint8Array.from(a.pixels, value => 255 - value) };
+        const narrow = { width: 1, height: 2, pixels: Uint8Array.of(0, 4, 12, 0, 55, 33, 11, 255) };
+        for (const [u, v, expected] of [[0, 0, 10], [0.25, 0, 20], [1, 0.5, 100], [0.25, 0.5, 70], [-1, 2, 110]] as const) {
+            for (const other of [b, narrow]) {
+                const both = new Float32Array(12).fill(1);
+                const separate = new Float32Array(12).fill(1);
+                sampleSplatPair(both, 4, a, both, 8, other, u, v);
+                sampleSplat(separate, 4, a, u, v);
+                sampleSplat(separate, 8, other, u, v);
+                expect(both).toEqual(separate);
+                expect(both[4]).toBe(Math.fround(expected / 255));
+            }
+        }
+    });
+
     it('normalizes a stored weight sample like a point query without changing adjacent samples', () => {
         const first = Float32Array.of(0, 0, 0, 0, 0.123, 0.068, 0.2, 0.123);
         const second = Float32Array.of(0, 0, 0, 0, 0.6, 0, 1 / 255, 0.231);

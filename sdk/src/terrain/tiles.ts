@@ -10,7 +10,7 @@
  *          made from it alone; a finer one uses it wherever a tile is missing. A height where no tile is in memory is not known yet (null),
  *          as with a provider: collision and queries try again once it is.
  */
-import { normalizeLegacyPaint, normalizeLegacyPaintBanks, paintWeights, sampleSplat, sampleSplatBanks } from './paint';
+import { normalizeLegacyPaint, normalizeLegacyPaintBanks, paintWeights, sampleSplat, sampleSplatBanks, sampleSplatPair } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import { curveBetween, heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
 import { overlappingTerrainTiles, terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
@@ -760,14 +760,16 @@ export class TiledSource implements TerrainSource {
 
     private fromOverview(x0: number, z0: number, spacing: number, count: number): TerrainRegionSamples {
         const heights = new Float32Array(count * count);
-        const p1 = this.overviewSplat || this.overviewSplat2 ? new Float32Array(count * count * 4) : undefined;
-        const p2 = this.overviewSplat2 ? new Float32Array(count * count * 4) : undefined;
+        const a = this.overviewSplat, b = this.overviewSplat2;
+        const p1 = a || b ? new Float32Array(count * count * 4) : undefined;
+        const p2 = b ? new Float32Array(count * count * 4) : undefined;
         for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
             const k = j * count + i;
             const u = clamp((x0 + i * spacing) / this.params.sizeX + 0.5, 0, 1), v = clamp((z0 + j * spacing) / this.params.sizeZ + 0.5, 0, 1);
             heights[k] = this.params.height * bilinear(this.overview.data, this.overview.width, u * (this.overview.width - 1), v * (this.overview.height - 1));
-            if (p1 && this.overviewSplat) sampleSplat(p1, k * 4, this.overviewSplat, u, v);
-            if (p2) sampleSplat(p2, k * 4, this.overviewSplat2!, u, v);
+            if (a && b) sampleSplatPair(p1!, k * 4, a, p2!, k * 4, b, u, v);
+            else if (a) sampleSplat(p1!, k * 4, a, u, v);
+            else if (b) sampleSplat(p2!, k * 4, b, u, v);
         }
         return this.materialRegion(heights, p1, p2);
     }
@@ -850,8 +852,11 @@ export class TiledSource implements TerrainSource {
             }
             if (paintMask) paintMask[k] = 1;
             const su = useTilePaint ? at.lx / n : u, sv = useTilePaint ? at.lz / n : v;
-            if (splat) sampleSplat(p1, k * 4, splat, su, sv);
-            if (splat2) sampleSplat(p2 ??= new Float32Array(p1.length), k * 4, splat2, su, sv);
+            if (splat2) {
+                p2 ??= new Float32Array(p1.length);
+                if (splat) sampleSplatPair(p1, k * 4, splat, p2, k * 4, splat2, su, sv);
+                else sampleSplat(p2, k * 4, splat2, su, sv);
+            } else if (splat) sampleSplat(p1, k * 4, splat, su, sv);
         }
         return this.materialRegion(heights, p1, p2, paintMask);
     }
