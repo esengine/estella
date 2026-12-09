@@ -8180,6 +8180,12 @@
           "default": "empty"
         },
         {
+          "key": "selfShadow",
+          "type": "boolean",
+          "default": "false",
+          "doc": "Its own shape lies in its shadow. Off: the shadow starts behind the shape, so the sprite it outlines stays lit."
+        },
+        {
           "key": "enabled",
           "type": "boolean",
           "default": "true"

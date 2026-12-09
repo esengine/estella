@@ -1683,6 +1683,9 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     },
   },
   "ShadowCaster2D": {
+    "selfShadow": {
+      "tooltip": "Its own shape lies in its shadow. Off: the shadow starts behind the shape, so the sprite it outlines stays lit.",
+    },
     "size": {
       "min": 0,
       "tooltip": "Occluder box size in world units (centred on the entity, turning with it). Unused when the caster has an outline.",

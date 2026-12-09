@@ -11521,6 +11521,7 @@ BuiltinComponentDef<ShadowCaster2DData>
 ```
 enabled: boolean
 path: Vec2[]
+selfShadow: boolean | undefined
 size: Vec2
 ```
 

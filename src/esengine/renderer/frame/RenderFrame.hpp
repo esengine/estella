@@ -1467,6 +1467,10 @@ private:
         /// The middle of its points and how far the furthest is from it: what a light tests its reach against.
         glm::vec2 centre{0.0f};
         f32 radius = 0.0f;
+        /// Whether the shape lies in its own shadow (ShadowCaster2D::selfShadow); without, its shadow starts at its back edges.
+        bool selfShadow = true;
+        /// +1 when its points run anticlockwise, -1 clockwise: which side of an edge is outside.
+        f32 winding = 1.0f;
     };
 
     /** @brief A light whose 2D shadows the frame draws, and the mask channel it owns. */

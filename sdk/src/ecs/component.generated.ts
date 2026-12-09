@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = 'd491a1f0aea81b57';
+export const ABI_LAYOUT_HASH = '11cfb19231424635';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -1156,6 +1156,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
         defaults: {
             size: { x: 32, y: 32 },
             path: [],
+            selfShadow: false,
             enabled: true,
         },
         renderableField: 'enabled',
@@ -1166,6 +1167,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
         animatableFields: ['size.x', 'size.y'],
         fields: {
             size: { min: 0, tooltip: "Occluder box size in world units (centred on the entity, turning with it). Unused when the caster has an outline." },
+            selfShadow: { tooltip: "Its own shape lies in its shadow. Off: the shadow starts behind the shape, so the sprite it outlines stays lit." },
         },
     },
     ShapeRenderer: {
@@ -2167,6 +2169,7 @@ export interface SegmentCollider2DData {
 export interface ShadowCaster2DData {
     size: Vec2;
     path: Vec2[];
+    selfShadow?: boolean;
     enabled: boolean;
 }
 

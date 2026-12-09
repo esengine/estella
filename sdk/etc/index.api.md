@@ -5,7 +5,7 @@ Symbols: 115 public · 170 beta · 2543 experimental · 3 deprecated
 
 ## ABI_LAYOUT_HASH — const @experimental
 ```
-"d491a1f0aea81b57"
+"11cfb19231424635"
 ```
 
 ## ANCHOR_AXES — const @experimental
@@ -11537,6 +11537,7 @@ BuiltinComponentDef<ShadowCaster2DData>
 ```
 enabled: boolean
 path: Vec2[]
+selfShadow: boolean | undefined
 size: Vec2
 ```
 

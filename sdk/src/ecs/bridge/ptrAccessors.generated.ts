@@ -2187,6 +2187,7 @@ export function createSegmentCollider2DData(): SegmentCollider2DPtrData {
 
 export interface ShadowCaster2DPtrData {
     size: Vec2;
+    selfShadow: boolean;
     enabled: boolean;
 }
 
@@ -2195,7 +2196,8 @@ export function fillShadowCaster2D(
     ptr: number, out: ShadowCaster2DPtrData,
 ): void {
     const size_ = out.size; size_.x = f32[ptr >> 2]; size_.y = f32[(ptr >> 2) + 1];
-    out.enabled = u8[ptr + 20] !== 0;
+    out.selfShadow = u8[ptr + 20] !== 0;
+    out.enabled = u8[ptr + 21] !== 0;
 }
 
 export function writeShadowCaster2D(
@@ -2203,12 +2205,14 @@ export function writeShadowCaster2D(
     ptr: number, data: ShadowCaster2DPtrData,
 ): void {
     f32[ptr >> 2] = data.size.x; f32[(ptr >> 2) + 1] = data.size.y;
-    u8[ptr + 20] = data.enabled ? 1 : 0;
+    u8[ptr + 20] = data.selfShadow ? 1 : 0;
+    u8[ptr + 21] = data.enabled ? 1 : 0;
 }
 
 export function createShadowCaster2DData(): ShadowCaster2DPtrData {
     return {
         size: { x: 0, y: 0 },
+        selfShadow: false,
         enabled: false,
     };
 }

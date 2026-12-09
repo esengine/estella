@@ -1467,6 +1467,7 @@ RigidBody3DJS rigidbody3dToJS(const esengine::ecs::RigidBody3D& c) {
 struct ShadowCaster2DJS {
     glm::vec2 size;
     emscripten::val path = emscripten::val::array();
+    bool selfShadow;
     bool enabled;
 };
 
@@ -1475,6 +1476,7 @@ void shadowcaster2dApplyJS(esengine::ecs::ShadowCaster2D& c, const ShadowCaster2
     { const size_t n = js.path["length"].as<size_t>();
       c.path.clear(); c.path.reserve(n);
       for (size_t i = 0; i < n; ++i) c.path.push_back(js.path[i].as<glm::vec2>()); }
+    c.selfShadow = js.selfShadow;
     c.enabled = js.enabled;
 }
 
@@ -1489,6 +1491,7 @@ ShadowCaster2DJS shadowcaster2dToJS(const esengine::ecs::ShadowCaster2D& c) {
     js.size = c.size;
     js.path = emscripten::val::array();
     for (size_t i = 0; i < c.path.size(); ++i) js.path.set(i, emscripten::val(c.path[i]));
+    js.selfShadow = c.selfShadow;
     js.enabled = c.enabled;
     return js;
 }
@@ -2430,6 +2433,7 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
     value_object<ShadowCaster2DJS>("ShadowCaster2D")
         .field("size", &ShadowCaster2DJS::size)
         .field("path", &ShadowCaster2DJS::path)
+        .field("selfShadow", &ShadowCaster2DJS::selfShadow)
         .field("enabled", &ShadowCaster2DJS::enabled);
 
     value_object<esengine::ecs::ShapeRenderer>("ShapeRenderer")
@@ -5063,7 +5067,8 @@ static_assert(offsetof(esengine::ecs::SegmentCollider2D, enabled) == 29, "ABI of
 static_assert(offsetof(esengine::ecs::SegmentCollider2D, categoryBits) == 32, "ABI offset drift: esengine::ecs::SegmentCollider2D.categoryBits (EHT expected 32)");
 static_assert(offsetof(esengine::ecs::SegmentCollider2D, maskBits) == 36, "ABI offset drift: esengine::ecs::SegmentCollider2D.maskBits (EHT expected 36)");
 static_assert(offsetof(esengine::ecs::ShadowCaster2D, size) == 0, "ABI offset drift: esengine::ecs::ShadowCaster2D.size (EHT expected 0)");
-static_assert(offsetof(esengine::ecs::ShadowCaster2D, enabled) == 20, "ABI offset drift: esengine::ecs::ShadowCaster2D.enabled (EHT expected 20)");
+static_assert(offsetof(esengine::ecs::ShadowCaster2D, selfShadow) == 20, "ABI offset drift: esengine::ecs::ShadowCaster2D.selfShadow (EHT expected 20)");
+static_assert(offsetof(esengine::ecs::ShadowCaster2D, enabled) == 21, "ABI offset drift: esengine::ecs::ShadowCaster2D.enabled (EHT expected 21)");
 static_assert(offsetof(esengine::ecs::ShapeRenderer, shapeType) == 0, "ABI offset drift: esengine::ecs::ShapeRenderer.shapeType (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::ShapeRenderer, color) == 4, "ABI offset drift: esengine::ecs::ShapeRenderer.color (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::ShapeRenderer, size) == 20, "ABI offset drift: esengine::ecs::ShapeRenderer.size (EHT expected 20)");
@@ -5221,7 +5226,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "d491a1f0aea81b57";
+static const char* kEsAbiLayoutHash = "11cfb19231424635";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

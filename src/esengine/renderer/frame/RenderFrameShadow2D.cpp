@@ -73,6 +73,7 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
         if (caster.path.size() >= 3) {
             shadow_rings_2d_.push_back({static_cast<u32>(shadow_points_2d_.size()),
                                         static_cast<u32>(caster.path.size())});
+            shadow_rings_2d_.back().selfShadow = caster.selfShadow;
             for (const glm::vec2& local : caster.path) {
                 shadow_points_2d_.push_back(place(local.x, local.y));
             }
@@ -82,6 +83,7 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
         const f32 hy = caster.size.y * 0.5f;
         if (hx <= 0.0f || hy <= 0.0f) continue;
         shadow_rings_2d_.push_back({static_cast<u32>(shadow_points_2d_.size()), 4});
+        shadow_rings_2d_.back().selfShadow = caster.selfShadow;
         shadow_points_2d_.push_back(place(-hx, -hy));
         shadow_points_2d_.push_back(place(hx, -hy));
         shadow_points_2d_.push_back(place(hx, hy));
@@ -95,9 +97,16 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
         for (u32 i = 0; i < ring.count; ++i) centre += pts[i];
         centre /= static_cast<f32>(ring.count);
         f32 radius = 0.0f;
-        for (u32 i = 0; i < ring.count; ++i) radius = std::max(radius, glm::distance(pts[i], centre));
+        f32 twiceArea = 0.0f;
+        for (u32 i = 0; i < ring.count; ++i) {
+            radius = std::max(radius, glm::distance(pts[i], centre));
+            const glm::vec2& a = pts[i];
+            const glm::vec2& b = pts[(i + 1) % ring.count];
+            twiceArea += a.x * b.y - a.y * b.x;
+        }
         ring.centre = centre;
         ring.radius = radius;
+        ring.winding = twiceArea < 0.0f ? -1.0f : 1.0f;
     }
 
     // The lights that cast. The collect already ordered the light array by what the cap sorted on, so taking them in slot order takes the
@@ -399,6 +408,18 @@ void RenderFrame::buildShadow2DGeometry(u32 maskIndex) {
             if (samples <= 1) return 0.0f;
             return (static_cast<f32>(s) + 0.5f) / static_cast<f32>(samples) * 2.0f - 1.0f;
         };
+        // A shape that is not in its own shadow throws it from each edge whose outside faces along the rays (`away`), to where
+        // that edge lands (`land`): the shadow then starts behind the shape, and what lies inside it is lit.
+        const auto throwBackEdges = [&](const ShadowRing2D& ring, const glm::vec2* pts, auto&& away, auto&& land) {
+            for (u32 i = 0; i < ring.count; ++i) {
+                const glm::vec2& a = pts[i];
+                const glm::vec2& b = pts[(i + 1) % ring.count];
+                const glm::vec2 outward = glm::vec2(b.y - a.y, a.x - b.x) * ring.winding;
+                if (!away(outward, (a + b) * 0.5f)) continue;
+                triangle(a, share, b, share, land(b), share, channel);
+                triangle(a, share, land(b), share, land(a), share, channel);
+            }
+        };
 
         for (const ShadowRing2D& ring : shadow_rings_2d_) {
             const glm::vec2* pts = shadow_points_2d_.data() + ring.first;
@@ -433,6 +454,11 @@ void RenderFrame::buildShadow2DGeometry(u32 maskIndex) {
                         if (glm::dot(pts[i] - pts[hi], across) > 0.0f) hi = i;
                     }
                     const glm::vec2 reach = dir * (light.reach * kShadow2DOvershoot);
+                    if (!ring.selfShadow) {
+                        throwBackEdges(ring, pts, [&](const glm::vec2& n, const glm::vec2&) { return glm::dot(n, dir) > 0.0f; },
+                                       [&](const glm::vec2& p) { return p + reach; });
+                        continue;
+                    }
                     triangle(pts[lo], share, pts[hi], share, pts[hi] + reach, share, channel);
                     triangle(pts[lo], share, pts[hi] + reach, share, pts[lo] + reach, share, channel);
                     continue;
@@ -452,6 +478,11 @@ void RenderFrame::buildShadow2DGeometry(u32 maskIndex) {
                     if (cross2(pts[hi] - from, pts[i] - from) > 0.0f) hi = i;
                 }
                 if (lo == hi) continue;
+                if (!ring.selfShadow) {
+                    throwBackEdges(ring, pts, [&](const glm::vec2& n, const glm::vec2& mid) { return glm::dot(n, mid - from) > 0.0f; },
+                                   [&](const glm::vec2& p) { return extrude(p, from, light.reach); });
+                    continue;
+                }
                 const glm::vec2 farLo = extrude(pts[lo], from, light.reach);
                 const glm::vec2 farHi = extrude(pts[hi], from, light.reach);
                 triangle(pts[lo], share, pts[hi], share, farHi, share, channel);

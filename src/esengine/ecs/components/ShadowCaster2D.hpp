@@ -44,6 +44,13 @@ struct ShadowCaster2D {
     ES_PROPERTY()
     std::vector<glm::vec2> path;
 
+    /**
+     * @brief Whether its own shape lies in its shadow. Off (the default), the shadow starts at the edges facing away from
+     *        each light, so a wall sprite on the entity stays lit on the side the light falls on.
+     */
+    ES_PROPERTY(optional, tooltip="Its own shape lies in its shadow. Off: the shadow starts behind the shape, so the sprite it outlines stays lit.")
+    bool selfShadow{false};
+
     /** @brief Disabled casters are skipped during collection. */
     ES_PROPERTY()
     bool enabled{true};

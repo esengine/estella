@@ -570,7 +570,8 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
     ShadowCaster2D: {
         fields: [
             { name: 'size', type: 'vec2', offset: 0 },
-            { name: 'enabled', type: 'bool', offset: 20 },
+            { name: 'selfShadow', type: 'bool', offset: 20 },
+            { name: 'enabled', type: 'bool', offset: 21 },
         ],
     },
     ShapeRenderer: {
