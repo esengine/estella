@@ -48,7 +48,8 @@ import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { MOST_PLANET_LEVELS } from '../render/qualitySettings/terrain';
 import { RuntimeConfig } from '../defaults';
-import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { orthographicLodDistance } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
 
 /** The fields of the `Planet` component. @experimental */
@@ -462,11 +463,16 @@ export class PlanetPlugin implements Plugin {
         this.releaseAtlas(old);
     }
 
-    private eye(app: App, t: TransformData): [number, number, number] | null {
-        const eye = renderViewpoint(app);
-        if (!eye) return null;
-        const { x, y, z } = eye.position;
-        return [x - t.worldPosition.x, y - t.worldPosition.y, z - t.worldPosition.z];
+    private eye(app: App, t: TransformData, tree: SphereTreeParams): [number, number, number] {
+        const view = renderViewpoint(app);
+        if (!view) return [0, tree.radius + tree.maxHeight * 2, 0];
+        const { x, y, z } = view.position;
+        const local = { x: x - t.worldPosition.x, y: y - t.worldPosition.y, z: z - t.worldPosition.z };
+        const radius = tree.radius + tree.maxHeight;
+        const distance = orthographicLodDistance(view.orthoHalfHeight);
+        const eye = view.orthoForward && distance !== undefined && radius > 0
+            ? orthographicSphereEye(local, view.orthoForward, radius, distance) : local;
+        return [eye.x, eye.y, eye.z];
     }
 
     private cutOf(built: Built, eye: readonly [number, number, number]): NonNullable<Built['cut']> {
@@ -488,7 +494,7 @@ export class PlanetPlugin implements Plugin {
     private draw(app: App, entity: Entity, built: Built): void {
         const tree = built.tree!, src = built.source!;
         const t = app.world.get(entity, Transform) as TransformData;
-        const eye = this.eye(app, t) ?? [0, tree.radius + tree.maxHeight * 2, 0];
+        const eye = this.eye(app, t, tree);
         const cut = this.cutOf(built, eye);
         const { nodes: chosen, share } = cut;
         const table = built.table;

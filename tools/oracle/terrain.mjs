@@ -278,6 +278,28 @@ for (const [view, altitude, orthoSize] of [['low', 100, 8], ['high', 1200, 8], [
   ], about: wide ? 'Zooming out coarsens the terrain in an orthographic view' : 'Orthographic terrain at the same zoom keeps its ridges at different camera heights' });
 }
 
+for (const [view, altitude] of [['low', 40], ['high', 500]]) {
+  const id = `oracle-planet-ortho-lod-${view}`;
+  const radius = 32, orthoSize = 2, offset = 0.4;
+  const red = { r: 1, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize, farPlane: 600 });
+    eye.components[0].data.position = { x: offset, y: altitude, z: 0 };
+    return [
+      eye, ambient(1),
+      entity('Planet', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius, cellSize: 1, detail: 0.25, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+        layerColor0: red, layerColor1: red, layerColor2: red, layerColor3: red,
+      } }]),
+      mesh('Plane above the coarse chord', 'cube', [0, 31.976, 0], [0.04, 0.0002, 0.04], [0, 1, 0], { lit: false }),
+    ];
+  });
+  const x = radius * Math.sin(Math.PI / 128);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 80,
+    expect: [{ x: 0.5 + (x - offset) / (2 * orthoSize), y: 0.5, rgb: [255, 0, 0], tol: 28 }],
+    about: 'A planet viewed off-centre keeps the same fine curvature when an orthographic camera moves back along its viewing axis' });
+}
+
 {
   const id = 'oracle-planet-morph-seam';
   const radius = 1024;

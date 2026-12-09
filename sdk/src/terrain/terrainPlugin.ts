@@ -49,7 +49,7 @@ import type { LandscapeSpline } from './landscapeSpline';
 import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parseTerrainPhysicalMaterial, type TerrainPhysicalMaterial, type TerrainPaintBinding, type TerrainPaintTarget } from './paintLayers';
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
-import { fitRange, heightRangeDistance, nodeKey, parentOf, TERRAIN_LEVEL_ENCODING, terrainLevelCount, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { fitRange, heightRangeDistance, nodeKey, orthographicLodDistance, parentOf, TERRAIN_LEVEL_ENCODING, terrainLevelCount, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { PAGE_SHARE } from './pageFit';
 import { makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
@@ -1673,10 +1673,9 @@ export class TerrainPlugin implements Plugin {
         const eye = this.eye(app, t);
         const eyeAt: [number, number, number] = eye?.position ?? [0, source.maxHeight, 0];
         // With orthographic projection altitude leaves the pixel footprint unchanged.
-        // Use the distance that gives the same half-height with a 60-degree lens.
-        const orthoHalfHeight = eye?.orthoHalfHeight ?? 0;
-        const lodEye: [number, number, number] = orthoHalfHeight > 0 && Number.isFinite(orthoHalfHeight)
-            ? [eyeAt[0], source.maxHeight + orthoHalfHeight * Math.sqrt(3), eyeAt[2]] : eyeAt;
+        const orthoDistance = orthographicLodDistance(eye?.orthoHalfHeight);
+        const lodEye: [number, number, number] = orthoDistance === undefined
+            ? eyeAt : [eyeAt[0], source.maxHeight + orthoDistance, eyeAt[2]];
         const table = built.table;
         // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
         const fitted = this.cutOf(built, source, lodEye);

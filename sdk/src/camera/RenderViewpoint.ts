@@ -3,14 +3,16 @@
 import type { App } from '../app/app';
 import { Camera, ProjectionType, Transform } from '../ecs/component';
 import { defineResource } from '../ecs/resource';
+import { q } from '../math/quat';
 import type { Entity, Vec3 } from '../types';
-import { EditorView, editorViewpoint } from './EditorView';
+import { EditorView, editorViewBasis, editorViewpoint } from './EditorView';
 
 interface Viewpoint {
     position: Vec3;
     perspective: boolean;
     /** Effective half-height of an orthographic view in world units. */
     orthoHalfHeight?: number;
+    orthoForward?: Vec3;
 }
 
 interface ResolvedViewpoint extends Viewpoint {
@@ -35,7 +37,7 @@ export function renderViewpoint(app: App): Viewpoint | null {
         const view = app.getResource(EditorView);
         const position = editorViewpoint(view);
         if (position) return view.perspective ? { position, perspective: true }
-            : { position, perspective: false, orthoHalfHeight: view.orthoSize };
+            : { position, perspective: false, orthoHalfHeight: view.orthoSize, orthoForward: editorViewBasis(view).forward };
     }
     if (app.hasResource(RenderViewpoint)) return app.getResource(RenderViewpoint);
 
@@ -43,9 +45,9 @@ export function renderViewpoint(app: App): Viewpoint | null {
     for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
         const camera = app.world.get(entity, Camera);
         if (!camera.isActive) continue;
-        const position = app.world.get(entity, Transform).worldPosition;
+        const { worldPosition: position, worldRotation } = app.world.get(entity, Transform);
         return camera.projectionType === ProjectionType.Perspective ? { position, perspective: true }
-            : { position, perspective: false, orthoHalfHeight: camera.orthoSize };
+            : { position, perspective: false, orthoHalfHeight: camera.orthoSize, orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }) };
     }
     return null;
 }

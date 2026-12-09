@@ -77,6 +77,7 @@ interface CameraInfo {
     cameraY: number;
     cameraZ: number;
     perspective: boolean;
+    orthoForward?: Vec3;
     clipNear: number;
     clipFar: number;
     cullingMask: number;
@@ -436,6 +437,7 @@ export function buildCameraInfo(
     cam.cameraY = camY;
     cam.cameraZ = pov.z;
     cam.perspective = pov.projection === ProjectionType.Perspective;
+    cam.orthoForward = cam.perspective ? undefined : { x: -view[2], y: -view[6], z: -view[10] };
     cam.clipNear = clipNear;
     cam.clipFar = clipFar;
     cam.cullingMask = pov.cullingMask;
@@ -866,7 +868,7 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
     app.insertResource(RenderViewpoint, eye ? {
         position: { x: eye.cameraX, y: eye.cameraY, z: eye.cameraZ },
         perspective: eye.perspective,
-        ...(eye.perspective ? {} : { orthoHalfHeight: eye.halfH }),
+        ...(eye.perspective ? {} : { orthoHalfHeight: eye.halfH, orthoForward: eye.orthoForward }),
         camera: eye.entity >= 0 ? eye.entity as Entity : undefined,
         onScreen: cam !== null,
     } : null);

@@ -13,7 +13,7 @@ import { PlanetRegistry } from '../src/terrain/planetQuery';
 import { createMockModule } from './mocks/wasm';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
-    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };
@@ -30,6 +30,14 @@ function* directions(count: number): Generator<[number, number, number]> {
 }
 
 describe('a planet as a cube', () => {
+    it('selects orthographic detail on the facing shell even when the centre ray is offset', () => {
+        const forward = { x: 0, y: -1, z: 0 };
+        const near = orthographicSphereEye({ x: 3, y: 20, z: 0 }, forward, 5, 10);
+        expect(near).toEqual({ x: 9, y: 12, z: 0 });
+        expect(orthographicSphereEye({ x: 3, y: 2e6, z: 0 }, forward, 5, 10)).toEqual(near);
+        expect(orthographicSphereEye({ x: 20, y: 20, z: 0 }, forward, 5, 10)).toEqual({ x: 15, y: 0, z: 0 });
+    });
+
     it('updates detail distance without rebuilding the sampled ground or its resident pages', async () => {
         setDefaultContext(new AppContext());
         const app = App.new();

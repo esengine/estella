@@ -108,6 +108,12 @@ export function heightRangeDistance(min: number, max: number, height: number): n
     return Math.max(min - height, 0, height - max);
 }
 
+/** Distance at which a 60-degree perspective view has this orthographic half-height. */
+export function orthographicLodDistance(halfHeight: number | undefined): number | undefined {
+    return halfHeight !== undefined && halfHeight > 0 && Number.isFinite(halfHeight)
+        ? halfHeight * Math.sqrt(3) : undefined;
+}
+
 /** The node one level up that holds this one. */
 export function parentOf(n: TerrainNode, leafSize: number): TerrainNode {
     const level = n.level + 1, size = leafSize * 2 ** level;

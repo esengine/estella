@@ -15,6 +15,8 @@
  *          Nothing here touches a renderer or a terrain: positions are in the planet's own space, its centre the origin and its radius `radius`.
  */
 
+import type { Vec3 } from '../types';
+import { v3 } from '../math/vec3';
 import { fitPageRange } from './pageFit';
 
 /** The six faces of the cube: the outward normal, and the directions u and v grow along. Each is a right-handed frame (a x b = normal). */
@@ -196,6 +198,17 @@ function sphereEye(p: SphereTreeParams, ex: number, ey: number, ez: number) {
 /** The shell used for both node selection and vertex morphing. */
 export function sphereLodRadius(p: SphereTreeParams, eyeRadius: number): number {
     return p.radius + Math.min(Math.max(eyeRadius - p.radius, p.minHeight), p.maxHeight);
+}
+
+/** The LOD eye above the front of the planet along the orthographic centre ray. */
+export function orthographicSphereEye(eye: Vec3, forward: Vec3, radius: number, distance: number): Vec3 {
+    const ray = v3.normalize(forward);
+    const projected = v3.sub(eye, v3.scale(ray, v3.dot(eye, ray)));
+    const offset = v3.len(projected);
+    // A centre ray outside the disc uses the nearest point on the limb.
+    const front = Math.sqrt(Math.max(radius - offset, 0) * (radius + offset));
+    const surface = v3.sub(projected, v3.scale(ray, front));
+    return v3.scale(surface, (radius + distance) / Math.max(radius, offset));
 }
 
 type SphereEye = ReturnType<typeof sphereEye>;
