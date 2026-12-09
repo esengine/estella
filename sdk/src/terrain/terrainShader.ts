@@ -288,7 +288,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float slot = floor(tint.w + 0.5) - 2.0;
     if (u_surfaceOn > 0.5 && slot >= 0.0) {
         float row = floor(slot / u_surfacePerRow), col = slot - row * u_surfacePerRow;
-        surf = (vec2(col * 2.0, row) * (u_surfaceTexels + 2.0) + 1.0 + at * u_surfaceTexels) / u_surfaceAtlas.xy;
+        vec2 start = max(low, vec2(0.0)), end = min(high, vec2(1.0));
+        vec2 surfaceUV = (at - start) / max(end - start, vec2(1e-6));
+        surf = (vec2(col * 2.0, row) * (u_surfaceTexels + 2.0) + 1.0 + surfaceUV * u_surfaceTexels) / u_surfaceAtlas.xy;
     }
     es_vertexColor = vec4(texel / u_atlasTexels, surf) / tint;` : `
     // Keep the first border texel centre constant across this patch for the relief derivatives.
@@ -375,7 +377,10 @@ ${surface ? `    var surf = vec2f(-1.0);
     if (mc.u_surfaceOn > 0.5 && slot >= 0.0) {
         let row = floor(slot / mc.u_surfacePerRow);
         let col = slot - row * mc.u_surfacePerRow;
-        surf = (vec2f(col * 2.0, row) * (mc.u_surfaceTexels + 2.0) + 1.0 + at * mc.u_surfaceTexels) / mc.u_surfaceAtlas.xy;
+        let start = max(low, vec2f(0.0));
+        let end = min(high, vec2f(1.0));
+        let surfaceUV = (at - start) / max(end - start, vec2f(1e-6));
+        surf = (vec2f(col * 2.0, row) * (mc.u_surfaceTexels + 2.0) + 1.0 + surfaceUV * mc.u_surfaceTexels) / mc.u_surfaceAtlas.xy;
     }
     es_vertexColor = vec4f(texel / mc.u_atlasTexels, surf) / tint;` : `
     es_vertexColor = vec4f(texel, page - vec2f(0.5)) / mc.u_atlasTexels / tint;`}
@@ -1103,10 +1108,11 @@ ${TERRAIN_GROUND_GLSL}
 ${TERRAIN_PAGE_HEIGHT_GLSL}
 void main() {
     float side = u_bakeB.w;
-    // Where in the node this texel is, 0 to 1 across it: the first and last texels are the border, half a texel past each edge.
-    vec2 t = (v_texCoord * (side + 2.0) - 1.0) / side;
+    // Use the whole page for the visible part of the node. Border texels extend that same sampling interval.
+    vec2 surfaceUV = (v_texCoord * (side + 2.0) - 1.0) / side;
     vec4 bounds = tnPatchBounds(u_bakeA.xy, u_bakeA.z);
     vec2 low = bounds.xy, high = bounds.zw;
+    vec2 t = mix(max(low, vec2(0.0)), min(high, vec2(1.0)), surfaceUV);
     vec2 texel = u_bakeB.xy + 1.5 + tnPageSampleOffset(clamp(t, low, high), low, high, u_pageTexels);
     vec2 uv = texel / u_atlasTexels;
     vec2 lp = u_bakeA.xy + t * u_bakeA.z;

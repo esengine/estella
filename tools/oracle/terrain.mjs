@@ -892,6 +892,33 @@ const orthographicTexture = terrainVirtualTextureRelief('orthographic');
 TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('rolled'), orthographicTexture);
 
 {
+  const id = 'oracle-terrain-virtual-texture-clipped';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = structuredClone(orthographicTexture.doc);
+  doc.name = id;
+  doc.entities[0].components[0].data.position.z = 0;
+  Object.assign(doc.entities.find(e => e.name === 'Relief ground').components[1].data, {
+    sizeX: 8, sizeZ: 8, cellSize: 1, material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+  });
+  const width = 448, height = 448;
+  TERRAIN_SCENES.push({ ...orthographicTexture, id, doc, width, height,
+    quality: { ...orthographicTexture.quality, profiles: { low: {
+      ...orthographicTexture.quality.profiles.low, renderScale: 1,
+    } } },
+    files: {
+      [material]: { ...orthographicTexture.files['oracle-terrain-virtual-texture-orthographic.esmaterial'],
+        properties: { u_layerRelief: 0, u_antiTile: 0, u_macroVariation: 0, u_surfaceSharp: 0 } },
+      [soil]: { ...orthographicTexture.files['oracle-terrain-virtual-texture-orthographic.esterrainlayer'], tile: 6 },
+    },
+    // Each 32-unit mesh patch shows only four units along each edge. The page must still resolve both strata.
+    expect: [[200, 80, [245, 178, 53]], [200, 367, [35, 120, 187]],
+      [55, 367, [35, 120, 187]], [380, 80, [245, 178, 53]]].map(([x, y, rgb]) => ({
+      x: x / (width - 1), y: y / (height - 1), rgb, tol: 14,
+    })),
+    about: 'A terrain uses the full surface page to resolve strata on a clipped mesh patch' });
+}
+
+{
   const id = 'oracle-terrain-relief-crest';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
   const doc = scene(id, () => {
