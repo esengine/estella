@@ -94,6 +94,17 @@ export interface GroundHost {
     remake(b: readonly [number, number, number, number]): void;
 }
 
+/** @internal Terrain-local bounds of the samples affected by an edit and its interpolation. */
+export function groundGridBounds(dirty: Dirty, width: number, height: number, sizeX: number, sizeZ: number,
+                                 radius: number): [number, number, number, number] {
+    return [
+        (gridFootprint(dirty.i0 - radius, width) - 0.5) * sizeX,
+        (gridFootprint(dirty.j0 - radius, height) - 0.5) * sizeZ,
+        (gridFootprint(dirty.i1 + radius, width) - 0.5) * sizeX,
+        (gridFootprint(dirty.j1 + radius, height) - 0.5) * sizeZ,
+    ];
+}
+
 /** One area terrain's ground, open to brushes. @experimental */
 export class GroundEdit {
     private open_: Open | null = null;
@@ -259,11 +270,9 @@ export class GroundEdit {
     }
 
     private remakeGrid(grid: { width: number; height: number }, dirty: Dirty, radius = 1): void {
-        const x = this.origin.x - this.sizeX / 2, z = this.origin.z - this.sizeZ / 2;
-        this.host.remake([
-            x + gridFootprint(dirty.i0 - radius, grid.width) * this.sizeX, z + gridFootprint(dirty.j0 - radius, grid.height) * this.sizeZ,
-            x + gridFootprint(dirty.i1 + radius, grid.width) * this.sizeX, z + gridFootprint(dirty.j1 + radius, grid.height) * this.sizeZ,
-        ]);
+        const { x, z } = this.origin;
+        const [x0, z0, x1, z1] = groundGridBounds(dirty, grid.width, grid.height, this.sizeX, this.sizeZ, radius);
+        this.host.remake([x0 + x, z0 + z, x1 + x, z1 + z]);
     }
 }
 

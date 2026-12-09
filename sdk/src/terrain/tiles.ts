@@ -164,6 +164,11 @@ export class TiledSource implements TerrainSource {
         return this.params.sizeX / Math.max(this.overview.width - 1, 1);
     }
 
+    /** @internal Farthest detailed sample the tile's height interpolation can read, in texels. */
+    get heightFilterRadius(): 1 | 2 {
+        return this.params.smooth ? 2 : 1;
+    }
+
     private containsPoint(x: number, z: number): boolean {
         const [minX, minZ, maxX, maxZ] = this.bounds;
         return x >= minX && x <= maxX && z >= minZ && z <= maxZ;

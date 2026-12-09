@@ -11,7 +11,7 @@
  *          as only loaded ground can be edited.
  */
 import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, type Brush, type BrushProfile, type Dirty } from './sculpt';
-import { BeforeTiles, clearChannel, usedChannels, put, type Piece } from './groundEdit';
+import { BeforeTiles, clearChannel, groundGridBounds, usedChannels, put, type Piece } from './groundEdit';
 import type { ModifiedSource, Splat } from './source';
 import { paintKernel, type TerrainPaintSettings } from './weightBrush';
 import { sampleSplat } from './paint';
@@ -373,10 +373,7 @@ export class TiledGroundEdit {
         const hit = run(win, (win.w - 1) * ex, (win.h - 1) * ez, { ...brush, x: brush.x - cx, z: brush.z - cz });
         if (!hit) return;
         const global = { i0: hit.i0 + win.i0, j0: hit.j0 + win.j0, i1: hit.i1 + win.i0, j1: hit.j1 + win.j0 };
-        const bounds: [number, number, number, number] = [
-            (global.i0 / (s.samplesX - 1) - 0.5) * this.sizeX - ex, (global.j0 / (s.samplesZ - 1) - 0.5) * this.sizeZ - ez,
-            (global.i1 / (s.samplesX - 1) - 0.5) * this.sizeX + ex, (global.j1 / (s.samplesZ - 1) - 0.5) * this.sizeZ + ez,
-        ];
+        const bounds = groundGridBounds(global, s.samplesX, s.samplesZ, this.sizeX, this.sizeZ, kind === 'height' ? s.heightFilterRadius : 1);
         if (kind === 'height') this.updateOverviewHeights(global, bounds);
         else {
             const { a, b } = s.overviewSplats(true, win.tiles.some(({ tile }) => tile.splat2));
@@ -531,11 +528,11 @@ export class TiledGroundEdit {
 
     /** An edited overview texel can change every page under its interpolation footprint. */
     private includeOverviewBounds(bounds: TiledGroundPatch['bounds'], span: Dirty, width: number, height: number): void {
-        const toWorld = (i: number, count: number, size: number) => (Math.min(Math.max(i / Math.max(count - 1, 1), 0), 1) - 0.5) * size;
-        bounds[0] = Math.min(bounds[0], toWorld(span.i0 - 1, width, this.sizeX));
-        bounds[1] = Math.min(bounds[1], toWorld(span.j0 - 1, height, this.sizeZ));
-        bounds[2] = Math.max(bounds[2], toWorld(span.i1 + 1, width, this.sizeX));
-        bounds[3] = Math.max(bounds[3], toWorld(span.j1 + 1, height, this.sizeZ));
+        const [x0, z0, x1, z1] = groundGridBounds(span, width, height, this.sizeX, this.sizeZ, 1);
+        bounds[0] = Math.min(bounds[0], x0);
+        bounds[1] = Math.min(bounds[1], z0);
+        bounds[2] = Math.max(bounds[2], x1);
+        bounds[3] = Math.max(bounds[3], z1);
     }
 
     private overviewSpan(changed: Dirty, width: number, height: number): Dirty | null {

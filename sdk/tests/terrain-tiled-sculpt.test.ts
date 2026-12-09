@@ -24,7 +24,7 @@ function image(width: number, at: (i: number, j: number) => number): TerrainImag
     return { width, height: width, pixels };
 }
 
-function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path: string) => Promise<void> | undefined, overviewPaint?: [Splat, Splat?]) {
+function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path: string) => Promise<void> | undefined, overviewPaint?: [Splat, Splat?], smooth = false) {
     const files = new Map<string, TerrainImage>();
     const doc: TerrainTilesDocument = { version: 1, tileSamples: T, tilesX: TILES, tilesZ: TILES, format: HeightmapFormat.RedGreen16, overview: 'o.png', tiles: [] };
     for (let tz = 0; tz < TILES; tz++) for (let tx = 0; tx < TILES; tx++) {
@@ -37,7 +37,7 @@ function tiled(budget?: number, missing?: 'entry' | 'image', beforeRead?: (path:
     }
     const overview: Heightfield = { width: 9, height: 9, data: Float32Array.from({ length: 81 }, (_, k) => ground((k % 9) * 6, Math.floor(k / 9) * 6)) };
     const reads: string[] = [];
-    const source = new TiledSource(doc, params, overview, overviewPaint?.[0] ?? null, overviewPaint?.[1] ?? null, async (p) => {
+    const source = new TiledSource(doc, { ...params, smooth }, overview, overviewPaint?.[0] ?? null, overviewPaint?.[1] ?? null, async (p) => {
         reads.push(p);
         const pending = beforeRead?.(p);
         if (pending) await pending;
@@ -74,6 +74,21 @@ function stitched(source: TiledSource): Float32Array {
 const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
 
 describe('brushes on ground kept as tiles', () => {
+    it.each([false, true])('refreshes the height interpolation across a tile seam on dab, undo and redo (smooth=%s)', async smooth => {
+        const { source, edit, remade } = tiled(undefined, undefined, undefined, undefined, smooth);
+        await loadAll(source);
+        const x = seam + 10, z = seam + 40, pad = smooth ? 20 : 10;
+        edit.begin();
+        edit.sculpt(SculptMode.Raise, x, z, 1, 0.5, 20);
+        const patch = edit.end()!;
+        expect(patch.overview.heights).toBeNull();
+        await edit.apply(patch, 'before');
+        await edit.apply(patch, 'after');
+        const bounds = [x - pad, z - pad, x + pad, z + pad];
+        expect(remade).toHaveLength(3);
+        for (const changed of remade) changed.forEach((edge, i) => expect(edge).toBeCloseTo(bounds[i]!));
+    });
+
     it('paints both authored tile maps in place without dropping their resolution or undo data', async () => {
         const { source, edit, files } = tiled();
         const a = { width: 9, height: 5, pixels: Uint8Array.from({ length: 9 * 5 * 4 }, (_, i) => i % 4 === 0 ? 255 : 0) };
