@@ -3023,6 +3023,20 @@ static glm::vec3 shadowUp(const glm::vec3& dir) {
     return std::abs(dir.z) > 0.99f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
 }
 
+static glm::vec3 snapDirectionalShadowCentre(const glm::vec3& centre, const glm::mat3& lightRotation,
+                                             const glm::dvec3& renderOrigin, f32 texel) {
+    glm::vec3 local = lightRotation * centre;
+    const glm::dvec3 originInLight = glm::dmat3(lightRotation) * renderOrigin;
+    // Keep the phase of the world-space texel grid while the render origin moves.
+    // Only add this small remainder to the local centre to keep sub-texel precision far from zero.
+    for (int axis = 0; axis < 2; ++axis) {
+        const double phase = std::fmod(originInLight[axis], static_cast<double>(texel));
+        const double texels = (static_cast<double>(local[axis]) + phase) / texel;
+        local[axis] = static_cast<f32>(std::floor(texels) * texel - phase);
+    }
+    return glm::inverse(lightRotation) * local;
+}
+
 /**
  * The map a light standing somewhere casts over one cone: the frustum it sees.
  *
@@ -3393,8 +3407,6 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
                 // other way; the rotation alone snaps a centre to the map's own grid.
                 const glm::vec3 toLight = glm::normalize(-caster.dir);
                 const glm::vec3 up = shadowUp(toLight);
-                const glm::mat4 lightRot = glm::lookAt(glm::vec3(0.0f), -toLight, up);
-                const glm::mat4 lightRotInv = glm::inverse(lightRot);
                 glm::vec3 centre(0.0f);
                 f32 radius = 1.0f;
                 if (!perspective || caster.extent > 0.0f) {
@@ -3415,11 +3427,6 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
                     centre = (hairMin + hairMax) * 0.5f;
                     const f32 wanted = std::max(0.5f * glm::length(hairMax - hairMin) * 1.25f, 0.02f);
                     radius = std::exp2(std::ceil(std::log2(wanted) * 4.0f) / 4.0f);
-                    const f32 texel = (radius * 2.0f) / static_cast<f32>(tile.size);
-                    glm::vec3 inLight = glm::vec3(lightRot * glm::vec4(centre, 1.0f));
-                    inLight.x = std::floor(inLight.x / texel) * texel;
-                    inLight.y = std::floor(inLight.y / texel) * texel;
-                    centre = glm::vec3(lightRotInv * glm::vec4(inLight, 1.0f));
                 } else {
                     // This slice of the view, as a sphere: a box would grow and shrink as
                     // the light turns, and the texel density with it.
@@ -3437,14 +3444,11 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
                     for (const glm::vec3& p : slice) {
                         radius = std::max(radius, glm::length(p - centre));
                     }
-                    // Snap to the map's own texel grid, in the light's axes: without it the
-                    // cascade slides continuously with the camera and every shadow edge
-                    // crawls along the geometry a texel at a time.
+                }
+                if (perspective && caster.extent <= 0.0f) {
+                    const glm::mat3 lightRotation(glm::lookAt(glm::vec3(0.0f), -toLight, up));
                     const f32 texel = (radius * 2.0f) / static_cast<f32>(tile.size);
-                    glm::vec3 inLight = glm::vec3(lightRot * glm::vec4(centre, 1.0f));
-                    inLight.x = std::floor(inLight.x / texel) * texel;
-                    inLight.y = std::floor(inLight.y / texel) * texel;
-                    centre = glm::vec3(lightRotInv * glm::vec4(inLight, 1.0f));
+                    centre = snapDirectionalShadowCentre(centre, lightRotation, renderOrigin(), texel);
                 }
 
                 // ★ How far back the near plane goes. A cascade covers a slice of the VIEW,

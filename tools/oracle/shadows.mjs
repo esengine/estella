@@ -176,6 +176,15 @@ function cascadeShadowEnd() {
     about: 'The final directional shadow cascade fades to open light at the edge of its coverage' };
 }
 
+function rebasedCascadeShadow(test, probes) {
+  const id = `${test.id}-rebased`;
+  test.doc.name = id;
+  // Only the render origin changes. These edge probes use the unrebased frame's shadow on the same surface.
+  const edge = probes.map(([x, y, v]) => ({ x: cascadeUv(x), y: cascadeUv(y), rgb: [v, v, v], tol: 8 }));
+  return { ...test, id, originStep: 16, expect: [...test.expect, ...edge],
+    about: 'A render-origin change preserves the directional shadow texels sampled on a fixed surface' };
+}
+
 function volumetricCascadeEnd() {
   const test = cascadeShadowScene('oracle-volumetric-shadow-cascade-end', 0.3, 440, true);
   // The surface is black. Probe the scattered light inside the fade and in open light, away from the beam's silhouette.
@@ -187,6 +196,8 @@ function volumetricCascadeEnd() {
 export const SHADOW_SCENES = [
   cascadeShadowHandoff(),
   cascadeShadowEnd(),
+  rebasedCascadeShadow(cascadeShadowHandoff(), [[244, 162, 212], [231, 204, 211], [223, 231, 212]]),
+  rebasedCascadeShadow(cascadeShadowEnd(), [[83, 472, 97], [140, 356, 100], [131, 375, 97]]),
   volumetricCascadeEnd(),
   sunShadow({ id: 'oracle-sun-shadow', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 0 }),
   sunShadow({ id: 'oracle-sun-shadow-low', pitch: 22, yaw: -115, intensity: 1.0, sourceAngle: 0 }),
