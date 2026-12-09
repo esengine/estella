@@ -82,8 +82,8 @@ cmds.spawn()
 | `selfShadow` | `false` | Whether its own shape lies in its shadow. Off, the shadow starts at the edges facing away from each light, so a wall sprite on the entity stays lit on the side the light falls on and only what is behind it is dark. On, the whole shape is in its shadow. |
 
 A tilemap layer with `castShadows` on casts the same shadows from its painted tiles, without a caster per wall: the
-edges between painted and empty cells are occluders, rebuilt when its tiles change. Orthogonal grids only, and tile
-walls do not take part in [2D global illumination](#2d-global-illumination).
+edges between painted and empty cells are occluders, rebuilt when its tiles change. Orthogonal grids only. Its painted
+cells are walls to [2D global illumination](#2d-global-illumination) too: they stop its light and give back `bounce`.
 | `enabled` | `true` | Enables shadow casting. |
 
 The entity requires a `Transform`. In Details, **Trace Sprite** replaces the outline with the silhouette traced from the

@@ -433,6 +433,46 @@ void tileBoundaryEdges(const tilemap::TilemapSystem::LayerData& layer, std::vect
     }
 }
 
+/// A layer's painted cells as rectangles in its own units (min x, min y, max x, max y), each chunk's merged greedily: a run
+/// along a row, grown down while the rows below are painted as far.
+void tileCellRects(const tilemap::TilemapSystem::LayerData& layer, std::vector<glm::vec4>& out) {
+    out.clear();
+    const i32 n = static_cast<i32>(tilemap::CHUNK_SIZE);
+    const f32 w = layer.tile_width;
+    const f32 h = layer.tile_height;
+    for (const auto& [coord, chunk] : layer.chunks) {
+        bool open[tilemap::CHUNK_SIZE * tilemap::CHUNK_SIZE];
+        for (i32 ly = 0; ly < n; ++ly) {
+            for (i32 lx = 0; lx < n; ++lx) {
+                const i32 tx = coord.x * n + lx;
+                const i32 ty = coord.y * n + ly;
+                const bool inside = layer.infinite
+                    || (tx >= 0 && ty >= 0 && static_cast<u32>(tx) < layer.width && static_cast<u32>(ty) < layer.height);
+                open[ly * n + lx] = inside && (chunk.tiles[ly * n + lx] & tilemap::TILE_ID_MASK) != tilemap::EMPTY_TILE;
+            }
+        }
+        for (i32 ly = 0; ly < n; ++ly) {
+            for (i32 lx = 0; lx < n; ++lx) {
+                if (!open[ly * n + lx]) continue;
+                i32 across = 1;
+                while (lx + across < n && open[ly * n + lx + across]) ++across;
+                i32 down = 1;
+                for (; ly + down < n; ++down) {
+                    bool full = true;
+                    for (i32 k = 0; k < across && full; ++k) full = open[(ly + down) * n + lx + k];
+                    if (!full) break;
+                }
+                for (i32 dy = 0; dy < down; ++dy) {
+                    for (i32 k = 0; k < across; ++k) open[(ly + dy) * n + lx + k] = false;
+                }
+                const f32 tx = static_cast<f32>(coord.x * n + lx);
+                const f32 ty = static_cast<f32>(coord.y * n + ly);
+                out.push_back({tx * w, -(ty + static_cast<f32>(down)) * h, (tx + static_cast<f32>(across)) * w, -ty * h});
+            }
+        }
+    }
+}
+
 }  // namespace
 #endif
 
@@ -442,7 +482,11 @@ void RenderFrame::collectTileShadows2D(ecs::Registry& registry) {
     auto system = tilemap_worlds_->forRender(registry);
     if (!system) return;
     const u64 world = static_cast<u64>(registry.instanceId()) << 32;
-    for (auto& [key, edges] : tile_shadow_edges_2d_) edges.seen = false;
+    // This registry's layers only: another world drawn this frame keeps what it built.
+    const auto ours = [world](u64 key) { return (key & ~0xFFFFFFFFull) == world; };
+    for (auto& [key, edges] : tile_shadow_edges_2d_) {
+        if (ours(key)) edges.seen = false;
+    }
     for (const auto& [entity, layer] : system->allLayers()) {
         const auto* comp = registry.tryGet<ecs::TilemapLayer>(entity);
         if (!comp || !comp->castShadows || layer.grid_type != tilemap::GridType::Orthogonal) continue;
@@ -452,6 +496,7 @@ void RenderFrame::collectTileShadows2D(ecs::Registry& registry) {
         if (!edges.built || edges.generation != layer.generation || edges.revision != layer.edit_revision
             || edges.erased != layer.chunks_erased || edges.cell != cell) {
             tileBoundaryEdges(layer, edges.points);
+            tileCellRects(layer, edges.cells);
             edges.generation = layer.generation;
             edges.revision = layer.edit_revision;
             edges.erased = layer.chunks_erased;
@@ -461,11 +506,15 @@ void RenderFrame::collectTileShadows2D(ecs::Registry& registry) {
         // Placed as the tiles are drawn: the layer's origin entity, turned with it, and its own offset (no parallax).
         const Entity origin = layer.origin_entity != INVALID_ENTITY ? layer.origin_entity : entity;
         auto* transform = registry.tryGet<ecs::Transform>(origin);
+        edges.placed = transform != nullptr;
         if (!transform) continue;
         transform->ensureDecomposed();
         const glm::vec3 p = rebased(transform->worldPosition);
         const glm::vec2 turn = flatTurnZ(transform->worldRotation);
         const glm::vec2 offset = comp->originOffset;
+        edges.origin = p;
+        edges.turn = turn;
+        edges.offset = offset;
         for (usize i = 0; i + 1 < edges.points.size(); i += 2) {
             shadow_rings_2d_.push_back({static_cast<u32>(shadow_points_2d_.size()), 2});
             ShadowRing2D& ring = shadow_rings_2d_.back();
@@ -477,7 +526,7 @@ void RenderFrame::collectTileShadows2D(ecs::Registry& registry) {
             }
         }
     }
-    std::erase_if(tile_shadow_edges_2d_, [](const auto& entry) { return !entry.second.seen; });
+    std::erase_if(tile_shadow_edges_2d_, [&](const auto& entry) { return ours(entry.first) && !entry.second.seen; });
 #else
     (void)registry;
 #endif

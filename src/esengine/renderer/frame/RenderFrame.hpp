@@ -1512,6 +1512,13 @@ private:
         bool built = false;
         bool seen = false;
         std::vector<glm::vec2> points;
+        /// Its painted cells as rectangles (min x, min y, max x, max y in its own units), merged within each chunk: what 2D GI fills.
+        std::vector<glm::vec4> cells;
+        /// Where it stands this frame (collectTileShadows2D): placed when its origin entity has a Transform.
+        bool placed = false;
+        glm::vec3 origin{0.0f};
+        glm::vec2 turn{1.0f, 0.0f};
+        glm::vec2 offset{0.0f};
     };
     std::unordered_map<u64, TileShadowEdges2D> tile_shadow_edges_2d_;
     tilemap::TilemapWorlds* tilemap_worlds_ = nullptr;

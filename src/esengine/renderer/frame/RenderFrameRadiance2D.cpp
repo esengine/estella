@@ -158,6 +158,11 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     // What emits and what stops, as triangles in world space: the walls first, then the emitters over them in their colour,
     // alpha 1. A wall is alpha 0.5, and carries where it stood in last frame's light (its uv there, worked out here through
     // that frame's view, so a camera that moved finds the same wall) and how much of that light it gives back.
+    const auto wallVertex = [&](const glm::vec2& v) {
+        const glm::vec4 clip = lastViewProjection * glm::vec4(v, 0.0f, 1.0f);
+        const glm::vec2 uv = clip.w > 1e-6f ? glm::vec2(clip) / clip.w * 0.5f + 0.5f : glm::vec2(-1.0f);
+        radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, uv.x, uv.y, bounces ? bounce : 0.0f, -0.5f});
+    };
     const auto addShape = [&](const ecs::Transform& transform, const glm::vec2& size, const std::vector<glm::vec2>& path,
                               const glm::vec4& colour, bool wall) {
         const glm::vec3 p = rebased(transform.worldPosition);
@@ -177,9 +182,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         triangulate(radiance_2d_points_);
         for (const glm::vec2& v : radiance_2d_points_) {
             if (wall) {
-                const glm::vec4 clip = lastViewProjection * glm::vec4(v, 0.0f, 1.0f);
-                const glm::vec2 uv = clip.w > 1e-6f ? glm::vec2(clip) / clip.w * 0.5f + 0.5f : glm::vec2(-1.0f);
-                radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, uv.x, uv.y, bounces ? bounce : 0.0f, -0.5f});
+                wallVertex(v);
             } else {
                 radiance_2d_vertices_.insert(radiance_2d_vertices_.end(), {v.x, v.y, colour.r, colour.g, colour.b, colour.a});
             }
@@ -195,6 +198,21 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             transform.ensureDecomposed();
             addShape(transform, caster.size, caster.path, glm::vec4(0.0f), true);
             ++shapes;
+        }
+        // A tilemap layer that casts 2D shadows is walls too: its painted cells, as the shadow pass placed them this frame.
+        const u64 world = static_cast<u64>(registry.instanceId()) << 32;
+        for (const auto& [key, edges] : tile_shadow_edges_2d_) {
+            if ((key & ~0xFFFFFFFFull) != world || !edges.seen || !edges.placed) continue;
+            const auto place = [&](f32 lx, f32 ly) {
+                const glm::vec2 local = glm::vec2(lx, ly) + edges.offset;
+                return glm::vec2{edges.origin.x + local.x * edges.turn.x - local.y * edges.turn.y,
+                                 edges.origin.y + local.x * edges.turn.y + local.y * edges.turn.x};
+            };
+            for (const glm::vec4& r : edges.cells) {
+                const glm::vec2 c[4] = {place(r.x, r.y), place(r.z, r.y), place(r.z, r.w), place(r.x, r.w)};
+                for (const u32 i : {0u, 1u, 2u, 0u, 2u, 3u}) wallVertex(c[i]);
+                ++shapes;
+            }
         }
         auto emitters = registry.activeView<ecs::Transform, ecs::Emitter2D>();
         for (auto entity : emitters) {
