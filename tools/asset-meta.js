@@ -28,7 +28,8 @@ import { join, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import {
-    EXT_TO_TYPE, META_VERSION, metaTypeForExt, metaTypeForContent, needsContentType, CONTENT_SNIFF_BYTES, dataImporterForHead,
+    EXT_TO_TYPE, META_VERSION, metaTypeForExt, metaTypeForContent, needsContentType, CONTENT_SNIFF_BYTES,
+    lutImporterForHead, dataImporterForHead,
 } from './assetMetaTable.js';
 
 // Directories to skip when scanning.
@@ -126,7 +127,8 @@ async function readHeadBytes(filePath, bytes) {
 
 /** Builds the meta object (JSON-shape) for a given type; a texture file that is plainly numbers is adopted as Data. */
 async function buildMeta(type, filePath) {
-    const data = type === 'texture' && filePath ? dataImporterForHead(filePath, await readHeadBytes(filePath, 32)) : null;
+    const head = type === 'texture' && filePath ? await readHeadBytes(filePath, 32) : null;
+    const data = head ? lutImporterForHead(filePath, head) ?? dataImporterForHead(filePath, head) : null;
     return {
         uuid: randomUUID(),
         version: META_VERSION,

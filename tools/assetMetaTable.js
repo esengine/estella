@@ -256,6 +256,16 @@ export const DATA_TEXTURE_IMPORTER = Object.freeze({
     use: 'data', maxSize: 0, compress: 'off', mipmaps: false, sRGB: false, alphaIsTransparency: false,
 });
 
+/** A PNG strip with N slices of N by N carries a lookup table. Keep its texels and dimensions. */
+export function lutImporterForHead(fileOrPath, head) {
+    if (!String(fileOrPath).toLowerCase().endsWith('.png') || !head || head.length < 24) return null;
+    const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    if (view.getUint32(0) !== 0x89504e47) return null;
+    const width = view.getUint32(16), height = view.getUint32(20);
+    if (![16, 32, 64].includes(height) || width !== height * height) return null;
+    return { ...DATA_TEXTURE_IMPORTER, filterMode: 'linear', wrapMode: 'clamp', maxSize: width };
+}
+
 /**
  * What a texture file's first bytes say it needs, or null for a picture: a PNG of 16 bits a sample is numbers (a heightmap, in
  * nearly every case), and a picture's settings would shrink it and take its depth. Both mint doors ask this, so the same file

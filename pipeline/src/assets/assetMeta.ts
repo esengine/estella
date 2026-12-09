@@ -17,7 +17,8 @@ import { META_EXT } from './contentPolicy';
 import { readImportJson } from './importMeta';
 import { importerDefaults } from '../project/importSettings';
 import {
-  EXT_TO_TYPE, META_VERSION, metaTypeForExt, metaTypeForContent, needsContentType, CONTENT_SNIFF_BYTES, dataImporterForHead,
+  EXT_TO_TYPE, META_VERSION, metaTypeForExt, metaTypeForContent, needsContentType, CONTENT_SNIFF_BYTES,
+  lutImporterForHead, dataImporterForHead,
 } from '../../../tools/assetMetaTable.js';
 
 export { EXT_TO_TYPE, META_VERSION };
@@ -78,11 +79,7 @@ export async function lutStripImporter(absFile: string): Promise<Record<string, 
     handle = await open(absFile, 'r');
     const head = Buffer.alloc(24);
     const { bytesRead } = await handle.read(head, 0, 24, 0);
-    // The IHDR chunk: the signature, then the width and the height as big-endian words at 16 and 20.
-    if (bytesRead < 24 || head.readUInt32BE(0) !== 0x89504e47) return null;
-    const width = head.readUInt32BE(16), height = head.readUInt32BE(20);
-    if (![16, 32, 64].includes(height) || width !== height * height) return null;
-    return { use: 'data', compress: 'off', mipmaps: false, sRGB: false, filterMode: 'linear', wrapMode: 'clamp', maxSize: width };
+    return lutImporterForHead(absFile, head.subarray(0, bytesRead));
   } catch {
     return null;
   } finally {

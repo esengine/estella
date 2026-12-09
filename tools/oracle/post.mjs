@@ -120,6 +120,26 @@ function gammaToneMap(mode) {
   });
 }
 
+function sceneLut({ id, colorSpace = 'linear', bound = true }) {
+  const linear = colorSpace === 'linear';
+  const colours = linear ? [[0.08, 0.25, 0.6], [1.5, 0.1, 0.4], [5.5, 1.3, 3.5], [0.3, 2, 5]] : COLOURS.slice(0, 4);
+  const lut = fx('lutGrade', { u_intensity: 1 });
+  if (bound) lut.textures = { u_lut: '/scenes/lut-grade/lut.png' };
+  return {
+    ...patches({
+      id, colorSpace, colours, outputTransform: linear ? 'neutral' : undefined, effects: [lut],
+      out: c => {
+        // The fixture table exchanges red and blue and leaves green alone.
+        const graded = bound ? [c[2], c[1], c[0]] : c;
+        return linear ? pbrNeutral(graded) : graded;
+      },
+      about: bound ? 'The scene LUT exchanges channels while retaining the exposure of HDR colours'
+        : 'An unbound scene LUT leaves the picture alone',
+    }),
+    play: true, warm: true, steps: 12,
+  };
+}
+
 const fx = (type, uniforms, colors) => ({ type, enabled: true, uniforms, ...(colors ? { colors } : {}) });
 const perChannel = (f) => (c) => c.map(f);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -447,6 +467,9 @@ export const POST_SCENES = [
   signedToneMap('none'),
   signedToneMap('none', true),
   ...['aces', 'neutral', 'tonemap', 'fitted'].map(gammaToneMap),
+  sceneLut({ id: 'oracle-scene-lut-hdr' }),
+  sceneLut({ id: 'oracle-scene-lut-gamma', colorSpace: 'gamma' }),
+  sceneLut({ id: 'oracle-scene-lut-unbound', bound: false }),
   patches({ id: 'oracle-highlight-compression', colours: HIGHLIGHT_PATCHES, outputTransform: 'neutral',
     effects: [fx('highlightCompression', { u_intensity: 1.8, u_threshold: 0.4 })],
     out: (c) => pbrNeutral(highlightCompression(c, 1.8, 0.4)), tol: 3,

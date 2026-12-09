@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { adoptOrphan, lutStripImporter } from '../src/assets/assetMeta';
@@ -34,6 +35,16 @@ describe('a lookup-table strip', () => {
     const picture = write('picture.png', 512, 512);
     await adoptOrphan(picture);
     expect(importerOf(picture)).toMatchObject({ mipmaps: true, sRGB: true, wrapMode: 'repeat' });
+  });
+
+  it('uses the same LUT settings in the standalone metadata CLI', async () => {
+    const fromScan = write('scan.png', 1024, 32);
+    const fromCli = write('cli.png', 1024, 32);
+    await adoptOrphan(fromScan);
+    execFileSync(process.execPath, [path.resolve(import.meta.dirname, '../../tools/asset-meta.js'), dir]);
+    const settings = { use: 'data', compress: 'off', mipmaps: false, sRGB: false, wrapMode: 'clamp', filterMode: 'linear', maxSize: 1024 };
+    expect(importerOf(fromScan)).toMatchObject(settings);
+    expect(importerOf(fromCli)).toMatchObject(settings);
   });
 
   it('gives way to what an importing source asked for, and to a file that already has a meta', async () => {

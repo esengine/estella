@@ -103,6 +103,7 @@ was authored for a tone-mapped picture.
 
 `lutGrade` grades scene values in the chain through a colour lookup table: a 2D-packed `1024×32` image holding 32 slices of a
 32³ cube. With no table bound it is identity.
+LUTs use the project's working colour space. In linear HDR projects, bright colours are scaled into the table for the lookup and their exposure is restored afterwards.
 
 | Parameter | Label | Default | Description |
 |---|---|---|---|

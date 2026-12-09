@@ -162,12 +162,12 @@ export const basicEffects = {
     createLutGrade(): ShaderHandle {
         // True LUT color grading: a 2D-packed 32^3 LUT (1024x32 — 32 slices of
         // 32x32 laid out along X; slice index = blue). Sampled twice around the
-        // blue coordinate and mixed, giving trilinear-quality grading from a
+        // blue coordinate and mixed, giving trilinear grading from a 2D texture.
         const source = `#pragma shader "PP LUT Grade"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_intensity float default(1) range(0,1)
-#pragma param u_lut texture default(white)
+#pragma param u_lut texture default(white) texel(data)
 
 #pragma fragment
 precision highp float;
@@ -190,7 +190,15 @@ vec3 sampleLut(vec3 c) {
 
 void main() {
     vec4 color = texture(u_texture, v_texCoord);
-    fragColor = vec4(mix(color.rgb, sampleLut(color.rgb), u_intensity), color.a);
+    // The fallback texture is not a LUT. Leave the picture alone until the table is ready.
+    if (textureSize(u_lut, 0) != ivec2(1024, 32)) { fragColor = color; return; }
+    float headroom = 1.0;
+#ifdef ES_LINEAR
+    // Fit HDR colours into the cube for the lookup, then restore their exposure.
+    headroom = max(1.0, max(color.r, max(color.g, color.b)));
+#endif
+    vec3 graded = sampleLut(color.rgb / headroom) * headroom;
+    fragColor = vec4(mix(color.rgb, graded, u_intensity), color.a);
 }
 #pragma end
 
