@@ -62,6 +62,7 @@ describe('render targets on a native core', () => {
         expect(query).toHaveBeenCalledTimes(1);
         expect(createNativeRendererBackend({ es_renderer_getWidePerspectiveDepthRatio: () => 0 }).widePerspectiveDepthRatio).toBe(0);
         expect(createNativeRendererBackend({}).widePerspectiveDepthRatio).toBeUndefined();
+        expect(createNativeRendererBackend({ es_renderer_getWidePerspectiveDepthRatio: () => '2097152' }).widePerspectiveDepthRatio).toBeUndefined();
     });
 
     it('releases material shaders through the native resource manager', () => {

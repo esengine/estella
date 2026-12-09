@@ -70,6 +70,7 @@ export function createNativeRendererBackend(
         return lodScratch;
     };
     const primarySun = optional(scope, RENDERER_OPTIONAL_BINDINGS.primarySun);
+    const wideDepthRatio = optional(scope, RENDERER_OPTIONAL_BINDINGS.getWidePerspectiveDepthRatio)?.();
     return {
         primarySun: primarySun ? () => {
             const buffer = lodHeap();
@@ -169,7 +170,7 @@ export function createNativeRendererBackend(
         setPerspectiveClipPlanes: (nearPlane, farPlane): void => {
             optional(scope, RENDERER_OPTIONAL_BINDINGS.setPerspectiveClipPlanes)?.(nearPlane, farPlane);
         },
-        widePerspectiveDepthRatio: optional(scope, RENDERER_OPTIONAL_BINDINGS.getWidePerspectiveDepthRatio)?.(),
+        widePerspectiveDepthRatio: typeof wideDepthRatio === 'number' ? wideDepthRatio : undefined,
         lodInspect: (view, entity) => {
             const inspect = optional(scope, RENDERER_OPTIONAL_BINDINGS.lodInspect);
             const buffer = lodHeap();
