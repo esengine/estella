@@ -80,6 +80,12 @@ fn scenePerspectiveDepthToView(depth : f32, planes : vec3f) -> f32 {
 inline constexpr char kSceneDepthWGSL[] = R"WGSL(
 fn sceneClipNearZ() -> f32 { return 0.0; }
 
+// Keep the authored near plane in the rasterizer and leave the far plane to the fragment depth writer.
+fn sceneDepthRasterClip(clip : vec4f) -> vec4f {
+    if (frame.perspectiveClipPlanes.z <= 0.5) { return clip; }
+    return vec4f(clip.xy, 0.5 * (clip.w - frame.perspectiveClipPlanes.x), clip.w);
+}
+
 fn sceneDepthFromClip(clip : vec4f) -> f32 { return clip.z / clip.w; }
 
 fn perspectiveRayPerViewDepth(uv : vec2f) -> vec3f {

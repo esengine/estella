@@ -12,7 +12,7 @@
  * Probes keep clear of the sun's disc and its glow, and the scenes carry no clouds, no moon and no stars (the sun is well up).
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
-import { entity, volume } from './scene.mjs';
+import { entity, transform, volume } from './scene.mjs';
 import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
@@ -526,7 +526,7 @@ function backlitRidge(mode = 'clear') {
     : 'A clipped sun in the sky leaves the distinct tones of a distant opaque ridge visible' };
 }
 
-function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '' } = {}) {
+function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffix = '', depthSprite = false } = {}) {
   const id = `oracle-sky-perspective-backlit-ridge${suffix}`;
   const elevation = 12, fov = 36, farPlane = 200000;
   const rotation = cameraQuat(elevation, 0);
@@ -538,8 +538,15 @@ function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffi
   ];
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov, nearPlane, farPlane }),
-    ...rocks.map(({ name, x, y, depth, light }) => mesh(name, 'cube', rotate(rotation, [x, -y, -depth]),
-      [depth * 0.0006, depth * 0.00045, 0.01], [light, light, light], { lit: false })),
+    ...rocks.map(({ name, x, y, depth, light }, i) => {
+      const position = rotate(rotation, [x, -y, -depth]);
+      return depthSprite && i === 2
+        ? entity('Distant depth-tested sprite', [transform(position, rotation), { type: 'Sprite', data: {
+          size: { x: depth * 0.06, y: depth * 0.045 }, pivot: { x: 0.5, y: 0.5 },
+          color: { r: light, g: light, b: light, a: 1 }, layer: 1,
+        } }])
+        : mesh(name, 'cube', position, [depth * 0.0006, depth * 0.00045, 0.01], [light, light, light], { lit: false });
+    }),
     volume([
       { type: 'skyAtmosphere', enabled: true, uniforms: {
         u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: 180, u_haze: 0.3, u_sunBrightness: 400, u_sunSize: 8,
@@ -551,15 +558,22 @@ function perspectiveBacklitRidge({ nearPlane = 0.1, distantDepth = 100000, suffi
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
   const mist = srgbDecode(0.5);
-  const expect = rocks.map(({ x, y, depth, light }) => {
+  const expect = rocks.map(({ x, y, depth, light }, i) => {
+    // The blended sprite tests scene depth but leaves it unwritten, so the fog leaves its tint.
+    if (depthSprite && i === 2) {
+      const channel = Math.round(light * 255);
+      return { ...probeFrom(x, y, depth, fov), rgb: [channel, channel, channel], tol: 2 };
+    }
     const transmission = Math.exp(-density * Math.hypot(x, y, depth));
     const value = light * transmission + mist * (1 - transmission);
     return { ...probeFrom(x, y, depth, fov), rgb: encodeLinear8([value, value, value]), tol: 2 };
   });
   expect.push({ x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 2 });
   return { id, doc, colorSpace: 'linear', warm: true, expect,
+    ...(depthSprite ? { depthLayers: 2 } : {}),
     ...(suffix ? { counters: { 'render.depth.logarithmic': 1 } } : {}),
-    about: 'A clipped sun preserves near and distant slopes, with perspective fog applied over their individual ray lengths' };
+    about: depthSprite ? 'A depth-tested sprite remains visible beside a distant mesh in the same wide perspective view'
+      : 'A clipped sun preserves near and distant slopes, with perspective fog applied over their individual ray lengths' };
 }
 
 function fogAgainstSky(fogFirst, height = false) {
@@ -1741,6 +1755,7 @@ export const SKY_SCENES = [
   perspectiveBacklitRidge(),
   perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-silhouette' }),
+  perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', depthSprite: true }),
   fogAgainstSky(true),
   fogAgainstSky(false),
   fogAgainstSky(true, true),

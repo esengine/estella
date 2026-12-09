@@ -61,6 +61,9 @@ void main() {
     v_color = a_color;
 #endif
     gl_Position = u_projection * vec4(position, 1.0);
+#ifdef ES_LOG_SCENE_DEPTH
+    gl_Position = sceneDepthRasterClip(gl_Position);
+#endif
     v_texCoord = a_texCoord;
     v_texIndex = int(a_texIndex);
 #ifdef LIT
@@ -235,6 +238,9 @@ struct VSOut {
     out.v_color = v.a_color;
 #endif
     out.pos = frame.projection * vec4f(position, 1.0);
+#ifdef ES_LOG_SCENE_DEPTH
+    out.pos = sceneDepthRasterClip(out.pos);
+#endif
     out.v_texCoord = v.a_texCoord;
     out.v_texIndex = v.a_texIndex;
 #ifdef LIT
@@ -380,13 +386,13 @@ struct BatchFragmentOut {
 #else
     var result = shown;
 #endif
-#ifdef PREMULTIPLY_OUTPUT
+)esshader"
+    R"esshader(#ifdef PREMULTIPLY_OUTPUT
     result = vec4f(result.rgb * result.a, result.a);
 #endif
 #ifdef ES_LOG_SCENE_DEPTH
     var depth = v.pos.z;
-)esshader"
-    R"esshader(    if (frame.perspectiveClipPlanes.z > 0.5) {
+    if (frame.perspectiveClipPlanes.z > 0.5) {
         depth = sceneFragmentLogDepth(1.0 / v.pos.w, frame.perspectiveClipPlanes.xy, false);
     }
     return BatchFragmentOut(result, depth);
@@ -1026,9 +1032,7 @@ void main() {
 #endif
     gl_Position = u_projection * world;
 #if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
-
-
-    if (u_perspectiveClipPlanes.z > 0.5) gl_Position.z = 0.5 * gl_Position.w - 1.5 * u_perspectiveClipPlanes.x;
+    gl_Position = sceneDepthRasterClip(gl_Position);
 #endif
     v_texCoord = a_texCoord;
 
@@ -1381,11 +1385,11 @@ fn esPrevBone(joint : u32) -> mat4x4f {
              + v.a_weights.y * skin.bones[v.a_joints.y]
              + v.a_weights.z * skin.bones[v.a_joints.z]
              + v.a_weights.w * skin.bones[v.a_joints.w];
-)esshader"
-    R"esshader(    let world = pose * vec4f(local, 1.0);
+    let world = pose * vec4f(local, 1.0);
 #else
 #ifdef ES_VERTEX_WORLD_POSITION
-    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);
+)esshader"
+    R"esshader(    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);
 #else
     let world = esInstanceModel() * vec4f(local, 1.0);
 #endif
@@ -1394,10 +1398,7 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     var out : VSOut;
     out.pos = frame.projection * world;
 #if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
-    if (frame.perspectiveClipPlanes.z > 0.5) {
-
-        out.pos.z = 0.5 * (out.pos.w - frame.perspectiveClipPlanes.x);
-    }
+    out.pos = sceneDepthRasterClip(out.pos);
 #endif
     out.v_texCoord = v.a_texCoord;
 #if defined(PREPASS_COVERAGE)

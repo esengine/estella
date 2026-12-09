@@ -1096,6 +1096,10 @@ static void testBatchSceneDepth() {
         const auto encode = log.find("return sceneLogDepthForRaster(viewDepth, clipPlanes, prepass)", clip);
         CHECK(encode != std::string::npos && clip < discard && discard < encode,
               "both camera clip planes discard fragments before encoding depth");
+        const char* rasterClip = target == ShaderTargetLanguage::WGSL
+            ? "out.pos = sceneDepthRasterClip(out.pos)" : "gl_Position = sceneDepthRasterClip(gl_Position)";
+        CHECK(vertex.find(rasterClip) != std::string::npos,
+              "the logarithmic batch vertex uses the shared mesh clipping rule");
         CHECK(vertex.find("sceneFragmentLogDepth") == std::string::npos,
               "the clip guard belongs only to the fragment stage");
     }

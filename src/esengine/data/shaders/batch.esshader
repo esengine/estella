@@ -57,6 +57,9 @@ void main() {
     v_color = a_color;
 #endif
     gl_Position = u_projection * vec4(position, 1.0);
+#ifdef ES_LOG_SCENE_DEPTH
+    gl_Position = sceneDepthRasterClip(gl_Position);
+#endif
     v_texCoord = a_texCoord;
     v_texIndex = int(a_texIndex);
 #ifdef LIT
@@ -231,6 +234,9 @@ struct VSOut {
     out.v_color = v.a_color;
 #endif
     out.pos = frame.projection * vec4f(position, 1.0);
+#ifdef ES_LOG_SCENE_DEPTH
+    out.pos = sceneDepthRasterClip(out.pos);
+#endif
     out.v_texCoord = v.a_texCoord;
     out.v_texIndex = v.a_texIndex;
 #ifdef LIT
