@@ -34,7 +34,7 @@ import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache } from './planetPageCut';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
-import { bindLayerArrays, ImageRevisions, loadLayerArrays, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh } from './planetSea';
@@ -610,32 +610,7 @@ export class PlanetPlugin implements Plugin {
             built.layerSources = undefined;
             return;
         }
-        if (built.packing) return;
-        const wanted = JSON.stringify(refs);
-        if (wanted === built.packed && built.layerSources?.current()) return;
-        built.packing = true;
-        const epoch = built.epoch, draws = built.draws;
-        const sources = this.layerRevisions_.watch(app);
-        const sameMaterial = (): boolean => built.epoch === epoch && built.draws === draws && !!built.instance;
-        void (async () => {
-            try {
-                const still = (): boolean => sameMaterial() && JSON.stringify(built.data.layers ?? []) === wanted && sources.current();
-                const got = await loadLayerArrays(app, refs, MAX_LAYERS, still, sources);
-                if (!still()) { if (got) releaseLayerArrays(got.arrays); return; }
-                if (!got) { log.warn('planet', 'the engine refused the planet layers\' texture arrays'); return; }
-                bindLayerArrays(built.instance, got);
-                releaseLayerArrays(built.arrays);
-                built.arrays = got.arrays;
-            } catch (e) {
-                log.error('planet', 'packing the planet layers failed', e);
-            } finally {
-                if (sameMaterial()) {
-                    built.packed = wanted;
-                    built.layerSources = sources;
-                }
-                built.packing = false;
-            }
-        })();
+        void refreshGroundLayers(app, built, this.layerRevisions_, MAX_LAYERS, 'planet');
     }
 
     /** Whether a worker makes this planet's pages: its provider can be loaded in one, and so can whatever paints its ground. */

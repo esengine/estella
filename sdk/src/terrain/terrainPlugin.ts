@@ -63,7 +63,7 @@ import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type Gro
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
-import { bindLayerArrays, ImageRevisions, imagePixelsAt, loadLayerArrays, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { DEFAULT_LAYER_SHADER_TILE } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
 import { isMiniGame } from '../platform';
@@ -1477,37 +1477,11 @@ export class TerrainPlugin implements Plugin {
      * ground keeps the arrays it has until the new ones are made.
      */
     private pack(app: App, built: Built): void {
-        const refs = built.data.layers ?? [];
-        if (refs.length === 0 || built.packing) return;
-        const wanted = JSON.stringify(refs);
-        if (wanted === built.packed && built.layerSources?.current()) return;
-        built.packing = true;
-        const epoch = built.epoch;
-        const sources = this.images_.watch(app);
-        const sameMaterial = (): boolean => built.epoch === epoch && !!built.instance;
-        void (async () => {
-            try {
-                const still = (): boolean => sameMaterial() && JSON.stringify(built.data.layers ?? []) === wanted && sources.current();
-                const got = await loadLayerArrays(app, refs, MAX_LAYERS, still, sources);
-                if (!still()) { if (got) releaseLayerArrays(got.arrays); return; }
-                if (!got) {
-                    log.warn('terrain', 'the engine refused the terrain layers\' texture arrays');
-                    return;
-                }
-                bindLayerArrays(built.instance, got);
-                releaseLayerArrays(built.arrays);
-                built.arrays = got.arrays;
-                built.surfaceGen++;
-            } catch (e) {
-                log.error('terrain', 'packing the terrain layers failed', e);
-            } finally {
-                if (sameMaterial()) {
-                    built.packed = wanted;
-                    built.layerSources = sources;
-                }
-                built.packing = false;
-            }
-        })();
+        void refreshGroundLayers(app, built, this.images_, MAX_LAYERS, 'terrain', TerrainPlugin.layersBound);
+    }
+
+    private static layersBound(built: Built): void {
+        built.surfaceGen++;
     }
 
     /** Makes what the ground is drawn with: the patch, the atlases and an instance of its material. */

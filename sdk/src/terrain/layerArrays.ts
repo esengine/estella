@@ -98,6 +98,62 @@ export interface LayerSourceWatch {
     current(): boolean;
 }
 
+interface LayeredGround {
+    data: { layers?: readonly string[] };
+    instance: number;
+    epoch: number;
+    arrays: number[];
+    packed: string;
+    layerSources?: LayerSourceWatch;
+    packing: boolean;
+}
+
+/** Refreshes the layer arrays while the previous ones remain bound. Resolves true when a new pack is bound. */
+export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T, revisions: ImageRevisions,
+    most: number, label: string, onBound?: (ground: T) => void): Promise<boolean> | undefined {
+    const refs = ground.data.layers ?? [];
+    if (refs.length === 0 || ground.packing || !ground.instance) return;
+    const wanted = JSON.stringify(refs);
+    if (wanted === ground.packed && ground.layerSources?.current()) return;
+    const { epoch, instance } = ground;
+    const sources = revisions.watch(app);
+    const still = (): boolean => ground.epoch === epoch && ground.instance === instance
+        && JSON.stringify(ground.data.layers ?? []) === wanted && sources.current();
+    ground.packing = true;
+    return (async () => {
+        let attempted = false;
+        try {
+            const got = await loadLayerArrays(app, refs, most, still, sources);
+            if (got === undefined) return false;
+            if (!still()) {
+                if (got) releaseLayerArrays(got.arrays);
+                return false;
+            }
+            attempted = true;
+            if (!got) {
+                log.warn(label, 'the engine refused the terrain layer texture arrays');
+                return false;
+            }
+            bindLayerArrays(instance, got);
+            releaseLayerArrays(ground.arrays);
+            ground.arrays = got.arrays;
+            onBound?.(ground);
+            return true;
+        } catch (e) {
+            attempted = true;
+            if (still()) log.error(label, 'packing the terrain layers failed', e);
+            return false;
+        } finally {
+            // A superseded request made no change. If selected again, it must be allowed to run.
+            if (attempted && still()) {
+                ground.packed = wanted;
+                ground.layerSources = sources;
+            }
+            ground.packing = false;
+        }
+    })();
+}
+
 /** Reads the layer files `refs` (at most `most`) and packs them, at half the size on a minigame, whose memory is smaller. */
 export async function readAndPackLayers(app: App, refs: readonly string[], most: number, watch?: LayerSourceWatch): Promise<PackedLayers> {
     const assets = app.getResource(Assets);
@@ -169,17 +225,17 @@ interface LayerArrays {
 }
 
 /** Prepares layer arrays without modifying the live material. A superseded pack can be released before it is bound. */
-export async function loadLayerArrays(app: App, refs: readonly string[], most: number, still: () => boolean,
-                                      watch: LayerSourceWatch): Promise<LayerArrays | null> {
+async function loadLayerArrays(app: App, refs: readonly string[], most: number, still: () => boolean,
+                               watch: LayerSourceWatch): Promise<LayerArrays | null | undefined> {
     const packed = await readAndPackLayers(app, refs, most, watch);
-    if (!still()) return null;
+    if (!still()) return undefined;
     const arrays = createLayerArrays(app, packed, ['albedo', 'normal', 'mask'], () => readAndPackLayers(app, refs, most));
     if (!arrays) return null;
     return { arrays, tiles: packed.tiles, heightBlends: packed.heightBlends };
 }
 
 /** Publishes a prepared pack after its owning terrain has checked that the sources and material are still current. */
-export function bindLayerArrays(instance: number, { arrays, tiles, heightBlends }: LayerArrays): void {
+function bindLayerArrays(instance: number, { arrays, tiles, heightBlends }: LayerArrays): void {
     const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(instance, name, value); };
     set('u_albedoLayers', Material.tex(arrays[0]!));
     set('u_normalLayers', Material.tex(arrays[1]!));

@@ -6,11 +6,12 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { App } from '../src/app/app';
+import { ownedAssetLease } from '../src/asset/AssetLease';
 import { Assets } from '../src/asset/Assets';
 import { HttpBackend } from '../src/asset/Backend';
 import { TextureContent, type CppResourceManager } from '../src/wasm';
 import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
-import { createLayerArrays, releaseLayerArrays } from '../src/terrain/layerArrays';
+import { createLayerArrays, ImageRevisions, refreshGroundLayers, releaseLayerArrays } from '../src/terrain/layerArrays';
 import type { PackedLayers } from '../src/terrain/layers';
 
 const layer = (): Uint8Array => new Uint8Array(2 * 2 * 4);
@@ -36,6 +37,43 @@ function engine() {
 }
 
 afterEach(() => shutdownResourceManager());
+
+it('reloads a terrain layer selected again after its earlier pack was superseded', async () => {
+    const { rm } = engine();
+    const lease = () => ownedAssetLease('green.esterrainlayer', 1, { tile: 4, normalStrength: 0, tint: [0, 1, 0] }, () => {});
+    let finish!: (value: ReturnType<typeof lease>) => void;
+    const slow = new Promise<ReturnType<typeof lease>>(resolve => { finish = resolve; });
+    const acquireTyped = vi.fn(async () => lease()).mockImplementationOnce(() => slow);
+    const assets = { acquireTyped, sourceIdentity: (ref: string) => ref, onSourceChanged: () => () => {} };
+    const app = { getResource: () => assets, hasResource: () => true } as unknown as App;
+    const ground = {
+        data: { layers: ['green.esterrainlayer'] }, instance: 1, epoch: 1,
+        arrays: [4, 5, 6], packed: '["red.esterrainlayer"]', packing: false,
+    };
+    const revisions = new ImageRevisions();
+    const bound = vi.fn();
+    const update = () => refreshGroundLayers(app, ground, revisions, 4, 'terrain', bound);
+
+    const obsolete = update();
+    ground.data.layers = ['blue.esterrainlayer'];
+    expect(update()).toBeUndefined();
+    finish(lease());
+    expect(await obsolete).toBe(false);
+    expect(ground.packed).toBe('["red.esterrainlayer"]');
+    expect(ground.arrays).toEqual([4, 5, 6]);
+    expect(rm.createTextureArrayFromBytes).not.toHaveBeenCalled();
+
+    ground.data.layers = ['green.esterrainlayer'];
+    expect(await update()).toBe(true);
+    expect(acquireTyped).toHaveBeenCalledTimes(2);
+    expect(ground.arrays).toEqual([10, 11, 12]);
+    expect(rm.releaseTexture.mock.calls.flat()).toEqual([4, 5, 6]);
+    expect(bound).toHaveBeenCalledTimes(1);
+    expect(bound).toHaveBeenCalledWith(ground);
+    expect(update()).toBeUndefined();
+    releaseLayerArrays(ground.arrays);
+    revisions.stop();
+});
 
 describe('terrain layer arrays after a device loss', () => {
     it('are made as content their creator composes, not bytes the device keeps', () => {
