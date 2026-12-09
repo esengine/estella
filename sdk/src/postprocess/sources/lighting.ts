@@ -1761,8 +1761,8 @@ void main() {
         toSun = (reach2 > 1e-4 ? normalize(vec2(across.x / aspect, across.y)) : vec2(0.0)) * 0.5 * u_reach;
     }
     float samples = clamp(floor(u_shaftSamples), 1.0, float(SAMPLES_MAX));
-    // Measure only the visible part of the ray. Repeating the border depth would extend
-    // the nearest silhouette or gap past the edge of the camera.
+    // Integrate only the part of the ray whose occlusion is known. Stretching its
+    // light to fill the whole march makes a narrow opening at the edge flare up.
     vec2 border = step(vec2(0.0), toSun);
     vec2 reachToBorder = abs(border - v_texCoord) / max(abs(toSun), vec2(1e-6));
     float visibleReach = min(1.0, min(reachToBorder.x, reachToBorder.y));
@@ -1770,7 +1770,8 @@ void main() {
     vec2 uv = v_texCoord + stepUv * ign(gl_FragCoord.xy);
     float light = 0.0;
     float weight = 1.0;
-    float decay = pow(u_decay, float(SAMPLES_MAX) / samples);
+    float interval = visibleReach / samples;
+    float decay = pow(u_decay, float(SAMPLES_MAX) * interval);
     for (int i = 0; i < SAMPLES_MAX; ++i) {
         if (float(i) >= samples) break;
         float open = 1.0;
@@ -1788,10 +1789,9 @@ void main() {
         weight *= decay;
         uv += stepUv;
     }
-    // Each coarse tap represents an interval of the original march. Give that interval
-    // the sum of the fine taps it replaces, so fewer samples cannot brighten open sky.
-    float normalization = 1.0 / samples;
-    if (samples < float(SAMPLES_MAX) && u_decay < 0.9999) {
+    // Each tap carries the weight of its interval in the original, unclipped march.
+    float normalization = interval;
+    if (u_decay < 0.9999) {
         normalization = (1.0 - decay) / ((1.0 - u_decay) * float(SAMPLES_MAX));
     }
     light *= normalization;

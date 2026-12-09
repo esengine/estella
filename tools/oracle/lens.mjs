@@ -390,9 +390,14 @@ function depthOfFieldSkyCoverage() {
  * of 60 degrees would have it: d = tan(angle off the view axis) / tan(30 degrees), the same for every pixel, and the march runs along the
  * sun's direction on screen. A sun behind the view throws no shafts.
  */
+function shaftWeight(start, end, decay) {
+  const samples = 40;
+  return decay >= 0.9999 ? end - start : (decay ** (start * samples) - decay ** (end * samples)) / ((1 - decay) * samples);
+}
+
 function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity = 1, wall = true, scale = 1, nearPlane = 1,
   width = SIZE, sceneSun, decay = 0.96, quality }) {
-  const REACH = 0.6, N = 40, FOV = 70;
+  const REACH = 0.6, FOV = 70;
   const doc = scene(id, () => [
     camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane, farPlane: 2000 * scale }),
     ...(wall ? [mesh('Wall', 'cube', [0, -100 * scale, -300 * scale], [8 * scale, 2 * scale, 0.1 * scale], [0.5, 0.5, 0.5], { lit: false })] : []),
@@ -403,7 +408,6 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   doc.entities.find((e) => e.name === 'Camera').components[0].data.position = { x: 0, y: 0, z: 0 };
   doc.entities.find((e) => e.name === 'Camera').components[0].data.rotation = { x: 0, y: 0, z: 0, w: 1 };
   const el = (sunElevation * Math.PI) / 180;
-  const full = decay === 1 ? 1 : (1 - Math.pow(decay, N)) / (1 - decay) / N;
   const tintLinear = tint.map(srgbDecode);
   // Where the sun is on screen (up from the middle, as a share of the frame height) and how far a pixel is from it.
   const tanA = Math.tan(el);
@@ -414,7 +418,8 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
   for (const up of [0.58, 0.66, 0.74, 0.82, 0.9]) {
     for (const across of [0.2, 0.5, 0.8]) {
       const d = ortho ? tanA / Math.tan(Math.PI / 6) : Math.hypot((across - 0.5) * (width / SIZE), up - sunUp);
-      const add = tintLinear.map((c) => c * full * fall(d) * intensity * (sceneSun ?? 1));
+      const reach = ortho && sunElevation > 0 ? Math.min(1, (1 - up) / (0.5 * REACH)) : 1;
+      const add = tintLinear.map((c) => c * shaftWeight(0, reach, decay) * fall(d) * intensity * (sceneSun ?? 1));
       expect.push({ x: across, y: 1 - up, rgb: encodeLinear8(add), tol: 3 });
     }
   }
@@ -538,8 +543,8 @@ function clockSunset(mode) {
     about: `Clock-driven ${fog ? 'height fog' : 'light shafts'} respect the ${altitude ? 'depressed' : 'ground'} sky horizon` };
 }
 
-function offscreenLightShafts() {
-  const id = 'oracle-shafts-offscreen-edge';
+function offscreenLightShafts(decay = 1) {
+  const id = decay === 1 ? 'oracle-shafts-offscreen-edge' : 'oracle-shafts-offscreen-decay';
   const fov = 70, distance = 300, edge = 0.94, intensity = 0.65, wallLight = 0.04;
   const tanHalfFov = Math.tan(fov * Math.PI / 360);
   const boundary = (edge - 0.5) * 2 * distance * tanHalfFov;
@@ -551,18 +556,24 @@ function offscreenLightShafts() {
     strip('Wall reaching beyond the upper right edge', boundary, 250, 122),
     strip('Wall ending inside the lower right edge', -250, boundary, -122),
     volume([fx('lightShafts', { u_sunAzimuth: 135, u_sunElevation: 0, u_followSun: 0,
-      u_intensity: intensity, u_decay: 1, u_reach: 0.6 }, { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } })]),
+      u_intensity: intensity, u_decay: decay, u_reach: 0.6 }, { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } })]),
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
-  const x = 0.85, sunX = 0.5 + 0.5 / tanHalfFov;
-  // Both marches exit at x = 1. Their visible segments have complementary occlusion.
-  const openUpper = (edge - x) / (1 - x);
-  const expect = [[0.25, openUpper, 0], [0.75, 1 - openUpper, wallLight]].map(([y, open, base]) => {
-    const falloff = 1 - smoothstep(0, 1.2, Math.hypot(sunX - x, y - 0.5));
-    return { x, y, rgb: encodeLinear8(grey(base + open * falloff * intensity)), tol: 4 };
+  const sunX = 0.5 + 0.5 / tanHalfFov;
+  const expect = [0.85, 0.925, 0.98].flatMap(x => {
+    const travel = (sunX - x) * 0.6;
+    const end = (1 - x) / travel;
+    const wallStart = Math.max(0, (edge - x) / travel);
+    // Both marches exit at x = 1. Each covers the opposite side of the wall edge.
+    return [[0.25, 0, wallStart, x >= edge ? wallLight : 0], [0.75, wallStart, end, x < edge ? wallLight : 0]]
+      .map(([y, start, stop, base]) => {
+        const falloff = 1 - smoothstep(0, 1.2, Math.hypot(sunX - x, y - 0.5));
+        const light = shaftWeight(start, stop, decay) * falloff * intensity;
+        return { x, y, rgb: encodeLinear8(grey(base + light)), tol: 5 };
+      });
   });
   return { id, doc, colorSpace: 'linear', expect,
-    about: 'Light shafts measure the visible segment toward an off-screen sun without repeating the edge pixel' };
+    about: 'Light shafts preserve the length and decay of the visible segment toward an off-screen sun' };
 }
 
 function lightShaftSilhouette(translucent = false) {
@@ -792,6 +803,7 @@ export const LENS_SCENES = [
   clockSunset('fog'),
   brightLightShafts(),
   offscreenLightShafts(),
+  offscreenLightShafts(0.96),
   lightShaftSilhouette(),
   lightShaftSilhouette(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
