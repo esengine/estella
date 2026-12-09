@@ -541,6 +541,16 @@ function retainUncoveredPages<T extends { level: number }>(table: PageTable, dra
     }
 }
 
+/** A full queue can borrow at most one extra batch to work around requests the current cut no longer needs. */
+export function pageRequestReserve(
+    inFlight: number, limit: number, asked: ReadonlySet<string>, wanted: ReadonlyMap<string, unknown>,
+): number {
+    if (inFlight < limit) return 0;
+    let active = 0;
+    for (const key of asked) if (wanted.has(key)) active++;
+    return Math.min(limit, inFlight - active);
+}
+
 /** Queue coarser pages first. Only measure and sort a level once it is reached. */
 export function* orderPageRequests<T extends { level: number }>(
     wanted: ReadonlyMap<string, T>, asked: ReadonlySet<string>, distanceTo: (node: T, key: string) => number,

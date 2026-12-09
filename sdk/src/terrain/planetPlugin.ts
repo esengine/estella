@@ -30,7 +30,7 @@ import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity } from '../types';
-import { orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
+import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache } from './planetPageCut';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
@@ -181,6 +181,7 @@ interface Built extends PlanetAtlas {
     visibleCut?: { nodes: ReadonlyMap<string, SphereNode>; eye: readonly [number, number, number]; range0: number; lodRadius: number };
     placement?: NodePlacement;
     asked: Set<string>;
+    pageRequestsInFlight: number;
     pending: boolean;
     failure: string | null;
     /** The layers' texture arrays, what they were packed from, and whether a packing is in hand. */
@@ -329,7 +330,7 @@ export class PlanetPlugin implements Plugin {
     private make(signature: string, data: PlanetData, epoch: number): Built {
         const built: Built = {
             signature, data: { ...data }, provider: null, source: null, tree: null, epoch, draws: 0, table: new PageTable(this.quality_.terrainAtlasSize),
-            heights: 0, paint: 0, mesh: 0, instance: 0, nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pending: false, failure: null, arrays: [], packed: '', packing: false,
+            heights: 0, paint: 0, mesh: 0, instance: 0, nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, arrays: [], packed: '', packing: false,
             providers: planetProvidersRevision(), painted: 0, sea: null,
         };
         const provider = planetProvider(data.provider);
@@ -358,6 +359,7 @@ export class PlanetPlugin implements Plugin {
     private refreshPaint(built: Built, revision: number): void {
         if (built.painted === revision) return;
         built.painted = revision;
+        if (built.asked.size > 0) built.asked = new Set();
         built.pageWork = undefined;
         built.rootImages?.clear();
         built.table.markStale(() => true);
@@ -695,11 +697,16 @@ export class PlanetPlugin implements Plugin {
             return true;
         };
         const epoch = built.epoch, draws = built.draws, painted = built.painted, asked = built.asked;
-        const away = this.pagesAway(app, entity, src);
-        if (away || (built.pageWork && !built.wanted.has(built.pageWork.key))) built.pageWork = undefined;
+        const limit = RuntimeConfig.terrainPagesInFlight;
+        const reserve = pageRequestReserve(built.pageRequestsInFlight, limit, asked, built.wanted);
+        if (built.pageWork && !built.wanted.has(built.pageWork.key)) built.pageWork = undefined;
+        const away = !built.pageWork && reserve === 0 && this.pagesAway(app, entity, src);
+        const requestLimit = limit + reserve;
         const request = (key: string, image: Promise<PageImage>): void => {
             asked.add(key);
+            built.pageRequestsInFlight++;
             const settle = (): boolean => {
+                built.pageRequestsInFlight--;
                 asked.delete(key);
                 return built.asked === asked && built.epoch === epoch && built.draws === draws && built.painted === painted
                     && !!built.heights && built.wanted.has(key);
@@ -714,7 +721,7 @@ export class PlanetPlugin implements Plugin {
         let order: ReturnType<PlanetPlugin['orderPageWork']> | undefined;
         for (;;) {
             if (!built.pageWork) {
-                if (asked.size >= RuntimeConfig.terrainPagesInFlight) break;
+                if (built.pageRequestsInFlight >= requestLimit) break;
                 const { value: next, done } = (order ??= this.orderPageWork(built, eye)).next();
                 if (done) break;
                 if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }

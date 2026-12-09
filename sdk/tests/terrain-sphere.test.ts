@@ -258,8 +258,10 @@ describe('a planet as a cube', () => {
         const coarse = { ...far, level: 1 };
         const wanted = new Map([far, near, coarse].map(node => [sphereNodeKey(node), node]));
         const asked = new Set(Array.from({ length: RuntimeConfig.terrainPagesInFlight }, (_, i) => `pending:${i}`));
+        for (const key of asked) wanted.set(key, far);
         let treeReads = 0;
-        const built = { wanted, asked, table: new PageTable(PAGE_SIDE), source: { levels }, get tree() { treeReads++; return planet; } };
+        const built = { wanted, asked, pageRequestsInFlight: asked.size, table: new PageTable(PAGE_SIDE), source: { levels },
+            get tree() { treeReads++; return planet; } };
         const requests: string[] = [];
         plugin['pageOf'] = (_app, _entity, _src, node) => {
             requests.push(sphereNodeKey(node));
@@ -272,10 +274,14 @@ describe('a planet as a cube', () => {
         expect(treeReads).toBe(0);
         expect(requests).toEqual([]);
         asked.delete('pending:0');
+        wanted.delete('pending:0');
+        built.pageRequestsInFlight--;
         make();
         expect(treeReads).toBe(0);
         expect(requests).toEqual([sphereNodeKey(coarse)]);
         asked.delete('pending:1');
+        wanted.delete('pending:1');
+        built.pageRequestsInFlight--;
         make();
         expect(treeReads).toBe(1);
         expect(requests).toEqual([sphereNodeKey(coarse), sphereNodeKey(near)]);
@@ -293,7 +299,7 @@ describe('a planet as a cube', () => {
         table.claim(fallback, 0, 1);
         table.tick();
         const built = { tree: planet, source: { levels }, table, heights: 1, epoch: 1, draws: 1, painted: 0,
-            asked: new Set<string>(), wanted: new Map([[sphereNodeKey(old), old]]) };
+            asked: new Set<string>(), pageRequestsInFlight: 0, wanted: new Map([[sphereNodeKey(old), old]]) };
         const app = { hasResource: () => true, getResource: () => ({ mark: () => {} }) };
         const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], built.wanted.size);
         const image = { min: 2, max: 2, heights: new Uint8Array(), paint: new Uint8Array(), paint2: new Uint8Array() };
@@ -320,7 +326,7 @@ describe('a planet as a cube', () => {
         const count = RuntimeConfig.terrainPagesInFlight;
         const nodes = Array.from({ length: count + 4 }, (_, ix) => ({ face: 2, level: 0, ix, iz: 0 }));
         const built = { tree: planet, source: { levels, provider: { sample } }, table: new PageTable(PAGE_SIDE),
-            asked: new Set<string>(), wanted: new Map(nodes.map(node => [sphereNodeKey(node), node])) };
+            asked: new Set<string>(), pageRequestsInFlight: 0, wanted: new Map(nodes.map(node => [sphereNodeKey(node), node])) };
         const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => true }) };
 
         plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], nodes.length);
@@ -670,7 +676,7 @@ describe('a planet node\'s page', () => {
         const sample = vi.spyOn(source.provider, 'sample');
         const table = new PageTable(PAGE_SIDE);
         const claim = vi.spyOn(table, 'claim').mockReturnValue(null);
-        const built = { table, tree: planet, source, wanted, asked: new Set(), pageWork: undefined as { key: string; image?: PageImage } | undefined };
+        const built = { table, tree: planet, source, wanted, asked: new Set(), pageRequestsInFlight: 0, pageWork: undefined as { key: string; image?: PageImage } | undefined };
         const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }) };
         const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 0);
         make();
@@ -693,6 +699,52 @@ describe('a planet node\'s page', () => {
         expect(claim).toHaveBeenCalledTimes(2);
     });
 
+    it.each([false, true])('starts local pages on a new face while the old face fills the queue (worker=%s)', async worker => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => worker;
+        const limit = RuntimeConfig.terrainPagesInFlight;
+        const pending: Array<() => void> = [];
+        const source = src(() => 40);
+        const image: PageImage = { min: 40, max: 40, heights: new Uint8Array(), paint: new Uint8Array(), paint2: new Uint8Array() };
+        const askWorker = vi.fn(() => new Promise<PageImage>(resolve => pending.push(() => resolve(image))));
+        plugin['pageOf'] = askWorker;
+        source.provider.sample = ({ count }) =>
+            new Promise(resolve => pending.push(() => resolve({ heights: new Float32Array(count).fill(40) })));
+        const table = new PageTable(PAGE_SIDE * 8);
+        const built = { table, tree: planet, source, wanted: new Map<string, SphereNode>(), asked: new Set<string>(),
+            epoch: 1, draws: 0, painted: 0, heights: 1, pageRequestsInFlight: 0 };
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }) };
+        const uploaded: string[] = [];
+        plugin['uploadPage'] = (_app, _built, key) => { uploaded.push(key); return true; };
+        const look = (face: number) => {
+            built.wanted = new Map(Array.from({ length: limit + 2 }, (_, i) => {
+                const node = { face, level: 0, ix: i % 16, iz: Math.floor(i / 16) };
+                return [sphereNodeKey(node), node];
+            }));
+            plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 0);
+        };
+
+        look(1);
+        expect(pending).toHaveLength(limit);
+        look(0);
+        expect(pending).toHaveLength(limit * 2);
+        look(4);
+        expect(pending).toHaveLength(limit * 2);
+
+        pending[0]!();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(uploaded).toEqual([]);
+        look(4);
+        expect(pending).toHaveLength(limit * 2 + 1);
+        pending.at(-1)!();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(uploaded).toHaveLength(1);
+        expect(built.wanted.has(uploaded[0]!)).toBe(true);
+        expect(askWorker).toHaveBeenCalledTimes(worker ? limit : 0);
+    });
+
     it('keeps the resident page and drops an in-flight worker result when the planet is repainted', async () => {
         const plugin = new PlanetPlugin();
         plugin['pagesAway'] = () => true;
@@ -704,12 +756,15 @@ describe('a planet node\'s page', () => {
         plugin['pageOf'] = () => pending;
         const table = new PageTable(PAGE_SIDE);
         const resident = table.claim(key, 10, 20);
-        const built = { table, tree: planet, source, wanted: new Map([[key, node]]), asked: new Set(), painted: 1, heights: 1 };
+        const built = { table, tree: planet, source, wanted: new Map([[key, node]]), asked: new Set(), painted: 1, heights: 1, pageRequestsInFlight: 0 };
         const app = { hasResource: () => true, getResource: () => ({ mark: () => {} }) };
         plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 0);
         expect(built.asked.has(key)).toBe(true);
         plugin['refreshPaint'](built as never, 2);
+        expect(built.asked.size).toBe(0);
+        expect(built.pageRequestsInFlight).toBe(1);
         await pending;
+        expect(built.pageRequestsInFlight).toBe(0);
         expect(table.get(key)).toBe(resident);
         expect(table.get(key)).toMatchObject({ min: 10, max: 20, stale: true });
         expect(built.asked.size).toBe(0);

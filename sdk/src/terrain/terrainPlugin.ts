@@ -53,7 +53,7 @@ import { PageJoins, pageJoinRows } from './pageJoins';
 import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
-import { fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
+import { pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
@@ -2071,13 +2071,10 @@ export class TerrainPlugin implements Plugin {
             return;
         }
         const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 || !RuntimeConfig.terrainPagesOnWorkers ? null : this.ownPager(built, source));
-        let activeRequests = 0;
-        if (built.pageRequestsInFlight >= limit) {
-            for (const key of asked) if (built.wanted.has(key)) activeRequests++;
-        }
+        const reserve = pageRequestReserve(built.pageRequestsInFlight, limit, asked, built.wanted);
         let refused: { key: string; node: TerrainNode } | undefined;
         // A full worker queue can serve an older cut. Let the current cut start work locally.
-        if (pager && (built.pageRequestsInFlight < limit || activeRequests === built.pageRequestsInFlight)) {
+        if (pager && reserve === 0) {
             while (built.pageRequestsInFlight < limit) {
                 const { value: next, done } = orderedPages.next();
                 if (done) break;
@@ -2129,8 +2126,7 @@ export class TerrainPlugin implements Plugin {
             return;
         }
         // Old reads may still be in flight. Reserve at most one more batch and keep the usual limit for the current cut.
-        const regionLimit = built.pageRequestsInFlight < limit ? limit
-            : Math.min(2 * limit, built.pageRequestsInFlight + Math.max(0, limit - activeRequests));
+        const regionLimit = limit + reserve;
         if (built.pageRequestsInFlight < regionLimit) for (const { key, node } of remainingPages()) {
             if (asked.has(key)) continue;
             if (built.pageRequestsInFlight >= regionLimit) break;
