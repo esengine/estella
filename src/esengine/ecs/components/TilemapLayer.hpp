@@ -93,6 +93,11 @@ struct TilemapLayer {
     ES_PROPERTY(optional, tooltip="Receive 2D lights: Light entities light this layer's tiles (flat normal).")
     bool lit{false};
 
+    /** @brief The material the tiles draw with (0 = none), as a Sprite's is; it reads the tileset picture, so a map it samples (normals, glow) is laid out as the tileset is. */
+    ES_PROPERTY(asset = material, category=Materials, optional,
+                tooltip="The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is.")
+    u32 material{0};
+
     // Runtime-only; not ES_PROPERTY so it isn't serialized.
     bool needsSync{true};
 

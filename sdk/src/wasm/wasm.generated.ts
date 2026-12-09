@@ -1102,6 +1102,7 @@ export interface TilemapLayer {
     parallaxFactor: Vec2;
     visible: boolean;
     lit: boolean;
+    material: number;
 }
 
 export interface TrailRenderer {

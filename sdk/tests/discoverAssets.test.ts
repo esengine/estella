@@ -347,6 +347,16 @@ describe('TilemapLayer discovery covers BOTH its refs (callback = complete manif
             .toEqual([{ type: 'tileset', path: 'assets/level.estileset' }]);
         expect(discover({})).toEqual([]);
     });
+
+    it('the material the tiles draw with buckets too, or a layer loads without it', () => {
+        const discover = TilemapLayer.discoverAssets!;
+        expect(discover({ tilesetAsset: 'assets/level.estileset', material: 'assets/tiles-lit.esmaterial' } as never))
+            .toEqual([
+                { type: 'tileset', path: 'assets/level.estileset' },
+                { type: 'material', path: 'assets/tiles-lit.esmaterial' },
+            ]);
+        expect(discover({ material: 0 } as never)).toEqual([]);
+    });
 });
 
 describe('FSM/BT agent asset discovery accepts every serialized ref form', () => {

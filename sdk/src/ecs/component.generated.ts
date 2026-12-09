@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = '916f18f26c4bf3b2';
+export const ABI_LAYOUT_HASH = 'd491a1f0aea81b57';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -1391,9 +1391,10 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             parallaxFactor: { x: 1, y: 1 },
             visible: true,
             lit: false,
+            material: 0,
         },
         renderableField: 'visible',
-        assetFields: [{ field: 'tileset', type: 'texture' as AssetFieldType }],
+        assetFields: [{ field: 'tileset', type: 'texture' as AssetFieldType }, { field: 'material', type: 'material' as AssetFieldType }],
         entityFields: [],
         colorFields: ['tintColor'],
         animatableFields: ['tintColor.r', 'tintColor.g', 'tintColor.b', 'tintColor.a', 'opacity'],
@@ -1406,6 +1407,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             renderLayer: { step: 1, enumSource: "sortingLayers" },
             opacity: { min: 0, max: 1, slider: true, tooltip: "Layer transparency (0 = invisible, 1 = opaque)." },
             lit: { tooltip: "Receive 2D lights: Light entities light this layer's tiles (flat normal)." },
+            material: { tooltip: "The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is.", category: "Materials" },
         },
     },
     TrailRenderer: {
@@ -2307,6 +2309,7 @@ export interface TilemapLayerData {
     parallaxFactor: Vec2;
     visible: boolean;
     lit?: boolean;
+    material?: number;
 }
 
 export interface TrailRendererData {

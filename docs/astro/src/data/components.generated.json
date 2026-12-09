@@ -11035,6 +11035,12 @@
           "type": "boolean",
           "default": "false",
           "doc": "Receive 2D lights: Light entities light this layer's tiles (flat normal)."
+        },
+        {
+          "key": "material",
+          "type": "Asset<material>",
+          "default": "none",
+          "doc": "The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is."
         }
       ],
       "animatable": [

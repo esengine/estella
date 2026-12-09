@@ -184,6 +184,7 @@ describe('Tilemap Components', () => {
                 parallaxFactor: { x: 1, y: 1 },
                 visible: true,
                 lit: false,
+                material: 0,
             });
         });
     });

@@ -50,8 +50,8 @@ describe('component asset fields (single source)', () => {
     });
 
     it('TilemapLayer is the single-source model: assetFields for write-back, discoverAssets for the .estileset out-of-band ref', () => {
-        // Write-back only sees the copied atlas texture (a real ABI field).
-        expect(TilemapLayer.assetFields).toEqual([{ field: 'tileset', type: 'texture' }]);
+        // Write-back sees the real ABI fields: the copied atlas texture and the material the tiles draw with.
+        expect(TilemapLayer.assetFields).toEqual([{ field: 'tileset', type: 'texture' }, { field: 'material', type: 'material' }]);
         // Discovery is authoritative via the callback, which also surfaces the
         // out-of-band tileset ref that has no ABI field.
         expect(typeof TilemapLayer.discoverAssets).toBe('function');

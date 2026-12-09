@@ -506,6 +506,7 @@ BuiltinComponentDef<TilemapLayerData>
 cellSize: Vec2
 hexSideLength: number
 lit: boolean | undefined
+material: number | undefined
 opacity: number
 orientation: TilemapOrientation
 originOffset: Vec2

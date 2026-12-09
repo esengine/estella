@@ -1305,21 +1305,16 @@ export const ParticleCollider = defineBuiltin<ParticleColliderData>('ParticleCol
 export const TilemapLayer = defineBuiltin<TilemapLayerData>('TilemapLayer',
     metaDefaults<TilemapLayerData>('TilemapLayer'),
     {
-        // A discoverAssets callback is the component's COMPLETE asset manifest
-        // (assetFields are not walked for discovery when one is present), so it
-        // must list both dependencies:
-        // - `tileset`, the legacy copied atlas-texture ref (matches the generated
-        //   assetField) — old scenes render from it directly;
-        // - `tilesetAsset`, the out-of-band `.estileset` reference (see
-        //   tilemapPlugin's scene codec). Preloading it up front lets the tilemap
-        //   sync derive the render table, collision AND animation live from the
-        //   tileset on the FIRST frame — no lazy-load gap, no baked
-        //   `collidableTileIds` snapshot needed. This is the single-source model.
+        // The COMPLETE asset manifest (assetFields are not walked for discovery beside it): the legacy atlas `tileset`, the
+        // out-of-band `.estileset` refs (tilemapPlugin's codec; preloaded so the first frame has its render, collision and
+        // animation tables) and the `material`. A ref left out here is a layer that loads without it.
         discoverAssets: (data) => {
             const refs: AssetRef[] = [];
             const texture = data.tileset;
             if (typeof texture === 'string' && texture) refs.push({ type: 'texture', path: texture });
             for (const ref of tilemapLayerTilesetRefs(data)) refs.push({ type: 'tileset', path: ref });
+            const material = data.material as unknown;
+            if (typeof material === 'string' && material) refs.push({ type: 'material', path: material });
             return refs;
         },
     },

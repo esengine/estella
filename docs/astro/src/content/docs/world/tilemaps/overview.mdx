@@ -79,6 +79,18 @@ effect immediately.
 | `parallaxFactor` | Vec2 | `{1, 1}` | Scroll factor relative to the camera. |
 | `visible` | boolean | `true` | Shows or hides the layer. |
 | `lit` | boolean | `false` | Lit by the scene's 2D lights, with a flat normal and the layer tint as albedo. `false` renders unlit. |
+| `material` | material | none | The material the tiles draw with, as a sprite's `material`; it takes precedence over `lit`. See [Tile materials](#tile-materials). |
+
+### Tile materials
+
+A layer's `material` shades every tile of the layer, so a tile can have a normal map, glow or any shader a sprite can.
+The material reads the tileset picture at the tileset's own coordinates:
+
+- A texture the material samples (the **Lit** template's normal map, a glow mask) is laid out as the tileset is: the same
+  size and the same cells, so each tile's normals sit where its colours do.
+- Templates that treat the picture as one sprite (Sway, Outline, UV Scroll) see the whole tileset, not one tile, and do
+  not do what they do on a sprite.
+- A layer drawn from Tiled data without a `TilemapLayer` component has no material.
 
 Layers painted in the editor reference one or more `.estileset` assets. The scene stores these references, the tile
 chunks and the collidable tile ids beside the component record rather than in its fields

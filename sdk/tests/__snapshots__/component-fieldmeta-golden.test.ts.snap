@@ -1991,6 +1991,10 @@ exports[`builtin FieldMeta (RC9-1 equivalence gate) > matches the golden snapsho
     "lit": {
       "tooltip": "Receive 2D lights: Light entities light this layer's tiles (flat normal).",
     },
+    "material": {
+      "category": "Materials",
+      "tooltip": "The material its tiles are drawn with; none draws them with the built-in tile look. A texture it reads is laid out as the tileset is.",
+    },
     "opacity": {
       "max": 1,
       "min": 0,

@@ -30,10 +30,10 @@ BatchPlugin::BatchTexture BatchPlugin::BatchTextures::resolve(resource::TextureH
     return result;
 }
 
-bool BatchPlugin::applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const {
+bool applyBatchMaterial(const RenderFrameContext& ctx, u32 material, u32 fallbackShader, BatchDrawKey& key) {
     const auto* record = ctx.materials ? ctx.materials->find(material) : nullptr;
     if (!record) return false;
-    key.shaderId = record->shader != 0 ? record->shader : batch_shader_id_;
+    key.shaderId = record->shader != 0 ? record->shader : fallbackShader;
     key.blend = record->blend;
     key.materialId = material;
     const bool usesBuiltInUnlit = record->shader == 0 && !record->shaderRef.isValid()

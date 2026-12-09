@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 #include "TilemapRenderPlugin.hpp"
+#include "BatchPlugin.hpp"
 #include "../draw/BatchBuilder.hpp"
 
 #include "../../tilemap/TilemapWorlds.hpp"
@@ -13,6 +14,14 @@
 #include <cmath>
 
 namespace esengine {
+
+namespace {
+/// A layer's draw key for one tileset slot: the layer's own, on that slot's texture.
+BatchDrawKey slotKey(BatchDrawKey key, u32 textureId) {
+    key.textureId = textureId;
+    return key;
+}
+}  // namespace
 
 void TilemapRenderPlugin::init(RenderFrameContext& ctx) {
     batch_shader_id_ = ctx.batch_shader_id;
@@ -243,6 +252,8 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
         u32 singleColumns;
         // Lit by the scene's 2D lights. A layer drawn from a LayerData alone has no component to say so, and is not.
         bool lit = false;
+        // The material its tiles draw with, as a sprite's: none for a layer with no component.
+        u32 material = 0;
         // Where this layer's grid starts. A layer whose tiles are drawn from a
         // LayerData has no component to author it on, so it starts at the origin.
         glm::vec2 originOffset{0.0f, 0.0f};
@@ -257,6 +268,7 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
             singleColumns = static_cast<u32>(comp->tilesetColumns);
             originOffset = comp->originOffset;
             lit = comp->lit;
+            material = comp->material;
         } else {
             visible = layer.visible;
             sortLayer = layer.sort_layer;
@@ -327,6 +339,21 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
         if (lit && ctx.frame) {
             if (const u32 litProgram = ctx.frame->batchProgram(BatchVariant::Lit)) layerShader = litProgram;
         }
+        // Every draw of the layer starts from this; a slot adds its own texture and buffers. A material owns shading, as it does a
+        // sprite's, so it outranks `lit`.
+        BatchDrawKey layerKey{
+            .stage = ctx.current_stage,
+            .layer = sortLayer,
+            .shaderId = layerShader,
+            .blend = BlendMode::Normal,
+            // Authored, not measured: a tilemap layer is flat content stacked
+            // by a number the layer carries, so there is no world point to ask
+            // the camera how near it is. It stays a plain sort value.
+            .depth = depth,
+            .entity = entity,
+            .type = RenderType::Sprite,
+        };
+        if (material != 0) applyBatchMaterial(ctx, material, batch_shader_id_, layerKey);
 
         f32 originX = 0, originY = 0, angle = 0;
         Entity transformEntity = (layer.origin_entity != INVALID_ENTITY)
@@ -547,16 +574,7 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
                 for (const Strip* strip : visible_strips_scratch_) {
                     if (si >= strip->slots.size() || strip->slots[si].indexCount == 0) continue;
                     const StripSlot& slot = strip->slots[si];
-                    BatchDrawKey key{
-                        .stage = ctx.current_stage,
-                        .layer = sortLayer,
-                        .shaderId = layerShader,
-                        .blend = BlendMode::Normal,
-                        .textureId = resolved[si].glTexId,
-                        .depth = depth,
-                        .entity = entity,
-                        .type = RenderType::Sprite,
-                    };
+                    BatchDrawKey key = slotKey(layerKey, resolved[si].glTexId);
                     key.vertexBuffer = slot.vbo;
                     key.indexBuffer = slot.ibo;
                     key.vertexLayout = batchLayout;
@@ -615,19 +633,7 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
             appendIndexedBatch(buffers, draw_list, clips,
                 slotVertices[si].data(), static_cast<u32>(slotVertices[si].size()),
                 slotIndices[si].data(), static_cast<u32>(slotIndices[si].size()),
-                BatchDrawKey{
-                    .stage = ctx.current_stage,
-                    .layer = sortLayer,
-                    .shaderId = layerShader,
-                    .blend = BlendMode::Normal,
-                    .textureId = resolved[si].glTexId,
-                    // Authored, not measured: a tilemap layer is flat content stacked
-                    // by a number the layer carries, so there is no world point to ask
-                    // the camera how near it is. It stays a plain sort value.
-                    .depth = depth,
-                    .entity = entity,
-                    .type = RenderType::Sprite,
-                });
+                slotKey(layerKey, resolved[si].glTexId));
         }
     }
 

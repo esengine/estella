@@ -28,6 +28,14 @@
 
 namespace esengine {
 
+/**
+ * @brief A material's render state on a batched draw: its program (or @p fallbackShader), blend and depth state.
+ * @return Whether the material keeps the built-in unlit program, whose texture slots the engine fills.
+ * @details The one reading of a material for every batched draw, sprites and tilemap layers alike. An unknown handle
+ *          leaves @p key as it was and returns false.
+ */
+bool applyBatchMaterial(const RenderFrameContext& ctx, u32 material, u32 fallbackShader, BatchDrawKey& key);
+
 class BatchPlugin : public RenderTypePlugin {
 public:
     void init(RenderFrameContext& ctx) override { batch_shader_id_ = ctx.batch_shader_id; }
@@ -69,7 +77,9 @@ protected:
     };
 
     /// Applies render state and reports whether the material keeps the built-in unlit shader.
-    bool applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const;
+    bool applyMaterial(const RenderFrameContext& ctx, u32 material, BatchDrawKey& key) const {
+        return applyBatchMaterial(ctx, material, batch_shader_id_, key);
+    }
 
     static bool rotatesQuad(const glm::vec2& turn) {
         // Match the quad's 0.001 radian cutoff around the identity turn.

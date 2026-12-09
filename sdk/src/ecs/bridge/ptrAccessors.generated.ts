@@ -2708,6 +2708,7 @@ export interface TilemapLayerPtrData {
     parallaxFactor: Vec2;
     visible: boolean;
     lit: boolean;
+    material: number;
 }
 
 export function fillTilemapLayer(
@@ -2728,6 +2729,7 @@ export function fillTilemapLayer(
     const parallaxFactor_ = out.parallaxFactor; parallaxFactor_.x = f32[(ptr + 60) >> 2]; parallaxFactor_.y = f32[((ptr + 60) >> 2) + 1];
     out.visible = u8[ptr + 68] !== 0;
     out.lit = u8[ptr + 69] !== 0;
+    out.material = u32[(ptr + 72) >> 2];
 }
 
 export function writeTilemapLayer(
@@ -2748,6 +2750,7 @@ export function writeTilemapLayer(
     f32[(ptr + 60) >> 2] = data.parallaxFactor.x; f32[((ptr + 60) >> 2) + 1] = data.parallaxFactor.y;
     u8[ptr + 68] = data.visible ? 1 : 0;
     u8[ptr + 69] = data.lit ? 1 : 0;
+    u32[(ptr + 72) >> 2] = data.material;
 }
 
 export function createTilemapLayerData(): TilemapLayerPtrData {
@@ -2766,6 +2769,7 @@ export function createTilemapLayerData(): TilemapLayerPtrData {
         parallaxFactor: { x: 0, y: 0 },
         visible: false,
         lit: false,
+        material: 0,
     };
 }
 
