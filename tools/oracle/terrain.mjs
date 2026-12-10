@@ -1991,6 +1991,56 @@ for (const yaw of [90, 270]) {
   });
 }
 
+for (const mode of ['live', 'baked', 'legacy']) {
+  const id = `oracle-terrain-large-area-maps-${mode}`;
+  const farX = 2 ** 27, tint = { r: 0.16, g: 0.5, b: 0.22, a: 1 };
+  const black = '/scenes/detail-black.png', grey = '/scenes/oracle-terrain-mixed-area-maps.png';
+  const stripes = '/scenes/oracle-planet-perspective-layer-distance.png';
+  const soil = 'oracle-terrain-large-area-maps.esterrainlayer';
+  const legacy = mode === 'legacy', baked = mode === 'baked';
+  const name = kind => `oracle-terrain-large-area-maps-${legacy ? 'legacy-' : ''}${kind}.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 3.75, farPlane: 120 });
+    view.components[0].data.position = { x: farX, y: 5, z: 0 };
+    return [view, ambient(1), ...['colour', 'occlusion'].map((kind, i) => entity(`Local ${kind} map`, [
+      transform([0, 0, i === 0 ? -1.65 : 1.65]), { type: 'Terrain', data: {
+        sizeX: 2 * (farX + 4), sizeZ: 3, cellSize: 0.125, height: 0, resolution: 17, collision: false,
+        material: `/scenes/${name(kind)}`,
+        ...(legacy ? {} : { layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0 }),
+        ...(kind === 'colour' ? { occlusionMap: black, occlusionStrength: 0.35 } : { colorMap: grey, colorMapStrength: 1 }),
+      } },
+    ]))];
+  });
+  const material = properties => ({
+    version: '1.0', type: 'material', shader: legacy ? 'builtin:terrain' : 'builtin:terrain-layers',
+    blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_macroVariation: 0, u_antiTile: 0, u_colorMapArea: { x: farX + 0.3125, y: -0.625, z: 1.4, w: 1.25 },
+      ...(legacy ? { u_relief: 0, ...Object.fromEntries([0, 1, 2, 3].map(i => [`u_tint${i}`, tint])) } : {}),
+      ...properties,
+    },
+  });
+  // A rectangle begins at x=139 and ends at x=185. Across the same range
+  // the broad component maps still cover each plot inside and outside it.
+  const green = [92, 156, 107], blue = [34, 84, 141], orange = [193, 129, 49];
+  const lit = [189, 189, 189], dark = [0, 0, 0];
+  const samples = [
+    [138, 70, green], [143, 70, blue], [181, 70, orange], [186, 70, green],
+    [155, 49, green], [155, 50, blue], [155, 92, blue], [155, 93, green],
+    [138, 186, lit], [139, 186, dark], [185, 186, dark], [186, 186, lit],
+    [160, 162, lit], [160, 163, dark], [160, 205, dark], [160, 206, lit],
+  ];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 16, msaa: 1, runtimeTextures: true, warm: true, steps: 64,
+    expect: samples.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 6 })),
+    ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
+    files: {
+      [name('colour')]: material({ u_colorMap: stripes, u_colorMapStrength: 1 }),
+      [name('occlusion')]: material({ u_occlusionMap: black, u_occlusionStrength: 1 }),
+      ...(legacy ? {} : { [soil]: { ...layer(4), tint: [tint.r, tint.g, tint.b] } }),
+    },
+    about: 'Small material maps and wide component maps preserve their separate footprints far inside a large terrain',
+  });
+}
+
 {
   const id = 'oracle-terrain-restore-material-maps';
   const map = '/scenes/detail-black.png', soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';

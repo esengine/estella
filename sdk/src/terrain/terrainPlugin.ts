@@ -1921,6 +1921,13 @@ export class TerrainPlugin implements Plugin {
         }
         // Older custom shaders accept only a single area for the two maps.
         if (anyComponentMap && !separateAreaMaps && b) set('u_colorMapArea', { x: b[0], y: b[1], z: b[2] - b[0], w: b[3] - b[1] });
+        if (materialDeclaresUniform(built.instance, 'u_colorMapPatchCorner')) {
+            // Read after restoring inherited maps and subtract before packing
+            // the authored corner so metres inside a huge area stay distinct.
+            const area = Material.getUniform(built.instance, 'u_colorMapArea');
+            const bounds = area !== undefined && !isTextureRef(area) ? packUniformFloats(area) : undefined;
+            set('u_colorMapPatchCorner', { x: (bounds?.[1] ?? 0) - (frame?.x ?? 0), y: (bounds?.[2] ?? 0) - (frame?.z ?? 0) });
+        }
         if (hasWash) {
             set('u_colorMap', Material.tex(built.data.colorMap));
             set('u_colorMapStrength', wash);
