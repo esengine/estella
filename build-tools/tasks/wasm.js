@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import path from 'path';
-import { mkdir, mkdtemp, cp, rm, stat, readFile, rename } from 'fs/promises';
+import { mkdir, mkdtemp, cp, rm, stat, readFile, rename, writeFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import config from '../build.config.js';
 import * as logger from '../utils/logger.js';
 import { runCommand, getCpuCount } from '../utils/emscripten.js';
-import { hashFiles, hashDirectory, HashCache } from '../utils/hash.js';
+import { hashFiles, hashDirectory } from '../utils/hash.js';
 import { generateShaderEmbeds } from './shader-embeds.js';
 import { GLX_EMSDK, glxEmsdkEnv, glxLibrary } from '../toolchain/glx.js';
 
@@ -37,16 +37,12 @@ function extraCmakeFlags() {
     return (process.env.ESTELLA_CMAKE_FLAGS ?? '').split(/\s+/).filter(Boolean);
 }
 
-async function computeWasmHash(target, targetConfig, debug) {
+async function computeWasmHash(target, cmakeFlags) {
     const rootDir = config.paths.root;
     const srcDir = path.join(rootDir, 'src/esengine');
     const cmakeLists = path.join(rootDir, 'CMakeLists.txt');
 
     const sourceHash = await hashDirectory(srcDir, /\.(hpp|cpp|h|esshader)$/);
-
-    const buildType = debug ? 'Debug' : 'Release';
-    const flagsKey = [...targetConfig.cmakeFlags, ...testProbeFlags(),
-                      `CMAKE_BUILD_TYPE=${buildType}`].join('|');
 
     // The toolchain files too: link flags live in cmake/Emscripten.cmake, and a
     // hash that only covered CMakeLists.txt served a cached build after they
@@ -57,14 +53,14 @@ async function computeWasmHash(target, targetConfig, debug) {
     // to its transaction or optimization level must not reuse yesterday's output.
     const builderHash = await hashFiles([fileURLToPath(import.meta.url)]);
 
-    const { createHash } = await import('crypto');
     return createHash('md5')
         .update(sourceHash)
         .update(configHash)
         .update(toolchainHash)
         .update(builderHash)
         .update(JSON.stringify(config.optimization[target] ?? {}))
-        .update(flagsKey)
+        .update(JSON.stringify(cmakeFlags))
+        .update(process.env.ESTELLA_WASM_NAMES === '1' ? 'keep-wasm-names' : 'strip-wasm-names')
         .digest('hex');
 }
 
@@ -84,18 +80,27 @@ export async function buildWasm(target, options = {}) {
         logger.step(`Building WASM for ${target}...`);
 
         const rootDir = config.paths.root;
-        const buildDir = path.join(rootDir, targetConfig.buildDir);
+        const defaultBuildDir = path.join(rootDir, targetConfig.buildDir);
+        const overrides = extraCmakeFlags();
+        // CMake remembers arbitrary -D values. Give each override set its own tree so it cannot change a standard build.
+        const buildDir = overrides.length === 0 ? defaultBuildDir : path.join(defaultBuildDir, 'overrides',
+            createHash('sha256').update(JSON.stringify(overrides)).digest('hex').slice(0, 16));
         const outputDir = config.paths.output;
+        const buildType = debug ? 'Debug' : 'Release';
+        const cmakeFlags = [...targetConfig.cmakeFlags, ...testProbeFlags(), ...overrides, `-DCMAKE_BUILD_TYPE=${buildType}`];
+        const currentHash = await computeWasmHash(target, cmakeFlags);
+        const outputs = Object.values(targetConfig.outputs);
+        // Every configuration of a target publishes to the same SDK paths. Record which one actually wrote them,
+        // including a forced build, independently of the CMake tree or other targets that build in parallel.
+        const receiptDir = path.join(config.paths.cache, 'wasm');
+        const receipt = path.join(receiptDir, `${target}.hash`);
 
         if (!noCache && !clean) {
-            const cache = new HashCache(config.paths.cache);
-            await cache.load();
-
-            const currentHash = await computeWasmHash(target, targetConfig, debug);
-            const cacheKey = `wasm:${target}`;
-
-            const outputs = Object.values(targetConfig.outputs);
-            if (!await cache.isChanged(cacheKey, currentHash) && outputs.every(file => existsSync(path.join(outputDir, file)))) {
+            const publishedHash = await readFile(receipt, 'utf8').catch(error => {
+                if (error.code !== 'ENOENT') throw error;
+                return null;
+            });
+            if (publishedHash === currentHash && outputs.every(file => existsSync(path.join(outputDir, file)))) {
                 logger.success(`WASM ${target}: No changes detected (cached)`);
                 const result = {
                     target,
@@ -109,14 +114,13 @@ export async function buildWasm(target, options = {}) {
                 }
                 return result;
             }
-
-            await executeWasmBuild(target, targetConfig, { debug, clean, buildDir, rootDir, outputDir });
-
-            cache.set(cacheKey, currentHash);
-            await cache.save();
-        } else {
-            await executeWasmBuild(target, targetConfig, { debug, clean, buildDir, rootDir, outputDir });
         }
+
+        // An interrupted publish must force another build, even when old output files are still present.
+        await rm(receipt, { force: true });
+        await executeWasmBuild(target, targetConfig, { debug, clean, buildDir, rootDir, outputDir, cmakeFlags });
+        await mkdir(receiptDir, { recursive: true });
+        await writeFile(receipt, currentHash);
 
         logger.success(`WASM ${target}: Build complete`);
 
@@ -124,7 +128,7 @@ export async function buildWasm(target, options = {}) {
             target,
             buildDir,
             outputDir,
-            outputs: Object.values(targetConfig.outputs),
+            outputs,
         };
 
         if (manifest) {
@@ -153,7 +157,7 @@ async function configuredGenerator(buildDir) {
     return line ? line[1].trim() : null;
 }
 
-async function executeWasmBuild(target, targetConfig, { debug, clean, buildDir, rootDir, outputDir }) {
+async function executeWasmBuild(target, targetConfig, { debug, clean, buildDir, rootDir, outputDir, cmakeFlags }) {
     await generateShaderEmbeds();
 
     if (clean && existsSync(buildDir)) {
@@ -163,7 +167,6 @@ async function executeWasmBuild(target, targetConfig, { debug, clean, buildDir, 
 
     await mkdir(buildDir, { recursive: true });
 
-    const buildType = debug ? 'Debug' : 'Release';
     const optConfig = config.optimization[target];
     // A target pinned to another emsdk builds in that emsdk's environment, and
     // only its own children see it.
@@ -171,11 +174,10 @@ async function executeWasmBuild(target, targetConfig, { debug, clean, buildDir, 
     const glxFlags = targetConfig.glx ? [`-DES_WXGAME_GLX_LIB=${await glxLibrary()}`] : [];
     const cmakeArgs = [
         'cmake',
-        ...targetConfig.cmakeFlags,
+        // Reset Estella options left by older builds and targets sharing this tree before applying this target's flags.
+        '-U', 'ES_*',
         ...glxFlags,
-        ...testProbeFlags(),
-        ...extraCmakeFlags(),
-        `-DCMAKE_BUILD_TYPE=${buildType}`,
+        ...cmakeFlags,
     ];
 
     if (process.platform === 'win32') {
