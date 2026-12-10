@@ -11,6 +11,7 @@
     "u_density": 0,
     "u_reflectance": 0,
     "u_refractionStrength": 0,
+    "u_rippleStrength": 0,
     "u_detailStrength0": 0,
     "u_detailStrength1": 0,
     "u_foamWidth": 0,

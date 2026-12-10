@@ -1515,18 +1515,23 @@ function distantCausticShore() {
     version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
     depthTest: true, depthWrite: true, cull: 0, properties: {
       u_causticStrength: 3, u_density: 0, u_reflectance: 0, u_refractionStrength: 0,
-      u_detailStrength0: 0, u_detailStrength1: 0, u_foamWidth: 0, u_foamCrest: 0,
+      // Wind ripples are a separate material input from the zone's simulated ripples.
+      u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_foamWidth: 0, u_foamCrest: 0,
     },
   } };
   return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
       waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
     } } }, expect: [
-      // One clear patch beside the lake, two shaded patches just within its bank, and the shadow off the stone.
+      // Dry bed, dark water-side bank, and the edges of the narrow shadow cast by the suspended stone.
       { x: 64 / 255, y: 67 / 255, rgb: [146, 151, 156], tol: 7 },
       { x: 93 / 255, y: 58 / 255, rgb: [72, 74, 77], tol: 5 },
       { x: 103 / 255, y: 186 / 255, rgb: [72, 74, 77], tol: 5 },
       { x: 126 / 255, y: 132 / 255, rgb: [72, 74, 77], tol: 5 },
+      { x: 138 / 255, y: 127 / 255, rgb: [72, 74, 77], tol: 5 },
+      { x: 170 / 255, y: 127 / 255, rgb: [146, 151, 156], tol: 8 },
+      { x: 142 / 255, y: 55 / 255, rgb: [150, 154, 160], tol: 12 },
+      { x: 142 / 255, y: 190 / 255, rgb: [150, 155, 160], tol: 12 },
     ],
     about: 'The baked refraction shadow respects a narrow lake’s actual boundary far from the world origin' };
 }
