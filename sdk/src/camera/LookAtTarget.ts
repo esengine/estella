@@ -12,6 +12,7 @@
  */
 import { defineComponent, Transform, Camera } from '../ecs/component';
 import type { World } from '../ecs/world';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { INVALID_ENTITY, type Entity } from '../types';
 import { cameraAspect, type CameraAspectInput } from './cameraAspect';
 
@@ -196,14 +197,14 @@ export function lookAtUpdate(world: World, dt: number, screen: CameraAspectInput
     const camera = world.get(e, Camera);
     if (camera.projectionType !== 0) continue;
     const camT = world.get(e, Transform);
-    const tgtT = world.get(target, Transform);
+    const at = renderWorldPosition(world, target, world.get(target, Transform));
     const point = {
-      x: tgtT.worldPosition.x + aim.offsetX,
-      y: tgtT.worldPosition.y + aim.offsetY,
-      z: tgtT.worldPosition.z + aim.offsetZ,
+      x: at.x + aim.offsetX,
+      y: at.y + aim.offsetY,
+      z: at.z + aim.offsetZ,
     };
     const lens = aimLens(camera.fov, cameraAspect(camera, screen));
-    const next = aimStep(camT.worldPosition, camT.worldRotation, point, lens, aim, dt);
+    const next = aimStep(renderWorldPosition(world, e, camT), camT.worldRotation, point, lens, aim, dt);
     // Aimed already, to what a Transform holds: not written, so a still shot stamps no change every frame.
     if (!next || sameTurn(next, camT.worldRotation)) continue;
     // worldRotation = parent * rotation, so the rotation that gives the world turn wanted is parent⁻¹ * wanted. Each

@@ -14,6 +14,7 @@ import { defineComponent, Transform } from '../ecs/component';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity, type Vec3 } from '../types';
 import { placeCamera } from './cameraPlace';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 
 export interface FollowTargetData {
   /** Entity to follow (0 = none; a negative id, which older scenes hold, is none too). */
@@ -89,15 +90,15 @@ export function followUpdate(world: World, dt: number): void {
     const target = ft.target as Entity;
     if (ft.target <= 0 || !world.valid(target) || !world.has(target, Transform)) continue;
     const camT = world.get(e, Transform);
-    const tgtT = world.get(target, Transform);
+    const at = renderWorldPosition(world, target, world.get(target, Transform));
     // In the world, where the offset is said to be: under a parent the camera's own position is in the parent's space, and an
     // offset added there was turned and scaled with it. A camera that does not follow depth is asked for the depth it already
     // has, so the step's own arithmetic leaves it there — no second code path.
-    const now = camT.worldPosition;
-    const desiredZ = ft.followZ ? tgtT.worldPosition.z + ft.offsetZ : now.z;
+    const now = renderWorldPosition(world, e, camT);
+    const desiredZ = ft.followZ ? at.z + ft.offsetZ : now.z;
     const next = followStep(
       now,
-      { x: tgtT.worldPosition.x + ft.offsetX, y: tgtT.worldPosition.y + ft.offsetY, z: desiredZ },
+      { x: at.x + ft.offsetX, y: at.y + ft.offsetY, z: desiredZ },
       ft.deadzone,
       ft.damping,
       dt,

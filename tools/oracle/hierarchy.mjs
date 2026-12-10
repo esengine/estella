@@ -235,8 +235,34 @@ function rebasedFlatDraws() {
     ], about: 'A pivoted sprite and a rounded shape share their parent’s small offset from a far world anchor' };
 }
 
+function rebasedCameraRig(aim) {
+  const id = `oracle-rebased-camera-${aim ? 'aim' : 'follow'}`;
+  const doc = scene(id, () => {
+    const anchor = entity('World anchor', [transform([100_000_000, 0, 0])]);
+    const holder = entity('Offset camera mount', [transform([2, 0, 0])]);
+    const eye = camera({ projectionType: aim ? 0 : 1, fov: 55, orthoSize: 5, nearPlane: 0.1, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([-3, 0, 8]);
+    const target = mesh('Red target', 'cube', [2, 0, 0], [0.009, 0.015, 0.009], [1, 0, 0], { lit: false });
+    const marker = mesh('Green reference', 'cube', [0, -1.5, 0], [0.008, 0.008, 0.008], [0, 1, 0], { lit: false });
+    eye.components.push({ type: aim ? 'LookAtTarget' : 'FollowTarget', data: { target: target.id, damping: 0 } });
+    anchor.children = [holder.id, target.id, marker.id];
+    holder.parent = target.parent = marker.parent = anchor.id;
+    holder.children = [eye.id];
+    eye.parent = holder.id;
+    return [anchor, holder, eye, target, marker];
+  });
+  return { id, doc, originStep: 128, colorSpace: 'linear', play: true, warm: true, msaa: 1, steps: 8,
+    expect: [
+      { x: 0.5, y: 0.5, rgb: [255, 0, 0], tol: 4 },
+      { x: aim ? 0.86 : 0.8, y: 0.5, rgb: [0, 0, 0], tol: 4 },
+      ...(!aim ? [{ x: 0.3, y: 0.65, rgb: [0, 255, 0], tol: 4 }] : []),
+    ], about: aim ? 'A perspective camera aims at a target offset inside a distant hierarchy'
+      : 'A following camera preserves the local translation through its distant mount' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
+  rebasedCameraRig(false), rebasedCameraRig(true),
   rebasedWorldUI(), rebasedWorldText(), rebasedStaticBatch(), rebasedFlatDraws(),
 ];

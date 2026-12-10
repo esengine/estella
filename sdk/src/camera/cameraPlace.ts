@@ -8,34 +8,27 @@
  *          holds its own transform in the parent's. These turn the one into the other, and write the world value beside it, so the
  *          stage after reads where this frame put the camera rather than where the transform system last left it.
  */
-import { Parent, Transform, type TransformData } from '../ecs/component';
+import { Transform, type TransformData } from '../ecs/component';
+import { parentEntity } from '../ecs/hierarchy';
+import { q } from '../math/quat';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 
 type Vec3 = { x: number; y: number; z: number };
-type Quat = { x: number; y: number; z: number; w: number };
-
-const rotate = (q: Quat, v: Vec3): Vec3 => {
-  const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
-  return { x: v.x + q.w * tx + (q.y * tz - q.z * ty), y: v.y + q.w * ty + (q.z * tx - q.x * tz), z: v.z + q.w * tz + (q.x * ty - q.y * tx) };
-};
-
-/** The parent's world transform, or null for a camera at the top of the hierarchy. */
-function parentOf(world: World, e: Entity): TransformData | null {
-  const parent = world.tryGet(e, Parent);
-  if (!parent || parent.entity <= 0 || !world.valid(parent.entity) || !world.has(parent.entity, Transform)) return null;
-  return world.get(parent.entity, Transform);
-}
-
 /** Puts camera `e` at the world point `p`: its own position through its parent's, and its world position beside it. */
 export function placeCamera(world: World, e: Entity, camT: TransformData, p: Vec3): void {
-  const parent = parentOf(world, e);
+  let parent = parentEntity(world, e);
+  while (parent !== undefined && world.valid(parent) && !world.has(parent, Transform)) {
+    parent = parentEntity(world, parent);
+  }
   let local = p;
-  if (parent) {
-    const q = parent.worldRotation, s = parent.worldScale;
-    const r = rotate({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, {
-      x: p.x - parent.worldPosition.x, y: p.y - parent.worldPosition.y, z: p.z - parent.worldPosition.z,
-    });
+  if (parent !== undefined && world.valid(parent)) {
+    const transform = world.get(parent, Transform);
+    const at = renderWorldPosition(world, parent, transform);
+    const s = transform.worldScale;
+    const rotation = q.conjugate(transform.worldRotation);
+    const r = q.rotate(rotation, { x: p.x - at.x, y: p.y - at.y, z: p.z - at.z });
     local = { x: r.x / (s.x || 1), y: r.y / (s.y || 1), z: r.z / (s.z || 1) };
   }
   const same = local.x === camT.position.x && local.y === camT.position.y && local.z === camT.position.z;

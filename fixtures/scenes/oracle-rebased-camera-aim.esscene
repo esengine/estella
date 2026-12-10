@@ -1,0 +1,169 @@
+{
+ "version": 4,
+ "name": "oracle-rebased-camera-aim",
+ "entities": [
+  {
+   "id": 0,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    1,
+    3,
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Offset camera mount",
+   "parent": 0,
+   "children": [
+    2
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 2,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Camera",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -3,
+       "y": 0,
+       "z": 8
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 5,
+      "nearPlane": 0.1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "fov": 55,
+      "clearFlags": 3
+     }
+    },
+    {
+     "type": "LookAtTarget",
+     "data": {
+      "target": 3,
+      "damping": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Red target",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 2,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.009,
+       "y": 0.015,
+       "z": 0.009
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Green reference",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -1.5,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.008,
+       "y": 0.008,
+       "z": 0.008
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  }
+ ]
+}
