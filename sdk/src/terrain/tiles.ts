@@ -12,7 +12,7 @@
  */
 import { normalizeLegacyPaint, normalizeLegacyPaintBanks, paintWeights, sampleSplat, sampleSplatBanks, sampleSplatPair } from './paint';
 import { initialPaintWeights, materialPaintWeights, writeInitialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
-import { curveBetween, heightfieldFromPixels, heightfieldWithCells, terrainNormal, type Heightfield } from './heightfield';
+import { curveBetween, heightfieldFromPixels, heightfieldWithCells, sampleHeight, terrainNormal, type Heightfield } from './heightfield';
 import { overlappingTerrainTiles, terrainTileSizeError, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 import type { TerrainData } from './terrainPlugin';
 import type { LayerWeights, Splat, TerrainRegionOptions, TerrainRegionSamples, TerrainSource } from './source';
@@ -303,6 +303,19 @@ export class TiledSource implements TerrainSource {
             ? splatWeights(tile.splat, tile.splat2, at.lx / (this.doc.tileSamples - 1), at.lz / (this.doc.tileSamples - 1))
             : this.overviewSplat || this.overviewSplat2 ? splatWeights(this.overviewSplat, this.overviewSplat2, u, v) : null;
         return weights && (this.paintLayout?.length || normalizeLegacyPaint(weights)) ? weights : this.proceduralPaint(h, ny);
+    }
+
+    /** @internal Storage weights of overview ground used by a filter across a gap in the tile grid. */
+    overviewPaintForEdit(u: number, v: number): LayerWeights {
+        const a = this.overviewSplat, b = this.overviewSplat2;
+        if (a || b) {
+            const weights = splatWeights(a, b, u, v);
+            if (this.paintLayout?.length || normalizeLegacyPaint(weights)) return weights;
+        }
+        const { sizeX, sizeZ, height } = this.params;
+        const h = sampleHeight(this.overview, u, v) * height;
+        const normal = terrainNormal(this.overview, u, v, sizeX, sizeZ, height);
+        return this.proceduralPaint(h, normal[1]);
     }
 
     private proceduralPaint(h: number, ny: number): LayerWeights {

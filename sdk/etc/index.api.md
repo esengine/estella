@@ -13954,6 +13954,7 @@ title: number
 @internal markOverviewDirty: () => void
 @internal markSaved: () => void
 @internal overviewDirty: boolean
+@internal overviewPaintForEdit: (u: number, v: number) => LayerWeights
 @internal overviewSplats: (make: boolean, second: boolean) => { a: Splat | null; b: Splat | null; }
 @internal refreshTileImages: (matches: (ref: string) => boolean) => void
 @internal requestTile: (tx: number, tz: number) => void

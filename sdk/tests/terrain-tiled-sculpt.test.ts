@@ -74,6 +74,38 @@ function stitched(source: TiledSource): Float32Array {
 const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
 
 describe('brushes on ground kept as tiles', () => {
+    it('keeps smoothing and clay level next to an overview-only tile', async () => {
+        const { source, edit } = tiled(undefined, 'entry');
+        await loadAll(source);
+        source.overview.data.fill(0.5);
+        const resident = source.tileAt(1, 2)!;
+        resident.field.data.fill(0.5);
+        // At this height the footprint crosses from tile (1, 2) into the missing east tile.
+        edit.begin();
+        edit.sculpt(SculptMode.Smooth, 80, 160, 35, 0, 1);
+        expect(edit.end()).toBeNull();
+        expect(resident.field.data.every(h => h === 0.5)).toBe(true);
+        edit.begin();
+        edit.sculpt(SculptMode.Clay, 80, 160, 35, 0, 4);
+        expect(edit.end()!.tiles.size).toBe(1);
+        expect(resident.field.data[8 * T + T - 1]).toBeCloseTo(0.54, 5);
+        expect(source.hasTile(2, 2)).toBe(false);
+    });
+
+    it('smooths uniform paint across an overview-only tile without eroding either bank', async () => {
+        const solid = (weight: number): Splat => ({
+            width: 5, height: 5, pixels: Uint8Array.from({ length: 100 }, (_, i) => i % 4 === 0 ? weight : 0),
+        });
+        const { source, edit } = tiled(undefined, 'entry', undefined, [solid(64), solid(191)]);
+        await loadAll(source);
+        edit.begin();
+        for (const layer of [0, 4]) edit.paint(layer, 80, 160, 35, 0, 1, false, undefined, { tool: 'smooth', kernel: 3, weighted: 17 });
+        expect(edit.end()).toBeNull();
+        expect(source.paint(80, 160, 0, 1)[0]).toBeCloseTo(64 / 255);
+        expect(source.paint(80, 160, 0, 1)[4]).toBeCloseTo(191 / 255);
+        expect(source.hasTile(2, 2)).toBe(false);
+    });
+
     it('preserves distant secondary-only paint when a stroke adds the overview primary bank', async () => {
         const extra: Splat = { width: 5, height: 5, pixels: Uint8Array.from({ length: 100 }, (_, i) => i % 4 === 0 ? 64 : 0) };
         const { source, edit } = tiled(undefined, undefined, undefined, [null, extra]);

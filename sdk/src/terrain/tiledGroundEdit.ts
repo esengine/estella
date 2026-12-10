@@ -15,8 +15,9 @@ import { BeforeTiles, clearChannel, groundGridBounds, usedChannels, put, type Pi
 import type { ModifiedSource, Splat } from './source';
 import { paintKernel, type TerrainPaintSettings } from './weightBrush';
 import { sampleSplat } from './paint';
+import { writeWeightBytes } from './paintLayers';
 import { filteredSamples, gridFootprint, gridFraction, projectPaintChange } from './paintProjection';
-import { HeightmapFormat, heightfieldFromPixels, type Heightfield } from './heightfield';
+import { HeightmapFormat, heightfieldFromPixels, sampleHeight, type Heightfield } from './heightfield';
 import type { Tile, TiledSource, TerrainTilesDocument } from './tiles';
 import type { GroundHost } from './groundEdit';
 
@@ -103,7 +104,11 @@ export class TiledGroundEdit {
     sculpt(mode: number, x: number, z: number, radius: number, falloff: number, amount: number, target?: number, profile?: BrushProfile): void {
         const span = this.span;
         this.dab({ ...profile, x, z, radius, falloff }, 'height', (win, sx, sz, brush) => {
-            const field: Heightfield = { width: win.w, height: win.h, data: this.readWindow(win, (t) => t.field.data, 1) };
+            const filter = mode === SculptMode.Smooth || mode === SculptMode.Clay;
+            const data = this.readWindow(win, (t) => t.field.data, 1, undefined, filter
+                ? (out, at, u, v) => { out[at] = sampleHeight(this.source.overview, u, v); }
+                : undefined);
+            const field: Heightfield = { width: win.w, height: win.h, data };
             const hit = sculptField(field, sx, sz, { mode, brush, amount: mode <= SculptMode.Lower || mode === SculptMode.Clay ? amount / span : amount,
                 target: target === undefined ? undefined : (target - this.minHeight) / span });
             if (hit) this.writeWindow(win, hit, field.data, 1, 'heights');
@@ -115,8 +120,12 @@ export class TiledGroundEdit {
         this.dab({ ...profile, x, z, radius, falloff }, 'paint', (win, sx, sz, brush) => {
             const second = layer > 3 || (settings?.weighted ?? 0) > 15 || win.tiles.some(({ tile }) => this.source.tileUsesSecondPaintBank(tile));
             for (const { tile, tx, tz } of win.tiles) this.source.ensureTileSplats(tile, tx, tz, second);
-            const a: Splat = { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat!.pixels, 4, 'splat') };
-            const b: Splat | null = second ? { width: win.w, height: win.h, pixels: this.readWindow(win, (t) => t.splat2!.pixels, 4, 'splat2') } : null;
+            const read = (bank: PaintBank): Splat => ({ width: win.w, height: win.h,
+                pixels: this.readWindow(win, t => t[bank]!.pixels, 4, bank, settings?.tool === 'smooth'
+                    ? (out, at, u, v) => writeWeightBytes(out, at, this.source.overviewPaintForEdit(u, v), bank === 'splat' ? 0 : 4)
+                    : undefined),
+            });
+            const a = read('splat'), b = second ? read('splat2') : null;
             const side = this.source.doc.tileSamples;
             const beforeA = win.tiles.some(({ tile }) => !onTileGrid(tile.splat!, side)) ? a.pixels.slice() : undefined;
             const beforeB = b && win.tiles.some(({ tile }) => !onTileGrid(tile.splat2!, side)) ? b.pixels.slice() : undefined;
@@ -359,7 +368,7 @@ export class TiledGroundEdit {
         return Math.max(this.maxHeight - this.minHeight, 1e-6);
     }
 
-    /** The window of samples a brush reaches, one wider, and the tiles in memory over it; null where one is not, after asking for it. */
+    /** The samples and filter halo a brush reaches. Request any authored tile that is still loading before editing. */
     private dab(world: Brush, kind: 'height' | 'paint', run: (win: Window, sx: number, sz: number, brush: Brush) => Dirty | null, halo = 1): void {
         if (this.restoringEdits) return;
         const o = this.modified.origin, s = this.source;
@@ -392,26 +401,39 @@ export class TiledGroundEdit {
         const i0 = Math.max(span.i0 - halo, 0), j0 = Math.max(span.j0 - halo, 0);
         const i1 = Math.min(span.i1 + halo, s.samplesX - 1), j1 = Math.min(span.j1 + halo, s.samplesZ - 1);
         const tiles: Window['tiles'] = [];
+        const gaps: Window['gaps'] = [];
         let missing = false;
         for (let tz = Math.min(Math.floor(j0 / n), s.doc.tilesZ - 1); tz <= Math.min(Math.floor(j1 / n), s.doc.tilesZ - 1); tz++) {
             for (let tx = Math.min(Math.floor(i0 / n), s.doc.tilesX - 1); tx <= Math.min(Math.floor(i1 / n), s.doc.tilesX - 1); tx++) {
-                if (!s.hasTile(tx, tz)) continue;
+                if (!s.hasTile(tx, tz)) { gaps.push({ tx, tz }); continue; }
                 const tile = s.tileAt(tx, tz);
                 if (tile) tiles.push({ tile, tx, tz });
                 else { missing = true; s.requestTile(tx, tz); }
             }
         }
-        return missing ? null : { i0, j0, i1, j1, w: i1 - i0 + 1, h: j1 - j0 + 1, tiles };
+        return missing ? null : { i0, j0, i1, j1, w: i1 - i0 + 1, h: j1 - j0 + 1, tiles, gaps };
     }
 
     /** The window's values of one array, read from whichever tile holds each sample. */
-    private readWindow<T extends Float32Array | Uint8Array>(win: Window, of: (t: Tile) => T, stride: number, bank?: PaintBank): T {
+    private readWindow<T extends Float32Array | Uint8Array>(win: Window, of: (t: Tile) => T, stride: number, bank?: PaintBank,
+        overview?: (out: T, at: number, u: number, v: number) => void): T {
         const n = this.source.doc.tileSamples - 1, t = n + 1;
         const weights = bank ? [0, 0, 0, 0] : undefined;
-        let out: T | null = null;
+        const ArrayType = of(win.tiles[0]!.tile).constructor as { new (size: number): T };
+        const out = new ArrayType(win.w * win.h * stride);
+        // Overview samples are read-only context for a filter. Copy resident tiles afterward so their shared edge samples win.
+        if (overview) for (const { tx, tz } of win.gaps) {
+            const i0 = Math.max(win.i0, tx * n), i1 = Math.min(win.i1, (tx + 1) * n);
+            const j0 = Math.max(win.j0, tz * n), j1 = Math.min(win.j1, (tz + 1) * n);
+            for (let j = j0; j <= j1; j++) {
+                const row = (j - win.j0) * win.w, v = j / (this.source.samplesZ - 1);
+                for (let i = i0; i <= i1; i++) {
+                    overview(out, (row + i - win.i0) * stride, i / (this.source.samplesX - 1), v);
+                }
+            }
+        }
         for (const { tile, tx, tz } of win.tiles) {
             const src = of(tile);
-            out ??= new (src.constructor as { new (k: number): T })(win.w * win.h * stride);
             const gi0 = Math.max(win.i0, tx * n), gi1 = Math.min(win.i1, tx * n + n), gj0 = Math.max(win.j0, tz * n), gj1 = Math.min(win.j1, tz * n + n);
             const splat = bank && tile[bank];
             const resample = splat && !onTileGrid(splat, t) ? splat : undefined;
@@ -426,7 +448,7 @@ export class TiledGroundEdit {
                 } else out.set(src.subarray(from, from + (gi1 - gi0 + 1) * stride) as never, to);
             }
         }
-        return out!;
+        return out;
     }
 
     /** Writes the window's `hit` back into every tile that holds a sample of it, keeping each tile's values first for undo. */
@@ -568,7 +590,11 @@ function checkRestoreGrid(piece: Piece<Float32Array> | Piece<Uint8Array> | null,
     }
 }
 
-interface Window { i0: number; j0: number; i1: number; j1: number; w: number; h: number; tiles: Array<{ tile: Tile; tx: number; tz: number }> }
+interface Window {
+    i0: number; j0: number; i1: number; j1: number; w: number; h: number;
+    tiles: Array<{ tile: Tile; tx: number; tz: number }>;
+    gaps: Array<{ tx: number; tz: number }>;
+}
 
 const onTileGrid = (splat: Splat, side: number): boolean => splat.width === side && splat.height === side;
 
