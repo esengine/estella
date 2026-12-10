@@ -48,6 +48,8 @@ export interface LandscapeSegment extends LandscapeGrade {
     sortPriority: number;
     collisionProfile: string;
     stream: boolean;
+    /** Portion of the original width easing retained after splitting a segment. */
+    widthEase?: readonly [number, number];
 }
 export interface LandscapeSpline {
     points: LandscapePoint[];
@@ -189,6 +191,7 @@ export class LandscapeSpan {
     readonly curve: SplineCurve;
     readonly from: Vec3;
     readonly into: Vec3;
+    readonly widthEase: readonly [number, number];
     constructor(
         readonly a: LandscapePoint,
         readonly b: LandscapePoint,
@@ -210,11 +213,13 @@ export class LandscapeSpan {
         this.b = b = socketPoint(b, segment.end.socket);
         this.from = scaled(landscapeDirection(a.rotation), segment.start.tangent);
         this.into = scaled(landscapeDirection(b.rotation), segment.end.tangent);
+        const ease = segment.widthEase;
+        this.widthEase = ease && ease[0] >= 0 && ease[1] <= 1 && ease[0] < ease[1] ? ease : [0, 1];
         const points: SplinePoint[] = [
             { ...a, type: 'customTangent', leaveTangent: this.from },
             { ...b, type: 'customTangent', arriveTangent: this.into },
         ];
-        this.curve = new SplineCurve(points);
+        this.curve = new SplineCurve(points, false, (_segment, t) => this.widthAt(t));
     }
     at(t: number): Vec3 {
         const u = 1 - t,
@@ -224,7 +229,18 @@ export class LandscapeSpan {
     }
     /** Roadbed width at the same segment parameter used by the editor handles. */
     widthAt(t: number): number {
-        return this.a.width + (this.b.width - this.a.width) * splinePropertyBlend(t);
+        const [from, to] = this.widthEase;
+        let blend = splinePropertyBlend(t);
+        if (from !== 0 || to !== 1) {
+            const span = to - from;
+            // Normalize the restricted cubic between its new endpoints. Cancel
+            // the shared span so small intervals don't subtract nearly equal widths.
+            const linear = 6 * from * (1 - from);
+            const quadratic = 3 * (1 - 2 * from) * span;
+            const cubic = -2 * span * span;
+            blend = t * (linear + t * (quadratic + t * cubic)) / (linear + quadratic + cubic);
+        }
+        return this.a.width + (this.b.width - this.a.width) * blend;
     }
     derivative(t: number): Vec3 {
         const axis = (k: keyof Vec3) =>
@@ -245,7 +261,7 @@ export function landscapeSpans(g: LandscapeSpline): LandscapeSpan[] {
 /** Subdivide the cubic at its parameter. Both children's derivatives scale with their parameter interval. */
 export function splitLandscape(g: LandscapeSpline, id: number, t: number): LandscapePoint | undefined {
     const span = landscapeSpans(g).find((s) => s.segment.id === id);
-    if (!span || t <= 0 || t >= 1) return;
+    if (!span || !(t > 0 && t < 1)) return;
     const { a, b, segment } = span;
     const mix = (x: number, y: number) => x + (y - x) * t;
     const d = span.derivative(t),
@@ -261,6 +277,10 @@ export function splitLandscape(g: LandscapeSpline, id: number, t: number): Lands
     });
     const tail = structuredClone(segment);
     tail.id = nextLandscapeId(g.segments);
+    const [widthFrom, widthTo] = span.widthEase;
+    const widthCut = widthFrom + (widthTo - widthFrom) * t;
+    segment.widthEase = [widthFrom, widthCut];
+    tail.widthEase = [widthCut, widthTo];
     tail.start = { point: p.id, tangent: len * (1 - t), socket: '' };
     tail.end.tangent *= 1 - t;
     segment.start.tangent *= t;

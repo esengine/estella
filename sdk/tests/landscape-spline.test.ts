@@ -61,6 +61,28 @@ describe('landscape spline networks', () => {
         expect(connectedLandscape(g, [], [s.id])).toEqual({ points: new Set([1, 2, added.id, 9]), segments: new Set([1, 2, 3]) });
     });
 
+    it('preserves the taper through repeated splits and a scene roundtrip', () => {
+        const { a, b, g, s } = road();
+        a.width = 50;
+        b.width = 4;
+        const original = landscapeSpans(g)[0]!;
+        const leftCut = 0.23;
+        const rightCut = 0.55;
+        splitLandscape(g, s.id, leftCut);
+        splitLandscape(g, g.segments[1]!.id, (rightCut - leftCut) / (1 - leftCut));
+        const spans = landscapeSpans(JSON.parse(JSON.stringify(g)) as LandscapeSpline);
+        const cuts = [0, leftCut, rightCut, 1];
+        for (const [i, span] of spans.entries()) {
+            for (let j = 0; j <= 16; j++) {
+                const t = j / 16;
+                const expected = original.widthAt(cuts[i]! + (cuts[i + 1]! - cuts[i]!) * t);
+                expect(span.widthAt(t)).toBeCloseTo(expected, 8);
+                // This span is straight with constant speed. The mesh samples by distance.
+                expect(span.curve.width(t * span.curve.length)).toBeCloseTo(expected, 8);
+            }
+        }
+    });
+
     it('grades the core, cosine shoulders and terminal caps once and restores both height and layer eight in one patch', () => {
         const { g, s, a, b } = road();
         a.sideFalloff = b.sideFalloff = 8;

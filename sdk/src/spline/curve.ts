@@ -71,7 +71,7 @@ export class SplineCurve {
     readonly length: number;
     readonly closed: boolean;
 
-    constructor(points: readonly SplinePoint[], closed = false) {
+    constructor(points: readonly SplinePoint[], closed = false, sampleWidth?: (segment: number, t: number) => number) {
         this.closed = closed && points.length >= 3;
         const n = points.length;
         const segments = n < 2 ? 0 : this.closed ? n : n - 1;
@@ -115,7 +115,7 @@ export class SplineCurve {
                 this.pz[k] = at3[2];
                 // Widths blend along the segment: a smooth ease, so a width does not turn a corner at a point.
                 const ease = splinePropertyBlend(t);
-                this.pw[k] = p1.width + (p2.width - p1.width) * ease;
+                this.pw[k] = sampleWidth?.(seg, t) ?? p1.width + (p2.width - p1.width) * ease;
                 for (const key of keys) {
                     const v = filled.get(key)!, a = v[seg % n]!, b = v[(seg + 1) % n]!;
                     this.pv[key][k] = a + (b - a) * ease;
