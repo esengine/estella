@@ -103,20 +103,32 @@ export function landscapeGradeBrushes(
                     let p: Piece | undefined,
                         along = 0,
                         u = 0,
-                        distance = Infinity;
+                        nearestX = 0,
+                        nearestZ = 0,
+                        nearestSquared = Infinity;
                     for (const piece of pieces) {
                         if (piece.len2 < 1e-12) continue;
                         const offset = ((px - piece.x) * piece.dx + (pz - piece.z) * piece.dz) / piece.len2;
                         const fraction = Math.max(0, Math.min(1, offset));
-                        const d = Math.hypot(px - piece.x - fraction * piece.dx, pz - piece.z - fraction * piece.dz);
-                        if (d < distance) {
+                        const dx = px - piece.x - fraction * piece.dx;
+                        const dz = pz - piece.z - fraction * piece.dz;
+                        const squared = dx * dx + dz * dz;
+                        // Preserve the earlier piece at shared endpoints and use the
+                        // original distance comparison when rounding can change a tie.
+                        if (p && dx === nearestX && dz === nearestZ) continue;
+                        const nearTie = Math.abs(squared - nearestSquared) <= 4 * Number.EPSILON * Math.min(squared, nearestSquared);
+                        if (nearTie ? Math.hypot(dx, dz) < Math.hypot(nearestX, nearestZ) : squared < nearestSquared) {
                             p = piece;
                             along = offset;
                             u = fraction;
-                            distance = d;
+                            nearestX = dx;
+                            nearestZ = dz;
+                            nearestSquared = squared;
                         }
                     }
                     if (!p) continue;
+                    // The winner alone needs the length for shoulder falloff and junctions.
+                    const distance = Math.hypot(nearestX, nearestZ);
                     const t = p.t0 + u * (p.t1 - p.t0);
                     const { a, b, segment } = span;
                     const cap = t === 0 ? a : t === 1 ? b : null;
