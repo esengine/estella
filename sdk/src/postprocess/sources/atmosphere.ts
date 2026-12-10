@@ -15,12 +15,12 @@ import { SKY_ATMOSPHERE_RADIUS_KM, SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES 
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
-import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
+import { SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
-import { SNOW_GRAIN_DEFAULT, SNOW_GRAIN_LAYERS, SNOW_GRAIN_MIN, snowGrainPhaseParam } from '../snowCoverParams';
+import { PUDDLE_NOISE, SNOW_DRIFT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
@@ -2057,7 +2057,8 @@ ${HASH21_GLSL}
 #pragma param u_ringWidth float default(0.006) range(0.001,0.05)
 #pragma param u_ringStrength float default(1) range(0,4)
 #pragma param u_puddles float default(0.3) range(0,1)
-#pragma param u_puddleScale float default(350) range(40,2000)
+#pragma param u_puddleScale float default(${PUDDLE_NOISE.defaultSize}) range(40,2000)
+${WET_SURFACE_PHASE_PARAMS}
 #pragma param u_snowfall float default(0) range(0,2)
 // What the water does to what it wets (Lagarde, "Water drop 2b": a porous surface darkens and its colour deepens, a sealed one
 // barely), and the film of water on it that the lights glint off: its roughness on wet ground and on a puddle, and how strongly it
@@ -2120,9 +2121,8 @@ uniform highp sampler2D u_gbuffer;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
-${PUDDLE_GLSL}
+${WET_SURFACE_GLSL}
 ${BASIN_GLSL}
-${WET_MAP_GLSL}
 ${GBUFFER_GLSL}
 ${GLSL}
 
@@ -2299,7 +2299,7 @@ void main() {
     float puddle = 0.0;
     if (poolable && up > 0.0) {
         float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
-        puddle = puddleMask(P.xz, coverage, u_puddleScale) * up * wet * (1.0 - soaks);
+        puddle = puddleMask(P.xz, coverage) * up * wet * (1.0 - soaks);
     }
     // Wetness darkens slopes and leaves too. Use their own normal where available.
     vec3 V = viewDirection(P);
@@ -2385,9 +2385,8 @@ void main() {
 #pragma param u_snowLineLow float default(0) ui(hidden)
 #pragma param u_snowLineBand float default(100) range(0,100000)
 #pragma param u_slopeLimit float default(0.55) range(0,1)
-#pragma param u_grainScale float default(${SNOW_GRAIN_DEFAULT}) range(1,100000)
-${SNOW_GRAIN_LAYERS.map((_, i) => (['X', 'Z'] as const).map(axis =>
-    `#pragma param ${snowGrainPhaseParam(i, axis)} float default(0) ui(hidden)`).join('\n')).join('\n')}
+#pragma param u_grainScale float default(${SNOW_DRIFT_NOISE.defaultSize}) range(1,100000)
+${surfaceNoiseParams(SNOW_DRIFT_NOISE)}
 #pragma param u_snowColor color default(0.92,0.95,1,1)
 #pragma param u_shelterRange float default(3000) range(100,30000)
 #pragma param u_shelterBias float default(40) range(1,500)
@@ -2438,9 +2437,7 @@ void main() {
             Ns = normalize(cross(ax, ay));
         }
         if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
-        float grainScale = max(u_grainScale, ${SNOW_GRAIN_MIN});
-        float grain = ${SNOW_GRAIN_LAYERS.map(({ scale, weight, offset }, i) =>
-    `periodicNoise2d(P.xz / (grainScale * ${scale.toFixed(2)}) + vec2(${snowGrainPhaseParam(i, 'X')}, ${snowGrainPhaseParam(i, 'Z')}) + ${offset.toFixed(1)}) * ${weight}`).join('\n                    + ')};
+        float grain = ${surfaceNoiseGlsl(SNOW_DRIFT_NOISE, 'P.xz')};
         float faces = smoothstep(u_slopeLimit - 0.12, u_slopeLimit + 0.12, Ns.y + (grain - 0.5) * 0.25);
         float aboveLine = heightAboveWorldLevel(P.y, u_snowLine, u_snowLineLow);
         float height = u_snowLineBand > 0.0 ? smoothstep(0.0, 1.0, aboveLine / u_snowLineBand + grain - 0.5) : step(0.0, aboveLine);

@@ -16,11 +16,12 @@ import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
 import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
     EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
-    SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
+    SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
     SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
+import { PUDDLE_NOISE } from '../surfaceNoise';
 
 // Both passes measure the same focal plane. Perspective uses axial depth;
 // orthographic views keep the camera plane at the middle of the depth range.
@@ -319,7 +320,8 @@ const SSR_PARAMS = `#pragma param u_intensity float default(1) range(0,2)
 #pragma param u_thickness float default(12) range(1,200)
 #pragma param u_floorBias float default(0) range(0,1)
 #pragma param u_puddles float default(0) range(0,1)
-#pragma param u_puddleScale float default(350) range(40,2000)
+#pragma param u_puddleScale float default(${PUDDLE_NOISE.defaultSize}) range(40,2000)
+${WET_SURFACE_PHASE_PARAMS}
 #pragma param u_maxRoughness float default(0.75) range(0.05,1)
 #pragma param u_wetness float default(0) range(0,1)
 #pragma param u_skyReflection float default(1) range(0,1)
@@ -460,7 +462,7 @@ bool ssrSurface(ivec2 c, ivec2 size, out SsrSurface s) {
     if (u_puddles > 0.0 || ground.w > 0.5) {
         if (wetUp > 0.0) {
             float coverage = ground.w > 0.5 ? wetPoolCoverage(ground.g) : basinCoverage(c, size, P, u_puddles, u_puddleScale);
-            puddle = puddleMask(P.xz, coverage, u_puddleScale) * wetUp;
+            puddle = puddleMask(P.xz, coverage) * wetUp;
         }
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddle));
     }
@@ -1159,9 +1161,8 @@ uniform highp sampler2D u_gbuffer;
 out vec4 fragColor;
 
 ${SSAO_GLSL}
-${PUDDLE_GLSL}
+${WET_SURFACE_GLSL}
 ${BASIN_GLSL}
-${WET_MAP_GLSL}
 ${GBUFFER_GLSL}
 ${ENV_GLSL}
 ${SSR_GLSL}

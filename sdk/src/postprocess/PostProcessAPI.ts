@@ -15,7 +15,7 @@ import { qualitySettingDefaults, type QualitySettingValues } from '../render/qua
 import { qualityPassAllowed, qualityPassScale, qualityPassUniforms } from './qualityFilter';
 import { effectPassNames } from './effects';
 import { PassFusion, isFusedPass, type FusedPass } from './passFusion';
-import { SNOW_GRAIN_DEFAULT, SNOW_GRAIN_LAYERS, SNOW_GRAIN_MIN, snowGrainPhaseParam } from './snowCoverParams';
+import { SURFACE_NOISE_FIELDS, surfaceNoisePhaseParam } from './surfaceNoise';
 
 /**
  * The post-process entry points as a core that HAS them answers them. Named, not
@@ -151,16 +151,24 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [
     const floats = [...pass.floatUniforms, ...levelUniforms];
     const snowLine = pass.floatUniforms.get('u_snowLine');
     if (snowLine !== undefined && Number.isFinite(snowLine)) floats.push(['u_snowLineLow', snowLine - Math.fround(snowLine)]);
-    if (!shaderDeclaresUniform(pass.shader, snowGrainPhaseParam(0, 'X'))) return floats;
-
     // The camera has selected its render origin by the time its passes are submitted.
     const { x, z } = renderOrigin();
-    const size = Math.max(Math.fround(SNOW_GRAIN_MIN), Math.fround(pass.floatUniforms.get('u_grainScale') ?? SNOW_GRAIN_DEFAULT));
-    if (!Number.isFinite(size) || (x === 0 && z === 0)) return floats;
-    for (const [i, layer] of SNOW_GRAIN_LAYERS.entries()) {
-        const cell = Math.fround(size * Math.fround(layer.scale));
-        floats.push([snowGrainPhaseParam(i, 'X'), periodicRenderPhase(x, cell, PERIODIC_NOISE2D_CELLS)]);
-        floats.push([snowGrainPhaseParam(i, 'Z'), periodicRenderPhase(z, cell, PERIODIC_NOISE2D_CELLS)]);
+    if (x === 0 && z === 0) return floats;
+
+    const wetMapSize = pass.floatUniforms.get('u_wetMapSize') ?? 0;
+    if (wetMapSize > 0 && shaderDeclaresUniform(pass.shader, 'u_wetMapX')) {
+        floats.push(['u_wetMapX', (pass.floatUniforms.get('u_wetMapX') ?? 0) - x]);
+        floats.push(['u_wetMapZ', (pass.floatUniforms.get('u_wetMapZ') ?? 0) - z]);
+    }
+    for (const field of SURFACE_NOISE_FIELDS) {
+        if (!shaderDeclaresUniform(pass.shader, surfaceNoisePhaseParam(field, 0, 'X'))) continue;
+        const size = Math.max(Math.fround(field.minSize), Math.fround(pass.floatUniforms.get(field.size) ?? field.defaultSize));
+        if (!Number.isFinite(size)) continue;
+        for (const [i, layer] of field.layers.entries()) {
+            const cell = Math.fround(size * Math.fround(layer.scale));
+            floats.push([surfaceNoisePhaseParam(field, i, 'X'), periodicRenderPhase(x, cell, PERIODIC_NOISE2D_CELLS)]);
+            floats.push([surfaceNoisePhaseParam(field, i, 'Z'), periodicRenderPhase(z, cell, PERIODIC_NOISE2D_CELLS)]);
+        }
     }
     return floats;
 }

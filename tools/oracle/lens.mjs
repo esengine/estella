@@ -341,6 +341,28 @@ function puddleRingRange({ id, metre = 100, drop, near = 1, rings = false }) {
     about: rings ? 'Rain rings are visible on a nearby wet surface' : 'Distant puddles stay beyond the rain ring fade measured in metres from the camera' };
 }
 
+function puddleWorldProjection(originStep) {
+  const id = `oracle-rain-puddle-origin-${originStep}`;
+  const x = 2 ** 26;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 8, nearPlane: 0.1, farPlane: 80, clearFlags: 3 });
+    view.components[0].data.position = { x, y: 14, z: 0 };
+    return [view,
+      mesh('Wet paving', 'cube', [x, 0, 0], [0.14, 0.006, 0.12], [0.38, 0.57, 0.63], { lit: false, castShadows: false }),
+      volume([fx('rain', {
+        u_intensity: 0, u_wetness: 1, u_wetDarken: 0.05, u_wetGlint: 0, u_puddles: 0.76, u_puddleScale: 2, u_shelterRange: 300,
+      })]),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', originStep, msaa: 1, warm: true,
+    expect: [
+      [49, 64, [158, 197, 207, 255]], [69, 102, [130, 162, 171, 255]],
+      [97, 77, [158, 197, 207, 255]], [126, 128, [158, 197, 207, 255]],
+      [171, 174, [136, 170, 179, 255]], [205, 162, [130, 162, 171, 255]],
+    ].map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 5 })),
+    about: 'Standing water stays on the same patches of wet ground across different render origins' };
+}
+
 // ---- depth of field --------------------------------------------------------------------------------------------------------------
 
 /**
@@ -981,6 +1003,8 @@ export const LENS_SCENES = [
   puddleRingRange({ id: 'oracle-rain-puddles-near', drop: 800, rings: true }),
   puddleRingRange({ id: 'oracle-rain-puddles-far-clip', drop: 4000, near: 3000 }),
   puddleRingRange({ id: 'oracle-rain-puddles-far-units', drop: 800, metre: 20 }),
+  puddleWorldProjection(37),
+  puddleWorldProjection(251),
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
   depthOfField({ id: 'oracle-dof-perspective', ortho: false }),
   depthOfField({ id: 'oracle-dof-wide-focus-plane', ortho: false, fov: 100, range: 4 }),

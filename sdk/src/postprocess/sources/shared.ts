@@ -5,7 +5,8 @@
  * @brief   The GLSL/WGSL fragments more than one post-process effect's shader is built from.
  */
 
-import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
+import { PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
+import { PUDDLE_NOISE, WET_SPOT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
 
 export const SKY_SUN_HORIZON_PARAMS = `#pragma param u_skyHorizonWeight float default(0) ui(hidden)
 #pragma param u_skyUpX float default(0) ui(hidden)
@@ -143,19 +144,13 @@ float depthSlope(ivec2 c, ivec2 axis, ivec2 size, float d, float limit) {
  * rings it) and the reflections effect (which makes it a mirror) draw the same puddles by being given the
  * same two numbers, and neither has to tell the other where they are.
  */
-export const PUDDLE_GLSL = `
-float puddleHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float puddleNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(puddleHash(i), puddleHash(i + vec2(1.0, 0.0)), f.x),
-               mix(puddleHash(i + vec2(0.0, 1.0)), puddleHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float puddleMask(vec2 xz, float coverage, float scale) {
+export const WET_SURFACE_PHASE_PARAMS = `${surfaceNoiseParams(PUDDLE_NOISE)}
+${surfaceNoiseParams(WET_SPOT_NOISE)}`;
+
+const PUDDLE_GLSL = `
+float puddleMask(vec2 xz, float coverage) {
     if (coverage <= 0.0) return 0.0;
-    vec2 p = xz / max(scale, 1.0);
-    float n = 0.55 * puddleNoise(p) + 0.3 * puddleNoise(p * 2.3 + 17.0) + 0.15 * puddleNoise(p * 5.1 + 41.0);
+    float n = ${surfaceNoiseGlsl(PUDDLE_NOISE, 'xz')};
     float t = 0.78 - coverage * 0.42;
     return smoothstep(t - 0.03, t + 0.03, n);
 }`;
@@ -166,7 +161,7 @@ float puddleMask(vec2 xz, float coverage, float scale) {
  * dark spots running together: all of it once it is as wet as the weather says, or drying from wetter. pixel is how far a pixel reaches
  * on the surface, which blurs spots it cannot hold into their share.
  */
-export const WET_MAP_GLSL = `
+const WET_MAP_GLSL = `
 vec4 wetGroundAt(vec2 xz) {
     if (u_wetMapSize <= 0.0) return vec4(0.0);
     vec2 uv = (xz - vec2(u_wetMapX, u_wetMapZ)) / u_wetMapSize;
@@ -174,22 +169,12 @@ vec4 wetGroundAt(vec2 xz) {
     vec4 m = textureLod(u_wetMap, uv, 0.0);
     return vec4(m.rg, m.a, 1.0);
 }
-float wetSpotHash(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-float wetSpotNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(wetSpotHash(i), wetSpotHash(i + vec2(1.0, 0.0)), f.x), mix(wetSpotHash(i + vec2(0.0, 1.0)), wetSpotHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
 float wetSpots(vec2 xz, float wet, float target, float pixel) {
     float share = wet / max(max(target, wet), 1e-4);
     if (share >= 0.999) return wet;
     // Drops a few centimetres across, a little more of them in patches a third of a metre across that the rain finds first.
-    float drop = 0.04 * u_wetMapMetre;
-    float n = 0.75 * wetSpotNoise(xz / drop) + 0.25 * wetSpotNoise(xz / (8.0 * drop) + 7.0);
+    float drop = ${WET_SPOT_NOISE.layers[0]!.scale} * u_wetMapMetre;
+    float n = ${surfaceNoiseGlsl(WET_SPOT_NOISE, 'xz')};
     // Two octaves of value noise gather about a half: spread back out near evenly, so as much of the ground is in spots as it is wet.
     n = clamp((n - 0.5) * 3.2 + 0.5, 0.0, 1.0);
     // A place is in a spot once the ground is as much wet as its noise: none of it at 0, all of it at 1.
@@ -200,6 +185,10 @@ float wetSpots(vec2 xz, float wet, float target, float pixel) {
 float wetPoolCoverage(float depth) {
     return clamp(depth / (0.01 * u_wetMapMetre), 0.0, 1.0);
 }`;
+
+export const WET_SURFACE_GLSL = `${PERIODIC_NOISE2D_GLSL}
+${PUDDLE_GLSL}
+${WET_MAP_GLSL}`;
 
 /**
  * Where water gathers. Standing water collects in the low places of a surface and is gone from its crowns, so the

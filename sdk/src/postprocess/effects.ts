@@ -22,7 +22,7 @@ import type { voxelGIFallback as VoxelGIFallback } from './voxelGIFallback';
 import type { froxelFogPasses as FroxelFogPasses } from './froxelFog';
 import { VOXEL_ATLAS } from './voxelAtlas';
 import { SSR_DEPTH_LEVELS } from './ssrPyramid';
-import { SNOW_GRAIN_DEFAULT } from './snowCoverParams';
+import { PUDDLE_NOISE, SNOW_DRIFT_NOISE } from './surfaceNoise';
 
 // The effect shaders are installed by group (see effectSources.ts). These read like the objects they stand for.
 /** The factories of the built-in effects' shaders. Calling one needs the group that carries it installed. */
@@ -1030,7 +1030,7 @@ registerEffect({
         // How much of the flat ground is standing water, and how big the pools are (a WORLD length).
         // The reflections effect draws the same pools when it is given the same two numbers.
         { name: 'u_puddles', label: 'Puddles', min: 0, max: 1, step: 0.01, defaultValue: 0.3, neutralValue: 0 },
-        { name: 'u_puddleScale', label: 'Puddle Size', min: 40, max: 2000, step: 10, defaultValue: 350, worldUnits: 1 },
+        { name: 'u_puddleScale', label: 'Puddle Size', min: 40, max: 2000, step: 10, defaultValue: PUDDLE_NOISE.defaultSize, worldUnits: 1 },
         // What the water does to what it wets: how much a porous surface darkens and how much its colour deepens (a smooth, sealed
         // surface and a metal barely change), how rough the film of water is on wet ground and on a puddle, and how strongly the
         // lights glint off it. Every light glints, the sun in its shadows; the film's reflection of the scene is the reflections
@@ -1101,7 +1101,7 @@ registerEffect({
         // How much a surface must face up to hold it: 1 only the flat, 0 almost a wall.
         { name: 'u_slopeLimit', label: 'Slope Limit', min: 0, max: 1, step: 0.01, defaultValue: 0.55 },
         // The world size of the drifts.
-        { name: 'u_grainScale', label: 'Drift Size', min: 1, max: 100000, step: 1, defaultValue: SNOW_GRAIN_DEFAULT, worldUnits: 1 },
+        { name: 'u_grainScale', label: 'Drift Size', min: 1, max: 100000, step: 1, defaultValue: SNOW_DRIFT_NOISE.defaultSize, worldUnits: 1 },
         // The same map of what stands over each place as the rain's: no snow under an awning.
         { name: 'u_shelterRange', label: 'Shelter Range', min: 100, max: 30000, step: 100, defaultValue: 3000, worldUnits: 1 },
     ],
@@ -1217,7 +1217,7 @@ registerEffect({
         // Standing water: flat, and a mirror. Give it the same two numbers as the Rain effect's puddles
         // and the pools it darkens are the pools that reflect.
         { name: 'u_puddles', label: 'Puddles', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
-        { name: 'u_puddleScale', label: 'Puddle Size', min: 40, max: 2000, step: 10, defaultValue: 350, worldUnits: 1 },
+        { name: 'u_puddleScale', label: 'Puddle Size', min: 40, max: 2000, step: 10, defaultValue: PUDDLE_NOISE.defaultSize, worldUnits: 1 },
         // Surfaces rougher than this reflect nothing and cost nothing: the ray is never marched for them.
         { name: 'u_maxRoughness', label: 'Max Roughness', min: 0.05, max: 1, step: 0.01, defaultValue: 0.75 },
         // How wet the ground is: wet is smoother, so it reflects. Give it the Rain effect's wetness.
