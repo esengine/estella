@@ -335,7 +335,7 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
     steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
     float ds = span / steps;
-    vec2 planetRay = flatTerrain ? vec2(0.0) : planetFogRay(entry, dir);
+    vec4 planetRay = flatTerrain ? vec4(0.0) : planetFogRay(entry, dir);
     float stepRise = dir.y * ds;
     float firstLower = flatFogHeightAboveBase(entry.y) + dir.y * u_startDistance + min(stepRise, 0.0);
     float flatSpan = ds * fogMeanDensityFactor(stepRise);
@@ -404,16 +404,41 @@ float flatFogOpticalDepth(float startHeightAboveBase, float dirY, float len) {
     float lower = startHeightAboveBase + min(rise, 0.0);
     return fogDensityAboveBase(lower) * (len * fogMeanDensityFactor(rise));
 }`;
-const FOG_ALTITUDE_GLSL = `vec3 planetFogPosition(vec3 entry) {
-    return (u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ)) + entry;
+const FOG_ALTITUDE_GLSL = `vec3 planetFogFrameOffset() {
+    return u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ);
 }
-vec2 planetFogRay(vec3 entry, vec3 dir) {
-    vec3 p = planetFogPosition(entry);
-    float along = dot(p, dir);
-    return vec2(length(p - along * dir), along);
+vec3 planetFogLocalOffset(vec3 entry) {
+    return entry + vec3(0.0, u_renderOrigin.w, 0.0);
+}
+vec2 planetFogLength(vec3 high, vec3 local) {
+    // Adding the small vector first would round away sub-float heights near
+    // the tangent. Take the difference of the two lengths by factoring squares.
+    float base = length(high);
+    float delta = dot(local, 2.0 * high + local) / max(length(high + local) + base, 1e-20);
+    return vec2(base, delta);
+}
+vec2 planetFogImpact(vec3 high, vec3 local, vec3 dir, float along) {
+    vec2 offset = planetFogLength(cross(high, dir), cross(local, dir));
+    float radial = length(high);
+    if (abs(along) < radial * 0.5) {
+        // Near a tangent, get the offset from the radial length. Multiplying the
+        // whole radius by a rounded ray direction makes the fog depend on yaw.
+        float difference = -along * (along / (radial + offset.x));
+        float coarse = radial + difference;
+        float roundedAway = clamp(radial - coarse, -1e30, 1e30) + difference;
+        offset = vec2(coarse, roundedAway + offset.y);
+    }
+    return offset;
+}
+vec4 planetFogRay(vec3 entry, vec3 dir) {
+    vec3 high = planetFogFrameOffset();
+    vec3 local = planetFogLocalOffset(entry);
+    // xy: split tangent distance. zw: split position along the ray.
+    float along = dot(high, dir);
+    return vec4(planetFogImpact(high, local, dir, along), along, dot(local, dir));
 }`;
 const PLANET_FOG_DEPTH_GLSL = `// Along the ray, distance to the centre, and unclamped altitude at the segment origin.
-vec3 planetFogOrigin(float offset, float anchor, float shift) {
+vec3 planetFogOrigin(vec2 offset, float anchor, float shift) {
     // Rebase large shifts before evaluating altitude so a long march toward the closest point
     // does not cancel two large squared distances. For local shifts use their exact contribution.
     if (abs(shift) > 0.5 * abs(anchor)) {
@@ -421,26 +446,28 @@ vec3 planetFogOrigin(float offset, float anchor, float shift) {
         shift = 0.0;
     }
     float along = anchor + shift;
-    float distance = length(vec2(offset, along));
+    float distance = length(vec2(offset.x + offset.y, along));
     float r = u_planetRadius;
-    float radial = max(offset, abs(anchor));
-    float crosswise = min(offset, abs(anchor));
-    float altitude = ((radial - r) * (radial + r) + crosswise * crosswise + shift * (2.0 * anchor + shift)) / (distance + r);
+    float radial = max(offset.x, abs(anchor));
+    float crosswise = min(offset.x, abs(anchor));
+    float tangentRise = offset.y * (2.0 * offset.x + offset.y);
+    float altitude = ((radial - r) * (radial + r) + crosswise * crosswise
+                    + tangentRise + shift * (2.0 * anchor + shift)) / (distance + r);
     return vec3(along, distance, altitude);
 }
-float planetFogAltitude(float offset, vec3 origin, float t) {
-    float distance = length(vec2(offset, origin.x + t));
+float planetFogAltitude(vec2 offset, vec3 origin, float t) {
+    float distance = length(vec2(offset.x + offset.y, origin.x + t));
     float rise = t * (2.0 * origin.x + t) / max(distance + origin.y, 1e-20);
     return max(origin.z + rise, 0.0);
 }
-float planetFogReach(float offset, vec3 origin, float altitude) {
+float planetFogReach(vec2 offset, vec3 origin, float altitude) {
     float r = u_planetRadius;
-    float along = sqrt(max(((r - offset) + altitude) * ((r + offset) + altitude), 0.0));
+    float along = sqrt(max(((r - offset.x) + (altitude - offset.y)) * ((r + offset.x) + (altitude + offset.y)), 0.0));
     // Subtract the two radial distances before adding the planet radius. The difference of squares
     // gives the distance from the segment origin without subtracting two rounded ray coordinates.
     return (altitude - origin.z) * (2.0 * r + altitude + origin.z) / max(along + origin.x, 1e-20);
 }
-float planetFogSide(float offset, float anchor, float shift, float len) {
+float planetFogSide(vec2 offset, float anchor, float shift, float len) {
     if (len <= 0.0) return 0.0;
     vec3 origin = planetFogOrigin(offset, anchor, shift);
     // Below the surface, altitude is zero. Above it, height increases monotonically away from the closest point.
@@ -467,43 +494,50 @@ float planetFogSide(float offset, float anchor, float shift, float len) {
     float tail = planetFogAltitude(offset, origin, start);
     return depth + fogDensityAtHeight(tail) * (len - start) * fogMeanDensityFactor(planetFogAltitude(offset, origin, len) - tail);
 }
-float planetOpticalDepth(vec2 ray, float start, float len) {
+float planetOpticalDepth(vec4 ray, float start, float len) {
     if (u_heightFalloff <= 0.0) return u_density * len;
     // Split at the closest point without adding the short segment to its planet-scale coordinate.
-    float toClosest = -ray.y - start;
+    float localStart = ray.w + start;
+    float toClosest = -ray.z - localStart;
     float leftLength = clamp(toClosest, 0.0, len);
     bool leftFromClosest = toClosest <= len;
     bool rightFromClosest = toClosest > 0.0;
-    return planetFogSide(ray.x, leftFromClosest ? 0.0 : -ray.y, leftFromClosest ? 0.0 : -start - len, leftLength)
-         + planetFogSide(ray.x, rightFromClosest ? 0.0 : ray.y, rightFromClosest ? 0.0 : start, len - leftLength);
+    return planetFogSide(ray.xy, leftFromClosest ? 0.0 : -ray.z, leftFromClosest ? 0.0 : -localStart - len, leftLength)
+         + planetFogSide(ray.xy, rightFromClosest ? 0.0 : ray.z, rightFromClosest ? 0.0 : localStart, len - leftLength);
 }`;
 const PLANET_FOG_SHADOW_GLSL = `// Directional sunlight leaves a cylindrical shadow behind the planet.
 // Intersect each view ray with that cylinder and its sun-facing end plane.
 vec2 planetFogShadow(vec3 entry, vec3 dir, vec3 sun, float len) {
-    vec3 p = planetFogPosition(entry);
+    vec3 high = planetFogFrameOffset();
+    vec3 local = planetFogLocalOffset(entry);
     vec3 axis = cross(dir, sun);
     float speed = length(axis);
     float start = u_startDistance;
     float end = len;
     if (speed > 1e-8) {
         axis /= speed;
-        float offset = abs(dot(p, axis));
-        if (offset >= u_planetRadius) return vec2(0.0);
-        float chord = sqrt((u_planetRadius - offset) * (u_planetRadius + offset));
-        float along = dot(cross(p, sun), axis);
-        start = max(start, (-chord - along) / speed);
-        end = min(end, (chord - along) / speed);
-    } else if (length(cross(p, sun)) >= u_planetRadius) {
-        return vec2(0.0);
+        float highOffset = dot(high, axis);
+        float localOffset = dot(local, axis);
+        float side = highOffset + localOffset < 0.0 ? -1.0 : 1.0;
+        float clearance = (u_planetRadius - side * highOffset) - side * localOffset;
+        if (clearance <= 0.0) return vec2(0.0);
+        float chord = sqrt(clearance * (u_planetRadius + side * (highOffset + localOffset)));
+        float along = dot(cross(high, sun), axis);
+        float advance = dot(cross(local, sun), axis);
+        start = max(start, ((-chord - along) - advance) / speed);
+        end = min(end, ((chord - along) - advance) / speed);
+    } else {
+        vec2 offset = planetFogImpact(high, local, sun, dot(high, sun));
+        if ((u_planetRadius - offset.x) - offset.y <= 0.0) return vec2(0.0);
     }
-    float side = dot(p, sun);
+    float side = dot(high, sun) + dot(local, sun);
     float advance = dot(dir, sun);
     if (advance > 1e-8) end = min(end, -side / advance);
     else if (advance < -1e-8) start = max(start, -side / advance);
     else if (side >= 0.0) return vec2(0.0);
     return end > start ? vec2(start, end) : vec2(0.0);
 }
-vec3 planetFogScattering(vec2 ray, vec2 shadow, float volumeEnd, float len) {
+vec3 planetFogScattering(vec4 ray, vec2 shadow, float volumeEnd, float len) {
     // Integrate the disjoint ray intervals separated by the shadow ends and the volume limit.
     float first = max(u_startDistance, shadow.x);
     float last = max(first, shadow.y);
@@ -1587,10 +1621,12 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 vis
 vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     if (depth <= rayStartDepth() || (sky && u_skyFog == 0.0)) return src;
 
-    // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
+    // Start at the perspective eye or at this pixel's origin on the orthographic camera plane.
     vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
-    vec3 dir = normalize(sky ? esViewRayDirection(v_texCoord) : target - entry);
+    // Use the same direction for sky and surfaces. Re-normalizing a different
+    // length at each depth can move a ray across the horizon of a large planet.
+    vec3 dir = esViewRayDirection(v_texCoord);
     float len = sky ? u_skyFogDistance : length(target - entry);
     if (len <= u_startDistance) return src;
 
@@ -1860,10 +1896,10 @@ void main() {
     if (depth <= rayStartDepth()) { fragColor = vec4(0.0); return; }
     if (sky && u_skyFog == 0.0) { fragColor = vec4(0.0); return; }
 
-    // The ray starts where the eye is: the near plane under a perspective camera, the plane the camera stands in under an orthographic one.
+    // Start at the perspective eye or at this pixel's origin on the orthographic camera plane.
     vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
-    vec3 dir = normalize(sky ? esViewRayDirection(v_texCoord) : target - entry);
+    vec3 dir = esViewRayDirection(v_texCoord);
     float len = sky ? u_skyFogDistance : length(target - entry);
     if (u_volumetric <= 0.0 || u_inscatter == 0.0 || len <= u_startDistance) { fragColor = vec4(0.0); return; }
     bool perspective = u_camera.w > 0.5;

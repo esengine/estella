@@ -13,7 +13,7 @@
  * shadow over part of the ray, `visible` is a ray from the air toward the sun that meets a box or does not.
  */
 import { scene, camera, mesh, sun, lamp, volume, entity, transform, turnPlanetScene, SIZE, HALF } from './scene.mjs';
-import { axisAngle, mulQ, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode, smoothstep, highlightCompression } from './formulas.mjs';
+import { axisAngle, mulQ, rotate, sunAim, dot, norm, sub, encodeLinear8, clamp01, srgbDecode, smoothstep, highlightCompression } from './formulas.mjs';
 
 const DENSITY = 0.0033, INSCATTER = 1.0, VOLUMETRIC = 0.8, SUN_EXPONENT = 8, FOV = 40, NEAR = 1;
 const FOG = [0.5, 0.6, 0.8];
@@ -721,6 +721,46 @@ function planetFogNearSurface(inward = false) {
   const expect = [0.25, 0.5, 0.75].map(x => ({ x, y: 0.5, rgb, tol: 2 }));
   return { id, doc, colorSpace: 'linear', expect, uniform: true, count: [{ rgb, tol: 2, atLeast: SIZE * SIZE }],
     about: 'A short ray above a large planet still integrates the nearby haze' };
+}
+
+function planetFogTangentHeight(volumetric, yaw = 0) {
+  const id = `oracle-${volumetric ? 'volumetric' : 'height'}-fog-planet-tangent-height${yaw ? '-turned' : ''}`;
+  const radius = 100000000, altitude = 8, distance = 64, skyDistance = 90;
+  const halfHeight = 6, density = 0.012, falloff = 0.095, intensity = 0.35, skyHaze = 0.8;
+  const fog = volumetric ? 0 : 1;
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: halfHeight, nearPlane: 0.1, farPlane: 150, clearFlags: 3 });
+    eye.components[0] = transform([0, radius + altitude, 0]);
+    return [eye,
+      mesh('Distant ridge', 'cube', [-3, radius + altitude, -distance - 1], [0.06, 0.13, 0.02], [0, 0, 0], { lit: false }),
+      ...(volumetric ? [sun(sunAim(0, 180), intensity, undefined, { meshShadows: false })] : []),
+      volume([{ type: 'heightFog', enabled: true, uniforms: {
+        u_planetRadius: radius, u_density: density, u_heightFalloff: falloff, u_skyFog: skyHaze, u_skyFogDistance: skyDistance,
+        u_followSun: 1, u_inscatter: volumetric ? 1 : 0, u_volumetric: volumetric ? 1 : 0,
+        u_volumeRange: 100, u_temporal: 0,
+      }, colors: { u_fogColor: { r: fog, g: fog, b: fog, a: 1 } } }]),
+    ];
+  });
+  if (yaw) {
+    const turn = axisAngle([0, 1, 0], yaw);
+    for (const item of doc.entities) {
+      const t = item.components.find(c => c.type === 'Transform').data;
+      const [x, y, z] = rotate(turn, [t.position.x, t.position.y, t.position.z]);
+      t.position = { x, y, z };
+      t.rotation = mulQ(turn, t.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
+    }
+  }
+  const expect = [24, 64, 104, 152, 192, 232].flatMap(y => {
+    // Over this short tangent, curvature changes height by less than 0.0001 units.
+    const height = altitude + halfHeight * (1 - (2 * y + 1) / SIZE);
+    return [[0.25, distance, 1], [0.75, skyDistance, skyHaze]].map(([x, len, weight]) => {
+      const tau = density * Math.exp(-falloff * height) * len;
+      const shade = -Math.expm1(-tau) * weight * (volumetric ? phaseHG(1) * intensity * 0.5 : 1);
+      return { x, y: y / (SIZE - 1), rgb: encodeLinear8([shade, shade, shade]), tol: 3 };
+    });
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, expect,
+    about: 'Fog on both sides of a planetary skyline preserves smooth altitude changes smaller than one radius-scale float step' };
 }
 
 function planetFogTangent({ volumetric = false, steep = false, shadowed = false } = {}) {
@@ -1461,6 +1501,9 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogStartHistory({ closeSurfaces: true, perspective: true }),
   planetFogNearSurface(),
   planetFogNearSurface(true),
+  planetFogTangentHeight(false),
+  planetFogTangentHeight(true),
+  planetFogTangentHeight(false, 30),
   planetFogTangent(),
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),
