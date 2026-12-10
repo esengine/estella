@@ -85,6 +85,16 @@ it('bakes identical wetness steps for the same elapsed time across frame rates',
         const steps = bake.mock.calls.filter(call => call[7][3] === 0);
         // The first draw reads the heights recorded over 0; the next reads the heights already written over 6.
         expect(steps.map(call => call[7])).toEqual([[-6, 0.05, 0, 0], [0, 0.05, 0, 0]]);
+
+        wet.restart();
+        const distant = { ...plan, x: 2 ** 29, z: -(2 ** 29) };
+        const advanceAt = (window: typeof distant, dt: number) =>
+            wet.advance(cover, window, dt, [0.5, 0, 0, 1], [20, 90, 60, 240], 3, 0.5, 0);
+        expect(advanceAt(distant, 0)).toBe(0);
+        bake.mockClear();
+        expect(advanceAt({ ...distant, x: distant.x + 1, z: distant.z - 2 }, 0.1)).toBeCloseTo(0.1);
+        const scrolled = bake.mock.calls.filter(call => call[7][3] === 0);
+        expect(scrolled.map(call => call[8])).toEqual([[-1, 2, 1, 256], [0, 0, 1, 256]]);
     } finally {
         wet.release();
         cover.dispose();

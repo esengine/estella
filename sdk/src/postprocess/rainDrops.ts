@@ -422,9 +422,9 @@ export class RainCover {
                 });
             }
             // Convert the input's local coordinates to the coordinates used when the cover was drawn.
-            const x = inputOrigin ? inputOrigin.x - this.origin.x : 0;
-            const y = inputOrigin ? inputOrigin.y - this.origin.y : 0;
-            const z = inputOrigin ? inputOrigin.z - this.origin.z : 0;
+            const x = (inputOrigin?.x ?? 0) - this.origin.x;
+            const y = (inputOrigin?.y ?? 0) - this.origin.y;
+            const z = (inputOrigin?.z ?? 0) - this.origin.z;
             const m = this.matrix;
             Material.setUniform(material, 'u_rainCover3', {
                 x: m[12]! + m[0]! * x + m[4]! * y + m[8]! * z,

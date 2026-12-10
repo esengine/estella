@@ -26,6 +26,8 @@ import { engineApi } from '../ecs/bridge/engineApi';
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { Renderer, deviceGeneration } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
+import { periodicRenderPhase } from '../render/renderOrigin';
+import { PERIODIC_NOISE2D_CELLS, PERIODIC_NOISE2D_GLSL } from '../render/shaderLib';
 import { EditorView } from '../camera/EditorView';
 import { PostProcess, type PostProcessAPI } from './PostProcessAPI';
 import { SceneManager } from '../scene/sceneManagerResource';
@@ -50,9 +52,10 @@ const WET_RUNOFF_STEPS_MOST = 16;
 const WATER_MOST = 5;
 /** How far, in metres, the eye may rise or fall before heights are stored relative to a new level. */
 const REF_REACH = 5;
+const DRY_PATCH_METRES = 1.5;
 /**
  * One step or a copy. u_bakeA = (previous height origin minus the new origin, dt, 1 for no history (2: start dry), 1 to copy).
- * u_bakeB is the previous window (corner x, z, cell, cells); u_wetAt is this step's.
+ * u_bakeB is the previous window (corner x and z relative to this step's corner, cell size, cell count).
  */
 const WET_STEP_SHADER = `#pragma shader "Wet Ground"
 #pragma version 300 es
@@ -64,30 +67,20 @@ const WET_STEP_SHADER = `#pragma shader "Wet Ground"
 #pragma param u_rainCover1 vec4 default(0,1,0,0)
 #pragma param u_rainCover2 vec4 default(0,0,1,0)
 #pragma param u_rainCover3 vec4 default(0,0,0,1)
-#pragma param u_wetAt vec4 default(0,0,1,256)
+#pragma param u_wetCell float default(1)
+#pragma param u_wetDryPhase vec4 default(0,0,0,0)
 #pragma param u_wetTarget vec4 default(0,0,0,100)
 #pragma param u_wetTimes vec4 default(20,90,60,240)
 #pragma param u_wetPool float default(350)
 #pragma param u_wetRunoff float default(0.5)
-// The level the heights are kept over (world units).
-#pragma param u_wetRef float default(0)
 #pragma param u_bakeA vec4 default(0,0,1,0)
 #pragma param u_bakeB vec4 default(0,0,1,256)
 #pragma fragment
 precision highp float;
 out vec4 fragColor;
 const float NONE = -60000.0;
-float wetHash(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-float wetNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(wetHash(i), wetHash(i + vec2(1.0, 0.0)), f.x), mix(wetHash(i + vec2(0.0, 1.0)), wetHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-// The height of the topmost surface over (x, z), as the cover map (the scene from straight above) holds it; NONE where it holds none.
+${PERIODIC_NOISE2D_GLSL}
+// The topmost surface over (x, z), relative to the current map's height origin.
 float wetTop(vec2 xz) {
     if (u_rainCoverOn < 0.5) return NONE;
     mat4 m = mat4(u_rainCover0, u_rainCover1, u_rainCover2, u_rainCover3);
@@ -103,7 +96,7 @@ float wetTop(vec2 xz) {
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     if (u_bakeA.w > 0.5) { fragColor = texelFetch(u_wetState, texel, 0); return; }
-    vec2 p = u_wetAt.xy + (vec2(texel) + 0.5) * u_wetAt.z;
+    vec2 p = (vec2(texel) + 0.5) * u_wetCell;
     float dt = u_bakeA.y, metre = u_wetTarget.w;
     float h = wetTop(p);
     // How far the place sits below the ground about it, within a pool's reach: three rings of eight, a rise past a rim's height being a
@@ -134,7 +127,7 @@ void main() {
     if (had) {
         vec4 before = textureLod(u_wetState, f / u_bakeB.w, 0.0);
         bool known = h > NONE * 0.5 && before.b > NONE * 0.5;
-        if (known && abs((h - u_wetRef) - (before.b + u_bakeA.x)) > 0.25 * metre) {
+        if (known && abs(h - (before.b + u_bakeA.x)) > 0.25 * metre) {
             // Another surface than the one the map wetted (a car drove off the dry ground it kept): it starts dry.
             wet = 0.0;
             water = 0.0;
@@ -145,7 +138,7 @@ void main() {
             // Runoff: water goes from a place to each neighbour whose water stands lower, half the difference in level at most and no
             // more than it holds, a share of it a step (as fast as u_wetRunoff, metres a second, crosses a cell). Both of a pair work
             // the same exchange out from the same last step, so water only moves: it runs down a slope and gathers in the low places.
-            float share = min(${WET_FLOW_SHARE}, dt * u_wetRunoff * metre / u_wetAt.z);
+            float share = min(${WET_FLOW_SHARE}, dt * u_wetRunoff * metre / u_wetCell);
             if (share > 0.0 && before.b > NONE * 0.5) {
                 float level = before.b + water, moved = 0.0;
                 for (int i = 0; i < 4; ++i) {
@@ -160,7 +153,7 @@ void main() {
                 water = max(water - moved, 0.0);
             }
             // It dries in patches a metre or two across, the low places last.
-            float patchy = mix(${MIN_PATCH_DRY}, 1.6, wetNoise(p / (1.5 * metre)));
+            float patchy = mix(${MIN_PATCH_DRY}, 1.6, periodicNoise2d(p / (${DRY_PATCH_METRES} * metre) + u_wetDryPhase.xy));
             if (wet < u_wetTarget.x) wet = min(u_wetTarget.x, wet + dt * (0.25 + rain) / u_wetTimes.x);
             else wet = max(u_wetTarget.x, wet - dt * patchy / u_wetTimes.y);
             // Rain fills a place toward the weather's level (a centimetre over Puddle Fill Time), only while it falls; water above it
@@ -170,7 +163,7 @@ void main() {
             water = min(water, ${WATER_MOST}.0 * covered);
         }
     }
-    fragColor = vec4(wet, water, h > NONE * 0.5 ? h - u_wetRef : NONE, hollow);
+    fragColor = vec4(wet, water, h, hollow);
 }
 #pragma end
 `;
@@ -248,15 +241,23 @@ export class WetGround {
         this.ref = nextRef;
 
         // A queued bake reads its material when it draws. Each direction has its own stable source binding.
-        const coverRevision = this.coverRevision;
+        const sameOrigin = previous?.x === plan.x && previous.z === plan.z && previousRef === nextRef;
+        const coverRevision = sameOrigin ? this.coverRevision : -1;
+        const coverInputOrigin = { x: plan.x, y: nextRef, z: plan.z };
+        const dryCell = Math.fround(Math.fround(metre) * DRY_PATCH_METRES);
+        const dryPhase = {
+            x: periodicRenderPhase(plan.x, dryCell, PERIODIC_NOISE2D_CELLS),
+            y: periodicRenderPhase(plan.z, dryCell, PERIODIC_NOISE2D_CELLS),
+            z: 0, w: 0,
+        };
         for (const material of this.materials) {
-            this.coverRevision = cover.bind(material, coverRevision);
-            Material.setUniform(material, 'u_wetAt', { x: plan.x, y: plan.z, z: plan.cell, w: plan.cells });
+            this.coverRevision = cover.bind(material, coverRevision, coverInputOrigin);
+            Material.setUniform(material, 'u_wetCell', plan.cell);
+            Material.setUniform(material, 'u_wetDryPhase', dryPhase);
             Material.setUniform(material, 'u_wetTarget', { x: target[0], y: target[1], z: target[2], w: target[3] });
             Material.setUniform(material, 'u_wetTimes', { x: Math.max(times[0], 0.1), y: Math.max(times[1], 0.1), z: Math.max(times[2], 0.1), w: Math.max(times[3], 0.1) });
             Material.setUniform(material, 'u_wetPool', pool);
             Material.setUniform(material, 'u_wetRunoff', runoff);
-            Material.setUniform(material, 'u_wetRef', this.ref);
         }
         // Each fixed step cut into as many as the water's speed needs, so Runoff Speed is the speed it runs at.
         const parts = steps ? wetRunoffSteps(WET_STEP_SECONDS, runoff, target[3], plan.cell) : 1;
@@ -271,7 +272,7 @@ export class WetGround {
         const was = this.before;
         const to = 1 - this.current;
         const ticket = Renderer.bakeMaterial(this.materials[this.current]!, this.shader, this.states[to]!.target, 0, 0, plan.cells, plan.cells,
-            [heightOffset, dt, was ? 0 : startDry ? 2 : 1, 0], was ? [was.x, was.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
+            [heightOffset, dt, was ? 0 : startDry ? 2 : 1, 0], was ? [was.x - plan.x, was.z - plan.z, was.cell, was.cells] : [0, 0, 1, plan.cells]);
         if (!ticket) return false;
         void Renderer.bakeState(ticket);
         this.current = to;

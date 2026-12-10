@@ -341,6 +341,34 @@ function puddleRingRange({ id, metre = 100, drop, near = 1, rings = false }) {
     about: rings ? 'Rain rings are visible on a nearby wet surface' : 'Distant puddles stay beyond the rain ring fade measured in metres from the camera' };
 }
 
+function wetBasinWorldProjection(originStep) {
+  const id = `oracle-rain-wet-basin-origin-${originStep}`;
+  const x = 2 ** 29;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 450, nearPlane: 1, farPlane: 2000, clearFlags: 3 });
+    view.components[0].data.position = { x, y: 500, z: 0 };
+    const paving = [0.34, 0.45, 0.5];
+    const block = (name, dx, y, z, sx, sy, sz) => mesh(name, 'cube', [x + dx, y, z], [sx, sy, sz], paving, { lit: false });
+    return [view,
+      block('Basin floor', 0, 0, 0, 10, 0.1, 10),
+      block('West bank', -320, 30, 0, 2.4, 0.6, 8.8),
+      block('East bank', 320, 30, 0, 2.4, 0.6, 8.8),
+      block('North bank', 0, 30, -320, 4, 0.6, 2.4),
+      block('South bank', 0, 30, 320, 4, 0.6, 2.4),
+      volume([fx('rain', {
+        u_intensity: 0, u_wetness: 1, u_wetDarken: 0, u_wetGlint: 0, u_puddles: 0.36,
+        u_puddleScale: 310, u_shelterRange: 1000, u_runoff: 1.5,
+      })]),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', originStep, msaa: 1, steps: 40,
+    // Water gathers below the north bank, while the raised north and east banks drain.
+    expect: [
+      [125, 74, [126, 148, 156]], [136, 70, [154, 179, 190]], [186, 177, [154, 179, 190]],
+    ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
+    about: 'The wet-ground map gathers water in the basin and drains higher paving far from the world origin' };
+}
+
 function splashWorldProjection(originStep) {
   const id = `oracle-rain-splash-origin-${originStep}`;
   const x = 2 ** 30;
@@ -1051,6 +1079,8 @@ export const LENS_SCENES = [
   puddleRingWorldProjection(251),
   splashWorldProjection(37),
   splashWorldProjection(251),
+  wetBasinWorldProjection(37),
+  wetBasinWorldProjection(251),
   puddleWorldProjection(37),
   puddleWorldProjection(251),
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
