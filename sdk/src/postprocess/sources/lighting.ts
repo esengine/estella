@@ -1725,12 +1725,6 @@ float shaftSkyOpen(vec2 uv, ivec2 size, bool hasCoverage) {
     return texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
 }
 
-float shaftSunTap(vec2 uv, ivec2 size, bool hasCoverage) {
-    // Off-screen parts of the disc have no known occlusion.
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
-    return shaftSkyOpen(uv, size, hasCoverage);
-}
-
 float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCoverage) {
     // Project a small angular disc in the tangent plane of the sun direction.
     // At the edge, use the footprint at the boundary to avoid extrapolating the projection near clipW = 0.
@@ -1741,13 +1735,17 @@ float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCovera
     vec2 radius = vec2(length(rowX - dot(rowX, sun) * sun), length(rowY - dot(rowY, sun) * sun));
     radius *= 0.5 * tan(radians(u_shaftSunRadius)) / clipW;
     vec2 offset = max(radius * 0.7, 1.0 / vec2(size));
-    if (any(lessThan(sunUv + offset, vec2(0.0))) || any(greaterThan(sunUv - offset, vec2(1.0)))) return 1.0;
-    float open = shaftSunTap(sunUv, size, hasCoverage);
-    open += shaftSunTap(sunUv + vec2(offset.x, 0.0), size, hasCoverage);
-    open += shaftSunTap(sunUv - vec2(offset.x, 0.0), size, hasCoverage);
-    open += shaftSunTap(sunUv + vec2(0.0, offset.y), size, hasCoverage);
-    open += shaftSunTap(sunUv - vec2(0.0, offset.y), size, hasCoverage);
-    return open * 0.2;
+    // Continue the visible edge's coverage for the part of the disc just outside it.
+    // As the source leaves the frame, fade to the off-screen estimate of open sky.
+    vec2 outside = abs(sunUv - clamp(sunUv, vec2(0.0), vec2(1.0))) / offset;
+    float departure = max(outside.x, outside.y);
+    if (departure >= 1.0) return 1.0;
+    float open = shaftSkyOpen(sunUv, size, hasCoverage);
+    open += shaftSkyOpen(sunUv + vec2(offset.x, 0.0), size, hasCoverage);
+    open += shaftSkyOpen(sunUv - vec2(offset.x, 0.0), size, hasCoverage);
+    open += shaftSkyOpen(sunUv + vec2(0.0, offset.y), size, hasCoverage);
+    open += shaftSkyOpen(sunUv - vec2(0.0, offset.y), size, hasCoverage);
+    return mix(open * 0.2, 1.0, smoothstep(0.0, 1.0, departure));
 }
 
 void main() {

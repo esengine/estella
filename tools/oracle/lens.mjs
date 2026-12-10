@@ -624,6 +624,30 @@ function lightShaftSourceOcclusion(occlusion) {
   return { ...test, about: `Perspective light shafts respect the solar disc with ${occlusion} coverage` };
 }
 
+function lightShaftSourceAtFrameEdge(outside = false) {
+  const id = `oracle-shafts-source-frame-edge${outside ? '-outside' : ''}`;
+  const fov = 70, depth = 300, sunX = outside ? 1.002 : 0.998, elevation = 3, intensity = 0.7;
+  const tanHalfFov = Math.tan(fov * Math.PI / 360);
+  const yaw = Math.atan((sunX - 0.5) * 2 * tanHalfFov);
+  const sunY = 0.5 - 0.5 * Math.tan(elevation * Math.PI / 180) / (Math.cos(yaw) * tanHalfFov);
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov, nearPlane: 1, farPlane: 1000 }),
+    mesh('Distant ridge', 'cube', [0, -120, -depth], [5.6, 1.5, 0.04], [0.025, 0.055, 0.08], { lit: false }),
+    mesh('Ridge in front of the visible sun', 'cube', [230, -20, -depth + 6], [1.3, 1.3, 0.03], [0.035, 0.08, 0.11], { lit: false }),
+    volume([fx('lightShafts', { u_sunAzimuth: 180 - yaw * 180 / Math.PI, u_sunElevation: elevation, u_followSun: 0,
+      u_intensity: intensity, u_decay: 1, u_reach: 0.6 }, { u_sunColor: { r: 1, g: 0.84, b: 0.65, a: 1 } })]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+  // The visible edge is all ridge. Once the sun's centre leaves the view, fade toward open sky over a texel.
+  const transmission = smoothstep(0, 1, Math.max(0, sunX - 1) * SIZE);
+  const expect = [[0.5, 0.18], [0.65, 0.27], [0.72, 0.25]].map(([x, y]) => {
+    const falloff = 1 - smoothstep(0, 1.2, Math.hypot(sunX - x, sunY - y));
+    return { x, y, rgb: encodeLinear8([1, 0.84, 0.65].map(c => srgbDecode(c) * intensity * falloff * transmission)), tol: 5 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'A ridge at the viewport edge still attenuates the shafts from the visible part of the sun' };
+}
+
 function lightShaftSilhouette(mode = 'surface') {
   const translucent = mode === 'translucent';
   const design = mode === 'design';
@@ -921,6 +945,8 @@ export const LENS_SCENES = [
   lightShaftSourceOcclusion('blocked'),
   lightShaftSourceOcclusion('open'),
   lightShaftSourceOcclusion('translucent'),
+  lightShaftSourceAtFrameEdge(),
+  lightShaftSourceAtFrameEdge(true),
   lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),
   lightShafts({ id: 'oracle-shafts-low-quality-no-decay', ortho: false, sunElevation: 20, decay: 1, intensity: 0.5,
