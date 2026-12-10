@@ -165,10 +165,6 @@ fn tnJoinEdge(at : vec2f, side : i32) -> vec2f {
 // Reuse one lookup for the filtered normal and both banks of paint in the transition band.
 const TERRAIN_JOIN_SAMPLE_GLSL = `
 ${TERRAIN_JOIN_GLSL}
-// Let coarse and detail paint mix in the middle of the band without sharpening it into a false material edge.
-float tnOverviewPaintSoftness(float weight) {
-    return 4.0 * weight * (1.0 - weight);
-}
 vec3 tnOverviewSample(vec2 uv) {
     if (u_terrainPageJoins < 0.5) return vec3(0.0);
     float side = u_pageTexels + 3.0;
@@ -193,9 +189,6 @@ vec2 tnOverviewNormal(vec3 overview, vec2 nxz) {
 
 const TERRAIN_JOIN_SAMPLE_WGSL = `
 ${TERRAIN_JOIN_WGSL}
-fn tnOverviewPaintSoftness(weight : f32) -> f32 {
-    return 4.0 * weight * (1.0 - weight);
-}
 fn tnOverviewSample(uv : vec2f) -> vec3f {
     if (mc.u_terrainPageJoins < 0.5) { return vec3f(0.0); }
     let side = mc.u_pageTexels + 3.0;
@@ -831,7 +824,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(textureLod(u_heightPages, pageUv, 0.0).ba));
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
-    float softness = tnOverviewPaintSoftness(overview.z);
+    float softness = groundEdgeSoftness(overview.z);
     vec4 w = max(paint, vec4(0.0));
     // Each layer's say wanders by slow noise of its own, so where two meet the edge is ragged, not the paint's gradient.
     vec4 wander = vec4(tnNoise(Pw.xz / (u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (u_tile1 * 2.3) + 11.0),
@@ -996,7 +989,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
         let pageNormal = tnOverviewNormal(overview, decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, pageUv, 0.0).ba));
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
-    let softness = tnOverviewPaintSoftness(overview.z);
+    let softness = groundEdgeSoftness(overview.z);
     var w = max(paint, vec4f(0.0));
     let wander = vec4f(tnNoise(Pw.xz / (mc.u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (mc.u_tile1 * 2.3) + 11.0),
                        tnNoise(Pw.xz / (mc.u_tile2 * 2.3) + 23.0), tnNoise(Pw.xz / (mc.u_tile3 * 2.3) + 37.0));
@@ -1346,7 +1339,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         TnPaint paint = TnPaint(v_color, vec4(0.0));
         if (u_terrainPages > 0.5) paint = tnLayerPaint(v_color.xy, overview);
         TnGround live = tnGround(Pw, N, paint.a, paint.b, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
-                                 viewDir, orthoFootprint, tnOverviewPaintSoftness(overview.z));
+                                 viewDir, orthoFootprint, groundEdgeSoftness(overview.z));
         if (baked) {
             g.colour = mix(live.colour, g.colour, cacheBlend);
             g.N = normalize(mix(live.N, g.N, cacheBlend));

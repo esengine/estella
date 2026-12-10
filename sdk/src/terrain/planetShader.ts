@@ -226,25 +226,25 @@ ${PN_A_GLSL}
 ${PN_SURFACE_NORMAL_GLSL}
 ${LAYER_SURFACE_GLSL}
 ${GROUND_EDGE_BAND_GLSL}
-void pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3 normal) {
+float pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3 normal) {
     const uint coarseMask = 6u | (6u << 3u) | (6u << 6u) | (6u << 9u);
-    if (u_planetPageJoins < 0.5 || (edges & coarseMask) == 0u) return;
+    if (u_planetPageJoins < 0.5 || (edges & coarseMask) == 0u) return 0.0;
     vec2 texel = uv * u_atlasTexels;
     float side = u_pageTexels + 3.0;
     vec2 page = floor(texel / side);
     vec2 at = clamp((texel - page * side - 1.5) / u_pageTexels, 0.0, 1.0);
     vec2 band = groundEdgeBand(at * u_patchCells, u_patchCells);
     float weight = band.y;
-    if (weight <= 0.0) return;
+    if (weight <= 0.0) return 0.0;
     int edge = int(band.x);
     uint mode = (edges >> uint(edge * 3)) & 7u;
-    if (mode < 2u) return;
+    if (mode < 2u) return 0.0;
     int perRow = int(floor(u_atlasTexels / side)), width = int(u_atlasTexels);
     int index = (int(page.y) * perRow + int(page.x)) * 4 + edge;
     ivec2 recordAt = ivec2(index % width, int(u_planetPageJoins) + index / width);
     ivec4 record = ivec4(round(texelFetch(u_heightPages, recordAt, 0) * 255.0));
     int delta = record.z >> 3;
-    if (delta == 0) return;
+    if (delta == 0) return 0.0;
     int adjacentEdge = record.z & 3;
     float t = edge < 2 ? at.y : at.x;
     if ((record.z & 4) != 0) t = 1.0 - t;
@@ -252,9 +252,10 @@ void pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3 
     vec2 coarseAt = adjacentEdge < 2 ? vec2(float(adjacentEdge), t) : vec2(t, float(adjacentEdge - 2));
     int slot = record.x | (record.y << 8);
     vec2 coarse = (vec2(slot % perRow, slot / perRow) * side + 1.5 + coarseAt * u_pageTexels) / u_atlasTexels;
-    paint = mix(paint, texture(u_paintPages, coarse), weight);
-    vec2 coarseAxes = decodeGroundNormalAxes(texture(u_heightPages, coarse).ba);
+    paint = mix(paint, textureLod(u_paintPages, coarse, 0.0), weight);
+    vec2 coarseAxes = decodeGroundNormalAxes(textureLod(u_heightPages, coarse, 0.0).ba);
     normal = normalize(mix(normal, pnSurfaceNormal(pnA(record.w >> 5), up, coarseAxes), weight));
+    return groundEdgeSoftness(weight);
 }
 // Value noise in three dimensions: a planet has no plane to lay a flat noise on.
 float pnHash(vec3 p) {
@@ -270,10 +271,10 @@ float pnNoise(vec3 p) {
     return mix(a, b, f.z);
 }
 
-vec3 pnPaintTint(vec4 paint) {
+vec3 pnPaintTint(vec4 paint, float softness) {
     vec4 w = max(paint, vec4(0.0));
     w /= max(dot(w, vec4(1.0)), 1e-4);
-    w = pow(w, vec4(u_sharpness));
+    w = pow(w, vec4(mix(u_sharpness, 1.0, softness)));
     w /= max(dot(w, vec4(1.0)), 1e-4);
     return u_tint0.rgb * w.x + u_tint1.rgb * w.y + u_tint2.rgb * w.z + u_tint3.rgb * w.w;
 }
@@ -291,7 +292,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec4 paint = texture(u_paintPages, v_color.xy);
     vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
     vec3 N = pnSurfaceNormal(pnA(f), up, nxz);
-    pnBlendPageEdge(v_color.xy, up, faceEdges >> 3u, paint, N);
+    float softness = pnBlendPageEdge(v_color.xy, up, faceEdges >> 3u, paint, N);
 
     vec3 albedo;
     vec3 rel = P - u_planetCenter.xyz;
@@ -302,13 +303,13 @@ ${SCENE_LOG_DEPTH_GLSL}
         vec3 axis = pow(abs(N), vec3(6.0));
         axis *= step(0.04 * dot(axis, vec3(1.0)), axis);
         axis /= max(dot(axis, vec3(1.0)), 1e-4);
-        TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, length(rel - u_terrainEye.xyz), vec3(0.0), 0.0, 0.0);
+        TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, length(rel - u_terrainEye.xyz), vec3(0.0), 0.0, softness);
         albedo = layers.albedo;
-        if (u_tintLayers != 0.0) albedo = mix(albedo, albedo * pnPaintTint(paint), u_tintLayers);
+        if (u_tintLayers != 0.0) albedo = mix(albedo, albedo * pnPaintTint(paint, softness), u_tintLayers);
         N = normalize(N + layers.slope);
         open = layers.mask.r;
         roughness = layers.mask.g;
-    } else albedo = pnPaintTint(paint);
+    } else albedo = pnPaintTint(paint, softness);
     vec3 q = rel / u_macroScale;
     float broad = pnNoise(q) * 0.6 + pnNoise(q * 4.1 + 7.0) * 0.4;
     albedo *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);

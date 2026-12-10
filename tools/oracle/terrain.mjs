@@ -833,6 +833,21 @@ for (const seam of [false, true]) {
   const count = [{ rgb: [0, 0, 0], tol: 4, atMost: 0 }];
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 120, stableRasterization: true, expect, count,
     about: 'Resident planet ridges stay closed along a reversed cube-face seam during an LOD morph' });
+  const painted = 'oracle-planet-painted-seam';
+  const paintedDoc = structuredClone(doc);
+  paintedDoc.name = painted;
+  paintedDoc.entities[0].components[1].data.orthoSize = 180;
+  Object.assign(paintedDoc.entities[2].components[1].data, {
+    provider: 'verify-planet-painted-seam', layerColor0: { r: 0.62, g: 0.22, b: 0.06, a: 1 },
+    layerColor1: { r: 0.15, g: 0.61, b: 0.17, a: 1 },
+  });
+  // The centre keeps its authored blend. The other points sample the feathered parts of four page edges.
+  const paintedExpect = [[247, 250, [203, 137, 78]], [48, 177, [135, 195, 111]], [112, 440, [140, 192, 110]],
+    [436, 25, [141, 191, 109]], [474, 102, [137, 194, 110]]]
+    .map(([x, y, rgb]) => ({ x: x / 511, y: y / 511, rgb, tol: 6 }));
+  TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120,
+    stableRasterization: true, expect: paintedExpect,
+    about: 'Planet paint fades across the fine and coarse page boundary without a sharpened band' });
   const moved = `${id}-moved`;
   const setField = { entity: doc.entities[0].id, component: 'Transform', key: 'position.z', value: 3.5, steps: 12 };
   TERRAIN_SCENES.push({ id: moved, doc: { ...doc, name: moved }, colorSpace: 'linear', warm: true, steps: 120,

@@ -3,6 +3,10 @@
 
 /** The edge nearest a fragment and its blend weight. Taper toward perpendicular edges. */
 export const GROUND_EDGE_BAND_GLSL = `
+// Preserve the authored paint at either end and soften the mixed part of a page transition.
+float groundEdgeSoftness(float weight) {
+    return 4.0 * weight * (1.0 - weight);
+}
 vec2 groundEdgeBand(vec2 grid, float cells) {
     vec2 inset = min(grid, vec2(cells) - grid);
     float nearEdge = min(inset.x, inset.y), nearCorner = max(inset.x, inset.y) - nearEdge;
@@ -13,6 +17,9 @@ vec2 groundEdgeBand(vec2 grid, float cells) {
 `;
 
 export const GROUND_EDGE_BAND_WGSL = `
+fn groundEdgeSoftness(weight : f32) -> f32 {
+    return 4.0 * weight * (1.0 - weight);
+}
 fn groundEdgeBand(grid : vec2f, cells : f32) -> vec2f {
     let inset = min(grid, vec2f(cells) - grid);
     let nearEdge = min(inset.x, inset.y);

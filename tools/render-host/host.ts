@@ -100,6 +100,20 @@ registerPlanetProvider({
     },
 });
 registerPlanetProvider({
+    id: 'verify-planet-painted-seam', versions: [1],
+    range: () => [0, 1],
+    sample: ({ count, directions, radius }) => {
+        const paint = new Float32Array(count * 4);
+        for (let i = 0; i < count; i++) {
+            const x = directions[i * 3]! * radius, z = directions[i * 3 + 2]! * radius;
+            const moss = Math.sin(z * 0.38 + x * 0.21) > 0 ? 0.85 : 0.15;
+            paint[i * 4] = 1 - moss;
+            paint[i * 4 + 1] = moss;
+        }
+        return { heights: new Float32Array(count), paint };
+    },
+});
+registerPlanetProvider({
     id: 'verify-planet-horizon-slope', versions: [1],
     range: () => [0, 160],
     sample: ({ count, directions, radius }) => ({

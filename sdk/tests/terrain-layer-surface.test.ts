@@ -57,9 +57,9 @@ describe('the ground\'s layers are one piece of shader code', () => {
         // A page is baked for every eye, and a planet's ground is not read this way: neither leans.
         const bake = TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source;
         expect(bake).toMatch(/tnGround\([^;]*, vec3\(0\.0\), 0\.0, 0\.0\);/);
-        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\), 0\.0, 0\.0\);/);
+        expect(PLANET_SHADER_TEMPLATE.source).toMatch(/tnLayers\([^;]*, vec3\(0\.0\), 0\.0, softness\);/);
         const planetTwin = withWgslTwin(PLANET_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1];
-        expect(planetTwin).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\), 0\.0, 0\.0\);/);
+        expect(planetTwin).toMatch(/tnLayers\([^;]*, vec3f\(0\.0\), 0\.0, softness\);/);
         const twin = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source).split('#pragma fragment wgsl')[1]!;
         expect(twin).toContain('fn tnRelief(');
     });
@@ -71,7 +71,7 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code).toMatch(/pixelFootprintMajorAxis\(dpx, dpy\)/);
             expect(code).toMatch(/lean\s*\*=\s*smoothstep\(0\.5, 1\.5, pixels\)/);
             expect(code).toMatch(/cacheBlend\s*\*=\s*(?:\()?1\.0\s*-\s*smoothstep\(0\.25, 0\.5, pixels\)/);
-            expect(code).toMatch(/tnGround\(Pw, N,[^;]*viewDir, orthoFootprint, tnOverviewPaintSoftness\(overview\.z\)\)/);
+            expect(code).toMatch(/tnGround\(Pw, N,[^;]*viewDir, orthoFootprint, groundEdgeSoftness\(overview\.z\)\)/);
         }
     });
 
