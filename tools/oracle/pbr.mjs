@@ -21,7 +21,7 @@
  * position on the sphere. A scene with a bright highlight is dimmed by a grade (an effect already checked to the code) so that the highlight
  * stays under 1 and an error in it shows; a scene with none is not, which keeps the small terms (Fresnel, the diffuse's energy share) readable.
  */
-import { scene, camera, mesh, sun, ambient, volume, probe } from './scene.mjs';
+import { scene, camera, entity, mesh, sun, ambient, volume, probe, transform, SIZE } from './scene.mjs';
 import { sunAim, dot, norm, encodeLinear8, clamp01 } from './formulas.mjs';
 
 const R = 50;
@@ -119,7 +119,36 @@ function ball({ id, metallic, roughness, sunI = 0, ambientI = 0, albedo = [0.8, 
 }
 
 const SUN = [[0, 0.15, 1], [0, 0.45, 1], [0, 0.9, 0], [1, 0.15, 3], [1, 0.25, 3], [1, 0.45, 2], [1, 0.9, 0]];
+function modelWetMask(far) {
+  const id = `oracle-model-wet-mask-${far ? 'rebased' : 'near'}`;
+  const shift = far ? 2 ** 28 : 0;
+  const material = `${id}.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 5, farPlane: 20, clearFlags: 3 });
+    view.components[0].data.position = { x: shift, y: 6, z: shift };
+    const anchor = entity('Courtyard anchor', [transform([shift, 0, shift])]);
+    const stone = mesh('Flagstone', 'cube', [0, -0.5, 0], [0.082, 0.01, 0.066], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: false });
+    anchor.children = [stone.id];
+    stone.parent = anchor.id;
+    return [view, ambient(1), anchor, stone];
+  });
+  const wet = [104, 94, 81], dry = [192, 167, 132];
+  return { id, doc, colorSpace: 'linear', originStep: 16, warm: true, steps: 24, msaa: 1,
+    expect: [[97, 123, wet], [86, 139, wet], [154, 115, wet], [113, 155, wet],
+      [42, 72, dry], [169, 146, dry], [230, 120, dry], [16, 120, [0, 0, 0]]]
+      .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: { u_tint: { r: 0.52, g: 0.38, b: 0.22, a: 1 }, u_roughness: 1, u_metallic: 0,
+        u_wetMask: '/scenes/oracle-model-wet-mask.png', u_wetness: 1, u_wetDarken: 0.8,
+        u_wetOrigin: { x: shift - 3.375, y: shift - 2.5 }, u_wetSize: { x: 5.75, y: 5 },
+      },
+    } }, about: 'A finite damp patch stays on the same part of a model when translated far from the world origin',
+  };
+}
+
 export const PBR_SCENES = [
+  modelWetMask(false), modelWetMask(true),
   ...SUN.map(([m, r, dimStops]) => ball({ id: `oracle-pbr-sun-m${m}-r${String(r).replace('.', '')}`, metallic: m, roughness: r, sunI: 0.8, dimStops, tol: r < 0.2 ? 6 : 2 })),
   ...[[0, 0.15], [0, 0.45], [0, 0.9], [1, 0.15], [1, 0.45], [1, 0.9]].map(([m, r]) => ball({ id: `oracle-pbr-env-m${m}-r${String(r).replace('.', '')}`, metallic: m, roughness: r, ambientI: 0.8 })),
   ball({ id: 'oracle-pbr-both-dielectric', metallic: 0, roughness: 0.3, sunI: 0.7, ambientI: 0.3, dimStops: 1 }),

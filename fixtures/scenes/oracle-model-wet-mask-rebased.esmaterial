@@ -1,0 +1,29 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:model",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_tint": {
+      "r": 0.52,
+      "g": 0.38,
+      "b": 0.22,
+      "a": 1
+    },
+    "u_roughness": 1,
+    "u_metallic": 0,
+    "u_wetMask": "/scenes/oracle-model-wet-mask.png",
+    "u_wetness": 1,
+    "u_wetDarken": 0.8,
+    "u_wetOrigin": {
+      "x": 268435452.625,
+      "y": 268435453.5
+    },
+    "u_wetSize": {
+      "x": 5.75,
+      "y": 5
+    }
+  }
+}

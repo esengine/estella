@@ -619,6 +619,7 @@ export const MODEL = `#pragma shader "Model"
 #pragma param u_wetness float default(0) range(0,1) ui(slider) group(Wetness)
 #pragma param u_wetMask texture default(black) texel(data) group(Wetness)
 #pragma param u_wetOrigin vec2 default(0,0) group(Wetness)
+#pragma param u_modelWetFrame vec3 default(0,0,0) ui(hidden)
 #pragma param u_wetSize vec2 default(0,0) group(Wetness)
 #pragma param u_wetDarken float default(0.4) range(0,1) ui(slider) group(Wetness)
 #pragma param u_wetRoughness float default(0.3) range(0,1) ui(slider) group(Wetness)
@@ -764,7 +765,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Wet ground: where the map says damp the surface is darker (water in the pores takes the light a dry one scatters) and smoother;
     // where it says water stands it is flat and nearly a mirror. Before the specular anti-aliasing, which works on the roughness left.
     if (u_wetness > 0.0 && u_wetSize.x > 0.0 && u_wetSize.y > 0.0) {
-        vec2 wuv = (P.xz + u_renderOrigin.xz - u_wetOrigin) / u_wetSize;
+        highp vec2 corner = u_modelWetFrame.z > 0.5 ? u_modelWetFrame.xy : u_wetOrigin - u_renderOrigin.xz;
+        highp vec2 wuv = (P.xz - corner) / u_wetSize;
         if (wuv.x >= 0.0 && wuv.x <= 1.0 && wuv.y >= 0.0 && wuv.y <= 1.0) {
             vec2 wm = textureLod(u_wetMask, wuv, 0.0).rg;
             float puddle = u_wetness * wm.r;
