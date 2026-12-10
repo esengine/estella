@@ -45,7 +45,8 @@ it('reloads a terrain layer selected again after its earlier pack was superseded
     const slow = new Promise<ReturnType<typeof lease>>(resolve => { finish = resolve; });
     const acquireTyped = vi.fn(async () => lease()).mockImplementationOnce(() => slow);
     const assets = { acquireTyped, sourceIdentity: (ref: string) => ref, onSourceChanged: () => () => {} };
-    const app = { getResource: () => assets, hasResource: () => true } as unknown as App;
+    const request = vi.fn();
+    const app = { getResource: () => assets, hasResource: () => true, pipeline: { demand: { request } } } as unknown as App;
     const ground = {
         data: { layers: ['green.esterrainlayer'] }, instance: 1, epoch: 1,
         arrays: [4, 5, 6], packed: '["red.esterrainlayer"]', packing: false,
@@ -62,6 +63,7 @@ it('reloads a terrain layer selected again after its earlier pack was superseded
     expect(ground.packed).toBe('["red.esterrainlayer"]');
     expect(ground.arrays).toEqual([4, 5, 6]);
     expect(rm.createTextureArrayFromBytes).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
 
     ground.data.layers = ['green.esterrainlayer'];
     expect(await update()).toBe(true);
@@ -71,7 +73,16 @@ it('reloads a terrain layer selected again after its earlier pack was superseded
     expect(bound).toHaveBeenCalledTimes(1);
     expect(bound).toHaveBeenCalledWith(ground, [4]);
     expect(update()).toBeUndefined();
-    releaseLayerArrays(ground.arrays);
+    expect(request).toHaveBeenCalledTimes(1);
+
+    ground.data.layers = [];
+    expect(update()).toBeUndefined();
+    expect(ground.arrays).toEqual([]);
+    expect(ground.packed).toBe('');
+    expect(rm.releaseTexture.mock.calls.flat()).toEqual([4, 5, 6, 10, 11, 12]);
+    expect(bound).toHaveBeenLastCalledWith(ground, []);
+    expect(update()).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(2);
     revisions.stop();
 });
 

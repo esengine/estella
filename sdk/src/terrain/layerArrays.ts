@@ -112,7 +112,20 @@ interface LayeredGround {
 export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T, revisions: ImageRevisions,
     most: number, label: string, onBound?: (ground: T, tiles: readonly number[]) => void): Promise<boolean> | undefined {
     const refs = ground.data.layers ?? [];
-    if (refs.length === 0 || ground.packing || !ground.instance) return;
+    if (!ground.instance) return;
+    if (refs.length === 0) {
+        ground.packed = '';
+        ground.layerSources = undefined;
+        if (ground.arrays.length > 0) {
+            Material.setUniform(ground.instance, 'u_layerCount', 0);
+            releaseLayerArrays(ground.arrays);
+            ground.arrays = [];
+            onBound?.(ground, []);
+            app.pipeline?.demand.request();
+        }
+        return;
+    }
+    if (ground.packing) return;
     const wanted = JSON.stringify(refs);
     if (wanted === ground.packed && ground.layerSources?.current()) return;
     const { epoch, instance } = ground;
@@ -138,6 +151,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
             releaseLayerArrays(ground.arrays);
             ground.arrays = got.arrays;
             onBound?.(ground, got.tiles);
+            app.pipeline?.demand.request();
             return true;
         } catch (e) {
             attempted = true;

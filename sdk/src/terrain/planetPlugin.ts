@@ -721,19 +721,8 @@ export class PlanetPlugin implements Plugin {
 
     /** Packs the layers into the arrays the material reads, when what they name changed: the ground keeps the arrays it has until the new ones are made. */
     private pack(app: App, built: Built): void {
-        const refs = built.data.layers ?? [];
-        if (refs.length === 0) {
-            // Layers taken away: the colours draw the ground again.
-            if (built.arrays.length > 0 && built.instance) Material.setUniform(built.instance, 'u_layerCount', 0);
-            releaseLayerArrays(built.arrays);
-            built.arrays = [];
-            built.layerTiles = undefined;
-            built.packed = '';
-            built.layerSources = undefined;
-            return;
-        }
         void refreshGroundLayers(app, built, this.layerRevisions_, MAX_LAYERS, 'planet', (ground, tiles) => {
-            ground.layerTiles = tiles;
+            ground.layerTiles = tiles.length > 0 ? tiles : undefined;
             this.setLayerPhases(ground);
         });
     }
