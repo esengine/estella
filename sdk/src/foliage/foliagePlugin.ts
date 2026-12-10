@@ -33,7 +33,6 @@ import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postproces
 import { isEditor, isPlayMode } from '../ecs/env';
 import type { Zones } from '../worldgen/zones';
 import { installFoliageContacts } from './foliageContacts';
-import { installFoliageWindPhase } from './foliageWindPhase';
 import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render/lodDistance';
 import { qualityProfileOf } from '../render/qualityRuntime';
 import { buildFoliageCell, type CellSurroundings, type DensityMap, type FoliageCellSpec } from './cellBuild';
@@ -323,6 +322,8 @@ export const FoliageRes = defineResource<FoliageField>(new FoliageField(), 'Foli
 
 export class FoliagePlugin implements Plugin {
     name = 'foliage';
+    /** No foliage, no work; the frame after the last one goes still runs its sweep. */
+    readonly activeWhen = [Foliage];
     private clearHooks_: (() => void) | null = null;
     private images_ = new ImageRevisions();
 
@@ -333,13 +334,12 @@ export class FoliagePlugin implements Plugin {
         // Cells still to be grown, or grown and not yet put in the world, draw with shaders nothing has asked for yet.
         holdShaderWarmup(app, () => (app.hasResource(Assets) ? field.pending + field.landed_.length : 0));
         const clearContacts = installFoliageContacts(app);
-        const clearWindPhase = installFoliageWindPhase(app);
         const clearOrigin = onRenderOriginPushed(app.world, () => {
             for (const [entity, built] of field.built_) {
                 if (built.data.colorMap && built.data.colorMapStrength > 0) this.wash(app, entity, built);
             }
         });
-        this.clearHooks_ = () => { clearContacts(); clearWindPhase(); clearOrigin(); };
+        this.clearHooks_ = () => { clearContacts(); clearOrigin(); };
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
@@ -399,7 +399,7 @@ export class FoliagePlugin implements Plugin {
                 const zones = zonesOf(app, data.zoneWorld);
                 this.layer(app, entity, built, `${revision}:${zones?.revision ?? 0}`, waiting, orthographic);
             }
-        }, { name: 'FoliageSystem' }), { activeWhen: [Foliage] });
+        }, { name: 'FoliageSystem' }));
     }
 
     cleanup(app?: App): void {

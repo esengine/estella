@@ -53,6 +53,7 @@ import { xrPresentation, placeEye, headingOf, sharedEyeView, type XRPresentation
 import { XRController, XRHead, syncXRPoses } from '../xr/xrComponents';
 import { worldUnitsPerMeter } from '../ecs/worldUnits';
 import { followRenderOrigin, pushRenderOrigin, renderOrigin } from '../render/renderOrigin';
+import { updateVegetationWind } from '../render/vegetationWind';
 import { platformDevicePixelRatio } from '../platform';
 import { SceneManager } from '../scene/sceneManager';
 import {
@@ -1181,6 +1182,7 @@ export function cameraPlugin(
                         resolveCameras(app, module, cppRegistry, width, height, app.world, activeScenes, frameCanvas, cameraInfoPool, elapsed, 'tick'));
 
                     pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, app.world);
+                    updateVegetationWind();
 
                     // Parallax in the editor's view follows the game camera, not the view's eye. Pushed only on change.
                     const anchor = editorParallaxAnchor(app, module, cppRegistry, width, height, app.world, activeScenes);
@@ -1359,6 +1361,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
         }
         if (!cameras.length) return false;
         pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, app.world);
+        updateVegetationWind();
         const clearColor = frameCanvas.data?.backgroundColor;
         const policy = app.hasResource(ScreenScaling) ? app.getResource(ScreenScaling).renderPolicy : undefined;
         syncUICameraInfo(app, frameCanvas, width, height, cameras);

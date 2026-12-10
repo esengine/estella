@@ -10,6 +10,7 @@ import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_PLANE_PIXEL_GLSL, VIEW_PLANE_PIXEL_WGSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL } from '../render/areaMapShader';
+import { FOLIAGE_GUST_SCALE, VEGETATION_WIND_PARAMS } from '../render/vegetationWind';
 
 
 // A blade narrower on screen than u_strandMinPx pixels is drawn that wide and its coverage cut to the width it has (the thinning's
@@ -72,11 +73,9 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma param u_swayWind float default(1)
 #pragma param u_windSpeed float default(1.2) range(0,6) ui(slider)
 #pragma param u_windDirection float default(40) range(0,360) ui(slider)
-#pragma param u_gustScale float default(0.02) range(0.001,0.5) ui(slider) unit(perLength)
+#pragma param u_gustScale float default(${FOLIAGE_GUST_SCALE}) range(0.001,0.5) ui(slider) unit(perLength)
 #pragma param u_flutter float default(0.4) range(0,4) ui(slider) unit(length)
-// Gust and flutter offsets at the render origin, followed by the gust's XZ frequencies.
-#pragma param u_foliageWindPhase vec4 default(0,0,0,0) ui(hidden)
-#pragma param u_foliageWindFrame float default(0) ui(hidden)
+${VEGETATION_WIND_PARAMS}
 // Plants thin with distance, each by its own number (the Foliage component writes these; a thin distance of 0 thins nothing): the share
 // drawn falls as a power of the distance so that it is u_thinKeep where the first far version takes over (u_thinDistance), u_thinKeep of
 // that u_thinStep times further out, and so on, and none at u_thinEnd. Each far version holds the plants still drawn where it takes over.
@@ -223,9 +222,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float angle = radians(u_windDirection);
     vec2 dir = vec2(sin(angle), cos(angle));
     float t = u_time.x * u_windSpeed;
-    bool windInFrame = u_foliageWindFrame > 0.5;
-    float gustAt = windInFrame ? dot(frameAnchor.xz, u_foliageWindPhase.zw) + u_foliageWindPhase.x : dot(anchor.xz, dir) * u_gustScale;
-    float flutterAt = windInFrame ? frameAnchor.x * 0.7 + u_foliageWindPhase.y : anchor.x * 0.7;
+    bool windInFrame = u_vegetationWindFrame > 0.5;
+    float gustAt = windInFrame ? dot(frameAnchor.xz, u_vegetationWindPhase.zw) + u_vegetationWindPhase.x : dot(anchor.xz, dir) * u_gustScale;
+    float flutterAt = windInFrame ? frameAnchor.x * 0.7 + u_vegetationWindPhase.y : anchor.x * 0.7;
     float gust = sin(gustAt - t * 1.3) * 0.5 + 0.5;
     float flutter = sin(t * 3.1 + phase + flutterAt) * u_flutter;
     float sway = (gust + 0.25 * sin(t + phase)) * u_windStrength * u_swayWind + flutter * weight;
@@ -360,9 +359,9 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let angle = radians(mc.u_windDirection);
     let dir = vec2f(sin(angle), cos(angle));
     let t = tc.u_time.x * mc.u_windSpeed;
-    let windInFrame = mc.u_foliageWindFrame > 0.5;
-    let gustAt = select(dot(anchor.xz, dir) * mc.u_gustScale, dot(frameAnchor.xz, mc.u_foliageWindPhase.zw) + mc.u_foliageWindPhase.x, windInFrame);
-    let flutterAt = select(anchor.x * 0.7, frameAnchor.x * 0.7 + mc.u_foliageWindPhase.y, windInFrame);
+    let windInFrame = mc.u_vegetationWindFrame > 0.5;
+    let gustAt = select(dot(anchor.xz, dir) * mc.u_gustScale, dot(frameAnchor.xz, mc.u_vegetationWindPhase.zw) + mc.u_vegetationWindPhase.x, windInFrame);
+    let flutterAt = select(anchor.x * 0.7, frameAnchor.x * 0.7 + mc.u_vegetationWindPhase.y, windInFrame);
     let gust = sin(gustAt - t * 1.3) * 0.5 + 0.5;
     let flutter = sin(t * 3.1 + phase + flutterAt) * mc.u_flutter;
     let sway = (gust + 0.25 * sin(t + phase)) * mc.u_windStrength * mc.u_swayWind + flutter * weight;

@@ -14,6 +14,7 @@
  *          onto it keeps every map and param it had.
  */
 import { modelWithoutDetail } from './modelDetail';
+import { TREE_GUST_SCALE, TREE_TIMING_WAVES, VEGETATION_WIND_PARAMS } from './vegetationWind';
 
 const PARAMS = `// The wind: how much of it the tree takes, how fast it moves, where it comes from (degrees) and how long a gust is across the ground (the
 // lower, the longer). u_swayWind is the weather's wind, written by the engine each frame (1 with none). The same names as Foliage, and the
@@ -23,7 +24,9 @@ const PARAMS = `// The wind: how much of it the tree takes, how fast it moves, w
 #pragma param u_swayWind float default(1) range(0,4) group(Wind)
 #pragma param u_windSpeed float default(1.2) range(0,6) ui(slider) group(Wind)
 #pragma param u_windDirection float default(40) range(0,360) ui(slider) group(Wind)
-#pragma param u_gustScale float default(0.002) range(0.0001,0.5) ui(slider) unit(perLength) group(Wind)
+#pragma param u_gustScale float default(${TREE_GUST_SCALE}) range(0.0001,0.5) ui(slider) unit(perLength) group(Wind)
+${VEGETATION_WIND_PARAMS}
+#pragma param u_treeWindSeedOrigin vec2 default(0,0) ui(hidden)
 // How far the top leans in a full gust, how far a limb's tip rides, and how far a leaf flutters, each as a share of the tree's height.
 #pragma param u_trunkSway float default(0.02) range(0,0.2) ui(slider) group(Wind)
 #pragma param u_branchSway float default(0.012) range(0,0.2) ui(slider) group(Wind)
@@ -46,13 +49,18 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float rides = fract(held.y);
     float own = floor(held.y) * 2.39996;
     highp mat4 placed = esInstanceModel();
-    // Where the tree stands in the world gives it a time of its own, at whatever scale the world is built.
-    highp vec3 foot = placed[3].xyz + u_renderOrigin.xyz;
-    float self = fract(sin(dot(foot.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+    highp vec2 foot = placed[3].xz;
+    bool windInFrame = u_vegetationWindFrame > 0.5;
+    highp vec2 seedAt = windInFrame ? foot : foot + u_renderOrigin.xz;
+    highp vec2 cycles = vec2(dot(seedAt, vec2(${TREE_TIMING_WAVES[0].join(', ')})),
+        dot(seedAt, vec2(${TREE_TIMING_WAVES[1].join(', ')}))) + u_treeWindSeedOrigin;
+    float self = 3.1415927 + dot(sin(fract(cycles) * 6.2831853), vec2(1.7, 1.4));
     float angle = radians(u_windDirection);
     vec2 dir = vec2(sin(angle), cos(angle));
     float t = u_time.x * u_windSpeed;
-    float gust = sin(dot(foot.xz, dir) * u_gustScale - t * 1.3) * 0.5 + 0.5;
+    float gustAt = windInFrame ? dot(foot, u_vegetationWindPhase.zw) + u_vegetationWindPhase.x
+        : dot(foot + u_renderOrigin.xz, dir) * u_gustScale;
+    float gust = sin(gustAt - t * 1.3) * 0.5 + 0.5;
     float lean = (0.35 + 0.65 * gust + 0.15 * sin(t * 0.9 + self)) * up * up * u_trunkSway;
     float ride = sin(t * 1.7 + own + self) * rides * u_branchSway * (0.5 + 0.5 * gust);
     vec3 push = vec3(dir.x * (lean + ride), ride * u_branchLift, dir.y * (lean + ride));

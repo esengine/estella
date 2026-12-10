@@ -2430,6 +2430,37 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 }
 
 for (const far of [false, true]) {
+  const id = `oracle-tree-wind-phase-${far ? 'rebased' : 'near'}`;
+  const shift = far ? 2 ** 28 : 0;
+  const material = 'oracle-tree-wind-phase.esmaterial';
+  // The translation is a whole number of wind cycles to within 0.000001 radians at this float frequency.
+  const frequency = 30223290 / 2 ** 28;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 150, nearPlane: 1, farPlane: 500, clearFlags: 3 });
+    view.components[0] = transform([shift, 0, 180]);
+    const anchor = entity('Grove anchor', [transform([shift, 0, 0])]);
+    const trees = [-110, -55, 0, 55, 110].map(x => mesh('Tree sway sample', 'cube', [x, 0, 0], [0.8, 1, 1], [1, 1, 1], {
+      mesh: '/scenes/tree-sway.esmesh', material: `/scenes/${material}`, castShadows: false,
+    }));
+    anchor.children = trees.map(tree => tree.id);
+    for (const tree of trees) tree.parent = anchor.id;
+    return [view, ambient(1), anchor, ...trees];
+  });
+  const crown = [105, 216, 115], empty = [0, 0, 0];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 32, warm: true, steps: 24, msaa: 1,
+    // Sample both sides of the displaced crown edges, as well as fixed roots.
+    expect: [[34, 92, crown], [38, 98, crown], [60, 96, empty], [82, 96, crown], [156, 98, empty],
+      [177, 95, crown], [225, 95, crown], [38, 160, crown], [107, 160, empty], [177, 160, crown]]
+      .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 10 })),
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:tree', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: { u_tint: { r: 0.13, g: 0.68, b: 0.16, a: 1 }, u_roughness: 1, u_metallic: 0,
+        u_windDirection: 90, u_gustScale: frequency, u_windSpeed: 0, u_windStrength: 1,
+        u_trunkSway: 0.2, u_branchSway: 0, u_leafFlutter: 0, u_treeHeight: 140, u_vertexReach: 45 },
+    } }, about: 'Tree crowns sample the same frozen gust on both sides of a large world translation while the roots stay put',
+  });
+}
+
+for (const far of [false, true]) {
   const id = `oracle-foliage-wind-phase-${far ? 'rebased' : 'near'}`;
   // A direction of 90 degrees and a frequency of 0.5 give the same phase
   // in the distant field and a field translated by the remainder of one wave.

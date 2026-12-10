@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:tree",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_tint": {
+      "r": 0.13,
+      "g": 0.68,
+      "b": 0.16,
+      "a": 1
+    },
+    "u_roughness": 1,
+    "u_metallic": 0,
+    "u_windDirection": 90,
+    "u_gustScale": 0.11259052902460098,
+    "u_windSpeed": 0,
+    "u_windStrength": 1,
+    "u_trunkSway": 0.2,
+    "u_branchSway": 0,
+    "u_leafFlutter": 0,
+    "u_treeHeight": 140,
+    "u_vertexReach": 45
+  }
+}
