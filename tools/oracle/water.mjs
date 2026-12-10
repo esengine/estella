@@ -317,6 +317,52 @@ function underwaterFarPlane() {
     about: 'Underwater shafts keep their direction for empty pixels at a distant far plane' };
 }
 
+function underwaterLongShafts() {
+  const id = 'oracle-underwater-long-light-shafts';
+  const depth = 20000, range = 160000, wall = 60000, density = 0.004;
+  const absorption = [0.001, 0.00175, 0.003];
+  const light = sunAim(28, 180), intensity = 4, strength = 0.22;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 60, farPlane: 400000, clearFlags: 3 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view, mesh('Black rock face', 'cube', [40000, 0, -wall - 50], [800, 1800, 1], [0, 0, 0], { lit: false }),
+      sun(light, intensity, undefined, { meshShadows: false }),
+      volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: depth, u_density: density, u_range: range, u_shaftWalk: 0, u_shaftStrength: strength,
+      }, colors: { u_absorption: { r: absorption[0], g: absorption[1], b: absorption[2], a: 1 },
+        u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } } }])];
+  });
+  // Integrate the light traveling from the surface to each point and back to
+  // the camera. An opaque black rock shortens the path on the right.
+  const [sx, airCos, sz] = light.toLight;
+  const ior = 1.333;
+  const waterCos = Math.sqrt(1 - (1 - airCos ** 2) / ior ** 2);
+  const waterSun = [sx / ior, waterCos, sz / ior];
+  const rs = (airCos - ior * waterCos) / (airCos + ior * waterCos);
+  const rp = (ior * airCos - waterCos) / (ior * airCos + waterCos);
+  const flux = airCos * (1 - (rs ** 2 + rp ** 2) / 2) / waterCos;
+  const extinction = Math.max(density * absorption.reduce((sum, channel) => sum + channel, 0) / 3, 1e-5);
+  const expect = [[63, 128], [192, 128], [85, 77], [85, 197]].map(([x, y]) => {
+    const dx = ((x + 0.5) * 2 / SIZE - 1) / Math.sqrt(3), dy = (1 - (y + 0.5) * 2 / SIZE) / Math.sqrt(3);
+    const ray = norm([dx, dy, -1]);
+    const len = Math.min(x > SIZE / 2 ? wall / -ray[2] : range, ray[1] > 0 ? depth / ray[1] : Infinity);
+    const g = 0.55, phase = 0.25 * (1 - g * g) / (1 + g * g - 2 * g * dot(ray, waterSun)) ** 1.5;
+    const rgb = absorption.map((channel) => {
+      const samples = 512, step = len / samples;
+      let integral = 0;
+      for (let i = 0; i < samples; i++) {
+        const s = step * (i + 0.5);
+        const lightPath = (depth - s * ray[1]) / waterCos;
+        integral += Math.exp(-channel * density * (s + lightPath)) * step;
+      }
+      return integral * phase * extinction * flux * strength * intensity * 4;
+    });
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'Sun shafts through clear water integrate absorption over long paths and stop at opaque receivers' };
+}
+
 function riverTileWinding() {
   const id = 'oracle-water-river-tile-winding';
   const width = 512, height = 384;
@@ -1172,6 +1218,7 @@ export const WATER_SCENES = [
   orthographicLensTouchesWater({ rolled: true }),
   orthographicLensTouchesWater({ dry: true }),
   underwaterFarPlane(),
+  underwaterLongShafts(),
   underwaterSkyEdge(),
   underwaterSkyEdge(true),
   underwaterWideDepthRange(),

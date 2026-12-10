@@ -206,13 +206,21 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
         float sink = -dot(lightUp, dir);
         float depth0 = lightSurface - dot(lightUp, entry);
         // The stretch of the ray that is under the surface: all of it, as the sum has no need of a range (the walk has: u_shaftRange).
-        float s0 = depth0 < 0.0 && sink > 0.0 ? -depth0 / sink : 0.0;
+        float s0 = depth0 < 0.0 && sink > 0.0 ? min(len, -depth0 / sink) : 0.0;
         float s1 = sink < 0.0 ? min(len, max(depth0, 0.0) / -sink) : len;
         s1 = depth0 < 0.0 && sink <= 0.0 ? s0 : max(s1, s0);
-        vec3 ks = sigma * (sink / slant + 1.0);
-        vec3 steep = step(vec3(1e-5), abs(ks));
-        vec3 open = exp(-sigma * (max(depth0, 0.0) / slant))
-            * (steep * (exp(min(-ks * s0, vec3(12.0))) - exp(min(-ks * s1, vec3(12.0)))) / (ks * steep + (1.0 - steep)) + (1.0 - steep) * (s1 - s0));
+        float segment = s1 - s0;
+        float pathSlope = 1.0 + sink / slant;
+        // Anchor the exponential at the less attenuated endpoint. Its exponent
+        // stays nonpositive even for rays rising steeply from deep water.
+        float endpoint = pathSlope < 0.0 ? s1 : s0;
+        float path = endpoint + max(depth0 + sink * endpoint, 0.0) / slant;
+        vec3 thickness = sigma * (segment * abs(pathSlope));
+        // Only the optical thickness across the entire segment decides when
+        // absorption is almost constant. Use the limit near zero to avoid cancellation.
+        vec3 average = mix(1.0 - 0.5 * thickness, (1.0 - exp(-thickness)) / max(thickness, vec3(0.01)),
+            step(vec3(0.01), thickness));
+        vec3 open = segment * exp(-sigma * path) * average;
         float phase = phaseHG(dot(dir, sunWater));
         // Where the water's light is switched off for its cost (u_shaftWalk 0: no shadow or pattern is asked for) the sum stands as
         // it is, the light of open water: the water keeps its colour at every level, and only the shafts in it are left out.
