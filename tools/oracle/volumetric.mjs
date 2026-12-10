@@ -723,8 +723,9 @@ function planetFogNearSurface(inward = false) {
     about: 'A short ray above a large planet still integrates the nearby haze' };
 }
 
-function planetFogTangentHeight(volumetric, { yaw = 0, translated = false } = {}) {
-  const id = `oracle-${volumetric ? 'volumetric' : 'height'}-fog-planet-tangent-height${yaw ? '-turned' : translated ? '-translated' : ''}`;
+function planetFogTangentHeight(volumetric, { yaw = 0, translated = false, rebaseAxis } = {}) {
+  const suffix = rebaseAxis ? `-rebase-${rebaseAxis}` : yaw ? '-turned' : translated ? '-translated' : '';
+  const id = `oracle-${volumetric ? 'volumetric' : 'height'}-fog-planet-tangent-height${suffix}`;
   const radius = translated ? 99999971.25 : 100000000;
   const centerY = translated ? -99999975.5 : 0;
   const altitude = 8, eyeY = centerY + radius + altitude, distance = 64, skyDistance = 90;
@@ -744,8 +745,9 @@ function planetFogTangentHeight(volumetric, { yaw = 0, translated = false } = {}
       }, colors: { u_fogColor: { r: fog, g: fog, b: fog, a: 1 } } }]),
     ];
   });
-  if (yaw) {
-    const turn = axisAngle([0, 1, 0], yaw);
+  if (yaw || rebaseAxis) {
+    const turn = rebaseAxis === 'x' ? axisAngle([0, 0, 1], -90)
+      : rebaseAxis === 'z' ? axisAngle([1, 0, 0], 90) : axisAngle([0, 1, 0], yaw);
     for (const item of doc.entities) {
       const t = item.components.find(c => c.type === 'Transform').data;
       const [x, y, z] = rotate(turn, [t.position.x, t.position.y, t.position.z]);
@@ -762,7 +764,8 @@ function planetFogTangentHeight(volumetric, { yaw = 0, translated = false } = {}
       return { x, y: y / (SIZE - 1), rgb: encodeLinear8([shade, shade, shade]), tol: 3 };
     });
   });
-  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, expect,
+  // This grid point rounds three units away when its coordinate is uploaded as a single float.
+  return { id, doc, colorSpace: 'linear', originStep: rebaseAxis ? radius + 5 : 128, warm: true, expect,
     about: 'Fog on both sides of a planetary skyline preserves smooth altitude changes smaller than one radius-scale float step' };
 }
 
@@ -1552,6 +1555,8 @@ export const VOLUMETRIC_SCENES = [
   planetFogTangentHeight(false, { yaw: 30 }),
   planetFogTangentHeight(false, { translated: true }),
   planetFogTangentHeight(true, { translated: true }),
+  planetFogTangentHeight(false, { rebaseAxis: 'x' }),
+  planetFogTangentHeight(true, { rebaseAxis: 'z' }),
   planetFogTangent(),
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),

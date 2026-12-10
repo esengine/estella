@@ -16,6 +16,7 @@ struct FrameConstants {
     sceneDistanceFogColor : vec4f,
     sceneDistanceFogRect : vec4f,
     perspectiveClipPlanes : vec4f,
+    renderOriginLow : vec4f,
 };
 @group(0) @binding(0) var<uniform> frame : FrameConstants;
 )WGSL";

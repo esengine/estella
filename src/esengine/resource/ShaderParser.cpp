@@ -3731,6 +3731,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
         "    highp vec4 u_sceneDistanceFogColor;\n"
         "    highp vec4 u_sceneDistanceFogRect;\n"
         "    highp vec4 u_perspectiveClipPlanes;\n"
+        "    highp vec4 u_renderOriginLow;\n"
         "};\n"
         "highp vec3 viewDirection(in highp vec3 worldPos) {\n"
         "    return u_camera.w > 0.5 ? normalize(u_camera.xyz - worldPos) : u_camera.xyz;\n"

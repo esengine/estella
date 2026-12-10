@@ -55,12 +55,14 @@ struct FrameConstants {
      * depth is a number with no length in it.
      */
     glm::mat4 inverseViewProjection{1.0f};
-    /// The render origin (RenderOrigin.hpp): a world position is the one the shader holds plus this, for what depends on the world's own coordinates.
+    /// The high part of the render origin (RenderOrigin.hpp). W keeps the Y remainder for existing shaders.
     glm::vec4 renderOrigin{0.0f};
     glm::vec4 raster{0.0f}; // w is the device's near clip Z, assigned when uploading the frame.
     SceneDistanceFog distanceFog;
     // xy = near/far for a standard scene camera. z selects logarithmic scene depth.
     glm::vec4 perspectiveClipPlanes{0.0f};
+    /// The residual on each axis. Combine it with local offsets before adding the high part.
+    glm::vec4 renderOriginLow{0.0f};
 };
 
 /**

@@ -392,7 +392,7 @@ float flatFogHeightAboveBase(float localY) {
     // and adding the local height to either first rounds it away. The clamp changes no value. It keeps the difference a number
     // of its own, where a compiler free to reorder a sum (Metal's is) would add the local height to the origin first.
     float high = clamp(u_renderOrigin.y - u_baseHeight, -1e30, 1e30);
-    return high + (localY + (u_renderOrigin.w - u_fogBaseHeightLow));
+    return high + (localY + (u_renderOriginLow.y - u_fogBaseHeightLow));
 }
 float fogMeanDensityFactor(float rise) {
     float kd = u_heightFalloff * abs(rise);
@@ -415,7 +415,7 @@ const FOG_ALTITUDE_GLSL = `void planetFogFrame(vec3 entry, out vec3 high, out ve
     // Recover the rounding error from subtracting the two high parts.
     vec3 removed = origin - high;
     vec3 remainder = (origin - (high + removed)) + (removed - centre);
-    local = entry + (remainder + vec3(0.0, u_renderOrigin.w, 0.0)
+    local = entry + (remainder + u_renderOriginLow.xyz
                     - vec3(u_fogPlanetXLow, u_fogPlanetYLow, u_fogPlanetZLow));
 }
 float planetFogAnchorLength(vec3 v) {
