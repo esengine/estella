@@ -112,24 +112,28 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
         }
     }
     float descent = -dot(up, dir);
-    // A rising ray can leave a standalone volume before the near plane and still cross water at the eye.
-    float maskDepth = u_managedSurface <= 0.5 && descent < 0.0 ? max(immersion, planeOffset - dot(up, entry)) : immersion;
+    float entryDepth = planeOffset - dot(up, entry);
+    bool managed = u_managedSurface > 0.5;
+    // An emerging ray still crosses water when its near-plane sample is dry.
+    bool risingFromWater = managed ? !ortho && entryDepth > 0.0 && lensDepth < entryDepth : descent < 0.0;
+    float maskDepth = risingFromWater ? max(immersion, entryDepth) : immersion;
     float wet = smoothstep(-u_band, u_band, maskDepth);
     if (wet <= 0.0 || u_amount <= 0.0) return src;
 
     // The lens mask lives at the near plane, but light also crossed the water in
     // front of that plane. Keep any part of that interval that lies under water.
-    if (descent > 0.0 && lensDepth < length(lens - entry) * descent) {
+    if (!risingFromWater && descent > 0.0 && lensDepth < length(lens - entry) * descent) {
         entry = lens - dir * (max(lensDepth, 0.0) / descent);
     }
     // The water between the eye and what it sees, as far as that is: only the sky, which is nowhere, is given a length (u_range).
     // What is seen was cut off at that length too, and past it the water took nothing more out: the far surface and the far bed
     // kept half their light whatever lay between, and met at the horizon in a line.
     float len = sky ? u_range : length(target - entry);
-    // A standalone volume's plane is its surface. A rising ray travels through air beyond it.
-    // Managed water draws its displaced surface into the depth buffer.
-    if (u_managedSurface <= 0.5 && descent < 0.0) {
-        float entryDepth = planeOffset - dot(up, entry);
+    // The displaced mesh supplies the exit depth unless the exit itself was clipped.
+    // In that case, interpolate between the sampled heights at the eye and the near plane.
+    if (managed && risingFromWater && lensDepth <= 0.0) {
+        len = min(len, length(lens - entry) * (entryDepth / (entryDepth - lensDepth)));
+    } else if (!managed && risingFromWater) {
         len = min(len, max(entryDepth, 0.0) / -descent);
     }
     vec3 sigma = u_absorption.rgb * u_density;

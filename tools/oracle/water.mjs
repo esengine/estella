@@ -114,14 +114,23 @@ function underwaterLensEntry() {
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
 }
 
-function underwaterLensExit(nearPlane = 1) {
-  const id = nearPlane > 1 ? 'oracle-underwater-exit-before-near-plane' : 'oracle-underwater-lens-exit';
+function underwaterLensExit(nearPlane = 1, managed = false) {
+  const id = managed ? 'oracle-water-body-exit-before-near-plane'
+    : nearPlane > 1 ? 'oracle-underwater-exit-before-near-plane' : 'oracle-underwater-lens-exit';
   const height = 1250, depth = 10, wallDistance = 80, density = 0.06;
   const colour = [0.8, 0.8, 0.8];
   const doc = scene(id, () => {
     const view = camera({ projectionType: 0, fov: 90, nearPlane });
     view.components[0] = transform([0, height, 0]);
     return [view, mesh('Wall through the waterline', 'cube', [0, height, -wallDistance - 1], [3, 3, 0.02], colour, { lit: false }),
+      ...(managed ? [
+        entity('Zone', [transform([0, height + depth, 0]), {
+          type: 'WaterZone', data: { sizeX: 800, sizeZ: 800, resolution: 64, surf: 0, ripples: 0, farDistance: false },
+        }]),
+        entity('Flat water', [transform([0, height + depth, 0]), {
+          type: 'WaterBody', data: { form: 0, waveHeight: 0, shoreWidth: 0 },
+        }]),
+      ] : []),
       volume([{ type: 'underwater', enabled: true, uniforms: { u_planeD: height + depth, u_density: density } }])];
   });
   const expect = [48, 80, 128, 192].map(y => {
@@ -133,6 +142,7 @@ function underwaterLensExit(nearPlane = 1) {
       rgb: encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * submerged))), tol: 3 };
   });
   return { id, doc, colorSpace: 'linear', originStep: 1000, expect,
+    ...(managed ? { steps: 12, stepWaitMs: 20, watchdogMs: 120_000, quality: { mode: 'low', asyncShaderCompile: false } } : {}),
     about: nearPlane > 1 ? 'A rising ray absorbs through water even when it exits before the near plane'
       : 'A rising ray absorbs through the submerged part of its path to a wall above the waterline' };
 }
@@ -1153,6 +1163,7 @@ export const WATER_SCENES = [
   underwaterLensEntry(),
   underwaterLensExit(),
   underwaterLensExit(48),
+  underwaterLensExit(48, true),
   underwaterRebasedWaterline(),
   underwaterOrthographicWaterline(),
   underwaterOrthographicWaterline({ rebased: true }),
