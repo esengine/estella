@@ -633,8 +633,8 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
     it.each(['lightShafts', 'heightFog'])('releases the sky horizon for %s when leaving the sky volume or choosing an independent sun', async (type) => {
         const { effectsAt } = await import('../src/postprocess/volumeSystem');
         const bounds = { priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 10, y: 10, z: 10 } };
-        const uniforms = { u_followSun: 1 };
-        const skyUniforms = { u_followSun: 1, u_altitude: 20, u_panorama: 0 };
+        const uniforms = { u_followSun: 1, u_sunAzimuth: 360, u_sunElevation: -3 };
+        const skyUniforms = { u_followSun: 1, u_altitude: 20, u_panorama: 0, u_sunAzimuth: 0, u_sunElevation: -3 };
         const tx = { x: 0, y: 0, z: 0 };
         const volumes = [
             { tx, data: { ...bounds, isGlobal: true, effects: [{ type, enabled: true, uniforms }] } },
@@ -659,6 +659,10 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
         skyUniforms.u_panorama = 0;
         uniforms.u_followSun = 0;
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
+        skyUniforms.u_followSun = 0;
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(1);
+        uniforms.u_sunElevation = 2;
         expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
     });
 

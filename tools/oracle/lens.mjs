@@ -633,13 +633,16 @@ function lightShaftsThroughClouds(above = false, manual = false) {
       : 'The shadow cast by a dense cloud slab dims the screen-space shafts of the scene sun' };
 }
 
-function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0) {
-  const elevation = -3, id = `oracle-shafts-sky-horizon-${planet ? 'planet' : panorama ? 'panorama-blend' : altitude === 0 ? 'ground' : 'altitude'}`;
-  const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: 2,
+function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0, authoredSun = false) {
+  const elevation = -3, view = planet ? 'planet' : panorama ? 'panorama-blend' : altitude === 0 ? 'ground' : 'altitude';
+  const id = `oracle-shafts-sky-horizon-${view}${authoredSun ? '-authored' : ''}`;
+  const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: authoredSun ? undefined : 2,
     intensity: 0.65, tint: [1, 0.85, 0.65], wall: false });
   const effects = test.doc.entities.at(-1).components[1].data.effects;
   effects.unshift(fx('skyAtmosphere', { u_altitude: altitude, u_intensity: 0, u_sunBrightness: 0,
-    u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 1, ...(panorama ? { u_panorama: panorama } : {}) }));
+    u_clouds: 0, u_moon: 0, u_stars: 0,
+    ...(authoredSun ? { u_sunAzimuth: 180, u_sunElevation: elevation, u_followSun: 0 } : { u_followSun: 1 }),
+    ...(panorama ? { u_panorama: panorama } : {}) }));
   test.doc.entities.splice(-1, 0,
     mesh('Shadowed slope', 'cube', [-100, -105, -300], [2, 0.5, 0.01], [0.04, 0.04, 0.04], { lit: false }),
     mesh('Exposed slope', 'cube', [100, -105, -300], [2, 0.5, 0.01], [0.18, 0.18, 0.18], { lit: false }));
@@ -1135,6 +1138,8 @@ export const LENS_SCENES = [
   lightShaftsAtSkyHorizon(20),
   lightShaftsAtSkyHorizon(0, true),
   lightShaftsAtSkyHorizon(0, false, 0.25),
+  lightShaftsAtSkyHorizon(0, false, 0, true),
+  lightShaftsAtSkyHorizon(20, false, 0, true),
   lightShaftsThroughClouds(),
   lightShaftsThroughClouds(true),
   lightShaftsThroughClouds(false, true),

@@ -686,7 +686,11 @@ export const SKY_MAX_RANGE = 8;
 
 /** The parameters of a resolved Sky Atmosphere, its own default where the volume says nothing. */
 export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
-    const def = getEffectDef('skyAtmosphere');
+    return effectParamsOf('skyAtmosphere', effect);
+}
+
+function effectParamsOf(type: string, effect: BlendedEffect): (name: string) => number {
+    const def = getEffectDef(type);
     return (name) => {
         const authored = effect.uniforms.get(name);
         if (authored !== undefined) return authored;
@@ -700,9 +704,10 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
                                    clockSharesSceneSun: boolean, clockAimsPreviewFog: boolean): void {
     const fog = effects.get('heightFog');
     const shafts = effects.get('lightShafts');
-    const lit = [shafts, fog];
+    if (!fog?.enabled && !shafts?.enabled) return;
+    const lit = [['lightShafts', shafts], ['heightFog', fog]] as const;
     if (shafts?.enabled) shafts.uniforms.set('u_shaftSunRadius', SKY_SUN_RADIUS_DEGREES);
-    for (const effect of lit) {
+    for (const [, effect] of lit) {
         if (effect?.enabled) effect.uniforms.set('u_skyHorizonWeight', 0);
     }
     const sky = effects.get('skyAtmosphere');
@@ -711,7 +716,7 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     // The clock writes the sky's direction explicitly so the sky never draws the moon as the sun.
     // The scene key light still belongs to that sky when both share the clock.
     const skyFollowsSceneSun = P('u_followSun') > 0.5 || clockSharesSceneSun;
-    if (!skyFollowsSceneSun && !clockAimsPreviewFog) return;
+    const authoredSkySun = skyFollowsSceneSun ? null : skySunOf(P, null);
     // Keep Background blends the two skies. Only the procedural sky has a known horizon.
     const weight = 1 - clamp01(P('u_panorama'));
     if (weight <= 0) return;
@@ -720,10 +725,13 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const horizon = Math.asin(skyHorizonY(P('u_altitude')));
     const radiusDegrees = SKY_SUN_RADIUS_DEGREES * P('u_sunSize');
     const radius = radiusDegrees * 1.15 * Math.PI / 180;
-    for (const effect of lit) {
+    for (const [type, effect] of lit) {
         if (!effect?.enabled) continue;
         const followsSceneSun = (effect.uniforms.get('u_followSun') ?? 1) > 0.5;
-        if (!(skyFollowsSceneSun && followsSceneSun) && !(effect === fog && clockAimsPreviewFog)) continue;
+        // Compare directions so headings at either end of the angle range agree.
+        const sharesAuthoredSun = !followsSceneSun && authoredSkySun !== null
+            && skySunOf(effectParamsOf(type, effect), null).every((v, i) => Math.abs(v - authoredSkySun[i]!) <= 1e-6);
+        if (!(skyFollowsSceneSun && followsSceneSun) && !sharesAuthoredSun && !(effect === fog && clockAimsPreviewFog)) continue;
         if (effect === shafts) effect.uniforms.set('u_shaftSunRadius', radiusDegrees);
         effect.uniforms.set('u_skyHorizonWeight', weight);
         effect.uniforms.set('u_skyUpX', up[0]);
