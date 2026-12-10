@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { Entity } from '../types';
-import type { ShaderHandle } from '../render/material';
+import { shaderDeclaresUniform, type ShaderHandle } from '../render/material';
+import { periodicRenderPhase, renderOrigin } from '../render/renderOrigin';
+import { PERIODIC_NOISE2D_CELLS } from '../render/shaderLib';
 import type { EngineApi } from '../ecs/bridge/engineApi';
 import { defineResource } from '../ecs/resource';
 import { handleWasmError } from '../wasm/wasmError';
@@ -13,6 +15,7 @@ import { qualitySettingDefaults, type QualitySettingValues } from '../render/qua
 import { qualityPassAllowed, qualityPassScale, qualityPassUniforms } from './qualityFilter';
 import { effectPassNames } from './effects';
 import { PassFusion, isFusedPass, type FusedPass } from './passFusion';
+import { SNOW_GRAIN_DEFAULT, SNOW_GRAIN_LAYERS, SNOW_GRAIN_MIN, snowGrainPhaseParam } from './snowCoverParams';
 
 /**
  * The post-process entry points as a core that HAS them answers them. Named, not
@@ -144,6 +147,24 @@ export function syncStackToWasm(stack: PostProcessStack, force = false,
     pushStack(stack, force, allow, null, { scaleOf: (pass) => pass.scale, uniformsOf: () => [] });
 }
 
+function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [string, number][] {
+    const floats = [...pass.floatUniforms, ...levelUniforms];
+    const snowLine = pass.floatUniforms.get('u_snowLine');
+    if (snowLine !== undefined && Number.isFinite(snowLine)) floats.push(['u_snowLineLow', snowLine - Math.fround(snowLine)]);
+    if (!shaderDeclaresUniform(pass.shader, snowGrainPhaseParam(0, 'X'))) return floats;
+
+    // The camera has selected its render origin by the time its passes are submitted.
+    const { x, z } = renderOrigin();
+    const size = Math.max(Math.fround(SNOW_GRAIN_MIN), Math.fround(pass.floatUniforms.get('u_grainScale') ?? SNOW_GRAIN_DEFAULT));
+    if (!Number.isFinite(size) || (x === 0 && z === 0)) return floats;
+    for (const [i, layer] of SNOW_GRAIN_LAYERS.entries()) {
+        const cell = Math.fround(size * Math.fround(layer.scale));
+        floats.push([snowGrainPhaseParam(i, 'X'), periodicRenderPhase(x, cell, PERIODIC_NOISE2D_CELLS)]);
+        floats.push([snowGrainPhaseParam(i, 'Z'), periodicRenderPhase(z, cell, PERIODIC_NOISE2D_CELLS)]);
+    }
+    return floats;
+}
+
 function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUniforms: [string, number][]): void {
     try {
         if (pass.native) {
@@ -163,9 +184,7 @@ function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUnif
         return;
     }
 
-    const floats = [...pass.floatUniforms, ...levelUniforms];
-    const snowLine = pass.floatUniforms.get('u_snowLine');
-    if (snowLine !== undefined) floats.push(['u_snowLineLow', snowLine - Math.fround(snowLine)]);
+    const floats = passFloats(pass, levelUniforms);
     if (!pushFloatBatch(m, pass.name, floats)) {
         for (const [name, value] of floats) {
             try {
@@ -660,7 +679,7 @@ export class PostProcessAPI {
                 continue;
             }
 
-            for (const [name, value] of pass.floatUniforms) {
+            for (const [name, value] of passFloats(pass)) {
                 try {
                     m.postprocess_setScreenUniformFloat(pass.name, name, value);
                 } catch (e) {

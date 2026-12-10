@@ -235,6 +235,20 @@ export const CELL_HASH_WGSL = `fn hash2dCell(p : vec2i) -> vec2f {
     return vec2f(h >> vec2u(8u)) * (1.0 / 16777216.0);
 }`;
 
+/** The repeat period of smooth, world-anchored 2D noise, in lattice cells. */
+export const PERIODIC_NOISE2D_CELLS = 4096;
+export const PERIODIC_NOISE2D_GLSL = `${CELL_HASH_GLSL}
+float periodicNoise2d(vec2 p) {
+    const float period = ${PERIODIC_NOISE2D_CELLS}.0;
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    // Wrap the cell and its neighbour independently to interpolate continuously across the period.
+    vec2 cell = mod(floor(p) + period * 0.5, period) - period * 0.5;
+    vec2 next = cell + 1.0 - step(vec2(period * 0.5 - 1.0), cell) * period;
+    return mix(mix(hash2dCell(ivec2(cell)).x, hash2dCell(ivec2(next.x, cell.y)).x, f.x),
+               mix(hash2dCell(ivec2(cell.x, next.y)).x, hash2dCell(ivec2(next)).x, f.x), f.y);
+}`;
+
 /** Smooth 2D value noise in [0, 1) over a sine hash (hash2d), the dissolve material's and the material graph's Noise node. */
 export const NOISE2D_GLSL = `float hash2d(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 float noise2d(vec2 p) {

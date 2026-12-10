@@ -19,7 +19,8 @@ import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIE
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
-import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
+import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
+import { SNOW_GRAIN_DEFAULT, SNOW_GRAIN_LAYERS, SNOW_GRAIN_MIN, snowGrainPhaseParam } from '../snowCoverParams';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
@@ -2384,7 +2385,9 @@ void main() {
 #pragma param u_snowLineLow float default(0) ui(hidden)
 #pragma param u_snowLineBand float default(100) range(0,100000)
 #pragma param u_slopeLimit float default(0.55) range(0,1)
-#pragma param u_grainScale float default(120) range(1,100000)
+#pragma param u_grainScale float default(${SNOW_GRAIN_DEFAULT}) range(1,100000)
+${SNOW_GRAIN_LAYERS.map((_, i) => (['X', 'Z'] as const).map(axis =>
+    `#pragma param ${snowGrainPhaseParam(i, axis)} float default(0) ui(hidden)`).join('\n')).join('\n')}
 #pragma param u_snowColor color default(0.92,0.95,1,1)
 #pragma param u_shelterRange float default(3000) range(100,30000)
 #pragma param u_shelterBias float default(40) range(1,500)
@@ -2409,13 +2412,7 @@ ${SSAO_GLSL}
 ${GBUFFER_GLSL}
 
 ${WORLD_HEIGHT_GLSL}
-float snowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float snowNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(snowHash(i), snowHash(i + vec2(1.0, 0.0)), f.x), mix(snowHash(i + vec2(0.0, 1.0)), snowHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+${PERIODIC_NOISE2D_GLSL}
 ${SHELTERED_AT_GLSL}
 
 void main() {
@@ -2441,7 +2438,9 @@ void main() {
             Ns = normalize(cross(ax, ay));
         }
         if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
-        float grain = snowNoise(P.xz / u_grainScale) * 0.6 + snowNoise(P.xz / (u_grainScale * 0.43) + 3.7) * 0.28 + snowNoise(P.xz / (u_grainScale * 0.19) + 9.1) * 0.12;
+        float grainScale = max(u_grainScale, ${SNOW_GRAIN_MIN});
+        float grain = ${SNOW_GRAIN_LAYERS.map(({ scale, weight, offset }, i) =>
+    `periodicNoise2d(P.xz / (grainScale * ${scale.toFixed(2)}) + vec2(${snowGrainPhaseParam(i, 'X')}, ${snowGrainPhaseParam(i, 'Z')}) + ${offset.toFixed(1)}) * ${weight}`).join('\n                    + ')};
         float faces = smoothstep(u_slopeLimit - 0.12, u_slopeLimit + 0.12, Ns.y + (grain - 0.5) * 0.25);
         float aboveLine = heightAboveWorldLevel(P.y, u_snowLine, u_snowLineLow);
         float height = u_snowLineBand > 0.0 ? smoothstep(0.0, 1.0, aboveLine / u_snowLineBand + grain - 0.5) : step(0.0, aboveLine);

@@ -22,6 +22,7 @@ import type { voxelGIFallback as VoxelGIFallback } from './voxelGIFallback';
 import type { froxelFogPasses as FroxelFogPasses } from './froxelFog';
 import { VOXEL_ATLAS } from './voxelAtlas';
 import { SSR_DEPTH_LEVELS } from './ssrPyramid';
+import { SNOW_GRAIN_DEFAULT } from './snowCoverParams';
 
 // The effect shaders are installed by group (see effectSources.ts). These read like the objects they stand for.
 /** The factories of the built-in effects' shaders. Calling one needs the group that carries it installed. */
@@ -1100,7 +1101,7 @@ registerEffect({
         // How much a surface must face up to hold it: 1 only the flat, 0 almost a wall.
         { name: 'u_slopeLimit', label: 'Slope Limit', min: 0, max: 1, step: 0.01, defaultValue: 0.55 },
         // The world size of the drifts.
-        { name: 'u_grainScale', label: 'Drift Size', min: 1, max: 100000, step: 1, defaultValue: 120, worldUnits: 1 },
+        { name: 'u_grainScale', label: 'Drift Size', min: 1, max: 100000, step: 1, defaultValue: SNOW_GRAIN_DEFAULT, worldUnits: 1 },
         // The same map of what stands over each place as the rain's: no snow under an awning.
         { name: 'u_shelterRange', label: 'Shelter Range', min: 100, max: 30000, step: 100, defaultValue: 3000, worldUnits: 1 },
     ],

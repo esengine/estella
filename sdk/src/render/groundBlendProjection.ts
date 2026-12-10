@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { getResourceManager } from '../wasm/resourceManager';
-import { GROUND_BLEND_NOISE_CELLS } from './groundBlendShader';
 import { isTextureRef, Material, setRuntimeMaterialUniform } from './material';
 import { periodicRenderPhase, renderOrigin } from './renderOrigin';
+import { PERIODIC_NOISE2D_CELLS } from './shaderLib';
 import { textureProjectionPhase } from './textureParams';
 
 const NOISE = 'u_groundBlendNoisePhase';
@@ -21,8 +21,8 @@ export function updateGroundBlendProjection(): void {
         const authoredScale = Material.getUniform(material, 'u_blendNoiseScale');
         const noiseSize = Math.max(Math.fround(0.01), Math.fround(typeof authoredScale === 'number' ? authoredScale : 40));
         setRuntimeMaterialUniform(material, NOISE, relative && Number.isFinite(noiseSize) ? {
-            x: periodicRenderPhase(x, noiseSize, GROUND_BLEND_NOISE_CELLS),
-            y: periodicRenderPhase(z, noiseSize, GROUND_BLEND_NOISE_CELLS),
+            x: periodicRenderPhase(x, noiseSize, PERIODIC_NOISE2D_CELLS),
+            y: periodicRenderPhase(z, noiseSize, PERIODIC_NOISE2D_CELLS),
         } : undefined);
 
         const size = Material.getUniform(material, 'u_layer2Tile');

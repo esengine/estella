@@ -14,9 +14,7 @@
  *          of the opaque scene is taken, which is the whole of its cost.
  */
 import { modelWithoutDetail, modelLine } from './modelDetail';
-import { CELL_HASH_GLSL, SCENE_COPY_GLSL } from './shaderLib';
-
-export const GROUND_BLEND_NOISE_CELLS = 4096;
+import { PERIODIC_NOISE2D_GLSL, SCENE_COPY_GLSL } from './shaderLib';
 
 /** The fade and the second layer, added to Model's params. */
 const PARAMS = `// How high above what stands behind it the surface has fully arrived, in world units. 0 leaves a hard edge.
@@ -40,22 +38,7 @@ const PARAMS = `// How high above what stands behind it the surface has fully ar
 
 const GLSL_HELPERS = `
 ${SCENE_COPY_GLSL}
-${CELL_HASH_GLSL}
-
-float groundNoiseHash(vec2 p) {
-    // Wrap both corners of a cell independently so interpolation stays continuous at the period.
-    const float period = ${GROUND_BLEND_NOISE_CELLS}.0;
-    p = mod(p + period * 0.5, period) - period * 0.5;
-    return hash2dCell(ivec2(p)).x;
-}
-// Soft noise in the world, about 0..1, so the seam is not a ruled line round the object.
-float groundNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(groundNoiseHash(i), groundNoiseHash(i + vec2(1.0, 0.0)), f.x),
-               mix(groundNoiseHash(i + vec2(0.0, 1.0)), groundNoiseHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+${PERIODIC_NOISE2D_GLSL}
 `;
 
 
@@ -73,7 +56,7 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
         highp float above = abs(viewDirection(W).y) * max(along, 0.0);
         float reach = max(u_blendDistance, u_layerReach);
         float near = 1.0 - smoothstep(8.0, 12.0, along / max(reach, 1e-3));
-        float wander = (groundNoise(W.xz / max(u_blendNoiseScale, 0.01) + u_groundBlendNoisePhase) - 0.5) * u_blendNoise;
+        float wander = (periodicNoise2d(W.xz / max(u_blendNoiseScale, 0.01) + u_groundBlendNoisePhase) - 0.5) * u_blendNoise;
         if (u_blendDistance > 0.0) {
             groundFade = mix(1.0, smoothstep(0.0, 1.0, above / u_blendDistance + wander), near);
             groundBehind = texture(u_sceneColor, groundUv).rgb;

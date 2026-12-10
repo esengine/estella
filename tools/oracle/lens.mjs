@@ -137,6 +137,28 @@ function snowCoverWorldAltitude(rebased) {
     about: 'The authored world snow line separates two nearby heights after vertical rebasing' };
 }
 
+function snowCoverGrainOrigin(originStep) {
+  const id = `oracle-snow-cover-grain-origin-${originStep}`;
+  const x = 2 ** 26;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 6, nearPlane: 0.1, farPlane: 48, clearFlags: 3 });
+    view.components[0].data.position = { x, y: 12, z: 0 };
+    return [view,
+      mesh('Partly snow-covered ground', 'cube', [x, 0, 0], [0.1, 0.005, 0.08],
+        [0.20, 0.34, 0.22], { lit: false, castShadows: false }),
+      volume([fx('snowCover', { u_amount: 0.52, u_slopeLimit: 0.3, u_snowLine: -4, u_snowLineBand: 0, u_grainScale: 1.25 },
+        { u_snowColor: { r: 0.95, g: 0.98, b: 1, a: 1 } })]),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', originStep, msaa: 1, warm: true,
+    expect: [
+      [57, 84, [214, 222, 225, 255]], [106, 95, [217, 225, 228, 255]],
+      [136, 154, [132, 163, 139, 255]], [175, 92, [218, 226, 229, 255]],
+      [207, 145, [213, 222, 224, 255]], [218, 180, [210, 219, 221, 255]],
+    ].map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 5 })),
+    about: 'Partly covered ground retains the same snow drifts across different render origins' };
+}
+
 // ---- rain ------------------------------------------------------------------------------------------------------------------------
 
 // What the rain effect does to what it wets (atmosphere.ts createRain), at its defaults: a porous surface darkens by u_wetDarken of its
@@ -924,6 +946,8 @@ export const LENS_SCENES = [
   snowCoverWideDepthRange(),
   snowCoverWorldAltitude(false),
   snowCoverWorldAltitude(true),
+  snowCoverGrainOrigin(37),
+  snowCoverGrainOrigin(251),
   subsurfaceDepthBoundary(),
   outlineDepthStep('depthOutline'),
   outlineDepthStep('edgeOutline'),

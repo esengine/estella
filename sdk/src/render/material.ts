@@ -329,10 +329,15 @@ export function shutdownMaterialAPI(): void {
     }
 }
 
+/** Whether a compiled shader exposes a parameter to the renderer. @internal */
+export function shaderDeclaresUniform(shader: ShaderHandle, name: string): boolean {
+    return declaredParams.get(shader)?.has(name) === true;
+}
+
 /** Whether a runtime parameter can be bound on this material. @internal */
 export function materialDeclaresUniform(material: MaterialHandle, name: string): boolean {
     const shader = shaderOf(material);
-    return shader !== undefined && declaredParams.get(shader)?.has(name) === true;
+    return shader !== undefined && shaderDeclaresUniform(shader, name);
 }
 
 /** The closest material that supplies the effective program. */
