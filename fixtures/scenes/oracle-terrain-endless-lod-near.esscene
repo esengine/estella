@@ -1,0 +1,165 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-endless-lod-near",
+ "entities": [
+  {
+   "id": 1,
+   "name": "Camera anchor",
+   "parent": null,
+   "children": [
+    0
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.375,
+       "y": 4,
+       "z": 0.6875
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 2.6,
+      "nearPlane": 0.1,
+      "farPlane": 18,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.24
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.713793313936977,
+       "x": -0.18459950257976665,
+       "y": 0.6540710653656574,
+       "z": 0.16915427892194995
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1.45
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Ripples in endless terrain",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "extent": 1,
+      "drawDistance": 24,
+      "cellSize": 0.0625,
+      "detail": 1,
+      "collision": false,
+      "provider": "verify-terrain-lod-ripples",
+      "material": "/scenes/oracle-terrain-endless-lod.esmaterial"
+     }
+    }
+   ]
+  }
+ ]
+}

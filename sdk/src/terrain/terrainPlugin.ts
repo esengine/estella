@@ -387,6 +387,7 @@ interface Built {
     /** The nodes drawn now, by key, and spare ones to place again. */
     nodes: Map<string, Entity>;
     placement?: NodePlacement;
+    nodeAnchor?: { entity: Entity; x: number; z: number };
     spare: Entity[];
     /** Pages wanted and not made yet, by key. */
     wanted: Map<string, TerrainNode>;
@@ -394,6 +395,7 @@ interface Built {
     fit: number;
     fitSaid?: boolean;
     cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
+    lodEye?: readonly [number, number, number];
     pageCut?: PageCutCache<TerrainNode>;
     /** Pages owned by the current asynchronous requests, by key. */
     asked: Set<string>;
@@ -1750,6 +1752,10 @@ export class TerrainPlugin implements Plugin {
         Material.setUniform(material, 'u_terrainFrameOrigin', {
             x, y: centre.y - origin.y, z, w: 0,
         });
+        const eye = built.lodEye;
+        if (eye && materialDeclaresUniform(material, 'u_terrainFrameEye')) {
+            Material.setUniform(material, 'u_terrainFrameEye', { x: x + eye[0], y: z + eye[2] });
+        }
         if (materialDeclaresUniform(material, 'u_terrainLayerFrame')) {
             const basis = built.layerRepeats?.bakeBasis;
             Material.setUniform(material, 'u_terrainLayerFrame', { x: x + (basis?.x ?? 0), y: z + (basis?.z ?? 0) });
@@ -1848,13 +1854,17 @@ export class TerrainPlugin implements Plugin {
         // Keep the pattern near the selected pages, even if the camera has not
         // pushed this frame's render origin yet. The page grid stays fixed.
         const layerGrid = 256;
-        const layerOffset = !source.bounds && materialDeclaresUniform(built.instance, 'u_terrainLayerFrame')
-            ? { x: Math.round(lodEye[0] / layerGrid) * layerGrid, z: Math.round(lodEye[2] / layerGrid) * layerGrid }
+        const offset = !source.bounds
+            ? { x: Math.fround(Math.round(lodEye[0] / layerGrid) * layerGrid), z: Math.fround(Math.round(lodEye[2] / layerGrid) * layerGrid) }
             : undefined;
+        const layerOffset = materialDeclaresUniform(built.instance, 'u_terrainLayerFrame') ? offset : undefined;
         this.setLayerRepeats(built, at, layerOffset);
+        // Shadow passes draw from the same selection as the colour pass.
+        built.lodEye = lodEye;
         this.setFrameOrigin(built, at);
-        // A shadow uses the view's LOD eye so it draws the same ground as the colour pass.
-        set('u_terrainLocalEye', { x: lodEye[0], y: lodEye[2] });
+        if (materialDeclaresUniform(built.instance, 'u_terrainLocalEye')) {
+            set('u_terrainLocalEye', { x: lodEye[0], y: lodEye[2] });
+        }
         // Keep the absolute eye available to existing custom terrain materials.
         set('u_terrainEye', { x: eyeAt[0] + at.x, y: eyeAt[1] + at.y, z: eyeAt[2] + at.z, w: 1 });
         const b = source.bounds;
@@ -1920,7 +1930,7 @@ export class TerrainPlugin implements Plugin {
             built.pageJoins?.sync(drawn, tiled.overviewPageSpacing, (y, height, bytes) =>
                 updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes));
         }
-        this.place(app, drawRoot, built, drawn, surfaces);
+        this.place(app, drawRoot, built, drawn, surfaces, offset);
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
@@ -2438,11 +2448,35 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
-    private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, TerrainNode>, surfaces: ReadonlyMap<string, number>): void {
+    private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, TerrainNode>,
+                  surfaces: ReadonlyMap<string, number>, offset?: { x: number; z: number }): void {
         const world = app.world;
         const table = built.table;
+        const anchorX = offset?.x ?? 0, anchorZ = offset?.z ?? 0;
+        let parent = drawRoot;
+        let anchor = built.nodeAnchor;
+        if (anchorX !== 0 || anchorZ !== 0 || anchor) {
+            // Put the large translation on a common parent. Each patch keeps
+            // its small local offset until the renderer rebases the hierarchy.
+            if (!anchor || !world.valid(anchor.entity)) {
+                const entity = world.spawn('TerrainNodeAnchor');
+                world.insert(entity, RuntimeOnly);
+                world.insert(entity, Transform, { position: { x: anchorX, y: 0, z: anchorZ } });
+                world.setParent(entity, drawRoot);
+                for (const node of [...built.nodes.values(), ...built.spare]) {
+                    if (world.valid(node)) world.setParent(node, entity);
+                }
+                anchor = built.nodeAnchor = { entity, x: anchorX, z: anchorZ };
+            } else if (anchor.x !== anchorX || anchor.z !== anchorZ) {
+                world.update(anchor.entity, Transform, transform => { transform.position = { x: anchorX, y: 0, z: anchorZ }; });
+                anchor.x = anchorX;
+                anchor.z = anchorZ;
+                built.placement = undefined;
+            }
+            parent = anchor.entity;
+        }
         const padding = drawn.size ? layerDisplacementPadding(built.instance) : 0;
-        const placement = this.placementTracker_.capture(app, drawn, table, drawRoot, built.instance, padding, surfaces);
+        const placement = this.placementTracker_.capture(app, drawn, table, parent, built.instance, padding, surfaces);
         if (this.placementTracker_.canReuse(app, built.nodes, built.placement, placement)) {
             built.placement = placement;
             return;
@@ -2470,7 +2504,7 @@ export class TerrainPlugin implements Plugin {
                     e = world.spawn('TerrainNode');
                     world.insert(e, RuntimeOnly);
                     world.insert(e, Transform, {});
-                    world.setParent(e, drawRoot);
+                    world.setParent(e, parent);
                 }
                 built.nodes.set(key, e);
             }
@@ -2489,7 +2523,7 @@ export class TerrainPlugin implements Plugin {
             // Compare in the registry's float32 precision, including fractional heights and cell sizes.
             const joined = built.pageJoins?.bounds.get(key);
             const min = joined?.[0] ?? page.min, max = joined?.[1] ?? page.max;
-            const x = Math.fround(n.x0), y = Math.fround(min - padding), z = Math.fround(n.z0);
+            const x = Math.fround(n.x0 - anchorX), y = Math.fround(min - padding), z = Math.fround(n.z0 - anchorZ);
             const size = Math.fround(n.size), height = Math.fround(Math.max(max - min + padding * 2, 1e-3));
             if (pose) readProjection(world, e, Transform, pose);
             const t = pose ? pose as TransformData : world.get(e, Transform);
@@ -2526,9 +2560,11 @@ export class TerrainPlugin implements Plugin {
         if (built.drawRoot !== undefined && app.world.valid(built.drawRoot)) dropGroundDrawRoot(app.world, built.drawRoot);
         else {
             // The replacement owns the shared root and its spline meshes.
-            for (const node of [...built.nodes.values(), ...built.spare]) if (app.world.valid(node)) app.world.despawn(node);
+            if (built.nodeAnchor && app.world.valid(built.nodeAnchor.entity)) app.world.despawn(built.nodeAnchor.entity);
+            else for (const node of [...built.nodes.values(), ...built.spare]) if (app.world.valid(node)) app.world.despawn(node);
         }
         built.drawRoot = undefined;
+        built.nodeAnchor = undefined;
         built.placement = undefined;
         built.nodes.clear();
         built.spare.length = 0;

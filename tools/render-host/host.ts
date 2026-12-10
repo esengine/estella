@@ -71,6 +71,17 @@ registerTerrainProvider({
     range: () => [0, 2_000_000],
     sample: ({ count }) => ({ heights: new Float32Array(count * count).fill(16) }),
 });
+registerTerrainProvider({
+    id: 'verify-terrain-lod-ripples', versions: [1],
+    range: () => [0, 0.44],
+    sample: ({ x0, z0, spacing, count }) => ({
+        heights: Float32Array.from({ length: count * count }, (_, i) => {
+            const x = (x0 + i % count * spacing) % 8;
+            const z = (z0 + Math.floor(i / count) * spacing) % 8;
+            return 0.22 + 0.17 * Math.sin((x + z * 0.25) * Math.PI * 4) + 0.05 * Math.cos(z * Math.PI * 2);
+        }),
+    }),
+});
 registerPlanetProvider({
     id: 'verify-flat-planet', versions: [1],
     range: () => [0, 1],

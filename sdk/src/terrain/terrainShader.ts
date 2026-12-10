@@ -453,7 +453,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     mat4 model = esInstanceModel();
     float size = model[0][0], rise = max(model[1][1], 1e-6);
     vec3 corner = model[3].xyz;
-    // The instance corner and terrain origin use the same frame coordinates. The LOD eye is terrain-local.
+    // The instance corner, terrain origin and selected LOD eye use the same frame coordinates.
     vec3 terrainFrameOrigin = u_terrainFrameOrigin.xyz;
     vec2 cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
     float patchInfo = tint.z * ${TERRAIN_LEVEL_ENCODING}.0;
@@ -462,7 +462,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 page = tint.xy * u_atlasTexels + 0.5;
     // Toward the end of its level's range a vertex slides onto the grid of the level above, so where two levels meet they share an edge.
     // Selection measures the patch's height range, so a valley does not morph ahead of its selected level.
-    vec2 offset = cornerOnTerrain + uv * size - u_terrainLocalEye;
+    vec2 offset = (corner.xz - u_terrainFrameEye) + uv * size;
     float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
     uint edges = uint(round(fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0));
@@ -605,7 +605,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let patchInfo = tint.z * ${TERRAIN_LEVEL_ENCODING}.0;
     let level = floor(patchInfo + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
-    let offset = cornerOnTerrain + uv * size - mc.u_terrainLocalEye;
+    let offset = (corner.xz - mc.u_terrainFrameEye) + uv * size;
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     var k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
     let edges = u32(round(fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0));
@@ -744,7 +744,7 @@ ${TERRAIN_WETNESS_PARAMS}${TERRAIN_AREA_MAP_PARAMS}
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainLayerFrame vec2 default(0,0) ui(hidden)
-#pragma param u_terrainLocalEye vec2 default(0,0)
+#pragma param u_terrainFrameEye vec2 default(0,0) ui(hidden)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
 #pragma param u_terrainUnbounded float default(0)
@@ -1181,7 +1181,7 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainLayerFrame vec2 default(0,0) ui(hidden)
-#pragma param u_terrainLocalEye vec2 default(0,0)
+#pragma param u_terrainFrameEye vec2 default(0,0) ui(hidden)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
 #pragma param u_terrainUnbounded float default(0)

@@ -376,6 +376,36 @@ for (const infinite of [false, true]) {
     about: 'A shallow orthographic camera still sees endless ground after crossing a distant render origin' });
 }
 
+for (const far of [false, true]) {
+  const id = `oracle-terrain-endless-lod-${far ? 'far' : 'near'}`;
+  const worldX = far ? 2 ** 29 : 0;
+  const tint = { r: 0.64, g: 0.48, b: 0.25, a: 1 };
+  const material = 'oracle-terrain-endless-lod.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 2.6, nearPlane: 0.1, farPlane: 18 });
+    view.components[0].data.position = { x: 1.375, y: 4, z: 0.6875 };
+    const anchor = entity('Camera anchor', [transform([worldX, 0, -worldX])]);
+    anchor.children = [view.id];
+    view.parent = anchor.id;
+    return [anchor, view, ambient(0.24), sun(sunAim(29, 85), 1.45),
+      entity('Ripples in endless terrain', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        extent: 1, drawDistance: 24, cellSize: 0.0625, detail: 1, collision: false,
+        provider: 'verify-terrain-lod-ripples', material: `/scenes/${material}`,
+      } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', msaa: 1, originStep: 16, warm: true, steps: 72, stepWaitMs: 12,
+    // The periodic provider gives the two views the same heights and page layout. The near view supplies the reference for both.
+    expect: [[44, 38, [124, 109, 80]], [111, 59, [228, 201, 151]], [170, 84, [255, 233, 175]], [216, 107, [255, 230, 173]],
+      [77, 141, [109, 96, 70]], [133, 166, [243, 215, 161]], [183, 202, [110, 96, 71]], [223, 225, [110, 96, 71]]]
+      .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 12 })),
+    count: [{ rgb: [181, 160, 120], tol: 80, atLeast: SIZE * SIZE }],
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0,
+      depthTest: true, depthWrite: true, properties: { u_antiTile: 0, u_relief: 0, u_macroVariation: 0,
+        ...Object.fromEntries([0, 1, 2, 3].map(i => [`u_tint${i}`, tint])) } } },
+    about: 'Endless terrain keeps the same detail transition close to and far from the world origin',
+  });
+}
+
 {
   const id = 'oracle-terrain-low-detail-lod-seam';
   const width = 640, height = 360;
