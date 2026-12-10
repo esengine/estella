@@ -167,7 +167,9 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     }
     const f32 bounce = std::clamp(settings->bounce, 0.0f, 1.0f);
     const bool bounces = history.valid && bounce > 0.0f;
-    const glm::mat4 lastViewProjection = history.viewProjection;
+    // The gather's vertices carry only XY and use Z = 0 in each frame's render space.
+    const glm::dvec3 previousOrigin{history.origin, renderOrigin().z};
+    const glm::mat4 lastViewProjection = viewProjectionFromOrigin(history.viewProjection, previousOrigin);
 
     // What emits and what stops, as triangles in world space: the walls first, then the emitters over them in their colour,
     // alpha 1. A wall is alpha 0.5, and carries where it stood in last frame's light (its uv there, worked out here through
@@ -434,6 +436,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     history.latest = next;
     history.valid = true;
     history.viewProjection = radiance_2d_view_projection_;
+    history.origin = glm::dvec2(renderOrigin());
 
     ES_PROFILE_COUNTER("render.radiance2d.shapes", shapes);
     ES_PROFILE_COUNTER("render.radiance2d.cascades", cascades);

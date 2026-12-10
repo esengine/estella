@@ -1666,6 +1666,7 @@ private:
         u32 latest = 0;
         bool valid = false;
         glm::mat4 viewProjection{1.0f};
+        glm::dvec2 origin{0.0};
         /// The jumps' answer (each texel's nearest texel that holds anything), kept with what it was worked out from: where
         /// everything that fills the gather stands, through which view, at what size, on which device. A frame whose
         /// `fieldOf` is the same reads it instead of jumping again.

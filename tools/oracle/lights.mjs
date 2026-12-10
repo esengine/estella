@@ -417,7 +417,26 @@ function rebasedTileShadow() {
   ], about: 'A tile layer and its shadows match the near-origin fixture after moving the scene under a far parent' };
 }
 
+function rebasedRadianceBounce() {
+  const id = 'oracle-radiance2d-bounce-rebased';
+  const doc = JSON.parse(readFileSync(new URL('../../fixtures/scenes/radiance2d-bounce.esscene', import.meta.url), 'utf8'));
+  doc.name = id;
+  const eye = doc.entities.find(item => item.name === 'Camera');
+  eye.components.find(component => component.type === 'Transform').data.position.x = 255;
+  for (const item of doc.entities) {
+    const pose = item.components.find(component => component.type === 'Transform');
+    if (item !== eye && pose) pose.data.position.x += 257;
+  }
+  return { id, doc, originStep: 256, warm: true, steps: 30,
+    setField: { entity: eye.id, component: 'Transform', key: 'position.x', value: 257, steps: 1 },
+    expect: [
+      { x: 0.667, y: 0.667, rgb: [9, 9, 9], tol: 6 },
+      { x: 0.75, y: 0.833, rgb: [11, 11, 11], tol: 6 },
+    ], about: '2D walls sample the previous frame of bounced light at the same world position on the first frame after rebasing' };
+}
+
 export const LIGHT_SCENES = [
+  rebasedRadianceBounce(),
   rebasedTileShadow(),
   rebasedRadiance2D(false),
   rebasedRadiance2D(true),
