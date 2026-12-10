@@ -1318,7 +1318,8 @@ function waterDepthAtEdge(planet = true) {
     light.components[1].data.enabled = false;
     const material = `${id}_m0.esmaterial`;
     sea.components[1].data.material = `/scenes/${material}`;
-    return { id, doc, colorSpace: 'linear', width, warm: true, files: { [material]: {
+    // With shaders uncached, this fixture can exceed WebGL2's usual 45 s watchdog.
+    return { id, doc, colorSpace: 'linear', width, warm: true, watchdogMs: 120_000, files: { [material]: {
       version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
       properties: { u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
         u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0.02, u_edgeSoftness: 0 },
