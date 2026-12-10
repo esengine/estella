@@ -740,6 +740,7 @@ ${TERRAIN_WETNESS_PARAMS}${TERRAIN_AREA_MAP_PARAMS}
 #pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
+#pragma param u_terrainLayerFrame vec2 default(0,0) ui(hidden)
 #pragma param u_terrainLocalEye vec2 default(0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
@@ -845,7 +846,8 @@ ${SCENE_LOG_DEPTH_GLSL}
 #endif
     // The layers and noise are anchored in world space. Bounds and area maps use terrain-local coordinates.
     highp vec3 Pw = P + u_renderOrigin.xyz;
-    vec3 repeatAt = u_terrainPages > 0.5 ? P - u_terrainFrameOrigin.xyz : Pw;
+    vec3 repeatAt = u_terrainPages > 0.5
+        ? vec3(P.x - u_terrainLayerFrame.x, P.y - u_terrainFrameOrigin.y, P.z - u_terrainLayerFrame.y) : Pw;
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
@@ -1033,7 +1035,8 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     var N = vec3f(0.0, 1.0, 0.0);
 #endif
     let Pw = P + frame.renderOrigin.xyz;
-    let repeatAt = select(Pw, P - mc.u_terrainFrameOrigin.xyz, mc.u_terrainPages > 0.5);
+    let layerPosition = vec3f(P.x - mc.u_terrainLayerFrame.x, P.y - mc.u_terrainFrameOrigin.y, P.z - mc.u_terrainLayerFrame.y);
+    let repeatAt = select(Pw, layerPosition, mc.u_terrainPages > 0.5);
     let localXZ = select(Pw.xz - mc.u_terrainOrigin.xz, P.xz - mc.u_terrainFrameOrigin.xz, mc.u_terrainPages > 0.5);
     var paint = v.v_color;
     var overview = vec3f(0.0);
@@ -1174,6 +1177,7 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 #pragma param u_terrainLodHeight float default(0)
 #pragma param u_terrainOrigin vec4 default(0,0,0,0)
 #pragma param u_terrainFrameOrigin vec4 default(0,0,0,0)
+#pragma param u_terrainLayerFrame vec2 default(0,0) ui(hidden)
 #pragma param u_terrainLocalEye vec2 default(0,0)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
@@ -1299,8 +1303,9 @@ ${SCENE_LOG_DEPTH_GLSL}
 #endif
     // The layers are anchored in world space. Bounds and area maps use terrain-local coordinates.
     highp vec3 Pw = P + u_renderOrigin.xyz;
-    vec3 local = u_terrainPages > 0.5 ? P - u_terrainFrameOrigin.xyz : Pw;
-    vec2 localXZ = u_terrainPages > 0.5 ? local.xz : Pw.xz - u_terrainOrigin.xz;
+    vec3 local = u_terrainPages > 0.5
+        ? vec3(P.x - u_terrainLayerFrame.x, P.y - u_terrainFrameOrigin.y, P.z - u_terrainLayerFrame.y) : Pw;
+    vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     vec3 overview = vec3(0.0);
     if (u_terrainPages > 0.5) {
         overview = tnOverviewSample(v_color.xy);
@@ -1447,8 +1452,8 @@ ${SCENE_LOG_DEPTH_GLSL}
 
 // A node's surface baked into its page of the Terrain's surface atlas (the Terrain's virtualTexture): what Terrain Layers would make of
 // each point of the node before lighting it, drawn once over a square of texels and read back by every frame after. Drawn through the
-// ground's own material (Renderer.bakeMaterial), so the same params say the same thing. u_bakeA: the node's corner on the terrain's
-// x and z, its size, and which half (0 the colour and roughness, 1 the normal and occlusion); u_bakeB: its page's corner in the height
+// ground's own material (Renderer.bakeMaterial), so the same params say the same thing. u_bakeA: the node's corner relative to
+// its pattern origin, its size, and which half (0 the colour and roughness, 1 the normal and occlusion); u_bakeB: its page's corner in the height
 // and paint atlases, its level (-1 in an orthographic view), and the surface page's side in texels. The square carries a texel of border all round, so a page read
 // bilinearly at its edge meets its neighbour.
 const TERRAIN_SURFACE_BAKE = `#pragma shader "Terrain Surface Bake"

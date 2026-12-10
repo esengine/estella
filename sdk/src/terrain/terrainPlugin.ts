@@ -72,7 +72,7 @@ import {
     ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
 } from './layerArrays';
 import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES } from './layerSurfaceShader';
-import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
+import { SurfaceCache, surfaceAtlasLayout, type SurfaceBakeBasis, type SurfaceRequest } from './surfaceCache';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
@@ -434,7 +434,7 @@ interface Built {
     /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
     arrays: number[];
     layerTiles?: readonly number[];
-    layerRepeats?: { origin: Vec3; tiles: readonly number[]; farScale: number; strataSpan: number };
+    layerRepeats?: { origin: Vec3; tiles: readonly number[]; farScale: number; strataSpan: number; bakeBasis?: SurfaceBakeBasis };
     packed: string;
     layerSources?: LayerSourceWatch;
     packing: boolean;
@@ -1263,8 +1263,8 @@ export class TerrainPlugin implements Plugin {
             for (const [entity, built] of terrains.built_) {
                 const at = terrainOrigin(app.world, entity);
                 if (!at) continue;
-                if (built.instance) this.setFrameOrigin(built.instance, at);
-                if (built.previousDraw?.instance) this.setFrameOrigin(built.previousDraw.instance, at);
+                if (built.instance) this.setFrameOrigin(built, at);
+                if (built.previousDraw?.instance) this.setFrameOrigin(built.previousDraw, at);
             }
         });
         this.ownerWatches_.set(app, () => { stopDespawn(); stopRebase(); });
@@ -1742,12 +1742,18 @@ export class TerrainPlugin implements Plugin {
             (drawn, highest) => balanceResidentTerrainCut(drawn, built.wanted, tree.leafSize, highest, key => !!built.table.get(key)));
     }
 
-    private setFrameOrigin(material: number, centre: Vec3): void {
+    private setFrameOrigin(built: Built, centre: Vec3): void {
         // Subtract before the material uniform is narrowed to float.
         const origin = renderOrigin();
+        const material = built.instance;
+        const x = centre.x - origin.x, z = centre.z - origin.z;
         Material.setUniform(material, 'u_terrainFrameOrigin', {
-            x: centre.x - origin.x, y: centre.y - origin.y, z: centre.z - origin.z, w: 0,
+            x, y: centre.y - origin.y, z, w: 0,
         });
+        if (materialDeclaresUniform(material, 'u_terrainLayerFrame')) {
+            const basis = built.layerRepeats?.bakeBasis;
+            Material.setUniform(material, 'u_terrainLayerFrame', { x: x + (basis?.x ?? 0), y: z + (basis?.z ?? 0) });
+        }
         if (materialDeclaresUniform(material, 'u_terrainWetLevelBias')) {
             const level = Material.getUniform(material, 'u_wetLevel');
             const waterline = typeof level === 'number' ? level : 0;
@@ -1757,7 +1763,7 @@ export class TerrainPlugin implements Plugin {
         }
     }
 
-    private setLayerRepeats(built: Built, origin: Vec3): void {
+    private setLayerRepeats(built: Built, centre: Vec3, offset?: { x: number; z: number }): void {
         if (!materialDeclaresUniform(built.instance, 'u_groundNearX0')) return;
         let tiles = built.layerTiles;
         if (!tiles?.length && materialDeclaresUniform(built.instance, 'u_tile0')) {
@@ -1771,22 +1777,29 @@ export class TerrainPlugin implements Plugin {
         const farScale = typeof authored === 'number' ? authored : DEFAULT_LAYER_FAR_SCALE;
         const authoredSpan = Material.getUniform(built.instance, 'u_strataSpan');
         const strataSpan = Math.fround(typeof authoredSpan === 'number' ? authoredSpan : DEFAULT_STRATA_SPAN);
+        const origin = offset ? { x: centre.x + offset.x, y: centre.y, z: centre.z + offset.z } : centre;
         const previous = built.layerRepeats;
-        if (previous && previous.farScale === farScale && previous.strataSpan === strataSpan
-            && (previous.tiles === tiles || (previous.tiles.length === tiles.length && tiles.every((tile, i) => tile === previous.tiles[i])))
-            && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z) return;
-        bindLayerRepeatPhases(built.instance, origin, tiles, farScale);
-        if (materialDeclaresUniform(built.instance, 'u_groundHexBlockX0')) bindGroundHexPhases(built.instance, origin, tiles);
-        if (materialDeclaresUniform(built.instance, 'u_groundBlend0X0')) {
-            bindLayerBlendPhases(built.instance, origin, tiles, !materialDeclaresUniform(built.instance, 'u_groundBlend1X0'));
-        }
-        if (materialDeclaresUniform(built.instance, 'u_groundMacro0X0')) bindLayerMacroPhases(built.instance, origin, tiles);
-        if (strataSpan > 0 && Number.isFinite(strataSpan) && materialDeclaresUniform(built.instance, 'u_strataPhase')) {
-            bindStrataWarpPhase(built.instance, origin, strataSpan);
-        }
-        built.layerRepeats = { origin: { ...origin }, tiles, farScale, strataSpan };
-        // Both the live shader and the bake use this phase. Retire any baked pages that used the old one.
-        built.surfaceGen++;
+        const sameSettings = previous && previous.farScale === farScale && previous.strataSpan === strataSpan
+            && (previous.tiles === tiles || (previous.tiles.length === tiles.length && tiles.every((tile, i) => tile === previous.tiles[i])));
+        if (sameSettings && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z
+            && previous.bakeBasis?.x === offset?.x && previous.bakeBasis?.z === offset?.z) return;
+        const layerTiles = tiles;
+        const bind = (material: number): void => {
+            bindLayerRepeatPhases(material, origin, layerTiles, farScale);
+            if (materialDeclaresUniform(material, 'u_groundHexBlockX0')) bindGroundHexPhases(material, origin, layerTiles);
+            if (materialDeclaresUniform(material, 'u_groundBlend0X0')) {
+                bindLayerBlendPhases(material, origin, layerTiles, !materialDeclaresUniform(material, 'u_groundBlend1X0'));
+            }
+            if (materialDeclaresUniform(material, 'u_groundMacro0X0')) bindLayerMacroPhases(material, origin, layerTiles);
+            if (strataSpan > 0 && Number.isFinite(strataSpan) && materialDeclaresUniform(material, 'u_strataPhase')) {
+                bindStrataWarpPhase(material, origin, strataSpan);
+            }
+        };
+        bind(built.instance);
+        const bakeBasis = offset ? { ...offset, bind } : undefined;
+        built.layerRepeats = { origin, tiles, farScale, strataSpan, bakeBasis };
+        // Moving the numerical reference leaves the authored pattern unchanged.
+        if (!sameSettings || !offset) built.surfaceGen++;
     }
 
     private draw(app: App, drawRoot: Entity, at: Vec3, built: Built): void {
@@ -1832,8 +1845,14 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainLevels', tree.levels);
         set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, lodEye[1]));
         set('u_terrainOrigin', { x: at.x, y: at.y, z: at.z, w: 0 });
-        this.setFrameOrigin(built.instance, at);
-        this.setLayerRepeats(built, at);
+        // Keep the pattern near the selected pages, even if the camera has not
+        // pushed this frame's render origin yet. The page grid stays fixed.
+        const layerGrid = 256;
+        const layerOffset = !source.bounds && materialDeclaresUniform(built.instance, 'u_terrainLayerFrame')
+            ? { x: Math.round(lodEye[0] / layerGrid) * layerGrid, z: Math.round(lodEye[2] / layerGrid) * layerGrid }
+            : undefined;
+        this.setLayerRepeats(built, at, layerOffset);
+        this.setFrameOrigin(built, at);
         // A shadow uses the view's LOD eye so it draws the same ground as the colour pass.
         set('u_terrainLocalEye', { x: lodEye[0], y: lodEye[2] });
         // Keep the absolute eye available to existing custom terrain materials.
@@ -2000,7 +2019,7 @@ export class TerrainPlugin implements Plugin {
 
     private bakeSurfacePages(app: App, built: Built, cache: SurfaceCache, requests: readonly SurfaceRequest[],
                              shader: number): ReadonlyMap<string, number> {
-        const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame);
+        const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame, built.layerRepeats?.bakeBasis);
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn
         // from theirs.
         const wanted = Math.min(requests.length, cache.perRow * cache.rows);

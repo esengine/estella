@@ -61,10 +61,7 @@ export function bindGroundHexPhases(material: number, origin: Vec3, tiles: reado
 export function bindLayerBlendPhases(material: number, origin: Vec3, tiles: readonly number[], legacy: boolean): void {
     for (const { axis, span, name } of legacy ? legacyLayerBlendFields : layerBlendFields) {
         const coordinate = axis === 'X' ? origin.x : origin.z;
-        const phases = tiles.map(value => {
-            const scale = Math.fround(value) * (legacy ? Math.fround(span) : span);
-            return groundNoisePhase(coordinate, legacy ? Math.fround(scale) : scale);
-        });
+        const phases = tiles.map(value => groundNoisePhase(coordinate, Math.fround(Math.fround(value) * Math.fround(span))));
         bindPackedLayerScalars(material, name, phases);
     }
 }
@@ -84,7 +81,7 @@ function groundNoisePhase(coordinate: number, span: number): number {
 }
 
 export function bindStrataWarpPhase(material: number, origin: Vec3, span: number): void {
-    const detail = span * STRATA_DETAIL_SCALE;
+    const detail = Math.fround(span * Math.fround(STRATA_DETAIL_SCALE));
     Material.setUniform(material, 'u_strataPhase', {
         x: groundNoisePhase(origin.x, span), y: groundNoisePhase(origin.z, span),
         z: groundNoisePhase(origin.x, detail), w: groundNoisePhase(origin.z, detail),

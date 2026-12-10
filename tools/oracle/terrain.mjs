@@ -1216,8 +1216,9 @@ for (const seam of [false, true]) {
     return u > 0.10 && u < (wide ? 0.32 : 0.20) ? [34, 101, 170]
       : u > 0.57 && u < (wide ? 0.80 : 0.67) ? [234, 156, 55] : null;
   };
-  for (const mode of ['live', 'baked', 'wide', 'legacy', 'legacy-wide']) {
-    const baked = mode === 'baked', wide = mode.endsWith('wide'), legacy = mode.startsWith('legacy');
+  for (const mode of ['live', 'baked', 'wide', 'legacy', 'legacy-wide', 'endless', 'endless-baked', 'endless-legacy']) {
+    const endless = mode.startsWith('endless');
+    const baked = mode.endsWith('baked'), wide = mode.endsWith('wide'), legacy = mode.includes('legacy');
     const name = mode === 'live' ? id : `${id}-${mode}`;
     const surfaceMaterial = legacy ? `${id}-legacy.esmaterial` : material;
     const eyeHeight = wide ? 18 : 4;
@@ -1225,8 +1226,9 @@ for (const seam of [false, true]) {
       const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 32,
         ...(wide ? { projectionType: 0, fov: 2 * Math.atan(half / eyeHeight) * 180 / Math.PI } : {}) });
       view.components[0].data.position = { x: cameraX, y: eyeHeight, z: cameraZ };
-      return [view, ambient(1), entity('Ground with short world-space repeats', [transform(centre), { type: 'Terrain', data: {
+      return [view, ambient(1), entity('Ground with short world-space repeats', [transform(endless ? [0, 0, 0] : centre), { type: 'Terrain', data: {
         sizeX: 16, sizeZ: 16, cellSize: 0.125, height: 0, collision: false, material: `/scenes/${surfaceMaterial}`,
+        ...(endless ? { extent: 1, drawDistance: 32 } : {}),
         ...(legacy ? {} : { layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0 }),
       } }])];
     });

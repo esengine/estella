@@ -14,6 +14,7 @@
  * whose layers were packed again, gets a new source and its surface is drawn again. The least recently drawn page gives up its slot.
  */
 import { Renderer, deviceGeneration } from '../render/renderer';
+import { Material } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { log } from '../util/logger';
 import type { QuadtreeParams } from './quadtree';
@@ -68,6 +69,19 @@ export interface SurfaceRequest {
     pageY: number;
 }
 
+/** Terrain-local offset of the bake's pattern coordinates, with phases at that offset. */
+export interface SurfaceBakeBasis {
+    x: number;
+    z: number;
+    bind(material: number): void;
+}
+
+interface BakeFrame {
+    basis: SurfaceBakeBasis;
+    material: number;
+    pending: number;
+}
+
 interface Page {
     slot: number;
     source: string;
@@ -76,6 +90,7 @@ interface Page {
     done: [boolean, boolean];
     ready: boolean;
     used: number;
+    frame?: BakeFrame;
 }
 
 export class SurfaceCache {
@@ -91,6 +106,7 @@ export class SurfaceCache {
     private readonly free_: number[] = [];
     private tick_ = 0;
     private failed_ = false;
+    private bakeFrame_?: BakeFrame;
 
     /** `texels` a page's side; `perRow` by `rows` pages. */
     constructor(texels: number, perRow: number, rows: number) {
@@ -127,7 +143,7 @@ export class SurfaceCache {
      * One frame: hands back the slot of each requested node whose page is ready, and asks for at most `budget` new pages to be drawn
      * through `material` and `shader`. The nearest requests, at the front of the list, have priority for atlas slots.
      */
-    update(requests: readonly SurfaceRequest[], material: number, shader: number, budget: number): Map<string, number> {
+    update(requests: readonly SurfaceRequest[], material: number, shader: number, budget: number, basis?: SurfaceBakeBasis): Map<string, number> {
         const ready = new Map<string, number>();
         if (!this.texture()) return ready;
         const tick = ++this.tick_;
@@ -135,7 +151,10 @@ export class SurfaceCache {
         if (this.generation_ !== deviceGeneration()) {
             this.generation_ = deviceGeneration();
             this.failed_ = false;
-            for (const page of this.pages_.values()) { page.source = ''; page.ready = false; page.tickets = null; }
+            for (const page of this.pages_.values()) {
+                page.source = ''; page.ready = false; page.tickets = null;
+                this.releasePageFrame(page);
+            }
         }
         if (this.failed_) return ready;
         for (const page of this.pages_.values()) this.poll(page);
@@ -162,7 +181,7 @@ export class SurfaceCache {
                 page = { slot, source: '', tickets: null, done: [false, false], ready: false, used: tick };
                 this.pages_.set(r.key, page);
             }
-            this.bake(page, r, material, shader);
+            this.bake(page, r, material, shader, basis);
             budget--;
         }
         // A farther page can still be drawn if it kept its slot while a nearer bake waited.
@@ -183,7 +202,10 @@ export class SurfaceCache {
         // Releasing the target cancels queued writes. Consume any results that finished before it was released.
         for (const page of this.pages_.values()) {
             for (const i of [0, 1] as const) if (page.tickets && !page.done[i]) Renderer.bakeState(page.tickets[i]);
+            this.releasePageFrame(page);
         }
+        if (this.bakeFrame_) Material.release(this.bakeFrame_.material);
+        this.bakeFrame_ = undefined;
         this.target_ = 0;
         this.texture_ = 0;
         this.pages_.clear();
@@ -204,17 +226,43 @@ export class SurfaceCache {
         return oldest[1].slot;
     }
 
-    private bake(page: Page, r: SurfaceRequest, material: number, shader: number): void {
+    private bake(page: Page, r: SurfaceRequest, material: number, shader: number, basis?: SurfaceBakeBasis): void {
+        const old = this.bakeFrame_;
+        if (old?.basis !== basis) {
+            this.bakeFrame_ = undefined;
+            if (old && old.pending === 0) Material.release(old.material);
+            if (basis) {
+                const instance = Material.createInstance(material);
+                basis.bind(instance);
+                this.bakeFrame_ = { basis, material: instance, pending: 0 };
+            }
+        }
+        // A queued bake can wait for its shader across origin shifts. Its child
+        // material owns the original phases until both of the page draws finish.
+        const frame = this.bakeFrame_;
+        if (frame) {
+            frame.pending++;
+            page.frame = frame;
+            material = frame.material;
+        }
         const side = this.texels + 2;
         const x = (page.slot % this.perRow) * 2 * side, y = Math.floor(page.slot / this.perRow) * side;
+        const x0 = r.x0 - (basis?.x ?? 0), z0 = r.z0 - (basis?.z ?? 0);
         const b = [r.pageX, r.pageY, r.level, this.texels] as const;
         page.tickets = [
-            Renderer.bakeMaterial(material, shader, this.target_, x, y, side, side, [r.x0, r.z0, r.size, 0], b),
-            Renderer.bakeMaterial(material, shader, this.target_, x + side, y, side, side, [r.x0, r.z0, r.size, 1], b),
+            Renderer.bakeMaterial(material, shader, this.target_, x, y, side, side, [x0, z0, r.size, 0], b),
+            Renderer.bakeMaterial(material, shader, this.target_, x + side, y, side, side, [x0, z0, r.size, 1], b),
         ];
         page.done = [false, false];
         page.source = r.source;
         page.ready = false;
+    }
+
+    private releasePageFrame(page: Page): void {
+        const frame = page.frame;
+        if (!frame) return;
+        page.frame = undefined;
+        if (--frame.pending === 0 && frame !== this.bakeFrame_) Material.release(frame.material);
     }
 
     private poll(page: Page): void {
@@ -232,6 +280,7 @@ export class SurfaceCache {
         if (page.done[0] && page.done[1]) {
             page.tickets = null;
             page.ready = true;
+            this.releasePageFrame(page);
         }
     }
 }

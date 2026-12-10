@@ -7,8 +7,10 @@ const engine = vi.hoisted(() => ({
     generation: 1,
     tickets: new Map<number, number>(),
     next: 1,
-    bakes: [] as { target: number; x: number; y: number; w: number; h: number; a: readonly number[]; b: readonly number[]; ticket: number }[],
+    bakes: [] as { material: number; target: number; x: number; y: number; w: number; h: number; a: readonly number[]; b: readonly number[]; ticket: number }[],
     released: [] as number[],
+    nextMaterial: 100,
+    releasedMaterials: [] as number[],
     draw(state = 1): void { for (const k of this.tickets.keys()) if (this.tickets.get(k) === 0) this.tickets.set(k, state); },
 }));
 vi.mock('../src/render/renderer', () => ({
@@ -17,10 +19,10 @@ vi.mock('../src/render/renderer', () => ({
         createRenderTarget: () => 7,
         getTargetTexture: () => 70,
         releaseRenderTarget: (h: number) => { engine.released.push(h); },
-        bakeMaterial: (_m: number, _s: number, target: number, x: number, y: number, w: number, h: number, a: readonly number[], b: readonly number[]) => {
+        bakeMaterial: (material: number, _s: number, target: number, x: number, y: number, w: number, h: number, a: readonly number[], b: readonly number[]) => {
             const ticket = engine.next++;
             engine.tickets.set(ticket, 0);
-            engine.bakes.push({ target, x, y, w, h, a, b, ticket });
+            engine.bakes.push({ material, target, x, y, w, h, a, b, ticket });
             return ticket;
         },
         bakeState: (t: number) => {
@@ -28,6 +30,12 @@ vi.mock('../src/render/renderer', () => ({
             if (s !== 0) engine.tickets.delete(t);
             return s;
         },
+    },
+}));
+vi.mock('../src/render/material', () => ({
+    Material: {
+        createInstance: () => engine.nextMaterial++,
+        release: (material: number) => { engine.releasedMaterials.push(material); },
     },
 }));
 vi.mock('../src/wasm/resourceManager', () => ({
@@ -68,6 +76,8 @@ describe('a terrain\'s baked surface pages', () => {
         engine.next = 1;
         engine.bakes.length = 0;
         engine.released.length = 0;
+        engine.nextMaterial = 100;
+        engine.releasedMaterials.length = 0;
     });
 
     it('bakes a page as two squares side by side, and reads it only once both are drawn', () => {
@@ -91,6 +101,30 @@ describe('a terrain\'s baked surface pages', () => {
         expect(engine.bakes).toHaveLength(4);
         engine.draw();
         expect([...cache.update([node('a'), node('b'), node('c')], 1, 2, 2).keys()]).toEqual(['a', 'b']);
+    });
+
+    it('holds each queued bake in its own coordinate basis across a rebase', () => {
+        const cache = new SurfaceCache(16, 2, 1);
+        const a = { ...node('a'), x0: 4_194_304.125, z0: -4_194_304 };
+        const b = { ...node('b'), x0: 4_194_560.125, z0: -4_194_304 };
+        const bindFirst = vi.fn();
+        const bindSecond = vi.fn();
+        const first = { x: 4_194_304, z: -4_194_304, bind: bindFirst };
+        const second = { ...first, x: 4_194_560, bind: bindSecond };
+        cache.update([a], 1, 2, 1, first);
+        cache.update([a, b], 1, 2, 1, second);
+        expect(bindFirst).toHaveBeenCalledWith(100);
+        expect(bindSecond).toHaveBeenCalledWith(101);
+        expect(engine.bakes.map(bake => [bake.material, bake.a[0], bake.a[1]])).toEqual([
+            [100, 0.125, 0], [100, 0.125, 0], [101, 0.125, 0], [101, 0.125, 0],
+        ]);
+        expect(engine.releasedMaterials).toEqual([]);
+        engine.draw();
+        expect(cache.update([a, b], 1, 2, 2, second)).toEqual(new Map([['a', 0], ['b', 1]]));
+        expect(engine.bakes).toHaveLength(4);
+        expect(engine.releasedMaterials).toEqual([100]);
+        cache.release();
+        expect(engine.releasedMaterials).toEqual([100, 101]);
     });
 
     it('consumes completed bake results when an atlas is discarded between frames', () => {
