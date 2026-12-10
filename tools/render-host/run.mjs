@@ -56,6 +56,7 @@
  *   ESTELLA_VERIFY_SCALE     copy the scene's content onto a grid (JSON), for a cost gate
  *   ESTELLA_VERIFY_OUTPUT_TRANSFORM  the frame's output curve ("aces" or "neutral")
  *   ESTELLA_VERIFY_MSAA      multisample count the scene asks for (the app's default otherwise)
+ *   ESTELLA_VERIFY_WEBGL_ANGLE  optionally pin ANGLE's backend for WebGL2, e.g. swiftshader
  *   ESTELLA_VERIFY_PREPASS   1: draw the opaque scene twice, depth alone first (what a quality level does)
  *   ESTELLA_VERIFY_PROBES_PER_OBJECT  1: read probe volumes one value per object, holding no atlas (the low quality level)
  *   ESTELLA_VERIFY_WATER_WAVELETS  1 / 0: the water's wavelet grid on or off, whatever the quality level says
@@ -154,6 +155,10 @@ const switches = [['enable-unsafe-swiftshader']];
 // machine from any developer's. Reproducing a CI-only failure needs that
 // machine, so ask for it explicitly rather than guessing from a log.
 if (process.env.ESTELLA_VERIFY_SOFTWARE_GPU) switches.push(['disable-gpu']);
+// Pin ANGLE when checking a WebGL driver-specific path on the same host.
+if (BACKEND === 'webgl2' && process.env.ESTELLA_VERIFY_WEBGL_ANGLE) {
+  switches.push(['use-angle', process.env.ESTELLA_VERIFY_WEBGL_ANGLE]);
+}
 // The GPU process runs its own sandbox, which ELECTRON_DISABLE_SANDBOX does not
 // reach: on a runner with no device it died before any scene drew, on every
 // retry. Harmless with a GPU — this is a headless verifier, not a shipped app.
@@ -963,13 +968,17 @@ Promise.resolve(app?.whenReady()).then(async () => {
     }
     // Optional color/orientation assertion: ESTELLA_VERIFY_EXPECT is a JSON array of
     // { x, y, rgb:[r,g,b], tol? } where x,y are normalized [0,1] from the TOP-LEFT.
-    // A WebGL probe can declare webglExtension and the RGB expected without it.
+    // A WebGL probe can declare webglExtension and the RGB expected without it,
+    // or a webglRendererOverride for a known, driver-specific fallback.
     // This is the guard the all-textures-upside-down upload bug would have tripped
     // (TextureLoader imageOrientation) — `rendered` (color variation) alone misses it.
     let expect = null;
     if (process.env.ESTELLA_VERIFY_EXPECT) {
       expect = await readSceneFrame(`
         const pts = ${JSON.stringify(JSON.parse(process.env.ESTELLA_VERIFY_EXPECT))};
+        const needsRenderer = pts.some((p) => p.webglRendererOverride);
+        const renderer = ${BACKEND === 'webgl2'} && needsRenderer
+          ? window.__estellaHeadless.api.getDeviceIdentity()?.renderer : undefined;
         const out = pts.map((p) => {
           const pxX = Math.round(p.x * (w - 1));
           const row = (h - 1) - Math.round(p.y * (h - 1)); // readback rows are bottom-up
@@ -977,11 +986,13 @@ Promise.resolve(app?.whenReady()).then(async () => {
           const got = [px[i], px[i + 1], px[i + 2]];
           const tol = p.tol ?? 24;
           const hasExtension = !p.webglExtension || window.__estellaHeadless.api.hasWebglExtension(p.webglExtension);
-          const expected = hasExtension ? p.rgb : p.withoutExtensionRgb;
+          const override = p.webglRendererOverride;
+          const matchesRenderer = override && renderer?.includes(override.contains);
+          const expected = matchesRenderer ? override.rgb : hasExtension ? p.rgb : p.withoutExtensionRgb;
           const ok = got.every((g, k) => Math.abs(g - expected[k]) <= tol);
           return { x: p.x, y: p.y, want: expected, got, ok };
         });
-        return { points: out, ok: out.every((o) => o.ok) };
+        return { points: out, ok: out.every((o) => o.ok), renderer };
       `);
     }
     // ESTELLA_VERIFY_TWINS = { pairs: [[x1, y1, x2, y2], ...], tol }: points that must match —

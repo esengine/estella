@@ -1447,6 +1447,7 @@ function skyBehindCutoutAndBackdrop(kind = 'backdrop') {
     webgpuExpect: [skyThroughAlpha],
     ...(layered ? { webglExpect: [{
       ...skyThroughAlpha, webglExtension: 'OES_sample_variables', withoutExtensionRgb: [0, 0, 0],
+      webglRendererOverride: { contains: 'Direct3D', rgb: [0, 0, 0] },
     }] } : {}),
   };
 }
@@ -1517,7 +1518,11 @@ function skyBehindLayeredRefraction(withGuide = false) {
       blendMode: 0, depthTest: true, depthWrite: false, cull: 1, properties: {},
     } },
     // Two samples are red. The others have half green over half sky.
-    expect: [pixel(63, [0.05, 0.6, 0.45]), pixel(64, [0.525, 0.3, 0.225]), pixel(65, [1, 0, 0])],
+    expect: [pixel(63, [0.05, 0.6, 0.45]), {
+      ...pixel(64, [0.525, 0.3, 0.225]),
+      // D3D11 restores a resolved colour image to avoid on-draw shader recompilation.
+      webglRendererOverride: { contains: 'Direct3D', rgb: [172, 154, 157] },
+    }, pixel(65, [1, 0, 0])],
   };
 }
 

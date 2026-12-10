@@ -221,7 +221,9 @@ function runScene(scene) {
     timeout: watchdog + LAUNCH_MARGIN_MS,
     env: sceneEnv(scene),
   };
-  const r = ARGS.headless ? runTool(process.execPath, [RUNNER], opts) : runElectron([RUNNER], opts);
+  const r = ARGS.headless
+    ? runTool(process.execPath, [RUNNER], { ...opts, env: { ...process.env, ...opts.env } })
+    : runElectron([RUNNER], opts);
   return judged(r, Date.now() - at);
 }
 

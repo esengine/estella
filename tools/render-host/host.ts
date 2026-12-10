@@ -19,7 +19,7 @@
 import {
     createWebApp, setEditorMode, setPlayMode, Assets, acquireWebGPUDevice,
     loadSceneData, discoverSceneAssets, Material, Renderer, instantiatePrefab, writeFieldPath, Transform, Name,
-    getComponent, DeviceStatus, getDeviceStatus, getDeviceLostReport, recoverDevice,
+    getComponent, DeviceStatus, getDeviceStatus, getDeviceIdentity, getDeviceLostReport, recoverDevice,
     getContextLossGuardInfo, decodeImagePixels, captureFramePixels, captureFrame, replayDraw, BatchBreak,
     RenderTexture, Camera, Sprite, Time,
     Children, MeshRenderer, RuntimeOnly, CompositeBatch, CompositeBatchingRes, StaticBatchingRes,
@@ -918,6 +918,8 @@ const api = {
     hasWebglExtension(name: string): boolean {
         return backend === 'webgl2' && Boolean(canvas?.getContext('webgl2')?.getExtension(name));
     },
+
+    getDeviceIdentity: () => getDeviceIdentity(module),
 
     captureViewport(): { rgba: Uint8Array; width: number; height: number } {
         if (!canvas) throw new Error('captureViewport before boot');
