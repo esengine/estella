@@ -21,7 +21,7 @@ import {
   AnimatorRootMotion, Playthrough, Name,
   worldResidencyReport, worldCellDocumentPath, PostProcess, Renderer, Audio, Camera,
   getComponentRegistry, BakesRes,
-  startDebugChannel, glContextAttributes, warmShaders, getResourceStats, textureRecipeStats, TextureStreamingRes,
+  startDebugChannel, glContextAttributes, warmShaders, pendingShaders, getResourceStats, textureRecipeStats, TextureStreamingRes,
   mountVRButton,
 } from 'esengine';
 import { installDevicePreview } from './devicePreviewClient';
@@ -285,6 +285,8 @@ async function boot(startup: GameStartup): Promise<void> {
   setEditorMode(false);
   setPlayMode(true);
 
+  // Set once the hook below exists: what says the boot is done.
+  let markBooted: (() => void) | null = null;
   if (headless) {
     let statsOn = false;
     const PREWARM_WORDS = 15;
@@ -399,6 +401,14 @@ async function boot(startup: GameStartup): Promise<void> {
     };
 
     const cooked: Record<string, unknown> = {
+      /**
+       * False until the first scene is in and the boot has finished (its shader warm-up too, when the build has one). The hook is
+       * published before that, so a driver can watch the boot; a driver that measures a scene waits for this first, or it measures
+       * a world with nothing in it. Stepping in a tight loop without yielding to the page keeps the boot from finishing at all.
+       */
+      booted: false,
+      /** How many programs are still compiling in the background: what a draw skips while it waits (gpuDraws), until this is 0. */
+      pendingShaders: () => pendingShaders(app),
       capture(): { width: number; height: number; rgba: Uint8Array } {
         const w = canvas.width, h = canvas.height;
         const rgba = new Uint8Array(w * h * 4);
@@ -999,6 +1009,7 @@ async function boot(startup: GameStartup): Promise<void> {
     if (has('engine_prewarmMeshVariants')) cooked.prewarmMeshVariants = prewarmMeshVariants;
     const probe = window as unknown as { __estellaCooked?: unknown };
     probe.__estellaCooked = cooked;
+    markBooted = () => { cooked.booted = true; };
     app.signal.addEventListener('abort', () => { if (probe.__estellaCooked === cooked) delete probe.__estellaCooked; }, { once: true });
   }
   // physics.wasm sits next to esengine.wasm; the runtime loads it when a scene
@@ -1064,6 +1075,7 @@ async function boot(startup: GameStartup): Promise<void> {
   // never return, and the fade is what the first frames should arrive through.
   splash?.reach('ready');
   splash?.done();
+  markBooted?.();
   if (youtube) {
     let sent = false;
     const offFrame = app.onFrameEnd(() => {

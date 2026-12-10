@@ -263,7 +263,7 @@ async function measure(browser, dir) {
   }
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/?headless`, { waitUntil: 'load', timeout: 180000 });
-    await page.waitForFunction(() => window.__estellaCooked?.facts, null, { timeout: Number(ARGS.wait) });
+    await page.waitForFunction(() => window.__estellaCooked?.booted, null, { timeout: Number(ARGS.wait) });
     await page.evaluate(() => window.__estellaCooked.setPaused(true));
     const settled = await page.evaluate(async () => {
       const c = window.__estellaCooked;

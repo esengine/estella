@@ -35,7 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Wait for the boot hook, or give up. Boot is async: wasm, then the scene. */
 async function waitForHook(exec) {
   for (let i = 0; i < 150; i++) {
-    if (await exec('!!window.__estellaCooked').catch(() => false)) return true;
+    if (await exec('!!window.__estellaCooked?.booted').catch(() => false)) return true;
     await sleep(100);
   }
   return false;
