@@ -16,6 +16,7 @@ import { Transform, Sprite, MeshRenderer, ShapeRenderer, SortingGroup, Parent } 
 import { q } from '../src/math/quat';
 import { ortho, perspective } from '../src/math/mat4';
 import { MeshRenderers, meshRendererPlugin } from '../src/render/meshRenderer';
+import { resetRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
 import type { Entity } from '../src/types';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
@@ -458,6 +459,41 @@ describe('picking entities by ray', () => {
                 console.log(`${count} overlapping depth sprites, one top hit, median ${samples[15].toFixed(3)} ms`);
             }
         } finally { app.quit({ keepRenderer: true }); }
+    });
+
+    it.skipIf(!HAS_WASM)('picks a parented mesh at its visible offset in a rebased scene', async () => {
+        const core = await loadWasmModule();
+        const app = App.new();
+        const registry = new core.Registry();
+        app.connectCpp(registry, core, { ownedRegistry: true });
+        app.addPlugin(meshRendererPlugin);
+        const world = app.world;
+        const anchorX = 100_000_000;
+        try {
+            setRenderOriginStep(128);
+            const anchor = world.spawn(), group = world.spawn(), model = world.spawn();
+            world.insert(anchor, Transform, { position: { x: anchorX, y: 0, z: 0 } });
+            world.insert(group, Transform, { position: { x: 1.5, y: 0, z: 0 } });
+            world.insert(model, Transform, { position: { x: 1, y: 0, z: 0 } });
+            world.insert(model, MeshRenderer, { opaque: true });
+            world.setParent(group, anchor);
+            world.setParent(model, group);
+            app.getResource(MeshRenderers).setGeometry(model, {
+                positions: [-0.5, -0.5, 0.5, -0.5, 0, 0.5], indices: [0, 1, 2],
+            });
+            core.transform_update(registry);
+            expect(world.get(model, Transform).worldPosition.x).toBe(anchorX);
+            const options = { fallbackPickable: () => false };
+            expect(pickEntityByRay(world, down(anchorX + 2.5, 0), options)).toBe(model);
+            expect(pickEntitiesByRay(world, down(anchorX + 2.5, 0), options)).toEqual([model]);
+            expect(pickEntityByRay(world, down(anchorX, 0), options)).toBeNull();
+            const read = vi.fn();
+            expect(pickEntitiesByBounds(world, box => { read(box.cx); return true; }, options)).toEqual([model]);
+            expect(read).toHaveBeenCalledWith(anchorX + 2.5);
+        } finally {
+            resetRenderOrigin();
+            app.quit({ keepRenderer: true });
+        }
     });
 
     it.skipIf(!HAS_WASM)('orders meshes under an active mirrored parent using engine bounds', async () => {

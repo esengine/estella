@@ -17,6 +17,7 @@ import { q } from '../math/quat';
 import { v3 } from '../math/vec3';
 import { worldEngineApi, type EngineApi } from './bridge/engineApi';
 import { borrowedComponentReader } from './borrowedComponentReader';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 
 /**
  * The three reads a box derivation needs — so an editor's read-only projection
@@ -457,6 +458,7 @@ export function resolveMeshWorldBox(
 
     const t = readTransform ? readTransform(entity) : world.get(entity, Transform);
     const rot = worldRot(t);
+    const position = renderWorldPosition(world, entity, t);
     const minZ = b.minZ ?? 0;
     const maxZ = b.maxZ ?? 0;
     const scaleZ = t.worldScale.z ?? 1;
@@ -468,9 +470,9 @@ export function resolveMeshWorldBox(
         z: ((minZ + maxZ) / 2) * scaleZ,
     });
     return {
-        cx: t.worldPosition.x + offset.x,
-        cy: t.worldPosition.y + offset.y,
-        cz: (t.worldPosition.z ?? 0) + offset.z,
+        cx: position.x + offset.x,
+        cy: position.y + offset.y,
+        cz: (position.z ?? 0) + offset.z,
         hw: Math.abs((b.maxX - b.minX) * t.worldScale.x) / 2,
         hh: Math.abs((b.maxY - b.minY) * t.worldScale.y) / 2,
         hd: Math.abs((maxZ - minZ) * scaleZ) / 2,

@@ -2,13 +2,17 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { Children, Parent } from './component';
 import type { World } from './world';
-import type { Entity } from '../types';
+import { isValidEntity, type Entity } from '../types';
+
+type HierarchyReader = Pick<World, 'get' | 'has'> & Partial<Pick<World, 'getCppRegistry' | 'speculating'>>;
 
 /** Read the current relationship even when the core changed it directly. */
-export function parentEntity(world: World, entity: Entity): Entity | undefined {
-    const core = world.getCppRegistry();
-    if (core) return core.hasParent(entity) ? core.getParent(entity).entity as Entity : undefined;
-    return world.tryGet(entity, Parent)?.entity;
+export function parentEntity(world: HierarchyReader, entity: Entity): Entity | undefined {
+    const core = !world.speculating ? world.getCppRegistry?.() : null;
+    const parent = core?.hasParent && core.getParent
+        ? core.hasParent(entity) ? core.getParent(entity).entity as Entity : undefined
+        : world.has(entity, Parent) ? world.get(entity, Parent).entity : undefined;
+    return parent !== undefined && isValidEntity(parent) ? parent : undefined;
 }
 
 /** Read sibling order even when a native write bypasses SDK membership caches. */
