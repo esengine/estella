@@ -8,12 +8,12 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
-import { WATER_DETAIL_TILES, WATER_FOAM_TILE } from '../render/waterTiling';
+import { WATER_DETAIL_TILES, WATER_FOAM_NOISE_PERIOD, WATER_FOAM_NOISE_WIDTH, WATER_FOAM_TILE, WATER_RIPPLE_LENGTH } from '../render/waterTiling';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 
 const REFLECTION_GROWTH = 1.25;
 const MOST_REFLECTION_GROWTH = 4;
-export const WATER_RIPPLE_DEFAULTS = { length: 250, tile: 9, fineSize: 0.317, wideSize: 2.65 } as const;
+export const WATER_RIPPLE_DEFAULTS = { length: WATER_RIPPLE_LENGTH, tile: 9, fineSize: 0.317, wideSize: 2.65 } as const;
 
 export function waterReflectionGrowth(steps: number): number {
     const reach = (g: number, n: number): number => (g ** n - 1) / (g - 1);
@@ -533,17 +533,24 @@ const WATER_CHOP_WGSL = `fn waterChop(p : vec2f, time : f32, cell : f32) -> vec2
     return carry * (mc.u_waveHeight * mc.u_waveChop);
 }`;
 
-const SURFACE_WAVES = `float waterHash(vec2 p) {
-    p = fract(p * vec2(0.1031, 0.1030));
+const SURFACE_WAVES = `float waterHash(vec2 p, bool periodic) {
+    if (periodic) {
+        // The foam hash's coefficients are integer fractions of a common period.
+        // Keep the lattice seed identical on either side of the period, including negative cells.
+        ivec2 cell = ivec2(mod(p, ${WATER_FOAM_NOISE_PERIOD}.0));
+        p = vec2((cell * ivec2(1031, 1030)) % ${WATER_FOAM_NOISE_PERIOD}) / ${WATER_FOAM_NOISE_PERIOD}.0;
+    } else {
+        p = fract(p * vec2(0.1031, 0.1030));
+    }
     p += dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
-float waterNoise(vec2 p) {
+float waterNoise(vec2 p, bool periodic) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(waterHash(i), waterHash(i + vec2(1.0, 0.0)), f.x),
-               mix(waterHash(i + vec2(0.0, 1.0)), waterHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    return mix(mix(waterHash(i, periodic), waterHash(i + vec2(1.0, 0.0), periodic), f.x),
+               mix(waterHash(i + vec2(0.0, 1.0), periodic), waterHash(i + vec2(1.0, 1.0), periodic), f.x), f.y);
 }
 /// The slope of the ripples the wind raises at p: three reads of the ripple map (u_detailMap: the engine's own, default(ripples), unless a material
 /// gives another) at sizes that share no multiple, each carried its own way downwind, so no one size's repeat shows; and gusts, slow patches where
@@ -571,7 +578,7 @@ vec2 rippleSlope(vec2 p, vec2 local, float time, vec4 px) {
     vec2 c = textureGrad(u_detailMap, (local + aside * run.z) / wide + u_rippleWidePhase + 0.7, px.xy / wide, px.zw / wide).ba * 2.0 - 1.0;
     vec2 slope = a / sqrt(max(1.0 - dot(a, a), 0.0625)) * weights.x + (b / sqrt(max(1.0 - dot(b, b), 0.0625))).yx * weights.y
         + c / sqrt(max(1.0 - dot(c, c), 0.0625)) * weights.z;
-    float paws = waterNoise(p / u_gustSize + along * (time * 0.11)) * 0.6 + waterNoise(p / (u_gustSize * 3.4) - aside * (time * 0.03)) * 0.4;
+    float paws = waterNoise(p / u_gustSize + along * (time * 0.11), false) * 0.6 + waterNoise(p / (u_gustSize * 3.4) - aside * (time * 0.03), false) * 0.4;
     float gust = mix(1.0, mix(u_gustCalm, u_gustRuffle, smoothstep(0.3, 0.7, paws)), u_rippleGusts);
     return slope * (u_rippleStrength * gust);
 }
@@ -987,6 +994,7 @@ ${CAUSTIC_PARAMS}
 #pragma param u_foamTile float default(${WATER_FOAM_TILE}) range(0.01,100000) ui(slider) group(Foam)
 #pragma param u_foamFlow vec2 default(0.04,0.03) group(Foam)
 #pragma param u_foamTexturePhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_foamBreakupPhase vec2 default(0,0) ui(hidden)
 
 ${CAUSTIC_FIELD_PARAMS}
 
@@ -1857,8 +1865,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     waveFoam = max(waveFoam, whitecap);
     if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0
         || waveFoam > 0.004) {
-        float foamScale = 1.0 / (u_rippleLength * 1.2);
-        float breakup = waterNoise(wp * foamScale + vec2(time * 0.07, time * 0.05)) * 0.6 + waterNoise(wp * foamScale * 3.0 - vec2(time * 0.13, 0.0)) * 0.4;
+        float foamScale = 1.0 / (u_rippleLength * ${WATER_FOAM_NOISE_WIDTH});
+        vec2 breakupPoint = foamPoint * foamScale + u_foamBreakupPhase;
+        float breakup = waterNoise(breakupPoint + vec2(time * 0.07, time * 0.05), true) * 0.6
+                      + waterNoise(breakupPoint * 3.0 - vec2(time * 0.13, 0.0), true) * 0.4;
         float pulse = 0.65 + 0.35 * sin(time * 0.9 + breakup * 6.0);
         float shore = haveDepth && u_foamWidth > 0.0 ? clamp((1.0 - vertical / (u_foamWidth * pulse)) * 1.25 - breakup * 1.15, 0.0, 1.0) : 0.0;
         // The baked shore foams too, where the depth buffer cannot say (no chain, no float targets) and along the outline the zone traced.

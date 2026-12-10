@@ -10,6 +10,7 @@ vi.mock('../src/render/material', () => {
     const uniforms = new Map([
         ['u_detailTile0', 2], ['u_detailTile1', 4],
         ['u_detailStrength0', 1], ['u_detailStrength1', 1],
+        ['u_rippleLength', 40 / 3],
     ]);
     const textures = new Map([['u_detailMap', { textureId: 17 }], ['u_foamMap', { textureId: 19 }]]);
     return {
@@ -37,6 +38,7 @@ it('preserves the detail and foam phases with independent sampler wraps', () => 
     expect(setRuntimeMaterialUniform).toHaveBeenCalledWith(1, 'u_waterDetailPhase0', { x: 0, y: -1.5, z: 0, w: 1 });
     expect(setRuntimeMaterialUniform).toHaveBeenCalledWith(1, 'u_waterDetailPhase1', { x: 0, y: -0.75, z: 0, w: 1 });
     expect(setRuntimeMaterialUniform).toHaveBeenCalledWith(1, 'u_foamTexturePhase', { x: 2 / 3, y: 0, z: 1, w: 0 });
+    expect(setRuntimeMaterialUniform).toHaveBeenCalledWith(1, 'u_foamBreakupPhase', { x: 7216.0625, y: -7216.1875 });
 
     vi.mocked(setRuntimeMaterialUniform).mockClear();
     setWaterTextureProjection(1, 0, 0);
@@ -44,6 +46,7 @@ it('preserves the detail and foam phases with independent sampler wraps', () => 
         [1, 'u_waterDetailPhase0', undefined],
         [1, 'u_waterDetailPhase1', undefined],
         [1, 'u_foamTexturePhase', undefined],
+        [1, 'u_foamBreakupPhase', undefined],
         [1, 'u_waterTextureAnchor', undefined],
     ]);
 });

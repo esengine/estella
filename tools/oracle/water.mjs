@@ -1673,42 +1673,48 @@ function waterDetailReflection(far) {
   };
 }
 
-function waterShoreFoamTexture(far) {
-  const id = `oracle-water-shore-foam-texture-${far ? 'rebased' : 'near'}`;
-  const shift = far ? 2 ** 28 : 0;
-  const material = 'oracle-water-shore-foam-texture.esmaterial';
+function waterShoreFoam(far, procedural = false) {
+  const mode = procedural ? 'breakup' : 'texture';
+  const id = `oracle-water-shore-foam-${mode}-${far ? 'rebased' : 'near'}`;
+  // The procedural pair is translated by whole noise periods so the same foam pattern is expected.
+  const shift = far ? (procedural ? 320_000_000 : 2 ** 28) : 0;
+  const span = procedural ? 16 : 1;
+  const material = `oracle-water-shore-foam-${mode}.esmaterial`;
   const foamMap = '/scenes/oracle-water-shore-foam-texture.png';
   const doc = scene(id, () => {
-    const view = camera({ orthoSize: 5, nearPlane: 0.1, farPlane: 30, clearFlags: 3 });
+    const view = camera({ orthoSize: 5 * span, nearPlane: 0.1, farPlane: 30, clearFlags: 3 });
     view.components[0].data.position = { x: shift, y: 6, z: shift };
     const anchor = entity('Shore anchor', [transform([shift, 0, shift])]);
     const children = [
-      mesh('Deep bed', 'cube', [0, -9, 0], [0.12, 0.01, 0.12], [0.04, 0.14, 0.19], { lit: false }),
-      mesh('Shallow shelf', 'cube', [-4, -0.65, 0], [0.07, 0.002, 0.12], [0.28, 0.24, 0.13], { lit: false }),
-      mesh('Water', 'cube', [0, 0, 0], [0.12, 0.001, 0.12], [1, 1, 1],
+      mesh('Deep bed', 'cube', [0, -9, 0], [0.12 * span, 0.01, 0.12 * span], [0.04, 0.14, 0.19], { lit: false }),
+      mesh('Shallow shelf', 'cube', [-4 * span, -0.65, 0], [0.07 * span, 0.002, 0.12 * span], [0.28, 0.24, 0.13], { lit: false }),
+      mesh('Water', 'cube', [0, 0, 0], [0.12 * span, 0.001, 0.12 * span], [1, 1, 1],
         { material: `/scenes/${material}`, opaque: false, castShadows: false })];
     for (const child of children) child.parent = anchor.id;
     anchor.children = children.map(child => child.id);
     return [view, anchor, ...children, ambient(0.25), sun(sunAim(43, 29), 0.8)];
   });
-  doc.textureImporterSettings = { [foamMap]: { filterMode: 'linear', wrapMode: 'repeat', sRGB: false, mipmaps: true } };
-  const properties = { u_foamWidth: 4, u_foamMap: foamMap, u_foamTile: 1, u_foamCrest: 0,
+  if (!procedural) doc.textureImporterSettings = { [foamMap]: { filterMode: 'linear', wrapMode: 'repeat', sRGB: false, mipmaps: true } };
+  const properties = { u_foamWidth: 4, ...(!procedural && { u_foamMap: foamMap, u_foamTile: 1 }), u_foamCrest: 0,
     u_foamFlow: { x: 0, y: 0 }, u_foamColor: { r: 0.9, g: 0.97, b: 1, a: 1 }, u_foamRelief: 0,
     u_waveHeight: 0, u_geoWaves: 0, u_rippleStrength: 0, u_refractionStrength: 1,
-    u_edgeSoftness: 0, u_density: 0.1, u_rippleLength: 250 };
-  // The distant shelf still has both bright foam and gaps through which the bed is visible.
-  const expect = [[47, 56, far ? [180, 182, 173] : [219, 226, 228], 12],
-    [11, 33, far ? [141, 135, 103] : [215, 221, 223], 12], [173, 159, [50, 113, 132], 8]]
+    u_edgeSoftness: 0, u_density: 0.1, u_rippleLength: procedural ? 40 / 3 : 250 };
+  // Both modes keep bright foam and gaps through which the bed is visible.
+  const probes = procedural ? [[52, 169, [217, 224, 226], 10], [108, 207, [143, 137, 105], 10]]
+    : [[47, 56, far ? [197, 201, 198] : [219, 226, 228], 12], [11, 33, far ? [141, 135, 103] : [215, 221, 223], 12]];
+  const expect = [...probes, [173, 159, [50, 113, 132], 8]]
     .map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
   return { id, doc, colorSpace: 'linear', originStep: 16, warm: true, steps: 4, msaa: 1, expect,
     files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
       depthTest: true, depthWrite: true, cull: 0, properties } },
-    about: 'The material texture keeps its pattern in the foam along the shore of a translated lake',
+    about: procedural ? 'The procedural breakup and pulse keep uneven foam along the shore of a translated lake'
+      : 'The material texture keeps its pattern in the foam along the shore of a translated lake',
   };
 }
 
 export const WATER_SCENES = [
-  waterShoreFoamTexture(false), waterShoreFoamTexture(true),
+  waterShoreFoam(false), waterShoreFoam(true),
+  waterShoreFoam(false, true), waterShoreFoam(true, true),
   waterDetailReflection(false), waterDetailReflection(true),
   localRippleWindow(false), localRippleWindow(true),
   distantCausticShore(),
