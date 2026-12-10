@@ -28,6 +28,7 @@ import { renderViewpoint } from '../camera/RenderViewpoint';
 import { log } from '../util/logger';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
+import { holdShaderWarmup } from '../render/shaderWarmup';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity, Quat, Vec3 } from '../types';
 import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
@@ -276,7 +277,16 @@ export class PlanetPlugin implements Plugin {
             if (registry.paintRevisionOf(entity)) registry.setPaint(entity, null);
             this.dropPlanet(app, planets, registry, entity);
         });
-        this.releaseHooks_ = () => { stopOrigin(); stopDespawn(); };
+        const stopPreparation = holdShaderWarmup(app, () => {
+            if (!app.hasResource(Assets)) return 0;
+            let remaining = 0;
+            for (const [entity, built] of planets.built_) {
+                if (built.failure || !app.world.isEntityActive(entity)) continue;
+                remaining += built.wanted.size + (!built.instance || built.packing ? 1 : 0);
+            }
+            return remaining;
+        });
+        this.releaseHooks_ = () => { stopOrigin(); stopDespawn(); stopPreparation(); };
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
             this.quality_ = qualityProfileOf(app);
@@ -497,6 +507,7 @@ export class PlanetPlugin implements Plugin {
         Object.assign(built, atlas);
         built.refusedAtlasSize = undefined;
         this.releaseAtlas(old);
+        app.pipeline?.demand.request();
     }
 
     private eye(app: App, centre: Vec3, tree: SphereTreeParams): [number, number, number] {
@@ -796,6 +807,8 @@ export class PlanetPlugin implements Plugin {
                 const { heights, paint, min, max } = image;
                 (built.rootImages ??= new Map()).set(key, { heights, paint, min, max });
             }
+            // The final page can be ready before the camera sees any work outstanding.
+            app.pipeline?.demand.request();
             return true;
         };
         const epoch = built.epoch, draws = built.draws, painted = built.painted, asked = built.asked;
