@@ -2047,6 +2047,38 @@ for (const yaw of [90, 270]) {
 }
 
 for (const far of [false, true]) {
+  const id = `oracle-terrain-mesh-noise-${far ? 'rebased' : 'near'}`;
+  const material = `${id}.esmaterial`;
+  // 10-unit tiles have 23, 73 and 290-unit noise cells. Translate by a common period,
+  // keeping both authored transforms representable by the engine's float positions.
+  const period = 23 * 73 * 290 * 10000;
+  const farX = Math.fround(period);
+  const centre = far ? farX : farX - period;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 120, farPlane: 40 });
+    view.components[0].data.position = { x: centre, y: 8, z: 0 };
+    return [view, ambient(1), mesh('Procedurally coloured bank', 'cube', [centre, 0, 0], [2, 0.001, 1.7], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: false })];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 37, msaa: 1, warm: true,
+    expect: [
+      [100, 70, [139, 139, 90, 255]], [180, 70, [147, 138, 88, 255]],
+      [110, 112, [135, 129, 82, 255]], [170, 164, [139, 156, 101, 255]],
+      [84, 173, [137, 147, 100, 255]], [130, 198, [169, 158, 89, 255]],
+    ].map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 5 })),
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_tint0: { r: 0.36, g: 0.11, b: 0.03, a: 1 }, u_tint1: { r: 0.08, g: 0.42, b: 0.18, a: 1 },
+        u_tint2: { r: 0.50, g: 0.40, b: 0.06, a: 1 }, u_tint3: { r: 0.23, g: 0.20, b: 0.14, a: 1 },
+        u_tile0: 10, u_tile1: 10, u_tile2: 10, u_tile3: 10, u_blendNoise: 1, u_macroVariation: 1,
+        u_antiTile: 0, u_relief: 0, u_heightBlend: 0,
+      },
+    } },
+    about: 'A terrain material on a mesh keeps its procedural layer transitions and tint far from the world origin' });
+}
+
+for (const far of [false, true]) {
   const id = `oracle-terrain-mesh-area-map-${far ? 'rebased' : 'near'}`;
   const base = far ? 2 ** 28 : 0;
   const rows = [

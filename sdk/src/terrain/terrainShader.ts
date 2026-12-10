@@ -726,6 +726,7 @@ const TERRAIN = `#pragma shader "Terrain"
 #pragma param u_tint3 color default(0.4,0.38,0.36,1)
 ${LEGACY_TERRAIN_TILES.map((tile, i) => `#pragma param u_tile${i} float default(${tile}) range(100,80000) ui(slider) unit(length)`).join('\n')}
 ${layerRepeatParams(4)}${groundHexParams}${legacyLayerNoiseParams}
+#pragma param u_groundNoiseRenderFrame float default(0) ui(hidden)
 // How much a layer with more weight takes over from the others at the seam: 1 is a plain blend, higher a harder edge.
 #pragma param u_sharpness float default(1.6) range(1,8) ui(slider)
 // How much the seams follow the layers' own relief (their brightness): rock shows through the gaps in the grass before the grass gives way,
@@ -873,6 +874,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec3 repeatAt = u_terrainPages > 0.5
         ? vec3(P.x - u_terrainLayerFrame.x, P.y - u_terrainFrameOrigin.y, P.z - u_terrainLayerFrame.y) : Pw;
+    vec3 noiseAt = u_terrainPages <= 0.5 && u_groundNoiseRenderFrame > 0.5 ? P : repeatAt;
     vec2 localXZ = u_terrainPages > 0.5 ? repeatAt.xz : P.xz;
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
@@ -889,8 +891,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     float softness = groundEdgeSoftness(overview.z);
     vec4 w = max(paint, vec4(0.0));
     // Each layer's say wanders by slow noise of its own, so where two meet the edge is ragged, not the paint's gradient.
-    vec4 wander = vec4(tnBlendWander(repeatAt, u_tile0, 0, 3.0), tnBlendWander(repeatAt, u_tile1, 1, 11.0),
-                       tnBlendWander(repeatAt, u_tile2, 2, 23.0), tnBlendWander(repeatAt, u_tile3, 3, 37.0));
+    vec4 wander = vec4(tnBlendWander(noiseAt, u_tile0, 0, 3.0), tnBlendWander(noiseAt, u_tile1, 1, 11.0),
+                       tnBlendWander(noiseAt, u_tile2, 2, 23.0), tnBlendWander(noiseAt, u_tile3, 3, 37.0));
     w *= mix(vec4(1.0), 0.35 + 1.3 * wander, u_blendNoise * (1.0 - softness));
     // Keep the strongest layer at one during sharpening so an even blend keeps its brightness.
     float peak = max(max(w.x, w.y), max(w.z, w.w));
@@ -928,10 +930,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Apply each layer's world-anchored colour variation before mixing by the final paint weights.
     vec4 colourWeight = w;
     if (u_macroVariation != 0.0) {
-        if (w.x > 1e-3) colourWeight.x *= tnMacroBrightness(repeatAt, u_tile0, 0);
-        if (w.y > 1e-3) colourWeight.y *= tnMacroBrightness(repeatAt, u_tile1, 1);
-        if (w.z > 1e-3) colourWeight.z *= tnMacroBrightness(repeatAt, u_tile2, 2);
-        if (w.w > 1e-3) colourWeight.w *= tnMacroBrightness(repeatAt, u_tile3, 3);
+        if (w.x > 1e-3) colourWeight.x *= tnMacroBrightness(noiseAt, u_tile0, 0);
+        if (w.y > 1e-3) colourWeight.y *= tnMacroBrightness(noiseAt, u_tile1, 1);
+        if (w.z > 1e-3) colourWeight.z *= tnMacroBrightness(noiseAt, u_tile2, 2);
+        if (w.w > 1e-3) colourWeight.w *= tnMacroBrightness(noiseAt, u_tile3, 3);
     }
     vec3 albedo = s0 * u_tint0.rgb * colourWeight.x + s1 * u_tint1.rgb * colourWeight.y
                 + s2 * u_tint2.rgb * colourWeight.z + s3 * u_tint3.rgb * colourWeight.w;
@@ -1062,6 +1064,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     let Pw = P + frame.renderOrigin.xyz;
     let layerPosition = vec3f(P.x - mc.u_terrainLayerFrame.x, P.y - mc.u_terrainFrameOrigin.y, P.z - mc.u_terrainLayerFrame.y);
     let repeatAt = select(Pw, layerPosition, mc.u_terrainPages > 0.5);
+    let noiseAt = select(repeatAt, P, mc.u_terrainPages <= 0.5 && mc.u_groundNoiseRenderFrame > 0.5);
     let localXZ = select(P.xz, layerPosition.xz, mc.u_terrainPages > 0.5);
     var paint = v.v_color;
     var overview = vec3f(0.0);
@@ -1077,8 +1080,8 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     }
     let softness = groundEdgeSoftness(overview.z);
     var w = max(paint, vec4f(0.0));
-    let wander = vec4f(tnBlendWander(repeatAt, mc.u_tile0, 0, 3.0), tnBlendWander(repeatAt, mc.u_tile1, 1, 11.0),
-                        tnBlendWander(repeatAt, mc.u_tile2, 2, 23.0), tnBlendWander(repeatAt, mc.u_tile3, 3, 37.0));
+    let wander = vec4f(tnBlendWander(noiseAt, mc.u_tile0, 0, 3.0), tnBlendWander(noiseAt, mc.u_tile1, 1, 11.0),
+                        tnBlendWander(noiseAt, mc.u_tile2, 2, 23.0), tnBlendWander(noiseAt, mc.u_tile3, 3, 37.0));
     w = w * mix(vec4f(1.0), vec4f(0.35) + 1.3 * wander, vec4f(mc.u_blendNoise * (1.0 - softness)));
     let peak = max(max(w.x, w.y), max(w.z, w.w));
     if (peak > 0.0) {
@@ -1115,10 +1118,10 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
 
     var colourWeight = w;
     if (mc.u_macroVariation != 0.0) {
-        if (w.x > 1e-3) { colourWeight.x *= tnMacroBrightness(repeatAt, mc.u_tile0, 0); }
-        if (w.y > 1e-3) { colourWeight.y *= tnMacroBrightness(repeatAt, mc.u_tile1, 1); }
-        if (w.z > 1e-3) { colourWeight.z *= tnMacroBrightness(repeatAt, mc.u_tile2, 2); }
-        if (w.w > 1e-3) { colourWeight.w *= tnMacroBrightness(repeatAt, mc.u_tile3, 3); }
+        if (w.x > 1e-3) { colourWeight.x *= tnMacroBrightness(noiseAt, mc.u_tile0, 0); }
+        if (w.y > 1e-3) { colourWeight.y *= tnMacroBrightness(noiseAt, mc.u_tile1, 1); }
+        if (w.z > 1e-3) { colourWeight.z *= tnMacroBrightness(noiseAt, mc.u_tile2, 2); }
+        if (w.w > 1e-3) { colourWeight.w *= tnMacroBrightness(noiseAt, mc.u_tile3, 3); }
     }
     var albedo = s0 * mc.u_tint0.rgb * colourWeight.x + s1 * mc.u_tint1.rgb * colourWeight.y
                + s2 * mc.u_tint2.rgb * colourWeight.z + s3 * mc.u_tint3.rgb * colourWeight.w;

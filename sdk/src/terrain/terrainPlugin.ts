@@ -68,9 +68,10 @@ import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionG
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
 import {
-    bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases, bindStrataWarpPhase,
+    bindGroundHexPhases, bindLayerRepeatPhases,
     ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
 } from './layerArrays';
+import { bindLayerBlendPhases, bindLayerMacroPhases, bindStrataWarpPhase } from './groundNoisePhases';
 import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceBakeBasis, type SurfaceRequest } from './surfaceCache';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
