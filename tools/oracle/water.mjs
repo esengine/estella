@@ -363,6 +363,39 @@ function underwaterLongShafts() {
     about: 'Sun shafts through clear water integrate absorption over long paths and stop at opaque receivers' };
 }
 
+function underwaterLongScatter() {
+  const id = 'oracle-underwater-long-ambient-scatter';
+  const depth = 100000, range = 650000, wall = 110000, density = 0.001;
+  const absorption = [0.0009, 0.0018, 0.0035], scatter = [0.7, 0.85, 1];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 60, farPlane: 900000, clearFlags: 3 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view, mesh('Black rock face', 'cube', [60000, 0, -wall - 50], [1200, 1800, 1], [0, 0, 0], { lit: false }),
+      ambient(1), volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: depth, u_cameraDepth: depth, u_density: density, u_range: range, u_shaftStrength: 0,
+      }, colors: { u_absorption: { r: absorption[0], g: absorption[1], b: absorption[2], a: 1 },
+        u_scatterColor: { r: scatter[0], g: scatter[1], b: scatter[2], a: 1 } } }])];
+  });
+  const expect = [[63, 128], [192, 128], [85, 52], [85, 140], [85, 196]].map(([x, y]) => {
+    const dx = ((x + 0.5) * 2 / SIZE - 1) / Math.sqrt(3), dy = (1 - (y + 0.5) * 2 / SIZE) / Math.sqrt(3);
+    const ray = norm([dx, dy, -1]);
+    const len = Math.min(x > SIZE / 2 ? wall / -ray[2] : range, ray[1] > 0 ? depth / ray[1] : Infinity);
+    const rgb = absorption.map((channel, c) => {
+      // Sample light incident from above and transmitted back to the eye over the actual water path.
+      const sigma = channel * density, samples = 512, ds = len / samples;
+      let sum = 0;
+      for (let i = 0; i < samples; i++) {
+        const s = (i + 0.5) * ds;
+        sum += Math.exp(-sigma * (s + (depth - ray[1] * s) / 0.8));
+      }
+      return srgbDecode(scatter[c]) * sigma * ds * sum;
+    });
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'Ambient underwater scattering fades continuously on long paths at any viewing angle' };
+}
+
 function riverTileWinding() {
   const id = 'oracle-water-river-tile-winding';
   const width = 512, height = 384;
@@ -1219,6 +1252,7 @@ export const WATER_SCENES = [
   orthographicLensTouchesWater({ dry: true }),
   underwaterFarPlane(),
   underwaterLongShafts(),
+  underwaterLongScatter(),
   underwaterSkyEdge(),
   underwaterSkyEdge(true),
   underwaterWideDepthRange(),

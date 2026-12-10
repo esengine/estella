@@ -82,6 +82,13 @@ ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way water glows around the sun.
 ${PHASE_HG_GLSL}
 
+// Integral of a unit exponential ramp, divided by its length. The limit at
+// zero avoids cancellation when the total change in optical depth is small.
+vec3 averageTransmission(vec3 thickness) {
+    return mix(1.0 - 0.5 * thickness, (1.0 - exp(-thickness)) / max(thickness, vec3(0.01)),
+        step(vec3(0.01), thickness));
+}
+
 vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facing) {
     vec3 lens = rayStart(v_texCoord);
     vec3 entry = viewRayOrigin(v_texCoord);
@@ -184,16 +191,19 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
         scatterDepth = max(u_managedSurface > 0.5 ? lensDepth
             : u_cameraDepth + dot(up, rayStart(vec2(0.5)) - lens), 0.0);
     }
-    scatter *= (skyLight + direct) * exp(-dim * scatterDepth);
-    // What the water along the ray gives back is summed along it, not taken at the camera: the light it scatters dims with depth at
-    // every place on the ray as it does at the eye (dim), so a ray going down gathers less than one going level and one
-    // going up more, and the water is dark below and bright toward the surface. Each place gives sigma of the light there and loses
-    // exp(-sigma s) of it on the way back, so the sum is sigma (1 - exp(-k len)) / k with k = sigma + dim * descent: level, k is
-    // sigma and this is what it was (1 - transmit). A ray up a long way (k below nothing) is held to what the surface itself has.
-    vec3 k = sigma + dim * descent;
-    vec3 steady = step(vec3(1e-6), abs(k));
-    vec3 gathered = steady * sigma * (1.0 - exp(min(-k * len, vec3(12.0)))) / (k * steady + (1.0 - steady)) + (1.0 - steady) * sigma * len;
-    vec3 col = colour * transmit + coverage * scatter * min(gathered, exp(min(dim * scatterDepth, vec3(12.0))));
+    // Integrate the light coming down to each point and traveling back to the eye.
+    // The authored lighting depth can reach zero before the ray ends. Beyond that
+    // point the incident light stays at its surface value, with view absorption.
+    float dimmedLength = descent < 0.0 ? min(len, scatterDepth / -descent) : len;
+    vec3 start = dim * scatterDepth;
+    vec3 end = sigma * dimmedLength + dim * max(scatterDepth + descent * dimmedLength, 0.0);
+    vec3 change = (sigma + dim * descent) * dimmedLength;
+    vec3 gathered = sigma * dimmedLength * exp(-min(start, end)) * averageTransmission(abs(change));
+    if (dimmedLength < len) {
+        vec3 remaining = sigma * (len - dimmedLength);
+        gathered += exp(-sigma * dimmedLength) * remaining * averageTransmission(remaining);
+    }
+    vec3 col = colour * transmit + coverage * scatter * (skyLight + direct) * gathered;
 
     // Shafts: the sun scattered toward the eye by the water along the ray, wherever the shadow map says it gets in and in the pattern the waves throw.
     // The light of open, even water has an answer without walking the ray: what reaches a point s along it came down through
@@ -216,11 +226,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
         float endpoint = pathSlope < 0.0 ? s1 : s0;
         float path = endpoint + max(depth0 + sink * endpoint, 0.0) / slant;
         vec3 thickness = sigma * (segment * abs(pathSlope));
-        // Only the optical thickness across the entire segment decides when
-        // absorption is almost constant. Use the limit near zero to avoid cancellation.
-        vec3 average = mix(1.0 - 0.5 * thickness, (1.0 - exp(-thickness)) / max(thickness, vec3(0.01)),
-            step(vec3(0.01), thickness));
-        vec3 open = segment * exp(-sigma * path) * average;
+        vec3 open = segment * exp(-sigma * path) * averageTransmission(thickness);
         float phase = phaseHG(dot(dir, sunWater));
         // Where the water's light is switched off for its cost (u_shaftWalk 0: no shadow or pattern is asked for) the sum stands as
         // it is, the light of open water: the water keeps its colour at every level, and only the shafts in it are left out.
