@@ -82,6 +82,13 @@ registerPlanetProvider({
     sample: ({ count }) => ({ heights: new Float32Array(count).fill(0.06) }),
 });
 registerPlanetProvider({
+    id: 'verify-planet-clipped-ridges', versions: [1],
+    range: () => [0, 0.24],
+    sample: ({ count, directions, radius }) => ({
+        heights: Float32Array.from({ length: count }, (_, i) => 0.12 + 0.12 * Math.cos(directions[i * 3 + 2]! * radius * Math.PI * 2 / 0.48)),
+    }),
+});
+registerPlanetProvider({
     id: 'verify-planet-morph-seam', versions: [1],
     range: () => [0, 12],
     sample: ({ count, directions, radius }) => {

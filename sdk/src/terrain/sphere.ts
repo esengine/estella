@@ -205,15 +205,20 @@ export function sphereLodRadius(p: SphereTreeParams, eyeRadius: number): number 
     return p.radius + Math.min(Math.max(eyeRadius - p.radius, p.minHeight), p.maxHeight);
 }
 
-/** The LOD eye above the front of the planet along the orthographic centre ray. */
-export function orthographicSphereEye(eye: Vec3, forward: Vec3, radius: number, distance: number): Vec3 {
+/** The LOD eye above the visible front of the planet along the orthographic centre ray. */
+export function orthographicSphereEye(eye: Vec3, forward: Vec3, radius: number, distance: number, clipHalfDepth?: number): Vec3 {
     const ray = v3.normalize(forward);
-    const projected = v3.sub(eye, v3.scale(ray, v3.dot(eye, ray)));
+    const axialEye = v3.dot(eye, ray);
+    const projected = v3.sub(eye, v3.scale(ray, axialEye));
     const offset = v3.len(projected);
     // A centre ray outside the disc uses the nearest point on the limb.
-    const front = Math.sqrt(Math.max(radius - offset, 0) * (radius + offset));
-    const surface = v3.sub(projected, v3.scale(ray, front));
-    return v3.scale(surface, (radius + distance) / Math.max(radius, offset));
+    const front = -Math.sqrt(Math.max(radius - offset, 0) * (radius + offset));
+    // The front intersection can lie beyond the clip planes while neighbouring rays still see the limb.
+    const axial = clipHalfDepth !== undefined && clipHalfDepth > 0
+        ? Math.min(Math.max(front, axialEye - clipHalfDepth), axialEye + clipHalfDepth) : front;
+    const point = v3.add(projected, v3.scale(ray, axial));
+    const pointRadius = Math.hypot(offset, axial);
+    return pointRadius > 0 ? v3.scale(point, (radius + distance) / pointRadius) : v3.scale(ray, -(radius + distance));
 }
 
 type SphereEye = ReturnType<typeof sphereEye>;

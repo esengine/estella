@@ -86,6 +86,15 @@ describe('a planet as a cube', () => {
         expect(orthographicSphereEye({ x: 20, y: 20, z: 0 }, forward, 5, 10)).toEqual({ x: 15, y: 0, z: 0 });
     });
 
+    it('anchors orthographic detail to the visible ray segment when the near hemisphere is clipped', () => {
+        const forward = { x: 0, y: -1, z: 0 };
+        const eye = { x: 31, y: 2, z: 0 };
+        const nearLimb = orthographicSphereEye(eye, forward, 32, 2, 1.8);
+        expect(nearLimb.y / nearLimb.x).toBeCloseTo(3.8 / 31, 10);
+        expect(Math.hypot(nearLimb.x, nearLimb.y, nearLimb.z)).toBeCloseTo(34, 10);
+        expect(orthographicSphereEye(eye, forward, 32, 2, 100)).toEqual(orthographicSphereEye(eye, forward, 32, 2));
+    });
+
     it('updates detail distance without rebuilding the sampled ground or its resident pages', async () => {
         setDefaultContext(new AppContext());
         const app = App.new();

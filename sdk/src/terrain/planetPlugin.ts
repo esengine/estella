@@ -486,7 +486,7 @@ export class PlanetPlugin implements Plugin {
         const radius = tree.radius + tree.maxHeight;
         const distance = orthographicLodDistance(view.orthoHalfHeight);
         const eye = view.orthoForward && distance !== undefined && radius > 0
-            ? orthographicSphereEye(local, view.orthoForward, radius, distance) : local;
+            ? orthographicSphereEye(local, view.orthoForward, radius, distance, view.orthoHalfDepth) : local;
         return [eye.x, eye.y, eye.z];
     }
 

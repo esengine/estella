@@ -485,6 +485,27 @@ for (const [view, altitude] of [['low', 40], ['high', 500]]) {
     about: 'A planet viewed off-centre keeps the same fine curvature when an orthographic camera moves back along its viewing axis' });
 }
 
+{
+  const id = 'oracle-planet-ortho-lod-clipped-limb';
+  const radius = 32, orthoSize = 1.4, offset = 31;
+  const ochre = { r: 0.77, g: 0.41, b: 0.13, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, orthoSize, farPlane: 1.8 });
+    eye.components[0].data.position = { x: offset, y: 2, z: 0 };
+    return [eye, ambient(0.3), sun(sunAim(30, 70), 1, undefined, { meshShadows: false }),
+      entity('Planet at the clipped limb', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius, cellSize: 0.085, detail: 0.35, provider: 'verify-planet-clipped-ridges', collision: false, macroVariation: 0,
+        layerColor0: ochre, layerColor1: ochre, layerColor2: ochre, layerColor3: ochre,
+      } }]),
+    ];
+  });
+  // Short-clip views still resolve the alternating peaks and gaps on the exposed rim.
+  const expect = [[209, 37, [0, 0, 0]], [227, 37, [228, 174, 107]], [206, 109, [218, 166, 102]], [228, 213, [233, 178, 109]]]
+    .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 12 }));
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 80, expect,
+    about: 'A short orthographic clip range selects ground detail near the visible planet limb' });
+}
+
 for (const seam of [false, true]) {
   const baseId = 'oracle-planet-shallow-rise' + (seam ? '-face-seam' : '');
   const radius = 2 ** 21;

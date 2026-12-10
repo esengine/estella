@@ -1,0 +1,168 @@
+{
+ "version": 4,
+ "name": "oracle-planet-ortho-lod-clipped-limb",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 31,
+       "y": 2,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 1.4,
+      "nearPlane": 1,
+      "farPlane": 1.8,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.3
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.7912401152362238,
+       "x": -0.21201214989665462,
+       "y": 0.5540322932223234,
+       "z": 0.1484525055496845
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1,
+      "meshShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Planet at the clipped limb",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 32,
+      "cellSize": 0.085,
+      "detail": 0.35,
+      "provider": "verify-planet-clipped-ridges",
+      "collision": false,
+      "macroVariation": 0,
+      "layerColor0": {
+       "r": 0.77,
+       "g": 0.41,
+       "b": 0.13,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.77,
+       "g": 0.41,
+       "b": 0.13,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.77,
+       "g": 0.41,
+       "b": 0.13,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.77,
+       "g": 0.41,
+       "b": 0.13,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
