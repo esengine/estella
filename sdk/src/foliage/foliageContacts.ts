@@ -15,7 +15,9 @@ import { Res, Time, type TimeData } from '../ecs/resource';
 import { Query } from '../ecs/query';
 import { Transform, type TransformData } from '../ecs/component';
 import { isEditor, isPlayMode } from '../ecs/env';
-import { Material } from '../render/material';
+import { Material, materialDeclaresUniform } from '../render/material';
+import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { chunksOf } from '../residency/chunks';
 import type { Entity } from '../types';
 import { FoliageContact, type FoliageContactData } from './plantInteraction';
@@ -23,6 +25,7 @@ import { FoliageContact, type FoliageContactData } from './plantInteraction';
 /** The most places the Foliage shader parts plants around at once. */
 export const FOLIAGE_CONTACTS = 4;
 const UNIFORMS = Array.from({ length: FOLIAGE_CONTACTS }, (_, i) => `u_contact${i}`);
+const CONTACT_FRAME = 'u_foliageContactFrame';
 
 /** A place plants are parted around: where, and how far it reaches now. */
 export interface ContactPlace { x: number; y: number; z: number; w: number }
@@ -85,13 +88,29 @@ export function contactPlaces(
 /** Installs the system that tells Foliage materials about the contacts. Returns what clears them. */
 export function installFoliageContacts(app: App): () => void {
     const memory = contactMemory();
-    let written = false;
+    let latest: ContactPlace[] | undefined;
+    const publish = (): void => {
+        if (!latest) return;
+        const origin = renderOrigin();
+        // Trails and ordering stay in world coordinates. Narrow to float only
+        // after subtracting the render origin, just as for the foliage mesh.
+        const relative = latest.map(p => p.w > 0
+            ? { x: p.x - origin.x, y: p.y - origin.y, z: p.z - origin.z, w: p.w } : p);
+        for (const material of Material.materialsDeclaring(UNIFORMS[0]!)) {
+            const inFrame = materialDeclaresUniform(material, CONTACT_FRAME);
+            if (inFrame) Material.setUniform(material, CONTACT_FRAME, 1);
+            const places = inFrame ? relative : latest;
+            for (let i = 0; i < FOLIAGE_CONTACTS; i++) Material.setUniform(material, UNIFORMS[i]!, places[i]!);
+        }
+    };
+    const stopRebase = onRenderOriginPushed(app.world, publish);
     const clear = (): void => {
-        if (!written) return;
-        written = false;
+        if (!latest) return;
+        latest = undefined;
         memory.trails.clear();
         memory.last.clear();
         for (const material of Material.materialsDeclaring(UNIFORMS[0]!)) {
+            if (materialDeclaresUniform(material, CONTACT_FRAME)) Material.setUniform(material, CONTACT_FRAME, 0);
             for (const name of UNIFORMS) Material.setUniform(material, name, { x: 0, y: 0, z: 0, w: 0 });
         }
     };
@@ -102,19 +121,16 @@ export function installFoliageContacts(app: App): () => void {
             const contacts = [];
             for (const [entity, contact, transform] of query) {
                 if (!contact.enabled) continue;
-                const p = transform.worldPosition;
+                const p = renderWorldPosition(app.world, entity, transform);
                 contacts.push({ id: entity as number, x: p.x, y: p.y, z: p.z, radius: contact.radius, strength: contact.strength, recovery: contact.recovery });
             }
             const source = chunksOf(app).sources_()[0];
-            const places = contactPlaces(contacts, memory, source ? { x: source.x, z: source.z } : null, time.delta);
-            written = true;
-            for (const material of Material.materialsDeclaring(UNIFORMS[0]!)) {
-                for (let i = 0; i < FOLIAGE_CONTACTS; i++) Material.setUniform(material, UNIFORMS[i]!, places[i]!);
-            }
+            latest = contactPlaces(contacts, memory, source ? { x: source.x, z: source.z } : null, time.delta);
+            publish();
         },
         { name: 'FoliageContactSystem' },
     );
     // The frame after the last one goes still runs, to clear what it wrote.
     app.addSystemToSchedule(Schedule.PostUpdate, system, { activeWhen: [FoliageContact] });
-    return clear;
+    return () => { stopRebase(); clear(); };
 }

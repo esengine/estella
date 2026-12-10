@@ -112,6 +112,7 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma param u_contact1 vec4 default(0,0,0,0)
 #pragma param u_contact2 vec4 default(0,0,0,0)
 #pragma param u_contact3 vec4 default(0,0,0,0)
+#pragma param u_foliageContactFrame float default(0) ui(hidden)
 // How far plants lean in the wake a WindWake body leaves and the front a WindBurst sends out, per world unit a second of the air's push:
 // pushed over, back past upright and still within two seconds. The passes and fronts are written each frame (windField.ts).
 #pragma param u_wakeBend float default(0.05) range(0,1) ui(slider)
@@ -195,9 +196,11 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float weight = es_vertexColor.r;
     float phase = es_vertexColor.g * 6.2831853;
     // The wind is in the world, so its phase is by the world's own position, not the render origin's.
-    vec3 anchor = (esInstanceModel() * vec4(local, 1.0)).xyz + u_renderOrigin.xyz;
-    vec2 parted = foliageContactPush(u_contact0, anchor) + foliageContactPush(u_contact1, anchor)
-        + foliageContactPush(u_contact2, anchor) + foliageContactPush(u_contact3, anchor);
+    vec3 frameAnchor = (esInstanceModel() * vec4(local, 1.0)).xyz;
+    vec3 anchor = frameAnchor + u_renderOrigin.xyz;
+    vec3 contactAt = u_foliageContactFrame > 0.5 ? frameAnchor : anchor;
+    vec2 parted = foliageContactPush(u_contact0, contactAt) + foliageContactPush(u_contact1, contactAt)
+        + foliageContactPush(u_contact2, contactAt) + foliageContactPush(u_contact3, contactAt);
     // Bounded so a blade cannot leave what its cell's bounds allow for; the wind has the rest of that.
     float partedLen = length(parted);
     if (partedLen > 0.0) {
@@ -326,9 +329,11 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     }
     let weight = es_vertexColor.r;
     let phase = es_vertexColor.g * 6.2831853;
-    let anchor = (esInstanceModel() * vec4f(*local, 1.0)).xyz + frame.renderOrigin.xyz;
-    var parted = foliageContactPush(mc.u_contact0, anchor) + foliageContactPush(mc.u_contact1, anchor)
-        + foliageContactPush(mc.u_contact2, anchor) + foliageContactPush(mc.u_contact3, anchor);
+    let frameAnchor = (esInstanceModel() * vec4f(*local, 1.0)).xyz;
+    let anchor = frameAnchor + frame.renderOrigin.xyz;
+    let contactAt = select(anchor, frameAnchor, mc.u_foliageContactFrame > 0.5);
+    var parted = foliageContactPush(mc.u_contact0, contactAt) + foliageContactPush(mc.u_contact1, contactAt)
+        + foliageContactPush(mc.u_contact2, contactAt) + foliageContactPush(mc.u_contact3, contactAt);
     let partedLen = length(parted);
     if (partedLen > 0.0) {
         parted = parted * min(partedLen * mc.u_contactBend, mc.u_contactMax) / partedLen * weight;

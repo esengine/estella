@@ -1,0 +1,193 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-contact-near",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 6,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 2.8,
+      "nearPlane": 1,
+      "farPlane": 20,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Field anchor",
+   "parent": null,
+   "children": [
+    2,
+    3,
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Grass",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-contact.esmaterial",
+      "sizeX": 5,
+      "sizeZ": 5,
+      "count": 580,
+      "cellSize": 8,
+      "seed": 17,
+      "bladeWidth": 0.1,
+      "bladeHeight": 1.15,
+      "minScale": 0.9,
+      "maxScale": 1,
+      "bladeLean": 0.15,
+      "lodDistance": 20,
+      "drawDistance": 32,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Parting point",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0.625,
+       "y": 0,
+       "z": 0.125
+      }
+     }
+    },
+    {
+     "type": "FoliageContact",
+     "data": {
+      "radius": 1.45,
+      "strength": 1,
+      "recovery": 0.6
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Soil",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "material": "/scenes/oracle-foliage-contact-ground.esmaterial",
+      "sizeX": 10,
+      "sizeZ": 10,
+      "cellSize": 0.5,
+      "height": 0,
+      "collision": false
+     }
+    }
+   ]
+  }
+ ]
+}

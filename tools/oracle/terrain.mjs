@@ -2429,6 +2429,48 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   }
 }
 
+for (const far of [false, true]) {
+  const id = `oracle-foliage-contact-${far ? 'rebased' : 'near'}`;
+  const shift = far ? 2 ** 28 : 0;
+  const grass = 'oracle-foliage-contact.esmaterial', soil = 'oracle-foliage-contact-ground.esmaterial';
+  const green = { r: 0.08, g: 0.65, b: 0.15, a: 1 };
+  const ground = { r: 0.11, g: 0.06, b: 0.03, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 2.8, farPlane: 20 });
+    view.components[0].data.position = { x: shift, y: 6, z: shift };
+    const anchor = entity('Field anchor', [transform([shift, 0, shift])]);
+    const field = entity('Grass', [transform([0, 0, 0]), { type: 'Foliage', data: {
+      material: `/scenes/${grass}`, sizeX: 5, sizeZ: 5, count: 580, cellSize: 8, seed: 17,
+      bladeWidth: 0.10, bladeHeight: 1.15, minScale: 0.9, maxScale: 1, bladeLean: 0.15,
+      lodDistance: 20, drawDistance: 32, castShadows: false,
+    } }]);
+    const contact = entity('Parting point', [transform([0.625, 0, 0.125]), { type: 'FoliageContact', data: {
+      radius: 1.45, strength: 1, recovery: 0.6,
+    } }]);
+    const lawn = entity('Soil', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      material: `/scenes/${soil}`, sizeX: 10, sizeZ: 10, cellSize: 0.5, height: 0, collision: false,
+    } }]);
+    anchor.children = [field.id, contact.id, lawn.id];
+    for (const child of [field, contact, lawn]) child.parent = anchor.id;
+    return [view, ambient(1), anchor, field, contact, lawn];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 16, warm: true, play: true, steps: 64, msaa: 1,
+    // Probe the stems bent out of the contact as well as the soil they uncover.
+    expect: [[152, 69, [65, 176, 89]], [114, 105, [64, 173, 87]], [197, 116, [56, 154, 77]],
+      [138, 80, [96, 74, 55]], [158, 94, [96, 74, 55]], [179, 109, [96, 74, 55]]]
+      .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
+    count: [{ rgb: [63, 171, 86], tol: 36, atLeast: 8500 }],
+    files: {
+      [grass]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+        properties: { u_baseColor: green, u_tipColor: green, u_groundNormal: 1, u_windStrength: 0, u_flutter: 0,
+          u_translucency: 0, u_specular: 0, u_contactBend: 1.8, u_contactMax: 0.7, u_bladeFaceEye: 0 } },
+      [soil]: { version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_antiTile: 0, u_macroVariation: 0, u_relief: 0,
+          ...Object.fromEntries([0, 1, 2, 3].map(i => [`u_tint${i}`, ground])) } },
+    }, about: 'Grass bends around the same parent-relative contact on the ground near and far from the origin',
+  });
+}
+
 {
   const id = 'oracle-foliage-parented-ground-rebased';
   const material = `${id}.esmaterial`;
