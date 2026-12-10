@@ -55,11 +55,12 @@ function harness(startedSmall = 0) {
         },
     };
     const quality = { enabled: true, profile };
+    const pipeline = { completedScreenFrames: 0, demand: { enabled: false, request: vi.fn() } };
     const resources = new Map<unknown, unknown>([[Quality, quality], [Assets, assets]]);
     const world = new World(); connectFakeCpp(world);
     let tick: (() => void) | null = null;
     const app = {
-        world,
+        world, pipeline,
         insertResource: (res: unknown, value: unknown) => { resources.set(res, value); },
         hasResource: (res: unknown) => resources.has(res),
         getResource: (res: unknown) => resources.get(res),
@@ -75,7 +76,7 @@ function harness(startedSmall = 0) {
         tick!();
         for (let i = 0; i < 10; i++) await Promise.resolve();
     };
-    return { world, quality, profile, resized, run, bindings, assets, state: () => resources.get(TextureStreamingRes) as InstanceType<typeof import('../src/render/textureStreaming').TextureStreaming> };
+    return { world, quality, profile, resized, run, bindings, assets, pipeline, state: () => resources.get(TextureStreamingRes) as InstanceType<typeof import('../src/render/textureStreaming').TextureStreaming> };
 }
 
 describe('textures streaming shrank, once the quality level stops streaming', () => {
@@ -224,6 +225,29 @@ describe('textures streaming shrank, once the quality level stops streaming', ()
         finish();
         await run(1400);
         expect(state().textures.get(1)?.edge).toBe(1024);
+    });
+
+    it('refreshes a promoted texture and keeps it while the last drawn screen is still visible', async () => {
+        const { pipeline, profile, resized, run } = harness();
+        dims.set(1, { width: 64, height: 64 });
+        profile.textureStreamingUnseenMs = 100;
+        profile.textureStreamingShrinkMs = 300;
+        pipeline.demand.enabled = true;
+        pipeline.completedScreenFrames++;
+        wants = '1:1024';
+        await run(1000);
+        expect(resized).toEqual([[1, 1024]]);
+        expect(pipeline.demand.request).toHaveBeenCalledTimes(1);
+        await run(1500);
+        await run(4500);
+        expect(resized).toEqual([[1, 1024]]);
+
+        // A successfully drawn frame with no visible texture replaces the old view.
+        pipeline.completedScreenFrames++;
+        await run(5000);
+        await run(5400);
+        expect(resized).toEqual([[1, 1024], [1, 64]]);
+        expect(pipeline.demand.request).toHaveBeenCalledTimes(1);
     });
 
     it('lets the new holder restore after the previous holder released during a decode', async () => {

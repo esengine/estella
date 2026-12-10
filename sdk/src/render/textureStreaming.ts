@@ -208,6 +208,10 @@ export class TextureStreamingPlugin implements Plugin {
         const world = app.world;
         let last = 0, lastHeld = -Infinity, owed = false, seenSmall = 0;
         const moving = new Map<number, number>();
+        let sampledPipeline: App['pipeline'] = null;
+        let sampledFrame = 0;
+        let screenWants = new Map<number, number>();
+        const wantsSincePlan = new Map<number, number>();
         const activeProfile = (api = engineApi(app)): Readonly<QualityProfile> | null => {
             const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
             return quality?.enabled && quality.profile.textureStreaming && api?.renderer_takeTextureWants ? quality.profile : null;
@@ -231,12 +235,31 @@ export class TextureStreamingPlugin implements Plugin {
         };
 
         const fieldTextures = new Set<number>();
+        const collectWants = (sample: ReadonlyMap<number, number>): void => {
+            for (const [handle, side] of sample) wantsSincePlan.set(handle, Math.max(side, wantsSincePlan.get(handle) ?? 0));
+        };
 
         app.addSystemToSchedule(Schedule.Last, defineSystem([], () => {
             const api = engineApi(app);
             const profile = activeProfile(api);
             state.enabled = profile !== null;
             if (!api?.renderer_takeTextureWants || !app.hasResource(Assets)) return;
+            const pipeline = app.pipeline;
+            const onDemand = profile && pipeline?.demand.enabled ? pipeline : null;
+            if (onDemand !== sampledPipeline) {
+                sampledPipeline = onDemand;
+                sampledFrame = 0;
+                screenWants.clear();
+                wantsSincePlan.clear();
+            }
+            const drew = onDemand !== null && onDemand.completedScreenFrames !== sampledFrame;
+            if (drew) {
+                // The renderer aggregates until read. Sample each submitted frame to keep the last screen's requests
+                // distinct from textures visible earlier in the planning interval.
+                sampledFrame = onDemand.completedScreenFrames;
+                screenWants = parse(api.renderer_takeTextureWants());
+                collectWants(screenWants);
+            }
             const now = platformNow();
             const interval = profile?.textureStreamingIntervalMs ?? TEXTURE_STREAMING_INTERVAL_MS;
             if (now - last < interval) return;
@@ -260,7 +283,10 @@ export class TextureStreamingPlugin implements Plugin {
                 };
                 state.restoring.add(handle);
                 state.inFlight++;
-                void assets.resizeTexture(handle, 0).then((size) => { if (!size || (full && (size.width < full.width || size.height < full.height))) refuse(); }, refuse)
+                void assets.resizeTexture(handle, 0).then((size) => {
+                    if (size && loader.streamingBinding(handle) === binding) app.pipeline?.demand.request();
+                    if (!size || (full && (size.width < full.width || size.height < full.height))) refuse();
+                }, refuse)
                     .finally(() => { state.inFlight--; state.restoring.delete(handle); });
             };
             if (loader.startedSmall !== seenSmall) { seenSmall = loader.startedSmall; owed = true; }
@@ -287,7 +313,13 @@ export class TextureStreamingPlugin implements Plugin {
             for (const handle of fieldTextures) state.held.add(handle);
             for (const handle of loader.importedSizeReaders.keys()) state.held.add(handle);
 
-            for (const [handle, side] of parse(api.renderer_takeTextureWants())) {
+            if (onDemand) {
+                if (!drew) collectWants(parse(api.renderer_takeTextureWants()));
+                // Skipped frames keep the last drawn view on screen, including its texture requirements.
+                collectWants(screenWants);
+            }
+            const wants = onDemand ? wantsSincePlan : parse(api.renderer_takeTextureWants());
+            for (const [handle, side] of wants) {
                 if (state.held.has(handle)) { state.textures.delete(handle); continue; }
                 if (state.refused.has(handle)) continue;
                 let entry = state.textures.get(handle);
@@ -306,6 +338,7 @@ export class TextureStreamingPlugin implements Plugin {
                 entry.wanted = entry.seenAt === now ? Math.max(entry.wanted, side) : side;
                 entry.seenAt = now;
             }
+            wantsSincePlan.clear();
             for (const handle of state.held) {
                 state.textures.delete(handle);
                 const full = assets.textureFullSize(handle), now_ = getTextureDimensions(handle);
@@ -334,6 +367,7 @@ export class TextureStreamingPlugin implements Plugin {
                 };
                 void assets.resizeTexture(move.handle, move.edge >= full ? 0 : move.edge).then((size) => {
                     if (!current()) return;
+                    if (size && screenWants.has(move.handle)) app.pipeline?.demand.request();
                     if (size && Math.max(size.width, size.height) > move.edge && move.edge < full) {
                         // It could not be made that small, and asking again would decode it again for nothing.
                         entry.edge = Math.max(size.width, size.height);
