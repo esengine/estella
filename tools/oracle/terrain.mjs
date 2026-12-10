@@ -2660,6 +2660,42 @@ for (const rises of [true, false]) {
   });
 }
 
+{
+  const id = 'oracle-terrain-local-layer-displacement';
+  const origin = 2 ** 22, tile = 1.3, half = 1.125;
+  const cameraX = origin + 2, cameraZ = -origin + 1.75;
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const expect = [];
+  for (let x = 24; x < SIZE - 24; x += 12) {
+    const worldX = cameraX + ((x + 0.5) / SIZE * 2 - 1) * half;
+    const repeat = worldX / Math.fround(tile);
+    const u = repeat - Math.floor(repeat);
+    // The clip plane sits above the original ground. Only the raised half of the mask can show through it.
+    const rgb = u > 0.62 && u < 0.83 ? [234, 157, 61] : u > 0.12 && u < 0.36 ? [0, 0, 0] : null;
+    if (rgb) expect.push({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 6 });
+  }
+  for (const baked of [false, true]) {
+    const name = baked ? `${id}-baked` : id;
+    const doc = scene(name, () => {
+      const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 3.97 });
+      view.components[0].data.position = { x: cameraX, y: 4, z: cameraZ };
+      return [view, ambient(1), entity('Striped height and albedo', [transform([origin, 0, -origin]), { type: 'Terrain', data: {
+        sizeX: 16, sizeZ: 16, cellSize: 0.0625, height: 0, collision: false, material: `/scenes/${material}`,
+        layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0,
+      } }])];
+    });
+    TERRAIN_SCENES.push({ id: name, doc, colorSpace: 'linear', originStep: baked ? 7 : 16, runtimeTextures: true,
+      warm: true, steps: 72, stepWaitMs: 12, msaa: 1, expect,
+      ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
+      files: {
+        [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0,
+          depthTest: true, depthWrite: true, properties: { u_antiTile: 0, u_macroVariation: 0, u_layerDisplace: 0.1, u_surfaceSharp: 0 } },
+        [soil]: { ...layer(tile), albedo: '/scenes/oracle-planet-perspective-layer-distance.png',
+          mask: '/scenes/oracle-terrain-displacement-stripes.png' },
+      }, about: 'Displaced ground reveals the same world-anchored repeats as its colour far from the origin' });
+  }
+}
+
 for (const baked of [false, true]) {
   const id = `oracle-terrain-displacement-light-${baked ? 'baked' : 'live'}`;
   const material = 'oracle-terrain-displacement-light.esmaterial';

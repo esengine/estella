@@ -8,7 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
-    layerParams, layerRepeatParams, layerSurfaceGlsl, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
+    layerParams, layerRepeatParams, layerRepeatPhaseGlsl, layerSurfaceGlsl, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL,
 } from './layerSurfaceShader';
@@ -293,24 +293,25 @@ float tnVertexHexHeight(vec2 uv, float layer, vec2 cell, float lod) {
     vec2 c = vec2(cos(a), sin(a));
     return textureLod(u_maskLayers, vec3(mat2(c.x, -c.y, c.y, c.x) * uv + r, layer), lod).b;
 }
-float tnVertexLayerHeight(vec2 uv, float layer, float lod) {
+float tnVertexLayerHeight(vec2 uv, vec2 regularUv, float layer, float lod) {
     float strength = u_antiTile;
     // Share the surface shader's fade into the randomized tile.
     float blend = tnHexBlend(strength);
-    if (blend <= 0.0) return textureLod(u_maskLayers, vec3(uv, layer), lod).b;
+    if (blend <= 0.0) return textureLod(u_maskLayers, vec3(regularUv, layer), lod).b;
 ${TN_HEX_CELLS_GLSL}
     vec3 h = vec3(tnVertexHexHeight(uv, layer, base + vec2(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2(s, 1.0 - s), lod),
                   tnVertexHexHeight(uv, layer, base + vec2(1.0 - s, s), lod));
 ${tnHexWeightsGLSL('h')}
     float randomized = dot(h, w);
     if (blend >= 1.0) return randomized;
-    return mix(textureLod(u_maskLayers, vec3(uv, layer), lod).b, randomized, blend);
+    return mix(textureLod(u_maskLayers, vec3(regularUv, layer), lod).b, randomized, blend);
 }
-float tnVertexLayerDisplace(vec2 world, int layer, float tile, float spacingTexels) {
+float tnVertexLayerDisplace(vec2 world, vec2 terrainAt, int i, float tile, float spacingTexels) {
     float lod = max(log2(spacingTexels / tile), 0.0);
-    return (tnVertexLayerHeight(world / tile, float(layer), lod) - 0.5) * tile;
+    vec2 regularUv = terrainAt / tile + ${layerRepeatPhaseGlsl(8, 'Near', ['X', 'Z'], 'tnVertexPick')};
+    return (tnVertexLayerHeight(world / tile, regularUv, float(i), lod) - 0.5) * tile;
 }
-float tnVertexDisplace(vec2 world, vec4 paintA, vec4 paintB, float spacing) {
+float tnVertexDisplace(vec2 world, vec2 terrainAt, vec4 paintA, vec4 paintB, float spacing) {
     int count = int(u_layerCount + 0.5);
     float spacingTexels = spacing * float(textureSize(u_maskLayers, 0).x);
     float sum = 0.0, total = 0.0;
@@ -320,12 +321,12 @@ float tnVertexDisplace(vec2 world, vec4 paintA, vec4 paintB, float spacing) {
         if (raw <= 0.0) continue;
         float weight = pow(raw, u_sharpness);
         float tile = i < 4 ? tnVertexPick(u_tiles0, i) : tnVertexPick(u_tiles1, i - 4);
-        total += weight * tnVertexLayerDisplace(world, i, tile, spacingTexels);
+        total += weight * tnVertexLayerDisplace(world, terrainAt, i, tile, spacingTexels);
         sum += weight;
     }
     if (sum > 0.0) return total / sum;
     // The fragment uses the first packed layer where no paint reaches the ground.
-    return count > 0 ? tnVertexLayerDisplace(world, 0, u_tiles0.x, spacingTexels) : 0.0;
+    return count > 0 ? tnVertexLayerDisplace(world, terrainAt, 0, u_tiles0.x, spacingTexels) : 0.0;
 }
 `;
 const TERRAIN_DISPLACE_WGSL = `${TN_HASH2_WGSL}
@@ -342,23 +343,26 @@ fn tnVertexHexHeight(uv : vec2f, layer : i32, cell : vec2f, lod : f32) -> f32 {
     let c = vec2f(cos(a), sin(a));
     return textureSampleLevel(u_maskLayers, u_maskLayers_s, mat2x2f(c.x, -c.y, c.y, c.x) * uv + r, layer, lod).b;
 }
-fn tnVertexLayerHeight(uv : vec2f, layer : i32, lod : f32) -> f32 {
+fn tnVertexLayerHeight(uv : vec2f, regularUv : vec2f, layer : i32, lod : f32) -> f32 {
     let strength = mc.u_antiTile;
     let blend = tnHexBlend(strength);
-    if (blend <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, uv, layer, lod).b; }
+    if (blend <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, regularUv, layer, lod).b; }
 ${TN_HEX_CELLS_WGSL}
     let h = vec3f(tnVertexHexHeight(uv, layer, base + vec2f(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2f(s, 1.0 - s), lod),
                   tnVertexHexHeight(uv, layer, base + vec2f(1.0 - s, s), lod));
 ${tnHexWeightsWGSL('h')}
     let randomized = dot(h, w);
     if (blend >= 1.0) { return randomized; }
-    return mix(textureSampleLevel(u_maskLayers, u_maskLayers_s, uv, layer, lod).b, randomized, blend);
+    return mix(textureSampleLevel(u_maskLayers, u_maskLayers_s, regularUv, layer, lod).b, randomized, blend);
 }
-fn tnVertexLayerDisplace(world : vec2f, layer : i32, tile : f32, spacingTexels : f32) -> f32 {
+fn tnVertexLayerDisplace(world : vec2f, terrainAt : vec2f, i : i32, tile : f32, spacingTexels : f32) -> f32 {
     let lod = max(log2(spacingTexels / tile), 0.0);
-    return (tnVertexLayerHeight(world / tile, layer, lod) - 0.5) * tile;
+    let phase = vec2f(select(tnVertexPick(mc.u_groundNearX1, i - 4), tnVertexPick(mc.u_groundNearX0, i), i < 4),
+                      select(tnVertexPick(mc.u_groundNearZ1, i - 4), tnVertexPick(mc.u_groundNearZ0, i), i < 4));
+    let regularUv = terrainAt / tile + phase;
+    return (tnVertexLayerHeight(world / tile, regularUv, i, lod) - 0.5) * tile;
 }
-fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32) -> f32 {
+fn tnVertexDisplace(world : vec2f, terrainAt : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32) -> f32 {
     let count = i32(mc.u_layerCount + 0.5);
     let spacingTexels = spacing * f32(textureDimensions(u_maskLayers).x);
     var sum = 0.0;
@@ -370,11 +374,11 @@ fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32
         if (i < 4) { raw = tnVertexPick(paintA, i); tile = tnVertexPick(mc.u_tiles0, i); } else { raw = tnVertexPick(paintB, i - 4); tile = tnVertexPick(mc.u_tiles1, i - 4); }
         if (raw <= 0.0) { continue; }
         let weight = pow(raw, mc.u_sharpness);
-        total += weight * tnVertexLayerDisplace(world, i, tile, spacingTexels);
+        total += weight * tnVertexLayerDisplace(world, terrainAt, i, tile, spacingTexels);
         sum += weight;
     }
     if (sum > 0.0) { return total / sum; }
-    if (count > 0) { return tnVertexLayerDisplace(world, 0, mc.u_tiles0.x, spacingTexels); }
+    if (count > 0) { return tnVertexLayerDisplace(world, terrainAt, 0, mc.u_tiles0.x, spacingTexels); }
     return 0.0;
 }
 `;
@@ -478,7 +482,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             uint cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) footprintMorph = float(cornerLevel - 1u);
         }
-        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, paint.a, paint.b, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
+        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, cornerOnTerrain + at * size,
+            paint.a, paint.b, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
         h += displacement;
     }` : ''}
     local = vec3(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);
@@ -616,7 +621,8 @@ ${surface ? `    var displacement = 0.0;
             let cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) { footprintMorph = f32(cornerLevel - 1u); }
         }
-        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, paint.a, paint.b, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
+        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, cornerOnTerrain + at * size,
+            paint.a, paint.b, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
         h += displacement;
     }
 ` : ''}    *local = vec3f(at.x, ((terrainFrameOrigin.y - corner.y) + h) / rise, at.y);

@@ -1,0 +1,11 @@
+{
+  "tile": 1.3,
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "normalStrength": 0,
+  "albedo": "/scenes/oracle-planet-perspective-layer-distance.png",
+  "mask": "/scenes/oracle-terrain-displacement-stripes.png"
+}

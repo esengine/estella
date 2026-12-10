@@ -31,9 +31,12 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code).toMatch(/footprintMorph = mix\(k, 1\.0, overviewWeight\);/);
             expect(code).toMatch(/u_patchCells \* exp2\(footprintMorph\)\) \* (mc\.)?u_layerDisplace \* n\.y \* n\.y/);
             // Read where the fragment reads it: the world's own place, in the layer's repeats, about its middle height.
-            expect(code).toMatch(/tnVertexLayerHeight\(world \/ tile, .*lod\) - 0\.5\) \* tile/);
-            expect(code).toMatch(/tnVertexLayerDisplace\(world, 0, (mc\.)?u_tiles0\.x, spacingTexels\)/);
-            expect(code).toMatch(/(frame\.renderOrigin|u_renderOrigin)\.xz, paint\.a, paint\.b/);
+            expect(code).toMatch(/regularUv = terrainAt \/ tile \+/);
+            expect(code).toContain('u_groundNearX0');
+            expect(code).toContain('u_groundNearZ1');
+            expect(code).toMatch(/tnVertexLayerHeight\(world \/ tile, regularUv, .*lod\) - 0\.5\) \* tile/);
+            expect(code).toMatch(/tnVertexLayerDisplace\(world, terrainAt, 0, (mc\.)?u_tiles0\.x, spacingTexels\)/);
+            expect(code).toMatch(/(frame\.renderOrigin|u_renderOrigin)\.xz, cornerOnTerrain \+ at \* size,\s+paint\.a, paint\.b/);
         }
         // The four-layer Terrain shader has no layer heights to stand on.
         expect(TERRAIN_SHADER_TEMPLATE.source).not.toContain('tnVertexDisplace');

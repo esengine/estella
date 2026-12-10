@@ -164,14 +164,19 @@ export function layerRepeatParams(count: 4 | 8): string {
             `#pragma param u_ground${band}${axis}${group} vec4 default(0,0,0,0) ui(hidden)\n`))).join('');
 }
 
+/** Select the requested axes of layer i's repeat phase without dynamic vector indexing. */
+export function layerRepeatPhaseGlsl(count: 4 | 8, band: 'Near' | 'Wide',
+                                     axes: readonly (typeof LAYER_REPEAT_AXES)[number][] = LAYER_REPEAT_AXES, pick = 'tnPick'): string {
+    return `vec${axes.length}(${axes.map(axis => count === 8
+        ? `(i < 4 ? ${pick}(u_ground${band}${axis}0, i) : ${pick}(u_ground${band}${axis}1, i - 4))`
+        : `${pick}(u_ground${band}${axis}0, i)`).join(', ')})`;
+}
+
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
 export function layerSurfaceGlsl(repeatLayers: 0 | 4 | 8 = 0): string {
     const localRepeats = repeatLayers !== 0;
     const tileUv = (plane: string): string => localRepeats ? `localRepeat.${plane}` : `at.${plane} / tile`;
     const wideUv = (plane: string, scale: string): string => localRepeats ? `wideRepeat.${plane}` : `at.${plane} / ${scale}`;
-    const phase = (band: 'Near' | 'Wide'): string => `vec3(${LAYER_REPEAT_AXES.map(axis => repeatLayers === 8
-        ? `(i < 4 ? tnPick(u_ground${band}${axis}0, i) : tnPick(u_ground${band}${axis}1, i - 4))`
-        : `tnPick(u_ground${band}${axis}0, i)`).join(', ')})`;
     return `${GROUND_NORMAL_DECODE_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -353,8 +358,8 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, ${localRepeats ? 'vec3 loc
         float layer = float(i), tile = tnTile(i);
         tileSizes[k] = tile;
         vec2 nearFar = tnNearFar(eye, tile, u_antiTile);${localRepeats ? `
-        vec3 localRepeat = localAt / tile + ${phase('Near')};
-        vec3 wideRepeat = localAt / (tile * u_farScale) + ${phase('Wide')};` : ''}
+        vec3 localRepeat = localAt / tile + ${layerRepeatPhaseGlsl(repeatLayers, 'Near')};
+        vec3 wideRepeat = localAt / (tile * u_farScale) + ${layerRepeatPhaseGlsl(repeatLayers, 'Wide')};` : ''}
         if (planes.y > 0.0) {
             vec2 uv = ${tileUv('xz')}, gx = dpx.xz / tile, gy = dpy.xz / tile;
             float hexBlend = tnHexBlend(nearFar.x);
