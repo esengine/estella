@@ -500,7 +500,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             uint cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) footprintMorph = float(cornerLevel - 1u);
         }
-        displacement = tnVertexDisplace(cornerOnTerrain + at * size,
+        // Use the same pattern origin as the surface. Remove it before adding the small vertex offset.
+        vec2 layerAt = (corner.xz - u_terrainLayerFrame) + at * size;
+        displacement = tnVertexDisplace(layerAt,
             paint.a, paint.b, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
         h += displacement;
     }` : ''}
@@ -639,7 +641,8 @@ ${surface ? `    var displacement = 0.0;
             let cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) { footprintMorph = f32(cornerLevel - 1u); }
         }
-        displacement = tnVertexDisplace(cornerOnTerrain + at * size,
+        let layerAt = (corner.xz - mc.u_terrainLayerFrame) + at * size;
+        displacement = tnVertexDisplace(layerAt,
             paint.a, paint.b, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
         h += displacement;
     }

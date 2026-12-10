@@ -2880,16 +2880,17 @@ for (const rises of [true, false]) {
       if (rgb) hex.push({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 });
     }
   }
-  for (const randomized of [false, true]) for (const baked of [false, true]) {
+  for (const endless of [false, true]) for (const randomized of [false, true]) for (const baked of [false, true]) {
     const base = randomized ? `${id}-randomized` : id;
-    const name = baked ? `${base}-baked` : base;
+    const name = `${endless ? `${id}-endless${randomized ? '-randomized' : ''}` : base}${baked ? '-baked' : ''}`;
     const material = `${base}.esmaterial`, soil = `${base}.esterrainlayer`;
     const expect = randomized ? hex : regular;
     const doc = scene(name, () => {
       const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 3.97 });
       view.components[0].data.position = { x: cameraX, y: 4, z: cameraZ };
-      return [view, ambient(1), entity('Striped height and albedo', [transform([origin, 0, -origin]), { type: 'Terrain', data: {
+      return [view, ambient(1), entity('Striped height and albedo', [transform(endless ? [0, 0, 0] : [origin, 0, -origin]), { type: 'Terrain', data: {
         sizeX: 16, sizeZ: 16, cellSize: 0.0625, height: 0, collision: false, material: `/scenes/${material}`,
+        ...(endless ? { extent: 1, drawDistance: 28 } : {}),
         layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0,
       } }])];
     });
