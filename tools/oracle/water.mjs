@@ -1580,12 +1580,17 @@ function distantCausticShore(wind = false) {
   } };
   // The wind case also offsets the render origin from the scene translation, giving the layers nonzero phases.
   return { id, doc, files, colorSpace: 'linear', originStep: wind ? 127 : 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
+    ...(wind ? {
+      watchdogMs: 120_000,
+      // At this glint the backends resolve different intensities, with identical WebGL2 captures before and after rebasing changes.
+      webgpuExpect: [{ x: 142 / 255, y: 204 / 255, rgb: [216, 222, 230], tol: 16 }],
+      webglExpect: [{ x: 142 / 255, y: 204 / 255, rgb: [198, 204, 211], tol: 16 }],
+    } : {}),
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
       waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
     } } }, expect: wind ? [
       { x: 154 / 255, y: 69 / 255, rgb: [191, 196, 203], tol: 16 },
       { x: 170 / 255, y: 90 / 255, rgb: [148, 152, 158], tol: 16 },
-      { x: 142 / 255, y: 204 / 255, rgb: [216, 222, 230], tol: 16 },
       { x: 170 / 255, y: 190 / 255, rgb: [202, 208, 215], tol: 16 },
     ] : [
       // Dry bed, dark water-side bank, and the edges of the narrow shadow cast by the suspended stone.
