@@ -1037,11 +1037,12 @@ const api = {
     },
 
     /** The ripple grid as last read back from the GPU, with the frame it is the state after; null before one lands. */
-    waterRipples(): { n: number; size: number; limit: number; frame: number; originX: number; originZ: number; heights: number[] } | null {
+    async waterRipples(): Promise<{ n: number; size: number; limit: number; frame: number; originX: number; originZ: number; heights: number[] } | null> {
+        if (!module) return null;
         const field = app!.hasResource(WatersRes) ? app!.getResource(WatersRes).ripples_ : null;
-        const last = field?.lastReadback();
-        if (!field || !last) return null;
-        return { n: field.n, size: field.size, limit: field.limit, frame: last.frame, originX: last.originX, originZ: last.originZ, heights: Array.from(last.heights) };
+        const snapshot = await field?.captureLatest(module);
+        if (!field || !snapshot) return null;
+        return { n: field.n, size: field.size, ...snapshot, heights: Array.from(snapshot.heights) };
     },
 
     /** Runs the gameplay systems the authoring mode freezes. */

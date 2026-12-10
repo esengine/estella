@@ -197,6 +197,9 @@ interface Drop { x: number; z: number; radius: number; strength: number }
 /** A zone's current, as its Water shader reads it: the field texture (flow in green and blue), where it lies, and its flow range. */
 export interface RippleCurrent { texture: number; origin: { x: number; y: number }; size: { x: number; y: number }; flowRange: number }
 
+interface PackedRippleFrame { originX: number; originZ: number; limit: number; frame: number }
+interface RippleReadback extends PackedRippleFrame { heights: Float32Array }
+
 /** The ripple grid on the GPU: one per water zone that keeps ripples. */
 export class GpuRipples {
     readonly n: number;
@@ -223,9 +226,9 @@ export class GpuRipples {
     private failed = false;
     private warned = false;
     /** The last height read back, and the window and limit it was packed with. */
-    private readback: { heights: Float32Array; originX: number; originZ: number; frame: number } | null = null;
-    private pending = false;
-    private packed: { originX: number; originZ: number; limit: number; frame: number } | null = null;
+    private readback: RippleReadback | null = null;
+    private pending: RenderTextureHandle | null = null;
+    private packed: PackedRippleFrame | null = null;
     /** Frames stepped: which frame's state a read back holds. */
     private frame = 0;
 
@@ -280,12 +283,10 @@ export class GpuRipples {
         return i < 0 || j < 0 || i >= this.n || j >= this.n ? 0 : r.heights[j * this.n + i]!;
     }
 
-    /**
-     * The last read back whole: the heights (row j, column i is the cell at originX + i * cell, originZ + j * cell) and the frame they
-     * are the state after (the first update is frame 1). For checks against {@link RippleField}. @internal
-     */
-    lastReadback(): { heights: Float32Array; originX: number; originZ: number; frame: number } | null {
-        return this.readback;
+    /** Explicitly reads the latest packed frame after rendering, without advancing the simulation. @internal */
+    async captureLatest(module: ESEngineModule): Promise<RippleReadback | null> {
+        const pack = this.pack, drawn = this.packed;
+        return pack && drawn ? this.capturePacked(module, pack, drawn) : null;
     }
 
     /**
@@ -343,6 +344,7 @@ export class GpuRipples {
         this.materials = [0, 0];
         this.shader = this.dropTexture = 0;
         this.readback = null;
+        this.pending = null;
         this.packed = null;
     }
 
@@ -431,26 +433,32 @@ export class GpuRipples {
 
     /** Packs the state for reading back, and reads back the last frame's pack when none is on its way. */
     private packAndRead(module: ESEngineModule | null, b: [number, number, number, number]): boolean {
-        const ticket = Renderer.bakeMaterial(this.materials[this.current], this.shader, this.pack!.target, 0, 0, this.n, this.n, [0, 0, 0, MODE_PACK], b);
+        const pack = this.pack!;
+        const ticket = Renderer.bakeMaterial(this.materials[this.current], this.shader, pack.target, 0, 0, this.n, this.n, [0, 0, 0, MODE_PACK], b);
         if (!ticket) return false;
         void Renderer.bakeState(ticket);
         // The target holds what the passes queued LAST frame drew: read it with the window and limit it was packed with.
         const drawn = this.packed;
         this.packed = { originX: this.originX, originZ: this.originZ, limit: this.limit, frame: this.frame };
         if (!drawn || this.pending || !module || !canCaptureTargetPixels(module)) return true;
-        this.pending = true;
-        const n = this.n, generation = this.generation;
-        void captureTargetPixels(module, this.pack!.target, n, n).then((pixels) => {
-            this.pending = false;
-            if (!pixels || generation !== this.generation) return;
-            const heights = new Float32Array(n * n);
-            for (let q = 0; q < n * n; q++) {
-                const code = pixels.rgba[q * 4]! * 256 + pixels.rgba[q * 4 + 1]!;
-                heights[q] = (code / 65534 - 0.5) * 2 * drawn.limit;
-            }
-            this.readback = { heights, originX: drawn.originX, originZ: drawn.originZ, frame: drawn.frame };
-        }, () => { this.pending = false; });
+        this.pending = pack;
+        void this.capturePacked(module, pack, drawn).then((snapshot) => {
+            if (snapshot && this.pack === pack) this.readback = snapshot;
+        }, () => { /* A failed capture leaves the last good frame available. */ }).finally(() => {
+            if (this.pending === pack) this.pending = null;
+        });
         return true;
+    }
+
+    private async capturePacked(module: ESEngineModule, pack: RenderTextureHandle, drawn: PackedRippleFrame): Promise<RippleReadback | null> {
+        const pixels = await captureTargetPixels(module, pack.target, this.n, this.n);
+        if (!pixels || this.pack !== pack || this.generation !== deviceGeneration()) return null;
+        const heights = new Float32Array(this.n * this.n);
+        for (let q = 0; q < heights.length; q++) {
+            const code = pixels.rgba[q * 4]! * 256 + pixels.rgba[q * 4 + 1]!;
+            heights[q] = (code / 65534 - 0.5) * 2 * drawn.limit;
+        }
+        return { ...drawn, heights };
     }
 }
 
