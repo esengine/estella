@@ -194,8 +194,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec3 n = pnSurfaceNormal(axisU, dir, nxz);
     // The normal goes through the inverse transpose of the node's scale: put in what comes out as n.
     localNormal = n * boxSize;
-    // Carry the page coordinates, face and edge flags through the colour varying.
-    es_vertexColor = vec4(texel / u_atlasTexels, face + 8.0 * edges, 1.0) / tint;
+    // Carry height separately so subtracting large radii cannot round away the horizon dip.
+    es_vertexColor = vec4(texel / u_atlasTexels, face + 8.0 * edges, h - u_heightRange.x) / tint;
 }
 #pragma end
 
@@ -314,6 +314,14 @@ ${SCENE_LOG_DEPTH_GLSL}
     albedo *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
 
     SurfaceExt ext = surfaceExtNone(N);
+    // The lowest possible terrain defines an inscribed sphere. Its tangent
+    // masks distant directional light even when the shadow map cannot reach it.
+    float groundRadius = u_planetRadius + u_heightRange.x;
+    if (u_planetPages > 0.5 && groundRadius > 0.0) {
+        float height = max(v_color.w, 0.0);
+        float ratio = height / (groundRadius + height);
+        ext.sphereHorizon = vec4(up, -sqrt(ratio * (2.0 - ratio)));
+    }
     vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, open, ext);
     fragColor = vec4(lit, 1.0);

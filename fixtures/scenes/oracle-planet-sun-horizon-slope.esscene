@@ -1,0 +1,161 @@
+{
+ "version": 4,
+ "name": "oracle-planet-sun-horizon-slope",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 1430
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 80,
+      "nearPlane": 1,
+      "farPlane": 1200,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.18
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": -0.6360782202777637,
+       "x": 0,
+       "y": 0.7716245833877202,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.9,
+      "meshShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Slope across the geometric horizon",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 1024,
+      "cellSize": 0.5,
+      "provider": "verify-planet-horizon-slope",
+      "collision": false,
+      "macroVariation": 0,
+      "layerColor0": {
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.8,
+       "g": 0.8,
+       "b": 0.8,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

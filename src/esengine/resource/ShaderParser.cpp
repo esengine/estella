@@ -2775,10 +2775,10 @@ fn distanceFalloff(dist : f32, reach : f32, fo : vec4f) -> f32 {
 }
 )"
 // Split again for the same reason: the surface layers and the lighting that reads them.
-R"(struct SurfaceExt { coat : vec4f, coatN : vec4f, sheen : vec4f, aniso : vec4f, scatter : vec4f, trans : vec4f, film : vec4f, misc : vec4f, strand : vec4f, horizon : vec4f, horizonRest : vec4f, horizonStrength : f32 };
+R"(struct SurfaceExt { coat : vec4f, coatN : vec4f, sheen : vec4f, aniso : vec4f, scatter : vec4f, trans : vec4f, film : vec4f, misc : vec4f, strand : vec4f, horizon : vec4f, horizonRest : vec4f, horizonStrength : f32, sphereHorizon : vec4f };
 fn surfaceExtNone(N : vec3f) -> SurfaceExt {
     return SurfaceExt(vec4f(0.0), vec4f(N, 0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0), vec4f(0.0),
-                      vec4f(0.04, 0.0, 0.0, 0.0), vec4f(0.6, 0.0, 0.0, 0.0), vec4f(0.0), vec4f(0.0), 1.0);
+                      vec4f(0.04, 0.0, 0.0, 0.0), vec4f(0.6, 0.0, 0.0, 0.0), vec4f(0.0), vec4f(0.0), 1.0, vec4f(0.0));
 }
 fn horizonSun(horizon : vec4f, rest : vec4f, L : vec3f) -> f32 {
     if (dot(horizon + rest, vec4f(1.0)) <= 0.0) { return 1.0; }
@@ -3011,7 +3011,12 @@ fn shadeLight(pd : vec4f, col : vec4f, sp : vec4f, sh : vec4f, sm : vec4f, fo : 
             castShadow = sh.y > 0.0 && dot(toLight, toLight) > 0.5;
             aim = worldPos.xy + toLight * sh.y;
             if (sp.x > 0.5) { atten = atten * cloudShadow3D(worldPos, i32(sp.x) - 1); }
-            atten *= mix(1.0, horizonSun(ext.horizon, ext.horizonRest, L), ext.horizonStrength);
+            let spherical = ext.sphereHorizon;
+            if (dot(spherical.xyz, spherical.xyz) > 0.0) {
+                atten *= smoothstep(spherical.w - 0.005, spherical.w + 0.005, dot(spherical.xyz, L));
+            } else {
+                atten *= mix(1.0, horizonSun(ext.horizon, ext.horizonRest, L), ext.horizonStrength);
+            }
         } else {
             let toL = lightVector(pd, sh, worldPos);
             let dist = lightDistance(toL);
@@ -4824,10 +4829,11 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp vec4 horizon;\n"
             "    highp vec4 horizonRest;\n"
             "    highp float horizonStrength;\n"
+            "    highp vec4 sphereHorizon;\n"
             "};\n"
             "SurfaceExt surfaceExtNone(in highp vec3 N) {\n"
             "    return SurfaceExt(vec4(0.0), vec4(N, 0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0),\n"
-            "                      vec4(0.04, 0.0, 0.0, 0.0), vec4(0.6, 0.0, 0.0, 0.0), vec4(0.0), vec4(0.0), 1.0);\n"
+            "                      vec4(0.04, 0.0, 0.0, 0.0), vec4(0.6, 0.0, 0.0, 0.0), vec4(0.0), vec4(0.0), 1.0, vec4(0.0));\n"
             "}\n"
             // A surface that knows its horizon hides a sun lower than it: the shadow of ground too far off for a shadow map.
             // horizon is east (+x), south-east, south (+z), south-west; rest is west, north-west, north, north-east; each the sine
@@ -5081,7 +5087,12 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "            target = worldPos.xy + toLight * sh.y;\n"
             // The sky's cloud shadow on the sun, where a sky casts one: x is its tile plus one (a directional light has no cone).
             "            if (sp.x > 0.5) atten *= cloudShadow3D(worldPos, int(sp.x) - 1);\n"
-            "            atten *= mix(1.0, horizonSun(ext.horizon, ext.horizonRest, L), ext.horizonStrength);\n"
+            "            highp vec4 spherical = ext.sphereHorizon;\n"
+            "            if (dot(spherical.xyz, spherical.xyz) > 0.0) {\n"
+            "                atten *= smoothstep(spherical.w - 0.005, spherical.w + 0.005, dot(spherical.xyz, L));\n"
+            "            } else {\n"
+            "                atten *= mix(1.0, horizonSun(ext.horizon, ext.horizonRest, L), ext.horizonStrength);\n"
+            "            }\n"
             "        } else {\n"
             "            highp vec3 toL = lightVector(pd, sh, worldPos);\n"
             "            highp float dist = lightDistance(toL);\n"

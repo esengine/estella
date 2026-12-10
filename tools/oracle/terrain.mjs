@@ -612,6 +612,28 @@ for (const seam of [false, true]) {
 }
 
 {
+  const id = 'oracle-planet-sun-horizon-slope';
+  const neutral = { r: 0.8, g: 0.8, b: 0.8, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 80, farPlane: 1200, clearFlags: 3 });
+    eye.components[0] = transform([0, 0, 1430]);
+    return [
+      eye, ambient(0.18), sun(sunAim(0, 259), 0.9, undefined, { meshShadows: false }),
+      entity('Slope across the geometric horizon', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius: 1024, cellSize: 0.5, provider: 'verify-planet-horizon-slope', collision: false, macroVariation: 0,
+        layerColor0: neutral, layerColor1: neutral, layerColor2: neutral, layerColor3: neutral,
+      } }]),
+    ];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 96, stepWaitMs: 15,
+    expect: [
+      { x: 0.275, y: 0.5, rgb: encodeLinear8([0.144, 0.144, 0.144]), tol: 6 },
+      { x: 0.725, y: 0.5, rgb: [178, 178, 178], tol: 8 },
+    ],
+    about: 'The planet masks a below-horizon sun on the low slope while the high slope still sees sunlight' });
+}
+
+{
   const id = 'oracle-planet-morph-seam';
   const radius = 1024;
   const radial = 110, across = 96;

@@ -93,6 +93,14 @@ registerPlanetProvider({
     },
 });
 registerPlanetProvider({
+    id: 'verify-planet-horizon-slope', versions: [1],
+    range: () => [0, 160],
+    sample: ({ count, directions, radius }) => ({
+        heights: Float32Array.from({ length: count },
+            (_, i) => Math.min(160, Math.max(0, 32 + 0.8 * directions[i * 3]! * radius))),
+    }),
+});
+registerPlanetProvider({
     id: 'verify-wide-height-range', versions: [1],
     range: () => [0, 128],
     sample: ({ count }) => ({ heights: new Float32Array(count) }),
