@@ -1,0 +1,155 @@
+{
+ "version": 4,
+ "name": "oracle-rebased-hierarchy-draws-moved",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 100000000,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 4,
+      "nearPlane": 1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    2
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 100000000,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Moving group",
+   "parent": 1,
+   "children": [
+    3,
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 1.5,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Left mesh",
+   "parent": 2,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -2,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.015,
+       "y": 0.015,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Right sprite",
+   "parent": 2,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 2,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 1.5,
+       "y": 1.5
+      },
+      "color": {
+       "r": 0,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "enabled": true
+     }
+    }
+   ]
+  }
+ ]
+}

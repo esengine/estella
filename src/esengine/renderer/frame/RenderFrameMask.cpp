@@ -97,7 +97,7 @@ MaskScreenBox computeMaskScreenBox(
     }
     const glm::vec3 hx = axisX * box.size.x * .5f;
     const glm::vec3 hy = axisY * box.size.y * .5f;
-    const glm::vec3 origin = g_masksInWorld ? rebased(transform.worldPosition) : glm::vec3(transform.worldPosition);
+    const glm::vec3 origin = g_masksInWorld ? rebased(transform) : glm::vec3(transform.worldPosition);
     const glm::vec3 center = origin + axisX * box.centerOffset.x + axisY * box.centerOffset.y;
     const glm::vec3 corners[] = {center - hx - hy, center + hx - hy,
                                 center + hx + hy, center - hx + hy};

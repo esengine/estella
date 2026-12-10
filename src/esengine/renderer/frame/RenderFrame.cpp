@@ -2183,7 +2183,7 @@ void RenderFrame::collectOccluders(ecs::Registry& registry) {
         // Scale is not read, matching every other authored extent and the box the
         // viewport draws: one value, two readers, and the picture an author places
         // the box by IS what the cull uses.
-        occlusion_.addBox(rebased(transform->worldPosition), transform->worldRotation,
+        occlusion_.addBox(rebased(*transform), transform->worldRotation,
                           glm::abs(occluder.halfExtents));
     }
     takeDepthOcclusion(registry);
@@ -2463,7 +2463,7 @@ void RenderFrame::collectDepthOcclusionMoverBounds(ecs::Registry& registry) {
         if (placements) meshPlacementLocalBounds(*placements, lo, hi);
         transform->ensureDecomposed();
         glm::vec3 centre, half;
-        orientedWorldAabb(rebased(transform->worldPosition), transform->worldRotation, transform->worldScale, lo, hi, centre, half);
+        orientedWorldAabb(rebased(*transform), transform->worldRotation, transform->worldScale, lo, hi, centre, half);
         depth_occlusion_mover_bounds_.emplace_back(centre - half, centre + half);
     };
     for (const auto& [index, mover] : depth_movers_) {
@@ -2974,7 +2974,7 @@ RenderFrame::ShadowBounds RenderFrame::gatherShadowBounds(ecs::Registry& registr
         }
         auto& transform = meshes.get<ecs::Transform>(entity);
         transform.ensureDecomposed();
-        const glm::vec3 position = rebased(transform.worldPosition);
+        const glm::vec3 position = rebased(transform);
         if (placements) {
             const glm::mat3 linear(glm::mat4_cast(transform.worldRotation) * glm::scale(glm::mat4(1.0f), transform.worldScale));
             const glm::vec3 localCentre = (lo + hi) * 0.5f, localHalf = (hi - lo) * 0.5f;

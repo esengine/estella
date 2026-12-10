@@ -66,7 +66,7 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
         if (!caster.enabled) continue;
         auto& transform = casters.get<ecs::Transform>(entity);
         transform.ensureDecomposed();
-        const glm::vec3 p = rebased(transform.worldPosition);
+        const glm::vec3 p = rebased(transform);
         // The shape turns with the entity, the way a collider on it does — a wall laid
         // at an angle casts the shadow of a wall at that angle. Its SIZE is its own,
         // also like a collider's: scaling the entity does not resize the occluder.

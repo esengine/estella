@@ -65,6 +65,8 @@ struct Transform {
     // in the cache line it already wrote, not in a line of the matrix that a root never reads.
     bool decomposed_ = true;
     glm::mat4 cachedMatrix_{std::numeric_limits<f32>::quiet_NaN()};
+    // Translation left after rounding the composed matrix. Read it only after subtracting the render origin.
+    glm::vec3 worldPositionLow_{0.0f};
 
     void ensureDecomposed() {
         if (!decomposed_) {
@@ -82,7 +84,7 @@ struct Transform {
     bool auditSame(const Transform& kept) const {
         const auto same = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; };
         if (!same(position, kept.position) || !same(rotation, kept.rotation) || !same(scale, kept.scale)
-            || !same(cachedMatrix_, kept.cachedMatrix_)) {
+            || !same(cachedMatrix_, kept.cachedMatrix_) || !same(worldPositionLow_, kept.worldPositionLow_)) {
             return false;
         }
         if (!decomposed_ || !kept.decomposed_) return true;

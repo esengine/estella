@@ -96,6 +96,34 @@ TEST_CASE("valid deep hierarchies compose every descendant") {
     CHECK(t.worldPosition.x == doctest::Approx(50000));
 }
 
+TEST_CASE("sub-float ancestor movement stamps a descendant whose float matrix stayed still") {
+    Registry r; TransformSystem system;
+    const auto anchor = r.create(), rig = r.create(), folder = r.create(), leaf = r.create();
+    r.emplace<Transform>(anchor).position.y = 100000000.0f;
+    r.emplace<Transform>(rig).position.y = 1.5f;
+    r.emplace<Transform>(leaf).position.y = 0.25f;
+    REQUIRE(setParent(r, rig, anchor));
+    REQUIRE(setParent(r, folder, rig));
+    REQUIRE(setParent(r, leaf, folder));
+    system.ensureComposed(r);
+
+    auto& transform = r.get<Transform>(leaf);
+    const glm::mat4 original = transform.cachedMatrix_;
+    CHECK(transform.worldPositionLow_.y == doctest::Approx(1.75));
+    const auto seen = r.beginChangeRead();
+    r.patch<Transform>(rig).position.y = -1.5f;
+    invalidateTransformComposition();
+    system.ensureComposed(r);
+    CHECK(transform.cachedMatrix_ == original);
+    CHECK(transform.worldPositionLow_.y == doctest::Approx(-1.25));
+    CHECK(r.changedSince<Transform>(leaf, seen));
+
+    REQUIRE(setParent(r, leaf, INVALID_ENTITY));
+    system.ensureComposed(r);
+    CHECK(transform.worldPosition.y == doctest::Approx(0.25));
+    CHECK(transform.worldPositionLow_ == glm::vec3(0.0f));
+}
+
 TEST_CASE("a Children component written by hand does not change what composes") {
     Registry r; TransformSystem system;
     auto root = r.create(), child = r.create();

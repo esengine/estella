@@ -117,7 +117,7 @@ private:
     bool overflowed_ = false;
     /** What a tree entity hands its children in the cascade walk: the matrix they compose under, and how. */
     struct Slot {
-        const glm::mat4* matrix;
+        const Transform* transform;
         bool dirty;
         bool flatCollapsed;
     };
@@ -307,10 +307,9 @@ private:
      *          Transform's cached one, which is current, since nothing on the chain changed.
      */
     Slot contextOf(Registry& registry, const std::vector<ExclusiveRelation::CascadeEntry>& order, u32 slot) {
-        static const glm::mat4 identity{1.0f};
         chain_.clear();
         for (u32 at = slot; at != ExclusiveRelation::NONE; at = order[at].parent) chain_.push_back(at);
-        Slot context{&identity, true, false};
+        Slot context{nullptr, true, false};
         for (usize k = chain_.size(); k-- > 0;) {
             const Entity entity = order[chain_[k]].entity;
             auto* transform = registry.tryGet<Transform>(entity);
@@ -318,19 +317,19 @@ private:
             const bool collapsedTag = have_collapsed_ && registry.has<FlatGeometryCollapsed>(entity);
             if (k + 1 == chain_.size()) {
                 // The root of the tree.
-                if (!transform) context = {&identity, true, false};
-                else if (have_static_ && !localDirty && registry.has<TransformStatic>(entity)) context = {&transform->cachedMatrix_, false, collapsedTag};
+                if (!transform) context = {nullptr, true, false};
+                else if (have_static_ && !localDirty && registry.has<TransformStatic>(entity)) context = {transform, false, collapsedTag};
                 else {
                     // A root that just took its first child has never built the matrix (a childless root does not need one).
                     transform->cachedMatrix_ = math::compose(transform->position, transform->rotation, transform->scale);
-                    context = {&transform->cachedMatrix_, true, transform->scale.x == 0 || transform->scale.y == 0};
+                    context = {transform, true, transform->scale.x == 0 || transform->scale.y == 0};
                 }
                 continue;
             }
             const bool dirty = context.dirty || localDirty;
             const bool keepStatic = transform && have_static_ && !dirty && registry.has<TransformStatic>(entity);
             // Its collapse tag is what composeEntry derived for it last time, from inputs that have not changed since.
-            context = {transform ? &transform->cachedMatrix_ : context.matrix, keepStatic ? false : dirty, collapsedTag};
+            context = {transform ? transform : context.transform, keepStatic ? false : dirty, collapsedTag};
         }
         return context;
     }
@@ -345,6 +344,7 @@ private:
     /** @brief updateRootTransform for a plainRoots() frame. */
     void copyRoot(Registry& registry, Entity entity, Transform& transform) {
         transform.worldPosition = transform.position;
+        transform.worldPositionLow_ = glm::vec3(0.0f);
         transform.worldRotation = transform.rotation;
         transform.worldScale = transform.scale;
         transform.decomposed_ = true;
@@ -358,12 +358,17 @@ private:
             ++visited_;
             if (!transform.decomposed_
                 || transform.worldPosition != transform.position
+                || transform.worldPositionLow_ != glm::vec3(0.0f)
                 || transform.worldRotation != transform.rotation
                 || transform.worldScale != transform.scale) {
                 changedOut_->push_back(entity);
             }
         }
         transform.worldPosition = transform.position;
+        if (transform.worldPositionLow_ != glm::vec3(0.0f)) {
+            transform.worldPositionLow_ = glm::vec3(0.0f);
+            registry.markChanged<Transform>(entity);
+        }
         transform.worldRotation = transform.rotation;
         transform.worldScale = transform.scale;
         transform.decomposed_ = true;
@@ -384,15 +389,15 @@ private:
                 // A parent with no Transform of its own (a folder of entities): its children compose against identity.
                 if (localDirty) dirty_to_clear_.push_back(entity);
                 setFlatCollapsed(registry, entity, false);
-                slots_[i] = {&identity, true, false};
+                slots_[i] = {nullptr, true, false};
             } else if (have_static_ && !localDirty && registry.has<TransformStatic>(entity)) {
                 // A static root keeps the matrix it had; its children are recomposed only where they are dirty.
-                slots_[i] = {&transform->cachedMatrix_, false, registry.has<FlatGeometryCollapsed>(entity)};
+                slots_[i] = {transform, false, registry.has<FlatGeometryCollapsed>(entity)};
             } else {
                 updateRootTransform(registry, entity, *transform, localDirty);
                 // A root's cachedMatrix_ is only read to transform its children, so only a root with children builds it.
                 transform->cachedMatrix_ = math::compose(transform->worldPosition, transform->worldRotation, transform->worldScale);
-                slots_[i] = {&transform->cachedMatrix_, true, transform->scale.x == 0 || transform->scale.y == 0};
+                slots_[i] = {transform, true, transform->scale.x == 0 || transform->scale.y == 0};
             }
             return;
         }
@@ -404,14 +409,26 @@ private:
         if (transform && !keepStatic) {
             flatCollapsed = transform->scale.x == 0 || transform->scale.y == 0
                 || (parent.flatCollapsed && transform->rotation.x == 0 && transform->rotation.y == 0);
-            const auto matrix = *parent.matrix * math::compose(transform->position, transform->rotation, transform->scale);
+            const auto& parentMatrix = parent.transform ? parent.transform->cachedMatrix_ : identity;
+            const auto matrix = parentMatrix * math::compose(transform->position, transform->rotation, transform->scale);
+            glm::vec3 low(0.0f);
+            if (parent.transform) {
+                // Subtract the two high translations before adding the small terms of the affine product.
+                low = glm::vec3((glm::dvec3(parentMatrix[3]) - glm::dvec3(matrix[3]))
+                    + glm::dvec3(parent.transform->worldPositionLow_)
+                    + glm::dmat3(parentMatrix) * glm::dvec3(transform->position));
+            }
             if (changedOut_) ++visited_;
             // Only a matrix that changed is decomposed again: the same matrix decomposes to the same world fields, and
             // a still child of a model (most of a scene's meshes) was decomposed afresh by every view of every frame.
-            if (matrix != transform->cachedMatrix_) {
+            const bool matrixChanged = matrix != transform->cachedMatrix_;
+            if (matrixChanged || low != transform->worldPositionLow_) {
                 if (changedOut_) changedOut_->push_back(entity);
-                transform->cachedMatrix_ = matrix;
-                transform->decomposed_ = false;
+                if (matrixChanged) {
+                    transform->cachedMatrix_ = matrix;
+                    transform->decomposed_ = false;
+                }
+                transform->worldPositionLow_ = low;
                 // Where it stands in the world changed (its own move or a parent's): a reader of Transform changes sees it.
                 registry.markChanged<Transform>(entity);
             }
@@ -420,9 +437,8 @@ private:
         }
         setFlatCollapsed(registry, entity, flatCollapsed);
         if (localDirty) dirty_to_clear_.push_back(entity);
-        // An entity with no Transform passes its parent's matrix through to its children. Transform storage is stable
-        // throughout composition, so a slot borrows the cached matrix rather than copying it.
-        slots_[i] = {transform ? &transform->cachedMatrix_ : parent.matrix, keepStatic ? false : dirty, flatCollapsed};
+        // A folder without a Transform passes its ancestor's matrix and translation to its children.
+        slots_[i] = {transform ? transform : parent.transform, keepStatic ? false : dirty, flatCollapsed};
     }
 };
 

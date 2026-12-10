@@ -134,7 +134,7 @@ u32 skinPose(ecs::Registry& registry, Entity entity, const Mesh& mesh,
         // draw is placed by — the cached matrix is the transform system's own
         // and is not guaranteed current for an entity nothing parents.
         joint->ensureDecomposed();
-        const glm::mat4 world = glm::translate(glm::mat4(1.0f), rebased(joint->worldPosition))
+        const glm::mat4 world = glm::translate(glm::mat4(1.0f), rebased(*joint))
                               * glm::mat4_cast(joint->worldRotation)
                               * glm::scale(glm::mat4(1.0f), joint->worldScale);
         out[i] = world * mesh.inverseBind[i];
@@ -166,7 +166,7 @@ bool skinnedWorldBounds(ecs::Registry& registry, Entity entity, const Mesh& mesh
         const glm::vec3 scale = glm::abs(joint->worldScale);
         const f32 reach = (glm::length(glm::vec3(mesh.inverseBind[i] * glm::vec4(bindCentre, 1.0f))) + bindRadius)
                         * std::max({scale.x, scale.y, scale.z});
-        const glm::vec3 at = rebased(joint->worldPosition);
+        const glm::vec3 at = rebased(*joint);
         lo = glm::min(lo, at - reach);
         hi = glm::max(hi, at + reach);
     }
@@ -400,7 +400,7 @@ u8 memberGroupLevel(ecs::Registry& registry, Collect& collect_ctx, const Context
     if (state.recent(view, g, 0, level)) return level == lod::kCulled ? level : state.drawn(view, g, level, set.count);
     placed->ensureDecomposed();
     const glm::vec3 scale = placed->worldScale;
-    const glm::vec3 centre = rebased(placed->worldPosition) + glm::mat3_cast(placed->worldRotation) * (member.boundsCentre * scale);
+    const glm::vec3 centre = rebased(*placed) + glm::mat3_cast(placed->worldRotation) * (member.boundsCentre * scale);
     const f32 radius = member.boundsRadius * std::max(std::abs(scale.x), std::max(std::abs(scale.y), std::abs(scale.z)));
     const f32 size = lod::screenRelativeSize(ctx.view_projection, centre, radius) * (ctx.frame ? ctx.frame->lodDistanceScale() : 1.0f);
     level = lod::selectLevel(set, size, state.lastLevel(view, g));
@@ -923,7 +923,7 @@ bool MeshPlugin::translatePlacements(MeshProxy& proxy, const ecs::MeshInstances&
     transform.ensureDecomposed();
     if (!proxy.placementBoundsValid || proxy.instances.size() != set.transforms.size() / 16
         || proxy.rotation != transform.worldRotation || proxy.scale != transform.worldScale) return false;
-    const glm::vec3 position = rebased(transform.worldPosition);
+    const glm::vec3 position = rebased(transform);
     const glm::mat4 model = meshPlacementParent(position, proxy.rotation, proxy.scale);
     if (std::memcmp(&model[0], &proxy.model[0], 3 * sizeof(glm::vec4)) != 0) return false;
 
@@ -973,7 +973,7 @@ void MeshPlugin::deriveProxy(RenderCollectContext& collect, MeshProxy& proxy, En
     proxy.kept = (present == 0 || set != nullptr) && proxy.resident != nullptr && mesh.parallax == glm::vec2(1.0f);
     if (!proxy.kept) return;
     transform.ensureDecomposed();
-    proxy.position = rebased(transform.worldPosition);
+    proxy.position = rebased(transform);
     proxy.rotation = transform.worldRotation;
     proxy.scale = transform.worldScale;
     proxy.bend = proxy.material ? ctx.materials->vertexBounds(mesh.material) : 0.0f;
@@ -1818,7 +1818,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             // it, and its map is fitted to unshifted bounds: a caster stands where it is.
             transform.ensureDecomposed();
             position = shadowDepth
-                ? rebased(transform.worldPosition)
+                ? rebased(transform)
                 : parallaxedWorldPosition(transform, mesh.parallax, collect_ctx.camera);
             // A card turns to THIS view, whichever it is: the Transform keeps what was authored. Placements are each turned by their own
             // record, so a set of them is left as it stands.

@@ -490,10 +490,16 @@ inline glm::vec3 ribbonSide(const glm::vec3& tangent, const glm::vec3& worldPos,
     return len2 > 1e-12f ? side / std::sqrt(len2) : lastSide;
 }
 
+inline glm::vec3 rebased(const ecs::Transform& transform) {
+    const auto& origin = renderOrigin();
+    if (origin == glm::dvec3(0.0)) return transform.worldPosition;
+    return glm::vec3((glm::dvec3(transform.worldPosition) - origin) + glm::dvec3(transform.worldPositionLow_));
+}
+
 inline glm::vec3 parallaxedWorldPosition(ecs::Transform& transform, const glm::vec2& parallax,
                                          const CameraView& camera) {
     transform.ensureDecomposed();
-    glm::vec3 position = rebased(transform.worldPosition);
+    glm::vec3 position = rebased(transform);
     position.x += camera.parallaxCenter.x * (1.0f - parallax.x);
     position.y += camera.parallaxCenter.y * (1.0f - parallax.y);
     return position;
