@@ -201,8 +201,7 @@ describe('a planet as a cube', () => {
             expect(table.get(first)).toBeDefined();
             placed = true;
         };
-        const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
-        plugin['draw']({ world } as never, 1 as never, built as never);
+        plugin['draw']({} as never, 1 as never, built as never, { x: 0, y: 0, z: 0 });
         expect(placed).toBe(true);
     });
 
@@ -222,8 +221,7 @@ describe('a planet as a cube', () => {
         plugin['makePages'] = () => {};
         let drawn: string[] = [];
         plugin['place'] = (_app, _entity, _built, pages) => { drawn = [...pages.keys()]; };
-        const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
-        const draw = () => plugin['draw']({ world } as never, 1 as never, built as never);
+        const draw = () => plugin['draw']({} as never, 1 as never, built as never, { x: 0, y: 0, z: 0 });
 
         for (const node of [...otherRoots, root]) table.claim(sphereNodeKey(node), -30, 200);
         table.claim(sphereNodeKey(children[0]!), -30, 200);
@@ -254,8 +252,7 @@ describe('a planet as a cube', () => {
         plugin['pack'] = () => {};
         plugin['makePages'] = () => expect(table.claim('new', -30, 200)).toBeDefined();
         plugin['place'] = (_app, _entity, _built, pages) => expect(pages.size).toBe(chosen.length);
-        const world = { get: () => ({ worldPosition: { x: 0, y: 0, z: 0 } }) };
-        plugin['draw']({ world } as never, 1 as never, built as never);
+        plugin['draw']({} as never, 1 as never, built as never, { x: 0, y: 0, z: 0 });
 
         for (const root of roots) expect(table.get(sphereNodeKey(root))).toBeDefined();
     });

@@ -998,6 +998,37 @@ function planetSeaSphericalBed(rebased) {
     about: 'Planet Sea colours submerged receivers by radial depth and ignores geometry past the far side of the sea sphere' };
 }
 
+function parentedPlanetSea() {
+  const id = 'oracle-parented-planet-sea-rebased';
+  const doc = scene(id, () => {
+    const x0 = 1000000000;
+    const eye = camera({ orthoSize: 42, nearPlane: 0.1, farPlane: 160, clearFlags: 3 });
+    eye.components[0].data.position = { x: x0, y: 70, z: 0 };
+    const anchor = entity('World anchor', [transform([x0, 0, 0])]);
+    const ground = { r: 0.78, g: 0.38, b: 0.1, a: 1 };
+    const planets = [-20, 20].map((x, i) => entity(i ? 'Ocean planet' : 'Dry planet', [transform([x, 0, 0]), { type: 'Planet', data: {
+      radius: 12, cellSize: 0.75, detail: 0.5, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+      layerColor0: ground, layerColor1: ground, layerColor2: ground, layerColor3: ground,
+      sea: i === 1, seaLevel: 2, seaOpacity: 1, seaWaveSteepness: 0, seaShallowDepth: 1,
+      seaColor: { r: 0.04, g: 0.32, b: 0.52, a: 1 },
+    } }]));
+    const markers = [-20, 20].map(x => mesh('Centre marker', 'cube', [x, 1, -22], [0.025, 0.02, 0.025], [1, 1, 1], { lit: false }));
+    const attached = [...planets, ...markers];
+    anchor.children = attached.map(item => item.id);
+    for (const item of attached) item.parent = anchor.id;
+    return [eye, ambient(1), anchor, ...attached];
+  });
+  const pixelX = x => 0.5 + x / 84;
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 40, stepWaitMs: 20, msaa: 1,
+    expect: [
+      { x: pixelX(-20), y: 0.5, rgb: [229, 167, 92], tol: 8 },
+      { x: pixelX(20), y: 0.5, rgb: [73, 157, 192], tol: 8 },
+      { x: pixelX(33), y: 0.5, rgb: [90, 163, 196], tol: 10 },
+      { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 3 },
+      ...[-20, 20].map(x => ({ x: pixelX(x), y: 0.5 - 22 / 84, rgb: [255, 255, 255], tol: 3 })),
+    ], about: 'Separate parented planets retain their centres, including the ocean silhouette beyond the ground' };
+}
+
 function planetSeaNearShore() {
   const id = 'oracle-planet-sea-near-shore';
   const radius = 200_000, angle = 17.5 * Math.PI / 96;
@@ -1328,6 +1359,7 @@ export const WATER_SCENES = [
   planetSeaDepth(),
   planetSeaSphericalBed(false),
   planetSeaSphericalBed(true),
+  parentedPlanetSea(),
   planetSeaDepth(4096),
   planetSeaNearShore(),
   planetSeaGlint(false),

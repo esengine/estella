@@ -36,6 +36,7 @@ import { sphereEdgeMorph } from './planetEdgeStitch';
 import { PlanetPageJoins } from './planetPageJoins';
 import { buildPatchMesh } from './patch';
 import { dropGroundDrawRoot, groundDrawRoot } from './drawRoot';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { bindLayerRepeatPhases, ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases } from './atlases';
@@ -187,7 +188,7 @@ interface Built extends PlanetAtlas {
     refusedAtlasSize?: number;
     mesh: number;
     instance: number;
-    renderCentre?: TransformData['worldPosition'];
+    renderCentre?: Vec3;
     renderMacroScale?: number;
     drawRoot?: Entity;
     nodes: Map<string, Entity>;
@@ -265,8 +266,9 @@ export class PlanetPlugin implements Plugin {
             for (const [entity, built] of planets.built_) {
                 const transform = app.world.tryGet(entity, Transform);
                 if (!transform) continue;
-                if (built.instance) this.setGroundCentre(built, transform.worldPosition);
-                if (built.sea) this.setSeaCentre(built.sea.material, transform.worldPosition);
+                const centre = renderWorldPosition(app.world, entity, transform);
+                if (built.instance) this.setGroundCentre(built, centre);
+                if (built.sea) this.setSeaCentre(built.sea.material, centre);
             }
         });
         const stopDespawn = app.world.onDespawn(entity => {
@@ -299,7 +301,7 @@ export class PlanetPlugin implements Plugin {
                 if (range0 !== built.tree.range0) {
                     built.tree = { ...built.tree, range0 };
                 }
-                const at = (app.world.get(entity, Transform) as TransformData).worldPosition;
+                const at = renderWorldPosition(app.world, entity, app.world.get(entity, Transform));
                 const source = built.source;
                 source.paint = () => registry.paintOf(entity);
                 this.refreshPaint(built, registry.paintRevisionOf(entity));
@@ -320,13 +322,13 @@ export class PlanetPlugin implements Plugin {
                 const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'PlanetDrawRoot', at);
                 built.drawRoot = drawRoot;
                 this.syncDrawRootActivity(app, entity, drawRoot);
-                this.keepSea(app, entity, drawRoot, built);
-                updatePlanetCollision(app, entity, built.source, built.epoch, built.data);
+                this.keepSea(app, entity, drawRoot, built, at);
+                updatePlanetCollision(app, entity, built.source, built.epoch, built.data, at);
                 if (!built.instance) {
                     if (!built.pending) void this.prepare(app, built);
                     continue;
                 }
-                this.draw(app, entity, built);
+                this.draw(app, entity, built, at);
             }
         }, { name: 'PlanetSystem' }));
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
@@ -496,11 +498,11 @@ export class PlanetPlugin implements Plugin {
         this.releaseAtlas(old);
     }
 
-    private eye(app: App, t: TransformData, tree: SphereTreeParams): [number, number, number] {
+    private eye(app: App, centre: Vec3, tree: SphereTreeParams): [number, number, number] {
         const view = renderViewpoint(app);
         if (!view) return [0, tree.radius + tree.maxHeight * 2, 0];
         const { x, y, z } = view.position;
-        const local = { x: x - t.worldPosition.x, y: y - t.worldPosition.y, z: z - t.worldPosition.z };
+        const local = { x: x - centre.x, y: y - centre.y, z: z - centre.z };
         const radius = tree.radius + tree.maxHeight;
         const distance = orthographicLodDistance(view.orthoHalfHeight);
         const eye = view.orthoForward && distance !== undefined && radius > 0
@@ -524,10 +526,9 @@ export class PlanetPlugin implements Plugin {
     }
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
-    private draw(app: App, entity: Entity, built: Built): void {
+    private draw(app: App, entity: Entity, built: Built, centre: Vec3): void {
         const tree = built.tree!;
-        const t = app.world.get(entity, Transform) as TransformData;
-        const eye = this.eye(app, t, tree);
+        const eye = this.eye(app, centre, tree);
         const cut = this.cutOf(built, eye);
         const table = built.table;
         table.tick();
@@ -552,7 +553,7 @@ export class PlanetPlugin implements Plugin {
             updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, rows, data));
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-        this.setGroundCentre(built, t.worldPosition);
+        this.setGroundCentre(built, centre);
         set('u_lodRange0', view.range0);
         set('u_terrainLodRadius', view.lodRadius);
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
@@ -564,7 +565,7 @@ export class PlanetPlugin implements Plugin {
         this.place(app, built.drawRoot!, built, view.nodes);
     }
 
-    private setGroundCentre(built: Built, centre: TransformData['worldPosition']): void {
+    private setGroundCentre(built: Built, centre: Vec3): void {
         const o = renderOrigin();
         const x = centre.x - o.x, y = centre.y - o.y, z = centre.z - o.z;
         const scale = Math.fround(Math.max(built.data.macroScale, 1));
@@ -611,14 +612,14 @@ export class PlanetPlugin implements Plugin {
         }
     }
 
-    private setSeaCentre(material: number, centre: TransformData['worldPosition']): void {
+    private setSeaCentre(material: number, centre: Vec3): void {
         // Use the same origin as the nodes' boxes, subtracting before the uniform is narrowed to float.
         const o = renderOrigin();
         Material.setUniform(material, 'u_planetCenter', { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z, w: 1 });
     }
 
     /** The sea: a sphere at the sea level standing at the planet, made when the planet has one and let go when it has not. */
-    private keepSea(app: App, entity: Entity, drawRoot: Entity, built: Built): void {
+    private keepSea(app: App, entity: Entity, drawRoot: Entity, built: Built, centre: Vec3): void {
         const d = built.data;
         if (!d.sea || !app.hasResource(Assets)) { this.dropSea(app, built); return; }
         if (!built.sea) {
@@ -627,18 +628,17 @@ export class PlanetPlugin implements Plugin {
             void this.makeSea(app, entity, drawRoot, built).finally(() => { this.seaPending_ = false; });
             return;
         }
-        this.updateSea(app, entity, built.sea, d);
+        this.updateSea(app, built.sea, d, centre);
     }
 
-    private updateSea(app: App, entity: Entity, sea: NonNullable<Built['sea']>, d: PlanetData): void {
+    private updateSea(app: App, sea: NonNullable<Built['sea']>, d: PlanetData, centre: Vec3): void {
         const world = app.world;
-        const planet = world.tryGet(entity, Transform);
-        if (planet) this.setSeaCentre(sea.material, planet.worldPosition);
+        this.setSeaCentre(sea.material, centre);
         const r = d.radius + d.seaLevel;
         const t = world.get(sea.entity, Transform) as TransformData;
         const view = d.radius >= SEA_CAP_MIN_PLANET_RADIUS ? renderViewpoint(app) : null;
-        const rotation = view && planet && r > 0
-            ? seaCapRotation(view.position, planet.worldPosition, r, view.orthoForward, view.orthoHalfDepth) : t.rotation;
+        const rotation = view && r > 0
+            ? seaCapRotation(view.position, centre, r, view.orthoForward, view.orthoHalfDepth) : t.rotation;
         if (t.scale.x !== r || rotation.x !== t.rotation.x || rotation.y !== t.rotation.y || rotation.z !== t.rotation.z || rotation.w !== t.rotation.w) {
             world.insert(sea.entity, Transform, { ...t, rotation, scale: { x: r, y: r, z: r } });
         }
@@ -658,6 +658,8 @@ export class PlanetPlugin implements Plugin {
         const world = app.world, assets = app.getResource(Assets);
         const source = await assets.load<MaterialShaderSource>('material-shader', 'builtin:planet-sea');
         if (this.planets_?.built_.get(entity) !== built || !world.valid(drawRoot) || !built.data.sea) return;
+        const transform = world.tryGet(entity, Transform);
+        if (!transform) return;
         const shader = source.compile([]);
         const base = Material.createFromAsset({
             version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:planet-sea', blendMode: BlendMode.Normal,
@@ -677,7 +679,7 @@ export class PlanetPlugin implements Plugin {
         world.insert(e, MeshRenderer, { mesh, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
         world.setParent(e, drawRoot);
         built.sea = { entity: e, mesh, material, base };
-        this.updateSea(app, entity, built.sea, built.data);
+        this.updateSea(app, built.sea, built.data, renderWorldPosition(world, entity, transform));
     }
 
     private dropSea(app: App, built: Built): void {

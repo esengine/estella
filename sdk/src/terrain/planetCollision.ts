@@ -11,8 +11,7 @@
  *          share its samples. A planet's transform carries a position only: a turned or scaled planet's collision stands where it would be unturned.
  */
 import type { App } from '../app/app';
-import { Transform, type TransformData } from '../ecs/component';
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
 import { chunksOf } from '../residency/chunks';
 import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { movers } from './movers';
@@ -64,10 +63,9 @@ export function tileOf(src: PlanetPageSource, node: SphereNode, key: string): Ti
  * Keeps the planet's collision layers: set every frame for the faces a mover is over, taken away when collision is off. Returns nothing; the geometry
  * is the physics world's to read (runtime/collisionGeometry.ts).
  */
-export function updatePlanetCollision(app: App, entity: Entity, src: PlanetPageSource, epoch: number, options: PlanetCollisionOptions): void {
+export function updatePlanetCollision(app: App, entity: Entity, src: PlanetPageSource, epoch: number, options: PlanetCollisionOptions, centre: Vec3): void {
     const chunks = chunksOf(app);
     if (!options.collision) { removePlanetCollision(app, entity); return; }
-    const centre = (app.world.get(entity, Transform) as TransformData).worldPosition;
     const geometry = collisionGeometryOf(app);
     const nodes = 2 ** (src.levels - 1);
     const leaf = (src.radius * Math.PI / 2) / nodes;
