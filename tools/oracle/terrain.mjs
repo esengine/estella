@@ -456,7 +456,9 @@ for (const spherical of [false, true]) {
         detail: 0.25, cellSize: 1, collision: false, ...colors } }]),
     mesh('Witness', 'cube', [x, y - 0.01, 0], [0.004, 0.0002, 0.01], [0, 1, 0], { lit: false }),
   ]);
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
+  // The flat field kept whole hides the unlit witness and covers the frame in its one red: that colour is the answer, counted.
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12, uniform: !spherical,
+    ...(spherical ? {} : { count: [{ rgb: [255, 0, 0], tol: 28, atLeast: 60000 }] }),
     expect: [{ x: 0.5 + x / 8, y: 0.5, rgb: [255, 0, 0], tol: 28 }],
     about: 'The selected root patch keeps the odd grid vertex when viewed from beyond its morph range' });
 }

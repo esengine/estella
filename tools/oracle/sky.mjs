@@ -1286,13 +1286,16 @@ function brightFroxelFogAtSkyEdge(overflow = 'composite') {
   const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => {
     const before = sky.map((v, i) => v * (1 - coverage) + ground[i] * coverage);
     const scale = Math.min(1, 65504 / Math.max(...before));
-    const fogged = sky.map((v, i) => {
-      const layer = (c, len) => c * scale * Math.exp(-density * len) + radiance[i] * intensity * gain * -Math.expm1(-density * len);
-      return layer(v, 1000) * (1 - coverage) + layer(ground[i], 200) * coverage;
-    });
+    const layer = (c, len, i) => c * scale * Math.exp(-density * len) + radiance[i] * intensity * gain * -Math.expm1(-density * len);
+    const skyLayer = sky.map((v, i) => layer(v, 1000, i)), groundLayer = ground.map((v, i) => layer(v, 200, i));
+    const fogged = skyLayer.map((v, i) => v * (1 - coverage) + groundLayer[i] * coverage);
     const fit = Math.min(1, 65504 / Math.max(...fogged));
+    // The grade compresses the sky and the ridge each as they are and lays them by their coverage, as the samples of the edge are
+    // each compressed before they are averaged: not the average compressed, which a curve this bent would read darker and bluer.
+    const graded = (rgb) => highlightCompression(rgb.map(v => v * fit), 4, 0);
+    const [skyGraded, groundGraded] = [graded(skyLayer), graded(groundLayer)];
     return { x: x / (SIZE - 1), y: 0.6,
-      rgb: encodeLinear8(highlightCompression(fogged.map(v => v * fit), 4, 0).map(v => v * 0.25)), tol: 4 };
+      rgb: encodeLinear8(skyGraded.map((v, i) => (v * (1 - coverage) + groundGraded[i] * coverage) * 0.25)), tol: 4 };
   });
   return { ...reference, id, expect, about: 'Bright local light through fog retains sky and ridge colours when the ' + overflow + ' exceeds half-float range' };
 }
