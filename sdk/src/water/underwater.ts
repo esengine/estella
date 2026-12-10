@@ -46,6 +46,8 @@ export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
 #pragma param u_planeNy float default(1) range(-1,1)
 #pragma param u_planeNz float default(0) range(-1,1)
 #pragma param u_planeD float default(0) range(-1000000,1000000)
+#pragma param u_waterPlaneAnchor vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_waterPlaneAnchorLow vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_band float default(0.25) range(0,1000) unit(length)
 ${CAUSTIC_PARAMS}
 ${CAUSTIC_FIELD_PARAMS}
@@ -102,7 +104,14 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
     // The waterline: this pixel is under water where its place on the camera's near plane is below the surface at the camera.
     vec3 up = normalize(vec3(u_planeNx, u_planeNy, u_planeNz));
     // Move the surface into the frame before comparing any part of the ray to it.
-    float planeOffset = u_planeD - dot(up, u_renderOrigin.xyz);
+    float planeOffset;
+    if (u_waterPlaneAnchor.w > 0.5) {
+        vec3 anchor = (u_waterPlaneAnchor.xyz - u_renderOrigin.xyz)
+            + (u_waterPlaneAnchorLow.xyz - u_renderOriginLow.xyz);
+        planeOffset = u_waterPlaneAnchorLow.w + dot(up, anchor);
+    } else {
+        planeOffset = u_planeD - dot(up, u_renderOrigin.xyz);
+    }
     float immersion = planeOffset - dot(up, lens);
     float lensDepth = immersion;
     if (u_managedSurface > 0.5 && u_causticRect.z > 0.0) {

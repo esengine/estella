@@ -187,6 +187,22 @@ function underwaterLensExit(nearPlane = 1, managed = false) {
       : 'A rising ray absorbs through the submerged part of its path to a wall above the waterline' };
 }
 
+function perspectiveWaterlineSamples(rows, normal, aboveSurface, band, wallDistance, density, colour) {
+  const x = SIZE / 2;
+  return rows.map(y => {
+    const slopeX = (x + 0.5) * 2 / SIZE - 1, slopeY = (y + 0.5) * 2 / SIZE - 1;
+    const drop = normal[1] * slopeY - normal[0] * slopeX;
+    const t = Math.max(0, Math.min(1, (drop - aboveSurface + band) / (2 * band)));
+    const wet = t * t * (3 - 2 * t);
+    const submerged = (wallDistance - aboveSurface / drop) * Math.hypot(slopeX, slopeY, 1);
+    // The receiver also loses light on the way down from the surface.
+    const receiverDepth = Math.max(wallDistance * drop - aboveSurface, 0);
+    const rgb = encodeLinear8(colour.map((value, i) =>
+      value * (1 - wet + wet * Math.exp(-ABSORPTION[i] * density * (submerged + receiverDepth)))));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+}
+
 function underwaterRebasedWaterline() {
   const id = 'oracle-underwater-rebased-waterline';
   const height = 983040, aboveSurface = 0.125, band = 0.025, wallDistance = 80, density = 0.04;
@@ -199,17 +215,33 @@ function underwaterRebasedWaterline() {
       volume([{ type: 'underwater', enabled: true, uniforms: { u_planeD: height - aboveSurface, u_band: band, u_density: density } }]),
     ];
   });
-  const x = 128;
-  const expect = [136, 141, 144, 147, 153, 192].map(y => {
-    const slopeX = (x + 0.5) * 2 / SIZE - 1, drop = (y + 0.5) * 2 / SIZE - 1;
-    const t = Math.max(0, Math.min(1, (drop - aboveSurface + band) / (2 * band)));
-    const wet = t * t * (3 - 2 * t);
-    const submerged = (wallDistance - aboveSurface / drop) * Math.hypot(slopeX, drop, 1);
-    const rgb = encodeLinear8(colour.map((value, i) => value * (1 - wet + wet * Math.exp(-ABSORPTION[i] * density * submerged))));
-    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
-  });
+  const expect = perspectiveWaterlineSamples([136, 141, 144, 147, 153, 192], [0, 1, 0], aboveSurface, band, wallDistance, density, colour);
   return { id, doc, colorSpace: 'linear', originStep: 512, expect,
     about: 'A thin waterline keeps its blend and absorption when the lens is far above the world origin' };
+}
+
+function underwaterRebasedTiltedWaterline() {
+  const id = 'oracle-underwater-rebased-tilted-waterline';
+  const height = 100_000_000, xOrigin = height;
+  const normal = [0.6, 0.8, 0];
+  const surface = dot(normal, [xOrigin, height, 0]);
+  const aboveSurface = 0.125, band = 0.025, wallDistance = 80, density = 0.04;
+  const colour = [0.8, 0.8, 0.8];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 90, nearPlane: 1, clearFlags: 3 });
+    view.components[0] = transform([xOrigin, height, 0]);
+    const anchor = entity('World anchor', [transform([xOrigin, height, 0])]);
+    const wall = mesh('Wall', 'cube', [0, 0, -wallDistance - 1], [3, 3, 0.02], colour, { lit: false });
+    wall.parent = anchor.id;
+    anchor.children = [wall.id];
+    return [view, anchor, wall, volume([{ type: 'underwater', enabled: true, uniforms: {
+      u_planeNx: normal[0], u_planeNy: normal[1], u_planeNz: normal[2],
+      u_planeD: surface - aboveSurface, u_band: band, u_density: density,
+    } }])];
+  });
+  const expect = perspectiveWaterlineSamples([139, 144, 148, 152, 161, 192], normal, aboveSurface, band, wallDistance, density, colour);
+  return { id, doc, colorSpace: 'linear', originStep: 128, expect,
+    about: 'A tilted underwater plane keeps a thin blend at a large world origin' };
 }
 
 function underwaterOrthographicWaterline({ rebased = false, managed = false } = {}) {
@@ -244,7 +276,7 @@ function underwaterOrthographicWaterline({ rebased = false, managed = false } = 
       const sigma = ABSORPTION[i] * density;
       const transmission = Math.exp(-sigma * distance);
       const lightAtDepth = Math.exp(-(sigma / 0.8 + falloff) * depth);
-      return value * transmission + srgbDecode(scatter[i]) * lightAtDepth * (1 - transmission);
+      return value * Math.exp(-sigma * depth) * transmission + srgbDecode(scatter[i]) * lightAtDepth * (1 - transmission);
     });
     return [[0.25, water], [0.75, colour]].map(([x, rgb]) => ({ x, y: row / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4 }));
   });
@@ -1382,6 +1414,7 @@ export const WATER_SCENES = [
   underwaterLensExit(48),
   underwaterLensExit(48, true),
   underwaterRebasedWaterline(),
+  underwaterRebasedTiltedWaterline(),
   underwaterOrthographicWaterline(),
   underwaterOrthographicWaterline({ rebased: true }),
   underwaterOrthographicWaterline({ managed: true }),

@@ -132,6 +132,26 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
     fillWorldUnitDefaults(new Map([['underwater', effect]]));
 }
 
+/** Give the shader a nearby reference for the plane, independent of when the renderer rebases. */
+export function anchorUnderwaterPlane(effect: BlendedEffect | undefined, eye: Vec3 | undefined): void {
+    if (!effect?.enabled || !eye) return;
+    const nx = effect.uniforms.get('u_planeNx') ?? 0;
+    const ny = effect.uniforms.get('u_planeNy') ?? 1;
+    const nz = effect.uniforms.get('u_planeNz') ?? 0;
+    const length = Math.hypot(nx, ny, nz);
+    if (!(length > 0) || !Number.isFinite(length)) return;
+
+    // Keep these uniforms stable through small camera moves.
+    const step = 256;
+    const x = Math.round(eye.x / step) * step;
+    const y = Math.round(eye.y / step) * step;
+    const z = Math.round(eye.z / step) * step;
+    const highX = Math.fround(x), highY = Math.fround(y), highZ = Math.fround(z);
+    const offset = (effect.uniforms.get('u_planeD') ?? 0) - (nx * x + ny * y + nz * z) / length;
+    effect.colors.set('u_waterPlaneAnchor', { r: highX, g: highY, b: highZ, a: 1 });
+    effect.colors.set('u_waterPlaneAnchorLow', { r: x - highX, g: y - highY, b: z - highZ, a: offset });
+}
+
 /**
  * How far above a surface a camera may be and still have part of its lens under it: its near plane reaches this far ahead of it, and a camera looking down
  * puts the lower edge of that plane below it. Past this the whole lens is in the air.

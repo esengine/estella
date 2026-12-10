@@ -29,7 +29,7 @@ import { applyRainSheltersToRain } from '../render/rainShelter';
 import { applyWetGroundToEffects, hasWetGround } from './wetGroundState';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
 import { runtimeTextureHandle, runtimeTextureRef } from './runtimeTextures';
-import { applyUnderwaterToEffects, underwaterAt, type UnderwaterState } from './underwater';
+import { anchorUnderwaterPlane, applyUnderwaterToEffects, underwaterAt, type UnderwaterState } from './underwater';
 import { applyTimeToEffects, currentTimeOfDay, currentTimeDrive, timeLightsApplied, TimeDrive } from './timeOfDay';
 
 export interface PostProcessVolumeConfig {
@@ -463,6 +463,7 @@ function applyBlendedEffects(
     applyWetGroundToEffects(api, blended);
     const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
     const effects = withVolumeFogAfterSky(withDistanceFogBeforeSky(ordered));
+    anchorUnderwaterPlane(effects.get('underwater'), eye);
     const sky = effects.get('skyAtmosphere');
     if (sky?.enabled && (sky.uniforms.get('u_planetRadius') ?? 0) > 0) {
         for (const axis of ['X', 'Y', 'Z']) {
