@@ -35,7 +35,7 @@ import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, ty
 import { sphereEdgeMorph } from './planetEdgeStitch';
 import { PlanetPageJoins } from './planetPageJoins';
 import { buildPatchMesh } from './patch';
-import { groundDrawRoot } from './drawRoot';
+import { dropGroundDrawRoot, groundDrawRoot } from './drawRoot';
 import { bindLayerRepeatPhases, ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases } from './atlases';
@@ -938,7 +938,7 @@ export class PlanetPlugin implements Plugin {
         built.epoch++;
         this.dropSea(app, built);
         this.releaseDraw(app, built);
-        if (built.drawRoot !== undefined && app.world.valid(built.drawRoot)) app.world.despawn(built.drawRoot);
+        dropGroundDrawRoot(app.world, built.drawRoot);
         built.drawRoot = undefined;
     }
 

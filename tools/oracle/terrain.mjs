@@ -274,6 +274,41 @@ for (const infinite of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-parented-rebased';
+  const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
+  const ochre = { r: 0.75, g: 0.38, b: 0.1, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 6, nearPlane: 0.1, farPlane: 40 });
+    view.components[0].data.position = { x: 100000000, y: 12, z: 0 };
+    const root = entity('World anchor', [transform([100000000, 0, 0])]);
+    const plots = [-2.5, 2.5].map((x, i) => {
+      const tint = i ? ochre : green;
+      const plot = entity(i ? 'Raised dry plot' : 'Green plot', [transform([x, i * 0.5, 0]), { type: 'Terrain', data: {
+        sizeX: 3, sizeZ: 6, cellSize: 0.125, height: 0, collision: false,
+        layerColor0: tint, layerColor1: tint, layerColor2: tint, layerColor3: tint,
+      } }]);
+      plot.parent = root.id;
+      return plot;
+    });
+    root.children = plots.map(plot => plot.id);
+    const markers = [-2.5, 2.5].map(x => {
+      const marker = mesh('Plot marker', 'cube', [x, 1, -4], [0.007, 0.007, 0.007], [1, 1, 1], { lit: false });
+      marker.parent = root.id;
+      root.children.push(marker.id);
+      return marker;
+    });
+    return [view, ambient(1), root, ...plots, ...markers];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 32, stepWaitMs: 20, msaa: 1,
+    expect: [
+      { x: 7 / 24, y: 0.5, rgb: encodeLinear8([green.r, green.g, green.b]), tol: 8 },
+      { x: 17 / 24, y: 0.5, rgb: encodeLinear8([ochre.r, ochre.g, ochre.b]), tol: 8 },
+      { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 3 },
+      ...[7 / 24, 17 / 24].map(x => ({ x, y: 1 / 6, rgb: [255, 255, 255], tol: 3 })),
+    ], about: 'Two parented terrain plots stay separated and aligned to their markers after rebasing' });
+}
+
+{
   const id = 'oracle-terrain-endless-origin-limit';
   const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
   const doc = scene(id, () => {
