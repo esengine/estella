@@ -1310,7 +1310,7 @@ export class TerrainPlugin implements Plugin {
                 const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'TerrainDrawRoot', transform.worldPosition);
                 built.drawRoot = drawRoot;
                 this.splineMeshes.update(app, entity, drawRoot, data.landscapeSpline,
-                    data.landscapeSpline?.segments.length ? this.eye(app, transform)?.position ?? null : null,
+                    data.landscapeSpline?.segments.length ? this.eye(app, transform) : null,
                     tiled instanceof TiledSource ? tiled : null,
                     transform.worldPosition, data.collisionLayer, data.friction);
                 if (!built.instance || built.failure) {

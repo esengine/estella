@@ -66,7 +66,8 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
     s.meshes = [entry];
     s.drawDistance = 3;
     const drawRoot = 100 as Entity;
-    const update = (eye: number[]) => renderer.update(app, 0 as Entity, drawRoot, g, eye, null, { x: 0, y: 0, z: 0 }, 0, 1);
+    const update = (position: [number, number, number], orthoHalfHeight?: number) =>
+        renderer.update(app, 0 as Entity, drawRoot, g, { position, orthoHalfHeight }, null, { x: 0, y: 0, z: 0 }, 0, 1);
     await vi.waitFor(() => {
         update([0, 0, 0]);
         expect(live.size).toBeGreaterThan(1);
@@ -74,6 +75,10 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
     expect(app.world.setParent).toHaveBeenCalledWith(expect.any(Number), drawRoot);
     update([100, 0, 0]);
     expect([...live.values()].every((r) => (r as { enabled: boolean }).enabled === false)).toBe(true);
+    update([0, 100, 0], 1);
+    expect([...live.values()].every((r) => (r as { enabled: boolean }).enabled)).toBe(true);
+    update([0, 100, 0], 4);
+    expect([...live.values()].every((r) => !(r as { enabled: boolean }).enabled)).toBe(true);
     const previous = [...live.keys()];
     entry.mesh = 'slow';
     update([0, 0, 0]);

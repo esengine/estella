@@ -723,6 +723,39 @@ for (const seam of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-orthographic-road-height';
+  const grass = { r: 0.16, g: 0.36, b: 0.10, a: 1 };
+  const point = (id, x, z, yaw) => ({
+    id, x, y: 4.5, z, rotation: { x: 0, y: yaw, z: 0 }, width: 5, sideFalloff: 4, endFalloff: 4,
+    layer: -1, raise: true, lower: true, mesh: '', material: '',
+  });
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 36, farPlane: 500, clearFlags: 3 });
+    view.components[0].data.position.y = 72;
+    return [view, ambient(1), sun(sunAim(38, 45), 0.65, undefined, { meshShadows: false }),
+      entity('Rolling ground and road', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 96, sizeZ: 96, height: 16, heightmap: '/scenes/oracle-terrain-low-detail-lod-seam.png',
+        cellSize: 1, detail: 1, collision: false,
+        layerColor0: grass, layerColor1: grass, layerColor2: grass, layerColor3: grass,
+        landscapeSpline: {
+          points: [point(1, -42, -12, 44), point(2, 0, 0, 0), point(3, 42, 12, 44)],
+          segments: [1, 2].map(i => ({
+            id: i, start: { point: i, tangent: 42, socket: '' }, end: { point: i + 1, tangent: 42, socket: '' },
+            layer: -1, raise: true, lower: true, flipped: false, seed: i, castShadow: false, hidden: false,
+            drawDistance: 100, sortPriority: 0, collisionProfile: 'None', stream: false,
+            meshes: [{ mesh: '/scenes/lightmap-quad-lit.esmesh', material: '', center: true, scaleToWidth: true,
+              offset: { x: 0, y: 0, z: 2.6 }, scale: { x: 1, y: 1, z: 1 }, forward: 'X', up: 'Z' }],
+          })),
+        },
+      } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 48, stepWaitMs: 15,
+    setField: { entity: doc.entities[0].id, component: 'Transform', key: 'position.y', value: 240, steps: 18 },
+    expect: [{ x: 0.5, y: 0.5, rgb: [255, 255, 255], tol: 12 }],
+    about: 'A spline road remains visible when an orthographic camera rises without changing zoom' });
+}
+
+{
   const id = 'oracle-foliage-orthographic-clipped-anchor';
   const ground = TERRAIN_SCENES.find(o => o.id === 'oracle-terrain-orthographic-clipped-anchor');
   const doc = structuredClone(ground.doc);

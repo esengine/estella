@@ -12,6 +12,7 @@ import { extractPositions } from '../asset/meshCollision';
 import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { Material } from '../render/material';
 import { BlendMode } from '../render/blend';
+import { orthographicLodDistance } from '../render/lodDistance';
 import { log } from '../util/logger';
 import type { LandscapeSpline, LandscapeSegment } from './landscapeSpline';
 import { landscapeSpans } from './landscapeSpline';
@@ -100,7 +101,7 @@ export class LandscapeRenderer {
         owner: Entity,
         drawRoot: Entity,
         graph: LandscapeSpline | undefined,
-        eye: readonly number[] | null,
+        view: { position: readonly [number, number, number]; orthoHalfHeight?: number } | null,
         tile: TiledSource | null,
         origin: Vec3,
         layer: number,
@@ -126,6 +127,8 @@ export class LandscapeRenderer {
             void this.build(app, owner, pending, graph);
         }
         if (!visible) return;
+        const eye = view?.position;
+        const orthoDistance = orthographicLodDistance(view?.orthoHalfHeight);
         for (const [i, item] of visible.items.entries()) {
             if (item.child !== undefined && !app.world.valid(item.child)) this.remove(app, item);
             const s = item.segment,
@@ -154,12 +157,17 @@ export class LandscapeRenderer {
                     layer: transparent ? (s?.sortPriority ?? 0) : 0,
                 });
             }
-            const cx = Math.max(m.aabbMin[0], Math.min(eye?.[0] ?? x, m.aabbMax[0])),
-                cz = Math.max(m.aabbMin[2], Math.min(eye?.[2] ?? z, m.aabbMax[2]));
-            const cy = Math.max(m.aabbMin[1], Math.min(eye?.[1] ?? 0, m.aabbMax[1]));
-            const show =
-                !(s?.hidden && playModeOnly()) &&
-                !(s?.drawDistance && eye && Math.hypot(eye[0]! - cx, eye[1]! - cy, eye[2]! - cz) > s.drawDistance);
+            let show = !(s?.hidden && playModeOnly());
+            if (show && s?.drawDistance && eye) {
+                // In an orthographic view only zoom changes projected size. The
+                // regular renderer still clips the road against the camera volume.
+                const distance = orthoDistance ?? Math.hypot(
+                    Math.max(m.aabbMin[0] - eye[0], 0, eye[0] - m.aabbMax[0]),
+                    Math.max(m.aabbMin[1] - eye[1], 0, eye[1] - m.aabbMax[1]),
+                    Math.max(m.aabbMin[2] - eye[2], 0, eye[2] - m.aabbMax[2]),
+                );
+                show = distance <= s.drawDistance;
+            }
             if (show !== item.visible) {
                 const renderer = app.world.get(item.child, MeshRenderer);
                 app.world.set(item.child, MeshRenderer, { ...renderer, enabled: show });
