@@ -417,18 +417,21 @@ vec2 planetFogLength(vec3 high, vec3 local) {
     float delta = dot(local, 2.0 * high + local) / max(length(high + local) + base, 1e-20);
     return vec2(base, delta);
 }
-vec2 planetFogImpact(vec3 high, vec3 local, vec3 dir, float along) {
-    vec2 offset = planetFogLength(cross(high, dir), cross(local, dir));
-    float radial = length(high);
-    if (abs(along) < radial * 0.5) {
-        // Near a tangent, get the offset from the radial length. Multiplying the
-        // whole radius by a rounded ray direction makes the fog depend on yaw.
-        float difference = -along * (along / (radial + offset.x));
+vec2 planetFogRadialProjection(vec2 offset, float radial, float perpendicular) {
+    if (abs(perpendicular) < radial * 0.5) {
+        // Near the radial direction, derive the small change in length from
+        // the perpendicular component. A float cosine has already rounded
+        // away shallow angles at the edge of a large planet's shadow.
+        float difference = -perpendicular * (perpendicular / (radial + offset.x));
         float coarse = radial + difference;
         float roundedAway = clamp(radial - coarse, -1e30, 1e30) + difference;
         offset = vec2(coarse, roundedAway + offset.y);
     }
     return offset;
+}
+vec2 planetFogImpact(vec3 high, vec3 local, vec3 dir, float along) {
+    vec2 offset = planetFogLength(cross(high, dir), cross(local, dir));
+    return planetFogRadialProjection(offset, length(high), along);
 }
 vec4 planetFogRay(vec3 entry, vec3 dir) {
     vec3 high = planetFogFrameOffset();
@@ -519,9 +522,10 @@ vec2 planetFogShadow(vec3 entry, vec3 dir, vec3 sun, float len) {
         float highOffset = dot(high, axis);
         float localOffset = dot(local, axis);
         float side = highOffset + localOffset < 0.0 ? -1.0 : 1.0;
-        float clearance = (u_planetRadius - side * highOffset) - side * localOffset;
+        vec2 offset = planetFogRadialProjection(side * vec2(highOffset, localOffset), length(high), length(cross(high, axis)));
+        float clearance = (u_planetRadius - offset.x) - offset.y;
         if (clearance <= 0.0) return vec2(0.0);
-        float chord = sqrt(clearance * (u_planetRadius + side * (highOffset + localOffset)));
+        float chord = sqrt(clearance * (u_planetRadius + (offset.x + offset.y)));
         float along = dot(cross(high, sun), axis);
         float advance = dot(cross(local, sun), axis);
         start = max(start, ((-chord - along) - advance) / speed);

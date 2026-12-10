@@ -850,6 +850,49 @@ function planetFogSunShadow(volumetric) {
     about: 'Planet shadows limit direct fog light to the sunlit air in front of a distant slope' };
 }
 
+function planetFogSunShadowGrazing(volumetric) {
+  const id = `oracle-${volumetric ? 'volumetric' : 'height'}-fog-planet-grazing-shadow`;
+  const radius = 100000000, eyeZ = 40000, distance = 10000, half = 4;
+  const density = 0.000065, peak = 0.7, volumeLight = volumetric ? 0.7 : 0;
+  const tint = [0.06, 0.11, 0.16];
+  const aim = sunAim(-0.003, 165);
+  const [sx, sy, sz] = aim.toLight;
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: half, nearPlane: 0.1, farPlane: 25000, clearFlags: 3 });
+    eye.components[0] = transform([0, radius, eyeZ]);
+    return [eye,
+      mesh('Distant slope', 'cube', [0, radius, eyeZ - distance - 1], [0.12, 0.12, 0.02], tint, { lit: false }),
+      sun(aim, peak * 2, undefined, { meshShadows: false }),
+      volume([{ type: 'heightFog', enabled: true, uniforms: {
+        u_planetRadius: radius, u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1,
+        u_volumetric: volumeLight, u_volumeRange: distance, u_temporal: 0,
+      }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+    ];
+  });
+  const speed = Math.hypot(sx, sy);
+  const transmission = Math.exp(-density * distance);
+  const screen = pixel => ((pixel + 0.5) / SIZE * 2 - 1) * half;
+  const expect = [40, 62, 75, 84, 97, 127, 174, 215].map(y => {
+    const x = 127, height = radius - screen(y), across = screen(x);
+    const offset = Math.abs((across * sy - height * sx) / speed);
+    let lit = 1 - transmission;
+    if (offset < radius) {
+      const chord = Math.sqrt((radius - offset) * (radius + offset));
+      const along = ((height * sy + across * sx) * sz - eyeZ * speed ** 2) / speed;
+      const start = Math.max(0, (-chord - along) / speed);
+      const end = Math.min(distance, (chord - along) / speed, -(across * sx + height * sy + eyeZ * sz) / -sz);
+      if (end > start) lit -= Math.exp(-density * start) - Math.exp(-density * end);
+    }
+    const light = lit * ((1 - volumeLight) * peak * (-sz) ** SUN_EXPONENT + volumeLight * peak * phaseHG(-sz));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), tol: 4,
+      rgb: encodeLinear8(tint.map(c => c * transmission + light)) };
+  });
+  // The render origin sits on the high Y axis while the eye can stay
+  // tens of thousands of units behind the cylinder's closest approach.
+  return { id, doc, colorSpace: 'linear', originStep: 100000, warm: true, expect,
+    about: 'The shadow of a grazing sun keeps its sub-radius shape in front of a far slope' };
+}
+
 function heightFogThinExtinction() {
   const id = 'oracle-height-fog-thin-extinction';
   const density = 2e-10, hdrWhite = 16, ev = 10;
@@ -1510,6 +1553,8 @@ export const VOLUMETRIC_SCENES = [
   planetFogTangent({ volumetric: true, steep: true, shadowed: true }),
   planetFogSunShadow(false),
   planetFogSunShadow(true),
+  planetFogSunShadowGrazing(false),
+  planetFogSunShadowGrazing(true),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
