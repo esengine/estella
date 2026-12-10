@@ -20,7 +20,7 @@
  *          further. The effect itself draws the wet ground, the puddles and the splashes; what falls is drawn here.
  */
 import type { App } from '../app/app';
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
 import { defineSystem } from '../ecs/system';
 import { MeshRenderer, RuntimeOnly, Transform, type MeshRendererData } from '../ecs/component';
 import { Time } from '../ecs/resource';
@@ -30,6 +30,7 @@ import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../as
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { BlendMode } from '../render/blend';
 import { deviceGeneration } from '../render/renderer';
+import { periodicRenderPhase, submittedRenderOrigin } from '../render/renderOrigin';
 import { engineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { getResourceManager } from '../wasm/resourceManager';
 import type { WasmAllocator } from '../wasm/wasmScratch';
@@ -38,7 +39,8 @@ import { PostProcess } from './PostProcessAPI';
 import { resolveVolumeTexture, resolvedRain, type ViewRain } from './volumeSystem';
 import { log } from '../util/logger';
 import {
-    PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL, PRECIPITATION_LAYERS, precipitationCellSize, precipitationDensity, precipitationRing, setPrecipitation,
+    PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL, PRECIPITATION_LAYERS, PRECIPITATION_PERIOD_CELLS,
+    precipitationCellSize, precipitationDensity, precipitationRing, setPrecipitation,
 } from '../render/precipitation';
 
 /** How many drops the box holds at most: the share that falls is the rain's intensity. */
@@ -74,6 +76,7 @@ export const RAIN_DROPS_SHADER = `#pragma shader "Rain Drops"
 // the eye, and points a splash draws (its bright point and the droplets it throws). Then metre and gravity (world units), how long a
 // splash lasts, and how fast it throws its droplets (1 is a raindrop's).
 #pragma param u_rainLattice vec4 default(35,0.6,17,5)
+#pragma param u_rainLatticePhase vec4 default(0,0,0,0)
 #pragma param u_rainWorld vec4 default(100,981,0.3,1)
 // The author's texture for what this layer draws, in place of the soft streak or dot: alpha is the shape, colour tints it.
 #pragma param u_rainSprite texture default(white)
@@ -110,19 +113,20 @@ float rainSurface(vec3 W) {
 }
 ${PRECIPITATION_GLSL}
 // A splash's drop of the lattice: which cell round the eye's, which layer. False where the cell's last fall did not fall (the density
-// leaves it out); else where it landed (world) and how long ago.
+// leaves it out); else where it landed relative to the mesh anchor and how long ago.
 bool latticeSplash(float id, vec3 eye, out vec3 land, out float age, out vec2 key) {
     float reach = u_rainLattice.z, span = 2.0 * reach + 1.0;
     float cellIndex = floor(id / ${PRECIPITATION_LAYERS}.0);
     if (cellIndex >= span * span) return false;
     float layer = id - cellIndex * ${PRECIPITATION_LAYERS}.0;
     float cell = u_rainLattice.x;
-    vec2 corner = floor(precipLattice(eye.xz, cell, layer)) + vec2(mod(cellIndex, span), floor(cellIndex / span)) - reach;
+    vec2 phase = u_rainLatticePhase.xy;
+    vec2 corner = floor(precipLattice(eye.xz, cell, layer) + phase) + vec2(mod(cellIndex, span), floor(cellIndex / span)) - reach;
     key = precipKey(corner, layer);
     float n = floor(precipCycle(key, u_time.x));
     if (!precipFalls(key, n, u_rainLattice.y)) return false;
     age = u_time.x - precipLanding(key, n);
-    vec2 xz = precipWorld(precipPlace(corner, key, n), cell, layer);
+    vec2 xz = precipWorld(precipPlace(corner, key, n) - phase, cell, layer);
     land = vec3(xz.x, 0.0, xz.y);
     land.y = rainSurface(vec3(xz.x, eye.y, xz.y));
     return true;
@@ -361,6 +365,7 @@ export class RainCover {
     private active = false;
     private revision = 0;
     private readonly matrix = new Float32Array(16);
+    private origin = submittedRenderOrigin();
     private scratch: { core: WasmAllocator; ptr: number } | null = null;
 
     update(core: EngineApi | null): void {
@@ -390,6 +395,11 @@ export class RainCover {
             this.revision++;
         }
         if (!this.texture) return false;
+        const origin = submittedRenderOrigin();
+        if (this.origin !== origin) {
+            this.origin = origin;
+            this.revision++;
+        }
         const heap = core.HEAPF32;
         for (let i = 0; i < this.matrix.length; i++) {
             const value = heap[offset + i]!;
@@ -400,17 +410,28 @@ export class RainCover {
         return true;
     }
 
-    bind(material: MaterialHandle, previous: number): number {
+    bind(material: MaterialHandle, previous: number, inputOrigin?: Vec3): number {
         if (previous === this.revision) return previous;
         Material.setUniform(material, 'u_rainCoverOn', this.active ? 1 : 0);
         if (this.active) {
             Material.setUniform(material, 'u_rainCover', Material.tex(this.texture));
-            for (let c = 0; c < 4; c++) {
+            for (let c = 0; c < 3; c++) {
                 const i = c * 4;
                 Material.setUniform(material, `u_rainCover${c}`, {
                     x: this.matrix[i]!, y: this.matrix[i + 1]!, z: this.matrix[i + 2]!, w: this.matrix[i + 3]!,
                 });
             }
+            // Convert the input's local coordinates to the coordinates used when the cover was drawn.
+            const x = inputOrigin ? inputOrigin.x - this.origin.x : 0;
+            const y = inputOrigin ? inputOrigin.y - this.origin.y : 0;
+            const z = inputOrigin ? inputOrigin.z - this.origin.z : 0;
+            const m = this.matrix;
+            Material.setUniform(material, 'u_rainCover3', {
+                x: m[12]! + m[0]! * x + m[4]! * y + m[8]! * z,
+                y: m[13]! + m[1]! * x + m[5]! * y + m[9]! * z,
+                z: m[14]! + m[2]! * x + m[6]! * y + m[10]! * z,
+                w: m[15]! + m[3]! * x + m[7]! * y + m[11]! * z,
+            });
         }
         return this.revision;
     }
@@ -493,6 +514,12 @@ export function rainDropsSystem(app: App) {
         cover.update(engineApi(app));
         const half = BOX_HALF * unit, height = BOX_HEIGHT * unit;
         const t = app.getResource(Time).elapsed;
+        // The model matrix carries a nearby float32 anchor. The shader does all its motion and surface queries in small offsets.
+        const anchor = {
+            x: Math.fround(Math.round(rain.eye.x / half) * half),
+            y: Math.fround(Math.round(rain.eye.y / height) * height),
+            z: Math.fround(Math.round(rain.eye.z / half) * half),
+        };
         // The splashes' lattice round the eye: SPLASH_REACH metres each way (a splash's droplets are lost past it), its cells held to
         // what the mesh has room for.
         const cell = precipitationCellSize(unit);
@@ -506,21 +533,37 @@ export function rainDropsSystem(app: App) {
             const material = layer.material;
             if (!layer.entity || !app.world.valid(layer.entity)) {
                 layer.entity = app.world.spawn(layer.name);
-                app.world.insert(layer.entity, Transform, { position: { x: 0, y: 0, z: 0 } });
+                app.world.insert(layer.entity, Transform, { position: anchor });
                 app.world.insert(layer.entity, RuntimeOnly);
                 app.world.insert(layer.entity, MeshRenderer, {
                     mesh, material, lit: false, opaque: false, cullBackfaces: false, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 },
                 } as Partial<MeshRendererData>);
+                layer.coverRevision = -1;
+            } else {
+                const transform = app.world.get(layer.entity, Transform);
+                if (transform.position.x !== anchor.x || transform.position.y !== anchor.y || transform.position.z !== anchor.z) {
+                    app.world.set(layer.entity, Transform, { ...transform, position: anchor });
+                    layer.coverRevision = -1;
+                }
             }
             const [vx, vy, vz] = fall.velocity;
             Material.setUniform(material, 'u_rainMode', fall.mode);
-            Material.setUniform(material, 'u_rainEye', { x: rain.eye.x, y: rain.eye.y, z: rain.eye.z, w: fall.mode === 2 ? SPLASH_REACH * unit : half });
+            Material.setUniform(material, 'u_rainEye', {
+                x: rain.eye.x - anchor.x, y: rain.eye.y - anchor.y, z: rain.eye.z - anchor.z,
+                w: fall.mode === 2 ? SPLASH_REACH * unit : half,
+            });
             Material.setUniform(material, 'u_rainBelow', height * BOX_BELOW);
-            Material.setUniform(material, 'u_rainShift', { x: wrap(vx * t, 2 * half), y: wrap(vy * t, height), z: wrap(vz * t, 2 * half), w: height });
+            Material.setUniform(material, 'u_rainShift', {
+                x: wrap(vx * t - anchor.x, 2 * half), y: wrap(vy * t - anchor.y, height), z: wrap(vz * t - anchor.z, 2 * half), w: height,
+            });
             Material.setUniform(material, 'u_rainFall', { x: vx, y: vy, z: vz, w: fall.streak });
             Material.setUniform(material, 'u_rainShape', { x: fall.share, y: fall.width, z: fall.brightness, w: 0.6 * unit });
             Material.setUniform(material, 'u_rainSway', { x: fall.sway[0], y: fall.sway[1], z: t % 1000, w: 0 });
             Material.setUniform(material, 'u_rainLattice', { x: cell, y: density, z: reach, w: points });
+            if (fall.mode === 2) Material.setUniform(material, 'u_rainLatticePhase', {
+                x: periodicRenderPhase(anchor.x, cell, PRECIPITATION_PERIOD_CELLS),
+                y: periodicRenderPhase(anchor.z, cell, PRECIPITATION_PERIOD_CELLS), z: 0, w: 0,
+            });
             const { life, speed } = splashes!.splash;
             Material.setUniform(material, 'u_rainWorld', { x: unit, y: worldGravity() * unit, z: life, w: speed });
             const tint = rain.effect.colors.get(fall.color) ?? rain.effect.colors.get('u_streakColor');
@@ -528,7 +571,7 @@ export function rainDropsSystem(app: App) {
             const sprite = resolveVolumeTexture(api, rain.effect.textures.get(fall.texture));
             Material.setUniform(material, 'u_rainSpriteOn', sprite ? 1 : 0);
             if (sprite) Material.setUniform(material, 'u_rainSprite', { __textureRef: true, textureId: sprite });
-            layer.coverRevision = cover.bind(material, layer.coverRevision);
+            layer.coverRevision = cover.bind(material, layer.coverRevision, anchor);
         });
     }, { name: 'RainDropsSystem', runWhenPaused: true });
     return {

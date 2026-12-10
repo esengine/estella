@@ -341,6 +341,26 @@ function puddleRingRange({ id, metre = 100, drop, near = 1, rings = false }) {
     about: rings ? 'Rain rings are visible on a nearby wet surface' : 'Distant puddles stay beyond the rain ring fade measured in metres from the camera' };
 }
 
+function splashWorldProjection(originStep) {
+  const id = `oracle-rain-splash-origin-${originStep}`;
+  const x = 2 ** 30;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 400, nearPlane: 1, farPlane: 2000, clearFlags: 3 });
+    view.components[0].data.position = { x, y: 200, z: 0 };
+    return [view,
+      mesh('Dark ground', 'cube', [x, 0, 0], [10, 0.1, 10], [0.06, 0.09, 0.12], { lit: false }),
+      volume([fx('rain', {
+        u_intensity: 2, u_wetness: 0, u_streakBrightness: 0, u_splashSize: 0.07, u_splashBrightness: 1.5,
+        u_splashDroplets: 3, u_shelterRange: 1000,
+      })]),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', originStep, msaa: 1, steps: 40,
+    // Streak brightness is zero, so pixels brighter than the solid ground must come from the splashes.
+    count: [{ rgb: encodeLinear8([0.06, 0.09, 0.12]), tol: 5, atMost: SIZE * SIZE - 1800 }],
+    about: 'Visible rain splashes keep their shape on wet ground far from the world origin' };
+}
+
 function puddleRingWorldProjection(originStep) {
   const id = `oracle-rain-ring-origin-${originStep}`;
   const x = 2 ** 26;
@@ -1029,6 +1049,8 @@ export const LENS_SCENES = [
   puddleRingRange({ id: 'oracle-rain-puddles-far-units', drop: 800, metre: 20 }),
   puddleRingWorldProjection(37),
   puddleRingWorldProjection(251),
+  splashWorldProjection(37),
+  splashWorldProjection(251),
   puddleWorldProjection(37),
   puddleWorldProjection(251),
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),

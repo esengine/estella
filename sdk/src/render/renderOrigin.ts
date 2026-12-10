@@ -30,6 +30,11 @@ export function renderOrigin(): Readonly<RenderOriginState> {
     return state;
 }
 
+/** @internal The origin submitted to the renderer for the last frame. */
+export function submittedRenderOrigin(): Readonly<Pick<RenderOriginState, 'x' | 'y' | 'z'>> {
+    return pushed;
+}
+
 /** @internal Keep a periodic field's origin in small cell coordinates near either side of zero. */
 export function periodicRenderPhase(coordinate: number, cellSize: number, cells: number): number {
     const period = cellSize * cells;
