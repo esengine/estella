@@ -1712,7 +1712,34 @@ function waterShoreFoam(far, procedural = false) {
   };
 }
 
+function waterWindGusts(far) {
+  const id = `oracle-water-wind-gusts-${far ? 'rebased' : 'near'}`;
+  const material = 'oracle-water-wind-gusts.esmaterial';
+  // Whole repeats of each normal layer and of both gust bands.
+  const shift = far ? 1_700_000_000 : 0;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 400, nearPlane: 0.1, farPlane: 300, clearFlags: 3 });
+    view.components[0].data.position = { x: shift, y: 60, z: shift };
+    return [view, sun(sunAim(74, 33), 1.8),
+      mesh('Wind on the water', 'cube', [shift, 0, shift], [7.2, 0.01, 6], [1, 1, 1],
+        { material: `/scenes/${material}`, opaque: false, castShadows: false })];
+  });
+  const properties = { u_waveHeight: 0, u_waveSpeed: 0, u_geoWaves: 0, u_rippleStrength: 0.45,
+    u_rippleLength: 10, u_rippleTile: 5, u_rippleFineSize: 0.5, u_rippleWideSize: 2,
+    u_gustSize: 100, u_rippleGusts: 1, u_gustCalm: 0.08, u_gustRuffle: 1.8, u_bodyShading: 0.35,
+    u_roughness: 0.24, u_reflectance: 0.16, u_refractionStrength: 0, u_density: 0, u_causticStrength: 0,
+    u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_edgeSoftness: 0, u_crestScatter: 0 };
+  const expect = [[230, 88, 25, 14], [62, 70, 255, 14], [46, 110, 56, 18], [11, 14, 0, 2]]
+    .map(([x, y, level, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: [level, level, level], tol }));
+  return { id, doc, colorSpace: 'linear', originStep: 127, warm: true, steps: 4, msaa: 1, expect,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties } },
+    about: 'Gusts and the three normal layers keep their pattern and strength after rebasing a water mesh',
+  };
+}
+
 export const WATER_SCENES = [
+  waterWindGusts(false), waterWindGusts(true),
   waterShoreFoam(false), waterShoreFoam(true),
   waterShoreFoam(false, true), waterShoreFoam(true, true),
   waterDetailReflection(false), waterDetailReflection(true),

@@ -8,12 +8,11 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
-import { WATER_DETAIL_TILES, WATER_FOAM_NOISE_PERIOD, WATER_FOAM_NOISE_WIDTH, WATER_FOAM_TILE, WATER_RIPPLE_LENGTH } from '../render/waterTiling';
+import { WATER_DETAIL_TILES, WATER_FOAM_NOISE_WIDTH, WATER_FOAM_TILE, WATER_GUST_WIDE_FACTOR, WATER_NOISE_PERIOD, WATER_RIPPLE_DEFAULTS } from '../render/waterTiling';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 
 const REFLECTION_GROWTH = 1.25;
 const MOST_REFLECTION_GROWTH = 4;
-export const WATER_RIPPLE_DEFAULTS = { length: WATER_RIPPLE_LENGTH, tile: 9, fineSize: 0.317, wideSize: 2.65 } as const;
 
 export function waterReflectionGrowth(steps: number): number {
     const reach = (g: number, n: number): number => (g ** n - 1) / (g - 1);
@@ -533,24 +532,25 @@ const WATER_CHOP_WGSL = `fn waterChop(p : vec2f, time : f32, cell : f32) -> vec2
     return carry * (mc.u_waveHeight * mc.u_waveChop);
 }`;
 
-const SURFACE_WAVES = `float waterHash(vec2 p, bool periodic) {
-    if (periodic) {
-        // The foam hash's coefficients are integer fractions of a common period.
-        // Keep the lattice seed identical on either side of the period, including negative cells.
-        ivec2 cell = ivec2(mod(p, ${WATER_FOAM_NOISE_PERIOD}.0));
-        p = vec2((cell * ivec2(1031, 1030)) % ${WATER_FOAM_NOISE_PERIOD}) / ${WATER_FOAM_NOISE_PERIOD}.0;
-    } else {
-        p = fract(p * vec2(0.1031, 0.1030));
-    }
+const SURFACE_WAVES = `vec2 waterTiledUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
+    vec2 worldUv = (world + drift) / tile;
+    vec2 localUv = (local + drift) / tile + phase.xy;
+    return vec2(phase.z > 0.5 ? localUv.x : worldUv.x, phase.w > 0.5 ? localUv.y : worldUv.y);
+}
+float waterHash(vec2 p) {
+    // The hash coefficients are integer fractions of a common period.
+    // Keep the lattice seed identical on either side of the period, including negative cells.
+    ivec2 cell = ivec2(mod(p, ${WATER_NOISE_PERIOD}.0));
+    p = vec2((cell * ivec2(1031, 1030)) % ${WATER_NOISE_PERIOD}) / ${WATER_NOISE_PERIOD}.0;
     p += dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
-float waterNoise(vec2 p, bool periodic) {
+float waterNoise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(waterHash(i, periodic), waterHash(i + vec2(1.0, 0.0), periodic), f.x),
-               mix(waterHash(i + vec2(0.0, 1.0), periodic), waterHash(i + vec2(1.0, 1.0), periodic), f.x), f.y);
+    return mix(mix(waterHash(i), waterHash(i + vec2(1.0, 0.0)), f.x),
+               mix(waterHash(i + vec2(0.0, 1.0)), waterHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 /// The slope of the ripples the wind raises at p: three reads of the ripple map (u_detailMap: the engine's own, default(ripples), unless a material
 /// gives another) at sizes that share no multiple, each carried its own way downwind, so no one size's repeat shows; and gusts, slow patches where
@@ -573,13 +573,21 @@ vec2 rippleSlope(vec2 p, vec2 local, float time, vec4 px) {
     vec2 aside = vec2(sin(base + turn), cos(base + turn));
     // Each layer is carried at the speed deep water gives the waves it mostly holds, a quarter of its repeat long.
     vec3 run = sqrt(u_waveGravity * repeats / 25.1327412) * (u_waveSpeed * time);
-    vec2 a = textureGrad(u_detailMap, (local - along * run.x) / tile + u_ripplePhase.xy, px.xy / tile, px.zw / tile).rg * 2.0 - 1.0;
-    vec2 b = textureGrad(u_detailMap, (local.yx - aside.yx * run.y) / fine + u_ripplePhase.wz + 0.4, px.yx / fine, px.wz / fine).ba * 2.0 - 1.0;
-    vec2 c = textureGrad(u_detailMap, (local + aside * run.z) / wide + u_rippleWidePhase + 0.7, px.xy / wide, px.zw / wide).ba * 2.0 - 1.0;
+    vec2 uvA = waterTiledUv(p, local, -along * run.x, tile, vec4(u_ripplePhase.xy, u_rippleWidePhase.zw));
+    vec2 uvB = waterTiledUv(p.yx, local.yx, -aside.yx * run.y, fine, vec4(u_ripplePhase.zw, u_rippleWidePhase.zw)) + 0.4;
+    vec2 uvC = waterTiledUv(p, local, aside * run.z, wide, u_rippleWidePhase) + 0.7;
+    vec2 a = textureGrad(u_detailMap, uvA, px.xy / tile, px.zw / tile).rg * 2.0 - 1.0;
+    vec2 b = textureGrad(u_detailMap, uvB, px.yx / fine, px.wz / fine).ba * 2.0 - 1.0;
+    vec2 c = textureGrad(u_detailMap, uvC, px.xy / wide, px.zw / wide).ba * 2.0 - 1.0;
     vec2 slope = a / sqrt(max(1.0 - dot(a, a), 0.0625)) * weights.x + (b / sqrt(max(1.0 - dot(b, b), 0.0625))).yx * weights.y
         + c / sqrt(max(1.0 - dot(c, c), 0.0625)) * weights.z;
-    float paws = waterNoise(p / u_gustSize + along * (time * 0.11), false) * 0.6 + waterNoise(p / (u_gustSize * 3.4) - aside * (time * 0.03), false) * 0.4;
-    float gust = mix(1.0, mix(u_gustCalm, u_gustRuffle, smoothstep(0.3, 0.7, paws)), u_rippleGusts);
+    float gust = 1.0;
+    if (u_rippleGusts > 0.0) {
+        vec2 gustPoint = local / u_gustSize + u_rippleGustPhase.xy;
+        vec2 broadGustPoint = local / (u_gustSize * ${WATER_GUST_WIDE_FACTOR}) + u_rippleGustPhase.zw;
+        float paws = waterNoise(gustPoint + along * (time * 0.11)) * 0.6 + waterNoise(broadGustPoint - aside * (time * 0.03)) * 0.4;
+        gust = mix(1.0, mix(u_gustCalm, u_gustRuffle, smoothstep(0.3, 0.7, paws)), u_rippleGusts);
+    }
     return slope * (u_rippleStrength * gust);
 }
 
@@ -629,11 +637,6 @@ vec2 waterChopSlope(vec2 slope, vec4 fold, out float area) {
     return vec2(d * slope.x - c * slope.y, a * slope.y - b * slope.x) / area;
 }
 
-vec2 waterTiledUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
-    vec2 worldUv = (world + drift) / tile;
-    vec2 localUv = (local + drift) / tile + phase.xy;
-    return vec2(phase.z > 0.5 ? localUv.x : worldUv.x, phase.w > 0.5 ? localUv.y : worldUv.y);
-}
 // Each normal layer has its own tile and drift. Explicit gradients let mips flatten details smaller than a pixel.
 vec2 detailSlope(vec2 p, vec2 local, float time, vec4 px) {
     vec2 slope = vec2(0.0);
@@ -698,7 +701,7 @@ vec3 waterFlowPhase(float time) {
     float ph0 = fract(time / cycle);
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
-vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, vec2 local, vec2 high, vec2 low,
+vec2 surfaceSlope(vec2 wp, vec2 waterPoint, vec2 zonePoint, vec2 local, vec2 high, vec2 low,
                   float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
                   vec4 flowPx, float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
                   out float rainNear, out float area) {
@@ -769,7 +772,6 @@ vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, vec2 local, vec2 hi
     vec2 slope = vec2(0.0);
     crest = 0.0;
     area = 1.0;
-    vec2 detailPoint = rippleWindowPoint(local, high, low, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
     for (int i = 0; i < samples; ++i) {
         float drift = i == 0 ? phase.x : phase.y;
         vec2 shift = flow * drift;
@@ -777,8 +779,9 @@ vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, vec2 local, vec2 hi
         // The footprint travels with the texture, including changes in current across a pixel.
         vec4 footprint = px - flowPx * drift;
         float sampleCrest, sampleArea;
-        vec2 sampleSlope = waterSurface(at, ripplePoint - shift, time, waveSpan, footprint, damp, calm, sampleCrest, sampleArea)
-                         + detailSlope(at, detailPoint - shift, time, footprint) * calm;
+        vec2 samplePoint = waterPoint - shift;
+        vec2 sampleSlope = waterSurface(at, samplePoint, time, waveSpan, footprint, damp, calm, sampleCrest, sampleArea)
+                         + detailSlope(at, samplePoint, time, footprint) * calm;
         if (i == 0) {
             slope = sampleSlope;
             crest = sampleCrest;
@@ -840,9 +843,9 @@ const WATER = `#pragma shader "Water"
 #pragma param u_rippleTile float default(${WATER_RIPPLE_DEFAULTS.tile}) range(1,64) ui(slider) group(Ripples)
 #pragma param u_rippleFineSize float default(${WATER_RIPPLE_DEFAULTS.fineSize}) range(0.05,1) ui(slider) group(Ripples)
 #pragma param u_rippleWideSize float default(${WATER_RIPPLE_DEFAULTS.wideSize}) range(1,16) ui(slider) group(Ripples)
-#pragma param u_rippleAnchor vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_ripplePhase vec4 default(0,0,0,0) ui(hidden)
-#pragma param u_rippleWidePhase vec2 default(0,0) ui(hidden)
+#pragma param u_rippleWidePhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_rippleGustPhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_rippleWeight float default(1.26) range(0,4) ui(slider) group(Ripples)
 #pragma param u_rippleFineWeight float default(0.84) range(0,4) ui(slider) group(Ripples)
 #pragma param u_rippleWideWeight float default(0.98) range(0,4) ui(slider) group(Ripples)
@@ -850,7 +853,7 @@ const WATER = `#pragma shader "Water"
 #pragma param u_rippleGusts float default(0.6) range(0,1) ui(slider) group(Ripples)
 #pragma param u_gustCalm float default(0.35) range(0,1) ui(slider) group(Ripples)
 #pragma param u_gustRuffle float default(1.45) range(1,3) ui(slider) group(Ripples)
-#pragma param u_gustSize float default(2200) range(100,100000) ui(slider) unit(length) group(Ripples)
+#pragma param u_gustSize float default(${WATER_RIPPLE_DEFAULTS.gustSize}) range(100,100000) ui(slider) unit(length) group(Ripples)
 // How much the ripples shade the water's own colour (1: wholly, as a painted surface; 0: not at all, as light from under one), and what the surface
 // mirrors seen straight on (water's 0.0204).
 #pragma param u_bodyShading float default(0.25) range(0,1) ui(slider) group(Colour)
@@ -1662,8 +1665,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     float crest, ripFoam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 ripplePoint = rippleWindowPoint(waveLocal, waveBaseHigh, waveBaseLow, u_rippleAnchor.xy, u_rippleAnchor.zw);
-    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, waveLocal, waveBaseHigh, waveBaseLow,
+    vec2 waterPoint = rippleWindowPoint(waveLocal, waveBaseHigh, waveBaseLow, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
+    vec2 slope = surfaceSlope(wp, waterPoint, zonePoint, waveLocal, waveBaseHigh, waveBaseLow,
         time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // Rain softens the reflection more where its rings are too fine to draw.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
@@ -1671,8 +1674,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
     float foamTile = max(u_foamTile, 1e-4);
     vec2 swashOffset = toSea * swashTravel;
-    vec2 foamPoint = rippleWindowPoint(waveLocal, waveBaseHigh, waveBaseLow, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
-    vec2 foamUv = waterTiledUv(wp + swashOffset, foamPoint + swashOffset, u_foamFlow * time, foamTile, u_foamTexturePhase);
+    vec2 foamUv = waterTiledUv(wp + swashOffset, waterPoint + swashOffset, u_foamFlow * time, foamTile, u_foamTexturePhase);
     vec4 foamPx = (px + vec4(dFdx(swashOffset), dFdy(swashOffset))) / foamTile;
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 Ngeo = vec3(0.0, 1.0, 0.0);
@@ -1866,9 +1868,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0
         || waveFoam > 0.004) {
         float foamScale = 1.0 / (u_rippleLength * ${WATER_FOAM_NOISE_WIDTH});
-        vec2 breakupPoint = foamPoint * foamScale + u_foamBreakupPhase;
-        float breakup = waterNoise(breakupPoint + vec2(time * 0.07, time * 0.05), true) * 0.6
-                      + waterNoise(breakupPoint * 3.0 - vec2(time * 0.13, 0.0), true) * 0.4;
+        vec2 breakupPoint = waterPoint * foamScale + u_foamBreakupPhase;
+        float breakup = waterNoise(breakupPoint + vec2(time * 0.07, time * 0.05)) * 0.6
+                      + waterNoise(breakupPoint * 3.0 - vec2(time * 0.13, 0.0)) * 0.4;
         float pulse = 0.65 + 0.35 * sin(time * 0.9 + breakup * 6.0);
         float shore = haveDepth && u_foamWidth > 0.0 ? clamp((1.0 - vertical / (u_foamWidth * pulse)) * 1.25 - breakup * 1.15, 0.0, 1.0) : 0.0;
         // The baked shore foams too, where the depth buffer cannot say (no chain, no float targets) and along the outline the zone traced.
@@ -2062,8 +2064,8 @@ void main() {
     float crest, foam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 ripplePoint = (u_bakeA.xy - u_rippleAnchor.xy) + (u_causticRectLow - u_rippleAnchor.zw) + offset;
-    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, offset, u_bakeA.xy, u_causticRectLow,
+    vec2 waterPoint = rippleWindowPoint(offset, u_bakeA.xy, u_causticRectLow, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
+    vec2 slope = surfaceSlope(wp, waterPoint, zonePoint, offset, u_bakeA.xy, u_causticRectLow,
                               time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
                               flow, flowPx, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
