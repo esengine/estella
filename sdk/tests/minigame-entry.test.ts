@@ -93,11 +93,13 @@ describe('esengine/minigame entry', () => {
         expect(platform.getPlatform().createAudioBackend().name).toBe('ACME Play');
     }, 30000);
 
-    it.each(['legacy', 'explicit', 'aliased', 'prewarm'] as const)('boots packaged settings in the %s case', async variant => {
+    const packageCases = ['legacy', 'explicit', 'aliased', 'prewarm-on-demand', 'prewarm-timeout', 'prewarm-failure'] as const;
+    it.each(packageCases)('boots packaged settings in the %s case', async variant => {
         const mg = await import('../src/index.minigame');
         const factory = await import('../src/runtime/webAppFactory');
         const runtime = await import('../src/runtime/runtimeLoader');
         const shaders = await import('../src/render/shaderWarmup');
+        const { RenderDemand } = await import('../src/render/renderDemand');
         const { setPlatform } = await import('../src/platform');
         const { webAdapter } = await import('../src/platform/web');
         const gl = { getExtension: () => null };
@@ -123,13 +125,24 @@ describe('esengine/minigame entry', () => {
         const decode = vi.spyOn(adapter, 'loadImagePixels').mockResolvedValue(fitted);
         const app = mg.App.new();
         const run = vi.spyOn(app, 'run').mockResolvedValue();
+        const demand = new RenderDemand();
+        const enableDemand = vi.spyOn(demand, 'enable');
+        vi.spyOn(app, 'pipeline', 'get').mockReturnValue({ demand } as NonNullable<typeof app.pipeline>);
         const create = vi.spyOn(factory, 'createWebApp').mockReturnValue(app);
         const boot = vi.spyOn(runtime, 'initRuntime').mockResolvedValue();
         const warm = vi.spyOn(shaders, 'warmShaders').mockResolvedValue({ frames: 3, ms: 17, pending: 0, timedOut: false });
+        if (variant === 'prewarm-timeout') {
+            warm.mockResolvedValueOnce({ frames: 3, ms: 1251, pending: 1, timedOut: true, diagnostic: 'Test timeout' });
+        }
+        if (variant === 'prewarm-failure') warm.mockRejectedValueOnce(new Error('Test shader failure'));
         const module = { GL: { registerContext: () => 1 } } as unknown as ESEngineModule;
+        const prewarm = variant.startsWith('prewarm-');
         const settings = {
             quality: { mode: 'high', profiles: { high: { textureStreaming: true, textureStreamingStartEdge: 64 } },
-                ...(variant === 'prewarm' ? { asyncShaderCompile: true, prewarmShaders: true, prewarmTimeoutMs: 1250 } : {}) },
+                ...(prewarm ? {
+                    asyncShaderCompile: true, prewarmShaders: true, prewarmTimeoutMs: 1250,
+                    renderOnDemand: true, renderOnDemandTail: 4,
+                } : {}) },
             msaaSamples: 2, outputTransform: 'neutral', asyncCompute: false,
         } as const;
         const project = {
@@ -143,13 +156,16 @@ describe('esengine/minigame entry', () => {
             expect(boot.mock.calls[0]![0]).toMatchObject(project);
             expect(readText).toHaveBeenCalledWith(firstPath);
             expect(readText).not.toHaveBeenCalledWith(nextPath);
-            if (variant === 'prewarm') {
+            if (prewarm) {
                 expect(warm).toHaveBeenCalledTimes(1);
                 expect(warm).toHaveBeenCalledWith(app, { timeoutMs: 1250 });
                 expect(warm.mock.invocationCallOrder[0]).toBeGreaterThan(boot.mock.invocationCallOrder[0]!);
-                expect(warm.mock.invocationCallOrder[0]).toBeLessThan(run.mock.invocationCallOrder[0]!);
+                expect(enableDemand).toHaveBeenCalledWith({ tailFrames: 4 });
+                expect(enableDemand.mock.invocationCallOrder[0]).toBeGreaterThan(warm.mock.invocationCallOrder[0]!);
+                expect(enableDemand.mock.invocationCallOrder[0]).toBeLessThan(run.mock.invocationCallOrder[0]!);
             } else {
                 expect(warm).not.toHaveBeenCalled();
+                expect(enableDemand).not.toHaveBeenCalled();
             }
             expect(boot.mock.calls[0]![0].scenes).toEqual([
                 { name: 'Main', path: firstPath, data: { name: 'Main', entities: [] } }, { name: 'chapter.json/room', path: nextPath },

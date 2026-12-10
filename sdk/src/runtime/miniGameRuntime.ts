@@ -385,6 +385,8 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
             log.warn(tag, `Shader warm-up failed: ${describeError(error)}`);
         }
     }
+    // Warm-up needs to draw even when the first scene is still.
+    if (config.quality?.renderOnDemand) app.pipeline?.demand.enable({ tailFrames: config.quality.renderOnDemandTail });
 
     progress.reach('ready');
     // Before run(), which may hand control to the engine's loop and not return.
