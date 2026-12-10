@@ -166,11 +166,11 @@ public:
 
     /** @brief Editor pick: the most specific UI entity under the point. Unlike
      *         hitTestUpdate it ignores Interactable and mutates no state. */
-    u32 pick(Registry& registry, f32 worldX, f32 worldY);
+    u32 pick(Registry& registry, f64 worldX, f64 worldY);
 
     /** @brief All UI entities under the point, most specific first. Returns the
      *         count; read entries via pickResult. */
-    u32 pickAll(Registry& registry, f32 worldX, f32 worldY);
+    u32 pickAll(Registry& registry, f64 worldX, f64 worldY);
     u32 pickAllAlongRay(Registry& registry, const PickRay& ray, bool screen);
 
     /** @brief Entry `index` of the last pickAll (or INVALID_ENTITY). */
@@ -222,7 +222,7 @@ private:
     void selectPick(Registry& registry);
     const UIRenderData& lastLayout() const;
     void propagateDetachedUIState(Registry& registry);
-    u32 collectPicks(Registry& registry, f32 worldX, f32 worldY, const PickRay* ray, bool screen);
+    u32 collectPicks(Registry& registry, f64 worldX, f64 worldY, const PickRay* ray, bool screen);
     /** @brief World-space pick for entities outside the layout tree (see .cpp) */
     void hitWorldContent(Registry& registry, const PickRay& ray,
                          const resource::ResourceManager* resources);

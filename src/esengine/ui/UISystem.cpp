@@ -59,7 +59,8 @@ void UISystem::hitTestUpdate(Registry& registry, const PickRay& worldRay, const 
         // Which projection this node was drawn through decides which ray reaches
         // it. Resolved from the same set the renderer partitions by, so what is
         // clickable and what is visible cannot come apart.
-        const PickRay& ray = render_ && render_->domain.contains(entity.id()) ? screenRay : worldRay;
+        const bool screen = render_ && render_->domain.contains(entity.id());
+        const PickRay& ray = screen ? screenRay : worldRay;
 
         // Hit geometry from the UINode (CSS box, pivot-centered).
         auto* node = registry.tryGet<UINode>(entity);
@@ -71,13 +72,13 @@ void UISystem::hitTestUpdate(Registry& registry, const PickRay& worldRay, const 
         f32 baseH = node->computed_size_.y;
         f32 pivotX = 0.5f, pivotY = 0.5f;
 
-        f32 mouseWorldX = 0.0f, mouseWorldY = 0.0f;
+        f64 mouseWorldX = 0.0f, mouseWorldY = 0.0f;
         f64 hitT = 0.0;
         if (rayHitsTransformedBox(
             ray, registry, entity, *t, baseW, baseH, pivotX, pivotY,
-            mouseWorldX, mouseWorldY, hitT
+            mouseWorldX, mouseWorldY, hitT, screen
         )) {
-            if (hasMasks && pickAncestorDepth(registry, entity, mouseWorldX, mouseWorldY, true) < 0) {
+            if (hasMasks && pickAncestorDepth(registry, entity, mouseWorldX, mouseWorldY, true, screen) < 0) {
                 continue;
             }
             hitResult.hit_entity = entity;
@@ -269,7 +270,7 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (registry.has<UINode>(entity)) return;
             auto* transform = registry.tryGet<Transform>(entity);
             if (!transform) return;
-            f32 px = 0.0f, py = 0.0f;
+            f64 px = 0.0, py = 0.0f;
             f64 hitT = 0.0;
             if (!rayHitsTransformedBox(
                 ray, registry, entity, *transform, sprite.size.x, sprite.size.y,
@@ -288,7 +289,7 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             if (registry.has<UINode>(entity) || registry.has<Sprite>(entity)) return;
             auto* transform = registry.tryGet<Transform>(entity);
             if (!transform) return;
-            f32 px = 0.0f, py = 0.0f;
+            f64 px = 0.0, py = 0.0f;
             f64 hitT = 0.0;
             if (!rayHitsTransformedBox(
                 ray, registry, entity, *transform, rect.size.x, rect.size.y,
@@ -322,7 +323,7 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
             transform->ensureDecomposed();
 
             f64 hitT = 0.0;
-            if (!rayHitsOBB(ray, transform->worldPosition, transform->worldRotation, transform->worldScale,
+            if (!rayHitsOBB(ray, pickPosition(*transform, false), transform->worldRotation, transform->worldScale,
                             localMin, localMax, hitT)) return;
 
             consider(entity, hitT, static_cast<i32>(mesh.layer));
@@ -332,7 +333,7 @@ void UISystem::hitWorldContent(Registry& registry, const PickRay& ray,
     hitResult.hit_entity = best;
 }
 
-u32 UISystem::pickAll(Registry& registry, f32 worldX, f32 worldY) {
+u32 UISystem::pickAll(Registry& registry, f64 worldX, f64 worldY) {
     return collectPicks(registry, worldX, worldY, nullptr, false);
 }
 
@@ -340,7 +341,7 @@ u32 UISystem::pickAllAlongRay(Registry& registry, const PickRay& ray, bool scree
     return collectPicks(registry, 0.0f, 0.0f, &ray, screen);
 }
 
-u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const PickRay* ray, bool screen) {
+u32 UISystem::collectPicks(Registry& registry, f64 worldX, f64 worldY, const PickRay* ray, bool screen) {
     selectPick(registry);
     pickResults_.clear();
     if (!tree.builtFor(registry)) return 0;
@@ -357,7 +358,8 @@ u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const Pic
 
     for (i32 i = static_cast<i32>(nodes.size()) - 1; i >= 0; i--) {
         Entity entity = nodes[i].entity;
-        if (ray && screen != (render_ && render_->domain.contains(entity.id()))) continue;
+        const bool screenEntity = render_ && render_->domain.contains(entity.id());
+        if (ray && screen != screenEntity) continue;
         if (!registry.isEntityActive(entity)) continue;
         auto* t = registry.tryGet<Transform>(entity);
         if (!t) continue;
@@ -365,15 +367,15 @@ u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const Pic
         auto* node = registry.tryGet<UINode>(entity);
         if (!node || node->computed_size_.x <= 0.0f || node->computed_size_.y <= 0.0f) continue;
 
-        f32 x = worldX, y = worldY;
+        f64 x = worldX, y = worldY;
         f64 distance = 0.0;
         const f32 w = node->computed_size_.x, h = node->computed_size_.y;
         const bool hit = ray
-            ? rayHitsTransformedBox(*ray, registry, entity, *t, w, h, 0.5f, 0.5f, x, y, distance)
-            : pointInTransformedBox(registry, entity, *t, x, y, w, h, 0.5f, 0.5f);
+            ? rayHitsTransformedBox(*ray, registry, entity, *t, w, h, 0.5f, 0.5f, x, y, distance, screenEntity)
+            : pointInTransformedBox(registry, entity, *t, x, y, w, h, 0.5f, 0.5f, screenEntity);
         if (!hit) continue;
 
-        const i32 depth = pickAncestorDepth(registry, entity, x, y, hasMasks);
+        const i32 depth = pickAncestorDepth(registry, entity, x, y, hasMasks, screenEntity);
         if (depth < 0) continue;
         auto* vis = registry.tryGet<UIVisual>(entity);
         hits.push_back({entity, depth, vis ? vis->uiOrder : INT32_MIN});
@@ -388,7 +390,7 @@ u32 UISystem::collectPicks(Registry& registry, f32 worldX, f32 worldY, const Pic
     return static_cast<u32>(pickResults_.size());
 }
 
-u32 UISystem::pick(Registry& registry, f32 worldX, f32 worldY) {
+u32 UISystem::pick(Registry& registry, f64 worldX, f64 worldY) {
     return pickAll(registry, worldX, worldY) > 0 ? pickResults_[0].id() : INVALID_ENTITY.id();
 }
 

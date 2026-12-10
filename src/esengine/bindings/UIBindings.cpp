@@ -41,7 +41,7 @@ bool uiHitTest_inputsChanged(ecs::Registry& registry) {
 }
 
 void uiHitTest_update(ecs::Registry& registry,
-                      f32 originX, f32 originY, f32 originZ,
+                      f64 originX, f64 originY, f64 originZ,
                       f32 dirX, f32 dirY, f32 dirZ) {
     const ecs::PickRay ray{{originX, originY, originZ}, {dirX, dirY, dirZ}};
     ctx().require<ecs::UISystem>().hitTestUpdate(registry, ray,
@@ -49,9 +49,9 @@ void uiHitTest_update(ecs::Registry& registry,
 }
 
 void uiHitTest_updateDomains(ecs::Registry& registry,
-                             f32 worldOriginX, f32 worldOriginY, f32 worldOriginZ,
+                             f64 worldOriginX, f64 worldOriginY, f64 worldOriginZ,
                              f32 worldDirX, f32 worldDirY, f32 worldDirZ,
-                             f32 screenOriginX, f32 screenOriginY, f32 screenOriginZ,
+                             f64 screenOriginX, f64 screenOriginY, f64 screenOriginZ,
                              f32 screenDirX, f32 screenDirY, f32 screenDirZ) {
     const ecs::PickRay world{{worldOriginX, worldOriginY, worldOriginZ},
                              {worldDirX, worldDirY, worldDirZ}};
@@ -62,9 +62,9 @@ void uiHitTest_updateDomains(ecs::Registry& registry,
 }
 
 void uiHitTest_updateClippedDomains(ecs::Registry& registry,
-                                    f32 worldOriginX, f32 worldOriginY, f32 worldOriginZ,
+                                    f64 worldOriginX, f64 worldOriginY, f64 worldOriginZ,
                                     f32 worldDirX, f32 worldDirY, f32 worldDirZ, f32 worldMaxDistance,
-                                    f32 screenOriginX, f32 screenOriginY, f32 screenOriginZ,
+                                    f64 screenOriginX, f64 screenOriginY, f64 screenOriginZ,
                                     f32 screenDirX, f32 screenDirY, f32 screenDirZ, f32 screenMaxDistance) {
     ecs::PickRay world{{worldOriginX, worldOriginY, worldOriginZ}, {worldDirX, worldDirY, worldDirZ}};
     ecs::PickRay screen{{screenOriginX, screenOriginY, screenOriginZ}, {screenDirX, screenDirY, screenDirZ}};
@@ -82,16 +82,16 @@ u32 uiHitTest_getHitEntityInWorld(ecs::Registry& registry) {
     return ctx().require<ecs::UISystem>().getHitEntity(registry);
 }
 
-u32 uiHitTest_pick(ecs::Registry& registry, f32 worldX, f32 worldY) {
+u32 uiHitTest_pick(ecs::Registry& registry, f64 worldX, f64 worldY) {
     return ctx().require<ecs::UISystem>().pick(registry, worldX, worldY);
 }
 
-u32 uiHitTest_pickAll(ecs::Registry& registry, f32 worldX, f32 worldY) {
+u32 uiHitTest_pickAll(ecs::Registry& registry, f64 worldX, f64 worldY) {
     return ctx().require<ecs::UISystem>().pickAll(registry, worldX, worldY);
 }
 
 u32 uiHitTest_pickAllRay(ecs::Registry& registry, bool screen,
-                        f32 originX, f32 originY, f32 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance) {
+                        f64 originX, f64 originY, f64 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance) {
     ecs::PickRay ray{{originX, originY, originZ}, {dirX, dirY, dirZ}};
     if (maxDistance >= 0.0f) ray.maxDistance = maxDistance;
     return ctx().require<ecs::UISystem>().pickAllAlongRay(registry, ray, screen);

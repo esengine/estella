@@ -11,7 +11,7 @@ using namespace esengine::ecs;
 TEST_CASE("shallow UI rays reach a plane only within their visible segment") {
     const f32 slope = 0x1p-36f;
     PickRay ray{{-4.0f, 0.0f, -4.0f * slope}, {1.0f, 0.0f, slope}, 8.0f};
-    f32 x = 0, y = 0;
+    f64 x = 0, y = 0;
     f64 distance = 0;
     REQUIRE(rayHitsPlaneZ(ray, 2.0f * slope, x, y, distance));
     CHECK(x == 2.0f);
@@ -230,4 +230,44 @@ TEST_CASE("wide UI subtrees preserve their full span across the 16-bit boundary"
     registry.emplace<UINode>(children.back());
     tree.rebuild(registry);
     CHECK(tree.nodes_[0].subtree_size == 65537);
+}
+
+TEST_CASE("world UI picks preserve offsets within a float-sized cell") {
+    Registry registry;
+    const Entity parent = registry.create();
+    const Entity child = registry.create();
+    registry.emplace<Transform>(parent, Transform{{100000000.0f, 0.0f, 0.0f}});
+    registry.emplace<Transform>(child, Transform{{3.0f, 0.0f, 0.0f}});
+    setParent(registry, child, parent);
+    TransformSystem transforms;
+    transforms.ensureComposed(registry);
+
+    auto& transform = registry.get<Transform>(child);
+    CHECK(pointInTransformedBox(registry, child, transform, 100000003.5, 0, 2, 2, .5f, .5f));
+    CHECK_FALSE(pointInTransformedBox(registry, child, transform, 100000000.0, 0, 2, 2, .5f, .5f));
+    const auto hitAt = [&](f64 x) {
+        const PickRay ray{{x, 0, 10}, {0, 0, -1}};
+        f64 px = 0, py = 0, distance = 0;
+        return rayHitsTransformedBox(ray, registry, child, transform, 2, 2, .5f, .5f, px, py, distance);
+    };
+    CHECK(hitAt(100000003.5));
+    CHECK_FALSE(hitAt(100000000.0));
+    CHECK_FALSE(hitAt(100000004.25));
+}
+
+TEST_CASE("root UI picks use the composed world fields") {
+    Registry registry;
+    const Entity root = registry.create();
+    auto& transform = registry.emplace<Transform>(root);
+    transform.position.x = 30.0f;
+    TransformSystem transforms;
+    transforms.ensureComposed(registry);
+
+    const auto hitAt = [&](f64 x) {
+        const PickRay ray{{x, 0, 10}, {0, 0, -1}};
+        f64 px = 0, py = 0, distance = 0;
+        return rayHitsTransformedBox(ray, registry, root, transform, 2, 2, .5f, .5f, px, py, distance);
+    };
+    CHECK(hitAt(30.0));
+    CHECK_FALSE(hitAt(0.0));
 }

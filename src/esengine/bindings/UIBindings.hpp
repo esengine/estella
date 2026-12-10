@@ -34,7 +34,7 @@ bool uiLayout_update(ecs::Registry& registry, f32 boxLeft, f32 boxBottom, f32 bo
  *  (a mesh, a sprite on another layer) can be hit at all. `pick`/`pickAll`
  *  below stay a point: the editor asks about the flat design surface. */
 void uiHitTest_update(ecs::Registry& registry,
-                      f32 originX, f32 originY, f32 originZ,
+                      f64 originX, f64 originY, f64 originZ,
                       f32 dirX, f32 dirY, f32 dirZ);
 /**
  * @brief The hit test with a ray per domain — world content and world-space UI
@@ -45,23 +45,23 @@ void uiHitTest_update(ecs::Registry& registry,
  *          decline.
  */
 void uiHitTest_updateDomains(ecs::Registry& registry,
-                             f32 worldOriginX, f32 worldOriginY, f32 worldOriginZ,
+                             f64 worldOriginX, f64 worldOriginY, f64 worldOriginZ,
                              f32 worldDirX, f32 worldDirY, f32 worldDirZ,
-                             f32 screenOriginX, f32 screenOriginY, f32 screenOriginZ,
+                             f64 screenOriginX, f64 screenOriginY, f64 screenOriginZ,
                              f32 screenDirX, f32 screenDirY, f32 screenDirZ);
 /** A negative distance leaves that domain unbounded. A zero direction disables it. */
 void uiHitTest_updateClippedDomains(ecs::Registry& registry,
-                                    f32 worldOriginX, f32 worldOriginY, f32 worldOriginZ,
+                                    f64 worldOriginX, f64 worldOriginY, f64 worldOriginZ,
                                     f32 worldDirX, f32 worldDirY, f32 worldDirZ, f32 worldMaxDistance,
-                                    f32 screenOriginX, f32 screenOriginY, f32 screenOriginZ,
+                                    f64 screenOriginX, f64 screenOriginY, f64 screenOriginZ,
                                     f32 screenDirX, f32 screenDirY, f32 screenDirZ, f32 screenMaxDistance);
 bool uiHitTest_inputsChanged(ecs::Registry& registry);
 u32 uiHitTest_getHitEntity();
 u32 uiHitTest_getHitEntityInWorld(ecs::Registry& registry);
-u32 uiHitTest_pick(ecs::Registry& registry, f32 worldX, f32 worldY);
-u32 uiHitTest_pickAll(ecs::Registry& registry, f32 worldX, f32 worldY);
+u32 uiHitTest_pick(ecs::Registry& registry, f64 worldX, f64 worldY);
+u32 uiHitTest_pickAll(ecs::Registry& registry, f64 worldX, f64 worldY);
 u32 uiHitTest_pickAllRay(ecs::Registry& registry, bool screen,
-                        f32 originX, f32 originY, f32 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance);
+                        f64 originX, f64 originY, f64 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance);
 u32 uiHitTest_pickResult(u32 index);
 u32 uiHitTest_pickResultInWorld(ecs::Registry& registry, u32 index);
 
