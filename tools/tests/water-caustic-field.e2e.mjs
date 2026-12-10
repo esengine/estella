@@ -23,7 +23,7 @@ try {
     const program = gl.createProgram();
     for (const [stage, type] of [['vertex', gl.VERTEX_SHADER], ['fragment', gl.FRAGMENT_SHADER]]) {
       const body = source.split(`#pragma ${stage}\n`)[1].split('#pragma end')[0];
-      const header = 'precision highp float;\nuniform sampler2D u_surface, u_bakeReceiverDepth, u_bakeMovingDepth, u_zoneSurfaceData;\nuniform float u_causticStrength, u_density;\nuniform vec4 u_absorption, u_causticBodyRect, u_causticBodyOcean;\nuniform vec4 u_window, u_levels, u_bakeSun, u_bakeReceiverWindow;\n';
+      const header = 'precision highp float;\nuniform sampler2D u_surface, u_bakeReceiverDepth, u_bakeMovingDepth, u_zoneSurfaceData;\nuniform float u_causticStrength, u_density;\nuniform vec4 u_absorption, u_causticBodyRect, u_causticBodyOcean;\nuniform vec4 u_window, u_levels, u_bakeSun, u_bakeReceiverWindow;\nuniform vec2 u_causticRectLow, u_causticBodyRectLow;\n';
       const shader = gl.createShader(type);
       gl.shaderSource(shader, '#version 300 es\n' + header + body);
       gl.compileShader(shader);

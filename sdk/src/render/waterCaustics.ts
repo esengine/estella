@@ -19,9 +19,11 @@ export const CAUSTIC_PARAMS = `#pragma param u_causticStrength float default(${W
 
 // Written by the water each frame (where its caustic field lies, and the bodies' own looks): hidden from a material inspector.
 export const CAUSTIC_FIELD_PARAMS = `#pragma param u_causticBodyRect vec4 default(0,0,1,1) ui(hidden)
+#pragma param u_causticBodyRectLow vec2 default(0,0) ui(hidden)
 #pragma param u_causticBodyOcean vec4 default(0,0,4,0) ui(hidden)
 #pragma param u_causticField texture default(black) texel(data) ui(hidden)
 #pragma param u_causticRect vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_causticRectLow vec2 default(0,0) ui(hidden)
 #pragma param u_causticElevation vec4 default(0,1,0,0) ui(hidden)
 #pragma param u_causticHeightOrigin float default(0) ui(hidden)`;
 
@@ -105,6 +107,9 @@ vec3 waterMomentRay(vec4 moment) {
     vec2 h = clamp(2.0 * moment.gb / moment.r - 1.0, -1.0, 1.0);
     return normalize(vec3(h.x,sqrt(max(1.0-dot(h,h),1e-5)),h.y));
 }
+vec2 causticCornerInFrame(vec2 high, vec2 low) {
+    return (high - u_renderOrigin.xz) + (low - u_renderOriginLow.xz);
+}
 float causticHeightInFrame(float height) {
     return (u_causticHeightOrigin - u_renderOrigin.y) + (height - u_renderOriginLow.y);
 }
@@ -121,7 +126,7 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
     vec2 uv = vec2(0.0);
     float fade = 0.0;
     if (baked && planeDepth >= -stepDepth && planeDepth < ${CAUSTIC_SLICES - 1}.0 * stepDepth) {
-        uv = (worldXZ + meanRay.xz * (planeDepth/max(meanRay.y,0.08)) - u_causticRect.xy) / u_causticRect.z;
+        uv = (receiver.xz - causticCornerInFrame(u_causticRect.xy, u_causticRectLow) + meanRay.xz * (planeDepth/max(meanRay.y,0.08))) / u_causticRect.z;
         vec2 edge = min(uv, 1.0-uv);
         fade = smoothstep(0.025,0.09,min(edge.x,edge.y)) * (1.0-smoothstep(${CAUSTIC_SLICES - 2}.0,${CAUSTIC_SLICES - 1}.0,planeDepth/stepDepth));
     }
@@ -167,7 +172,7 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
 vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec3 sun, vec4 sunlight,
                          vec3 extinction, float strength, float time) {
     if (u_causticBodyOcean.w > 0.5) {
-        vec2 uv = (receiver.xz + u_renderOrigin.xz - u_causticBodyRect.xy) / max(u_causticBodyRect.zw, vec2(1e-5));
+        vec2 uv = (receiver.xz - causticCornerInFrame(u_causticBodyRect.xy, u_causticBodyRectLow)) / max(u_causticBodyRect.zw, vec2(1e-5));
         vec2 body = u_causticBodyOcean.xy;
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             body = waterZoneLayer(uv, 2.0).rg * vec2(u_causticBodyOcean.z, 1.0);

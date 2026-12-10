@@ -10,7 +10,7 @@
 namespace esengine {
 
 RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& registry, const MaterialBake& bake,
-                                                     const glm::vec4& sun, f64 heightOrigin, usize index) {
+                                                     const glm::vec4& sun, glm::dvec2 lowerCorner, f64 heightOrigin, usize index) {
     // A light-space height map. A flat refracted ray keeps the same xy at every depth;
     // the actual bent rays only travel their difference across this map.
     const glm::dvec4 window(bake.a), levels(bake.b);
@@ -22,8 +22,8 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
     const auto corner = [span, block, extent](double x) {
         return std::floor((x + span * 0.5) / block + 0.5) * block - extent * 0.5;
     };
-    const double x = corner(window.x), z = corner(window.y);
-    maps.window = glm::vec4((window.x - x) / extent, (window.y - z) / extent, span / extent, 0);
+    const double x = corner(lowerCorner.x), z = corner(lowerCorner.y);
+    maps.window = glm::vec4((lowerCorner.x - x) / extent, (lowerCorner.y - z) / extent, span / extent, 0);
     const double top = std::max(levels.x + levels.y, level) + 0.01 * reach;
     const double height = top - level + reach;
     const glm::dvec3 ray = -glm::refract(-glm::dvec3(sun), glm::dvec3(0, 1, 0), 1.0 / 1.333);

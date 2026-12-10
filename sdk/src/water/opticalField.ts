@@ -14,6 +14,7 @@ export interface OpticalField {
     surfaceTexture?: number;
     texture: number;
     rect: { x: number; y: number; z: number; w: number };
+    rectLow?: { x: number; y: number };
     /** World height of the local reference used by the packed surface and receiver maps. */
     heightOrigin?: number;
     elevation: { x: number; y: number; z: number; w: number };
@@ -22,7 +23,14 @@ export interface OpticalField {
 export interface CausticBodies {
     texture: number;
     rect: OpticalField['rect'];
+    rectLow?: OpticalField['rectLow'];
     ocean: OpticalField['rect'];
+}
+
+/** Split the world-space corner before it crosses the float material and bake interfaces. */
+export function splitOpticalRect(x: number, z: number, width: number, height: number) {
+    const highX = Math.fround(x), highZ = Math.fround(z);
+    return { rect: { x: highX, y: highZ, z: width, w: height }, rectLow: { x: x - highX, y: z - highZ } };
 }
 
 /** The source and the receiver atlas are successive graph passes for the same frame.
@@ -73,9 +81,11 @@ export class WaterOpticalField {
         const step = span / size;
         const x = Math.floor(eyeX / step - size / 2) * step;
         const z = Math.floor(eyeZ / step - size / 2) * step;
-        const rect = { x, y: z, z: span, w: step };
+        const { rect, rectLow } = splitOpticalRect(x, z, span, step);
         const elevation = { x: low - heightOrigin, y: heightRange, z: level - heightOrigin, w: depthStep };
-        Material.setUniform(this.material, 'u_window', { x, y: z, z: span, w: size });
+        Material.setUniform(surface, 'u_causticRectLow', rectLow);
+        Material.setUniform(this.material, 'u_window', { x: rect.x, y: rect.y, z: span, w: size });
+        Material.setUniform(this.material, 'u_causticRectLow', rectLow);
         Material.setUniform(this.material, 'u_levels', elevation);
         Material.setUniform(this.material, 'u_waterHeightOrigin', heightOrigin);
         // The copy of the receiver depth also records whether the point is submerged and
@@ -87,7 +97,10 @@ export class WaterOpticalField {
         Material.setUniform(this.material, 'u_causticBodyOcean', bodies?.ocean ?? { x: 0, y: 0, z: 4, w: 0 });
         // Read by the renderer, not by this shader: how strongly the receivers past the window take the procedural pattern.
         Material.setUniform(this.material, 'u_farContrast', farContrast);
-        if (bodies) Material.setUniform(this.material, 'u_causticBodyRect', bodies.rect);
+        if (bodies) {
+            Material.setUniform(this.material, 'u_causticBodyRect', bodies.rect);
+            Material.setUniform(this.material, 'u_causticBodyRectLow', bodies.rectLow ?? { x: 0, y: 0 });
+        }
         if (this.bodyTexture !== (bodies?.texture ?? 0)) {
             this.bodyTexture = bodies?.texture ?? 0;
             Material.setUniform(this.material, 'u_zoneSurfaceData', Material.tex(this.bodyTexture));
@@ -96,12 +109,12 @@ export class WaterOpticalField {
         // One full-density beam per wave cell, a coarser volume, and one triangle copying receiver depths.
         const instances = size * size + volumeSize * volumeSize * CAUSTIC_SLICES + 1;
         this.ticket = Renderer.bakeMaterial(surface, this.bake, this.source.target, 0, 0, size, size,
-            [x, z, span, time], [elevation.x, elevation.y, elevation.z, depthStep * (CAUSTIC_SLICES - 1)]);
+            [rect.x, rect.y, span, time], [elevation.x, elevation.y, elevation.z, depthStep * (CAUSTIC_SLICES - 1)]);
         if (!this.ticket || !Renderer.projectMaterialBake(this.ticket, this.material, this.target, instances)) {
             this.failed = true;
             return null;
         }
-        return this.ready ? { texture: this.texture, surfaceTexture: this.source.texture, rect, heightOrigin, elevation } : null;
+        return this.ready ? { texture: this.texture, surfaceTexture: this.source.texture, rect, rectLow, heightOrigin, elevation } : null;
     }
 
     release(): void {

@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_causticStrength": 3,
+    "u_density": 0,
+    "u_reflectance": 0,
+    "u_refractionStrength": 0,
+    "u_detailStrength0": 0,
+    "u_detailStrength1": 0,
+    "u_foamWidth": 0,
+    "u_foamCrest": 0
+  }
+}

@@ -808,7 +808,8 @@ private:
     struct WaterSunField {
         TextureHandle texture = TextureHandle::Invalid;
         u32 target = 0;
-        glm::vec4 rect{}, depth{}, sun{};
+        glm::dvec4 rect{};
+        glm::vec4 depth{}, sun{};
         glm::vec3 sunDirection{};
         f64 level = 0.0;
     };
@@ -1185,7 +1186,8 @@ private:
         glm::vec4 window{0, 0, 1, 0};
     };
     std::vector<Unique<ReceiverCapture>> receiver_captures_;
-    ReceiverMaps declareCausticReceivers(ecs::Registry& registry, const MaterialBake& bake, const glm::vec4& sun, f64 heightOrigin, usize index);
+    ReceiverMaps declareCausticReceivers(ecs::Registry& registry, const MaterialBake& bake, const glm::vec4& sun,
+                                       glm::dvec2 lowerCorner, f64 heightOrigin, usize index);
 #endif
     /// Collects every planned square's occluders into its list, and answers what they would draw as one number
     /// (shadow_drawn_key_): the squares, their views, the draws, their records and their materials. False when

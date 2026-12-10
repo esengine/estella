@@ -99,6 +99,7 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
     if (bodies) {
         effect.textures.set('u_zoneSurfaceData', runtimeTextureRef('waterSurfaceData', bodies.texture));
         effect.colors.set('u_causticBodyRect', { r: bodies.rect.x, g: bodies.rect.y, b: bodies.rect.z, a: bodies.rect.w });
+        effect.colors.set('u_causticBodyRectLow', { r: bodies.rectLow?.x ?? 0, g: bodies.rectLow?.y ?? 0, b: 0, a: 0 });
         effect.colors.set('u_causticBodyOcean', { r: bodies.ocean.x, g: bodies.ocean.y, b: bodies.ocean.z, a: bodies.ocean.w });
     } else {
         effect.colors.set('u_causticBodyOcean', { r: 0, g: 0, b: 0, a: 0 });
@@ -115,6 +116,7 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
     const rect = field?.rect;
     effect.colors.set('u_causticRect', { r: rect?.x ?? 0, g: rect?.y ?? 0, b: rect?.z ?? (state.waveCaustics ? -1 : 0), a: rect?.w ?? 0 });
     if (field) {
+        effect.colors.set('u_causticRectLow', { r: field.rectLow?.x ?? 0, g: field.rectLow?.y ?? 0, b: 0, a: 0 });
         effect.textures.set('u_causticField', runtimeTextureRef('waterOpticalSurface', field.texture));
         if (field.surfaceTexture) effect.textures.set('u_lensSurface', runtimeTextureRef('waterLensSurface', field.surfaceTexture));
         effect.uniforms.set('u_causticHeightOrigin', field.heightOrigin ?? 0);

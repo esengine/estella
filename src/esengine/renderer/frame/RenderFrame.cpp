@@ -399,11 +399,11 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     WaterSunField field = water_sun_;
     if (cloud_sun_slot_ < 0 || glm::dot(-cloud_sun_aim_, field.sunDirection) < 0.99999f) field = {};
     const auto origin = renderOrigin();
-    field.rect.x = static_cast<f32>(field.rect.x - origin.x);
-    field.rect.y = static_cast<f32>(field.rect.y - origin.z);
+    field.rect.x -= origin.x;
+    field.rect.y -= origin.z;
     field.depth.x = static_cast<f32>(field.level - origin.y);
     field.sun.z = static_cast<f32>(cloud_sun_slot_);
-    context_.lights().setWaterSun(field.rect, field.depth, field.sun);
+    context_.lights().setWaterSun(glm::vec4(field.rect), field.depth, field.sun);
     // The unit is the water's or the 2D gathered light's (EngineTextureUnits.hpp): the water's when the frame has its field.
     const bool radiance2D = field.texture == TextureHandle::Invalid && radiance_2d_light_texture_ != 0;
     context_.lights().setRadiance2D(radiance2D ? radiance_2d_intensity_ : 0.0f, radiance2D ? radiance_2d_margin_ : 0.0f);
@@ -4012,6 +4012,7 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
         WaterSunField field;
         if (caustics && !clearCaustics) {
             f64 heightOrigin = 0.0;
+            glm::dvec2 lowerCorner(bake.a);
             f32 strength = 1.0f, contrast = 1.24f;
             const auto& materials = context_.materials();
             if (const auto* record = materials.find(bake.projection)) {
@@ -4020,15 +4021,20 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
                     if (name == "u_causticStrength") strength = materials.paramValue(*record, *layout, static_cast<i32>(p));
                     else if (name == "u_farContrast") contrast = materials.paramValue(*record, *layout, static_cast<i32>(p));
                     else if (name == "u_waterHeightOrigin") heightOrigin = materials.paramValue(*record, *layout, static_cast<i32>(p));
+                    else if (name == "u_causticRectLow") {
+                        const auto slot = static_cast<i32>(p);
+                        lowerCorner += glm::dvec2(materials.paramValue(*record, *layout, slot, 0),
+                                                  materials.paramValue(*record, *layout, slot, 1));
+                    }
                 }
             }
-            maps = declareCausticReceivers(registry, bake, sun, heightOrigin, captureIndex++);
+            maps = declareCausticReceivers(registry, bake, sun, lowerCorner, heightOrigin, captureIndex++);
             const glm::vec3 ray = -glm::refract(-glm::vec3(sun), glm::vec3(0,1,0), 1.0f / 1.333f);
             const f32 top = std::max(bake.b.x + bake.b.y - bake.b.z, 0.0f) + 0.01f * bake.b.w;
             field.texture = receiver->getColorTexture();
             field.target = bake.receiver;
             field.sunDirection = glm::vec3(sun);
-            field.rect = {bake.a.x, bake.a.y, bake.a.z, bake.a.z / bake.w};
+            field.rect = {lowerCorner.x, lowerCorner.y, bake.a.z, bake.a.z / bake.w};
             field.level = heightOrigin + bake.b.z;
             field.depth = {0.0f, top, top + bake.b.w, bake.b.w / 15.0f};
             // w: how strongly the receivers past the measured window take the procedural pattern: the material's caustic strength

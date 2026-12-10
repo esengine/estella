@@ -116,7 +116,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
     float immersion = planeOffset - dot(up, lens);
     float lensDepth = immersion;
     if (u_managedSurface > 0.5 && u_causticRect.z > 0.0) {
-        vec2 fieldCorner = u_causticRect.xy - u_renderOrigin.xz;
+        vec2 fieldCorner = causticCornerInFrame(u_causticRect.xy, u_causticRectLow);
         vec2 lensUv = (lens.xz - fieldCorner) / u_causticRect.z;
         if (all(greaterThanEqual(lensUv, vec2(0.0))) && all(lessThanEqual(lensUv, vec2(1.0)))) {
             vec4 sampleAtLens = textureLod(u_lensSurface, lensUv, 0.0);

@@ -77,7 +77,7 @@ import { Quality } from '../render/qualityRuntime';
 import { invertMatrix4 } from '../math/mat4';
 import { DEFAULT_PRECIPITATION_RING, PRECIPITATION_CELL_METRES, PRECIPITATION_LAYERS, currentPrecipitation, precipitationDensity } from '../render/precipitation';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
-import { WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
+import { splitOpticalRect, WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
 import { DEFAULT_CAUSTIC_STRENGTH, MAX_CAUSTIC_STRENGTH } from '../render/waterCaustics';
 import { waterReflectionGrowth } from './waterShader';
 import { buildSprayDrops, SPRAY_DROP_METRES, SPRAY_LIFE, SPRAY_MIST_METRES, SPRAY_PER_PLACE, SPRAY_SHUTTER, SPRAY_SIDE, SPRAY_STEP_METRES, WATER_SPRAY_SHADER } from './spray';
@@ -1465,13 +1465,16 @@ export class WaterPlugin implements Plugin {
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); toSpray(s, name, value); };
         s.surfaceData = createWaterSurfaceData(app, prepared, w, h * 3);
         const local = field.ocean?.caustics;
-        const opticalRect = { x: empty ? 1e9 : minX, y: empty ? 1e9 : minZ, z: empty ? 1e-4 : sizeX, w: empty ? 1e-4 : sizeZ };
+        // A region of nothing is put where no point is: everything is past it, which is the ocean.
+        const { rect: opticalRect, rectLow } = splitOpticalRect(empty ? 1e9 : minX, empty ? 1e9 : minZ,
+            empty ? 1e-4 : sizeX, empty ? 1e-4 : sizeZ);
         const opticalOcean = { x: (local?.strength ?? 0) * (local?.weight ?? 0), y: local?.weight ?? 0, z: field.causticRange, w: field.hasCausticLook ? 1 : 0 };
-        this.waters_.causticBodies_ = field.hasCausticLook ? { texture: s.surfaceData, rect: opticalRect, ocean: opticalOcean } : null;
+        this.waters_.causticBodies_ = field.hasCausticLook ? { texture: s.surfaceData, rect: opticalRect, rectLow, ocean: opticalOcean } : null;
         for (const i of drawnWith(s)) {
             if (materialDeclaresUniform(i, 'u_zoneSurfaceData')) {
                 Material.setUniform(i, 'u_zoneSurfaceData', Material.tex(s.surfaceData));
                 Material.setUniform(i, 'u_causticBodyRect', opticalRect);
+                Material.setUniform(i, 'u_causticBodyRectLow', rectLow);
                 Material.setUniform(i, 'u_causticBodyOcean', opticalOcean);
             }
             if (s.look && materialDeclaresUniform(i, 'u_zoneLook')) Material.setUniform(i, 'u_zoneLook', Material.tex(s.look));
@@ -1480,11 +1483,9 @@ export class WaterPlugin implements Plugin {
         toSpray(s, 'u_zoneSurfaceData', Material.tex(s.surfaceData));
         set('u_zoneHeights', Material.tex(s.heights));
         set('u_zoneExposure', Material.tex(s.exposure));
-        // A region of nothing is put where no point is: everything is past it, which is the ocean.
-        const x = empty ? 1e9 : minX, z = empty ? 1e9 : minZ;
-        set('u_zoneOrigin', { x: Math.fround(x), y: Math.fround(z) });
-        set('u_zoneOriginLow', { x: x - Math.fround(x), y: z - Math.fround(z) });
-        set('u_zoneSize', empty ? { x: 1e-4, y: 1e-4 } : { x: sizeX, y: sizeZ });
+        set('u_zoneOrigin', { x: opticalRect.x, y: opticalRect.y });
+        set('u_zoneOriginLow', rectLow);
+        set('u_zoneSize', { x: opticalRect.z, y: opticalRect.w });
         const heightMin = Math.fround(ranges.heightMin);
         set('u_zoneHeight', { x: heightMin, y: ranges.heightSpan });
         set('u_zoneHeightLow', ranges.heightMin - heightMin);
@@ -1687,6 +1688,7 @@ export class WaterPlugin implements Plugin {
             if (optics) Material.setUniform(i, 'u_causticField', Material.tex(optics.texture));
             if (optics) {
                 Material.setUniform(i, 'u_causticElevation', optics.elevation);
+                Material.setUniform(i, 'u_causticRectLow', optics.rectLow ?? { x: 0, y: 0 });
                 Material.setUniform(i, 'u_causticHeightOrigin', optics.heightOrigin ?? 0);
             }
             Material.setUniform(i, 'u_causticRect', optics?.rect ?? { x: 0, y: 0, z: q.caustics && q.causticFieldSize ? -1 : 0, w: 0 });

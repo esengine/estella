@@ -71,12 +71,14 @@ export const CAUSTIC_PROJECTION = `#pragma shader "Water Forward Light Bundles"
 #pragma param u_bakeMovingDepth texture default(black) texel(data)
 #pragma param u_bakeReceiverWindow vec4 default(0,0,1,0)
 #pragma param u_window vec4 default(0,0,1,1)
+#pragma param u_causticRectLow vec2 default(0,0) ui(hidden)
 #pragma param u_levels vec4 default(0,1,0,1)
 #pragma param u_waterHeightOrigin float default(0) ui(hidden)
 #pragma param u_causticStrength float default(${DEFAULT_CAUSTIC_STRENGTH})
 #pragma param u_density float default(${WATER_DENSITY}) unit(perLength)
 #pragma param u_absorption color default(0.45,0.09,0.05,1)
 #pragma param u_causticBodyRect vec4 default(0,0,1,1)
+#pragma param u_causticBodyRectLow vec2 default(0,0) ui(hidden)
 #pragma param u_causticBodyOcean vec4 default(0,0,4,0)
 #pragma param u_zoneSurfaceData texture default(white) texel(data)
 #pragma param u_bakeSun vec4 default(0,1,0,0)
@@ -210,7 +212,7 @@ float receiverGain(vec2 uv, float depth) {
     if (dot(h,h) > 1.001 || water <= 0.0) return 0.0;
     float gain = u_causticStrength;
     if (u_causticBodyOcean.w > 0.5) {
-        vec2 zone = (u_window.xy + at*u_window.z - u_causticBodyRect.xy) / u_causticBodyRect.zw;
+        vec2 zone = ((u_window.xy - u_causticBodyRect.xy) + (u_causticRectLow - u_causticBodyRectLow) + at*u_window.z) / u_causticBodyRect.zw;
         vec2 body = u_causticBodyOcean.xy;
         if (all(greaterThanEqual(zone,vec2(0))) && all(lessThanEqual(zone,vec2(1))))
             body = waterZoneLayer(zone,2.0).rg * vec2(u_causticBodyOcean.z,1);
@@ -335,7 +337,7 @@ fn receiverGain(uv: vec2f, depth: f32) -> f32 {
     if (dot(h,h)>1.001 || water<=0.0) { return 0.0; }
     var gain = mc.u_causticStrength;
     if (mc.u_causticBodyOcean.w>0.5) {
-        let zone = (mc.u_window.xy + at*mc.u_window.z - mc.u_causticBodyRect.xy)/mc.u_causticBodyRect.zw;
+        let zone = ((mc.u_window.xy - mc.u_causticBodyRect.xy) + (mc.u_causticRectLow - mc.u_causticBodyRectLow) + at*mc.u_window.z)/mc.u_causticBodyRect.zw;
         var body = mc.u_causticBodyOcean.xy;
         if (all(zone>=vec2f(0)) && all(zone<=vec2f(1))) {
             body = waterZoneLayer(zone,2.0).rg * vec2f(mc.u_causticBodyOcean.z,1);

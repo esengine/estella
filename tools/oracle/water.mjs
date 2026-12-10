@@ -1489,7 +1489,50 @@ function raisedWaveCaustics() {
     about: 'Baked wave caustics still focus on a shallow bed when the water is far above the world origin' };
 }
 
+function distantCausticShore() {
+  const id = 'oracle-water-distant-caustic-shore';
+  // Use a translation aligned to the optical texel grid as well as the render-origin grid.
+  const at = 100_000_128, material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 5, nearPlane: 0.1, farPlane: 60, clearFlags: 3 });
+    view.components[0].data.position = { x: at, y: 8, z: 0 };
+    const anchor = entity('World anchor', [transform([at, 0, 0])]);
+    const bed = mesh('Bed', 'cube', [0, -0.25, 0], [0.13, 0.005, 0.13], [0.45, 0.48, 0.52]);
+    const stone = mesh('Suspended stone', 'cube', [-1.4, 1.8, 0], [0.012, 0.006, 0.027],
+      [0.4, 0.28, 0.18], { castShadows: false });
+    const zone = entity('Water zone', [transform([1.1, 0, 0]), { type: 'WaterZone', data: {
+      sizeX: 16, sizeZ: 16, resolution: 128, tileSize: 2, extentInTiles: { x: 4, y: 4 },
+      waveLength: 4, waveSpeed: 0, surf: 0, ripples: 0, farDistance: false, material: '/scenes/' + material,
+    } }]);
+    const lake = entity('Lake', [transform([0.35, 3.25, 0]), {
+      type: 'WaterBody', data: { form: 1, sizeX: 4.8, sizeZ: 8, waveHeight: 0, shoreWidth: 0, affectsTerrain: false },
+    }]);
+    for (const child of [bed, stone, zone, lake]) child.parent = anchor.id;
+    anchor.children = [bed.id, stone.id, zone.id, lake.id];
+    return [view, anchor, bed, stone, zone, lake, ambient(0.14), sun(sunAim(38, 270), 0.8)];
+  });
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
+    depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_causticStrength: 3, u_density: 0, u_reflectance: 0, u_refractionStrength: 0,
+      u_detailStrength0: 0, u_detailStrength1: 0, u_foamWidth: 0, u_foamCrest: 0,
+    },
+  } };
+  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
+    } } }, expect: [
+      // One clear patch beside the lake, two shaded patches just within its bank, and the shadow off the stone.
+      { x: 64 / 255, y: 67 / 255, rgb: [146, 151, 156], tol: 7 },
+      { x: 93 / 255, y: 58 / 255, rgb: [72, 74, 77], tol: 5 },
+      { x: 103 / 255, y: 186 / 255, rgb: [72, 74, 77], tol: 5 },
+      { x: 126 / 255, y: 132 / 255, rgb: [72, 74, 77], tol: 5 },
+    ],
+    about: 'The baked refraction shadow respects a narrow lake’s actual boundary far from the world origin' };
+}
+
 export const WATER_SCENES = [
+  distantCausticShore(),
   raisedWaveCaustics(),
   raisedLakeSurfaces(),
   rebasedLakeShore(),
