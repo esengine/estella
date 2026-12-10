@@ -12,9 +12,10 @@ vi.mock('../src/platform', () => ({
     platformOnAppHide: () => () => {}, platformOnAppShow: () => () => {},
 }));
 vi.mock('../src/ecs/bridge/engineApi', () => ({
-    engineApi: () => ({ renderer_setQualityBudgets: vi.fn(), renderer_setShadowDistance: distanceBudget, renderer_setShadow2DSoftSamples: softSamples, renderer_setPlanarReflectionQuality: reflectionBudget, renderer_setDepthPrepass: prepass, renderer_setLightingDirect: lightingDirect, renderer_setAsyncShaderCompile: asyncCompile, renderer_setProbesPerPixel: probesPerPixel, renderer_setParticleDepthGrid: depthGrid, renderer_setQualityConstants: materialConstants, renderer_setQualityValue: qualityValue, renderer_getGpuTimeMs: () => -1, renderer_getSurfaceWaitMs: surfaceWait, renderer_getPresentWorkMs: presentWork }),
+    engineApi: () => ({ renderer_setQualityBudgets: vi.fn(), renderer_setShadowDistance: distanceBudget, renderer_setShadow2DSoftSamples: softSamples, renderer_setPlanarReflectionQuality: reflectionBudget, renderer_setDepthPrepass: prepass, renderer_setLightingDirect: lightingDirect, renderer_setAsyncShaderCompile: asyncCompile, renderer_setProbesPerPixel: probesPerPixel, renderer_setParticleDepthGrid: depthGrid, renderer_setQualityConstants: materialConstants, renderer_setQualityValue: qualityValue, renderer_getGpuTimeMs: gpuTime, renderer_getSurfaceWaitMs: surfaceWait, renderer_getPresentWorkMs: presentWork }),
 }));
 
+const gpuTime = vi.hoisted(() => vi.fn(() => -1));
 const { presentWork, distanceBudget, softSamples, reflectionBudget, prepass, lightingDirect, asyncCompile, probesPerPixel, depthGrid, materialConstants, qualityValue, surfaceWait } = vi.hoisted(() => ({ presentWork: vi.fn(() => 0), surfaceWait: vi.fn(() => 0), distanceBudget: vi.fn(), softSamples: vi.fn(), reflectionBudget: vi.fn(), prepass: vi.fn(), lightingDirect: vi.fn(), asyncCompile: vi.fn(), probesPerPixel: vi.fn(), depthGrid: vi.fn(), materialConstants: vi.fn(), qualityValue: vi.fn((_key: string, _value: number) => true) }));
 
 describe('quality runtime device selection', () => {
@@ -24,14 +25,15 @@ describe('quality runtime device selection', () => {
         let now = 0;
         const clock = vi.spyOn(platform, 'platformNow').mockImplementation(() => now);
         let controller: import('../src/render/quality').QualityController;
+        const pipeline = { setQuality: vi.fn(), completedScreenFrames: 0 };
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
-            pipeline: { setQuality: vi.fn() }, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), isPaused: () => false,
+            pipeline, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), isPaused: () => false,
             getFrameTiming: () => ({ seq: 1, frameMs: 24, busyMs: 22 }),
             onFrameEnd: (fn: () => void) => { frames.push(fn); return () => {}; },
         } as unknown as App;
         installQuality(app, { mode: 'medium', dynamicResolution: true, profiles: { medium: { renderScale: 1, minRenderScale: 0.5 } } }, 1);
         const run = (count: number): void => {
-            for (let i = 0; i < count; i++) { now += 24; frames[0]!(); }
+            for (let i = 0; i < count; i++) { now += 24; ++pipeline.completedScreenFrames; frames[0]!(); }
         };
         // 22 ms of a 16.7 ms budget with nothing waited for is the CPU's frame: resolution stays.
         run(100);
@@ -49,16 +51,17 @@ describe('quality runtime device selection', () => {
         let now = 0;
         const clock = vi.spyOn(platform, 'platformNow').mockImplementation(() => now);
         let controller: import('../src/render/quality').QualityController;
+        const pipeline = { setQuality: vi.fn(), completedScreenFrames: 0 };
         // An Adreno 512 on GLES (issue 247): the systems run 9 ms, the swap builds the GPU's commands for 9 more on the same
         // thread, the frame comes every 20 ms, and there is no GPU timer.
         const app = { wasmModule: null, insertResource: (_: unknown, value: typeof controller) => { controller = value; },
-            pipeline: { setQuality: vi.fn() }, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), isPaused: () => false,
+            pipeline, addPlugin: vi.fn(), setWaitForGpu: vi.fn(), isPaused: () => false,
             getFrameTiming: () => ({ seq: 1, frameMs: 20, busyMs: 9 }),
             onFrameEnd: (fn: () => void) => { frames.push(fn); return () => {}; },
         } as unknown as App;
         installQuality(app, { mode: 'medium', dynamicResolution: true, profiles: { medium: { renderScale: 1, minRenderScale: 0.5 } } }, 1);
         const run = (count: number): void => {
-            for (let i = 0; i < count; i++) { now += 20; frames[0]!(); }
+            for (let i = 0; i < count; i++) { now += 20; ++pipeline.completedScreenFrames; frames[0]!(); }
         };
         presentWork.mockReturnValue(9);
         run(200);
@@ -68,6 +71,46 @@ describe('quality runtime device selection', () => {
         run(200);
         expect(controller!.report().renderScale).toBeLessThan(1);
         clock.mockRestore();
+    });
+    it('ignores idle ticks and starts a new timing interval when screen rendering resumes', async () => {
+        const platform = await import('../src/platform');
+        let now = 0;
+        const clock = vi.spyOn(platform, 'platformNow').mockImplementation(() => now);
+        const pipeline = { setQuality: vi.fn(), completedScreenFrames: 0 };
+        let frameEnd!: () => void;
+        const insertResource = vi.fn();
+        const app = { wasmModule: null, pipeline, insertResource, addPlugin: vi.fn(),
+            setWaitForGpu: vi.fn(), isPaused: () => false,
+            getFrameTiming: () => undefined,
+            onFrameEnd: (fn: () => void) => { frameEnd = fn; return () => {}; },
+        } as unknown as App;
+        const tick = (draw: boolean, delta = 24) => {
+            now += delta;
+            if (draw) ++pipeline.completedScreenFrames;
+            frameEnd();
+        };
+        gpuTime.mockClear().mockReturnValue(30);
+        try {
+            installQuality(app, { mode: 'high', dynamicResolution: true,
+                profiles: { high: { renderScale: 1, minRenderScale: 0.5 } } }, 1);
+            const quality = insertResource.mock.calls[0]![1] as import('../src/render/quality').QualityController;
+            tick(true);
+            tick(true);
+            for (let i = 0; i < 60; ++i) tick(false);
+            expect(gpuTime).toHaveBeenCalledTimes(1);
+            expect(quality.renderScale).toBe(1);
+
+            const sample = vi.spyOn(quality, 'sample');
+            tick(true, 180);
+            expect(sample).not.toHaveBeenCalled();
+            tick(true);
+            expect(sample).toHaveBeenCalledWith({ frameMs: 24, busyMs: undefined, gpuMs: 30 });
+            for (let i = 0; i < 60; ++i) tick(true);
+            expect(quality.renderScale).toBeLessThan(1);
+        } finally {
+            gpuTime.mockReturnValue(-1);
+            clock.mockRestore();
+        }
     });
     it('applies the tier shadow range and restores camera coverage when disabled', () => {
         let apply: (() => void) | undefined;

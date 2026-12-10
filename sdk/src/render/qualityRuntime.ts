@@ -37,6 +37,8 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
     let applied: Readonly<QualityProfile> | null = null;
     let enabled: boolean | null = null;
     let last = 0;
+    let sampledPipeline: App['pipeline'] = null;
+    let observedScreenFrame = 0;
     let hidden = false;
     const hide = platformOnAppHide(() => { hidden = true; last = 0; });
     const show = platformOnAppShow(() => { hidden = false; last = 0; });
@@ -112,8 +114,22 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
     // out, a frame the driver's CPU held up reads as one the GPU did, and resolution is lowered for nothing — with no GPU
     // timer to say otherwise, which is the case on those very devices.
     const stop = app.onFrameEnd(() => {
+        const pipeline = app.pipeline;
+        const screenFrame = pipeline?.completedScreenFrames ?? 0;
+        if (pipeline !== sampledPipeline) {
+            sampledPipeline = pipeline;
+            observedScreenFrame = 0;
+            last = 0;
+        }
+        const drew = screenFrame !== observedScreenFrame;
+        observedScreenFrame = screenFrame;
+        // A skipped tick repeats the previous GPU reading. It also breaks the interval between consecutive draws.
+        if (!drew || hidden || app.isPaused()) {
+            last = 0;
+            return;
+        }
         const now = platformNow();
-        if (!hidden && !app.isPaused() && last > 0) {
+        if (last > 0) {
             const api = engineApi(app);
             const run = app.getFrameTiming()?.busyMs;
             const gpuMs = api?.renderer_getGpuTimeMs?.();
@@ -124,7 +140,7 @@ export function installQuality(app: App, config: QualityConfig, authoredMsaa: nu
             quality.setLimitation('gpu-timer-unavailable', quality.enabled && !(gpuMs !== undefined && gpuMs > 0));
             quality.sample({ frameMs: now - last, busyMs, gpuMs });
         }
-        last = hidden || app.isPaused() ? 0 : now;
+        last = now;
     });
     app.addPlugin({ name: 'quality', build() {}, cleanup() { stop(); hide(); show(); if (powerTimer !== null) clearInterval(powerTimer); } });
 }

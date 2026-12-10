@@ -24,6 +24,7 @@ vi.mock('../src/render/renderer', () => ({
         setPerspectiveClipPlanes: vi.fn(),
         updateTransforms: vi.fn(),
         beginFrame: vi.fn(),
+        endFrame: vi.fn(),
         primarySun: vi.fn(),
         hasScreenOverlay: vi.fn().mockReturnValue(true),
         beginScreenOverlay: vi.fn(),
@@ -121,6 +122,17 @@ describe('RenderPipeline', () => {
         expect(postProcessFixture._beginRenderedFrame).toHaveBeenCalledTimes(1);
         expect(postProcessFixture._recordRenderedSun).toHaveBeenNthCalledWith(1, 1, [0, 1, 0]);
         expect(postProcessFixture._recordRenderedSun).toHaveBeenNthCalledWith(2, 2, null);
+    });
+
+    it('counts screen submissions and keeps offscreen work out of display timing', () => {
+        expect(pipeline.completedScreenFrames).toBe(0);
+        pipeline.beginFrame(0, 12);
+        pipeline.endFrame();
+        expect(pipeline.completedScreenFrames).toBe(0);
+        pipeline.beginFrame();
+        expect(pipeline.completedScreenFrames).toBe(0);
+        pipeline.endFrame();
+        expect(pipeline.completedScreenFrames).toBe(1);
     });
 
     it('redraws the idle screen when its quality profile or dynamic scale changes', () => {

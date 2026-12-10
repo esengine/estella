@@ -120,6 +120,9 @@ export interface CameraRenderParams {
 export class RenderPipeline {
     private frameElapsed_ = 0;
     get frameElapsed(): number { return this.frameElapsed_; }
+    private completedScreenFrames_ = 0;
+    /** @internal Screen frame submissions, excluding offscreen previews and skipped ticks. */
+    get completedScreenFrames(): number { return this.completedScreenFrames_; }
     private renderingEnabled_ = true;
     /** Which frames are drawn, when the game has asked for only those that can look different. */
     readonly demand = new RenderDemand();
@@ -243,6 +246,7 @@ export class RenderPipeline {
      */
     endFrame(): void {
         Renderer.endFrame();
+        if (this.presentationTarget_ === 0) ++this.completedScreenFrames_;
     }
 
     /**
