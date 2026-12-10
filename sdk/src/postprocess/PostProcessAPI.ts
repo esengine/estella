@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
 import { shaderDeclaresUniform, type ShaderHandle } from '../render/material';
 import { periodicRenderPhase, renderOrigin } from '../render/renderOrigin';
 import { PRECIPITATION_PERIOD_CELLS, precipitationCellSize } from '../render/precipitation';
@@ -162,7 +162,7 @@ const WORLD_POSITION_LOW_PARTS: ReadonlyMap<string, readonly string[]> = new Map
     ['u_skyPlanetZ', ['u_skyPlanetZLow']],
 ]);
 
-function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [string, number][] {
+function passFloats(pass: PassConfig, levelUniforms: [string, number][] = [], origin: Readonly<Vec3> = renderOrigin()): [string, number][] {
     const floats = [...pass.floatUniforms, ...levelUniforms];
     for (const [name, value] of pass.floatUniforms) {
         const targets = WORLD_POSITION_LOW_PARTS.get(name);
@@ -174,7 +174,16 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [
         }
     }
     // The camera has selected its render origin by the time its passes are submitted.
-    const { x, y, z } = renderOrigin();
+    const { x, y, z } = origin;
+    if ((pass.floatUniforms.get('u_planetRadius') ?? 0) > 0 && shaderDeclaresUniform(pass.shader, 'u_fogAnchorLength')) {
+        // Match the frame's subtraction of the two high parts. The shader still applies all three low offsets per ray.
+        const ax = Math.fround(Math.fround(x) - Math.fround(pass.floatUniforms.get('u_planetX') ?? 0));
+        const ay = Math.fround(Math.fround(y) - Math.fround(pass.floatUniforms.get('u_planetY') ?? 0));
+        const az = Math.fround(Math.fround(z) - Math.fround(pass.floatUniforms.get('u_planetZ') ?? 0));
+        const radial = Math.hypot(ax, ay, az);
+        const high = Math.fround(radial);
+        if (Number.isFinite(high)) floats.push(['u_fogAnchorLength', high], ['u_fogAnchorLengthLow', radial - high]);
+    }
     if ((x !== 0 || y !== 0 || z !== 0) && shaderDeclaresUniform(pass.shader, RIVULET_PHASE_UNIFORM)) {
         floats.push(...rivuletOriginUniforms({ x, y, z }, pass.floatUniforms.get('u_metre') ?? 100, pass.floatUniforms.get('u_rivuletSpacing') ?? 0.06));
     }
@@ -205,7 +214,7 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [
     return floats;
 }
 
-function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUniforms: [string, number][]): void {
+function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUniforms: [string, number][], origin: Readonly<Vec3>): void {
     try {
         if (pass.native) {
             if (!m.postprocess_addNativePass) return;
@@ -224,7 +233,7 @@ function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUnif
         return;
     }
 
-    const floats = passFloats(pass, levelUniforms);
+    const floats = passFloats(pass, levelUniforms, origin);
     if (!pushFloatBatch(m, pass.name, floats)) {
         for (const [name, value] of floats) {
             try {
@@ -300,7 +309,7 @@ interface QualityPush {
 }
 
 function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string) => boolean, fusion: PassFusion | null,
-    quality: QualityPush): void {
+    quality: QualityPush, origin: Readonly<Vec3> = renderOrigin()): void {
     if (!force && !stack.isDirty && !fusion?.waiting) return;
 
     const m = getModule();
@@ -315,7 +324,7 @@ function pushStack(stack: PostProcessStack, force: boolean, allow: (name: string
     const live = stack.passes.filter((pass) => pass.enabled && allow(pass.name));
     for (const pass of fusion ? fusion.plan(live) : live) {
         if (isFusedPass(pass)) pushFused(m, pass, fusion!, quality.uniformsOf);
-        else pushPass(m, pass, quality.scaleOf(pass), quality.uniformsOf(pass.name));
+        else pushPass(m, pass, quality.scaleOf(pass), quality.uniformsOf(pass.name), origin);
     }
 
     // The display look rides the stack as the passes do, and goes with them (clearPasses above): said again for every camera that has one.
@@ -656,7 +665,7 @@ export class PostProcessAPI {
 
     // -- per-camera / screen orchestration (state + commands) ----------------
 
-    _applyForCamera(camera: Entity): void {
+    _applyForCamera(camera: Entity, origin?: Readonly<Vec3>): void {
         const stack = this.state.cameraBindings.activeStack(camera);
         if (!stack || stack.isDestroyed || stack.enabledPassCount === 0) {
             this.setBypass(true);
@@ -668,7 +677,7 @@ export class PostProcessAPI {
         }
 
         this.setBypass(false);
-        pushStack(stack, this.engineStack_ !== stack, this.allowQualityPass_, this.fusePasses_ ? this.fusion_ : null, this.qualityPush_);
+        pushStack(stack, this.engineStack_ !== stack, this.allowQualityPass_, this.fusePasses_ ? this.fusion_ : null, this.qualityPush_, origin);
         this.engineStack_ = stack;
     }
 

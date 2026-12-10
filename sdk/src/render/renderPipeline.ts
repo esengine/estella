@@ -446,7 +446,7 @@ export class RenderPipeline {
             ? vp
             : { x: 0, y: 0, w: plan.renderWidth, h: plan.renderHeight };
 
-        if (useStack) pp._applyForCamera(cameraEntity);
+        if (useStack) pp._applyForCamera(cameraEntity, params.renderOrigin);
         if (pp && (usePostProcess || pp.isInitialized())) {
             pp.resize(scene.w, scene.h);
             pp.setOutputViewport(present.x, present.y, present.w, present.h);

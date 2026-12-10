@@ -412,7 +412,9 @@ float flatFogOpticalDepth(float startHeightAboveBase, float dirY, float len) {
 const FOG_PLANET_PRECISION_PARAMS = `#pragma param u_fogPlanetXLow float default(0) ui(hidden)
 #pragma param u_fogPlanetYLow float default(0) ui(hidden)
 #pragma param u_fogPlanetZLow float default(0) ui(hidden)
-#pragma param u_fogPlanetRadiusLow float default(0) ui(hidden)`;
+#pragma param u_fogPlanetRadiusLow float default(0) ui(hidden)
+#pragma param u_fogAnchorLength float default(-1) ui(hidden)
+#pragma param u_fogAnchorLengthLow float default(0) ui(hidden)`;
 const FOG_ALTITUDE_GLSL = `void planetFogFrame(vec3 entry, out vec3 high, out vec3 local) {
     vec3 centre = vec3(u_planetX, u_planetY, u_planetZ);
     vec3 origin = u_renderOrigin.xyz;
@@ -462,7 +464,9 @@ vec2 planetFogLength(vec3 high, vec3 local) {
     return vec2(base, delta);
 }
 vec2 planetFogRadialProjection(vec2 offset, vec3 high, float perpendicular) {
-    float radial = planetFogAnchorLength(high);
+    // All rays share this anchor. The CPU split avoids backend-dependent fused operations on its length.
+    bool supplied = u_fogAnchorLength >= 0.0;
+    float radial = supplied ? u_fogAnchorLength : planetFogAnchorLength(high);
     if (abs(perpendicular) < radial * 0.5) {
         // Near the radial direction, derive the small change in length from
         // the perpendicular component. A float cosine has already rounded
@@ -471,7 +475,8 @@ vec2 planetFogRadialProjection(vec2 offset, vec3 high, float perpendicular) {
         float coarse = radial + difference;
         float roundedAway = clamp(radial - coarse, -1e30, 1e30) + difference;
         // Project the radial length's residual onto the tangent distance.
-        float radialError = planetFogLengthRemainder(high, radial) * (radial / coarse);
+        float radialLow = supplied ? u_fogAnchorLengthLow : planetFogLengthRemainder(high, radial);
+        float radialError = radialLow * (radial / coarse);
         offset = vec2(coarse, roundedAway + (radialError + offset.y));
     }
     return offset;
