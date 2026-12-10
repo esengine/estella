@@ -70,6 +70,46 @@ function scaledLakeDilation() {
     about: 'A scaled lake applies its shoreline dilation in world units to the underwater camera' };
 }
 
+function underwaterRebasedLake() {
+  const id = 'oracle-underwater-rebased-lake';
+  const colour = [0.82, 0.64, 0.42], density = 0.02, level = 82;
+  const rocks = [
+    { x: -2.75, z: 2, top: 18, color: [0.24, 0.34, 0.42] },
+    { x: 3.25, z: -2, top: 10, color: [0.34, 0.22, 0.09] },
+  ];
+  const doc = scene(id, () => {
+    const anchor = entity('World anchor', [transform([100000000, 0, 0])]);
+    const view = camera({ projectionType: 0, fov: 10, nearPlane: 0.25, clearFlags: 3 });
+    const lookDown = view.components[0].data.rotation;
+    view.components[0] = transform([1.5, 80, 0], lookDown);
+    const bottom = mesh('Lake bed', 'cube', [1.5, -1, 0], [0.2, 0.02, 0.2], colour, { lit: false });
+    const zone = entity('Zone', [transform([1.5, 0, 0]), {
+      type: 'WaterZone', data: { sizeX: 16, sizeZ: 16, resolution: 64, surf: 0, ripples: 0, farDistance: false },
+    }]);
+    const lake = entity('Narrow flooded shaft', [transform([1.5, level, 0]), {
+      type: 'WaterBody', data: { form: 1, sizeX: 2, sizeZ: 12, affectsTerrain: false,
+        waveHeight: 0, shoreWidth: 0, underwaterLook: 1, underwaterDensity: density * 100,
+        underwaterAbsorption: { r: 0.45, g: 0.09, b: 0.05, a: 1 }, underwaterCaustics: 0 },
+    }]);
+    const depths = rocks.map(({ x, z, top, color }) => mesh('Submerged rock', 'cube', [x + 1.5, top / 2, z],
+      [0.026, top / 100, 0.026], color, { lit: false }));
+    const children = [view, bottom, zone, lake, ...depths];
+    anchor.children = children.map(child => child.id);
+    for (const child of children) child.parent = anchor.id;
+    return [view, anchor, bottom, zone, lake, ...depths];
+  });
+  const expect = [{ x: 0, z: 0, top: 0, color: colour }, ...rocks].map(({ x, z, top, color }) => {
+    const depth = 80 - top;
+    const { x: u, y: v } = probeFrom(x, z, depth, 10);
+    // Light travels from the surface to the bed, then along the view ray to the camera.
+    const length = level - top + Math.hypot(x, z, depth);
+    return { x: u, y: v, rgb: encodeLinear8(color.map((c, i) => c * Math.exp(-ABSORPTION[i] * density * length))), tol: 5 };
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 24, stepWaitMs: 20,
+    expect,
+    about: 'A camera inside a narrow parented lake receives the underwater look after rebasing' };
+}
+
 function underwaterTargetedExclusion(inRoom) {
   const id = inRoom ? 'oracle-water-underwater-targeted-exclusion' : 'oracle-water-underwater-targeted-exclusion-control';
   const colour = [0.8, 0.8, 0.8], bottom = 100, density = 0.004;
@@ -1237,6 +1277,7 @@ export const WATER_SCENES = [
   underwaterScene('oracle-water-underwater-near-plane', { underwaterLook: 1, underwaterDensity: 0.4 }, 0.4 / 100,
     'The water body keeps the same transmission when the near clipping plane moves', 100),
   scaledLakeDilation(),
+  underwaterRebasedLake(),
   underwaterTargetedExclusion(true),
   underwaterTargetedExclusion(false),
   underwaterLensEntry(),

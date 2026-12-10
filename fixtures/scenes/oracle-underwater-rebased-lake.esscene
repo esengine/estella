@@ -1,0 +1,259 @@
+{
+ "version": 4,
+ "name": "oracle-underwater-rebased-lake",
+ "entities": [
+  {
+   "id": 1,
+   "name": "Camera",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5,
+       "y": 80,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.25,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 10,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 0,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Lake bed",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5,
+       "y": -1,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.2,
+       "y": 0.02,
+       "z": 0.2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.82,
+       "g": 0.64,
+       "b": 0.42,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Zone",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterZone",
+     "data": {
+      "sizeX": 16,
+      "sizeZ": 16,
+      "resolution": 64,
+      "surf": 0,
+      "ripples": 0,
+      "farDistance": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Narrow flooded shaft",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5,
+       "y": 82,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterBody",
+     "data": {
+      "form": 1,
+      "sizeX": 2,
+      "sizeZ": 12,
+      "affectsTerrain": false,
+      "waveHeight": 0,
+      "shoreWidth": 0,
+      "underwaterLook": 1,
+      "underwaterDensity": 2,
+      "underwaterAbsorption": {
+       "r": 0.45,
+       "g": 0.09,
+       "b": 0.05,
+       "a": 1
+      },
+      "underwaterCaustics": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Submerged rock",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1.25,
+       "y": 9,
+       "z": 2
+      },
+      "scale": {
+       "x": 0.026,
+       "y": 0.18,
+       "z": 0.026
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.24,
+       "g": 0.34,
+       "b": 0.42,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Submerged rock",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 4.75,
+       "y": 5,
+       "z": -2
+      },
+      "scale": {
+       "x": 0.026,
+       "y": 0.1,
+       "z": 0.026
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.34,
+       "g": 0.22,
+       "b": 0.09,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  }
+ ]
+}

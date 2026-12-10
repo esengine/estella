@@ -25,6 +25,7 @@ import type { TerrainModifier } from '../terrain/source';
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource, Time } from '../ecs/resource';
+import type { World } from '../ecs/world';
 import {
     defineComponent, Camera, MeshRenderer, RuntimeOnly, Transform,
     type ComponentDef, type MeshRendererData, type TransformData,
@@ -35,6 +36,7 @@ import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetL
 import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { holdShaderWarmup, pendingShaders } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { deviceGeneration } from '../render/renderer';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
@@ -760,11 +762,18 @@ function* bakeField(grid: ZoneGrid, bodies: readonly ZoneBody[], ground: ZoneGro
     return yield* WaterField.baking(grid, bodies, ground, surfLength, exclusions, surfSpread);
 }
 
-function outlineSpace(t: TransformData, outline: readonly Point2[], scale: number): OutlineSpace & { placement: Placement } {
+type WaterBodyTransform = Pick<TransformData, 'worldPosition' | 'worldRotation' | 'worldScale'>;
+
+function waterBodyTransform(world: World, entity: Entity): WaterBodyTransform {
+    const t = world.get(entity, Transform);
+    return { worldPosition: renderWorldPosition(world, entity, t), worldRotation: t.worldRotation, worldScale: t.worldScale };
+}
+
+function outlineSpace(t: WaterBodyTransform, outline: readonly Point2[], scale: number): OutlineSpace & { placement: Placement } {
     return { outline, scale, ...placedSpace(placementOf(t, scale, t.worldPosition.y)) };
 }
 
-function fromLocal(t: TransformData, x: number, y: number, z: number, scale: number): [number, number, number] {
+function fromLocal(t: WaterBodyTransform, x: number, y: number, z: number, scale: number): [number, number, number] {
     const r = rotate(t.worldRotation, x * scale, y * scale, z * scale);
     return [r[0] + t.worldPosition.x, r[1] + t.worldPosition.y, r[2] + t.worldPosition.z];
 }
@@ -1138,7 +1147,7 @@ export class WaterPlugin implements Plugin {
         const usedShapes = new Map<number, string | number>();
         for (const entity of app.world.getEntitiesWithComponents([WaterBody, Transform])) {
             const d = app.world.get(entity, WaterBody) as WaterBodyData;
-            const t = app.world.get(entity, Transform) as TransformData;
+            const t = waterBodyTransform(app.world, entity);
             const scale = t.worldScale.y || 1;
             const key = entity as number;
             if (d.form === WaterForm.Ocean) {
@@ -1209,7 +1218,7 @@ export class WaterPlugin implements Plugin {
         for (const entity of app.world.getEntitiesWithComponents([WaterBody, Transform])) {
             const d = app.world.get(entity, WaterBody) as WaterBodyData;
             if (d.form !== WaterForm.Island && d.form !== WaterForm.Exclusion) continue;
-            const t = app.world.get(entity, Transform) as TransformData;
+            const t = waterBodyTransform(app.world, entity);
             const scale = t.worldScale.y || 1;
             const pts = outlineOf(d).map((p) => { const w = fromLocal(t, p.x, 0, p.y, scale); return [w[0], w[2]] as [number, number]; });
             const only = d.form === WaterForm.Exclusion && d.excludeAllOverlapping === false ? new Set((d.excludeBodies ?? []).map(Number)) : undefined;
@@ -1231,9 +1240,9 @@ export class WaterPlugin implements Plugin {
         let zoneLevel = 0;
         for (const entity of app.world.getEntitiesWithComponents([WaterZone, Transform])) {
             zone = app.world.get(entity, WaterZone) as WaterZoneData;
-            const t = app.world.get(entity, Transform) as TransformData;
-            grid = gridOver(t.worldPosition.x - zone.sizeX / 2, t.worldPosition.z - zone.sizeZ / 2, zone.sizeX, zone.sizeZ, zone.resolution);
-            zoneLevel = t.worldPosition.y;
+            const at = renderWorldPosition(app.world, entity, app.world.get(entity, Transform));
+            grid = gridOver(at.x - zone.sizeX / 2, at.z - zone.sizeZ / 2, zone.sizeX, zone.sizeZ, zone.resolution);
+            zoneLevel = at.y;
             zoneEntity = entity as number;
             break;
         }
