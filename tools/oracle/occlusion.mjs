@@ -274,6 +274,42 @@ function depthEffectFirstMesh() {
     ], about: 'A depth-reading effect can fog the first mesh on the frame it becomes visible' };
 }
 
+function screenColorWithSceneDepth(layered = false) {
+  const id = layered ? 'oracle-screen-color-depth-with-glass' : 'oracle-screen-color-depth';
+  const material = `${id}.esmaterial`;
+  const stone = [0.8, 0.4, 0.1];
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }),
+    mesh('Near amber panel', 'cube', [-46, 0, 0], [0.72, 0.02, 0.95], stone, { lit: false }),
+    mesh('Distant amber panel', 'cube', [46, -200, 0], [0.72, 0.02, 0.95], stone, { lit: false }),
+    mesh('Depth-aware screen-colour filter', 'cube', [0, 45, 0], [1.9, 0.01, 1.3], [1, 1, 1], {
+      material: `/scenes/${material}`, lit: false, opaque: false,
+    }),
+    ...(layered ? [
+      mesh('Refraction pane across the top', 'cube', [-42, 60, -70], [0.65, 0.02, 0.26], [1, 1, 1], {
+        material: '/scenes/sky-restore-glass_m0.esmaterial', lit: true, opaque: false,
+      }),
+      mesh('Translucent panel across the top', 'cube', [42, 20, -70], [0.65, 0.02, 0.26], [0, 1, 0], {
+        material: '/scenes/refraction-coverage-pane.esmaterial', lit: false, opaque: false,
+        color: { r: 0, g: 1, b: 0, a: 0.5 },
+      }),
+    ] : []),
+  ]);
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'screen-color-depth-filter.esshader',
+      blendMode: 0, depthTest: true, depthWrite: false, cull: 1, properties: {},
+    } },
+    expect: [
+      { x: 0.25, y: 0.5, rgb: encodeLinear8([...stone].reverse()), tol: 3 },
+      { x: 0.75, y: 0.5, rgb: encodeLinear8(stone), tol: 3 },
+      { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+    ],
+    about: layered ? 'Screen-colour draws can read the opaque depth after a layered refraction pass'
+      : 'A screen-colour draw applies its tint only to the near opaque receiver',
+  };
+}
+
 function guardedFragmentDepth() {
   const id = 'oracle-guarded-fragment-depth';
   const filename = `${id}.esmaterial`;
@@ -326,6 +362,8 @@ export const OCCLUSION_SCENES = [
   depthCopyAtFrameEdge(true),
   materialFragmentDepth(),
   depthEffectFirstMesh(),
+  screenColorWithSceneDepth(),
+  screenColorWithSceneDepth(true),
   guardedFragmentDepth(),
   ssgiWallBounce(false),
   ssgiWallBounce(true),

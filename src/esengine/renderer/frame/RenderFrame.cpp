@@ -1292,10 +1292,14 @@ void RenderFrame::end() {
             graph_.addPass(std::move(copyScreen));
             screenPass.name = "scene-screen";
             screenPass.dependencies.push_back(grabScreen);
-            screenPass.execute = [this, grabScreen](const rg::PassContext&) {
+            // A screen-colour material can also sample the opaque scene's depth.
+            if (grabDepth != rg::kNoResource) screenPass.dependencies.push_back(grabDepth);
+            screenPass.execute = [this, grabScreen, grabDepth](const rg::PassContext&) {
                 context_.materials().setScreenColor(graph_.textureOf(grabScreen));
+                if (grabDepth != rg::kNoResource) context_.materials().setSceneDepth(graph_.textureOf(grabDepth));
                 drawScene(DrawList::Phase::ScreenColorOnly);
                 context_.materials().setScreenColor(TextureHandle::Invalid);
+                context_.materials().setSceneDepth(TextureHandle::Invalid);
                 if (presented_overlay_draw_) presented_overlay_draw_->flushDeferred();
             };
             graph_.addPass(std::move(screenPass));

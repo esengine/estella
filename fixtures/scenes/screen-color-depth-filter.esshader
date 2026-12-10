@@ -1,0 +1,31 @@
+#pragma shader "Screen colour with opaque depth"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma param u_screenColor texture default(white)
+#pragma param u_sceneDepthMap texture default(white) texel(data)
+#pragma param u_requiresSceneDepth float default(1) ui(hidden)
+
+#pragma fragment
+precision highp float;
+out vec4 fragColor;
+
+void main() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    ivec2 size = textureSize(u_sceneDepthMap, 0);
+    vec4 depth = texelFetch(u_sceneDepthMap, clamp(pixel, ivec2(0), size - 1), 0);
+    vec3 behind = texelFetch(u_screenColor, pixel, 0).rgb;
+    bool nearSurface = depth.g < 0.5 && depth.r < 100.0;
+    fragColor = vec4(nearSurface ? behind.bgr : behind, 1.0);
+}
+#pragma end
+
+#pragma fragment wgsl
+@fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
+    let pixel = vec2i(v.pos.xy);
+    let size = vec2i(textureDimensions(u_sceneDepthMap, 0));
+    let depth = textureLoad(u_sceneDepthMap, clamp(pixel, vec2i(0), size - 1), 0);
+    let behind = textureLoad(u_screenColor, pixel, 0).rgb;
+    let nearSurface = depth.g < 0.5 && depth.r < 100.0;
+    return vec4f(select(behind, behind.bgr, nearSurface), 1.0);
+}
+#pragma end
