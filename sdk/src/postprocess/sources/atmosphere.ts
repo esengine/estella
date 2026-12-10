@@ -82,9 +82,14 @@ const UP_FRAME_GLSL = `mat3 upFrame(vec3 up) {
     mat3 cross = mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0);
     return mat3(1.0) + cross * sine + cross * cross * (1.0 - up.y);
 }`;
+const planetSkyPrecisionParams = (prefix = 'u_planet') => ['X', 'Y', 'Z']
+    .map(axis => `#pragma param ${prefix}${axis}Low float default(0) ui(hidden)`).join('\n');
 const planetSkyFrameSource = (prefix = 'u_planet') => `${UP_FRAME_GLSL}
 vec3 planetSkyPosition(vec3 p) {
-    return (u_renderOrigin.xyz - vec3(${prefix}X, ${prefix}Y, ${prefix}Z)) + p;
+    vec3 centre = vec3(${prefix}X, ${prefix}Y, ${prefix}Z);
+    vec3 centreLow = vec3(${prefix}XLow, ${prefix}YLow, ${prefix}ZLow);
+    // Subtract the world origins before adding the small camera offset.
+    return (u_renderOrigin.xyz - centre) + (p + (u_renderOriginLow.xyz - centreLow));
 }
 vec3 skyEye() {
     return viewRayOrigin(vec2(0.5));
@@ -265,7 +270,8 @@ const FOG_UPPER_CLOUD_PARAMS = `#pragma param u_cloud2Coverage float default(0) 
 const FOG_SKY_FRAME_PARAMS = `#pragma param u_skyPlanetRadius float default(0) range(0,100000000)
 #pragma param u_skyPlanetX float default(0) range(-100000000,100000000)
 #pragma param u_skyPlanetY float default(0) range(-100000000,100000000)
-#pragma param u_skyPlanetZ float default(0) range(-100000000,100000000)`;
+#pragma param u_skyPlanetZ float default(0) range(-100000000,100000000)
+${planetSkyPrecisionParams('u_skyPlanet')}`;
 const CLOUD_LIGHT_GLSL = `const int FOG_CLOUD_SAMPLES_MAX = ${qualityUniformMax('fogCloudSamples')};
 bool fogHasClouds() {
     return max(u_skyCover, u_cloud2Coverage) > ${CLOUD_MIN_COVERAGE};
@@ -844,6 +850,7 @@ function skyCloudsSource(): string {
 #pragma param u_planetX float default(0) range(-100000000,100000000)
 #pragma param u_planetY float default(0) range(-100000000,100000000)
 #pragma param u_planetZ float default(0) range(-100000000,100000000)
+${planetSkyPrecisionParams()}
 #pragma param u_sunAzimuth float default(40) range(0,360)
 #pragma param u_sunElevation float default(35) range(-90,90)
 #pragma param u_cloudShadow float default(0) range(0,1)
@@ -1122,6 +1129,7 @@ export const atmosphereEffects = {
 #pragma param u_planetX float default(0) range(-100000000,100000000)
 #pragma param u_planetY float default(0) range(-100000000,100000000)
 #pragma param u_planetZ float default(0) range(-100000000,100000000)
+${planetSkyPrecisionParams()}
 #pragma param u_sunAzimuth float default(40) range(0,360)
 #pragma param u_sunElevation float default(35) range(-90,90)
 #pragma param u_cloudShadow float default(0) range(0,1)

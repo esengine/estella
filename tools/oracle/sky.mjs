@@ -2167,7 +2167,36 @@ function customSkyWideDepthRange() {
   };
 }
 
+function rebasedPlanetHorizon() {
+  const id = 'oracle-rebased-planet-horizon';
+  const at = 100_000_000;
+  const pitch = 4;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 30, nearPlane: 0.1, farPlane: 150, clearFlags: 3 });
+    view.components[0] = transform([0, 0, at], cameraQuat(pitch, 0));
+    const anchor = entity('World anchor', [transform([0, 0, at])]);
+    const ridge = mesh('Horizon silhouette', 'cube', [0, -5, -24], [0.16, 0.035, 0.03], [0.05, 0.07, 0.1], { lit: false });
+    ridge.parent = anchor.id;
+    anchor.children = [ridge.id];
+    return [view, anchor, ridge, volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_planetRadius: 24, u_planetY: -24, u_planetZ: at - 3.25,
+      u_altitude: 0, u_sunElevation: pitch, u_sunAzimuth: 180, u_sunSize: 5, u_sunBrightness: 150,
+      u_intensity: 0.8, u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 0, u_temporal: 0,
+    } }])];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 12, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [
+      // These samples match the same scene near zero, including the opaque silhouette.
+      { x: 0.5, y: 0.5, rgb: [20, 8, 14], tol: 4 },
+      { x: 0.5, y: 0.18, rgb: [46, 33, 29], tol: 4 },
+      { x: 0.5, y: 0.82, rgb: [11, 6, 14], tol: 4 },
+      { x: 0.5, y: 0.94, rgb: [63, 75, 89], tol: 4 },
+    ], about: 'A sub-float planetary centre offset keeps the sun below the actual local horizon' };
+}
+
 export const SKY_SCENES = [
+  rebasedPlanetHorizon(),
   customSkyWideDepthRange(),
   skyDome({ id: 'oracle-sky-noon', elevation: 65, azimuth: 40, pitch: 35, yaw: 200 }),
   // A very distant far plane can round to infinity. The same directions still see the same sky.

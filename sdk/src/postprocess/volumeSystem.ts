@@ -463,6 +463,13 @@ function applyBlendedEffects(
     applyWetGroundToEffects(api, blended);
     const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
     const effects = withVolumeFogAfterSky(withDistanceFogBeforeSky(ordered));
+    const sky = effects.get('skyAtmosphere');
+    if (sky?.enabled && (sky.uniforms.get('u_planetRadius') ?? 0) > 0) {
+        for (const axis of ['X', 'Y', 'Z']) {
+            const centre = sky.uniforms.get(`u_planet${axis}`) ?? 0;
+            sky.uniforms.set(`u_planet${axis}Low`, centre - Math.fround(centre));
+        }
+    }
     const fog = effects.get('heightFog');
     if (fog?.enabled) {
         if ((fog.uniforms.get('u_planetRadius') ?? 0) > 0) {
