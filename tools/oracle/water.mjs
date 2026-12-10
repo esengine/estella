@@ -1330,7 +1330,40 @@ function waterfallOnRebasedTerrain() {
     ], about: 'A parented waterfall and its foot anchor meet the same rebased terrain shelf as the renderer' };
 }
 
+function rebasedLakeShore() {
+  const id = 'oracle-water-rebased-lake-shore';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 6, nearPlane: 1, farPlane: 400 });
+    view.components[0].data.position = { x: 100_000_000, y: 12, z: 0 };
+    const root = entity('World anchor', [transform([100_000_000, 0, 0])]);
+    const zone = entity('Zone', [transform([1.25, 0, 0]), { type: 'WaterZone', data: {
+      sizeX: 16, sizeZ: 16, resolution: 128, tileSize: 2, extentInTiles: { x: 4, y: 4 }, surf: 0, ripples: 0, farDistance: false,
+    } }]);
+    const pools = [-2.5, 2.5].flatMap((x, i) => [
+      mesh('Sand bed', 'cube', [x, -160, 0], [0.029, 0.004, 0.061], [0.38, 0.24, 0.08], { lit: false }),
+      entity('Shallow lake', [transform([x, 0, 0]), { type: 'WaterBody', data: {
+        form: 1, sizeX: 1.6, sizeZ: 5, waveHeight: 0, shoreWidth: 0.25, affectsTerrain: false,
+        surfaceLook: 1, waterColor: i ? { r: 0.08, g: 0.42, b: 0.36, a: 1 } : { r: 0.08, g: 0.28, b: 0.55, a: 1 },
+      } }]),
+    ]);
+    for (const item of [zone, ...pools]) item.parent = root.id;
+    root.children = [zone, ...pools].map(item => item.id);
+    return [view, ambient(1), root, zone, ...pools];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [
+      { x: 7 / 24, y: 0.5, rgb: [119, 137, 110], tol: 8 },
+      { x: 17 / 24, y: 0.5, rgb: [119, 140, 102], tol: 8 },
+      { x: 0.24, y: 0.5, rgb: [151, 163, 148], tol: 12 },
+      { x: 0.19, y: 0.5, rgb: [166, 134, 80], tol: 5 },
+      { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 4 },
+    ],
+    about: 'Two small distant shorelines keep their distinct shapes and colors within one baked field' };
+}
+
 export const WATER_SCENES = [
+  rebasedLakeShore(),
   waterfallOnRebasedTerrain(),
   underwaterSplitView(),
   riverTileWinding(),

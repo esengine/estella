@@ -832,6 +832,7 @@ interface Inputs {
 
 /** The surface the plugin draws: its mesh, its material instance and the textures it reads the field and the ripples from. */
 interface Surface {
+    anchor: Entity;
     entity: Entity;
     mesh: number;
     meshKey: string;
@@ -1356,7 +1357,7 @@ export class WaterPlugin implements Plugin {
             s = null;
         }
         if (!s) {
-            s = { entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), distant: new Map(), originX: 0, originZ: 0, instance: 0, spray: null, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
+            s = { anchor: 0 as Entity, entity: 0 as Entity, mesh: 0, meshKey, layout, groups: new Map(), distant: new Map(), originX: 0, originZ: 0, instance: 0, spray: null, farEntity: 0 as Entity, farMesh: 0, farInstance: 0, material: zone.material, heights: 0, field: 0, exposure: 0, look: 0, surfaceData: 0, baked: null, ripple: 0, current: null, epoch: ++this.epoch_, pending: false, failure: null };
             this.surface_ = s;
         }
         if (!s.entity && !s.pending && !s.failure) void this.build_(app, s, zone, far);
@@ -1376,6 +1377,10 @@ export class WaterPlugin implements Plugin {
             s.instance = instance;
             s.spray = sprayMaterials();
             this.waters_.instance_ = instance;
+            const anchor = app.world.spawn('Water surface anchor');
+            app.world.insert(anchor, RuntimeOnly);
+            app.world.insert(anchor, Transform);
+            s.anchor = anchor;
             const entity = app.world.spawn('Water');
             app.world.insert(entity, RuntimeOnly);
             app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
@@ -1384,6 +1389,7 @@ export class WaterPlugin implements Plugin {
                 mesh: 0, material: instance, lit: true, opaque: false, cullBackfaces: false, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 },
             } as Partial<MeshRendererData>);
             s.entity = entity;
+            app.world.setParent(entity, anchor);
             const farData = far ? buildWaterApron(s.layout, far.extent, Math.min(s.layout.tile * .002, worldUnitScale() * 2), true) : null;
             if (far && farData) {
                 const farMesh = assets.createMesh(farData);
@@ -1401,6 +1407,7 @@ export class WaterPlugin implements Plugin {
                         mesh: farMesh, material: farInstance || instance, lit: true, opaque: false, cullBackfaces: false, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 },
                     } as Partial<MeshRendererData>);
                     s.farEntity = farEntity;
+                    app.world.setParent(farEntity, entity);
                 } else if (farInstance) {
                     Material.release(farInstance);
                 }
@@ -1441,6 +1448,7 @@ export class WaterPlugin implements Plugin {
             app.world.insert(entity, RuntimeOnly);
             app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
             app.world.insert(entity, MeshRenderer, { ...app.world.get(s.entity, MeshRenderer), mesh: 0, material: instance, enabled: false });
+            app.world.setParent(entity, s.entity);
             s.groups.set(source, { entity, instance, mesh: 0 });
         }
         const uses = (name: string): boolean => drawnWith(s).some(i => materialDeclaresUniform(i, name));
@@ -1473,7 +1481,9 @@ export class WaterPlugin implements Plugin {
         set('u_zoneHeights', Material.tex(s.heights));
         set('u_zoneExposure', Material.tex(s.exposure));
         // A region of nothing is put where no point is: everything is past it, which is the ocean.
-        set('u_zoneOrigin', empty ? { x: 1e9, y: 1e9 } : { x: minX, y: minZ });
+        const x = empty ? 1e9 : minX, z = empty ? 1e9 : minZ;
+        set('u_zoneOrigin', { x: Math.fround(x), y: Math.fround(z) });
+        set('u_zoneOriginLow', { x: x - Math.fround(x), y: z - Math.fround(z) });
         set('u_zoneSize', empty ? { x: 1e-4, y: 1e-4 } : { x: sizeX, y: sizeZ });
         set('u_zoneHeight', { x: ranges.heightMin, y: ranges.heightSpan });
         set('u_zoneRange', { x: ranges.shore, y: ranges.amp, z: ranges.flow, w: ranges.depth });
@@ -1499,6 +1509,7 @@ export class WaterPlugin implements Plugin {
         app.world.insert(entity, RuntimeOnly);
         app.world.insert(entity, Transform, { position: { x: 0, y: 0, z: 0 } });
         app.world.insert(entity, MeshRenderer, { ...app.world.get(near.entity, MeshRenderer), mesh: 0, material: instance, enabled: false });
+        app.world.setParent(entity, s.entity);
         const twin = { entity, instance, mesh: 0 };
         s.distant.set(source, twin);
         return twin;
@@ -1520,7 +1531,9 @@ export class WaterPlugin implements Plugin {
         const highY = Math.max(range.heightMin + range.heightSpan, field.ocean?.level ?? lowY) + rise;
         const camera = app.hasResource(UICameraInfo) ? app.getResource(UICameraInfo) : null;
         const single = waterHasSingleView(app);
-        const planes = single && camera?.valid ? waterViewPlanes(camera.viewProjection) : [];
+        const projection = camera?.rebasedProjection?.viewProjection ?? camera?.viewProjection;
+        const planes = single && camera?.valid && projection
+            ? waterViewPlanes(projection, camera.rebasedProjection?.origin) : [];
         const tiles = selectWaterTiles(layout, ox, oz, eye, lowY, highY, s.coverage!, planes);
         // Whole tiles past the near distance are drawn by the distant program, never one a ripple window lies over (the windows are placed
         // before this, each frame). A wireframe view draws every tile alike.
@@ -1567,26 +1580,29 @@ export class WaterPlugin implements Plugin {
                     app.world.insert(group.entity, MeshRenderer, { ...app.world.get(group.entity, MeshRenderer), mesh, enabled: !!mesh });
                     if (group.mesh) assets.releaseBuiltMesh(group.mesh);
                     group.mesh = mesh;
-                    if (source) app.world.insert(group.entity, Transform, { ...app.world.get(group.entity, Transform), position: { x: ox, y: 0, z: oz } });
                     const farPiece = pending.get(source * 2 + 1) ?? 0;
                     const twin = farPiece ? this.distantOf(app, s, source, group) : s.distant.get(source);
                     if (!twin) { if (farPiece) assets.releaseBuiltMesh(farPiece); continue; }
                     app.world.insert(twin.entity, MeshRenderer, { ...app.world.get(twin.entity, MeshRenderer), mesh: farPiece, enabled: !!farPiece });
                     if (twin.mesh) assets.releaseBuiltMesh(twin.mesh);
                     twin.mesh = farPiece;
-                    app.world.insert(twin.entity, Transform, { ...app.world.get(twin.entity, Transform), position: { x: ox, y: 0, z: oz } });
                 }
                 s.builtHead = head;
                 s.builtTiles = new Set(wide.map((t, i) => tileKey(t, wideDistant[i]!)));
                 this.waters_.meshStats = { tiles: wide.length, triangles: (data?.indices.length ?? 0) / 3 };
             } else for (const handle of pending.values()) assets.releaseBuiltMesh(handle);
         });
-        const t = app.world.get(s.entity, Transform) as TransformData;
-        if (t.position.x !== ox || t.position.z !== oz) app.world.insert(s.entity, Transform, { ...t, position: { x: ox, y: 0, z: oz } });
-        if (s.farEntity && app.world.valid(s.farEntity)) {
-            const f = app.world.get(s.farEntity, Transform) as TransformData;
-            if (f.position.x !== ox || f.position.z !== oz) app.world.insert(s.farEntity, Transform, { ...f, position: { x: ox, y: 0, z: oz } });
-        }
+        // All draw pieces share the split tile origin. The parent stores the
+        // high part and the mesh transform retains the offset lost by f32.
+        const world = app.world;
+        const anchor = world.get(s.anchor, Transform);
+        const highX = Math.fround(ox), highZ = Math.fround(oz);
+        if (anchor.position.x !== highX || anchor.position.z !== highZ)
+            world.set(s.anchor, Transform, { ...anchor, position: { x: highX, y: 0, z: highZ } });
+        const local = world.get(s.entity, Transform);
+        const lowX = ox - highX, lowZ = oz - highZ;
+        if (local.position.x !== lowX || local.position.z !== lowZ)
+            world.set(s.entity, Transform, { ...local, position: { x: lowX, y: 0, z: lowZ } });
         const materials = drawnWith(s);
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of materials) Material.setUniform(i, name, value); toSpray(s, name, value); };
         const q = this.waters_.quality;
@@ -1605,6 +1621,9 @@ export class WaterPlugin implements Plugin {
         set('u_causticLayers', q.causticLayers);
         set('u_waveSpace', 1);
         set('u_origin', { x: ox, y: oz });
+        const validZone = field.grid.nx >= 2 && field.grid.nz >= 2;
+        set('u_tileZoneOffset', { x: ox - (validZone ? field.grid.minX : 1e9),
+            y: oz - (validZone ? field.grid.minZ : 1e9), z: 1 });
         s.originX = ox;
         s.originZ = oz;
         set('u_cellSize', layout.tile / layout.divisions);
@@ -2047,6 +2066,7 @@ export class WaterPlugin implements Plugin {
         s.epoch = ++this.epoch_;
         this.surface_ = null;
         if (s.entity && app.world.valid(s.entity)) app.world.despawn(s.entity);
+        if (s.anchor && app.world.valid(s.anchor)) app.world.despawn(s.anchor);
         if (s.farEntity && app.world.valid(s.farEntity)) app.world.despawn(s.farEntity);
         if (s.farInstance) Material.release(s.farInstance);
         if (s.farMesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(s.farMesh);

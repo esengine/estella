@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { packWaterMesh, oceanReach } from './waterMesh';
+import type { Vec3 } from '../types';
 import type { MeshData } from '../asset/meshFormat';
 import type { WaterField, WaterZoneData } from './zone';
 
@@ -65,11 +66,13 @@ export function waterCoverage(field: WaterField, swash: number) {
 }
 
 /** Inward-facing world-space clip planes of the resolved camera, including orthographic views. */
-export function waterViewPlanes(matrix: Float32Array): number[][] {
+export function waterViewPlanes(matrix: Float32Array, origin?: Vec3): number[][] {
     const planes: number[][] = [];
     for (let axis = 0; axis < 3; axis++)
         for (const sign of [-1, 1]) {
-            planes.push([0, 4, 8, 12].map((i) => matrix[i + 3]! + sign * matrix[i + axis]!));
+            const plane = [0, 4, 8, 12].map((i) => matrix[i + 3]! + sign * matrix[i + axis]!);
+            if (origin) plane[3] = plane[3]! - (plane[0]! * origin.x + plane[1]! * origin.y + plane[2]! * origin.z);
+            planes.push(plane);
         }
     return planes;
 }

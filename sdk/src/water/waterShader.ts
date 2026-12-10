@@ -29,9 +29,9 @@ import { WAVE_SET, WAVE_SET_SIZE } from './waves';
 import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
-// Functions more than one of this file's shaders is written with, once each in both languages.
+// These lookups take XZ relative to the baked zone corner, in world units.
 const WATER_ZONE_AT_GLSL = `vec4 waterZoneAt(vec2 p) {
-    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    vec2 uv = p / max(u_zoneSize, vec2(1e-4));
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
     ivec2 size = textureSize(u_zoneHeights, 0);
     vec2 f = clamp(uv, 0.0, 1.0) * vec2(size - 1);
@@ -50,7 +50,7 @@ const WATER_ZONE_AT_GLSL = `vec4 waterZoneAt(vec2 p) {
     return !inside && u_oceanOn > 0.5 ? vec4(u_oceanLevel, 1e6, u_oceanWaves, 1.0) : zone;
 }`;
 const WATER_ZONE_AT_WGSL = `fn waterZoneAt(p : vec2f) -> vec4f {
-    let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
+    let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
     let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
     let size = vec2i(textureDimensions(u_zoneHeights, 0));
     let f = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(size - vec2i(1));
@@ -70,7 +70,7 @@ const WATER_ZONE_AT_WGSL = `fn waterZoneAt(p : vec2f) -> vec4f {
                  da.y * mc.u_zoneRange.y * mix(1.0, mc.u_waveHeight, e) / max(mc.u_waveHeight, 1e-3), e);
 }`;
 export const WATER_ZONE_FIELD_GLSL = `vec4 waterZoneField(vec2 p) {
-    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    vec2 uv = p / max(u_zoneSize, vec2(1e-4));
     vec4 f = waterZoneLayer(uv, 0.0);
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
     if (!inside) return u_oceanOn > 0.5 ? vec4(1e6, 0.0, 0.0, 1.0) : vec4(-1.0, 0.0, 0.0, 0.0);
@@ -78,7 +78,7 @@ export const WATER_ZONE_FIELD_GLSL = `vec4 waterZoneField(vec2 p) {
     return vec4(e * abs(e) * u_zoneRange.x, (f.gb - 0.5) * 2.0 * u_zoneRange.z, f.a);
 }`;
 export const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
-    let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
+    let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
     let f = waterZoneLayer(uv, 0.0);
     let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
     if (!inside) {
@@ -89,13 +89,13 @@ export const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
     return vec4f(e * abs(e) * mc.u_zoneRange.x, (f.gb - vec2f(0.5)) * 2.0 * mc.u_zoneRange.z, f.a);
 }`;
 export const WATER_ZONE_SURF_GLSL = `float waterZoneSurf(vec2 p) {
-    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    vec2 uv = p / max(u_zoneSize, vec2(1e-4));
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
     float e = (textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).g - 0.5) * 2.0;
     return inside ? e * abs(e) * u_zoneRange.x : u_oceanOn > 0.5 ? 1e6 : -1.0;
 }`;
 export const WATER_ZONE_SURF_WGSL = `fn waterZoneSurf(p : vec2f) -> f32 {
-    let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
+    let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
     let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
     let e = (textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).g - 0.5) * 2.0;
     if (inside) { return e * abs(e) * mc.u_zoneRange.x; }
@@ -103,19 +103,19 @@ export const WATER_ZONE_SURF_WGSL = `fn waterZoneSurf(p : vec2f) -> f32 {
     return -1.0;
 }`;
 export const WATER_ZONE_STILL_GLSL = `float waterZoneStill(vec2 p) {
-    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    vec2 uv = p / max(u_zoneSize, vec2(1e-4));
     return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).b;
 }`;
 export const WATER_ZONE_STILL_WGSL = `fn waterZoneStill(p : vec2f) -> f32 {
-    let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
+    let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
     return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).b;
 }`;
 const WATER_ZONE_STEEP_GLSL = `float waterZoneSteep(vec2 p) {
-    vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    vec2 uv = p / max(u_zoneSize, vec2(1e-4));
     return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).a;
 }`;
 const WATER_ZONE_STEEP_WGSL = `fn waterZoneSteep(p : vec2f) -> f32 {
-    let uv = (p - mc.u_zoneOrigin) / max(mc.u_zoneSize, vec2f(1e-4));
+    let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
     return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).a;
 }`;
 export const WATER_SURF_GLSL = `vec3 waterSurf(float phase, float shore, float height, float time, float depth) {
@@ -648,7 +648,7 @@ vec2 waterSurface(vec2 p, float time, float waveSpan, vec4 px, float amp, float 
     return slope + rippleSlope(p, time, px) * sheltered;
 }`;
 
-const ZONE_SAMPLE = `    vec2 zoneUv = (wp - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+const ZONE_SAMPLE = `    vec2 zoneUv = zonePoint / max(u_zoneSize, vec2(1e-4));
     bool zoneIn = all(greaterThanEqual(zoneUv, vec2(0.0))) && all(lessThanEqual(zoneUv, vec2(1.0)));
     bool zoneOn = u_zoneOn > 0.5 && u_waveSpace > 0.5;
     bool zoneRead = zoneOn && (zoneIn || u_oceanOn < 0.5);
@@ -656,7 +656,7 @@ const ZONE_SAMPLE = `    vec2 zoneUv = (wp - u_zoneOrigin) / max(u_zoneSize, vec
     vec4 zone = vec4(u_oceanLevel, 1e6, u_oceanWaves, 1.0);
     if (zoneRead) {
         zoneTex = waterZoneLayer(zoneUv, 0.0);
-        zone = waterZoneAt(wp);
+        zone = waterZoneAt(zonePoint);
     }
     float shoreE = (zoneTex.r - 0.5) * 2.0;
     float shoreDist = !zoneOn ? 1e6 : zoneIn ? shoreE * abs(shoreE) * u_zoneRange.x : u_oceanOn > 0.5 ? 1e6 : -1.0;
@@ -672,11 +672,11 @@ vec3 waterFlowPhase(float time) {
     float ph0 = fract(time / cycle);
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
-vec2 surfaceSlope(vec2 wp, float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
+vec2 surfaceSlope(vec2 wp, vec2 zonePoint, float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
                   vec4 flowPx, float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
                   out float rainNear, out float area) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
-    float still = zoneRead ? waterZoneStill(wp) : 1.0;
+    float still = zoneRead ? waterZoneStill(zonePoint) : 1.0;
     float surfH = zoneOn ? u_surfHeight * u_waveHeight * zone.z * zone.w * still : 0.0;
     toSea = vec2(0.0);
     surf = vec3(0.0);
@@ -684,9 +684,9 @@ vec2 surfaceSlope(vec2 wp, float time, float waveSpan, vec4 px, vec4 zone, bool 
     // The surf's reach (waterSurf), a step wider for the two reads of its rise: further from the shore it is nothing, and takes no reads to say so.
     float surfReach = u_surfLength * 4.0;
     if (zoneRead && surfH > 0.0 && u_surfLength > 0.0 && shoreDist <= surfReach + surfStep && shoreDist >= -surfReach * 0.05 - surfStep) {
-        float surfDist = waterZoneSurf(wp);
-        toSea = vec2(waterZoneSurf(wp + vec2(surfStep, 0.0)) - waterZoneSurf(wp - vec2(surfStep, 0.0)),
-                     waterZoneSurf(wp + vec2(0.0, surfStep)) - waterZoneSurf(wp - vec2(0.0, surfStep))) / (2.0 * surfStep);
+        float surfDist = waterZoneSurf(zonePoint);
+        toSea = vec2(waterZoneSurf(zonePoint + vec2(surfStep, 0.0)) - waterZoneSurf(zonePoint - vec2(surfStep, 0.0)),
+                     waterZoneSurf(zonePoint + vec2(0.0, surfStep)) - waterZoneSurf(zonePoint - vec2(0.0, surfStep))) / (2.0 * surfStep);
         // A distance to the shore climbs one unit a unit everywhere but on the ridge between two shores, where it turns back: there the way to
         // the shore is no one way, and the surf's slope fades out rather than flipping on a line.
         toSea *= smoothstep(0.55, 0.9, length(toSea));
@@ -872,6 +872,8 @@ const WATER = `#pragma shader "Water"
 // How open each place's water is to the wind (its fetch), 0 to 1: the weather raises the waves that much of the way. The sea is open.
 #pragma param u_zoneExposure texture default(white) texel(data) ui(hidden)
 #pragma param u_zoneOrigin vec2 default(0,0) ui(hidden)
+#pragma param u_zoneOriginLow vec2 default(0,0) ui(hidden)
+#pragma param u_tileZoneOffset vec3 default(0,0,0) ui(hidden)
 #pragma param u_zoneSize vec2 default(1,1) ui(hidden)
 #pragma param u_zoneHeight vec2 default(0,1) ui(hidden)
 #pragma param u_zoneRange vec4 default(16,1,1,16) ui(hidden)
@@ -985,6 +987,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (u_waveSpace < 0.5) return;
     if (u_farSurface > 0.5) { local.y += u_oceanLevel; return; }
     vec2 p = uv + u_origin;
+    vec2 zonePoint = uv + (u_tileZoneOffset.z > 0.5 ? u_tileZoneOffset.xy : u_origin - u_zoneOrigin);
     float cell = u_cellSize > 0.0 ? u_cellSize * exp2(es_vertexColor.r * 7.0) : 0.0;
     if (u_tileMorph.x > 0.0) {
         cell = u_cellSize * exp2(floor(es_vertexColor.r * 15.0 + 0.5));
@@ -996,16 +999,17 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             vec2 shift = (parent-uv)*morph;
             local.xz += shift;
             p += shift;
+            zonePoint += shift;
             cell *= 1.0+morph;
         }
     }
     // The water's rest height there, how high its body's waves stand (a multiple of u_waveHeight, the weather's) and the share kept toward
     // the shore; and the surf running in on it, which a current carries none of.
-    vec4 zone = u_zoneOn > 0.5 ? waterZoneAt(p) : vec4(0.0, 0.0, 1.0, 1.0);
-    vec4 field = u_zoneOn > 0.5 ? waterZoneField(p) : vec4(1e6, 0.0, 0.0, 1.0);
-    float still = u_zoneOn > 0.5 ? waterZoneStill(p) : 1.0;
+    vec4 zone = u_zoneOn > 0.5 ? waterZoneAt(zonePoint) : vec4(0.0, 0.0, 1.0, 1.0);
+    vec4 field = u_zoneOn > 0.5 ? waterZoneField(zonePoint) : vec4(1e6, 0.0, 0.0, 1.0);
+    float still = u_zoneOn > 0.5 ? waterZoneStill(zonePoint) : 1.0;
     float surfMost = u_surfHeight * u_waveHeight * zone.z * zone.w * still;
-    float surf = max(waterSurf(u_zoneOn > 0.5 ? waterZoneSurf(p) : 1e6, field.x, surfMost, u_time.x, zone.y).x, waterSwashLift(field.x, surfMost, zone.y));
+    float surf = max(waterSurf(u_zoneOn > 0.5 ? waterZoneSurf(zonePoint) : 1e6, field.x, surfMost, u_time.x, zone.y).x, waterSwashLift(field.x, surfMost, zone.y));
     // The apron past the rings (green 0, see waterMesh.ts) is the open sea out to the horizon: an edge vertex that stands over a river on a
     // cliff, or on the land beside one, would lift a strip of sea eighty kilometres long to the river's height.
     float rest = es_vertexColor.g < 0.5 && u_oceanOn > 0.5 ? u_oceanLevel : zone.x;
@@ -1019,8 +1023,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // (its slope is some ten heights to a length). The shading reads the surf where it rested, as it does under the chop.
     if (surfMost > 0.0 && field.x > 0.0 && u_zoneOn > 0.5 && zone.y < u_zoneRange.w * 0.99) {
         float e = max(cell, u_surfLength * 0.05);
-        vec2 toSea = vec2(waterZoneSurf(p + vec2(e, 0.0)) - waterZoneSurf(p - vec2(e, 0.0)),
-                          waterZoneSurf(p + vec2(0.0, e)) - waterZoneSurf(p - vec2(0.0, e))) / (2.0 * e);
+        vec2 toSea = vec2(waterZoneSurf(zonePoint + vec2(e, 0.0)) - waterZoneSurf(zonePoint - vec2(e, 0.0)),
+                          waterZoneSurf(zonePoint + vec2(0.0, e)) - waterZoneSurf(zonePoint - vec2(0.0, e))) / (2.0 * e);
         float run = length(toSea);
         if (run > 0.55) {
             vec2 seaward = toSea / run;
@@ -1035,10 +1039,10 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             // the profile is. Only on a mesh fine enough to hold it (two cells to the crest's height at the least): on a coarser
             // one a fold is a few long triangles through each other.
             float celerity = sqrt(u_waveGravity * u_surfLength / 6.2831853) * u_surfSpeed;
-            float beat = fract(waterZoneSurf(p) / u_surfLength + celerity * u_time.x / u_surfLength);
+            float beat = fract(waterZoneSurf(zonePoint) / u_surfLength + celerity * u_time.x / u_surfLength);
             if (u_breakerCurl > 0.0 && beat > 0.65) {
                 float ahead = (1.0 - beat) * u_surfLength;
-                vec2 at = p + seaward * ahead;
+                vec2 at = zonePoint + seaward * ahead;
                 vec4 zoneC = waterZoneAt(at);
                 vec4 fieldC = waterZoneField(at);
                 float most = u_surfHeight * u_waveHeight * zoneC.z * zoneC.w * waterZoneStill(at);
@@ -1142,6 +1146,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     if (mc.u_waveSpace < 0.5) { return; }
     if (mc.u_farSurface > 0.5) { (*local).y += mc.u_oceanLevel; return; }
     var p = uv + mc.u_origin;
+    var zonePoint = uv + select(mc.u_origin - mc.u_zoneOrigin, mc.u_tileZoneOffset.xy, mc.u_tileZoneOffset.z > 0.5);
     var cell = 0.0;
     if (mc.u_cellSize > 0.0) { cell = mc.u_cellSize * exp2(es_vertexColor.r * 7.0); }
     if (mc.u_tileMorph.x > 0.0) {
@@ -1152,16 +1157,16 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
             let parent = floor(uv/(2.0*cell)+0.001)*(2.0*cell);
             let shift = (parent-uv)*morph;
             (*local).x += shift.x; (*local).z += shift.y;
-            p += shift; cell *= 1.0+morph;
+            p += shift; zonePoint += shift; cell *= 1.0+morph;
         }
     }
     var zone = vec4f(0.0, 0.0, 1.0, 1.0);
     var field = vec4f(1e6, 0.0, 0.0, 1.0);
-    if (mc.u_zoneOn > 0.5) { zone = waterZoneAt(p); field = waterZoneField(p); }
+    if (mc.u_zoneOn > 0.5) { zone = waterZoneAt(zonePoint); field = waterZoneField(zonePoint); }
     var still = 1.0;
-    if (mc.u_zoneOn > 0.5) { still = waterZoneStill(p); }
+    if (mc.u_zoneOn > 0.5) { still = waterZoneStill(zonePoint); }
     var surfAt = 1e6;
-    if (mc.u_zoneOn > 0.5) { surfAt = waterZoneSurf(p); }
+    if (mc.u_zoneOn > 0.5) { surfAt = waterZoneSurf(zonePoint); }
     let surfMost = mc.u_surfHeight * mc.u_waveHeight * zone.z * zone.w * still;
     let surf = max(waterSurf(surfAt, field.x, surfMost, tc.u_time.x, zone.y).x, waterSwashLift(field.x, surfMost, zone.y));
     var rest = zone.x;
@@ -1172,8 +1177,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     (*local).x += carry.x; (*local).z += carry.y;
     if (surfMost > 0.0 && field.x > 0.0 && mc.u_zoneOn > 0.5 && zone.y < mc.u_zoneRange.w * 0.99) {
         let e = max(cell, mc.u_surfLength * 0.05);
-        let toSea = vec2f(waterZoneSurf(p + vec2f(e, 0.0)) - waterZoneSurf(p - vec2f(e, 0.0)),
-                          waterZoneSurf(p + vec2f(0.0, e)) - waterZoneSurf(p - vec2f(0.0, e))) / (2.0 * e);
+        let toSea = vec2f(waterZoneSurf(zonePoint + vec2f(e, 0.0)) - waterZoneSurf(zonePoint - vec2f(e, 0.0)),
+                          waterZoneSurf(zonePoint + vec2f(0.0, e)) - waterZoneSurf(zonePoint - vec2f(0.0, e))) / (2.0 * e);
         let run = length(toSea);
         if (run > 0.55) {
             let seaward = toSea / run;
@@ -1184,10 +1189,10 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
             let lean = seaward * (leaned * lifted);
             (*local).x -= lean.x; (*local).z -= lean.y;
             let celerity = sqrt(mc.u_waveGravity * mc.u_surfLength / 6.2831853) * mc.u_surfSpeed;
-            let beat = fract(waterZoneSurf(p) / mc.u_surfLength + celerity * tc.u_time.x / mc.u_surfLength);
+            let beat = fract(waterZoneSurf(zonePoint) / mc.u_surfLength + celerity * tc.u_time.x / mc.u_surfLength);
             if (mc.u_breakerCurl > 0.0 && beat > 0.65) {
                 let ahead = (1.0 - beat) * mc.u_surfLength;
-                let at = p + seaward * ahead;
+                let at = zonePoint + seaward * ahead;
                 let zoneC = waterZoneAt(at);
                 let fieldC = waterZoneField(at);
                 let most = mc.u_surfHeight * mc.u_waveHeight * zoneC.z * zoneC.w * waterZoneStill(at);
@@ -1586,6 +1591,12 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The surface: the long waves, then the ripples they carry, flattened with distance so the far water is calm rather than aliased.
     // The zone's water at this pixel: how far in from the shore, how deep, how high the waves, the current. The open sea past the region has it all in
     // uniforms, and every read below is one a pixel there does not pay for (these maps have no mips, so a read at level 0 may sit in a branch).
+    // Subtract the split origins before adding a pixel's local offset. Forming
+    // an absolute float position first would round small lakes into bands.
+    vec2 zoneFrame = (u_renderOrigin.xz - u_zoneOrigin) + (u_renderOriginLow.xz - u_zoneOriginLow);
+    vec2 zonePoint = uvWaves
+        ? v_texCoord + (u_tileZoneOffset.z > 0.5 ? u_tileZoneOffset.xy : u_origin - u_zoneOrigin)
+        : P.xz + zoneFrame;
     ${ZONE_SAMPLE}
     // Take gradients before neighboring fragments branch on flow or discard at shore.
     vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
@@ -1600,7 +1611,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     float crest, ripFoam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 slope = surfaceSlope(wp, time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
+    vec2 slope = surfaceSlope(wp, zonePoint, time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // Rain softens the reflection more where its rings are too fine to draw.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
@@ -1654,7 +1665,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
     // waves and the light are worked out for it: a shader that may discard late is not let test depth early, and what leaves here does not pay for them.
     // The surface is held as high as the surf's sheet ever stands there (waterSwashLift): swashLift is that height, surf.x the sheet's now.
-    float swashLift = shoreDist < 0.0 && zoneRead ? waterSwashLift(shoreDist, u_surfHeight * u_waveHeight * zone.z * zone.w * waterZoneStill(wp), zone.y) : 0.0;
+    float swashLift = shoreDist < 0.0 && zoneRead ? waterSwashLift(shoreDist, u_surfHeight * u_waveHeight * zone.z * zone.w * waterZoneStill(zonePoint), zone.y) : 0.0;
     float sheetMost = max(surf.x, swashLift);
     bool film = abs(P.y + u_renderOrigin.y - zone.x) <= sheetMost + u_waveHeight * zone.z + 1e-3;
     // Ground lower than the water there (a dry basin) takes no film. The picture's depth says it of this very pixel; the baked depth only
@@ -1753,7 +1764,7 @@ ${SCENE_LOG_DEPTH_GLSL}
             waterSun(sun, sunColor, tiles);
             if (sun.w > 0.5 && depthSample.g < 0.5) {
                 vec3 absolute = receiver + u_renderOrigin.xyz;
-                float depth = zoneOn ? waterZoneAt(absolute.xz).x - absolute.y : dot(P - receiver, Ngeo);
+                float depth = zoneOn ? waterZoneAt(receiver.xz + zoneFrame).x - absolute.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
                 vec3 light = waterReceiverLight(absolute, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
                 if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * sunSurfaceVisibility(receiver, tiles);
@@ -1812,7 +1823,7 @@ ${SCENE_LOG_DEPTH_GLSL}
             if (shore > 0.0) {
                 // How the shore takes its waves: against rock or a cliff they burst white; up a gentle beach they wash in a thin line only; and the
                 // less room the wind has to raise them (a sheltered lake), the less of either.
-                float pound = waterZoneSteep(wp);
+                float pound = waterZoneSteep(zonePoint);
                 float swash = 1.0 - smoothstep(0.0, surfStep * 1.5, shoreDist);
                 shore *= mix(swash * 0.6, 1.0, pound) * mix(0.3, 1.0, zone.w);
             }
@@ -1822,7 +1833,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         if (surf.y > 0.0) {
             float pitch = smoothstep(0.045, 0.17, surf.x / max(u_surfLength, 1e-4));
             // White water is aerated wherever it is: a bore on the gentlest beach as much as a burst on rock.
-            float aeration = max(max(pitch, surf.z), zoneOn ? waterZoneSteep(wp) : 1.0);
+            float aeration = max(max(pitch, surf.z), zoneOn ? waterZoneSteep(zonePoint) : 1.0);
             surfFoam = surf.y * smoothstep(0.15, 0.6, breakup + surf.y * 0.4) * mix(0.2, 1.0, aeration);
             // A bore's white water is foam as the swell's is: a sheet behind its front, thinning into bands and clumps of bubbles
             // toward the next one, not an even white.
@@ -1987,6 +1998,7 @@ void main() {
     vec2 wp = u_bakeA.xy + v_texCoord * u_bakeA.z;
     float time = u_bakeA.w;
     vec4 px = vec4(dFdx(v_texCoord), dFdy(v_texCoord)) * u_bakeA.z;
+    vec2 zonePoint = wp - u_zoneOrigin;
     ${ZONE_SAMPLE}
     vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
     if (shoreDist < 0.0) { fragColor = vec4(0.0); return; }
@@ -1994,7 +2006,7 @@ void main() {
     float crest, foam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 slope = surfaceSlope(wp, time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
+    vec2 slope = surfaceSlope(wp, zonePoint, time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
                               flow, flowPx, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     // The surface as the mesh's finest ring draws it, and Waters.sample reads it: waves it cannot hold are in the normal only.
