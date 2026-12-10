@@ -155,10 +155,23 @@ export const LAYER_RELIEF_FADE_END = 14;
 /** Disable orthographic parallax below half a pixel of offset. */
 export const LAYER_RELIEF_MIN_PIXELS = 0.5;
 
+export const LAYER_REPEAT_AXES = ['X', 'Y', 'Z'] as const;
+export const LAYER_REPEAT_BANDS = ['Near', 'Wide'] as const;
+
+export function layerRepeatParams(count: 4 | 8): string {
+    return LAYER_REPEAT_BANDS.flatMap(band => LAYER_REPEAT_AXES.flatMap(axis =>
+        Array.from({ length: count / 4 }, (_, group) =>
+            `#pragma param u_ground${band}${axis}${group} vec4 default(0,0,0,0) ui(hidden)\n`))).join('');
+}
+
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
-export function layerSurfaceGlsl(localRepeats = false): string {
+export function layerSurfaceGlsl(repeatLayers: 0 | 4 | 8 = 0): string {
+    const localRepeats = repeatLayers !== 0;
     const tileUv = (plane: string): string => localRepeats ? `localRepeat.${plane}` : `at.${plane} / tile`;
     const wideUv = (plane: string, scale: string): string => localRepeats ? `wideRepeat.${plane}` : `at.${plane} / ${scale}`;
+    const phase = (band: 'Near' | 'Wide'): string => `vec3(${LAYER_REPEAT_AXES.map(axis => repeatLayers === 8
+        ? `(i < 4 ? tnPick(u_ground${band}${axis}0, i) : tnPick(u_ground${band}${axis}1, i - 4))`
+        : `tnPick(u_ground${band}${axis}0, i)`).join(', ')})`;
     return `${GROUND_NORMAL_DECODE_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -340,8 +353,8 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, ${localRepeats ? 'vec3 loc
         float layer = float(i), tile = tnTile(i);
         tileSizes[k] = tile;
         vec2 nearFar = tnNearFar(eye, tile, u_antiTile);${localRepeats ? `
-        vec3 localRepeat = localAt / tile + vec3(tnPick(u_planetNearX, i), tnPick(u_planetNearY, i), tnPick(u_planetNearZ, i));
-        vec3 wideRepeat = localAt / (tile * u_farScale) + vec3(tnPick(u_planetWideX, i), tnPick(u_planetWideY, i), tnPick(u_planetWideZ, i));` : ''}
+        vec3 localRepeat = localAt / tile + ${phase('Near')};
+        vec3 wideRepeat = localAt / (tile * u_farScale) + ${phase('Wide')};` : ''}
         if (planes.y > 0.0) {
             vec2 uv = ${tileUv('xz')}, gx = dpx.xz / tile, gy = dpy.xz / tile;
             float hexBlend = tnHexBlend(nearFar.x);

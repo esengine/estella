@@ -65,7 +65,8 @@ import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type Gro
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
-import { ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { bindLayerRepeatPhases, ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { DEFAULT_LAYER_FAR_SCALE } from './layerSurfaceShader';
 import { DEFAULT_LAYER_SHADER_TILE } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
@@ -428,6 +429,8 @@ interface Built {
     pageBakeReady?: boolean;
     /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
     arrays: number[];
+    layerTiles?: readonly number[];
+    layerRepeats?: { origin: Vec3; tiles: readonly number[]; farScale: number };
     packed: string;
     layerSources?: LayerSourceWatch;
     packing: boolean;
@@ -1569,7 +1572,8 @@ export class TerrainPlugin implements Plugin {
         void refreshGroundLayers(app, built, this.images_, MAX_LAYERS, 'terrain', TerrainPlugin.layersBound);
     }
 
-    private static layersBound(built: Built): void {
+    private static layersBound(built: Built, tiles: readonly number[]): void {
+        built.layerTiles = tiles;
         built.surfaceGen++;
     }
 
@@ -1748,6 +1752,20 @@ export class TerrainPlugin implements Plugin {
         }
     }
 
+    private setLayerRepeats(built: Built, origin: Vec3): void {
+        const tiles = built.layerTiles;
+        if (!tiles?.length || !materialDeclaresUniform(built.instance, 'u_groundNearX0')) return;
+        const authored = Material.getUniform(built.instance, 'u_farScale');
+        const farScale = typeof authored === 'number' ? authored : DEFAULT_LAYER_FAR_SCALE;
+        const previous = built.layerRepeats;
+        if (previous && previous.tiles === tiles && previous.farScale === farScale
+            && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z) return;
+        bindLayerRepeatPhases(built.instance, origin, tiles, farScale);
+        built.layerRepeats = { origin: { ...origin }, tiles, farScale };
+        // Both the live shader and the bake use this phase. Retire any baked pages that used the old one.
+        built.surfaceGen++;
+    }
+
     private draw(app: App, drawRoot: Entity, t: TransformData, built: Built): void {
         const source = built.source!;
         const eye = this.eye(app, t);
@@ -1792,6 +1810,7 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, lodEye[1]));
         set('u_terrainOrigin', { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, w: 0 });
         this.setFrameOrigin(built.instance, t.worldPosition);
+        this.setLayerRepeats(built, t.worldPosition);
         // A shadow uses the view's LOD eye so it draws the same ground as the colour pass.
         set('u_terrainLocalEye', { x: lodEye[0], y: lodEye[2] });
         // Keep the absolute eye available to existing custom terrain materials.
@@ -2492,6 +2511,8 @@ export class TerrainPlugin implements Plugin {
         built.pageRanges = undefined;
         built.pageJoins = undefined;
         releaseLayerArrays(built.arrays);
+        built.layerTiles = undefined;
+        built.layerRepeats = undefined;
         built.arrays = [];
         built.packed = '';
         built.layerSources = undefined;

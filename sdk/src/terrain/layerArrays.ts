@@ -19,6 +19,23 @@ import { TextureContent } from '../wasm';
 import { log } from '../util/logger';
 import { Material } from '../render/material';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
+import { DEFAULT_LAYER_FAR_SCALE, LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS } from './layerSurfaceShader';
+import type { Vec3 } from '../types';
+
+/** Keep the fraction of each world-anchored texture period before converting the location to a GPU float. */
+export function bindLayerRepeatPhases(material: number, origin: Vec3, tiles: readonly number[], farScale = DEFAULT_LAYER_FAR_SCALE): void {
+    const near = tiles.map(Math.fround);
+    const wide = near.map(tile => Math.fround(tile * Math.fround(farScale)));
+    for (const [axisIndex, coordinate] of [origin.x, origin.y, origin.z].entries()) {
+        for (const [bandIndex, periods] of [near, wide].entries()) {
+            const phases = periods.map(period => (coordinate % period) / period);
+            for (let first = 0; first < phases.length; first += 4) {
+                const [x = 0, y = 0, z = 0, w = 0] = phases.slice(first, first + 4);
+                Material.setUniform(material, `u_ground${LAYER_REPEAT_BANDS[bandIndex]}${LAYER_REPEAT_AXES[axisIndex]}${first / 4}`, { x, y, z, w });
+            }
+        }
+    }
+}
 
 /** An image file's pixels exactly as stored (no premultiply, no colour conversion), by its project path or reference. */
 export async function imagePixelsAt(app: App, path: string): Promise<{ width: number; height: number; pixels: Uint8Array; wide?: Uint16Array } | null> {

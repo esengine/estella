@@ -36,8 +36,7 @@ import { sphereEdgeMorph } from './planetEdgeStitch';
 import { PlanetPageJoins } from './planetPageJoins';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
-import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
-import { DEFAULT_LAYER_FAR_SCALE } from './layerSurfaceShader';
+import { bindLayerRepeatPhases, ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
@@ -693,17 +692,7 @@ export class PlanetPlugin implements Plugin {
     private setLayerPhases(built: Built): void {
         const { renderCentre, layerTiles } = built;
         if (!renderCentre || !layerTiles?.length) return;
-        const near = layerTiles.map(Math.fround);
-        const farScale = Math.fround(DEFAULT_LAYER_FAR_SCALE);
-        const wide = near.map(tile => Math.fround(tile * farScale));
-        // Match the shader's float periods while taking the remainder before losing world-position precision.
-        for (const [axis, coordinate] of [['X', renderCentre.x], ['Y', renderCentre.y], ['Z', renderCentre.z]] as const) {
-            for (const [kind, periods] of [['Near', near], ['Wide', wide]] as const) {
-                const phase = periods.map(period => (-coordinate % period) / period);
-                const [x = 0, y = 0, z = 0, w = 0] = phase;
-                Material.setUniform(built.instance, `u_planet${kind}${axis}`, { x, y, z, w });
-            }
-        }
+        bindLayerRepeatPhases(built.instance, { x: -renderCentre.x, y: -renderCentre.y, z: -renderCentre.z }, layerTiles);
     }
 
     /** Packs the layers into the arrays the material reads, when what they name changed: the ground keeps the arrays it has until the new ones are made. */

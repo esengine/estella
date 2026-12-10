@@ -71,7 +71,7 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code).toMatch(/pixelFootprintMajorAxis\(dpx, dpy\)/);
             expect(code).toMatch(/lean\s*\*=\s*smoothstep\(0\.5, 1\.5, pixels\)/);
             expect(code).toMatch(/cacheBlend\s*\*=\s*(?:\()?1\.0\s*-\s*smoothstep\(0\.25, 0\.5, pixels\)/);
-            expect(code).toMatch(/tnGround\(Pw, N,[^;]*viewDir, orthoFootprint, groundEdgeSoftness\(overview\.z\)\)/);
+            expect(code).toMatch(/tnGround\(Pw, local, N,[^;]*viewDir, orthoFootprint, groundEdgeSoftness\(overview\.z\)\)/);
         }
     });
 
@@ -102,8 +102,9 @@ describe('the ground\'s layers are one piece of shader code', () => {
     });
 
     it('Terrain Layers and Planet both draw their layers with it, in both languages', () => {
-        for (const [source, layers] of [[TERRAIN_LAYERS_SHADER_TEMPLATE.source, LAYER_SURFACE_GLSL],
-            [PLANET_SHADER_TEMPLATE.source, layerSurfaceGlsl(true)]] as const) {
+        for (const [source, layers] of [[TERRAIN_LAYERS_SHADER_TEMPLATE.source, layerSurfaceGlsl(8)],
+            [TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source, layerSurfaceGlsl(8)],
+            [PLANET_SHADER_TEMPLATE.source, layerSurfaceGlsl(4)]] as const) {
             expect(source).toContain(layers);
             expect(source).toContain('TnSurface layers = tnLayers(');
             // One copy of the code each: a layer read written a second time is a second place to change.

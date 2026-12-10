@@ -1134,6 +1134,54 @@ for (const seam of [false, true]) {
   }
 }
 
+{
+  const id = 'oracle-terrain-local-layer-repeat';
+  const tile = 0.42, farScale = 2.75, half = 1.125;
+  const centre = [2 ** 22, 0, -(2 ** 22)];
+  const cameraX = centre[0] + 2, cameraZ = centre[2] + 1.75;
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const stripe = (uv, wide) => {
+    const u = uv - Math.floor(uv);
+    // Sample the middle of each authored band, clear of the filtering footprints.
+    return u > 0.10 && u < (wide ? 0.32 : 0.20) ? [34, 101, 170]
+      : u > 0.57 && u < (wide ? 0.80 : 0.67) ? [234, 156, 55] : null;
+  };
+  for (const mode of ['live', 'baked', 'wide']) {
+    const baked = mode === 'baked', wide = mode === 'wide';
+    const name = mode === 'live' ? id : `${id}-${mode}`;
+    const eyeHeight = wide ? 18 : 4;
+    const doc = scene(name, () => {
+      const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 32,
+        ...(wide ? { projectionType: 0, fov: 2 * Math.atan(half / eyeHeight) * 180 / Math.PI } : {}) });
+      view.components[0].data.position = { x: cameraX, y: eyeHeight, z: cameraZ };
+      return [view, ambient(1), entity('Ground with short world-space repeats', [transform(centre), { type: 'Terrain', data: {
+        sizeX: 16, sizeZ: 16, cellSize: 0.125, height: 0, collision: false, material: `/scenes/${material}`,
+        layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0,
+      } }])];
+    });
+    const expect = [];
+    for (let x = 16; x < SIZE - 16; x += wide ? 5 : 7) {
+      const worldX = cameraX + ((x + 0.5) / SIZE * 2 - 1) * half;
+      const nearBand = stripe(worldX / Math.fround(tile), wide);
+      if (!nearBand) continue;
+      // The perspective camera is beyond 40 tile periods, so the wide read supplies 65 percent of the colour.
+      const wideBand = wide ? stripe(worldX / Math.fround(Math.fround(tile) * farScale) + 0.21, true) : nearBand;
+      if (!wideBand) continue;
+      const rgb = wide ? encodeLinear8(nearBand.map((c, i) =>
+        0.35 * srgbDecode(c / 255) + 0.65 * srgbDecode(wideBand[i] / 255))) : nearBand;
+      expect.push({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 11 });
+    }
+    TERRAIN_SCENES.push({ id: name, doc, colorSpace: 'linear', originStep: baked ? 7 : 16, runtimeTextures: true,
+      warm: true, steps: 64, stepWaitMs: 12, msaa: 1, expect,
+      ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
+      files: {
+        [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0,
+          depthTest: true, depthWrite: true, properties: { u_antiTile: 0, u_macroVariation: 0, u_surfaceSharp: 0, u_farScale: farScale } },
+        [soil]: { ...layer(tile), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' },
+      }, about: 'Live and baked flat terrain preserve world-space texture repeats far from the origin' });
+  }
+}
+
 // Adjacent plots use the same terrain material. One is below the waterline,
 // one is well above it. A vertical rebase must not move the wetness band.
 for (const layered of [false, true]) {
