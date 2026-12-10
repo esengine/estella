@@ -168,14 +168,16 @@ describe('landscape spline networks', () => {
         expect(weight(junction, -8, -21)).toBeGreaterThan(weight(before, -8, -21));
     });
 
-    it('shares a road sample across remapped weight and alpha layers on mixed splat grids', () => {
-        const { g, s } = road();
+    it.each([64, 55.4])('paints remapped weight and alpha layers through mixed-grid brush seams (size %s)', (size) => {
+        const { g, s, a, b } = road();
+        a.z = b.z = 7;
+        a.sideFalloff = b.sideFalloff = 2;
         s.layer = 1;
         const middle = splitLandscape(g, s.id, 0.5)!;
         g.segments[1]!.layer = 2;
         middle.layer = -1;
         const origin = { x: 0, y: 0, z: 0 };
-        const size = 64, data = { sizeX: size, sizeZ: size, height: 100, rockSlope: 0.35, dirtHeight: 0.62, snowHeight: 0.88 };
+        const data = { sizeX: size, sizeZ: size, height: 100, rockSlope: 0.35, dirtHeight: 0.62, snowHeight: 0.88 };
         const rows = terrainPaintTargets(['grass', 'road', 'gravel'], [
             { name: 'road', slot: 2, info: 'road.info', blend: 'weight', hardness: 0.5, physicalMaterial: '' },
             { name: 'gravel', slot: 6, info: 'gravel.info', blend: 'alpha', hardness: 0.5, physicalMaterial: '' },
@@ -192,11 +194,20 @@ describe('landscape spline networks', () => {
             gradeLandscapeGround(edit, g, reuse ? brushes : brushes.map(brush => ({
                 ...brush, landscape: (x, z) => brush.landscape!(x, z),
             })));
-            edit.end();
+            const patch = edit.end()!;
+            const painted = [first.pixels.slice(), second.pixels.slice()];
+            edit.apply(patch, 'before');
+            expect(first.pixels[(16 * 33 + 8) * 4 + 2]).toBe(0);
+            expect(second.pixels[(8 * 17 + 12) * 4 + 2]).toBe(0);
+            edit.apply(patch, 'after');
+            expect([first.pixels, second.pixels]).toEqual(painted);
             return [edit.heightmapPixels().pixels, first.pixels, second.pixels];
         };
         const actual = grade(true);
         expect(actual).toEqual(grade(false));
+        // On the bin boundary the shoulder has half weight, applied only once.
+        expect(actual[1]![(16 * 33 + 8) * 4 + 2]! / 255).toBeCloseTo(0.5, 2);
+        expect(actual[2]![(8 * 17 + 12) * 4 + 2]! / 255).toBeCloseTo(0.5, 2);
         expect(actual[1]![(17 * 33 + 8) * 4 + 2]).toBe(255);
         expect(actual[2]![(9 * 17 + 12) * 4 + 2]).toBe(255);
     });

@@ -106,8 +106,11 @@ export function reach(width: number, height: number, sizeX: number, sizeZ: numbe
     const halfX = b.component?.halfX ?? b.radius, halfZ = b.component?.halfZ ?? b.radius;
     const u0 = (b.x - halfX) / sizeX + 0.5, u1 = (b.x + halfX) / sizeX + 0.5;
     const v0 = (b.z - halfZ) / sizeZ + 0.5, v1 = (b.z + halfZ) / sizeZ + 0.5;
-    const i0 = Math.max(Math.ceil(u0 * (width - 1)), 0), i1 = Math.min(Math.floor(u1 * (width - 1)), width - 1);
-    const j0 = Math.max(Math.ceil(v0 * (height - 1)), 0), j1 = Math.min(Math.floor(v1 * (height - 1)), height - 1);
+    // Rebasing a brush into a tile or paint window can move an exact grid edge
+    // a few ulps before ceil/floor. Keep its boundary texel in the window.
+    const epsX = 8 * Number.EPSILON * (width - 1), epsZ = 8 * Number.EPSILON * (height - 1);
+    const i0 = Math.max(Math.ceil(u0 * (width - 1) - epsX), 0), i1 = Math.min(Math.floor(u1 * (width - 1) + epsX), width - 1);
+    const j0 = Math.max(Math.ceil(v0 * (height - 1) - epsZ), 0), j1 = Math.min(Math.floor(v1 * (height - 1) + epsZ), height - 1);
     return i0 > i1 || j0 > j1 ? null : { i0, j0, i1, j1 };
 }
 

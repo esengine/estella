@@ -19,6 +19,13 @@ const fade = (d: number, extent: number) => (d <= 0 ? 1 : extent <= 0 || d >= ex
 const generatedGradeSamples = new WeakSet<NonNullable<Brush['landscape']>>();
 const MAX_PAINT_SAMPLES = 8192;
 
+function gradeBin(position: number, block: number): number {
+    const index = position / block;
+    // Assign a shared edge to its upper bin even when rebased coordinates land
+    // a few ulps below it. The two bins still never paint the same sample.
+    return Math.floor(index + 8 * Number.EPSILON * Math.max(1, Math.abs(index)));
+}
+
 interface GradeEnd { point: LandscapePoint; span: LandscapeSpan; x: number; z: number }
 
 /** Two aligned spans at a shared endpoint use opposite sides of the same cross-section. */
@@ -71,8 +78,8 @@ export function landscapeGradeBrushes(
                 right = Math.min(sizeX / 2, Math.max(p.x, q.x) + pad);
             const back = Math.max(-sizeZ / 2, Math.min(p.z, q.z) - pad),
                 front = Math.min(sizeZ / 2, Math.max(p.z, q.z) + pad);
-            for (let z = Math.floor(back / block); z <= Math.floor(front / block); z++)
-                for (let x = Math.floor(left / block); x <= Math.floor(right / block); x++) {
+            for (let z = gradeBin(back, block); z <= gradeBin(front, block); z++)
+                for (let x = gradeBin(left, block); x <= gradeBin(right, block); x++) {
                     const key = x + ':' + z;
                     if (!bins.has(key)) bins.set(key, { x, z, pieces: [] });
                     bins.get(key)!.pieces.push(piece);
@@ -98,7 +105,7 @@ export function landscapeGradeBrushes(
             landscape: (dx: number, dz: number): LandscapeSample | null => {
                 const px = x + dx,
                     pz = z + dz;
-                if (Math.floor(px / block) !== bin.x || Math.floor(pz / block) !== bin.z) return null;
+                if (gradeBin(px, block) !== bin.x || gradeBin(pz, block) !== bin.z) return null;
                 let best: LandscapeSample | null = null,
                     bestDistance = Infinity;
                 for (const [span, pieces] of groups) {
