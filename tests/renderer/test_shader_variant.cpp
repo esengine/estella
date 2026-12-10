@@ -953,6 +953,38 @@ static void testLightingDirect() {
           "asked by the shader and the renderer, the define is written once");
 }
 
+// The indirect light of a flat surface (no ES_SURFACE_3D: a lit sprite, a tilemap, a 2D mesh) is the environment, read without the
+// probe run: only resident 3D geometry is given one, and D3D's compiler spent about a second on the dynamically indexed run.
+static void testFlatIndirectLight() {
+    std::printf("\n-- flat surfaces take the environment without the probe run --\n");
+    std::string plain(DIRECT_LIT);
+    const std::string pragma = "#pragma lighting direct\n";
+    plain.erase(plain.find(pragma), pragma.size());
+    const ParsedShader lit = ShaderParser::parse(plain);
+    const auto indirect = [](const std::string& text, const char* head) {
+        const size_t at = text.find(head);
+        return at == std::string::npos ? std::string() : text.substr(at, text.find("\n}\n", at) - at);
+    };
+    const std::vector<std::string> mesh{"MESH", "MESH_NORMALS", "ES_RECEIVE_SHADOW", "ES_SURFACE_3D"};
+    const std::string flat = indirect(ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", {}, ShaderTargetLanguage::WGSL),
+                                      "fn indirectIrradiance(");
+    const std::string solid = indirect(ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", mesh, ShaderTargetLanguage::WGSL),
+                                       "fn indirectIrradiance(");
+    CHECK(!flat.empty() && flat.find("u_probeIrradiance") == std::string::npos && flat.find("result = envIrradiance(N);") != std::string::npos,
+          "WGSL: a flat surface's indirect light is the environment, with no read of the probe run");
+    CHECK(solid.find("pc.u_probeIrradiance[base].w") != std::string::npos && solid.find("shIrradiance(sh, N)") != std::string::npos,
+          "WGSL: resident 3D geometry still reads its probe run");
+    // GLSL keeps its conditionals for the driver: every read of the run is under ES_SURFACE_3D, and the other side is the environment.
+    const std::string glsl = indirect(ShaderParser::assembleStage(lit, ShaderStage::Fragment, "", {}, ShaderTargetLanguage::GLSL_ES300),
+                                      "highp vec3 indirectIrradiance(");
+    const size_t guard = glsl.find("#ifdef ES_SURFACE_3D");
+    const size_t other = glsl.find("#else\n    result = envIrradiance(N);\n#endif");
+    const size_t firstRead = glsl.find("u_probeIrradiance");
+    const size_t lastRead = glsl.rfind("u_probeIrradiance");
+    CHECK(guard != std::string::npos && other != std::string::npos && firstRead > guard && lastRead < other,
+          "GLSL: the probe run is read only under ES_SURFACE_3D");
+}
+
 static ParsedShader paramShader(const char* domain, const char* param) {
     std::string src = std::string("#pragma shader \"P\"\n#pragma version 300 es\n#pragma domain ") + domain +
         "\n#pragma param " + param + " color default(0.3,0.3,0.3,1)\n#pragma fragment\nprecision highp float;\n"
@@ -1143,6 +1175,7 @@ int main() {
     testWorldVertexPosition();
     testNoMarkerLeftWithoutHook();
     testLightingDirect();
+    testFlatIndirectLight();
     testParamsTheEngineDeclares();
     testFeaturesRead();
     testSoftClipWrap();

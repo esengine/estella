@@ -2597,17 +2597,16 @@ fn skyOcclusion(d : vec3f) -> f32 {
 // See the GLSL twin: one exit, for the shape the two share.
 )"
 R"(fn indirectIrradiance(N : vec3f) -> vec3f {
-    let base = clamp(i32(g_probeSlot), 0, 99) * 10;
-    let mode = pc.u_probeIrradiance[base].w;
     var result : vec3f;
 #ifdef ES_SURFACE_3D
+    let base = clamp(i32(g_probeSlot), 0, 99) * 10;
+    let mode = pc.u_probeIrradiance[base].w;
 #ifndef MESH_LIGHTMAP
     if (mode > 1.5) {
         let grid = probeGridIrradiance(N, g_probePos);
         let sky = step(0.5, pc.u_probeIrradiance[base + 9].z);
         result = max(grid.rgb, vec3f(0.0)) * lc.u_bakedTint.rgb + envIrradiance(N) * (clamp(grid.a, 0.0, 1.0) * sky);
     } else
-#endif
 #endif
     if (mode > 0.5) {
         var sh : array<vec4f, 9>;
@@ -2617,6 +2616,9 @@ R"(fn indirectIrradiance(N : vec3f) -> vec3f {
     } else {
         result = envIrradiance(N);
     }
+#else
+    result = envIrradiance(N);
+#endif
 #ifdef MESH_LIGHTMAP
     if (g_lightmap.z > 0.5) { result = bakedIrradiance() * lc.u_bakedTint.rgb; }
 #endif
@@ -4617,18 +4619,20 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             // structures the control flow of what it inlined recursively. Returns from inside branches of the
             // functions the light loop and the reflection inline (this one, skyOcclusion, envRadiance) took it past
             // its stack and killed the GPU process (0xC00000FD in D3DCompiler_47) on the lightmapped lit variant.
+            // Only resident 3D geometry is given a probe run (MeshPlugin, always with ES_SURFACE_3D); every other draw reads the zero
+            // block, mode 0, which is the environment. So a flat surface takes the environment without indexing the run: D3D's
+            // compiler spent about a second (1.7 s to 0.7 s, a lit sprite under ANGLE D3D11) on a branch that draw never takes.
             "highp vec3 indirectIrradiance(in highp vec3 N) {\n"
-            "    highp int base = probeRun();\n"
-            "    highp float mode = u_probeIrradiance[base].w;\n"
             "    highp vec3 result;\n"
             "#ifdef ES_SURFACE_3D\n"
+            "    highp int base = probeRun();\n"
+            "    highp float mode = u_probeIrradiance[base].w;\n"
             "#ifndef MESH_LIGHTMAP\n"
             "    if (mode > 1.5) {\n"
             "        highp vec4 grid = probeGridIrradiance(N, g_probePos);\n"
             "        highp float sky = step(0.5, u_probeIrradiance[base + 9].z);\n"
             "        result = max(grid.rgb, vec3(0.0)) * u_bakedTint.rgb + envIrradiance(N) * (clamp(grid.a, 0.0, 1.0) * sky);\n"
             "    } else\n"
-            "#endif\n"
             "#endif\n"
             "    if (mode > 0.5) {\n"
             "        highp vec4 sh[9];\n"
@@ -4638,6 +4642,9 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    } else {\n"
             "        result = envIrradiance(N);\n"
             "    }\n"
+            "#else\n"
+            "    result = envIrradiance(N);\n"
+            "#endif\n"
             "#ifdef MESH_LIGHTMAP\n"
             "    if (v_lightmap.z > 0.5) result = bakedIrradiance() * u_bakedTint.rgb;\n"
             "#endif\n"
