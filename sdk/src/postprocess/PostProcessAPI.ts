@@ -17,6 +17,7 @@ import { qualityPassAllowed, qualityPassScale, qualityPassUniforms } from './qua
 import { effectPassNames } from './effects';
 import { PassFusion, isFusedPass, type FusedPass } from './passFusion';
 import { SURFACE_NOISE_FIELDS, surfaceNoisePhaseParam } from './surfaceNoise';
+import { RIVULET_PHASE_UNIFORM, rivuletOriginUniforms } from './wallRivulets';
 
 /**
  * The post-process entry points as a core that HAS them answers them. Named, not
@@ -153,7 +154,10 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [
     const snowLine = pass.floatUniforms.get('u_snowLine');
     if (snowLine !== undefined && Number.isFinite(snowLine)) floats.push(['u_snowLineLow', snowLine - Math.fround(snowLine)]);
     // The camera has selected its render origin by the time its passes are submitted.
-    const { x, z } = renderOrigin();
+    const { x, y, z } = renderOrigin();
+    if ((x !== 0 || y !== 0 || z !== 0) && shaderDeclaresUniform(pass.shader, RIVULET_PHASE_UNIFORM)) {
+        floats.push(...rivuletOriginUniforms({ x, y, z }, pass.floatUniforms.get('u_metre') ?? 100, pass.floatUniforms.get('u_rivuletSpacing') ?? 0.06));
+    }
     if (x === 0 && z === 0) return floats;
 
     if (shaderDeclaresUniform(pass.shader, 'u_precipPhaseX')) {

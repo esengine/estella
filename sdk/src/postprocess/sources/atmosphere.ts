@@ -21,6 +21,7 @@ import { SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUF
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
 import { PUDDLE_NOISE, SNOW_DRIFT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
+import { RIVULET_GLSL, RIVULET_PHASE_PARAMS } from '../wallRivulets';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
@@ -2076,6 +2077,7 @@ ${WET_SURFACE_PHASE_PARAMS}
 #pragma param u_rivuletWidth float default(0.008) range(0.001,0.05)
 #pragma param u_rivuletSpacing float default(0.06) range(0.01,1)
 #pragma param u_rivuletSpeed float default(0.15) range(0,2)
+${RIVULET_PHASE_PARAMS}
 #pragma lights
 // How long the ground takes to soak and to dry, and its puddles to fill and to dry (seconds): read by the map's step (wetGround.ts).
 #pragma param u_soakTime float default(20) range(0.1,3600)
@@ -2199,45 +2201,7 @@ vec3 wetGlint(vec3 P, vec3 N, vec3 V, float rough, float viewKernel) {
     return glint;
 }
 
-/// Water running down a wall at P (normal N, which faces nearly sideways) in rivulets (Lagarde, "Water drop 3b"): the wall is cut into
-/// columns u_rivuletSpacing wide, most with a rivulet that wanders down it, broken into lengths that slide down at about
-/// u_rivuletSpeed, a bead swelling at the foot of each. x: how much of the place the water covers; y: how it tilts the surface across
-/// the rivulet (its round profile, the slope along T); z: the rivulet's own share once a pixel is wider than it (a pixel that cannot
-/// hold one sees the columns' average). pixel is how far a pixel reaches on the wall.
-vec3 wallRivuletLayer(vec3 P, vec3 T, float time, float pixel, float spacing, float seed) {
-    float u = dot(P, T) / spacing + seed;
-    float column = floor(u);
-    float h1 = hash11(column * 1.731 + seed), h2 = hash11(column * 3.117 + 11.3 + seed), h3 = hash11(column * 0.917 + 27.9 + seed);
-    float runs = step(0.3, h1);
-    float v = P.y / u_metre;
-    // Where in its column the rivulet runs at this height: off its middle a little, wandering as it goes down.
-    float centre = 0.5 + 0.3 * (h2 - 0.5) + 0.16 * sin(v * (1.5 + 4.0 * h3) + h2 * 6.2831853) + 0.07 * sin(v * (9.0 + 9.0 * h1) + h3 * 6.2831853);
-    float x = (fract(u) - centre) * spacing;
-    // Lengths of running water a quarter to a metre long, gaps between, all sliding down; the bead at a length's foot is wider.
-    float along = (v + time * u_rivuletSpeed * (0.6 + 0.8 * h2)) / (0.25 + 0.75 * h1) + 9.7 * h3;
-    float f = fract(along);
-    float length_ = smoothstep(0.0, 0.04, f) * (1.0 - smoothstep(0.7, 0.8, f));
-    float bead = 1.0 + 0.8 * (1.0 - smoothstep(0.0, 0.08, f));
-    float half_ = 0.5 * u_rivuletWidth * u_metre * (0.6 + 0.8 * h3) * bead;
-    float across = x / max(half_, 1e-4);
-    float profile = clamp(1.0 - across * across, 0.0, 1.0);
-    float cover = runs * length_ * smoothstep(0.0, 0.3, profile);
-    float tilt = runs * length_ * clamp(-across, -1.0, 1.0) * step(abs(across), 1.0);
-    // Past the pixel the rivulets are a share of the wall: 70% of the columns run, 76% of their length, about 1.3 widths each.
-    float resolved = clamp(2.0 * half_ / max(pixel, 1e-4), 0.0, 1.0);
-    float average = 0.7 * 0.76 * min(1.3 * 2.0 * half_ / spacing, 1.0);
-    return vec3(mix(average, cover, resolved), tilt * resolved, resolved);
-}
-/// Two layers of rivulets, the second's columns 1.7 times as far apart and set off from the first's, so no grid shows.
-vec3 wallRivulets(vec3 P, vec3 T, float time, float pixel) {
-    float spacing = u_rivuletSpacing * u_metre;
-    // A wall so far that a pixel is many rivulets wide sees only their share of it, which costs nothing to find.
-    float width = u_rivuletWidth * u_metre;
-    if (pixel > 20.0 * width) return vec3(0.7 * 0.76 * min(1.3 * width / spacing, 1.0), 0.0, 0.0);
-    vec3 a = wallRivuletLayer(P, T, time, pixel, spacing, 0.0);
-    vec3 b = wallRivuletLayer(P, T, time, pixel, 1.7 * spacing, 0.37);
-    return a.x >= b.x ? a : b;
-}
+${RIVULET_GLSL}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);

@@ -324,6 +324,31 @@ function rainFalls({ id, ortho }) {
     about: `Rain falls in front of ${ortho ? 'a wall, seen level through an orthographic camera' : 'a floor 2000 units down, seen through a perspective camera'}` };
 }
 
+function wallRivuletWorldProjection(originStep, angle = 0) {
+  const id = `oracle-rain-rivulet-origin-${angle}-${originStep}`;
+  const x = 2 ** 26, y = 2 ** 25, z = -(2 ** 25);
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 165, nearPlane: 1, farPlane: 1000, clearFlags: 3 });
+    view.components[0].data.position = { x, y, z };
+    view.components[0].data.rotation = { x: 0, y: 0, z: 0, w: 1 };
+    const wall = mesh('Exposed wall', 'cube', [x, y, z - 350], [7, 5, 0.12], [0.58, 0.49, 0.38], { lit: false });
+    wall.components[0].data.rotation = axisAngle([0, 1, 0], angle);
+    return [view, wall, volume([fx('rain', {
+      u_intensity: 2, u_wetness: 1, u_wetDarken: 1, u_wetGlint: 0, u_puddles: 0,
+      u_rivulets: 2, u_rivuletWidth: 0.035, u_rivuletSpacing: 0.18, u_rivuletSpeed: 0.55,
+      u_streakBrightness: 0, u_splashSize: 0, u_shelterRange: 900,
+    })])];
+  });
+  const wet = [134, 122, 106], dry = [165, 152, 133];
+  const points = angle === 0
+    ? [[55, 54, dry], [146, 91, wet], [20, 154, wet], [188, 225, dry]]
+    : [[84, 113, dry], [91, 108, wet], [77, 205, wet], [164, 153, dry]];
+  return { id, doc, colorSpace: 'linear', originStep, msaa: 1, steps: 40,
+    expect: points.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 9 })),
+    count: [{ rgb: dry, tol: 10, atMost: Math.floor(SIZE * SIZE * 0.93) }],
+    about: 'Rain runs down the same parts of an exposed wall across different render origins' };
+}
+
 function puddleRingRange({ id, metre = 100, drop, near = 1, rings = false }) {
   const black = [0, 0, 0];
   const doc = scene(id, () => [
@@ -1081,6 +1106,10 @@ export const LENS_SCENES = [
   splashWorldProjection(251),
   wetBasinWorldProjection(37),
   wetBasinWorldProjection(251),
+  wallRivuletWorldProjection(37),
+  wallRivuletWorldProjection(251),
+  wallRivuletWorldProjection(37, 45),
+  wallRivuletWorldProjection(251, 45),
   puddleWorldProjection(37),
   puddleWorldProjection(251),
   depthOfField({ id: 'oracle-dof-ortho', ortho: true }),
