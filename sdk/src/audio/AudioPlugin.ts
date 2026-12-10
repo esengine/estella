@@ -7,6 +7,7 @@ import { Res, Time, type TimeData } from '../ecs/resource';
 import { Audio, AudioAPI, setAudioHostSuspended } from './Audio';
 import { AudioSource, AudioListener, type AudioSourceData, type AudioListenerData } from './AudioComponents';
 import { WorldTransform, type WorldTransformData } from '../ecs/component';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { getPlatform, isPlatformInitialized, platformCreateAudioBackend, platformOnMemoryWarning } from '../platform/base';
 import { q } from '../math/quat';
 import { calculateAttenuation, calculatePanning, spatialDistance, type SpatialAudioConfig, AttenuationModel } from './SpatialAudio';
@@ -17,16 +18,6 @@ import { Assets } from '../asset/AssetPlugin';
 import { SoundEvents, SoundEventPlayback } from './SoundEventPlayback';
 import { disposeAll } from '../util/disposeAll';
 import { SoundEventSourceController } from './SoundEventSource';
-
-/**
- * Where a transform IS, which for a parented entity is not where it says it is:
- * `position` is the offset from its parent, and a footstep loop under a walking
- * character would stay at the character's origin forever. The engine derives the
- * world fields; the fallback is for a world running without them.
- */
-function worldPositionOf(t: WorldTransformData): Vec3 {
-    return t.worldPosition ?? t.position;
-}
 
 /**
  * The voice a source currently has, and the clip it is a play OF. A source whose
@@ -93,7 +84,9 @@ export class AudioPlugin implements Plugin {
         const events = new SoundEventPlayback(audio,
             () => app.hasResource(Assets) ? app.getResource(Assets) : null,
             owner => app.world.valid(owner) && (app.world.getCppRegistry()?.valid(owner) ?? true),
-            owner => app.world.has(owner, WorldTransform) ? worldPositionOf(app.world.get(owner, WorldTransform)) : null);
+            owner => app.world.has(owner, WorldTransform)
+                ? renderWorldPosition(app.world, owner, app.world.get(owner, WorldTransform))
+                : null);
         app.insertResource(SoundEvents, events);
         const eventSources = new SoundEventSourceController(app.world, events, audio);
         const offCoreDisconnect = app.world.onCoreDisconnect(() => {
@@ -183,7 +176,7 @@ export class AudioPlugin implements Plugin {
                         const listener = world.get(entity, AudioListener) as AudioListenerData;
                         if (listener.enabled) {
                             const wt = world.get(entity, WorldTransform) as WorldTransformData;
-                            listenerAt = worldPositionOf(wt);
+                            listenerAt = renderWorldPosition(world, entity, wt);
                             listenerRight = q.rotate(wt.worldRotation ?? wt.rotation, { x: 1, y: 0, z: 0 });
                             hasListener = true;
                             break;
@@ -329,7 +322,7 @@ export class AudioPlugin implements Plugin {
                             }
 
                             const wt = world.tryGet?.(entity, WorldTransform) as WorldTransformData | undefined;
-                            const sourceAt: Vec3 = wt ? worldPositionOf(wt) : { x: 0, y: 0, z: 0 };
+                            const sourceAt: Vec3 = wt ? renderWorldPosition(world, entity, wt) : { x: 0, y: 0, z: 0 };
                             const distance = spatialDistance(sourceAt, listenerAt);
 
                             const spatialConfig: SpatialAudioConfig = {
