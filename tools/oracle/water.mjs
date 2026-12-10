@@ -1394,7 +1394,52 @@ function rebasedLakeShore() {
     about: 'Two small distant shorelines keep their distinct shapes and colors within one baked field' };
 }
 
+function raisedLakeSurfaces() {
+  const id = 'oracle-water-raised-lake-surfaces';
+  const height = 100_000_000;
+  const material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 6, nearPlane: 1, farPlane: 300 });
+    view.components[0] = transform([0, height + 8, 12], axisAngle([1, 0, 0], -30));
+    const root = entity('World anchor', [transform([0, height, 0])]);
+    const zone = entity('Zone', [transform([0, 0, 0]), { type: 'WaterZone', data: {
+      sizeX: 16, sizeZ: 16, resolution: 128, tileSize: 2, extentInTiles: { x: 4, y: 4 },
+      surf: 0, ripples: 0, farDistance: false, material: `/scenes/${material}`,
+    } }]);
+    const floor = mesh('Sand bed', 'cube', [0, -70.25, -90], [0.13, 0.005, 1.6], [0.54, 0.31, 0.10], { lit: false });
+    const bar = mesh('Sandbar across both lakes', 'cube', [0, 1.75, 0], [0.12, 0.005, 0.018], [0.68, 0.38, 0.12], { lit: false });
+    const lakes = [-2.7, 2.7].map((x, i) => entity(i ? 'Higher lake' : 'Lower lake', [
+      transform([x, i ? 3.25 : 1.25, 0]),
+      { type: 'WaterBody', data: {
+        form: 1, sizeX: 3.2, sizeZ: 4.8, waveHeight: 0, shoreWidth: 0.25, affectsTerrain: false,
+        surfaceLook: 1, waterColor: { r: 0.08, g: 0.38, b: 0.55, a: 1 },
+      } },
+    ]));
+    const children = [zone, floor, bar, ...lakes];
+    for (const child of children) child.parent = root.id;
+    root.children = children.map(child => child.id);
+    return [view, ambient(1), root, ...children];
+  });
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_density: 0.4, u_refractionStrength: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0,
+      u_detailStrength0: 0, u_detailStrength1: 0, u_reflectance: 0, u_causticStrength: 0,
+    },
+  } };
+  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false }, expect: [
+      // Above the sandbar only the higher lake is in view; below it only the lower lake remains.
+      { x: 70 / 255, y: 75 / 255, rgb: [194, 151, 89], tol: 3 },
+      { x: 184 / 255, y: 75 / 255, rgb: [59, 90, 122], tol: 19 },
+      { x: 70 / 255, y: 142 / 255, rgb: [59, 90, 122], tol: 19 },
+      { x: 184 / 255, y: 142 / 255, rgb: [194, 151, 89], tol: 3 },
+    ],
+    about: 'Two lakes retain their height difference and their occlusion by a sandbar at a large altitude' };
+}
+
 export const WATER_SCENES = [
+  raisedLakeSurfaces(),
   rebasedLakeShore(),
   waterfallOnRebasedTerrain(),
   underwaterSplitView(),

@@ -187,7 +187,8 @@ export function fieldPartsTransfer(p: WaterFieldParts): ArrayBuffer[] {
 /** The baked water of a zone. */
 export class WaterField {
     readonly grid: ZoneGrid;
-    readonly height: Float32Array;
+    /** World-space elevations stay precise until the GPU texture is encoded relative to its height range. */
+    readonly height: Float64Array;
     readonly shore: Float32Array;
     readonly amp: Float32Array;
     readonly calm: Float32Array;
@@ -226,7 +227,7 @@ export class WaterField {
         const n = grid.nx * grid.nz;
         this.grid = grid;
         this.ocean = ocean;
-        this.height = given?.height ?? new Float32Array(n);
+        this.height = given?.height ?? new Float64Array(n);
         this.shore = given?.shore ?? new Float32Array(n);
         this.amp = given?.amp ?? new Float32Array(n);
         this.calm = given?.calm ?? new Float32Array(n);
@@ -499,7 +500,7 @@ export class WaterField {
         const fx = u * (nx - 1), fz = v * (nz - 1);
         const i = Math.min(Math.floor(fx), nx - 2), j = Math.min(Math.floor(fz), nz - 2);
         const tx = fx - i, tz = fz - j;
-        const lerp2 = (a: Float32Array): number => {
+        const lerp2 = (a: Float32Array | Float64Array): number => {
             const k = j * nx + i;
             const lo = a[k]! * (1 - tx) + a[k + 1]! * tx, hi = a[k + nx]! * (1 - tx) + a[k + nx + 1]! * tx;
             return lo * (1 - tz) + hi * tz;

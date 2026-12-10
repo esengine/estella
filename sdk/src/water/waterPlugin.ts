@@ -1485,7 +1485,9 @@ export class WaterPlugin implements Plugin {
         set('u_zoneOrigin', { x: Math.fround(x), y: Math.fround(z) });
         set('u_zoneOriginLow', { x: x - Math.fround(x), y: z - Math.fround(z) });
         set('u_zoneSize', empty ? { x: 1e-4, y: 1e-4 } : { x: sizeX, y: sizeZ });
-        set('u_zoneHeight', { x: ranges.heightMin, y: ranges.heightSpan });
+        const heightMin = Math.fround(ranges.heightMin);
+        set('u_zoneHeight', { x: heightMin, y: ranges.heightSpan });
+        set('u_zoneHeightLow', ranges.heightMin - heightMin);
         set('u_zoneRange', { x: ranges.shore, y: ranges.amp, z: ranges.flow, w: ranges.depth });
         set('u_zoneOn', 1);
         s.current = empty || !(ranges.flow > 0) ? null
@@ -1525,6 +1527,10 @@ export class WaterPlugin implements Plugin {
         const ox = (follow ? Math.round(eye[0] / layout.tile) * layout.tile : cx) - layout.halfX * layout.tile;
         const oz = (follow ? Math.round(eye[2] / layout.tile) * layout.tile : cz) - layout.halfZ * layout.tile;
         const range = field.ranges();
+        const materials = drawnWith(s);
+        // Custom vertex shaders without the height-origin uniform still displace from world Y zero.
+        const heightOrigin = materials.every(i => materialDeclaresUniform(i, 'u_waterHeightOrigin'))
+            ? Math.fround(Math.trunc((field.ocean?.level ?? range.heightMin) / 1024) * 1024) : 0;
         const waves = waveParamsOf(zone);
         const rise = (2 + Math.max(zone.surf, 0)) * Math.max(range.amp, field.ocean?.waveHeight ?? 0) * Math.max(1, waves.height);
         const lowY = Math.min(range.heightMin, field.ocean?.level ?? range.heightMin) - rise;
@@ -1543,7 +1549,7 @@ export class WaterPlugin implements Plugin {
             .map((r): WaterRect => [r!.originX, r!.originZ, r!.originX + r!.size, r!.originZ + r!.size]);
         const distant = tiles.map((t) => waterTileIsDistant(layout, t, ox, oz, eye, lowY, highY, near, nearOnly));
         const tileKey = (t: (typeof tiles)[number], far: boolean): number => (((t.level * 1024 + t.z) * 1024 + t.x) * 4) + Number(far) + 2 * Number(!!t.morphLocked);
-        const head = [ox, oz, Number(this.waters_.meshView > 0)].join(',');
+        const head = [ox, oz, lowY, highY, heightOrigin, Number(this.waters_.meshView > 0)].join(',');
         // A moving view keeps the mesh it has while every tile it now needs is in it: the mesh is built from a selection wider than the view
         // (WATER_TURN_SLACK) and with more of it near (WATER_NEAR_SLACK), so it is built again when the view turns past the one, the eye
         // or a ripple window moves past the other, or the eye's move splits or joins a tile it sees. A tile the mesh holds as near where
@@ -1559,7 +1565,7 @@ export class WaterPlugin implements Plugin {
             const wideDistant = wide.map((t) => waterTileIsDistant(layout, t, ox, oz, eye, lowY, highY, near * WATER_NEAR_SLACK, nearer));
             const assets = app.getResource(Assets);
             const data = app.measureFrameScope('water.tiles.build', () => wide.length ? buildWaterTiles(layout, wide, this.waters_.meshView > 0, !!s.farMesh) : null);
-            if (data) { data.aabbMin[1] = lowY; data.aabbMax[1] = highY; }
+            if (data) { data.aabbMin[1] = lowY - heightOrigin; data.aabbMax[1] = highY - heightOrigin; }
             const materialAt = s.groups.size ? (x: number, z: number) => {
                 const source = field.materialAt(x + ox, z + oz);
                 return s.groups.has(source) ? source : 0;
@@ -1597,13 +1603,12 @@ export class WaterPlugin implements Plugin {
         const world = app.world;
         const anchor = world.get(s.anchor, Transform);
         const highX = Math.fround(ox), highZ = Math.fround(oz);
-        if (anchor.position.x !== highX || anchor.position.z !== highZ)
-            world.set(s.anchor, Transform, { ...anchor, position: { x: highX, y: 0, z: highZ } });
+        if (anchor.position.x !== highX || anchor.position.y !== heightOrigin || anchor.position.z !== highZ)
+            world.set(s.anchor, Transform, { ...anchor, position: { x: highX, y: heightOrigin, z: highZ } });
         const local = world.get(s.entity, Transform);
         const lowX = ox - highX, lowZ = oz - highZ;
         if (local.position.x !== lowX || local.position.z !== lowZ)
             world.set(s.entity, Transform, { ...local, position: { x: lowX, y: 0, z: lowZ } });
-        const materials = drawnWith(s);
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of materials) Material.setUniform(i, name, value); toSpray(s, name, value); };
         const q = this.waters_.quality;
         const ocean = field.ocean;
@@ -1621,6 +1626,7 @@ export class WaterPlugin implements Plugin {
         set('u_causticLayers', q.causticLayers);
         set('u_waveSpace', 1);
         set('u_origin', { x: ox, y: oz });
+        set('u_waterHeightOrigin', heightOrigin);
         const validZone = field.grid.nx >= 2 && field.grid.nz >= 2;
         set('u_tileZoneOffset', { x: ox - (validZone ? field.grid.minX : 1e9),
             y: oz - (validZone ? field.grid.minZ : 1e9), z: 1 });
@@ -1643,7 +1649,10 @@ export class WaterPlugin implements Plugin {
         set('u_waveDirection', waves.direction);
         set('u_waveChop', waves.chop ?? 0);
         set('u_oceanOn', ocean ? 1 : 0);
-        set('u_oceanLevel', ocean ? ocean.level : 0);
+        const oceanLevel = ocean?.level ?? 0;
+        const highOceanLevel = Math.fround(oceanLevel);
+        set('u_oceanLevel', highOceanLevel);
+        set('u_oceanLevelLow', oceanLevel - highOceanLevel);
         set('u_oceanWaves', ocean ? ocean.waveHeight : 0);
         // Past the region the ocean's own colour, where it has one.
         const oceanLook = ocean?.color ? { x: ocean.color[0], y: ocean.color[1], z: ocean.color[2], w: 1 } : { x: 0, y: 0, z: 0, w: 0 };
@@ -1652,7 +1661,10 @@ export class WaterPlugin implements Plugin {
         // own height, while the rings keep to the lakes and rivers baked in it.
         if (!ocean && s.farInstance) {
             Material.setUniform(s.farInstance, 'u_oceanOn', 1);
-            Material.setUniform(s.farInstance, 'u_oceanLevel', this.waters_.zoneLevel_);
+            const level = this.waters_.zoneLevel_;
+            const highLevel = Math.fround(level);
+            Material.setUniform(s.farInstance, 'u_oceanLevel', highLevel);
+            Material.setUniform(s.farInstance, 'u_oceanLevelLow', level - highLevel);
             Material.setUniform(s.farInstance, 'u_oceanWaves', 0);
         }
         set('u_surfHeight', zone.surf);

@@ -81,6 +81,26 @@ describe('a water zone baked off the main thread', () => {
         expect(fromWorker.sample(edge + 1, 0)).toBeNull();
     });
 
+    it('keeps nearby lake heights distinct far above the world origin', () => {
+        const altitude = 100_000_000;
+        const lakes: ZoneBody[] = [-25, 25].map((x, index) => {
+            const level = altitude + 1.25 + 2 * index;
+            const transform = { worldPosition: { x, y: level, z: 0 }, worldRotation: { x: 0, y: 0, z: 0, w: 1 } };
+            return { kind: 'lake', key: index, level, waveHeight: 0, shoreWidth: 1, outline: square,
+                ...placedSpace(placementOf(transform, 1, level)) };
+        });
+        const ground = () => altitude - 4;
+        const field = WaterField.bake(grid, lakes, ground, 6);
+        const job = zoneBakeJob(grid, lakes, [], new Float64Array(grid.nx * grid.nz).fill(ground()), 6, 0)!;
+        const baked = WaterField.fromParts(bakeZone(structuredClone(job)));
+        for (const water of [field, baked]) {
+            expect(water.sample(-25, 0)?.height).toBeCloseTo(altitude + 1.25, 5);
+            expect(water.sample(25, 0)?.height).toBeCloseTo(altitude + 3.25, 5);
+            expect(water.query().depthAt(-25, 0, altitude + 2)).toBeCloseTo(-0.75, 5);
+            expect(water.query().depthAt(25, 0, altitude + 2)).toBeCloseTo(1.25, 5);
+        }
+    });
+
     it('keeps a body that cannot cross on the main thread: one without its placement', () => {
         const lost = bodies().map((b) => (b.kind === 'lake' && b.key === 1 ? { ...b, placement: undefined } : b));
         expect(zoneBakeJob(grid, lost, exclusions(), new Float64Array(grid.nx * grid.nz), 6, 0.5)).toBeNull();

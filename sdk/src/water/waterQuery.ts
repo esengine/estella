@@ -18,7 +18,7 @@ export const DEEP = 1e6;
 export interface WaterQueryData {
     grid: ZoneGrid;
     /** The surface's height at rest, and the distance from the shore (above zero in the water), at each texel. */
-    height: Float32Array;
+    height: Float32Array | Float64Array;
     shore: Float32Array;
     /** The open sea past the region, if the zone has one. */
     ocean: { level: number } | null;
@@ -36,7 +36,7 @@ export class WaterQuery {
         const fx = u * (nx - 1), fz = v * (nz - 1);
         const i = Math.min(Math.floor(fx), nx - 2), j = Math.min(Math.floor(fz), nz - 2);
         const tx = fx - i, tz = fz - j, k = j * nx + i;
-        const at = (a: Float32Array): number => (a[k]! * (1 - tx) + a[k + 1]! * tx) * (1 - tz) + (a[k + nx]! * (1 - tx) + a[k + nx + 1]! * tx) * tz;
+        const at = (a: Float32Array | Float64Array): number => (a[k]! * (1 - tx) + a[k + 1]! * tx) * (1 - tz) + (a[k + nx]! * (1 - tx) + a[k + nx + 1]! * tx) * tz;
         return { height: at(this.data.height), shore: at(this.data.shore) };
     }
 
