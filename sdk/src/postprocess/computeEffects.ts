@@ -8,6 +8,15 @@
  *          with none (WebGL2), which is the right answer for an effect that only refines a picture that is already whole.
  */
 
+// Compare neighbouring surface colours at the centre pixel's coverage. An uncovered tap contains
+// no surface colour to sharpen against. Zero-coverage additive light uses only other such taps.
+export const SHARPEN_TAP_COLOR = `
+    if (c.a == 1.0 && tap.a == 1.0) { return tap.rgb; }
+    if (c.a <= 0.0 && tap.a <= 0.0) { return tap.rgb; }
+    if (c.a <= 0.0 || tap.a <= 0.0) { return c.rgb; }
+    return c.rgb * (1.0 - tap.a) + tap.rgb * c.a;
+`;
+
 /**
  * Sharpening that cannot make a halo: each pixel is pushed away from the mean of its four neighbours, then held inside the range
  * those neighbours (and the pixel) span, widened by `limit`. A flat area has nothing to push against and an edge cannot overshoot
@@ -23,16 +32,18 @@ fn load(p : vec2i, size : vec2i) -> vec4f {
     return textureLoad(src, clamp(p, vec2i(0), size - vec2i(1)), 0);
 }
 
+fn sharpenTap(c : vec4f, tap : vec4f) -> vec3f {${SHARPEN_TAP_COLOR}}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id : vec3u) {
     let size = vec2i(textureDimensions(src));
     let p = vec2i(id.xy);
     if (p.x >= size.x || p.y >= size.y) { return; }
     let c = load(p, size);
-    let n = load(p + vec2i(0, -1), size).rgb;
-    let s = load(p + vec2i(0, 1), size).rgb;
-    let w = load(p + vec2i(-1, 0), size).rgb;
-    let e = load(p + vec2i(1, 0), size).rgb;
+    let n = sharpenTap(c, load(p + vec2i(0, -1), size));
+    let s = sharpenTap(c, load(p + vec2i(0, 1), size));
+    let w = sharpenTap(c, load(p + vec2i(-1, 0), size));
+    let e = sharpenTap(c, load(p + vec2i(1, 0), size));
     let lo = min(min(min(n, s), min(w, e)), c.rgb);
     let hi = max(max(max(n, s), max(w, e)), c.rgb);
     var sharp = c.rgb + params.intensity * (4.0 * c.rgb - n - s - w - e);

@@ -10,7 +10,7 @@ import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { linearColorSpace } from '../../ecs/env';
 import { registerEffectSources, registerComputeSource } from '../effectSources';
 import { stageShaderSource, type EffectStage } from '../effectStage';
-import { SHARPEN_WGSL } from '../computeEffects';
+import { SHARPEN_TAP_COLOR, SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
 import { FIT_HDR_TARGET_GLSL, SSAO_GLSL, GBUFFER_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
@@ -804,12 +804,14 @@ void main() {
             ],
             fn: 'esSharpen',
             neighbours: true,
-            glsl: `vec4 esSharpen(ivec2 p, ivec2 size) {
+            glsl: `vec3 sharpenTap(vec4 c, vec4 tap) {${SHARPEN_TAP_COLOR}}
+
+vec4 esSharpen(ivec2 p, ivec2 size) {
     vec4 c = esTap(p, size);
-    vec3 n = esTap(p + ivec2(0, -1), size).rgb;
-    vec3 s = esTap(p + ivec2(0, 1), size).rgb;
-    vec3 w = esTap(p + ivec2(-1, 0), size).rgb;
-    vec3 e = esTap(p + ivec2(1, 0), size).rgb;
+    vec3 n = sharpenTap(c, esTap(p + ivec2(0, -1), size));
+    vec3 s = sharpenTap(c, esTap(p + ivec2(0, 1), size));
+    vec3 w = sharpenTap(c, esTap(p + ivec2(-1, 0), size));
+    vec3 e = sharpenTap(c, esTap(p + ivec2(1, 0), size));
     vec3 lo = min(min(min(n, s), min(w, e)), c.rgb);
     vec3 hi = max(max(max(n, s), max(w, e)), c.rgb);
     vec3 sharp = c.rgb + u_intensity * (4.0 * c.rgb - n - s - w - e);

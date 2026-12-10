@@ -978,6 +978,21 @@ function fxaaSkyCoverage() {
     about: 'FXAA filters silhouette coverage before underlaying the sky, including radiance-free black surfaces' };
 }
 
+function sharpenSkyCoverage() {
+  const id = 'oracle-sharpen-sky-coverage';
+  const { doc } = fxaaSkyCoverage();
+  doc.name = id;
+  const surface = doc.entities[2].components[1].data;
+  Object.assign(surface, { opaque: false, color: { ...surface.color, a: 0.4 } });
+  doc.entities[3].components[1].data.effects[0] = { type: 'sharpen', enabled: true, uniforms: { u_intensity: 1, u_limit: 0.75 } };
+  const background = [0.1, 0.2, 0.9];
+  const covered = background.map((v, i) => v * 0.6 + [1, 0.35, 0.06][i] * 0.4);
+  const expect = [[52, background], [53, [0, 0, 0]], [164, background], [165, covered], [166, covered], [184, covered]]
+    .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 3 }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8, expect,
+    about: 'Sharpen leaves a flat translucent surface uniform instead of turning its coverage edge into a bright rim' };
+}
+
 function heightFogOnSkyEdge(skyHaze, graded = false) {
   const id = graded ? 'oracle-height-fog-graded-sky-edge'
     : skyHaze ? 'oracle-height-fog-hazy-sky-edge' : 'oracle-height-fog-clear-sky-edge';
@@ -2191,6 +2206,7 @@ export const SKY_SCENES = [
   distanceFogSkyEdge(false),
   distanceFogPerspectiveFragmentRange(),
   fxaaSkyCoverage(),
+  sharpenSkyCoverage(),
   distanceFogOnPartialDepth(),
   distanceFogOnPartialDepth(true),
   distanceFogWithScreenEffect(),
