@@ -1,0 +1,231 @@
+{
+ "version": 4,
+ "name": "oracle-waterfall-parented-rebased",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 10000000000,
+       "y": 360,
+       "z": -1000
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0.9914448613738104,
+       "z": 0.13052619222005157,
+       "w": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 450,
+      "nearPlane": 10,
+      "farPlane": 4000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    2,
+    3
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 10000000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Landing shelf",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -250,
+       "y": 70,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 240,
+      "sizeZ": 300,
+      "height": 0,
+      "cellSize": 12.5,
+      "collision": false,
+      "layerColor0": {
+       "r": 0.19,
+       "g": 0.42,
+       "b": 0.22,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.19,
+       "g": 0.42,
+       "b": 0.22,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.19,
+       "g": 0.42,
+       "b": 0.22,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.19,
+       "g": 0.42,
+       "b": 0.22,
+       "a": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Waterfall",
+   "parent": 1,
+   "children": [
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -250,
+       "y": 260,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Waterfall",
+     "data": {
+      "width": 75,
+      "speed": 70,
+      "flare": 0.38,
+      "sheets": 1,
+      "sheetGap": 0,
+      "maxDrop": 400,
+      "rows": 48,
+      "across": 6
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Waterfall foot marker",
+   "parent": 3,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.18,
+       "y": 0.18,
+       "z": 0.18
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    },
+    {
+     "type": "WaterfallAnchor",
+     "data": {
+      "at": 1,
+      "lift": 24
+     }
+    }
+   ]
+  }
+ ]
+}

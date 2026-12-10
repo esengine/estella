@@ -28,6 +28,7 @@ import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetL
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { Material, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { BlendMode } from '../render/blend';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { log } from '../util/logger';
 
 /** The fields of the `Waterfall` component. @experimental */
@@ -281,7 +282,7 @@ export function installWaterfalls(app: App): void {
             const own = !!renderer?.material && renderer.material !== stock;
             if (!own && !stock) continue;
             const [dirX, dirZ] = waterfallHeading(t.worldRotation);
-            const lip = { x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, dirX, dirZ };
+            const lip = { ...renderWorldPosition(world, entity, t), dirX, dirZ };
             const key = JSON.stringify([fall, lip, landing.revision, worldUnitsPerMeter(), own ? renderer!.material : stock]);
             const held = built.get(entity);
             if (held?.key === key) { anchor(entity, fall, held.seconds); continue; }

@@ -1298,7 +1298,40 @@ function planetSeaDistantBed() {
   about: 'A distant deep bed keeps the same surface colour as open water when the copied distance exceeds 67 million units' };
 }
 
+function waterfallOnRebasedTerrain() {
+  const id = 'oracle-waterfall-parented-rebased';
+  const distantX = 10_000_000_000;
+  const angle = Math.PI / 12;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 450, nearPlane: 10, farPlane: 4000 });
+    view.components[0] = transform([distantX, 360, -1000], { x: 0, y: Math.cos(angle / 2), z: Math.sin(angle / 2), w: 0 });
+    const root = entity('World anchor', [transform([distantX, 0, 0])]);
+    const grass = { r: 0.19, g: 0.42, b: 0.22, a: 1 };
+    const ledge = entity('Landing shelf', [transform([-250, 70, 0]), { type: 'Terrain', data: {
+      sizeX: 240, sizeZ: 300, height: 0, cellSize: 12.5, collision: false,
+      layerColor0: grass, layerColor1: grass, layerColor2: grass, layerColor3: grass,
+    } }]);
+    const fall = entity('Waterfall', [transform([-250, 260, 0]), { type: 'Waterfall', data: {
+      width: 75, speed: 70, flare: 0.38, sheets: 1, sheetGap: 0, maxDrop: 400, rows: 48, across: 6,
+    } }]);
+    const marker = mesh('Waterfall foot marker', 'cube', [0, 0, 0], [0.18, 0.18, 0.18], [1, 1, 0], { lit: false });
+    marker.components.push({ type: 'WaterfallAnchor', data: { at: 1, lift: 24 } });
+    for (const item of [ledge, fall]) item.parent = root.id;
+    root.children = [ledge.id, fall.id];
+    marker.parent = fall.id;
+    fall.children = [marker.id];
+    return [view, ambient(1), root, ledge, fall, marker];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 48, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [
+      { x: 7 / 9, y: 0.51, rgb: [255, 255, 0], tol: 4 },
+      { x: 7 / 9, y: 0.74, rgb: [0, 0, 0], tol: 4 },
+    ], about: 'A parented waterfall and its foot anchor meet the same rebased terrain shelf as the renderer' };
+}
+
 export const WATER_SCENES = [
+  waterfallOnRebasedTerrain(),
   underwaterSplitView(),
   riverTileWinding(),
   underwaterScene('oracle-water-underwater', {}, WATER_DENSITY,
