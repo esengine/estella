@@ -65,7 +65,7 @@ import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type Gro
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
-import { bindGroundHexPhases, bindLayerRepeatPhases, ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerRepeatPhases, ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { DEFAULT_LAYER_FAR_SCALE } from './layerSurfaceShader';
 import { DEFAULT_LAYER_SHADER_TILE } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
@@ -1762,6 +1762,7 @@ export class TerrainPlugin implements Plugin {
             && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z) return;
         bindLayerRepeatPhases(built.instance, origin, tiles, farScale);
         if (materialDeclaresUniform(built.instance, 'u_groundHexBlockX0')) bindGroundHexPhases(built.instance, origin, tiles);
+        if (materialDeclaresUniform(built.instance, 'u_groundBlend0X0')) bindLayerBlendPhases(built.instance, origin, tiles);
         built.layerRepeats = { origin: { ...origin }, tiles, farScale };
         // Both the live shader and the bake use this phase. Retire any baked pages that used the old one.
         built.surfaceGen++;

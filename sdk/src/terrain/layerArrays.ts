@@ -19,8 +19,18 @@ import { TextureContent } from '../wasm';
 import { log } from '../util/logger';
 import { Material } from '../render/material';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
-import { DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, LAYER_HEX_FIELDS, LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS } from './layerSurfaceShader';
+import {
+    DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, LAYER_BLEND_PERIOD, LAYER_HEX_FIELDS,
+    LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS, layerBlendFields,
+} from './layerSurfaceShader';
 import type { Vec3 } from '../types';
+
+function bindPackedLayerScalars(material: number, uniform: string, values: readonly number[]): void {
+    for (let first = 0; first < values.length; first += 4) {
+        const [x = 0, y = 0, z = 0, w = 0] = values.slice(first, first + 4);
+        Material.setUniform(material, `${uniform}${first / 4}`, { x, y, z, w });
+    }
+}
 
 /** Keep the fraction of each world-anchored texture period before converting the location to a GPU float. */
 export function bindLayerRepeatPhases(material: number, origin: Vec3, tiles: readonly number[], farScale = DEFAULT_LAYER_FAR_SCALE): void {
@@ -29,10 +39,7 @@ export function bindLayerRepeatPhases(material: number, origin: Vec3, tiles: rea
     for (const [axisIndex, coordinate] of [origin.x, origin.y, origin.z].entries()) {
         for (const [bandIndex, periods] of [near, wide].entries()) {
             const phases = periods.map(period => (coordinate % period) / period);
-            for (let first = 0; first < phases.length; first += 4) {
-                const [x = 0, y = 0, z = 0, w = 0] = phases.slice(first, first + 4);
-                Material.setUniform(material, `u_ground${LAYER_REPEAT_BANDS[bandIndex]}${LAYER_REPEAT_AXES[axisIndex]}${first / 4}`, { x, y, z, w });
-            }
+            bindPackedLayerScalars(material, `u_ground${LAYER_REPEAT_BANDS[bandIndex]}${LAYER_REPEAT_AXES[axisIndex]}`, phases);
         }
     }
 }
@@ -47,10 +54,20 @@ export function bindGroundHexPhases(material: number, origin: Vec3, tiles: reado
         return [blockX, blockZ, x - blockX * GROUND_HEX_BLOCK, z - blockZ * GROUND_HEX_BLOCK];
     });
     for (const [field, name] of LAYER_HEX_FIELDS.entries()) {
-        for (let first = 0; first < phases.length; first += 4) {
-            const [x = 0, y = 0, z = 0, w = 0] = phases.slice(first, first + 4).map(phase => phase[field]);
-            Material.setUniform(material, `u_groundHex${name}${first / 4}`, { x, y, z, w });
-        }
+        bindPackedLayerScalars(material, `u_groundHex${name}`, phases.map(phase => phase[field]));
+    }
+}
+
+export function bindLayerBlendPhases(material: number, origin: Vec3, tiles: readonly number[]): void {
+    for (const { axis, span, name } of layerBlendFields) {
+        const coordinate = axis === 'X' ? origin.x : origin.z;
+        const phases = tiles.map(value => {
+            const scale = Math.fround(value) * span;
+            const period = scale * LAYER_BLEND_PERIOD;
+            // Center the remainder to retain precision near either side of world zero.
+            return (coordinate - Math.round(coordinate / period) * period) / scale;
+        });
+        bindPackedLayerScalars(material, name, phases);
     }
 }
 

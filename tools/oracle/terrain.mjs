@@ -2730,6 +2730,63 @@ for (const rises of [true, false]) {
   }
 }
 
+{
+  const id = 'oracle-terrain-local-layer-blend';
+  // A whole number of noise periods for both tile sizes and all three octaves.
+  const offset = 4554000, half = 1.125;
+  const material = `${id}.esmaterial`, soil = `${id}-soil.esterrainlayer`, moss = `${id}-moss.esterrainlayer`;
+  const fract = x => x - Math.floor(x);
+  const hash = (x, z) => {
+    const a = fract(x * 0.1031), b = fract(z * 0.103);
+    const mix = a * (b + 33.33) + b * (a + 33.33);
+    return fract((a + b + 2 * mix) * (a + mix));
+  };
+  const noise = (x, z) => {
+    const i = Math.floor(x), j = Math.floor(z);
+    const u = smoothstep(0, 1, fract(x)), v = smoothstep(0, 1, fract(z));
+    return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v)
+      + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+  };
+  const weighted = (x, z, tile, index) => {
+    const octave = (span, seed) => noise(x / (tile * span) + seed, z / (tile * span) + seed);
+    const wander = octave(2.3, index * 11 + 3) * 0.5 + octave(0.45, index * 7 + 17) * 0.3 + octave(0.11, index * 5 + 29) * 0.2;
+    return (0.35 + 1.3 * wander) ** 5;
+  };
+  const expect = [];
+  for (const y of [36, 80, 128, 176, 218]) for (const x of [36, 80, 128, 176, 218]) {
+    const worldX = 2 + ((x + 0.5) / SIZE * 2 - 1) * half;
+    const worldZ = 2 + ((y + 0.5) / SIZE * 2 - 1) * half;
+    const a = weighted(worldX, worldZ, 1, 0), b = weighted(worldX, worldZ, 2, 1);
+    // Account for the ground's ambient specular term in the diffuse reference.
+    const rgb = encodeLinear8([a / (a + b), b / (a + b), 0].map(c => c * 0.99 + 0.008));
+    expect.push({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 9 });
+  }
+  for (const baked of [false, true]) {
+    const name = baked ? `${id}-baked` : id;
+    const doc = scene(name, () => {
+      const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 10 });
+      view.components[0].data.position = { x: offset + 2, y: 4, z: -offset + 2 };
+      // The two terrain frames start on opposite sides of a periodic origin,
+      // but should give the same noise at the camera's world position.
+      const shift = baked ? -0.5 : 0.5;
+      return [view, ambient(1), entity('Two equally painted layers', [transform([offset + shift, 0, -offset - shift]), { type: 'Terrain', data: {
+        sizeX: 16, sizeZ: 16, cellSize: 0.0625, height: 0, collision: false,
+        splatmap: '/scenes/oracle-terrain-sharp-paint-blend.png', material: `/scenes/${material}`,
+        layers: [`/scenes/${soil}`, `/scenes/${moss}`], virtualTexture: baked, virtualTextureFrom: 0,
+      } }])];
+    });
+    TERRAIN_SCENES.push({ id: name, doc, colorSpace: 'linear', originStep: baked ? 7 : 16, runtimeTextures: true,
+      warm: true, steps: 72, stepWaitMs: 12, msaa: 1, expect,
+      ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
+      files: {
+        [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0,
+          depthTest: true, depthWrite: true, properties: { u_sharpness: 5, u_blendNoise: 1, u_heightBlend: 0,
+            u_antiTile: 0, u_macroVariation: 0, u_surfaceSharp: 0 } },
+        [soil]: { ...layer(1), tint: [1, 0, 0] }, [moss]: { ...layer(2), tint: [0, 1, 0] },
+      }, about: 'The blend between two painted layers retains the shape of all three noise octaves far from the origin' });
+  }
+}
+
 for (const baked of [false, true]) {
   const id = `oracle-terrain-displacement-light-${baked ? 'baked' : 'live'}`;
   const material = 'oracle-terrain-displacement-light.esmaterial';
