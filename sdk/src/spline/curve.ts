@@ -53,6 +53,9 @@ export interface SplineNearest {
 
 const SAMPLES_PER_SEGMENT = 16;
 
+/** Ease an authored property between two points of a spline segment. */
+export function splinePropertyBlend(t: number): number { return t * t * (3 - 2 * t); }
+
 /** The curve through `points`, open or closed. */
 export class SplineCurve {
     /** The straight pieces the curve is cut into: positions, widths, and the distance along the curve at each (one longer than the pieces). */
@@ -111,7 +114,7 @@ export class SplineCurve {
                 this.py[k] = at3[1];
                 this.pz[k] = at3[2];
                 // Widths blend along the segment: a smooth ease, so a width does not turn a corner at a point.
-                const ease = t * t * (3 - 2 * t);
+                const ease = splinePropertyBlend(t);
                 this.pw[k] = p1.width + (p2.width - p1.width) * ease;
                 for (const key of keys) {
                     const v = filled.get(key)!, a = v[seg % n]!, b = v[(seg + 1) % n]!;

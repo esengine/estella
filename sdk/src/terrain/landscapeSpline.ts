@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { Vec3 } from '../types';
-import { SplineCurve, type SplinePoint } from '../spline/curve';
+import { SplineCurve, splinePropertyBlend, type SplinePoint } from '../spline/curve';
 
 /** A named terrain layer is stored by slot, so renaming its material keeps the road painted. -1 leaves paint alone. */
 export interface LandscapeGrade {
@@ -222,6 +222,10 @@ export class LandscapeSpan {
         const axis = (k: keyof Vec3) => this.a[k] * (1 - h) + this.b[k] * h + t * u * (u * this.from[k] - t * this.into[k]);
         return { x: axis('x'), y: axis('y'), z: axis('z') };
     }
+    /** Roadbed width at the same segment parameter used by the editor handles. */
+    widthAt(t: number): number {
+        return this.a.width + (this.b.width - this.a.width) * splinePropertyBlend(t);
+    }
     derivative(t: number): Vec3 {
         const axis = (k: keyof Vec3) =>
             6 * t * (1 - t) * (this.b[k] - this.a[k]) + (3 * t * t - 4 * t + 1) * this.from[k] + (3 * t * t - 2 * t) * this.into[k];
@@ -246,7 +250,7 @@ export function splitLandscape(g: LandscapeSpline, id: number, t: number): Lands
     const mix = (x: number, y: number) => x + (y - x) * t;
     const d = span.derivative(t),
         len = Math.hypot(d.x, d.y, d.z);
-    const p = landscapePoint(nextLandscapeId(g.points), span.at(t), mix(a.width, b.width));
+    const p = landscapePoint(nextLandscapeId(g.points), span.at(t), span.widthAt(t));
     Object.assign(p, {
         rotation: landscapeRotation(d, mix(a.rotation.z, b.rotation.z)),
         sideFalloff: mix(a.sideFalloff, b.sideFalloff),

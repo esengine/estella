@@ -97,7 +97,7 @@ export function landscapeGradeBrushes(
                     const outside = terminal ? Math.abs(along - u) * Math.sqrt(p.len2) : 0;
                     // Width and the terminal cap are independent in the cross-road and along-road directions.
                     const lateral = terminal ? Math.abs((px - p.x) * p.dz - (pz - p.z) * p.dx) / Math.sqrt(p.len2) : distance;
-                    const width = a.width + (b.width - a.width) * t,
+                    const width = span.widthAt(t),
                         side = a.sideFalloff + (b.sideFalloff - a.sideFalloff) * t;
                     const weight = fade(lateral - width / 2, side) * fade(outside, cap?.endFalloff ?? 0);
                     if (weight <= 0 || (best && (weight < best.weight || (weight === best.weight && distance >= bestDistance))))

@@ -30,6 +30,7 @@ describe('landscape spline networks', () => {
         a.rotation.y = 70;
         b.rotation.y = -25;
         a.rotation.z = 18;
+        b.width = 32;
         a.sockets = [{ name: 'left', offset: { x: 1, y: 3, z: 5 } }];
         s.start.socket = 'left';
         s.end.tangent = -54;
@@ -39,6 +40,7 @@ describe('landscape spline networks', () => {
             split = 0.37;
         const added = splitLandscape(g, s.id, split)!;
         const [left, right] = landscapeSpans(g);
+        expect(added.width).toBeCloseTo(original.widthAt(split));
         for (let i = 0; i <= 48; i++) {
             const t = i / 48,
                 p = original.at(t),
@@ -103,7 +105,21 @@ describe('landscape spline networks', () => {
         expect(height(0, 0)).toBeCloseTo(40);
     });
 
-    it('subdivides a two-triangle road only on bends and keeps a watertight textured centre seam', () => {
+    it('grades the eased road width at the narrow and wide ends of a taper', () => {
+        const { g, a, b } = road();
+        a.width = 52;
+        b.width = 4;
+        a.sideFalloff = b.sideFalloff = 0;
+        const brushes = landscapeGradeBrushes(g, {
+            origin: { x: 0, y: 0, z: 0 }, area: { sizeX: 64, sizeZ: 64 },
+            samplesX: 65, samplesZ: 65, minHeight: 0, maxHeight: 100,
+        });
+        const sample = (x: number, z: number) => brushes.map(brush => brush.landscape!(x - brush.x, z - brush.z)).find(Boolean);
+        expect(sample(-12, 21)?.weight).toBe(1);
+        expect(sample(12, 7)).toBeUndefined();
+    });
+
+    it('subdivides a two-triangle road on bends and tapers and keeps a watertight textured centre seam', () => {
         const { g, a, b } = road(),
             entry = landscapeMesh(),
             stride = 24;
@@ -141,6 +157,9 @@ describe('landscape spline networks', () => {
             return deformLandscapeMesh(span, { entry, source: mesh, start: 0, end: span.curve.length })!;
         };
         expect(build().vertexCount).toBe(4);
+        a.width = 32;
+        expect(build().vertexCount).toBeGreaterThan(4);
+        a.width = b.width;
         a.rotation.y = 70;
         b.rotation.y = -70;
         const bent = build(),

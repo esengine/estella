@@ -111,20 +111,22 @@ export function landscapePieces(span: LandscapeSpan, sources: ReadonlyMap<string
     }
     return pieces;
 }
-/** Keep a straight edge within one percent of the road width of the curve it represents. */
-function longitudinalSlices(span: LandscapeSpan, start: number, end: number): number {
+/** Keep a straight mesh edge within one percent of the curved or tapered road it represents. */
+function longitudinalSlices(span: LandscapeSpan, start: number, end: number, scaleToWidth: boolean): number {
     const curve = span.curve;
     const tolerance = Math.max(0.0001, Math.min(curve.width(start), curve.width(end)) * 0.01);
     const bank = Math.abs(span.b.rotation.z - span.a.rotation.z) / curve.length;
     const count = (from: number, to: number, level: number): number => {
         if (level === 5) return 1;
-        const a = curve.position(from),
-            b = curve.position(to);
-        const bends = [0.25, 0.5, 0.75].some((t) => {
-            const at = curve.position(from + (to - from) * t);
-            return Math.hypot(...at.map((v, i) => v - (a[i]! + (b[i]! - a[i]!) * t))) > tolerance;
+        const a = curve.position(from), b = curve.position(to);
+        const startWidth = curve.width(from), endWidth = curve.width(to);
+        const changesShape = [0.25, 0.5, 0.75].some((t) => {
+            const s = from + (to - from) * t;
+            const at = curve.position(s);
+            const widthError = scaleToWidth ? Math.abs(curve.width(s) - (startWidth + (endWidth - startWidth) * t)) / 2 : 0;
+            return widthError > tolerance || Math.hypot(...at.map((v, i) => v - (a[i]! + (b[i]! - a[i]!) * t))) > tolerance;
         });
-        if (!bends && (to - from) * bank <= 15) return 1;
+        if (!changesShape && (to - from) * bank <= 15) return 1;
         const mid = (from + to) / 2;
         return 2 * Math.max(count(from, mid, level + 1), count(mid, to, level + 1));
     };
@@ -219,7 +221,7 @@ export function deformLandscapeMesh(span: LandscapeSpan, piece: LandscapePiece):
     if (!d || d.length <= 0) return null;
     const axisScale = keys.map((k) => entry.scale[k]) as Triple;
     const offsets = keys.map((k) => entry.offset[k]);
-    const surface = subdivideRoad(source, d.f, longitudinalSlices(span, start, end));
+    const surface = subdivideRoad(source, d.f, longitudinalSlices(span, start, end, entry.scaleToWidth));
     return mapMesh(surface, (p) => {
         const fraction = (p[d.f] - source.aabbMin[d.f]) / d.length;
         const forwardSign = (span.segment.flipped ? -1 : 1) * (axisScale[d.f] < 0 ? -1 : 1);
