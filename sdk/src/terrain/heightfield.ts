@@ -222,6 +222,10 @@ export interface ErosionParams {
     sizeX: number;
     sizeZ: number;
     height: number;
+    /** How many samples a drop runs before it dries up (default 40). A finer grid wants a longer run for a gully the same length. */
+    life?: number;
+    /** The most drops that fall (default 600 000). */
+    maxDrops?: number;
 }
 
 /** The ground after the rain, and where the water ran: `flow` is 0 to 1 per sample, the share of the busiest channel's water that passed. */
@@ -244,7 +248,7 @@ export function erodeHeightfield(field: Heightfield, p: ErosionParams): Eroded {
 /** {@link erodeHeightfield} as a job that yields its progress (0 to 1) every few thousand drops, for spreading over frames. */
 export function* erosionJob(field: Heightfield, p: ErosionParams): Generator<number, Eroded, void> {
     const w = field.width, h = field.height;
-    const drops = Math.min(600_000, Math.floor(Math.min(Math.max(p.amount, 0), 4) * w * h));
+    const drops = Math.min(Math.max(Math.floor(p.maxDrops ?? 600_000), 0), Math.floor(Math.min(Math.max(p.amount, 0), 4) * w * h));
     if (drops === 0 || w < 3 || h < 3) return { field, flow: new Float32Array(field.data.length) };
     const cell = Math.max(p.sizeX / Math.max(w - 1, 1), p.sizeZ / Math.max(h - 1, 1), 1e-6);
     // Heights in cells, so slopes and capacities mean the same on any terrain.
@@ -253,7 +257,10 @@ export function* erosionJob(field: Heightfield, p: ErosionParams): Generator<num
     for (let k = 0; k < H.length; k++) H[k] = field.data[k]! * scale;
     const flow = new Float32Array(field.data.length);
     const random = mulberry32(p.seed * 7919 + 17);
-    const INERTIA = 0.05, CAPACITY = 4, MIN_SLOPE = 0.01, DEPOSIT = 0.3, ERODE = 0.3, EVAPORATE = 0.02, GRAVITY = 4, LIFE = 40;
+    const LIFE = Math.max(Math.round(p.life ?? 40), 1);
+    // Water lost a step: over its whole run a drop dries the same whatever its length.
+    const EVAPORATE = 1 - Math.pow(0.98, 40 / LIFE);
+    const INERTIA = 0.05, CAPACITY = 4, MIN_SLOPE = 0.01, DEPOSIT = 0.3, ERODE = 0.3, GRAVITY = 4;
     // A drop wears the ground over the cells about it, the nearer the more.
     const RADIUS = 2;
     const brush: [number, number, number][] = [];

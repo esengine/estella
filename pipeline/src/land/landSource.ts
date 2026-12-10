@@ -62,6 +62,14 @@ export interface Where {
     shaded?: number;
     open?: number;
     /**
+     * By what the land's `erode`, `wear` and `crumble` steps did there, 0 to 1: `eroded` where they took ground away (1 the deepest
+     * cuts, about the twentieth of the land worn most), `deposited` where they laid it down (the silt in a valley, the scree at the
+     * foot of a face, the fan where a gully opens out); each fades over 0.05. Only those steps count: a river, a lake or a road
+     * cut afterwards is not erosion. Rock on `eroded: 0.3` and scree or gravel on `deposited: 0.2` is how a worn land is painted.
+     */
+    eroded?: number;
+    deposited?: number;
+    /**
      * None of it where this holds: a place to keep out (a town in a wood), or several, each a `where` of its own. Its edges fade as
      * its own keys say, so a clearing has as soft a rim as the circle or outline that makes it.
      */
@@ -87,7 +95,8 @@ export type LandStep = StepBase & (
     | { op: 'pillars'; at: Point2; radius: number; spacing: number; height: readonly [number, number]; width: readonly [number, number]; clearings?: number; ledges?: number; cluster?: number; tilt?: number; seed?: number }
     | { op: 'coast'; at?: Point2; radius?: number; outline?: readonly Point2[]; ragged?: number; beach: number; cliffs?: number; shelf?: readonly [number, number]; floor: number; seed?: number }
     | { op: 'smooth'; radius?: number; passes?: number }
-    | { op: 'erode'; amount: number; seed?: number }
+    | { op: 'erode'; amount: number; fine?: boolean; seed?: number }
+    | { op: 'crumble'; angle: number; amount?: number; seed?: number }
     | { op: 'wear'; amount: number; repose?: number; silt?: number; floor?: number; seed?: number }
     | { op: 'valley'; path: readonly LinePoint[]; width: number; depth?: number; floor?: number; walls?: number; straight?: boolean; seed?: number }
     | { op: 'crater'; at: Point2; radius: number; depth: number; rim?: number }
@@ -250,7 +259,8 @@ export const LAND_OPS: Readonly<Record<LandOp, { fields: string; does: string }>
     pillars: { fields: 'at, radius, spacing, height, width, clearings?, ledges?, cluster?, tilt?, seed?', does: 'stands rock pillars in a round region, one a cell of `spacing`, each [lo, hi] high and wide, with a share of `clearings` left empty: a stone forest. A pillar is a sheer shaft with a level top; `ledges` (0..4) gives each that many shoulders on the way down, broken round it, so it steps out to its foot instead of standing as one tube; `cluster` (0..1) stands lower, thinner pillars against that share of them, as a massif and its splinters; `tilt` (0..1) cants the tops, each its own way. Stand them after any smoothing of the whole land, or their tops are worn to domes' },
     coast: { fields: 'at + radius | outline, ragged?, beach, cliffs?, shelf?, floor, seed?', does: 'ends the land at a shore: inside it the last `beach` units run down to the sea (ground higher than `cliffs` above the sea stays as a cliff), outside a `shelf` [width, depth] of shallows and then the bed at `floor` below the sea' },
     smooth: { fields: 'radius?, passes?', does: 'rounds the ground off: every crease and corner narrower than `radius` world units is worn to a curve that wide (default three samples), `passes` times over. Painted and stylised country is round: run it after what cuts hard edges (plateau, terrace, river, road, pillars), wide over meadow and hills, and with a `where` (gentler than 40 degrees, say) to leave the cliffs their faces' },
-    erode: { fields: 'amount, seed?', does: 'lets rain wear it: gullies down the slopes and silt in the hollows, 0..1' },
+    erode: { fields: 'amount, fine?, seed?', does: 'lets rain wear it: gullies down the slopes and silt in the hollows, 0..1. Past 513 samples a side the rain falls on a 513 grid and the cut is laid over the whole, so a land keeps its gullies when its resolution changes; `fine: true` rains on the land\'s own grid instead, each drop running as far in world units, for gullies a few samples wide (slower: about 6 s at 1025, 25 s at 2049)' },
+    crumble: { fields: 'angle, amount?, seed?', does: 'loose rock falls from ground steeper than `angle` degrees and gathers below, round after round: the face is cut back and a scree cone grows at its foot, steepest at the top. Rock is not one stuff, so in patches the angle stands higher and a face holds. `amount` (default 1) is how long it goes on, 2 about as far as it can; unlike `talus` it moves ground and keeps it, and what it lays down is `deposited`. After `wear` and `erode`' },
     wear: { fields: 'amount, repose?, silt?, floor?, seed?', does: 'running water wears the whole land into valleys that branch: sides at `repose` degrees (38), hollows silted by `silt` (1), river valleys floored by `floor` (0.5); `amount` 0.3 scores the slopes, 1 cuts deep. Before rivers and roads' },
     valley: { fields: 'path, width, depth?, floor?, walls?, seed?', does: 'cuts a dry valley or a canyon along [x, z, y?] points: a floor `floor` wide at the heights given (or `depth` under the ground as it lay), then walls rising `walls` per unit out; 3 and more is a slot canyon, 0.4 a broad dale' },
     crater: { fields: 'at, radius, depth, rim?', does: 'a bowl with a raised rim: a crater, a caldera on a hill, a sinkhole with rim 0' },
@@ -289,6 +299,7 @@ const STEP_LENGTHS: Readonly<Record<LandOp, readonly string[]>> = {
     coast: ['at', 'radius', 'outline', 'ragged', 'beach', 'cliffs', 'shelf', 'floor'],
     smooth: ['radius'],
     erode: [],
+    crumble: [],
     wear: [],
     valley: ['path', 'width', 'depth', 'floor'],
     crater: ['at', 'radius', 'depth', 'rim'],

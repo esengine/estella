@@ -8,7 +8,7 @@ export {
     type LandEdit, type LandLayer, type LandMap, type LandOp, type LandPlant, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type SculptStroke, type Where,
 } from './landSource';
 export {
-    bakeLand, landHeightAt, landNoise, landPictures,
+    bakeLand, landHeightAt, landNoise, landPictures, landWorked,
     type BakedLake, type BakedLand, type BakedRiver, type BakedGrove, type BakedRoad, type BakedStand, type StandPlace, type LandPicture, type LandReport,
 } from './landBake';
 export {

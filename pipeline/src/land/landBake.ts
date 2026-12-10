@@ -96,7 +96,27 @@ export interface BakedLand {
     groves: BakedGrove[];
     /** How far each sample (n * n) is from the nearest water's edge, road's edge, lake's shore and coast (inland positive), where there is one. */
     fields: { river: Float32Array | null; road: Float32Array | null; lake: Float32Array | null; coast: Float32Array | null };
+    /** What its `erode`, `wear` and `crumble` steps did to each sample (n * n world units, negative where ground was taken), or null with none. */
+    shaped: Float32Array | null;
     report: LandReport;
+}
+
+/**
+ * What a land's erosion did, read as `where` reads it: `eroded` and `deposited` each 0 to 1, 1 at about the twentieth of the
+ * ground that was cut (or filled) most, so the same reading picks out the worn rock of a big land and of a small one.
+ */
+export function landWorked(shaped: Float32Array): { eroded: Float32Array; deposited: Float32Array } {
+    const cuts: number[] = [], fills: number[] = [];
+    const every = Math.max(1, Math.floor(shaped.length / 200_000));
+    for (let k = 0; k < shaped.length; k += every) { const d = shaped[k]!; if (d < 0) cuts.push(-d); else if (d > 0) fills.push(d); }
+    const top = (v: number[]): number => { if (v.length === 0) return 1; v.sort((a, b) => a - b); return Math.max(v[Math.floor((v.length - 1) * 0.95)]!, 1e-6); };
+    const cut = top(cuts), fill = top(fills);
+    const eroded = new Float32Array(shaped.length), deposited = new Float32Array(shaped.length);
+    for (let k = 0; k < shaped.length; k++) {
+        const d = shaped[k]!;
+        if (d < 0) eroded[k] = Math.min(-d / cut, 1); else if (d > 0) deposited[k] = Math.min(d / fill, 1);
+    }
+    return { eroded, deposited };
 }
 
 /** The most samples a side `erode` lets its rain fall on: the grid a land is shaped at, so raising its resolution leaves its gullies where they were. */
@@ -239,6 +259,8 @@ class Grid {
     coastD: Float32Array | null = null;
     /** The sea's height, where the land has one: where its water leaves. */
     sea = -Infinity;
+    /** What the erosion steps have done to each sample so far (see {@link BakedLand.shaped}); made by the first of them. */
+    shaped: Float32Array | null = null;
     /** Counts the steps run: what is worked out from the heights (water, hollows, sky) is kept until they change. */
     stamp = 0;
     private readonly made = new Map<string, { stamp: number; values: Float32Array }>();
@@ -277,6 +299,11 @@ class Grid {
         const values = make();
         this.made.set(key, { stamp: this.stamp, values });
         return values;
+    }
+    /** What erosion did at each sample, read as `eroded` and `deposited` read it. */
+    worked(): { eroded: Float32Array; deposited: Float32Array } {
+        const eroded = this.kept('eroded', () => landWorked(this.shaped ?? new Float32Array(this.n * this.n)).eroded);
+        return { eroded, deposited: this.kept('deposited', () => landWorked(this.shaped ?? new Float32Array(this.n * this.n)).deposited) };
     }
     /** How much water gathers at each sample, 0 to 1. */
     water(): Float32Array { return this.kept('water', () => landWater(this.h, this.n, this.cellX, this.cellZ, this.sea)); }
@@ -317,6 +344,7 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
     }
     const water = where.wetter !== undefined || where.drier !== undefined ? g.water() : null;
     const sky = where.shaded !== undefined || where.open !== undefined ? g.sky() : null;
+    const worked = where.eroded !== undefined || where.deposited !== undefined ? g.worked() : null;
     const relief = (['hollow', 'crest'] as const).map((key) => {
         const by = where[key];
         if (!by) return null;
@@ -363,6 +391,10 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
         if (sky) {
             if (where.shaded !== undefined) m *= smooth(where.shaded - 0.04, where.shaded + 0.04, 1 - sky[k]!);
             if (where.open !== undefined) m *= smooth(where.open + 0.04, where.open - 0.04, 1 - sky[k]!);
+        }
+        if (worked) {
+            if (where.eroded !== undefined) m *= smooth(where.eroded - 0.05, where.eroded + 0.05, worked.eroded[k]!);
+            if (where.deposited !== undefined) m *= smooth(where.deposited - 0.05, where.deposited + 0.05, worked.deposited[k]!);
         }
         if (layer) m *= layer[k]!;
         return m;
@@ -799,12 +831,17 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
         case 'erode': {
             // Rain is counted in drops a sample and a drop runs forty samples, so on a finer grid the same rain wears far less
             // ground. A land larger than the grid it is shaped on is worn on that grid, and what was cut is laid over the whole.
-            const side = n > ERODE_SIDE ? workSide(n, ERODE_SIDE) : n, ground = side === n ? h : shrinkGrid(h, n, side);
+            const side = n > ERODE_SIDE && !step.fine ? workSide(n, ERODE_SIDE) : n, ground = side === n ? h : shrinkGrid(h, n, side);
             let lo = Infinity, hi = -Infinity;
             for (const v of ground) { if (v < lo) lo = v; if (v > hi) hi = v; }
             const span = Math.max(hi - lo, 1e-6), data = new Float32Array(side * side);
             for (let k = 0; k < data.length; k++) data[k] = (ground[k]! - lo) / span;
-            const worn = erodeHeightfield({ width: side, height: side, data }, { amount: clamp(step.amount, 0, 4), seed, sizeX: g.sx, sizeZ: g.sz, height: span });
+            // On a finer grid a drop runs as far in world units as one on the 513 grid does, and more of them fall.
+            const finer = Math.max((side - 1) / (ERODE_SIDE - 1), 1);
+            const worn = erodeHeightfield({ width: side, height: side, data }, {
+                amount: clamp(step.amount, 0, 4), seed, sizeX: g.sx, sizeZ: g.sz, height: span,
+                ...(finer > 1 ? { life: Math.round(40 * finer), maxDrops: Math.round(600_000 * finer) } : {}),
+            });
             if (side === n) {
                 each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, lo + worn.field.data[k]! * span, m); });
                 return;
@@ -869,6 +906,46 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 const shape = p < 0.72 ? smooth(0, 0.72, p) : 1 - smooth(0.72, 1, p);
                 h[k] = h[k]! + step.height * shape * (0.35 + 1.04 * landNoise(x / (step.length * 5), z / (step.length * 5), seed + 3, 2)) * m;
             });
+            return;
+        }
+        case 'crumble': {
+            // Thermal erosion: in each round every sample steeper than its angle toward a lower neighbour sheds part of the excess
+            // to the neighbours it stands over, in proportion to how far over each it stands. Ground is moved, never made or lost.
+            const rounds = Math.round(clamp(step.amount ?? 1, 0, 4) * 150);
+            if (rounds === 0) return;
+            const base = Math.tan((clamp(step.angle, 5, 85) * Math.PI) / 180);
+            // Hard and soft rock in patches a sixtieth of the land across, and a finer grain: a face holds here and gives there.
+            const most = new Float32Array(n * n);
+            each(whole, (_i, _j, k, x, z) => {
+                const patch = landNoise(x / (Math.max(g.sx, g.sz) / 60), z / (Math.max(g.sx, g.sz) / 60), seed, 3);
+                most[k] = base * (0.8 + 0.6 * smooth(0.35, 0.65, patch));
+            });
+            const offs: [number, number, number][] = [];
+            for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (di || dj) offs.push([di, dj, Math.hypot(di * g.cellX, dj * g.cellZ)]);
+            const delta = new Float32Array(n * n), may = new Float32Array(n * n);
+            each(whole, (i, j, k) => { may[k] = mask(i, j); });
+            const RATE = 0.5;
+            for (let round = 0; round < rounds; round++) {
+                delta.fill(0);
+                for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+                    const k = j * n + i, m = may[k]!;
+                    if (m <= 0) continue;
+                    const hk = h[k]!, lim = most[k]!;
+                    let total = 0, top = 0;
+                    for (const [di, dj, run] of offs) {
+                        const over = hk - h[k + dj * n + di]! - lim * run;
+                        if (over > 0) { total += over; if (over > top) top = over; }
+                    }
+                    if (total <= 0) continue;
+                    const shed = top * RATE * m;
+                    delta[k] = delta[k]! - shed;
+                    for (const [di, dj, run] of offs) {
+                        const over = hk - h[k + dj * n + di]! - lim * run;
+                        if (over > 0) delta[k + dj * n + di] = delta[k + dj * n + di]! + shed * (over / total);
+                    }
+                }
+                for (let k = 0; k < h.length; k++) h[k] = h[k]! + delta[k]!;
+            }
             return;
         }
         case 'talus': {
@@ -1089,6 +1166,10 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
             if (v < lo) lo = v; if (v > hi) hi = v;
         }
         range = Math.max(hi - lo, 1);
+        if (step.op === 'erode' || step.op === 'wear' || step.op === 'crumble') {
+            const shaped = g.shaped ??= new Float32Array(n * n);
+            for (let k = 0; k < shaped.length; k++) shaped[k] = shaped[k]! + g.h[k]! - before[k]!;
+        }
         steps.push({ index, op: step.op, ...(step.id ? { id: step.id } : {}), raised: +raised.toFixed(2), lowered: +lowered.toFixed(2) });
         if ((step.op === 'river' || step.op === 'stream') && raised > step.width) {
             out.warnings.push(`step ${index} (${step.op}${step.name ? ` "${step.name}"` : ''}) banks the ground up by ${raised.toFixed(0)} to carry its water: somewhere its heights run that far above the ground it crosses. Look at a profile along it, and give it heights at or under the ground`);
@@ -1247,6 +1328,7 @@ export function bakeLand(raw: unknown, inputs?: Readonly<Record<string, LandPict
     return {
         source, n, size: [source.size[0], source.size[1]], center: [center[0], center[1]], heights: g.h, m, weights, maps, tint, occlusion, horizon: horizonRest, stands, groves,
         fields: { river: g.riverD, road: g.roadD, lake: g.lakeD, coast: g.coastD },
+        shaped: g.shaped,
         report: {
             resolution: n, cell: +g.cellX.toFixed(3), min: +min.toFixed(2), max: +max.toFixed(2), sea: source.sea ?? null,
             slopes: { walkable: +(walk / dry).toFixed(3), steep: +(steep / dry).toFixed(3), cliff: +(cliff / dry).toFixed(3) },

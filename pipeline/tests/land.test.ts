@@ -163,6 +163,51 @@ describe('shaping ground', () => {
     });
 });
 
+describe('erosion', () => {
+    const cliff: LandStep[] = [flat, { op: 'plateau', at: [0, 0], radius: 200, height: 110, edge: 12 }];
+    const volume = (h: Float32Array): number => h.reduce((a, b) => a + b, 0);
+
+    it('crumbles a face back and keeps the rock it moves, gathered at its foot', () => {
+        const steep = land(cliff), fallen = land([...cliff, { op: 'crumble', angle: 34, amount: 1.5 }]);
+        // The face that stood near sheer now lies at about its angle, a little steeper where the rock is hard.
+        const face = (l: ReturnType<typeof land>): number => Math.max(...probeLand(l, [[205, 0], [210, 0], [215, 0]]).map((p) => p.slope));
+        expect(face(steep)).toBeGreaterThan(70);
+        expect(face(fallen)).toBeLessThan(50);
+        // Moved, never made or lost: the whole land weighs the same within a thousandth.
+        expect(Math.abs(volume(fallen.heights) - volume(steep.heights)) / volume(steep.heights)).toBeLessThan(1e-3);
+        // The rim came down and the foot rose: rock left the top of the face and lies below it.
+        expect(landHeightAt(fallen, 195, 0)).toBeLessThan(landHeightAt(steep, 195, 0) - 5);
+        expect(landHeightAt(fallen, 222, 0)).toBeGreaterThan(landHeightAt(steep, 222, 0) + 2);
+    });
+
+    it('lets a layer read where erosion cut and where it laid ground down', () => {
+        const l = land([...cliff, { op: 'crumble', angle: 34, amount: 1.5 }], {
+            layers: [{ name: 'grass' }, { name: 'scree', where: { deposited: 0.2 } }, { name: 'rock', where: { eroded: 0.2 } }],
+        });
+        const [foot, rim, field] = probeLand(l, [[222, 0], [195, 0], [400, 400]]);
+        expect(foot!.deposited).toBeGreaterThan(0.2);
+        expect(foot!.layers?.scree ?? 0).toBeGreaterThan(0.5);
+        expect(rim!.eroded).toBeGreaterThan(0.2);
+        expect(rim!.layers?.rock ?? 0).toBeGreaterThan(0.5);
+        // Ground no step of erosion reached reads neither.
+        expect(field!.eroded).toBe(0);
+        expect(field!.deposited).toBe(0);
+        // A land with no erosion step has nothing to read.
+        expect(probeLand(land(cliff), [[0, 0]])[0]!.eroded).toBeUndefined();
+    });
+
+    it('rains on the land\'s own grid when `fine`, and on 513 samples a side when not', () => {
+        const hills: LandStep[] = [flat, { op: 'noise', amplitude: 120, scale: 600, seed: 3 }];
+        const coarse = land([...hills, { op: 'erode', amount: 0.3, seed: 5 }], { resolution: 1025 });
+        const fine = land([...hills, { op: 'erode', amount: 0.3, fine: true, seed: 5 }], { resolution: 1025 });
+        const cut = (l: ReturnType<typeof land>): number => l.shaped!.reduce((a, d) => a + (d < 0 ? 1 : 0), 0) / l.shaped!.length;
+        expect(fine.report.steps[2]!.lowered).toBeGreaterThan(0);
+        // A drop on the fine grid wears a path a few samples wide: the cut is narrower than the coarse grid's, laid over four times the samples.
+        expect(cut(fine)).toBeLessThan(cut(coarse));
+        expect(Array.from(fine.heights)).not.toEqual(Array.from(coarse.heights));
+    }, 30_000);
+});
+
 describe('round ground', () => {
     const edged: LandStep[] = [flat, { op: 'plateau', at: [0, 0], radius: 250, height: 60, edge: 8 }, { op: 'terrace', step: 12, sharp: 0.9 }];
 

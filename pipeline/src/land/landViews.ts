@@ -8,7 +8,7 @@
  * with how steep each stretch is. And at a place: its height, slope, layers and how far it is from water and road. No scene, no
  * engine: it draws from the heights alone, so it shows the land before anything is built on it.
  */
-import { landBend, type BakedLand } from './landBake';
+import { landBend, landWorked, type BakedLand } from './landBake';
 import { landHorizon, landSky, landWater } from './landDrainage';
 import type { Point2 } from './landSource';
 
@@ -28,6 +28,12 @@ function landSkyOf(land: BakedLand): Float32Array {
     let sky = skyOf.get(land);
     if (!sky) skyOf.set(land, sky = landSky(landHorizon(land.heights, land.n, land.size[0] / (land.n - 1), land.size[1] / (land.n - 1)), land.n));
     return sky;
+}
+const workedOf = new WeakMap<BakedLand, { eroded: Float32Array; deposited: Float32Array }>();
+function landWorkedOf(land: BakedLand): { eroded: Float32Array; deposited: Float32Array } {
+    let worked = workedOf.get(land);
+    if (!worked) workedOf.set(land, worked = landWorked(land.shaped ?? new Float32Array(land.n * land.n)));
+    return worked;
 }
 // How much water gathers: dry ground pale, the foot of a slope green, then blue from 0.5 (a gully) through 0.7 (a river) to the trunk.
 const WATER_RAMP: readonly (readonly [number, Rgb])[] = [[0, [240, 236, 222]], [0.3, [222, 228, 200]], [0.45, [170, 206, 170]], [0.5, [96, 178, 214]], [0.7, [30, 96, 200]], [1, [60, 20, 110]]];
@@ -312,6 +318,9 @@ export interface LandProbe {
     /** How much water gathers there and how much of the sky is hidden from it, each 0 to 1: what a `where` reads by `wetter` and `shaded`. */
     water?: number;
     shaded?: number;
+    /** What the land's erosion did there, each 0 to 1: what a `where` reads by `eroded` and `deposited`. Only when it has erosion steps. */
+    eroded?: number;
+    deposited?: number;
     /** How far the nearest water's edge, road's edge, lake's shore and coast are (negative inside it; the coast positive inland). */
     river?: number;
     road?: number;
@@ -333,6 +342,11 @@ export function probeLand(land: BakedLand, points: readonly Point2[]): LandProbe
         }
         out.water = +landWaterOf(land)[k]!.toFixed(2);
         out.shaded = +(1 - landSkyOf(land)[k]!).toFixed(2);
+        if (land.shaped) {
+            const worked = landWorkedOf(land);
+            out.eroded = +worked.eroded[k]!.toFixed(2);
+            out.deposited = +worked.deposited[k]!.toFixed(2);
+        }
         for (const key of ['river', 'road', 'lake', 'coast'] as const) {
             const field = land.fields[key];
             if (field && field[k]! < 1e8) out[key] = +field[k]!.toFixed(1);
