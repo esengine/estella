@@ -38,7 +38,7 @@ import { PostProcess } from './PostProcessAPI';
 import { resolveVolumeTexture, resolvedRain, type ViewRain } from './volumeSystem';
 import { log } from '../util/logger';
 import {
-    PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL, PRECIPITATION_LAYERS, precipitationDensity, precipitationRing, setPrecipitation,
+    PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL, PRECIPITATION_LAYERS, precipitationCellSize, precipitationDensity, precipitationRing, setPrecipitation,
 } from '../render/precipitation';
 
 /** How many drops the box holds at most: the share that falls is the rain's intensity. */
@@ -495,7 +495,7 @@ export function rainDropsSystem(app: App) {
         const t = app.getResource(Time).elapsed;
         // The splashes' lattice round the eye: SPLASH_REACH metres each way (a splash's droplets are lost past it), its cells held to
         // what the mesh has room for.
-        const cell = PRECIPITATION_CELL_METRES * unit;
+        const cell = precipitationCellSize(unit);
         const points = splashes!.splash.droplets + 1;
         const reach = Math.min(Math.ceil(SPLASH_REACH / PRECIPITATION_CELL_METRES),
             Math.floor((Math.sqrt(RAIN_DROP_COUNT / (PRECIPITATION_LAYERS * points)) - 1) / 2));

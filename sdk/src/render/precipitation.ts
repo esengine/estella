@@ -19,6 +19,13 @@
 
 /** The side of a lattice cell, metres. */
 export const PRECIPITATION_CELL_METRES = 0.35;
+/** The repeat interval of the cell seeds, in cells. */
+export const PRECIPITATION_PERIOD_CELLS = 4096;
+
+/** Match the rain shaders' float32 conversion from metres to world units. */
+export function precipitationCellSize(metre: number): number {
+    return Math.fround(Math.fround(metre) * Math.fround(PRECIPITATION_CELL_METRES));
+}
 /** How many sets of cells, each shifted against the others by a step of the golden ratio, so no two line up. */
 export const PRECIPITATION_LAYERS = 4;
 /** The share of a cell's falls that do fall, a unit of the rain's intensity, and the most that can. */
@@ -45,7 +52,11 @@ vec2 precipShift(float layer) { return fract(layer * vec2(0.6180340, 0.3819660))
 vec2 precipLattice(vec2 xz, float cell, float layer) { return xz / cell + precipShift(layer); }
 vec2 precipWorld(vec2 lattice, float cell, float layer) { return (lattice - precipShift(layer)) * cell; }
 // A cell's own seed, from its corner (whole lattice units) and its layer.
-vec2 precipKey(vec2 corner, float layer) { return corner + layer * 113.0; }
+vec2 precipKey(vec2 corner, float layer) {
+    // Wrap the seed only. The neighboring cells still touch across the seam.
+    const float period = ${PRECIPITATION_PERIOD_CELLS}.0;
+    return mod(corner + 0.5 * period, period) - 0.5 * period + layer * 113.0;
+}
 // How many falls a second the cell lets through.
 float precipRate(vec2 key) { return 0.8 + 0.5 * precipHash(key); }
 // Which fall the cell is on at a time: its whole part is the number of the last fall, its fraction how far since it, in falls.
@@ -83,12 +94,12 @@ float precipRingSlope(float r, float age, float width, vec4 ring) {
 // The slope the rain's rings give a surface at world xz (dh/dx, dh/dz): every ring near it summed, so meeting crests add and a crest
 // meeting a trough cancels. The two by two nearest cells a layer hold every drop a ring can reach from. cell is a cell's side (world
 // units); footprint is the world one pixel covers there.
-vec2 precipRings(vec2 xz, float time, float density, float cell, float footprint, vec4 ring) {
+vec2 precipRings(vec2 xz, vec2 phase, float time, float density, float cell, float footprint, vec4 ring) {
     vec2 slope = vec2(0.0);
     if (density <= 0.0 || ring.w <= 0.0) return slope;
     float width = max(ring.z / ${PRECIPITATION_CELL_METRES}, footprint / cell);
     for (int layer = 0; layer < ${PRECIPITATION_LAYERS}; layer++) {
-        vec2 q = precipLattice(xz, cell, float(layer));
+        vec2 q = precipLattice(xz, cell, float(layer)) + phase;
         vec2 base = floor(q - 0.5);
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {

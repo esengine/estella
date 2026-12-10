@@ -2056,6 +2056,8 @@ ${HASH21_GLSL}
 #pragma param u_ringLife float default(0.5) range(0.05,2)
 #pragma param u_ringWidth float default(0.006) range(0.001,0.05)
 #pragma param u_ringStrength float default(1) range(0,4)
+#pragma param u_precipPhaseX float default(0)
+#pragma param u_precipPhaseZ float default(0)
 #pragma param u_puddles float default(0.3) range(0,1)
 #pragma param u_puddleScale float default(${PUDDLE_NOISE.defaultSize}) range(40,2000)
 ${WET_SURFACE_PHASE_PARAMS}
@@ -2357,7 +2359,8 @@ void main() {
 #ifdef ES_LINEAR
             tint = srgbToLinear(tint);
 #endif
-            vec2 rings = precipRings(P.xz, u_time.x, precipDensity(u_intensity), u_metre * ${PRECIPITATION_CELL_METRES}, length(ax),
+            vec2 rings = precipRings(P.xz, vec2(u_precipPhaseX, u_precipPhaseZ), u_time.x,
+                precipDensity(u_intensity), u_metre * ${PRECIPITATION_CELL_METRES}, length(ax),
                 vec4(u_ringSpeed, u_ringLife, u_ringWidth, u_ringStrength));
             col += tint * clamp(length(rings) * 3.0, 0.0, 1.0) * 0.9 * pool * u_wetness * up * near * falling;
         }

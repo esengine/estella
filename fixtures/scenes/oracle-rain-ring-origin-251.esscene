@@ -1,0 +1,129 @@
+{
+ "version": 4,
+ "name": "oracle-rain-ring-origin-251",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 67108864,
+       "y": 8,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 6,
+      "nearPlane": 0.1,
+      "farPlane": 80,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Black wet ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 67108864,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.14,
+       "y": 0.006,
+       "z": 0.14
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "rain",
+        "enabled": true,
+        "uniforms": {
+         "u_metre": 1,
+         "u_intensity": 2,
+         "u_wetness": 1,
+         "u_puddles": 1,
+         "u_puddleScale": 3.5,
+         "u_ringStrength": 4,
+         "u_ringWidth": 0.05,
+         "u_streakBrightness": 0,
+         "u_splashSize": 0,
+         "u_wetGlint": 0
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -3,6 +3,7 @@
 import type { Entity } from '../types';
 import { shaderDeclaresUniform, type ShaderHandle } from '../render/material';
 import { periodicRenderPhase, renderOrigin } from '../render/renderOrigin';
+import { PRECIPITATION_PERIOD_CELLS, precipitationCellSize } from '../render/precipitation';
 import { PERIODIC_NOISE2D_CELLS } from '../render/shaderLib';
 import type { EngineApi } from '../ecs/bridge/engineApi';
 import { defineResource } from '../ecs/resource';
@@ -155,6 +156,13 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [
     const { x, z } = renderOrigin();
     if (x === 0 && z === 0) return floats;
 
+    if (shaderDeclaresUniform(pass.shader, 'u_precipPhaseX')) {
+        const cell = precipitationCellSize(pass.floatUniforms.get('u_metre') ?? 100);
+        if (cell > 0 && Number.isFinite(cell)) {
+            floats.push(['u_precipPhaseX', periodicRenderPhase(x, cell, PRECIPITATION_PERIOD_CELLS)]);
+            floats.push(['u_precipPhaseZ', periodicRenderPhase(z, cell, PRECIPITATION_PERIOD_CELLS)]);
+        }
+    }
     const wetMapSize = pass.floatUniforms.get('u_wetMapSize') ?? 0;
     if (wetMapSize > 0 && shaderDeclaresUniform(pass.shader, 'u_wetMapX')) {
         floats.push(['u_wetMapX', (pass.floatUniforms.get('u_wetMapX') ?? 0) - x]);
