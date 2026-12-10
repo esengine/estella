@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { camera, entity, mesh, scene, transform } from './scene.mjs';
+import { ambient, camera, entity, mesh, scene, sun, transform } from './scene.mjs';
+import { encodeLinear8, sunAim } from './formulas.mjs';
 
 function rebasedHierarchyDraws(moved) {
   const id = `oracle-rebased-hierarchy-draws${moved ? '-moved' : ''}`;
@@ -176,8 +177,39 @@ function rebasedWorldText() {
   ], about: 'Retained world text stays aligned with its parent and scissor mask after rebasing' };
 }
 
+function rebasedStaticBatch() {
+  const id = 'oracle-rebased-static-batch';
+  const anchorX = 100000128, albedo = 0.48, indirect = 0.2;
+  const colour = [0.82, 0.26, 0.075];
+  const aim = sunAim(45, 0);
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 6, nearPlane: 0.1, farPlane: 40, clearFlags: 3 });
+    eye.components[0].data.position = { x: anchorX, y: 12, z: 0 };
+    const anchor = entity('World anchor', [transform([anchorX, 0, 0])]);
+    const floor = mesh('Shadow receiver', 'cube', [0, -0.2, 0], [0.11, 0.004, 0.1], [albedo, albedo, albedo], { castShadows: false });
+    const boxes = [-2.5, 2.5].map(x => {
+      const box = mesh('Static caster', 'cube', [x, 1.25, 0], [0.015, 0.025, 0.015], colour, { lit: false, castShadows: true });
+      box.components.push({ type: 'StaticBatch', data: { group: 'Pair' } });
+      return box;
+    });
+    const children = [floor, ...boxes];
+    anchor.children = children.map(child => child.id);
+    for (const child of children) child.parent = anchor.id;
+    return [eye, anchor, ...children, ambient(indirect), sun(aim, 1, [1, 1, 1], { meshShadows: true, sourceAngle: 0, shadowSoftness: 0 })];
+  });
+  const pixel = (x, z) => ({ x: 0.5 + x / 12, y: 0.5 + z / 12 });
+  return { id, doc, play: true, warm: true, steps: 35, colorSpace: 'linear', originStep: 128,
+    expect: [
+      ...[-2.5, 2.5].flatMap(x => [
+        { ...pixel(x, 0), rgb: encodeLinear8(colour), tol: 5 },
+        { ...pixel(x, -1.7), rgb: encodeLinear8(Array(3).fill(albedo * indirect)), tol: 9 },
+      ]),
+      { ...pixel(0, 0), rgb: encodeLinear8(Array(3).fill(albedo * (indirect + aim.toLight[1]))), tol: 9 },
+    ], about: 'Large coordinates preserve small static mesh geometry and its shadow after batching' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
-  rebasedWorldUI(), rebasedWorldText(),
+  rebasedWorldUI(), rebasedWorldText(), rebasedStaticBatch(),
 ];

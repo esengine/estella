@@ -6,6 +6,7 @@ import { Assets, type AssetsData } from '../src/asset/AssetPlugin';
 import { MeshRenderer, Transform } from '../src/ecs/component';
 import { CompositeBatch, CompositeBatchingRes, CompositeBatchPlugin } from '../src/render/compositeBatchPlugin';
 import { qualityProfileOf } from '../src/render/qualityRuntime';
+import { resetRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
 import { StaticBatch, StaticBatchingRes, StaticBatchPlugin } from '../src/render/staticBatchPlugin';
 import type { CppRegistry } from '../src/wasm';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
@@ -74,6 +75,38 @@ async function batchFixture(composite: boolean) {
 }
 
 describe.skipIf(!HAS_WASM)('runtime batch input', () => {
+    it('preserves sub-float offsets when merging and shrinking a static batch far from the origin', async () => {
+        const { app, root, inputs, createMesh, addPart, tick } = await batchFixture(false);
+        const { world } = app;
+        const anchorX = 100_000_128;
+        try {
+            setRenderOriginStep(128);
+            world.insert(root, Transform, { position: { x: anchorX, y: 0, z: 0 } });
+            inputs.set(1, triangle());
+            const parts = [-2.5, 0.5, 2.5].map(x => {
+                const part = addPart(1);
+                world.insert(part, Transform, { position: { x, y: 0, z: 0 } });
+                world.setParent(part, root);
+                return part;
+            });
+            await tick(5);
+            const batches = app.getResource(StaticBatchingRes);
+            const holder = batches.report().groups[0]!.entity as typeof root;
+            expect(world.get(holder, Transform).position.x).toBe(anchorX);
+            const merged = createMesh.mock.calls[0]![0];
+            expect([0, 3, 6].map(vertex => read(merged, vertex, 0, 0))).toEqual([-2.5, 0.5, 2.5]);
+
+            world.despawn(parts[0]!);
+            await tick(qualityProfileOf(app).batchScanFrames);
+            expect(world.get(holder, Transform).position.x).toBe(anchorX);
+            const smaller = createMesh.mock.calls[1]![0];
+            expect([0, 1, 3, 4].map(vertex => read(smaller, vertex, 0, 0))).toEqual([0.5, 1.5, 2.5, 3.5]);
+        } finally {
+            resetRenderOrigin();
+            app.quit();
+        }
+    });
+
     it.each(['static', 'composite'])('keeps invalid geometry out of a %s batch without losing its neighbours', async (kind) => {
         const composite = kind === 'composite';
         const { app, root, inputs, readMeshData, createMesh, addPart, tick } = await batchFixture(composite);

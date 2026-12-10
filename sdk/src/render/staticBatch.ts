@@ -123,14 +123,14 @@ const determinant3 = (m: ArrayLike<number>): number =>
     m[0]! * (m[5]! * m[10]! - m[6]! * m[9]!) - m[4]! * (m[1]! * m[10]! - m[2]! * m[9]!) + m[8]! * (m[1]! * m[6]! - m[2]! * m[5]!);
 
 /**
- * Concatenates `parts` into one mesh in world space.
+ * Concatenates `parts` into one mesh relative to the given world origin.
  *
  * Every part must carry the same vertex layout (the planner groups by it); positions and
  * tangents go through the world matrix, normals through its inverse transpose. A mirrored part
  * (negative determinant) has its winding reversed and its tangent handedness flipped, so it
  * still faces the way it did.
  */
-export function mergeMeshes(parts: readonly BatchPart[]): MeshData {
+export function mergeMeshes(parts: readonly BatchPart[], origin?: { x: number; y: number; z: number }): MeshData {
     if (parts.length === 0) throw new Error('mergeMeshes needs at least one part');
     const first = parts[0]!.mesh;
     const signature = channelSignature(first.channels, first.vertexStride);
@@ -163,15 +163,18 @@ export function mergeMeshes(parts: readonly BatchPart[]): MeshData {
         const dv = new DataView(vertices.buffer, vBase * stride, mesh.vertexCount * stride);
         const nm = normalMatrix(world);
         const flip = determinant3(world) < 0;
+        const ox = world[12]! - (origin?.x ?? 0);
+        const oy = world[13]! - (origin?.y ?? 0);
+        const oz = world[14]! - (origin?.z ?? 0);
 
         for (let v = 0; v < mesh.vertexCount; v++) {
             const at = v * stride;
             const px = dv.getFloat32(at + position.offset, true);
             const py = dv.getFloat32(at + position.offset + 4, true);
             const pz = dv.getFloat32(at + position.offset + 8, true);
-            const wx = world[0]! * px + world[4]! * py + world[8]! * pz + world[12]!;
-            const wy = world[1]! * px + world[5]! * py + world[9]! * pz + world[13]!;
-            const wz = world[2]! * px + world[6]! * py + world[10]! * pz + world[14]!;
+            const wx = world[0]! * px + world[4]! * py + world[8]! * pz + ox;
+            const wy = world[1]! * px + world[5]! * py + world[9]! * pz + oy;
+            const wz = world[2]! * px + world[6]! * py + world[10]! * pz + oz;
             dv.setFloat32(at + position.offset, wx, true);
             dv.setFloat32(at + position.offset + 4, wy, true);
             dv.setFloat32(at + position.offset + 8, wz, true);

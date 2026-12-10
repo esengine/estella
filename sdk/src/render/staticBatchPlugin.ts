@@ -29,7 +29,9 @@ import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import { MeshChannel, type MeshData } from '../asset/meshFormat';
 import { log } from '../util/logger';
 import { qualityProfileOf } from './qualityRuntime';
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
+import { renderOrigin } from './renderOrigin';
+import { renderWorldPosition } from './renderWorldPosition';
 import {
     STATIC_BATCH_DEFAULTS, channelSignature, layoutRefusal, mergeMeshes, planStaticBatches, readBatchMesh, staticBatchKey, worldMatrix,
     type BatchPart, type StaticBatchCandidate, type StaticBatchGroup, type StaticBatchLimits, type StaticBatchRefusal,
@@ -175,6 +177,7 @@ interface StaticBatchGroupState {
     entity: Entity;
     handle: number;
     parts: Entity[];
+    origin?: Vec3;
     report: StaticBatchGroup;
 }
 
@@ -260,6 +263,7 @@ export class StaticBatchPlugin implements Plugin {
 
     private async pass(app: App, state: StaticBatching, assets: AssetsData, entities: Entity[]): Promise<void> {
         const world = app.world;
+        world.ensureTransformsComposed();
         const lodDef = getComponent('LODGroup');
         const billboardDef = getComponent('Billboard');
         const skinDef = getComponent('MeshSkin');
@@ -301,7 +305,7 @@ export class StaticBatchPlugin implements Plugin {
             if (!world.valid(e)) continue;
 
             const t = world.get(e, Transform) as TransformData;
-            const matrix = worldMatrix(t.worldPosition, t.worldRotation, t.worldScale);
+            const matrix = worldMatrix(renderWorldPosition(world, e, t), t.worldRotation, t.worldScale);
             const scene = world.has(e, SceneOwner) ? (world.get(e, SceneOwner) as { scene: string }).scene : '';
             const cx = (mesh.aabbMin[0] + mesh.aabbMax[0]) / 2, cy = (mesh.aabbMin[1] + mesh.aabbMax[1]) / 2, cz = (mesh.aabbMin[2] + mesh.aabbMax[2]) / 2;
             const center: [number, number, number] = [
@@ -324,7 +328,11 @@ export class StaticBatchPlugin implements Plugin {
             const members = batch.entities.filter((e) => world.valid(e as Entity)) as Entity[];
             if (members.length < 2) { for (const e of members) this.refuse(app, state, e, 'alone'); continue; }
             const parts: BatchPart[] = members.map((e) => ({ mesh: info.get(e)!.mesh, world: info.get(e)!.world }));
-            const merged = mergeMeshes(parts);
+            const first = parts[0]!.world;
+            // The holder is float-backed, so subtract its exact representable position before storing any merged vertices.
+            const origin = renderOrigin().step > 0
+                ? { x: Math.fround(first[12]!), y: Math.fround(first[13]!), z: Math.fround(first[14]!) } : undefined;
+            const merged = mergeMeshes(parts, origin);
             const handle = assets.createMesh(merged);
             if (handle === 0) {
                 log.warn('staticBatch', `the engine refused a merged mesh of ${members.length} parts (${merged.vertexCount} vertices)`);
@@ -333,7 +341,7 @@ export class StaticBatchPlugin implements Plugin {
             }
             const head = info.get(members[0]!)!;
             const holder = world.spawn(`StaticBatch ${state.groups_.length + 1}`);
-            world.insert(holder, Transform, {});
+            world.insert(holder, Transform, origin ? { position: origin } : {});
             world.insert(holder, MeshRenderer, { ...head.mr, mesh: handle, enabled: true });
             if (head.scene) world.insert(holder, SceneOwner, { scene: head.scene });
             for (const e of members) {
@@ -343,7 +351,7 @@ export class StaticBatchPlugin implements Plugin {
                 this.stamp(app, e, StaticBatchState.Merged, members.length);
             }
             state.groups_.push({
-                entity: holder, handle, parts: members,
+                entity: holder, handle, parts: members, origin,
                 report: {
                     entity: holder, parts: members, vertices: merged.vertexCount, triangles: merged.indices.length / 3,
                     bytes: merged.vertices.byteLength + merged.indices.byteLength,
@@ -398,7 +406,7 @@ export class StaticBatchPlugin implements Plugin {
             if (mesh === 'invalid') { refused.add(e); continue; }
             const t = world.get(e, Transform) as TransformData;
             members.push(e);
-            parts.push({ mesh, world: worldMatrix(t.worldPosition, t.worldRotation, t.worldScale) });
+            parts.push({ mesh, world: worldMatrix(renderWorldPosition(world, e, t), t.worldRotation, t.worldScale) });
         }
         if (!world.valid(g.entity) || alive.some((e) => !world.valid(e))) return;
         if (members.length < 2) {
@@ -412,7 +420,7 @@ export class StaticBatchPlugin implements Plugin {
             state.groups_.splice(index, 1);
             return;
         }
-        const merged = mergeMeshes(parts);
+        const merged = mergeMeshes(parts, g.origin);
         const handle = assets.createMesh(merged);
         if (handle === 0) return;
         const holder = world.get(g.entity, MeshRenderer) as MeshRendererData;
