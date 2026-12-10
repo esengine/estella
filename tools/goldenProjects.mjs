@@ -1892,6 +1892,28 @@ export const SHIPPED = {
     { notCertifiable: "How a character is shaded is a look, not a game act. The oracle-toon-edge-light and oracle-toon-hair-ring scenes of the render verification draw both, and sdk/tests/toon-shader.test.ts holds the shader's properties." },
   "`World.setPoses2D` moves a crowd in one call.":
     { notCertifiable: "Placing many entities at once is an API, not a game act a golden project carries. sdk/tests/world-set-poses-2d-wasm.test.ts holds it against the engine's own transforms." },
+  "Auto Exposure can give a bright sky less weight.":
+    { notCertifiable: "How bright a picture is metered is a look, not a game act. The oracle-exposure-weighted-sky-coverage and oracle-exposure-sky-weight-after-color scenes of the render verification hold it on both backends." },
+  "Glowing sprites light the scene in 2D global illumination.":
+    { notCertifiable: "How light falls is a look, not a game act. The radiance2d-glow and radiance2d-glow-off scenes of the render verification hold that a glowing sprite lights the floor beside it, and that it does not with the glow turned off." },
+  "Engine render checks can run in headless Chromium.":
+    { notCertifiable: "How the engine's own checks run is tooling, not a game act; the render verification runs through it on every Build." },
+  "A 2D light shape is edited in the viewport.":
+    { notCertifiable: "Editing a light's shape is an editor workflow, not a game act. desktop/tests/light-shape-gizmo.test.ts holds the handles and what dragging them writes." },
+  "Pixel art stays square when the `design` render resolution stretches it by a factor that is not whole.":
+    { notCertifiable: "How a picture is stretched to the screen is a look, not a game act. sdk/tests/pixel-perfect-grid.test.ts and sdk/tests/render-present.test.ts hold the snapping and the present; no check draws a stretched picture and compares its texels." },
+  "A lit sprite can shine and glow.":
+    { notCertifiable: "How a sprite is shaded is a look, not a game act. The sprite-lit-shine scene of the render verification holds a shiny, a matte and a glowing sprite on both backends." },
+  "Sprites shade only around what is drawn.":
+    { notCertifiable: "How much of a sprite is shaded is a cost, not a game act. pipeline/tests/tight-outline.test.ts and pipeline/tests/cook-tight-outline.test.ts hold the outline the build ships, and the shadow2d-outline scene of the render verification that it is read." },
+  "A tilemap layer can cast 2D shadows.":
+    { notCertifiable: "Where a shadow falls is a look, not a game act. The tilemap-shadow2d scenes of the render verification hold it on square, isometric and hexagonal grids, each beside a scene with it off." },
+  "A tilemap layer can draw its tiles with a material.":
+    { notCertifiable: "How tiles are shaded is a look, not a game act. sdk/tests/tilemap.test.ts holds the field, and the tilemap-material scene of the render verification draws the tint on both backends." },
+  "Top-down 2D water.":
+    { notCertifiable: "How water looks is a look, not a game act. sdk/tests/water2d.test.ts holds the material and the water2d-top scene of the render verification draws it on both backends." },
+  "Side-on 2D water.":
+    { notCertifiable: "How water looks is a look, not a game act. sdk/tests/water2d.test.ts holds the material and the water2d scene of the render verification draws it on both backends." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

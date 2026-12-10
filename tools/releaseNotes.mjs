@@ -11640,4 +11640,330 @@ export const NOTED = {
     { note: "`World.setPoses2D` moves a crowd in one call." },
   "fix(worldgen): keep distant vegetation visible beyond the near chunks":
     { note: "Distant vegetation stays visible across streaming boundaries." },
+  "fix(render): apply AgX in the correct colour space for gamma projects":
+    { note: "AgX displays the correct colours and brightness in gamma projects." },
+  "fix(render): hold automatic exposure when the meter has no samples":
+    { note: "Auto Exposure keeps its last measured exposure while the meter is empty." },
+  "feat(render): add sky weighting to automatic exposure":
+    { note: "Auto Exposure can give a bright sky less weight." },
+  "fix(camera): clamp bounds to the effective orthographic view":
+    { note: "Orthographic cameras respect level bounds after screen fitting." },
+  "fix(camera): retain precise depth in offscreen color captures":
+    { note: "The editor's camera preview keeps distant geometry visible." },
+  "fix(viewport): capture camera previews with precise depth":
+    { note: "The editor's camera preview keeps distant geometry visible." },
+  "fix(camera): frame rigs using their own render viewport":
+    { note: "Camera rigs frame the view they actually render." },
+  "fix(render): keep recentered cloud shadows on the world grid":
+    { note: "Cloud shadows keep their pattern when the camera moves the render origin." },
+  "fix(render): preserve contact shadows across camera projections":
+    { note: "Contact shadows work in orthographic views and wide perspective views." },
+  "fix(render): preserve logarithmic depth with custom skies":
+    { note: "Custom skies keep logarithmic depth available in wide perspective views." },
+  "fix(render): share logarithmic depth with deferred world overlays":
+    { note: "Depth-tested world drawing preserves distant scenery." },
+  "fix(render): restore distance fog on multisampled silhouettes":
+    { note: "Distance fog shades partially covered silhouettes after earlier effects on WebGL2." },
+  "fix(render): preserve depth of field at wide camera ranges":
+    { note: "Depth of field keeps logarithmic depth available in wide perspective views." },
+  "fix(render): preserve distant surfaces in dynamic global illumination":
+    { note: "Dynamic GI keeps logarithmic depth available in wide views." },
+  "fix(render): keep dynamic GI interpolation on the same surface":
+    { note: "Half-resolution Dynamic GI follows surface boundaries." },
+  "fix(terrain): keep endless ground in view during orthographic travel":
+    { note: "Endless terrain stays visible in shallow orthographic views far from the terrain origin." },
+  "fix(terrain): refresh pages after tile data leaves memory":
+    { note: "Terrain updates after its decoded tiles leave memory." },
+  "fix(render): share wide-depth clipping with canonical materials":
+    { note: "Distant particles remain visible with logarithmic depth." },
+  "fix(render): preserve depth-tested sprites at wide camera ranges":
+    { note: "Depth-tested sprites remain visible in wide perspective views." },
+  "fix(render): preserve silhouettes near wide perspective far planes":
+    { note: "Distant silhouettes remain visible against bright skies." },
+  "fix(render): refresh partially shadowed fog after caster motion":
+    { note: "Volumetric fog responds to moving shadows sooner." },
+  "fix(render): preserve scene depth with local-light volumetric fog":
+    { note: "Local-light volumetric fog keeps logarithmic depth available in wide perspective views." },
+  "fix(render): preserve HDR colour through local-light fog":
+    { note: "Bright local-light fog preserves colour around silhouettes." },
+  "fix(render): keep bright volumetric fog radiance in range":
+    { note: "Bright local lights keep their colour through volumetric fog." },
+  "fix(render): antialias coverage through FXAA":
+    { note: "FXAA smooths silhouettes when the sky is composed afterward." },
+  "fix(render): apply ACES and Neutral to linear light in gamma projects":
+    { note: "ACES and Neutral use the correct colours and brightness in gamma projects." },
+  "feat(render): a sprite whose material glows lights the 2D GI - where a Lit material's emissive shows on its picture, that pixel is an emitter of its glow, with no Emitter2D to place, scaled by GlobalIllumination2D.emissive":
+    { note: "Glowing sprites light the scene in 2D global illumination." },
+  "perf(render): the 2D GI's jump field is kept while nothing that fills the gather moves, and held in two channels - a frame whose walls, emitters, glowing sprites, view and size match the last one's reads the kept field instead of jumping again, and the cascades read half the bytes for it":
+    { note: "2D global illumination costs less on the GPU." },
+  "fix(render): a 2D GI wall gives its light back only on the faces it reached - a thin wall lit from one side no longer glows on the other, and no light seeps through a thick one":
+    { note: "A wall in 2D global illumination gives light back only on the faces the light reached." },
+  "feat(tools): run render verification in headless Chromium":
+    { note: "Engine render checks can run in headless Chromium." },
+  "fix(render): honor the authored height fog sky distance":
+    { note: "Height Fog now honors Sky Fog Distance." },
+  "fix(render): retain height fog glow beyond the volumetric range":
+    { note: "Distant height fog keeps its sunlight beyond the volumetric range." },
+  "fix(render): preserve bright height fog colour through HDR compositing":
+    { note: "Bright height fog keeps its colour through exposure and tone mapping." },
+  "fix(render): respect the sky horizon in clock-driven fog previews":
+    { note: "Height fog respects sunset in the editor preview." },
+  "fix(render): stabilize height fog along distant silhouettes":
+    { note: "Volumetric height fog stays consistent across distant silhouettes." },
+  "perf(sdk): systems with nothing to do skip the frame - text layout, particles, trails, spring bones, probe capture, text input, rect anchors, scroll adoption, inline images, breakables, event bindings and sprite animators run only while an entity has their component, the late UI layout only with a UI node, and tweens only once something has been tweened":
+    { note: "A game pays less each frame for features it does not use." },
+  "fix(render): retain precise camera depth without post effects":
+    { note: "Wide perspective cameras keep distant geometry visible with post-processing disabled." },
+  "fix(inspector): preserve precision in shared numeric controls":
+    { note: "Fine settings stay visible and editable in the inspector." },
+  "fix(render): make thin height fog adjustable in the inspector":
+    { note: "Fine settings stay visible and editable in the inspector." },
+  "perf(terrain): reduce distance work when grading landscape roads":
+    { note: "Applying landscape roads to large terrains takes less time." },
+  "fix(terrain): retain boundary texels when painting mixed weightmap grids":
+    { note: "Road paint covers the boundary between brush regions on mixed-resolution terrain weightmaps." },
+  "perf(terrain): reuse road samples across terrain paint layers":
+    { note: "Applying landscape road paint takes less time on terrains with several materials." },
+  "fix(terrain): align tapered roads with terrain grading":
+    { note: "Tapered terrain roads use the same width in the editor outline, generated mesh, and terrain grading." },
+  "fix(editor): preview the eased width of landscape roads":
+    { note: "Tapered terrain roads use the same width in the editor outline, generated mesh, and terrain grading." },
+  "fix(terrain): keep road shoulders continuous at smooth spline joins":
+    { note: "Applying a road spline keeps the shoulders smooth across a split." },
+  "fix(terrain): preserve the road taper when splitting landscape splines":
+    { note: "Splitting a tapered landscape road preserves its width profile." },
+  "fix(render): preserve shorelines on large planet seas":
+    { note: "Shallow seas stay above submerged terrain on large planets." },
+  "fix(render): preserve source colour in lens flare highlights":
+    { note: "Lens flare keeps the colour of its highlights." },
+  "fix(render): preserve thin highlights in lens flares":
+    { note: "Small bright sources keep their lens flare." },
+  "feat(viewport): a ShadowCaster2D's or Emitter2D's light shape is edited in the viewport - its outline and a handle on each point of the selected entity, dragged, added at an edge's middle or clicked away, the size box's corners seeding a path that has none":
+    { note: "A 2D light shape is edited in the viewport." },
+  "fix(render): preserve silhouette coverage in local exposure":
+    { note: "Local exposure preserves clean edges against a bright sky." },
+  "fix(render): blend local volume overrides from effect defaults":
+    { note: "Post-processing grades fade smoothly at volume boundaries." },
+  "fix(render): clip out-of-range fragments before writing logarithmic depth":
+    { note: "Distant ocean geometry no longer draws a stray line across the horizon." },
+  "fix(render): preserve scene depth with motion blur":
+    { note: "Motion blur keeps logarithmic depth available in wide perspective views." },
+  "fix(native): type the renderer depth capability at the host boundary":
+    { internal: "The native renderer bridge gives the SDK a numeric wide-depth capability, consistent with the WebAssembly backend." },
+  "fix(render): keep offscreen light shafts from washing out the frame edge":
+    { note: "Light shafts keep their falloff when the sun moves outside the frame." },
+  "fix(foliage): stream ground chunks within the orthographic clip range":
+    { note: "Grass stays on visible ground when a shallow orthographic camera rises." },
+  "fix(render): reproject sky fog history for orthographic views":
+    { note: "Volumetric height fog has smoother sky shadows in orthographic views." },
+  "fix(render): stabilize orthographic shafts near sun alignment":
+    { note: "Light shafts stay stable as the sun crosses an orthographic camera's view axis." },
+  "fix(terrain): keep orthographic streaming inside the camera depth range":
+    { note: "Endless ground stays visible when an orthographic camera rises or looks toward the horizon." },
+  "fix(render): evaluate orthographic underwater light per ray":
+    { note: "Underwater light fades correctly with depth in an orthographic view." },
+  "fix(render): detect water across orthographic camera planes":
+    { note: "Orthographic views show underwater effects when part of the view starts below the waterline." },
+  "fix(render): share depth silhouette detection across outline effects":
+    { note: "Depth Outline and Edge Outline keep distant silhouettes visible." },
+  "fix(foliage): share one perspective LOD boundary for meshes and proxies":
+    { note: "A plant's detailed mesh and distant proxy hand over at the same distance in a perspective view." },
+  "feat(render): a pixel-perfect camera's picture is stretched to the screen by area - each screen pixel averages the texels it covers, so under the design render resolution at a factor that is not whole every texel stays a square with a one-pixel edge":
+    { note: "Pixel art stays square when the `design` render resolution stretches it by a factor that is not whole." },
+  "fix(camera): a pixel-perfect camera puts every whole world unit on a pixel edge - its zoom snaps to whole pixels a unit, the view's edges rather than its centre go on the grid, and under the design or integer render resolution it snaps to the target's own pixels":
+    { note: "`Camera.pixelPerfect` now draws pixel art crisp, not only steady." },
+  "fix(foliage): select one placed detail band in orthographic views":
+    { note: "Hand-placed plants use one detail representation at a time in the primary orthographic view." },
+  "fix(foliage): anchor placed plants to the orthographic ground view":
+    { note: "Hand-placed vegetation stays loaded when an orthographic camera pulls back without changing its view of the ground." },
+  "fix(planet): draw detail for the new view after camera jumps":
+    { note: "Planet terrain updates its level of detail after long camera jumps." },
+  "fix(planet): retain nearby detail while distant pages load":
+    { note: "Nearby planet terrain stays detailed while distant pages load." },
+  "fix(render): shade height fog behind planets":
+    { note: "Planet shadows reach into height fog." },
+  "fix(planet): keep local detail during near-ground camera movement":
+    { note: "Planet detail stays visible during nearby camera moves." },
+  "fix(planet): blend surface detail across lod edges":
+    { note: "Planet terrain blends its surface across levels of detail." },
+  "fix(render): keep orthographic planet detail inside the clip range":
+    { note: "Orthographic views keep planet detail at a clipped limb." },
+  "fix(render): reject foreground depth when shading planet seas":
+    { note: "Foreground silhouettes no longer leave false foam on planet seas." },
+  "fix(render): shade planet seas below their spherical horizon":
+    { note: "Planet oceans keep the night side in shadow." },
+  "fix(planet): preserve shallow surface heights near large planets":
+    { note: "Shallow terrain on large planets keeps its height." },
+  "fix(planet): retain nearby terrain detail in small atlases":
+    { note: "Small planet atlases retain nearby terrain detail." },
+  "fix(planet): keep small-atlas terrain edges stitchable":
+    { note: "Planet terrain keeps shared edges aligned under tight atlas budgets." },
+  "fix(render): shadow planet terrain below its spherical horizon":
+    { note: "Planet terrain respects its own horizon." },
+  "fix(planet): render the correct faces of highly subdivided planets":
+    { note: "Large planets stay visible from orbit." },
+  "fix(planet): keep new ground pages moving after camera jumps":
+    { note: "Planet detail can load after a camera jump while requests from the old view are still pending." },
+  "fix(render): preserve HDR highlights in scene LUT grading":
+    { note: "Scene LUT grading preserves bright colours and keeps the picture visible while a table is missing." },
+  "fix(render): keep scene LUT sampling within each color slice":
+    { note: "Scene LUT grading keeps smooth highlights free of colored stripes." },
+  "fix(render): preserve camera depth through screen effects":
+    { note: "Screen effects preserve camera composition and distant occlusion." },
+  "fix(render): keep per-sample distance fog through screen effects":
+    { note: "Screen effects retain the correct fog at antialiased WebGL edges." },
+  "fix(render): preserve precise depth with color-only screen overlays":
+    { note: "Color-only screen overlays preserve distant scenery." },
+  "fix(viewport): declare when gizmos need scene depth":
+    { note: "Color-only screen overlays preserve distant scenery." },
+  "feat(render): a 2D shadow caster leaves its own shape lit - ShadowCaster2D.selfShadow (off by default) throws the shadow from the edges facing away from each light, so a wall sprite stays lit on the side the light falls on":
+    { note: "A 2D shadow caster no longer darkens its own shape." },
+  "fix(render): anchor directional shadow texels across origin shifts":
+    { note: "Directional shadow edges stay steady when a large scene moves its render origin." },
+  "perf(render): 2D shadow geometry is kept while its lights and shapes stand still - a frame whose occluders, points and lights match the last one's keeps its triangles and does not upload them again, and one where only some lights moved builds those lights alone":
+    { note: "2D shadows cost almost nothing while nothing moves." },
+  "fix(render): preserve HDR hue in compute sharpening":
+    { note: "Compute sharpening preserves the colour of bright HDR edges." },
+  "fix(render): respect surface coverage when sharpening":
+    { note: "Sharpening no longer adds a bright rim to translucent silhouettes." },
+  "fix(render): keep the sky stable below the atmosphere ground":
+    { note: "Sky Atmosphere stays consistent below sea level." },
+  "fix(render): meter sky and geometry separately at mixed pixels":
+    { note: "Auto exposure keeps thin silhouettes from making a backlit scene too dark." },
+  "fix(render): integrate the visible atmosphere from orbit":
+    { note: "Atmosphere retains its colour and shape from orbit." },
+  "perf(render): reuse optical paths while baking orbital skies":
+    { note: "Orbital sky reflections bake faster." },
+  "fix(render): preserve the orbital atmosphere in sky reflections":
+    { note: "Sky reflections preserve the thin atmospheric limb from orbit." },
+  "fix(render): preserve wide-range terrain depth with snow cover":
+    { note: "Snow cover keeps logarithmic depth available in wide perspective views." },
+  "fix(terrain): load shared edges when sparse tiles first render":
+    { note: "Sparse terrain retains its authored edges on the first render." },
+  "fix(camera): use the core depth policy for independent views":
+    { note: "Split-screen cameras retain distant geometry with post-processing disabled." },
+  "refactor(render): sprite chunks record and replay their draws through the batch builder, the one place draw commands are built":
+    { internal: "The sprite chunks' copying of their draws out and back in moved into the batch builder, where every draw command is built; nothing a project can call or draw changes." },
+  "perf(render): sprites that did not change are not walked again - kept in chunks of their draws, replayed by copying them in and culled whole, with sprites that would merge pushed as one draw":
+    { note: "A scene of sprites that do not change costs the renderer far less each frame." },
+  "feat(render): a lit sprite can shine and glow - the Lit template takes a highlight per 2D light (strength, smoothness, a map) and a glow added after the light (colour, strength, a map), and Lit shaders gain applyLighting2DSpecular, honouring 2D shadows and light layers":
+    { note: "A lit sprite can shine and glow." },
+  "perf(render): a sprite is drawn as its picture's outline - the build ships each PNG's convex outline of up to eight corners round everything with alpha, and a Sprite drawing the whole picture with the built-in look draws that fan instead of its rectangle; 32 full-screen lit layers of a round picture cost 3.3 ms where their rectangles cost 6.0":
+    { note: "Sprites shade only around what is drawn." },
+  "fix(render): preserve screen-space indirect light across camera projections":
+    { note: "Screen-space global illumination works with orthographic cameras and wide perspective views." },
+  "fix(render): keep subsurface scattering on the visible surface":
+    { note: "Subsurface scattering keeps colour on the surface it came from." },
+  "fix(render): preserve partial sun coverage at the horizon":
+    { note: "The setting sun keeps its partially visible edge at the horizon." },
+  "fix(terrain): prevent baked material seams with MSAA":
+    { note: "Baked terrain keeps its colour across patch boundaries with multisampling." },
+  "fix(terrain): refresh interpolated samples after brush edits":
+    { note: "Terrain brushes refresh adjacent pages whose samples depend on the stroke." },
+  "fix(terrain): use the full baked page on clipped terrain patches":
+    { note: "Baked terrain retains more detail along finite terrain boundaries." },
+  "fix(terrain): shade the slopes created by material displacement":
+    { note: "Displaced terrain receives light on its actual slopes." },
+  "fix(terrain): close material displacement seams at LOD corners":
+    { note: "Displaced terrain corners stay joined across detail levels." },
+  "fix(terrain): keep heightfield slopes consistent across LODs":
+    { note: "Heightfield lighting and slope-based layer weights agree at shared samples across detail levels." },
+  "fix(terrain): balance neighbouring patches at low detail":
+    { note: "Terrain stays connected at low detail." },
+  "fix(terrain): match shared edges between adjacent detail levels":
+    { note: "Terrain patches at adjacent detail levels share the same edge." },
+  "fix(render): keep spline roads visible at orthographic zoom":
+    { note: "Landscape spline roads stay visible as an orthographic camera moves without changing zoom." },
+  "fix(terrain): align lighting with the overview transition":
+    { note: "Terrain lighting blends across the overview boundary." },
+  "fix(terrain): blend paint across the overview transition":
+    { note: "Terrain materials fade between detailed pages and the overview." },
+  "fix(terrain): ease detailed ground into its overview":
+    { note: "Detailed terrain meets its overview with a softer slope." },
+  "fix(terrain): keep baked surfaces visible during atlas replacement":
+    { note: "Replacing the terrain height atlas preserves its baked surface during the switch." },
+  "fix(terrain): retain rendered tiles until refreshed images are ready":
+    { note: "Terrain stays visible while a replacement tile image is temporarily unavailable." },
+  "fix(terrain): keep relief lighting samples inside their atlas page":
+    { note: "Terrain relief stays evenly lit at shallow viewing angles." },
+  "fix(terrain): preserve secondary-only paint when adding the primary map":
+    { note: "First strokes preserve existing layers 5–8 when adding a missing primary weight map." },
+  "perf(terrain): share texel lookup across matching paint maps":
+    { note: "Terrain spends less CPU time sampling two weight maps on the same grid." },
+  "fix(terrain): join terrain edges while pages are streaming":
+    { note: "Terrain keeps its ridges connected while detail loads." },
+  "fix(terrain): keep baked materials visible when surface page size changes":
+    { note: "Baked terrain stays visible while the surface page size changes." },
+  "fix(terrain): keep page requests moving after view changes":
+    { note: "Terrain can stream into the new view while old requests are still pending." },
+  "fix(terrain): preserve detail when baked terrain pages are magnified":
+    { note: "Terrain virtual textures preserve surface detail when the camera moves closer." },
+  "fix(terrain): preserve narrow shoreline gradients at high altitude":
+    { note: "Narrow terrain wetness bands stay smooth at high altitude." },
+  "fix(terrain): refresh smooth tiled ground across brush edits":
+    { note: "Brush strokes on smooth tiled terrain refresh the adjacent pages that read the edited heights." },
+  "perf(terrain): reuse horizontal curves across tiled page samples":
+    { note: "Smooth tiled terrain pages build faster." },
+  "fix(terrain): load neighboring samples for streamed curves":
+    { note: "Smooth tiled terrain draws the same curves regardless of tile load order." },
+  "fix(terrain): preserve inherited tile paint on the first stroke":
+    { note: "The first brush stroke on a streamed tile preserves both layer weight maps inherited from the overview." },
+  "fix(terrain): share smooth heights across detailed tile levels":
+    { note: "Smooth tiled terrain joins cleanly where detailed levels meet." },
+  "fix(terrain): stitch streamed pages to their coarse neighbors":
+    { note: "Streamed terrain stays closed where detailed tiles meet the overview." },
+  "perf(terrain): allocate tiled paint buffers for sampled maps":
+    { note: "Streamed terrain uses less temporary memory when only part of the terrain is painted." },
+  "perf(terrain): normalize streamed paint buffers in place":
+    { note: "Painted terrain pages spend less CPU time normalizing material weights." },
+  "perf(terrain): reuse procedural paint weights for tiled pages":
+    { note: "Tiled terrain reuses material weight buffers while encoding procedural paint." },
+  "feat(tilemap): a tilemap layer casts 2D shadows - TilemapLayer.castShadows turns the edges between painted and empty cells into occluders, merged along their lines, cast from behind the wall and rebuilt when the tiles change":
+    { note: "A tilemap layer can cast 2D shadows." },
+  "feat(tilemap): a tilemap layer draws its tiles with a material - TilemapLayer.material shades every tile as a sprite's material does, through the one reading of a material both share, so tiles take a normal map, glow or any sprite shader":
+    { note: "A tilemap layer can draw its tiles with a material." },
+  "feat(tilemap): isometric, staggered and hexagonal tilemap layers cast 2D shadows and stop 2D GI - each painted cell's own diamond or hexagon (TileGrid::corners, the shape cellAt reads) gives the walls, where they were orthogonal grids only":
+    { note: "A tilemap layer can cast 2D shadows." },
+  "feat(render): a tilemap layer's walls stop and bounce 2D global illumination - the painted cells of a layer that casts 2D shadows are drawn into the GI scene as walls, merged per chunk, from the cache the shadow pass keeps":
+    { note: "A tilemap layer can cast 2D shadows." },
+  "fix(render): keep ambient underwater scattering continuous":
+    { note: "Underwater fog changes smoothly across long views." },
+  "fix(render): integrate absorption along long underwater light shafts":
+    { note: "Sunlight shafts fade with distance through clear water." },
+  "fix(render): restore underwater compositing across the near plane":
+    { note: "Underwater fog renders consistently on WebGL and through the near clip plane." },
+  "fix(water): preserve the underwater view at the ocean apron":
+    { note: "The distant ocean stays continuous when viewed from below." },
+  "fix(water): preserve underwater reflections without screen tracing":
+    { note: "Water keeps its reflected colour when viewed from below on low quality." },
+  "fix(render): preserve distant geometry with underwater lighting":
+    { note: "Underwater lighting keeps distant objects visible." },
+  "fix(render): preserve sky and surface depth in underwater fog":
+    { note: "Underwater fog keeps the edges of submerged objects clean." },
+  "fix(render): composite sky and volume fog before grading":
+    { note: "Colour grading preserves distant silhouettes in fog." },
+  "fix(render): resolve volume textures in the owning app":
+    { note: "Post-processing uses the textures of the app rendering it." },
+  "fix(render): preserve local density when upsampling volumetric fog":
+    { note: "Sunlit height fog follows the local density at full resolution." },
+  "fix(render): preserve scene depth with voxel global illumination":
+    { note: "Voxel GI keeps logarithmic depth available in wide views on the compute and fragment paths." },
+  "feat(render): top-down 2D water - a Water 2D Top sprite material whose picture is the water's shape, its waves and rings bending the ground beneath, deeper away from the shore, with caustics, shore foam and glints, and Water2D rings where a body comes in and a wake behind one moving through":
+    { note: "Top-down 2D water." },
+  "feat(render): side-on 2D water - a Water 2D sprite material with a moving surface, the scene behind bent, tinted by depth and mirrored near the surface, and a Water2D component whose surface ripples where a RigidBody2D crosses it or a script asks":
+    { note: "Side-on 2D water." },
+  "fix(render): preserve water body fog at clipped exits":
+    { note: "Water bodies retain their fog as the camera rises toward the surface." },
+  "fix(render): recover water receivers at foreground edges":
+    { note: "Water refraction blends correctly at antialiased foreground edges." },
+  "perf(render): share water flow and caustic shader evaluation":
+    { note: "Water shaders start faster on WebGL2." },
+  "fix(water): keep shoreline tiles at their selected detail":
+    { note: "Rivers keep a continuous surface beside their banks." },
+  "fix(render): match WebGPU sampling for textures without mipmaps":
+    { note: "WebGPU preserves the edges of linear-filtered atlases and data textures that have no mipmaps." },
+  "fix(render): retain precise scene depth after color-only underlays":
+    { note: "Editor grids and color-only guides preserve distant scenery." },
+  "fix(render): retain far silhouettes before perspective depth rounds away":
+    { note: "Distant geometry stays visible across wider perspective camera ranges." },
 };
