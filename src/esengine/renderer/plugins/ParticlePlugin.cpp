@@ -134,7 +134,7 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
 
         bool isLocalSpace = emitter.simulationSpace ==
                             static_cast<i32>(ecs::SimulationSpace::Local);
-        const glm::vec3 emitterWorldPos = rebased(transform.worldPosition);
+        const glm::vec3 emitterWorldPos = rebased(transform);
         const glm::vec2 emitterScale(transform.worldScale);
         const auto& rot = transform.worldRotation;
         const f32 emitterAngle = isLocalSpace ? 2.0f * std::atan2(rot.z, rot.w) : 0.0f;

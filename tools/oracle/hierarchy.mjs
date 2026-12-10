@@ -60,4 +60,51 @@ function rebasedMotionTrail() {
   ], about: 'A moving mesh keeps its recorded 3D trail and live head when local motion is smaller than a world-position float step' };
 }
 
-export const HIERARCHY_SCENES = [rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail()];
+function rebasedLocalParticles(trails = false) {
+  const id = `oracle-rebased-local-particles${trails ? '-trails' : ''}`;
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 4, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([100000000, 0, 10]);
+    const anchor = entity('World anchor', [transform([100000000, 0, 0])]);
+    const children = [-1.5, 1.5].flatMap(x => {
+      const gpuSimulation = x > 0;
+      const color = { r: 0, g: 1, b: 0, a: 1 };
+      const size = trails ? 0.2 : 0.75;
+      const angle = x > 0 ? 0 : 180;
+      const emitter = entity(gpuSimulation ? 'GPU emitter' : 'CPU emitter', [transform([x, 0, 0]), {
+        type: 'ParticleEmitter', data: {
+          gpuSimulation, simulationSpace: 1, rate: 0, burstCount: 1, burstInterval: 1000,
+          maxParticles: 16, lifetimeMin: 10, lifetimeMax: 10, looping: false, playOnStart: true,
+          shape: 0, speedMin: trails ? 3 : 0, speedMax: trails ? 3 : 0,
+          angleSpreadMin: angle, angleSpreadMax: angle, gravity: { x: 0, y: 0, z: 0 },
+          startSizeMin: size, startSizeMax: size, endSizeMin: size, endSizeMax: size,
+          startColor: color, endColor: color,
+          ...(trails ? { trailEnabled: true, trailWidth: 0.5, trailPoints: 12, trailMinDistance: 0 } : {}),
+        },
+      }]);
+      const marker = mesh('Emitter marker', 'cube', [x, 1.25, 0], [0.006, 0.006, 0.006], [1, 0, 0], { lit: false });
+      return [emitter, marker];
+    });
+    anchor.children = children.map(item => item.id);
+    for (const item of children) item.parent = anchor.id;
+    return [eye, anchor, ...children];
+  });
+  const webgpuCounters = { 'render.particles.gpuSlots': 1 };
+  if (trails) return { id, doc, originStep: 128, warm: true, play: true, steps: 24, webgpuCounters, expect: [
+    { x: 0.18, y: 0.5, rgb: [0, 140, 0], tol: 75 },
+    { x: 0.82, y: 0.5, rgb: [0, 140, 0], tol: 75 },
+    { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 5 },
+  ], about: 'CPU and compute particle trails retain local particle motion at a rebased emitter' };
+  return { id, doc, originStep: 128, warm: true, play: true, steps: 20, webgpuCounters, expect: [
+    ...[0.3125, 0.6875].flatMap(x => [
+      { x, y: 0.5, rgb: [0, 255, 0], tol: 5 },
+      { x, y: 0.34375, rgb: [255, 0, 0], tol: 5 },
+    ]),
+    { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 5 },
+  ], about: 'CPU and GPU local particles align with their parented emitters at a sub-float offset from the world origin' };
+}
+
+export const HIERARCHY_SCENES = [
+  rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
+  rebasedLocalParticles(), rebasedLocalParticles(true),
+];

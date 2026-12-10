@@ -35,6 +35,7 @@ layout(std140) uniform Params {
     vec4 rot0; vec4 rot1; vec4 rot2;
     vec4 local;
     vec4 shift;
+    vec4 localDrawOrigin;
     vec4 fields[24];
     vec4 colorLut[32];
     vec4 sizeLut[8];
@@ -465,15 +466,14 @@ void main() {
         }
     }
 
-    vec3 worldPos = pos;
+    vec3 renderPos = pos - P.shift.xyz;
     vec2 worldSize = vec2(size);
     if (isLocal) {
         vec3 rel3 = pos * vec3(P.local.z, P.local.w, 1.0);
-        worldPos = P.origin.xyz + vec3(rel3.x * P.local.x - rel3.y * P.local.y, rel3.x * P.local.y + rel3.y * P.local.x, rel3.z);
+        renderPos = P.localDrawOrigin.xyz + vec3(rel3.x * P.local.x - rel3.y * P.local.y, rel3.x * P.local.y + rel3.y * P.local.x, rel3.z);
         worldSize *= vec2(P.local.z, P.local.w);
     }
-    worldPos -= P.shift.xyz;
-    o_at = vec4(worldPos, worldSize.x);
+    o_at = vec4(renderPos, worldSize.x);
     o_turn = vec3(worldSize.y, rotation, P.p17.z);
     o_color = pack4x8(color);
     o_uv = vec4(u0, v0, us, vs);

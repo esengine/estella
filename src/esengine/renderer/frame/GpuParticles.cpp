@@ -10,6 +10,7 @@
 #include "../../ecs/components/ParticleEmitter.hpp"
 #include "../../ecs/components/Transform.hpp"
 #include "../RenderOrigin.hpp"
+#include "../RenderTypePlugin.hpp"
 #include "../../particle/ParticleSystem.hpp"
 #include "../../particle/ParticleStretch.hpp"
 
@@ -78,6 +79,7 @@ struct ParamsBlock {
     f32 rot0[4], rot1[4], rot2[4];  // emitter rotation, one column each
     f32 local[4];   // cos, sin of the emitter's turn about Z; scale.x, scale.y
     f32 shift[4];   // the render origin, taken from each particle's world position as it is written for drawing
+    f32 localDrawOrigin[4];  // emitter position relative to the render origin
     f32 fields[kMaxFields * 3][4];
     f32 colorLut[kLutSize][4];
     f32 sizeLut[kLutSize / 4][4];
@@ -93,7 +95,7 @@ struct ParamsBlock {
     f32 p17[4];     // shapeArc (radians), shape inner radius (fraction), render alignment, unused
     f32 depthCamera[4], depthClipPlanes[4]; // the previous eye and its depth encoding
 };
-static_assert(sizeof(ParamsBlock) == 111 * 16, "the kernel's Params is 111 vec4s");
+static_assert(sizeof(ParamsBlock) == 112 * 16, "the kernel's Params is 112 vec4s");
 constexpr u32 kJobStride = 2048;  // a uniform binding starts on a multiple of 256
 static_assert(sizeof(ParamsBlock) <= kJobStride && kJobStride % 256 == 0);
 constexpr u32 kMaxJobs = 64;
@@ -114,7 +116,7 @@ struct Params {
     origin: vec4<f32>, scale: vec4<f32>,
     rot0: vec4<f32>, rot1: vec4<f32>, rot2: vec4<f32>,
     local: vec4<f32>,
-    shift: vec4<f32>,
+    shift: vec4<f32>, localDrawOrigin: vec4<f32>,
     fields: array<vec4<f32>, 24>,
     colorLut: array<vec4<f32>, 32>,
     sizeLut: array<vec4<f32>, 8>,
@@ -419,9 +421,15 @@ fn sdfHit(point: vec3<f32>, vel: vec3<f32>) -> bool {
     return true;
 }
 
+fn drawPosition(pos: vec3<f32>, local: bool) -> vec3<f32> {
+    if (!local) { return pos - P.shift.xyz; }
+    let rel = pos * vec3<f32>(P.local.z, P.local.w, 1.0);
+    return P.localDrawOrigin.xyz + vec3<f32>(rel.x * P.local.x - rel.y * P.local.y, rel.x * P.local.y + rel.y * P.local.x, rel.z);
+}
+
 // --- trails: each piece of the path as a quad the particle draw already knows, turned to lie along it as seen ---
 fn segmentBetween(a: vec3<f32>, b: vec3<f32>, width: f32, color: vec4<f32>, extra: vec4<f32>) -> Inst {
-    let mid = (a + b) * 0.5 - P.shift.xyz;
+    let mid = (a + b) * 0.5;
     var fwd = P.camera.xyz;
     if (P.camera.w > 0.5) { fwd = normalize(P.camera.xyz - mid); }
     var refUp = vec3<f32>(0.0, 1.0, 0.0);
@@ -433,7 +441,7 @@ fn segmentBetween(a: vec3<f32>, b: vec3<f32>, width: f32, color: vec4<f32>, extr
     let y = dot(d, up);
     return Inst(mid.x, mid.y, mid.z, sqrt(x * x + y * y), width, atan2(y, x), 0.0, pack4x8unorm(color), 0.0, 0.0, 1.0, 1.0, extra.x, extra.y, extra.z, extra.w);
 }
-fn stepTrail(i: u32, head: vec3<f32>, born: bool, color: vec4<f32>, extra: vec4<f32>) {
+fn stepTrail(i: u32, head: vec3<f32>, local: bool, born: bool, color: vec4<f32>, extra: vec4<f32>) {
     let points = P.p14.x;
     let n = points - 1u;
     let base = i * points;
@@ -449,13 +457,14 @@ fn stepTrail(i: u32, head: vec3<f32>, born: bool, color: vec4<f32>, extra: vec4<
             trail[base] = vec4<f32>(head, f32(count));
         }
     }
-    var prev = head;
+    // Keep history in the simulation's space, like the CPU trail ring.
+    var prev = drawPosition(head, local);
     for (var j = 0u; j < n; j = j + 1u) {
         if (j >= count) {
             segments[i * n + j] = Inst(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0);
             continue;
         }
-        let next = trail[base + j].xyz;
+        let next = drawPosition(trail[base + j].xyz, local);
         let fadeOut = 1.0 - (f32(j) + 0.5) / f32(n);
         segments[i * n + j] = segmentBetween(prev, next, P.p15.x * fadeOut, vec4<f32>(color.rgb, color.a * fadeOut), extra);
         prev = next;
@@ -689,17 +698,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    var worldPos = pos;
+    let renderPos = drawPosition(pos, local);
     var worldSize = vec2<f32>(size);
     if (local) {
-        let rel3 = pos * vec3<f32>(P.local.z, P.local.w, 1.0);
-        worldPos = P.origin.xyz + vec3<f32>(rel3.x * P.local.x - rel3.y * P.local.y, rel3.x * P.local.y + rel3.y * P.local.x, rel3.z);
         worldSize = worldSize * vec2<f32>(P.local.z, P.local.w);
     }
     let extra = vec4<f32>(clamp(age / life, 0.0, 1.0), f32(pcg(i) >> 8u) / 16777216.0, P.p15.z, life);
-    if ((flags & 8192u) != 0u) { stepTrail(i, worldPos, born, color, extra); }
-    worldPos = worldPos - P.shift.xyz;
-    insts[i] = Inst(worldPos.x, worldPos.y, worldPos.z, worldSize.x, worldSize.y, rotation, P.p17.z, pack4x8unorm(color), u0, v0, us, vs, extra.x, extra.y, extra.z, extra.w);
+    if ((flags & 8192u) != 0u) { stepTrail(i, pos, local, born, color, extra); }
+    insts[i] = Inst(renderPos.x, renderPos.y, renderPos.z, worldSize.x, worldSize.y, rotation, P.p17.z, pack4x8unorm(color), u0, v0, us, vs, extra.x, extra.y, extra.z, extra.w);
 }
 )WGSL";
 #else
@@ -1101,6 +1107,8 @@ bool GpuParticles::submit(Entity entity, const ecs::ParticleEmitter& emitter, co
     set4(b.local, std::cos(angle), std::sin(angle), scale.x, scale.y);
     const glm::dvec3 origin = renderOrigin();
     set4(b.shift, static_cast<f32>(origin.x), static_cast<f32>(origin.y), static_cast<f32>(origin.z), 0.0f);
+    const glm::vec3 drawOrigin = rebased(transform);
+    set4(b.localDrawOrigin, drawOrigin.x, drawOrigin.y, drawOrigin.z, 0.0f);
 
     for (u32 k = 0; k < fieldCount; ++k) {
         const particle::ForceFieldInstance& f = fields[k];

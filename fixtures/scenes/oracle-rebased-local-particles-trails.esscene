@@ -1,0 +1,269 @@
+{
+ "version": 4,
+ "name": "oracle-rebased-local-particles-trails",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 4,
+      "nearPlane": 1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    2,
+    3,
+    4,
+    5
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "CPU emitter",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1.5,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "ParticleEmitter",
+     "data": {
+      "gpuSimulation": false,
+      "simulationSpace": 1,
+      "rate": 0,
+      "burstCount": 1,
+      "burstInterval": 1000,
+      "maxParticles": 16,
+      "lifetimeMin": 10,
+      "lifetimeMax": 10,
+      "looping": false,
+      "playOnStart": true,
+      "shape": 0,
+      "speedMin": 3,
+      "speedMax": 3,
+      "angleSpreadMin": 180,
+      "angleSpreadMax": 180,
+      "gravity": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "startSizeMin": 0.2,
+      "startSizeMax": 0.2,
+      "endSizeMin": 0.2,
+      "endSizeMax": 0.2,
+      "startColor": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "endColor": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "trailEnabled": true,
+      "trailWidth": 0.5,
+      "trailPoints": 12,
+      "trailMinDistance": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Emitter marker",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1.5,
+       "y": 1.25,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.006,
+       "y": 0.006,
+       "z": 0.006
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "GPU emitter",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "ParticleEmitter",
+     "data": {
+      "gpuSimulation": true,
+      "simulationSpace": 1,
+      "rate": 0,
+      "burstCount": 1,
+      "burstInterval": 1000,
+      "maxParticles": 16,
+      "lifetimeMin": 10,
+      "lifetimeMax": 10,
+      "looping": false,
+      "playOnStart": true,
+      "shape": 0,
+      "speedMin": 3,
+      "speedMax": 3,
+      "angleSpreadMin": 0,
+      "angleSpreadMax": 0,
+      "gravity": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "startSizeMin": 0.2,
+      "startSizeMax": 0.2,
+      "endSizeMin": 0.2,
+      "endSizeMax": 0.2,
+      "startColor": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "endColor": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "trailEnabled": true,
+      "trailWidth": 0.5,
+      "trailPoints": 12,
+      "trailMinDistance": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Emitter marker",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1.5,
+       "y": 1.25,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.006,
+       "y": 0.006,
+       "z": 0.006
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  }
+ ]
+}
