@@ -1,0 +1,151 @@
+{
+ "version": 4,
+ "name": "oracle-overlapping-light-cookies-capped",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 300,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Lit sprite",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 600,
+       "y": 600
+      },
+      "lit": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Lamp",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 0,
+      "color": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "intensity": 1,
+      "radius": 400,
+      "innerRadius": 200,
+      "cookie": "/scenes/light-cookie/cookie.png",
+      "cookieSize": {
+       "x": 400,
+       "y": 400
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Lamp",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": -0.7071067811865475,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 0,
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "intensity": 0.5,
+      "radius": 400,
+      "innerRadius": 200,
+      "cookie": "/scenes/light-cookie/cookie.png",
+      "cookieSize": {
+       "x": 400,
+       "y": 400
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

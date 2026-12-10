@@ -315,11 +315,37 @@ function rebasedSpriteLight(moved) {
   };
 }
 
+function overlappingLightCookies(capped) {
+  const id = `oracle-overlapping-light-cookies${capped ? '-capped' : ''}`;
+  const cookie = { radius: 400, innerRadius: 200, cookie: '/scenes/light-cookie/cookie.png', cookieSize: { x: 400, y: 400 } };
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 300, clearFlags: 3 });
+    eye.components[0] = transform([0, 0, 10]);
+    const red = lamp([0, 0, 0], capped ? 0.5 : 1, [1, 0, 0], cookie);
+    red.components[0] = transform([0, 0, 0], axisAngle([0, 0, 1], -90));
+    return [eye, entity('Lit sprite', [transform([0, 0, 0]), { type: 'Sprite', data: {
+      size: { x: 600, y: 600 }, lit: true, enabled: true,
+    } }]), lamp([0, 0, 0], 1, [0, 1, 0], cookie), red];
+  });
+  return { id, doc, colorSpace: 'linear', warm: true,
+    ...(capped ? { quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { loopLights: 1, tiledLights: 0 } } } } : {}),
+    expect: [
+      { x: 1 / 3, y: 1 / 3, rgb: [0, 255, 0], tol: 12 },
+      { x: 2 / 3, y: 1 / 3, rgb: capped ? [0, 0, 0] : [255, 0, 0], tol: capped ? 3 : 12 },
+      ...[1 / 3, 2 / 3].map(x => ({ x, y: 2 / 3, rgb: [0, 0, 0], tol: 3 })),
+    ],
+    about: capped ? 'A dropped light cannot replace the cookie of a light at the same position'
+      : 'Two co-located lights keep the colours and rotations of their own cookies',
+  };
+}
+
 export const LIGHT_SCENES = [
   parentedClockSun(),
   clockWithDirectionalFill(),
   rebasedSpriteLight(false),
   rebasedSpriteLight(true),
+  overlappingLightCookies(false),
+  overlappingLightCookies(true),
   ballUnderSun({ id: 'oracle-lambert-sun', colorSpace: 'linear', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.5, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-lambert-sun-gamma', colorSpace: 'gamma', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.0, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-sun-colour', colorSpace: 'linear', pitch: 35, yaw: -60, albedo: [0.8, 0.8, 0.8], sunI: 2, sunColor: [1, 0.5, 0.25], ambientI: 0.2, ambientColor: [0.4, 0.6, 1] }),

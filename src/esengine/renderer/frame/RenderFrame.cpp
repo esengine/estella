@@ -2768,8 +2768,10 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     }
     light_cap_.accepted = loopCount + lights.tiledCount();
     bool haveShadowSun = false;
+    std::array<Entity, MAX_LIGHTS> loopEntities;
     for (u32 slot = 0; slot < loopCount; ++slot) {
         const auto& item = collected[overflow ? order[slot].index : slot];
+        loopEntities[slot] = item.caster.light;
         const bool directionalShadow = item.caster.shape == ShadowShape::Box;
         // Only a retained, shining directional light can claim the sun's one set of cascades.
         if (item.castsMeshShadow && (!directionalShadow || !haveShadowSun)) {
@@ -2788,10 +2790,10 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
     // ...and which screen tiles each of the loop's own lights can reach, for the flat lit surfaces (sprites, tilemap layers).
     lights.markLoopLights(view_projection_);
 
-    // Last, because which lights the mask can carry is a question about the array the
-    // loop above just filled.
+    // Both masks use the lights the loop accepted. A second shadow layer is
+    // available when the shape pass did not claim it.
+    collectShape2D(registry, {loopEntities.data(), loopCount});
     collectShadow2D(registry);
-    collectShape2D(registry);
     prepareFrameScreen();
     collectRadiance2D(registry);
 }
@@ -2868,8 +2870,8 @@ void RenderFrame::collectStudioLights(ecs::Registry& registry) {
 
     // Last, as in the scene path: the masks are a question about the array just filled,
     // and with none of the scene's lights in it they come back empty rather than stale.
+    collectShape2D(registry, {});
     collectShadow2D(registry);
-    collectShape2D(registry);
     prepareFrameScreen();
 }
 

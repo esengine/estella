@@ -172,7 +172,7 @@ void RenderFrame::collectShadow2D(ecs::Registry& registry) {
     }
 
     std::vector<i32> channels(masks.size(), -1);
-    const u32 channelCap = hasShape2DLight(registry) ? SHADOW_2D_MASK_CHANNELS : MAX_SHADOW_2D_LIGHTS;
+    const u32 channelCap = shape_2d_wanted_ ? SHADOW_2D_MASK_CHANNELS : MAX_SHADOW_2D_LIGHTS;
     const u32 dropped = assignShadowChannels(masks.data(), static_cast<u32>(masks.size()), channelCap, channels.data());
     // A light that found no free channel still lights the scene; it only casts no 2D shadow. Kept in order, so what stays is the brightest.
     usize kept = 0;
@@ -821,54 +821,24 @@ void RenderFrame::executeShadow2DPass(u32 maskIndex) {
     device_.drawArrays(0, static_cast<u32>(mask.vertices.size() / kShadow2DFloats));
 }
 
-bool RenderFrame::hasShape2DLight(ecs::Registry& registry) {
-    auto view = registry.activeView<ecs::Transform, ecs::Light>();
-    for (auto entity : view) {
-        const auto& light = view.get<ecs::Light>(entity);
-        if (!light.enabled || !light.cookie.isValid()) continue;
-        Texture* tex = resource_manager_.getTexture(light.cookie);
-        if (tex && tex->getId() != 0) return true;
-    }
-    return false;
-}
-
-
 // The shape mask — the same target as the shadow mask above, carrying the other half
 // of "how much of this light is here": what its own cookie covers.
 
-void RenderFrame::collectShape2D(ecs::Registry& registry) {
+void RenderFrame::collectShape2D(ecs::Registry& registry, std::span<const Entity> loopEntities) {
     shape_2d_lights_.clear();
     shape_2d_resource_ = rg::kNoResource;
     shape_2d_texture_id_ = 0;
     shape_2d_wanted_ = false;
 
     const LightConstants& lights = context_.lights().data();
-    auto view = registry.activeView<ecs::Transform, ecs::Light>();
-    for (auto entity : view) {
-        if (shape_2d_lights_.size() >= MAX_SHAPE_2D_LIGHTS) break;
-        const auto& light = view.get<ecs::Light>(entity);
-        if (!light.enabled || !light.cookie.isValid()) continue;
+    for (u32 slot = 0; slot < loopEntities.size() && shape_2d_lights_.size() < MAX_SHAPE_2D_LIGHTS; ++slot) {
+        const auto& gpu = lights.lights[slot];
+        if (gpu.posDir.z > 0.5f && gpu.posDir.z < 1.5f) continue;
+        const Entity entity = loopEntities[slot];
+        const auto& light = registry.get<ecs::Light>(entity);
+        if (!light.cookie.isValid()) continue;
         Texture* tex = resource_manager_.getTexture(light.cookie);
         if (!tex || tex->getId() == 0) continue;
-
-        // The light's own slot, found by where it stands: the collect wrote the array,
-        // and a light the cap dropped has no slot to give a channel to.
-        const glm::vec3 p = [&] {
-            auto& transform = view.get<ecs::Transform>(entity);
-            transform.ensureDecomposed();
-            return rebased(transform);
-        }();
-        u32 slot = MAX_LIGHTS;
-        for (u32 i = 0; i < context_.lights().count(); ++i) {
-            const GpuLight& gpu = lights.lights[i];
-            if (gpu.posDir.z > 1.5f || gpu.posDir.z < 0.5f) {
-                if (std::abs(gpu.posDir.x - p.x) < 1e-3f && std::abs(gpu.posDir.y - p.y) < 1e-3f) {
-                    slot = i;
-                    break;
-                }
-            }
-        }
-        if (slot >= MAX_LIGHTS) continue;
 
         // The light's own reach where the author named no size: a shape smaller than the
         // reach cuts the light off, and one larger is trimmed by the falloff anyway.
@@ -877,7 +847,9 @@ void RenderFrame::collectShape2D(ecs::Registry& registry) {
         const f32 h = light.cookieSize.y > 0.0f ? light.cookieSize.y : reach;
         if (w <= 0.0f || h <= 0.0f) continue;
 
-        auto& transform = view.get<ecs::Transform>(entity);
+        const glm::vec2 p(gpu.posDir);
+        // collectLights already decomposed every accepted positional light.
+        const auto& transform = registry.get<ecs::Transform>(entity);
         const glm::vec2 turn = flatTurnZ(transform.worldRotation);
         const auto corner = [&](f32 sx, f32 sy) {
             const f32 lx = sx * w * 0.5f;

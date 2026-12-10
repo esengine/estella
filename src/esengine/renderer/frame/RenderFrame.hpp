@@ -1209,7 +1209,6 @@ private:
     void collectTileShadows2D(ecs::Registry& registry);
 
     /// Whether some light has a cookie the shape mask will draw, which keeps the texture unit the second shadow mask would take.
-    bool hasShape2DLight(ecs::Registry& registry);
 
     /// Declares the pass that draws the mask, ahead of the scene that samples it.
     void declareShadow2DPass();
@@ -1256,7 +1255,7 @@ private:
      * @details The sibling of collectShadow2D, in the same no-GPU phase: a light with a
      *          cookie gets a channel, and past the cap a light lights without a shape.
      */
-    void collectShape2D(ecs::Registry& registry);
+    void collectShape2D(ecs::Registry& registry, std::span<const Entity> loopEntities);
 
     /// Declares the pass that draws the shape mask, ahead of the scene that samples it.
     void declareShape2DPass();
