@@ -73,6 +73,7 @@ vi.mock('../src/render/draw', () => ({
 }));
 
 import { RenderPipeline } from '../src/render/renderPipeline';
+import { QualityController } from '../src/render/quality';
 import { Renderer } from '../src/render/renderer';
 import { PostProcess, type PostProcessAPI } from '../src/postprocess';
 import { Draw, beginPresentedDraw, endPresentedDraw } from '../src/render/draw';
@@ -120,6 +121,35 @@ describe('RenderPipeline', () => {
         expect(postProcessFixture._beginRenderedFrame).toHaveBeenCalledTimes(1);
         expect(postProcessFixture._recordRenderedSun).toHaveBeenNthCalledWith(1, 1, [0, 1, 0]);
         expect(postProcessFixture._recordRenderedSun).toHaveBeenNthCalledWith(2, 2, null);
+    });
+
+    it('redraws the idle screen when its quality profile or dynamic scale changes', () => {
+        const quality = new QualityController({ mode: 'high', dynamicResolution: true });
+        pipeline.setQuality(quality);
+        pipeline.demand.enable({ tailFrames: 1 });
+        const probe = { width: 100, height: 100, worldVersion: 0, pendingShaders: 0, input: null };
+        function drawAndSettle() {
+            expect(pipeline.shouldRender(probe)).toBe(true);
+            pipeline.beginFrame();
+            expect(pipeline.shouldRender(probe)).toBe(true);
+            pipeline.beginFrame();
+            expect(pipeline.shouldRender(probe)).toBe(false);
+        }
+        drawAndSettle();
+
+        quality.setPreferences({ skipEffects: ['vignette'] });
+        pipeline.beginFrame(0, 1); // A preview cannot consume the main surface's change.
+        drawAndSettle();
+
+        const scale = quality.renderScale;
+        for (let i = 0; i < 30; ++i) quality.sample({ frameMs: 24, gpuMs: 23 });
+        expect(quality.renderScale).toBeLessThan(scale);
+        drawAndSettle();
+
+        quality.setMode('off');
+        drawAndSettle();
+        quality.setPreferences(null);
+        expect(pipeline.shouldRender(probe)).toBe(false);
     });
 
     it('draws the over-screen callbacks after the screen overlay, through the last screen camera', () => {

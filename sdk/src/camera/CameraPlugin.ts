@@ -1150,7 +1150,7 @@ export function cameraPlugin(
                     if (width === 0 || height === 0) return;
                     // A game that asked for only the frames that can look different leaves the others out: the screen keeps the last picture.
                     // Not in a headset, which shows nothing at all for a frame not drawn.
-                    if (!xr && pipeline.demand.enabled && !pipeline.demand.shouldRender({
+                    if (!xr && pipeline.demand.enabled && !pipeline.shouldRender({
                         width, height,
                         worldVersion: app.world.getWorldVersion(),
                         pendingShaders: pendingShaders(module),

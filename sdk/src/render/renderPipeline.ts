@@ -17,8 +17,8 @@ import { Draw, beginPresentedDraw, endPresentedDraw, isDrawAPIReady } from './dr
 import { sceneDrawCallbacks, preSceneCallbacks, overScreenCallbacks, type DrawFrameInfo } from './customDraw';
 import { log } from '../util/logger';
 import { planPresent, RenderResolution, type PresentPlan } from '../camera/presentPlan';
-import type { QualityController } from './quality';
-import { RenderDemand } from './renderDemand';
+import type { QualityController, QualityProfile } from './quality';
+import { RenderDemand, type RenderDemandProbe } from './renderDemand';
 import { Material } from './material';
 
 type PassCallback = (registry: { _cpp: CppRegistry }, viewProjection?: Float32Array) => void;
@@ -134,6 +134,8 @@ export class RenderPipeline {
     private postProcessInitFailed_ = false;
     private quality_: QualityController | null = null;
     private applyQuality_: (() => void) | null = null;
+    private drawnQuality_: Readonly<QualityProfile> | null = null;
+    private drawnScale_ = 1;
     private warnedMissingPresent_ = false;
     private presentationTarget_ = 0;
     /** The last camera that drew to this frame's output surface. */
@@ -155,6 +157,16 @@ export class RenderPipeline {
     setQuality(quality: QualityController, apply?: () => void): void {
         this.quality_ = quality;
         this.applyQuality_ = apply ?? null;
+    }
+
+    /** @internal Decide before opening a frame, when the last drawn settings may still be on screen. */
+    shouldRender(probe: RenderDemandProbe): boolean {
+        const quality = this.quality_;
+        const profile = quality?.enabled ? quality.profile : null;
+        if (profile !== this.drawnQuality_ || (quality?.renderScale ?? 1) !== this.drawnScale_) {
+            this.demand.request();
+        }
+        return this.demand.shouldRender(probe);
     }
 
     setActiveScenes(scenes: Set<string> | null): void {
@@ -213,7 +225,12 @@ export class RenderPipeline {
         this.applyQuality_?.();
         this.quality_?.setLimitation('fixed-render-resolution', false);
         this.quality_?.setLimitation('resolution-present-unavailable', false);
-        this.postProcess_?.setQualityFilter(this.quality_?.enabled ? this.quality_.profile : null);
+        const profile = this.quality_?.enabled ? this.quality_.profile : null;
+        if (presentationTarget === 0) {
+            this.drawnQuality_ = profile;
+            this.drawnScale_ = this.quality_?.renderScale ?? 1;
+        }
+        this.postProcess_?.setQualityFilter(profile);
         this.postProcess_?._beginRenderedFrame();
         Renderer.beginFrame(elapsedSec);
     }
