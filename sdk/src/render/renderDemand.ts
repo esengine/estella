@@ -10,7 +10,7 @@
  *    particle burst, anything the engine cannot see move on its own);
  *  - the player did something (a key, a button, a finger, the pointer moved, the wheel turned);
  *  - the surface changed size, or entities were created or destroyed;
- *  - shaders are still compiling in the background, which leaves draws out until they are ready.
+ *  - shaders are compiling or scene producers are preparing renderable data.
  * and for `tailFrames` frames after the last of those, so what settles over a few frames (an exposure adapting, a blend finishing) does.
  *
  * What the engine does NOT see is a component's value changing by script or an animation playing: those are what `request` and `hold` are for.
@@ -32,6 +32,8 @@ export interface RenderDemandProbe {
     worldVersion: number;
     /** Shaders still compiling in the background. */
     pendingShaders: number;
+    /** A scene producer is still preparing renderable data. */
+    scenePreparing?: boolean;
     input: InputState | null;
 }
 
@@ -100,7 +102,7 @@ export class RenderDemand {
     /** Asked once per frame, by the frame that would draw. False leaves the frame out; the screen keeps the last picture. */
     shouldRender(probe: RenderDemandProbe): boolean {
         if (!this.enabled_) return true;
-        let reason = this.requested_ || this.holds_ > 0 || probe.pendingShaders > 0;
+        let reason = this.requested_ || this.holds_ > 0 || probe.pendingShaders > 0 || probe.scenePreparing === true;
         this.requested_ = false;
         if (probe.width !== this.lastWidth_ || probe.height !== this.lastHeight_) reason = true;
         if (probe.worldVersion !== this.lastWorldVersion_) reason = true;

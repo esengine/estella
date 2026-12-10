@@ -43,7 +43,7 @@ import { cameraFarPlane, cameraViewportPixels, isFullFrame, orthographicFrame } 
 import { CameraDirector, CameraEvent, createDirectorState, pickActive, resolveMainPOV, type CameraDirectorState, type CameraEventPayload } from './CameraDirector';
 import { EventWriter, type EventWriterInstance } from '../ecs/event';
 import { Input } from '../input/input';
-import { pendingShaders } from '../render/shaderWarmup';
+import { pendingScenePreparation, pendingShaders } from '../render/shaderWarmup';
 import { renderTargetSize } from '../render/renderTexture';
 import { cameraClearColor } from './cameraClear';
 import { renderWorldPosition } from '../render/renderWorldPosition';
@@ -1154,6 +1154,7 @@ export function cameraPlugin(
                         width, height,
                         worldVersion: app.world.getWorldVersion(),
                         pendingShaders: pendingShaders(module),
+                        scenePreparing: pendingScenePreparation(app) > 0,
                         input: app.hasResource(Input) ? app.getResource(Input) : null,
                     })) return;
                     // Materials and camera motion share gameplay's clock, including pause, time scale and explicit stepping.

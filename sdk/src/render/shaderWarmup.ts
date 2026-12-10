@@ -41,7 +41,8 @@ const holds = new WeakMap<App, Set<() => boolean | number>>();
  * Tells {@link warmShaders} that part of the scene is still being made while `busy` answers true: a ground whose pages are being painted, a field
  * whose cells are being grown. What is made later draws with shaders nothing has asked for yet, and a warm-up that stopped at the first quiet
  * frames opened on a scene that then filled in. A number is how much is left to make (pages, cells: whatever the maker counts in), which
- * a loading screen can show going down; true is one thing of no size. Returns what takes the hold away.
+ * a loading screen can show going down; true is one thing of no size. Render on demand also draws while that work is outstanding.
+ * Returns what takes the hold away.
  * @experimental
  */
 export function holdShaderWarmup(app: App, busy: () => boolean | number): () => void {
@@ -51,8 +52,8 @@ export function holdShaderWarmup(app: App, busy: () => boolean | number): () => 
     return () => { set.delete(busy); };
 }
 
-/** How much the holds say is still being made: 0 when nothing is. */
-function making(app: App): number {
+/** @internal How much scene preparation the registered producers still need. */
+export function pendingScenePreparation(app: App): number {
     const set = holds.get(app);
     if (!set) return 0;
     let left = 0;
@@ -120,7 +121,7 @@ export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): 
         const ms = now() - start;
         if (ms > timeoutMs) {
             pending = pendingShaders(module);
-            const left = making(app);
+            const left = pendingScenePreparation(app);
             const labels = module?.renderer_getPendingProgramLabels?.().trim();
             const work = `${pending} pending shader(s), ${left} units of scene preparation`;
             const diagnostic = `Startup continued after ${Math.round(ms)} ms of shader warm-up with ${work} remaining.`;
@@ -129,7 +130,7 @@ export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): 
         await app.stepFrames(1, 1e-4);
         ++frames;
         pending = pendingShaders(module);
-        const left = making(app);
+        const left = pendingScenePreparation(app);
         options.onProgress?.(pending, left);
         // Quiet is nothing compiling AND nothing still being made that will ask for more.
         quiet = pending === 0 && left === 0 ? quiet + 1 : 0;

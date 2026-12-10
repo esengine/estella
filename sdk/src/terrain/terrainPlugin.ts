@@ -1284,11 +1284,11 @@ export class TerrainPlugin implements Plugin {
                 if (built.previousDraw?.instance) this.setFrameOrigin(built.previousDraw, at);
             }
         });
-        this.ownerWatches_.set(app, () => { stopDespawn(); stopRebase(); });
+        const stopPreparation = holdShaderWarmup(app, () => (app.hasResource(Assets) ? terrains.toPrepare : 0));
+        this.ownerWatches_.set(app, () => { stopDespawn(); stopRebase(); stopPreparation(); });
         // What a footstep or a ray reads on the ground is the layer painted under it: the surface module asks the terrain, not the other way.
         // Only for a point nobody touched an entity at, or for the terrain itself: a crate standing on the ground is made of what the crate is.
         registerSurfaceResolver(app, (x, y, z, hit) => terrains.contactMaterialAt(x, y, z, hit));
-        holdShaderWarmup(app, () => (app.hasResource(Assets) ? terrains.toPrepare : 0));
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             // What the ground IS needs no renderer: a server or a test without one still makes the source and answers from it.
@@ -2482,6 +2482,8 @@ export class TerrainPlugin implements Plugin {
         put(built.paint, y, image.paint);
         if (built.pairedPaint) put(built.paint, y + built.table.atlasSize, image.paint2);
         else if (built.paint2) put(built.paint2, y, image.paint2);
+        // A CPU upload can finish before the camera sees that any pages were pending.
+        app.pipeline?.demand.request();
     }
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
