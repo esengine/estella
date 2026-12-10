@@ -8,7 +8,9 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
-    layerParams, layerBlendParams, layerMacroParams, layerRepeatParams, layerRepeatPhaseGlsl, layerSurfaceGlsl, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
+    layerParams, layerBlendParams, layerMacroNoise, layerMacroParams, layerNoisePhase, layerRepeatParams, layerRepeatPhaseGlsl,
+    layerSurfaceGlsl, legacyLayerBlendSpan, legacyLayerNoiseParams, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS,
+    TN_PERIODIC_GROUND_NOISE_GLSL, TN_PERIODIC_GROUND_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexPhase, groundHexParams,
     GROUND_HEX_BLOCK, TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
@@ -699,7 +701,7 @@ const TERRAIN = `#pragma shader "Terrain"
 #pragma param u_tint2 color default(0.93,0.95,0.98,1)
 #pragma param u_tint3 color default(0.4,0.38,0.36,1)
 ${LEGACY_TERRAIN_TILES.map((tile, i) => `#pragma param u_tile${i} float default(${tile}) range(100,80000) ui(slider) unit(length)`).join('\n')}
-${layerRepeatParams(4)}${groundHexParams}
+${layerRepeatParams(4)}${groundHexParams}${legacyLayerNoiseParams}
 // How much a layer with more weight takes over from the others at the seam: 1 is a plain blend, higher a harder edge.
 #pragma param u_sharpness float default(1.6) range(1,8) ui(slider)
 // How much the seams follow the layers' own relief (their brightness): rock shows through the gaps in the grass before the grass gives way,
@@ -775,8 +777,15 @@ float tnHash(vec2 p) {
     p += dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
-${TN_NOISE_GLSL}
+${TN_PERIODIC_GROUND_NOISE_GLSL}
 float tnPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
+float tnBlendWander(vec3 localAt, float tile, int i, float seed) {
+    return tnPeriodicGroundNoise(localAt.xz / (tile * ${legacyLayerBlendSpan}) + ${layerNoisePhase('u_groundBlend', 0, 4)} + seed);
+}
+float tnMacroBrightness(vec3 localAt, float tile, int i) {
+    float broad = ${layerMacroNoise(4)};
+    return mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
+}
 float tnLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 // A layer at p on its tile, with the second turned reading mixed in by t. The gradients are the ones taken where every lane runs,
 // so a layer can be read only where it is used.
@@ -853,8 +862,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     float softness = groundEdgeSoftness(overview.z);
     vec4 w = max(paint, vec4(0.0));
     // Each layer's say wanders by slow noise of its own, so where two meet the edge is ragged, not the paint's gradient.
-    vec4 wander = vec4(tnNoise(Pw.xz / (u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (u_tile1 * 2.3) + 11.0),
-                       tnNoise(Pw.xz / (u_tile2 * 2.3) + 23.0), tnNoise(Pw.xz / (u_tile3 * 2.3) + 37.0));
+    vec4 wander = vec4(tnBlendWander(repeatAt, u_tile0, 0, 3.0), tnBlendWander(repeatAt, u_tile1, 1, 11.0),
+                       tnBlendWander(repeatAt, u_tile2, 2, 23.0), tnBlendWander(repeatAt, u_tile3, 3, 37.0));
     w *= mix(vec4(1.0), 0.35 + 1.3 * wander, u_blendNoise * (1.0 - softness));
     // Keep the strongest layer at one during sharpening so an even blend keeps its brightness.
     float peak = max(max(w.x, w.y), max(w.z, w.w));
@@ -889,11 +898,17 @@ ${SCENE_LOG_DEPTH_GLSL}
     hw /= max(dot(hw, vec4(1.0)), 1e-4);
     w = mix(w, hw, u_heightBlend);
 
-    vec3 albedo = s0 * u_tint0.rgb * w.x + s1 * u_tint1.rgb * w.y + s2 * u_tint2.rgb * w.z + s3 * u_tint3.rgb * w.w;
-    // The scale follows the layers shading the pixel, including the weight from height blending.
+    // Apply each layer's world-anchored colour variation before mixing by the final paint weights.
+    vec4 colourWeight = w;
+    if (u_macroVariation != 0.0) {
+        if (w.x > 1e-3) colourWeight.x *= tnMacroBrightness(repeatAt, u_tile0, 0);
+        if (w.y > 1e-3) colourWeight.y *= tnMacroBrightness(repeatAt, u_tile1, 1);
+        if (w.z > 1e-3) colourWeight.z *= tnMacroBrightness(repeatAt, u_tile2, 2);
+        if (w.w > 1e-3) colourWeight.w *= tnMacroBrightness(repeatAt, u_tile3, 3);
+    }
+    vec3 albedo = s0 * u_tint0.rgb * colourWeight.x + s1 * u_tint1.rgb * colourWeight.y
+                + s2 * u_tint2.rgb * colourWeight.z + s3 * u_tint3.rgb * colourWeight.w;
     float tile = max(dot(w, vec4(u_tile0, u_tile1, u_tile2, u_tile3)), 1e-4);
-    float broad = tnNoise(Pw.xz / (tile * 7.3)) * 0.6 + tnNoise(Pw.xz / (tile * 29.0) + 5.0) * 0.4;
-    albedo *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
 
     // The relief, as a bump from the screen-space change of its height, faded out before it is finer than a pixel.
     float relief = dot(heights, w) * u_relief;
@@ -940,8 +955,15 @@ fn tnHash(p0 : vec2f) -> f32 {
     p = p + dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
-${TN_NOISE_WGSL}
+${TN_PERIODIC_GROUND_NOISE_WGSL}
 fn tnPick(v : vec4f, i : i32) -> f32 { return select(select(v.w, v.z, i == 2), select(v.y, v.x, i == 0), i < 2); }
+fn tnBlendWander(localAt : vec3f, tile : f32, i : i32, seed : f32) -> f32 {
+    return tnPeriodicGroundNoise(localAt.xz / (tile * ${legacyLayerBlendSpan}) + ${layerNoisePhase('u_groundBlend', 0, 4, true)} + seed);
+}
+fn tnMacroBrightness(localAt : vec3f, tile : f32, i : i32) -> f32 {
+    let broad = ${layerMacroNoise(4, true)};
+    return mix(1.0, 0.7 + 0.6 * broad, mc.u_macroVariation);
+}
 fn tnLuma(c : vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 ${TN_HASH2_WGSL}
 ${TN_GROUND_HEX_WGSL}
@@ -1027,8 +1049,8 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     }
     let softness = groundEdgeSoftness(overview.z);
     var w = max(paint, vec4f(0.0));
-    let wander = vec4f(tnNoise(Pw.xz / (mc.u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (mc.u_tile1 * 2.3) + 11.0),
-                       tnNoise(Pw.xz / (mc.u_tile2 * 2.3) + 23.0), tnNoise(Pw.xz / (mc.u_tile3 * 2.3) + 37.0));
+    let wander = vec4f(tnBlendWander(repeatAt, mc.u_tile0, 0, 3.0), tnBlendWander(repeatAt, mc.u_tile1, 1, 11.0),
+                        tnBlendWander(repeatAt, mc.u_tile2, 2, 23.0), tnBlendWander(repeatAt, mc.u_tile3, 3, 37.0));
     w = w * mix(vec4f(1.0), vec4f(0.35) + 1.3 * wander, vec4f(mc.u_blendNoise * (1.0 - softness)));
     let peak = max(max(w.x, w.y), max(w.z, w.w));
     if (peak > 0.0) {
@@ -1063,10 +1085,16 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     hw = hw / max(dot(hw, vec4f(1.0)), 1e-4);
     w = mix(w, hw, vec4f(mc.u_heightBlend));
 
-    var albedo = s0 * mc.u_tint0.rgb * w.x + s1 * mc.u_tint1.rgb * w.y + s2 * mc.u_tint2.rgb * w.z + s3 * mc.u_tint3.rgb * w.w;
+    var colourWeight = w;
+    if (mc.u_macroVariation != 0.0) {
+        if (w.x > 1e-3) { colourWeight.x *= tnMacroBrightness(repeatAt, mc.u_tile0, 0); }
+        if (w.y > 1e-3) { colourWeight.y *= tnMacroBrightness(repeatAt, mc.u_tile1, 1); }
+        if (w.z > 1e-3) { colourWeight.z *= tnMacroBrightness(repeatAt, mc.u_tile2, 2); }
+        if (w.w > 1e-3) { colourWeight.w *= tnMacroBrightness(repeatAt, mc.u_tile3, 3); }
+    }
+    var albedo = s0 * mc.u_tint0.rgb * colourWeight.x + s1 * mc.u_tint1.rgb * colourWeight.y
+               + s2 * mc.u_tint2.rgb * colourWeight.z + s3 * mc.u_tint3.rgb * colourWeight.w;
     let tile = max(dot(w, vec4f(mc.u_tile0, mc.u_tile1, mc.u_tile2, mc.u_tile3)), 1e-4);
-    let broad = tnNoise(Pw.xz / (tile * 7.3)) * 0.6 + tnNoise(Pw.xz / (tile * 29.0) + 5.0) * 0.4;
-    albedo = albedo * mix(1.0, 0.7 + 0.6 * broad, mc.u_macroVariation);
 
     let relief = dot(heights, w) * mc.u_relief;
     let dhx = dpdx(relief);

@@ -1777,7 +1777,9 @@ export class TerrainPlugin implements Plugin {
             && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z) return;
         bindLayerRepeatPhases(built.instance, origin, tiles, farScale);
         if (materialDeclaresUniform(built.instance, 'u_groundHexBlockX0')) bindGroundHexPhases(built.instance, origin, tiles);
-        if (materialDeclaresUniform(built.instance, 'u_groundBlend0X0')) bindLayerBlendPhases(built.instance, origin, tiles);
+        if (materialDeclaresUniform(built.instance, 'u_groundBlend0X0')) {
+            bindLayerBlendPhases(built.instance, origin, tiles, !materialDeclaresUniform(built.instance, 'u_groundBlend1X0'));
+        }
         if (materialDeclaresUniform(built.instance, 'u_groundMacro0X0')) bindLayerMacroPhases(built.instance, origin, tiles);
         if (strataSpan > 0 && Number.isFinite(strataSpan) && materialDeclaresUniform(built.instance, 'u_strataPhase')) {
             bindStrataWarpPhase(built.instance, origin, strataSpan);

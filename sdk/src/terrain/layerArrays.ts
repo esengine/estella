@@ -21,7 +21,7 @@ import { Material } from '../render/material';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
 import {
     DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, GROUND_NOISE_PERIOD, LAYER_HEX_FIELDS,
-    LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS, STRATA_DETAIL_SCALE, layerBlendFields, layerMacroFields,
+    LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS, STRATA_DETAIL_SCALE, layerBlendFields, layerMacroFields, legacyLayerBlendFields,
 } from './layerSurfaceShader';
 import type { Vec3 } from '../types';
 
@@ -58,10 +58,13 @@ export function bindGroundHexPhases(material: number, origin: Vec3, tiles: reado
     }
 }
 
-export function bindLayerBlendPhases(material: number, origin: Vec3, tiles: readonly number[]): void {
-    for (const { axis, span, name } of layerBlendFields) {
+export function bindLayerBlendPhases(material: number, origin: Vec3, tiles: readonly number[], legacy: boolean): void {
+    for (const { axis, span, name } of legacy ? legacyLayerBlendFields : layerBlendFields) {
         const coordinate = axis === 'X' ? origin.x : origin.z;
-        const phases = tiles.map(value => groundNoisePhase(coordinate, Math.fround(value) * span));
+        const phases = tiles.map(value => {
+            const scale = Math.fround(value) * (legacy ? Math.fround(span) : span);
+            return groundNoisePhase(coordinate, legacy ? Math.fround(scale) : scale);
+        });
         bindPackedLayerScalars(material, name, phases);
     }
 }

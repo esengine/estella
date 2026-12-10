@@ -1452,6 +1452,40 @@ for (const layered of [false, true]) {
   });
 }
 
+for (const blend of [false, true]) {
+  const id = `oracle-terrain-distant-legacy-${blend ? 'paint' : 'macro'}`;
+  const material = `${id}.esmaterial`;
+  const x = 100000128;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, farPlane: 800, orthoSize: 5 });
+    view.components[0].data.position.x = x;
+    return [view, ambient(blend ? 0.8 : 0.5), entity('Ground', [transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 24, sizeZ: 24, height: 0, cellSize: 0.5, detail: 1, collision: false,
+      material: `/scenes/${material}`,
+      ...(blend ? { splatmap: '/scenes/oracle-terrain-sharp-paint-blend.png' } : {}),
+    } }])];
+  });
+  const colours = blend ? [[0.95, 0.45, 0.10], [0.07, 0.52, 0.06], [0.08, 0.2, 0.72], [0.52, 0.07, 0.18]] : [[1, 1, 1]];
+  // Across the old world-X rounding boundary the paint now varies smoothly.
+  // The single-layer variation matches the packed terrain test above.
+  const samples = blend
+    ? [[15, 52, [180, 150, 119]], [35, 52, [174, 151, 115]], [90, 106, [141, 140, 110]], [140, 72, [173, 121, 137]]]
+    : [[100, 44, [174, 174, 174]], [15, 135, [185, 185, 185]], [149, 183, [176, 176, 176]], [218, 220, [178, 178, 178]]];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 48, stepWaitMs: 15,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true,
+      cull: 0, properties: {
+        u_antiTile: 0, u_relief: 0, u_heightBlend: 0, u_sharpness: 3,
+        u_macroVariation: blend ? 0 : 1, u_blendNoise: blend ? 1 : 0,
+        ...Object.fromEntries(colours.flatMap(([r, g, b], i) => [
+          [`u_tile${i}`, [0.5, 0.75, 1.25, 2.5][i]], [`u_tint${i}`, { r, g, b, a: 1 }],
+        ])),
+      } } },
+    expect: samples.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 })),
+    about: blend ? 'Four-layer terrain paint keeps its irregular transitions far from the origin'
+      : 'Four-layer terrain keeps smooth broad colour variation far from the origin',
+  });
+}
+
 {
   const id = 'oracle-terrain-baked-waterline-after-move';
   const material = `${id}.esmaterial`;

@@ -200,6 +200,16 @@ const LAYER_BLEND_OCTAVES = [
 ] as const;
 // Over this many cells both multipliers in the hash make whole turns.
 export const GROUND_NOISE_PERIOD = 10000;
+export const TN_PERIODIC_GROUND_NOISE_GLSL = tnValueNoiseGlsl('tnPeriodicGroundNoise', GROUND_NOISE_PERIOD);
+export const TN_PERIODIC_GROUND_NOISE_WGSL = `fn tnPeriodicGroundNoise(p : vec2f) -> f32 {
+    let halfPeriod = ${GROUND_NOISE_PERIOD / 2}.0;
+    let period = ${GROUND_NOISE_PERIOD}.0;
+    var i = floor(p);
+    let f = smoothstep(vec2f(0.0), vec2f(1.0), fract(p));
+    i = i - floor((i + halfPeriod) / period) * period;
+    let next = i + 1.0 - step(vec2f(halfPeriod - 1.0), i) * period;
+    return mix(mix(tnHash(i), tnHash(vec2f(next.x, i.y)), f.x), mix(tnHash(vec2f(i.x, next.y)), tnHash(next), f.x), f.y);
+}`;
 export const DEFAULT_STRATA_SPAN = 4000;
 export const STRATA_DETAIL_SCALE = 0.31;
 
@@ -222,30 +232,43 @@ export const groundHexParams = LAYER_HEX_FIELDS.flatMap(field => [0, 1].map(grou
 
 export const layerBlendFields = LAYER_BLEND_OCTAVES.flatMap(({ span }, octave) =>
     (['X', 'Z'] as const).map(axis => ({ axis, span, name: `u_groundBlend${octave}${axis}` })));
-export const layerBlendParams = layerBlendFields.flatMap(({ name }) => [0, 1].map(group =>
-    `#pragma param ${name}${group} vec4 default(0,0,0,0) ui(hidden)\n`)).join('');
+export const legacyLayerBlendSpan = LAYER_BLEND_OCTAVES[0].span;
+export const legacyLayerBlendFields = layerBlendFields.slice(0, 2);
 
 const LAYER_MACRO_OCTAVES = [{ span: 7.3, weight: 0.6, seed: 0 }, { span: 29, weight: 0.4, seed: 5 }] as const;
 export const layerMacroFields = LAYER_MACRO_OCTAVES.flatMap(({ span }, octave) =>
     (['X', 'Z'] as const).map(axis => ({ axis, span, name: `u_groundMacro${octave}${axis}` })));
-export const layerMacroParams = layerMacroFields.flatMap(({ name }) => [0, 1].map(group =>
-    `#pragma param ${name}${group} vec4 default(0,0,0,0) ui(hidden)\n`)).join('');
+function noisePhaseParams(fields: readonly { name: string }[], groups: readonly number[]): string {
+    return fields.flatMap(({ name }) => groups.map(group =>
+        `#pragma param ${name}${group} vec4 default(0,0,0,0) ui(hidden)\n`)).join('');
+}
+export const layerBlendParams = noisePhaseParams(layerBlendFields, [0, 1]);
+export const layerMacroParams = noisePhaseParams(layerMacroFields, [0, 1]);
+export const legacyLayerNoiseParams = noisePhaseParams([...legacyLayerBlendFields, ...layerMacroFields], [0]);
 
-function layerNoisePhaseGlsl(prefix: string, octave: number): string {
-    return `vec2(${(['X', 'Z'] as const).map(axis =>
-        `(i < 4 ? tnPick(${prefix}${octave}${axis}0, i) : tnPick(${prefix}${octave}${axis}1, i - 4))`).join(', ')})`;
+export function layerNoisePhase(prefix: string, octave: number, count: 4 | 8, wgsl = false): string {
+    const components = ['X', 'Z'].map(axis => {
+        const uniform = `${wgsl ? 'mc.' : ''}${prefix}${octave}${axis}`;
+        const first = `tnPick(${uniform}0, i)`;
+        if (count === 4) return first;
+        const second = `tnPick(${uniform}1, i - 4)`;
+        return wgsl ? `select(${second}, ${first}, i < 4)` : `(i < 4 ? ${first} : ${second})`;
+    });
+    return `${wgsl ? 'vec2f' : 'vec2'}(${components.join(', ')})`;
 }
 
 function layerBlendNoiseGlsl(local: boolean): string {
     return LAYER_BLEND_OCTAVES.map(({ span, weight, seedStep, seed }, octave) => {
-        const worldPhase = local ? ` + ${layerNoisePhaseGlsl('u_groundBlend', octave)}` : '';
+        const worldPhase = local ? ` + ${layerNoisePhase('u_groundBlend', octave, 8)}` : '';
         return `${local ? 'tnPeriodicGroundNoise' : 'tnNoise'}(${local ? 'localAt' : 'at'}.xz / (tileSize * ${span})${worldPhase} + float(i) * ${seedStep}.0 + ${seed}.0) * ${weight}`;
     }).join('\n                             + ');
 }
 
-const LAYER_MACRO_GLSL = LAYER_MACRO_OCTAVES.map(({ span, weight, seed }, octave) =>
-    `tnPeriodicGroundNoise(localAt.xz / (tile * ${span.toFixed(1)}) + ${layerNoisePhaseGlsl('u_groundMacro', octave)} + ${seed}.0) * ${weight}`
-).join('\n                        + ');
+export function layerMacroNoise(count: 4 | 8, wgsl = false): string {
+    return LAYER_MACRO_OCTAVES.map(({ span, weight, seed }, octave) =>
+        `tnPeriodicGroundNoise(localAt.xz / (tile * ${span.toFixed(1)}) + ${layerNoisePhase('u_groundMacro', octave, count, wgsl)} + ${seed}.0) * ${weight}`
+    ).join('\n                        + ');
+}
 
 export function groundHexPhase(field: 'Block' | 'Phase', wgsl = false, pick = 'tnPick'): string {
     const components = ['X', 'Z'].map(axis => {
@@ -270,7 +293,7 @@ float tnHash(vec2 p) {
     return fract((p.x + p.y) * p.x);
 }
 ${TN_NOISE_GLSL}
-${flatTerrain ? tnValueNoiseGlsl('tnPeriodicGroundNoise', GROUND_NOISE_PERIOD) : ''}
+${flatTerrain ? TN_PERIODIC_GROUND_NOISE_GLSL : ''}
 ${TN_HASH2_GLSL}
 ${TN_HEX_BLEND_GLSL}
 ${flatTerrain ? TN_GROUND_HEX_GLSL : ''}
@@ -517,7 +540,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, ${flatTerrain ? '' : 'vec3 at, '}${
 ${flatTerrain ? `
         // Each layer keeps its own world-anchored colour variation through the height blend.
         if (u_macroVariation != 0.0) {
-            float broad = ${LAYER_MACRO_GLSL};
+            float broad = ${layerMacroNoise(8)};
             albedo[k] *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
         }` : ''}
 #ifndef GL_ES
