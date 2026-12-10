@@ -160,8 +160,9 @@ ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     vec4 bottom = sceneDepthAt(sceneCopyUv(P));
     if (bottom.a < 0.75 && bottom.g < 0.5) {
-        float through = max(sceneDistance(bottom) - distanceToEye(P), 0.0);
-        float depth = seaReceiverDepth(P, up, V, through);
+        float through = sceneDistance(bottom) - distanceToEye(P);
+        // At a multisampled silhouette, the resolved receiver can be in front of the visible water samples.
+        float depth = through >= 0.0 ? seaReceiverDepth(P, up, V, through) : -1.0;
         if (depth >= 0.0) {
             float band = max(u_shallowDepth * 0.22, 1e-3);
             shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);

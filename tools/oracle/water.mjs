@@ -1071,6 +1071,29 @@ function waterDepthAtEdge(planet = true) {
   about: 'The planet sea measures the bottom from the same pixel at the edge of a wide frame' };
 }
 
+function planetSeaForegroundFoam() {
+  const id = 'oracle-planet-sea-foreground-foam';
+  const material = `${id}.esmaterial`;
+  const edgeX = 100 / SIZE;
+  const doc = scene(id, () => [
+    camera({ orthoSize: 100, clearFlags: 3 }),
+    ambient(0.8),
+    mesh('Foreground shelf above water', 'cube', [edgeX - 40, 20, 0], [0.8, 0.02, 1.25], [0.9, 0.13, 0.02], { lit: false }),
+    mesh('Sea surface', 'cube', [0, 0, 0], [2.02, 0.002, 2.02], [1, 1, 1], {
+      material: `/scenes/${material}`, opaque: false, castShadows: false,
+    }),
+  ]);
+  const shelf = [243, 101, 39], sea = [158, 181, 193];
+  const edge = encodeLinear8(shelf.map((v, i) => 0.5 * (srgbDecode(v / 255) + srgbDecode(sea[i] / 255))));
+  const expect = [[127, shelf], [128, edge], [129, sea]].map(([x, rgb]) => ({
+    x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb, tol: 4,
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, expect, files: { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:planet-sea', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
+    properties: { u_seaColor: [0.025, 0.22, 0.5, 1], u_seaOpacity: 1, u_waveSteepness: 0, u_shallowDepth: 4, u_foam: 1 },
+  } }, about: 'A nearer opaque depth sample on a multisampled edge cannot seed shore foam in the uncovered sea samples' };
+}
+
 function planetSeaDistantBed() {
   const id = 'oracle-planet-sea-distant-bed';
   const material = `${id}.esmaterial`;
@@ -1163,5 +1186,6 @@ export const WATER_SCENES = [
   transparentPlanetSea(true, true),
   waterDepthAtEdge(),
   waterDepthAtEdge(false),
+  planetSeaForegroundFoam(),
   planetSeaDistantBed(),
 ];

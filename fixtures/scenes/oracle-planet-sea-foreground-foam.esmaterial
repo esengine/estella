@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:planet-sea",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": false,
+  "cull": 0,
+  "properties": {
+    "u_seaColor": [
+      0.025,
+      0.22,
+      0.5,
+      1
+    ],
+    "u_seaOpacity": 1,
+    "u_waveSteepness": 0,
+    "u_shallowDepth": 4,
+    "u_foam": 1
+  }
+}
