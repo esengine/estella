@@ -3150,7 +3150,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
     glm::vec2 cloudCoverageCenter(0.0f);
     bool cameraRelativeClouds = false;
     glm::vec4 cloudLayerHeights(0.0f);
-    glm::vec3 cloudPlanetCentre(0.0f);
+    glm::dvec3 cloudPlanetCentre(0.0);
     f32 cloudAltitudeKm = 0.0f;
 #ifdef ES_ENABLE_POSTPROCESS
     if (cloud_sun_slot_ >= 0 && post_process_ && post_process_->isEngaged()) {
@@ -3385,7 +3385,7 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         if (cloudLayerHeights.y > cloudLayerHeights.x) {
             glm::vec3 up(0.0f, 1.0f, 0.0f);
             if (cameraRelativeClouds) {
-                const glm::vec3 radial = (glm::vec3(origin) - cloudPlanetCentre) + cloudEye;
+                const glm::vec3 radial((origin - cloudPlanetCentre) + glm::dvec3(cloudEye));
                 if (glm::dot(radial, radial) > 0.0f) up = glm::normalize(radial);
             }
             // The stock atlas reads XY in light space, Z as local altitude in
@@ -3783,6 +3783,8 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     cloud.discardDepth = true;
     const glm::mat4 inverse = glm::inverse(cloud_matrix_);
     cloud.execute = [this, tile, rect, inverse, strips, haveInputs](const rg::PassContext& ctx) {
+        // The cloud shader reads the scene camera before the scene draws, after the shadow views.
+        context_.updateCameraConstants(view_projection_);
         // Keep atlas-wide UVs and fragment coordinates for both stock and custom skies: a strip is the tile's rows, cut by the scissor.
         device_.setScissorTest(true);
         if (strips == kAllCloudStrips) {
@@ -3829,6 +3831,7 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
             const glm::mat4 inverse = glm::inverse(cloud_next_.matrix);
             stage.execute = [this, strip, side, inverse, now, params = source.params,
                              generation = source.generation](const rg::PassContext& ctx) {
+                context_.updateCameraConstants(view_projection_);
                 const u32 rows = side / kCloudStrips;
                 const u32 height = strip + 1 == kCloudStrips ? side - rows * strip : rows;
                 device_.setScissor(0, rows * strip, side, height);

@@ -810,7 +810,9 @@ const PostProcessPass* PostProcessPipeline::cloudShadowCaster(CloudShadowSetting
             settings.layerHeights = {lower, lower + value("u_cloudThickness", 0.0f),
                                      upper, upper + value("u_cloud2Thickness", 0.0f)};
             settings.altitudeKm = value("u_altitude", 0.0f);
-            settings.planetCentre = {value("u_planetX", 0.0f), value("u_planetY", 0.0f), value("u_planetZ", 0.0f)};
+            // The stock shader receives the same centre split into high and low floats.
+            settings.planetCentre = glm::dvec3(value("u_planetX", 0.0f), value("u_planetY", 0.0f), value("u_planetZ", 0.0f))
+                                  + glm::dvec3(value("u_planetXLow", 0.0f), value("u_planetYLow", 0.0f), value("u_planetZLow", 0.0f));
         }
         return &pass;
     }

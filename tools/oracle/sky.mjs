@@ -1648,6 +1648,32 @@ function cloudShadowAcrossAltitudes(planet = false) {
   ], about: 'A camera above two cloud decks sees shaded ground, a slope shaded only by the upper deck, and a sunlit peak' };
 }
 
+function rebasedPlanetCloudShadow() {
+  const id = 'oracle-cloud-shadow-rebased-planet-altitude';
+  const at = 100_000_000;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 65, nearPlane: 0.1, farPlane: 50 });
+    Object.assign(view.components[0].data.position, { x: at, y: 8 });
+    const anchor = entity('World anchor', [transform([at, 0, 0])]);
+    const ground = mesh('Ground under the cloud deck', 'cube', [0, -0.2, 0], [0.13, 0.004, 0.13], [0.8, 0.8, 0.8]);
+    ground.parent = anchor.id;
+    anchor.children = [ground.id];
+    return [view, anchor, ground, sun(sunAim(90, 0), 1), volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_planetRadius: 8, u_planetX: at - 3.25, u_altitude: 4.83, u_unitsPerKm: 2,
+      u_cloudBase: 0.2, u_cloudThickness: 0.6, u_clouds: 1, u_overcast: 1, u_cloudShadow: 1,
+      u_cloudShadowExtentKm: 5, u_cloudChange: 0, u_windSpeed: 0, u_cloud2Coverage: 0,
+    } }])];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 12, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, expect: [
+      // Reference is the same scene translated to the world origin.
+      { x: 20 / 255, y: 0.5, rgb: [172, 172, 172], tol: 6 },
+      { x: 64 / 255, y: 0.5, rgb: [205, 205, 205], tol: 6 },
+      { x: 170 / 255, y: 0.5, rgb: [231, 231, 231], tol: 3 },
+    ],
+    about: 'The ground beneath a planetary cloud deck has the same lighting at a distant world origin' };
+}
+
 function cloudShadowCameraWeatherCut() {
   const id = 'oracle-cloud-shadow-camera-weather-cut';
   const colour = [0.8, 0.8, 0.8];
@@ -2353,6 +2379,7 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-under-ortho', ortho: true, altitude: 2.2, shadowed: true }),
   cloudShadowAcrossAltitudes(),
   cloudShadowAcrossAltitudes(true),
+  rebasedPlanetCloudShadow(),
   cloudShadowCameraWeatherCut(),
   cloudShadowMapEdge(),
   cloudShadowMapEdge(true),
