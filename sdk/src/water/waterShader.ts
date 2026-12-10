@@ -8,7 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
-import { WATER_DETAIL_TILES } from '../render/waterDetail';
+import { WATER_DETAIL_TILES, WATER_FOAM_TILE } from '../render/waterTiling';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 
 const REFLECTION_GROWTH = 1.25;
@@ -622,7 +622,7 @@ vec2 waterChopSlope(vec2 slope, vec4 fold, out float area) {
     return vec2(d * slope.x - c * slope.y, a * slope.y - b * slope.x) / area;
 }
 
-vec2 waterDetailUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
+vec2 waterTiledUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
     vec2 worldUv = (world + drift) / tile;
     vec2 localUv = (local + drift) / tile + phase.xy;
     return vec2(phase.z > 0.5 ? localUv.x : worldUv.x, phase.w > 0.5 ? localUv.y : worldUv.y);
@@ -631,12 +631,12 @@ vec2 waterDetailUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
 vec2 detailSlope(vec2 p, vec2 local, float time, vec4 px) {
     vec2 slope = vec2(0.0);
     if (u_detailStrength0 > 0.0) {
-        vec2 uv = waterDetailUv(p, local, u_detailFlow0 * time, u_detailTile0, u_waterDetailPhase0);
+        vec2 uv = waterTiledUv(p, local, u_detailFlow0 * time, u_detailTile0, u_waterDetailPhase0);
         vec2 n = textureGrad(u_detailMap, uv, px.xy / u_detailTile0, px.zw / u_detailTile0).rg * 2.0 - 1.0;
         slope += n / sqrt(max(1.0 - dot(n, n), 0.0625)) * u_detailStrength0;
     }
     if (u_detailStrength1 > 0.0) {
-        vec2 uv = waterDetailUv(p, local, u_detailFlow1 * time, u_detailTile1, u_waterDetailPhase1);
+        vec2 uv = waterTiledUv(p, local, u_detailFlow1 * time, u_detailTile1, u_waterDetailPhase1);
         vec2 n = textureGrad(u_detailMap, uv, px.xy / u_detailTile1, px.zw / u_detailTile1).ba * 2.0 - 1.0;
         slope += n / sqrt(max(1.0 - dot(n, n), 0.0625)) * u_detailStrength1;
     }
@@ -762,7 +762,7 @@ vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, vec2 local, vec2 hi
     vec2 slope = vec2(0.0);
     crest = 0.0;
     area = 1.0;
-    vec2 detailPoint = rippleWindowPoint(local, high, low, u_waterDetailAnchor.xy, u_waterDetailAnchor.zw);
+    vec2 detailPoint = rippleWindowPoint(local, high, low, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
     for (int i = 0; i < samples; ++i) {
         float drift = i == 0 ? phase.x : phase.y;
         vec2 shift = flow * drift;
@@ -953,7 +953,7 @@ ${CAUSTIC_PARAMS}
 #pragma param u_detailStrength1 float default(0) range(0,8) ui(slider) group(Detail)
 #pragma param u_detailFlow0 vec2 default(0.05,0.02) group(Detail)
 #pragma param u_detailFlow1 vec2 default(-0.03,0.04) group(Detail)
-#pragma param u_waterDetailAnchor vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_waterTextureAnchor vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_waterDetailPhase0 vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_waterDetailPhase1 vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_rippleMap texture default(white) texel(data) ui(hidden)
@@ -984,8 +984,9 @@ ${CAUSTIC_PARAMS}
 #pragma param u_foamRelief float default(1) range(0,4) ui(slider) group(Foam)
 // How wet the surf leaves the ground it runs up: 1 darkens it and lays a film that mirrors the sky until it drains; 0 leaves the ground dry.
 #pragma param u_wetSand float default(1) range(0,1) ui(slider) group(Foam)
-#pragma param u_foamTile float default(3) range(0.01,100000) ui(slider) group(Foam)
+#pragma param u_foamTile float default(${WATER_FOAM_TILE}) range(0.01,100000) ui(slider) group(Foam)
 #pragma param u_foamFlow vec2 default(0.04,0.03) group(Foam)
+#pragma param u_foamTexturePhase vec4 default(0,0,0,0) ui(hidden)
 
 ${CAUSTIC_FIELD_PARAMS}
 
@@ -1662,7 +1663,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
     float foamTile = max(u_foamTile, 1e-4);
     vec2 swashOffset = toSea * swashTravel;
-    vec2 foamUv = (wp + swashOffset + u_foamFlow * time) / foamTile;
+    vec2 foamPoint = rippleWindowPoint(waveLocal, waveBaseHigh, waveBaseLow, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
+    vec2 foamUv = waterTiledUv(wp + swashOffset, foamPoint + swashOffset, u_foamFlow * time, foamTile, u_foamTexturePhase);
     vec4 foamPx = (px + vec4(dFdx(swashOffset), dFdy(swashOffset))) / foamTile;
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 Ngeo = vec3(0.0, 1.0, 0.0);

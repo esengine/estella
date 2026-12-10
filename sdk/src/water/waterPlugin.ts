@@ -81,7 +81,7 @@ import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../rende
 import { splitOpticalRect, WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
 import { causticPatternFrame, DEFAULT_CAUSTIC_STRENGTH, MAX_CAUSTIC_STRENGTH, WATER_CAUSTICS } from '../render/waterCaustics';
 import { WATER_RIPPLE_DEFAULTS, waterReflectionGrowth } from './waterShader';
-import { setWaterDetailProjection } from '../render/waterDetail';
+import { setWaterTextureProjection } from '../render/waterTiling';
 import { buildSprayDrops, SPRAY_DROP_METRES, SPRAY_LIFE, SPRAY_MIST_METRES, SPRAY_PER_PLACE, SPRAY_SHUTTER, SPRAY_SIDE, SPRAY_STEP_METRES, WATER_SPRAY_SHADER } from './spray';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
@@ -1686,7 +1686,7 @@ export class WaterPlugin implements Plugin {
         const origin = renderOrigin();
         for (const i of materials) {
             setWindRipplePhase(i, origin.x, origin.z);
-            setWaterDetailProjection(i, origin.x, origin.z);
+            setWaterTextureProjection(i, origin.x, origin.z);
             if (!materialDeclaresUniform(i, 'u_causticPatternAnchor')) continue;
             const scale = Material.getUniform(i, 'u_causticScale');
             const { anchor, phase } = causticPatternFrame(origin.x, origin.z,

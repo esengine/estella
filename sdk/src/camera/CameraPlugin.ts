@@ -56,7 +56,7 @@ import { followRenderOrigin, pushRenderOrigin, renderOrigin } from '../render/re
 import { updateVegetationWind } from '../render/vegetationWind';
 import { updateModelWetness } from '../render/modelWetness';
 import { updateModelDetailProjection } from '../render/modelDetail';
-import { updateWaterDetailProjection } from '../render/waterDetail';
+import { updateWaterTextureProjection } from '../render/waterTiling';
 import { platformDevicePixelRatio } from '../platform';
 import { SceneManager } from '../scene/sceneManager';
 import {
@@ -1054,7 +1054,7 @@ function prepareCameraRenderOrigin(app: App): void {
     updateVegetationWind();
     updateModelWetness();
     updateModelDetailProjection();
-    updateWaterDetailProjection();
+    updateWaterTextureProjection();
 }
 
 export function cameraPlugin(
