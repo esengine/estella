@@ -716,7 +716,10 @@ export class Assets {
             const refill = textureRefill(handle);
             if (refill) {
                 try {
-                    if (await refill(pass) && active()) restored++;
+                    if (await refill(pass) && active()) {
+                        evictTextureDimensions(handle);
+                        restored++;
+                    }
                 } catch (e) {
                     if (active()) log.warn('assets', `Device recovery: refilling texture ${handle} (${textureContentName(content)}) failed`, e);
                 }
@@ -738,7 +741,12 @@ export class Assets {
                 const resident = rm.getTextureDimensions?.(handle);
                 const edge = resident ? Math.max(resident.width, resident.height) : 0;
                 const fresh = await this.textureLoader_.loadDetached(source.path, this.getLoadContext_(), flip, source.settings, edge);
-                try { if (active() && rm.adoptTextureContent(handle, fresh.handle)) restored++; }
+                try {
+                    if (active() && rm.adoptTextureContent(handle, fresh.handle)) {
+                        evictTextureDimensions(handle);
+                        restored++;
+                    }
+                }
                 finally { if (getResourceManager() === rm) rm.releaseTexture(fresh.handle); }
             } catch (e) {
                 if (active()) log.warn('assets', `Device recovery: re-upload failed for ${ref}`, e);

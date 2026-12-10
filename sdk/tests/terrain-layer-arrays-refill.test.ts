@@ -10,25 +10,35 @@ import { ownedAssetLease } from '../src/asset/AssetLease';
 import { Assets } from '../src/asset/Assets';
 import { HttpBackend } from '../src/asset/Backend';
 import { TextureContent, type CppResourceManager } from '../src/wasm';
-import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
+import { getTextureDimensions, initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import { createLayerArrays, ImageRevisions, refreshGroundLayers, releaseLayerArrays } from '../src/terrain/layerArrays';
 import type { PackedLayers } from '../src/terrain/layers';
 
-const layer = (): Uint8Array => new Uint8Array(2 * 2 * 4);
-const packed = (): PackedLayers => ({ size: 2, albedo: [layer()], normal: [layer()], mask: [layer()], tiles: [4], heightBlends: [-1] });
+const packed = (size = 2): PackedLayers => {
+    const layer = (): Uint8Array => new Uint8Array(size * size * 4);
+    return { size, albedo: [layer()], normal: [layer()], mask: [layer()], tiles: [4], heightBlends: [-1] };
+};
 
 function engine() {
     let next = 10;
     const content = new Map<number, number>();
+    const dimensions = new Map<number, { width: number; height: number }>();
     const owed = new Set<number>();
     const rm = {
-        createTextureArrayFromBytes: vi.fn((_w: number, _h: number, _n: number, _bytes: Uint8Array, _f: number, _fi: number, _wr: number, c: number) => {
+        createTextureArrayFromBytes: vi.fn((w: number, h: number, _n: number, _bytes: Uint8Array, _f: number, _fi: number, _wr: number, c: number) => {
             const handle = next++;
             content.set(handle, c);
+            dimensions.set(handle, { width: w, height: h });
             return handle;
         }),
+        getTextureDimensions: (handle: number) => dimensions.get(handle) ?? null,
         texturesAwaitingReupload: () => [...owed].map(h => `${h}|${TextureContent.Composed}|`).join('\n'),
-        adoptTextureContent: vi.fn((into: number, _from: number) => owed.delete(into)),
+        adoptTextureContent: vi.fn((into: number, from: number) => {
+            const size = dimensions.get(from);
+            if (!size || !owed.delete(into)) return false;
+            dimensions.set(into, size);
+            return true;
+        }),
         releaseTexture: vi.fn(),
     };
     initResourceManager(rm as unknown as CppResourceManager);
@@ -109,6 +119,26 @@ describe('terrain layer arrays after a device loss', () => {
                 expect(rm.releaseTexture).toHaveBeenCalledWith(fresh);
             }
         }
+    });
+
+    it('restores existing layer handles at the repacked size when source images change dimensions', async () => {
+        const { rm, owed, assets, app } = engine();
+        const repack = vi.fn().mockResolvedValueOnce(packed(4)).mockResolvedValueOnce(packed(2));
+        const handles = createLayerArrays(app, packed(2), ['albedo', 'normal', 'mask'], repack)!;
+        const sizes = (size: number) => handles.map(() => ({ width: size, height: size }));
+        expect(handles.map(getTextureDimensions)).toEqual(sizes(2));
+
+        for (const size of [4, 2]) {
+            rm.createTextureArrayFromBytes.mockClear();
+            rm.adoptTextureContent.mockClear();
+            for (const handle of handles) owed.add(handle);
+            expect(await assets.reuploadTexturesAfterDeviceLoss()).toBe(3);
+            expect(rm.createTextureArrayFromBytes.mock.calls.map(([w, h, n, bytes]) => [w, h, n, bytes.length]))
+                .toEqual(Array.from({ length: 3 }, () => [size, size, 1, size * size * 4]));
+            expect(rm.adoptTextureContent.mock.calls.map(([into]) => into)).toEqual(handles);
+            expect(handles.map(getTextureDimensions)).toEqual(sizes(size));
+        }
+        expect(repack).toHaveBeenCalledTimes(2);
     });
 
     it('retries an individual failed array with a fresh pack on every recovery pass', async () => {

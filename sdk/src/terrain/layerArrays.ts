@@ -202,9 +202,9 @@ type LayerKind = 'albedo' | 'normal' | 'mask';
  */
 export function createLayerArrays(app: App, packed: PackedLayers, kinds: readonly LayerKind[],
                                   repack: () => Promise<PackedLayers>): number[] | null {
-    const { size } = packed;
     const make = (source: PackedLayers, kind: LayerKind, content: TextureContent): number => createTextureArrayFromPixels(app.wasmModule,
-        { width: size, height: size, layers: source[kind] }, content, { filterMode: 'linear', wrapMode: 'repeat', mipmaps: true, srgb: kind === 'albedo' });
+        { width: source.size, height: source.size, layers: source[kind] }, content,
+        { filterMode: 'linear', wrapMode: 'repeat', mipmaps: true, srgb: kind === 'albedo' });
     const handles = kinds.map((kind) => make(packed, kind, TextureContent.Composed));
     if (handles.some((h) => !h)) {
         releaseLayerArrays(handles);
