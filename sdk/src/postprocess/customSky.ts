@@ -91,6 +91,9 @@ const STILL_PARAMS = [
 const OVER_PARAMS = [
     '#pragma param u_sceneColor texture default(black)',
     '#pragma param u_backgroundSky float default(0) range(0,1)',
+    '#pragma param u_skySource texture default(black)',
+    '#pragma param u_hasSkySource float default(0) ui(hidden)',
+    '#pragma param u_skyGeometryOnly float default(0) ui(hidden)',
 ];
 
 /** The still panorama's texel for a direction, and the direction a texel stands for: u around from -Z, v down from the zenith. */
@@ -263,16 +266,23 @@ ${src.groundShadow ? `    if (u_cloudShadowPass > 0.5) {
         fragColor = vec4(c / (m * ${CUSTOM_SKY_RANGE.toFixed(1)}), m);
         return;
     }
-    vec4 src = texture(u_sceneTexture, v_texCoord);
+${src.over ? `    // Add light to the sky alone. A following fog pass can still read the original surface layer.
+    vec4 surface = u_hasSkySource > 0.5 ? texture(u_skySource, v_texCoord) : vec4(0.0);
+    if (u_skyGeometryOnly > 0.5) { fragColor = surface; return; }
+` : ''}    vec4 src = texture(u_sceneTexture, v_texCoord);
     ivec2 size = textureSize(u_sceneDepth, 0);
     float depth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(size)), ivec2(0), size - ivec2(1)), 0).r;
-    if (skySurface(ivec2(v_texCoord * vec2(size)), size, src.a, depth, true)) { fragColor = src; return; }
+    float coverage = ${src.over ? 'u_hasSkySource > 0.5 ? surface.a : src.a' : 'src.a'};
+    if (skySurface(ivec2(v_texCoord * vec2(size)), size, coverage, depth, true)) { fragColor = src; return; }
     vec3 dir = esViewRayDirection(v_texCoord);
     vec2 beside = v_texCoord + vec2(1.0 / float(size.x), 0.0);
     esSkyPixel = length(esViewRayDirection(beside) - dir);
     vec3 col = ${src.still ? 'u_skyStillOn > 0.5 ? esStillRadiance(dir) * u_intensity : ' : ''}skyRadiance(dir, sun, sunColor, 0.0) * u_intensity;
-    float room = ${src.over ? 'u_backgroundSky > 0.5 ? (depth >= 1.0 ? 1.0 : 1.0 - src.a) : 1.0 - texture(u_sceneColor, v_texCoord).a' : '1.0 - src.a'};
-    fragColor = vec4(src.rgb + room * col, src.a > 0.99 ? src.a : 1.0);
+    float room = 1.0 - src.a;
+${src.over ? `    if (u_hasSkySource > 0.5) room = 1.0 - surface.a;
+    else if (u_backgroundSky > 0.5) { if (depth >= 1.0) room = 1.0; }
+    else room = 1.0 - texture(u_sceneColor, v_texCoord).a;
+` : ''}    fragColor = vec4(src.rgb + room * col, src.a > 0.99 ? src.a : 1.0);
 }
 #pragma end
 
@@ -311,10 +321,14 @@ ${src.groundShadow ? `    if (mc.u_cloudShadowPass > 0.5) {
         m = ceil(m * 255.0) / 255.0;
         return vec4f(c / (m * ${CUSTOM_SKY_RANGE.toFixed(1)}), m);
     }
-    let src = textureSampleLevel(t1, s1, v.v_texCoord, 0.0);
+${src.over ? `    var surface = vec4f(0.0);
+    if (mc.u_hasSkySource > 0.5) { surface = textureSampleLevel(u_skySource, u_skySource_s, v.v_texCoord, 0.0); }
+    if (mc.u_skyGeometryOnly > 0.5) { return surface; }
+` : ''}    let src = textureSampleLevel(t1, s1, v.v_texCoord, 0.0);
     let size = vec2i(textureDimensions(t7, 0));
     let depth = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(size)), vec2i(0), size - vec2i(1)), 0);
-    if (skySurface(vec2i(v.v_texCoord * vec2f(size)), size, src.a, depth, true)) { return src; }
+    let coverage = ${src.over ? 'select(src.a, surface.a, mc.u_hasSkySource > 0.5)' : 'src.a'};
+    if (skySurface(vec2i(v.v_texCoord * vec2f(size)), size, coverage, depth, true)) { return src; }
     let dir = esViewRayDirection(v.v_texCoord);
     let beside = v.v_texCoord + vec2f(1.0 / f32(size.x), 0.0);
     esSkyPixel = length(esViewRayDirection(beside) - dir);
@@ -323,7 +337,9 @@ ${src.groundShadow ? `    if (mc.u_cloudShadowPass > 0.5) {
     var a = 1.0;
     if (src.a > 0.99) { a = src.a; }
     var room = 1.0 - src.a;
-    ${src.over ? `if (mc.u_backgroundSky > 0.5) { if (depth >= 1.0) { room = 1.0; } } else { room = 1.0 - textureSampleLevel(u_sceneColor, u_sceneColor_s, v.v_texCoord, 0.0).a; }` : ''}
+    ${src.over ? `if (mc.u_hasSkySource > 0.5) { room = 1.0 - surface.a; }
+    else if (mc.u_backgroundSky > 0.5) { if (depth >= 1.0) { room = 1.0; } }
+    else { room = 1.0 - textureSampleLevel(u_sceneColor, u_sceneColor_s, v.v_texCoord, 0.0).a; }` : ''}
     return vec4f(src.rgb + room * col, a);
 }
 #pragma end

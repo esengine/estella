@@ -540,6 +540,14 @@ describe('what the engine is told', () => {
         ]);
     });
 
+    it('fogs a starfield together with the sky it overlays', () => {
+        frame(api, ['skyAtmosphere', 'heightFog', 'starfield', 'bloom'], { skyAtmosphere: { u_clouds: 0 } });
+        const names = mock.postprocess_addPass.mock.calls.map(call => call[0]);
+        expect(names.slice(names.indexOf('sky_composite'), names.indexOf('bloom_prefilter'))).toEqual([
+            'sky_composite', 'starfield', 'fog_composite',
+        ]);
+    });
+
     it('drops local fog history for new sample positions or phase and keeps it for integration changes', () => {
         const fog = { u_near: 100, u_far: 3000, u_anisotropy: 0.4, u_density: 0.0015, u_intensity: 1 };
         const check = (reset: number) => {

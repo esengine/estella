@@ -199,6 +199,12 @@ defineSkyEffect({
 }`,
 });
 
+defineSkyEffect({
+    type: 'verifySkyOverlay', label: 'Verify Sky Overlay', over: true,
+    glsl: 'vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) { return vec3(0.8, 0.3, 0.05); }',
+    wgsl: 'fn skyRadiance(dir: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f { return vec3f(0.8, 0.3, 0.05); }',
+});
+
 // A sky with a known formula, for the oracle scenes (tools/oracle/sky.mjs): a gradient from a warm horizon to a blue zenith by the
 // height of the view direction, and the sun's colour in a narrow lobe round the sun, so that what a pixel shows is a sum a test can write.
 defineSkyEffect({

@@ -1056,6 +1056,25 @@ function heightFogAuthoredSkyDistance() {
     })), about: 'The authored height fog distance controls sky transmittance independently of the ridge depth' };
 }
 
+function heightFogSkyOverlayEdge(translucent = false) {
+  const id = translucent ? 'oracle-height-fog-sky-overlay-pane' : 'oracle-height-fog-sky-overlay-edge';
+  const { doc, msaa, warm, steps } = heightFogOnSkyEdge(1);
+  doc.name = id;
+  doc.entities.pop();
+  const effects = doc.entities[3].components[1].data.effects;
+  Object.assign(effects[1].uniforms, { u_skyFog: 0, u_inscatter: 0, u_volumetric: 0 });
+  effects[1].colors.u_fogColor = { r: 0.18, g: 0.43, b: 0.32, a: 1 };
+  effects.splice(1, 0, { type: 'verifySkyOverlay', enabled: true, uniforms: {} });
+  const sky = [0.9, 0.5, 0.95];
+  const rock = [0.18, 0.43, 0.32].map(tint => srgbDecode(tint) * 0.75);
+  const mixed = rock.map((value, i) => (value + sky[i]) * 0.5);
+  if (translucent) doc.entities[1].components[1].data.color = { r: 0, g: 0, b: 0, a: 0.5 };
+  const samples = translucent ? [[50, sky], [80, mixed], [170, rock]] : [[63, sky], [64, mixed], [65, rock]];
+  return { id, doc, colorSpace: 'linear', msaa: translucent ? 1 : msaa, warm, steps, expect: samples.map(([x, rgb]) => ({
+    x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 4,
+  })), about: 'An additive sky preserves the distant ridge coverage and gives only the visible sky its light' };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2235,6 +2254,8 @@ export const SKY_SCENES = [
   heightFogOnSkyEdge(0.5),
   heightFogOnSkyEdge(0.5, true),
   heightFogAuthoredSkyDistance(),
+  heightFogSkyOverlayEdge(),
+  heightFogSkyOverlayEdge(true),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),

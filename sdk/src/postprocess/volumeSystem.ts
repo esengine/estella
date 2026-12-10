@@ -418,7 +418,7 @@ function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
     const entries = [...effects];
     let sky = -1;
     for (const [i, [type, effect]] of entries.entries()) {
-        if (effect.enabled && (type === 'skyAtmosphere' || isCustomSky(type))) sky = i;
+        if (effect.enabled && (type === 'skyAtmosphere' || isCustomSky(type) || (type === 'starfield' && sky >= 0))) sky = i;
     }
     if (sky < 0) return effects;
 
