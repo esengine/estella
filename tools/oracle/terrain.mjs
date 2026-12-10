@@ -2422,6 +2422,38 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
   });
 }
 
+{
+  const id = 'oracle-terrain-alpha-only-blend';
+  const soil = `${id}-soil`, moss = `${id}-moss`, material = `${id}.esmaterial`;
+  const binding = (name, slot, blend) => ({ name, slot, blend, info: '', physicalMaterial: '', hardness: 0.5, painted: true });
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1),
+    ...[['Opacity-only paint', -38, 'alpha'], ['Weighted base with opacity paint', 38, 'weight']].map(([name, z, blend]) =>
+      entity(name, [transform([0, 0, z]), { type: 'Terrain', data: {
+        sizeX: 164, sizeZ: 52, height: 0, cellSize: 5, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', splatmap: `/scenes/${id}.png`,
+        material: `/scenes/${material}`, layers: [`/scenes/${soil}.esterrainlayer`, `/scenes/${moss}.esterrainlayer`],
+        paintLayers: [binding(soil, 0, blend), binding(moss, 1, 'alpha')],
+      } }])),
+  ]);
+  const pairs = [-66, -43, -24, -10, 0, 15, 37, 65].map(x => {
+    const top = probe(x, -38), bottom = probe(x, 38);
+    return [top.x, top.y, bottom.x, bottom.y];
+  });
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, msaa: 1,
+    twins: { pairs, tol: 5 },
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_sharpness: 1, u_heightBlend: 0, u_blendNoise: 0, u_macroVariation: 0, u_antiTile: 0 } },
+      [`${soil}.esterrainlayer`]: { ...layer(40), tint: [0.65, 0.2, 0.06] },
+      [`${moss}.esterrainlayer`]: { ...layer(40), tint: [0.18, 0.61, 0.17] },
+    },
+    expect: [{ ...probe(-66, 38), rgb: [212, 126, 74], tol: 7 }, { ...probe(0, 38), rgb: [173, 172, 99], tol: 7 },
+      { ...probe(65, 38), rgb: [120, 205, 117], tol: 7 }],
+    about: 'Independent opacity channels fade in over the first terrain layer when there are no weighted channels',
+  });
+}
+
 for (const rises of [true, false]) {
   const id = `oracle-terrain-displacement-${rises ? 'past-far' : 'past-near'}`;
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;

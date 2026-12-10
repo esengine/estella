@@ -42,6 +42,14 @@ describe('terrain weight painting', () => {
         expect(removed.find(r => r.name === 'snow')).toMatchObject({ slot: 2, materialIndex: -1 });
         expect(terrainPaintTargets(['snow', 'rock'], [b])[0]).toMatchObject({ slot: 2, materialIndex: 0 });
     });
+    it('keeps the first layer underneath when every layer is an opacity overlay', () => {
+        const names = ['soil', 'moss', 'snow'];
+        const targets = terrainPaintTargets(names, names.map((name, slot) => ({
+            name, slot, blend: 'alpha', info: '', physicalMaterial: '', hardness: 0.5,
+        })));
+        expect(materialPaintWeights([0, 0, 0], targets).slice(0, 3)).toEqual([1, 0, 0]);
+        expect(materialPaintWeights([0.25, 0.5, 0.25], targets).slice(0, 3)).toEqual([0.375, 0.375, 0.25]);
+    });
     it('flattens in one direction, includes zero and respects selection in world space', () => {
         const m = splat([64, 191, 0, 0]), region = [40, -20, 43, -16] as const;
         dab(m, { tool: 'flatten', weighted: 3, direction: 'lower', target: 0.8 }); expect(m.pixels[center]).toBe(64);

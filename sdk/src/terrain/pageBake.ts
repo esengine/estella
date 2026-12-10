@@ -304,8 +304,8 @@ void main() {
             if (slot >= 0.0) {
                 // It covers what is under it, and stands in its own layer.
                 float alpha = clamp(pbPick(ra, rb, slot), 0.0, 1.0);
-                wa = mix(wa * (1.0 - alpha), vec4(alpha), pbOne(layer, 0.0));
-                wb = mix(wb * (1.0 - alpha), vec4(alpha), pbOne(layer, 4.0));
+                wa = wa * (1.0 - alpha) + pbOne(layer, 0.0) * alpha;
+                wb = wb * (1.0 - alpha) + pbOne(layer, 4.0) * alpha;
             }
         }
     }
@@ -508,9 +508,11 @@ export function pageBakeLayout(layout: readonly TerrainPaintTarget[] | undefined
 } {
     const seed = [0, 0, 0, 0], weightSlot = Array<number>(8).fill(-1), alphaSlot = Array<number>(8).fill(-1), alphaLayer = Array<number>(8).fill(0);
     if (!layout?.length) return { on: false, background: -1, seed: [1, 1, 1, 1], weightSlot, alphaSlot, alphaLayer, rainLaid: true };
-    let background = -1, overlays = 0;
+    let background = -1, fallback = -1, overlays = 0;
     for (const t of layout) {
-        if (t.materialIndex < 0 || t.slot < 0) continue;
+        if (t.materialIndex < 0) continue;
+        if (fallback < 0) fallback = t.materialIndex;
+        if (t.slot < 0) continue;
         if (t.blend === 'alpha') {
             if (overlays < 8) { alphaSlot[overlays] = t.slot; alphaLayer[overlays] = t.materialIndex; overlays++; }
             continue;
@@ -520,7 +522,7 @@ export function pageBakeLayout(layout: readonly TerrainPaintTarget[] | undefined
         if (t.slot < 4) seed[t.slot] = 1;
     }
     const weighs = (slot: number) => layout.some(t => t.slot === slot && t.materialIndex >= 0 && t.blend === 'weight');
-    return { on: true, background, seed, weightSlot, alphaSlot, alphaLayer, rainLaid: weighs(0) && weighs(1) };
+    return { on: true, background: background < 0 ? fallback : background, seed, weightSlot, alphaSlot, alphaLayer, rainLaid: weighs(0) && weighs(1) };
 }
 
 interface DataTexture { handle: number; width: number; height: number; whole: boolean }

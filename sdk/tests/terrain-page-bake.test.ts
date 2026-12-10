@@ -103,7 +103,7 @@ describe('a ground\'s layout of layers, as the shader\'s tables', () => {
         for (let k = 0; k < 8; k++) {
             if (t.alphaSlot[k]! < 0) continue;
             const alpha = Math.min(Math.max(raw[t.alphaSlot[k]!] ?? 0, 0), 1);
-            out.forEach((v, i) => { out[i] = i === t.alphaLayer[k] ? alpha : v * (1 - alpha); });
+            out.forEach((v, i) => { out[i] = v * (1 - alpha) + (i === t.alphaLayer[k] ? alpha : 0); });
         }
         return out;
     };
@@ -124,6 +124,17 @@ describe('a ground\'s layout of layers, as the shader\'s tables', () => {
         const seeded = initialPaintWeights([0.4, 0.3, 0.2, 0.1], layout);
         const masked = [0.4, 0.3, 0.2, 0.1].map((v, i) => v * tables.seed[i]!), sum = masked.reduce((a, b) => a + b, 0);
         for (let i = 0; i < 4; i++) expect(masked[i]! / sum).toBeCloseTo(seeded[i]!, 12);
+    });
+
+    it('composites opacity-only paint over the first surface even if all storage slots are reserved', () => {
+        for (const slot of [2, -1]) {
+            const layout = [target('soil', slot, 0, 'alpha'), target('moss', 0, 1, 'alpha'), target('snow', 4, 4, 'alpha')];
+            const tables = pageBakeLayout(layout);
+            expect(tables.background).toBe(0);
+            for (const raw of [[0, 0, 0, 0, 0], [1 / 255, 0, 0.25, 0, 0], [0.5, 0, 0.25, 0, 0.25], [0, 0, 0, 0, 1]]) {
+                expect(through(raw, tables)).toEqual(materialPaintWeights(raw, layout));
+            }
+        }
     });
 
     it('lays the rain where the first two stored channels are weighted layers', () => {

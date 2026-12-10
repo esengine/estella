@@ -78,19 +78,23 @@ export function dominantTerrainLayer(weights: readonly number[] | null): number 
 /** Compose into a reusable eight-channel buffer, replacing all previous contributions. */
 export function writeMaterialPaintWeights(raw: readonly number[], targets: readonly TerrainPaintTarget[], out: number[]): void {
     for (let i = 0; i < out.length; i++) out[i] = 0;
-    let sum = 0, background = -1;
+    let sum = 0, background = -1, fallback = -1;
     for (const t of targets) {
-        if (t.materialIndex < 0 || t.slot < 0 || t.blend === 'alpha') continue;
+        if (t.materialIndex < 0) continue;
+        if (fallback < 0) fallback = t.materialIndex;
+        if (t.slot < 0 || t.blend === 'alpha') continue;
         if (background < 0) background = t.materialIndex;
         sum += out[t.materialIndex] = raw[t.slot] ?? 0;
     }
+    // If every layer is an overlay, paint covers the first layer, which is already the unpainted surface.
+    if (background < 0) background = fallback;
     if (sum > 0) for (let i = 0; i < out.length; i++) out[i] = out[i]! / sum;
     else if (background >= 0) out[background] = 1;
     for (const t of targets) {
         if (t.materialIndex < 0 || t.slot < 0 || t.blend !== 'alpha') continue;
         const alpha = Math.max(0, Math.min(1, raw[t.slot] ?? 0));
         for (let i = 0; i < out.length; i++) out[i] = out[i]! * (1 - alpha);
-        out[t.materialIndex] = alpha;
+        out[t.materialIndex] = out[t.materialIndex]! + alpha;
     }
 }
 
