@@ -19,7 +19,7 @@ import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIE
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
-import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
+import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
@@ -387,6 +387,7 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
     return clamp(scatter / unoccluded, 0.0, 1.0);
 }`;
 const OPTICAL_DEPTH_GLSL = `${FOG_OPACITY_GLSL}
+${WORLD_HEIGHT_GLSL}
 float fogDensityAboveBase(float height) {
     return u_density * exp(clamp(-u_heightFalloff * height, -60.0, 60.0));
 }
@@ -394,11 +395,7 @@ float fogDensityAtHeight(float height) {
     return fogDensityAboveBase(height - u_baseHeight);
 }
 float flatFogHeightAboveBase(float localY) {
-    // Subtract the reference altitude before adding the ray's local height: the two are far larger than the height between them,
-    // and adding the local height to either first rounds it away. The clamp changes no value. It keeps the difference a number
-    // of its own, where a compiler free to reorder a sum (Metal's is) would add the local height to the origin first.
-    float high = clamp(u_renderOrigin.y - u_baseHeight, -1e30, 1e30);
-    return high + (localY + (u_renderOriginLow.y - u_fogBaseHeightLow));
+    return heightAboveWorldLevel(localY, u_baseHeight, u_fogBaseHeightLow);
 }
 float fogMeanDensityFactor(float rise) {
     float kd = u_heightFalloff * abs(rise);
@@ -2384,6 +2381,7 @@ void main() {
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_amount float default(1) range(0,1)
 #pragma param u_snowLine float default(-100000) range(-100000,100000)
+#pragma param u_snowLineLow float default(0) ui(hidden)
 #pragma param u_snowLineBand float default(100) range(0,100000)
 #pragma param u_slopeLimit float default(0.55) range(0,1)
 #pragma param u_grainScale float default(120) range(1,100000)
@@ -2410,6 +2408,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 ${GBUFFER_GLSL}
 
+${WORLD_HEIGHT_GLSL}
 float snowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float snowNoise(vec2 p) {
     vec2 i = floor(p);
@@ -2444,7 +2443,8 @@ void main() {
         if (dot(Ns, viewDirection(P)) < 0.0) Ns = -Ns;
         float grain = snowNoise(P.xz / u_grainScale) * 0.6 + snowNoise(P.xz / (u_grainScale * 0.43) + 3.7) * 0.28 + snowNoise(P.xz / (u_grainScale * 0.19) + 9.1) * 0.12;
         float faces = smoothstep(u_slopeLimit - 0.12, u_slopeLimit + 0.12, Ns.y + (grain - 0.5) * 0.25);
-        float height = u_snowLineBand > 0.0 ? smoothstep(0.0, 1.0, (P.y - u_snowLine) / u_snowLineBand + grain - 0.5) : step(u_snowLine, P.y);
+        float aboveLine = heightAboveWorldLevel(P.y, u_snowLine, u_snowLineLow);
+        float height = u_snowLineBand > 0.0 ? smoothstep(0.0, 1.0, aboveLine / u_snowLineBand + grain - 0.5) : step(0.0, aboveLine);
         float lies = faces * height * (1.0 - shelteredAt(P + vec3(0.0, 1.0, 0.0)));
         // Deeper snow closes over the ground from the grain's high places down; a dusting leaves the low ones bare.
         float cover = smoothstep(1.0 - u_amount * 1.15, 1.15 - u_amount, grain + 0.15) * lies;

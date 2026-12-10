@@ -164,6 +164,8 @@ function pushPass(m: PostProcessCore, pass: PassConfig, scale: number, levelUnif
     }
 
     const floats = [...pass.floatUniforms, ...levelUniforms];
+    const snowLine = pass.floatUniforms.get('u_snowLine');
+    if (snowLine !== undefined) floats.push(['u_snowLineLow', snowLine - Math.fround(snowLine)]);
     if (!pushFloatBatch(m, pass.name, floats)) {
         for (const [name, value] of floats) {
             try {

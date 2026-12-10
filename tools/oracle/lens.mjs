@@ -116,6 +116,27 @@ function snowCoverWideDepthRange() {
   };
 }
 
+function snowCoverWorldAltitude(rebased) {
+  const id = `oracle-snow-cover-world-altitude-${rebased ? 'rebased' : 'near'}`;
+  const base = rebased ? 2 ** 26 : 0;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 9, nearPlane: 0.1, farPlane: 64, clearFlags: 3 });
+    view.components[0].data.position = { x: 0, y: base + 16, z: 0 };
+    const color = [0.12, 0.32, 0.20];
+    return [view,
+      mesh('Below the snow line', 'cube', [-4.2, base, 0], [0.067, 0.0024, 0.12], color, { lit: false, castShadows: false }),
+      mesh('Above the snow line', 'cube', [4.2, base, 0], [0.067, 0.016, 0.12], color, { lit: false, castShadows: false }),
+      volume([fx('snowCover', { u_amount: 1, u_slopeLimit: 0.3, u_snowLine: base + 0.35, u_snowLineBand: 0 },
+        { u_snowColor: { r: 1, g: 1, b: 1, a: 1 } })]),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 37, msaa: 1, warm: true,
+    expect: [96, 128, 160].flatMap(y => [
+      [60, [97, 153, 124, 255]], [195, [226, 226, 226, 255]],
+    ].map(([x, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 4 }))),
+    about: 'The authored world snow line separates two nearby heights after vertical rebasing' };
+}
+
 // ---- rain ------------------------------------------------------------------------------------------------------------------------
 
 // What the rain effect does to what it wets (atmosphere.ts createRain), at its defaults: a porous surface darkens by u_wetDarken of its
@@ -901,6 +922,8 @@ function flareSmallHalo(radiusPixels) {
 export const LENS_SCENES = [
   motionBlurOcclusion(),
   snowCoverWideDepthRange(),
+  snowCoverWorldAltitude(false),
+  snowCoverWorldAltitude(true),
   subsurfaceDepthBoundary(),
   outlineDepthStep('depthOutline'),
   outlineDepthStep('edgeOutline'),

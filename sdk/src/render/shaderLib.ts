@@ -14,6 +14,13 @@ export const SCENE_SUBSURFACE_ALPHA = 0.996;
 /** Fully covered depth-writing pixels include the subsurface marker, after target quantization. */
 export const SCENE_FULL_COVERAGE_ALPHA = 0.995;
 
+/** Height above a split world altitude, in a frame drawn relative to the camera's render origin. */
+export const WORLD_HEIGHT_GLSL = `float heightAboveWorldLevel(float localY, float level, float levelLow) {
+    // Subtract the large terms before adding local height. The clamp prevents a compiler from reassociating the sum.
+    float high = clamp(u_renderOrigin.y - level, -1e30, 1e30);
+    return high + (localY + (u_renderOriginLow.y - levelLow));
+}`;
+
 /** World units per pixel in the camera plane. A perspective pixel grows with view depth. */
 export const VIEW_PLANE_PIXEL_GLSL = `
 highp float viewPlaneWorldPerPixel(highp vec3 at) {
