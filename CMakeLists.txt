@@ -340,8 +340,9 @@ if(ES_BUILD_WEB OR ES_BUILD_WXGAME)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/sdk"
     )
 
-    # Core-only SDK (no Spine, for modular builds)
-    if(NOT ES_ENABLE_SPINE)
+    # Web export always packages esengine.{js,wasm}. Spine is a side module;
+    # disabling it must still replace the web core at those paths.
+    if(NOT ES_ENABLE_SPINE AND NOT ES_BUILD_WEB)
         set_target_properties(esengine_sdk PROPERTIES
             OUTPUT_NAME "esengine-core"
         )
