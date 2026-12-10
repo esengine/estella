@@ -10,7 +10,7 @@
  * on the cube face, pushed out to the radius plus the page's height; it hands the fragment stage the page and the face to find its normal and paint by.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { layerParams, LAYER_SURFACE_GLSL } from './layerSurfaceShader';
+import { layerParams, layerSurfaceGlsl } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL } from './lodMorphShader';
@@ -82,6 +82,13 @@ ${layerParams({ sharpness: 1.6, heightBlend: 0, blendNoise: 0, antiTile: 0 })}#p
 #pragma param u_planetAnchor vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_planetAnchorPosition vec4 default(0,0,0,0) ui(hidden)
 ${PN_ANCHOR_PARAMS}
+// Fraction of each repeat between the planet centre and the draw origin, packed by layer.
+#pragma param u_planetNearX vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetNearY vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetNearZ vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetWideX vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetWideY vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetWideZ vec4 default(0,0,0,0) ui(hidden)
 
 #pragma feature ES_VERTEX_WORLD_POSITION
 
@@ -224,7 +231,7 @@ out vec4 fragColor;
 
 ${PN_A_GLSL}
 ${PN_SURFACE_NORMAL_GLSL}
-${LAYER_SURFACE_GLSL}
+${layerSurfaceGlsl(true)}
 ${GROUND_EDGE_BAND_GLSL}
 float pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3 normal) {
     const uint coarseMask = 6u | (6u << 3u) | (6u << 6u) | (6u << 9u);
@@ -305,7 +312,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         axis /= max(dot(axis, vec3(1.0)), 1e-4);
         // The selected ground cut is shared, but each perspective view has its own material distance.
         float eye = u_camera.w > 0.5 ? length(u_camera.xyz - P) : length(rel - u_terrainEye.xyz);
-        TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, eye, vec3(0.0), 0.0, softness);
+        TnSurface layers = tnLayers(paint, vec4(0.0), rel, P, dFdx(P), dFdy(P), N, axis, eye, vec3(0.0), 0.0, softness);
         albedo = layers.albedo;
         if (u_tintLayers != 0.0) albedo = mix(albedo, albedo * pnPaintTint(paint, softness), u_tintLayers);
         N = normalize(N + layers.slope);

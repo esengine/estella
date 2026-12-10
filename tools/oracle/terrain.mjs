@@ -1052,6 +1052,35 @@ for (const seam of [false, true]) {
   }
 }
 
+{
+  const id = 'oracle-planet-local-layer-repeat';
+  const surface = `${id}.esterrainlayer`;
+  const radius = 2 ** 21;
+  const direction = [0.6, 0.8, 0];
+  const centre = direction.map(value => -Math.round(radius * value));
+  const altitude = radius - Math.hypot(...centre) + 8;
+  const rotation = mulQ(axisAngle([0, 1, 0], 90), axisAngle([1, 0, 0], -Math.asin(direction[1]) * 180 / Math.PI));
+  const make = name => scene(name, () => {
+    const eye = camera({ projectionType: 0, fov: 12, nearPlane: 0.5, farPlane: 120, clearFlags: 3 });
+    eye.components[0] = transform(direction.map(value => altitude * value), rotation);
+    return [eye, ambient(1),
+      entity('Planet with short texture repeats', [transform(centre), { type: 'Planet', data: {
+        radius, cellSize: 0.5, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0, layers: [`/scenes/${surface}`],
+      } }]),
+    ];
+  });
+  // Both render origins must see the same alternating repeats. At the old planet-relative float precision, three of these land in one stripe.
+  const expect = [[64, 34, [234, 157, 61]], [64, 57, [197, 142, 113]], [64, 78, [234, 157, 61]],
+    [64, 134, [172, 133, 133]], [128, 160, [157, 128, 141]], [224, 51, [190, 139, 120]]]
+    .map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 6 }));
+  for (const [name, originStep] of [[id, 2], [`${id}-rebased`, 7]]) {
+    TERRAIN_SCENES.push({ id: name, doc: make(name), width: 256, height: 256, originStep, colorSpace: 'linear', runtimeTextures: true,
+      warm: true, steps: 96, stepWaitMs: 15, msaa: 1, expect,
+      files: { [surface]: { ...layer(0.23), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' } },
+      about: 'Submetre texture repeats stay anchored to the surface of a large planet as the render origin changes' });
+  }
+}
+
 // Adjacent plots use the same terrain material. One is below the waterline,
 // one is well above it. A vertical rebase must not move the wetness band.
 for (const layered of [false, true]) {

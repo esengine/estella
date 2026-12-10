@@ -110,7 +110,7 @@ interface LayeredGround {
 
 /** Refreshes the layer arrays while the previous ones remain bound. Resolves true when a new pack is bound. */
 export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T, revisions: ImageRevisions,
-    most: number, label: string, onBound?: (ground: T) => void): Promise<boolean> | undefined {
+    most: number, label: string, onBound?: (ground: T, tiles: readonly number[]) => void): Promise<boolean> | undefined {
     const refs = ground.data.layers ?? [];
     if (refs.length === 0 || ground.packing || !ground.instance) return;
     const wanted = JSON.stringify(refs);
@@ -137,7 +137,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
             bindLayerArrays(instance, got);
             releaseLayerArrays(ground.arrays);
             ground.arrays = got.arrays;
-            onBound?.(ground);
+            onBound?.(ground, got.tiles);
             return true;
         } catch (e) {
             attempted = true;

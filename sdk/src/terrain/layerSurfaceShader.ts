@@ -112,6 +112,7 @@ export interface LayerParamDefaults {
 }
 
 export const DEFAULT_LAYER_SHADER_TILE = 4;
+export const DEFAULT_LAYER_FAR_SCALE = 4.3;
 
 /** The `#pragma param` lines of the layers, with this shader's defaults. */
 export function layerParams(d: LayerParamDefaults): string {
@@ -133,7 +134,7 @@ export function layerParams(d: LayerParamDefaults): string {
 // How much each layer's weight is broken up by slow noise of its own before the strongest wins.
 #pragma param u_blendNoise float default(${d.blendNoise}) range(0,1) ui(slider)
 // From the middle distance on, each layer is also read on a tile u_farScale times as wide and mixed in, so its repeat is lost far off.
-#pragma param u_farScale float default(4.3) range(1,32) ui(slider)
+#pragma param u_farScale float default(${DEFAULT_LAYER_FAR_SCALE}) range(1,32) ui(slider)
 // How strongly each layer is read without repeat near the eye (hex tiling), so no tile is seen.
 #pragma param u_antiTile float default(${d.antiTile}) range(0,1) ui(slider)
 // How far round a cell may be turned (1 any way, 0 shifted only): a layer with a grain, sand in ripples or rock in beds, turned cell by
@@ -155,7 +156,10 @@ export const LAYER_RELIEF_FADE_END = 14;
 export const LAYER_RELIEF_MIN_PIXELS = 0.5;
 
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
-export const LAYER_SURFACE_GLSL = `${GROUND_NORMAL_DECODE_GLSL}
+export function layerSurfaceGlsl(localRepeats = false): string {
+    const tileUv = (plane: string): string => localRepeats ? `localRepeat.${plane}` : `at.${plane} / tile`;
+    const wideUv = (plane: string, scale: string): string => localRepeats ? `wideRepeat.${plane}` : `at.${plane} / ${scale}`;
+    return `${GROUND_NORMAL_DECODE_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
     p += dot(p, p.yx + 33.33);
@@ -280,7 +284,7 @@ struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
 // plane is read (x, top, z), summing to one. eye: its distance, which softens each layer's repeat. toEye: the unit way to the eye (zero: no relief).
 // orthoFootprint: world units per pixel across its widest axis in a parallel view (zero for a perspective view or bake).
-TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
+TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, ${localRepeats ? 'vec3 localAt, ' : ''}vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
     float blendNoise = u_blendNoise * (1.0 - overviewSoftness);
     float sharpness = mix(u_sharpness, 1.0, overviewSoftness);
     int count = int(u_layerCount + 0.5);
@@ -335,9 +339,11 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         int i = tnPickId(id, k);
         float layer = float(i), tile = tnTile(i);
         tileSizes[k] = tile;
-        vec2 nearFar = tnNearFar(eye, tile, u_antiTile);
+        vec2 nearFar = tnNearFar(eye, tile, u_antiTile);${localRepeats ? `
+        vec3 localRepeat = localAt / tile + vec3(tnPick(u_planetNearX, i), tnPick(u_planetNearY, i), tnPick(u_planetNearZ, i));
+        vec3 wideRepeat = localAt / (tile * u_farScale) + vec3(tnPick(u_planetWideX, i), tnPick(u_planetWideY, i), tnPick(u_planetWideZ, i));` : ''}
         if (planes.y > 0.0) {
-            vec2 uv = at.xz / tile, gx = dpx.xz / tile, gy = dpy.xz / tile;
+            vec2 uv = ${tileUv('xz')}, gx = dpx.xz / tile, gy = dpy.xz / tile;
             float hexBlend = tnHexBlend(nearFar.x);
             // Relief is for the ground at your feet: past a dozen repeats it is under a pixel, and a line that only grazes the
             // ground is held to three times its depth across, or it would smear. The line leans as the ground itself faces it, slope and all.
@@ -359,7 +365,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
                 plain = tnPlain(plainUV, layer, gx, gy);
             }
             if (hexBlend > 0.0) {
-                vec2 hexUV = parallax ? tnRelief(uv, layer, gx, gy, true, lean) : uv;
+                ${localRepeats ? 'vec2 hexOrigin = at.xz / tile;\n                ' : ''}vec2 hexUV = parallax ? tnRelief(${localRepeats ? 'hexOrigin' : 'uv'}, layer, gx, gy, true, lean) : ${localRepeats ? 'hexOrigin' : 'uv'};
                 top = tnHex(hexUV, layer, gx, gy, nearFar.x);
                 if (hexBlend < 1.0) {
                     top.albedo = mix(plain.albedo, top.albedo, hexBlend);
@@ -369,7 +375,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             } else top = plain;
             if (nearFar.y > 0.01) {
                 float big = tile * u_farScale;
-                TnWideTap wide = tnWide(at.xz / big + 0.21, layer, dpx.xz / big, dpy.xz / big);
+                TnWideTap wide = tnWide(${wideUv('xz', 'big')} + 0.21, layer, dpx.xz / big, dpy.xz / big);
                 top.albedo = mix(top.albedo, wide.albedo, nearFar.y);
                 top.mask = mix(top.mask, wide.mask, nearFar.y);
             }
@@ -383,9 +389,9 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         float wallWide = max(nearFar.y, u_wallBreak);
         float wallTile = tile * u_farScale;
         if (planes.x > 0.0) {
-            TnTap x = tnPlain(at.zy / tile, layer, dpx.zy / tile, dpy.zy / tile);
+            TnTap x = tnPlain(${tileUv('zy')}, layer, dpx.zy / tile, dpy.zy / tile);
             if (wallWide > 0.01) {
-                TnWideTap wide = tnWide(at.zy / wallTile + 0.37, layer, dpx.zy / wallTile, dpy.zy / wallTile);
+                TnWideTap wide = tnWide(${wideUv('zy', 'wallTile')} + 0.37, layer, dpx.zy / wallTile, dpy.zy / wallTile);
                 x.albedo = mix(x.albedo, wide.albedo, wallWide);
                 x.mask = mix(x.mask, wide.mask, wallWide);
             }
@@ -393,9 +399,9 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
             bend[k] += tnBend(x.slope, vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), N) * planes.x;
         }
         if (planes.z > 0.0) {
-            TnTap z = tnPlain(at.xy / tile, layer, dpx.xy / tile, dpy.xy / tile);
+            TnTap z = tnPlain(${tileUv('xy')}, layer, dpx.xy / tile, dpy.xy / tile);
             if (wallWide > 0.01) {
-                TnWideTap wide = tnWide(at.xy / wallTile + 0.61, layer, dpx.xy / wallTile, dpy.xy / wallTile);
+                TnWideTap wide = tnWide(${wideUv('xy', 'wallTile')} + 0.61, layer, dpx.xy / wallTile, dpy.xy / wallTile);
                 z.albedo = mix(z.albedo, wide.albedo, wallWide);
                 z.mask = mix(z.mask, wide.mask, wallWide);
             }
@@ -439,6 +445,9 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     return s;
 }
 `;
+}
+
+export const LAYER_SURFACE_GLSL = layerSurfaceGlsl();
 
 /** The same in WGSL, under the engine's conventions (params as `mc.<name>`, textures with their `_s` samplers). */
 export const LAYER_SURFACE_WGSL = `${GROUND_NORMAL_DECODE_WGSL}

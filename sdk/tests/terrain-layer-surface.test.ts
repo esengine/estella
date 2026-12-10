@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { TERRAIN_SHADER_TEMPLATE, TERRAIN_LAYERS_SHADER_TEMPLATE, TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE } from '../src/terrain/terrainShader';
 import { PLANET_SHADER_TEMPLATE } from '../src/terrain/planetShader';
-import { LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from '../src/terrain/layerSurfaceShader';
+import { layerSurfaceGlsl, LAYER_SURFACE_GLSL, LAYER_SURFACE_WGSL } from '../src/terrain/layerSurfaceShader';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 import { BRUSH_GLSL } from '../src/terrain/brushPreview';
 
@@ -102,8 +102,9 @@ describe('the ground\'s layers are one piece of shader code', () => {
     });
 
     it('Terrain Layers and Planet both draw their layers with it, in both languages', () => {
-        for (const source of [TERRAIN_LAYERS_SHADER_TEMPLATE.source, PLANET_SHADER_TEMPLATE.source]) {
-            expect(source).toContain(LAYER_SURFACE_GLSL);
+        for (const [source, layers] of [[TERRAIN_LAYERS_SHADER_TEMPLATE.source, LAYER_SURFACE_GLSL],
+            [PLANET_SHADER_TEMPLATE.source, layerSurfaceGlsl(true)]] as const) {
+            expect(source).toContain(layers);
             expect(source).toContain('TnSurface layers = tnLayers(');
             // One copy of the code each: a layer read written a second time is a second place to change.
             expect(source.split('TnTap tnHex(').length).toBe(2);

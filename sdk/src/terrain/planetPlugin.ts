@@ -37,6 +37,7 @@ import { PlanetPageJoins } from './planetPageJoins';
 import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { DEFAULT_LAYER_FAR_SCALE } from './layerSurfaceShader';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh } from './planetSea';
@@ -205,6 +206,7 @@ interface Built extends PlanetAtlas {
     failure: string | null;
     /** The layers' texture arrays, what they were packed from, and whether a packing is in hand. */
     arrays: number[];
+    layerTiles?: readonly number[];
     packed: string;
     layerSources?: LayerSourceWatch;
     packing: boolean;
@@ -570,6 +572,7 @@ export class PlanetPlugin implements Plugin {
         built.renderCentre = { x, y, z };
         const material = built.instance;
         Material.setUniform(material, 'u_planetCenter', { x, y, z, w: 0 });
+        this.setLayerPhases(built);
 
         const radius = built.data.radius;
         const distance = Math.hypot(x, y, z);
@@ -669,6 +672,22 @@ export class PlanetPlugin implements Plugin {
         built.sea = null;
     }
 
+    private setLayerPhases(built: Built): void {
+        const { renderCentre, layerTiles } = built;
+        if (!renderCentre || !layerTiles?.length) return;
+        const near = layerTiles.map(Math.fround);
+        const farScale = Math.fround(DEFAULT_LAYER_FAR_SCALE);
+        const wide = near.map(tile => Math.fround(tile * farScale));
+        // Match the shader's float periods while taking the remainder before losing world-position precision.
+        for (const [axis, coordinate] of [['X', renderCentre.x], ['Y', renderCentre.y], ['Z', renderCentre.z]] as const) {
+            for (const [kind, periods] of [['Near', near], ['Wide', wide]] as const) {
+                const phase = periods.map(period => (-coordinate % period) / period);
+                const [x = 0, y = 0, z = 0, w = 0] = phase;
+                Material.setUniform(built.instance, `u_planet${kind}${axis}`, { x, y, z, w });
+            }
+        }
+    }
+
     /** Packs the layers into the arrays the material reads, when what they name changed: the ground keeps the arrays it has until the new ones are made. */
     private pack(app: App, built: Built): void {
         const refs = built.data.layers ?? [];
@@ -677,11 +696,15 @@ export class PlanetPlugin implements Plugin {
             if (built.arrays.length > 0 && built.instance) Material.setUniform(built.instance, 'u_layerCount', 0);
             releaseLayerArrays(built.arrays);
             built.arrays = [];
+            built.layerTiles = undefined;
             built.packed = '';
             built.layerSources = undefined;
             return;
         }
-        void refreshGroundLayers(app, built, this.layerRevisions_, MAX_LAYERS, 'planet');
+        void refreshGroundLayers(app, built, this.layerRevisions_, MAX_LAYERS, 'planet', (ground, tiles) => {
+            ground.layerTiles = tiles;
+            this.setLayerPhases(ground);
+        });
     }
 
     /** Whether a worker makes this planet's pages: its provider can be loaded in one, and so can whatever paints its ground. */
@@ -935,6 +958,8 @@ export class PlanetPlugin implements Plugin {
         if (built.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(built.mesh);
         releaseLayerArrays(built.arrays);
         built.arrays = [];
+        built.layerTiles = undefined;
+        built.renderCentre = undefined;
         built.packed = '';
         built.layerSources = undefined;
         built.instance = built.mesh = built.heights = built.paint = 0;
