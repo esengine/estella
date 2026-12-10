@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain-layers",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_macroVariation": 0,
+    "u_antiTile": 0,
+    "u_surfaceSharp": 0,
+    "u_colorMap": "/scenes/detail-black.png",
+    "u_colorMapArea": {
+      "x": -48,
+      "y": -31,
+      "z": 96,
+      "w": 24
+    },
+    "u_colorMapStrength": 1
+  }
+}

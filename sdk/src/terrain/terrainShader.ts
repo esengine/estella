@@ -33,6 +33,15 @@ const TERRAIN_COMPONENT_MAP_PARAMS = `// Which maps the component lays over the 
 #pragma param u_horizonShadow float default(0) range(0,1)
 #pragma param u_horizonMap texture default(black) texel(data)
 `;
+const TERRAIN_AREA_MAP_PARAMS = `// A picture laid over the whole ground and mixed into the ground colour by its alpha.
+#pragma param u_colorMap texture default(white)
+#pragma param u_colorMapStrength float default(0) range(0,1) ui(slider)
+// The corner and size in terrain-local x and z. The first image row lies along the area's least z.
+#pragma param u_colorMapArea vec4 default(0,0,1,1)
+${TERRAIN_COMPONENT_MAP_PARAMS}// The red channel controls ambient occlusion. Direct sunlight uses the horizon data.
+#pragma param u_occlusionMap texture default(white) texel(data)
+#pragma param u_occlusionStrength float default(0) range(0,1) ui(slider)
+`;
 const TERRAIN_AREA_MAP_GLSL = `${AREA_MAP_GLSL}
 AreaMapProjection tnAreaMap(vec2 localXZ, vec3 dpx, vec3 dpy, float componentMap) {
     vec4 bounds = componentMap > 0.5 ? vec4(u_terrainBounds.xy, u_terrainBounds.zw - u_terrainBounds.xy) : u_colorMapArea;
@@ -688,17 +697,7 @@ const TERRAIN = `#pragma shader "Terrain"
 #pragma param u_macroVariation float default(0.35) range(0,1) ui(slider)
 // How deep, in world units, the layers' relief is drawn into the light (their brightness taken as height); 0 leaves the ground smooth.
 #pragma param u_relief float default(5) range(0,10000000) ui(slider) unit(length)
-${TERRAIN_WETNESS_PARAMS}
-// A picture laid over the whole ground and mixed into its colour by the picture's alpha: where it lies (its corner and its size on the
-// terrain's own x and z) and how much of it.
-#pragma param u_colorMap texture default(white)
-#pragma param u_colorMapStrength float default(0) range(0,1) ui(slider)
-// An image's first row lies along the area's least z, as a heightmap's and a splatmap's do: a texture is stored last row first, so v is turned.
-#pragma param u_colorMapArea vec4 default(0,0,1,1)
-${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its red dims the light that comes from all round (a gully, the foot
-// of a cliff), and leaves the sun's own to the shadows.
-#pragma param u_occlusionMap texture default(white) texel(data)
-#pragma param u_occlusionStrength float default(0) range(0,1) ui(slider)
+${TERRAIN_WETNESS_PARAMS}${TERRAIN_AREA_MAP_PARAMS}
 #pragma param u_roughness float default(0.92) range(0,1) ui(slider)
 // The ground in pages (pages.ts; the Terrain component writes these): heights and normals, and the paint, in two atlases; heights over
 // u_heightRange above u_terrainOrigin; level 0 drawn out to u_lodRange0, each level twice as far; nothing off u_terrainBounds.
@@ -1088,17 +1087,6 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 // down along a wall, by slow noise u_strataSpan wide; 0 leaves them straight.
 #pragma param u_strataWarp float default(0) range(0,100000) ui(slider) unit(length)
 #pragma param u_strataSpan float default(4000) range(1,10000000) ui(slider) unit(length)
-${TERRAIN_WETNESS_PARAMS}
-// A picture laid over the whole ground and mixed into its colour by the picture's alpha: where it lies (its corner and its size on the
-// terrain's own x and z) and how much of it.
-#pragma param u_colorMap texture default(white)
-#pragma param u_colorMapStrength float default(0) range(0,1) ui(slider)
-// An image's first row lies along the area's least z, as a heightmap's and a splatmap's do: a texture is stored last row first, so v is turned.
-#pragma param u_colorMapArea vec4 default(0,0,1,1)
-${TERRAIN_COMPONENT_MAP_PARAMS}// How much of the sky reaches the ground: its red dims the light that comes from all round (a gully, the foot
-// of a cliff), and leaves the sun's own to the shadows.
-#pragma param u_occlusionMap texture default(white) texel(data)
-#pragma param u_occlusionStrength float default(0) range(0,1) ui(slider)
 // The ground in pages, as the Terrain shader has them, with the paint of layers 5 to 8 in an atlas of its own.
 #pragma param u_terrainPages float default(0) range(0,1) ui(slider)
 #pragma param u_heightPages texture default(white) texel(data)
@@ -1148,7 +1136,6 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 const TERRAIN_GROUND_GLSL = `
 ${GROUND_NORMAL_ENCODE_GLSL}
 ${TN_PROJECTION_WEIGHTS_GLSL}
-${TERRAIN_AREA_MAP_GLSL}
 // Broad variation can lift a white layer as high as 1.3 before lighting.
 const float TN_BAKED_ALBEDO_RANGE = 1.5;
 struct TnGround { vec3 colour; vec3 N; float roughness; float ao; };
@@ -1156,7 +1143,7 @@ float tnSideProjection(vec3 N) {
     // Gentle ground reads the top plane alone.
     return smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
 }
-TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
+TnGround tnGround(vec3 Pw, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
     float side = tnSideProjection(N);
     vec3 planes = vec3(0.0, 1.0, 0.0);
     if (side > 0.0) {
@@ -1177,10 +1164,8 @@ TnGround tnGround(vec3 Pw, vec2 localXZ, vec3 N, vec4 paintA, vec4 paintB, vec3 
     float broad = tnNoise(Pw.xz / (scale * 7.3)) * 0.6 + tnNoise(Pw.xz / (scale * 29.0) + 5.0) * 0.4;
     g.colour *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
     g.N = normalize(N + layers.slope);
-    vec4 mapped = tnApplyAreaMaps(g.colour, localXZ, dpx, dpy);
-    g.colour = mapped.rgb;
     g.roughness = layers.mask.g;
-    g.ao = layers.mask.r * mapped.a;
+    g.ao = layers.mask.r;
     return g;
 }
 // A normal in two numbers 0 to 1, folded about the up axis (octahedral): ground faces up, so up gets the finer half of the steps.
@@ -1205,7 +1190,7 @@ const TERRAIN_LAYERS = `#pragma shader "Terrain Layers"
 #pragma version 300 es
 #pragma domain Lit
 #pragma feature ES_LOG_SCENE_DEPTH
-${TERRAIN_LAYERS_PARAMS}${TERRAIN_SURFACE_PARAMS}${BRUSH_PARAMS}
+${TERRAIN_LAYERS_PARAMS}${TERRAIN_WETNESS_PARAMS}${TERRAIN_AREA_MAP_PARAMS}${TERRAIN_SURFACE_PARAMS}${BRUSH_PARAMS}
 ${terrainVertex(true)}#pragma fragment
 precision highp float;
 precision highp sampler2DArray;
@@ -1231,6 +1216,7 @@ out vec4 fragColor;
 
 ${LAYER_SURFACE_GLSL}
 ${TERRAIN_GROUND_GLSL}
+${TERRAIN_AREA_MAP_GLSL}
 ${BRUSH_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
 ${TERRAIN_WETNESS_GLSL}
@@ -1350,7 +1336,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         // The baked page already includes the paint; only the live layers need its weights.
         TnPaint paint = TnPaint(v_color, vec4(0.0));
         if (u_terrainPages > 0.5) paint = tnLayerPaint(v_color.xy, overview);
-        TnGround live = tnGround(Pw, localXZ, N, paint.a, paint.b, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
+        TnGround live = tnGround(Pw, N, paint.a, paint.b, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
                                  viewDir, orthoFootprint, tnOverviewPaintSoftness(overview.z));
         if (baked) {
             g.colour = mix(live.colour, g.colour, cacheBlend);
@@ -1368,6 +1354,10 @@ ${SCENE_LOG_DEPTH_GLSL}
         g.N = normalize(g.N - g.N.y * vec3(displacementSlope.x, 0.0, displacementSlope.y));
     }
 #endif
+    // Area maps use the frame's gradients even when the material layers came from a cached page.
+    vec4 mapped = tnApplyAreaMaps(g.colour, localXZ, dpx, dpy);
+    g.colour = mapped.rgb;
+    g.ao *= mapped.a;
     // The waterline follows the rendered surface, including displacement and LOD morphing.
     // Apply it after choosing the surface so cached and live ground use the same height.
     float wet = tnWetness(P.y);
@@ -1438,7 +1428,7 @@ void main() {
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
     float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
-    TnGround g = tnGround(Pw, lp, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0, 0.0);
+    TnGround g = tnGround(Pw, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0, 0.0);
     // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
     if (u_bakeA.w < 0.5) {
         fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);

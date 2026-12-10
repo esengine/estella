@@ -1806,8 +1806,6 @@ export class TerrainPlugin implements Plugin {
             if (!built.separateAreaMaps && (!anyComponentMap || separateAreaMaps)) restore.push('u_colorMapArea');
             if (restore.length) clearMaterialUniforms(built.instance, restore);
             if (separateAreaMaps) set('u_componentAreaMaps', { x: Number(hasWash), y: Number(hasOcclusionMap) });
-            // A component and its material can use the same texture and strength over different areas.
-            built.surfaceGen++;
         }
         // Older custom shaders accept only a single area for the two maps.
         if (anyComponentMap && !separateAreaMaps && b) set('u_colorMapArea', { x: b[0], y: b[1], z: b[2] - b[0], w: b[3] - b[1] });
@@ -1885,20 +1883,9 @@ export class TerrainPlugin implements Plugin {
             return NO_SURFACES;
         }
         if (!drawn.size) return NO_SURFACES;
-        // Read the same bindings as the bake. Either map can be inherited from the authored material or overridden by the component.
-        const rm = getResourceManager();
-        const mapSource = (mapName: string, strengthName: string): string => {
-            const strength = Material.getUniform(built.instance, strengthName);
-            if (typeof strength !== 'number' || strength <= 0) return '0';
-            const texture = Material.getUniform(built.instance, mapName);
-            const handle = texture !== undefined && isTextureRef(texture) ? texture.textureId : 0;
-            return `${strength}:${handle}:${handle ? rm?.getTextureRevision?.(handle) ?? 0 : 0}`;
-        };
-        const colourSource = mapSource('u_colorMap', 'u_colorMapStrength');
-        const occlusionSource = mapSource('u_occlusionMap', 'u_occlusionStrength');
-        // The bake also uses the terrain's position and representative distance.
-        // Track the authored parent. The terrain instance carries per-frame draw uniforms unrelated to its baked surface.
-        const common = `${built.surfaceGen}:${materialRevision(d.material)}:${perspective ? tree.range0 : 'ortho'}:${colourSource}:${occlusionSource}`;
+        // The bake uses the terrain's position and representative distance. Area maps are sampled when drawing, so edits to
+        // their component bindings or texture pixels do not change the cached surface.
+        const common = `${built.surfaceGen}:${materialRevision(d.material)}:${perspective ? tree.range0 : 'ortho'}`;
         const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common, perspective);
         const prior = built.baked;
         const ready = this.updateSurfaceAtlas(app, built, texels, layout, requests, shader);

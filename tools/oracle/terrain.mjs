@@ -1508,13 +1508,48 @@ for (const yaw of [90, 270]) {
     terrain(25, 'occlusionMap', true), terrain(75, 'occlusionMap', false),
   ]);
   TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 12,
-    // Four plots baked and rebaked after the writes: about 90 s on CI's software WebGL.
     softwareWatchdogMs: 240_000,
     textureWrites: [2, 4].map(i => ({ entity: doc.entities[i].id, component: 'Terrain',
       field: i === 2 ? 'colorMap' : 'occlusionMap', rgba: [255, 255, 255, 255] })),
-    countersMin: { 'render.bakes.drawn': 32 },
+    countersMin: { 'render.bakes.drawn': 16 },
     expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
-    about: 'Changing texture pixels behind the same handle updates the baked colour and occlusion maps',
+    about: 'Changing texture pixels behind the same handle updates the colour and occlusion on cached terrain without rebaking layers',
+  });
+}
+
+{
+  const id = 'oracle-terrain-baked-area-edge';
+  const origin = 2 ** 28, half = 128;
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: half });
+    view.components[0].data.position = { x: origin, y: 400, z: origin };
+    return [view, ambient(1), ...[-64, 64].map(x => entity(x < 0 ? 'Baked layers' : 'Live layers', [
+      transform([origin + x, 0, origin]), { type: 'Terrain', data: {
+        sizeX: 116, sizeZ: 1400, cellSize: 48, height: 0, collision: false,
+        material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+        virtualTexture: x < 0, virtualTextureFrom: 0,
+      } },
+    ]))];
+  });
+  // Long patches stretch each surface-page texel across many screen pixels in Z.
+  // The map is narrow and its edges fall between the baked sample centres.
+  const rows = [81, 95, 96, 97, 98, 99, 100, 104, 110, 119, 120, 121, 122, 124, 132];
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', originStep: 512, msaa: 1, runtimeTextures: true, warm: true, steps: 36,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainSurfaceTexels: 64 } } },
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_macroVariation: 0, u_antiTile: 0, u_surfaceSharp: 0, u_colorMap: '/scenes/detail-black.png',
+          u_colorMapArea: { x: -48, y: -31, z: 96, w: 24 }, u_colorMapStrength: 1 } },
+      [soil]: { ...layer(8), tint: [0.28, 0.61, 0.23], roughness: 1 },
+    },
+    countersMin: { 'render.bakes.drawn': 4 },
+    twins: { pairs: rows.map(y => [64 / 255, y / 255, 192 / 255, y / 255]), tol: 5 },
+    expect: [64, 192].flatMap(x => [[81, [145, 205, 133]], [110, [19, 19, 19]]].map(([y, rgb]) => ({
+      x: x / 255, y: y / 255, rgb, tol: 5,
+    }))),
+    about: 'A narrow terrain area map has the same edges on baked and live ground after a world-origin rebase',
   });
 }
 
@@ -1597,7 +1632,7 @@ for (const yaw of [90, 270]) {
     files: { [filename('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [filename('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     setField: plots.map(([, name], i) => ({ entity: doc.entities[i + 2].id, component: 'Terrain', key: name, value: 0, steps: 22 })),
-    countersMin: { 'render.bakes.drawn': 32 },
+    countersMin: { 'render.bakes.drawn': 16 },
     expect: plots.flatMap(([x, name]) => {
       const dark = name === 'colorMap' ? 22 : 0;
       return [{ ...probe(x, 0), rgb: [dark, dark, dark], tol: 5 }, { ...probe(x, 19), rgb: [255, 255, 255], tol: 4 }];
@@ -1632,7 +1667,7 @@ for (const yaw of [90, 270]) {
     files: { [file('colorMap')]: material('u_colorMap', 'u_colorMapStrength'),
       [file('occlusionMap')]: material('u_occlusionMap', 'u_occlusionStrength') },
     textureWrites: [{ entity: doc.entities[2].id, component: 'Terrain', field: 'colorMap', rgba: [255, 255, 255, 255] }],
-    countersMin: { 'render.bakes.drawn': 32 },
+    countersMin: { 'render.bakes.drawn': 16 },
     expect: [-75, -25, 25, 75].map(x => ({ ...probe(x, 0), rgb: [255, 255, 255], tol: 4 })),
     about: 'Changing pixels of inherited material maps updates the same distant surfaces as component maps',
   });

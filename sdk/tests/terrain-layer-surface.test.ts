@@ -69,7 +69,7 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code).toMatch(/pixelFootprintMajorAxis\(dpx, dpy\)/);
             expect(code).toMatch(/lean\s*\*=\s*smoothstep\(0\.5, 1\.5, pixels\)/);
             expect(code).toMatch(/cacheBlend\s*\*=\s*(?:\()?1\.0\s*-\s*smoothstep\(0\.25, 0\.5, pixels\)/);
-            expect(code).toMatch(/tnGround\(Pw, localXZ,[^;]*viewDir, orthoFootprint, tnOverviewPaintSoftness\(overview\.z\)\)/);
+            expect(code).toMatch(/tnGround\(Pw, N,[^;]*viewDir, orthoFootprint, tnOverviewPaintSoftness\(overview\.z\)\)/);
         }
     });
 
@@ -210,6 +210,8 @@ describe('the ground\'s layers are one piece of shader code', () => {
         // A texture drawn into and bound to be read in one pass is refused on WebGPU.
         expect(params(bake)).not.toContain('u_surfacePages');
         expect(params(lit)).toContain('u_surfacePages');
+        expect(params(bake)).not.toContain('u_colorMap');
+        expect(params(bake)).not.toContain('u_occlusionMap');
         // Both languages write the two halves of a page, and Terrain Layers reads them in both.
         expect(bake).toContain('tnOctEncode(g.N)');
         expect(lit.split('tnOctDecode(b.xy)').length).toBe(2);
