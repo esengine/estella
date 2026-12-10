@@ -233,6 +233,35 @@ function parentedLocalVolume() {
   ], about: 'The local volume grades the view at its parent-composed world position' };
 }
 
+function rebasedLocalVolume(moved) {
+  const id = `oracle-rebased-local-volume${moved ? '-moved' : ''}`;
+  const colors = [[0.09, 0.16, 0.24], [0.23, 0.11, 0.05], [0.06, 0.22, 0.12]];
+  let view;
+  const doc = scene(id, () => {
+    const root = entity('World anchor', [transform([100000000, 0, 0])]);
+    view = camera({ orthoSize: 6, clearFlags: 3 });
+    view.components[0] = transform([1.5, 0, 10]);
+    const look = volume([fx('colorGrade', { u_exposure: 1.5 })]);
+    look.components[0] = transform([1.5, 0, 10]);
+    Object.assign(look.components[1].data, {
+      isGlobal: false, shape: 'box', size: { x: 1, y: 2, z: 2 }, blendDistance: 0,
+    });
+    const panels = colors.map((color, i) => mesh(`Surface ${i + 1}`, 'cube', [0, 4 - i * 4, 0],
+      [0.185 - i * 0.014, 0.035, 0.012], color, { lit: false, castShadows: false }));
+    const children = [view, look, ...panels];
+    root.children = children.map(child => child.id);
+    for (const child of children) child.parent = root.id;
+    return [view, root, look, ...panels];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 2, warm: true,
+    ...(moved ? { setField: { entity: view.id, component: 'Transform', key: 'position.x', value: -1.5, steps: 3 } } : {}),
+    expect: colors.map((color, i) => ({ x: 0.5, y: (1 + i * 2) / 6,
+      rgb: encodeLinear8(scale(color, moved ? 1 : 2 ** 1.5)), tol: 5 })),
+    about: moved ? 'Leaving a local look switches it off as the camera changes render origin'
+      : 'A local post-process volume retains its parent-relative position after rebasing',
+  };
+}
+
 function localGradeDefaults() {
   const id = 'oracle-local-grade-defaults';
   const exposure = -0.25, contrast = 0.5, saturation = 0.3;
@@ -600,6 +629,7 @@ export const POST_SCENES = [
   gradeSkyCoverage(false),
   gradeSkyCoverage(true),
   parentedLocalVolume(),
+  rebasedLocalVolume(false), rebasedLocalVolume(true),
   localGradeDefaults(),
   boundedSplitView(),
   boundedFittedView(),

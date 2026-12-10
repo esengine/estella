@@ -13,6 +13,7 @@ import { App } from '../src/app/app';
 import { Assets, type AssetsData } from '../src/asset/AssetPlugin';
 import { DEFAULT_EDITOR_VIEW, EditorView } from '../src/camera/EditorView';
 import { EDITOR_VIEW_ENTITY } from '../src/camera/uiLayoutRect';
+import { Transform } from '../src/ecs/component';
 import { editorViewVolumeSystem, postProcessVolumeSystem, cleanupVolumeSystem, PostProcessVolumeConfigResource, setVolumeTextureResources } from '../src/postprocess/volumeSystem';
 import { PostProcess, PostProcessAPI } from '../src/postprocess/PostProcessAPI';
 import { postProcessPlugin } from '../src/postprocess/PostProcessPlugin';
@@ -21,6 +22,8 @@ import { setUnderwaterResolver, type UnderwaterState } from '../src/postprocess/
 import { registerUnderwaterEffect } from '../src/water/underwater';
 import type { Entity, Vec3 } from '../src/types';
 import type { ShaderHandle } from '../src/render/material';
+import { resetRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 function volumeApi() {
     const api = new PostProcessAPI();
@@ -155,6 +158,44 @@ describe('which cameras a volume gives a stack to', () => {
         expect(compose).toHaveBeenCalledTimes(2);
         compose.mockRestore();
         cleanupVolumeSystem(api);
+    });
+
+    it.skipIf(!HAS_WASM)('keeps the editor look aligned with a parented volume at large coordinates', async () => {
+        const module = await loadWasmModule();
+        const registry = new module.Registry();
+        const app = App.new();
+        app.connectCpp(registry, module);
+        const api = volumeApi();
+        const world = app.world;
+        const anchorX = 100_000_000;
+        const root = world.spawn('Anchor'), child = world.spawn('Volume');
+        world.insert(root, Transform, { position: { x: anchorX, y: 0, z: 0 } });
+        world.insert(child, Transform, { position: { x: 1.5, y: 0, z: 0 } });
+        world.setParent(child, root);
+        const data = { isGlobal: false, shape: 'box', size: { x: 1, y: 2, z: 2 }, blendDistance: 0,
+            priority: 0, weight: 1, effects: [vignette] };
+        const view = { ...DEFAULT_EDITOR_VIEW, active: true, perspective: false, x: anchorX + 1.5 };
+        app.insertResource(PostProcessVolumeConfigResource, { enabled: true });
+        app.insertResource(EditorView, view);
+        const editor = editorViewVolumeSystem(app) as unknown as { _fn: (...args: unknown[]) => void };
+        const viewEntity = EDITOR_VIEW_ENTITY as Entity;
+
+        setRenderOriginStep(2);
+        try {
+            module.transform_update(registry);
+            expect(world.get(child, Transform).worldPosition.x).toBe(anchorX);
+            const volumes = [[child, data, world.get(child, Transform)]];
+            editor._fn(api, volumes);
+            expect(api.getStack(viewEntity)).not.toBeNull();
+            view.x = anchorX - 1.5;
+            editor._fn(api, volumes);
+            expect(api.getStack(viewEntity)).toBeNull();
+        } finally {
+            resetRenderOrigin();
+            cleanupVolumeSystem(api);
+            app.quit();
+            registry.delete();
+        }
     });
 
     it('uses the editor perspective eye when deciding whether to add underwater fog', () => {

@@ -4,11 +4,11 @@ import { Transform, type TransformData } from '../ecs/component';
 import { parentEntity } from '../ecs/hierarchy';
 import type { World } from '../ecs/world';
 import { q } from '../math/quat';
-import { renderOrigin } from '../render/renderOrigin';
+import { renderOrigin } from './renderOrigin';
 import type { Entity, Vec3 } from '../types';
 
-/** Keep a rig's local offsets through composition until the view can subtract its render origin. */
-export function cameraWorldPosition(world: World, entity: Entity, transform: TransformData): Vec3 {
+/** Preserve parent-relative offsets in world coordinates while render-origin rebasing is enabled. */
+export function renderWorldPosition(world: World, entity: Entity, transform: TransformData): Vec3 {
     const composed = transform.worldPosition ?? transform.position;
     if (renderOrigin().step <= 0) return composed;
     let parent = parentEntity(world, entity);

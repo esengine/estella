@@ -8,7 +8,7 @@ import type { World } from '../ecs/world';
 import type { App } from '../app/app';
 import { EditorView, editorViewClipNear, editorViewEye } from '../camera/EditorView';
 import { OrthographicViewSpans, RenderViewpoint } from '../camera/RenderViewpoint';
-import { cameraWorldPosition } from '../camera/cameraWorldPosition';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
@@ -698,10 +698,10 @@ const rainOf = (effects: ResolvedEffects, eye: { x: number; y: number; z: number
 
 type VolumeSource = Iterable<[Entity, PostProcessVolumeData, TransformData]>;
 
-function collectVolumes(query: VolumeSource): { data: PostProcessVolumeData; tx: VolumeTransform }[] {
+function collectVolumes(world: World, query: VolumeSource): { data: PostProcessVolumeData; tx: VolumeTransform }[] {
     const volumes: { data: PostProcessVolumeData; tx: VolumeTransform }[] = [];
-    for (const [, data, transform] of query) {
-        const { x, y, z } = transform.worldPosition ?? transform.position;
+    for (const [entity, data, transform] of query) {
+        const { x, y, z } = renderWorldPosition(world, entity, transform);
         volumes.push({ data, tx: { x, y, z } });
     }
     return volumes;
@@ -721,7 +721,7 @@ export const postProcessVolumeSystem = defineSystem(
     ) => {
         // Scene updates may have moved a volume or its parent since the previous draw.
         world?.ensureTransformsComposed();
-        const volumes = collectVolumes(volumeQuery);
+        const volumes = collectVolumes(world, volumeQuery);
 
         // Recomputed per camera: a local volume's weight depends on the camera position.
         const skies = skiesOf(api);
@@ -744,7 +744,7 @@ export const postProcessVolumeSystem = defineSystem(
                 continue;
             }
             // Where the camera IS: a camera under a player has a local position near zero.
-            const p = cameraWorldPosition(world, cameraEntity, cameraTransform);
+            const p = renderWorldPosition(world, cameraEntity, cameraTransform);
             const perspective = cameraData.projectionType !== ProjectionType.Orthographic;
             const submerged = perspective ? underwaterAt(world, p, cameraData.nearPlane)
                 : underwaterAt(world, p, 0, orthographicSpans?.get(cameraEntity) ?? 0);
@@ -779,7 +779,7 @@ export function editorViewVolumeSystem(app: App) {
                 return;
             }
             app.world.ensureTransformsComposed();
-            const volumes = collectVolumes(volumeQuery);
+            const volumes = collectVolumes(app.world, volumeQuery);
             const at = view.perspective ? editorViewEye(view) : { x: view.x, y: view.y, z: view.z };
             const skies = skiesOf(api);
             const submerged = view.perspective ? underwaterAt(app.world, at, editorViewClipNear(view))
