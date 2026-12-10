@@ -12,6 +12,7 @@ import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../rende
 
 const REFLECTION_GROWTH = 1.25;
 const MOST_REFLECTION_GROWTH = 4;
+export const WATER_RIPPLE_DEFAULTS = { length: 250, tile: 9, fineSize: 0.317, wideSize: 2.65 } as const;
 
 export function waterReflectionGrowth(steps: number): number {
     const reach = (g: number, n: number): number => (g ** n - 1) / (g - 1);
@@ -543,7 +544,7 @@ float waterNoise(vec2 p) {
 /// The slope of the ripples the wind raises at p: three reads of the ripple map (u_detailMap: the engine's own, default(ripples), unless a material
 /// gives another) at sizes that share no multiple, each carried its own way downwind, so no one size's repeat shows; and gusts, slow patches where
 /// the wind ruffles the water and slicks where it does not (u_rippleGusts). px is how far p moves a pixel right and up: the map's mips flatten what a pixel cannot hold.
-vec2 rippleSlope(vec2 p, float time, vec4 px) {
+vec2 rippleSlope(vec2 p, vec2 local, float time, vec4 px) {
     float tile = u_rippleLength * u_rippleTile;
     float fine = tile * u_rippleFineSize;
     float wide = tile * u_rippleWideSize;
@@ -561,9 +562,9 @@ vec2 rippleSlope(vec2 p, float time, vec4 px) {
     vec2 aside = vec2(sin(base + turn), cos(base + turn));
     // Each layer is carried at the speed deep water gives the waves it mostly holds, a quarter of its repeat long.
     vec3 run = sqrt(u_waveGravity * repeats / 25.1327412) * (u_waveSpeed * time);
-    vec2 a = textureGrad(u_detailMap, (p - along * run.x) / tile, px.xy / tile, px.zw / tile).rg * 2.0 - 1.0;
-    vec2 b = textureGrad(u_detailMap, (p.yx - aside.yx * run.y) / fine + 0.4, px.yx / fine, px.wz / fine).ba * 2.0 - 1.0;
-    vec2 c = textureGrad(u_detailMap, (p + aside * run.z) / wide + 0.7, px.xy / wide, px.zw / wide).ba * 2.0 - 1.0;
+    vec2 a = textureGrad(u_detailMap, (local - along * run.x) / tile + u_ripplePhase.xy, px.xy / tile, px.zw / tile).rg * 2.0 - 1.0;
+    vec2 b = textureGrad(u_detailMap, (local.yx - aside.yx * run.y) / fine + u_ripplePhase.wz + 0.4, px.yx / fine, px.wz / fine).ba * 2.0 - 1.0;
+    vec2 c = textureGrad(u_detailMap, (local + aside * run.z) / wide + u_rippleWidePhase + 0.7, px.xy / wide, px.zw / wide).ba * 2.0 - 1.0;
     vec2 slope = a / sqrt(max(1.0 - dot(a, a), 0.0625)) * weights.x + (b / sqrt(max(1.0 - dot(b, b), 0.0625))).yx * weights.y
         + c / sqrt(max(1.0 - dot(c, c), 0.0625)) * weights.z;
     float paws = waterNoise(p / u_gustSize + along * (time * 0.11)) * 0.6 + waterNoise(p / (u_gustSize * 3.4) - aside * (time * 0.03)) * 0.4;
@@ -642,7 +643,7 @@ vec3 waveletSlope(vec2 p, vec4 px) {
     if (any(lessThan(rel, vec2(0.0))) || any(greaterThan(rel, vec2(1.0)))) return vec3(0.0, 0.0, 1.0);
     return waveField(p, 0.5 * min(length(px.xy), length(px.zw))).gba;
 }
-vec2 waterSurface(vec2 p, float time, float waveSpan, vec4 px, float amp, float calm, out float crest, out float area) {
+vec2 waterSurface(vec2 p, vec2 ripplePoint, float time, float waveSpan, vec4 px, float amp, float calm, out float crest, out float area) {
     vec3 wavelet = waveletSlope(p, px);
     vec4 fold;
     vec2 slope = (waveSlopeFold(p, time, waveSpan, crest, fold) + wavelet.xy) * amp;
@@ -653,7 +654,7 @@ vec2 waterSurface(vec2 p, float time, float waveSpan, vec4 px, float amp, float 
     // The normalized wave phase still has peaks when the local wave height is zero.
     crest *= u_waveHeight * amp > 0.0 ? sheltered : 0.0;
     area = 1.0 - (1.0 - area) * sheltered;
-    return slope + rippleSlope(p, time, px) * sheltered;
+    return slope + rippleSlope(p, ripplePoint, time, px) * sheltered;
 }`;
 
 const waterZoneSample = (heightReference: string) => `    vec2 zoneUv = zonePoint / max(u_zoneSize, vec2(1e-4));
@@ -680,7 +681,7 @@ vec3 waterFlowPhase(float time) {
     float ph0 = fract(time / cycle);
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
-vec2 surfaceSlope(vec2 wp, vec2 zonePoint, float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
+vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
                   vec4 flowPx, float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
                   out float rainNear, out float area) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
@@ -752,11 +753,12 @@ vec2 surfaceSlope(vec2 wp, vec2 zonePoint, float time, float waveSpan, vec4 px, 
     area = 1.0;
     for (int i = 0; i < samples; ++i) {
         float drift = i == 0 ? phase.x : phase.y;
-        vec2 at = wp - flow * drift;
+        vec2 shift = flow * drift;
+        vec2 at = wp - shift;
         // The footprint travels with the texture, including changes in current across a pixel.
         vec4 footprint = px - flowPx * drift;
         float sampleCrest, sampleArea;
-        vec2 sampleSlope = waterSurface(at, time, waveSpan, footprint, damp, calm, sampleCrest, sampleArea)
+        vec2 sampleSlope = waterSurface(at, ripplePoint - shift, time, waveSpan, footprint, damp, calm, sampleCrest, sampleArea)
                          + detailSlope(at, time, footprint) * calm;
         if (i == 0) {
             slope = sampleSlope;
@@ -813,12 +815,15 @@ const WATER = `#pragma shader "Water"
 #pragma param u_waveChop float default(0) range(0,3) ui(hidden)
 // The small ripples the long waves carry: how steep and how long each is.
 #pragma param u_rippleStrength float default(0.3) range(0,1) ui(slider) group(Ripples)
-#pragma param u_rippleLength float default(250) range(10,4000) ui(slider) unit(length) group(Ripples)
+#pragma param u_rippleLength float default(${WATER_RIPPLE_DEFAULTS.length}) range(10,4000) ui(slider) unit(length) group(Ripples)
 // The ripples' three layers: the map's repeat in ripple lengths, the fine and the wide layer's size as shares of it, each layer's weight, and how far
 // off the wind (degrees) the fine and the wide one run. Then the gusts: how much of them, what a slick and a ruffled patch multiply the ripples by, a patch's size.
-#pragma param u_rippleTile float default(9) range(1,64) ui(slider) group(Ripples)
-#pragma param u_rippleFineSize float default(0.317) range(0.05,1) ui(slider) group(Ripples)
-#pragma param u_rippleWideSize float default(2.65) range(1,16) ui(slider) group(Ripples)
+#pragma param u_rippleTile float default(${WATER_RIPPLE_DEFAULTS.tile}) range(1,64) ui(slider) group(Ripples)
+#pragma param u_rippleFineSize float default(${WATER_RIPPLE_DEFAULTS.fineSize}) range(0.05,1) ui(slider) group(Ripples)
+#pragma param u_rippleWideSize float default(${WATER_RIPPLE_DEFAULTS.wideSize}) range(1,16) ui(slider) group(Ripples)
+#pragma param u_rippleAnchor vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_ripplePhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_rippleWidePhase vec2 default(0,0) ui(hidden)
 #pragma param u_rippleWeight float default(1.26) range(0,4) ui(slider) group(Ripples)
 #pragma param u_rippleFineWeight float default(0.84) range(0,4) ui(slider) group(Ripples)
 #pragma param u_rippleWideWeight float default(0.98) range(0,4) ui(slider) group(Ripples)
@@ -1625,7 +1630,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     float crest, ripFoam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 slope = surfaceSlope(wp, zonePoint, time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
+    vec2 ripplePoint = waveLocal + ((uvWaves ? u_origin : u_renderOrigin.xz) - u_rippleAnchor.xy)
+                      + ((uvWaves ? vec2(0.0) : u_renderOriginLow.xz) - u_rippleAnchor.zw);
+    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // Rain softens the reflection more where its rings are too fine to draw.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
@@ -2020,7 +2027,8 @@ void main() {
     float crest, foam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 slope = surfaceSlope(wp, zonePoint, time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
+    vec2 ripplePoint = (u_bakeA.xy - u_rippleAnchor.xy) + (u_causticRectLow - u_rippleAnchor.zw) + offset;
+    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
                               flow, flowPx, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     // The surface as the mesh's finest ring draws it, and Waters.sample reads it: waves it cannot hold are in the normal only.

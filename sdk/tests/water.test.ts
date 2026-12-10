@@ -161,8 +161,8 @@ describe('an ocean\'s apron', () => {
         for (let i = plain.vertexCount; i < mesh.vertexCount; i++) expect(green(i)).toBe(0);
         // A river over a cliff under the rings' edge otherwise lifts its strip of the apron, out to the horizon, to the river's height.
         const source = WATER_SHADER_TEMPLATE.source;
-        expect(source).toContain('float rest = es_vertexColor.g < 0.5 && u_oceanOn > 0.5 ? u_oceanLevel : zone.x;');
-        expect(source).toContain('if (es_vertexColor.g < 0.5 && mc.u_oceanOn > 0.5) { rest = mc.u_oceanLevel; }');
+        expect(source).toContain('float rest = es_vertexColor.g < 0.5 && u_oceanOn > 0.5 ? waterOceanHeight(heightReference) : zone.x;');
+        expect(source).toContain('if (es_vertexColor.g < 0.5 && mc.u_oceanOn > 0.5) { rest = waterOceanHeight(heightReference); }');
     });
 
     it('is not there when it would end inside the rings', () => {

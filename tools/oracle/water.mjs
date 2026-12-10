@@ -1489,8 +1489,8 @@ function raisedWaveCaustics() {
     about: 'Baked wave caustics still focus on a shallow bed when the water is far above the world origin' };
 }
 
-function distantCausticShore() {
-  const id = 'oracle-water-distant-caustic-shore';
+function distantCausticShore(wind = false) {
+  const id = wind ? 'oracle-water-distant-wind-ripples' : 'oracle-water-distant-caustic-shore';
   // Use a translation aligned to the optical texel grid as well as the render-origin grid.
   const at = 100_000_128, material = id + '.esmaterial';
   const doc = scene(id, () => {
@@ -1515,14 +1515,22 @@ function distantCausticShore() {
     version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
     depthTest: true, depthWrite: true, cull: 0, properties: {
       u_causticStrength: 3, u_density: 0, u_reflectance: 0, u_refractionStrength: 0,
-      // Wind ripples are a separate material input from the zone's simulated ripples.
-      u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_foamWidth: 0, u_foamCrest: 0,
+      // The wind variant uses three different repeat lengths that divide the scene translation.
+      ...(wind ? { u_rippleStrength: 0.3, u_rippleLength: 2, u_rippleTile: 2, u_rippleFineSize: 0.5,
+        u_rippleWideSize: 2, u_rippleGusts: 0 } : { u_rippleStrength: 0 }),
+      u_detailStrength0: 0, u_detailStrength1: 0, u_foamWidth: 0, u_foamCrest: 0,
     },
   } };
-  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
+  // The wind case also offsets the render origin from the scene translation, giving the layers nonzero phases.
+  return { id, doc, files, colorSpace: 'linear', originStep: wind ? 127 : 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
       waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
-    } } }, expect: [
+    } } }, expect: wind ? [
+      { x: 154 / 255, y: 69 / 255, rgb: [191, 196, 203], tol: 16 },
+      { x: 170 / 255, y: 90 / 255, rgb: [148, 152, 158], tol: 16 },
+      { x: 142 / 255, y: 204 / 255, rgb: [216, 222, 230], tol: 16 },
+      { x: 170 / 255, y: 190 / 255, rgb: [202, 208, 215], tol: 16 },
+    ] : [
       // Dry bed, dark water-side bank, and the edges of the narrow shadow cast by the suspended stone.
       { x: 64 / 255, y: 67 / 255, rgb: [146, 151, 156], tol: 7 },
       { x: 93 / 255, y: 58 / 255, rgb: [72, 74, 77], tol: 5 },
@@ -1533,11 +1541,13 @@ function distantCausticShore() {
       { x: 142 / 255, y: 55 / 255, rgb: [150, 154, 160], tol: 12 },
       { x: 142 / 255, y: 190 / 255, rgb: [150, 155, 160], tol: 12 },
     ],
-    about: 'The baked refraction shadow respects a narrow lake’s actual boundary far from the world origin' };
+    about: wind ? 'Wind ripples keep their separate texture phases and focus sunlight far from the world origin'
+      : 'The baked refraction shadow respects a narrow lake’s actual boundary far from the world origin' };
 }
 
 export const WATER_SCENES = [
   distantCausticShore(),
+  distantCausticShore(true),
   raisedWaveCaustics(),
   raisedLakeSurfaces(),
   rebasedLakeShore(),

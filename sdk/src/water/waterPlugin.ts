@@ -36,6 +36,7 @@ import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetL
 import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { holdShaderWarmup, pendingShaders } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
+import { renderOrigin } from '../render/renderOrigin';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { deviceGeneration } from '../render/renderer';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
@@ -79,7 +80,7 @@ import { DEFAULT_PRECIPITATION_RING, PRECIPITATION_CELL_METRES, PRECIPITATION_LA
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 import { splitOpticalRect, WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
 import { DEFAULT_CAUSTIC_STRENGTH, MAX_CAUSTIC_STRENGTH } from '../render/waterCaustics';
-import { waterReflectionGrowth } from './waterShader';
+import { WATER_RIPPLE_DEFAULTS, waterReflectionGrowth } from './waterShader';
 import { buildSprayDrops, SPRAY_DROP_METRES, SPRAY_LIFE, SPRAY_MIST_METRES, SPRAY_PER_PLACE, SPRAY_SHUTTER, SPRAY_SIDE, SPRAY_STEP_METRES, WATER_SPRAY_SHADER } from './spray';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
@@ -1679,6 +1680,8 @@ export class WaterPlugin implements Plugin {
         const view = single && camera?.valid ? camera.viewProjection : null;
         const opticsX = eye[0] + (view?.[3] ?? 0) * span * 0.22;
         const opticsZ = eye[2] + (view?.[11] ?? 0) * span * 0.22;
+        const origin = renderOrigin();
+        for (const i of materials) setWindRipplePhase(i, origin.x, origin.z);
         const optics = app.measureFrameScope('water.optics', () => this.opticalField.update(s.instance, this.waters_.meshView <= 0 && q.caustics ? q.causticFieldSize ?? 0 : 0, opticsX, opticsZ,
             span, heightOrigin, lowY, Math.max(highY - lowY, 1e-3),
             this.waters_.depthAt(eye[0], eye[2], 0) ?? ocean?.level ?? this.waters_.zoneLevel_, Math.max(waves.length * 0.125, 1e-3), app.getResource(Time).elapsed, this.waters_.causticBodies_,
@@ -2126,6 +2129,26 @@ function farOf(zone: WaterZoneData, ocean: boolean): FarMesh | null {
 }
 
 /** Material instances sharing world-space wave, view and optical parameters across the tiled and far surfaces. */
+/** Keep each repeating normal layer anchored to the world when the view rebases. */
+function setWindRipplePhase(material: number, x: number, z: number): void {
+    if (!materialDeclaresUniform(material, 'u_rippleAnchor')) return;
+    const highX = Math.fround(x), highZ = Math.fround(z);
+    const uniforms = x || z ? Material.getUniforms(material) : undefined;
+    const read = (name: string, fallback: number) => {
+        const value = uniforms?.get(name);
+        return Math.fround(typeof value === 'number' ? value : fallback);
+    };
+    const defaults = WATER_RIPPLE_DEFAULTS;
+    // The phases must use the same rounded repeat lengths as rippleSlope in the shader.
+    const tile = Math.fround(read('u_rippleLength', defaults.length) * read('u_rippleTile', defaults.tile));
+    const fine = Math.fround(tile * read('u_rippleFineSize', defaults.fineSize));
+    const wide = Math.fround(tile * read('u_rippleWideSize', defaults.wideSize));
+    const phase = (position: number, repeat: number) => repeat > 0 ? (position % repeat) / repeat : 0;
+    Material.setUniform(material, 'u_rippleAnchor', { x: highX, y: highZ, z: x - highX, w: z - highZ });
+    Material.setUniform(material, 'u_ripplePhase', { x: phase(x, tile), y: phase(z, tile), z: phase(x, fine), w: phase(z, fine) });
+    Material.setUniform(material, 'u_rippleWidePhase', { x: phase(x, wide), y: phase(z, wide) });
+}
+
 function drawnWith(s: Surface): number[] {
     // A distant instance is an instance of its near one (Surface.distant): it takes every value written here from it.
     return [s.instance, s.farInstance, ...Array.from(s.groups.values(), g => g.instance)].filter((i) => i !== 0);
