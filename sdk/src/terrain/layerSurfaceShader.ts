@@ -198,7 +198,9 @@ const LAYER_BLEND_OCTAVES = [
     { span: 0.11, weight: 0.2, seedStep: 5, seed: 29 },
 ] as const;
 // Over this many cells both multipliers in the hash make whole turns.
-export const LAYER_BLEND_PERIOD = 10000;
+export const GROUND_NOISE_PERIOD = 10000;
+export const DEFAULT_STRATA_SPAN = 4000;
+export const STRATA_DETAIL_SCALE = 0.31;
 
 export function layerRepeatParams(count: 4 | 8): string {
     return LAYER_REPEAT_BANDS.flatMap(band => LAYER_REPEAT_AXES.flatMap(axis =>
@@ -227,7 +229,7 @@ function layerBlendNoiseGlsl(local: boolean): string {
         const phase = (axis: 'X' | 'Z'): string =>
             `(i < 4 ? tnPick(u_groundBlend${octave}${axis}0, i) : tnPick(u_groundBlend${octave}${axis}1, i - 4))`;
         const worldPhase = local ? ` + vec2(${phase('X')}, ${phase('Z')})` : '';
-        return `${local ? 'tnBlendNoise' : 'tnNoise'}(${local ? 'localAt' : 'at'}.xz / (tileSize * ${span})${worldPhase} + float(i) * ${seedStep}.0 + ${seed}.0) * ${weight}`;
+        return `${local ? 'tnPeriodicGroundNoise' : 'tnNoise'}(${local ? 'localAt' : 'at'}.xz / (tileSize * ${span})${worldPhase} + float(i) * ${seedStep}.0 + ${seed}.0) * ${weight}`;
     }).join('\n                             + ');
 }
 
@@ -254,7 +256,7 @@ float tnHash(vec2 p) {
     return fract((p.x + p.y) * p.x);
 }
 ${TN_NOISE_GLSL}
-${flatTerrain ? tnValueNoiseGlsl('tnBlendNoise', LAYER_BLEND_PERIOD) : ''}
+${flatTerrain ? tnValueNoiseGlsl('tnPeriodicGroundNoise', GROUND_NOISE_PERIOD) : ''}
 ${TN_HASH2_GLSL}
 ${TN_HEX_BLEND_GLSL}
 ${flatTerrain ? TN_GROUND_HEX_GLSL : ''}

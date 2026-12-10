@@ -34,16 +34,17 @@ describe('the rows of an image over an area', () => {
     it('a layer read from the side takes its height through the strata warp, in both languages, and the warp is off by default', () => {
         const source = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
         expect(source).toContain('#pragma param u_strataWarp float default(0)');
-        // The ground is handed to the shared layer code with the bed's height in place of its own, and the sides read (z, y) and (x, y) of it.
-        for (const read of ['tnLayers(paintA, paintB, vec3(Pw.x, bedY, Pw.z)', 'tnPlain(at.zy / tile', 'tnPlain(at.xy / tile']) {
+        // The warp is part of the side projection's local height, under both tiling scales.
+        for (const read of ['tnLayers(paintA, paintB, Pw + bed, localAt + bed', 'tnPlain(localRepeat.zy', 'tnPlain(localRepeat.xy',
+            'tnWide(wideRepeat.zy', 'tnWide(wideRepeat.xy']) {
             expect(source).toContain(read);
         }
-        const wgsl = withWgslTwin(source);
-        expect(wgsl).toContain('tnLayers(paintA, paintB, vec3f(Pw.x, bedY, Pw.z)');
-        expect(source).not.toContain('tnPlain(Pw.zy');
-        expect(source).not.toContain('tnPlain(Pw.xy');
-        expect(source).toContain('if (u_strataWarp > 0.0 && (planes.x > 0.0 || planes.z > 0.0)) {');
-        expect(wgsl).toMatch(/if \(\(mc\.u_strataWarp > 0\.0\) && \(\(planes\.x > 0\.0\) \|\| \(planes\.z > 0\.0\)\)\) \{\s*bedY (\+=|= bedY \+)/);
+        const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1]!;
+        expect(wgsl).toContain('tnLayers(paintA, paintB, Pw + bed, localAt + bed');
+        for (const phase of ['xy', 'zw']) {
+            expect(source).toMatch(new RegExp(`tnPeriodicGroundNoise\\(localAt\\.xz / [^;]+u_strataPhase\\.${phase}`));
+            expect(wgsl).toMatch(new RegExp(`tnPeriodicGroundNoise\\([^;]+localAt\\.xz[^;]+mc\\.u_strataPhase\\.${phase}`));
+        }
     });
 
     it('a hex cell is turned by no more than the material says, in both shaders and both languages', () => {

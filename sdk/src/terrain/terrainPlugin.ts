@@ -65,9 +65,11 @@ import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type Gro
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
-import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerRepeatPhases, ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
-import { DEFAULT_LAYER_FAR_SCALE } from './layerSurfaceShader';
-import { DEFAULT_LAYER_SHADER_TILE } from './layerSurfaceShader';
+import {
+    bindGroundHexPhases, bindLayerBlendPhases, bindLayerRepeatPhases, bindStrataWarpPhase,
+    ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
+} from './layerArrays';
+import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
@@ -430,7 +432,7 @@ interface Built {
     /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
     arrays: number[];
     layerTiles?: readonly number[];
-    layerRepeats?: { origin: Vec3; tiles: readonly number[]; farScale: number };
+    layerRepeats?: { origin: Vec3; tiles: readonly number[]; farScale: number; strataSpan: number };
     packed: string;
     layerSources?: LayerSourceWatch;
     packing: boolean;
@@ -1757,13 +1759,18 @@ export class TerrainPlugin implements Plugin {
         if (!tiles?.length || !materialDeclaresUniform(built.instance, 'u_groundNearX0')) return;
         const authored = Material.getUniform(built.instance, 'u_farScale');
         const farScale = typeof authored === 'number' ? authored : DEFAULT_LAYER_FAR_SCALE;
+        const authoredSpan = Material.getUniform(built.instance, 'u_strataSpan');
+        const strataSpan = Math.fround(typeof authoredSpan === 'number' ? authoredSpan : DEFAULT_STRATA_SPAN);
         const previous = built.layerRepeats;
-        if (previous && previous.tiles === tiles && previous.farScale === farScale
+        if (previous && previous.tiles === tiles && previous.farScale === farScale && previous.strataSpan === strataSpan
             && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z) return;
         bindLayerRepeatPhases(built.instance, origin, tiles, farScale);
         if (materialDeclaresUniform(built.instance, 'u_groundHexBlockX0')) bindGroundHexPhases(built.instance, origin, tiles);
         if (materialDeclaresUniform(built.instance, 'u_groundBlend0X0')) bindLayerBlendPhases(built.instance, origin, tiles);
-        built.layerRepeats = { origin: { ...origin }, tiles, farScale };
+        if (strataSpan > 0 && Number.isFinite(strataSpan) && materialDeclaresUniform(built.instance, 'u_strataPhase')) {
+            bindStrataWarpPhase(built.instance, origin, strataSpan);
+        }
+        built.layerRepeats = { origin: { ...origin }, tiles, farScale, strataSpan };
         // Both the live shader and the bake use this phase. Retire any baked pages that used the old one.
         built.surfaceGen++;
     }

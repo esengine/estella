@@ -12,6 +12,7 @@ import {
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexPhase, groundHexParams,
     GROUND_HEX_BLOCK, TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
+    DEFAULT_STRATA_SPAN, STRATA_DETAIL_SCALE,
 } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
@@ -1109,7 +1110,8 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 // A layer seen from the side is read by height, so its beds lie level and dead straight. u_strataWarp is how far they wander up and
 // down along a wall, by slow noise u_strataSpan wide; 0 leaves them straight.
 #pragma param u_strataWarp float default(0) range(0,100000) ui(slider) unit(length)
-#pragma param u_strataSpan float default(4000) range(1,10000000) ui(slider) unit(length)
+#pragma param u_strataSpan float default(${DEFAULT_STRATA_SPAN}) range(1,10000000) ui(slider) unit(length)
+#pragma param u_strataPhase vec4 default(0,0,0,0) ui(hidden)
 // The ground in pages, as the Terrain shader has them, with the paint of layers 5 to 8 in an atlas of its own.
 #pragma param u_terrainPages float default(0) range(0,1) ui(slider)
 #pragma param u_heightPages texture default(white) texel(data)
@@ -1175,8 +1177,10 @@ TnGround tnGround(vec3 Pw, vec3 localAt, vec3 N, vec4 paintA, vec4 paintB, vec3 
     }
     // Rock beds vary by height on the side projections.
     float bedOffset = 0.0;
-    if (u_strataWarp > 0.0 && (planes.x > 0.0 || planes.z > 0.0)) {
-        bedOffset = (tnNoise(Pw.xz / u_strataSpan + 41.0) * 0.65 + tnNoise(Pw.xz / (u_strataSpan * 0.31) + 7.0) * 0.35 - 0.5) * 2.0 * u_strataWarp;
+    if (u_strataWarp > 0.0 && u_strataSpan > 0.0 && (planes.x > 0.0 || planes.z > 0.0)) {
+        float coarse = tnPeriodicGroundNoise(localAt.xz / u_strataSpan + u_strataPhase.xy + 41.0);
+        float detail = tnPeriodicGroundNoise(localAt.xz / (u_strataSpan * ${STRATA_DETAIL_SCALE}) + u_strataPhase.zw + 7.0);
+        bedOffset = (coarse * 0.65 + detail * 0.35 - 0.5) * 2.0 * u_strataWarp;
     }
     vec3 bed = vec3(0.0, bedOffset, 0.0);
     TnSurface layers = tnLayers(paintA, paintB, Pw + bed, localAt + bed, dpx, dpy, N, planes, eye, toEye, orthoFootprint, overviewSoftness);

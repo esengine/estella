@@ -2787,6 +2787,49 @@ for (const rises of [true, false]) {
   }
 }
 
+{
+  const id = 'oracle-terrain-local-strata-warp';
+  // The displacement along X and Z is an exact multiple of both noise periods.
+  // The non-zero remainder tests the phases rather than the zero-valued defaults.
+  const offset = 4650000;
+  const rock = `${id}.esterrainlayer`;
+  // Band interiors from the same slope at its unshifted position, where both
+  // octaves are resolved. The warp must carry the bands to the same positions.
+  const expect = [
+    [28, 29, [245, 179, 64]], [79, 29, [53, 124, 188]], [139, 29, [245, 179, 64]], [228, 29, [53, 124, 188]],
+    [28, 73, [49, 123, 188]], [51, 73, [241, 177, 74]], [139, 73, [49, 123, 188]],
+    [51, 130, [245, 179, 65]], [79, 130, [245, 179, 65]], [139, 130, [245, 179, 65]], [171, 130, [51, 123, 188]],
+    [28, 177, [52, 123, 188]], [79, 177, [245, 179, 64]], [207, 177, [52, 123, 188]],
+    [51, 223, [245, 179, 65]], [139, 223, [50, 123, 188]], [171, 223, [245, 179, 65]], [207, 223, [50, 123, 188]],
+  ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 9 }));
+  for (const [suffix, baked, edited] of [['', false, false], ['-baked', true, false], ['-edited', true, true]]) {
+    const name = id + suffix;
+    const material = `${edited ? name : id}.esmaterial`;
+    const doc = scene(name, () => {
+      const view = camera({ clearFlags: 3, orthoSize: 1.5, nearPlane: 0.1, farPlane: 120 });
+      view.components[0].data.position = { x: offset + 2.5, y: 96, z: -offset + 3.5 };
+      return [view, ambient(1), entity('Banded slope', [transform([offset + 0.5, 0, -offset + 1.5]), { type: 'Terrain', data: {
+        sizeX: 16, sizeZ: 16, height: 64 * 255 / 224, cellSize: 0.0625, collision: false,
+        heightmap: '/scenes/oracle-terrain-projected-normal-ramp.png', material: `/scenes/${material}`,
+        layers: [`/scenes/${rock}`], virtualTexture: baked, virtualTextureFrom: 0,
+      } }])];
+    });
+    TERRAIN_SCENES.push({ id: name, doc, colorSpace: 'linear', originStep: baked ? 7 : 16, runtimeTextures: true,
+      warm: true, steps: 72, stepWaitMs: 12, msaa: 1, expect,
+      ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
+      ...(edited ? { materialWrites: [
+        { entity: doc.entities[2].id, component: 'Terrain', field: 'material', name: 'u_strataSpan', value: 1 },
+      ] } : {}),
+      files: {
+        [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0,
+          depthTest: true, depthWrite: true, properties: { u_strataSpan: edited ? 2.25 : 1, u_strataWarp: 1.25, u_triplanarFrom: 0,
+            u_wallBreak: 0, u_macroVariation: 0, u_antiTile: 0, u_surfaceUp: 0, u_surfaceSharp: 0 } },
+        [rock]: { ...layer(4), albedo: '/scenes/oracle-terrain-displaced-strata.png' },
+      }, about: edited ? 'Editing the scale of the warped strata updates the world phase and the baked surface'
+        : 'Side-projected strata keep the same continuous warp after moving the slope by whole noise periods' });
+  }
+}
+
 for (const baked of [false, true]) {
   const id = `oracle-terrain-displacement-light-${baked ? 'baked' : 'live'}`;
   const material = 'oracle-terrain-displacement-light.esmaterial';

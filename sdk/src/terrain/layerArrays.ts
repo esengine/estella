@@ -20,8 +20,8 @@ import { log } from '../util/logger';
 import { Material } from '../render/material';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
 import {
-    DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, LAYER_BLEND_PERIOD, LAYER_HEX_FIELDS,
-    LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS, layerBlendFields,
+    DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, GROUND_NOISE_PERIOD, LAYER_HEX_FIELDS,
+    LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS, STRATA_DETAIL_SCALE, layerBlendFields,
 } from './layerSurfaceShader';
 import type { Vec3 } from '../types';
 
@@ -61,16 +61,24 @@ export function bindGroundHexPhases(material: number, origin: Vec3, tiles: reado
 export function bindLayerBlendPhases(material: number, origin: Vec3, tiles: readonly number[]): void {
     for (const { axis, span, name } of layerBlendFields) {
         const coordinate = axis === 'X' ? origin.x : origin.z;
-        const phases = tiles.map(value => {
-            const scale = Math.fround(value) * span;
-            const period = scale * LAYER_BLEND_PERIOD;
-            // Center the remainder to retain precision near either side of world zero.
-            return (coordinate - Math.round(coordinate / period) * period) / scale;
-        });
+        const phases = tiles.map(value => groundNoisePhase(coordinate, Math.fround(value) * span));
         bindPackedLayerScalars(material, name, phases);
     }
 }
 
+function groundNoisePhase(coordinate: number, span: number): number {
+    const period = span * GROUND_NOISE_PERIOD;
+    // Center the remainder to retain precision near either side of world zero.
+    return (coordinate - Math.round(coordinate / period) * period) / span;
+}
+
+export function bindStrataWarpPhase(material: number, origin: Vec3, span: number): void {
+    const detail = span * STRATA_DETAIL_SCALE;
+    Material.setUniform(material, 'u_strataPhase', {
+        x: groundNoisePhase(origin.x, span), y: groundNoisePhase(origin.z, span),
+        z: groundNoisePhase(origin.x, detail), w: groundNoisePhase(origin.z, detail),
+    });
+}
 /** An image file's pixels exactly as stored (no premultiply, no colour conversion), by its project path or reference. */
 export async function imagePixelsAt(app: App, path: string): Promise<{ width: number; height: number; pixels: Uint8Array; wide?: Uint16Array } | null> {
     if (!app.hasResource(Assets)) return null;
