@@ -1943,8 +1943,23 @@ bool GLDevice::backendCreateCompressedTexture(u32 id, const TextureDesc& desc, G
     return true;
 }
 
-bool GLDevice::backendAdoptTexture(u32 id, u32 nativeId, const TextureDesc&) {
+bool GLDevice::backendAdoptTexture(u32 id, u32 nativeId, TextureDesc& desc) {
     if (nativeId == 0) return false;
+    // Imported WebGL textures already have their sampler applied by the uploader.
+    // Record it once here so readers use the same state as the device.
+    GLint previous = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+    glBindTexture(GL_TEXTURE_2D, nativeId);
+    auto readWrap = [](GLenum axis) {
+        GLint value = GL_REPEAT;
+        glGetTexParameteriv(GL_TEXTURE_2D, axis, &value);
+        if (value == GL_MIRRORED_REPEAT) return TextureWrap::MirroredRepeat;
+        if (value == GL_CLAMP_TO_EDGE) return TextureWrap::ClampToEdge;
+        return TextureWrap::Repeat;
+    };
+    desc.wrapS = readWrap(GL_TEXTURE_WRAP_S);
+    desc.wrapT = readWrap(GL_TEXTURE_WRAP_T);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous));
     setName(texture_names_, id, nativeId);
     return true;
 }

@@ -300,6 +300,13 @@ f64 rm_getTextureRevision(resource::ResourceManager& rm, u32 handleId) {
     return texture && device ? static_cast<f64>(device->textureRevision(texture->handle())) : 0.0;
 }
 
+i32 rm_getTextureWrap(resource::ResourceManager& rm, u32 handleId) {
+    const auto* texture = rm.getTexture(resource::TextureHandle(handleId));
+    const auto* device = rm.device();
+    const auto* desc = texture && device ? device->textureDesc(texture->handle()) : nullptr;
+    return desc ? static_cast<i32>(desc->wrapS) | (static_cast<i32>(desc->wrapT) << 2) : -1;
+}
+
 #ifdef __EMSCRIPTEN__
 emscripten::val rm_getTextureDimensions(resource::ResourceManager& rm, u32 handleId) {
     auto* tex = rm.getTexture(resource::TextureHandle(handleId));

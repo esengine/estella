@@ -88,6 +88,8 @@ void rm_releaseShader(resource::ResourceManager& rm, u32 handleId);
 u32 rm_getShaderRefCount(resource::ResourceManager& rm, u32 handleId);
 u32 rm_getTextureGLId(resource::ResourceManager& rm, u32 handleId);
 f64 rm_getTextureRevision(resource::ResourceManager& rm, u32 handleId);
+/// S and T wrap ordinals packed in two bits each, or -1 for an unknown texture.
+i32 rm_getTextureWrap(resource::ResourceManager& rm, u32 handleId);
 #ifdef __EMSCRIPTEN__
 emscripten::val rm_getTextureDimensions(resource::ResourceManager& rm, u32 handleId);
 #endif

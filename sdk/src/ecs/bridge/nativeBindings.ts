@@ -85,6 +85,7 @@ export const RESOURCE_BINDINGS = {
     registerTextureWithPath: 'es_rm_registerTextureWithPath',
     getTextureDimensions: 'es_getTextureDimensions',
     getTextureRevision: 'es_rm_getTextureRevision',
+    getTextureWrap: 'es_rm_getTextureWrap',
     setTextureMetadata: 'es_rm_setTextureMetadata',
     setTextureOutlinePoint: 'es_rm_setTextureOutlinePoint',
     wrapDeviceTexture: 'es_rm_wrapDeviceTexture',

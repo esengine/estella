@@ -532,7 +532,7 @@ TextureHandle GfxDevice::importExternalTexture(u32 nativeId, const TextureDesc& 
     const u32 id = registry_.textures.insert(GfxTextureRecord{desc, content});
     registry_.textures.find(id)->externallyWritable = true;
     if (!isDeviceUsable()) return TextureHandle{id};
-    if (!backendAdoptTexture(id, nativeId, desc)) {
+    if (!backendAdoptTexture(id, nativeId, registry_.textures.find(id)->desc)) {
         eraseTexture(id);
         return TextureHandle::Invalid;
     }

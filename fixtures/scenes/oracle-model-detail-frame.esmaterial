@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:model",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_tint": {
+      "r": 0.52,
+      "g": 0.38,
+      "b": 0.22,
+      "a": 1
+    },
+    "u_roughness": 1,
+    "u_metallic": 0,
+    "u_detailMap": "/scenes/oracle-model-detail-frame.png",
+    "u_detailSize": 3,
+    "u_detailStrength": 0.85,
+    "u_detailBump": 0
+  }
+}

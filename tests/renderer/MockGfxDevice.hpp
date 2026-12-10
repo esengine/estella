@@ -330,7 +330,7 @@ protected:
         lastCompressedMipLevels = mipLevels;
         return true;
     }
-    bool backendAdoptTexture(u32, u32 nativeId, const TextureDesc& desc) override {
+    bool backendAdoptTexture(u32, u32 nativeId, TextureDesc& desc) override {
         ++importExternalTextureCalls;
         lastTextureDesc = desc;
         return nativeId != 0;

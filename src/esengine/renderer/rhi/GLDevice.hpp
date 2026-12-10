@@ -147,7 +147,7 @@ protected:
     bool backendCreateTexture(u32 id, const TextureDesc& desc, const void* pixels) override;
     bool backendCreateCompressedTexture(u32 id, const TextureDesc& desc, GfxCompressedFormat format,
                                         const void* data, u32 byteLength, u32 mipLevels) override;
-    bool backendAdoptTexture(u32 id, u32 nativeId, const TextureDesc& desc) override;
+    bool backendAdoptTexture(u32 id, u32 nativeId, TextureDesc& desc) override;
     void backendDeleteTexture(u32 id) override;
     void backendMoveTexture(u32 into, u32 from) override;
     void backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,

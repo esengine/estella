@@ -210,7 +210,7 @@ protected:
     bool backendCreateCompressedTexture(u32 id, const TextureDesc& desc, GfxCompressedFormat format,
                                         const void* data, u32 byteLength, u32 mipLevels) override;
     /** A foreign surface (canvas, video frame) arrives as a WGPUTexture, never an integer. */
-    bool backendAdoptTexture(u32, u32, const TextureDesc&) override { return false; }
+    bool backendAdoptTexture(u32, u32, TextureDesc&) override { return false; }
     void backendDeleteTexture(u32 id) override;
     void backendMoveTexture(u32 into, u32 from) override;
     void backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,

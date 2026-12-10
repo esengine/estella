@@ -55,6 +55,7 @@ import { worldUnitsPerMeter } from '../ecs/worldUnits';
 import { followRenderOrigin, pushRenderOrigin, renderOrigin } from '../render/renderOrigin';
 import { updateVegetationWind } from '../render/vegetationWind';
 import { updateModelWetness } from '../render/modelWetness';
+import { updateModelDetailProjection } from '../render/modelDetail';
 import { platformDevicePixelRatio } from '../platform';
 import { SceneManager } from '../scene/sceneManager';
 import {
@@ -1047,10 +1048,11 @@ export function splitOnScreenCameras(onScreen: CameraPOV[]): { fullFrame: Camera
 // Camera Plugin
 // =============================================================================
 
-function prepareCameraRenderOrigin(world: World): void {
-    pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, world);
+function prepareCameraRenderOrigin(app: App): void {
+    pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, app.world);
     updateVegetationWind();
     updateModelWetness();
+    updateModelDetailProjection();
 }
 
 export function cameraPlugin(
@@ -1188,7 +1190,7 @@ export function cameraPlugin(
                     const cameras = app.measureFrameScope('render.resolveCameras', () =>
                         resolveCameras(app, module, cppRegistry, width, height, app.world, activeScenes, frameCanvas, cameraInfoPool, elapsed, 'tick'));
 
-                    prepareCameraRenderOrigin(app.world);
+                    prepareCameraRenderOrigin(app);
 
                     // Parallax in the editor's view follows the game camera, not the view's eye. Pushed only on change.
                     const anchor = editorParallaxAnchor(app, module, cppRegistry, width, height, app.world, activeScenes);
@@ -1366,7 +1368,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
             cameras = [buildCameraInfo({ ...pov, renderTarget: 0 }, width, height, frameCanvas.fit, [], 0, presentPolicy(app))];
         }
         if (!cameras.length) return false;
-        prepareCameraRenderOrigin(app.world);
+        prepareCameraRenderOrigin(app);
         const clearColor = frameCanvas.data?.backgroundColor;
         const policy = app.hasResource(ScreenScaling) ? app.getResource(ScreenScaling).renderPolicy : undefined;
         syncUICameraInfo(app, frameCanvas, width, height, cameras);

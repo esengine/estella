@@ -1036,7 +1036,7 @@ protected:
     virtual bool backendCreateCompressedTexture(u32 id, const TextureDesc& desc, GfxCompressedFormat format,
                                                 const void* data, u32 byteLength, u32 mipLevels) = 0;
     /** @brief Takes over a native texture the host created; false when this backend cannot. */
-    virtual bool backendAdoptTexture(u32 id, u32 nativeId, const TextureDesc& desc) = 0;
+    virtual bool backendAdoptTexture(u32 id, u32 nativeId, TextureDesc& desc) = 0;
     virtual void backendDeleteTexture(u32 id) = 0;
     /** @brief Re-keys @p from's native texture under @p into; @p into holds none on entry. */
     virtual void backendMoveTexture(u32 into, u32 from) = 0;

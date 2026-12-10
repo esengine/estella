@@ -632,6 +632,8 @@ export const MODEL = `#pragma shader "Model"
 // one comparison. It is laid by where the surface is in the world: for what stands still.
 #pragma param u_detailMap texture default(flatnormal) texel(data) group(Detail)
 #pragma param u_detailSize float default(0) range(0,100000) unit(length) group(Detail)
+#pragma param u_modelDetailPhaseS vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_modelDetailPhaseT vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_detailStrength float default(0.5) range(0,1) ui(slider) group(Detail)
 #pragma param u_detailBump float default(0.5) range(0,2) ui(slider) group(Detail)
 // </detail>
@@ -708,13 +710,17 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The repeating detail: read from the three sides of the world, weighed by which way the surface faces.
     highp vec3 detailTilt = vec3(0.0);
     if (u_detailSize > 0.0) {
-        highp vec3 at = (v_worldXYZ + u_renderOrigin.xyz) / u_detailSize;
+        highp vec3 localAt = v_worldXYZ / u_detailSize;
+        highp vec3 worldAt = (v_worldXYZ + u_renderOrigin.xyz) / u_detailSize;
+        highp vec3 atS = u_modelDetailPhaseS.w > 0.5 ? localAt + u_modelDetailPhaseS.xyz : worldAt;
+        highp vec3 atT = u_modelDetailPhaseT.w > 0.5 ? localAt + u_modelDetailPhaseT.xyz : worldAt;
         highp vec3 ax = dpdx / u_detailSize, ay = dpdy / u_detailSize;
         highp vec3 facing = normalize(v_worldNormal);
         vec3 sides = pow(abs(facing), vec3(4.0));
         sides /= sides.x + sides.y + sides.z;
-        float grain = textureGrad(u_detailMap, at.zy, ax.zy, ay.zy).r * sides.x + textureGrad(u_detailMap, at.xz, ax.xz, ay.xz).r * sides.y
-                    + textureGrad(u_detailMap, at.xy, ax.xy, ay.xy).r * sides.z;
+        float grain = textureGrad(u_detailMap, vec2(atS.z, atT.y), ax.zy, ay.zy).r * sides.x
+                    + textureGrad(u_detailMap, vec2(atS.x, atT.z), ax.xz, ay.xz).r * sides.y
+                    + textureGrad(u_detailMap, vec2(atS.x, atT.y), ax.xy, ay.xy).r * sides.z;
         // Gone where a tile is a few pixels: the model's own picture carries the distance.
         float closeBy = 1.0 - smoothstep(0.04, 0.25, max(length(ax), length(ay)));
         grain = mix(0.5, grain, closeBy);

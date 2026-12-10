@@ -147,8 +147,37 @@ function modelWetMask(far) {
   };
 }
 
+function modelDetailFrame(far) {
+  const id = `oracle-model-detail-frame-${far ? 'rebased' : 'near'}`;
+  // Translate by whole repeat and mirror periods so all stripes share the near reference's phase.
+  const shift = far ? 3 * 2 ** 26 : 0;
+  const material = 'oracle-model-detail-frame.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 6.5, farPlane: 20, clearFlags: 3 });
+    view.components[0].data.position = { x: shift, y: 6, z: shift };
+    const anchor = entity('Courtyard anchor', [transform([shift, 0, shift])]);
+    const stone = mesh('Carved stone', 'cube', [0, -0.5, 0], [0.106, 0.01, 0.08], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: false });
+    anchor.children = [stone.id];
+    stone.parent = anchor.id;
+    return [view, ambient(1), anchor, stone];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 16, warm: true, steps: 24, msaa: 1,
+    // Interior samples from both the carved grooves and the surrounding stone.
+    expect: [[45, 86, [137, 120, 95]], [54, 76, [178, 155, 122]], [104, 82, [139, 121, 96]],
+      [128, 104, [123, 107, 85]], [150, 144, [178, 155, 122]], [208, 123, [172, 150, 119]],
+      [236, 110, [0, 0, 0]]].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: { u_tint: { r: 0.52, g: 0.38, b: 0.22, a: 1 }, u_roughness: 1, u_metallic: 0,
+        u_detailMap: '/scenes/oracle-model-detail-frame.png', u_detailSize: 3, u_detailStrength: 0.85, u_detailBump: 0,
+      },
+    } }, about: 'A model retains its world-aligned repeating grain after a translation by whole tiles',
+  };
+}
+
 export const PBR_SCENES = [
   modelWetMask(false), modelWetMask(true),
+  modelDetailFrame(false), modelDetailFrame(true),
   ...SUN.map(([m, r, dimStops]) => ball({ id: `oracle-pbr-sun-m${m}-r${String(r).replace('.', '')}`, metallic: m, roughness: r, sunI: 0.8, dimStops, tol: r < 0.2 ? 6 : 2 })),
   ...[[0, 0.15], [0, 0.45], [0, 0.9], [1, 0.15], [1, 0.45], [1, 0.9]].map(([m, r]) => ball({ id: `oracle-pbr-env-m${m}-r${String(r).replace('.', '')}`, metallic: m, roughness: r, ambientI: 0.8 })),
   ball({ id: 'oracle-pbr-both-dielectric', metallic: 0, roughness: 0.3, sunI: 0.7, ambientI: 0.3, dimStops: 1 }),
