@@ -260,9 +260,38 @@ function rebasedCameraRig(aim) {
       : 'A following camera preserves the local translation through its distant mount' };
 }
 
+function rebasedCameraDolly(tracking) {
+  const id = `oracle-rebased-dolly-${tracking ? 'track' : 'fixed'}`;
+  const doc = scene(id, () => {
+    const anchor = entity('World anchor', [transform([100_000_000, 0, 0])]);
+    const holder = entity('Offset camera mount', [transform([1, 0, 0])]);
+    const eye = camera({ orthoSize: 5, nearPlane: 0.1, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([-3, 0, 8]);
+    const rail = entity('Camera rail', [transform([2, 0, 8]), { type: 'Spline', data: {
+      points: [-4, 0, 4].map(x => ({ x, y: 0, z: 0, width: 1 })), closed: false,
+    } }]);
+    const target = mesh('Red subject', 'cube', [4, 0, 0], [0.009, 0.015, 0.009], [1, 0, 0], { lit: false });
+    const marker = mesh('Green reference', 'cube', [1, -1.5, 0], [0.008, 0.008, 0.008], [0, 1, 0], { lit: false });
+    eye.components.push({ type: 'CameraDolly', data: { spline: rail.id, mode: tracking ? 1 : 0, position: 4, target: target.id, damping: 0 } });
+    anchor.children = [holder.id, rail.id, target.id, marker.id];
+    holder.parent = rail.parent = target.parent = marker.parent = anchor.id;
+    holder.children = [eye.id];
+    eye.parent = holder.id;
+    return [anchor, holder, eye, rail, target, marker];
+  });
+  return { id, doc, originStep: 128, colorSpace: 'linear', play: true, warm: true, msaa: 1, steps: 8,
+    expect: [
+      { x: tracking ? 0.5 : 0.7, y: 0.5, rgb: [255, 0, 0], tol: 4 },
+      { x: 0.9, y: 0.5, rgb: [0, 0, 0], tol: 4 },
+      { x: tracking ? 0.2 : 0.4, y: 0.65, rgb: [0, 255, 0], tol: 4 },
+    ], about: tracking ? 'The dolly tracks the subject?s true position along a distant rail'
+      : 'A fixed dolly position keeps the distant rail?s offset from its parent' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
+  rebasedCameraDolly(false), rebasedCameraDolly(true),
   rebasedCameraRig(false), rebasedCameraRig(true),
   rebasedWorldUI(), rebasedWorldText(), rebasedStaticBatch(), rebasedFlatDraws(),
 ];

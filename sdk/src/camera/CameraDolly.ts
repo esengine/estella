@@ -14,6 +14,7 @@ import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
 import { placedSpline, splineNearest, splinePoint } from '../spline/placedSpline';
 import { placeCamera } from './cameraPlace';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 
 /** How a dolly picks its place on the track. */
 export const DollyMode = {
@@ -99,7 +100,7 @@ export function dollyUpdate(world: World, dt: number): void {
     } else if (dolly.mode === DollyMode.TrackTarget) {
       const target = dolly.target as Entity;
       if (dolly.target <= 0 || !world.valid(target) || !world.has(target, Transform)) continue;
-      const p = world.get(target, Transform).worldPosition;
+      const p = renderWorldPosition(world, target, world.get(target, Transform));
       const want = wrapOrClamp(splineNearest(track, p.x, p.y, p.z) + dolly.offset, track.length, closed);
       place = dollyStep(dolly.position, want, track.length, closed, dolly.damping, dt);
     } else {

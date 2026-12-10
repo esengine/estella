@@ -10,8 +10,10 @@
  */
 import { Transform, type TransformData } from '../ecs/component';
 import type { World } from '../ecs/world';
+import { renderWorldPosition } from '../render/renderWorldPosition';
+import type { Vec3 as WorldPoint } from '../types';
 import { SplineCurve } from './curve';
-import { Spline, type SplineData } from './splineComponent';
+import { Spline } from './splineComponent';
 
 type Vec3 = [number, number, number];
 type Quat = { x: number; y: number; z: number; w: number };
@@ -21,6 +23,8 @@ export interface PlacedSpline {
     curve: SplineCurve;
     /** The spline entity's Transform. */
     at: TransformData;
+    /** The spline origin, with the offsets used to draw its hierarchy. */
+    origin: WorldPoint;
     /** World units per unit of the curve's own space. */
     unit: number;
     /** The curve's length in world units. */
@@ -36,10 +40,10 @@ function turn(q: Quat, vx: number, vy: number, vz: number): Vec3 {
 
 /** The curve of the Spline on `entity`, or null where there is none to follow (no entity, no Spline, fewer than two points). */
 export function placedSpline(world: World, entity: number): PlacedSpline | null {
-    if (entity <= 0 || !world.valid(entity as never)) return null;
-    const spline = world.tryGet(entity as never, Spline) as SplineData | null;
+    if (entity <= 0 || !world.valid(entity)) return null;
+    const spline = world.tryGet(entity, Spline);
     if (!spline || spline.points.length < 2) return null;
-    const at = world.tryGet(entity as never, Transform) as TransformData | null;
+    const at = world.tryGet(entity, Transform);
     if (!at) return null;
     let cache = caches.get(world);
     if (!cache) caches.set(world, cache = new Map());
@@ -52,15 +56,16 @@ export function placedSpline(world: World, entity: number): PlacedSpline | null 
     const s = at.worldScale;
     // Speed is in world units and the curve's length is in its own: a scaled spline is longer in the world.
     const unit = (Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.z)) / 3 || 1;
-    return { curve: held.curve, at, unit, length: held.curve.length * unit };
+    const origin = renderWorldPosition(world, entity, at);
+    return { curve: held.curve, at, origin, unit, length: held.curve.length * unit };
 }
 
 /** The world point `s` world units along the curve. */
 export function splinePoint(placed: PlacedSpline, s: number): Vec3 {
-    const { at } = placed;
+    const { at, origin } = placed;
     const local = placed.curve.position(s / placed.unit);
     const r = turn(at.worldRotation, local[0] * at.worldScale.x, local[1] * at.worldScale.y, local[2] * at.worldScale.z);
-    return [r[0] + at.worldPosition.x, r[1] + at.worldPosition.y, r[2] + at.worldPosition.z];
+    return [r[0] + origin.x, r[1] + origin.y, r[2] + origin.z];
 }
 
 /** The world direction of travel `s` world units along the curve, not normalised (a scaled spline stretches it). */
@@ -72,9 +77,9 @@ export function splineHeading(placed: PlacedSpline, s: number): Vec3 {
 
 /** How far along the curve, in world units, its point nearest the world point (x, y, z) is. */
 export function splineNearest(placed: PlacedSpline, x: number, y: number, z: number): number {
-    const { at } = placed;
+    const { at, origin } = placed;
     const q = at.worldRotation;
-    const local = turn({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, x - at.worldPosition.x, y - at.worldPosition.y, z - at.worldPosition.z);
+    const local = turn({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, x - origin.x, y - origin.y, z - origin.z);
     const sx = at.worldScale.x || 1, sy = at.worldScale.y || 1, sz = at.worldScale.z || 1;
     return placed.curve.nearestDistance(local[0] / sx, local[1] / sy, local[2] / sz) * placed.unit;
 }
@@ -83,5 +88,5 @@ export function splineNearest(placed: PlacedSpline, x: number, y: number, z: num
 export function releaseGoneSplines(world: World): void {
     const cache = caches.get(world);
     if (!cache) return;
-    for (const entity of [...cache.keys()]) if (!world.valid(entity as never)) cache.delete(entity);
+    for (const entity of [...cache.keys()]) if (!world.valid(entity)) cache.delete(entity);
 }
