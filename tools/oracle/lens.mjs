@@ -624,13 +624,16 @@ function lightShaftSourceOcclusion(occlusion) {
   return { ...test, about: `Perspective light shafts respect the solar disc with ${occlusion} coverage` };
 }
 
-function lightShaftSilhouette(translucent = false) {
-  const id = translucent ? 'oracle-shafts-translucent-silhouette' : 'oracle-shafts-multisample-silhouette';
+function lightShaftSilhouette(mode = 'surface') {
+  const translucent = mode === 'translucent';
+  const design = mode === 'design';
+  const id = translucent ? 'oracle-shafts-translucent-silhouette'
+    : design ? 'oracle-shafts-multisample-silhouette-upscaled' : 'oracle-shafts-multisample-silhouette';
   const intensity = 0.4;
   const doc = scene(id, () => [
-    camera(),
-    // The black panel begins and ends exactly through the middle of two pixel columns.
-    mesh('Ridge silhouette', 'cube', [-12.109375, 0, 0], [0.75, 0.1, 2], [0, 0, 0], translucent
+    camera(design ? { orthoSize: 80 } : {}),
+    // The black panel begins and ends exactly through the middle of two render pixel columns.
+    mesh('Ridge silhouette', 'cube', [design ? -10 : -12.109375, 0, 0], [design ? 0.59 : 0.75, 0.1, 2], [0, 0, 0], translucent
       ? { lit: false, opaque: false, color: { r: 0, g: 0, b: 0, a: 0.5 } }
       : { lit: false }),
     volume([
@@ -641,6 +644,22 @@ function lightShaftSilhouette(translucent = false) {
     ]),
   ]);
   // Along this orthographic sun direction, every tap is at the same pixel.
+  if (design) {
+    // The 160-wide scene resolves half coverage at columns 40 and 99. The panel is constant along Y,
+    // so the presentation filter reduces to a one-dimensional, clamped Catmull–Rom interpolation.
+    const openness = column => column < 40 || column > 99 ? 1 : column === 40 || column === 99 ? 0.5 : 0;
+    const expect = [62, 63, 64, 65, 66, 67, 156, 157, 158, 159, 160, 161].map(x => {
+      const texel = (x + 0.5) * 160 / SIZE - 0.5;
+      const left = Math.floor(texel), t = texel - left;
+      const before = openness(left - 1), a = openness(left), b = openness(left + 1), after = openness(left + 2);
+      const cubic = a + 0.5 * t * ((b - before) + t * (2 * before - 5 * a + 4 * b - after
+        + t * (3 * a - 3 * b + after - before)));
+      const light = intensity * Math.max(Math.min(a, b), Math.min(Math.max(a, b), cubic));
+      return { x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 3 };
+    });
+    return { id, doc, colorSpace: 'linear', msaa: 4, renderResolution: 1, expect,
+      about: 'Design-resolution presentation filters resolved light shafts during non-integer scaling' };
+  }
   const taps = translucent ? [[60, 1], [70, 0.5], [120, 0.5], [150, 0.5], [170, 1]]
     : [[63, 1], [64, 0.5], [65, 0], [159, 0], [160, 0.5], [161, 1]];
   const expect = taps.map(([x, open]) => ({
@@ -923,7 +942,8 @@ export const LENS_SCENES = [
   offscreenLightShafts(),
   offscreenLightShafts(0.96),
   lightShaftSilhouette(),
-  lightShaftSilhouette(true),
+  lightShaftSilhouette('translucent'),
+  lightShaftSilhouette('design'),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
   // Keep the wall beyond the near plane and the sun at the same screen position.
