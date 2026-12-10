@@ -1094,6 +1094,26 @@ function planetSeaForegroundFoam() {
   } }, about: 'A nearer opaque depth sample on a multisampled edge cannot seed shore foam in the uncovered sea samples' };
 }
 
+function waterForegroundReceiver() {
+  const id = 'oracle-water-foreground-receiver';
+  const { doc } = planetSeaForegroundFoam();
+  doc.name = id;
+  const material = `${id}.esmaterial`;
+  doc.entities[3].components[1].data.material = `/scenes/${material}`;
+  const bed = mesh('Green bottom below the water', 'cube', [0, -18, 0], [2.05, 0.02, 2.05], [0.09, 0.48, 0.25], { lit: false });
+  doc.entities.push({ ...bed, id: doc.entities.length });
+  const shelf = [243, 101, 39], water = [91, 185, 140];
+  const edge = encodeLinear8(shelf.map((v, i) => 0.5 * (srgbDecode(v / 255) + srgbDecode(water[i] / 255))));
+  const expect = [[127, shelf], [128, edge], [129, water]].map(([x, rgb]) => ({
+    x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb, tol: 4,
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, expect, files: { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: false, cull: 0,
+    properties: { u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 2, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0.02, u_edgeSoftness: 1 },
+  } }, about: 'Water uses a submerged receiver instead of a foreground sample that owns the resolved depth at a multisampled edge' };
+}
+
 function planetSeaDistantBed() {
   const id = 'oracle-planet-sea-distant-bed';
   const material = `${id}.esmaterial`;
@@ -1187,5 +1207,6 @@ export const WATER_SCENES = [
   waterDepthAtEdge(),
   waterDepthAtEdge(false),
   planetSeaForegroundFoam(),
+  waterForegroundReceiver(),
   planetSeaDistantBed(),
 ];

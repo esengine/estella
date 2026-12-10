@@ -1301,6 +1301,26 @@ vec3 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, vec3 rece
     return filteredWaterColor(uv, taps, weights, total);
 }
 
+bool waterUncoveredReceiver(vec3 surface, vec3 normal, inout vec2 uv, inout vec4 depth) {
+    ivec2 size = textureSize(u_sceneDepthMap, 0);
+    ivec2 centre = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+    // Start with the closest neighbours. An opaque sample in front of the water cannot supply its colour or thickness.
+    const ivec2 offsets[8] = ivec2[8](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1),
+        ivec2(-1, -1), ivec2(1, -1), ivec2(-1, 1), ivec2(1, 1));
+    for (int i = 0; i < 8; ++i) {
+        ivec2 pixel = centre + offsets[i];
+        if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, size))) continue;
+        vec2 candidate = (vec2(pixel) + 0.5) / vec2(size);
+        vec4 sampleDepth = sceneDepthAt(candidate);
+        if (sampleDepth.a >= 0.75) continue;
+        if (sampleDepth.g <= 0.5 && dot(waterReceiverAt(candidate, sceneDistance(sampleDepth)) - surface, normal) > 0.0) continue;
+        uv = candidate;
+        depth = sampleDepth;
+        return true;
+    }
+    return false;
+}
+
 ${WAVE_FIELD_GLSL}
 // The foam the swell leaves where it loses its energy (foamGrid.ts), from its column of the surface atlas: none outside its window, fading
 // out over the window's last twentieth.
@@ -1618,9 +1638,17 @@ ${SCENE_LOG_DEPTH_GLSL}
     // What is behind the water: the picture and the distance, where the frame took them.
     bool haveColor = texture(u_sceneColor, vec2(0.5)).a < 0.75;
     bool haveDepth = haveColor && sceneDepthAt(vec2(0.5)).a < 0.75;
+    bool haveReflectionDepth = haveDepth;
+    bool haveReceiverColor = haveColor;
     vec2 straightUv = sceneCopyUv(P);
     vec4 straightDepth = haveDepth ? sceneDepthAt(straightUv) : vec4(0.0);
     float behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
+    if (haveDepth && straightDepth.g <= 0.5 && behindDist < waterDist) {
+        // The resolved depth can be from foreground geometry at a partially covered MSAA pixel.
+        haveDepth = waterUncoveredReceiver(P, Ngeo, straightUv, straightDepth);
+        haveReceiverColor = haveDepth;
+        behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
+    }
     float column0 = max(behindDist - waterDist, 0.0);
     // Past the shore only the surf's film is water: over ground no lower than the water, within its height of the rest level (further off
     // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
@@ -1688,7 +1716,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 behind = vec3(0.0);
     float column = column0;
     float receiverDepth = column0 * incidence;
-    if (haveColor) {
+    if (haveReceiverColor) {
         vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
         float dist1 = haveDepth ? sceneDistance(depthSample) : behindDist;
         vec3 receiver = farPoint;
@@ -1731,6 +1759,9 @@ ${SCENE_LOG_DEPTH_GLSL}
                 if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * sunSurfaceVisibility(receiver, tiles);
             }
         }
+    }
+    if (haveColor && !haveReceiverColor && dot(bentWave, bentWave) > 0.5) {
+        behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
     }
 
     // The water in between takes the light out of it, red first, and gives back its own colour: more of it the deeper it goes.
@@ -1874,7 +1905,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 down = below ? vec3(1.0) : exp(-u_absorption.rgb * (u_density * receiverDepth * u_bedShade));
     vec3 seen = behind * transmit * down * (1.0 - fresnel) * (1.0 - foam);
     // Both sides trace the same scene copy. Keep one call so drivers that inline the ray march only compile it once.
-    bool traceMirror = fresnel > (below ? 0.02 : 0.03) && haveColor && haveDepth && u_mirror > 0.5;
+    bool traceMirror = fresnel > (below ? 0.02 : 0.03) && haveReflectionDepth && u_mirror > 0.5;
     vec4 met = vec4(0.0);
     if (traceMirror) {
         vec3 away = reflect(-viewDir, N);
