@@ -123,7 +123,7 @@ export interface NativeEngineApi {
     particle_set_size_lut?(entity: number, ptr: number, count: number): void;
     particle_set_speed_lut?(entity: number, ptr: number, count: number): void;
     particle_stop?(registry: unknown, entity: number): void;
-    particle_update?(registry: unknown, dt: number): void;
+    particle_update?(registry: unknown, dt: number): boolean;
     postprocess_addComputePass?(name: string, wgsl: string, params: string, workgroupX: number, workgroupY: number): number;
     postprocess_addNativePass?(name: string, kind: string): number;
     postprocess_addPass?(name: string, shaderHandle: number): number;

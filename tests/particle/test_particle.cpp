@@ -186,6 +186,30 @@ TEST_CASE("system_no_emitters_no_crash") {
     CHECK_EQ(system.totalAliveParticles(), 0u);
 }
 
+TEST_CASE("particle frames start at a delayed burst and stop after the last particle") {
+    ecs::Registry registry;
+    ParticleSystem system;
+    const Entity entity = registry.create();
+    registry.emplace<ecs::Transform>(entity);
+    auto& emitter = registry.emplace<ecs::ParticleEmitter>(entity);
+    emitter.playOnStart = false;
+    emitter.looping = false;
+    emitter.rate = 0.0f;
+    emitter.burstCount = 8;
+    emitter.burstInterval = 5.0f;
+    emitter.startDelay = 0.25f;
+    emitter.duration = 0.25f;
+    emitter.lifetimeMin = emitter.lifetimeMax = 0.3f;
+    CHECK_FALSE(system.update(registry, 0.125f));
+    system.play(entity);
+    CHECK_FALSE(system.update(registry, 0.125f));
+    CHECK(system.update(registry, 0.125f));
+    CHECK(system.update(registry, 0.125f));
+    CHECK(system.update(registry, 0.125f));
+    CHECK_EQ(system.aliveCount(entity), 0u);
+    CHECK_FALSE(system.update(registry, 0.125f));
+}
+
 TEST_CASE("system_emitter_spawns_particles") {
     ecs::Registry registry;
     ParticleSystem system;
@@ -1127,6 +1151,37 @@ TEST_CASE("gpu_emitter_hands_over_a_step_and_keeps_no_pool") {
     CHECK_EQ(next.firstIndex, 500u);
     CHECK_EQ(next.drawCount, 500u);
     CHECK_EQ(system.aliveCount(e), 500u);
+}
+
+TEST_CASE("gpu burst requests frames until submitted steps can exhaust its lifetime") {
+    ecs::Registry registry;
+    ParticleSystem system;
+    system.setGpuAvailable(true);
+    const Entity entity = makeGpuEmitter(registry, [](auto& emitter) {
+        emitter.playOnStart = false;
+        emitter.looping = false;
+        emitter.rate = 0.0f;
+        emitter.burstCount = 8;
+        emitter.burstInterval = 5.0f;
+        emitter.duration = 0.1f;
+        emitter.lifetimeMin = emitter.lifetimeMax = 0.25f;
+    });
+    CHECK_FALSE(system.update(registry, 0.08f));
+    system.play(entity);
+    CHECK(system.update(registry, 0.08f));
+    GpuStep step;
+    REQUIRE(system.peekGpuStep(entity, step));
+    CHECK_EQ(step.spawnCount, 8u);
+    system.commitGpuStep(entity, step);
+    for (int i = 0; i < 4; ++i) CHECK(system.update(registry, 0.08f));
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(system.peekGpuStep(entity, step));
+        system.commitGpuStep(entity, step);
+        CHECK(system.update(registry, 0.1f));
+    }
+    REQUIRE(system.peekGpuStep(entity, step));
+    system.commitGpuStep(entity, step);
+    CHECK_FALSE(system.update(registry, 0.1f));
 }
 
 TEST_CASE("gpu_emitter_on_a_vertex_only_device_keeps_what_feedback_cannot_do_on_the_cpu") {

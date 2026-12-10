@@ -58,14 +58,14 @@ export class ParticleCollisionBridge {
         const pick = (key: keyof ParticleCollisionBudget) => this.level && !this.explicit.has(key) ? this.level[key] : this.budget[key];
         return { queries: pick('queries'), events: pick('events') };
     }
-    update(dt: number): void {
+    update(dt: number): boolean {
         if (this.updating_) throw new Error('Particle.update cannot re-enter during collision queries');
         this.updating_ = true; this.events = []; this.contacts = []; this.stats = []; this.error = null;
         const e = this.engine_;
         try {
             const budget = this.effectiveBudget();
             this.bindings_.setBudget?.(budget.queries, budget.events, this.debug);
-            e.particle_update?.(this.registry_, dt);
+            const needsFrame = e.particle_update?.(this.registry_, dt) === true;
             const count = this.bindings_.queryCount?.() ?? 0;
             if (count > 0 && e.particle_collisionResolve) {
                 const queries = this.read_(count, 10, this.bindings_.queries, 65536);
@@ -126,6 +126,7 @@ export class ParticleCollisionBridge {
                     });
                 }
             }
+            return needsFrame;
         } finally { this.updating_ = false; }
     }
 }

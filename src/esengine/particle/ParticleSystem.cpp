@@ -58,9 +58,10 @@ void ParticleSystem::onRegistryCleared() {
     sdf_colliders_.clear();
 }
 
-void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
+bool ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
     clearCollisionFrame();
-    if (!std::isfinite(frameDt) || frameDt < 0) return;
+    if (!std::isfinite(frameDt) || frameDt < 0) return false;
+    bool needsFrame = false;
     auto cameras = registry.activeView<ecs::Camera, ecs::Transform>();
     for (auto entity : cameras) {
         if (!cameras.get<ecs::Camera>(entity).isActive) continue;
@@ -132,7 +133,13 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
         if (parent.subEmitter == 0 || !parent.enabled) continue;
         auto parentState = states_.find(parentEntity), childState = states_.find(Entity::fromRaw(parent.subEmitter));
         if (parentState != states_.end() && childState != states_.end() && parentState->second.gpu && childState->second.gpu) {
-            childState->second.gpuFed = true;
+            auto& child = childState->second;
+            child.gpuFed = true;
+            // A parent can deliver a birth/death event in this step. The child may outlive the parent.
+            const auto& source = parentState->second;
+            if (source.gpuAliveFor > 0.0f || source.gpuSmooth != 0 || source.gpuBurst != 0) {
+                child.gpuAliveFor = std::max(child.gpuAliveFor, child.gpuLifetime);
+            }
         }
     }
     // Share the App cap across active scene emitters. Rotate remainder slots so
@@ -172,6 +179,7 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
             // twice. The device is only known once the renderer has run, a frame after the first update, so an emitter
             // that began on the CPU is moved to the GPU with as many particles as it had alive.
             EmitterState old = std::move(it->second);
+            needsFrame |= old.gpuAliveFor > 0.0f || old.pool.aliveCount() != 0;
             states_.erase(it);
             auto [moved, _] = states_.emplace(entity, EmitterState(useGpu ? 0u : capacity));
             EmitterState& next = moved->second;
@@ -212,6 +220,7 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
         }
 
         auto& state = it->second;
+        const u32 previousCount = state.pool.aliveCount();
 
         // Size the per-particle trail history the first time this emitter uses
         // trails (kept free when they're off). Sized before emission so a spawn
@@ -273,6 +282,10 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
             // The kernel does what updateParticles would; this side only keeps the clocks it needs.
             state.noise_time += dt;
             state.gpuDt += dt;
+            const auto finite = [](f32 v) { return std::isfinite(v) ? v : 0.0f; };
+            state.gpuLifetime = std::max({0.0001f, finite(emitter.lifetimeMin), finite(emitter.lifetimeMax)});
+            needsFrame |= state.gpuSmooth != 0 || state.gpuBurst != 0
+                || (dt > 0.0f && state.gpuAliveFor > 0.0f);
             if (emitter.collisionEnabled) {
                 CollisionStats stats; stats.emitter = entity.raw;
                 stats.mode = static_cast<u32>(emitter.collisionMode);
@@ -288,6 +301,9 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
             continue;
         }
 
+        // Look before ageing as well, so the frame that removes the last particle is drawn.
+        const u32 spawnedCount = state.pool.aliveCount();
+        needsFrame |= previousCount != spawnedCount || (dt > 0.0f && spawnedCount != 0);
         const EmitterFrame frame{transform.worldPosition, transform.worldRotation,
                                  transform.worldScale};
         bool isWorldSpace = emitter.simulationSpace ==
@@ -321,6 +337,7 @@ void ParticleSystem::update(ecs::Registry& registry, f32 frameDt) {
         }
     }
     gpu_collisions_.clear();
+    return needsFrame;
 }
 
 void ParticleSystem::play(Entity entity) {
@@ -351,6 +368,7 @@ void ParticleSystem::reset(Entity entity) {
         if (it->second.gpu) {
             it->second.gpuSmooth = it->second.gpuBurst = it->second.gpuSpawned = 0;
             it->second.gpuDt = 0.0f;
+            it->second.gpuAliveFor = 0.0f;
             it->second.gpuReset = true;
         }
         it->second.emission_accumulator = 0.0f;
@@ -442,6 +460,8 @@ void ParticleSystem::commitGpuStep(Entity entity, const GpuStep& step) {
     state.gpuDt = 0.0f;
     state.gpuSmooth = state.gpuBurst = 0;
     state.gpuSpawned += step.spawnCount;
+    if (step.spawnCount != 0) state.gpuAliveFor = std::max(state.gpuAliveFor, state.gpuLifetime);
+    else state.gpuAliveFor = std::max(0.0f, state.gpuAliveFor - step.dt);
     if (step.reset) state.gpuReset = false;
 }
 

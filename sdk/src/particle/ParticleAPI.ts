@@ -28,7 +28,8 @@ export class ParticleAPI {
 
     /** @param module whichever engine core is present — the wasm module on the web,
      *  the native host's bindings on a device (see ecs/engineApi.ts). */
-    constructor(module: NonNullable<EngineApi>, registry: CppRegistry, resolve?: ParticleQueryResolver) {
+    constructor(module: NonNullable<EngineApi>, registry: CppRegistry, resolve?: ParticleQueryResolver,
+                private readonly requestFrame_?: () => void) {
         this.module_ = module;
         this.registry_ = registry;
         this.bindings_ = particleWorldBindings(module, registry);
@@ -36,7 +37,7 @@ export class ParticleAPI {
     }
 
     update(dt: number): void {
-        this.collisions_.update(dt);
+        if (this.collisions_.update(dt)) this.requestFrame_?.();
     }
 
     /** Contacts published by the last completed update, in project world units. */
@@ -74,7 +75,9 @@ export class ParticleAPI {
     }
 
     reset(entity: Entity): void {
-        this.module_.particle_reset?.(this.registry_, entity as number);
+        if (!this.module_.particle_reset) return;
+        this.module_.particle_reset(this.registry_, entity as number);
+        this.requestFrame_?.();
     }
 
     /** @internal Release the simulation state of a removed component. */
@@ -99,8 +102,10 @@ export class ParticleAPI {
     emitAt(entity: Entity, count: number, position: { x: number; y: number; z: number },
            options: { normal?: { x: number; y: number; z: number }; velocity?: { x: number; y: number; z: number } } = {}): number {
         const n = options.normal ?? { x: 0, y: 0, z: 0 }, v = options.velocity ?? { x: 0, y: 0, z: 0 };
-        return this.module_.particle_emitAt?.(this.registry_, entity as number, Math.max(0, Math.floor(count)),
+        const spawned = this.module_.particle_emitAt?.(this.registry_, entity as number, Math.max(0, Math.floor(count)),
             position.x, position.y, position.z, n.x, n.y, n.z, v.x, v.y, v.z) ?? 0;
+        if (spawned > 0) this.requestFrame_?.();
+        return spawned;
     }
 
     getAliveCount(entity: Entity): number {

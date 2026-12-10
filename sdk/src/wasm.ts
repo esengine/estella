@@ -728,7 +728,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_endScreenOverlay?(targetHandle: number): void;
     renderer_drawOverScreen?(vpX: number, vpY: number, vpW: number, vpH: number, targetHandle: number): void;
     renderer_submitAll(registry: CppRegistry, vpX: number, vpY: number, vpW: number, vpH: number): void;
-    particle_update?(registry: CppRegistry, dt: number): void;
+    particle_update?(registry: CppRegistry, dt: number): boolean;
     particle_collisionQueryCount?(): number;
     particle_collisionQueryCountInWorld?(registry: CppRegistry): number;
     particle_collisionQueries?(): number;

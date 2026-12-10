@@ -1,7 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { getComponent } from '../src/ecs/component';
+import { ParticleAPI } from '../src/particle/ParticleAPI';
+import type { CppRegistry } from '../src/wasm';
+
+it('requests a frame for simulation changes, successful immediate emission and reset', () => {
+    const requestFrame = vi.fn();
+    const particle_update = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const particle_emitAt = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(4);
+    const particle_reset = vi.fn();
+    const api = new ParticleAPI({ particle_update, particle_emitAt, particle_reset },
+        {} as CppRegistry, undefined, requestFrame);
+    const position = { x: 0, y: 0, z: 0 };
+
+    api.update(1 / 60);
+    expect(api.emitAt(1, 4, position)).toBe(0);
+    expect(requestFrame).not.toHaveBeenCalled();
+    api.update(1 / 60);
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+    expect(api.emitAt(1, 4, position)).toBe(4);
+    expect(requestFrame).toHaveBeenCalledTimes(2);
+    api.reset(1);
+    expect(particle_reset).toHaveBeenCalledOnce();
+    expect(requestFrame).toHaveBeenCalledTimes(3);
+});
 
 describe('ParticleEmitter Component', () => {
     it('should be registered as a builtin component', () => {

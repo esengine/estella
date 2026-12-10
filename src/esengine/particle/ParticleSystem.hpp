@@ -131,6 +131,9 @@ struct EmitterState {
     f32 gpuDt = 0.0f;
     u32 gpuSmooth = 0, gpuBurst = 0;
     u32 gpuSpawned = 0;
+    // An upper bound in simulation seconds, reduced when a GPU step actually runs.
+    f32 gpuAliveFor = 0.0f;
+    f32 gpuLifetime = 0.0f;
     bool gpuReset = false;
     bool gpuFed = false;
 
@@ -148,7 +151,7 @@ public:
      *  this point reproduce; particles already alive keep the values they got. */
     void reseedFrom(const esengine::RandomSource& source);
 
-    void update(ecs::Registry& registry, f32 dt);
+    bool update(ecs::Registry& registry, f32 dt);
 
     /// Whether emitters that ask for GPU simulation get it. Set by the renderer, which knows the device; false
     /// means they run on the CPU, capped at kGpuFallbackCapacity.

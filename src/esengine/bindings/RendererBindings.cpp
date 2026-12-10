@@ -1069,11 +1069,12 @@ void renderer_submitAll(ecs::Registry& registry, i32 vpX, i32 vpY, i32 vpW, i32 
 }
 
 #ifdef ES_ENABLE_PARTICLES
-void particle_update(ecs::Registry& registry, f32 dt) {
+bool particle_update(ecs::Registry& registry, f32 dt) {
     if (auto system = particlesIn(registry)) {
         ensureTransformsUpdated(registry);
-        system->update(registry, dt);
+        return system->update(registry, dt);
     }
+    return false;
 }
 
 void particle_collisionResolve(ecs::Registry& registry, uintptr_t ptr, u32 count) {

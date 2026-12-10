@@ -41,7 +41,7 @@ export class ParticlePlugin implements Plugin {
         // the resource, and every call through it no-ops.
         const engine = engineApi(app) ?? {};
         const registry = app.world.getCppRegistry() as CppRegistry;
-        const api = new ParticleAPI(engine, registry, particleQueryResolver(app));
+        const api = new ParticleAPI(engine, registry, particleQueryResolver(app), () => app.pipeline?.demand.request());
         app.insertResource(Particle, api);
         cleanups.push(registerWorldDrawCallback(Particle._id, app.world, () => {
             if (!api.debugNormals) return;
