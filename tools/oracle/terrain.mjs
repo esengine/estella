@@ -136,6 +136,38 @@ TERRAIN_SCENES.push(finiteTerrainShadow(), terrainReliefFootprint());
   });
 }
 
+for (const detail of ['macro', 'relief']) {
+  const id = `oracle-terrain-legacy-layer-${detail}`;
+  const material = `${id}.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 1250 }), ambient(0.30), sun(sunAim(24, 90), 1.0),
+    entity('Ground painted with the second layer', [transform([-1350, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 5600, sizeZ: 2900, height: 0, cellSize: 32, collision: false,
+      splatmap: '/scenes/terrain-paint/splat.png', material: `/scenes/${material}`,
+    } }]),
+  ]);
+  // The first layer has no paint in the view. Use the colours from the control with both tiles set to 100,
+  // where the former first-layer scale happened to match the painted layer's scale.
+  const points = detail === 'macro'
+    ? [[52, 64, [183, 163, 133]], [217, 211, [188, 168, 137]]]
+    : [[103, 128, [146, 130, 106]], [188, 128, [212, 189, 155]]];
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: {
+        u_tile0: 1600, u_tile1: 100, u_tint1: { r: 0.65, g: 0.5, b: 0.32, a: 1 },
+        u_antiTile: 0, u_blendNoise: 0, u_heightBlend: 0,
+        u_macroVariation: detail === 'macro' ? 1 : 0,
+        u_relief: detail === 'relief' ? 100 : 0,
+        ...(detail === 'relief' ? { u_layer1: '/scenes/oracle-terrain-displacement-stripes.png' } : {}),
+      },
+    } },
+    expect: points.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 })),
+    about: `A painted terrain layer uses its own scale for ${detail === 'macro' ? 'broad variation' : 'relief fading'}`,
+  });
+}
+
 {
   const id = 'oracle-terrain-sharp-paint-blend';
   const material = `${id}.esmaterial`, legacy = `${id}-legacy.esmaterial`;

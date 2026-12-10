@@ -862,7 +862,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     w = mix(w, hw, u_heightBlend);
 
     vec3 albedo = s0 * u_tint0.rgb * w.x + s1 * u_tint1.rgb * w.y + s2 * u_tint2.rgb * w.z + s3 * u_tint3.rgb * w.w;
-    float broad = tnNoise(Pw.xz / (u_tile0 * 7.3)) * 0.6 + tnNoise(Pw.xz / (u_tile0 * 29.0) + 5.0) * 0.4;
+    // The scale follows the layers shading the pixel, including the weight from height blending.
+    float tile = max(dot(w, vec4(u_tile0, u_tile1, u_tile2, u_tile3)), 1e-4);
+    float broad = tnNoise(Pw.xz / (tile * 7.3)) * 0.6 + tnNoise(Pw.xz / (tile * 29.0) + 5.0) * 0.4;
     albedo *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
 
     // The relief, as a bump from the screen-space change of its height, faded out before it is finer than a pixel.
@@ -872,7 +874,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     float det = dot(dpx, r1);
     vec3 surfGrad = sign(det) * (dhx * r1 + dhy * r2);
     float footprint = pixelFootprintMajorAxis(dpx, dpy);
-    float fine = 1.0 - smoothstep(0.02, 0.2, footprint / max(u_tile0, 1e-4));
+    float fine = 1.0 - smoothstep(0.02, 0.2, footprint / tile);
     vec3 Nb = normalize(abs(det) * N - surfGrad * fine);
     // Not on a face that stands upright: a bump drawn there from the ground's derivatives lights it as a bright streak.
     bool upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
@@ -1024,7 +1026,8 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     w = mix(w, hw, vec4f(mc.u_heightBlend));
 
     var albedo = s0 * mc.u_tint0.rgb * w.x + s1 * mc.u_tint1.rgb * w.y + s2 * mc.u_tint2.rgb * w.z + s3 * mc.u_tint3.rgb * w.w;
-    let broad = tnNoise(Pw.xz / (mc.u_tile0 * 7.3)) * 0.6 + tnNoise(Pw.xz / (mc.u_tile0 * 29.0) + 5.0) * 0.4;
+    let tile = max(dot(w, vec4f(mc.u_tile0, mc.u_tile1, mc.u_tile2, mc.u_tile3)), 1e-4);
+    let broad = tnNoise(Pw.xz / (tile * 7.3)) * 0.6 + tnNoise(Pw.xz / (tile * 29.0) + 5.0) * 0.4;
     albedo = albedo * mix(1.0, 0.7 + 0.6 * broad, mc.u_macroVariation);
 
     let relief = dot(heights, w) * mc.u_relief;
@@ -1035,7 +1038,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     let det = dot(dpx, r1);
     let surfGrad = sign(det) * (dhx * r1 + dhy * r2);
     let footprint = pixelFootprintMajorAxis(dpx, dpy);
-    let fine = 1.0 - smoothstep(0.02, 0.2, footprint / max(mc.u_tile0, 1e-4));
+    let fine = 1.0 - smoothstep(0.02, 0.2, footprint / tile);
     let Nb = normalize(abs(det) * N - surfGrad * fine);
     var Ns = N;
     let upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;

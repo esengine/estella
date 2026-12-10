@@ -1,0 +1,23 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_tile0": 1600,
+    "u_tile1": 100,
+    "u_tint1": {
+      "r": 0.65,
+      "g": 0.5,
+      "b": 0.32,
+      "a": 1
+    },
+    "u_antiTile": 0,
+    "u_blendNoise": 0,
+    "u_heightBlend": 0,
+    "u_macroVariation": 1,
+    "u_relief": 0
+  }
+}
