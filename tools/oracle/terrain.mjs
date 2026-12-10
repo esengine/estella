@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { ambient, camera, entity, HALF, mesh, probe, scene, SIZE, sun, transform } from './scene.mjs';
-import { axisAngle, dot, encodeLinear8, mulQ, norm, smoothstep, srgbDecode, sub, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, mulQ, norm, rotate, smoothstep, srgbDecode, sub, sunAim } from './formulas.mjs';
 
 const arrowLayer = 'oracle-terrain-tiling-arrow.esterrainlayer';
 const layer = (tile) => ({ tile, tint: [1, 1, 1], normalStrength: 0 });
@@ -1078,6 +1078,59 @@ for (const seam of [false, true]) {
       warm: true, steps: 96, stepWaitMs: 15, msaa: 1, expect,
       files: { [surface]: { ...layer(0.23), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' } },
       about: 'Submetre texture repeats stay anchored to the surface of a large planet as the render origin changes' });
+  }
+}
+
+{
+  const id = 'oracle-planet-local-macro-noise';
+  const radius = 2 ** 21, fov = 12;
+  const direction = [0.6, 0.8, 0];
+  const centre = direction.map(value => -Math.round(radius * value));
+  const altitude = radius - Math.hypot(...centre) + 8;
+  const eyePosition = direction.map(value => altitude * value);
+  const rotation = mulQ(axisAngle([0, 1, 0], 90), axisAngle([1, 0, 0], -Math.asin(direction[1]) * 180 / Math.PI));
+  const tint = { r: 0.8, g: 0.55, b: 0.32, a: 1 };
+  const fract = x => x - Math.floor(x);
+  const frequencies = [0.1031, 0.1030, 0.0973].map(Math.fround);
+  const hash = cell => {
+    const p = cell.map((v, axis) => fract(v * frequencies[axis]));
+    const scatter = dot(p, [p[1] + 33.33, p[2] + 33.33, p[0] + 33.33]);
+    return fract((p[0] + p[1] + 2 * scatter) * (p[2] + scatter));
+  };
+  const noise = p => {
+    const cell = p.map(Math.floor);
+    const f = p.map(v => smoothstep(0, 1, fract(v)));
+    let value = 0;
+    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [0, 1]) {
+      const corner = [x, y, z];
+      const weight = corner.reduce((w, side, axis) => w * (side ? f[axis] : 1 - f[axis]), 1);
+      value += hash(cell.map((v, axis) => v + corner[axis])) * weight;
+    }
+    return value;
+  };
+  const eyeLocal = sub(eyePosition, centre);
+  const tanHalfFov = Math.tan(fov * Math.PI / 360);
+  // Intersect each camera ray with the untextured sphere and evaluate the two noise octaves at the planet-relative hit in double precision.
+  const expect = [24, 66, 104, 151, 197, 232].flatMap(x => [34, 107, 179, 218].map(y => {
+    const screen = pixel => ((pixel + 0.5) / SIZE * 2 - 1) * tanHalfFov;
+    const ray = rotate(rotation, norm([screen(x), -screen(y), -1]));
+    const along = dot(eyeLocal, ray);
+    const distance = -along - Math.sqrt(along * along - dot(eyeLocal, eyeLocal) + radius * radius);
+    const hit = eyeLocal.map((v, axis) => v + ray[axis] * distance);
+    const broad = noise(hit) * 0.6 + noise(hit.map(v => v * Math.fround(4.1) + 7)) * 0.4;
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8([tint.r, tint.g, tint.b].map(c => c * (0.7 + 0.6 * broad))), tol: 4 };
+  }));
+  for (const [name, originStep] of [[id, 2], [`${id}-rebased`, 7]]) {
+    const doc = scene(name, () => {
+      const eye = camera({ projectionType: 0, fov, nearPlane: 0.5, farPlane: 120, clearFlags: 3 });
+      eye.components[0] = transform(eyePosition, rotation);
+      return [eye, ambient(1), entity('Planet with one-metre colour variation', [transform(centre), { type: 'Planet', data: {
+        radius, cellSize: 0.5, detail: 1, provider: 'verify-flat-planet', collision: false, macroScale: 1, macroVariation: 1,
+        layerColor0: tint, layerColor1: tint, layerColor2: tint, layerColor3: tint,
+      } }])];
+    });
+    TERRAIN_SCENES.push({ id: name, doc, colorSpace: 'linear', originStep, warm: true, steps: 96, stepWaitMs: 15, msaa: 1, expect,
+      about: 'Fine planet colour variation stays continuous across the surface and independent of the render origin' });
   }
 }
 

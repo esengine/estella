@@ -38,6 +38,7 @@ import { buildPatchMesh } from './patch';
 import { groundDrawRoot } from './drawRoot';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
 import { DEFAULT_LAYER_FAR_SCALE } from './layerSurfaceShader';
+import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh } from './planetSea';
@@ -188,6 +189,7 @@ interface Built extends PlanetAtlas {
     mesh: number;
     instance: number;
     renderCentre?: TransformData['worldPosition'];
+    renderMacroScale?: number;
     drawRoot?: Entity;
     nodes: Map<string, Entity>;
     spare: Entity[];
@@ -559,7 +561,6 @@ export class PlanetPlugin implements Plugin {
         const d = built.data;
         for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         set('u_tintLayers', d.tintLayers ? 1 : 0);
-        set('u_macroScale', d.macroScale);
         set('u_macroVariation', d.macroVariation);
         this.place(app, built.drawRoot!, built, view.nodes);
     }
@@ -567,12 +568,29 @@ export class PlanetPlugin implements Plugin {
     private setGroundCentre(built: Built, centre: TransformData['worldPosition']): void {
         const o = renderOrigin();
         const x = centre.x - o.x, y = centre.y - o.y, z = centre.z - o.z;
+        const scale = Math.fround(Math.max(built.data.macroScale, 1));
         const last = built.renderCentre;
-        if (last && last.x === x && last.y === y && last.z === z) return;
+        if (last && last.x === x && last.y === y && last.z === z && built.renderMacroScale === scale) return;
         built.renderCentre = { x, y, z };
+        built.renderMacroScale = scale;
         const material = built.instance;
         Material.setUniform(material, 'u_planetCenter', { x, y, z, w: 0 });
         this.setLayerPhases(built);
+        Material.setUniform(material, 'u_macroScale', scale);
+        for (const [octave, frequency, bias] of [
+            ['Coarse', 1, 0], ['Fine', Math.fround(PLANET_MACRO_FINE_SCALE), PLANET_MACRO_FINE_OFFSET],
+        ] as const) {
+            // Keep the lattice fractions and the periodic part of the hash before narrowing the planet's position to float.
+            const at = [x, y, z].map(value => -value / scale * frequency + bias);
+            const cells = at.map(Math.floor);
+            const [u, v, w] = at.map((value, axis) => value - cells[axis]!);
+            const [a, b, c] = PLANET_MACRO_HASH_SCALE.map((value, axis) => {
+                const phase = cells[axis]! * Math.fround(value);
+                return phase - Math.floor(phase);
+            });
+            Material.setUniform(material, `u_planetMacro${octave}Uv`, { x: u!, y: v!, z: w!, w: 0 });
+            Material.setUniform(material, `u_planetMacro${octave}Hash`, { x: a!, y: b!, z: c!, w: 0 });
+        }
 
         const radius = built.data.radius;
         const distance = Math.hypot(x, y, z);

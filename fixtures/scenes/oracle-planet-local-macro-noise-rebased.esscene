@@ -1,0 +1,131 @@
+{
+ "version": 4,
+ "name": "oracle-planet-local-macro-noise-rebased",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 4.679999977257102,
+       "y": 6.239999969676138,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.6324555320336759,
+       "x": -0.316227766016838,
+       "y": 0.6324555320336758,
+       "z": 0.31622776601683794
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.5,
+      "farPlane": 120,
+      "isActive": true,
+      "priority": 0,
+      "fov": 12,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Planet with one-metre colour variation",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1258291,
+       "y": -1677722,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 2097152,
+      "cellSize": 0.5,
+      "detail": 1,
+      "provider": "verify-flat-planet",
+      "collision": false,
+      "macroScale": 1,
+      "macroVariation": 1,
+      "layerColor0": {
+       "r": 0.8,
+       "g": 0.55,
+       "b": 0.32,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.8,
+       "g": 0.55,
+       "b": 0.32,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.8,
+       "g": 0.55,
+       "b": 0.32,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.8,
+       "g": 0.55,
+       "b": 0.32,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -18,6 +18,10 @@ import { GROUND_EDGE_BAND_GLSL } from './groundEdgeBand';
 import { FACES, MAX_PLANET_TREE_LEVELS } from './sphere';
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 
+export const PLANET_MACRO_HASH_SCALE = [0.1031, 0.1030, 0.0973] as const;
+export const PLANET_MACRO_FINE_SCALE = 4.1;
+export const PLANET_MACRO_FINE_OFFSET = 7;
+
 // Use the same cube axes for page sampling on the CPU and rendering on the GPU.
 function faceAxisGlsl(name: string, axis: keyof typeof FACES[number]): string {
     const vector = (values: readonly number[]) => `vec3(${values.map(value => value.toFixed(1)).join(', ')})`;
@@ -58,6 +62,10 @@ const PLANET = `#pragma shader "Planet"
 // The ground's own wander in brightness, in metres a feature, and how strong it is.
 #pragma param u_macroScale float default(90) range(1,100000) ui(slider)
 #pragma param u_macroVariation float default(0.35) range(0,1) ui(slider)
+#pragma param u_planetMacroCoarseUv vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetMacroCoarseHash vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetMacroFineUv vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_planetMacroFineHash vec4 default(0,0,0,0) ui(hidden)
 // The layers' textures, when the planet has any (the Planet component packs them: layerArrays.ts), each read on the planes of the world's
 // axes by how much the ground faces them: the same layer code as the Terrain Layers shader (layerSurfaceShader.ts). Without any, the
 // layers are their colours.
@@ -265,16 +273,18 @@ float pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3
     return groundEdgeSoftness(weight);
 }
 // Value noise in three dimensions: a planet has no plane to lay a flat noise on.
-float pnHash(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+float pnHash(vec3 p, vec3 hashPhase) {
+    p = fract(p * vec3(${PLANET_MACRO_HASH_SCALE.join(', ')}) + hashPhase);
     p += dot(p, p.yzx + 33.33);
     return fract((p.x + p.y) * p.z);
 }
-float pnNoise(vec3 p) {
+float pnNoise(vec3 p, vec3 hashPhase) {
     vec3 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    float a = mix(mix(pnHash(i), pnHash(i + vec3(1, 0, 0)), f.x), mix(pnHash(i + vec3(0, 1, 0)), pnHash(i + vec3(1, 1, 0)), f.x), f.y);
-    float b = mix(mix(pnHash(i + vec3(0, 0, 1)), pnHash(i + vec3(1, 0, 1)), f.x), mix(pnHash(i + vec3(0, 1, 1)), pnHash(i + vec3(1, 1, 1)), f.x), f.y);
+    float a = mix(mix(pnHash(i, hashPhase), pnHash(i + vec3(1, 0, 0), hashPhase), f.x),
+        mix(pnHash(i + vec3(0, 1, 0), hashPhase), pnHash(i + vec3(1, 1, 0), hashPhase), f.x), f.y);
+    float b = mix(mix(pnHash(i + vec3(0, 0, 1), hashPhase), pnHash(i + vec3(1, 0, 1), hashPhase), f.x),
+        mix(pnHash(i + vec3(0, 1, 1), hashPhase), pnHash(i + vec3(1, 1, 1), hashPhase), f.x), f.y);
     return mix(a, b, f.z);
 }
 
@@ -319,9 +329,13 @@ ${SCENE_LOG_DEPTH_GLSL}
         open = layers.mask.r;
         roughness = layers.mask.g;
     } else albedo = pnPaintTint(paint, softness);
-    vec3 q = rel / u_macroScale;
-    float broad = pnNoise(q) * 0.6 + pnNoise(q * 4.1 + 7.0) * 0.4;
-    albedo *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
+    if (u_macroVariation != 0.0) {
+        // Interpolate in a small frame-local cell. Its hash is still seeded from the planet's lattice.
+        vec3 q = P / u_macroScale;
+        float coarse = pnNoise(q + u_planetMacroCoarseUv.xyz, u_planetMacroCoarseHash.xyz);
+        float fine = pnNoise(q * ${PLANET_MACRO_FINE_SCALE} + u_planetMacroFineUv.xyz, u_planetMacroFineHash.xyz);
+        albedo *= mix(1.0, 0.7 + 0.6 * (coarse * 0.6 + fine * 0.4), u_macroVariation);
+    }
 
     SurfaceExt ext = surfaceExtNone(N);
     // The lowest possible terrain defines an inscribed sphere. Its tangent
