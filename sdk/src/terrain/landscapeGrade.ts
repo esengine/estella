@@ -16,6 +16,8 @@ interface Piece {
     len2: number;
 }
 const fade = (d: number, extent: number) => (d <= 0 ? 1 : extent <= 0 || d >= extent ? 0 : (1 + Math.cos((Math.PI * d) / extent)) / 2);
+const generatedGradeSamples = new WeakSet<NonNullable<Brush['landscape']>>();
+const MAX_PAINT_SAMPLES = 8192;
 
 interface GradeEnd { point: LandscapePoint; span: LandscapeSpan; x: number; z: number }
 
@@ -87,7 +89,7 @@ export function landscapeGradeBrushes(
             if (!groups.has(piece.span)) groups.set(piece.span, []);
             groups.get(piece.span)!.push(piece);
         }
-        return {
+        const brush: Brush = {
             x: ground.origin.x + x,
             z: ground.origin.z + z,
             radius: half,
@@ -164,21 +166,42 @@ export function landscapeGradeBrushes(
                 return best;
             },
         };
+        generatedGradeSamples.add(brush.landscape!);
+        return brush;
     });
+}
+
+/** Share the spatial query across paint channels, including coordinates outside the road. */
+function reusePaintSamples(sample: NonNullable<Brush['landscape']>): typeof sample {
+    const rows = new Map<number, Map<number, LandscapeSample | null>>();
+    let count = 0;
+    return (x, z) => {
+        let row = rows.get(z);
+        const cached = row?.get(x);
+        if (cached !== undefined) return cached;
+        const hit = sample(x, z);
+        // A custom weightmap can have many more texels than the heightfield bins.
+        if (count < MAX_PAINT_SAMPLES) {
+            if (!row) rows.set(z, row = new Map());
+            row.set(x, hit);
+            count++;
+        }
+        return hit;
+    };
 }
 
 /** Apply to an already open ground transaction. The caller owns undo and saving. */
 export function gradeLandscapeGround(ground: GroundEdit | TiledGroundEdit, graph: LandscapeSpline, brushes: readonly Brush[]): void {
     const highest = [...graph.points, ...graph.segments].reduce((layer, p) => Math.max(layer, p.layer), -1);
+    const rows = ground.paintTargets;
+    const passes = rows?.filter(r => r.info && r.slot >= 0 && r.materialIndex >= 0 && r.materialIndex <= highest) ?? [];
+    const weighted = rows?.reduce((mask, r) => r.slot >= 0 && r.materialIndex >= 0 && r.blend === 'weight' ? mask | (1 << r.slot) : mask, 0) ?? 0;
     for (const b of brushes) {
         ground.sculpt(SculptMode.Flatten, b.x, b.z, b.radius, 0, 1, 0, b);
         if (highest < 0) continue;
-        const rows = ground.paintTargets;
         if (!rows?.length) { ground.paint(highest, b.x, b.z, b.radius, 0, 1, false, b); continue; }
-        const weighted = rows.reduce((mask, r) => r.slot >= 0 && r.materialIndex >= 0 && r.blend === 'weight' ? mask | (1 << r.slot) : mask, 0);
-        const sample = b.landscape!;
-        for (const r of rows) {
-            if (!r.info || r.slot < 0 || r.materialIndex < 0 || r.materialIndex > highest) continue;
+        const sample = passes.length > 1 && generatedGradeSamples.has(b.landscape!) ? reusePaintSamples(b.landscape!) : b.landscape!;
+        for (const r of passes) {
             ground.paint(r.slot, b.x, b.z, b.radius, 0, 1, false, { ...b, landscape(dx, dz) {
                 const hit = sample(dx, dz);
                 return hit?.layer === r.materialIndex ? hit : null;

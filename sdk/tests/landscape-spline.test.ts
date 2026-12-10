@@ -15,6 +15,7 @@ import { deformLandscapeMesh, landscapePieces } from '../src/terrain/landscapeMe
 import { gradeLandscapeGround, landscapeGradeBrushes } from '../src/terrain/landscapeGrade';
 import { GroundEdit } from '../src/terrain/groundEdit';
 import { FieldSource, ModifiedSource } from '../src/terrain/source';
+import { terrainPaintTargets } from '../src/terrain/paintLayers';
 
 function road() {
     const a = landscapePoint(1, { x: -24, y: 40, z: 0 }, 12),
@@ -165,6 +166,39 @@ describe('landscape spline networks', () => {
         connectLandscape(g, join, branch);
         const junction = landscapeGradeBrushes(g, ground);
         expect(weight(junction, -8, -21)).toBeGreaterThan(weight(before, -8, -21));
+    });
+
+    it('shares a road sample across remapped weight and alpha layers on mixed splat grids', () => {
+        const { g, s } = road();
+        s.layer = 1;
+        const middle = splitLandscape(g, s.id, 0.5)!;
+        g.segments[1]!.layer = 2;
+        middle.layer = -1;
+        const origin = { x: 0, y: 0, z: 0 };
+        const size = 64, data = { sizeX: size, sizeZ: size, height: 100, rockSlope: 0.35, dirtHeight: 0.62, snowHeight: 0.88 };
+        const rows = terrainPaintTargets(['grass', 'road', 'gravel'], [
+            { name: 'road', slot: 2, info: 'road.info', blend: 'weight', hardness: 0.5, physicalMaterial: '' },
+            { name: 'gravel', slot: 6, info: 'gravel.info', blend: 'alpha', hardness: 0.5, physicalMaterial: '' },
+        ]);
+        const grade = (reuse: boolean) => {
+            const field = { width: 33, height: 33, data: new Float32Array(33 * 33).fill(0.2) };
+            const first = { width: 33, height: 33, pixels: new Uint8Array(33 * 33 * 4) };
+            for (let i = 0; i < first.pixels.length; i += 4) first.pixels[i] = 255;
+            const second = { width: 17, height: 17, pixels: new Uint8Array(17 * 17 * 4) };
+            const source = new FieldSource(field, data, first, null, undefined, second, rows);
+            const edit = new GroundEdit({ remake: () => {} }, source, new ModifiedSource(source, () => [], origin, 1), size, size);
+            const brushes = landscapeGradeBrushes(g, edit);
+            edit.begin();
+            gradeLandscapeGround(edit, g, reuse ? brushes : brushes.map(brush => ({
+                ...brush, landscape: (x, z) => brush.landscape!(x, z),
+            })));
+            edit.end();
+            return [edit.heightmapPixels().pixels, first.pixels, second.pixels];
+        };
+        const actual = grade(true);
+        expect(actual).toEqual(grade(false));
+        expect(actual[1]![(17 * 33 + 8) * 4 + 2]).toBe(255);
+        expect(actual[2]![(9 * 17 + 12) * 4 + 2]).toBe(255);
     });
 
     it('subdivides a two-triangle road on bends and tapers and keeps a watertight textured centre seam', () => {
