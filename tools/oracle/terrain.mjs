@@ -1367,6 +1367,34 @@ for (const layered of [false, true]) {
   });
 }
 
+for (const far of [false, true]) {
+  const id = `oracle-terrain-mesh-wetness-${far ? 'rebased' : 'near'}`;
+  const material = `${id}.esmaterial`;
+  const base = far ? 2 ** 28 : 0;
+  const ochre = { r: 0.65, g: 0.42, b: 0.19, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 5, nearPlane: 0.1, farPlane: 40, clearFlags: 3 });
+    view.components[0].data.position.y = base + 8;
+    const bank = mesh('Modelled bank with a wetness band', 'cube', [0, base, 0], [0.09, 0.00002, 0.075], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: false });
+    bank.components[0].data.rotation = axisAngle([0, 0, 1], 0.5);
+    return [view, ambient(1), bank];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 8, msaa: 1, warm: true,
+    expect: [
+      { x: 0.26, y: 0.5, rgb: [164, 136, 98, 255], tol: 4 },
+      { x: 0.65, y: 0.5, rgb: [164, 136, 98, 255], tol: 4 },
+      { x: 0.85, y: 0.5, rgb: [178, 148, 106, 255], tol: 4 },
+      { x: 0.94, y: 0.5, rgb: [198, 164, 116, 255], tol: 4 },
+    ],
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_tint0: ochre, u_tint1: ochre, u_tint2: ochre, u_tint3: ochre, u_relief: 0,
+        u_macroVariation: 0, u_wetLevel: base + 0.023, u_wetBand: 0.026 },
+    } },
+    about: 'A modelled shore keeps its authored wetness band at the same height far above the origin' });
+}
+
 for (const layered of [false, true]) {
   const id = `oracle-terrain-wetness-precision${layered ? '-layers' : ''}`;
   const material = `${id}.esmaterial`, base = 99840, width = 640, height = 240;

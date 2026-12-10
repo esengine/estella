@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_tint0": {
+      "r": 0.65,
+      "g": 0.42,
+      "b": 0.19,
+      "a": 1
+    },
+    "u_tint1": {
+      "r": 0.65,
+      "g": 0.42,
+      "b": 0.19,
+      "a": 1
+    },
+    "u_tint2": {
+      "r": 0.65,
+      "g": 0.42,
+      "b": 0.19,
+      "a": 1
+    },
+    "u_tint3": {
+      "r": 0.65,
+      "g": 0.42,
+      "b": 0.19,
+      "a": 1
+    },
+    "u_relief": 0,
+    "u_macroVariation": 0,
+    "u_wetLevel": 0.023,
+    "u_wetBand": 0.026
+  }
+}

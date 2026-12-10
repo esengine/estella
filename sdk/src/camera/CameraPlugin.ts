@@ -55,6 +55,7 @@ import { worldUnitsPerMeter } from '../ecs/worldUnits';
 import { followRenderOrigin, pushRenderOrigin, renderOrigin } from '../render/renderOrigin';
 import { updateVegetationWind } from '../render/vegetationWind';
 import { updateModelWetness } from '../render/modelWetness';
+import { updateTerrainWetness } from '../render/terrainWetness';
 import { updateModelDetailProjection } from '../render/modelDetail';
 import { updateWaterTextureProjection } from '../render/waterTiling';
 import { platformDevicePixelRatio } from '../platform';
@@ -1053,6 +1054,7 @@ function prepareCameraRenderOrigin(app: App): void {
     pushRenderOrigin((x, y, z) => { Renderer.setOrigin(x, y, z); }, app.world);
     updateVegetationWind();
     updateModelWetness();
+    updateTerrainWetness();
     updateModelDetailProjection();
     updateWaterTextureProjection();
 }
