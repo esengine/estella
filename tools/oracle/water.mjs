@@ -914,6 +914,25 @@ function planetSeaGlint(betweenPixels, orthographic = false) {
       : 'The planetary ocean filters the sun highlight across both view direction and surface slope' };
 }
 
+function planetSeaTerminator() {
+  const id = 'oracle-planet-sea-terminator';
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 340, farPlane: 12000 });
+    eye.components[0].data.position.y = 6000;
+    return [eye, ambient(0.18), sun(sunAim(0, 90), 2.0, [1, 0.8, 0.55], { meshShadows: false }),
+      entity('Ocean planet', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius: 4000, cellSize: 100, detail: 0.25, provider: 'verify-flat-planet', collision: false,
+        sea: true, seaLevel: 120, seaOpacity: 1, seaWaveLength: 130, seaWaveSteepness: 1.2, seaShallowDepth: 0.01,
+        seaColor: { r: 0.035, g: 0.24, b: 0.38, a: 1 },
+      } }])];
+  });
+  // The wave at the first sample faces the light, but the sun is below its radial horizon.
+  const expect = [[72, 75, [25, 60, 75]], [193, 70, [51, 106, 104]], [207, 128, [49, 101, 101]]]
+    .map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 5 }));
+  return { id, doc, colorSpace: 'linear', steps: 24, warm: true, expect,
+    about: 'The radial horizon occludes direct sunlight on the night side of a spherical sea while wave normals retain daylight detail' };
+}
+
 function planetSeaGrazingWaves() {
   const id = 'oracle-planet-sea-grazing-waves';
   const doc = scene(id, () => {
@@ -1112,6 +1131,7 @@ export const WATER_SCENES = [
   planetSeaGlint(false),
   planetSeaGlint(true),
   planetSeaGlint(true, true),
+  planetSeaTerminator(),
   planetSeaGrazingWaves(),
   planetSeaSnowCover(),
   transparentPlanetSea(false),

@@ -175,6 +175,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     // A smooth, shining surface where it is water; foam is rough.
     float roughness = viewFilteredRoughness(mix(0.1, 0.7, foam), reflectionKernel);
     SurfaceExt ext = surfaceExtNone(N);
+#ifdef MESH_NORMALS
+    // Waves tilt the lighting normal only. The sea is still at its spherical horizon.
+    ext.sphereHorizon = vec4(up, 0.0);
+#endif
     vec3 lit = applyLightingSurface(albedo, N, P, V, 0.0, roughness, 0.5, 1.0, ext);
     // Seen from above, shallow water is clear; seen along it, the sea is the sky's mirror and nothing shows through.
     float alpha = mix(u_seaOpacity * (1.0 - 0.7 * shallow), 1.0, max(fresnel, foam));
