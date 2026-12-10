@@ -360,6 +360,16 @@ public:
     /** @brief Bytes currently resident (held + evictable entries). */
     usize residentBytes() const { return residentBytes_; }
 
+    /** Move the charge after one held resource has consumed the content of another. */
+    void transferResidentBytes(Handle<T> target, Handle<T> source) {
+        if (target == source || !get(target) || !get(source)) return;
+        auto& to = entries_[target.index()];
+        auto& from = entries_[source.index()];
+        residentBytes_ -= to.bytes;
+        to.bytes = from.bytes;
+        from.bytes = 0;
+    }
+
     /** @brief Number of evictable (refCount==0, cached) entries. */
     usize evictableCount() const {
         usize n = 0;

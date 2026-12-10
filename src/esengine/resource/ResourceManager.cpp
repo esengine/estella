@@ -351,7 +351,9 @@ TextureHandle ResourceManager::wrapDeviceTexture(::esengine::TextureHandle textu
 bool ResourceManager::adoptTextureContent(TextureHandle target, TextureHandle source) {
     Texture* to = textures_.get(target);
     Texture* from = textures_.get(source);
-    return to && from && to->adoptContent(*from);
+    if (!to || !from || !to->adoptContent(*from)) return false;
+    textures_.transferResidentBytes(target, source);
+    return true;
 }
 
 std::vector<ResourceManager::OwedTexture> ResourceManager::texturesAwaitingReupload() const {
