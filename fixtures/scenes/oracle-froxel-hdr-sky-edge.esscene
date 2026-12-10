@@ -1,0 +1,235 @@
+{
+ "version": 4,
+ "name": "oracle-froxel-hdr-sky-edge",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9945218953682733,
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 200000,
+      "isActive": true,
+      "priority": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Shaded slope",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -24.6,
+       "y": 22.01938614887331,
+       "z": -199.7877539631154
+      },
+      "scale": {
+       "x": 0.5,
+       "y": 0.4,
+       "z": 0.02
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Exposed rock",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 25,
+       "y": 20771.606129761254,
+       "z": -97818.91830719692
+      },
+      "scale": {
+       "x": 0.5,
+       "y": 0.4,
+       "z": 0.02
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "verifySky",
+        "enabled": true,
+        "uniforms": {}
+       },
+       {
+        "type": "heightFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.004,
+         "u_heightFalloff": 0,
+         "u_skyFog": 1,
+         "u_inscatter": 0,
+         "u_fogSkyDistance": 1000
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 235,
+          "g": 125,
+          "b": 73,
+          "a": 1
+         }
+        }
+       },
+       {
+        "type": "froxelFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.0003,
+         "u_far": 1000,
+         "u_blend": 1,
+         "u_anisotropy": 0,
+         "u_intensity": 4
+        }
+       },
+       {
+        "type": "highlightCompression",
+        "enabled": true,
+        "uniforms": {
+         "u_threshold": 0,
+         "u_intensity": 4
+        }
+       },
+       {
+        "type": "colorGrade",
+        "enabled": true,
+        "uniforms": {
+         "u_exposure": -2
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Lamp",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 0,
+      "color": {
+       "r": 1,
+       "g": 0.25,
+       "b": 0.96,
+       "a": 1
+      },
+      "intensity": 45000,
+      "radius": 5000,
+      "innerRadius": 4000
+     }
+    }
+   ]
+  }
+ ]
+}

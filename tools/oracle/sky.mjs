@@ -1163,6 +1163,36 @@ function brightHeightFogBeforeFroxelAtSkyEdge() {
     about: 'Stacked fog retains the correct split between sky and surface at an HDR multisample edge' };
 }
 
+function brightFroxelFogAtSkyEdge() {
+  const id = 'oracle-froxel-hdr-sky-edge';
+  const reference = brightHeightFogBeforeFroxelAtSkyEdge();
+  const { doc } = reference;
+  doc.name = id;
+  const [, height, froxel] = doc.entities[3].components[1].data.effects;
+  // Both input layers and the integrated local light fit on their own. Their composite exceeds half-float range.
+  const cast = [235, 125, 73], lampColor = [1, 0.25, 0.96];
+  const radiance = lampColor.map(srgbDecode);
+  const intensity = 45000, gain = 4, density = 0.0003;
+  height.colors.u_fogColor = { r: cast[0], g: cast[1], b: cast[2], a: 1 };
+  Object.assign(froxel.uniforms, { u_density: density, u_intensity: gain });
+  doc.entities.push({ ...lamp([0, 0, 0], intensity, lampColor, { radius: 5000, innerRadius: 4000 }), id: doc.entities.length });
+  const heightFog = (rgb, len) => rgb.map((v, i) => v * Math.exp(-0.004 * len) + srgbDecode(cast[i]) * -Math.expm1(-0.004 * len));
+  const sky = heightFog([0.1, 0.2, 0.9], 1000);
+  const ground = heightFog([0, 0, 0], 200);
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => {
+    const before = sky.map((v, i) => v * (1 - coverage) + ground[i] * coverage);
+    const scale = Math.min(1, 65504 / Math.max(...before));
+    const fogged = sky.map((v, i) => {
+      const layer = (c, len) => c * scale * Math.exp(-density * len) + radiance[i] * intensity * gain * -Math.expm1(-density * len);
+      return layer(v, 1000) * (1 - coverage) + layer(ground[i], 200) * coverage;
+    });
+    const fit = Math.min(1, 65504 / Math.max(...fogged));
+    return { x: x / (SIZE - 1), y: 0.6,
+      rgb: encodeLinear8(highlightCompression(fogged.map(v => v * fit), 4, 0).map(v => v * 0.25)), tol: 4 };
+  });
+  return { ...reference, id, expect, about: 'Bright local light through fog retains finite sky and ridge colours when the composite exceeds half-float range' };
+}
+
 function distanceFogOnPartialDepth(overlapping = false) {
   const id = overlapping ? 'oracle-distance-fog-overlapping-depth' : 'oracle-distance-fog-partial-depth';
   const { doc, expect } = distanceFogSkyEdge(false);
@@ -2128,6 +2158,7 @@ export const SKY_SCENES = [
   froxelFogOnSkyEdge('height-froxel'),
   froxelFogOnSkyEdge('froxel-height'),
   brightHeightFogBeforeFroxelAtSkyEdge(),
+  brightFroxelFogAtSkyEdge(),
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),

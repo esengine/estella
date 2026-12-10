@@ -17,7 +17,7 @@ import { fog2dEffects } from './fog2d';
 import { starfieldEffects } from './starfield';
 import { SSAO_GLSL, PUDDLE_GLSL, BASIN_GLSL, WET_MAP_GLSL, GBUFFER_GLSL, FOG_VIEW_DEPTH_GLSL, FOG_OPACITY_GLSL, RAY_START_GLSL, SKY_SURFACE_GLSL,
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
-    FIT_HDR_TARGET_GLSL, fogDepthAtSilhouetteGlsl } from './shared';
+    fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL } from '../../render/shaderLib';
 
@@ -1539,7 +1539,6 @@ ${VOLUME_SCATTER_GLSL}
 ${FOG_DEPTH_TEXEL_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
-${FIT_HDR_TARGET_GLSL}
 
 /// Keep taps on the same side of a silhouette unless both rays marched the entire fog volume.
 bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 visibility) {
@@ -1676,11 +1675,7 @@ void main() {
     if (skyFogLayers(v_texCoord, depth, geometry, surfaceDepth)) {
         vec3 surface = surfaceDepth < 1.0 ? fogLayer(geometry.rgb, geometry.a, surfaceDepth, false) : geometry.rgb;
         vec3 sky = fogLayer(max(src.rgb - geometry.rgb, vec3(0.0)), 1.0 - geometry.a, 1.0, true);
-        vec3 combined = surface + sky;
-        // The retained geometry and the combined colour must share a scale so the next fog can recover the sky by subtraction.
-        float scale = esHDRTargetScale(combined);
-        fragColor = (u_skyGeometryOnly > 0.5 ? vec4(surface, geometry.a) : vec4(combined, src.a));
-        fragColor.rgb *= scale;
+        fragColor = compositeSkyFog(surface, geometry.a, sky, src.a);
         return;
     }
     if (u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }

@@ -458,6 +458,7 @@ export function fogDepthAtSilhouetteGlsl(guide: string): string {
 /** What the sky filled and what the surface covered, for fog compositors that keep those layers separate. */
 export const SKY_FOG_LAYERS_GLSL = `${SKY_SURFACE_GLSL}
 ${fogDepthAtSilhouetteGlsl('u_skyDepthGuide')}
+${FIT_HDR_TARGET_GLSL}
 
 bool skyFogLayers(vec2 uv, float depth, out vec4 geometry, out float surfaceDepth) {
     geometry = vec4(0.0);
@@ -472,6 +473,13 @@ bool skyFogLayers(vec2 uv, float depth, out vec4 geometry, out float surfaceDept
         surfaceDepth = depthAtSilhouette(uv, pixel, size);
     }
     return true;
+}
+
+vec4 compositeSkyFog(vec3 surface, float coverage, vec3 sky, float alpha) {
+    vec3 combined = surface + sky;
+    // Keep the geometry and the composite on the same scale so the next effect can subtract the geometry to recover the sky.
+    float scale = esHDRTargetScale(combined);
+    return u_skyGeometryOnly > 0.5 ? vec4(surface * scale, coverage) : vec4(combined * scale, alpha);
 }`;
 
 /** The direction from the eye through the pixel, even when the far point is at infinity. */

@@ -342,14 +342,14 @@ void main() {
             vec4 fog = fogAtDepth(surfaceDepth);
             surface = surface * fog.a + fog.rgb * geometry.a;
         }
-        if (u_skyGeometryOnly > 0.5) { fragColor = vec4(surface, geometry.a); return; }
         vec4 sky = fogAtDepth(1.0);
-        fragColor = vec4(surface + max(src.rgb - geometry.rgb, vec3(0.0)) * sky.a + sky.rgb * (1.0 - geometry.a), src.a);
+        vec3 skyColor = max(src.rgb - geometry.rgb, vec3(0.0)) * sky.a + sky.rgb * (1.0 - geometry.a);
+        fragColor = compositeSkyFog(surface, geometry.a, skyColor, src.a);
         return;
     }
     if (u_skyGeometryOnly > 0.5) { fragColor = geometry; return; }
     vec4 fog = fogAtDepth(depth);
-    fragColor = vec4(src.rgb * fog.a + fog.rgb, src.a);
+    fragColor = vec4(esFitHDRTarget(src.rgb * fog.a + fog.rgb), src.a);
 }
 #pragma end
 `);
