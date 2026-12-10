@@ -699,7 +699,9 @@ export function skyParamsOf(effect: BlendedEffect): (name: string) => number {
 export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>,
                                    clockSharesSceneSun: boolean, clockAimsPreviewFog: boolean): void {
     const fog = effects.get('heightFog');
-    const lit = [effects.get('lightShafts'), fog];
+    const shafts = effects.get('lightShafts');
+    const lit = [shafts, fog];
+    if (shafts?.enabled) shafts.uniforms.set('u_shaftSunRadius', SKY_SUN_RADIUS_DEGREES);
     for (const effect of lit) {
         if (effect?.enabled) effect.uniforms.set('u_skyHorizonWeight', 0);
     }
@@ -716,11 +718,13 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
 
     const up = planetSkyUp(eye, P) ?? [0, 1, 0];
     const horizon = Math.asin(skyHorizonY(P('u_altitude')));
-    const radius = SKY_SUN_RADIUS_DEGREES * P('u_sunSize') * 1.15 * Math.PI / 180;
+    const radiusDegrees = SKY_SUN_RADIUS_DEGREES * P('u_sunSize');
+    const radius = radiusDegrees * 1.15 * Math.PI / 180;
     for (const effect of lit) {
         if (!effect?.enabled) continue;
         const followsSceneSun = (effect.uniforms.get('u_followSun') ?? 1) > 0.5;
         if (!(skyFollowsSceneSun && followsSceneSun) && !(effect === fog && clockAimsPreviewFog)) continue;
+        if (effect === shafts) effect.uniforms.set('u_shaftSunRadius', radiusDegrees);
         effect.uniforms.set('u_skyHorizonWeight', weight);
         effect.uniforms.set('u_skyUpX', up[0]);
         effect.uniforms.set('u_skyUpY', up[1]);

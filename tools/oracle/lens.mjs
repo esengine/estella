@@ -601,6 +601,29 @@ function offscreenLightShafts(decay = 1) {
     about: 'Light shafts preserve the length and decay of the visible segment toward an off-screen sun' };
 }
 
+function lightShaftSourceOcclusion(occlusion) {
+  const id = `oracle-shafts-source-${occlusion}`;
+  const intensity = 0.65, panel = [0.03, 0.055, 0.08];
+  const test = lightShafts({ id, ortho: false, sunElevation: 0, tint: [1, 1, 1], intensity, wall: false, decay: 1 });
+  const translucent = occlusion === 'translucent';
+  const open = occlusion === 'open';
+  const material = { lit: false, ...(translucent ? { opaque: false, color: { r: 0, g: 0, b: 0, a: 0.5 } } : {}) };
+  test.doc.entities.splice(1, 0, mesh('Ridge', 'cube', [0, open ? -70 : 0, -300], [2.5, 0.6, 0.02], panel, material));
+  if (translucent) {
+    test.doc.entities.at(-1).components[1].data.effects.unshift(fx('skyAtmosphere', {
+      u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 0,
+    }));
+  }
+  const transmission = open ? 1 : translucent ? 0.5 : 0;
+  // The sky rays stop several pixels before the ridge even though they point at the sun behind it.
+  test.expect = [0.2, 0.32].flatMap(y => [0.25, 0.5, 0.75].map(x => {
+    const light = transmission * intensity * (1 - smoothstep(0, 1.2, Math.hypot(x - 0.5, y - 0.5)));
+    return { x, y, rgb: encodeLinear8([light, light, light]), tol: 3 };
+  }));
+  if (!open && !translucent) test.expect.push({ x: 0.5, y: 0.5, rgb: encodeLinear8(panel), tol: 2 });
+  return { ...test, about: `Perspective light shafts respect the solar disc with ${occlusion} coverage` };
+}
+
 function lightShaftSilhouette(translucent = false) {
   const id = translucent ? 'oracle-shafts-translucent-silhouette' : 'oracle-shafts-multisample-silhouette';
   const intensity = 0.4;
@@ -876,6 +899,9 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-autofocus-wide-depth-range', ortho: false, fov: 100, range: 4, autofocus: true, nearPlane: 0.0004 }),
   depthOfFieldSkyCoverage(),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
+  lightShaftSourceOcclusion('blocked'),
+  lightShaftSourceOcclusion('open'),
+  lightShaftSourceOcclusion('translucent'),
   lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),
   lightShafts({ id: 'oracle-shafts-low-quality-no-decay', ortho: false, sunElevation: 20, decay: 1, intensity: 0.5,

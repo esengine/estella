@@ -20,6 +20,7 @@ import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMI
     SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
 import { IGN_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
+import { SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
 
 // Both passes measure the same focal plane. Perspective uses axial depth;
 // orthographic views keep the camera plane at the middle of the depth range.
@@ -1694,6 +1695,7 @@ void main() {
 #pragma param u_decay float default(0.96) range(0.8,1)
 #pragma param u_reach float default(0.6) range(0.1,1)
 #pragma param u_followSun float default(1) range(0,1)
+#pragma param u_shaftSunRadius float default(${SKY_SUN_RADIUS_DEGREES}) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
 ${qualityUniformParam('lightShaftSamples')}
 #pragma lights
@@ -1712,6 +1714,41 @@ ${IGN_GLSL}
 ${FIT_HDR_TARGET_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
 ${RAY_START_GLSL}
+
+float shaftSkyOpen(vec2 uv, ivec2 size, bool hasCoverage) {
+    ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
+    if (hasCoverage) {
+        // The sky fills alpha later in the chain. Read the original resolved opacity here.
+        float covered = texelFetch(u_sceneCoverageSource, t, 0).a;
+        return covered >= ${SCENE_FULL_COVERAGE_ALPHA} ? 0.0 : 1.0 - covered;
+    }
+    return texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
+}
+
+float shaftSunTap(vec2 uv, ivec2 size, bool hasCoverage) {
+    // Off-screen parts of the disc have no known occlusion.
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    return shaftSkyOpen(uv, size, hasCoverage);
+}
+
+float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCoverage) {
+    // Project a small angular disc in the tangent plane of the sun direction.
+    // At the edge, use the footprint at the boundary to avoid extrapolating the projection near clipW = 0.
+    vec2 ndc = clamp(sunUv * 2.0 - 1.0, vec2(-1.0), vec2(1.0));
+    vec3 rowW = vec3(u_projection[0].w, u_projection[1].w, u_projection[2].w);
+    vec3 rowX = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x) - ndc.x * rowW;
+    vec3 rowY = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y) - ndc.y * rowW;
+    vec2 radius = vec2(length(rowX - dot(rowX, sun) * sun), length(rowY - dot(rowY, sun) * sun));
+    radius *= 0.5 * tan(radians(u_shaftSunRadius)) / clipW;
+    vec2 offset = max(radius * 0.7, 1.0 / vec2(size));
+    if (any(lessThan(sunUv + offset, vec2(0.0))) || any(greaterThan(sunUv - offset, vec2(1.0)))) return 1.0;
+    float open = shaftSunTap(sunUv, size, hasCoverage);
+    open += shaftSunTap(sunUv + vec2(offset.x, 0.0), size, hasCoverage);
+    open += shaftSunTap(sunUv - vec2(offset.x, 0.0), size, hasCoverage);
+    open += shaftSunTap(sunUv + vec2(0.0, offset.y), size, hasCoverage);
+    open += shaftSunTap(sunUv - vec2(0.0, offset.y), size, hasCoverage);
+    return open * 0.2;
+}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
@@ -1743,6 +1780,11 @@ void main() {
         // Behind the camera there is no screen position to march toward.
         if (clip.w <= 1e-4) { fragColor = src; return; }
         vec2 sunUv = clip.xy / clip.w * 0.5 + 0.5;
+        // A short ray may end before its light source, so test the disc separately.
+        if (hasCoverage || hasDepth) {
+            sunVisibility *= shaftSunOpen(sunUv, sun, clip.w, size, hasCoverage);
+            if (sunVisibility <= 0.0) { fragColor = src; return; }
+        }
         toSun = (sunUv - v_texCoord) * u_reach;
         dist = length(vec2((sunUv.x - v_texCoord.x) * aspect, sunUv.y - v_texCoord.y));
     } else {
@@ -1776,17 +1818,7 @@ void main() {
     float decay = pow(u_decay, float(SAMPLES_MAX) * interval);
     for (int i = 0; i < SAMPLES_MAX; ++i) {
         if (float(i) >= samples) break;
-        float open = 1.0;
-        if (hasCoverage || hasDepth) {
-            ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
-            if (hasCoverage) {
-                // The sky fills alpha later in the chain. Read the original resolved opacity here.
-                float covered = texelFetch(u_sceneCoverageSource, t, 0).a;
-                open = covered >= ${SCENE_FULL_COVERAGE_ALPHA} ? 0.0 : 1.0 - covered;
-            } else {
-                open = texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
-            }
-        }
+        float open = (hasCoverage || hasDepth) ? shaftSkyOpen(uv, size, hasCoverage) : 1.0;
         light += open * weight;
         weight *= decay;
         uv += stepUv;
