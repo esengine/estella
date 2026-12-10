@@ -868,6 +868,29 @@ function planetSeaSphericalBed(rebased) {
     about: 'Planet Sea colours submerged receivers by radial depth and ignores geometry past the far side of the sea sphere' };
 }
 
+function planetSeaNearShore() {
+  const id = 'oracle-planet-sea-near-shore';
+  const radius = 200_000, angle = 17.5 * Math.PI / 96;
+  const ground = { r: 0.62, g: 0.24, b: 0.05, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 45, farPlane: 300, clearFlags: 3 });
+    Object.assign(eye.components[0].data, {
+      position: { x: -30, y: (radius + 70) * Math.cos(angle), z: (radius + 70) * Math.sin(angle) },
+      rotation: axisAngle([1, 0, 0], angle * 180 / Math.PI - 90),
+    });
+    return [eye, ambient(0.82), entity('Ocean and sloping coast', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius, cellSize: 9, detail: 1, provider: 'verify-planet-horizon-slope', collision: false, macroVariation: 0,
+      layerColor0: ground, layerColor1: ground, layerColor2: ground, layerColor3: ground,
+      sea: true, seaLevel: 8, seaOpacity: 1, seaWaveSteepness: 0, seaShallowDepth: 2,
+      seaColor: { r: 0.03, g: 0.32, b: 0.54, a: 1 },
+    } }])];
+  });
+  const expect = [[32, [57, 143, 179], 5], [118, [74, 145, 177], 10], [192, [189, 124, 62], 5]]
+    .map(([x, rgb, tol]) => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol }));
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect,
+    about: 'A large planet keeps water above submerged terrain between the original sphere rings' };
+}
+
 function planetSeaGlint(betweenPixels, orthographic = false) {
   const id = `oracle-planet-sea-glint-${orthographic ? 'orthographic' : betweenPixels ? 'between-pixels' : 'on-pixel'}`;
   const size = 128, fov = 150, radius = 100_000, seaLevel = 80, height = radius + seaLevel + 120;
@@ -1128,6 +1151,7 @@ export const WATER_SCENES = [
   planetSeaSphericalBed(false),
   planetSeaSphericalBed(true),
   planetSeaDepth(4096),
+  planetSeaNearShore(),
   planetSeaGlint(false),
   planetSeaGlint(true),
   planetSeaGlint(true, true),

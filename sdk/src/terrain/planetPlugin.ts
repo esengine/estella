@@ -29,7 +29,7 @@ import { log } from '../util/logger';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { workerLane } from '../runtime/jobs';
-import type { Color, Entity } from '../types';
+import type { Color, Entity, Quat, Vec3 } from '../types';
 import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection, type PlanetVisibleCut } from './planetPageCut';
 import { sphereEdgeMorph } from './planetEdgeStitch';
@@ -53,6 +53,21 @@ import { FACES, MAX_PLANET_TREE_LEVELS, facePlace, fitSphereRange, levelsFor, no
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
+
+// At this scale, the chords of a uniform sea sphere can lie metres below sea level.
+const SEA_CAP_MIN_PLANET_RADIUS = 65_536;
+const SEA_CAP_RINGS = 24;
+
+function seaCapRotation(position: Vec3, centre: Vec3, radius: number, forward?: Vec3, clipHalfDepth?: number): Quat {
+    const eye = { x: position.x - centre.x, y: position.y - centre.y, z: position.z - centre.z };
+    const target = forward ? orthographicSphereEye(eye, forward, radius, 0, clipHalfDepth) : eye;
+    // Turn local +Y toward the camera's part of the sphere, including at the south pole.
+    const across = Math.hypot(target.x, target.z);
+    if (across === 0) return target.y < 0 ? { x: 1, y: 0, z: 0, w: 0 } : { x: 0, y: 0, z: 0, w: 1 };
+    const halfAngle = Math.atan2(across, target.y) * 0.5;
+    const axis = Math.sin(halfAngle) / across;
+    return { x: target.z * axis, y: 0, z: -target.x * axis, w: Math.cos(halfAngle) };
+}
 
 /** The fields of the `Planet` component. @experimental */
 export interface PlanetData {
@@ -601,7 +616,12 @@ export class PlanetPlugin implements Plugin {
         if (planet) this.setSeaCentre(sea.material, planet.worldPosition);
         const r = d.radius + d.seaLevel;
         const t = world.get(sea.entity, Transform) as TransformData;
-        if (t.scale.x !== r) world.insert(sea.entity, Transform, { ...t, scale: { x: r, y: r, z: r } });
+        const view = d.radius >= SEA_CAP_MIN_PLANET_RADIUS ? renderViewpoint(app) : null;
+        const rotation = view && planet && r > 0
+            ? seaCapRotation(view.position, planet.worldPosition, r, view.orthoForward, view.orthoHalfDepth) : t.rotation;
+        if (t.scale.x !== r || rotation.x !== t.rotation.x || rotation.y !== t.rotation.y || rotation.z !== t.rotation.z || rotation.w !== t.rotation.w) {
+            world.insert(sea.entity, Transform, { ...t, rotation, scale: { x: r, y: r, z: r } });
+        }
         const c = d.seaColor;
         Material.setUniform(sea.material, 'u_seaColor', { x: c.r, y: c.g, z: c.b, w: 1 });
         Material.setUniform(sea.material, 'u_seaOpacity', d.seaOpacity);
@@ -624,7 +644,7 @@ export class PlanetPlugin implements Plugin {
             depthTest: true, depthWrite: false, cull: CullMode.Back, properties: { u_surfaceDepth: 1 },
         }, shader);
         const material = Material.createInstance(base);
-        const mesh = assets.createMesh(buildSphereMesh(96, 192));
+        const mesh = assets.createMesh(buildSphereMesh(96, 192, built.data.radius >= SEA_CAP_MIN_PLANET_RADIUS ? SEA_CAP_RINGS : 1));
         if (!material || !mesh || !world.valid(entity) || !built.data.sea || built.sea) {
             if (material) Material.release(material);
             Material.release(base);

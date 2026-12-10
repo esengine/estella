@@ -13,34 +13,37 @@
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 
-/** A unit sphere (radius 1, outward normals) of `rings` bands of `segments` quads, as a mesh. */
-export function buildSphereMesh(rings: number, segments: number): MeshData {
+/** A unit sphere mesh, with optional extra latitude bands between its north pole and first latitude. */
+export function buildSphereMesh(rings: number, segments: number, capRings = 1): MeshData {
     const r = Math.max(2, Math.floor(rings)), s = Math.max(3, Math.floor(segments));
+    const cap = Math.max(1, Math.floor(capRings)), bands = r + cap - 1;
     const { channels, vertexStride } = packChannels([
         { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.TexCoord0, components: 2, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.Color, components: 4, type: MeshChannelType.UNorm8 },
         { semantic: MeshChannel.Normal, components: 3, type: MeshChannelType.Float32 },
     ]);
-    const count = (r + 1) * (s + 1);
+    const count = (bands + 1) * (s + 1);
     const vertices = new Uint8Array(count * vertexStride);
     const view = new DataView(vertices.buffer);
     const [pos, uv, color, normal] = channels.map((c) => c.offset) as [number, number, number, number];
-    for (let j = 0; j <= r; j++) {
-        const theta = (j / r) * Math.PI, sin = Math.sin(theta), cos = Math.cos(theta);
+    for (let j = 0; j <= bands; j++) {
+        // Near the pole, concentrate the first rings where the chord error matters most.
+        const latitude = (j <= cap ? (j / cap) ** 2 : j - cap + 1) / r;
+        const theta = latitude * Math.PI, sin = Math.sin(theta), cos = Math.cos(theta);
         for (let i = 0; i <= s; i++) {
             const phi = (i / s) * Math.PI * 2;
             const x = sin * Math.cos(phi), y = cos, z = sin * Math.sin(phi);
             const base = (j * (s + 1) + i) * vertexStride;
             view.setFloat32(base + pos, x, true); view.setFloat32(base + pos + 4, y, true); view.setFloat32(base + pos + 8, z, true);
-            view.setFloat32(base + uv, i / s, true); view.setFloat32(base + uv + 4, j / r, true);
+            view.setFloat32(base + uv, i / s, true); view.setFloat32(base + uv + 4, latitude, true);
             for (let k = 0; k < 4; k++) view.setUint8(base + color + k, 255);
             view.setFloat32(base + normal, x, true); view.setFloat32(base + normal + 4, y, true); view.setFloat32(base + normal + 8, z, true);
         }
     }
-    const indices = new Uint32Array(r * s * 6);
+    const indices = new Uint32Array(bands * s * 6);
     let at = 0;
-    for (let j = 0; j < r; j++) for (let i = 0; i < s; i++) {
+    for (let j = 0; j < bands; j++) for (let i = 0; i < s; i++) {
         const a = j * (s + 1) + i, b = a + 1, c = a + s + 1, d = c + 1;
         // Counter-clockwise from outside: down the band, then along it.
         indices.set([a, b, c, b, d, c], at);
