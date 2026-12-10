@@ -1022,6 +1022,36 @@ for (const seam of [false, true]) {
   });
 }
 
+{
+  const id = 'oracle-planet-perspective-layer-distance';
+  const surface = `${id}.esterrainlayer`;
+  const radius = 128;
+  const make = (name, farEyeFirst) => scene(name, () => [
+    ...[12, 220].map((distance, i) => {
+      const view = camera({ projectionType: 0, fov: 2 * Math.atan(7 / distance) * 180 / Math.PI,
+        nearPlane: 0.1, farPlane: 300, clearFlags: 3, priority: farEyeFirst ? 1 - i : i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.components[0].data.position.y = radius + distance;
+      return view;
+    }),
+    ambient(1),
+    entity('Planet painted with one repeating layer', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius, cellSize: 512, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0, layers: [`/scenes/${surface}`],
+    } }]),
+  ]);
+  // Both views must keep their paint when the camera used to select the planet's patches changes.
+  const expect = [[16, [44, 104, 171]], [29, [234, 157, 61]], [103, [234, 157, 61]],
+    [272, [195, 141, 115]], [285, [234, 157, 61]], [359, [150, 126, 144]], [453, [150, 126, 144]]]
+    .map(([x, rgb]) => ({ x: x / 511, y: 128 / 255, rgb, tol: 6 }));
+  for (const farEyeFirst of [false, true]) {
+    const name = farEyeFirst ? `${id}-reverse` : id;
+    TERRAIN_SCENES.push({ id: name, doc: make(name, farEyeFirst), width: 512, height: 256, colorSpace: 'linear', runtimeTextures: true,
+      warm: true, steps: 60, stepWaitMs: 10, msaa: 1, expect,
+      files: { [surface]: { ...layer(4), albedo: `/scenes/${id}.png` } },
+      about: 'Each perspective view of the same planet uses its own distance for the layer repeat' });
+  }
+}
+
 // Adjacent plots use the same terrain material. One is below the waterline,
 // one is well above it. A vertical rebase must not move the wetness band.
 for (const layered of [false, true]) {

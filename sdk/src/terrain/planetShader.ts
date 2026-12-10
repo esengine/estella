@@ -303,7 +303,9 @@ ${SCENE_LOG_DEPTH_GLSL}
         vec3 axis = pow(abs(N), vec3(6.0));
         axis *= step(0.04 * dot(axis, vec3(1.0)), axis);
         axis /= max(dot(axis, vec3(1.0)), 1e-4);
-        TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, length(rel - u_terrainEye.xyz), vec3(0.0), 0.0, softness);
+        // The selected ground cut is shared, but each perspective view has its own material distance.
+        float eye = u_camera.w > 0.5 ? length(u_camera.xyz - P) : length(rel - u_terrainEye.xyz);
+        TnSurface layers = tnLayers(paint, vec4(0.0), rel, dFdx(rel), dFdy(rel), N, axis, eye, vec3(0.0), 0.0, softness);
         albedo = layers.albedo;
         if (u_tintLayers != 0.0) albedo = mix(albedo, albedo * pnPaintTint(paint, softness), u_tintLayers);
         N = normalize(N + layers.slope);
