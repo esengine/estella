@@ -196,6 +196,9 @@ void WebGPUDevice::shutdown() {
 }
 
 void WebGPUDevice::releaseDeviceObjects() {
+#ifndef __EMSCRIPTEN__
+    surface_pending_present_ = false;
+#endif
     mailbox_.reset();
     frames_done_ = frames_ended_;
 #ifdef ES_ENABLE_METAL_ASYNC_COMPUTE
@@ -407,6 +410,7 @@ bool WebGPUDevice::configureSurface(const NativeSurface& window, u32 width, u32 
     // another): let go of the old swapchain before building one on the new one.
     if (surface_) {
         endFrame();
+        surface_pending_present_ = false;
         wgpuSurfaceUnconfigure(surface_);
         wgpuSurfaceRelease(surface_);
         surface_ = nullptr;
@@ -492,11 +496,15 @@ static bool isSrgbFormat(WGPUTextureFormat f) {
 void WebGPUDevice::present() {
     if (!surface_) return;
     presentSurfaceProxy();   // a frame the renderer never ended still reaches the swapchain the right way up
-    // Some drivers build the frame's GPU work inside the present, on this thread (Adreno's Vulkan): see presentWorkMs.
-    const f64 before = threadCpuMs();
-    wgpuSurfacePresent(surface_);
-    const f64 after = threadCpuMs();
-    present_work_ms_ = before >= 0.0 && after >= before ? static_cast<f32>(after - before) : 0.0f;
+    present_work_ms_ = 0.0f;
+    if (surface_pending_present_) {
+        surface_pending_present_ = false;
+        // Some drivers build the frame's GPU work inside present on this thread (see presentWorkMs).
+        const f64 before = threadCpuMs();
+        wgpuSurfacePresent(surface_);
+        const f64 after = threadCpuMs();
+        if (before >= 0.0 && after >= before) present_work_ms_ = static_cast<f32>(after - before);
+    }
     surface_wait_ms_ = 0.0f;
     // Also the frame's end, for a frame the renderer never finished (the host's
     // fallback frame, or a tick that drew nothing): a swapchain texture must
@@ -597,6 +605,9 @@ bool WebGPUDevice::configureSwapchain(u32 width, u32 height) {
                     : cfg.presentMode == WGPUPresentMode_Mailbox ? "Mailbox — the compositor still shows one frame per vsync"
                                                                  : "Fifo — the frame IS the refresh interval");
     }
+#ifndef __EMSCRIPTEN__
+    surface_pending_present_ = false;
+#endif
     wgpuSurfaceConfigure(surface_, &cfg);
     surface_width_ = width;
     surface_height_ = height;
@@ -725,6 +736,10 @@ bool WebGPUDevice::acquireFrameView() {
         if (st.texture) wgpuTextureRelease(st.texture);
         return false;
     }
+    if (!st.texture) return false;
+#ifndef __EMSCRIPTEN__
+    surface_pending_present_ = true;
+#endif
     frame_texture_ = st.texture;
     frame_view_ = wgpuTextureCreateView(frame_texture_, nullptr);
     // The texture the surface hands back is the truth about its size: a

@@ -551,6 +551,10 @@ private:
     /** Whether the surface was configured with CopySrc — see setSurfaceReadback. */
     bool surface_readback_ = false;
     bool surface_reconfigure_ = false;
+#ifndef __EMSCRIPTEN__
+    // The SDK can end its frame before the host presents the acquired image.
+    bool surface_pending_present_ = false;
+#endif
     WGPUTexture surface_copy_ = nullptr;
     WGPUTextureView surface_copy_view_ = nullptr;
     WGPUTextureFormat surface_copy_format_ = WGPUTextureFormat_Undefined;
