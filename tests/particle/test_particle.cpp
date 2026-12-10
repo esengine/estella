@@ -1021,6 +1021,25 @@ Entity makeGpuEmitter(ecs::Registry& registry, const std::function<void(ecs::Par
 }
 }  // namespace
 
+TEST_CASE("screen UI emitters keep CPU particles on a compute device") {
+    ParticleSystem system;
+    ecs::Registry registry;
+    system.setGpuAvailable(true);
+    const auto screen = makeGpuEmitter(registry, [](auto& e) { e.burstCount = 3; });
+    const auto world = makeGpuEmitter(registry, [](auto& e) { e.burstCount = 3; });
+    const std::unordered_set<u32> screenDomain{screen.id()};
+    const glm::vec3 zero(0.0f);
+
+    REQUIRE(system.update(registry, 0.01f, &screenDomain));
+    GpuStep step;
+    CHECK_FALSE(system.peekGpuStep(screen, step));
+    CHECK_EQ(system.aliveCount(screen), 3u);
+    CHECK_EQ(system.emitAt(registry, screen, 1, zero, zero, zero, true), 1u);
+    CHECK_EQ(system.aliveCount(screen), 4u);
+    CHECK(system.peekGpuStep(world, step));
+    CHECK_EQ(system.emitAt(registry, world, 1, zero, zero, zero), 0u);
+}
+
 TEST_CASE("GPU steps and same-frame restarts belong to their registry") {
     ParticleWorlds worlds{RandomSource(123u)};
     ecs::Registry first, second;

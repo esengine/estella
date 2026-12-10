@@ -7,7 +7,7 @@
 #include "./RenderFrame.hpp"
 #include "../LightPulse.hpp"
 #include "../../ui/UIRenderData.hpp"
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
 #include "./GpuParticles.hpp"
 #endif
 #include "../rhi/Shader.hpp"
@@ -186,7 +186,7 @@ void RenderFrame::init(u32 width, u32 height) {
     post_process_->init(width, height);
 #endif
 
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     gpu_particles_ = makeUnique<GpuParticleWorlds>(device_);
 #endif
     if (!skin_cache_) skin_cache_ = makeUnique<SkinCache>(device_);
@@ -231,7 +231,7 @@ void RenderFrame::shutdown() {
         plugin->shutdown();
     }
     plugins_.clear();
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     gpu_particles_.reset();
 #endif
     pool_.shutdown();
@@ -488,7 +488,7 @@ void RenderFrame::beginFrame() {
     overlay_active_ = false;
     overlay_segmented_ = false;
     overlay_passes_ = 0;
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     if (gpu_particles_) gpu_particles_->beginFrame();
 #endif
     for (auto it = planar_captures_.begin(); it != planar_captures_.end();) {
@@ -539,7 +539,7 @@ void RenderFrame::applySceneDepthNeed() {
 #ifdef ES_ENABLE_POSTPROCESS
     if (!post_process_) return;
     bool computeNeedsDepth = false;
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     computeNeedsDepth = gpu_particles_ && gpu_particles_->wantsDepth();
 #endif
     post_process_->setComputeNeedsDepth(computeNeedsDepth || scene_picture_seen_);
@@ -565,7 +565,7 @@ void RenderFrame::begin(const glm::mat4& view_projection, RenderTargetManager::H
 
 void RenderFrame::begin(const glm::mat4& view_projection, RenderTargetManager::Handle target,
                         const PassClear& camera_clear) {
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     if (gpu_particles_) gpu_particles_->beginPass();
 #endif
     // Emptied before the device is asked, so a refused frame starts empty too: the host still submits text and skinned batches into
@@ -923,9 +923,7 @@ void RenderFrame::publishFrameCounters() {
 #ifdef ES_ENABLE_PARTICLES
     ES_PROFILE_COUNTER("render.particles", stats_.particles);
     // What the compute-simulated emitters asked of the GPU: a scene whose emitters fell back to the CPU reads zero here.
-#ifdef ES_ENABLE_GPU_PARTICLES
     ES_PROFILE_COUNTER("render.particles.gpuSlots", gpu_particles_ ? gpu_particles_->drawnSlots() : 0u);
-#endif
 #endif
 }
 
@@ -1040,7 +1038,7 @@ void RenderFrame::end() {
         if (radiance_2d_light_ != rg::kNoResource) scene.dependencies.push_back(radiance_2d_light_);
         if (planar_resource_ != rg::kNoResource) scene.dependencies.push_back(planar_resource_);
         scene.dependencies.insert(scene.dependencies.end(), projected_bake_resources_.begin(), projected_bake_resources_.end());
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
         // The particles a kernel advances this frame are drawn by the scene, so it runs first.
         if (gpu_particles_) {
             gpu_particles_->declare(graph_, scene.dependencies);
@@ -1215,7 +1213,7 @@ void RenderFrame::end() {
         };
         graph_.addPass(std::move(scene));
         declareDepthOcclusionPass();
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
         if (gpu_particles_) {
             gpu_particles_->declareDepthCopy(graph_, scene_resource_, width_, height_,
                                             view_projection_, scene_jitter_, perspective_clip_planes_);
@@ -1432,7 +1430,7 @@ void RenderFrame::end() {
             graph_.execute();
         }
     }
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     // After the graph, which is where the kernels run: a frame that dispatched none (its emitters fell back to the CPU, or
     // nothing moved) says so.
     ES_PROFILE_COUNTER("render.particles.gpuDispatches", gpu_particles_ ? gpu_particles_->lastDispatches() : 0u);
@@ -4557,7 +4555,7 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
     ES_PROFILE_SCOPE("render.collect");
     // A replay draws the list the previous camera collected; what it needs again is what depends on its own view.
     replay = replay && replaying_;
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     if (gpu_particles_) gpu_particles_->collect(registry.entitySetId());
 #endif
     // Split because "collect is expensive" names no mechanism: planning shadows,

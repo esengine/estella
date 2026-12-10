@@ -4,7 +4,7 @@
 #include "../draw/BatchBuilder.hpp"
 #include "../frame/RenderContext.hpp"
 #include "../frame/RenderFrame.hpp"
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
 #include "../frame/GpuParticles.hpp"
 #endif
 #include "../rhi/Shader.hpp"
@@ -27,7 +27,7 @@ namespace esengine {
 
 void ParticlePlugin::init(RenderFrameContext& ctx) {
     // Whether emitters that ask to simulate on the GPU can: the device says, and the CPU sim falls back where it cannot.
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     if (worlds_) {
         const bool available = ctx.frame && ctx.frame->gpuParticleWorlds() && ctx.frame->gpuParticleWorlds()->available();
         worlds_->setGpuAvailable(available, available && ctx.frame->gpuParticleWorlds()->vertexOnly());
@@ -73,7 +73,7 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
     auto& draw_list = collect_ctx.draw_list;
     auto& ctx = collect_ctx.frame_context;
     if (!worlds_ || particle_shader_id_ == 0 || registry.countOf<ecs::ParticleEmitter>() == 0) return;
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     // Asked again each frame: a driver that refuses the kernel is only found out once an emitter first asks for it.
     if (ctx.frame && ctx.frame->gpuParticleWorlds()) {
         const auto* gpuWorlds = ctx.frame->gpuParticleWorlds();
@@ -103,7 +103,7 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
         u32 gpuSegmentCount = 0;
         u32 particleCount = 0;
         if (state->gpu) {
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
             // The screen's overlay is not drawn through the graph the kernel runs in.
             if (!ctx.frame || !ctx.frame->gpuParticleWorlds() || collect_ctx.isOverlay()) continue;
             auto& gpu = ctx.frame->gpuParticleWorlds()->forWorld(system);

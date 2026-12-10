@@ -151,7 +151,7 @@ public:
      *  this point reproduce; particles already alive keep the values they got. */
     void reseedFrom(const esengine::RandomSource& source);
 
-    bool update(ecs::Registry& registry, f32 dt);
+    bool update(ecs::Registry& registry, f32 dt, const std::unordered_set<u32>* screenDomain = nullptr);
 
     /// Whether emitters that ask for GPU simulation get it. Set by the renderer, which knows the device; false
     /// means they run on the CPU, capped at kGpuFallbackCapacity.
@@ -161,7 +161,7 @@ public:
     /// an emitter that needs one of those, or is another's child, is simulated on the CPU there.
     void setGpuVertexOnly(bool vertexOnly) { gpu_vertex_only_ = vertexOnly; }
     /// Whether @p emitter gets the GPU simulation it may ask for, on this device.
-    bool gpuSimulates(Entity entity, const ecs::ParticleEmitter& emitter) const;
+    bool gpuSimulates(Entity entity, const ecs::ParticleEmitter& emitter, bool screenSpace = false) const;
     static constexpr u32 kGpuMaxCapacity = 2'000'000;
     static constexpr u32 kGpuFallbackCapacity = 20'000;
 
@@ -205,7 +205,7 @@ public:
      * @return How many were spawned (fewer than asked when the pool or the particle budget is full).
      */
     u32 emitAt(ecs::Registry& registry, Entity entity, u32 count, const glm::vec3& position,
-               const glm::vec3& normal, const glm::vec3& velocity);
+               const glm::vec3& normal, const glm::vec3& velocity, bool screenSpace = false);
     u32 totalAliveParticles() const;
     void setParticleLimit(u32 limit) { particle_limit_ = limit; }
 

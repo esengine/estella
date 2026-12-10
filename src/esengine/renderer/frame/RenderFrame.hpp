@@ -771,7 +771,7 @@ public:
 
     static constexpr u32 STAGE_COUNT = 4;
 
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     /** Where emitters that simulate on the GPU queue their step, and find the buffer to draw (null before init). */
     GpuParticleWorlds* gpuParticleWorlds() { return gpu_particles_.get(); }
 #endif
@@ -789,7 +789,7 @@ private:
     /// The pass open now writes data (PassClear::data): the post chain sits it out.
     bool data_pass_ = false;
 #endif
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     /// The compute-simulated particles' buffers live here, across frames: their state is the point of them.
     Unique<GpuParticleWorlds> gpu_particles_;
 #endif

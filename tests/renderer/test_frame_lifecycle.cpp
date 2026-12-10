@@ -15,7 +15,7 @@
 #include "esengine/ecs/components/Light.hpp"
 #include "esengine/ecs/components/MeshRenderer.hpp"
 #include "esengine/renderer/plugins/MeshPlugin.hpp"
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
 #include "esengine/particle/ParticleWorlds.hpp"
 #include "esengine/renderer/frame/GpuParticles.hpp"
 #endif
@@ -291,7 +291,7 @@ void testWorldLod(RenderFrame& frame) {
 }
 
 // The compute path: a build without WebGPU compiles no kernel, and a feedback device runs no dispatch.
-#if defined(ES_ENABLE_GPU_PARTICLES) && defined(ES_ENABLE_WEBGPU)
+#if defined(ES_ENABLE_PARTICLES) && defined(ES_ENABLE_WEBGPU)
 void testGpuParticleReset() {
     MockGfxDevice device;
     device.computeSupported = true;
@@ -377,7 +377,7 @@ int main() {
         CHECK(b.scene.sdf.size() == 1 && b.scene.sdf.front() == 3.0f && b.stats.instances == 1,
               "a playing world keeps its own field and counters");
     }
-#if defined(ES_ENABLE_GPU_PARTICLES) && defined(ES_ENABLE_WEBGPU)
+#if defined(ES_ENABLE_PARTICLES) && defined(ES_ENABLE_WEBGPU)
     testGpuParticleReset();
 #endif
     MockGfxDevice device;

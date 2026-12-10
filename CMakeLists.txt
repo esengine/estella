@@ -275,12 +275,6 @@ if(ES_ENABLE_TEST_PROBES)
     target_compile_definitions(esengine PUBLIC ES_ENABLE_TEST_PROBES)
 endif()
 
-# GPU particles: a compute kernel on WebGPU, vertex feedback on WebGL2 (mini-games included). A device with neither
-# keeps the CPU simulation.
-if(ES_ENABLE_PARTICLES)
-    target_compile_definitions(esengine PUBLIC ES_ENABLE_GPU_PARTICLES)
-endif()
-
 if(ES_ENABLE_WEBGPU)
     target_compile_definitions(esengine PUBLIC ES_ENABLE_WEBGPU)
     # PUBLIC: the port supplies webgpu.h at compile time and its JS glue at

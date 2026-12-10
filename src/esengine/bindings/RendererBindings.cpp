@@ -16,10 +16,10 @@
 #include "../renderer/rhi/GfxDevice.hpp"
 #include "../renderer/frame/RenderFrame.hpp"
 #include "../renderer/frame/MeshPreviewCamera.hpp"
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
 #include "../renderer/frame/GpuParticles.hpp"
-#include "../renderer/frame/SkinCache.hpp"
 #endif
+#include "../renderer/frame/SkinCache.hpp"
 #include "../renderer/lod/LodSelection.hpp"
 #include "../renderer/store/LightPlan.hpp"
 #include "../renderer/store/ShadowPlan.hpp"
@@ -84,9 +84,13 @@ static EstellaContext& ctx() { return activeCtx(); }
 #define g_viewportWidth (ctx().state().viewport_width)
 #define g_viewportHeight (ctx().state().viewport_height)
 
-static void bindUILayout(const ecs::Registry& registry) {
+static Shared<const ecs::UIRenderData> uiRenderData(const ecs::Registry& registry) {
     const auto* ui = ctx().tryGet<ecs::UISystem>();
-    g_renderFrame->setUIRenderData(ui ? ui->renderData(registry) : nullptr);
+    return ui ? ui->renderData(registry) : nullptr;
+}
+
+static void bindUILayout(const ecs::Registry& registry) {
+    g_renderFrame->setUIRenderData(uiRenderData(registry));
 }
 #ifdef ES_ENABLE_PARTICLES
 static particle::ParticleWorlds* particleWorlds() { return ctx().tryGet<particle::ParticleWorlds>(); }
@@ -1072,7 +1076,8 @@ void renderer_submitAll(ecs::Registry& registry, i32 vpX, i32 vpY, i32 vpW, i32 
 bool particle_update(ecs::Registry& registry, f32 dt) {
     if (auto system = particlesIn(registry)) {
         ensureTransformsUpdated(registry);
-        return system->update(registry, dt);
+        const auto layout = uiRenderData(registry);
+        return system->update(registry, dt, layout && layout->laidOut ? &layout->domain : nullptr);
     }
     return false;
 }
@@ -1104,8 +1109,12 @@ void particle_forgetEmitter(ecs::Registry& registry, u32 entity) {
 u32 particle_emitAt(ecs::Registry& registry, u32 entity, u32 count, f32 px, f32 py, f32 pz,
                     f32 nx, f32 ny, f32 nz, f32 vx, f32 vy, f32 vz) {
     auto system = particlesIn(registry);
-    return system ? system->emitAt(registry, Entity::fromRaw(entity), count, glm::vec3(px, py, pz),
-                                   glm::vec3(nx, ny, nz), glm::vec3(vx, vy, vz)) : 0;
+    if (!system) return 0;
+    const auto id = Entity::fromRaw(entity);
+    const auto layout = uiRenderData(registry);
+    const bool screenSpace = layout && layout->laidOut && layout->domain.contains(id.id());
+    return system->emitAt(registry, id, count, glm::vec3(px, py, pz),
+                          glm::vec3(nx, ny, nz), glm::vec3(vx, vy, vz), screenSpace);
 }
 
 u32 particle_collisionQueryCountInWorld(ecs::Registry& registry) {
@@ -1680,7 +1689,7 @@ void renderer_setPlanarReflectionQuality(f32 scale, u32 maxSize, f32 updatesPerS
 }
 
 void renderer_setParticleDepthGrid(u32 texels) {
-#ifdef ES_ENABLE_GPU_PARTICLES
+#ifdef ES_ENABLE_PARTICLES
     if (g_renderFrame) {
         if (auto* gpu = g_renderFrame->gpuParticleWorlds()) gpu->setDepthGridMax(texels);
     }
