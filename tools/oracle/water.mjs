@@ -1643,7 +1643,38 @@ function localRippleWindow(far) {
   };
 }
 
+function waterDetailReflection(far) {
+  const id = `oracle-water-detail-reflection-${far ? 'rebased' : 'near'}`;
+  const shift = far ? 2 ** 28 : 0;
+  const material = 'oracle-water-detail-reflection.esmaterial';
+  const detailMap = '/scenes/oracle-water-detail-reflection.png';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 5, nearPlane: 0.1, farPlane: 30, clearFlags: 3 });
+    view.components[0].data.position = { x: shift, y: 6, z: shift };
+    const water = mesh('Still pool', 'cube', [shift, -0.65, shift], [0.09, 0.01, 0.075], [1, 1, 1],
+      { material: `/scenes/${material}`, opaque: false, castShadows: false });
+    return [view, sun(sunAim(74, 33), 1.8), water];
+  });
+  doc.textureImporterSettings = { [detailMap]: { filterMode: 'linear', wrapMode: 'repeat', sRGB: false, mipmaps: true } };
+  const expect = [
+    { x: 190 / 255, y: 178 / 255, rgb: [250, 250, 250], tol: 16 },
+    { x: 98 / 255, y: 62 / 255, rgb: [186, 186, 186], tol: 20 },
+    { x: 140 / 255, y: 88 / 255, rgb: [65, 65, 65], tol: 14 },
+    { x: 4 / 255, y: 4 / 255, rgb: [0, 0, 0], tol: 2 },
+  ];
+  return { id, doc, colorSpace: 'linear', originStep: 16, warm: true, steps: 4, msaa: 1, expect,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true,
+      cull: 0, properties: { u_waveHeight: 0, u_waveSpeed: 0, u_rippleStrength: 0, u_geoWaves: 0,
+        u_detailMap: detailMap, u_detailTile0: 4, u_detailTile1: 2, u_detailStrength0: 0.8, u_detailStrength1: 0.6,
+        u_detailFlow0: { x: 0, y: 0 }, u_detailFlow1: { x: 0, y: 0 }, u_bodyShading: 0.35,
+        u_roughness: 0.22, u_reflectance: 0.16, u_refractionStrength: 0, u_density: 0, u_causticStrength: 0,
+        u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_edgeSoftness: 0, u_crestScatter: 0 },
+    } }, about: 'Small normal-map reflections keep both tiled detail layers when the water moves far from the world origin',
+  };
+}
+
 export const WATER_SCENES = [
+  waterDetailReflection(false), waterDetailReflection(true),
   localRippleWindow(false), localRippleWindow(true),
   distantCausticShore(),
   distantCausticShore(true),

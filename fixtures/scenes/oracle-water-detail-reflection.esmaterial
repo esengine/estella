@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_waveHeight": 0,
+    "u_waveSpeed": 0,
+    "u_rippleStrength": 0,
+    "u_geoWaves": 0,
+    "u_detailMap": "/scenes/oracle-water-detail-reflection.png",
+    "u_detailTile0": 4,
+    "u_detailTile1": 2,
+    "u_detailStrength0": 0.8,
+    "u_detailStrength1": 0.6,
+    "u_detailFlow0": {
+      "x": 0,
+      "y": 0
+    },
+    "u_detailFlow1": {
+      "x": 0,
+      "y": 0
+    },
+    "u_bodyShading": 0.35,
+    "u_roughness": 0.22,
+    "u_reflectance": 0.16,
+    "u_refractionStrength": 0,
+    "u_density": 0,
+    "u_causticStrength": 0,
+    "u_foamWidth": 0,
+    "u_foamCrest": 0,
+    "u_mirror": 0,
+    "u_edgeSoftness": 0,
+    "u_crestScatter": 0
+  }
+}

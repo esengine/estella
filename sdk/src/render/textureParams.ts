@@ -18,6 +18,13 @@ export const TextureWrap = {
 
 export type TextureWrap = (typeof TextureWrap)[keyof typeof TextureWrap];
 
+/** @internal The world length after which a tiled sampler returns to the same orientation. */
+export function textureRepeatPeriod(tile: number, wrap: number): number {
+    if (!(tile > 0) || !Number.isFinite(tile)) return 0;
+    if (wrap === TextureWrap.Repeat) return tile;
+    return wrap === TextureWrap.MirroredRepeat ? tile * 2 : 0;
+}
+
 export function setTextureFilter(textureId: number, filter: TextureFilter): void {
     Renderer.setTextureParams(textureId, filter, filter, TextureWrap.ClampToEdge, TextureWrap.ClampToEdge);
 }

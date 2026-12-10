@@ -8,6 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
+import { WATER_DETAIL_TILES } from '../render/waterDetail';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 
 const REFLECTION_GROWTH = 1.25;
@@ -621,16 +622,22 @@ vec2 waterChopSlope(vec2 slope, vec4 fold, out float area) {
     return vec2(d * slope.x - c * slope.y, a * slope.y - b * slope.x) / area;
 }
 
-/// The slope the two detail normal maps add at p: each read at its own tile and drift, its z made from its x and z, mips flattening
-/// what a pixel is too far to see. Fragment only: a vertex cannot take the derivatives a map is read with.
-vec2 detailSlope(vec2 p, float time, vec4 px) {
+vec2 waterDetailUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
+    vec2 worldUv = (world + drift) / tile;
+    vec2 localUv = (local + drift) / tile + phase.xy;
+    return vec2(phase.z > 0.5 ? localUv.x : worldUv.x, phase.w > 0.5 ? localUv.y : worldUv.y);
+}
+// Each normal layer has its own tile and drift. Explicit gradients let mips flatten details smaller than a pixel.
+vec2 detailSlope(vec2 p, vec2 local, float time, vec4 px) {
     vec2 slope = vec2(0.0);
     if (u_detailStrength0 > 0.0) {
-        vec2 n = textureGrad(u_detailMap, (p + u_detailFlow0 * time) / u_detailTile0, px.xy / u_detailTile0, px.zw / u_detailTile0).rg * 2.0 - 1.0;
+        vec2 uv = waterDetailUv(p, local, u_detailFlow0 * time, u_detailTile0, u_waterDetailPhase0);
+        vec2 n = textureGrad(u_detailMap, uv, px.xy / u_detailTile0, px.zw / u_detailTile0).rg * 2.0 - 1.0;
         slope += n / sqrt(max(1.0 - dot(n, n), 0.0625)) * u_detailStrength0;
     }
     if (u_detailStrength1 > 0.0) {
-        vec2 n = textureGrad(u_detailMap, (p + u_detailFlow1 * time) / u_detailTile1, px.xy / u_detailTile1, px.zw / u_detailTile1).ba * 2.0 - 1.0;
+        vec2 uv = waterDetailUv(p, local, u_detailFlow1 * time, u_detailTile1, u_waterDetailPhase1);
+        vec2 n = textureGrad(u_detailMap, uv, px.xy / u_detailTile1, px.zw / u_detailTile1).ba * 2.0 - 1.0;
         slope += n / sqrt(max(1.0 - dot(n, n), 0.0625)) * u_detailStrength1;
     }
     return slope;
@@ -755,6 +762,7 @@ vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, vec2 local, vec2 hi
     vec2 slope = vec2(0.0);
     crest = 0.0;
     area = 1.0;
+    vec2 detailPoint = rippleWindowPoint(local, high, low, u_waterDetailAnchor.xy, u_waterDetailAnchor.zw);
     for (int i = 0; i < samples; ++i) {
         float drift = i == 0 ? phase.x : phase.y;
         vec2 shift = flow * drift;
@@ -763,7 +771,7 @@ vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, vec2 local, vec2 hi
         vec4 footprint = px - flowPx * drift;
         float sampleCrest, sampleArea;
         vec2 sampleSlope = waterSurface(at, ripplePoint - shift, time, waveSpan, footprint, damp, calm, sampleCrest, sampleArea)
-                         + detailSlope(at, time, footprint) * calm;
+                         + detailSlope(at, detailPoint - shift, time, footprint) * calm;
         if (i == 0) {
             slope = sampleSlope;
             crest = sampleCrest;
@@ -939,12 +947,15 @@ ${CAUSTIC_PARAMS}
 // for: red and green the first's slope (x and z, 0.5 flat), blue and alpha the second's, read as data. Each is u_detailTile world units to a repeat,
 // u_detailStrength times as steep as drawn (0 leaves it out), and slides u_detailFlow world units a second.
 #pragma param u_detailMap texture default(ripples) texel(data) group(Detail)
-#pragma param u_detailTile0 float default(2) range(0.01,100000) ui(slider) group(Detail)
-#pragma param u_detailTile1 float default(4.3) range(0.01,100000) ui(slider) group(Detail)
+#pragma param u_detailTile0 float default(${WATER_DETAIL_TILES[0]}) range(0.01,100000) ui(slider) group(Detail)
+#pragma param u_detailTile1 float default(${WATER_DETAIL_TILES[1]}) range(0.01,100000) ui(slider) group(Detail)
 #pragma param u_detailStrength0 float default(0) range(0,8) ui(slider) group(Detail)
 #pragma param u_detailStrength1 float default(0) range(0,8) ui(slider) group(Detail)
 #pragma param u_detailFlow0 vec2 default(0.05,0.02) group(Detail)
 #pragma param u_detailFlow1 vec2 default(-0.03,0.04) group(Detail)
+#pragma param u_waterDetailAnchor vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_waterDetailPhase0 vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_waterDetailPhase1 vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_rippleMap texture default(white) texel(data) ui(hidden)
 #pragma param u_rippleRect vec4 default(0,0,1,1) ui(hidden)
 // The foam the swell leaves (foamGrid.ts): its column of the same atlas, and the window it lies on (corner x, z, cell, cells).

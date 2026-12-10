@@ -6,7 +6,7 @@
 import { getResourceManager } from '../wasm/resourceManager';
 import { isTextureRef, Material, setRuntimeMaterialUniform } from './material';
 import { renderOrigin } from './renderOrigin';
-import { TextureWrap } from './textureParams';
+import { textureRepeatPeriod } from './textureParams';
 
 const PHASE_S = 'u_modelDetailPhaseS';
 const PHASE_T = 'u_modelDetailPhaseT';
@@ -30,9 +30,8 @@ export function updateModelDetailProjection(): void {
 }
 
 function detailPhase(wrap: number, tile: number, x: number, y: number, z: number) {
-    if (wrap !== TextureWrap.Repeat && wrap !== TextureWrap.MirroredRepeat) return undefined;
-    // Mirror returns to its original orientation after two tiles.
-    const period = wrap === TextureWrap.MirroredRepeat ? tile * 2 : tile;
+    const period = textureRepeatPeriod(tile, wrap);
+    if (!period) return undefined;
     return { x: (x % period) / tile, y: (y % period) / tile, z: (z % period) / tile, w: 1 };
 }
 
