@@ -8,6 +8,8 @@
  *          with none (WebGL2), which is the right answer for an effect that only refines a picture that is already whole.
  */
 
+import { FIT_HDR_TARGET_WGSL } from './sources/shared';
+
 // Compare neighbouring surface colours at the centre pixel's coverage. An uncovered tap contains
 // no surface colour to sharpen against. Zero-coverage additive light uses only other such taps.
 export const SHARPEN_TAP_COLOR = `
@@ -33,6 +35,7 @@ fn load(p : vec2i, size : vec2i) -> vec4f {
 }
 
 fn sharpenTap(c : vec4f, tap : vec4f) -> vec3f {${SHARPEN_TAP_COLOR}}
+${FIT_HDR_TARGET_WGSL}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id : vec3u) {
@@ -49,6 +52,6 @@ fn main(@builtin(global_invocation_id) id : vec3u) {
     var sharp = c.rgb + params.intensity * (4.0 * c.rgb - n - s - w - e);
     let room = (hi - lo) * params.limit;
     sharp = clamp(sharp, lo - room, hi + room);
-    textureStore(dst, p, vec4f(max(sharp, vec3f(0.0)), c.a));
+    textureStore(dst, p, vec4f(esFitHDRTarget(max(sharp, vec3f(0.0))), c.a));
 }
 `;

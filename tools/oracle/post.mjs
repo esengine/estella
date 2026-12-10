@@ -38,6 +38,29 @@ function sharpenAfterUpscaling() {
     about: 'Sharpen keeps the temporal upscaler’s exact portrait dimensions on both backend paths' };
 }
 
+function sharpenHDRSilhouette() {
+  const id = 'oracle-sharpen-hdr-silhouette';
+  const colour = [48000, 22000, 12000], strength = 4, exposure = -2;
+  const doc = scene(id, () => [
+    camera({ orthoSize: SIZE / 2, clearFlags: 3 }),
+    mesh('Bright panel', 'cube', [0, 0, 0], [1, 0.02, 1.2], colour, { lit: false }),
+    volume([
+      fx('sharpen', { u_intensity: 1, u_limit: 1 }),
+      // Keep the shoulder separate from the sharpen pass on the fragment backend as well.
+      fx('lensDistortion', { u_strength: 0, u_zoom: 1 }),
+      fx('highlightCompression', { u_threshold: 0, u_intensity: strength }),
+      fx('colorGrade', { u_exposure: exposure }),
+    ]),
+  ]);
+  const first = SIZE / 2 - 50, last = SIZE / 2 + 49;
+  const edge = scale(colour, 65504 / colour[0]);
+  const graded = rgb => encodeLinear8(scale(highlightCompression(rgb, strength, 0), 2 ** exposure));
+  const expect = [[first - 1, [0, 0, 0]], [first, edge], [first + 1, colour], [last, edge], [last + 1, [0, 0, 0]]]
+    .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: (SIZE / 2) / (SIZE - 1), rgb: graded(rgb), tol: 3 }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8, expect,
+    about: 'Compute and fragment sharpening preserve the hue of HDR edges before a later highlight shoulder' };
+}
+
 /**
  * @param tops  patch heights above the floor line; the camera looks down at each patch's top face
  * @param out   (linear rgb, slot index) -> linear rgb the frame should end as, before the sRGB encode
@@ -666,6 +689,7 @@ export const POST_SCENES = [
   underwater('oracle-underwater', 0),
   underwater('oracle-underwater-ambient', 0.75),
   sharpenAfterUpscaling(),
+  sharpenHDRSilhouette(),
   patches({
     id: 'oracle-grade-sharpen-vignette', colours: COLOURS,
     effects: [
