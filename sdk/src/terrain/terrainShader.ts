@@ -10,7 +10,8 @@ import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
     layerParams, layerRepeatParams, layerRepeatPhaseGlsl, layerSurfaceGlsl, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
-    TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL,
+    TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexPhase, groundHexParams,
+    GROUND_HEX_BLOCK, TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
 } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
@@ -286,32 +287,39 @@ vec4 tnOverviewTransition(vec2 page, vec2 grid, vec2 at, vec2 corner, float size
 const TERRAIN_DISPLACE_GLSL = `precision highp sampler2DArray;
 ${TN_HASH2_GLSL}
 ${TN_HEX_BLEND_GLSL}
+${TN_GROUND_HEX_GLSL}
 float tnVertexPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
-float tnVertexHexHeight(vec2 uv, float layer, vec2 cell, float lod) {
-    vec2 r = tnHash2(cell);
+float tnVertexHexHeight(vec2 uv, vec2 skew, float layer, ivec2 cell, float lod) {
+    vec2 r = tnHash2Cell(cell);
     float a = r.x * 6.2831853 * u_antiTileTurn;
     vec2 c = vec2(cos(a), sin(a));
-    return textureLod(u_maskLayers, vec3(mat2(c.x, -c.y, c.y, c.x) * uv + r, layer), lod).b;
+    return textureLod(u_maskLayers, vec3(tnGroundHexTap(uv, skew, cell, mat2(c.x, -c.y, c.y, c.x), r), layer), lod).b;
 }
-float tnVertexLayerHeight(vec2 uv, vec2 regularUv, float layer, float lod) {
+float tnVertexLayerHeight(vec2 uv, vec2 regularUv, int i, float lod) {
     float strength = u_antiTile;
     // Share the surface shader's fade into the randomized tile.
     float blend = tnHexBlend(strength);
+    float layer = float(i);
     if (blend <= 0.0) return textureLod(u_maskLayers, vec3(regularUv, layer), lod).b;
-${TN_HEX_CELLS_GLSL}
-    vec3 h = vec3(tnVertexHexHeight(uv, layer, base + vec2(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2(s, 1.0 - s), lod),
-                  tnVertexHexHeight(uv, layer, base + vec2(1.0 - s, s), lod));
+    vec2 phase = ${groundHexPhase('Phase', false, 'tnVertexPick')};
+    ivec2 block = ivec2(${groundHexPhase('Block', false, 'tnVertexPick')}) * ${GROUND_HEX_BLOCK};
+${TN_GROUND_HEX_CELLS_GLSL}
+    vec2 c1 = base + vec2(s, s), c2 = base + vec2(s, 1.0 - s), c3 = base + vec2(1.0 - s, s);
+    vec3 h = vec3(tnVertexHexHeight(regularUv, skewed - c1, layer, block + ivec2(c1), lod),
+                  tnVertexHexHeight(regularUv, skewed - c2, layer, block + ivec2(c2), lod),
+                  tnVertexHexHeight(regularUv, skewed - c3, layer, block + ivec2(c3), lod));
 ${tnHexWeightsGLSL('h')}
     float randomized = dot(h, w);
     if (blend >= 1.0) return randomized;
     return mix(textureLod(u_maskLayers, vec3(regularUv, layer), lod).b, randomized, blend);
 }
-float tnVertexLayerDisplace(vec2 world, vec2 terrainAt, int i, float tile, float spacingTexels) {
+float tnVertexLayerDisplace(vec2 terrainAt, int i, float tile, float spacingTexels) {
     float lod = max(log2(spacingTexels / tile), 0.0);
-    vec2 regularUv = terrainAt / tile + ${layerRepeatPhaseGlsl(8, 'Near', ['X', 'Z'], 'tnVertexPick')};
-    return (tnVertexLayerHeight(world / tile, regularUv, float(i), lod) - 0.5) * tile;
+    vec2 uv = terrainAt / tile;
+    vec2 regularUv = uv + ${layerRepeatPhaseGlsl(8, 'Near', ['X', 'Z'], 'tnVertexPick')};
+    return (tnVertexLayerHeight(uv, regularUv, i, lod) - 0.5) * tile;
 }
-float tnVertexDisplace(vec2 world, vec2 terrainAt, vec4 paintA, vec4 paintB, float spacing) {
+float tnVertexDisplace(vec2 terrainAt, vec4 paintA, vec4 paintB, float spacing) {
     int count = int(u_layerCount + 0.5);
     float spacingTexels = spacing * float(textureSize(u_maskLayers, 0).x);
     float sum = 0.0, total = 0.0;
@@ -321,48 +329,55 @@ float tnVertexDisplace(vec2 world, vec2 terrainAt, vec4 paintA, vec4 paintB, flo
         if (raw <= 0.0) continue;
         float weight = pow(raw, u_sharpness);
         float tile = i < 4 ? tnVertexPick(u_tiles0, i) : tnVertexPick(u_tiles1, i - 4);
-        total += weight * tnVertexLayerDisplace(world, terrainAt, i, tile, spacingTexels);
+        total += weight * tnVertexLayerDisplace(terrainAt, i, tile, spacingTexels);
         sum += weight;
     }
     if (sum > 0.0) return total / sum;
     // The fragment uses the first packed layer where no paint reaches the ground.
-    return count > 0 ? tnVertexLayerDisplace(world, terrainAt, 0, u_tiles0.x, spacingTexels) : 0.0;
+    return count > 0 ? tnVertexLayerDisplace(terrainAt, 0, u_tiles0.x, spacingTexels) : 0.0;
 }
 `;
 const TERRAIN_DISPLACE_WGSL = `${TN_HASH2_WGSL}
 ${TN_HEX_BLEND_WGSL}
+${TN_GROUND_HEX_WGSL}
 fn tnVertexPick(v : vec4f, i : i32) -> f32 {
     if (i == 0) { return v.x; }
     if (i == 1) { return v.y; }
     if (i == 2) { return v.z; }
     return v.w;
 }
-fn tnVertexHexHeight(uv : vec2f, layer : i32, cell : vec2f, lod : f32) -> f32 {
-    let r = tnHash2(cell);
+fn tnVertexHexHeight(uv : vec2f, skew : vec2f, layer : i32, cell : vec2i, lod : f32) -> f32 {
+    let r = tnHash2Cell(cell);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
     let c = vec2f(cos(a), sin(a));
-    return textureSampleLevel(u_maskLayers, u_maskLayers_s, mat2x2f(c.x, -c.y, c.y, c.x) * uv + r, layer, lod).b;
+    return textureSampleLevel(u_maskLayers, u_maskLayers_s, tnGroundHexTap(uv, skew, cell, mat2x2f(c.x, -c.y, c.y, c.x), r), layer, lod).b;
 }
-fn tnVertexLayerHeight(uv : vec2f, regularUv : vec2f, layer : i32, lod : f32) -> f32 {
+fn tnVertexLayerHeight(uv : vec2f, regularUv : vec2f, i : i32, lod : f32) -> f32 {
     let strength = mc.u_antiTile;
     let blend = tnHexBlend(strength);
-    if (blend <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, regularUv, layer, lod).b; }
-${TN_HEX_CELLS_WGSL}
-    let h = vec3f(tnVertexHexHeight(uv, layer, base + vec2f(s, s), lod), tnVertexHexHeight(uv, layer, base + vec2f(s, 1.0 - s), lod),
-                  tnVertexHexHeight(uv, layer, base + vec2f(1.0 - s, s), lod));
+    if (blend <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, regularUv, i, lod).b; }
+    let phase = ${groundHexPhase('Phase', true, 'tnVertexPick')};
+    let block = vec2i(${groundHexPhase('Block', true, 'tnVertexPick')}) * ${GROUND_HEX_BLOCK};
+${TN_GROUND_HEX_CELLS_WGSL}
+    let c1 = base + vec2f(s, s);
+    let c2 = base + vec2f(s, 1.0 - s);
+    let c3 = base + vec2f(1.0 - s, s);
+    let h = vec3f(tnVertexHexHeight(regularUv, skewed - c1, i, block + vec2i(c1), lod),
+                  tnVertexHexHeight(regularUv, skewed - c2, i, block + vec2i(c2), lod),
+                  tnVertexHexHeight(regularUv, skewed - c3, i, block + vec2i(c3), lod));
 ${tnHexWeightsWGSL('h')}
     let randomized = dot(h, w);
     if (blend >= 1.0) { return randomized; }
-    return mix(textureSampleLevel(u_maskLayers, u_maskLayers_s, regularUv, layer, lod).b, randomized, blend);
+    return mix(textureSampleLevel(u_maskLayers, u_maskLayers_s, regularUv, i, lod).b, randomized, blend);
 }
-fn tnVertexLayerDisplace(world : vec2f, terrainAt : vec2f, i : i32, tile : f32, spacingTexels : f32) -> f32 {
+fn tnVertexLayerDisplace(terrainAt : vec2f, i : i32, tile : f32, spacingTexels : f32) -> f32 {
     let lod = max(log2(spacingTexels / tile), 0.0);
     let phase = vec2f(select(tnVertexPick(mc.u_groundNearX1, i - 4), tnVertexPick(mc.u_groundNearX0, i), i < 4),
                       select(tnVertexPick(mc.u_groundNearZ1, i - 4), tnVertexPick(mc.u_groundNearZ0, i), i < 4));
-    let regularUv = terrainAt / tile + phase;
-    return (tnVertexLayerHeight(world / tile, regularUv, i, lod) - 0.5) * tile;
+    let uv = terrainAt / tile;
+    return (tnVertexLayerHeight(uv, uv + phase, i, lod) - 0.5) * tile;
 }
-fn tnVertexDisplace(world : vec2f, terrainAt : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32) -> f32 {
+fn tnVertexDisplace(terrainAt : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32) -> f32 {
     let count = i32(mc.u_layerCount + 0.5);
     let spacingTexels = spacing * f32(textureDimensions(u_maskLayers).x);
     var sum = 0.0;
@@ -374,11 +389,11 @@ fn tnVertexDisplace(world : vec2f, terrainAt : vec2f, paintA : vec4f, paintB : v
         if (i < 4) { raw = tnVertexPick(paintA, i); tile = tnVertexPick(mc.u_tiles0, i); } else { raw = tnVertexPick(paintB, i - 4); tile = tnVertexPick(mc.u_tiles1, i - 4); }
         if (raw <= 0.0) { continue; }
         let weight = pow(raw, mc.u_sharpness);
-        total += weight * tnVertexLayerDisplace(world, terrainAt, i, tile, spacingTexels);
+        total += weight * tnVertexLayerDisplace(terrainAt, i, tile, spacingTexels);
         sum += weight;
     }
     if (sum > 0.0) { return total / sum; }
-    if (count > 0) { return tnVertexLayerDisplace(world, terrainAt, 0, mc.u_tiles0.x, spacingTexels); }
+    if (count > 0) { return tnVertexLayerDisplace(terrainAt, 0, mc.u_tiles0.x, spacingTexels); }
     return 0.0;
 }
 `;
@@ -482,7 +497,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             uint cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) footprintMorph = float(cornerLevel - 1u);
         }
-        displacement = tnVertexDisplace(corner.xz + at * size + u_renderOrigin.xz, cornerOnTerrain + at * size,
+        displacement = tnVertexDisplace(cornerOnTerrain + at * size,
             paint.a, paint.b, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
         h += displacement;
     }` : ''}
@@ -621,7 +636,7 @@ ${surface ? `    var displacement = 0.0;
             let cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) { footprintMorph = f32(cornerLevel - 1u); }
         }
-        displacement = tnVertexDisplace(corner.xz + at * size + frame.renderOrigin.xz, cornerOnTerrain + at * size,
+        displacement = tnVertexDisplace(cornerOnTerrain + at * size,
             paint.a, paint.b, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
         h += displacement;
     }
@@ -1087,7 +1102,7 @@ export const TERRAIN_SHADER_TEMPLATE = makeBuiltinShaderTemplate('terrain', 'Ter
 // texture arrays, their weights read from the Terrain's two paint atlases. Where layers meet the higher one shows; near the eye each is
 // read without repeat; on a slope it is projected from the sides as well, so a cliff is not stretched.
 /** The Terrain Layers shader's params: the bake shader declares the same, and takes the ground's material's values of them by name. */
-const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8, blendNoise: 0.5, antiTile: 0.6 })}${layerRepeatParams(8)}// The wide, slow variation in brightness laid over every layer so a big meadow is not one colour.
+const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8, blendNoise: 0.5, antiTile: 0.6 })}${layerRepeatParams(8)}${groundHexParams}// The wide, slow variation in brightness laid over every layer so a big meadow is not one colour.
 #pragma param u_macroVariation float default(0.25) range(0,1) ui(slider)
 // How steep the ground must be (1 minus its normal's up) before the layers are also projected from the sides.
 #pragma param u_triplanarFrom float default(0.15) range(0,1) ui(slider)

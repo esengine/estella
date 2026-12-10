@@ -2664,18 +2664,50 @@ for (const rises of [true, false]) {
   const id = 'oracle-terrain-local-layer-displacement';
   const origin = 2 ** 22, tile = 1.3, half = 1.125;
   const cameraX = origin + 2, cameraZ = -origin + 1.75;
-  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
-  const expect = [];
+  const regular = [];
   for (let x = 24; x < SIZE - 24; x += 12) {
     const worldX = cameraX + ((x + 0.5) / SIZE * 2 - 1) * half;
     const repeat = worldX / Math.fround(tile);
     const u = repeat - Math.floor(repeat);
     // The clip plane sits above the original ground. Only the raised half of the mask can show through it.
     const rgb = u > 0.62 && u < 0.83 ? [234, 157, 61] : u > 0.12 && u < 0.36 ? [0, 0, 0] : null;
-    if (rgb) expect.push({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 6 });
+    if (rgb) regular.push({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 6 });
   }
-  for (const baked of [false, true]) {
-    const name = baked ? `${id}-baked` : id;
+  const random = (x, z) => {
+    const hash = (value) => {
+      value = Math.imul(value ^ (value >>> 16), 0x85ebca6b);
+      value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35);
+      return ((value ^ (value >>> 16)) >>> 8) / 16777216;
+    };
+    const seed = Math.imul(x, 0x9e3779b9) + Math.imul(z, 0x85ebca6b);
+    return [hash(seed), hash(seed + 0x68bc21eb)];
+  };
+  const hex = [];
+  for (let y = 20; y < SIZE - 20; y += 10) {
+    for (let x = 20; x < SIZE - 20; x += 10) {
+      const u = (cameraX + ((x + 0.5) / SIZE * 2 - 1) * half) / Math.fround(tile);
+      const v = (cameraZ + ((y + 0.5) / SIZE * 2 - 1) * half) / Math.fround(tile);
+      const skewX = u * 2 * Math.sqrt(3) - v * 2, skewZ = v * 4;
+      const c = Math.round(skewX), d = Math.round(skewZ);
+      const dx = skewX - c, dz = skewZ - d;
+      if (Math.abs(dx) + Math.abs(dz) > 0.2) continue;
+      // Very near the hex centre the other weights vanish. Test the interior
+      // of the raised or lowered half of the independently rotated repeat.
+      const [rx] = random(c, d);
+      const angle = rx * 2 * Math.PI;
+      const relativeX = (dx + 0.5 * dz) / (2 * Math.sqrt(3));
+      const relativeZ = dz / 4;
+      const rotated = u + (Math.cos(angle) - 1) * relativeX + Math.sin(angle) * relativeZ + rx;
+      const phase = rotated - Math.floor(rotated);
+      const rgb = phase > 0.64 && phase < 0.83 ? [234, 157, 61] : phase > 0.14 && phase < 0.33 ? [0, 0, 0] : null;
+      if (rgb) hex.push({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 });
+    }
+  }
+  for (const randomized of [false, true]) for (const baked of [false, true]) {
+    const base = randomized ? `${id}-randomized` : id;
+    const name = baked ? `${base}-baked` : base;
+    const material = `${base}.esmaterial`, soil = `${base}.esterrainlayer`;
+    const expect = randomized ? hex : regular;
     const doc = scene(name, () => {
       const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 3.97 });
       view.components[0].data.position = { x: cameraX, y: 4, z: cameraZ };
@@ -2689,10 +2721,12 @@ for (const rises of [true, false]) {
       ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
       files: {
         [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0,
-          depthTest: true, depthWrite: true, properties: { u_antiTile: 0, u_macroVariation: 0, u_layerDisplace: 0.1, u_surfaceSharp: 0 } },
+          depthTest: true, depthWrite: true, properties: { u_antiTile: randomized ? 0.6 : 0, u_macroVariation: 0, u_layerDisplace: 0.1, u_surfaceSharp: 0 } },
         [soil]: { ...layer(tile), albedo: '/scenes/oracle-planet-perspective-layer-distance.png',
           mask: '/scenes/oracle-terrain-displacement-stripes.png' },
-      }, about: 'Displaced ground reveals the same world-anchored repeats as its colour far from the origin' });
+      }, about: randomized
+        ? 'Displacement and albedo use the same hex cells and retain sub-texel precision far from the origin'
+        : 'Displaced ground reveals the same world-anchored repeats as its colour far from the origin' });
   }
 }
 

@@ -19,7 +19,7 @@ import { TextureContent } from '../wasm';
 import { log } from '../util/logger';
 import { Material } from '../render/material';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
-import { DEFAULT_LAYER_FAR_SCALE, LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS } from './layerSurfaceShader';
+import { DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, LAYER_HEX_FIELDS, LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS } from './layerSurfaceShader';
 import type { Vec3 } from '../types';
 
 /** Keep the fraction of each world-anchored texture period before converting the location to a GPU float. */
@@ -33,6 +33,23 @@ export function bindLayerRepeatPhases(material: number, origin: Vec3, tiles: rea
                 const [x = 0, y = 0, z = 0, w = 0] = phases.slice(first, first + 4);
                 Material.setUniform(material, `u_ground${LAYER_REPEAT_BANDS[bandIndex]}${LAYER_REPEAT_AXES[axisIndex]}${first / 4}`, { x, y, z, w });
             }
+        }
+    }
+}
+
+export function bindGroundHexPhases(material: number, origin: Vec3, tiles: readonly number[]): void {
+    const phases = tiles.map(value => {
+        const tile = Math.fround(value);
+        const x = (origin.x * GROUND_HEX_X - origin.z * 2) / tile;
+        const z = origin.z * 4 / tile;
+        // Use blocks to carry the integer cell across the float uniform boundary.
+        const blockX = Math.floor(x / GROUND_HEX_BLOCK), blockZ = Math.floor(z / GROUND_HEX_BLOCK);
+        return [blockX, blockZ, x - blockX * GROUND_HEX_BLOCK, z - blockZ * GROUND_HEX_BLOCK];
+    });
+    for (const [field, name] of LAYER_HEX_FIELDS.entries()) {
+        for (let first = 0; first < phases.length; first += 4) {
+            const [x = 0, y = 0, z = 0, w = 0] = phases.slice(first, first + 4).map(phase => phase[field]);
+            Material.setUniform(material, `u_groundHex${name}${first / 4}`, { x, y, z, w });
         }
     }
 }
