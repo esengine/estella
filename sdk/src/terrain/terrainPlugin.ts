@@ -1747,7 +1747,14 @@ export class TerrainPlugin implements Plugin {
             return { leafSize, levels, range0, bounds, minHeight, maxHeight };
         };
         const fit = fitRange(tree, eye[0], eye[1], eye[2], budget, built.fit);
-        const cut = { input, ...fit, tree: tree(fit.share) };
+        // Camera motion always updates LOD uniforms. A cut with the same patches can
+        // keep its resident pages and mesh placement until their own inputs change.
+        const sameNodes = previous?.tree.leafSize === leafSize && previous.nodes.length === fit.nodes.length
+            && previous.nodes.every((node, i) => {
+                const next = fit.nodes[i]!;
+                return node.level === next.level && node.ix === next.ix && node.iz === next.iz;
+            });
+        const cut = { input, share: fit.share, nodes: sameNodes ? previous!.nodes : fit.nodes, tree: tree(fit.share) };
         built.cut = cut;
         return cut;
     }

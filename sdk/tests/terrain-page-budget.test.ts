@@ -444,6 +444,9 @@ describe('incremental terrain pages', () => {
         expect(built.fit).toBe(1);
         const settled = select(eye);
         expect(select(eye)).toBe(settled);
+        const nudged = select([eye[0] + 0.000001, eye[1], eye[2]]);
+        expect(nudged).not.toBe(settled);
+        expect(nudged.nodes).toBe(settled.nodes);
         const moved = select([eye[0] + 5, eye[1], eye[2]]);
         expect(moved).not.toBe(settled);
         (source as { maxHeight: number }).maxHeight += 100;
