@@ -98,23 +98,33 @@ export interface StreamMove {
 
 /**
  * What to move now: every texture whose size should change, the growing ones first and the most starved of those first, then the
- * shrinking ones. With a budget, the sizes are first brought within it by halving the largest, so a scene that needs more than the
- * budget is drawn a level softer rather than over it. Writes `smallerSince` on the entries it judges.
+ * shrinking ones. With a budget, the target sizes are first brought within it by halving the largest. A promotion waits until
+ * the budget has room for it, accounting for pending moves. Writes `smallerSince` on the entries it judges.
  *
  * @experimental
  */
-export function planStreaming(entries: readonly StreamedTexture[], now: number, options: TextureStreamingOptions): StreamMove[] {
+export function planStreaming(entries: readonly StreamedTexture[], now: number, options: TextureStreamingOptions,
+                              pending?: ReadonlyMap<number, number>): StreamMove[] {
     const target = new Map<number, number>();
     for (const e of entries) {
         const wanted = now - e.seenAt > options.unseenAfter ? 0 : e.wanted;
-        target.set(e.handle, streamTargetEdge(Math.max(e.fullWidth, e.fullHeight), wanted, options.minEdge));
+        target.set(e.handle, pending?.get(e.handle) ?? streamTargetEdge(Math.max(e.fullWidth, e.fullHeight), wanted, options.minEdge));
     }
+    let room = Infinity;
     if (options.budgetBytes > 0) {
-        let total = 0;
-        for (const e of entries) total += streamedBytes(e.fullWidth, e.fullHeight, target.get(e.handle)!);
-        while (total > options.budgetBytes) {
+        let total = 0, reserved = 0, minimum = 0;
+        for (const e of entries) {
+            total += streamedBytes(e.fullWidth, e.fullHeight, target.get(e.handle)!);
+            const reservedEdge = Math.max(e.edge, pending?.get(e.handle) ?? 0);
+            reserved += streamedBytes(e.fullWidth, e.fullHeight, reservedEdge);
+            minimum += streamedBytes(e.fullWidth, e.fullHeight, options.minEdge);
+        }
+        const budget = Math.max(options.budgetBytes, minimum);
+        room = budget - reserved;
+        while (total > budget) {
             let worst: StreamedTexture | null = null, worstBytes = 0;
             for (const e of entries) {
+                if (pending?.has(e.handle)) continue;
                 const edge = target.get(e.handle)!;
                 if (edge <= options.minEdge) continue;
                 const b = streamedBytes(e.fullWidth, e.fullHeight, edge);
@@ -126,13 +136,16 @@ export function planStreaming(entries: readonly StreamedTexture[], now: number, 
             target.set(worst.handle, halved);
         }
     }
-    const grow: Array<StreamMove & { starved: number }> = [];
+    const grow: Array<StreamMove & { starved: number; bytes: number }> = [];
     const shrink: StreamMove[] = [];
     for (const e of entries) {
+        if (pending?.has(e.handle)) continue;
         const edge = target.get(e.handle)!;
         if (edge > e.edge) {
             e.smallerSince = -1;
-            grow.push({ handle: e.handle, edge, starved: edge / e.edge });
+            const bytes = room === Infinity ? 0
+                : streamedBytes(e.fullWidth, e.fullHeight, edge) - streamedBytes(e.fullWidth, e.fullHeight, e.edge);
+            grow.push({ handle: e.handle, edge, starved: edge / e.edge, bytes });
         } else if (edge < e.edge) {
             if (e.smallerSince < 0) e.smallerSince = now;
             if (now - e.smallerSince >= options.shrinkAfter) shrink.push({ handle: e.handle, edge });
@@ -141,7 +154,13 @@ export function planStreaming(entries: readonly StreamedTexture[], now: number, 
         }
     }
     grow.sort((a, b) => b.starved - a.starved);
-    return [...grow.map(({ handle, edge }) => ({ handle, edge })), ...shrink];
+    const moves: StreamMove[] = [];
+    for (const { handle, edge, bytes } of grow) {
+        if (bytes > room) continue;
+        room -= bytes;
+        moves.push({ handle, edge });
+    }
+    return moves.concat(shrink);
 }
 
 export function planRestore(held: readonly Pick<StreamedTexture, 'handle' | 'fullWidth' | 'fullHeight' | 'edge'>[], busy: ReadonlySet<number>): number[] {
@@ -188,7 +207,7 @@ export class TextureStreamingPlugin implements Plugin {
         app.insertResource(TextureStreamingRes, state);
         const world = app.world;
         let last = 0, lastHeld = -Infinity, owed = false, seenSmall = 0;
-        const moving = new Set<number>();
+        const moving = new Map<number, number>();
         const activeProfile = (api = engineApi(app)): Readonly<QualityProfile> | null => {
             const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
             return quality?.enabled && quality.profile.textureStreaming && api?.renderer_takeTextureWants ? quality.profile : null;
@@ -294,9 +313,14 @@ export class TextureStreamingPlugin implements Plugin {
             }
 
             const options = textureStreamingOptionsOf(profile);
-            const available = [...state.textures.values()].filter(e => !moving.has(e.handle)
-                && !state.restoring.has(e.handle) && !loader.isResizing(e.handle));
-            for (const move of planStreaming(available, now, options)) {
+            const entries = [...state.textures.values()];
+            const pending = new Map(moving);
+            for (const e of entries) {
+                if (!pending.has(e.handle) && (state.restoring.has(e.handle) || loader.isResizing(e.handle))) {
+                    pending.set(e.handle, e.edge);
+                }
+            }
+            for (const move of planStreaming(entries, now, options, pending)) {
                 if (state.inFlight >= inFlight) break;
                 const entry = state.textures.get(move.handle)!;
                 const binding = loader.streamingBinding(move.handle);
@@ -304,11 +328,9 @@ export class TextureStreamingPlugin implements Plugin {
                     && state.textures.get(move.handle) === entry && !loader.importedSizeReaders.has(move.handle);
                 const full = Math.max(entry.fullWidth, entry.fullHeight);
                 state.inFlight++;
-                moving.add(move.handle);
-                const was = entry.edge;
-                entry.edge = move.edge;  // claimed now, so the next pass does not ask again while this one decodes
+                moving.set(move.handle, move.edge);
                 const failed = (): void => {
-                    if (current()) { entry.edge = was; state.failures++; state.textures.delete(move.handle); }
+                    if (current()) { state.failures++; state.textures.delete(move.handle); }
                 };
                 void assets.resizeTexture(move.handle, move.edge >= full ? 0 : move.edge).then((size) => {
                     if (!current()) return;

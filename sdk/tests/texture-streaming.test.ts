@@ -59,6 +59,17 @@ describe('what streaming moves', () => {
         const moves = planStreaming([big, small], 0, { ...opts, budgetBytes: budget });
         expect(moves).toEqual([{ handle: 1, edge: 1024 }, { handle: 2, edge: 512 }]);
     });
+
+    it('waits for the old texture to shrink before spending that room on another texture', () => {
+        const a = tex(1, 1024, 64), b = tex(2, 64, 1024);
+        const budgetBytes = streamedBytes(2048, 2048, 1024) + streamedBytes(2048, 2048, 64);
+        const capped = { ...opts, budgetBytes };
+        expect(planStreaming([a, b], 0, capped)).toEqual([]);
+        expect(planStreaming([a, b], opts.shrinkAfter, capped)).toEqual([{ handle: 1, edge: 64 }]);
+        expect(planStreaming([a, b], opts.shrinkAfter + 1, capped, new Map([[1, 64]]))).toEqual([]);
+        a.edge = 64;
+        expect(planStreaming([a, b], opts.shrinkAfter + 2, capped)).toEqual([{ handle: 2, edge: 1024 }]);
+    });
 });
 
 describe('what is put back once streaming is off', () => {

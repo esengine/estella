@@ -20,7 +20,7 @@ vi.mock('../src/ecs/bridge/engineApi', async (original) => ({
     engineApi: () => ({ renderer_takeTextureWants: () => { const said = wants; wants = ''; return said; } }),
 }));
 
-const { TextureStreamingPlugin, TextureStreamingRes } = await import('../src/render/textureStreaming');
+const { streamedBytes, TextureStreamingPlugin, TextureStreamingRes } = await import('../src/render/textureStreaming');
 const { Quality } = await import('../src/render/qualityRuntime');
 const { defaultQualityProfile } = await import('../src/render/quality');
 const { Assets } = await import('../src/asset/AssetPlugin');
@@ -201,6 +201,29 @@ describe('textures streaming shrank, once the quality level stops streaming', ()
         await run(3000);
         expect(state().bytes()).toEqual({ now: 0, full: 0 });
         expect(state().refused.size).toBe(0);
+    });
+
+    it('reserves room for a pending texture promotion before scheduling another one', async () => {
+        const { profile, assets, run, state } = harness();
+        for (const handle of [1, 2]) dims.set(handle, { width: 64, height: 64 });
+        profile.textureStreamingBudget = (streamedBytes(2048, 2048, 1024) + streamedBytes(1024, 1024, 64)) / (1024 * 1024);
+        let finish!: () => void;
+        const pending = new Promise<void>(resolve => { finish = resolve; });
+        const resize = vi.spyOn(assets, 'resizeTexture').mockImplementationOnce(async () => {
+            await pending;
+            const size = { width: 1024, height: 1024 };
+            dims.set(1, size);
+            return size;
+        });
+
+        wants = '1:1024'; await run(1000);
+        expect(resize.mock.calls).toEqual([[1, 1024]]);
+        wants = '2:1024'; await run(1300);
+        expect(resize.mock.calls).toEqual([[1, 1024]]);
+        expect(state().textures.get(1)?.edge).toBe(64);
+        finish();
+        await run(1400);
+        expect(state().textures.get(1)?.edge).toBe(1024);
     });
 
     it('lets the new holder restore after the previous holder released during a decode', async () => {
