@@ -12,8 +12,8 @@ import {
     layerSurfaceGlsl, legacyLayerBlendSpan, legacyLayerNoiseParams, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS,
     TN_PERIODIC_GROUND_NOISE_GLSL, TN_PERIODIC_GROUND_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
-    TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexPhase, groundHexParams,
-    GROUND_HEX_BLOCK, TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
+    TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexBlock, groundHexPhase, groundHexParams,
+    TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
     DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES, STRATA_DETAIL_SCALE,
 } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
@@ -313,8 +313,8 @@ ${TN_HASH2_GLSL}
 ${TN_HEX_BLEND_GLSL}
 ${TN_GROUND_HEX_GLSL}
 float tnVertexPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
-float tnVertexHexHeight(vec2 uv, vec2 skew, float layer, ivec2 cell, float lod) {
-    vec2 r = tnHash2Cell(cell);
+float tnVertexHexHeight(vec2 uv, vec2 skew, float layer, ivec3 cell, float lod) {
+    vec2 r = tnHash2Cell(cell.xy);
     float a = r.x * 6.2831853 * u_antiTileTurn;
     vec2 c = vec2(cos(a), sin(a));
     return textureLod(u_maskLayers, vec3(tnGroundHexTap(uv, skew, cell, mat2(c.x, -c.y, c.y, c.x), r), layer), lod).b;
@@ -325,13 +325,13 @@ float tnVertexLayerHeight(vec2 uv, vec2 regularUv, int i, float lod) {
     float blend = tnHexBlend(strength);
     float layer = float(i);
     if (blend <= 0.0) return textureLod(u_maskLayers, vec3(regularUv, layer), lod).b;
-    vec2 phase = ${groundHexPhase('Phase', false, 'tnVertexPick')};
-    ivec2 block = ivec2(${groundHexPhase('Block', false, 'tnVertexPick')}) * ${GROUND_HEX_BLOCK};
+    vec2 phase = ${groundHexPhase(false, 'tnVertexPick')};
+    ivec3 block = ${groundHexBlock(false, 'tnVertexPick')};
 ${TN_GROUND_HEX_CELLS_GLSL}
     vec2 c1 = base + vec2(s, s), c2 = base + vec2(s, 1.0 - s), c3 = base + vec2(1.0 - s, s);
-    vec3 h = vec3(tnVertexHexHeight(regularUv, skewed - c1, layer, block + ivec2(c1), lod),
-                  tnVertexHexHeight(regularUv, skewed - c2, layer, block + ivec2(c2), lod),
-                  tnVertexHexHeight(regularUv, skewed - c3, layer, block + ivec2(c3), lod));
+    vec3 h = vec3(tnVertexHexHeight(regularUv, skewed - c1, layer, tnGroundHexCell(block, ivec2(c1)), lod),
+                  tnVertexHexHeight(regularUv, skewed - c2, layer, tnGroundHexCell(block, ivec2(c2)), lod),
+                  tnVertexHexHeight(regularUv, skewed - c3, layer, tnGroundHexCell(block, ivec2(c3)), lod));
 ${tnHexWeightsGLSL('h')}
     float randomized = dot(h, w);
     if (blend >= 1.0) return randomized;
@@ -370,8 +370,8 @@ fn tnVertexPick(v : vec4f, i : i32) -> f32 {
     if (i == 2) { return v.z; }
     return v.w;
 }
-fn tnVertexHexHeight(uv : vec2f, skew : vec2f, layer : i32, cell : vec2i, lod : f32) -> f32 {
-    let r = tnHash2Cell(cell);
+fn tnVertexHexHeight(uv : vec2f, skew : vec2f, layer : i32, cell : vec3i, lod : f32) -> f32 {
+    let r = tnHash2Cell(cell.xy);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
     let c = vec2f(cos(a), sin(a));
     return textureSampleLevel(u_maskLayers, u_maskLayers_s, tnGroundHexTap(uv, skew, cell, mat2x2f(c.x, -c.y, c.y, c.x), r), layer, lod).b;
@@ -380,15 +380,15 @@ fn tnVertexLayerHeight(uv : vec2f, regularUv : vec2f, i : i32, lod : f32) -> f32
     let strength = mc.u_antiTile;
     let blend = tnHexBlend(strength);
     if (blend <= 0.0) { return textureSampleLevel(u_maskLayers, u_maskLayers_s, regularUv, i, lod).b; }
-    let phase = ${groundHexPhase('Phase', true, 'tnVertexPick')};
-    let block = vec2i(${groundHexPhase('Block', true, 'tnVertexPick')}) * ${GROUND_HEX_BLOCK};
+    let phase = ${groundHexPhase(true, 'tnVertexPick')};
+    let block = ${groundHexBlock(true, 'tnVertexPick')};
 ${TN_GROUND_HEX_CELLS_WGSL}
     let c1 = base + vec2f(s, s);
     let c2 = base + vec2f(s, 1.0 - s);
     let c3 = base + vec2f(1.0 - s, s);
-    let h = vec3f(tnVertexHexHeight(regularUv, skewed - c1, i, block + vec2i(c1), lod),
-                  tnVertexHexHeight(regularUv, skewed - c2, i, block + vec2i(c2), lod),
-                  tnVertexHexHeight(regularUv, skewed - c3, i, block + vec2i(c3), lod));
+    let h = vec3f(tnVertexHexHeight(regularUv, skewed - c1, i, tnGroundHexCell(block, vec2i(c1)), lod),
+                  tnVertexHexHeight(regularUv, skewed - c2, i, tnGroundHexCell(block, vec2i(c2)), lod),
+                  tnVertexHexHeight(regularUv, skewed - c3, i, tnGroundHexCell(block, vec2i(c3)), lod));
 ${tnHexWeightsWGSL('h')}
     let randomized = dot(h, w);
     if (blend >= 1.0) { return randomized; }
@@ -823,20 +823,20 @@ ${TN_PROJECTION_WEIGHTS_GLSL}
 ${TN_HEX_BLEND_GLSL}
 ${TN_NEAR_FAR_GLSL}
 // One reading of a layer in a hex cell: shifted and turned by the cell's own random numbers (the gradients turn with it).
-vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 skew, ivec2 cell, vec2 gx, vec2 gy) {
-    vec2 r = tnHash2Cell(cell);
+vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 skew, ivec3 cell, vec2 gx, vec2 gy) {
+    vec2 r = tnHash2Cell(cell.xy);
     float a = r.x * 6.2831853 * u_antiTileTurn;
     mat2 turn = mat2(cos(a), -sin(a), sin(a), cos(a));
     return textureGrad(layer, tnGroundHexTap(uv, skew, cell, turn, r), turn * gx, turn * gy).rgb;
 }
 // A layer read without repeat (hex tiling, Mikkelsen 2022): the plane is cut into hexagons, each takes the layer shifted and turned
 // at random, and the three cells about a point are blended by how near it is to each, the brighter reading winning where they meet.
-vec3 tnHex(sampler2D layer, vec2 uv, vec2 gx, vec2 gy, float strength, vec2 regularUv, vec2 phase, ivec2 block) {
+vec3 tnHex(sampler2D layer, vec2 uv, vec2 gx, vec2 gy, float strength, vec2 regularUv, vec2 phase, ivec3 block) {
 ${TN_GROUND_HEX_CELLS_GLSL}
     vec2 a = base + vec2(s, s), b = base + vec2(s, 1.0 - s), c = base + vec2(1.0 - s, s);
-    vec3 c1 = tnHexTap(layer, regularUv, skewed - a, block + ivec2(a), gx, gy);
-    vec3 c2 = tnHexTap(layer, regularUv, skewed - b, block + ivec2(b), gx, gy);
-    vec3 c3 = tnHexTap(layer, regularUv, skewed - c, block + ivec2(c), gx, gy);
+    vec3 c1 = tnHexTap(layer, regularUv, skewed - a, tnGroundHexCell(block, ivec2(a)), gx, gy);
+    vec3 c2 = tnHexTap(layer, regularUv, skewed - b, tnGroundHexCell(block, ivec2(b)), gx, gy);
+    vec3 c3 = tnHexTap(layer, regularUv, skewed - c, tnGroundHexCell(block, ivec2(c)), gx, gy);
     vec3 lum = vec3(tnLuma(c1), tnLuma(c2), tnLuma(c3));
 ${tnHexWeightsGLSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
@@ -848,8 +848,8 @@ vec3 tnRead(sampler2D layer, int i, vec2 p, float tile, float eye, vec2 gx, vec2
     float hexBlend = tnHexBlend(nearFar.x);
     vec3 c;
     if (hexBlend > 0.0) {
-        vec2 phase = ${groundHexPhase('Phase')};
-        ivec2 block = ivec2(${groundHexPhase('Block')}) * ${GROUND_HEX_BLOCK};
+        vec2 phase = ${groundHexPhase()};
+        ivec3 block = ${groundHexBlock()};
         c = tnHex(layer, local, dx, dy, nearFar.x, uv, phase, block);
         if (hexBlend < 1.0) c = mix(textureGrad(layer, uv, dx, dy).rgb, c, hexBlend);
     } else c = textureGrad(layer, uv, dx, dy).rgb;
@@ -1001,20 +1001,20 @@ ${TN_GROUND_HEX_WGSL}
 ${TN_PROJECTION_WEIGHTS_WGSL}
 ${TN_HEX_BLEND_WGSL}
 ${TN_NEAR_FAR_WGSL}
-fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, skew : vec2f, cell : vec2i, gx : vec2f, gy : vec2f) -> vec3f {
-    let r = tnHash2Cell(cell);
+fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, skew : vec2f, cell : vec3i, gx : vec2f, gy : vec2f) -> vec3f {
+    let r = tnHash2Cell(cell.xy);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
     let turn = mat2x2f(cos(a), -sin(a), sin(a), cos(a));
     return textureSampleGrad(layer, smp, tnGroundHexTap(uv, skew, cell, turn, r), turn * gx, turn * gy).rgb;
 }
-fn tnHex(layer : texture_2d<f32>, smp : sampler, uv : vec2f, gx : vec2f, gy : vec2f, strength : f32, regularUv : vec2f, phase : vec2f, block : vec2i) -> vec3f {
+fn tnHex(layer : texture_2d<f32>, smp : sampler, uv : vec2f, gx : vec2f, gy : vec2f, strength : f32, regularUv : vec2f, phase : vec2f, block : vec3i) -> vec3f {
 ${TN_GROUND_HEX_CELLS_WGSL}
     let a = base + vec2f(s, s);
     let b = base + vec2f(s, 1.0 - s);
     let c = base + vec2f(1.0 - s, s);
-    let c1 = tnHexTap(layer, smp, regularUv, skewed - a, block + vec2i(a), gx, gy);
-    let c2 = tnHexTap(layer, smp, regularUv, skewed - b, block + vec2i(b), gx, gy);
-    let c3 = tnHexTap(layer, smp, regularUv, skewed - c, block + vec2i(c), gx, gy);
+    let c1 = tnHexTap(layer, smp, regularUv, skewed - a, tnGroundHexCell(block, vec2i(a)), gx, gy);
+    let c2 = tnHexTap(layer, smp, regularUv, skewed - b, tnGroundHexCell(block, vec2i(b)), gx, gy);
+    let c3 = tnHexTap(layer, smp, regularUv, skewed - c, tnGroundHexCell(block, vec2i(c)), gx, gy);
     let lum = vec3f(tnLuma(c1), tnLuma(c2), tnLuma(c3));
 ${tnHexWeightsWGSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
@@ -1028,8 +1028,8 @@ fn tnRead(layer : texture_2d<f32>, smp : sampler, i : i32, p : vec2f, tile : f32
     let hexBlend = tnHexBlend(nearFar.x);
     var c : vec3f;
     if (hexBlend > 0.0) {
-        let phase = ${groundHexPhase('Phase', true)};
-        let block = vec2i(${groundHexPhase('Block', true)}) * ${GROUND_HEX_BLOCK};
+        let phase = ${groundHexPhase(true)};
+        let block = ${groundHexBlock(true)};
         c = tnHex(layer, smp, local, dx, dy, nearFar.x, uv, phase, block);
         if (hexBlend < 1.0) { c = mix(textureSampleGrad(layer, smp, uv, dx, dy).rgb, c, vec3f(hexBlend)); }
     } else { c = textureSampleGrad(layer, smp, uv, dx, dy).rgb; }

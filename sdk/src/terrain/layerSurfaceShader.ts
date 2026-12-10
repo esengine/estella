@@ -76,21 +76,28 @@ export const GROUND_HEX_X = 2 * Math.sqrt(3);
 export const GROUND_HEX_BLOCK = 256;
 export const TN_GROUND_HEX_CELLS_GLSL = tnHexCellsGlsl(`vec2(uv.x * ${GROUND_HEX_X} - 2.0 * uv.y, 4.0 * uv.y) + phase`);
 export const TN_GROUND_HEX_CELLS_WGSL = tnHexCellsWgsl(`vec2f(uv.x * ${GROUND_HEX_X} - 2.0 * uv.y, 4.0 * uv.y) + phase`);
-export const TN_GROUND_HEX_GLSL = `vec2 tnGroundHexUv(vec2 skew) {
+// The third component records whether the block crossed the hash's 32-bit range.
+export const TN_GROUND_HEX_GLSL = `ivec3 tnGroundHexCell(ivec3 block, ivec2 offset) {
+    return ivec3(ivec2(uvec2(block.xy) + uvec2(offset)), block.z);
+}
+vec2 tnGroundHexUv(vec2 skew) {
     return vec2((skew.x + 0.5 * skew.y) / ${GROUND_HEX_X}, skew.y * 0.25);
 }
-vec2 tnGroundHexTap(vec2 uv, vec2 skew, ivec2 cell, mat2 turn, vec2 shift) {
+vec2 tnGroundHexTap(vec2 uv, vec2 skew, ivec3 cell, mat2 turn, vec2 shift) {
     // Keep existing texture placement near the world origin, where the
     // original pivot has enough precision. Fade its influence per cell.
-    vec2 center = tnGroundHexUv(vec2(cell));
+    vec2 center = cell.z == 0 ? tnGroundHexUv(vec2(cell.xy)) : vec2(0.0);
     vec2 relative = tnGroundHexUv(skew) + center * (1.0 - smoothstep(64.0, 256.0, length(center)));
     return uv + (turn * relative - relative) + shift;
 }`;
-export const TN_GROUND_HEX_WGSL = `fn tnGroundHexUv(skew : vec2f) -> vec2f {
+export const TN_GROUND_HEX_WGSL = `fn tnGroundHexCell(block : vec3i, offset : vec2i) -> vec3i {
+    return vec3i(bitcast<vec2i>(bitcast<vec2u>(block.xy) + bitcast<vec2u>(offset)), block.z);
+}
+fn tnGroundHexUv(skew : vec2f) -> vec2f {
     return vec2f((skew.x + 0.5 * skew.y) / ${GROUND_HEX_X}, skew.y * 0.25);
 }
-fn tnGroundHexTap(uv : vec2f, skew : vec2f, cell : vec2i, turn : mat2x2f, shift : vec2f) -> vec2f {
-    let center = tnGroundHexUv(vec2f(cell));
+fn tnGroundHexTap(uv : vec2f, skew : vec2f, cell : vec3i, turn : mat2x2f, shift : vec2f) -> vec2f {
+    let center = select(vec2f(0.0), tnGroundHexUv(vec2f(cell.xy)), cell.z == 0);
     let relative = tnGroundHexUv(skew) + center * (1.0 - smoothstep(64.0, 256.0, length(center)));
     return uv + (turn * relative - relative) + shift;
 }`;
@@ -192,7 +199,7 @@ export const LAYER_RELIEF_MIN_PIXELS = 0.5;
 
 export const LAYER_REPEAT_AXES = ['X', 'Y', 'Z'] as const;
 export const LAYER_REPEAT_BANDS = ['Near', 'Wide'] as const;
-export const LAYER_HEX_FIELDS = ['BlockX', 'BlockZ', 'PhaseX', 'PhaseZ'] as const;
+export const LAYER_HEX_FIELDS = ['BlockX', 'BlockZ', 'PhaseX', 'PhaseZ', 'Folded'] as const;
 const LAYER_BLEND_OCTAVES = [
     { span: 2.3, weight: 0.5, seedStep: 11, seed: 3 },
     { span: 0.45, weight: 0.3, seedStep: 7, seed: 17 },
@@ -270,13 +277,22 @@ export function layerMacroNoise(count: 4 | 8, wgsl = false): string {
     ).join('\n                        + ');
 }
 
-export function groundHexPhase(field: 'Block' | 'Phase', wgsl = false, pick = 'tnPick'): string {
-    const components = ['X', 'Z'].map(axis => {
-        const uniform = `u_groundHex${field}${axis}`;
-        return wgsl ? `select(${pick}(mc.${uniform}1, i - 4), ${pick}(mc.${uniform}0, i), i < 4)`
-            : `(i < 4 ? ${pick}(${uniform}0, i) : ${pick}(${uniform}1, i - 4))`;
-    });
-    return `${wgsl ? 'vec2f' : 'vec2'}(${components.join(', ')})`;
+function groundHexValue(field: (typeof LAYER_HEX_FIELDS)[number], wgsl: boolean, pick: string): string {
+    const uniform = `u_groundHex${field}`;
+    return wgsl ? `select(${pick}(mc.${uniform}1, i - 4), ${pick}(mc.${uniform}0, i), i < 4)`
+        : `(i < 4 ? ${pick}(${uniform}0, i) : ${pick}(${uniform}1, i - 4))`;
+}
+
+export function groundHexPhase(wgsl = false, pick = 'tnPick'): string {
+    return `${wgsl ? 'vec2f' : 'vec2'}(${groundHexValue('PhaseX', wgsl, pick)}, ${groundHexValue('PhaseZ', wgsl, pick)})`;
+}
+
+export function groundHexBlock(wgsl = false, pick = 'tnPick'): string {
+    const x = groundHexValue('BlockX', wgsl, pick);
+    const z = groundHexValue('BlockZ', wgsl, pick);
+    const cells = `${wgsl ? `vec2i(vec2f(${x}, ${z}))` : `ivec2(${x}, ${z})`} * ${GROUND_HEX_BLOCK}`;
+    const folded = `${wgsl ? 'i32' : 'int'}(${groundHexValue('Folded', wgsl, pick)})`;
+    return `${wgsl ? 'vec3i' : 'ivec3'}(${cells}, ${folded})`;
 }
 
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
@@ -328,8 +344,8 @@ TnTap tnPlain(vec2 uv, float layer, vec2 gx, vec2 gy) {
 // Read the mask first: the height sets the weight before we need the colour or the normal.
 struct TnHexRead { vec2 uv; vec2 rotation; vec3 mask; };
 mat2 tnHexTurn(vec2 r) { return mat2(r.x, -r.y, r.y, r.x); }
-TnHexRead tnHexMask(vec2 uv, float layer, vec2 cell, vec2 gx, vec2 gy${flatTerrain ? ', vec2 regularUv, vec2 skewed, ivec2 block' : ''}) {
-    ${flatTerrain ? 'ivec2 worldCell = block + ivec2(cell);\n    ' : ''}vec2 r = ${flatTerrain ? 'tnHash2Cell(worldCell)' : 'tnHash2(cell)'};
+TnHexRead tnHexMask(vec2 uv, float layer, vec2 cell, vec2 gx, vec2 gy${flatTerrain ? ', vec2 regularUv, vec2 skewed, ivec3 block' : ''}) {
+    ${flatTerrain ? 'ivec3 worldCell = tnGroundHexCell(block, ivec2(cell));\n    ' : ''}vec2 r = ${flatTerrain ? 'tnHash2Cell(worldCell.xy)' : 'tnHash2(cell)'};
     float a = r.x * 6.2831853 * u_antiTileTurn;
     vec2 rotation = vec2(cos(a), sin(a));
     mat2 turn = tnHexTurn(rotation);
@@ -346,7 +362,7 @@ void tnHexAccumulate(TnHexRead cell, float layer, vec2 gx, vec2 gy, float weight
     t.slope += (slope * turn) * weight;
 }
 // A layer read without repeat (hex tiling, Mikkelsen 2022): three cells about a point blended by nearness, the higher reading winning.
-TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength${flatTerrain ? ', vec2 regularUv, vec2 phase, ivec2 block' : ''}) {
+TnTap tnHex(vec2 uv, float layer, vec2 gx, vec2 gy, float strength${flatTerrain ? ', vec2 regularUv, vec2 phase, ivec3 block' : ''}) {
 ${flatTerrain ? TN_GROUND_HEX_CELLS_GLSL : TN_HEX_CELLS_GLSL}
 #ifdef GL_ES
     // Some Adreno GLES drivers return different mask values when these explicit-gradient array reads run conditionally.
@@ -377,13 +393,13 @@ ${tnHexWeightsGLSL('h')}
 // Where the eye's line meets a layer's relief: uv moved back along the line, five steps down from the layer's top, to where the
 // layer first stands as high as the line. lean: how far the line runs across the layer, in repeats, as it sinks the whole depth.
 // Under hex tiling the height is the nearest cell's, turned and shifted as that cell is: one read a step.
-vec2 tnRelief(vec2 uv, float layer, vec2 gx, vec2 gy, bool hex, vec2 lean${flatTerrain ? ', vec2 regularUv, vec2 phase, ivec2 block' : ''}) {
+vec2 tnRelief(vec2 uv, float layer, vec2 gx, vec2 gy, bool hex, vec2 lean${flatTerrain ? ', vec2 regularUv, vec2 phase, ivec3 block' : ''}) {
     mat2 turn = mat2(1.0, 0.0, 0.0, 1.0);
     ${flatTerrain ? 'vec2 probe = regularUv;' : 'vec2 shift = vec2(0.0);'}
     if (hex) {
 ${flatTerrain ? TN_GROUND_HEX_CELLS_GLSL : TN_HEX_CELLS_GLSL}
         vec2 cell = base + (w.x >= w.y && w.x >= w.z ? vec2(s, s) : (w.y >= w.z ? vec2(s, 1.0 - s) : vec2(1.0 - s, s)));
-        ${flatTerrain ? 'ivec2 worldCell = block + ivec2(cell);\n        vec2 shift = tnHash2Cell(worldCell);' : 'shift = tnHash2(cell);'}
+        ${flatTerrain ? 'ivec3 worldCell = tnGroundHexCell(block, ivec2(cell));\n        vec2 shift = tnHash2Cell(worldCell.xy);' : 'shift = tnHash2(cell);'}
         float a = shift.x * 6.2831853 * u_antiTileTurn;
         turn = tnHexTurn(vec2(cos(a), sin(a)));${flatTerrain ? '\n        probe = tnGroundHexTap(regularUv, skewed - cell, worldCell, turn, shift);' : ''}
     }
@@ -486,12 +502,12 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, ${flatTerrain ? '' : 'vec3 at, '}${
             bool parallax = dot(lean, lean) > 0.0;
             TnTap plain, top;
             if (hexBlend < 1.0) {
-                vec2 plainUV = parallax ? tnRelief(uv, layer, gx, gy, false, lean${flatTerrain ? ', uv, vec2(0.0), ivec2(0)' : ''}) : uv;
+                vec2 plainUV = parallax ? tnRelief(uv, layer, gx, gy, false, lean${flatTerrain ? ', uv, vec2(0.0), ivec3(0)' : ''}) : uv;
                 plain = tnPlain(plainUV, layer, gx, gy);
             }
             if (hexBlend > 0.0) {
-                ${flatTerrain ? `vec2 phase = ${groundHexPhase('Phase')};
-                ivec2 block = ivec2(${groundHexPhase('Block')}) * ${GROUND_HEX_BLOCK};
+                ${flatTerrain ? `vec2 phase = ${groundHexPhase()};
+                ivec3 block = ${groundHexBlock()};
                 vec2 hexOrigin = localAt.xz / tile;
                 vec2 hexUV = parallax ? tnRelief(hexOrigin, layer, gx, gy, true, lean, uv, phase, block) : hexOrigin;
                 top = tnHex(hexUV, layer, gx, gy, nearFar.x, uv + (hexUV - hexOrigin), phase, block);` : `${localRepeats ? 'vec2 hexOrigin = at.xz / tile;\n                ' : ''}vec2 hexUV = parallax ? tnRelief(${localRepeats ? 'hexOrigin' : 'uv'}, layer, gx, gy, true, lean) : ${localRepeats ? 'hexOrigin' : 'uv'};

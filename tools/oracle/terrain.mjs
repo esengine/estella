@@ -2111,6 +2111,37 @@ for (const [wrap, far] of [['repeat', false], ['repeat', true], ['mirror', false
     about: `A distant terrain mesh preserves its ${wrap} sampler${wide ? ' across near and wide tiles' : ' across an origin shift'}` });
 }
 
+for (const originStep of [37, 251]) {
+  const id = `oracle-terrain-mesh-hex-origin-${originStep}`;
+  const texture = '/scenes/oracle-planet-perspective-layer-distance.png';
+  const material = `${id}.esmaterial`;
+  const x = 2 ** 33;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 6, nearPlane: 0.1, farPlane: 32 });
+    view.components[0].data.position = { x, y: 8, z: 0 };
+    return [view, ambient(1), mesh('Hex-tiled ground', 'cube', [x, 0, 0], [0.1, 0.0001, 0.075], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: false })];
+  });
+  doc.textureImporterSettings = { [texture]: { filterMode: 'linear', wrapMode: 'repeat', mipmaps: false } };
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep, msaa: 1, warm: true,
+    expect: [
+      [52, 82, [48, 104, 171, 255]], [75, 153, [193, 140, 117, 255]],
+      [151, 70, [228, 154, 74, 255]], [175, 154, [130, 120, 153, 255]],
+      [202, 130, [234, 157, 61, 255]], [224, 199, [177, 135, 129, 255]],
+    ].map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 5 })),
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_layer0: texture, u_layer1: texture, u_layer2: texture, u_layer3: texture,
+        u_tint0: white, u_tint1: white, u_tint2: white, u_tint3: white,
+        u_tile0: 2, u_tile1: 2, u_tile2: 2, u_tile3: 2,
+        u_antiTile: 1, u_macroVariation: 0, u_blendNoise: 0, u_relief: 0, u_heightBlend: 0,
+      },
+    } },
+    about: 'The same distant ground keeps its randomized tile colours across different render origins' });
+}
+
 for (const far of [false, true]) {
   const id = `oracle-terrain-mesh-area-map-${far ? 'rebased' : 'near'}`;
   const base = far ? 2 ** 28 : 0;

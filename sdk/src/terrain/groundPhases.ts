@@ -11,6 +11,11 @@ import {
 type NoiseField = (typeof layerBlendFields)[number] | (typeof layerMacroFields)[number];
 type WritePhase = (material: number, name: string, phase: { x: number; y: number; z: number; w: number }) => void;
 type RepeatPhase = (coordinate: number, period: number, axis: number, layer: number) => number;
+const HEX_BLOCK_PERIOD = 2 ** 32 / GROUND_HEX_BLOCK;
+
+function signedHexBlock(block: number): number {
+    return block - Math.floor((block + HEX_BLOCK_PERIOD / 2) / HEX_BLOCK_PERIOD) * HEX_BLOCK_PERIOD;
+}
 
 function bindPackedPhases(material: number, uniform: string, phases: readonly number[], write: WritePhase): void {
     for (let i = 0; i < phases.length; i += 4) {
@@ -41,7 +46,10 @@ export function bindGroundHexPhases(material: number, origin: Vec3, tiles: reado
         const z = origin.z * 4 / tile;
         // Use blocks to carry the integer cell across the float uniform boundary.
         const blockX = Math.floor(x / GROUND_HEX_BLOCK), blockZ = Math.floor(z / GROUND_HEX_BLOCK);
-        return [blockX, blockZ, x - blockX * GROUND_HEX_BLOCK, z - blockZ * GROUND_HEX_BLOCK];
+        // The hash already operates modulo 2^32. Fold the blocks while they can still be represented exactly.
+        const hashX = signedHexBlock(blockX), hashZ = signedHexBlock(blockZ);
+        return [hashX, hashZ, x - blockX * GROUND_HEX_BLOCK, z - blockZ * GROUND_HEX_BLOCK,
+            Number(hashX !== blockX || hashZ !== blockZ)];
     });
     for (const [field, name] of LAYER_HEX_FIELDS.entries()) {
         bindPackedPhases(material, `u_groundHex${name}`, phases.map(phase => phase[field]), write);
