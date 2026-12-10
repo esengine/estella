@@ -286,9 +286,40 @@ function clockWithDirectionalFill() {
     about: 'Independent directional fill retains its brightness and hue while the clock runs the key light through twilight' };
 }
 
+function rebasedSpriteLight(moved) {
+  const id = `oracle-sprite-point-light-rebased${moved ? '-moved' : ''}`;
+  const colour = [1, 0.45, 0.14];
+  let light;
+  const doc = scene(id, () => {
+    const high = 100000000;
+    const eye = camera({ orthoSize: 4, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([0, high, 10]);
+    const surface = entity('Sprite lit by the lamp', [transform([0, high, 0]), { type: 'Sprite', data: {
+      size: { x: 8, y: 8 }, lit: true, enabled: true,
+    } }]);
+    const anchor = entity('World anchor', [transform([0, high, 0])]);
+    light = lamp([0, 1.5, 0], 1, colour, { radius: 1.25, innerRadius: 0.125, falloff: 1 });
+    anchor.children = [light.id];
+    light.parent = anchor.id;
+    return [eye, surface, anchor, light];
+  });
+  const y = moved ? 0.6875 : 0.3125;
+  return { id, doc, originStep: 128, colorSpace: 'linear', warm: true,
+    expect: [
+      { x: 0.5, y, rgb: colour.map(c => Math.round(c * 255)), tol: 3 },
+      { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 3 },
+      { x: 0.5, y: 1 - y, rgb: [0, 0, 0], tol: 3 },
+    ],
+    ...(moved ? { setField: { entity: light.id, component: 'Transform', key: 'position.y', value: -1.5, steps: 3 } } : {}),
+    about: 'A point light retains a parent-relative offset smaller than one world-position float step',
+  };
+}
+
 export const LIGHT_SCENES = [
   parentedClockSun(),
   clockWithDirectionalFill(),
+  rebasedSpriteLight(false),
+  rebasedSpriteLight(true),
   ballUnderSun({ id: 'oracle-lambert-sun', colorSpace: 'linear', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.5, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-lambert-sun-gamma', colorSpace: 'gamma', pitch: 50, yaw: 30, albedo: [0.9, 0.5, 0.2], sunI: 1.0, sunColor: [1, 1, 1], ambientI: 0.1, ambientColor: [1, 1, 1] }),
   ballUnderSun({ id: 'oracle-sun-colour', colorSpace: 'linear', pitch: 35, yaw: -60, albedo: [0.8, 0.8, 0.8], sunI: 2, sunColor: [1, 0.5, 0.25], ambientI: 0.2, ambientColor: [0.4, 0.6, 1] }),

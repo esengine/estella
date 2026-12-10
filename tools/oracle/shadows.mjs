@@ -8,7 +8,7 @@
  * own numbers. Probes are kept clear of a shadow's edge for a hard shadow (an edge is a pixel the shadow map may take either way)
  * and put across it for a soft one, where the share is the whole point.
  */
-import { scene, camera, mesh, sun, ambient, lamp, volume, probe, probeFrom } from './scene.mjs';
+import { scene, camera, entity, transform, mesh, sun, ambient, lamp, volume, probe, probeFrom } from './scene.mjs';
 import { axisAngle, sunAim, dot, norm, sub, encodeLinear8, linearFalloff } from './formulas.mjs';
 
 const FLOOR_TOP = 5; // the 10-unit slab's upper face
@@ -109,14 +109,21 @@ function sunShadow({ id, pitch, yaw, intensity, sourceAngle, soft, extras, persp
     about: hard ? 'Hard sun shadow: a point is dark when the ray to the sun meets the box or the ball' : `Soft sun shadow: the share of a ${sourceAngle} degree sun disc the point sees` };
 }
 
-function pointShadow({ id, position, intensity, reach }) {
-  const doc = scene(id, () => [
-    camera(),
-    mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [ALBEDO, ALBEDO, ALBEDO]),
-    ...casters(),
-    lamp(position, intensity, [1, 1, 1], { radius: reach, falloff: 1, meshShadows: true }),
-    ambient(AMBIENT),
-  ]);
+function pointShadow({ id, position, intensity, reach, rebased = false }) {
+  const doc = scene(id, () => {
+    const actors = [
+      camera(),
+      mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [ALBEDO, ALBEDO, ALBEDO]),
+      ...casters(),
+      lamp(position, intensity, [1, 1, 1], { radius: reach, falloff: 1, meshShadows: true }),
+      ambient(AMBIENT),
+    ];
+    if (!rebased) return actors;
+    const anchor = entity('World anchor', [transform([0, 0, 2 ** 30])]);
+    anchor.children = actors.map(actor => actor.id);
+    for (const actor of actors) actor.parent = anchor.id;
+    return [...actors, anchor];
+  });
   const expect = [];
   const eval1 = (x, z) => {
     const p = floorPoint(x, z), to = sub(position, p), dist = Math.hypot(...to), dir = to.map((v) => v / dist);
@@ -129,7 +136,7 @@ function pointShadow({ id, position, intensity, reach }) {
     if (![[5, 0], [-5, 0], [0, 5], [0, -5]].every(([dx, dz]) => eval1(x + dx, z + dz).vis === here.vis)) continue;
     expect.push({ x: p.x, y: p.y, rgb: encodeLinear8([here.level, here.level, here.level]), tol: 4, vis: here.vis });
   }
-  return { id, doc, colorSpace: 'linear', expect: expect.map(({ vis, ...e }) => e), shadowed: expect.filter((e) => e.vis === 0).length, lit: expect.filter((e) => e.vis === 1).length,
+  return { id, doc, colorSpace: 'linear', ...(rebased ? { originStep: 128 } : {}), expect: expect.map(({ vis, ...e }) => e), shadowed: expect.filter((e) => e.vis === 0).length, lit: expect.filter((e) => e.vis === 1).length,
     about: 'Point-lamp shadow: the ray from a floor point to the lamp meets the box or the ball' };
 }
 
@@ -212,4 +219,5 @@ export const SHADOW_SCENES = [
   })),
   sunShadow({ id: 'oracle-sun-shadow-soft', pitch: 40, yaw: 20, intensity: 1.0, sourceAngle: 8, soft: 1 }),
   pointShadow({ id: 'oracle-point-shadow', position: [-10, FLOOR_TOP + 140, 60], intensity: 1.4, reach: 500 }),
+  pointShadow({ id: 'oracle-point-shadow-rebased', position: [-10, FLOOR_TOP + 140, 60], intensity: 1.4, reach: 500, rebased: true }),
 ];

@@ -2690,7 +2690,7 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             auto* transform = registry.tryGet<ecs::Transform>(entity);
             if (!transform) continue;  // a positional light with no position casts nothing
             transform->ensureDecomposed();
-            const glm::vec3 p = rebased(transform->worldPosition);
+            const glm::vec3 p = rebased(*transform);
             const f32 typeId = (type == ecs::LightType::Spot) ? 2.0f : 0.0f;
             gpu.posDir = glm::vec4(p.x, p.y, typeId, light.radius);
             // The height a surface with real geometry measures against. A sprite has no

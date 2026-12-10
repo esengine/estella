@@ -856,7 +856,7 @@ void RenderFrame::collectShape2D(ecs::Registry& registry) {
         const glm::vec3 p = [&] {
             auto& transform = view.get<ecs::Transform>(entity);
             transform.ensureDecomposed();
-            return rebased(transform.worldPosition);
+            return rebased(transform);
         }();
         u32 slot = MAX_LIGHTS;
         for (u32 i = 0; i < context_.lights().count(); ++i) {
