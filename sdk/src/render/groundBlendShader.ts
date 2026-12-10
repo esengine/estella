@@ -14,7 +14,9 @@
  *          of the opaque scene is taken, which is the whole of its cost.
  */
 import { modelWithoutDetail, modelLine } from './modelDetail';
-import { SCENE_COPY_GLSL } from './shaderLib';
+import { CELL_HASH_GLSL, SCENE_COPY_GLSL } from './shaderLib';
+
+export const GROUND_BLEND_NOISE_CELLS = 4096;
 
 /** The fade and the second layer, added to Model's params. */
 const PARAMS = `// How high above what stands behind it the surface has fully arrived, in world units. 0 leaves a hard edge.
@@ -22,11 +24,13 @@ const PARAMS = `// How high above what stands behind it the surface has fully ar
 // How much the edge of that fade wanders, and the world size of its wander.
 #pragma param u_blendNoise float default(0.5) range(0,1) ui(slider)
 #pragma param u_blendNoiseScale float default(40) range(0.01,100000) ui(slider)
+#pragma param u_groundBlendNoisePhase vec2 default(0,0) ui(hidden)
 // A second layer: its picture, its colour, how rough it is, and how long one repeat is in the world (0 reads the mesh's own uv).
 #pragma param u_layer2 texture default(white)
 #pragma param u_layer2Tint color default(1,1,1,1)
 #pragma param u_layer2Roughness float default(1) range(0,1) ui(slider)
 #pragma param u_layer2Tile float default(0) range(0,100000) ui(slider)
+#pragma param u_groundBlendLayerPhase vec2 default(0,0) ui(hidden)
 // 1 lets a vertex colour's red paint the second layer, and stops the colour tinting the surface.
 #pragma param u_vertexBlend float default(0) range(0,1) ui(slider)
 // How far up from what stands behind it the second layer reaches, as a distance field does. 0 keeps it off.
@@ -36,8 +40,14 @@ const PARAMS = `// How high above what stands behind it the surface has fully ar
 
 const GLSL_HELPERS = `
 ${SCENE_COPY_GLSL}
+${CELL_HASH_GLSL}
 
-float groundNoiseHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float groundNoiseHash(vec2 p) {
+    // Wrap both corners of a cell independently so interpolation stays continuous at the period.
+    const float period = ${GROUND_BLEND_NOISE_CELLS}.0;
+    p = mod(p + period * 0.5, period) - period * 0.5;
+    return hash2dCell(ivec2(p)).x;
+}
 // Soft noise in the world, about 0..1, so the seam is not a ruled line round the object.
 float groundNoise(vec2 p) {
     vec2 i = floor(p);
@@ -63,7 +73,7 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
         highp float above = abs(viewDirection(W).y) * max(along, 0.0);
         float reach = max(u_blendDistance, u_layerReach);
         float near = 1.0 - smoothstep(8.0, 12.0, along / max(reach, 1e-3));
-        float wander = (groundNoise(W.xz / max(u_blendNoiseScale, 0.01)) - 0.5) * u_blendNoise;
+        float wander = (groundNoise(W.xz / max(u_blendNoiseScale, 0.01) + u_groundBlendNoisePhase) - 0.5) * u_blendNoise;
         if (u_blendDistance > 0.0) {
             groundFade = mix(1.0, smoothstep(0.0, 1.0, above / u_blendDistance + wander), near);
             groundBehind = texture(u_sceneColor, groundUv).rgb;
@@ -75,7 +85,7 @@ const GLSL_SURFACE = `    float groundFade = 1.0;
     if (u_vertexBlend <= 0.5) base *= v_color;
     if (layerWeight > 0.0) {
 #ifdef MESH_NORMALS
-        vec2 layerUv = u_layer2Tile > 0.0 ? v_worldXYZ.xz / u_layer2Tile : v_texCoord;
+        vec2 layerUv = u_layer2Tile > 0.0 ? v_worldXYZ.xz / u_layer2Tile + u_groundBlendLayerPhase : v_texCoord;
 #else
         vec2 layerUv = v_texCoord;
 #endif

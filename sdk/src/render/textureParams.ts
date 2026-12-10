@@ -25,6 +25,12 @@ export function textureRepeatPeriod(tile: number, wrap: number): number {
     return wrap === TextureWrap.MirroredRepeat ? tile * 2 : 0;
 }
 
+/** @internal One axis of a world texture, with clamped axes still reaching the authored edge. */
+export function textureProjectionPhase(coordinate: number, tile: number, wrap: number): number {
+    const period = textureRepeatPeriod(tile, wrap);
+    return (period ? coordinate % period : coordinate) / tile;
+}
+
 export function setTextureFilter(textureId: number, filter: TextureFilter): void {
     Renderer.setTextureParams(textureId, filter, filter, TextureWrap.ClampToEdge, TextureWrap.ClampToEdge);
 }

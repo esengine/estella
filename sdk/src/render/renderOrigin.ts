@@ -30,6 +30,12 @@ export function renderOrigin(): Readonly<RenderOriginState> {
     return state;
 }
 
+/** @internal Keep a periodic field's origin in small cell coordinates near either side of zero. */
+export function periodicRenderPhase(coordinate: number, cellSize: number, cells: number): number {
+    const period = cellSize * cells;
+    return (coordinate - Math.round(coordinate / period) * period) / cellSize;
+}
+
 /** Turns the origin on (a step above 0, in world units) or off (0). Turning it off returns it to zero. */
 export function setRenderOriginStep(step: number): void {
     state.step = Math.max(step, 0);

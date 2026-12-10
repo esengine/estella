@@ -58,6 +58,7 @@ import { updateModelWetness } from '../render/modelWetness';
 import { updateTerrainWetness } from '../render/terrainWetness';
 import { updateTerrainAreaMaps } from '../render/terrainAreaMaps';
 import { updateTerrainMeshProjection } from '../render/terrainMeshProjection';
+import { updateGroundBlendProjection } from '../render/groundBlendProjection';
 import { updateModelDetailProjection } from '../render/modelDetail';
 import { updateWaterTextureProjection } from '../render/waterTiling';
 import { platformDevicePixelRatio } from '../platform';
@@ -1059,6 +1060,7 @@ function prepareCameraRenderOrigin(app: App): void {
     updateTerrainWetness();
     updateTerrainAreaMaps();
     updateTerrainMeshProjection();
+    updateGroundBlendProjection();
     updateModelDetailProjection();
     updateWaterTextureProjection();
 }

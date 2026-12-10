@@ -5,17 +5,11 @@ import { DEFAULT_LAYER_FAR_SCALE, LEGACY_TERRAIN_TILES } from '../terrain/layerS
 import { getResourceManager } from '../wasm/resourceManager';
 import { isTextureRef, Material, setRuntimeMaterialUniform } from './material';
 import { renderOrigin } from './renderOrigin';
-import { textureRepeatPeriod } from './textureParams';
+import { textureProjectionPhase } from './textureParams';
 
 const FRAME = 'u_groundMeshFrame';
 const ROCK_SIDE = 'u_groundMeshRockZ';
 let published = false;
-
-function samplerPhase(coordinate: number, tile: number, wrap: number): number {
-    const period = textureRepeatPeriod(tile, wrap);
-    // A clamped axis retains its absolute coordinate so it still samples the correct edge.
-    return (period ? coordinate % period : coordinate) / tile;
-}
 
 /** Keep the legacy terrain material's textures and colour variation in the mesh's render frame. */
 export function updateTerrainMeshProjection(): void {
@@ -43,8 +37,9 @@ export function updateTerrainMeshProjection(): void {
         const farScale = typeof scale === 'number' ? scale : DEFAULT_LAYER_FAR_SCALE;
         // Top uses X for S and Z for T. Both rock walls use Y for T, and the X-facing wall uses Z for S.
         bindLayerRepeatPhases(material, origin, tiles, farScale, write, (coordinate, tile, axis, layer) =>
-            samplerPhase(coordinate, tile, axis === 0 ? wraps[layer]! & 3 : wraps[layer]! >> 2));
-        setRuntimeMaterialUniform(material, ROCK_SIDE, rebased ? samplerPhase(origin.z, Math.fround(tiles[3]!), wraps[3]! & 3) : undefined);
+            textureProjectionPhase(coordinate, tile, axis === 0 ? wraps[layer]! & 3 : wraps[layer]! >> 2));
+        setRuntimeMaterialUniform(material, ROCK_SIDE,
+            rebased ? textureProjectionPhase(origin.z, Math.fround(tiles[3]!), wraps[3]! & 3) : undefined);
         bindGroundHexPhases(material, origin, tiles, write);
         bindLayerBlendPhases(material, origin, tiles, true, write);
         bindLayerMacroPhases(material, origin, tiles, write);

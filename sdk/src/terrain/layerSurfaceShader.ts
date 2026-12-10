@@ -1,5 +1,4 @@
-
-
+import { CELL_HASH_GLSL, CELL_HASH_WGSL } from '../render/shaderLib';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL } from './groundNormal';
 
 // Functions more than one of this file's shaders is written with, once each in both languages.
@@ -31,26 +30,11 @@ export const TN_PROJECTION_WEIGHTS_WGSL = `fn tnProjectionWeights(planes : vec3f
     let weights = planes * vec3f(fade.x, 1.0, fade.y);
     return weights / dot(weights, vec3f(1.0));
 }`;
-// Hash integer cell coordinates before converting to floats. A sine-based hash amplified differences in GPU trig into different tiles.
-export const TN_HASH2_GLSL = `vec2 tnHash2Cell(ivec2 p) {
-    uvec2 cell = uvec2(p);
-    uint seed = cell.x * 0x9e3779b9u + cell.y * 0x85ebca6bu;
-    uvec2 h = uvec2(seed, seed + 0x68bc21ebu);
-    h = (h ^ (h >> uvec2(16u))) * 0x85ebca6bu;
-    h = (h ^ (h >> uvec2(13u))) * 0xc2b2ae35u;
-    h = h ^ (h >> uvec2(16u));
-    return vec2(h >> uvec2(8u)) * (1.0 / 16777216.0);
-}
+export const TN_HASH2_GLSL = `${CELL_HASH_GLSL}
+vec2 tnHash2Cell(ivec2 p) { return hash2dCell(p); }
 vec2 tnHash2(vec2 p) { return tnHash2Cell(ivec2(p)); }`;
-export const TN_HASH2_WGSL = `fn tnHash2Cell(p : vec2i) -> vec2f {
-    let cell = bitcast<vec2u>(p);
-    let seed = cell.x * 0x9e3779b9u + cell.y * 0x85ebca6bu;
-    var h = vec2u(seed, seed + 0x68bc21ebu);
-    h = (h ^ (h >> vec2u(16u))) * 0x85ebca6bu;
-    h = (h ^ (h >> vec2u(13u))) * 0xc2b2ae35u;
-    h = h ^ (h >> vec2u(16u));
-    return vec2f(h >> vec2u(8u)) * (1.0 / 16777216.0);
-}
+export const TN_HASH2_WGSL = `${CELL_HASH_WGSL}
+fn tnHash2Cell(p : vec2i) -> vec2f { return hash2dCell(p); }
 fn tnHash2(p : vec2f) -> vec2f { return tnHash2Cell(vec2i(p)); }`;
 // The three neighbouring cells and the weights from the same lattice in every hex-tiling shader.
 const tnHexCellsGlsl = (skew: string): string => `    vec2 skewed = ${skew};

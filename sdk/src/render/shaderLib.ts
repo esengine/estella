@@ -207,6 +207,27 @@ export const HASH11_WGSL = `fn hash11(n : f32) -> f32 { return fract(sin(n * 127
 export const HASH21_GLSL = `float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`;
 /** {@link HASH21_GLSL} in WGSL. */
 export const HASH21_WGSL = `fn hash21(p : vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }`;
+/** Stable 2D random values from integer cell coordinates. */
+export const CELL_HASH_GLSL = `vec2 hash2dCell(highp ivec2 p) {
+    highp uvec2 cell = uvec2(p);
+    highp uint seed = cell.x * 0x9e3779b9u + cell.y * 0x85ebca6bu;
+    highp uvec2 h = uvec2(seed, seed + 0x68bc21ebu);
+    h = (h ^ (h >> uvec2(16u))) * 0x85ebca6bu;
+    h = (h ^ (h >> uvec2(13u))) * 0xc2b2ae35u;
+    h = h ^ (h >> uvec2(16u));
+    return vec2(h >> uvec2(8u)) * (1.0 / 16777216.0);
+}`;
+
+export const CELL_HASH_WGSL = `fn hash2dCell(p : vec2i) -> vec2f {
+    let cell = bitcast<vec2u>(p);
+    let seed = cell.x * 0x9e3779b9u + cell.y * 0x85ebca6bu;
+    var h = vec2u(seed, seed + 0x68bc21ebu);
+    h = (h ^ (h >> vec2u(16u))) * 0x85ebca6bu;
+    h = (h ^ (h >> vec2u(13u))) * 0xc2b2ae35u;
+    h = h ^ (h >> vec2u(16u));
+    return vec2f(h >> vec2u(8u)) * (1.0 / 16777216.0);
+}`;
+
 /** Smooth 2D value noise in [0, 1) over a sine hash (hash2d), the dissolve material's and the material graph's Noise node. */
 export const NOISE2D_GLSL = `float hash2d(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 float noise2d(vec2 p) {

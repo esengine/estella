@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:ground-blend",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_blendDistance": 1.7,
+    "u_blendNoise": 0.8,
+    "u_blendNoiseScale": 1
+  }
+}

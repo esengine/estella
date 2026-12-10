@@ -143,6 +143,47 @@ function depthCopyAtFrameEdge(particle) {
   };
 }
 
+function groundBlendWorldProjection(originStep) {
+  const id = `oracle-ground-blend-origin-${originStep}`;
+  const seamMaterial = `${id}-seam.esmaterial`;
+  const tileMaterial = `${id}-tile.esmaterial`;
+  const texture = '/scenes/oracle-planet-perspective-layer-distance.png';
+  const x = 2 ** 26;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 9, nearPlane: 0.125, farPlane: 64, clearFlags: 3 });
+    view.components[0].data.position = { x, y: 16, z: 0 };
+    const ramp = mesh('Noise along the seam', 'cube', [x, 0.9, -4], [0.15, 0.0004, 0.06], [0.61, 0.26, 0.12], {
+      material: `/scenes/${seamMaterial}`, castShadows: false,
+    });
+    ramp.components[0].data.rotation = axisAngle([1, 0, 0], 12);
+    return [view, ambient(1),
+      mesh('Ground', 'cube', [x, -1, 0], [0.18, 0.02, 0.16], [0.16, 0.44, 0.21], { lit: false, castShadows: false }),
+      ramp,
+      mesh('World-tiled surface layer', 'cube', [x, 0.12, 4], [0.15, 0.0004, 0.05], [1, 1, 1], {
+        material: `/scenes/${tileMaterial}`, castShadows: false,
+      }),
+    ];
+  });
+  doc.textureImporterSettings = { [texture]: { filterMode: 'linear', wrapMode: 'repeat', mipmaps: false } };
+  const material = properties => ({
+    version: '1.0', type: 'material', shader: 'builtin:ground-blend', blendMode: 0, depthTest: true, depthWrite: true, cull: 0, properties,
+  });
+  return {
+    id, doc, colorSpace: 'linear', originStep, msaa: 1, warm: true,
+    expect: [
+      [45, 59, [205, 142, 102, 255]], [77, 68, [171, 159, 114, 255]],
+      [109, 87, [117, 176, 125, 255]], [172, 87, [160, 163, 117, 255]],
+      [43, 170, [58, 109, 173, 255]], [57, 175, [235, 160, 72, 255]],
+      [87, 179, [235, 160, 72, 255]], [128, 182, [58, 109, 173, 255]],
+    ].map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 5 })),
+    files: {
+      [seamMaterial]: material({ u_blendDistance: 1.7, u_blendNoise: 0.8, u_blendNoiseScale: 1 }),
+      [tileMaterial]: material({ u_blendDistance: 0, u_blendNoise: 0, u_layerReach: 2, u_layer2Tile: 2, u_layer2: texture }),
+    },
+    about: 'The procedural edge and world-tiled layer of Ground Blend stay fixed as the render origin moves',
+  };
+}
+
 /**
  * Occlusion darkens the light from everywhere, not the sun's. A low box on a lit floor under a sun 45 degrees up and an ambient light:
  * at the box's foot on the sunlit side the floor keeps its direct light and loses only a share of the ambient, and on the side the box
@@ -280,6 +321,8 @@ export const OCCLUSION_SCENES = [
   thinForeground('ssao', 130),
   thinForeground('gtao', 73),
   depthCopyAtFrameEdge(false),
+  groundBlendWorldProjection(37),
+  groundBlendWorldProjection(251),
   depthCopyAtFrameEdge(true),
   materialFragmentDepth(),
   depthEffectFirstMesh(),

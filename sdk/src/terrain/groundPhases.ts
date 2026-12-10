@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { Material } from '../render/material';
+import { periodicRenderPhase } from '../render/renderOrigin';
 import type { Vec3 } from '../types';
 import {
     DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, GROUND_NOISE_PERIOD,
@@ -56,16 +57,11 @@ export function bindGroundHexPhases(material: number, origin: Vec3, tiles: reado
     }
 }
 
-function groundNoisePhase(coordinate: number, span: number): number {
-    const period = span * GROUND_NOISE_PERIOD;
-    // Center the remainder to retain precision near either side of world zero.
-    return (coordinate - Math.round(coordinate / period) * period) / span;
-}
-
 function bindNoisePhases(material: number, origin: Vec3, tiles: readonly number[], fields: readonly NoiseField[], write: WritePhase): void {
     for (const { axis, span, name } of fields) {
         const coordinate = axis === 'X' ? origin.x : origin.z;
-        const phases = tiles.map(tile => groundNoisePhase(coordinate, Math.fround(Math.fround(tile) * Math.fround(span))));
+        const phases = tiles.map(tile =>
+            periodicRenderPhase(coordinate, Math.fround(Math.fround(tile) * Math.fround(span)), GROUND_NOISE_PERIOD));
         bindPackedPhases(material, name, phases, write);
     }
 }
@@ -81,7 +77,7 @@ export function bindLayerMacroPhases(material: number, origin: Vec3, tiles: read
 export function bindStrataWarpPhase(material: number, origin: Vec3, span: number): void {
     const detail = Math.fround(span * Math.fround(STRATA_DETAIL_SCALE));
     Material.setUniform(material, 'u_strataPhase', {
-        x: groundNoisePhase(origin.x, span), y: groundNoisePhase(origin.z, span),
-        z: groundNoisePhase(origin.x, detail), w: groundNoisePhase(origin.z, detail),
+        x: periodicRenderPhase(origin.x, span, GROUND_NOISE_PERIOD), y: periodicRenderPhase(origin.z, span, GROUND_NOISE_PERIOD),
+        z: periodicRenderPhase(origin.x, detail, GROUND_NOISE_PERIOD), w: periodicRenderPhase(origin.z, detail, GROUND_NOISE_PERIOD),
     });
 }
