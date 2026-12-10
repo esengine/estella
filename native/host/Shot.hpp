@@ -56,8 +56,9 @@ double shotDelta(double wall);
 
 /** Book the capture if @p frame is the one asked for. Call BEFORE the frame is
  *  rendered: the copy itself is performed inside the renderer's endFrame, since
- *  that is the last instant the swapchain image belongs to us. */
-void shotBeforeFrame(esengine::GfxDevice& gfx, esengine::u64 frame, esengine::u32 w, esengine::u32 h);
+ *  that is the last instant the swapchain image belongs to us.
+ *  Returns true if this tick needs to draw for the capture. */
+bool shotBeforeFrame(esengine::GfxDevice& gfx, esengine::u64 frame, esengine::u32 w, esengine::u32 h);
 
 /** Resolve an in-flight capture: write it, log the verdict.
  *  @return true when the host was asked to quit and the verdict is out. */

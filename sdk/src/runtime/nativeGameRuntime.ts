@@ -22,7 +22,10 @@ import { runGameStartup, type GameStartup } from './gameStartup';
 import { createNativeApp } from '../ecs/bridge/nativeRuntime';
 import { installNativePlatform, type NativeBridge } from '../platform/native';
 import { platformReadTextFile } from '../platform';
-import { loadPackagedAssetIndex, loadPackagedScenes, createPackagedAssetSource, applyAssetRefResolvers, packagedAppOptions, packagedRuntimeInit, type PackagedGameConfig } from './packagedRuntime';
+import {
+    loadPackagedAssetIndex, loadPackagedScenes, createPackagedAssetSource, applyAssetRefResolvers,
+    packagedAppOptions, applyPackagedRenderDemand, packagedRuntimeInit, type PackagedGameConfig,
+} from './packagedRuntime';
 import { log } from '../util/logger';
 
 export interface NativeGameOptions {
@@ -84,6 +87,7 @@ async function bootNativeGame(options: NativeGameOptions, startup: GameStartup):
         // knows about is a host the next field never reaches.
         ...packagedRuntimeInit(config),
     });
+    applyPackagedRenderDemand(app, config);
 
     log.info('native', `game up — ${selection.scenes.length} scene(s), entry "${selection.firstScene}"`);
     return { app, config };

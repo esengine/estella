@@ -15,7 +15,7 @@ import {
   createWebApp, setEditorMode, setPlayMode, Assets, Ads, extendPlatform, getPlatform,
   indexPackagedManifest, loadPackagedScenes, createPackagedAssetSource, applyAssetRefResolvers, initRuntime,
   HttpBackend, fetchDecodePixels, registerPackagedSideModules,
-  packagedAppOptions, packagedRuntimeInit, Transform, SceneManager, UINode,
+  packagedAppOptions, applyPackagedRenderDemand, packagedRuntimeInit, Transform, SceneManager, UINode,
   acquireWebGPUDevice, CharacterController3D, AnimatorController,
   Animator, TPC_SPEED, TPC_GROUNDED, Particle,
   AnimatorRootMotion, Playthrough, Name,
@@ -1070,7 +1070,7 @@ async function boot(startup: GameStartup): Promise<void> {
     }
   }
   // After the warm-up above: its frames exist to be drawn.
-  if (cfg.quality?.renderOnDemand) app.pipeline?.demand.enable({ tailFrames: cfg.quality.renderOnDemandTail });
+  applyPackagedRenderDemand(app, cfg);
   // Before run(), not after: run() may hand control to the emscripten loop and
   // never return, and the fade is what the first frames should arrive through.
   splash?.reach('ready');

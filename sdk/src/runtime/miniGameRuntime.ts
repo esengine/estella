@@ -28,7 +28,7 @@ import { getPlatform, platformInstantiateWasm } from '../platform';
 import { MiniGamePlatformAdapter } from '../platform/minigame';
 import {
     loadPackagedAssetIndex, createPackagedAssetSource, applyAssetRefResolvers,
-    registerPackagedSideModules, glContextAttributes, packagedAppOptions, loadPackagedSceneList,
+    registerPackagedSideModules, glContextAttributes, packagedAppOptions, loadPackagedSceneList, applyPackagedRenderDemand,
 } from './packagedRuntime';
 import { createMiniGameSideModuleHost, type MiniGameSideModuleFactories, type MiniGameSideModuleBinary } from '../sideModules';
 import { startDebugChannel } from './debugChannelHook';
@@ -386,7 +386,7 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
         }
     }
     // Warm-up needs to draw even when the first scene is still.
-    if (config.quality?.renderOnDemand) app.pipeline?.demand.enable({ tailFrames: config.quality.renderOnDemandTail });
+    applyPackagedRenderDemand(app, config);
 
     progress.reach('ready');
     // Before run(), which may hand control to the engine's loop and not return.

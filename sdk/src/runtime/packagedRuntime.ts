@@ -235,6 +235,13 @@ export function packagedAppOptions(
 
 type PackagedBootFields = Pick<PackagedGameConfig, 'uiTheme' | 'steamAppId' | 'screenFit' | 'aot' | 'debugChannel'>;
 
+/** @internal Apply the package's frame policy after any startup warm-up. */
+export function applyPackagedRenderDemand(app: App, config: Pick<PackagedGameConfig, 'quality'>): void {
+    if (config.quality?.renderOnDemand) {
+        app.pipeline?.demand.enable({ tailFrames: config.quality.renderOnDemandTail });
+    }
+}
+
 /**
  * The {@link initRuntime} arguments a packaged config declares — everything
  * applied to a LIVE app rather than baked into its construction. The twin of

@@ -491,6 +491,7 @@ void GLDevice::captureDeviceIdentity() {
 }
 
 void GLDevice::onDeviceLost() {
+    screen_pending_present_ = false;
 #ifdef __EMSCRIPTEN__
     // Only where the context is CONFIRMED gone: on a lost one these are silent
     // no-ops that still free the host's wrapper — its tables are global, so a
@@ -2331,6 +2332,7 @@ void GLDevice::clearStencil(i32 value) {
 
 void GLDevice::beginRenderPass(const RenderPassDesc& desc) {
     const u32 target = static_cast<u32>(desc.target);
+    if (presenter_ && target == 0) screen_pending_present_ = true;
     // Retargeting LEAVES the previous target, and the model has no explicit pass
     // object to hang the resolve on — so leaving is the event, whether it comes
     // from endRenderPass or from being retargeted out from under.
@@ -2507,10 +2509,20 @@ ReadbackHandle GLDevice::captureNextFrame(u32 w, u32 h) {
     return static_cast<ReadbackHandle>(id);
 }
 
-void GLDevice::setPresenter(std::function<bool()> swap) { presenter_ = std::move(swap); }
+void GLDevice::setPresenter(std::function<bool()> swap) {
+    presenter_ = std::move(swap);
+    screen_pending_present_ = false;
+}
 
 void GLDevice::present() {
+    present_work_ms_ = 0.0f;
     if (!presenter_ || !isDeviceUsable()) return;
+    // A window's backbuffer is undefined after a swap. Keep the front image until a screen pass replaces it.
+    if (!screen_pending_present_) {
+        if (pending_capture_ != 0) discardReadback(static_cast<ReadbackHandle>(pending_capture_));
+        return;
+    }
+    screen_pending_present_ = false;
     if (pending_capture_ != 0) {
         const auto it = readbacks_.find(pending_capture_);
         if (it != readbacks_.end()) {

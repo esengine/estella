@@ -100,6 +100,9 @@ globalThis.init = function () {
             if (e && e.stack) console.error(e.stack);
         });
 };
-globalThis.update = function (dt) {
-    if (globalThis.__esGame) globalThis.__esGame.app.tick(dt);
+globalThis.update = function (dt, capture) {
+    var app = globalThis.__esGame && globalThis.__esGame.app;
+    if (!app) return;
+    if (capture && app.pipeline) app.pipeline.demand.request();
+    app.tick(dt);
 };

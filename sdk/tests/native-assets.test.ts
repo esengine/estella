@@ -28,6 +28,8 @@ import { TextureContent } from '../src/wasm';
 import { setPlatform } from '../src/platform/base';
 import type { NativeBridge } from '../src/platform/native/bridge';
 import { withRegistryOps } from './helpers/nativeRegistryOps';
+import { RENDERER_BINDINGS } from '../src/ecs/bridge/nativeBindings';
+import { setRendererBackend } from '../src/render/renderer';
 
 /** A mock native ResourceManager scope: a Map-backed texture pool addressed by
  *  handle, exposed through the es_* host globals the SDK's native RM binds to. */
@@ -95,6 +97,35 @@ afterEach(() => {
 });
 
 describe('packaged scene files', () => {
+    it.each([undefined, false, true])('applies the native package render-on-demand setting %s', async enabled => {
+        const files: Record<string, unknown> = {
+            'game.config.json': { entryScene: 'main.json', quality: { renderOnDemand: enabled, renderOnDemandTail: 1 } },
+            'asset-manifest.json': { version: '2.0', groups: {} },
+            'main.json': { version: 4, name: 'main', entities: [] },
+        };
+        const bridge = makeBridge({});
+        bridge.readFile = async path => new TextEncoder().encode(JSON.stringify(files[path])).buffer;
+        const scope = withRegistryOps({
+            ...Object.fromEntries(Object.values(RENDERER_BINDINGS).map(name => [name, vi.fn()])),
+            es_renderer_surfaceSize: () => ({ width: 32, height: 32 }),
+            es_Camera_buffer: () => null,
+            es_Camera_has: () => false,
+            es_Camera_remove: () => {},
+        });
+        const { app } = await initNativeGame({ bridge, scope, width: 32, height: 32 });
+        try {
+            const demand = app.pipeline!.demand;
+            expect(demand.enabled).toBe(enabled === true);
+            const probe = { width: 32, height: 32, worldVersion: 0, pendingShaders: 0, input: null };
+            expect(demand.shouldRender(probe)).toBe(true);
+            expect(demand.shouldRender(probe)).toBe(true);
+            expect(demand.shouldRender(probe)).toBe(enabled !== true);
+        } finally {
+            app.quit();
+            setRendererBackend(null);
+        }
+    });
+
     it.each(['live', 'restored', 'entry', 'entry-hash', 'entry-hashless', 'reload', 'prepared', 'preparing', 'loading', 'loading-failure'] as const)('uses the updated scene document on %s', async timing => {
         const ref = 'levels/Room.esscene';
         const uuid = 'afbace01-1111-4111-8111-111111111111';

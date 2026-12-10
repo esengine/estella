@@ -502,6 +502,7 @@ export {
     applyAssetRefResolvers,
     registerPackagedSideModules,
     packagedAppOptions,
+    applyPackagedRenderDemand,
     packagedRuntimeInit,
     glContextAttributes,
     type PackagedAssetIndex,

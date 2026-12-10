@@ -103,9 +103,9 @@ double shotDelta(double wall) {
     return state().asked ? kShotDt : wall;
 }
 
-void shotBeforeFrame(esengine::GfxDevice& gfx, u64 frame, u32 w, u32 h) {
+bool shotBeforeFrame(esengine::GfxDevice& gfx, u64 frame, u32 w, u32 h) {
     ShotState& s = state();
-    if (!s.asked || s.started || s.done || frame < s.atFrame || w == 0 || h == 0) return;
+    if (!s.asked || s.started || s.done || frame < s.atFrame || w == 0 || h == 0) return false;
     s.started = true;
     s.width = w;
     s.height = h;
@@ -115,7 +115,9 @@ void shotBeforeFrame(esengine::GfxDevice& gfx, u64 frame, u32 w, u32 h) {
     if (s.handle == esengine::ReadbackHandle::Invalid) {
         ESHOST_LOGE("shot: this device cannot capture the frame — see the error above");
         s.done = true;
+        return false;
     }
+    return true;
 }
 
 bool shotAfterPresent(esengine::GfxDevice& gfx) {

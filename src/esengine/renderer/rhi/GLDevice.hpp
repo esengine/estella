@@ -467,6 +467,7 @@ private:
     void readIntoBuffer(Readback& readback, u32 w, u32 h);
     /** Shows the frame on native GLES; empty in a browser. See setPresenter. */
     std::function<bool()> presenter_;
+    bool screen_pending_present_ = false;
     /** The CPU time the last present ran on this thread (see GfxDevice::presentWorkMs). */
     f32 present_work_ms_ = 0.0f;
     /** A capture booked for the next present (captureNextFrame with a presenter); 0 when none. */

@@ -322,13 +322,14 @@ void frame(long long vsyncNanos) {
     // renderer's own endFrame (see Shot.hpp).
     auto& renderer = h.ctx->renderThread();
     renderer.enqueue([backend = h.backend.get()] { backend->pollDeviceEvents(); });
-    if (shotWanted()) renderer.invoke([&] { shotBeforeFrame(*h.gfx, h.frame, (u32)h.w, (u32)h.h); });
+    const bool capture = shotWanted() &&
+        renderer.invoke([&] { return shotBeforeFrame(*h.gfx, h.frame, (u32)h.w, (u32)h.h); });
 
     benchUpdateBegin();
     {
         esjs::Enter enter;
-        const esjs::Val dt = esjs::number(deltaSeconds);
-        callJs(h, "update", 1, &dt);
+        const esjs::Val args[] = {esjs::number(deltaSeconds), capture ? esjs::boolean(true) : esjs::Val{}};
+        callJs(h, "update", capture ? 2 : 1, args);
     }
     benchUpdateEnd();
     benchPumpBegin();
