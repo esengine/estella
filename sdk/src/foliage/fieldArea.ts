@@ -3,6 +3,7 @@
 
 import type { TransformData } from '../ecs/component';
 import { q } from '../math/quat';
+import type { Vec3 } from '../types';
 
 export type FieldAxes = readonly [number, number, number, number];
 
@@ -15,7 +16,7 @@ export interface FieldArea {
 }
 
 /** The field's local XZ rectangle laid out in world units, including its horizontal heading and mirrors. */
-export function fieldArea(t: TransformData, width: number, depth: number): FieldArea {
+export function fieldArea(t: TransformData, centre: Vec3, width: number, depth: number): FieldArea {
     const sx = t.worldScale.x || 1, sz = t.worldScale.z || 1;
     const xAxis = q.rotate(t.worldRotation, { x: 1, y: 0, z: 0 });
     const zAxis = q.rotate(t.worldRotation, { x: 0, y: 0, z: 1 });
@@ -27,8 +28,8 @@ export function fieldArea(t: TransformData, width: number, depth: number): Field
     const [xx, xz, zx, zz] = gridAxes;
     const sizeX = width * Math.abs(sx), sizeZ = depth * Math.abs(sz);
     return {
-        originX: t.worldPosition.x - (sizeX * xx + sizeZ * zx) / 2,
-        originZ: t.worldPosition.z - (sizeX * xz + sizeZ * zz) / 2,
+        originX: centre.x - (sizeX * xx + sizeZ * zx) / 2,
+        originZ: centre.z - (sizeX * xz + sizeZ * zz) / 2,
         sizeX, sizeZ,
         ...(xx === 1 && xz === 0 && zx === 0 && zz === 1 ? {} : { gridAxes }),
     };

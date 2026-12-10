@@ -2234,6 +2234,46 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 }
 
 {
+  const id = 'oracle-foliage-parented-ground-rebased';
+  const material = `${id}.esmaterial`;
+  const green = { r: 0.08, g: 0.62, b: 0.17, a: 1 };
+  const soil = { r: 0.44, g: 0.28, b: 0.14, a: 1 };
+  const centres = [15, 25].flatMap(x => [-7, 5].map(z => [x, z]));
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 36, nearPlane: 0.1, farPlane: 140 });
+    view.components[0].data.position = { x: 1000000000, y: 70, z: 0 };
+    const anchor = entity('World anchor', [transform([1000000000, 0, 0])]);
+    const group = entity('Plot group', [transform([0, 0, 0])]);
+    const plots = [-20, 20].map(x => entity('Soil plot', [transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 26, sizeZ: 30, height: 0, cellSize: 0.5, collision: false,
+      layerColor0: soil, layerColor1: soil, layerColor2: soil, layerColor3: soil,
+    } }]));
+    const fields = centres.map(([x, z]) => entity('Plant field', [transform([x, 0, z]), { type: 'Foliage', data: {
+      mesh: 'builtin:cube', material: `/scenes/${material}`, sizeX: 9, sizeZ: 10, cellSize: 12,
+      count: 1, seed: 1, minScale: 0.037, maxScale: 0.037, castShadows: false, lodDistance: 200, drawDistance: 300,
+    } }]));
+    const children = [...plots, ...fields];
+    anchor.children = [group.id];
+    group.parent = anchor.id;
+    group.children = children.map(child => child.id);
+    for (const child of children) child.parent = group.id;
+    return [view, ambient(1), anchor, group, ...children];
+  });
+  const pixel = (x, z) => ({ x: 0.5 + x / 72, y: 0.5 + z / 72 });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 48, stepWaitMs: 20, msaa: 1,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0, properties: {
+        u_baseColor: green, u_tipColor: green, u_windStrength: 0, u_flutter: 0, u_translucency: 0, u_specular: 0,
+      },
+    } },
+    expect: [
+      ...centres.map(([x, z]) => ({ ...pixel(x + 0.057 * 9, z + 0.452 * 10), rgb: encodeLinear8([green.r, green.g, green.b].map(c => c * 0.79)), tol: 8 })),
+      { ...pixel(-20, 0), rgb: encodeLinear8([soil.r, soil.g, soil.b]), tol: 8 },
+      { ...pixel(0, 0), rgb: [0, 0, 0], tol: 3 },
+    ], about: 'Parented foliage samples the soil under its real placement, keeping all four plants on the right plot' });
+}
+
+{
   const id = 'oracle-foliage-scaled-distribution';
   const material = id + '.esmaterial';
   const white = { r: 1, g: 1, b: 1, a: 1 };

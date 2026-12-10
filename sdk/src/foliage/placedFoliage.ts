@@ -23,6 +23,7 @@ import { log } from '../util/logger';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import type { Entity } from '../types';
 import { fieldArea } from './fieldArea';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import type { Plant } from './builder';
 import { PLACED_STRIDE, type PlacedKind, type PlacedPart } from './plantKind';
 import { plantGrowthOf, prepareKinds, releaseKinds, type GrownCell, type ReadyKinds } from './plantGrowth';
@@ -210,8 +211,9 @@ export class PlacedFoliagePlugin implements Plugin {
      */
     private layers(app: App, entity: Entity, built: BuiltPlaced, orthoDistance: number | undefined, detail: number): void {
         const data = built.data, t = app.world.get(entity, Transform) as TransformData;
+        const centre = renderWorldPosition(app.world, entity, t);
         const cells = this.cellsAcross(data);
-        const area = fieldArea(t, data.sizeX, data.sizeZ);
+        const area = fieldArea(t, centre, data.sizeX, data.sizeZ);
         const sizeX = area.sizeX / cells.x, sizeZ = area.sizeZ / cells.z;
         const growth = plantGrowthOf(app), chunks = chunksOf(app);
         const interactive = data.kinds.some((k) => k.interaction);
@@ -223,8 +225,8 @@ export class PlacedFoliagePlugin implements Plugin {
         let reach = 1, farReach = 0;
         for (const kind of data.kinds) { reach = Math.max(reach, kind.drawDistance); if ((kind.far?.length ?? 0) > 0) farReach = Math.max(farReach, kind.farDistance); }
         const { x: rx, y: ry, z: rz, w: rw } = t.worldRotation;
-        const generation = `${built.epoch}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${rx}:${ry}:${rz}:${rw}`;
-        const grid = { ...area, cameraGround: t.worldPosition, sizeX, sizeZ, extent: [0, 0, cells.x, cells.z] as const, generation };
+        const generation = `${built.epoch}:${centre.x}:${centre.y}:${centre.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${rx}:${ry}:${rz}:${rw}`;
+        const grid = { ...area, cameraGround: centre, sizeX, sizeZ, extent: [0, 0, cells.x, cells.z] as const, generation };
         const bands = built.bands;
         bands.setView(orthoDistance, data.kinds, detail);
         const callbacks = (band: 'near' | 'far') => ({

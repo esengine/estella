@@ -28,6 +28,7 @@ import { Material, clearMaterialUniforms, materialDeclaresUniform, setRuntimeMat
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { renderViewpoint } from '../camera/RenderViewpoint';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { isEditor, isPlayMode } from '../ecs/env';
 import type { Zones } from '../worldgen/zones';
@@ -450,15 +451,16 @@ export class FoliagePlugin implements Plugin {
      */
     private layer(app: App, entity: Entity, built: BuiltFoliage, revision: string, waiting: boolean, orthographic: boolean): void {
         const t = app.world.get(entity, Transform) as TransformData;
+        const centre = renderWorldPosition(app.world, entity, t);
         const data = built.data, cells = this.cellsAcross(data);
-        const area = fieldArea(t, data.sizeX, data.sizeZ);
+        const area = fieldArea(t, centre, data.sizeX, data.sizeZ);
         const assets = app.getResource(Assets);
         // A parallel view selects one mesh per cell by its projected size.
         // Perspective fields can stream each distance band on its own.
         const far = orthographic ? 0 : farLevelsOf(data, !!built.source);
-        const generation = `${built.epoch}:${revision}:${t.worldPosition.x}:${t.worldPosition.y}:${t.worldPosition.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${area.gridAxes?.join() ?? ""}:${far}`;
+        const generation = `${built.epoch}:${revision}:${centre.x}:${centre.y}:${centre.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${area.gridAxes?.join() ?? ""}:${far}`;
         built.generation = generation;
-        const away = waiting || built.loading ? null : this.awayFor(app, entity, built, revision, t.worldPosition.y, area);
+        const away = waiting || built.loading ? null : this.awayFor(app, entity, built, revision, centre.y, area);
         const side = Math.max(1, data.cellSize);
         for (let level = 0; level <= FAR_LEVELS; level++) {
             if (level > far) { chunksOf(app).remove(layerOf(entity, level)); continue; }
@@ -471,7 +473,7 @@ export class FoliagePlugin implements Plugin {
                 async: away !== null,
                 waiting: waiting || built.loading,
                 ...area,
-                cameraGround: t.worldPosition,
+                cameraGround: centre,
                 sizeX: area.sizeX / cells.x, sizeZ: area.sizeZ / cells.z,
                 extent: [0, 0, cells.x, cells.z],
                 loadRadius: reach,
@@ -497,7 +499,8 @@ export class FoliagePlugin implements Plugin {
         const t = app.world.tryGet(entity, Transform) as TransformData | null;
         const strength = data.colorMap && t ? data.colorMapStrength : 0;
         if (strength > 0 && t) {
-            const { originX, originZ, sizeX, sizeZ, gridAxes } = fieldArea(t, data.sizeX, data.sizeZ);
+            const centre = renderWorldPosition(app.world, entity, t);
+            const { originX, originZ, sizeX, sizeZ, gridAxes } = fieldArea(t, centre, data.sizeX, data.sizeZ);
             Material.setUniform(material, 'u_colorMap', Material.tex(data.colorMap));
             Material.setUniform(material, 'u_colorMapArea', { x: originX, y: originZ, z: sizeX, w: sizeZ });
             if (materialDeclaresUniform(material, 'u_colorMapFrameCorner')) {
@@ -580,7 +583,8 @@ export class FoliagePlugin implements Plugin {
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
         const t = world.tryGet(parent, Transform) as TransformData | null;
         if (!t) return null;
-        const cells = this.cellsAcross(data), area = fieldArea(t, data.sizeX, data.sizeZ);
+        const centre = renderWorldPosition(world, parent, t);
+        const cells = this.cellsAcross(data), area = fieldArea(t, centre, data.sizeX, data.sizeZ);
         const sizeX = area.sizeX / cells.x, sizeZ = area.sizeZ / cells.z;
         const [worldX, worldZ] = fieldPoint(area.originX, area.originZ, (cx + 0.5) * sizeX, (cz + 0.5) * sizeZ, area.gridAxes);
         const parentScale = { x: t.worldScale.x || 1, y: t.worldScale.y || 1, z: t.worldScale.z || 1 };
@@ -589,8 +593,8 @@ export class FoliagePlugin implements Plugin {
         const hasTerrain = terrains?.hasActiveTerrain ?? false;
         // The cell stands on the ground under its centre, not at the entity's height: how far a cell is (what thins its plants) is
         // measured from where they are. On a hill a cell at the entity's height was a hill's height away with the eye in the grass.
-        const groundY = (hasTerrain ? terrains!.heightAt(worldX, worldZ) : null) ?? t.worldPosition.y;
-        const lift = (groundY - t.worldPosition.y) / parentScale.y;
+        const groundY = (hasTerrain ? terrains!.heightAt(worldX, worldZ) : null) ?? centre.y;
+        const lift = (groundY - centre.y) / parentScale.y;
         // Plants thin, each by its own number, to what the next far version keeps before it takes over, and to none at the draw distance.
         if (built.instance) {
             const thins = !built.source || !data.farCards;
@@ -622,7 +626,7 @@ export class FoliagePlugin implements Plugin {
         };
         const here = (): MeshData[] => {
             const around: CellSurroundings = {
-                ground: hasTerrain ? terrains! : null, flatY: t.worldPosition.y, water: waterOf(app), zones: zonesOf(app, data.zoneWorld),
+                ground: hasTerrain ? terrains! : null, flatY: centre.y, water: waterOf(app), zones: zonesOf(app, data.zoneWorld),
                 density: mapOf(built.density, area), scale: mapOf(built.scale, area),
             };
             return buildFoliageCell(spec, around, built.source);
