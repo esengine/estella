@@ -1152,6 +1152,33 @@ for (const seam of [false, true]) {
   }
 }
 
+for (const overviewFirst of [false, true]) {
+  const id = `oracle-planet-orthographic-layer-zoom${overviewFirst ? '-reverse' : ''}`;
+  const surface = 'oracle-planet-orthographic-layer-zoom.esterrainlayer';
+  const shift = 2 ** 28;
+  const doc = scene(id, () => [
+    ...[7, 85].map((orthoSize, i) => {
+      const view = camera({ orthoSize, nearPlane: 0.1, farPlane: 400, clearFlags: 3,
+        priority: overviewFirst ? 1 - i : i, viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.components[0].data.position = { x: shift, y: 320, z: shift };
+      return view;
+    }),
+    ambient(1),
+    entity('Planet with a repeating layer', [transform([shift, 0, shift]), { type: 'Planet', data: {
+      radius: 128, cellSize: 512, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+      layers: [`/scenes/${surface}`],
+    } }]),
+  ]);
+  // The near view keeps its high-contrast stripes. The overview always mixes in its wide repeat.
+  const expect = [[58, [44, 104, 171]], [101, [234, 157, 61]],
+    [285, [150, 126, 144]], [453, [225, 153, 79]]]
+    .map(([x, rgb]) => ({ x: x / 511, y: 128 / 255, rgb, tol: 6 }));
+  TERRAIN_SCENES.push({ id, doc, width: 512, height: 256, colorSpace: 'linear', runtimeTextures: true, originStep: 16,
+    warm: true, steps: 30, stepWaitMs: 12, msaa: 1, expect,
+    files: { [surface]: { ...layer(4), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' } },
+    about: 'An orthographic planet view keeps its layer texture scale when the camera selecting terrain patches changes' });
+}
+
 {
   const id = 'oracle-planet-local-layer-repeat';
   const surface = `${id}.esterrainlayer`;

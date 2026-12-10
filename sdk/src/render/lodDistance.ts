@@ -28,6 +28,12 @@ export function orthographicLodDistance(halfHeight: number | undefined): number 
     return halfHeight !== undefined && halfHeight > 0 && Number.isFinite(halfHeight) ? halfHeight / HALF_VIEW : undefined;
 }
 
+/** The same reference distance from the current orthographic camera's world-to-clip matrix. */
+export const ORTHOGRAPHIC_LOD_DISTANCE_GLSL = `float orthographicLodDistance(mat4 viewProjection) {
+    vec3 up = vec3(viewProjection[0].y, viewProjection[1].y, viewProjection[2].y);
+    return 1.0 / max(length(up) * ${HALF_VIEW}, 1e-12);
+}`;
+
 /** A box as mesh data carries it. */
 export interface LodBox {
     aabbMin: readonly [number, number, number];
