@@ -1053,6 +1053,11 @@ void RenderFrame::end() {
 #ifdef ES_ENABLE_POSTPROCESS
         glass = usePostProcess && draw_list_.anyUsesSceneColor(context_.materials());
 #endif
+        bool screen = false;
+#ifdef ES_ENABLE_POSTPROCESS
+        screen = usePostProcess && draw_list_.anyUsesScreenColor(context_.materials());
+#endif
+        draw_list_.setDeferScreenColor(screen);
         // A blended surface (a pane, a particle, a leaf card) writes no depth, so drawn before the water it is covered by it wherever the water is in
         // front of the pixel's opaque, whichever side of the surface it is on. So where there are any, the scene is built in layers: the opaque
         // scene, then the blended draws over it (the picture the water refracts, so what is under the surface is seen through it), then the opaque
@@ -1060,13 +1065,9 @@ void RenderFrame::end() {
         // surface land on it, those behind it fail and are only seen through it. The pixels the water does not cover were put back, so they are blended once.
         bool layered = false;
 #ifdef ES_ENABLE_POSTPROCESS
+        // Screen-colour draws come after both phases and do not need a replay.
         layered = glass && draw_list_.anyBlendedWithoutSceneColor(context_.materials());
 #endif
-        bool screen = false;
-#ifdef ES_ENABLE_POSTPROCESS
-        screen = usePostProcess && draw_list_.anyUsesScreenColor(context_.materials());
-#endif
-        draw_list_.setDeferScreenColor(screen);
         rg::PassDesc screenPass;
         if (screen) screenPass = scene;
         bool depthFade = false;

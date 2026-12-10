@@ -1,0 +1,12 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "screen-color-depth-filter.esshader",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": false,
+  "cull": 1,
+  "properties": {
+    "u_requiresSceneDepth": 0
+  }
+}

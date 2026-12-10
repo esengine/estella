@@ -1386,10 +1386,13 @@ function distanceFogWithScreenEffect() {
 
 function skyBehindCutoutAndBackdrop(kind = 'backdrop') {
   const layered = kind === 'layered';
-  const refraction = layered || kind === 'refraction';
+  const screen = kind === 'screen';
+  const refraction = layered || screen || kind === 'refraction';
   const id = layered ? 'oracle-sky-cutout-layered-refraction'
-    : refraction ? 'oracle-sky-cutout-refraction' : 'oracle-sky-cutout-backdrop';
+    : screen ? 'oracle-sky-cutout-screen-refraction'
+      : refraction ? 'oracle-sky-cutout-refraction' : 'oracle-sky-cutout-backdrop';
   const material = `${id}.esmaterial`;
+  const screenMaterial = `${id}-screen.esmaterial`;
   const { doc } = distanceFogOnPartialDepth();
   doc.name = id;
   doc.entities[3].components[1].data.effects = [{ type: 'verifySky', enabled: true, uniforms: {} }];
@@ -1424,23 +1427,31 @@ function skyBehindCutoutAndBackdrop(kind = 'backdrop') {
     });
     doc.entities.push(glass);
   }
-  if (layered) {
+  if (layered || screen) {
     const pane = structuredClone(doc.entities[2]);
     pane.id = doc.entities.length;
-    pane.name = 'Transparent panel away from the probes';
+    pane.name = screen ? 'Deferred screen effect away from the probes' : 'Transparent panel away from the probes';
     const [px, py, pz] = rotate(cameraRotation, [-24, 31, -500]);
     Object.assign(pane.components[0].data, { position: { x: px, y: py, z: pz }, scale: { x: 0.08, y: 0.08, z: 0.01 } });
-    Object.assign(pane.components[1].data, { opaque: false, material: '/scenes/refraction-coverage-pane.esmaterial' });
+    Object.assign(pane.components[1].data, {
+      opaque: false, material: `/scenes/${screen ? screenMaterial : 'refraction-coverage-pane.esmaterial'}`,
+    });
     doc.entities.push(pane);
   }
   const skyThroughAlpha = { x: 190 / (SIZE - 1), y: 0.6, rgb: encodeLinear8([0.05, 0.1, 0.45]), tol: 3 };
   return {
     id, doc, colorSpace: 'linear', msaa: 4, prepass: true, warm: true, steps: 8,
-    files: { [material]: {
-      version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
-      depthTest: true, depthWrite: true, cull: 0,
-      properties: { u_alphaCutoff: 0.5, u_tint: { r: 0, g: 0, b: 0, a: 0.5 }, u_roughness: 1 },
-    } },
+    files: {
+      [material]: {
+        version: '1.0', type: 'material', shader: 'builtin:model', blendMode: 0,
+        depthTest: true, depthWrite: true, cull: 0,
+        properties: { u_alphaCutoff: 0.5, u_tint: { r: 0, g: 0, b: 0, a: 0.5 }, u_roughness: 1 },
+      },
+      ...(screen ? { [screenMaterial]: {
+        version: '1.0', type: 'material', shader: 'screen-color-depth-filter.esshader', blendMode: 0,
+        depthTest: true, depthWrite: false, cull: 1, properties: { u_requiresSceneDepth: 0 },
+      } } : {}),
+    },
     expect: [[62, [1, 0, 0]], [80, [0.5, 0, 0]], [126, [0.5, 0, 0]]].map(([pixel, rgb]) => ({
       x: pixel / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
     })),
@@ -1448,6 +1459,9 @@ function skyBehindCutoutAndBackdrop(kind = 'backdrop') {
     ...(layered ? { webglExpect: [{
       ...skyThroughAlpha, webglExtension: 'OES_sample_variables', withoutExtensionRgb: [0, 0, 0],
       webglRendererOverride: { contains: 'Direct3D', rgb: [0, 0, 0] },
+    }] } : {}),
+    ...(screen ? { webglExpect: [{
+      ...skyThroughAlpha, webglExtension: 'OES_sample_variables', withoutExtensionRgb: [0, 0, 0],
     }] } : {}),
   };
 }
@@ -2338,6 +2352,7 @@ export const SKY_SCENES = [
   skyBehindCutoutAndBackdrop(),
   skyBehindCutoutAndBackdrop('refraction'),
   skyBehindCutoutAndBackdrop('layered'),
+  skyBehindCutoutAndBackdrop('screen'),
   skyBehindLayeredRefraction(),
   skyBehindLayeredRefraction(true),
   refractionCopyCoverage(),

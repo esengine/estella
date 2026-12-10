@@ -590,7 +590,9 @@ static bool isBlendedStage(RenderStage stage) {
 bool DrawList::anyBlendedWithoutSceneColor(const MaterialStore& materials) const {
     for (u32 i = 0; i < merged_draw_calls_; ++i) {
         const auto& cmd = commands_[i];
-        if (isBlendedStage(cmd.stage) && !(cmd.material_id != 0 && materials.usesSceneColor(cmd.material_id))) return true;
+        if (!isBlendedStage(cmd.stage)) continue;
+        if (defer_screen_color_ && materials.usesScreenColor(cmd.material_id)) continue;
+        if (!materials.usesSceneColor(cmd.material_id)) return true;
     }
     return false;
 }
