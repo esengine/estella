@@ -1132,6 +1132,27 @@ function planetSeaNearShore() {
     about: 'A large planet keeps water above submerged terrain between the original sphere rings' };
 }
 
+function planetSeaShortWaves() {
+  const id = 'oracle-planet-sea-short-waves';
+  const radius = 2 ** 22, seaLevel = 192, angle = Math.PI / 5;
+  const up = [0, Math.cos(angle), Math.sin(angle)];
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 1.1, nearPlane: 0.1, farPlane: 180, clearFlags: 3 });
+    eye.components[0] = transform(up.map(v => v * 18), axisAngle([1, 0, 0], angle * 180 / Math.PI - 90));
+    return [eye, ambient(0.18), sun(sunAim(28, 47), 1.4),
+      entity('Ocean planet', [transform(up.map(v => -(radius + seaLevel) * v)), { type: 'Planet', data: {
+        radius, seaLevel, sea: true, seaOpacity: 1, seaWaveLength: 0.38, seaWaveSteepness: 1.3,
+        seaShallowDepth: 0.01, cellSize: 2, detail: 0.6, collision: false,
+        provider: 'verify-planet-horizon-slope', macroVariation: 0,
+      } }])];
+  });
+  // If the phase is rounded at the scale of the sphere, the crest normals and
+  // their derivatives jump in blocks. The small sun glints disappear.
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 96,
+    count: [{ rgb: [255, 255, 255], tol: 44, atLeast: 400 }],
+    about: 'Short waves on a large planet keep their surface detail at close range' };
+}
+
 function planetSeaGlint(betweenPixels, orthographic = false) {
   const id = `oracle-planet-sea-glint-${orthographic ? 'orthographic' : betweenPixels ? 'between-pixels' : 'on-pixel'}`;
   const size = 128, fov = 150, radius = 100_000, seaLevel = 80, height = radius + seaLevel + 120;
@@ -1654,6 +1675,7 @@ export const WATER_SCENES = [
   parentedPlanetSea(),
   planetSeaDepth(4096),
   planetSeaNearShore(),
+  planetSeaShortWaves(),
   planetSeaGlint(false),
   planetSeaGlint(true),
   planetSeaGlint(true, true),

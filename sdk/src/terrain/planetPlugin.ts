@@ -41,7 +41,7 @@ import { bindLayerRepeatPhases, ImageRevisions, refreshGroundLayers, releaseLaye
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
-import { buildSphereMesh } from './planetSea';
+import { buildSphereMesh, planetSeaWavePhases } from './planetSea';
 import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
 import { planetProvider, planetProvidersRevision, type PlanetProvider } from './planetProvider';
 import { preparePlanetPage, type PlanetPageSource } from './planetPages';
@@ -217,7 +217,7 @@ interface Built extends PlanetAtlas {
     /** The painters' revision the pages were last painted at. */
     painted: number;
     /** The sea's entity, mesh and material instance, when the planet has one. */
-    sea: { entity: Entity; mesh: number; material: number; base: number } | null;
+    sea: { entity: Entity; mesh: number; material: number; base: number; frame?: { centre: Vec3; waveLength: number } } | null;
 }
 
 interface PlanetPageBox {
@@ -268,7 +268,7 @@ export class PlanetPlugin implements Plugin {
                 if (!transform) continue;
                 const centre = renderWorldPosition(app.world, entity, transform);
                 if (built.instance) this.setGroundCentre(built, centre);
-                if (built.sea) this.setSeaCentre(built.sea.material, centre);
+                if (built.sea) this.setSeaCentre(built.sea, centre, built.data.seaWaveLength);
             }
         });
         const stopDespawn = app.world.onDespawn(entity => {
@@ -612,10 +612,20 @@ export class PlanetPlugin implements Plugin {
         }
     }
 
-    private setSeaCentre(material: number, centre: Vec3): void {
+    private setSeaCentre(sea: NonNullable<Built['sea']>, centre: Vec3, waveLength: number): void {
         // Use the same origin as the nodes' boxes, subtracting before the uniform is narrowed to float.
         const o = renderOrigin();
-        Material.setUniform(material, 'u_planetCenter', { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z, w: 1 });
+        const relative = { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z };
+        const last = sea.frame;
+        if (last && last.waveLength === waveLength && last.centre.x === relative.x
+                 && last.centre.y === relative.y && last.centre.z === relative.z) return;
+        sea.frame = { centre: relative, waveLength };
+        const { material } = sea;
+        const { warpFoam, waves, fifthWave } = planetSeaWavePhases(relative, waveLength);
+        Material.setUniform(material, 'u_planetCenter', { ...relative, w: 1 });
+        Material.setUniform(material, 'u_seaWarpFoamPhase', warpFoam);
+        Material.setUniform(material, 'u_seaWavePhase', waves);
+        Material.setUniform(material, 'u_seaWavePhaseFifth', fifthWave);
     }
 
     /** The sea: a sphere at the sea level standing at the planet, made when the planet has one and let go when it has not. */
@@ -633,7 +643,7 @@ export class PlanetPlugin implements Plugin {
 
     private updateSea(app: App, sea: NonNullable<Built['sea']>, d: PlanetData, centre: Vec3): void {
         const world = app.world;
-        this.setSeaCentre(sea.material, centre);
+        this.setSeaCentre(sea, centre, d.seaWaveLength);
         const r = d.radius + d.seaLevel;
         const t = world.get(sea.entity, Transform) as TransformData;
         const view = d.radius >= SEA_CAP_MIN_PLANET_RADIUS ? renderViewpoint(app) : null;

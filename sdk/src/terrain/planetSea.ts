@@ -12,6 +12,42 @@
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import type { Vec3, Vec4 } from '../types';
+
+const TAU = 2 * Math.PI;
+const SEA_WARP_LENGTHS = [2.7, 3.1, 2.3] as const;
+const SEA_FOAM_LENGTH = 0.45;
+const SEA_FOAM_DIRECTION = [0.37, 0.29, 0.41] as const;
+const SEA_WAVES = [
+    { direction: [0.82, 0.21, 0.53], length: 1.0, strength: 1.0, speed: 0.9, phase: 0.0 },
+    { direction: [-0.44, 0.62, 0.65], length: 0.61, strength: 0.8, speed: 1.15, phase: 1.3 },
+    { direction: [0.31, -0.74, 0.6], length: 0.37, strength: 0.62, speed: 1.5, phase: 2.9 },
+    { direction: [-0.71, -0.35, -0.61], length: 0.21, strength: 0.5, speed: 2.1, phase: 4.1 },
+    { direction: [0.15, 0.8, -0.58], length: 0.12, strength: 0.38, speed: 2.9, phase: 5.6 },
+].map(wave => {
+    const length = Math.hypot(...wave.direction);
+    return { ...wave, direction: wave.direction.map(value => Math.fround(value / length)) };
+});
+
+/** Phases at the render origin in the sea's own coordinates, reduced before conversion to float uniforms. */
+export function planetSeaWavePhases(relativeCentre: Vec3, waveLength: number): { warpFoam: Vec4; waves: Vec4; fifthWave: number } {
+    const length = Math.fround(Math.max(waveLength, 1e-3));
+    const span = (scale: number): number => Math.fround(length * Math.fround(scale));
+    const phase = (distance: number, period: number): number => ((distance % period) / period) * TAU;
+    const along = ([x, y, z]: readonly number[]): number => -(
+        x! * relativeCentre.x + y! * relativeCentre.y + z! * relativeCentre.z);
+    const [first, second, third, fourth, fifth] = SEA_WAVES.map(wave => phase(along(wave.direction), span(wave.length)));
+    return {
+        warpFoam: {
+            x: phase(-relativeCentre.z, span(SEA_WARP_LENGTHS[0]) * TAU),
+            y: phase(-relativeCentre.x, span(SEA_WARP_LENGTHS[1]) * TAU),
+            z: phase(-relativeCentre.y, span(SEA_WARP_LENGTHS[2]) * TAU),
+            w: phase(along(SEA_FOAM_DIRECTION.map(Math.fround)), span(SEA_FOAM_LENGTH) * TAU),
+        },
+        waves: { x: first!, y: second!, z: third!, w: fourth! },
+        fifthWave: fifth!,
+    };
+}
 
 /** A unit sphere mesh, with optional extra latitude bands between its north pole and first latitude. */
 export function buildSphereMesh(rings: number, segments: number, capRings = 1): MeshData {
@@ -55,6 +91,11 @@ export function buildSphereMesh(rings: number, segments: number, capRings = 1): 
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 
 function planetSeaSource(): string {
+    const number = (value: number): string => Number.isInteger(value) ? value.toFixed(1) : String(value);
+    const waves = SEA_WAVES.map(({ direction, length, strength, speed, phase }, index) => {
+        const originPhase = index < 4 ? `u_seaWavePhase.${'xyzw'[index]}` : 'u_seaWavePhaseFifth';
+        return `${number(strength)} * seaWave(q, vec3(${direction.join(', ')}), L * ${number(length)}, ${speed}, ${number(phase)} + ${originPhase}, dx, dy)`;
+    }).join('\n        + ');
     return `#pragma shader "Planet Sea"
 #pragma version 300 es
 #pragma domain Lit
@@ -66,6 +107,9 @@ function planetSeaSource(): string {
 #pragma param u_seaRadius float default(4000) range(1,10000000)
 // Render-relative centre, with w set for the sphere drawn by the Planet component.
 #pragma param u_planetCenter vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_seaWarpFoamPhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_seaWavePhase vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_seaWavePhaseFifth float default(0) ui(hidden)
 // The longest of the waves, crest to crest, in metres, and how steep they are (0 is a mirror).
 #pragma param u_waveLength float default(30) range(0.1,10000)
 #pragma param u_waveSteepness float default(0.5) range(0,2) ui(slider)
@@ -106,8 +150,7 @@ vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3
     // A long footprint along a crest does not cross the wave. Filter by its phase change per pixel.
     float cycles = length(vec2(dot(way, dx), dot(way, dy))) / crest;
     float keep = 1.0 - smoothstep(0.12, 0.45, cycles);
-    float k = 6.2831853 / crest;
-    return way * (cos(dot(way, p) * k + u_time.x * speed + phase) * keep);
+    return way * (cos((dot(way, p) / crest) * ${TAU} + u_time.x * speed + phase) * keep);
 }
 
 float seaReceiverDepth(vec3 position, vec3 up, vec3 view, float through) {
@@ -132,19 +175,16 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 P = vec3(v_worldPos.x, 0.0, v_worldPos.y);
     highp vec3 up = vec3(0.0, 1.0, 0.0);
 #endif
-    // The place on the sea, in metres: the sphere stands unturned, so its normal is the direction from its centre.
-    highp vec3 p = up * u_seaRadius;
+    // A Planet binds the phase at the render origin. Standalone materials use their normal and radius as before.
+    highp vec3 p = u_planetCenter.w > 0.5 ? P : up * u_seaRadius;
     float L = max(u_waveLength, 1e-3);
     // The trains bend each other a little, or the sea is a grid of straight crests.
-    highp vec3 warp = (0.35 * L) * vec3(sin(p.z / (L * 2.7) + u_time.x * 0.11), sin(p.x / (L * 3.1) + 1.7), sin(p.y / (L * 2.3) + u_time.x * 0.07));
+    highp vec3 warp = (0.35 * L) * sin(p.zxy / (L * vec3(${SEA_WARP_LENGTHS.join(', ')}))
+        + u_seaWarpFoamPhase.xyz + vec3(u_time.x * 0.11, 1.7, u_time.x * 0.07));
     highp vec3 q = p + warp;
     // Differentiate the two terms separately so adding them on a large sphere keeps the small warp gradients.
     highp vec3 dx = dFdx(p) + dFdx(warp), dy = dFdy(p) + dFdy(warp);
-    vec3 slope = seaWave(q, normalize(vec3(0.82, 0.21, 0.53)), L, 0.9, 0.0, dx, dy)
-        + 0.8 * seaWave(q, normalize(vec3(-0.44, 0.62, 0.65)), L * 0.61, 1.15, 1.3, dx, dy)
-        + 0.62 * seaWave(q, normalize(vec3(0.31, -0.74, 0.6)), L * 0.37, 1.5, 2.9, dx, dy)
-        + 0.5 * seaWave(q, normalize(vec3(-0.71, -0.35, -0.61)), L * 0.21, 2.1, 4.1, dx, dy)
-        + 0.38 * seaWave(q, normalize(vec3(0.15, 0.8, -0.58)), L * 0.12, 2.9, 5.6, dx, dy);
+    vec3 slope = ${waves};
     // Along the surface only: what of a slope points out of the sphere is height, not lean.
     slope -= up * dot(slope, up);
     highp vec3 N = normalize(up - slope * (0.22 * u_waveSteepness));
@@ -168,7 +208,8 @@ ${SCENE_LOG_DEPTH_GLSL}
             shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);
             float edge = 1.0 - smoothstep(0.0, band, depth);
             // The line of foam comes and goes along the shore with the waves that run into it.
-            float surge = 0.6 + 0.4 * sin(dot(q, vec3(0.37, 0.29, 0.41)) / (L * 0.45) + u_time.x * 1.3);
+            float surge = 0.6 + 0.4 * sin(dot(q, vec3(${SEA_FOAM_DIRECTION.join(', ')})) / (L * ${SEA_FOAM_LENGTH})
+                + u_seaWarpFoamPhase.w + u_time.x * 1.3);
             foam = edge * surge * u_foam;
         }
     }

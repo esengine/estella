@@ -1,0 +1,149 @@
+{
+ "version": 4,
+ "name": "oracle-planet-sea-short-waves",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 14.562305898749054,
+       "z": 10.580134541264517
+      },
+      "rotation": {
+       "x": -0.45399049973954675,
+       "y": 0,
+       "z": 0,
+       "w": 0.8910065241883679
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 1.1,
+      "nearPlane": 0.1,
+      "farPlane": 180,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.18
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.8898194709142333,
+       "x": -0.22185691157402151,
+       "y": 0.3869045174346991,
+       "z": 0.09646613062299812
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1.4
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Ocean planet",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -3393418.5468377396,
+       "z": -2465462.8895997694
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 4194304,
+      "seaLevel": 192,
+      "sea": true,
+      "seaOpacity": 1,
+      "seaWaveLength": 0.38,
+      "seaWaveSteepness": 1.3,
+      "seaShallowDepth": 0.01,
+      "cellSize": 2,
+      "detail": 0.6,
+      "collision": false,
+      "provider": "verify-planet-horizon-slope",
+      "macroVariation": 0
+     }
+    }
+   ]
+  }
+ ]
+}
