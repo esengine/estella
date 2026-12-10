@@ -93,10 +93,11 @@ describe('esengine/minigame entry', () => {
         expect(platform.getPlatform().createAudioBackend().name).toBe('ACME Play');
     }, 30000);
 
-    it.each(['legacy', 'explicit', 'aliased'] as const)('boots with packaged render settings and %s scene paths', async variant => {
+    it.each(['legacy', 'explicit', 'aliased', 'prewarm'] as const)('boots packaged settings in the %s case', async variant => {
         const mg = await import('../src/index.minigame');
         const factory = await import('../src/runtime/webAppFactory');
         const runtime = await import('../src/runtime/runtimeLoader');
+        const shaders = await import('../src/render/shaderWarmup');
         const { setPlatform } = await import('../src/platform');
         const { webAdapter } = await import('../src/platform/web');
         const gl = { getExtension: () => null };
@@ -121,12 +122,14 @@ describe('esengine/minigame entry', () => {
         const fitted = { width: 2, height: 1, pixels: new Uint8Array(8), sourceWidth: 8, sourceHeight: 4 };
         const decode = vi.spyOn(adapter, 'loadImagePixels').mockResolvedValue(fitted);
         const app = mg.App.new();
-        vi.spyOn(app, 'run').mockResolvedValue();
+        const run = vi.spyOn(app, 'run').mockResolvedValue();
         const create = vi.spyOn(factory, 'createWebApp').mockReturnValue(app);
         const boot = vi.spyOn(runtime, 'initRuntime').mockResolvedValue();
+        const warm = vi.spyOn(shaders, 'warmShaders').mockResolvedValue({ frames: 3, ms: 17, pending: 0, timedOut: false });
         const module = { GL: { registerContext: () => 1 } } as unknown as ESEngineModule;
         const settings = {
-            quality: { mode: 'high', profiles: { high: { textureStreaming: true, textureStreamingStartEdge: 64 } } },
+            quality: { mode: 'high', profiles: { high: { textureStreaming: true, textureStreamingStartEdge: 64 } },
+                ...(variant === 'prewarm' ? { asyncShaderCompile: true, prewarmShaders: true, prewarmTimeoutMs: 1250 } : {}) },
             msaaSamples: 2, outputTransform: 'neutral', asyncCompute: false,
         } as const;
         const project = {
@@ -140,6 +143,14 @@ describe('esengine/minigame entry', () => {
             expect(boot.mock.calls[0]![0]).toMatchObject(project);
             expect(readText).toHaveBeenCalledWith(firstPath);
             expect(readText).not.toHaveBeenCalledWith(nextPath);
+            if (variant === 'prewarm') {
+                expect(warm).toHaveBeenCalledTimes(1);
+                expect(warm).toHaveBeenCalledWith(app, { timeoutMs: 1250 });
+                expect(warm.mock.invocationCallOrder[0]).toBeGreaterThan(boot.mock.invocationCallOrder[0]!);
+                expect(warm.mock.invocationCallOrder[0]).toBeLessThan(run.mock.invocationCallOrder[0]!);
+            } else {
+                expect(warm).not.toHaveBeenCalled();
+            }
             expect(boot.mock.calls[0]![0].scenes).toEqual([
                 { name: 'Main', path: firstPath, data: { name: 'Main', entities: [] } }, { name: 'chapter.json/room', path: nextPath },
             ]);

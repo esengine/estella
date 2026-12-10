@@ -35,6 +35,7 @@ import { startDebugChannel } from './debugChannelHook';
 import type { DebugChannelConfig } from './debugChannelProtocol';
 import type { PackagedGameConfig } from './packagedRuntime';
 import { log } from '../util/logger';
+import { warmShaders } from '../render/shaderWarmup';
 import { Schedule, defineSystem } from '../ecs/system';
 import type { App, Plugin } from '../app/app';
 
@@ -134,10 +135,10 @@ export function hostProgress(global: {
     const hide = (): void => {
         try { global.hideLoading?.(); } catch { /* as above */ }
     };
-    const say = (): void => {
+    const say = (title = `${bootSays(done)} ${bootPercent(done)}%`): void => {
         try {
             global.showLoading?.({
-                title: `${bootSays(done)} ${bootPercent(done)}%`,
+                title,
                 mask: true,
                 complete: () => { if (finished) hide(); },
             });
@@ -149,6 +150,9 @@ export function hostProgress(global: {
             if (finished || done.includes(stage)) return;
             done.push(stage);
             say();
+        },
+        busy(title: string): void {
+            if (!finished) say(title);
         },
         /** Some hosts apply a queued show after the hide. Dismiss each show that
          *  reports completion after boot ends, independently of earlier calls. */
@@ -371,6 +375,16 @@ async function bootMiniGame(config: MiniGameRuntimeConfig, startup: GameStartup)
         remoteRoot: config.hotUpdate?.remoteRoot,
         persistUpdateKey: config.hotUpdate?.persistUpdateKey,
     });
+
+    if (config.quality?.asyncShaderCompile && config.quality.prewarmShaders) {
+        toast.busy('Preparing shaders');
+        try {
+            const warmed = await warmShaders(app, { timeoutMs: config.quality.prewarmTimeoutMs });
+            if (warmed.diagnostic) log.warn(tag, warmed.diagnostic);
+        } catch (error) {
+            log.warn(tag, `Shader warm-up failed: ${describeError(error)}`);
+        }
+    }
 
     progress.reach('ready');
     // Before run(), which may hand control to the engine's loop and not return.

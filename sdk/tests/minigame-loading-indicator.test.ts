@@ -42,6 +42,18 @@ describe('the loading indicator', () => {
         expect(hidden).toBe(true);
     });
 
+    it('shows the shader status and dismisses it when warm-up ends', () => {
+        const h = deferredHost();
+        const progress = hostProgress(h.host);
+        progress.busy('Preparing shaders');
+        for (const c of h.queue.splice(0)) c.run();
+        expect(h.showing()).toBe('Preparing shaders');
+        progress.finish();
+        progress.busy('Preparing shaders');
+        for (const c of h.queue.splice(0)) c.run();
+        expect(h.showing()).toBeNull();
+    });
+
     it.each(['throws', 'omits completion'] as const)('hides a late show even when an earlier show %s', mode => {
         const h = deferredHost();
         let first = true;
