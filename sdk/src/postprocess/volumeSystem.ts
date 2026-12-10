@@ -153,8 +153,10 @@ const lastAtmosphereInputs = new WeakMap<object, Map<string, AtmosphereInputs>>(
 const lastFroxelSampling = new WeakMap<object, string>();
 
 // These values change the integral that fog feedback holds. Colour and light intensity are applied afterwards.
+const FOG_PLANET_PARTS = ['Radius', 'X', 'Y', 'Z'] as const;
 const FOG_MEDIUM_UNIFORMS = [
     'u_density', 'u_heightFalloff', 'u_baseHeight', 'u_fogBaseHeightLow', 'u_planetRadius', 'u_planetX', 'u_planetY', 'u_planetZ',
+    ...FOG_PLANET_PARTS.map(part => `u_fogPlanet${part}Low`),
     'u_startDistance', 'u_volumeRange', 'u_skyFogDistance',
 ] as const;
 
@@ -461,9 +463,16 @@ function applyBlendedEffects(
     const ordered = withContactShadowsFirst(withReducedDynamicGI(api, withTemporalAntialiasing(api, blended, perspective)));
     const effects = withVolumeFogAfterSky(withDistanceFogBeforeSky(ordered));
     const fog = effects.get('heightFog');
-    if (fog?.enabled && (fog.uniforms.get('u_planetRadius') ?? 0) <= 0) {
-        const base = fog.uniforms.get('u_baseHeight') ?? 0;
-        fog.uniforms.set('u_fogBaseHeightLow', base - Math.fround(base));
+    if (fog?.enabled) {
+        if ((fog.uniforms.get('u_planetRadius') ?? 0) > 0) {
+            for (const part of FOG_PLANET_PARTS) {
+                const value = fog.uniforms.get(`u_planet${part}`) ?? 0;
+                fog.uniforms.set(`u_fogPlanet${part}Low`, value - Math.fround(value));
+            }
+        } else {
+            const base = fog.uniforms.get('u_baseHeight') ?? 0;
+            fog.uniforms.set('u_fogBaseHeightLow', base - Math.fround(base));
+        }
     }
     if (effects.size === 0) {
         releaseStack(api, camera);

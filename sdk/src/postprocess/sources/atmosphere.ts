@@ -404,16 +404,31 @@ float flatFogOpticalDepth(float startHeightAboveBase, float dirY, float len) {
     float lower = startHeightAboveBase + min(rise, 0.0);
     return fogDensityAboveBase(lower) * (len * fogMeanDensityFactor(rise));
 }`;
-const FOG_ALTITUDE_GLSL = `vec3 planetFogFrameOffset() {
-    return u_renderOrigin.xyz - vec3(u_planetX, u_planetY, u_planetZ);
+const FOG_PLANET_PRECISION_PARAMS = `#pragma param u_fogPlanetXLow float default(0) ui(hidden)
+#pragma param u_fogPlanetYLow float default(0) ui(hidden)
+#pragma param u_fogPlanetZLow float default(0) ui(hidden)
+#pragma param u_fogPlanetRadiusLow float default(0) ui(hidden)`;
+const FOG_ALTITUDE_GLSL = `void planetFogFrame(vec3 entry, out vec3 high, out vec3 local) {
+    vec3 centre = vec3(u_planetX, u_planetY, u_planetZ);
+    vec3 origin = u_renderOrigin.xyz;
+    high = origin - centre;
+    // Recover the rounding error from subtracting the two high parts.
+    vec3 removed = origin - high;
+    vec3 remainder = (origin - (high + removed)) + (removed - centre);
+    local = entry + (remainder + vec3(0.0, u_renderOrigin.w, 0.0)
+                    - vec3(u_fogPlanetXLow, u_fogPlanetYLow, u_fogPlanetZLow));
 }
-vec3 planetFogLocalOffset(vec3 entry) {
-    return entry + vec3(0.0, u_renderOrigin.w, 0.0);
+float planetFogAnchorLength(vec3 v) {
+    // Keep the exact length of a cardinal anchor even if the backend lowers
+    // length() to a reciprocal square root with radius-scale rounding.
+    vec3 a = abs(v);
+    float scale = max(a.x, max(a.y, a.z));
+    return scale * length(v / max(scale, 1e-20));
 }
 vec2 planetFogLength(vec3 high, vec3 local) {
     // Adding the small vector first would round away sub-float heights near
     // the tangent. Take the difference of the two lengths by factoring squares.
-    float base = length(high);
+    float base = planetFogAnchorLength(high);
     float delta = dot(local, 2.0 * high + local) / max(length(high + local) + base, 1e-20);
     return vec2(base, delta);
 }
@@ -431,11 +446,11 @@ vec2 planetFogRadialProjection(vec2 offset, float radial, float perpendicular) {
 }
 vec2 planetFogImpact(vec3 high, vec3 local, vec3 dir, float along) {
     vec2 offset = planetFogLength(cross(high, dir), cross(local, dir));
-    return planetFogRadialProjection(offset, length(high), along);
+    return planetFogRadialProjection(offset, planetFogAnchorLength(high), along);
 }
 vec4 planetFogRay(vec3 entry, vec3 dir) {
-    vec3 high = planetFogFrameOffset();
-    vec3 local = planetFogLocalOffset(entry);
+    vec3 high, local;
+    planetFogFrame(entry, high, local);
     // xy: split tangent distance. zw: split position along the ray.
     float along = dot(high, dir);
     return vec4(planetFogImpact(high, local, dir, along), along, dot(local, dir));
@@ -456,7 +471,7 @@ vec3 planetFogOrigin(vec2 offset, float anchor, float shift) {
     float tangentRise = offset.y * (2.0 * offset.x + offset.y);
     float altitude = ((radial - r) * (radial + r) + crosswise * crosswise
                     + tangentRise + shift * (2.0 * anchor + shift)) / (distance + r);
-    return vec3(along, distance, altitude);
+    return vec3(along, distance, altitude - u_fogPlanetRadiusLow);
 }
 float planetFogAltitude(vec2 offset, vec3 origin, float t) {
     float distance = length(vec2(offset.x + offset.y, origin.x + t));
@@ -465,7 +480,8 @@ float planetFogAltitude(vec2 offset, vec3 origin, float t) {
 }
 float planetFogReach(vec2 offset, vec3 origin, float altitude) {
     float r = u_planetRadius;
-    float along = sqrt(max(((r - offset.x) + (altitude - offset.y)) * ((r + offset.x) + (altitude + offset.y)), 0.0));
+    float clearance = (r - offset.x) + (u_fogPlanetRadiusLow - offset.y) + altitude;
+    float along = sqrt(max(clearance * ((r + offset.x) + (altitude + offset.y)), 0.0));
     // Subtract the two radial distances before adding the planet radius. The difference of squares
     // gives the distance from the segment origin without subtracting two rounded ray coordinates.
     return (altitude - origin.z) * (2.0 * r + altitude + origin.z) / max(along + origin.x, 1e-20);
@@ -511,8 +527,8 @@ float planetOpticalDepth(vec4 ray, float start, float len) {
 const PLANET_FOG_SHADOW_GLSL = `// Directional sunlight leaves a cylindrical shadow behind the planet.
 // Intersect each view ray with that cylinder and its sun-facing end plane.
 vec2 planetFogShadow(vec3 entry, vec3 dir, vec3 sun, float len) {
-    vec3 high = planetFogFrameOffset();
-    vec3 local = planetFogLocalOffset(entry);
+    vec3 high, local;
+    planetFogFrame(entry, high, local);
     vec3 axis = cross(dir, sun);
     float speed = length(axis);
     float start = u_startDistance;
@@ -522,8 +538,8 @@ vec2 planetFogShadow(vec3 entry, vec3 dir, vec3 sun, float len) {
         float highOffset = dot(high, axis);
         float localOffset = dot(local, axis);
         float side = highOffset + localOffset < 0.0 ? -1.0 : 1.0;
-        vec2 offset = planetFogRadialProjection(side * vec2(highOffset, localOffset), length(high), length(cross(high, axis)));
-        float clearance = (u_planetRadius - offset.x) - offset.y;
+        vec2 offset = planetFogRadialProjection(side * vec2(highOffset, localOffset), planetFogAnchorLength(high), length(cross(high, axis)));
+        float clearance = (u_planetRadius - offset.x) + (u_fogPlanetRadiusLow - offset.y);
         if (clearance <= 0.0) return vec2(0.0);
         float chord = sqrt(clearance * (u_planetRadius + (offset.x + offset.y)));
         float along = dot(cross(high, sun), axis);
@@ -532,7 +548,7 @@ vec2 planetFogShadow(vec3 entry, vec3 dir, vec3 sun, float len) {
         end = min(end, ((chord - along) - advance) / speed);
     } else {
         vec2 offset = planetFogImpact(high, local, sun, dot(high, sun));
-        if ((u_planetRadius - offset.x) - offset.y <= 0.0) return vec2(0.0);
+        if ((u_planetRadius - offset.x) + (u_fogPlanetRadiusLow - offset.y) <= 0.0) return vec2(0.0);
     }
     float side = dot(high, sun) + dot(local, sun);
     float advance = dot(dir, sun);
@@ -1488,6 +1504,7 @@ ${SKY_FOG_LAYERS_PARAMS}
 #pragma param u_heightFalloff float default(0.003) range(0,0.1)
 #pragma param u_baseHeight float default(0) range(-10000,200000)
 #pragma param u_fogBaseHeightLow float default(0) ui(hidden)
+${FOG_PLANET_PRECISION_PARAMS}
 #pragma param u_planetRadius float default(0) range(0,100000000)
 #pragma param u_planetX float default(0) range(-100000000,100000000)
 #pragma param u_planetY float default(0) range(-100000000,100000000)
@@ -1741,6 +1758,7 @@ void main() {
 #pragma param u_heightFalloff float default(0.003) range(0,0.1)
 #pragma param u_baseHeight float default(0) range(-10000,200000)
 #pragma param u_fogBaseHeightLow float default(0) ui(hidden)
+${FOG_PLANET_PRECISION_PARAMS}
 #pragma param u_planetRadius float default(0) range(0,100000000)
 #pragma param u_planetX float default(0) range(-100000000,100000000)
 #pragma param u_planetY float default(0) range(-100000000,100000000)
