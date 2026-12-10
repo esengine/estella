@@ -154,16 +154,21 @@ describe('advanceTimelineTS (clock + property apply + stop)', () => {
         const s: TimelineState = createTimelineState(WrapMode.Once);
         s.playing = true;
 
-        let stopped = advanceTimelineTS(asset, ROOT, s, 1, { deps: mockDeps(store, defs) });
+        const onPropertiesWritten = vi.fn();
+        const ctx = { deps: mockDeps(store, defs), onPropertiesWritten };
+        let stopped = advanceTimelineTS(asset, ROOT, s, 1, ctx);
         expect(s.time).toBeCloseTo(1, 5);
         expect(store.get('Transform').position.x).toBeCloseTo(50, 5);
         expect(stopped).toBe(false);
         expect(s.playing).toBe(true);
 
-        stopped = advanceTimelineTS(asset, ROOT, s, 5, { deps: mockDeps(store, defs) });
+        stopped = advanceTimelineTS(asset, ROOT, s, 5, ctx);
         expect(s.time).toBeCloseTo(2, 5); // clamped to duration
         expect(stopped).toBe(true);
         expect(s.playing).toBe(false); // Once → stops
+        expect(onPropertiesWritten).toHaveBeenCalledTimes(2);
+        advanceTimelineTS(asset, ROOT, s, 1, ctx);
+        expect(onPropertiesWritten).toHaveBeenCalledTimes(2);
     });
 
     it('does nothing while paused', () => {
@@ -188,8 +193,8 @@ describe('advanceTimelineTS (clock + property apply + stop)', () => {
         const store = new Map<string, any>([['Transform', { position: { x: 0, y: 0, z: 0 } }]]);
         const api = new TimelineAPI();
         const state = api.ensureState(ROOT, WrapMode.Once, 1);
-        const onShake = vi.fn(), onSignals = vi.fn();
-        const ctx = { deps: mockDeps(store, defs), lookup: () => child, onShake, onSignals };
+        const onShake = vi.fn(), onSignals = vi.fn(), onPropertiesWritten = vi.fn();
+        const ctx = { deps: mockDeps(store, defs), lookup: () => child, onShake, onSignals, onPropertiesWritten };
         api.play(ROOT);
         advanceTimelineTS(host, ROOT, state, 0.25, ctx);
         api.pause(ROOT);
@@ -199,10 +204,12 @@ describe('advanceTimelineTS (clock + property apply + stop)', () => {
         expect(store.get('Transform').position.x).toBeCloseTo(62.5);
         expect(onShake).not.toHaveBeenCalled();
         expect(onSignals).not.toHaveBeenCalled();
+        expect(onPropertiesWritten).toHaveBeenCalledTimes(2);
 
         store.get('Transform').position.x = 42;
         advanceTimelineTS(host, ROOT, state, 0.5, ctx);
         expect(store.get('Transform').position.x).toBe(42);
+        expect(onPropertiesWritten).toHaveBeenCalledTimes(2);
         api.play(ROOT);
         advanceTimelineTS(host, ROOT, state, 0.25, ctx);
         expect(onShake.mock.calls).toEqual([[ROOT, 2]]);

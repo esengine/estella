@@ -166,6 +166,8 @@ export interface AdvanceContext {
     sampleOpts?: SampleOptions;
     /** Side-effect hook after a property field is applied (e.g. UINode anim flags). */
     onPropertyApplied?: (entity: Entity, asset: TimelineAsset) => void;
+    /** Report a property sample that wrote to the world, including nested clips and paused seeks. */
+    onPropertiesWritten?: () => void;
     /** How a sequence clip finds the timeline it plays; without it nested clips are not played. */
     lookup?: SequenceLookup;
     /** Whether the owner still holds this player state. */
@@ -343,7 +345,7 @@ export function advanceTimelineTS(
 const NO_TIMELINES: SequenceLookup = () => undefined;
 
 function sampleLayer(asset: TimelineAsset, time: number, root: Entity, ctx: AdvanceContext): void {
-    sampleTimeline(asset, time, root, ctx.deps, ctx.sampleOpts);
+    if (sampleTimeline(asset, time, root, ctx.deps, ctx.sampleOpts)) ctx.onPropertiesWritten?.();
     if (ctx.lookup) sampleAnimationTracks(asset, time, root, ctx.deps, ctx.lookup);
     ctx.onPropertyApplied?.(root, asset);
 }

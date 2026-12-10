@@ -276,7 +276,8 @@ export function poseSink(pose: Pose, world: PoseWorld): SampleSink {
 export function sampleTimelineInto(
     asset: TimelineAsset, time: number, rootEntity: Entity,
     deps: SampleDeps, sink: SampleSink, opts?: SampleOptions,
-): void {
+): boolean {
+    let wrote = false;
     for (const track of asset.tracks) {
         if (track.type !== TrackType.Property) continue;
 
@@ -299,15 +300,17 @@ export function sampleTimelineInto(
         if (touched.size > 0) {
             finishQuaternions(data, track.component, touched);
             sink.close(entity, def, data, touched);
+            wrote = true;
         }
     }
+    return wrote;
 }
 
-/** Evaluate every property track at `time` and write the results to the world. */
+/** Evaluate property tracks at `time` and report whether any result was written to the world. */
 export function sampleTimeline(
     asset: TimelineAsset, time: number, rootEntity: Entity, deps: SampleDeps, opts?: SampleOptions,
-): void {
-    sampleTimelineInto(asset, time, rootEntity, deps, worldSink(deps.world), opts);
+): boolean {
+    return sampleTimelineInto(asset, time, rootEntity, deps, worldSink(deps.world), opts);
 }
 
 /**

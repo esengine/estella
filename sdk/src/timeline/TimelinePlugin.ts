@@ -74,6 +74,7 @@ class TimelinePlaybackSystem {
 
     install(app: App): void {
         const world = app.world;
+        const onPropertiesWritten = () => app.pipeline?.demand.request();
         const directorFor = () => app.hasResource(CameraDirector) ? app.getResource(CameraDirector) : null;
         const clearShot = (entity: Entity) => {
             const director = directorFor();
@@ -219,6 +220,7 @@ class TimelinePlaybackSystem {
                     const justFinished = advanceTimelineTS(asset, entity, state, dt, {
                         particle: app.hasResource(Particle) ? app.getResource(Particle) : null,
                         deps, audio,
+                        onPropertiesWritten,
                         syncSpawns: time => this.spawns_.sync(entity, asset, time, spawner,
                             path => deps.resolveChild(entity, path), published.prefabs),
                         lookup: (ref) => tl.getAsset(ref, entity),
