@@ -4826,6 +4826,8 @@ flow: Float32Array<ArrayBufferLike>
 amount: number
 hardness: Float32Array<ArrayBufferLike> | undefined
 height: number
+life: number | undefined
+maxDrops: number | undefined
 seed: number
 sizeX: number
 sizeZ: number
@@ -16124,7 +16126,7 @@ flowX: Float32Array<ArrayBufferLike>
 flowZ: Float32Array<ArrayBufferLike>
 grid: ZoneGrid
 hasCausticLook: boolean
-height: Float32Array<ArrayBufferLike>
+height: Float64Array<ArrayBufferLike>
 look: Float32Array<ArrayBufferLike>
 lookShare: Float32Array<ArrayBufferLike>
 materialAt: (x: number, z: number) => number

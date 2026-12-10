@@ -65,6 +65,8 @@ flow: Float32Array<ArrayBufferLike>
 amount: number
 hardness: Float32Array<ArrayBufferLike> | undefined
 height: number
+life: number | undefined
+maxDrops: number | undefined
 seed: number
 sizeX: number
 sizeZ: number

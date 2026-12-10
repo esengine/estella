@@ -226,7 +226,7 @@ flowX: Float32Array<ArrayBufferLike>
 flowZ: Float32Array<ArrayBufferLike>
 grid: ZoneGrid
 hasCausticLook: boolean
-height: Float32Array<ArrayBufferLike>
+height: Float64Array<ArrayBufferLike>
 look: Float32Array<ArrayBufferLike>
 lookShare: Float32Array<ArrayBufferLike>
 materialAt: (x: number, z: number) => number
