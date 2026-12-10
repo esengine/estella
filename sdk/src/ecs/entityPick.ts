@@ -13,6 +13,7 @@ import { World } from './world';
 import type { WorldRay } from '../ui/util/math';
 import { Transform, MeshRenderer, ShapeRenderer, Sprite, SortingGroup, Parent, type SortingGroupData, type TransformData } from './component';
 import { borrowedComponentReader } from './borrowedComponentReader';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import {
     firstRankedPick, LayerOrder, layerOrderOf, layerVisibleToCamera, rankPickCandidates, sortingIdentity, type PickCandidate,
 } from '../render/layerOrder';
@@ -127,7 +128,7 @@ export function pickEntitiesByRay(
     const readTransform = borrowedComponentReader(world, Transform);
     const repeated = visitPickHits(world, opts, intersect, readTransform, {
         ranked(entity, distance, identity, offsetY, opaque) {
-            const candidate = rankRayHit(readTransform, opts, entity, hits.length + opaqueHits.length, identity, offsetY, distance, opaque);
+            const candidate = rankRayHit(world, readTransform, opts, entity, hits.length + opaqueHits.length, identity, offsetY, distance, opaque);
             if (opaque) opaqueHits.push({ candidate, distance });
             else hits.push(candidate);
         },
@@ -156,7 +157,7 @@ export function pickEntityByRay(world: PickWorld, ray: WorldRay, opts: EntityPic
         ranked(entity, distance, identity, offsetY, opaque) {
             const position = index++;
             if (opaque && distance > nearestDistance) return;
-            const candidate = rankRayHit(readTransform, opts, entity, position, identity, offsetY, distance, opaque);
+            const candidate = rankRayHit(world, readTransform, opts, entity, position, identity, offsetY, distance, opaque);
             if (opaque) {
                 nearestOpaque = candidate;
                 nearestDistance = distance;
@@ -172,10 +173,10 @@ export function pickEntityByRay(world: PickWorld, ray: WorldRay, opts: EntityPic
 }
 
 function rankRayHit(
-    readTransform: (entity: Entity) => TransformData, opts: EntityPickOptions, entity: Entity, index: number,
+    world: PickWorld, readTransform: (entity: Entity) => TransformData, opts: EntityPickOptions, entity: Entity, index: number,
     identity: ReturnType<typeof sortingIdentity>, offsetY: number, distance: number, opaque?: boolean,
 ): PickCandidate<Entity> {
-    const t = readTransform(entity);
+    const centre = renderWorldPosition(world, entity, readTransform(entity));
     const order = layerOrderOf(identity.layer, opts.ySortLayers ?? 0, opts.depthLayers ?? 0);
     return {
         entity,
@@ -186,8 +187,8 @@ function rankRayHit(
             orderInLayer: identity.orderInLayer,
             groupInner: identity.groupInner,
             opaque,
-            worldY: t.worldPosition.y + offsetY,
-            worldZ: t.worldPosition.z ?? 0,
+            worldY: centre.y + offsetY,
+            worldZ: centre.z ?? 0,
             hitDistance: order === LayerOrder.Depth ? distance : undefined,
         },
     };
@@ -262,8 +263,10 @@ function visitPickHits(
             // Sprite and ShapeRenderer have independent draws even on the same transform.
             if (flat?.sprite && world.has(entity, ShapeRenderer)) {
                 const shape = world.get(entity, ShapeRenderer);
-                if (shape.enabled !== false && submit(entity, shapeWorldBox(readTransform(entity), shape), shape)) {
-                    repeated ||= meshHit || flatHit;
+                if (shape.enabled !== false) {
+                    const t = readTransform(entity);
+                    const shapeHit = submit(entity, shapeWorldBox(t, shape, renderWorldPosition(world, entity, t)), shape);
+                    repeated ||= shapeHit && (meshHit || flatHit);
                 }
             }
         }

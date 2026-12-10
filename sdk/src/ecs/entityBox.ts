@@ -197,24 +197,26 @@ export function resolveEntityWorldBox(
         if (box) return { box, drawable: sprite, sprite: true };
     }
     const shape = world.has(entity, ShapeRenderer) ? world.get(entity, ShapeRenderer) : null;
+    const visibleShape = shape && (!visibility || shape.enabled !== false) ? shape : null;
+    const centre = visibleShape ? renderWorldPosition(world, entity, t) : t.worldPosition;
     if (visibility?.drawablesOnly) {
-        return shape && shape.enabled !== false ? { box: shapeWorldBox(t, shape), drawable: shape } : null;
+        return visibleShape ? { box: shapeWorldBox(t, visibleShape, centre), drawable: visibleShape } : null;
     }
     const hiddenRenderer = visibility && (visibility.hiddenMesh || sprite?.enabled === false || shape?.enabled === false);
     const spec = hiddenRenderer && !visibility.iconPickable?.(entity) ? 0 : opts?.iconHalf ?? 0;
-    const iconSize = 2 * (typeof spec === 'function' ? spec(t.worldPosition as Vec3) : spec);
-    if (shape && (!visibility || shape.enabled !== false)) {
-        return { box: shapeWorldBox(t, shape, iconSize), drawable: shape };
+    const iconSize = 2 * (typeof spec === 'function' ? spec(centre) : spec);
+    if (visibleShape) {
+        return { box: shapeWorldBox(t, visibleShape, centre, iconSize), drawable: visibleShape };
     }
     const ext = opts?.extentOf?.(entity);
     if (ext) {
         const scaleX = t.worldScale.x, scaleY = t.worldScale.y;
-        return { box: positionedBox(t, worldRot(t), Math.max(Math.abs(ext.width * scaleX), iconSize),
+        return { box: positionedBox(centre, worldRot(t), Math.max(Math.abs(ext.width * scaleX), iconSize),
             Math.max(Math.abs(ext.height * scaleY), iconSize), 0,
             (ext.x + ext.width / 2) * scaleX, (ext.y + ext.height / 2) * scaleY), drawable: null };
     }
     // An icon uses a cube so it can be clicked from every view angle.
-    return iconSize === 0 ? null : { box: positionedBox(t, worldRot(t), iconSize, iconSize, iconSize), drawable: null };
+    return iconSize === 0 ? null : { box: positionedBox(centre, worldRot(t), iconSize, iconSize, iconSize), drawable: null };
 }
 
 type SpriteBoundsReader = (entity: Entity, transform: TransformData, sprite: SpriteData) => EntityBox | null;
@@ -286,46 +288,47 @@ function spriteWorldBox(
     world: ReadableWorld, entity: Entity, t: TransformData, sprite: SpriteData,
     readMatrix: (entity: Entity) => Float32Array | null | undefined,
 ): EntityBox | null {
+    const centre = renderWorldPosition(world, entity, t);
     const parented = world.has(entity, Parent);
     if (parented) {
         const matrix = readMatrix(entity);
         if (matrix !== undefined) {
-            return matrix && flatMatrixBox(matrix, t, sprite.size.x, sprite.size.y, sprite.pivot?.x, sprite.pivot?.y);
+            return matrix && flatMatrixBox(matrix, t, sprite.size.x, sprite.size.y, sprite.pivot?.x, sprite.pivot?.y, centre);
         }
     }
     const w = sprite.size.x * t.worldScale.x;
     const h = sprite.size.y * t.worldScale.y;
     const rot = parented ? worldRot(t) : flatWorldRot(t);
-    return positionedBox(t, rot, w, h, 0, w * (0.5 - (sprite.pivot?.x ?? 0.5)), h * (0.5 - (sprite.pivot?.y ?? 0.5)));
+    return positionedBox(centre, rot, w, h, 0, w * (0.5 - (sprite.pivot?.x ?? 0.5)), h * (0.5 - (sprite.pivot?.y ?? 0.5)));
 }
 
 function flatMatrixBox(m: Float32Array, t: TransformData, width: number, height: number,
-                       pivotX = 0.5, pivotY = 0.5): EntityBox {
+                       pivotX = 0.5, pivotY = 0.5, centre?: Vec3): EntityBox {
     const x = { x: m[0], y: m[1], z: m[2] };
     const y = { x: m[4], y: m[5], z: m[6] };
     const sx = v3.len(x), sy = v3.len(y);
     const offsetX = width * (0.5 - pivotX), offsetY = height * (0.5 - pivotY);
-    return { cx: m[12] + x.x * offsetX + y.x * offsetY,
-        cy: m[13] + x.y * offsetX + y.y * offsetY,
-        cz: m[14] + x.z * offsetX + y.z * offsetY,
+    return { cx: (centre?.x ?? m[12]) + x.x * offsetX + y.x * offsetY,
+        cy: (centre?.y ?? m[13]) + x.y * offsetX + y.y * offsetY,
+        cz: (centre?.z ?? m[14]) + x.z * offsetX + y.z * offsetY,
         hw: Math.abs(width) * sx / 2, hh: Math.abs(height) * sy / 2, hd: 0,
         rot: worldRot(t), flatAxes: { x: v3.scale(x, 1 / sx), y: v3.scale(y, 1 / sy) } };
 }
 
 /** @internal Bounds of an individual shape draw, with an optional minimum size for picking. */
-export function shapeWorldBox(t: TransformData, shape: ShapeRendererData, minSize = 0): EntityBox {
-    return positionedBox(t, flatWorldRot(t), Math.max(Math.abs(shape.size.x * t.worldScale.x), minSize),
+export function shapeWorldBox(t: TransformData, shape: ShapeRendererData, centre: Vec3, minSize = 0): EntityBox {
+    return positionedBox(centre, flatWorldRot(t), Math.max(Math.abs(shape.size.x * t.worldScale.x), minSize),
         Math.max(Math.abs(shape.size.y * t.worldScale.y), minSize), 0);
 }
 
-function positionedBox(t: TransformData, rot: Quat, w: number, h: number, d: number, centerX = 0, centerY = 0): EntityBox {
+function positionedBox(centre: Vec3, rot: Quat, w: number, h: number, d: number, centerX = 0, centerY = 0): EntityBox {
     // The centre orbits the transform position when the pivot is off-centre —
     // the position is what rotation turns around, not the middle of the sprite.
     const offset = q.rotate(rot, { x: centerX, y: centerY, z: 0 });
     return {
-        cx: t.worldPosition.x + offset.x,
-        cy: t.worldPosition.y + offset.y,
-        cz: (t.worldPosition.z ?? 0) + offset.z,
+        cx: centre.x + offset.x,
+        cy: centre.y + offset.y,
+        cz: (centre.z ?? 0) + offset.z,
         hw: Math.abs(w) / 2,
         hh: Math.abs(h) / 2,
         hd: Math.abs(d) / 2,

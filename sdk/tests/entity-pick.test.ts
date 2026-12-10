@@ -496,6 +496,39 @@ describe('picking entities by ray', () => {
         }
     });
 
+    it.skipIf(!HAS_WASM)('picks rebased sprites and shapes and preserves their Y-sort order', async () => {
+        const core = await loadWasmModule();
+        const app = App.new();
+        const registry = new core.Registry();
+        app.connectCpp(registry, core, { ownedRegistry: true });
+        const world = app.world;
+        const anchorY = 100_000_000;
+        try {
+            setRenderOriginStep(128);
+            const anchor = world.spawn(), sprite = world.spawn(), shape = world.spawn(), other = world.spawn();
+            world.insert(anchor, Transform, { position: { x: 0, y: anchorY, z: 0 } });
+            for (const [entity, x, y] of [[sprite, -2, 1.5], [shape, 2, 1.5], [other, -2, 2]] as const) {
+                world.insert(entity, Transform, { position: { x, y, z: 0 } });
+                world.setParent(entity, anchor);
+            }
+            world.insert(sprite, Sprite, { pivot: { x: 0.25, y: 0.5 }, size: { x: 2, y: 1 }, layer: 1 });
+            world.insert(shape, ShapeRenderer, { size: { x: 1, y: 1 }, layer: 1 });
+            world.insert(other, Sprite, { size: { x: 2, y: 1 }, layer: 1 });
+            core.transform_update(registry);
+
+            const options = { ySortLayers: 1 << 1 };
+            const overlap = down(-1.5, anchorY + 1.75);
+            expect(pickEntitiesByRay(world, overlap, options)).toEqual([sprite, other]);
+            expect(pickEntityByRay(world, overlap, options)).toBe(sprite);
+            expect(pickEntityByRay(world, down(2, anchorY + 1.5))).toBe(shape);
+            expect(pickEntityByRay(world, down(2, anchorY))).toBeNull();
+            expect(pickEntitiesByBounds(world, box => box.cy === anchorY + 1.5)).toEqual([sprite, shape]);
+        } finally {
+            resetRenderOrigin();
+            app.quit({ keepRenderer: true });
+        }
+    });
+
     it.skipIf(!HAS_WASM)('orders meshes under an active mirrored parent using engine bounds', async () => {
         const core = await loadWasmModule();
         const app = App.new();

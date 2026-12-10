@@ -54,6 +54,7 @@ import { extendEntityBoxBounds, extendEntityBoxBoundsInFrame, isUsableEntityBox,
 import { ortho, invertViewOrbit, multiply } from '../math/mat4';
 import { drawPreview, previewCore, DEFAULT_PREVIEW_ORBIT, type PreviewOrbit } from '../render/assetPreview';
 import { isRgbaImageSize } from '../render/readback';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 
 /** @experimental */
 export interface PreviewAppOptions {
@@ -183,7 +184,7 @@ export function framePreview(app: App, entities: readonly Entity[], w: number, h
                     if (box) includeInDrawDomain(e, box);
                 }
                 if (shape && shape.enabled !== false) {
-                    const box = shapeWorldBox(transform, shape);
+                    const box = shapeWorldBox(transform, shape, renderWorldPosition(world, e, transform));
                     if (isUsableEntityBox(box)) boxes.push(box);
                 }
             }

@@ -208,8 +208,35 @@ function rebasedStaticBatch() {
     ], about: 'Large coordinates preserve small static mesh geometry and its shadow after batching' };
 }
 
+function rebasedFlatDraws() {
+  const id = 'oracle-rebased-flat-draws';
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 4, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([0, 100000000, 10]);
+    const anchor = entity('World anchor', [transform([0, 100000000, 0])]);
+    const group = entity('Artwork group', [transform([0, 1.5, 0])]);
+    const sprite = entity('Left sprite', [transform([-2.5, 0, 0]), { type: 'Sprite', data: {
+      size: { x: 2, y: 1.25 }, pivot: { x: 0.25, y: 0.5 }, color: { r: 0, g: 0, b: 1, a: 1 }, enabled: true,
+    } }]);
+    const shape = entity('Right shape', [transform([2, 0, 0]), { type: 'ShapeRenderer', data: {
+      shapeType: 2, cornerRadius: 0.25, size: { x: 1.6, y: 1.25 }, color: { r: 1, g: 0, b: 0, a: 1 }, enabled: true,
+    } }]);
+    anchor.children = [group.id];
+    group.parent = anchor.id;
+    group.children = [sprite.id, shape.id];
+    sprite.parent = shape.parent = group.id;
+    return [eye, anchor, group, sprite, shape];
+  });
+  return { id, doc, originStep: 128, colorSpace: 'linear', warm: true,
+    expect: [
+      { x: 0.25, y: 0.3125, rgb: [0, 0, 255], tol: 4 },
+      { x: 0.75, y: 0.3125, rgb: [255, 0, 0], tol: 4 },
+      ...[0.25, 0.75].map(x => ({ x, y: 0.5, rgb: [0, 0, 0], tol: 3 })),
+    ], about: 'A pivoted sprite and a rounded shape share their parent’s small offset from a far world anchor' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
-  rebasedWorldUI(), rebasedWorldText(), rebasedStaticBatch(),
+  rebasedWorldUI(), rebasedWorldText(), rebasedStaticBatch(), rebasedFlatDraws(),
 ];
