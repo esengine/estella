@@ -1216,17 +1216,18 @@ for (const seam of [false, true]) {
     return u > 0.10 && u < (wide ? 0.32 : 0.20) ? [34, 101, 170]
       : u > 0.57 && u < (wide ? 0.80 : 0.67) ? [234, 156, 55] : null;
   };
-  for (const mode of ['live', 'baked', 'wide']) {
-    const baked = mode === 'baked', wide = mode === 'wide';
+  for (const mode of ['live', 'baked', 'wide', 'legacy', 'legacy-wide']) {
+    const baked = mode === 'baked', wide = mode.endsWith('wide'), legacy = mode.startsWith('legacy');
     const name = mode === 'live' ? id : `${id}-${mode}`;
+    const surfaceMaterial = legacy ? `${id}-legacy.esmaterial` : material;
     const eyeHeight = wide ? 18 : 4;
     const doc = scene(name, () => {
       const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 32,
         ...(wide ? { projectionType: 0, fov: 2 * Math.atan(half / eyeHeight) * 180 / Math.PI } : {}) });
       view.components[0].data.position = { x: cameraX, y: eyeHeight, z: cameraZ };
       return [view, ambient(1), entity('Ground with short world-space repeats', [transform(centre), { type: 'Terrain', data: {
-        sizeX: 16, sizeZ: 16, cellSize: 0.125, height: 0, collision: false, material: `/scenes/${material}`,
-        layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0,
+        sizeX: 16, sizeZ: 16, cellSize: 0.125, height: 0, collision: false, material: `/scenes/${surfaceMaterial}`,
+        ...(legacy ? {} : { layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0 }),
       } }])];
     });
     const expect = [];
@@ -1245,9 +1246,14 @@ for (const seam of [false, true]) {
       warm: true, steps: 64, stepWaitMs: 12, msaa: 1, expect,
       ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
       files: {
-        [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0,
-          depthTest: true, depthWrite: true, properties: { u_antiTile: 0, u_macroVariation: 0, u_surfaceSharp: 0, u_farScale: farScale } },
-        [soil]: { ...layer(tile), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' },
+        [surfaceMaterial]: { version: '1.0', type: 'material', shader: legacy ? 'builtin:terrain' : 'builtin:terrain-layers', blendMode: 0,
+          depthTest: true, depthWrite: true, properties: {
+            u_antiTile: 0, u_macroVariation: 0,
+            ...(legacy ? { u_layer0: '/scenes/oracle-planet-perspective-layer-distance.png', u_tile0: tile,
+              u_tint0: { r: 1, g: 1, b: 1, a: 1 }, u_relief: 0 } : { u_surfaceSharp: 0 }),
+            u_farScale: farScale,
+          } },
+        ...(legacy ? {} : { [soil]: { ...layer(tile), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' } }),
       }, about: 'Live and baked flat terrain preserve world-space texture repeats far from the origin' });
   }
 }

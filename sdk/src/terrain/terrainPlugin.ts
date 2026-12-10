@@ -71,7 +71,7 @@ import {
     bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases, bindStrataWarpPhase,
     ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
 } from './layerArrays';
-import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN } from './layerSurfaceShader';
+import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from './surfaceCache';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
@@ -1758,14 +1758,22 @@ export class TerrainPlugin implements Plugin {
     }
 
     private setLayerRepeats(built: Built, origin: Vec3): void {
-        const tiles = built.layerTiles;
-        if (!tiles?.length || !materialDeclaresUniform(built.instance, 'u_groundNearX0')) return;
+        if (!materialDeclaresUniform(built.instance, 'u_groundNearX0')) return;
+        let tiles = built.layerTiles;
+        if (!tiles?.length && materialDeclaresUniform(built.instance, 'u_tile0')) {
+            tiles = LEGACY_TERRAIN_TILES.map((fallback, i) => {
+                const tile = Material.getUniform(built.instance, `u_tile${i}`);
+                return typeof tile === 'number' ? tile : fallback;
+            });
+        }
+        if (!tiles?.length) return;
         const authored = Material.getUniform(built.instance, 'u_farScale');
         const farScale = typeof authored === 'number' ? authored : DEFAULT_LAYER_FAR_SCALE;
         const authoredSpan = Material.getUniform(built.instance, 'u_strataSpan');
         const strataSpan = Math.fround(typeof authoredSpan === 'number' ? authoredSpan : DEFAULT_STRATA_SPAN);
         const previous = built.layerRepeats;
-        if (previous && previous.tiles === tiles && previous.farScale === farScale && previous.strataSpan === strataSpan
+        if (previous && previous.farScale === farScale && previous.strataSpan === strataSpan
+            && (previous.tiles === tiles || (previous.tiles.length === tiles.length && tiles.every((tile, i) => tile === previous.tiles[i])))
             && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z) return;
         bindLayerRepeatPhases(built.instance, origin, tiles, farScale);
         if (materialDeclaresUniform(built.instance, 'u_groundHexBlockX0')) bindGroundHexPhases(built.instance, origin, tiles);

@@ -147,6 +147,7 @@ export interface LayerParamDefaults {
 
 export const DEFAULT_LAYER_SHADER_TILE = 4;
 export const DEFAULT_LAYER_FAR_SCALE = 4.3;
+export const LEGACY_TERRAIN_TILES = [2400, 2400, 2400, 4000] as const;
 
 /** The `#pragma param` lines of the layers, with this shader's defaults. */
 export function layerParams(d: LayerParamDefaults): string {

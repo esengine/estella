@@ -9,10 +9,10 @@
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
     layerParams, layerBlendParams, layerMacroParams, layerRepeatParams, layerRepeatPhaseGlsl, layerSurfaceGlsl, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
-    TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
+    TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexPhase, groundHexParams,
     GROUND_HEX_BLOCK, TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
-    DEFAULT_STRATA_SPAN, STRATA_DETAIL_SCALE,
+    DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES, STRATA_DETAIL_SCALE,
 } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
@@ -698,10 +698,8 @@ const TERRAIN = `#pragma shader "Terrain"
 #pragma param u_tint1 color default(0.45,0.36,0.24,1)
 #pragma param u_tint2 color default(0.93,0.95,0.98,1)
 #pragma param u_tint3 color default(0.4,0.38,0.36,1)
-#pragma param u_tile0 float default(2400) range(100,80000) ui(slider) unit(length)
-#pragma param u_tile1 float default(2400) range(100,80000) ui(slider) unit(length)
-#pragma param u_tile2 float default(2400) range(100,80000) ui(slider) unit(length)
-#pragma param u_tile3 float default(4000) range(100,80000) ui(slider) unit(length)
+${LEGACY_TERRAIN_TILES.map((tile, i) => `#pragma param u_tile${i} float default(${tile}) range(100,80000) ui(slider) unit(length)`).join('\n')}
+${layerRepeatParams(4)}${groundHexParams}
 // How much a layer with more weight takes over from the others at the seam: 1 is a plain blend, higher a harder edge.
 #pragma param u_sharpness float default(1.6) range(1,8) ui(slider)
 // How much the seams follow the layers' own relief (their brightness): rock shows through the gaps in the grass before the grass gives way,
@@ -778,45 +776,50 @@ float tnHash(vec2 p) {
     return fract((p.x + p.y) * p.x);
 }
 ${TN_NOISE_GLSL}
-// The second reading of a layer: turned, on a tile 1.37 times as wide, offset.
-vec2 tnTurned(vec2 p, float tile) { return mat2(0.8, -0.6, 0.6, 0.8) * p / (tile * 1.37) + vec2(0.37, 0.71); }
+float tnPick(vec4 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : (i == 2 ? v.z : v.w)); }
 float tnLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 // A layer at p on its tile, with the second turned reading mixed in by t. The gradients are the ones taken where every lane runs,
 // so a layer can be read only where it is used.
 ${TN_HASH2_GLSL}
+${TN_GROUND_HEX_GLSL}
 ${TN_PROJECTION_WEIGHTS_GLSL}
 ${TN_HEX_BLEND_GLSL}
 ${TN_NEAR_FAR_GLSL}
 // One reading of a layer in a hex cell: shifted and turned by the cell's own random numbers (the gradients turn with it).
-vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 cell, vec2 gx, vec2 gy) {
-    vec2 r = tnHash2(cell);
+vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 skew, ivec2 cell, vec2 gx, vec2 gy) {
+    vec2 r = tnHash2Cell(cell);
     float a = r.x * 6.2831853 * u_antiTileTurn;
     mat2 turn = mat2(cos(a), -sin(a), sin(a), cos(a));
-    return textureGrad(layer, turn * uv + r, turn * gx, turn * gy).rgb;
+    return textureGrad(layer, tnGroundHexTap(uv, skew, cell, turn, r), turn * gx, turn * gy).rgb;
 }
 // A layer read without repeat (hex tiling, Mikkelsen 2022): the plane is cut into hexagons, each takes the layer shifted and turned
 // at random, and the three cells about a point are blended by how near it is to each, the brighter reading winning where they meet.
-vec3 tnHex(sampler2D layer, vec2 uv, vec2 gx, vec2 gy, float strength) {
-${TN_HEX_CELLS_GLSL}
-    vec3 c1 = tnHexTap(layer, uv, base + vec2(s, s), gx, gy);
-    vec3 c2 = tnHexTap(layer, uv, base + vec2(s, 1.0 - s), gx, gy);
-    vec3 c3 = tnHexTap(layer, uv, base + vec2(1.0 - s, s), gx, gy);
+vec3 tnHex(sampler2D layer, vec2 uv, vec2 gx, vec2 gy, float strength, vec2 regularUv, vec2 phase, ivec2 block) {
+${TN_GROUND_HEX_CELLS_GLSL}
+    vec2 a = base + vec2(s, s), b = base + vec2(s, 1.0 - s), c = base + vec2(1.0 - s, s);
+    vec3 c1 = tnHexTap(layer, regularUv, skewed - a, block + ivec2(a), gx, gy);
+    vec3 c2 = tnHexTap(layer, regularUv, skewed - b, block + ivec2(b), gx, gy);
+    vec3 c3 = tnHexTap(layer, regularUv, skewed - c, block + ivec2(c), gx, gy);
     vec3 lum = vec3(tnLuma(c1), tnLuma(c2), tnLuma(c3));
 ${tnHexWeightsGLSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
-vec3 tnRead(sampler2D layer, vec2 p, float tile, float eye, vec2 gx, vec2 gy) {
-    vec2 uv = p / tile, dx = gx / tile, dy = gy / tile;
+vec3 tnRead(sampler2D layer, int i, vec2 p, float tile, float eye, vec2 gx, vec2 gy) {
+    vec2 local = p / tile, dx = gx / tile, dy = gy / tile;
+    vec2 uv = local + ${layerRepeatPhaseGlsl(4, 'Near', ['X', 'Z'])};
     vec2 nearFar = tnNearFar(eye, tile, u_antiTile);
     float hexBlend = tnHexBlend(nearFar.x);
     vec3 c;
     if (hexBlend > 0.0) {
-        c = tnHex(layer, uv, dx, dy, nearFar.x);
+        vec2 phase = ${groundHexPhase('Phase')};
+        ivec2 block = ivec2(${groundHexPhase('Block')}) * ${GROUND_HEX_BLOCK};
+        c = tnHex(layer, local, dx, dy, nearFar.x, uv, phase, block);
         if (hexBlend < 1.0) c = mix(textureGrad(layer, uv, dx, dy).rgb, c, hexBlend);
     } else c = textureGrad(layer, uv, dx, dy).rgb;
     if (nearFar.y > 0.01) {
         float big = tile * u_farScale;
-        c = mix(c, textureGrad(layer, p / big + 0.21, gx / big, gy / big).rgb, nearFar.y);
+        vec2 wide = p / big + ${layerRepeatPhaseGlsl(4, 'Wide', ['X', 'Z'])};
+        c = mix(c, textureGrad(layer, wide + 0.21, gx / big, gy / big).rgb, nearFar.y);
     }
     return c;
 }
@@ -833,6 +836,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 #endif
     // The layers and noise are anchored in world space. Bounds and area maps use terrain-local coordinates.
     highp vec3 Pw = P + u_renderOrigin.xyz;
+    vec3 repeatAt = u_terrainPages > 0.5 ? P - u_terrainFrameOrigin.xyz : Pw;
     vec2 localXZ = u_terrainPages > 0.5 ? P.xz - u_terrainFrameOrigin.xz : Pw.xz - u_terrainOrigin.xz;
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
@@ -864,17 +868,18 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 dpx = dFdx(P), dpy = dFdy(P);
     float eye = u_camera.w > 0.5 ? length(P - u_camera.xyz) : 0.0;
     vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0), s3 = vec3(0.0);
-    if (w.x > 1e-3) s0 = tnRead(u_layer0, Pw.xz, u_tile0, eye, dpx.xz, dpy.xz);
-    if (w.y > 1e-3) s1 = tnRead(u_layer1, Pw.xz, u_tile1, eye, dpx.xz, dpy.xz);
-    if (w.z > 1e-3) s2 = tnRead(u_layer2, Pw.xz, u_tile2, eye, dpx.xz, dpy.xz);
+    if (w.x > 1e-3) s0 = tnRead(u_layer0, 0, repeatAt.xz, u_tile0, eye, dpx.xz, dpy.xz);
+    if (w.y > 1e-3) s1 = tnRead(u_layer1, 1, repeatAt.xz, u_tile1, eye, dpx.xz, dpy.xz);
+    if (w.z > 1e-3) s2 = tnRead(u_layer2, 2, repeatAt.xz, u_tile2, eye, dpx.xz, dpy.xz);
     if (w.w > 1e-3) {
         // Rock is seen from three sides, in proportion to how the ground faces them, so a sheer face is not stretched; a side that
         // carries almost none of it is not read.
         vec3 axis = pow(abs(N), vec3(4.0));
         axis = tnProjectionWeights(axis / dot(axis, vec3(1.0)));
-        s3 = tnRead(u_layer3, Pw.xz, u_tile3, eye, dpx.xz, dpy.xz) * axis.y;
-        if (axis.x > 0.0) s3 += textureGrad(u_layer3, Pw.zy / u_tile3, dpx.zy / u_tile3, dpy.zy / u_tile3).rgb * axis.x;
-        if (axis.z > 0.0) s3 += textureGrad(u_layer3, Pw.xy / u_tile3, dpx.xy / u_tile3, dpy.xy / u_tile3).rgb * axis.z;
+        s3 = tnRead(u_layer3, 3, repeatAt.xz, u_tile3, eye, dpx.xz, dpy.xz) * axis.y;
+        vec3 rockUV = repeatAt / u_tile3 + vec3(u_groundNearX0.w, u_groundNearY0.w, u_groundNearZ0.w);
+        if (axis.x > 0.0) s3 += textureGrad(u_layer3, rockUV.zy, dpx.zy / u_tile3, dpy.zy / u_tile3).rgb * axis.x;
+        if (axis.z > 0.0) s3 += textureGrad(u_layer3, rockUV.xy, dpx.xy / u_tile3, dpy.xy / u_tile3).rgb * axis.z;
     }
     // Then by relief: each layer stands as high as it is bright, and where two meet the higher one shows.
     vec4 heights = vec4(tnLuma(s0), tnLuma(s1), tnLuma(s2), tnLuma(s3));
@@ -936,41 +941,49 @@ fn tnHash(p0 : vec2f) -> f32 {
     return fract((p.x + p.y) * p.x);
 }
 ${TN_NOISE_WGSL}
-fn tnTurned(p : vec2f, tile : f32) -> vec2f { return mat2x2f(0.8, -0.6, 0.6, 0.8) * p / (tile * 1.37) + vec2f(0.37, 0.71); }
+fn tnPick(v : vec4f, i : i32) -> f32 { return select(select(v.w, v.z, i == 2), select(v.y, v.x, i == 0), i < 2); }
 fn tnLuma(c : vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 ${TN_HASH2_WGSL}
+${TN_GROUND_HEX_WGSL}
 ${TN_PROJECTION_WEIGHTS_WGSL}
 ${TN_HEX_BLEND_WGSL}
 ${TN_NEAR_FAR_WGSL}
-fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, cell : vec2f, gx : vec2f, gy : vec2f) -> vec3f {
-    let r = tnHash2(cell);
+fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, skew : vec2f, cell : vec2i, gx : vec2f, gy : vec2f) -> vec3f {
+    let r = tnHash2Cell(cell);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
     let turn = mat2x2f(cos(a), -sin(a), sin(a), cos(a));
-    return textureSampleGrad(layer, smp, turn * uv + r, turn * gx, turn * gy).rgb;
+    return textureSampleGrad(layer, smp, tnGroundHexTap(uv, skew, cell, turn, r), turn * gx, turn * gy).rgb;
 }
-fn tnHex(layer : texture_2d<f32>, smp : sampler, uv : vec2f, gx : vec2f, gy : vec2f, strength : f32) -> vec3f {
-${TN_HEX_CELLS_WGSL}
-    let c1 = tnHexTap(layer, smp, uv, base + vec2f(s, s), gx, gy);
-    let c2 = tnHexTap(layer, smp, uv, base + vec2f(s, 1.0 - s), gx, gy);
-    let c3 = tnHexTap(layer, smp, uv, base + vec2f(1.0 - s, s), gx, gy);
+fn tnHex(layer : texture_2d<f32>, smp : sampler, uv : vec2f, gx : vec2f, gy : vec2f, strength : f32, regularUv : vec2f, phase : vec2f, block : vec2i) -> vec3f {
+${TN_GROUND_HEX_CELLS_WGSL}
+    let a = base + vec2f(s, s);
+    let b = base + vec2f(s, 1.0 - s);
+    let c = base + vec2f(1.0 - s, s);
+    let c1 = tnHexTap(layer, smp, regularUv, skewed - a, block + vec2i(a), gx, gy);
+    let c2 = tnHexTap(layer, smp, regularUv, skewed - b, block + vec2i(b), gx, gy);
+    let c3 = tnHexTap(layer, smp, regularUv, skewed - c, block + vec2i(c), gx, gy);
     let lum = vec3f(tnLuma(c1), tnLuma(c2), tnLuma(c3));
 ${tnHexWeightsWGSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
-fn tnRead(layer : texture_2d<f32>, smp : sampler, p : vec2f, tile : f32, eye : f32, gx : vec2f, gy : vec2f) -> vec3f {
-    let uv = p / tile;
+fn tnRead(layer : texture_2d<f32>, smp : sampler, i : i32, p : vec2f, tile : f32, eye : f32, gx : vec2f, gy : vec2f) -> vec3f {
+    let local = p / tile;
+    let uv = local + vec2f(tnPick(mc.u_groundNearX0, i), tnPick(mc.u_groundNearZ0, i));
     let dx = gx / tile;
     let dy = gy / tile;
     let nearFar = tnNearFar(eye, tile, mc.u_antiTile);
     let hexBlend = tnHexBlend(nearFar.x);
     var c : vec3f;
     if (hexBlend > 0.0) {
-        c = tnHex(layer, smp, uv, dx, dy, nearFar.x);
+        let phase = ${groundHexPhase('Phase', true)};
+        let block = vec2i(${groundHexPhase('Block', true)}) * ${GROUND_HEX_BLOCK};
+        c = tnHex(layer, smp, local, dx, dy, nearFar.x, uv, phase, block);
         if (hexBlend < 1.0) { c = mix(textureSampleGrad(layer, smp, uv, dx, dy).rgb, c, vec3f(hexBlend)); }
     } else { c = textureSampleGrad(layer, smp, uv, dx, dy).rgb; }
     if (nearFar.y > 0.01) {
         let big = tile * mc.u_farScale;
-        c = mix(c, textureSampleGrad(layer, smp, p / big + vec2f(0.21), gx / big, gy / big).rgb, vec3f(nearFar.y));
+        let wide = p / big + vec2f(tnPick(mc.u_groundWideX0, i), tnPick(mc.u_groundWideZ0, i));
+        c = mix(c, textureSampleGrad(layer, smp, wide + vec2f(0.21), gx / big, gy / big).rgb, vec3f(nearFar.y));
     }
     return c;
 }
@@ -998,6 +1011,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     var N = vec3f(0.0, 1.0, 0.0);
 #endif
     let Pw = P + frame.renderOrigin.xyz;
+    let repeatAt = select(Pw, P - mc.u_terrainFrameOrigin.xyz, mc.u_terrainPages > 0.5);
     let localXZ = select(Pw.xz - mc.u_terrainOrigin.xz, P.xz - mc.u_terrainFrameOrigin.xz, mc.u_terrainPages > 0.5);
     var paint = v.v_color;
     var overview = vec3f(0.0);
@@ -1031,15 +1045,16 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     var s1 = vec3f(0.0);
     var s2 = vec3f(0.0);
     var s3 = vec3f(0.0);
-    if (w.x > 1e-3) { s0 = tnRead(u_layer0, u_layer0_s, Pw.xz, mc.u_tile0, eye, dpx.xz, dpy.xz); }
-    if (w.y > 1e-3) { s1 = tnRead(u_layer1, u_layer1_s, Pw.xz, mc.u_tile1, eye, dpx.xz, dpy.xz); }
-    if (w.z > 1e-3) { s2 = tnRead(u_layer2, u_layer2_s, Pw.xz, mc.u_tile2, eye, dpx.xz, dpy.xz); }
+    if (w.x > 1e-3) { s0 = tnRead(u_layer0, u_layer0_s, 0, repeatAt.xz, mc.u_tile0, eye, dpx.xz, dpy.xz); }
+    if (w.y > 1e-3) { s1 = tnRead(u_layer1, u_layer1_s, 1, repeatAt.xz, mc.u_tile1, eye, dpx.xz, dpy.xz); }
+    if (w.z > 1e-3) { s2 = tnRead(u_layer2, u_layer2_s, 2, repeatAt.xz, mc.u_tile2, eye, dpx.xz, dpy.xz); }
     if (w.w > 1e-3) {
         let axisWeight = pow(abs(N), vec3f(4.0));
         let axis = tnProjectionWeights(axisWeight / dot(axisWeight, vec3f(1.0)));
-        s3 = tnRead(u_layer3, u_layer3_s, Pw.xz, mc.u_tile3, eye, dpx.xz, dpy.xz) * axis.y;
-        if (axis.x > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.zy / mc.u_tile3, dpx.zy / mc.u_tile3, dpy.zy / mc.u_tile3).rgb * axis.x; }
-        if (axis.z > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.xy / mc.u_tile3, dpx.xy / mc.u_tile3, dpy.xy / mc.u_tile3).rgb * axis.z; }
+        s3 = tnRead(u_layer3, u_layer3_s, 3, repeatAt.xz, mc.u_tile3, eye, dpx.xz, dpy.xz) * axis.y;
+        let rockUV = repeatAt / mc.u_tile3 + vec3f(mc.u_groundNearX0.w, mc.u_groundNearY0.w, mc.u_groundNearZ0.w);
+        if (axis.x > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, rockUV.zy, dpx.zy / mc.u_tile3, dpy.zy / mc.u_tile3).rgb * axis.x; }
+        if (axis.z > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, rockUV.xy, dpx.xy / mc.u_tile3, dpy.xy / mc.u_tile3).rgb * axis.z; }
     }
     let heights = vec4f(tnLuma(s0), tnLuma(s1), tnLuma(s2), tnLuma(s3));
     let stand = heights + w * 1.5;
