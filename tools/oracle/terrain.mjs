@@ -309,6 +309,39 @@ for (const infinite of [false, true]) {
 }
 
 {
+  const id = 'oracle-road-decal-rebased';
+  const grass = { r: 0.15, g: 0.42, b: 0.2, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 6, nearPlane: 0.1, farPlane: 40 });
+    const pitch = Math.atan2(6, 8);
+    view.components[0] = transform([100_000_000, 6, 8], { x: -Math.sin(pitch / 2), y: 0, z: 0, w: Math.cos(pitch / 2) });
+    const root = entity('World anchor', [transform([100_000_000, 0, 0])]);
+    const plots = [-2.5, 2.5].flatMap((x, i) => {
+      const terrain = entity('Raised ground', [transform([x, 0.8 + i * 0.5, 0]), { type: 'Terrain', data: {
+        sizeX: 2, sizeZ: 5, cellSize: 0.125, height: 0, collision: false,
+        layerColor0: grass, layerColor1: grass, layerColor2: grass, layerColor3: grass,
+      } }]);
+      const road = entity(i ? 'Rotated and scaled road' : 'Straight road', [
+        transform([x, 0, 0], i ? { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 } : undefined, i ? [2, 2, 1] : undefined),
+        { type: 'Spline', data: { points: [-2, 0, 2].map(p => ({ x: i ? p / 2 : 0, y: 0, z: i ? 0 : p, width: 0.85 })), closed: false } },
+        { type: 'RoadDecal', data: { step: 0.15, across: 5, lift: 0.07, edgeFade: 0.35 } },
+        { type: 'MeshRenderer', data: { color: { r: 1, g: 0.5, b: 0, a: 1 }, lit: false } },
+      ]);
+      terrain.parent = road.parent = root.id;
+      return [terrain, road];
+    });
+    root.children = plots.map(plot => plot.id);
+    return [view, ambient(1), root, ...plots];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 32, stepWaitMs: 20, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [[7 / 24, 0.365], [7 / 24, 0.45], [17 / 24, 0.33], [17 / 24, 0.41]].map(([x, y]) => ({
+      x, y, rgb: [255, 188, 0], tol: 6,
+    })),
+    about: 'Road decals on raised terrain sample their actual drawn positions, including a rotated and scaled spline' });
+}
+
+{
   const id = 'oracle-terrain-endless-origin-limit';
   const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
   const doc = scene(id, () => {

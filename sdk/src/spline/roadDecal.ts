@@ -11,12 +11,14 @@
  *          name: with none, the strip lies along the curve as drawn.
  */
 import type { App } from '../app/app';
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
 import { defineComponent, MeshRenderer, Transform, type ComponentDef, type MeshRendererData, type TransformData } from '../ecs/component';
 import { defineSystem, Schedule } from '../ecs/system';
 import { Assets } from '../asset/AssetPlugin';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { SplineCurve } from './curve';
+import { q } from '../math/quat';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { Spline, type SplineData } from './splineComponent';
 
 /** The fields of the `RoadDecal` component. @experimental */
@@ -63,7 +65,9 @@ export interface RoadGround {
  * The strip's geometry, relative to `origin`. Null where it has nothing to lay. Positions lie on the ground where it answers and on the curve
  * where it does not; texture v runs along the curve in world units over `tile`, and u across from 0 to 1.
  */
-export function buildRoadDecal(spline: SplineData, road: RoadDecalData, origin: { x: number; y: number; z: number }, ground: RoadGround | null): MeshData | null {
+export function buildRoadDecal(spline: SplineData, road: RoadDecalData, origin: Vec3, ground: RoadGround | null,
+    transform?: Pick<TransformData, 'worldRotation' | 'worldScale'>,
+): MeshData | null {
     if (spline.points.length < 2) return null;
     const curve = new SplineCurve(spline.points, spline.closed);
     if (!(curve.length > 1e-3)) return null;
@@ -83,6 +87,13 @@ export function buildRoadDecal(spline: SplineData, road: RoadDecalData, origin: 
     const posAt = at(MeshChannel.Position), uvAt = at(MeshChannel.TexCoord0), colorAt = at(MeshChannel.Color), normalAt = at(MeshChannel.Normal);
     const min: [number, number, number] = [Infinity, Infinity, Infinity];
     const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    const rotation = transform?.worldRotation ?? { x: 0, y: 0, z: 0, w: 1 };
+    const scale = transform?.worldScale ?? { x: 1, y: 1, z: 1 };
+    const axisX = q.rotate(rotation, { x: scale.x, y: 0, z: 0 });
+    const axisY = q.rotate(rotation, { x: 0, y: scale.y, z: 0 });
+    const axisZ = q.rotate(rotation, { x: 0, y: 0, z: scale.z });
+    const up = q.rotate(q.conjugate(rotation), { x: 0, y: 1, z: 0 });
+    const localUp = { x: up.x / (scale.x || 1), y: up.y / (scale.y || 1), z: up.z / (scale.z || 1) };
     let vertex = 0;
     for (let r = 0; r <= rows; r++) {
         const s = curve.length * (r / rows);
@@ -95,10 +106,25 @@ export function buildRoadDecal(spline: SplineData, road: RoadDecalData, origin: 
         for (let c = 0; c <= cells; c++, vertex++) {
             const u = c / cells;
             const offset = (u * 2 - 1) * half;
-            const wx = origin.x + cx + sx * offset, wz = origin.z + cz + sz * offset;
-            const y = ground?.heightAt(wx, wz) ?? origin.y + cy;
-            const n = ground?.normalAt?.(wx, wz) ?? [0, 1, 0];
-            const p = [wx - origin.x, y + road.lift - origin.y, wz - origin.z] as const;
+            const x = cx + sx * offset, z = cz + sz * offset;
+            const wx = origin.x + (axisX.x * x + axisY.x * cy + axisZ.x * z);
+            const wz = origin.z + (axisX.z * x + axisY.z * cy + axisZ.z * z);
+            const height = ground?.heightAt(wx, wz);
+            const localHeight = axisX.y * x + axisY.y * cy + axisZ.y * z;
+            const lift = (height == null ? 0 : height - origin.y - localHeight) + road.lift;
+            // Keep the mesh in local space. Moving it up in the world must leave the sampled XZ fixed.
+            const p = [x + localUp.x * lift, cy + localUp.y * lift, z + localUp.z * lift] as const;
+            const normal = height == null ? null : ground?.normalAt?.(wx, wz);
+            let n = [0, 1, 0];
+            if (normal) {
+                const [nx, ny, nz] = normal;
+                // The renderer applies the inverse transpose, so store the world normal through the transpose here.
+                n = [
+                    axisX.x * nx + axisX.y * ny + axisX.z * nz,
+                    axisY.x * nx + axisY.y * ny + axisY.z * nz,
+                    axisZ.x * nx + axisZ.y * ny + axisZ.z * nz,
+                ];
+            }
             const base = vertex * vertexStride;
             for (let k = 0; k < 3; k++) {
                 view.setFloat32(base + posAt + k * 4, p[k]!, true);
@@ -157,11 +183,11 @@ export function installRoadDecals(app: App): void {
             const road = world.get(entity, RoadDecal) as RoadDecalData;
             const spline = world.get(entity, Spline) as SplineData;
             const t = world.get(entity, Transform) as TransformData;
-            const origin = t.worldPosition;
-            const key = JSON.stringify([spline.points, spline.closed, road, ground?.revision ?? -1, origin.x, origin.y, origin.z]);
+            const origin = renderWorldPosition(world, entity, t);
+            const key = JSON.stringify([spline.points, spline.closed, road, ground?.revision ?? -1, origin, t.worldRotation, t.worldScale]);
             const held = built.get(entity);
             if (held?.key === key) continue;
-            const mesh = buildRoadDecal(spline, road, origin, ground?.query ?? null);
+            const mesh = buildRoadDecal(spline, road, origin, ground?.query ?? null, t);
             const handle = mesh ? assets.createMesh(mesh) : 0;
             if (held?.handle) assets.releaseBuiltMesh(held.handle);
             built.set(entity, { key, handle });

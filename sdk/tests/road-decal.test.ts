@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /** The strip a road lays on the ground: where its vertices go is what decides whether it lies on the hills or cuts through them. */
 import { describe, expect, it } from 'vitest';
+import { q } from '../src/math/quat';
 import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { buildRoadDecal, type RoadDecalData, type RoadGround } from '../src/spline/roadDecal';
 import type { SplineData } from '../src/spline/splineComponent';
@@ -51,6 +52,23 @@ describe('a road on the ground', () => {
         const seen: number[] = [];
         buildRoadDecal(straight(), { ...ROAD, step: 100 }, { x: 1000, y: 0, z: 0 }, { heightAt: (x) => { seen.push(x); return 0; } });
         expect(Math.min(...seen)).toBeGreaterThanOrEqual(1000);
+    });
+
+    it('samples a tilted and scaled road where the mesh lands and keeps its world-space lift', () => {
+        const origin = { x: 100_000_003, y: 10, z: -500 };
+        const rotation = { x: 0, y: 0, z: 0.5, w: Math.sqrt(0.75) };
+        const scale = { x: 2, y: 3, z: 0.5 };
+        const at = (p: { x: number; y: number; z: number }) =>
+            q.rotate(rotation, { x: p.x * scale.x, y: p.y * scale.y, z: p.z * scale.z });
+        const ground: RoadGround = { heightAt: (x, z) => (x - origin.x) * 0.2 + (z - origin.z) * 0.1 + 20 };
+        const vertices = read(buildRoadDecal(straight(), ROAD, origin, ground, { worldRotation: rotation, worldScale: scale })!);
+        for (const p of vertices) {
+            const projected = at(p);
+            expect(projected.y + origin.y).toBeCloseTo(ground.heightAt(origin.x + projected.x, origin.z + projected.z)! + ROAD.lift, 3);
+        }
+        const base = at({ x: 0, y: 7, z: -20 });
+        expect(at(vertices[0]!).x).toBeCloseTo(base.x, 4);
+        expect(at(vertices[0]!).z).toBeCloseTo(base.z, 4);
     });
 
     it('is as wide as the spline says, times its scale', () => {
