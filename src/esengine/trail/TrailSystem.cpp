@@ -19,7 +19,7 @@ void TrailSystem::update(ecs::Registry& registry, f32 dt, ecs::TransformSystem* 
 
         auto& transform = view.get<ecs::Transform>(entity);
         transform.ensureDecomposed();
-        const glm::vec3& pos = transform.worldPosition;
+        const glm::dvec3 pos = glm::dvec3(transform.worldPosition) + glm::dvec3(transform.worldPositionLow_);
 
         auto it = states_.find(entity);
         if (it == states_.end()) {
@@ -34,8 +34,8 @@ void TrailSystem::update(ecs::Registry& registry, f32 dt, ecs::TransformSystem* 
         if (trail.emitting) {
             bool record = state.points.empty();
             if (!record) {
-                glm::vec3 d = pos - state.points.back().position;
-                f32 md = trail.minVertexDistance;
+                const glm::dvec3 d = pos - state.points.back().position;
+                const f64 md = trail.minVertexDistance;
                 record = glm::dot(d, d) >= md * md;
             }
             if (record) {

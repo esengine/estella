@@ -26,7 +26,7 @@ namespace esengine::trail {
 
 /** @brief One recorded trail sample: a world position stamped with the sim clock. */
 struct TrailPoint {
-    glm::vec3 position{0.0f, 0.0f, 0.0f};
+    glm::dvec3 position{0.0};
     f32 birth_time = 0.0f;  ///< Value of TrailSystem::now() when recorded.
 };
 

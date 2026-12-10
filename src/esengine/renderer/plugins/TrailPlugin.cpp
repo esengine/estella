@@ -28,6 +28,7 @@ void TrailPlugin::collect(RenderCollectContext& collect_ctx) {
     auto& ctx = collect_ctx.frame_context;
 
     const f32 now = system->now();
+    const glm::dvec3 origin = renderOrigin();
 
     auto view = registry.activeView<ecs::Transform, ecs::TrailRenderer>();
     const ecs::GroupOpacityLookup groupOpacity(registry);
@@ -42,7 +43,7 @@ void TrailPlugin::collect(RenderCollectContext& collect_ctx) {
 
         auto& transform = view.get<ecs::Transform>(entity);
         transform.ensureDecomposed();
-        const glm::vec3 headWorld = rebased(transform.worldPosition);
+        const glm::vec3 headWorld = rebased(transform);
 
         // --- Build the centerline: anchors (oldest→newest), then the live head. -----
         const f32 invTime = trail.time > 1e-6f ? 1.0f / trail.time : 0.0f;
@@ -53,7 +54,7 @@ void TrailPlugin::collect(RenderCollectContext& collect_ctx) {
 
         for (const auto& pt : state->points) {
             f32 age01 = std::min(std::max((now - pt.birth_time) * invTime, 0.0f), 1.0f);
-            const glm::vec3 at = rebased(pt.position);
+            const glm::vec3 at(pt.position - origin);
             scratch_center_.push_back({at, age01});
             extend(at);
         }

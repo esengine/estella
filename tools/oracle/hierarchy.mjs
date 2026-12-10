@@ -33,4 +33,31 @@ function rebasedHierarchyDraws(moved) {
   };
 }
 
-export const HIERARCHY_SCENES = [rebasedHierarchyDraws(false), rebasedHierarchyDraws(true)];
+function rebasedMotionTrail() {
+  const id = 'oracle-rebased-motion-trail';
+  let head;
+  const color = { r: 0, g: 1, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ projectionType: 0, fov: 45, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([100000000, 0, 10]);
+    const anchor = entity('World anchor', [transform([100000000, 0, 0])]);
+    head = mesh('Moving head', 'cube', [-2.5, 0, 0], [0.006, 0.006, 0.006], [1, 0, 0], { lit: false });
+    head.components.push({ type: 'TrailRenderer', data: {
+      time: 5, minVertexDistance: 0.9, startWidth: 0.32, endWidth: 0.32,
+      startColor: color, endColor: color, enabled: true,
+    } });
+    head.parent = anchor.id;
+    anchor.children = [head.id];
+    return [eye, anchor, head];
+  });
+  const setField = [[-1.3, -0.3], [-0.1, -0.7], [1.7, -1.3], [2.5, -1.5]].map(([x, z]) => ({
+    entity: head.id, component: 'Transform', key: 'position', value: { x, y: 0, z }, steps: 1,
+  }));
+  return { id, doc, originStep: 128, warm: true, play: true, setField, expect: [
+    ...[0.25, 0.5, 0.70].map(x => ({ x, y: 0.5, rgb: [0, 255, 0], tol: 10 })),
+    { x: 0.765, y: 0.478, rgb: [255, 0, 0], tol: 10 },
+    { x: 0.5, y: 0.38, rgb: [0, 0, 0], tol: 5 },
+  ], about: 'A moving mesh keeps its recorded 3D trail and live head when local motion is smaller than a world-position float step' };
+}
+
+export const HIERARCHY_SCENES = [rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail()];
