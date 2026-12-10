@@ -582,6 +582,25 @@ async function loadScene(
     if (replicate) resolved = replicateScene(resolved, replicate);
 
     const map = loadSceneData(app.world, resolved as Parameters<typeof loadSceneData>[1]);
+    const cameraPass = params.get('cameraPass');
+    if (cameraPass) {
+        const { camera, effect, pass, uniforms, colors } = JSON.parse(cameraPass) as {
+            camera: number; effect: string; pass: string; uniforms: Record<string, number>;
+            colors?: Record<string, { r: number; g: number; b: number; a: number }>;
+        };
+        const cameraEntity = map.get(camera);
+        const shader = getEffectDef(effect)?.multiPass?.find(p => p.name === pass)?.factory?.();
+        if (cameraEntity === undefined || !app.world.has(cameraEntity, Camera) || !shader) {
+            throw new Error(`Cannot bind camera ${camera} to ${effect}/${pass}`);
+        }
+        const post = app.getResource(PostProcess);
+        const stack = post.createStack().addPass(pass, shader);
+        for (const [name, value] of Object.entries(uniforms)) stack.setUniform(pass, name, value);
+        for (const [name, { r, g, b, a }] of Object.entries(colors ?? {})) {
+            stack.setUniformVec4(pass, name, { x: r, y: g, z: b, w: a });
+        }
+        post.bind(cameraEntity, stack);
+    }
     sceneRaw = raw;
     sourceToEntity = map as unknown as Map<number, number>;
     // Both skeletal runtimes load outside Assets, so they bind after the World

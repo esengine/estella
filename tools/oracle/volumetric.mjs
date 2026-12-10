@@ -979,6 +979,17 @@ function rebasedHeightFog(volumetric, subunit = false) {
       : 'Fog retains its vertical extinction and sunlight gradient on a distant wall at a rebased altitude' };
 }
 
+function scriptBoundHeightFog() {
+  const reference = rebasedHeightFog(false, true);
+  const id = 'oracle-height-fog-script-bound-fractional-base';
+  const doc = structuredClone(reference.doc);
+  doc.name = id;
+  const volume = doc.entities.pop().components.find(c => c.type === 'PostProcessVolume');
+  const { uniforms, colors } = volume.data.effects[0];
+  return { ...reference, id, doc, cameraPass: { camera: doc.entities[0].id, effect: 'heightFog', pass: 'fog_composite', uniforms, colors },
+    about: 'A script-bound camera pass retains the same subunit fog base as an authored height-fog volume' };
+}
+
 function volumetricFogSteepGradient() {
   const id = 'oracle-volumetric-steep-gradient';
   const angle = 15 * Math.PI / 180, distance = 1500, start = 12;
@@ -1524,6 +1535,7 @@ export const VOLUMETRIC_SCENES = [
   rebasedHeightFog(true),
   rebasedHeightFog(false, true),
   rebasedHeightFog(true, true),
+  scriptBoundHeightFog(),
   volumetricFogBlendAtLowSun(),
   volumetricFogBlendAtLowSun(0),
   volumetricFogBlendAtLowSun(20),

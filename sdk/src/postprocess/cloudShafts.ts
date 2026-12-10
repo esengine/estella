@@ -46,9 +46,7 @@ export function applyCloudsToFog(effects: Map<string, BlendedEffect>): void {
     set('u_skyPlanetRadius', planetRadius);
     if (planetRadius > 0) {
         for (const axis of ['X', 'Y', 'Z']) {
-            const centre = value(sky, 'skyAtmosphere', `u_planet${axis}`);
-            set(`u_skyPlanet${axis}`, centre);
-            set(`u_skyPlanet${axis}Low`, centre - Math.fround(centre));
+            set(`u_skyPlanet${axis}`, value(sky, 'skyAtmosphere', `u_planet${axis}`));
         }
     }
     set('u_skyUnits', skyParamsOf(sky)('u_unitsPerKm'));

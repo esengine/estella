@@ -359,6 +359,8 @@ Promise.resolve(app?.whenReady()).then(async () => {
     const options = new URLSearchParams();
     if (QUALITY) options.set('quality', QUALITY);
     if (process.env.ESTELLA_VERIFY_SCREEN_EFFECT) options.set('screenEffect', process.env.ESTELLA_VERIFY_SCREEN_EFFECT);
+    // Bind a pass to a loaded camera the same way a game script does.
+    if (process.env.ESTELLA_VERIFY_CAMERA_PASS) options.set('cameraPass', process.env.ESTELLA_VERIFY_CAMERA_PASS);
     if (process.env.ESTELLA_VERIFY_RUNTIME) options.set('runtime', process.env.ESTELLA_VERIFY_RUNTIME);
     if (process.env.ESTELLA_VERIFY_FLATTEN) options.set('flatten', process.env.ESTELLA_VERIFY_FLATTEN);
     if (process.env.ESTELLA_VERIFY_ORIGIN_STEP) options.set('originStep', process.env.ESTELLA_VERIFY_ORIGIN_STEP);

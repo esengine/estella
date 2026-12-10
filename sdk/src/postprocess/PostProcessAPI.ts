@@ -149,10 +149,30 @@ export function syncStackToWasm(stack: PostProcessStack, force = false,
     pushStack(stack, force, allow, null, { scaleOf: (pass) => pass.scale, uniformsOf: () => [] });
 }
 
+// The engine uploads uniforms as float32. Keep the remainder of authored world coordinates in the shader's low part.
+const WORLD_POSITION_LOW_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
+    ['u_snowLine', ['u_snowLineLow']],
+    ['u_baseHeight', ['u_fogBaseHeightLow']],
+    ['u_planetX', ['u_planetXLow', 'u_fogPlanetXLow']],
+    ['u_planetY', ['u_planetYLow', 'u_fogPlanetYLow']],
+    ['u_planetZ', ['u_planetZLow', 'u_fogPlanetZLow']],
+    ['u_planetRadius', ['u_fogPlanetRadiusLow']],
+    ['u_skyPlanetX', ['u_skyPlanetXLow']],
+    ['u_skyPlanetY', ['u_skyPlanetYLow']],
+    ['u_skyPlanetZ', ['u_skyPlanetZLow']],
+]);
+
 function passFloats(pass: PassConfig, levelUniforms: [string, number][] = []): [string, number][] {
     const floats = [...pass.floatUniforms, ...levelUniforms];
-    const snowLine = pass.floatUniforms.get('u_snowLine');
-    if (snowLine !== undefined && Number.isFinite(snowLine)) floats.push(['u_snowLineLow', snowLine - Math.fround(snowLine)]);
+    for (const [name, value] of pass.floatUniforms) {
+        const targets = WORLD_POSITION_LOW_PARTS.get(name);
+        if (!targets) continue;
+        const high = Math.fround(value);
+        if (!Number.isFinite(high)) continue;
+        for (const low of targets) {
+            if (!pass.floatUniforms.has(low) && shaderDeclaresUniform(pass.shader, low)) floats.push([low, value - high]);
+        }
+    }
     // The camera has selected its render origin by the time its passes are submitted.
     const { x, y, z } = renderOrigin();
     if ((x !== 0 || y !== 0 || z !== 0) && shaderDeclaresUniform(pass.shader, RIVULET_PHASE_UNIFORM)) {
