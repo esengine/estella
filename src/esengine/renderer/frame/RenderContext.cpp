@@ -231,10 +231,17 @@ u32 RenderContext::frameConstantsSize() {
     return static_cast<u32>(sizeof(FrameConstants));
 }
 
+static glm::vec4 frameRenderOrigin() {
+    const glm::dvec3 origin = renderOrigin();
+    const glm::vec3 high(origin);
+    // The spare component preserves sub-float altitude for height fog.
+    return glm::vec4(high, static_cast<float>(origin.y - static_cast<double>(high.y)));
+}
+
 void RenderContext::prepareFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection) {
     if (ubo == BufferHandle::Invalid) return;
     FrameConstants frame{viewProjection, cameraFromViewProjection(viewProjection),
-                         glm::inverse(viewProjection), glm::vec4(glm::vec3(renderOrigin()), 0.0f)};
+                         glm::inverse(viewProjection), frameRenderOrigin()};
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     device_.updateBuffer(ubo, 0, &frame, sizeof(FrameConstants));
 }
@@ -261,7 +268,7 @@ void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat
     // The viewpoint from `engine` and the un-projection from `upload`: the two
     // agree about where the eye is, but only the uploaded one describes the clip
     // space a shader will hand back.
-    FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), glm::vec4(glm::vec3(renderOrigin()), 0.0f),
+    FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), frameRenderOrigin(),
                          raster, distanceFog, perspectiveClipPlanes};
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     device_.updateBuffer(frameUbo_, 0, &frame, sizeof(FrameConstants));

@@ -391,7 +391,8 @@ float flatFogHeightAboveBase(float localY) {
     // Subtract the reference altitude before adding the ray's local height: the two are far larger than the height between them,
     // and adding the local height to either first rounds it away. The clamp changes no value. It keeps the difference a number
     // of its own, where a compiler free to reorder a sum (Metal's is) would add the local height to the origin first.
-    return clamp(u_renderOrigin.y - u_baseHeight, -1e30, 1e30) + localY;
+    float high = clamp(u_renderOrigin.y - u_baseHeight, -1e30, 1e30);
+    return high + (localY + (u_renderOrigin.w - u_fogBaseHeightLow));
 }
 float fogMeanDensityFactor(float rise) {
     float kd = u_heightFalloff * abs(rise);
@@ -1448,6 +1449,7 @@ ${SKY_FOG_LAYERS_PARAMS}
 #pragma param u_density float default(0.0015) range(0,0.05)
 #pragma param u_heightFalloff float default(0.003) range(0,0.1)
 #pragma param u_baseHeight float default(0) range(-10000,200000)
+#pragma param u_fogBaseHeightLow float default(0) ui(hidden)
 #pragma param u_planetRadius float default(0) range(0,100000000)
 #pragma param u_planetX float default(0) range(-100000000,100000000)
 #pragma param u_planetY float default(0) range(-100000000,100000000)
@@ -1698,6 +1700,7 @@ void main() {
 #pragma param u_density float default(0.0015) range(0,0.05)
 #pragma param u_heightFalloff float default(0.003) range(0,0.1)
 #pragma param u_baseHeight float default(0) range(-10000,200000)
+#pragma param u_fogBaseHeightLow float default(0) ui(hidden)
 #pragma param u_planetRadius float default(0) range(0,100000000)
 #pragma param u_planetX float default(0) range(-100000000,100000000)
 #pragma param u_planetY float default(0) range(-100000000,100000000)

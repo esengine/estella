@@ -836,18 +836,20 @@ function heightFogThinExtinction() {
     about: 'Thin height fog preserves Beer–Lambert opacity when the exponential rounds close to one' };
 }
 
-function rebasedHeightFog(volumetric) {
-  const id = volumetric ? 'oracle-volumetric-rebased-height' : 'oracle-height-fog-rebased-height';
-  const baseHeight = 2 ** 28, halfHeight = 8, distance = 64, start = 4;
+function rebasedHeightFog(volumetric, subunit = false) {
+  const stem = volumetric ? 'oracle-volumetric-rebased-height' : 'oracle-height-fog-rebased-height';
+  const id = subunit ? `${stem}-fractional-base` : stem;
+  const cameraHeight = 2 ** 28, baseHeight = cameraHeight - (subunit ? 7.25 : 0);
+  const halfHeight = 8, distance = 64, start = 4;
   const density = 0.012, falloff = 0.09;
   const scatter = volumetric ? 1 : 0;
   const fog = volumetric ? 0 : 1;
   const doc = scene(id, () => {
     const view = camera({ orthoSize: halfHeight, farPlane: 150, clearFlags: 3 });
-    view.components[0] = transform([0, baseHeight, 0]);
+    view.components[0] = transform([0, cameraHeight, 0]);
     return [
       view,
-      mesh('Distant wall', 'cube', [0, baseHeight, -distance - 1], [0.25, 0.25, 0.02], [0, 0, 0], { lit: false }),
+      mesh('Distant wall', 'cube', [0, cameraHeight, -distance - 1], [0.25, 0.25, 0.02], [0, 0, 0], { lit: false }),
       ...(volumetric ? [sun(sunAim(0, 180), 1, undefined, { meshShadows: false })] : []),
       volume([{
         type: 'heightFog', enabled: true,
@@ -858,13 +860,15 @@ function rebasedHeightFog(volumetric) {
     ];
   });
   const expect = [24, 64, 104, 152, 192, 232].map(y => {
-    const height = halfHeight * (1 - (2 * y + 1) / SIZE);
+    const height = cameraHeight - baseHeight + halfHeight * (1 - (2 * y + 1) / SIZE);
     const tau = density * Math.exp(-falloff * height) * (distance - start);
     const light = -Math.expm1(-tau) * (volumetric ? phaseHG(1) * 0.5 : 1);
     return { x: 0.5, y: y / (SIZE - 1), rgb: encodeLinear8([light, light, light]), tol: 3 };
   });
-  return { id, doc, colorSpace: 'linear', originStep: 512, warm: true, expect,
-    about: 'Fog retains its vertical extinction and sunlight gradient on a distant wall at a rebased altitude' };
+  // A 500-unit rebase step lands the origin between adjacent GPU floats.
+  return { id, doc, colorSpace: 'linear', originStep: subunit ? 500 : 512, warm: true, expect,
+    about: subunit ? 'Both the rebased origin and the authored fog base retain their altitude below one GPU float step'
+      : 'Fog retains its vertical extinction and sunlight gradient on a distant wall at a rebased altitude' };
 }
 
 function volumetricFogSteepGradient() {
@@ -1410,6 +1414,8 @@ export const VOLUMETRIC_SCENES = [
   heightFogBeyondVolume(),
   rebasedHeightFog(false),
   rebasedHeightFog(true),
+  rebasedHeightFog(false, true),
+  rebasedHeightFog(true, true),
   volumetricFogBlendAtLowSun(),
   volumetricFogBlendAtLowSun(0),
   volumetricFogBlendAtLowSun(20),
