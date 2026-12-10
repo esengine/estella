@@ -837,7 +837,12 @@ interface Surface {
     /** Where the mesh was last placed (u_origin): a vertex of its lattice, which the wave field is baked on. */
     originX: number;
     originZ: number;
-    visibleTiles?: string;
+    /**
+     * What the mesh was last built from: its origin and view (`builtHead`) and its tiles, each keyed with its level, place, distance and
+     * seam (`builtTiles`). Built from a selection wider than the view, it is kept while every tile the view needs is among them.
+     */
+    builtHead?: string;
+    builtTiles?: Set<number>;
     coverage?: ReturnType<typeof waterCoverage>;
     instance: number;
     /**
@@ -938,6 +943,18 @@ interface FootprintRead {
     state: 'reading' | 'ready' | 'dirty';
 }
 
+/**
+ * How far past the view's edge the water's mesh reaches, as the sine of the angle from the eye (about 24 degrees): turning the view inside
+ * it draws with the mesh already built, where building one costs a frame its budget on a large zone.
+ */
+const WATER_TURN_SLACK = 0.4;
+
+/**
+ * How much farther than the near distance, and how much wider than a ripple window, the mesh keeps its tiles near (a quarter): an eye
+ * that moves a little does not push a tile across the line and the mesh to be built again for it.
+ */
+const WATER_NEAR_SLACK = 1.25;
+
 export class WaterPlugin implements Plugin {
     name = 'water';
     /**
@@ -983,7 +1000,7 @@ export class WaterPlugin implements Plugin {
             waters.quality = { ...waterQualityOf(policy && policy.enabled ? policy.profile : null, isMiniGame()), ...waters.qualityOverrides_ };
             // What the water IS (the baked field) needs no renderer: it is baked here whether or not anything is drawn, so a server or a test
             // that never draws can still ask the surface where it is. What is DRAWN waits for the asset layer.
-            const inputs = this.gather(app);
+            const inputs = app.measureFrameScope('water.gather', () => this.gather(app));
             this.carve(app, inputs.beds);
             waters.zone_ = inputs.zone;
             waters.exclusions_ = inputs.exclusions;
@@ -1046,9 +1063,11 @@ export class WaterPlugin implements Plugin {
             }
             if (!waters.field_) return;
             const eye = this.eye(app);
-            const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
-            const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
-            this.shareSurface(zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid), app.getResource(Time).delta, app.wasmModule);
+            app.measureFrameScope('water.ripples', () => {
+                const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
+                const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
+                this.shareSurface(zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid), app.getResource(Time).delta, app.wasmModule);
+            });
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
             if (surface.failure) this.prepared_ = null;
@@ -1425,7 +1444,7 @@ export class WaterPlugin implements Plugin {
             { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
         s.baked = field;
         s.coverage = waterCoverage(field, Math.max(this.waters_.zone_.surf * field.ranges().amp * 2, 0));
-        s.visibleTiles = undefined;
+        s.builtTiles = undefined;
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); toSpray(s, name, value); };
         s.surfaceData = createWaterSurfaceData(app, prepared, w, h * 3);
         const local = field.ocean?.caustics;
@@ -1501,24 +1520,38 @@ export class WaterPlugin implements Plugin {
         const nearOnly = [this.waters_.ripples_, this.waters_.rainRipples_].filter((r) => !!r)
             .map((r): WaterRect => [r!.originX, r!.originZ, r!.originX + r!.size, r!.originZ + r!.size]);
         const distant = tiles.map((t) => waterTileIsDistant(layout, t, ox, oz, eye, lowY, highY, near, nearOnly));
-        const selection = [ox, oz, Number(this.waters_.meshView > 0),
-            ...tiles.map((t, i) => (((t.level * 1024 + t.z) * 1024 + t.x) * 4) + Number(distant[i]) + 2 * Number(!!t.morphLocked))].join(',');
-        if (selection !== s.visibleTiles) {
+        const tileKey = (t: (typeof tiles)[number], far: boolean): number => (((t.level * 1024 + t.z) * 1024 + t.x) * 4) + Number(far) + 2 * Number(!!t.morphLocked);
+        const head = [ox, oz, Number(this.waters_.meshView > 0)].join(',');
+        // A moving view keeps the mesh it has while every tile it now needs is in it: the mesh is built from a selection wider than the view
+        // (WATER_TURN_SLACK) and with more of it near (WATER_NEAR_SLACK), so it is built again when the view turns past the one, the eye
+        // or a ripple window moves past the other, or the eye's move splits or joins a tile it sees. A tile the mesh holds as near where
+        // it may now be distant is still drawn right: the near program is the distant one and more.
+        const holds = head === s.builtHead && !!s.builtTiles
+            && tiles.every((t, i) => s.builtTiles!.has(tileKey(t, distant[i]!)) || s.builtTiles!.has(tileKey(t, false)));
+        if (!holds) app.measureFrameScope('water.tiles', () => {
+            const wide = app.measureFrameScope('water.tiles.select', () => planes.length ? selectWaterTiles(layout, ox, oz, eye, lowY, highY, s.coverage!, planes, WATER_TURN_SLACK) : tiles);
+            const nearer = nearOnly.map(([x0, z0, x1, z1]): WaterRect => {
+                const grow = Math.max(x1 - x0, z1 - z0) * (WATER_NEAR_SLACK - 1);
+                return [x0 - grow, z0 - grow, x1 + grow, z1 + grow];
+            });
+            const wideDistant = wide.map((t) => waterTileIsDistant(layout, t, ox, oz, eye, lowY, highY, near * WATER_NEAR_SLACK, nearer));
             const assets = app.getResource(Assets);
-            const data = tiles.length ? buildWaterTiles(layout, tiles, this.waters_.meshView > 0, !!s.farMesh) : null;
+            const data = app.measureFrameScope('water.tiles.build', () => wide.length ? buildWaterTiles(layout, wide, this.waters_.meshView > 0, !!s.farMesh) : null);
             if (data) { data.aabbMin[1] = lowY; data.aabbMax[1] = highY; }
             const materialAt = s.groups.size ? (x: number, z: number) => {
                 const source = field.materialAt(x + ox, z + oz);
                 return s.groups.has(source) ? source : 0;
             } : undefined;
-            const meshes = data && (materialAt || distant.some(Boolean)) ? waterMaterialMeshes(data, distant, materialAt)
-                : new Map(data ? [[0, data]] : []);
+            const meshes = app.measureFrameScope('water.tiles.split', () => data && (materialAt || wideDistant.some(Boolean)) ? waterMaterialMeshes(data, wideDistant, materialAt)
+                : new Map(data ? [[0, data]] : []));
             const pending = new Map<number,number>();
-            for (const [id,piece] of meshes) {
-                const handle = assets.createMesh(piece);
-                if (!handle) break;
-                pending.set(id, handle);
-            }
+            app.measureFrameScope('water.tiles.upload', () => {
+                for (const [id,piece] of meshes) {
+                    const handle = assets.createMesh(piece);
+                    if (!handle) break;
+                    pending.set(id, handle);
+                }
+            });
             if (pending.size === meshes.size) {
                 for (const [source,group] of [[0, s] as const, ...s.groups]) {
                     const mesh = pending.get(source * 2) ?? 0;
@@ -1534,10 +1567,11 @@ export class WaterPlugin implements Plugin {
                     twin.mesh = farPiece;
                     app.world.insert(twin.entity, Transform, { ...app.world.get(twin.entity, Transform), position: { x: ox, y: 0, z: oz } });
                 }
-                s.visibleTiles = selection;
-                this.waters_.meshStats = { tiles: tiles.length, triangles: (data?.indices.length ?? 0) / 3 };
+                s.builtHead = head;
+                s.builtTiles = new Set(wide.map((t, i) => tileKey(t, wideDistant[i]!)));
+                this.waters_.meshStats = { tiles: wide.length, triangles: (data?.indices.length ?? 0) / 3 };
             } else for (const handle of pending.values()) assets.releaseBuiltMesh(handle);
-        }
+        });
         const t = app.world.get(s.entity, Transform) as TransformData;
         if (t.position.x !== ox || t.position.z !== oz) app.world.insert(s.entity, Transform, { ...t, position: { x: ox, y: 0, z: oz } });
         if (s.farEntity && app.world.valid(s.farEntity)) {
@@ -1604,10 +1638,10 @@ export class WaterPlugin implements Plugin {
         const view = single && camera?.valid ? camera.viewProjection : null;
         const opticsX = eye[0] + (view?.[3] ?? 0) * span * 0.22;
         const opticsZ = eye[2] + (view?.[11] ?? 0) * span * 0.22;
-        const optics = this.opticalField.update(s.instance, this.waters_.meshView <= 0 && q.caustics ? q.causticFieldSize ?? 0 : 0, opticsX, opticsZ,
+        const optics = app.measureFrameScope('water.optics', () => this.opticalField.update(s.instance, this.waters_.meshView <= 0 && q.caustics ? q.causticFieldSize ?? 0 : 0, opticsX, opticsZ,
             span, lowY, Math.max(highY - lowY, 1e-3),
             this.waters_.depthAt(eye[0], eye[2], 0) ?? ocean?.level ?? this.waters_.zoneLevel_, Math.max(waves.length * 0.125, 1e-3), app.getResource(Time).elapsed, this.waters_.causticBodies_,
-            farCausticContrast(Math.max(range.amp, ocean?.waveHeight ?? 0) * Math.max(waves.height, 0) / Math.max(waves.length, 1e-3)));
+            farCausticContrast(Math.max(range.amp, ocean?.waveHeight ?? 0) * Math.max(waves.height, 0) / Math.max(waves.length, 1e-3))));
         this.waters_.opticalField_ = optics;
         for (const i of materials) {
             if (optics) Material.setUniform(i, 'u_causticField', Material.tex(optics.texture));

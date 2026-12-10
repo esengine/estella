@@ -115,6 +115,46 @@ describe('water zone tiles', () => {
     });
 });
 
+/** A perspective view from `at`, turned `yaw` radians about the vertical and tipped down `pitch`: column-major, projection times view. */
+function viewFrom(at: [number, number, number], yaw: number, pitch: number): Float32Array {
+    const fy = 1 / Math.tan(Math.PI / 6), aspect = 16 / 9, near = 0.1, far = 5000;
+    const projection = [fy / aspect, 0, 0, 0, 0, fy, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0];
+    // The view's axes: forward f, right r, up u; the matrix maps the world into them, with the eye at the origin looking down -z.
+    const f = [Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+    const r = [Math.cos(yaw), 0, Math.sin(yaw)];
+    const u = [r[1]! * f[2]! - r[2]! * f[1]!, r[2]! * f[0]! - r[0]! * f[2]!, r[0]! * f[1]! - r[1]! * f[0]!];
+    const dot = (a: number[], b: number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+    const view = [r[0]!, u[0]!, -f[0]!, 0, r[1]!, u[1]!, -f[1]!, 0, r[2]!, u[2]!, -f[2]!, 0, -dot(r, at), -dot(u, at), dot(f, at), 1];
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) {
+        let sum = 0;
+        for (let k = 0; k < 4; k++) sum += projection[k * 4 + row]! * view[c * 4 + k]!;
+        out[c * 4 + row] = sum;
+    }
+    return out;
+}
+
+describe('a turning view and the water mesh it draws', () => {
+    const big = waterTileLayout({ ...WaterZone._default, tileSize: 10, extentInTiles: { x: 32, y: 32 }, tessellationFactor: 2, lodScale: 1 });
+    const at: [number, number, number] = [160, 30, 160];
+    const keys = (tiles: ReturnType<typeof selectWaterTiles>) => new Set(tiles.map((t) => `${t.level}:${t.x}:${t.z}`));
+    const seen = (yaw: number, widen = 0) => selectWaterTiles(big, 0, 0, at, 0, 0, wet, waterViewPlanes(viewFrom(at, yaw, 0.35)), widen);
+
+    it('widens to the same tiles, split the same way, and more', () => {
+        const plain = seen(0.3), wide = seen(0.3, 0.4);
+        expect(seen(0.3, 0)).toEqual(plain);
+        expect(wide.length).toBeGreaterThan(plain.length);
+        const held = keys(wide);
+        expect([...keys(plain)].every((k) => held.has(k))).toBe(true);
+    });
+
+    it('holds every tile a view turned inside the slack sees, and not one turned well past it', () => {
+        const built = keys(seen(0.3, 0.4));
+        for (const turn of [-0.35, -0.2, 0.2, 0.35]) expect([...keys(seen(0.3 + turn))].every((k) => built.has(k))).toBe(true);
+        expect([...keys(seen(0.3 + Math.PI / 2))].every((k) => built.has(k))).toBe(false);
+    });
+});
+
 describe('the distant tiles of the water', () => {
     // A wider zone than the one above, so the eye has tiles near and far from it.
     const wide = waterTileLayout({ ...settings, extentInTiles: { x: 16, y: 16 } });

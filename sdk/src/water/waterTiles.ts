@@ -74,6 +74,13 @@ export function waterViewPlanes(matrix: Float32Array): number[][] {
     return planes;
 }
 
+/**
+ * The tiles of the water to draw: split finer near the eye, left out where they are dry or outside `planes`.
+ *
+ * `widen` (the sine of an angle) lets a tile in that misses a plane by no more than that angle seen from the eye: the selection a mesh is
+ * built from, so that turning the view does not leave its edge before the next build. The tiles a widened selection holds are the same
+ * tiles, split the same way, as the plain one's and more: culling only prunes, and how a tile splits depends on the eye alone.
+ */
 export function selectWaterTiles(
     layout: TileLayout,
     originX: number,
@@ -83,8 +90,20 @@ export function selectWaterTiles(
     high: number,
     coverage: (x: number, z: number, span: number) => Coverage,
     planes: readonly number[][] = [],
+    widen = 0,
 ): WaterTile[] {
     const { tile, halfX, halfZ, lodScale, collapse } = layout;
+    const lengths = planes.map(([a, b, c]) => Math.hypot(a!, b!, c!));
+    /** Whether any corner of the box lies inside the plane, or outside it by less than `widen` of its distance from the eye. */
+    const reaches = (k: number, x: number, z: number, span: number): boolean => {
+        const [a, b, c, d] = planes[k]!;
+        const slack = widen * lengths[k]!;
+        for (const cx of [x, x + span]) for (const cy of [low, high]) for (const cz of [z, z + span]) {
+            const value = a! * cx + b! * cy + c! * cz + d!;
+            if (value >= 0 || value + slack * Math.hypot(cx - eye[0], cy - eye[1], cz - eye[2]) >= 0) return true;
+        }
+        return false;
+    };
     const width = halfX * 2,
         height = halfZ * 2;
     const selected: WaterTile[] = [];
@@ -94,8 +113,10 @@ export function selectWaterTiles(
             x = originX + i * tile,
             z = originZ + j * tile,
             span = side * tile;
-        for (const [a, b, c, d] of planes) {
-            if (a! * (a! < 0 ? x : x + span) + b! * (b! < 0 ? low : high) + c! * (c! < 0 ? z : z + span) + d! < 0) return;
+        for (let k = 0; k < planes.length; k++) {
+            const [a, b, c, d] = planes[k]!;
+            if (a! * (a! < 0 ? x : x + span) + b! * (b! < 0 ? low : high) + c! * (c! < 0 ? z : z + span) + d! >= 0) continue;
+            if (!(widen > 0 && reaches(k, x, z, span))) return;
         }
         const water = coverage(x, z, span);
         if (water === 'dry') return;
@@ -288,7 +309,11 @@ export function buildWaterApron(l: TileLayout, extent: number, drop: number, wir
 /** Split only the indices of one conforming mesh. Each triangle belongs to exactly one
  * surface or junction material, and boundary vertices keep their identical morph data. */
 export function waterMaterialMeshes(data: WaterTileMesh, distant: readonly boolean[], materialAt?: (x: number, z: number) => number): Map<number, MeshData> {
-    const batches = new Map<number, number[]>();
+    // Each triangle's piece first, counted per piece, so each piece's indices are laid into an array of its size: a mesh rebuilt while
+    // the view moves is split on the frame it is needed, and pushing a large water's triangles one by one cost that frame its budget.
+    const triangles = data.indices.length / 3;
+    const pieceOf = new Int32Array(triangles);
+    const counts = new Map<number, number>();
     const bytes = new DataView(data.vertices.buffer, data.vertices.byteOffset, data.vertices.byteLength);
     const position = data.channels[0]!.offset;
     let begin = 0;
@@ -306,33 +331,44 @@ export function waterMaterialMeshes(data: WaterTileMesh, distant: readonly boole
                 source = materialAt(x / 3, z / 3);
             }
             const id = source * 2 + tier;
-            let batch = batches.get(id);
-            if (!batch) {
-                batch = [];
-                batches.set(id, batch);
-            }
-            batch.push(data.indices[i]!, data.indices[i + 1]!, data.indices[i + 2]!);
+            pieceOf[i / 3] = id;
+            counts.set(id, (counts.get(id) ?? 0) + 1);
         }
         begin = end;
     }
     const meshes = new Map<number, MeshData>();
-    for (const [id, indices] of batches) {
-        if (batches.size === 1) {
-            meshes.set(id, data);
-            break;
+    if (counts.size === 1) {
+        meshes.set(counts.keys().next().value!, data);
+        return meshes;
+    }
+    // Each piece's vertices are numbered in the order its triangles first name them, and copied in that order.
+    const stride = data.vertexStride;
+    const remap = new Int32Array(data.vertexCount);
+    // Copied a word at a time where the vertices lie on words, as built water's do.
+    const words = stride % 4 === 0 && data.vertices.byteOffset % 4 === 0 ? new Uint32Array(data.vertices.buffer, data.vertices.byteOffset, data.vertices.byteLength / 4) : null;
+    for (const [id, count] of counts) {
+        remap.fill(-1);
+        const indices = new Uint32Array(count * 3);
+        const used: number[] = [];
+        let n = 0;
+        for (let t = 0; t < triangles; t++) {
+            if (pieceOf[t] !== id) continue;
+            for (let v = 0; v < 3; v++) {
+                const old = data.indices[t * 3 + v]!;
+                let index = remap[old]!;
+                if (index < 0) {
+                    index = remap[old] = used.length;
+                    used.push(old);
+                }
+                indices[n++] = index;
+            }
         }
-        const ids = new Map<number, number>();
-        const remapped = Uint32Array.from(indices, (index) => {
-            if (!ids.has(index)) ids.set(index, ids.size);
-            return ids.get(index)!;
-        });
-        const vertices = new Uint8Array(ids.size * data.vertexStride);
-        for (const [old, index] of ids)
-            vertices.set(
-                data.vertices.subarray(old * data.vertexStride, (old + 1) * data.vertexStride),
-                index * data.vertexStride,
-            );
-        meshes.set(id, { ...data, vertices, vertexCount: ids.size, indices: remapped });
+        const vertices = new Uint8Array(used.length * stride);
+        if (words) {
+            const to = new Uint32Array(vertices.buffer), step = stride / 4;
+            for (let k = 0; k < used.length; k++) for (let w = 0, from = used[k]! * step, at = k * step; w < step; w++) to[at + w] = words[from + w]!;
+        } else for (let k = 0; k < used.length; k++) vertices.set(data.vertices.subarray(used[k]! * stride, (used[k]! + 1) * stride), k * stride);
+        meshes.set(id, { ...data, vertices, vertexCount: used.length, indices });
     }
     return meshes;
 }
