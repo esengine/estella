@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { indexPackagedManifest, createPackagedAssetSource } from '../src/runtime/packagedRuntime';
 import { ManifestModel, type AddressableManifest } from '../src/asset/AddressableManifest';
 import { Catalog } from '../src/asset/Catalog';
+import { Assets } from '../src/asset/Assets';
 
 // A content-addressed pack: the atlas and its page PNG are staged under hashed
 // names, but each keeps `address` — the path it was authored at.
@@ -29,6 +30,23 @@ function manifest(): AddressableManifest {
 }
 
 describe('packaged addressOf / resolveAddress', () => {
+    it('keeps distinct terrain layer names when a cook stores identical files once', () => {
+        const data = manifest();
+        const entries = data.groups.main.assets;
+        const grass = '33333333-3333-4333-8333-333333333333', moss = '44444444-4444-4444-8444-444444444444';
+        const path = 'assets/ccc333.esterrainlayer';
+        entries[grass] = { path, address: 'assets/terrain/grass.esterrainlayer', type: 'terrain-layer', size: 22, labels: [] };
+        entries[moss] = { ...entries[grass], address: 'assets/terrain/moss.esterrainlayer' };
+        const index = indexPackagedManifest(data);
+        const source = createPackagedAssetSource(index);
+        const assets = Assets.create({ backend: source.backend, catalog: index.catalog, manifest: index.model, module: null });
+        assets.setAssetRefResolver(source.resolveRef!);
+        expect(assets.resolveRef(`@uuid:${moss}`)).toBe(path);
+        expect(assets.resolveSourceAddress(`@uuid:${grass}`)).toBe(entries[grass].address);
+        expect(assets.resolveSourceAddress(`@uuid:${moss}`)).toBe(entries[moss].address);
+        expect(assets.resolveSourceAddress(entries[moss].address!)).toBe(entries[moss].address);
+    });
+
     it('recovers the authored address from a staged (hashed) path', () => {
         const index = indexPackagedManifest(manifest());
         expect(index.addressOf('assets/aaa111.atlas')).toBe('assets/spine/hero.atlas');

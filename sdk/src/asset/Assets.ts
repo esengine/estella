@@ -3210,6 +3210,14 @@ export class Assets {
         return ref;
     }
 
+    /** @internal Authored identity for data keyed by source name, including content-addressed builds. */
+    resolveSourceAddress(ref: string): string | null {
+        const record = this.manifestRecord_(bindingRecord(ref) ?? sceneBindingBase(ref));
+        if (record?.asset.address) return record.asset.address;
+        const path = this.resolveRef(ref);
+        return path === null ? null : this.catalog.addressOf(path) ?? path;
+    }
+
     /** @internal Key used for scene handle maps and their entity ownership. */
     sceneAssetRef(ref: string): string | null {
         const record = this.sceneHandleRecord_(ref);

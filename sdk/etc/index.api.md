@@ -1159,6 +1159,7 @@ ResourceDef<AssetsClass>
 @internal releaseTyped: (type: string, ref: string) => void
 @internal releaseTypedLease: (type: string, lease: AssetRefLease<PreparedLoad<unknown>>) => void
 @internal resolveRegistryAsset: <T>(type: string, ref: string, owner?: AssetScope | null, scene?: AssetScope | null) => T | undefined
+@internal resolveSourceAddress: (ref: string) => string | null
 @internal sceneAssetRef: (ref: string) => string | null
 @internal setMeshGIResolver: (resolve: (path: string) => MeshGIRefs | null) => void
 @internal sizes: () => { textureCached: number; pendingLoads: number; propagations: number; refCounts: number; refRows: number; genericCaches: number; genericCached: number; handlePaths: number; invalidateListeners: number; registrySlots: number; trackedRefRows: number; }

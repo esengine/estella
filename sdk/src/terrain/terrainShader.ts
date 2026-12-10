@@ -313,9 +313,13 @@ ${tnHexWeightsGLSL('h')}
     if (blend >= 1.0) return randomized;
     return mix(textureLod(u_maskLayers, vec3(uv, layer), lod).b, randomized, blend);
 }
+float tnVertexLayerDisplace(vec2 world, int layer, float tile, float spacingTexels) {
+    float lod = max(log2(spacingTexels / tile), 0.0);
+    return (tnVertexLayerHeight(world / tile, float(layer), lod) - 0.5) * tile;
+}
 float tnVertexDisplace(vec2 world, vec4 paintA, vec4 paintB, float spacing) {
     int count = int(u_layerCount + 0.5);
-    float texels = float(textureSize(u_maskLayers, 0).x);
+    float spacingTexels = spacing * float(textureSize(u_maskLayers, 0).x);
     float sum = 0.0, total = 0.0;
     for (int i = 0; i < 8; i++) {
         if (i >= count) break;
@@ -323,11 +327,12 @@ float tnVertexDisplace(vec2 world, vec4 paintA, vec4 paintB, float spacing) {
         if (raw <= 0.0) continue;
         float weight = pow(raw, u_sharpness);
         float tile = i < 4 ? tnVertexPick(u_tiles0, i) : tnVertexPick(u_tiles1, i - 4);
-        float lod = max(log2(spacing * texels / tile), 0.0);
-        total += weight * (tnVertexLayerHeight(world / tile, float(i), lod) - 0.5) * tile;
+        total += weight * tnVertexLayerDisplace(world, i, tile, spacingTexels);
         sum += weight;
     }
-    return sum > 0.0 ? total / sum : 0.0;
+    if (sum > 0.0) return total / sum;
+    // The fragment uses the first packed layer where no paint reaches the ground.
+    return count > 0 ? tnVertexLayerDisplace(world, 0, u_tiles0.x, spacingTexels) : 0.0;
 }
 `;
 const TERRAIN_DISPLACE_WGSL = `${TN_HASH2_WGSL}
@@ -356,9 +361,13 @@ ${tnHexWeightsWGSL('h')}
     if (blend >= 1.0) { return randomized; }
     return mix(textureSampleLevel(u_maskLayers, u_maskLayers_s, uv, layer, lod).b, randomized, blend);
 }
+fn tnVertexLayerDisplace(world : vec2f, layer : i32, tile : f32, spacingTexels : f32) -> f32 {
+    let lod = max(log2(spacingTexels / tile), 0.0);
+    return (tnVertexLayerHeight(world / tile, layer, lod) - 0.5) * tile;
+}
 fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32) -> f32 {
     let count = i32(mc.u_layerCount + 0.5);
-    let texels = f32(textureDimensions(u_maskLayers).x);
+    let spacingTexels = spacing * f32(textureDimensions(u_maskLayers).x);
     var sum = 0.0;
     var total = 0.0;
     for (var i = 0; i < 8; i++) {
@@ -368,11 +377,11 @@ fn tnVertexDisplace(world : vec2f, paintA : vec4f, paintB : vec4f, spacing : f32
         if (i < 4) { raw = tnVertexPick(paintA, i); tile = tnVertexPick(mc.u_tiles0, i); } else { raw = tnVertexPick(paintB, i - 4); tile = tnVertexPick(mc.u_tiles1, i - 4); }
         if (raw <= 0.0) { continue; }
         let weight = pow(raw, mc.u_sharpness);
-        let lod = max(log2(spacing * texels / tile), 0.0);
-        total += weight * (tnVertexLayerHeight(world / tile, i, lod) - 0.5) * tile;
+        total += weight * tnVertexLayerDisplace(world, i, tile, spacingTexels);
         sum += weight;
     }
     if (sum > 0.0) { return total / sum; }
+    if (count > 0) { return tnVertexLayerDisplace(world, 0, mc.u_tiles0.x, spacingTexels); }
     return 0.0;
 }
 `;

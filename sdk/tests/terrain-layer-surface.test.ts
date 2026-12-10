@@ -26,11 +26,13 @@ describe('the ground\'s layers are one piece of shader code', () => {
         const [glsl, wgsl] = layers.split('#pragma vertexoffset').slice(1).map(part => part.split('#pragma end')[0]!);
         for (const code of [glsl!, wgsl!]) {
             // The mip follows the vertex spacing, including the coarser footprint at a shared corner.
-            expect(code).toMatch(/log2\(spacing \* texels \/ tile\)/);
+            expect(code).toMatch(/spacingTexels = spacing \*/);
+            expect(code).toMatch(/log2\(spacingTexels \/ tile\)/);
             expect(code).toMatch(/footprintMorph = mix\(k, 1\.0, overviewWeight\);/);
             expect(code).toMatch(/u_patchCells \* exp2\(footprintMorph\)\) \* (mc\.)?u_layerDisplace \* n\.y \* n\.y/);
             // Read where the fragment reads it: the world's own place, in the layer's repeats, about its middle height.
             expect(code).toMatch(/tnVertexLayerHeight\(world \/ tile, .*lod\) - 0\.5\) \* tile/);
+            expect(code).toMatch(/tnVertexLayerDisplace\(world, 0, (mc\.)?u_tiles0\.x, spacingTexels\)/);
             expect(code).toMatch(/(frame\.renderOrigin|u_renderOrigin)\.xz, paint\.a, paint\.b/);
         }
         // The four-layer Terrain shader has no layer heights to stand on.

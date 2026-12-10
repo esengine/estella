@@ -2392,6 +2392,36 @@ for (const [name, pitch, yaw] of [['east-low', 17.46, 90], ['east-high', 38.3, 9
   });
 }
 
+{
+  const id = 'oracle-terrain-displacement-unpainted';
+  const soil = `${id}-soil`, moss = `${id}-moss`, material = `${id}.esmaterial`;
+  const binding = (name, slot) => ({ name, slot, blend: 'alpha', info: '', physicalMaterial: '', hardness: 0.5, painted: true });
+  const doc = scene(id, () => {
+    // A layer lifting the flat ground two units brings it inside the camera's far plane.
+    const view = camera({ clearFlags: 3, orthoSize: 28, nearPlane: 1, farPlane: 9 });
+    view.components[0].data.position.y = 10;
+    return [view, ambient(1), entity('Ground with paint only on its left half', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 44, sizeZ: 32, height: 0, cellSize: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', splatmap: '/scenes/terrain-paint/splat.png',
+      material: `/scenes/${material}`, layers: [`/scenes/${soil}.esterrainlayer`, `/scenes/${moss}.esterrainlayer`],
+      paintLayers: [binding(soil, 2), binding(moss, 0)],
+    } }])];
+  });
+  const high = { ...layer(40), mask: '/scenes/skin-detail.png' };
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, msaa: 1,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_layerDisplace: 0.1, u_macroVariation: 0, u_antiTile: 0 } },
+      [`${soil}.esterrainlayer`]: { ...high, tint: [0.65, 0.2, 0.06] },
+      [`${moss}.esterrainlayer`]: { ...high, tint: [0.18, 0.61, 0.17] },
+    },
+    // The painted half is the control for the equally displaced unpainted half.
+    expect: [-16, -8, 8, 16].map(x => ({ x: 0.5 + x / 56, y: 0.5, rgb: x < 0 ? [116, 196, 113] : [202, 122, 74], tol: 6 })),
+    about: 'Unpainted terrain uses the same fallback layer for height displacement as for its surface',
+  });
+}
+
 for (const rises of [true, false]) {
   const id = `oracle-terrain-displacement-${rises ? 'past-far' : 'past-near'}`;
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;

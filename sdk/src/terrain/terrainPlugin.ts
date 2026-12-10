@@ -1154,7 +1154,7 @@ function signatureOf(data: TerrainData, at: { x: number; z: number }, images: st
 
 function configuredPaint(app: App, data: TerrainData): TerrainPaintTarget[] {
     const assets = app.hasResource(Assets) ? app.getResource(Assets) : null;
-    const paths = (data.layers ?? []).map(ref => assets?.resolveRef(ref) ?? ref);
+    const paths = (data.layers ?? []).map(ref => assets?.resolveSourceAddress(ref) ?? ref);
     return terrainPaintTargets(paths, data.paintLayers);
 }
 
