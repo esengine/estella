@@ -310,6 +310,38 @@ function screenColorWithSceneDepth(layered = false) {
   };
 }
 
+function screenAndRefractionColor(layered = false) {
+  const id = layered ? 'oracle-screen-refraction-colors-layered' : 'oracle-screen-refraction-colors';
+  const amber = [0.8, 0.4, 0.1];
+  const filter = `${id}.esmaterial`;
+  const lens = `${id}-lens.esmaterial`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }),
+    mesh('Amber panel under lens', 'cube', [-46, 0, 0], [0.72, 0.02, 0.95], amber, { lit: false }),
+    mesh('Uncovered amber panel', 'cube', [46, 0, 0], [0.72, 0.02, 0.95], amber, { lit: false }),
+    mesh('Lens swaps red and blue', 'cube', [-46, 10, 0], [0.72, 0.02, 0.95], [1, 1, 1], {
+      material: `/scenes/${lens}`, lit: false, opaque: false,
+    }),
+    mesh('Mix red before the lens with green and blue after it', 'cube', [0, 45, 0], [1.9, 0.01, 1.3], [1, 1, 1], {
+      material: `/scenes/${filter}`, lit: false, opaque: false,
+    }),
+    ...(layered ? [mesh('Separate translucent pane', 'cube', [42, 20, -70], [0.65, 0.02, 0.26], [0, 1, 0], {
+      material: '/scenes/refraction-coverage-pane.esmaterial', lit: false, opaque: false,
+      color: { r: 0, g: 1, b: 0, a: 0.5 },
+    })] : []),
+  ]);
+  const material = shader => ({
+    version: '1.0', type: 'material', shader, blendMode: 0, depthTest: true, depthWrite: false, cull: 1, properties: {},
+  });
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8,
+    files: { [filter]: material('screen-refraction-color-filter.esshader'), [lens]: material('screen-refraction-color-lens.esshader') },
+    expect: [
+      { x: 0.25, y: 0.5, rgb: encodeLinear8([amber[0], amber[1], amber[0]]), tol: 3 },
+      { x: 0.75, y: 0.5, rgb: encodeLinear8(amber), tol: 3 },
+      { x: 0.5, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+    ], about: 'A screen-colour material gets the distinct images from before and after refraction' };
+}
+
 function guardedFragmentDepth() {
   const id = 'oracle-guarded-fragment-depth';
   const filename = `${id}.esmaterial`;
@@ -364,6 +396,8 @@ export const OCCLUSION_SCENES = [
   depthEffectFirstMesh(),
   screenColorWithSceneDepth(),
   screenColorWithSceneDepth(true),
+  screenAndRefractionColor(),
+  screenAndRefractionColor(true),
   guardedFragmentDepth(),
   ssgiWallBounce(false),
   ssgiWallBounce(true),

@@ -1,0 +1,10 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "screen-refraction-color-filter.esshader",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": false,
+  "cull": 1,
+  "properties": {}
+}

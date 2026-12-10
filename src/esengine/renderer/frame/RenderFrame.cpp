@@ -37,6 +37,7 @@
 #include "../RenderOrigin.hpp"
 
 #include <algorithm>
+#include <span>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -1292,13 +1293,27 @@ void RenderFrame::end() {
             graph_.addPass(std::move(copyScreen));
             screenPass.name = "scene-screen";
             screenPass.dependencies.push_back(grabScreen);
-            // A screen-colour material can also sample the opaque scene's depth.
+            rg::ResourceId screenSceneColor = rg::kNoResource;
+            if (grab != rg::kNoResource) {
+                const auto& materials = context_.materials();
+                const std::span draws(draw_list_.commands(), draw_list_.mergedDrawCallCount());
+                // The copies can share storage unless a draw needs them both at once.
+                if (std::ranges::any_of(draws, [&materials](const DrawCommand& draw) {
+                        return materials.usesScreenColor(draw.material_id) && materials.usesSceneColor(draw.material_id);
+                    })) {
+                    screenSceneColor = grab;
+                    screenPass.dependencies.push_back(screenSceneColor);
+                }
+            }
+            // The late screen draw can also read the opaque scene's depth.
             if (grabDepth != rg::kNoResource) screenPass.dependencies.push_back(grabDepth);
-            screenPass.execute = [this, grabScreen, grabDepth](const rg::PassContext&) {
+            screenPass.execute = [this, grabScreen, screenSceneColor, grabDepth](const rg::PassContext&) {
                 context_.materials().setScreenColor(graph_.textureOf(grabScreen));
+                if (screenSceneColor != rg::kNoResource) context_.materials().setSceneColor(graph_.textureOf(screenSceneColor));
                 if (grabDepth != rg::kNoResource) context_.materials().setSceneDepth(graph_.textureOf(grabDepth));
                 drawScene(DrawList::Phase::ScreenColorOnly);
                 context_.materials().setScreenColor(TextureHandle::Invalid);
+                context_.materials().setSceneColor(TextureHandle::Invalid);
                 context_.materials().setSceneDepth(TextureHandle::Invalid);
                 if (presented_overlay_draw_) presented_overlay_draw_->flushDeferred();
             };
