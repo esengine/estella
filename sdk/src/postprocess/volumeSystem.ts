@@ -11,11 +11,10 @@ import { OrthographicViewSpans, RenderViewpoint } from '../camera/RenderViewpoin
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
-import { worldUnitScale } from '../ecs/worldUnits';
 import type { Entity, Vec3 } from '../types';
 import { PostProcessVolume, Transform, Camera, ProjectionType, ClearFlags, type PostProcessVolumeData, type TransformData, type CameraData } from '../ecs/component';
 import { PostProcess, deviceHasCompute, type PostProcessAPI } from './PostProcessAPI';
-import { getEffectDef, HEIGHT_FOG_SKY_DISTANCE, uniformInUnits } from './effects';
+import { getEffectDef, uniformInUnits } from './effects';
 import { blendVolumeEffects, computeVolumeFactor, fillWorldUnitDefaults, type ActiveVolume, type BlendedEffect, type VolumeTransform } from './volumeBlending';
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
@@ -156,7 +155,7 @@ const lastFroxelSampling = new WeakMap<object, string>();
 // These values change the integral that fog feedback holds. Colour and light intensity are applied afterwards.
 const FOG_MEDIUM_UNIFORMS = [
     'u_density', 'u_heightFalloff', 'u_baseHeight', 'u_planetRadius', 'u_planetX', 'u_planetY', 'u_planetZ',
-    'u_startDistance', 'u_volumeRange', 'u_fogSkyDistance',
+    'u_startDistance', 'u_volumeRange', 'u_skyFogDistance',
 ] as const;
 
 const CLOUD_TANGENT_MIN_COSINE = Math.cos(5 * Math.PI / 180);
@@ -613,8 +612,6 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
     fillWorldUnitDefaults(blended);
     const clockDrivesSky = (clockDrive & TimeDrive.Sky) !== 0;
     applySkySunHorizon(blended, { x, y, z }, clockLightsApplied && clockDrivesSky, previewFogUsesClockSun && clockDrivesSky);
-    // The sky ray length is a project setting, independent of the weight of individual fog volumes.
-    blended.get('heightFog')?.uniforms.set('u_fogSkyDistance', HEIGHT_FOG_SKY_DISTANCE * worldUnitScale());
     if (sky) {
         const values = sky.uniforms;
         // Keep the same pass parameters as the sky passes through clear weather and back into clouds.

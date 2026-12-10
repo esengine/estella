@@ -295,7 +295,7 @@ describe('what the engine is told', () => {
                     mock.postprocess_setUniformFloat.mockClear();
                     frame(api, ['heightFog'], { heightFog: { u_volumetric: 1, u_fogSkyDistance: 100000 } }, {}, 0, weight);
                     for (const pass of ['fog_volume', 'fog_composite']) {
-                        expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_fogSkyDistance', 1000 * units);
+                        expect(mock.postprocess_setUniformFloat).toHaveBeenCalledWith(pass, 'u_skyFogDistance', 1000 * units);
                     }
                 }
             }

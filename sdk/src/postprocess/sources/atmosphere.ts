@@ -24,7 +24,7 @@ import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, SCENE_F
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
 const FOG_LEVEL_PARAMS = ['fogVolumeSteps', 'fogCloudSamples'].map(qualityUniformParam).join(String.fromCharCode(10));
-const FOG_SKY_DISTANCE_PARAM = `#pragma param u_fogSkyDistance float default(${HEIGHT_FOG_SKY_DISTANCE}) range(0.01,1000000000)`;
+const FOG_SKY_DISTANCE_PARAM = `#pragma param u_skyFogDistance float default(${HEIGHT_FOG_SKY_DISTANCE}) range(0.01,1000000000)`;
 // Functions more than one of this file's shaders is written with, once each in both languages.
 const SPHERE_HALF_CHORD_GLSL = `float sphereHalfChord(float radiusSquared, float along, float radius) {
     float discriminant = along * along - (radiusSquared - radius * radius);
@@ -1589,7 +1589,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
     vec3 dir = normalize(sky ? esViewRayDirection(v_texCoord) : target - entry);
-    float len = sky ? u_fogSkyDistance : length(target - entry);
+    float len = sky ? u_skyFogDistance : length(target - entry);
     if (len <= u_startDistance) return src;
 
     float fogWeight = u_maxOpacity * (sky ? u_skyFog : 1.0);
@@ -1861,7 +1861,7 @@ void main() {
     vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
     vec3 dir = normalize(sky ? esViewRayDirection(v_texCoord) : target - entry);
-    float len = sky ? u_fogSkyDistance : length(target - entry);
+    float len = sky ? u_skyFogDistance : length(target - entry);
     if (u_volumetric <= 0.0 || u_inscatter == 0.0 || len <= u_startDistance) { fragColor = vec4(0.0); return; }
     bool perspective = u_camera.w > 0.5;
     float viewDepth = perspective ? (u_projection * vec4(target, 1.0)).w : len;

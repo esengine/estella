@@ -1035,6 +1035,27 @@ function heightFogOnSkyEdge(skyHaze, graded = false) {
       : 'Height fog uses the distinct sky and ridge paths at a multisampled silhouette' };
 }
 
+function heightFogAuthoredSkyDistance() {
+  const id = 'oracle-height-fog-authored-sky-distance';
+  const { doc, msaa, warm, steps } = heightFogOnSkyEdge(1);
+  doc.name = id;
+  doc.entities.pop();
+  const fog = doc.entities[3].components[1].data.effects[1];
+  const skyDistance = 20000, ridgeDistance = 100000, tint = [0.96, 0.83, 0.65];
+  Object.assign(fog.uniforms, { u_skyFogDistance: skyDistance, u_inscatter: 0, u_volumetric: 0 });
+  fog.colors.u_fogColor = { r: tint[0], g: tint[1], b: tint[2], a: 1 };
+  const haze = (colour, distance) => {
+    const transmission = Math.exp(-fog.uniforms.u_density * distance);
+    return colour.map((value, i) => value * transmission + srgbDecode(tint[i]) * (1 - transmission));
+  };
+  const sky = haze([0.1, 0.2, 0.9], skyDistance);
+  const ridge = haze([0, 0, 0], ridgeDistance);
+  return { id, doc, colorSpace: 'linear', msaa, warm, steps,
+    expect: [[63, sky], [64, sky.map((value, i) => (value + ridge[i]) * 0.5)], [65, ridge]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 4,
+    })), about: 'The authored height fog distance controls sky transmittance independently of the ridge depth' };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2213,6 +2234,7 @@ export const SKY_SCENES = [
   heightFogOnSkyEdge(0),
   heightFogOnSkyEdge(0.5),
   heightFogOnSkyEdge(0.5, true),
+  heightFogAuthoredSkyDistance(),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),

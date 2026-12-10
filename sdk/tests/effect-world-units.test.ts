@@ -61,6 +61,19 @@ describe('a world-unit effect parameter', () => {
         expect(Object.fromEntries(authored)).toMatchObject({ u_fogNear: 3, u_fogFar: 0.6 });
     });
 
+    it('scales the default sky fog distance and preserves an authored distance in project units', () => {
+        for (const scale of [1, REFERENCE_UNITS_PER_METER]) {
+            setWorldUnitsPerMeter(scale);
+            const implicit = blendVolumeEffects([volume('heightFog', {})]).get('heightFog')!.uniforms;
+            expect(implicit.get('u_skyFogDistance')).toBe(1000 * scale);
+
+            const authored = volume('heightFog', { u_skyFogDistance: 200 * scale });
+            authored.factor = 0.5;
+            const mixed = blendVolumeEffects([authored]).get('heightFog')!.uniforms;
+            expect(mixed.get('u_skyFogDistance')).toBe(200 * scale);
+        }
+    });
+
     it('uses the same kilometre scale in sky baking and cloud shafts', () => {
         const sky = blendVolumeEffects([volume('skyAtmosphere', { u_cloudShadow: 1 })]).get('skyAtmosphere')!;
         const fog = blendVolumeEffects([volume('heightFog', { u_cloudShade: 1 })]).get('heightFog')!;

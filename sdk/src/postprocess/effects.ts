@@ -787,7 +787,8 @@ registerEffect({
         { name: 'u_planetY', label: 'Planet Centre Y', min: -100000000, max: 100000000, step: 100, defaultValue: 0, volumeBlend: 'setting' },
         { name: 'u_planetZ', label: 'Planet Centre Z', min: -100000000, max: 100000000, step: 100, defaultValue: 0, volumeBlend: 'setting' },
         { name: 'u_startDistance', label: 'Start Distance', min: 0, max: 3000, step: 10, defaultValue: 0, worldUnits: 1, volumeBlend: 'setting' },
-        { name: 'u_fogSkyDistance', label: 'Sky Fog Distance', min: 0.01, max: 1000000000, step: 1, defaultValue: HEIGHT_FOG_SKY_DISTANCE, internal: true },
+        // Older inspector versions serialized u_fogSkyDistance as an internal default in reference units.
+        { name: 'u_skyFogDistance', label: 'Sky Fog Distance', min: 0.01, max: 1000000000, step: 1, defaultValue: HEIGHT_FOG_SKY_DISTANCE, worldUnits: 1, volumeBlend: 'setting' },
         // Both analytic haze and scattered sunlight use this multiplier to fade the resolved fog.
         { name: 'u_maxOpacity', label: 'Max Opacity', min: 0, max: 1, step: 0.01, defaultValue: 1, volumeBlend: 'strength' },
         // 1: the sun is the scene's own directional light — its direction and colour — and the two angles below are
