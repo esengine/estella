@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyUnderwaterToEffects, setUnderwaterResolver, underwaterAt, lensReach, type UnderwaterState } from '../src/postprocess/underwater';
+import { anchorUnderwaterPlane, applyUnderwaterToEffects, setUnderwaterResolver, underwaterAt, lensReach, type UnderwaterState } from '../src/postprocess/underwater';
 import { World } from '../src/ecs/world';
 import { setWorldUnitsPerMeter } from '../src/ecs/worldUnits';
 import { registerUnderwaterEffect, UNDERWATER_SHADER } from '../src/water/underwater';
@@ -83,6 +83,19 @@ describe('applyUnderwaterToEffects', () => {
         expect(effect.uniforms.get('u_shaftStrength')).toBe(0.18);
         expect(effect.uniforms.get('u_density')).toBe(0.02);
         expect(effect.colors.get('u_absorption')).toEqual({ r: 0.4, g: 0.1, b: 0.05, a: 1 });
+    });
+
+    it('anchors procedural caustics using the resolved volume scale on either side of the origin', () => {
+        const effect = blank();
+        effect.uniforms.set('u_causticScale', 8);
+        applyUnderwaterToEffects(new Map([['underwater', effect]]), state({ causticScale: 2 }));
+        const eye = { x: 100_000_260, y: 2, z: -100_000_260 };
+        anchorUnderwaterPlane(effect, eye);
+        expect(effect.colors.get('u_causticPatternAnchor')).toEqual({ r: 100_000_256, g: -100_000_256, b: 0, a: 0 });
+        const phase = effect.colors.get('u_causticPatternPhase');
+        expect(phase).toMatchObject({ r: 32, g: -32 });
+        anchorUnderwaterPlane(effect, { ...eye, x: eye.x + 1 });
+        expect(effect.colors.get('u_causticPatternPhase')).toEqual(phase);
     });
 
     it('binds the wave surface and the projected sunlight as separate textures from the same frame', () => {

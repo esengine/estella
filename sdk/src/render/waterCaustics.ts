@@ -13,6 +13,20 @@ export const WATER_CAUSTICS = {
     speed: { value: 0.35, max: 4 },
 } as const;
 
+/** Anchor the procedural pattern near the receiver and retain its world-space phase. */
+export function causticPatternFrame(x: number, z: number, scale: number) {
+    const highX = Math.fround(x), highZ = Math.fround(z);
+    const cell = Math.max(Math.fround(scale), Math.fround(1e-4));
+    const p = x / cell, q = z / cell;
+    const secondFrequency = Math.fround(1.37);
+    // Match the integer lattice period and frequencies in WaterSunShader.hpp.
+    const wrap = (v: number) => v - Math.round(v / 10000) * 10000;
+    return {
+        anchor: { x: highX, y: highZ, z: x - highX, w: z - highZ },
+        phase: { x: wrap(p), y: wrap(q), z: wrap(p * secondFrequency), w: wrap(q * secondFrequency) },
+    };
+}
+
 export const CAUSTIC_PARAMS = `#pragma param u_causticStrength float default(${WATER_CAUSTICS.strength.value}) range(0,${WATER_CAUSTICS.strength.max}) ui(slider) group(Caustics)
 #pragma param u_causticScale float default(${WATER_CAUSTICS.scale.value}) range(${WATER_CAUSTICS.scale.min},${WATER_CAUSTICS.scale.max}) ui(slider) unit(length) group(Caustics)
 #pragma param u_causticSpeed float default(${WATER_CAUSTICS.speed.value}) range(0,${WATER_CAUSTICS.speed.max}) ui(slider) group(Caustics)`;
@@ -24,6 +38,8 @@ export const CAUSTIC_FIELD_PARAMS = `#pragma param u_causticBodyRect vec4 defaul
 #pragma param u_causticField texture default(black) texel(data) ui(hidden)
 #pragma param u_causticRect vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_causticRectLow vec2 default(0,0) ui(hidden)
+#pragma param u_causticPatternAnchor vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_causticPatternPhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_causticElevation vec4 default(0,1,0,0) ui(hidden)
 #pragma param u_causticHeightOrigin float default(0) ui(hidden)`;
 
@@ -63,19 +79,22 @@ float waterSunFlux(float airCos, float waterCos) {
 }
 `;
 
-export const CAUSTICS_GLSL = `float causticHash(vec2 p) {
-    p = fract(p * vec2(0.1031, 0.1030));
+export const CAUSTICS_GLSL = `precision highp int;
+float causticHash(ivec2 cell) {
+    vec2 p = fract(vec2((cell * ivec2(1031, 1030)) % ivec2(10000)) * 0.0001);
     p += dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
 float causticNoise(vec2 p) {
-    vec2 i = floor(p);
+    ivec2 i = ivec2(floor(p));
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(causticHash(i), causticHash(i + vec2(1.0, 0.0)), f.x),
-               mix(causticHash(i + vec2(0.0, 1.0)), causticHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    return mix(mix(causticHash(i), causticHash(i + ivec2(1, 0)), f.x),
+               mix(causticHash(i + ivec2(0, 1)), causticHash(i + ivec2(1, 1)), f.x), f.y);
 }
-float causticPattern(vec2 p, float t, float layers) {
+float causticPattern(vec2 local, float t, float layers) {
+    vec2 p = local + u_causticPatternPhase.xy;
+    vec2 q = local * 1.37 + u_causticPatternPhase.zw;
     float sum = 0.0;
     float weight = 1.0;
     float norm = 0.0;
@@ -83,7 +102,7 @@ float causticPattern(vec2 p, float t, float layers) {
         if (float(i) >= layers) break;
         float s = exp2(float(i));
         float a = causticNoise(p * s + vec2(0.31, 0.12) * t * (1.0 + 0.3 * float(i)) + 7.0 * float(i));
-        float b = causticNoise(p * s * 1.37 - vec2(0.17, 0.4) * t * (1.0 + 0.2 * float(i)) + 31.0 * float(i));
+        float b = causticNoise(q * s - vec2(0.17, 0.4) * t * (1.0 + 0.2 * float(i)) + 31.0 * float(i));
         float thread = max(1.0 - abs(a - b) * 3.2, 0.0);
         sum += weight * thread * thread * thread * thread;
         norm += weight;
@@ -92,8 +111,7 @@ float causticPattern(vec2 p, float t, float layers) {
     return clamp(sum / norm * 2.2, 0.0, 1.0);
 }
 
-// All positions used to address the optical field are absolute world positions. The shadow
-// pass takes a render-relative receiver separately. Direction vectors point back to the sun.
+// Receiver positions are render-relative. Subtract each world-space window in the same frame before sampling.
 ${SUN_OPTICS_GLSL}
 ${CAUSTIC_RECEIVER_GLSL}
 vec4 waterMoment(vec2 uv, float layer) {
@@ -121,7 +139,6 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
     travel = max(depth, 0.0) / max(dot(meanRay, up), 0.08);
     bool baked = u_causticRect.z > 0.0;
     float planeDepth = causticHeightInFrame(u_causticElevation.z) - receiver.y;
-    vec2 worldXZ = receiver.xz + u_renderOrigin.xz;
     float stepDepth = u_causticElevation.w;
     vec2 uv = vec2(0.0);
     float fade = 0.0;
@@ -133,7 +150,7 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
     // A procedural pattern serves previews and the low tier. A baked receiver uses it outside
     // the field and through its border fade. Share the call across these paths for inlining drivers.
     bool wantPattern = depth > 0.0 && (u_causticRect.z == 0.0 || (baked && surface)) && fade < 1.0;
-    vec2 entry = worldXZ + meanRay.xz * travel;
+    vec2 entry = (receiver.xz - causticCornerInFrame(u_causticPatternAnchor.xy, u_causticPatternAnchor.zw)) + meanRay.xz * travel;
     float far = wantPattern ? causticPattern(entry / max(u_causticScale,1e-4), time*u_causticSpeed, u_causticLayers) : 0.0;
     focus = far;
     if (fade <= 0.0) return true;

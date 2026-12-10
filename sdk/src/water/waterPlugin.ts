@@ -79,7 +79,7 @@ import { invertMatrix4 } from '../math/mat4';
 import { DEFAULT_PRECIPITATION_RING, PRECIPITATION_CELL_METRES, PRECIPITATION_LAYERS, currentPrecipitation, precipitationDensity } from '../render/precipitation';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 import { splitOpticalRect, WaterOpticalField, type OpticalField, type CausticBodies } from './opticalField';
-import { DEFAULT_CAUSTIC_STRENGTH, MAX_CAUSTIC_STRENGTH } from '../render/waterCaustics';
+import { causticPatternFrame, DEFAULT_CAUSTIC_STRENGTH, MAX_CAUSTIC_STRENGTH, WATER_CAUSTICS } from '../render/waterCaustics';
 import { WATER_RIPPLE_DEFAULTS, waterReflectionGrowth } from './waterShader';
 import { buildSprayDrops, SPRAY_DROP_METRES, SPRAY_LIFE, SPRAY_MIST_METRES, SPRAY_PER_PLACE, SPRAY_SHUTTER, SPRAY_SIDE, SPRAY_STEP_METRES, WATER_SPRAY_SHADER } from './spray';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
@@ -1681,7 +1681,15 @@ export class WaterPlugin implements Plugin {
         const opticsX = eye[0] + (view?.[3] ?? 0) * span * 0.22;
         const opticsZ = eye[2] + (view?.[11] ?? 0) * span * 0.22;
         const origin = renderOrigin();
-        for (const i of materials) setWindRipplePhase(i, origin.x, origin.z);
+        for (const i of materials) {
+            setWindRipplePhase(i, origin.x, origin.z);
+            if (!materialDeclaresUniform(i, 'u_causticPatternAnchor')) continue;
+            const scale = Material.getUniform(i, 'u_causticScale');
+            const { anchor, phase } = causticPatternFrame(origin.x, origin.z,
+                typeof scale === 'number' ? scale : WATER_CAUSTICS.scale.value);
+            Material.setUniform(i, 'u_causticPatternAnchor', anchor);
+            Material.setUniform(i, 'u_causticPatternPhase', phase);
+        }
         const optics = app.measureFrameScope('water.optics', () => this.opticalField.update(s.instance, this.waters_.meshView <= 0 && q.caustics ? q.causticFieldSize ?? 0 : 0, opticsX, opticsZ,
             span, heightOrigin, lowY, Math.max(highY - lowY, 1e-3),
             this.waters_.depthAt(eye[0], eye[2], 0) ?? ocean?.level ?? this.waters_.zoneLevel_, Math.max(waves.length * 0.125, 1e-3), app.getResource(Time).elapsed, this.waters_.causticBodies_,

@@ -13,7 +13,9 @@
  *          and carries none of it.
  */
 import type { World } from '../ecs/world';
+import { worldUnitScale } from '../ecs/worldUnits';
 import { Material } from '../render/material';
+import { causticPatternFrame, WATER_CAUSTICS } from '../render/waterCaustics';
 import type { Vec3 } from '../types';
 import { runtimeTextureRef } from './runtimeTextures';
 import type { OpticalField, CausticBodies } from '../water/opticalField';
@@ -141,21 +143,26 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
 /** Give the shader a nearby reference for the plane, independent of when the renderer rebases. */
 export function anchorUnderwaterPlane(effect: BlendedEffect | undefined, eye: Vec3 | undefined): void {
     if (!effect?.enabled || !eye) return;
+    // Keep the shader's references stable through small camera moves.
+    const step = 256;
+    const x = Math.round(eye.x / step) * step;
+    const y = Math.round(eye.y / step) * step;
+    const z = Math.round(eye.z / step) * step;
+    const scale = effect.uniforms.get('u_causticScale') ?? WATER_CAUSTICS.scale.value * worldUnitScale();
+    const { anchor, phase } = causticPatternFrame(x, z, scale);
+    effect.colors.set('u_causticPatternAnchor', { r: anchor.x, g: anchor.y, b: anchor.z, a: anchor.w });
+    effect.colors.set('u_causticPatternPhase', { r: phase.x, g: phase.y, b: phase.z, a: phase.w });
+
     const nx = effect.uniforms.get('u_planeNx') ?? 0;
     const ny = effect.uniforms.get('u_planeNy') ?? 1;
     const nz = effect.uniforms.get('u_planeNz') ?? 0;
     const length = Math.hypot(nx, ny, nz);
     if (!(length > 0) || !Number.isFinite(length)) return;
 
-    // Keep these uniforms stable through small camera moves.
-    const step = 256;
-    const x = Math.round(eye.x / step) * step;
-    const y = Math.round(eye.y / step) * step;
-    const z = Math.round(eye.z / step) * step;
-    const highX = Math.fround(x), highY = Math.fround(y), highZ = Math.fround(z);
+    const highY = Math.fround(y);
     const offset = (effect.uniforms.get('u_planeD') ?? 0) - (nx * x + ny * y + nz * z) / length;
-    effect.colors.set('u_waterPlaneAnchor', { r: highX, g: highY, b: highZ, a: 1 });
-    effect.colors.set('u_waterPlaneAnchorLow', { r: x - highX, g: y - highY, b: z - highZ, a: offset });
+    effect.colors.set('u_waterPlaneAnchor', { r: anchor.x, g: highY, b: anchor.y, a: 1 });
+    effect.colors.set('u_waterPlaneAnchorLow', { r: anchor.z, g: y - highY, b: anchor.w, a: offset });
 }
 
 /**

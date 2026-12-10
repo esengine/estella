@@ -128,7 +128,7 @@ describe('what reaches the renderer', () => {
 
 describe('the shaders stop where the level says', () => {
     it('lays only the asked layers of caustics, up to the three compiled in', () => {
-        expect(CAUSTICS_GLSL).toContain('float causticPattern(vec2 p, float t, float layers)');
+        expect(CAUSTICS_GLSL).toMatch(/float causticPattern\(vec2 \w+, float t, float layers\)/);
         expect(CAUSTICS_GLSL).toMatch(/for \(int i = 0; i < 3; \+\+i\) \{\s+if \(float\(i\) >= layers\) break;/);
     });
 });

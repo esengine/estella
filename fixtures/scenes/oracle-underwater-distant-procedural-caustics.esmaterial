@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_density": 0,
+    "u_causticScale": 5,
+    "u_causticSpeed": 0,
+    "u_causticStrength": 2,
+    "u_rippleStrength": 0
+  }
+}

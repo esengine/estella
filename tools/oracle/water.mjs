@@ -110,6 +110,42 @@ function underwaterRebasedLake() {
     about: 'A camera inside a narrow parented lake receives the underwater look after rebasing' };
 }
 
+function underwaterProceduralCaustics() {
+  const id = 'oracle-underwater-distant-procedural-caustics';
+  const material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 5, nearPlane: 0.1, farPlane: 60, clearFlags: 3 });
+    view.components[0].data.position = { x: 100000128, y: 2, z: 0 };
+    const anchor = entity('World anchor', [transform([100000128, 0, 0])]);
+    const bed = mesh('Lake bed', 'cube', [0, -0.25, 0], [0.14, 0.005, 0.14], [0.28, 0.34, 0.4], { lit: false });
+    const zone = entity('Zone', [transform([0, 0, 0]), { type: 'WaterZone', data: {
+      sizeX: 16, sizeZ: 16, resolution: 64, surf: 0, ripples: 0, farDistance: false, material: '/scenes/' + material,
+    } }]);
+    const lake = entity('Lake', [transform([0, 3.25, 0]), { type: 'WaterBody', data: {
+      form: 1, sizeX: 14, sizeZ: 14, waveHeight: 0, shoreWidth: 0, affectsTerrain: false,
+    } }]);
+    for (const child of [bed, zone, lake]) child.parent = anchor.id;
+    anchor.children = [bed.id, zone.id, lake.id];
+    return [view, anchor, bed, zone, lake, sun(sunAim(75, 270), 2),
+      volume([{ type: 'underwater', enabled: true, uniforms: { u_shaftStrength: 0, u_causticStrength: 4 } }])];
+  });
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_density: 0, u_causticScale: 5, u_causticSpeed: 0, u_causticStrength: 2, u_rippleStrength: 0 },
+  } };
+  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { waterCaustics: true, waterCausticFieldSize: 0 } } },
+    // The bed fills the image and its light pattern spans only a few 8-bit levels.
+    uniform: true, count: [{ rgb: [146, 160, 172], tol: 3, atLeast: SIZE * SIZE }],
+    expect: [
+      { x: 132 / 255, y: 61 / 255, rgb: [148, 162, 174], tol: 2 },
+      { x: 40 / 255, y: 75 / 255, rgb: [148, 162, 174], tol: 2 },
+      { x: 40 / 255, y: 106 / 255, rgb: [144, 158, 170], tol: 2 },
+      { x: 208 / 255, y: 200 / 255, rgb: [148, 162, 174], tol: 2 },
+    ],
+    about: 'Procedural underwater caustics keep fine detail on the bed far from the world origin' };
+}
+
 function underwaterTargetedExclusion(inRoom) {
   const id = inRoom ? 'oracle-water-underwater-targeted-exclusion' : 'oracle-water-underwater-targeted-exclusion-control';
   const colour = [0.8, 0.8, 0.8], bottom = 100, density = 0.004;
@@ -1562,6 +1598,7 @@ export const WATER_SCENES = [
     'The water body keeps the same transmission when the near clipping plane moves', 100),
   scaledLakeDilation(),
   underwaterRebasedLake(),
+  underwaterProceduralCaustics(),
   underwaterTargetedExclusion(true),
   underwaterTargetedExclusion(false),
   underwaterLensEntry(),
