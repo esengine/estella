@@ -298,24 +298,27 @@ export class SpriteAnimationAPI {
 
     // -- per-frame system -----------------------------------------------------
 
-    update(world: World, deltaTime: number): void {
+    /** Advances the players and reports whether a projected sprite changed. */
+    update(world: World, deltaTime: number): boolean {
         // A frame callback may control playback, but cannot recursively advance
         // this API's current animation pass. Always release the guard on error.
-        if (this.updating) return;
+        if (this.updating) return false;
         this.updating = true;
         try {
-            this.updatePlayers(world, deltaTime, SpriteMotionPlayback);
-            this.updatePlayers(world, deltaTime, SpriteAnimator);
+            const motionChanged = this.updatePlayers(world, deltaTime, SpriteMotionPlayback);
+            const authoredChanged = this.updatePlayers(world, deltaTime, SpriteAnimator);
+            return motionChanged || authoredChanged;
         } finally { this.updating = false; }
     }
 
-    private updatePlayers(world: World, deltaTime: number, source: typeof SpriteAnimator | typeof SpriteMotionPlayback): void {
+    private updatePlayers(world: World, deltaTime: number, source: typeof SpriteAnimator | typeof SpriteMotionPlayback): boolean {
         const entities = source === SpriteMotionPlayback
             ? world.getEntitiesWithComponents([SpriteMotionPlayback])
             : world.getEntitiesWithComponents([SpriteAnimator], [], [SpriteMotionPlayback]);
-        if (entities.length === 0) return;
+        if (entities.length === 0) return false;
         const registry = world.getCppRegistry(), module = world.getWasmModule();
         const readSprite = world.resolveGetter(Sprite), writeSprite = world.resolveSetter(Sprite);
+        let spriteChanged = false;
 
         for (const entity of entities) {
             // An earlier entity's event can remove a later entity/component
@@ -360,7 +363,10 @@ export class SpriteAnimationAPI {
                     this.appliedAnimators.set(animator, EMPTY_CLIP_POSE);
                     if (world.has(entity, Sprite)) {
                         const restored = restoredSpriteFramePose(world.get(entity, Sprite), pose.base, pose.projected);
-                        if (restored) writeProjection(world, entity, Sprite, restored);
+                        if (restored) {
+                            writeProjection(world, entity, Sprite, restored);
+                            spriteChanged = true;
+                        }
                     }
                 }
                 continue;
@@ -451,6 +457,7 @@ export class SpriteAnimationAPI {
                         writeSprite(entity, sprite);
                         world.markChanged(entity, Sprite);
                     } else writeProjection(world, entity, Sprite, sprite);
+                    spriteChanged = true;
                 }
             }
 
@@ -461,6 +468,7 @@ export class SpriteAnimationAPI {
                 this.appliedAnimators.set(animator, token);
             }
         }
+        return spriteChanged;
     }
 
     // -- goto frame / label ---------------------------------------------------

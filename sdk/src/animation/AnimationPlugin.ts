@@ -89,7 +89,7 @@ export class AnimationPlugin implements Plugin {
         app.addSystemToSchedule(Schedule.Update, defineSystem(
             [Res(Time), Res(SpriteAnimation)],
             (time: TimeData, animApi: SpriteAnimationAPI) => {
-                animApi.update(world, time.delta);
+                if (animApi.update(world, time.delta)) app.pipeline?.demand.request();
             },
             { name: 'SpriteAnimatorSystem' }
         ), { runAfter: [SystemLabel.Tween, SystemLabel.Animator], runIf: playModeOnly, activeWhen: [SpriteAnimator, SpriteMotionPlayback] });

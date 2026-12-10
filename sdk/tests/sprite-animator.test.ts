@@ -146,6 +146,28 @@ describe('SpriteAnimator', () => {
             anim.registerClip(walkClip);
         });
 
+        it('reports changed sprite poses and ignores unchanged ticks and the end latch', () => {
+            const entity = world.spawn();
+            world.insert(entity, Sprite, {});
+            world.insert(entity, SpriteAnimator, { clip: 'walk', loop: false });
+            const player = world.get(entity, SpriteAnimator);
+
+            expect(anim.update(world, 0)).toBe(true);
+            expect(anim.update(world, 0.05)).toBe(false);
+            expect(anim.update(world, 0.06)).toBe(true);
+            expect(anim.update(world, 0.1)).toBe(true);
+            expect(anim.update(world, 0.1)).toBe(false);
+            expect(player.finished).toBe(true);
+            expect(anim.update(world, 0.1)).toBe(false);
+
+            anim.gotoFrame(player, 0, false, entity);
+            expect(anim.update(world, 0)).toBe(true);
+            expect(anim.update(world, 0)).toBe(false);
+            anim.registerClip({ ...walkClip, frames: [] });
+            expect(anim.update(world, 0)).toBe(true);
+            expect(anim.update(world, 0)).toBe(false);
+        });
+
         it('should apply first frame texture on initial tick', () => {
             const entity = world.spawn();
             world.insert(entity, Sprite, { texture: 0 });
