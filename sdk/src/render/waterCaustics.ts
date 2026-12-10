@@ -22,7 +22,8 @@ export const CAUSTIC_FIELD_PARAMS = `#pragma param u_causticBodyRect vec4 defaul
 #pragma param u_causticBodyOcean vec4 default(0,0,4,0) ui(hidden)
 #pragma param u_causticField texture default(black) texel(data) ui(hidden)
 #pragma param u_causticRect vec4 default(0,0,0,0) ui(hidden)
-#pragma param u_causticElevation vec4 default(0,1,0,0) ui(hidden)`;
+#pragma param u_causticElevation vec4 default(0,1,0,0) ui(hidden)
+#pragma param u_causticHeightOrigin float default(0) ui(hidden)`;
 
 // Three filtered data layers share one sampler, including on devices with sixteen units.
 // Clamp within each layer's outer texel centres so the neighbouring layer never bleeds in.
@@ -104,6 +105,9 @@ vec3 waterMomentRay(vec4 moment) {
     vec2 h = clamp(2.0 * moment.gb / moment.r - 1.0, -1.0, 1.0);
     return normalize(vec3(h.x,sqrt(max(1.0-dot(h,h),1e-5)),h.y));
 }
+float causticHeightInFrame(float height) {
+    return (u_causticHeightOrigin - u_renderOrigin.y) + (height - u_renderOriginLow.y);
+}
 // Coordinates refer to the receiver actually sampled by the view. The atlas stores an additive
 // sum over all incident surface cells, including multiple branches at a fold.
 bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float time, bool surface,
@@ -111,19 +115,20 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
     ray = meanRay;
     travel = max(depth, 0.0) / max(dot(meanRay, up), 0.08);
     bool baked = u_causticRect.z > 0.0;
-    float planeDepth = u_causticElevation.z - receiver.y;
+    float planeDepth = causticHeightInFrame(u_causticElevation.z) - receiver.y;
+    vec2 worldXZ = receiver.xz + u_renderOrigin.xz;
     float stepDepth = u_causticElevation.w;
     vec2 uv = vec2(0.0);
     float fade = 0.0;
     if (baked && planeDepth >= -stepDepth && planeDepth < ${CAUSTIC_SLICES - 1}.0 * stepDepth) {
-        uv = (receiver.xz + meanRay.xz * (planeDepth/max(meanRay.y,0.08)) - u_causticRect.xy) / u_causticRect.z;
+        uv = (worldXZ + meanRay.xz * (planeDepth/max(meanRay.y,0.08)) - u_causticRect.xy) / u_causticRect.z;
         vec2 edge = min(uv, 1.0-uv);
         fade = smoothstep(0.025,0.09,min(edge.x,edge.y)) * (1.0-smoothstep(${CAUSTIC_SLICES - 2}.0,${CAUSTIC_SLICES - 1}.0,planeDepth/stepDepth));
     }
     // A procedural pattern serves previews and the low tier. A baked receiver uses it outside
     // the field and through its border fade. Share the call across these paths for inlining drivers.
     bool wantPattern = depth > 0.0 && (u_causticRect.z == 0.0 || (baked && surface)) && fade < 1.0;
-    vec2 entry = receiver.xz + meanRay.xz * travel;
+    vec2 entry = worldXZ + meanRay.xz * travel;
     float far = wantPattern ? causticPattern(entry / max(u_causticScale,1e-4), time*u_causticSpeed, u_causticLayers) : 0.0;
     focus = far;
     if (fade <= 0.0) return true;
@@ -162,7 +167,7 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
 vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec3 sun, vec4 sunlight,
                          vec3 extinction, float strength, float time) {
     if (u_causticBodyOcean.w > 0.5) {
-        vec2 uv = (receiver.xz - u_causticBodyRect.xy) / max(u_causticBodyRect.zw, vec2(1e-5));
+        vec2 uv = (receiver.xz + u_renderOrigin.xz - u_causticBodyRect.xy) / max(u_causticBodyRect.zw, vec2(1e-5));
         vec2 body = u_causticBodyOcean.xy;
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             body = waterZoneLayer(uv, 2.0).rg * vec2(u_causticBodyOcean.z, 1.0);

@@ -1777,10 +1777,9 @@ ${SCENE_LOG_DEPTH_GLSL}
             ivec2 tiles;
             waterSun(sun, sunColor, tiles);
             if (sun.w > 0.5 && depthSample.g < 0.5) {
-                vec3 absolute = receiver + u_renderOrigin.xyz;
                 float depth = zoneOn ? waterZoneAt(receiver.xz + zoneFrame, heightReference).x - receiver.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
-                vec3 light = waterReceiverLight(absolute, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
+                vec3 light = waterReceiverLight(receiver, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
                 if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * sunSurfaceVisibility(receiver, tiles);
             }
         }
@@ -2013,7 +2012,7 @@ void main() {
     float time = u_bakeA.w;
     vec4 px = vec4(dFdx(v_texCoord), dFdy(v_texCoord)) * u_bakeA.z;
     vec2 zonePoint = wp - u_zoneOrigin;
-    ${waterZoneSample('vec2(0.0)')}
+    ${waterZoneSample('vec2(u_waterHeightOrigin, 0.0)')}
     vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
     if (shoreDist < 0.0) { fragColor = vec4(0.0); return; }
     float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);

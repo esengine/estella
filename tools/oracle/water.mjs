@@ -1450,7 +1450,47 @@ function raisedLakeSurfaces() {
     about: 'Two lakes retain their height difference and their occlusion by a sandbar at a large altitude' };
 }
 
+function raisedWaveCaustics() {
+  const id = 'oracle-water-raised-wave-caustics';
+  const altitude = 100_000_000, material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 6, nearPlane: 0.1, farPlane: 100, clearFlags: 3 });
+    view.components[0].data.position.y = altitude + 8;
+    const anchor = entity('World anchor', [transform([0, altitude, 0])]);
+    const bed = mesh('Caustic receiver', 'cube', [0, 1.75, 0], [0.15, 0.005, 0.15], [0.35, 0.37, 0.42]);
+    const zone = entity('Water zone', [transform([0, 0, 0]), { type: 'WaterZone', data: {
+      sizeX: 24, sizeZ: 24, resolution: 64, tileSize: 2, extentInTiles: { x: 6, y: 6 },
+      tessellationFactor: 4, waveLength: 8, waveSpeed: 0, waveChop: 0, surf: 0, ripples: 0,
+      farDistance: false, material: '/scenes/' + material,
+    } }]);
+    const water = entity('Water surface', [transform([0, 3.75, 0]), {
+      type: 'WaterBody', data: { form: 0, waveHeight: 0.8, shoreWidth: 0 },
+    }]);
+    for (const child of [bed, zone, water]) child.parent = anchor.id;
+    anchor.children = [bed.id, zone.id, water.id];
+    return [view, anchor, bed, zone, water, ambient(0.12), sun(sunAim(78, 30), 0.55)];
+  });
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
+    depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_causticStrength: 3, u_density: 0.02, u_reflectance: 0, u_refractionStrength: 0,
+      u_detailStrength0: 0, u_detailStrength1: 0, u_foamWidth: 0, u_foamCrest: 0,
+    },
+  } };
+  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
+    } } }, expect: [
+      // The fixture freezes the wave phase; the same crests focus light on the same parts of the bed at either altitude.
+      { x: 70 / 255, y: 105 / 255, rgb: [181, 185, 196], tol: 10 },
+      { x: 96 / 255, y: 106 / 255, rgb: [158, 162, 172], tol: 10 },
+      { x: 170 / 255, y: 35 / 255, rgb: [158, 162, 171], tol: 10 },
+    ],
+    about: 'Baked wave caustics still focus on a shallow bed when the water is far above the world origin' };
+}
+
 export const WATER_SCENES = [
+  raisedWaveCaustics(),
   raisedLakeSurfaces(),
   rebasedLakeShore(),
   waterfallOnRebasedTerrain(),

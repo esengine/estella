@@ -117,6 +117,7 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
     if (field) {
         effect.textures.set('u_causticField', runtimeTextureRef('waterOpticalSurface', field.texture));
         if (field.surfaceTexture) effect.textures.set('u_lensSurface', runtimeTextureRef('waterLensSurface', field.surfaceTexture));
+        effect.uniforms.set('u_causticHeightOrigin', field.heightOrigin ?? 0);
         effect.colors.set('u_causticElevation', { r: field.elevation.x, g: field.elevation.y, b: field.elevation.z, a: field.elevation.w });
     }
     if (state.light === false) {

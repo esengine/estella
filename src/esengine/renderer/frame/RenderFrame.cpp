@@ -401,7 +401,7 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     const auto origin = renderOrigin();
     field.rect.x = static_cast<f32>(field.rect.x - origin.x);
     field.rect.y = static_cast<f32>(field.rect.y - origin.z);
-    field.depth.x = static_cast<f32>(field.depth.x - origin.y);
+    field.depth.x = static_cast<f32>(field.level - origin.y);
     field.sun.z = static_cast<f32>(cloud_sun_slot_);
     context_.lights().setWaterSun(field.rect, field.depth, field.sun);
     // The unit is the water's or the 2D gathered light's (EngineTextureUnits.hpp): the water's when the frame has its field.
@@ -4011,24 +4011,28 @@ void RenderFrame::declareMaterialBakes(ecs::Registry& registry) {
         ReceiverMaps maps;
         WaterSunField field;
         if (caustics && !clearCaustics) {
-            maps = declareCausticReceivers(registry, bake, sun, captureIndex++);
+            f64 heightOrigin = 0.0;
+            f32 strength = 1.0f, contrast = 1.24f;
+            const auto& materials = context_.materials();
+            if (const auto* record = materials.find(bake.projection)) {
+                for (usize p = 0; p < layout->params.size(); ++p) {
+                    const auto& name = layout->params[p].name;
+                    if (name == "u_causticStrength") strength = materials.paramValue(*record, *layout, static_cast<i32>(p));
+                    else if (name == "u_farContrast") contrast = materials.paramValue(*record, *layout, static_cast<i32>(p));
+                    else if (name == "u_waterHeightOrigin") heightOrigin = materials.paramValue(*record, *layout, static_cast<i32>(p));
+                }
+            }
+            maps = declareCausticReceivers(registry, bake, sun, heightOrigin, captureIndex++);
             const glm::vec3 ray = -glm::refract(-glm::vec3(sun), glm::vec3(0,1,0), 1.0f / 1.333f);
             const f32 top = std::max(bake.b.x + bake.b.y - bake.b.z, 0.0f) + 0.01f * bake.b.w;
             field.texture = receiver->getColorTexture();
             field.target = bake.receiver;
             field.sunDirection = glm::vec3(sun);
             field.rect = {bake.a.x, bake.a.y, bake.a.z, bake.a.z / bake.w};
-            field.depth = {bake.b.z, top, top + bake.b.w, bake.b.w / 15.0f};
+            field.level = heightOrigin + bake.b.z;
+            field.depth = {0.0f, top, top + bake.b.w, bake.b.w / 15.0f};
             // w: how strongly the receivers past the measured window take the procedural pattern: the material's caustic strength
             // times the contrast the water module matched to the baked field's for these waves (u_farContrast).
-            f32 strength = 1.0f, contrast = 1.24f;
-            const auto& materials = context_.materials();
-            if (const auto* record = materials.find(bake.projection)) {
-                for (usize p = 0; p < layout->params.size(); ++p) {
-                    if (layout->params[p].name == "u_causticStrength") strength = materials.paramValue(*record, *layout, static_cast<i32>(p));
-                    else if (layout->params[p].name == "u_farContrast") contrast = materials.paramValue(*record, *layout, static_cast<i32>(p));
-                }
-            }
             field.sun = {ray.x / ray.y, ray.z / ray.y, 0, strength * contrast};
         }
         rg::PassDesc pass;

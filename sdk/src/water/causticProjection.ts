@@ -72,6 +72,7 @@ export const CAUSTIC_PROJECTION = `#pragma shader "Water Forward Light Bundles"
 #pragma param u_bakeReceiverWindow vec4 default(0,0,1,0)
 #pragma param u_window vec4 default(0,0,1,1)
 #pragma param u_levels vec4 default(0,1,0,1)
+#pragma param u_waterHeightOrigin float default(0) ui(hidden)
 #pragma param u_causticStrength float default(${DEFAULT_CAUSTIC_STRENGTH})
 #pragma param u_density float default(${WATER_DENSITY}) unit(perLength)
 #pragma param u_absorption color default(0.45,0.09,0.05,1)

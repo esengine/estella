@@ -14,6 +14,8 @@ export interface OpticalField {
     surfaceTexture?: number;
     texture: number;
     rect: { x: number; y: number; z: number; w: number };
+    /** World height of the local reference used by the packed surface and receiver maps. */
+    heightOrigin?: number;
     elevation: { x: number; y: number; z: number; w: number };
 }
 
@@ -42,7 +44,7 @@ export class WaterOpticalField {
     analyticWaves = false;
 
     update(surface: number, size: number, eyeX: number, eyeZ: number, span: number,
-           low: number, heightRange: number, level: number, depthStep: number, time: number, bodies?: CausticBodies | null, farContrast = 1.24): OpticalField | null {
+           heightOrigin: number, low: number, heightRange: number, level: number, depthStep: number, time: number, bodies?: CausticBodies | null, farContrast = 1.24): OpticalField | null {
         size = size > 0 ? Math.min(512, Math.max(CAUSTIC_ATLAS_SIDE, Math.round(size / CAUSTIC_ATLAS_SIDE) * CAUSTIC_ATLAS_SIDE)) : 0;
         const generation = deviceGeneration();
         if (size !== this.size || generation !== this.generation) {
@@ -72,9 +74,10 @@ export class WaterOpticalField {
         const x = Math.floor(eyeX / step - size / 2) * step;
         const z = Math.floor(eyeZ / step - size / 2) * step;
         const rect = { x, y: z, z: span, w: step };
-        const elevation = { x: low, y: heightRange, z: level, w: depthStep };
+        const elevation = { x: low - heightOrigin, y: heightRange, z: level - heightOrigin, w: depthStep };
         Material.setUniform(this.material, 'u_window', { x, y: z, z: span, w: size });
         Material.setUniform(this.material, 'u_levels', elevation);
+        Material.setUniform(this.material, 'u_waterHeightOrigin', heightOrigin);
         // The copy of the receiver depth also records whether the point is submerged and
         // the effective strength there. Read live material overrides, including a zero gain.
         const uniforms = Material.getUniforms(surface);
@@ -93,12 +96,12 @@ export class WaterOpticalField {
         // One full-density beam per wave cell, a coarser volume, and one triangle copying receiver depths.
         const instances = size * size + volumeSize * volumeSize * CAUSTIC_SLICES + 1;
         this.ticket = Renderer.bakeMaterial(surface, this.bake, this.source.target, 0, 0, size, size,
-            [x, z, span, time], [low, heightRange, level, depthStep * (CAUSTIC_SLICES - 1)]);
+            [x, z, span, time], [elevation.x, elevation.y, elevation.z, depthStep * (CAUSTIC_SLICES - 1)]);
         if (!this.ticket || !Renderer.projectMaterialBake(this.ticket, this.material, this.target, instances)) {
             this.failed = true;
             return null;
         }
-        return this.ready ? { texture: this.texture, surfaceTexture: this.source.texture, rect, elevation } : null;
+        return this.ready ? { texture: this.texture, surfaceTexture: this.source.texture, rect, heightOrigin, elevation } : null;
     }
 
     release(): void {

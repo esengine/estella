@@ -1679,13 +1679,16 @@ export class WaterPlugin implements Plugin {
         const opticsX = eye[0] + (view?.[3] ?? 0) * span * 0.22;
         const opticsZ = eye[2] + (view?.[11] ?? 0) * span * 0.22;
         const optics = app.measureFrameScope('water.optics', () => this.opticalField.update(s.instance, this.waters_.meshView <= 0 && q.caustics ? q.causticFieldSize ?? 0 : 0, opticsX, opticsZ,
-            span, lowY, Math.max(highY - lowY, 1e-3),
+            span, heightOrigin, lowY, Math.max(highY - lowY, 1e-3),
             this.waters_.depthAt(eye[0], eye[2], 0) ?? ocean?.level ?? this.waters_.zoneLevel_, Math.max(waves.length * 0.125, 1e-3), app.getResource(Time).elapsed, this.waters_.causticBodies_,
             farCausticContrast(Math.max(range.amp, ocean?.waveHeight ?? 0) * Math.max(waves.height, 0) / Math.max(waves.length, 1e-3))));
         this.waters_.opticalField_ = optics;
         for (const i of materials) {
             if (optics) Material.setUniform(i, 'u_causticField', Material.tex(optics.texture));
-            if (optics) Material.setUniform(i, 'u_causticElevation', optics.elevation);
+            if (optics) {
+                Material.setUniform(i, 'u_causticElevation', optics.elevation);
+                Material.setUniform(i, 'u_causticHeightOrigin', optics.heightOrigin ?? 0);
+            }
             Material.setUniform(i, 'u_causticRect', optics?.rect ?? { x: 0, y: 0, z: q.caustics && q.causticFieldSize ? -1 : 0, w: 0 });
         }
     }

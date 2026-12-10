@@ -10,7 +10,7 @@
 namespace esengine {
 
 RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& registry, const MaterialBake& bake,
-                                                     const glm::vec4& sun, usize index) {
+                                                     const glm::vec4& sun, f64 heightOrigin, usize index) {
     // A light-space height map. A flat refracted ray keeps the same xy at every depth;
     // the actual bent rays only travel their difference across this map.
     const glm::dvec4 window(bake.a), levels(bake.b);
@@ -29,16 +29,18 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
     const glm::dvec3 ray = -glm::refract(-glm::dvec3(sun), glm::dvec3(0, 1, 0), 1.0 / 1.333);
     const glm::dvec2 slope(ray.x / ray.y, ray.z / ray.y);
     const glm::dvec3 origin = renderOrigin();
+    const double heightOriginInFrame = heightOrigin - origin.y;
+    const double levelInFrame = heightOriginInFrame + level;
     glm::dmat4 matrix(1.0);
     matrix[0][0] = 2.0 / extent;
     matrix[1][0] = -2.0 * slope.x / extent;
-    matrix[3][0] = 2.0 * (origin.x - x + slope.x * (level - origin.y)) / extent - 1.0;
+    matrix[3][0] = 2.0 * (origin.x - x + slope.x * levelInFrame) / extent - 1.0;
     matrix[1][1] = 2.0 * slope.y / extent;
     matrix[2][1] = -2.0 / extent;
-    matrix[3][1] = 1.0 - 2.0 * (origin.z - z + slope.y * (level - origin.y)) / extent;
+    matrix[3][1] = 1.0 - 2.0 * (origin.z - z + slope.y * levelInFrame) / extent;
     matrix[1][2] = -1.0 / height;
     matrix[2][2] = 0.0;
-    matrix[3][2] = (top - origin.y) / height;
+    matrix[3][2] = (heightOriginInFrame + top) / height;
     const glm::mat4 projection(matrix);
 
     Frustum frustum;

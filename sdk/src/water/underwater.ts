@@ -122,7 +122,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
             vec4 sampleAtLens = textureLod(u_lensSurface, lensUv, 0.0);
             vec2 horizontal = (sampleAtLens.rg * 255.0 - 128.0) / 127.0;
             if (dot(horizontal, horizontal) <= 1.001) {
-                float elevation = (u_causticElevation.x - u_renderOrigin.y)
+                float elevation = causticHeightInFrame(u_causticElevation.x)
                     + dot(sampleAtLens.ba, vec2(256.0, 1.0) / 257.0) * u_causticElevation.y;
                 immersion = elevation - lens.y;
                 lensDepth = immersion * up.y;
@@ -175,9 +175,8 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
     if (u_causticRect.z == 0.0 && !sky && sunny && (u_causticStrength > 0.0 || u_causticBodyOcean.w > 0.5)) {
         vec3 normal = dot(facing, facing) > 1e-12 ? normalize(facing) : up;
         if (dot(normal, dir) > 0.0) normal = -normal;
-        vec3 absolute = target + u_renderOrigin.xyz;
         float below = lightSurface - dot(lightUp, target);
-        vec3 light = waterReceiverLight(absolute, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density, u_causticStrength, u_time.x);
+        vec3 light = waterReceiverLight(target, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density, u_causticStrength, u_time.x);
         if (any(greaterThan(light, vec3(0.0)))) {
             float visibility = shadowStrength > 0.0 ? sunVisibility(target, tiles.x, tiles.y) : 1.0;
             colour *= 1.0 + light * mix(1.0, visibility, shadowStrength);
@@ -258,12 +257,11 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
             for (int i = 0; i < SHAFT_STEPS; ++i) {
                 if (float(i) >= steps) break;
                 vec3 p = entry + dir * ((float(i) + jitter) * ds);
-                vec3 absolute = p + u_renderOrigin.xyz;
                 float below = lightSurface - dot(lightUp, p);
                 if (below > 0.0) {
                     vec3 beam;
                     float travel, focus;
-                    bool visible = waterSunBundle(absolute, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
+                    bool visible = waterSunBundle(p, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
                     // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
                     // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
                     // further off the water has the light the pattern holds on average, which is all of it.
