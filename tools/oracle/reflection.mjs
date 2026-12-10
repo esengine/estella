@@ -289,7 +289,31 @@ function rebasedPlanarCapture() {
     ], about: 'An on-demand planar reflection stays on its original world geometry after the camera crosses an origin boundary' };
 }
 
+function rebasedProbeCapture() {
+  const id = 'oracle-probe-capture-parented-rebased';
+  const doc = JSON.parse(readFileSync(new URL('../../fixtures/scenes/probe-capture.esscene', import.meta.url), 'utf8'));
+  doc.name = id;
+  const anchor = {
+    id: 7, name: 'Distant room anchor', parent: null, children: [],
+    visible: true, components: [{ type: 'Transform', data: { position: { x: 10_000_000_000, y: 0, z: 0 } } }],
+  };
+  for (const item of doc.entities) {
+    item.parent = anchor.id;
+    anchor.children.push(item.id);
+    item.components.find(component => component.type === 'Transform').data.position.x += 400;
+  }
+  doc.entities.push(anchor);
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, play: true, msaa: 1, steps: 60, stepWaitMs: 20,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: [
+      { x: 0.645, y: 0.5, rgb: [144, 93, 32], tol: 20 },
+      { x: 0.355, y: 0.5, rgb: [34, 93, 142], tol: 20 },
+      { x: 0.5, y: 0.36, rgb: [92, 142, 91], tol: 20 },
+    ], about: 'A distant capture samples the walls around its volume and preserves their directional lighting' };
+}
+
 export const REFLECTION_SCENES = [
+  rebasedProbeCapture(),
   rebasedPlanarCapture(),
   mirrorFloor({ id: 'oracle-ssr-mirror', metallic: 1, roughness: 0.05 }),
   mirrorFloor({ id: 'oracle-ssr-glossy', metallic: 1, roughness: 0.4 }),

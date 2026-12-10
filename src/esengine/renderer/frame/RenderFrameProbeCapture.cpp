@@ -30,7 +30,7 @@ constexpr glm::vec3 kFaceUp[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {
 
 }  // namespace
 
-void RenderFrame::requestProbeCapture(const glm::vec3& position, u32 face) {
+void RenderFrame::requestProbeCapture(const glm::dvec3& position, u32 face) {
     ProbeCapture& c = probe_capture_;
     c.position = position;
     c.face = std::clamp(face, 8u, 128u);
@@ -91,9 +91,10 @@ void RenderFrame::declareProbeCapture(ecs::Registry& registry) {
     }
 
     const f32 metre = world_units_per_meter_;
-    const glm::vec3 at = rebased(c.position);
+    const glm::vec3 at(c.position - renderOrigin());
+    const auto view = glm::lookAt(glm::vec3(0.0f), kFaceDir[f], kFaceUp[f]);
     c.viewProjection = glm::perspective(glm::half_pi<f32>(), 1.0f, 0.05f * metre, 4000.0f * metre)
-                     * glm::lookAt(at, at + kFaceDir[f], kFaceUp[f]);
+                     * glm::translate(view, -at);
 
     rg::PassDesc face;
     face.name = "probe-capture-face";

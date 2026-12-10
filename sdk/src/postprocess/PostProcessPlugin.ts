@@ -123,7 +123,7 @@ export class PostProcessPlugin implements Plugin {
         }));
         this.skies_.set(app, sky);
         app.addSystemToSchedule(Schedule.PostUpdate, skyEnvironmentSystem(app, sky));
-        app.addSystemToSchedule(Schedule.PostUpdate, probeCaptureSystem(() => app.wasmModule, () => sky.panorama, () => ({
+        app.addSystemToSchedule(Schedule.PostUpdate, probeCaptureSystem(app, () => sky.panorama, () => ({
             captureFace: api.levelValues.probeCaptureSize,
             reflectionFace: api.levelValues.environmentMapSize,
         })), { activeWhen: [LightProbeVolume] });

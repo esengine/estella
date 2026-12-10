@@ -530,7 +530,7 @@ public:
      * @brief Capture the scene around @p position (world) into six @p face-pixel faces, one a frame, and read them back:
      *        a probe volume filled at run time (RenderFrameProbeCapture.cpp). A request replaces one in flight.
      */
-    void requestProbeCapture(const glm::vec3& position, u32 face);
+    void requestProbeCapture(const glm::dvec3& position, u32 face);
     /** @brief 0 = not yet, 1 = ready (probeCapturePixels), 2 = none asked for or it failed. Between frames only. */
     i32 pollProbeCapture();
     /** @brief The six faces side by side, +X -X +Y -Y +Z -Z, RGBM over 8 in RGBA8 (alpha 0 = nothing drawn), rows bottom-up. */
@@ -1075,7 +1075,7 @@ private:
     struct ProbeCapture {
         enum class State : u8 { Idle, Capturing, Drawn, Reading };
         State state = State::Idle;
-        glm::vec3 position{0.0f};
+        glm::dvec3 position{0.0};
         u32 face = 32;
         u32 next = 0;
         u64 frame = ~0ull;

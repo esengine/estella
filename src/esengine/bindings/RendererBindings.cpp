@@ -1904,7 +1904,7 @@ void renderer_setLodPreviewInWorld(ecs::Registry& registry, u32 view, u32 entity
     setLodPreview(&registry, view, entity, level);
 }
 
-void renderer_requestProbeCapture(f32 x, f32 y, f32 z, u32 face) {
+void renderer_requestProbeCapture(f64 x, f64 y, f64 z, u32 face) {
     if (g_renderFrame) g_renderFrame->requestProbeCapture({x, y, z}, face);
 }
 

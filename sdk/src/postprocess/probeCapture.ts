@@ -13,6 +13,10 @@
 
 import { defineSystem } from '../ecs/system';
 import { Query } from '../ecs/query';
+import type { App } from '../app/app';
+import { marshallingCore, type MarshallingCore } from '../asset/loaders/engineCore';
+import { engineApi } from '../ecs/bridge/engineApi';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { Transform, LightProbeVolume, type TransformData, type LightProbeVolumeData } from '../ecs/component';
 import type { Entity } from '../types';
 import type { ESEngineModule } from '../wasm';
@@ -86,20 +90,6 @@ export function capturePanorama(rgba: Uint8Array, face: number, sky: Panorama | 
     return { width, height, rgb };
 }
 
-interface CaptureCore {
-    HEAPF32: Float32Array;
-    HEAPU8: Uint8Array;
-    renderer_requestProbeCapture?(x: number, y: number, z: number, face: number): void;
-    renderer_pollProbeCapture?(): number;
-    renderer_takeProbeCapture?(dst: number, bytes: number): boolean;
-    renderer_setProbeVolumeOverride?(entity: number, volumeHandle: number): void;
-    renderer_setProbeVolumeReflection?(entity: number, environmentHandle: number, slot: number): void;
-    environment_create?(shPtr: number, specularHandle: number, faceSize: number, mipCount: number, maxRange: number, columns: number): number;
-    environment_release?(environmentHandle: number): void;
-    probe_volume_create?(resX: number, resY: number, resZ: number, shPtr: number): number;
-    probe_volume_release?(handle: number): void;
-}
-
 /** Each capturing volume's grid and when it was last filled, and the one capture in flight. */
 interface CaptureState {
     grids: Map<Entity, { handle: number; at: number; panorama: Panorama }>;
@@ -133,7 +123,7 @@ export function reflectionAtlas(sky: Panorama, captures: readonly Panorama[], fa
 }
 
 /** Rebuilds the reflection atlas from every capture held, and points each volume at its column; lets the last one go. */
-function rebuildReflections(core: CaptureCore, module: ESEngineModule | null, state: CaptureState, sky: Panorama | null, face: number): void {
+function rebuildReflections(core: MarshallingCore, module: ESEngineModule | null, state: CaptureState, sky: Panorama | null, face: number): void {
     const entities = [...state.grids.keys()];
     state.sky = sky;
     state.face = face;
@@ -144,7 +134,7 @@ function rebuildReflections(core: CaptureCore, module: ESEngineModule | null, st
         const texture = createTextureFromPixels(module, { width: atlas.width, height: atlas.height, pixels: atlas.rgba },
             TextureContent.Retained, false, { filterMode: 'linear', wrapMode: 'clamp', srgb: false });
         if (texture) {
-            const environment = withScratch(core as never, (alloc: (n: number) => number) => {
+            const environment = withScratch(core, (alloc: (n: number) => number) => {
                 const shPtr = alloc(27 * 4);
                 core.HEAPF32.set(projectIrradianceSH(sky), shPtr >> 2);
                 return core.environment_create!(shPtr, texture, face, REFLECTION_MIPS, REFLECTION_RANGE, atlas.columns);
@@ -175,14 +165,14 @@ export interface ProbeCaptureLevel {
 
 export const FULL_PROBE_CAPTURE: ProbeCaptureLevel = { captureFace: PROBE_CAPTURE_FACE, reflectionFace: SKY_FACE_SIZE };
 
-export function probeCaptureSystem(module: () => ESEngineModule | null, sky: () => Panorama | null,
+export function probeCaptureSystem(app: App, sky: () => Panorama | null,
     level: () => ProbeCaptureLevel = () => FULL_PROBE_CAPTURE) {
     const state: CaptureState = { grids: new Map(), pending: null, reflection: null, sky: null, face: SKY_FACE_SIZE };
     let pendingFace = PROBE_CAPTURE_FACE;
     return defineSystem(
         [Query(LightProbeVolume, Transform)],
         (volumes: Iterable<[Entity, LightProbeVolumeData, TransformData]>) => {
-            const core = module() as unknown as CaptureCore | null;
+            const core = marshallingCore(engineApi(app));
             if (!core?.renderer_requestProbeCapture || !core.renderer_pollProbeCapture || !core.renderer_takeProbeCapture
                 || !core.renderer_setProbeVolumeOverride || !core.probe_volume_create) return;
             const now = performance.now() / 1000;
@@ -196,7 +186,7 @@ export function probeCaptureSystem(module: () => ESEngineModule | null, sky: () 
                 const interval = volume.captureInterval ?? 0;
                 if (had && (interval <= 0 || now - had.at < interval)) continue;
                 const since = had ? now - had.at : Infinity;
-                const p = transform.worldPosition ?? transform.position;
+                const p = renderWorldPosition(app.world, entity, transform);
                 if (!due || since > due.since) due = { entity, at: [p.x, p.y, p.z], since };
             }
             // A volume that stopped capturing goes back to its bake, and leaves the reflections.
@@ -209,7 +199,7 @@ export function probeCaptureSystem(module: () => ESEngineModule | null, sky: () 
                 state.grids.delete(entity);
                 dropped = true;
             }
-            if (dropped || (state.grids.size && (sky() !== state.sky || state.face !== reflectionFace))) rebuildReflections(core, module(), state, sky(), reflectionFace);
+            if (dropped || (state.grids.size && (sky() !== state.sky || state.face !== reflectionFace))) rebuildReflections(core, app.wasmModule, state, sky(), reflectionFace);
             if (state.pending !== null) {
                 const status = core.renderer_pollProbeCapture();
                 if (status === 0) return;
@@ -218,7 +208,7 @@ export function probeCaptureSystem(module: () => ESEngineModule | null, sky: () 
                 if (status !== 1 || !live.has(entity)) return;
                 const bytes = pendingFace * 6 * pendingFace * 4;
                 let panorama: Panorama | null = null;
-                const handle = withScratch(core as never, (alloc: (n: number) => number) => {
+                const handle = withScratch(core, (alloc: (n: number) => number) => {
                     const px = alloc(bytes);
                     if (!core.renderer_takeProbeCapture!(px, bytes)) return 0;
                     panorama = capturePanorama(core.HEAPU8.slice(px, px + bytes), pendingFace, sky(), reflectionFace * 2);
@@ -231,7 +221,7 @@ export function probeCaptureSystem(module: () => ESEngineModule | null, sky: () 
                 const old = state.grids.get(entity);
                 if (old) core.probe_volume_release?.(old.handle);
                 state.grids.set(entity, { handle, at: now, panorama });
-                rebuildReflections(core, module(), state, sky(), reflectionFace);
+                rebuildReflections(core, app.wasmModule, state, sky(), reflectionFace);
                 return;
             }
             if (due) {

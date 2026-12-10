@@ -480,7 +480,7 @@ void renderer_setImpostorAtlas(u32 entity, u32 texture, u32 frames);
 std::string renderer_takeTextureWants();
 
 /** Capture the scene around (x, y, z) into six face-pixel faces, one a frame (RenderFrame::requestProbeCapture). */
-void renderer_requestProbeCapture(f32 x, f32 y, f32 z, u32 face);
+void renderer_requestProbeCapture(f64 x, f64 y, f64 z, u32 face);
 /** 0 = not yet, 1 = ready to take, 2 = none asked for or it failed. Between frames only. */
 i32 renderer_pollProbeCapture();
 /** Copies the capture (six faces side by side, RGBM RGBA8, rows bottom-up) to @p dst; false when it does not fit or is not ready. */
