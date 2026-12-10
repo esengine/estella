@@ -19,7 +19,7 @@ test('WASM overrides stay in their CMake tree and follow the published cache ent
         delete config.wasm.fixture;
         if (originalFlags === undefined) delete process.env.ESTELLA_CMAKE_FLAGS;
         else process.env.ESTELLA_CMAKE_FLAGS = originalFlags;
-        await rm(root, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     });
 
     Object.assign(config.paths, { root, output: path.join(root, 'out'), cache: path.join(root, 'cache') });

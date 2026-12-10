@@ -134,7 +134,7 @@ describe('landscape spline networks', () => {
         b.width = 4;
         a.sideFalloff = b.sideFalloff = 0;
         const brushes = landscapeGradeBrushes(g, {
-            origin: { x: 0, y: 0, z: 0 }, area: { sizeX: 64, sizeZ: 64 },
+            origin: { x: 0, z: 0 }, area: { sizeX: 64, sizeZ: 64 },
             samplesX: 65, samplesZ: 65, minHeight: 0, maxHeight: 100,
         });
         const sample = (x: number, z: number) => brushes.map(brush => brush.landscape!(x - brush.x, z - brush.z)).find(Boolean);
@@ -148,7 +148,7 @@ describe('landscape spline networks', () => {
         b.width = 4;
         a.sideFalloff = b.sideFalloff = 4;
         const ground = {
-            origin: { x: 0, y: 0, z: 0 }, area: { sizeX: 64, sizeZ: 64 },
+            origin: { x: 0, z: 0 }, area: { sizeX: 64, sizeZ: 64 },
             samplesX: 65, samplesZ: 65, minHeight: 0, maxHeight: 100,
         };
         const before = landscapeGradeBrushes(g, ground);

@@ -69,7 +69,7 @@ it('reloads a terrain layer selected again after its earlier pack was superseded
     expect(ground.arrays).toEqual([10, 11, 12]);
     expect(rm.releaseTexture.mock.calls.flat()).toEqual([4, 5, 6]);
     expect(bound).toHaveBeenCalledTimes(1);
-    expect(bound).toHaveBeenCalledWith(ground);
+    expect(bound).toHaveBeenCalledWith(ground, [4]);
     expect(update()).toBeUndefined();
     releaseLayerArrays(ground.arrays);
     revisions.stop();
