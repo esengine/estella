@@ -2,11 +2,18 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 vi.mock('../src/render/material', () => {
     let next = 100;
+    const sources = new Map<number, string>();
     return {
         materialDeclarationsRevision: vi.fn(() => 0),
+        shaderDeclaresUniform: vi.fn((shader: number, name: string) =>
+            sources.get(shader)?.includes(`#pragma param ${name} `) ?? false),
         Material: {
             createShader: vi.fn(() => ++next),
-            compileShader: vi.fn(() => ++next),
+            compileShader: vi.fn((source: string) => {
+                const shader = ++next;
+                sources.set(shader, source);
+                return shader;
+            }),
             releaseShader: vi.fn(),
             materialsDeclaring: vi.fn(() => []),
         },
