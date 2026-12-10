@@ -8,7 +8,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
-    layerParams, layerBlendParams, layerRepeatParams, layerRepeatPhaseGlsl, layerSurfaceGlsl, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
+    layerParams, layerBlendParams, layerMacroParams, layerRepeatParams, layerRepeatPhaseGlsl, layerSurfaceGlsl, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexPhase, groundHexParams,
     GROUND_HEX_BLOCK, TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
@@ -1103,7 +1103,7 @@ export const TERRAIN_SHADER_TEMPLATE = makeBuiltinShaderTemplate('terrain', 'Ter
 // texture arrays, their weights read from the Terrain's two paint atlases. Where layers meet the higher one shows; near the eye each is
 // read without repeat; on a slope it is projected from the sides as well, so a cliff is not stretched.
 /** The Terrain Layers shader's params: the bake shader declares the same, and takes the ground's material's values of them by name. */
-const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8, blendNoise: 0.5, antiTile: 0.6 })}${layerRepeatParams(8)}${groundHexParams}${layerBlendParams}// The wide, slow variation in brightness laid over every layer so a big meadow is not one colour.
+const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8, blendNoise: 0.5, antiTile: 0.6 })}${layerRepeatParams(8)}${groundHexParams}${layerBlendParams}${layerMacroParams}// The wide, slow variation in brightness laid over every layer so a big meadow is not one colour.
 #pragma param u_macroVariation float default(0.25) range(0,1) ui(slider)
 // How steep the ground must be (1 minus its normal's up) before the layers are also projected from the sides.
 #pragma param u_triplanarFrom float default(0.15) range(0,1) ui(slider)
@@ -1168,7 +1168,7 @@ float tnSideProjection(vec3 N) {
     // Gentle ground reads the top plane alone.
     return smoothstep(u_triplanarFrom, u_triplanarFrom + 0.15, 1.0 - abs(N.y));
 }
-TnGround tnGround(vec3 Pw, vec3 localAt, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
+TnGround tnGround(vec3 localAt, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3 dpy, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
     float side = tnSideProjection(N);
     vec3 planes = vec3(0.0, 1.0, 0.0);
     if (side > 0.0) {
@@ -1183,14 +1183,9 @@ TnGround tnGround(vec3 Pw, vec3 localAt, vec3 N, vec4 paintA, vec4 paintB, vec3 
         bedOffset = (coarse * 0.65 + detail * 0.35 - 0.5) * 2.0 * u_strataWarp;
     }
     vec3 bed = vec3(0.0, bedOffset, 0.0);
-    TnSurface layers = tnLayers(paintA, paintB, Pw + bed, localAt + bed, dpx, dpy, N, planes, eye, toEye, orthoFootprint, overviewSoftness);
+    TnSurface layers = tnLayers(paintA, paintB, localAt + bed, dpx, dpy, N, planes, eye, toEye, orthoFootprint, overviewSoftness);
     TnGround g;
     g.colour = layers.albedo;
-    // Broad variation follows the layers that made this surface, including
-    // the weights after height blending.
-    float scale = max(layers.tileScale, 1e-4);
-    float broad = tnNoise(Pw.xz / (scale * 7.3)) * 0.6 + tnNoise(Pw.xz / (scale * 29.0) + 5.0) * 0.4;
-    g.colour *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
     g.N = normalize(N + layers.slope);
     g.roughness = layers.mask.g;
     g.ao = layers.mask.r;
@@ -1365,7 +1360,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         // The baked page already includes the paint; only the live layers need its weights.
         TnPaint paint = TnPaint(v_color, vec4(0.0));
         if (u_terrainPages > 0.5) paint = tnLayerPaint(v_color.xy, overview);
-        TnGround live = tnGround(Pw, local, N, paint.a, paint.b, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
+        TnGround live = tnGround(local, N, paint.a, paint.b, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
                                  viewDir, orthoFootprint, groundEdgeSoftness(overview.z));
         if (baked) {
             g.colour = mix(live.colour, g.colour, cacheBlend);
@@ -1442,7 +1437,6 @@ void main() {
     vec2 lp = u_bakeA.xy + t * u_bakeA.z;
     float height = tnPageHeight(texel, tnPageRange(u_bakeB.xy));
     vec3 local = vec3(lp.x, height, lp.y);
-    vec3 Pw = local + u_terrainOrigin.xyz;
     vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, uv, 0.0).ba);
     vec3 N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     vec2 paintUV = uv;
@@ -1457,7 +1451,7 @@ void main() {
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
     // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
     float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
-    TnGround g = tnGround(Pw, local, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0, 0.0);
+    TnGround g = tnGround(local, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0, 0.0);
     // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
     if (u_bakeA.w < 0.5) {
         fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);

@@ -74,7 +74,7 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code).toMatch(/pixelFootprintMajorAxis\(dpx, dpy\)/);
             expect(code).toMatch(/lean\s*\*=\s*smoothstep\(0\.5, 1\.5, pixels\)/);
             expect(code).toMatch(/cacheBlend\s*\*=\s*(?:\()?1\.0\s*-\s*smoothstep\(0\.25, 0\.5, pixels\)/);
-            expect(code).toMatch(/tnGround\(Pw, local, N,[^;]*viewDir, orthoFootprint, groundEdgeSoftness\(overview\.z\)\)/);
+            expect(code).toMatch(/tnGround\(local, N,[^;]*viewDir, orthoFootprint, groundEdgeSoftness\(overview\.z\)\)/);
         }
     });
 

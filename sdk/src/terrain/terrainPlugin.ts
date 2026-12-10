@@ -68,7 +68,7 @@ import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionG
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
 import {
-    bindGroundHexPhases, bindLayerBlendPhases, bindLayerRepeatPhases, bindStrataWarpPhase,
+    bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases, bindStrataWarpPhase,
     ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
 } from './layerArrays';
 import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN } from './layerSurfaceShader';
@@ -1770,6 +1770,7 @@ export class TerrainPlugin implements Plugin {
         bindLayerRepeatPhases(built.instance, origin, tiles, farScale);
         if (materialDeclaresUniform(built.instance, 'u_groundHexBlockX0')) bindGroundHexPhases(built.instance, origin, tiles);
         if (materialDeclaresUniform(built.instance, 'u_groundBlend0X0')) bindLayerBlendPhases(built.instance, origin, tiles);
+        if (materialDeclaresUniform(built.instance, 'u_groundMacro0X0')) bindLayerMacroPhases(built.instance, origin, tiles);
         if (strataSpan > 0 && Number.isFinite(strataSpan) && materialDeclaresUniform(built.instance, 'u_strataPhase')) {
             bindStrataWarpPhase(built.instance, origin, strataSpan);
         }

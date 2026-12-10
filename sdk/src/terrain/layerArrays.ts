@@ -21,7 +21,7 @@ import { Material } from '../render/material';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
 import {
     DEFAULT_LAYER_FAR_SCALE, GROUND_HEX_BLOCK, GROUND_HEX_X, GROUND_NOISE_PERIOD, LAYER_HEX_FIELDS,
-    LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS, STRATA_DETAIL_SCALE, layerBlendFields,
+    LAYER_REPEAT_AXES, LAYER_REPEAT_BANDS, STRATA_DETAIL_SCALE, layerBlendFields, layerMacroFields,
 } from './layerSurfaceShader';
 import type { Vec3 } from '../types';
 
@@ -62,6 +62,14 @@ export function bindLayerBlendPhases(material: number, origin: Vec3, tiles: read
     for (const { axis, span, name } of layerBlendFields) {
         const coordinate = axis === 'X' ? origin.x : origin.z;
         const phases = tiles.map(value => groundNoisePhase(coordinate, Math.fround(value) * span));
+        bindPackedLayerScalars(material, name, phases);
+    }
+}
+
+export function bindLayerMacroPhases(material: number, origin: Vec3, tiles: readonly number[]): void {
+    for (const { axis, span, name } of layerMacroFields) {
+        const coordinate = axis === 'X' ? origin.x : origin.z;
+        const phases = tiles.map(tile => groundNoisePhase(coordinate, Math.fround(Math.fround(tile) * Math.fround(span))));
         bindPackedLayerScalars(material, name, phases);
     }
 }

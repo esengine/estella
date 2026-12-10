@@ -1422,6 +1422,31 @@ for (const layered of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-distant-macro-colour';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const x = 100000128;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, farPlane: 800, orthoSize: 5 });
+    view.components[0].data.position.x = x;
+    return [view, ambient(0.5), entity('Ground', [transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 24, sizeZ: 24, height: 0, cellSize: 0.5, detail: 1, collision: false,
+      material: `/scenes/${material}`, layers: [`/scenes/${soil}`], virtualTexture: true, virtualTextureFrom: 0,
+    } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 48, stepWaitMs: 15,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 1, u_blendNoise: 0, u_surfaceSharp: 0 } },
+      [soil]: layer(0.5),
+    },
+    countersMin: { 'render.bakes.drawn': 2 },
+    expect: [[100, 44, 174], [15, 135, 185], [149, 183, 176], [218, 220, 178]].map(([x, y, value]) =>
+      ({ x: x / 255, y: y / 255, rgb: [value, value, value], tol: 3 })),
+    about: 'Baked terrain keeps its smooth broad colour variation when a float world coordinate would create stripes',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-waterline-after-move';
   const material = `${id}.esmaterial`;
   const soil = '/scenes/terrain-layer-occlusion/open.esterrainlayer';

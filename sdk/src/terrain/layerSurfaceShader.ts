@@ -224,14 +224,27 @@ export const layerBlendFields = LAYER_BLEND_OCTAVES.flatMap(({ span }, octave) =
 export const layerBlendParams = layerBlendFields.flatMap(({ name }) => [0, 1].map(group =>
     `#pragma param ${name}${group} vec4 default(0,0,0,0) ui(hidden)\n`)).join('');
 
+const LAYER_MACRO_OCTAVES = [{ span: 7.3, weight: 0.6, seed: 0 }, { span: 29, weight: 0.4, seed: 5 }] as const;
+export const layerMacroFields = LAYER_MACRO_OCTAVES.flatMap(({ span }, octave) =>
+    (['X', 'Z'] as const).map(axis => ({ axis, span, name: `u_groundMacro${octave}${axis}` })));
+export const layerMacroParams = layerMacroFields.flatMap(({ name }) => [0, 1].map(group =>
+    `#pragma param ${name}${group} vec4 default(0,0,0,0) ui(hidden)\n`)).join('');
+
+function layerNoisePhaseGlsl(prefix: string, octave: number): string {
+    return `vec2(${(['X', 'Z'] as const).map(axis =>
+        `(i < 4 ? tnPick(${prefix}${octave}${axis}0, i) : tnPick(${prefix}${octave}${axis}1, i - 4))`).join(', ')})`;
+}
+
 function layerBlendNoiseGlsl(local: boolean): string {
     return LAYER_BLEND_OCTAVES.map(({ span, weight, seedStep, seed }, octave) => {
-        const phase = (axis: 'X' | 'Z'): string =>
-            `(i < 4 ? tnPick(u_groundBlend${octave}${axis}0, i) : tnPick(u_groundBlend${octave}${axis}1, i - 4))`;
-        const worldPhase = local ? ` + vec2(${phase('X')}, ${phase('Z')})` : '';
+        const worldPhase = local ? ` + ${layerNoisePhaseGlsl('u_groundBlend', octave)}` : '';
         return `${local ? 'tnPeriodicGroundNoise' : 'tnNoise'}(${local ? 'localAt' : 'at'}.xz / (tileSize * ${span})${worldPhase} + float(i) * ${seedStep}.0 + ${seed}.0) * ${weight}`;
     }).join('\n                             + ');
 }
+
+const LAYER_MACRO_GLSL = LAYER_MACRO_OCTAVES.map(({ span, weight, seed }, octave) =>
+    `tnPeriodicGroundNoise(localAt.xz / (tile * ${span.toFixed(1)}) + ${layerNoisePhaseGlsl('u_groundMacro', octave)} + ${seed}.0) * ${weight}`
+).join('\n                        + ');
 
 export function groundHexPhase(field: 'Block' | 'Phase', wgsl = false, pick = 'tnPick'): string {
     const components = ['X', 'Z'].map(axis => {
@@ -371,12 +384,12 @@ vec3 tnBend(vec2 slope, vec3 T, vec3 B, vec3 N) {
 ${TN_NEAR_FAR_GLSL}
 
 // What the layers make of a pixel: its colour, the slope its normal maps add, and its mask (occlusion, roughness, height).
-struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
+struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; };
 // paintA / paintB: the weights of layers 1 to 4 and 5 to 8. at: where the ground is, as its layers are laid (the top plane reads at.xz,
 // the sides (at.z, at.y) and (at.x, at.y)); dpx / dpy its gradients across the screen. N: the ground's normal. planes: how much of each
 // plane is read (x, top, z), summing to one. eye: its distance, which softens each layer's repeat. toEye: the unit way to the eye (zero: no relief).
 // orthoFootprint: world units per pixel across its widest axis in a parallel view (zero for a perspective view or bake).
-TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, ${localRepeats ? 'vec3 localAt, ' : ''}vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
+TnSurface tnLayers(vec4 paintA, vec4 paintB, ${flatTerrain ? '' : 'vec3 at, '}${localRepeats ? 'vec3 localAt, ' : ''}vec3 dpx, vec3 dpy, vec3 N, vec3 planes, float eye, vec3 toEye, float orthoFootprint, float overviewSoftness) {
     float blendNoise = u_blendNoise * (1.0 - overviewSoftness);
     float sharpness = mix(u_sharpness, 1.0, overviewSoftness);
     int count = int(u_layerCount + 0.5);
@@ -422,13 +435,11 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, ${localRepeats ? 'vec3 loc
     vec3 albedo[4];
     vec3 bend[4];
     vec3 mask[4];
-    float tileSizes[4];
     for (int k = 0; k < 4; k++) {
-        albedo[k] = vec3(0.0); bend[k] = vec3(0.0); mask[k] = vec3(1.0, 1.0, 0.0); tileSizes[k] = 0.0;
+        albedo[k] = vec3(0.0); bend[k] = vec3(0.0); mask[k] = vec3(1.0, 1.0, 0.0);
         if (tnPick(wt, k) <= 1e-3) continue;
         int i = tnPickId(id, k);
         float layer = float(i), tile = tnTile(i);
-        tileSizes[k] = tile;
         vec2 nearFar = tnNearFar(eye, tile, u_antiTile);${localRepeats ? `
         vec3 localRepeat = localAt / tile + ${layerRepeatPhaseGlsl(repeatLayers, 'Near')};
         vec3 wideRepeat = localAt / (tile * u_farScale) + ${layerRepeatPhaseGlsl(repeatLayers, 'Wide')};` : ''}
@@ -502,13 +513,19 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, ${localRepeats ? 'vec3 loc
             albedo[k] += z.albedo * planes.z; mask[k] += z.mask * planes.z;
             bend[k] += tnBend(z.slope, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), N) * planes.z;
         }
+${flatTerrain ? `
+        // Each layer keeps its own world-anchored colour variation through the height blend.
+        if (u_macroVariation != 0.0) {
+            float broad = ${LAYER_MACRO_GLSL};
+            albedo[k] *= mix(1.0, 0.7 + 0.6 * broad, u_macroVariation);
+        }` : ''}
 #ifndef GL_ES
-        if (single) return TnSurface(albedo[0], bend[0], mask[0], tile);
+        if (single) return TnSurface(albedo[0], bend[0], mask[0]);
 #endif
     }
     // An early return inside the sampling loop was slower on the WebGL/GLES path.
 #ifdef GL_ES
-    if (single) return TnSurface(albedo[0], bend[0], mask[0], tileSizes[0]);
+    if (single) return TnSurface(albedo[0], bend[0], mask[0]);
 #endif
     // Then by height: each layer stands as high as its mask says, and where two meet the higher one shows. How much height decides is
     // each layer's own say, weighted by how much of that layer is here, so grass into sand blends by the paint and stones standing
@@ -530,11 +547,10 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, ${localRepeats ? 'vec3 loc
         weights = mix(wt, hw / max(hsum, 1e-4), byHeight);
     }
     TnSurface s;
-    s.albedo = vec3(0.0); s.slope = vec3(0.0); s.mask = vec3(0.0); s.tileScale = 0.0;
+    s.albedo = vec3(0.0); s.slope = vec3(0.0); s.mask = vec3(0.0);
     for (int k = 0; k < 4; k++) {
         float f = tnPick(weights, k);
         s.albedo += albedo[k] * f; s.slope += bend[k] * f; s.mask += mask[k] * f;
-        s.tileScale += tileSizes[k] * f;
     }
     return s;
 }
@@ -653,7 +669,7 @@ fn tnBend(slope : vec2f, T : vec3f, B : vec3f, N : vec3f) -> vec3f {
     return detail - N * dot(N, detail);
 }
 ${TN_NEAR_FAR_WGSL}
-struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f, tileScale : f32 };
+struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f };
 fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32, toEye : vec3f, orthoFootprint : f32, overviewSoftness : f32) -> TnSurface {
     let blendNoise = mc.u_blendNoise * (1.0 - overviewSoftness);
     let sharpness = mix(mc.u_sharpness, 1.0, overviewSoftness);
@@ -697,7 +713,6 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     var albedo : array<vec3f, 4>;
     var bend : array<vec3f, 4>;
     var mask : array<vec3f, 4>;
-    var tileSizes : array<f32, 4>;
     for (var k = 0; k < 4; k = k + 1) {
         albedo[k] = vec3f(0.0);
         bend[k] = vec3f(0.0);
@@ -705,7 +720,6 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         if (wt[k] <= 1e-3) { continue; }
         let i = id[k];
         let tile = tnTile(i);
-        tileSizes[k] = tile;
         let nearFar = tnNearFar(eye, tile, mc.u_antiTile);
         if (planes.y > 0.0) {
             let uv = at.xz / tile;
@@ -776,7 +790,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             mask[k] = mask[k] + z.mask * planes.z;
             bend[k] = bend[k] + tnBend(z.slope, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), N) * planes.z;
         }
-        if (single) { return TnSurface(albedo[0], bend[0], mask[0], tile); }
+        if (single) { return TnSurface(albedo[0], bend[0], mask[0]); }
     }
     var byHeight = 0.0;
     for (var k = 0; k < 4; k = k + 1) {
@@ -796,13 +810,11 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     s.albedo = vec3f(0.0);
     s.slope = vec3f(0.0);
     s.mask = vec3f(0.0);
-    s.tileScale = 0.0;
     for (var k = 0; k < 4; k = k + 1) {
         let f = weights[k];
         s.albedo = s.albedo + albedo[k] * f;
         s.slope = s.slope + bend[k] * f;
         s.mask = s.mask + mask[k] * f;
-        s.tileScale += tileSizes[k] * f;
     }
     return s;
 }
