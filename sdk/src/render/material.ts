@@ -191,6 +191,9 @@ let module: MaterialCore | null = null;
 let nextMaterialId = 1;
 let nextMaterialRevision = 1;
 let declarationsRevision = 0;
+const DECLARATION_QUERY_LIMIT = 64;
+let declarationQueryRevision = -1;
+const declarationQueries = new Map<string, MaterialHandle[]>();
 /** readsScreenColor's answer, and the materials and declarations it was worked out for. */
 const screenReaders = { answer: false, revision: -1, count: -1, next: -1 };
 const materials = new Map<MaterialHandle, MaterialData>();
@@ -324,6 +327,7 @@ export function shutdownMaterialAPI(): void {
     try { releaseReceipts([...textures, ...programs]); }
     finally {
         materials.clear(); childrenOf.clear(); declaredParams.clear(); programOrigins.clear(); warnedParams.clear();
+        declarationQueries.clear();
         declarationsRevision++;
         nextMaterialId = 1; bridge.disconnect(); module = null;
     }
@@ -652,11 +656,19 @@ export const Material = {
     },
 
     materialsDeclaring(param: string): MaterialHandle[] {
+        if (declarationQueryRevision !== declarationsRevision) {
+            declarationQueries.clear();
+            declarationQueryRevision = declarationsRevision;
+        }
+        const cached = declarationQueries.get(param);
+        if (cached) return cached.slice();
         const found: MaterialHandle[] = [];
         for (const handle of materials.keys()) {
             if (materialDeclaresUniform(handle, param)) found.push(handle);
         }
-        return found;
+        // Keep dynamic query names from growing the cache without bound. Returned arrays remain caller-owned.
+        if (declarationQueries.size < DECLARATION_QUERY_LIMIT) declarationQueries.set(param, found);
+        return found.slice();
     },
 
     /**
@@ -982,7 +994,7 @@ export const Material = {
 
     releaseAll(): void {
         try { disposeAll([...materials.keys()], handle => Material.release(handle)); }
-        finally { materials.clear(); childrenOf.clear(); }
+        finally { materials.clear(); childrenOf.clear(); declarationQueries.clear(); }
     },
 
     /**

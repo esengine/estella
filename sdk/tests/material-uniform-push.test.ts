@@ -354,6 +354,8 @@ describe('writing one uniform of a material', () => {
         const next = Material.compileShader('#pragma param u_current float');
         const parent = Material.create({ shader: old });
         const existing = Material.createInstance(parent);
+        expect(Material.materialsDeclaring('u_old')).toEqual([parent, existing]);
+        expect(Material.materialsDeclaring('u_current')).toEqual([]);
         Material.applyState(parent, { program: { handle: next, lease: ownedAssetLease('updated', 1, {}, vi.fn()) } });
         const loader = new MaterialAssetLoader();
         const ctx = {
@@ -364,9 +366,17 @@ describe('writing one uniform of a material', () => {
         const loaded = await loader.load('child.esmaterial', ctx);
         expect(loaded.shaderHandle).toBe(next);
         expect(Material.materialsDeclaring('u_current')).toEqual([parent, existing, loaded.handle]);
+        Material.materialsDeclaring('u_current').reverse().pop();
+        expect(Material.materialsDeclaring('u_current')).toEqual([parent, existing, loaded.handle]);
         expect(Material.materialsDeclaring('u_old')).toEqual([]);
         Material.applyState(parent, { program: { handle: old, lease: ownedAssetLease('restored', 2, {}, vi.fn()) } });
         expect(loaded.shaderHandle).toBe(old);
+        expect(Material.materialsDeclaring('u_current')).toEqual([]);
+        expect(Material.materialsDeclaring('u_old')).toEqual([parent, existing, loaded.handle]);
+        Material.release(existing);
+        expect(Material.materialsDeclaring('u_old')).toEqual([parent, loaded.handle]);
+        Material.releaseAll();
+        expect(Material.materialsDeclaring('u_old')).toEqual([]);
     });
 
     it('leaves the engine holding exactly what a full flush would, after any sequence of writes', () => {

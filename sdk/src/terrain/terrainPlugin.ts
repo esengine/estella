@@ -625,10 +625,10 @@ export class Terrains {
             this.previewCenter_ = null;
             this.previewRegion_ = undefined;
             this.previewMaterial_ = material;
-            this.canPreview_ = material !== 0 && Material.materialsDeclaring('u_sculptBrush').includes(material);
-            this.canPreviewTypes_ = this.canPreview_ && Material.materialsDeclaring('u_sculptDetail').includes(material);
-            this.canPreviewFrame_ = this.canPreview_ && Material.materialsDeclaring('u_sculptFrame').includes(material);
-            this.canPreviewRegion_ = this.canPreview_ && Material.materialsDeclaring('u_sculptRegionMode').includes(material);
+            this.canPreview_ = material !== 0 && materialDeclaresUniform(material, 'u_sculptBrush');
+            this.canPreviewTypes_ = this.canPreview_ && materialDeclaresUniform(material, 'u_sculptDetail');
+            this.canPreviewFrame_ = this.canPreview_ && materialDeclaresUniform(material, 'u_sculptFrame');
+            this.canPreviewRegion_ = this.canPreview_ && materialDeclaresUniform(material, 'u_sculptRegionMode');
         }
         if (!this.canPreview_ || !brush) return false;
         const { mask, component } = brush;
@@ -1611,7 +1611,7 @@ export class TerrainPlugin implements Plugin {
             const assets = app.getResource(Assets);
             built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS));
             built.instance = Material.createInstance(material);
-            built.pairedPaint = layered && Material.materialsDeclaring('u_pairedPaint').includes(built.instance);
+            built.pairedPaint = layered && materialDeclaresUniform(built.instance, 'u_pairedPaint');
             // A paired map is twice as tall. WebGL2 also runs on devices with a 2048 texture limit.
             if (built.pairedPaint && built.table.atlasSize > 1024) {
                 const gl = app.wasmModule?.GL?.currentContext?.GLctx;
@@ -1629,13 +1629,13 @@ export class TerrainPlugin implements Plugin {
             }
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
             set('u_heightPages', Material.tex(built.heights));
-            if (pageRangesFit(built.table) && Material.materialsDeclaring('u_terrainPageRanges').includes(built.instance)) {
+            if (pageRangesFit(built.table) && materialDeclaresUniform(built.instance, 'u_terrainPageRanges')) {
                 built.pageRanges = new PageRangeRow(built.table.capacity);
                 set('u_terrainPageRanges', 1);
             }
             const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
             if (base instanceof TiledSource && pageJoinRows(built.table)
-                && Material.materialsDeclaring('u_terrainPageJoins').includes(built.instance)) {
+                && materialDeclaresUniform(built.instance, 'u_terrainPageJoins')) {
                 built.pageJoins = new PageJoins(built.table);
                 set('u_terrainPageJoins', built.pageJoins.firstRow);
             }
