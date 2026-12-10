@@ -26,6 +26,17 @@ float coordinate(float d) {
 ${FOG_OPACITY_GLSL}
 ivec2 sliceTexel(int slice, ivec2 cell, ivec2 cells) { return ivec2(slice % COLUMNS, slice / COLUMNS) * cells + cell; }`;
 
+const RADIANCE_STORAGE = `// Use alpha for a shared power-of-two exponent.
+// Ordinary values stay as-is. Decode bright values before blending or summing.
+vec4 storeRadiance(vec3 radiance) {
+    float peak = max(radiance.r, max(radiance.g, radiance.b));
+    float exponent = peak > 65504.0 ? ceil(log2(peak / 32768.0)) : 0.0;
+    return vec4(radiance * exp2(-exponent), exponent);
+}
+vec3 readRadiance(vec4 encoded) {
+    return encoded.rgb * exp2(encoded.a);
+}`;
+
 const header = (name: string, extra = ''): string => `#pragma shader "${name}"
 #pragma version 300 es
 #pragma domain PostProcess
@@ -38,7 +49,8 @@ precision highp int;
 in vec2 v_texCoord;
 uniform highp sampler2D u_texture;
 out vec4 fragColor;
-${GRID}`;
+${GRID}
+${RADIANCE_STORAGE}`;
 
 export const froxelFogPasses = {
     createLight(): ShaderHandle {
@@ -84,7 +96,7 @@ void main() {
     ivec2 tile = p / cells;
     int slice = tile.x + tile.y * COLUMNS;
     if (tile.x >= COLUMNS || slice >= sliceCount()) {
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        fragColor = vec4(0.0);
         return;
     }
     ivec2 cell = p - tile * cells;
@@ -118,7 +130,7 @@ void main() {
                 u_tiledLights[k].shadowMap, u_tiledLights[k].falloff, pos, dir, false);
         }
     }
-    fragColor = vec4(light, 1.0);
+    fragColor = storeRadiance(light);
 }
 #pragma end
 `);
@@ -142,10 +154,10 @@ vec3 heldSlice(int slice, vec2 uv, ivec2 cells) {
     ivec2 hi = min(lo + 1, cells - 1);
     vec2 f = c - vec2(lo);
     int k = clamp(slice, 0, sliceCount() - 1);
-    vec3 a = texelFetch(u_feedback, sliceTexel(k, lo, cells), 0).rgb;
-    vec3 b = texelFetch(u_feedback, sliceTexel(k, ivec2(hi.x, lo.y), cells), 0).rgb;
-    vec3 d = texelFetch(u_feedback, sliceTexel(k, ivec2(lo.x, hi.y), cells), 0).rgb;
-    vec3 e = texelFetch(u_feedback, sliceTexel(k, hi, cells), 0).rgb;
+    vec3 a = readRadiance(texelFetch(u_feedback, sliceTexel(k, lo, cells), 0));
+    vec3 b = readRadiance(texelFetch(u_feedback, sliceTexel(k, ivec2(hi.x, lo.y), cells), 0));
+    vec3 d = readRadiance(texelFetch(u_feedback, sliceTexel(k, ivec2(lo.x, hi.y), cells), 0));
+    vec3 e = readRadiance(texelFetch(u_feedback, sliceTexel(k, hi, cells), 0));
     return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
 
@@ -193,18 +205,18 @@ void main() {
     ivec2 tile = p / cells;
     int slice = tile.x + tile.y * COLUMNS;
     if (tile.x >= COLUMNS || slice >= sliceCount()) {
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        fragColor = vec4(0.0);
         return;
     }
     ivec2 cell = p - tile * cells;
-    vec3 current = texelFetch(u_texture, p, 0).rgb;
+    vec3 current = readRadiance(texelFetch(u_texture, p, 0));
     vec3 lo = current;
     vec3 hi = current;
     for (int n = 0; n < 6; ++n) {
         ivec3 step = n < 2 ? ivec3(n * 2 - 1, 0, 0) : (n < 4 ? ivec3(0, n * 2 - 5, 0) : ivec3(0, 0, n * 2 - 9));
         ivec2 c = clamp(cell + step.xy, ivec2(0), cells - 1);
         int k = clamp(slice + step.z, 0, sliceCount() - 1);
-        vec3 v = texelFetch(u_texture, sliceTexel(k, c, cells), 0).rgb;
+        vec3 v = readRadiance(texelFetch(u_texture, sliceTexel(k, c, cells), 0));
         lo = min(lo, v);
         hi = max(hi, v);
     }
@@ -216,7 +228,7 @@ void main() {
         vec3 room = (hi - lo) * 0.25;
         light = mix(clamp(held, max(lo - room, vec3(0.0)), hi + room), current, u_blend);
     }
-    fragColor = vec4(light, 1.0);
+    fragColor = storeRadiance(light);
 }
 #pragma end
 `);
@@ -230,7 +242,7 @@ void main() {
     ivec2 tile = p / cells;
     int slice = tile.x + tile.y * COLUMNS;
     if (tile.x >= COLUMNS || slice >= sliceCount()) {
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        fragColor = vec4(0.0);
         return;
     }
     ivec2 cell = p - tile * cells;
@@ -239,13 +251,13 @@ void main() {
     int first = (slice / COLUMNS) * COLUMNS;
     for (int k = 0; k < COLUMNS; ++k) {
         if (first + k > slice) break;
-        vec3 radiance = texelFetch(u_texture, sliceTexel(first + k, cell, cells), 0).rgb;
+        vec3 radiance = readRadiance(texelFetch(u_texture, sliceTexel(first + k, cell, cells), 0));
         float tau = u_density * (boundary(first + k + 1) - boundary(first + k));
         float transmission = exp(-tau);
-        light += through * radiance * fogOpacity(tau, transmission) * u_intensity;
+        light += through * radiance * fogOpacity(tau, transmission);
         through *= transmission;
     }
-    fragColor = vec4(light, through);
+    fragColor = storeRadiance(light);
 }
 #pragma end
 `);
@@ -259,20 +271,19 @@ void main() {
     ivec2 tile = p / cells;
     int slice = tile.x + tile.y * COLUMNS;
     if (tile.x >= COLUMNS || slice >= sliceCount()) {
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        fragColor = vec4(0.0);
         return;
     }
     ivec2 cell = p - tile * cells;
     vec3 light = vec3(0.0);
-    float through = 1.0;
-    for (int g = 0; g < SLICES_MAX / COLUMNS; ++g) {
-        if (g >= slice / COLUMNS) break;
-        vec4 v = texelFetch(u_texture, sliceTexel(g * COLUMNS + COLUMNS - 1, cell, cells), 0);
-        light += through * v.rgb;
-        through *= v.a;
+    int first = (slice / COLUMNS) * COLUMNS;
+    // Extinction is spatially uniform. The group entrance depth determines its transmission.
+    for (int k = 0; k < first; k += COLUMNS) {
+        vec3 group = readRadiance(texelFetch(u_texture, sliceTexel(k + COLUMNS - 1, cell, cells), 0));
+        light += exp(-u_density * boundary(k)) * group;
     }
-    vec4 own = texelFetch(u_texture, p, 0);
-    fragColor = vec4(light + through * own.rgb, through * own.a);
+    vec3 own = readRadiance(texelFetch(u_texture, p, 0));
+    fragColor = storeRadiance(light + exp(-u_density * boundary(first)) * own);
 }
 #pragma end
 `);
@@ -297,16 +308,17 @@ uniform sampler2D u_sceneTexture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 ${GRID}
+${RADIANCE_STORAGE}
 ${RAY_START_GLSL}
 ${FOG_VIEW_DEPTH_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
 
-vec4 atBoundary(int i, ivec2 cell, ivec2 cells) {
-    if (i <= 0) return vec4(0.0, 0.0, 0.0, 1.0);
-    return texelFetch(u_texture, sliceTexel(min(i, sliceCount()) - 1, cell, cells), 0);
+vec3 atBoundary(int i, ivec2 cell, ivec2 cells) {
+    if (i <= 0) return vec3(0.0);
+    return readRadiance(texelFetch(u_texture, sliceTexel(min(i, sliceCount()) - 1, cell, cells), 0));
 }
 
-vec4 atCell(int slice, float weight, ivec2 cell, ivec2 cells) {
+vec3 atCell(int slice, float weight, ivec2 cell, ivec2 cells) {
     return mix(atBoundary(slice, cell, cells), atBoundary(slice + 1, cell, cells), weight);
 }
 
@@ -317,8 +329,7 @@ vec4 fogAtDepth(float depth) {
     int slice = min(int(coordinate(d)), sliceCount() - 1);
     float start = boundary(slice);
     float end = boundary(slice + 1);
-    // Both extinction and the slice's constant radiance integrate over optical depth.
-    // Interpolate the two prefix integrals by how much of this slice's light is scattered.
+    // Interpolate prefix radiance by how much of this slice's light is scattered.
     float partialTau = u_density * clamp(d - start, 0.0, end - start);
     float fullTau = u_density * (end - start);
     float weight = fogOpacity(partialTau, exp(-partialTau)) / max(fogOpacity(fullTau, exp(-fullTau)), 1e-20);
@@ -327,8 +338,9 @@ vec4 fogAtDepth(float depth) {
     ivec2 lo = ivec2(floor(c));
     ivec2 hi = min(lo + 1, cells - 1);
     vec2 f = c - vec2(lo);
-    return mix(mix(atCell(slice, weight, lo, cells), atCell(slice, weight, ivec2(hi.x, lo.y), cells), f.x),
-               mix(atCell(slice, weight, ivec2(lo.x, hi.y), cells), atCell(slice, weight, hi, cells), f.x), f.y);
+    vec3 radiance = mix(mix(atCell(slice, weight, lo, cells), atCell(slice, weight, ivec2(hi.x, lo.y), cells), f.x),
+                        mix(atCell(slice, weight, ivec2(lo.x, hi.y), cells), atCell(slice, weight, hi, cells), f.x), f.y);
+    return vec4(radiance * u_intensity, exp(-u_density * d));
 }
 
 void main() {

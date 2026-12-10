@@ -1163,18 +1163,21 @@ function brightHeightFogBeforeFroxelAtSkyEdge() {
     about: 'Stacked fog retains the correct split between sky and surface at an HDR multisample edge' };
 }
 
-function brightFroxelFogAtSkyEdge() {
-  const id = 'oracle-froxel-hdr-sky-edge';
+function brightFroxelFogAtSkyEdge(overflow = 'composite') {
+  const id = 'oracle-froxel-hdr-sky-edge' + (overflow === 'composite' ? '' : '-' + overflow);
   const reference = brightHeightFogBeforeFroxelAtSkyEdge();
   const { doc } = reference;
   doc.name = id;
   const [, height, froxel] = doc.entities[3].components[1].data.effects;
-  // Both input layers and the integrated local light fit on their own. Their composite exceeds half-float range.
+  // Isolate the first half-float overflow at the light, integrated fog, or final scene composite.
   const cast = [235, 125, 73], lampColor = [1, 0.25, 0.96];
   const radiance = lampColor.map(srgbDecode);
-  const intensity = 45000, gain = 4, density = 0.0003;
+  const intensity = overflow === 'light' ? 250000 : 45000;
+  const gain = overflow === 'light' ? 1 : overflow === 'integral' ? 16 : 4;
+  const density = overflow === 'light' ? 0.0004 : 0.0003;
   height.colors.u_fogColor = { r: cast[0], g: cast[1], b: cast[2], a: 1 };
   Object.assign(froxel.uniforms, { u_density: density, u_intensity: gain });
+  if (overflow === 'light') froxel.uniforms.u_blend = 0.35;
   doc.entities.push({ ...lamp([0, 0, 0], intensity, lampColor, { radius: 5000, innerRadius: 4000 }), id: doc.entities.length });
   const heightFog = (rgb, len) => rgb.map((v, i) => v * Math.exp(-0.004 * len) + srgbDecode(cast[i]) * -Math.expm1(-0.004 * len));
   const sky = heightFog([0.1, 0.2, 0.9], 1000);
@@ -1190,7 +1193,7 @@ function brightFroxelFogAtSkyEdge() {
     return { x: x / (SIZE - 1), y: 0.6,
       rgb: encodeLinear8(highlightCompression(fogged.map(v => v * fit), 4, 0).map(v => v * 0.25)), tol: 4 };
   });
-  return { ...reference, id, expect, about: 'Bright local light through fog retains finite sky and ridge colours when the composite exceeds half-float range' };
+  return { ...reference, id, expect, about: 'Bright local light through fog retains sky and ridge colours when the ' + overflow + ' exceeds half-float range' };
 }
 
 function distanceFogOnPartialDepth(overlapping = false) {
@@ -2159,6 +2162,8 @@ export const SKY_SCENES = [
   froxelFogOnSkyEdge('froxel-height'),
   brightHeightFogBeforeFroxelAtSkyEdge(),
   brightFroxelFogAtSkyEdge(),
+  brightFroxelFogAtSkyEdge('light'),
+  brightFroxelFogAtSkyEdge('integral'),
   distanceFogBehindTransparency(),
   distanceFogWithAlphaCoverage(),
   skyBehindCutoutAndBackdrop(),
