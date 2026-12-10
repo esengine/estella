@@ -401,6 +401,19 @@ function maskOf(g: Grid, where: Where | undefined, range: number, weights?: Read
     };
 }
 
+/** The least share of `slope * beyond` that {@link wallRise} gives a long way out: a cut's reach is sized by it, or its box shows as a rim. */
+const WALL_LEAST = 0.6;
+
+/**
+ * How far a valley wall rises `beyond` its floor at `slope` per unit, with the unevenness a wall has: a grain of about `grain`
+ * across as deep as a quarter of the rise over a `grain` of run, never more, and a slower swell of a share of the whole rise. A rise of
+ * `slope * beyond` times one noise of `grain` across would raise bumps of that size tens of units high a long way out.
+ */
+function wallRise(x: number, z: number, beyond: number, slope: number, grain: number, seed: number): number {
+    const fine = landNoise(x / grain, z / grain, seed, 2) - 0.5, broad = landNoise(x / (grain * 12), z / (grain * 12), seed + 31, 2) - 0.5;
+    return slope * (beyond * (1 + 0.3 * broad) + Math.min(beyond, grain) * fine * 0.5);
+}
+
 /** A slope cut into ledges `step` high, as sheer as `hard` (0..1). */
 function ledged(h: number, step: number, hard: number, phase: number): number {
     const t = h / step + phase, f = Math.floor(t), fr = t - f;
@@ -550,7 +563,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             let top = -Infinity, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
             for (const v of h) if (v > top) top = v;
             for (let i = 0; i < line.xs.length; i++) { x0 = Math.min(x0, line.xs[i]!); x1 = Math.max(x1, line.xs[i]!); z0 = Math.min(z0, line.zs[i]!); z1 = Math.max(z1, line.zs[i]!); }
-            const reach = Math.max(...widths) + bank + plain + Math.max(top - ys[ys.length - 1]!, 0) / valley + 40 * g.cellX;
+            const reach = Math.max(...widths) + bank + plain + Math.max(top - ys[ys.length - 1]!, 0) / (valley * WALL_LEAST) + Math.max(...widths) * 4 + 40 * g.cellX;
             each(g.box(x0 - reach, z0 - reach, x1 + reach, z1 + reach), (i, j, k, x, z) => {
                 const near = nearest(line, x, z);
                 const alt = mix(ys[near.seg]!, ys[near.seg + 1]!, near.t), width = mix(widths[near.seg]!, widths[near.seg + 1]!, near.t);
@@ -566,8 +579,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 else if (edge <= bank) cut = mix(bed, Math.min(Math.max(h[k]!, alt + depth * 0.25), alt + depth * 0.9), smooth(0, bank, edge));
                 else {
                     const beyond = Math.max(0, edge - bank - plain);
-                    const rough = 0.75 + 0.5 * landNoise(x / (width * 4), z / (width * 4), seed + 9, 2);
-                    let wall = alt + depth * 0.9 + valley * beyond * rough;
+                    let wall = alt + depth * 0.9 + wallRise(x, z, beyond, valley, width * 4, seed + 9);
                     // Away from its own bank the wall is as low as ANY reach of the river allows, not only the nearest: under a fall the
                     // lower reach's valley opens round the foot of it, so the headwall is a bowl about the plunge and not a ruled line
                     // across the valley where the nearest reach changes.
@@ -580,7 +592,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                             const far = Math.hypot(x - ax - ex * t, z - az - ez * t) - mix(widths[q]!, widths[q + 1]!, t) / 2 - bank - plain;
                             // Round a plunge the rock stands sheer: a reach that is not the nearest cuts its bowl far steeper than its own
                             // valley's sides, or a fall would land on a slope half way down.
-                            const other = mix(ys[q]!, ys[q + 1]!, t) + depth * 0.9 + Math.max(valley, 6) * Math.max(0, far) * rough;
+                            const other = mix(ys[q]!, ys[q + 1]!, t) + depth * 0.9 + wallRise(x, z, Math.max(0, far), Math.max(valley, 6), width * 4, seed + 9);
                             if (other < lowest) lowest = other;
                         }
                         wall = mix(wall, lowest, open);
@@ -870,7 +882,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             for (const v of h) if (v > top) top = v;
             for (const v of ys) if (v < low) low = v;
             for (let i = 0; i < line.xs.length; i++) { x0 = Math.min(x0, line.xs[i]!); x1 = Math.max(x1, line.xs[i]!); z0 = Math.min(z0, line.zs[i]!); z1 = Math.max(z1, line.zs[i]!); }
-            const reach = half + Math.max(top - low, 0) / walls + 4 * g.cellX;
+            const reach = half + Math.max(top - low, 0) / (walls * WALL_LEAST) + step.width * 3 + 4 * g.cellX;
             each(g.box(x0 - reach, z0 - reach, x1 + reach, z1 + reach), (i, j, k, x, z) => {
                 const m = mask(i, j);
                 if (m <= 0) return;
@@ -879,7 +891,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                 const beyond = Math.max(0, near.d - half * (1 + 0.5 * (landNoise(x / (step.width * 1.5), z / (step.width * 1.5), seed, 2) - 0.5)));
                 // The ends of a valley open out: a cut that stopped dead would be a pit.
                 const ends = smooth(0, step.width * 2, Math.min(near.along, line.length - near.along));
-                const wall = level + walls * beyond * (0.75 + 0.5 * landNoise(x / (step.width * 3), z / (step.width * 3), seed + 4, 2)) + (1 - ends) * depth;
+                const wall = level + wallRise(x, z, beyond, walls, step.width * 3, seed + 4) + (1 - ends) * depth;
                 h[k] = mix(h[k]!, Math.min(h[k]!, wall), m);
             });
             return;

@@ -391,3 +391,16 @@ describe('looking at a land', () => {
         expect(south!.aboveSea).toBeCloseTo(south!.height, 5);
     });
 });
+
+describe('valley walls', () => {
+    it('keep their grain the same size far from the floor as near it', () => {
+        // A wall raised by its run times one noise grew bumps tens of metres high a long way out: pockmarks over whole hillsides.
+        const cut = land([{ op: 'fill', height: 200 }, { op: 'valley', path: [[0, -500], [0, 500]], width: 20, depth: 150, walls: 0.5, straight: true }]);
+        const spread = (x: number): number => {
+            const hs = probeLand(cut, Array.from({ length: 41 }, (_, i) => [x, -100 + i * 5] as [number, number])).map((p) => p.height);
+            return Math.max(...hs) - Math.min(...hs);
+        };
+        expect(spread(250)).toBeLessThan(20);
+        expect(spread(250)).toBeLessThan(spread(80) * 3);
+    });
+});
