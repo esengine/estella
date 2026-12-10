@@ -52,6 +52,29 @@ describe('planet page cuts', () => {
         expect(settled.wanted.size).toBe(0);
     });
 
+    it('keeps a resident cut across camera moves while refreshing its range and page state', () => {
+        const table = new PageTable(PAGE_SIDE * 4);
+        const cache: PlanetPageCutCache = {};
+        const chosen = selection([...roots.slice(1), ...children(0)]);
+        load(table, [...roots, ...chosen.nodes]);
+        const first = resolvePlanetPageCut(table, chosen, cache);
+        const moved: PlanetPageSelection = { ...chosen, eye: [10, 0.01, 0], share: 0.9,
+            nodes: chosen.nodes.map(node => ({ ...node })) };
+        const second = resolvePlanetPageCut(table, moved, cache);
+        expect(second.target).toBe(first.target);
+        expect(second.ready).toBe(first.ready);
+        expect(second.range0).toBe(0.9);
+
+        const missing = sphereNodeKey(children(0)[0]!);
+        table.forget(key => key === missing);
+        const pending = resolvePlanetPageCut(table, moved, cache);
+        expect(new Set(pending.ready.keys())).toEqual(keys(roots));
+        expect(pending.wanted.has(missing)).toBe(true);
+
+        const empty = new PageTable(PAGE_SIDE * 4);
+        expect(resolvePlanetPageCut(empty, moved, cache).ready.size).toBe(0);
+    });
+
     it('shows complete cuts while one face finishes ahead of its neighbour', () => {
         const table = new PageTable(PAGE_SIDE * 4);
         const chosen = selection([...roots.filter(r => r.face !== 0 && r.face !== 3), ...children(0), ...children(3)]);

@@ -52,10 +52,22 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
                                      cache: PlanetPageCutCache): PlanetPageCut {
     const previous = cache.selection;
     const sameView = previous?.view === view;
-    if (sameView && previous.table === table && previous.revision === table.revision) return previous.cut;
+    const revision = table.revision;
+    const samePages = previous?.table === table && previous.revision === revision;
+    if (sameView && samePages) return previous.cut;
 
-    const target = sameView ? previous.cut.target : stitchableSphereCut(view.levels, nodeMap(view.nodes));
+    const sameTarget = previous && previous.view.levels === view.levels && sameSphereNodes(previous.view.nodes, view.nodes);
+    const target = sameTarget ? previous.cut.target : stitchableSphereCut(view.levels, nodeMap(view.nodes));
+    const targetRange = view.tree.range0 * view.share;
+    // Only a fully resident target is independent of the eye. A streaming
+    // fallback still has to be selected for the new view.
     const fallbacks = sameView ? previous.fallbacks : new Map<number, ReadonlyMap<string, SphereNode>>();
+    if (sameTarget && samePages && previous.cut.ready === target && previous.cut.wanted.size === 0) {
+        const cut = previous.cut.range0 === targetRange ? previous.cut : { ...previous.cut, range0: targetRange };
+        cache.selection = { table, revision, view, fallbacks, cut };
+        return cut;
+    }
+
     const wanted = new Map<string, SphereNode>();
     const roots = previous?.view.levels === view.levels ? previous.cut.roots : planetRoots(view.levels);
     const check = (nodes: ReadonlyMap<string, SphereNode>, request = true): boolean => {
@@ -68,7 +80,6 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
         return complete;
     };
     const haveRoots = check(roots);
-    const targetRange = view.tree.range0 * view.share;
     let range0 = targetRange;
     let ready = target;
     if (!check(target)) {
@@ -93,8 +104,15 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
         }
     }
     const cut = { levels: view.levels, target, ready, range0, roots, wanted };
-    cache.selection = { table, revision: table.revision, view, fallbacks, cut };
+    cache.selection = { table, revision, view, fallbacks, cut };
     return cut;
+}
+
+function sameSphereNodes(a: readonly SphereNode[], b: readonly SphereNode[]): boolean {
+    return a === b || (a.length === b.length && a.every((node, i) => {
+        const next = b[i]!;
+        return node.face === next.face && node.level === next.level && node.ix === next.ix && node.iz === next.iz;
+    }));
 }
 
 function nodeMap(nodes: readonly SphereNode[]): ReadonlyMap<string, SphereNode> {
