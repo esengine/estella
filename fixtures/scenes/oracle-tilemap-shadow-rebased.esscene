@@ -1,0 +1,162 @@
+{
+ "version": 4,
+ "name": "oracle-tilemap-shadow-rebased",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": 4,
+   "children": [],
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 40,
+       "y": -16,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 40,
+      "isActive": true,
+      "priority": 0
+     }
+    }
+   ],
+   "visible": true
+  },
+  {
+   "id": 1,
+   "name": "Tilemap",
+   "parent": 4,
+   "children": [],
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 24,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "TilemapLayer",
+     "data": {
+      "cellSize": {
+       "x": 16,
+       "y": 16
+      },
+      "tileset": "/scenes/tilemap-flip/atlas.png",
+      "tilesetColumns": 2,
+      "visible": true,
+      "lit": true,
+      "castShadows": true,
+      "chunks": "RVNUTQEAAAAAAAAAAAAAAAEAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     }
+    }
+   ],
+   "visible": true
+  },
+  {
+   "id": 2,
+   "name": "Floor",
+   "parent": 4,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 40,
+       "y": -16,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 400,
+       "y": 400
+      },
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "order": -1,
+      "material": "/scenes/mat-lit/lit.esmaterial"
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Lamp",
+   "parent": 4,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -16,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 0,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1,
+      "radius": 200,
+      "shadowSoftness": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "World anchor",
+   "parent": null,
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1000000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ],
+   "children": [
+    0,
+    1,
+    2,
+    3
+   ]
+  }
+ ]
+}

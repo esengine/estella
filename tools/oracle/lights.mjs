@@ -3,6 +3,7 @@
 /**
  * @file  lights.mjs — oracle scenes for lights: a sphere's brightness is a formula.
  */
+import { readFileSync } from 'node:fs';
 import { scene, camera, entity, transform, mesh, sun, ambient, lamp, probe, SIZE } from './scene.mjs';
 import { sunAim, axisAngle, smoothstep, dot, norm, encodeLinear8, encodeGamma8, inverseSquare, linearFalloff, srgbDecode } from './formulas.mjs';
 
@@ -395,7 +396,29 @@ function rebasedRadiance2D(emissiveSprite) {
   ], about: `A parented ${emissiveSprite ? 'emissive sprite' : 'emitter'} and wall keep their positions in 2D indirect lighting` };
 }
 
+function rebasedTileShadow() {
+  const id = 'oracle-tilemap-shadow-rebased';
+  const doc = JSON.parse(readFileSync(new URL('../../fixtures/scenes/tilemap-shadow2d.esscene', import.meta.url), 'utf8'));
+  doc.name = id;
+  const anchor = { id: 4, name: 'World anchor', parent: null, visible: true,
+    components: [transform([1000000000, 0, 0])], children: doc.entities.map(item => item.id) };
+  for (const item of doc.entities) {
+    item.parent = anchor.id;
+    item.components.find(component => component.type === 'Transform').data.position.x += 24;
+  }
+  const layer = doc.entities[1].components.find(component => component.type === 'TilemapLayer');
+  layer.data.tileset = '/scenes/tilemap-flip/atlas.png';
+  doc.entities.push(anchor);
+  return { id, doc, originStep: 128, warm: true, expect: [
+    { x: 0.175, y: 0.5, rgb: [236, 236, 236], tol: 30 },
+    { x: 0.6, y: 0.4, rgb: [0, 187, 0], tol: 40 },
+    { x: 0.8625, y: 0.5, rgb: [0, 0, 0], tol: 30 },
+    { x: 0.5, y: 0.15, rgb: [187, 187, 187], tol: 40 },
+  ], about: 'A tile layer and its shadows match the near-origin fixture after moving the scene under a far parent' };
+}
+
 export const LIGHT_SCENES = [
+  rebasedTileShadow(),
   rebasedRadiance2D(false),
   rebasedRadiance2D(true),
   rebasedProbe(false),

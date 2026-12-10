@@ -557,7 +557,7 @@ void RenderFrame::collectTileShadows2D(ecs::Registry& registry) {
         edges.placed = transform != nullptr;
         if (!transform) continue;
         transform->ensureDecomposed();
-        const glm::vec3 p = rebased(transform->worldPosition);
+        const glm::vec3 p = rebased(*transform);
         const glm::vec2 turn = flatTurnZ(transform->worldRotation);
         const glm::vec2 offset = comp->originOffset;
         edges.origin = p;
