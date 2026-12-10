@@ -141,6 +141,32 @@ describe('landscape spline networks', () => {
         expect(sample(12, 7)).toBeUndefined();
     });
 
+    it('keeps the graded shoulders on both sides of a smoothly split road', () => {
+        const { g, s, a, b } = road();
+        a.width = 52;
+        b.width = 4;
+        a.sideFalloff = b.sideFalloff = 4;
+        const ground = {
+            origin: { x: 0, y: 0, z: 0 }, area: { sizeX: 64, sizeZ: 64 },
+            samplesX: 65, samplesZ: 65, minHeight: 0, maxHeight: 100,
+        };
+        const before = landscapeGradeBrushes(g, ground);
+        const join = splitLandscape(g, s.id, 0.3)!;
+        const after = landscapeGradeBrushes(g, ground);
+        const weight = (brushes: typeof before, x: number, z: number) =>
+            brushes.map(brush => brush.landscape!(x - brush.x, z - brush.z)).find(Boolean)?.weight ?? 0;
+        for (const x of [-12, -10, -9.6, -8, -6, -4]) {
+            for (const z of [-26, -21, -18, 18, 21, 26]) {
+                expect(weight(after, x, z), `at ${x}, ${z}`).toBeCloseTo(weight(before, x, z), 8);
+            }
+        }
+        const branch = landscapePoint(4, { x: join.x, y: join.y, z: 28 }, 8);
+        g.points.push(branch);
+        connectLandscape(g, join, branch);
+        const junction = landscapeGradeBrushes(g, ground);
+        expect(weight(junction, -8, -21)).toBeGreaterThan(weight(before, -8, -21));
+    });
+
     it('subdivides a two-triangle road on bends and tapers and keeps a watertight textured centre seam', () => {
         const { g, a, b } = road(),
             entry = landscapeMesh(),

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { landscapeSpans, type LandscapeSpline, type LandscapeSpan } from './landscapeSpline';
+import { landscapeSpans, type LandscapePoint, type LandscapeSpline, type LandscapeSpan } from './landscapeSpline';
 import type { GroundEdit } from './groundEdit';
 import type { TiledGroundEdit } from './tiledGroundEdit';
 import { SculptMode, type Brush, type LandscapeSample } from './sculpt';
@@ -17,6 +17,31 @@ interface Piece {
 }
 const fade = (d: number, extent: number) => (d <= 0 ? 1 : extent <= 0 || d >= extent ? 0 : (1 + Math.cos((Math.PI * d) / extent)) / 2);
 
+interface GradeEnd { point: LandscapePoint; span: LandscapeSpan; x: number; z: number }
+
+/** Two aligned spans at a shared endpoint use opposite sides of the same cross-section. */
+function smoothGradeJoins(spans: readonly LandscapeSpan[], degree: ReadonlyMap<number, number>): Map<number, GradeEnd> {
+    const seen = new Map<number, GradeEnd>();
+    const joined = new Map<number, GradeEnd>();
+    for (const span of spans) {
+        for (const end of [
+            { point: span.a, span, x: span.from.x, z: span.from.z },
+            { point: span.b, span, x: -span.into.x, z: -span.into.z },
+        ]) {
+            if (degree.get(end.point.id) !== 2) continue;
+            const other = seen.get(end.point.id);
+            if (!other) {
+                seen.set(end.point.id, end);
+                continue;
+            }
+            if (span === other.span || end.point.x !== other.point.x || end.point.y !== other.point.y || end.point.z !== other.point.z) continue;
+            const length = Math.hypot(end.x, end.z) * Math.hypot(other.x, other.z);
+            if (length > 0 && (end.x * other.x + end.z * other.z) / length <= -1 + 1e-8) joined.set(end.point.id, other);
+        }
+    }
+    return joined;
+}
+
 /** Disjoint rectangles over the corridor. Each height or weight is blended once, including at bends and junctions. */
 export function landscapeGradeBrushes(
     graph: LandscapeSpline,
@@ -27,8 +52,10 @@ export function landscapeGradeBrushes(
     const block = 64 * cell;
     const degree = new Map<number, number>();
     for (const s of graph.segments) for (const e of [s.start, s.end]) degree.set(e.point, (degree.get(e.point) ?? 0) + 1);
+    const spans = landscapeSpans(graph);
+    const joins = smoothGradeJoins(spans, degree);
     const bins = new Map<string, { x: number; z: number; pieces: Piece[] }>();
-    for (const span of landscapeSpans(graph)) {
+    for (const span of spans) {
         const { a, b } = span;
         const pad = Math.max(a.width / 2 + a.sideFalloff, b.width / 2 + b.sideFalloff) + Math.max(a.endFalloff, b.endFalloff);
         const steps = Math.max(16, Math.min(2048, Math.ceil(span.curve.length / Math.max(cell * 2, Math.min(a.width, b.width) / 4))));
@@ -93,6 +120,13 @@ export function landscapeGradeBrushes(
                     const t = p.t0 + u * (p.t1 - p.t0);
                     const { a, b, segment } = span;
                     const cap = t === 0 ? a : t === 1 ? b : null;
+                    const join = cap && joins.get(cap.id);
+                    if (join) {
+                        const side = (px - join.point.x) * join.x + (pz - join.point.z) * join.z;
+                        // Extending the wider span past a smooth join would grade a round
+                        // bulge into the narrower shoulder on the other side.
+                        if (side * (span === join.span ? 1 : -1) < 0) continue;
+                    }
                     const terminal = cap && degree.get(cap.id) === 1;
                     const outside = terminal ? Math.abs(along - u) * Math.sqrt(p.len2) : 0;
                     // Width and the terminal cap are independent in the cross-road and along-road directions.
