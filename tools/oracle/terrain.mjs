@@ -2971,6 +2971,44 @@ for (const far of [false, true]) {
   });
 }
 
+for (const distant of [false, true]) {
+  const id = `oracle-terrain-wide-layer-normals-${distant ? 'far' : 'near'}`;
+  const material = `${id}.esmaterial`, mapped = `${id}.esterrainlayer`;
+  const drop = distant ? 360 : 16, half = 20, tile = 4, farScale = 4.3;
+  const sunAngle = 50;
+  const aim = sunAim(sunAngle, 270);
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: Math.atan(half / drop) * 360 / Math.PI, clearFlags: 3, farPlane: 900 });
+    view.components[0].data.position.y = drop;
+    return [
+      view, ambient(0.1), sun(aim, 0.8, undefined, { meshShadows: false }),
+      entity('Normal mapped ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 44, sizeZ: 44, cellSize: 2, height: 0, collision: false,
+        heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${mapped}`],
+      } }]),
+    ];
+  });
+  // Each texture half has one normal. Probe inside both halves at both scales,
+  // keeping away from their filtering boundary and testing each mix direction.
+  const tilt = (220 - 128) / 127;
+  const steep = tilt / (Math.round(Math.sqrt(1 - tilt * tilt) * 127) / 127);
+  const expect = [[1, steep, steep], [3, 0, steep], [9, steep, 0], [11, 0, 0]].map(([x, near, wide]) => {
+    const slope = distant ? 0.35 * near + 0.65 * wide : near;
+    const sunlight = Math.max(0, dot(norm([slope, 1, 0]), aim.toLight));
+    const level = 0.5 * (0.1 + 0.8 * sunlight);
+    return { ...probe(x * HALF / half, 0), rgb: encodeLinear8([level, level, level]), tol: 5 };
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, expect,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        cull: 0, properties: { u_antiTile: 0, u_macroVariation: 0, u_farScale: farScale } },
+      [mapped]: { ...layer(tile), tint: [0.5, 0.5, 0.5], normal: '/scenes/oracle-terrain-wide-layer-normals.png',
+        normalStrength: 1, roughness: 1 },
+    },
+    about: 'The wider terrain repeat carries its normal detail into the distant layer blend',
+  });
+}
+
 {
   const id = 'oracle-terrain-projected-normal';
   const material = `${id}.esmaterial`, mapped = `${id}.esterrainlayer`, neutral = `${id}-neutral.esterrainlayer`;
