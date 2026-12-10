@@ -10,9 +10,12 @@ import { initResourceManager, shutdownResourceManager } from '../src/wasm/resour
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_RAIN, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
 import { resetWeatherSystem, weatherSystem } from '../src/postprocess/weatherSystem';
+import { followRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
+import { updateTerrainMeshProjection } from '../src/render/terrainMeshProjection';
+import { TextureWrap } from '../src/render/textureParams';
 
 function createMock() {
-    const resourceManager = { createShader: vi.fn().mockReturnValue(1), releaseShader: vi.fn() };
+    const resourceManager = { createShader: vi.fn().mockReturnValue(1), releaseShader: vi.fn(), getTextureWrap: vi.fn((): number => TextureWrap.Repeat) };
     return {
         getResourceManager: vi.fn(() => resourceManager),
         resourceManager,
@@ -158,6 +161,58 @@ describe('writing one uniform of a material', () => {
         expect(replacement.material_setUniform.mock.calls).toContainEqual([child, 'u_a', 1, 3, 0, 0, 0]);
         setRuntimeMaterialUniform(parent, 'u_a', undefined);
         expect(Material.getUniform(child, 'u_a')).toBe(9);
+    });
+
+    it('refreshes cached terrain phases on sampler, inherited material and origin changes', () => {
+        const shader = Material.compileShader([
+            '#pragma param u_terrainPages float', '#pragma param u_groundMeshFrame float',
+            '#pragma param u_groundNearX0 vec4', '#pragma param u_layer0 texture', '#pragma param u_tile0 float',
+        ].join('\n'));
+        const parent = Material.create({ shader, uniforms: { u_layer0: Material.tex(13), u_tile0: 8 } });
+        const child = Material.createInstance(parent);
+        const phase = () => Material.getUniform(child, 'u_groundNearX0');
+        setRenderOriginStep(1);
+        const uniform = vi.spyOn(Material, 'getUniform');
+        try {
+            followRenderOrigin(1003, 0, 0);
+            updateTerrainMeshProjection();
+            expect(phase()).toMatchObject({ x: 0.375 });
+
+            uniform.mockClear();
+            mock.resourceManager.getTextureWrap.mockClear();
+            updateTerrainMeshProjection();
+            expect(uniform).not.toHaveBeenCalled();
+            expect(mock.resourceManager.getTextureWrap.mock.calls).toEqual([[13]]);
+
+            mock.resourceManager.getTextureWrap.mockReturnValue(TextureWrap.ClampToEdge);
+            updateTerrainMeshProjection();
+            expect(phase()).toMatchObject({ x: 125.375 });
+            mock.resourceManager.getTextureWrap.mockReturnValue(TextureWrap.MirroredRepeat);
+            Material.setUniform(parent, 'u_tile0', 16);
+            updateTerrainMeshProjection();
+            expect(phase()).toMatchObject({ x: 0.6875 });
+
+            followRenderOrigin(1005, 0, 0);
+            updateTerrainMeshProjection();
+            expect(phase()).toMatchObject({ x: 0.8125 });
+
+            const replacement = createMock();
+            initMaterialAPI(replacement as unknown as ESEngineModule);
+            updateTerrainMeshProjection();
+            expect(replacement.material_setUniform.mock.calls).toContainEqual([child, 'u_groundMeshFrame', 1, 1, 0, 0, 0]);
+
+            Material.setUniform(parent, 'u_terrainPages', 1);
+            updateTerrainMeshProjection();
+            expect(phase()).toBeUndefined();
+            Material.setUniform(parent, 'u_terrainPages', 0);
+            updateTerrainMeshProjection();
+            expect(phase()).toMatchObject({ x: 0.8125 });
+        } finally {
+            uniform.mockRestore();
+            setRenderOriginStep(0);
+            updateTerrainMeshProjection();
+        }
+        expect(phase()).toBeUndefined();
     });
 
     it('uses the same wind bindings until materials or their shader declarations change', () => {
