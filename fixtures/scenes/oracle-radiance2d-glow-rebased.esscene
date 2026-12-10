@@ -1,0 +1,168 @@
+{
+ "version": 4,
+ "name": "oracle-radiance2d-glow-rebased",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 4,
+      "nearPlane": 1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    2,
+    3,
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Lit surface",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 7.466666666666667,
+       "y": 7.466666666666667
+      },
+      "lit": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Divider",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0.8,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "ShadowCaster2D",
+     "data": {
+      "size": {
+       "x": 0.4,
+       "y": 8
+      },
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Ember",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -2,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Sprite",
+     "data": {
+      "size": {
+       "x": 0.5333333333333333,
+       "y": 0.5333333333333333
+      },
+      "order": 1,
+      "material": "/scenes/radiance2d-glow/ember.esmaterial",
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Indirect lighting",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "GlobalIllumination2D",
+     "data": {
+      "intensity": 1,
+      "resolution": 0.5,
+      "bounce": 1,
+      "enabled": true
+     }
+    }
+   ]
+  }
+ ]
+}

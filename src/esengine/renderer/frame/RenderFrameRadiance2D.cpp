@@ -179,7 +179,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     };
     const auto addShape = [&](const ecs::Transform& transform, const glm::vec2& size, const std::vector<glm::vec2>& path,
                               const glm::vec4& colour, bool wall) {
-        const glm::vec3 p = rebased(transform.worldPosition);
+        const glm::vec3 p = rebased(transform);
         const glm::vec2 turn = flatTurnZ(transform.worldRotation);
         const auto place = [&](f32 lx, f32 ly) {
             return glm::vec2{p.x + lx * turn.x - ly * turn.y, p.y + lx * turn.y + ly * turn.x};
@@ -279,7 +279,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
             transform.ensureDecomposed();
             // Placed as the sprite plugin places a plain quad: turned and scaled with the entity, or through its whole matrix
             // under a parent (which may shear), the part of the box a trimmed picture covers, mirrored as it is flipped.
-            const glm::vec3 p = rebased(transform.worldPosition);
+            const glm::vec3 p = rebased(transform);
             const bool parented = parents.contains(entity);
             const glm::vec2 turn = flatTurnZ(transform.worldRotation);
             const glm::vec2 axisX = parented ? glm::vec2(transform.cachedMatrix_[0]) : glm::vec2(turn.x, turn.y) * transform.worldScale.x;

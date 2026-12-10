@@ -364,7 +364,40 @@ function rebasedProbe(reflection) {
   ], about: `A parented ${reflection ? 'reflection' : 'light'} probe keeps its local box far from the world origin` };
 }
 
+function rebasedRadiance2D(emissiveSprite) {
+  const id = `oracle-radiance2d-${emissiveSprite ? 'glow' : 'emitter'}-rebased`;
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 4, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([100000000, 0, 10]);
+    const anchor = entity('World anchor', [transform([100000000, 0, 0])]);
+    const surface = entity('Lit surface', [transform([0, 0, 0]), { type: 'Sprite', data: {
+      size: { x: 560 / 75, y: 560 / 75 }, lit: true, enabled: true,
+    } }]);
+    const wall = entity('Divider', [transform([0.8, 0, 0]), { type: 'ShadowCaster2D', data: {
+      size: { x: 0.4, y: 8 }, enabled: true,
+    } }]);
+    const size = { x: 40 / 75, y: 40 / 75 };
+    const source = entity('Ember', [transform([-2, 0, 0]), emissiveSprite
+      ? { type: 'Sprite', data: { size, order: 1, material: '/scenes/radiance2d-glow/ember.esmaterial', enabled: true } }
+      : { type: 'Emitter2D', data: { size, color: { r: 1, g: 0.55, b: 0.2, a: 1 }, intensity: 6, enabled: true } }]);
+    const gi = entity('Indirect lighting', [{ type: 'GlobalIllumination2D', data: {
+      intensity: 1, resolution: 0.5, bounce: 1, enabled: true,
+    } }]);
+    const children = [surface, wall, source];
+    anchor.children = children.map(child => child.id);
+    for (const child of children) child.parent = anchor.id;
+    return [eye, anchor, ...children, gi];
+  });
+  return { id, doc, originStep: 128, warm: true, steps: 30, expect: [
+    { x: 0.35, y: 0.5, rgb: [255, 175, 64], tol: 30 },
+    { x: 0.5, y: 0.5, rgb: [129, 71, 26], tol: 25 },
+    { x: 0.85, y: 0.3, rgb: [6, 3, 1], tol: 10 },
+  ], about: `A parented ${emissiveSprite ? 'emissive sprite' : 'emitter'} and wall keep their positions in 2D indirect lighting` };
+}
+
 export const LIGHT_SCENES = [
+  rebasedRadiance2D(false),
+  rebasedRadiance2D(true),
   rebasedProbe(false),
   rebasedProbe(true),
   parentedClockSun(),
