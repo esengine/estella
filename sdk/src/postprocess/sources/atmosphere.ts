@@ -425,6 +425,30 @@ float planetFogAnchorLength(vec3 v) {
     float scale = max(a.x, max(a.y, a.z));
     return scale * length(v / max(scale, 1e-20));
 }
+float planetFogSumRemainder(float a, float b, float sum) {
+    // Keep the rounded subtraction in place on backends that reassociate additions.
+    float fromB = clamp(sum - a, -1e30, 1e30);
+    return (a - (sum - fromB)) + (b - fromB);
+}
+float planetFogLengthRemainder(vec3 v, float roundedLength) {
+    vec3 a = abs(v);
+    if (a.x + a.y + a.z <= max(a.x, max(a.y, a.z))) return 0.0;
+    // Split each float into two significands of at most twelve bits. Squaring
+    // the leading parts is exact, so the low products recover each roundoff.
+    vec4 terms = vec4(a, roundedLength);
+    vec4 leading = uintBitsToFloat(floatBitsToUint(terms) & uvec4(0xfffff000u));
+    vec4 trailing = terms - leading;
+    vec4 squares = terms * terms;
+    vec4 residual = (clamp(leading * leading - squares, vec4(-1e30), vec4(1e30))
+                    + (2.0 * leading) * trailing) + trailing * trailing;
+    float xy = squares.x + squares.y;
+    float xyz = xy + squares.z;
+    float sumError = planetFogSumRemainder(squares.x, squares.y, xy)
+                   + planetFogSumRemainder(xy, squares.z, xyz);
+    float squareGap = clamp(xyz - squares.w, -1e30, 1e30);
+    float error = sumError + ((residual.x + residual.y) + (residual.z - residual.w));
+    return (squareGap + error) / (2.0 * roundedLength);
+}
 vec2 planetFogLength(vec3 high, vec3 local) {
     // Adding the small vector first would round away sub-float heights near
     // the tangent. Take the difference of the two lengths by factoring squares.
@@ -432,7 +456,8 @@ vec2 planetFogLength(vec3 high, vec3 local) {
     float delta = dot(local, 2.0 * high + local) / max(length(high + local) + base, 1e-20);
     return vec2(base, delta);
 }
-vec2 planetFogRadialProjection(vec2 offset, float radial, float perpendicular) {
+vec2 planetFogRadialProjection(vec2 offset, vec3 high, float perpendicular) {
+    float radial = planetFogAnchorLength(high);
     if (abs(perpendicular) < radial * 0.5) {
         // Near the radial direction, derive the small change in length from
         // the perpendicular component. A float cosine has already rounded
@@ -440,13 +465,15 @@ vec2 planetFogRadialProjection(vec2 offset, float radial, float perpendicular) {
         float difference = -perpendicular * (perpendicular / (radial + offset.x));
         float coarse = radial + difference;
         float roundedAway = clamp(radial - coarse, -1e30, 1e30) + difference;
-        offset = vec2(coarse, roundedAway + offset.y);
+        // Project the radial length's residual onto the tangent distance.
+        float radialError = planetFogLengthRemainder(high, radial) * (radial / coarse);
+        offset = vec2(coarse, roundedAway + (radialError + offset.y));
     }
     return offset;
 }
 vec2 planetFogImpact(vec3 high, vec3 local, vec3 dir, float along) {
     vec2 offset = planetFogLength(cross(high, dir), cross(local, dir));
-    return planetFogRadialProjection(offset, planetFogAnchorLength(high), along);
+    return planetFogRadialProjection(offset, high, along);
 }
 vec4 planetFogRay(vec3 entry, vec3 dir) {
     vec3 high, local;
@@ -538,7 +565,7 @@ vec2 planetFogShadow(vec3 entry, vec3 dir, vec3 sun, float len) {
         float highOffset = dot(high, axis);
         float localOffset = dot(local, axis);
         float side = highOffset + localOffset < 0.0 ? -1.0 : 1.0;
-        vec2 offset = planetFogRadialProjection(side * vec2(highOffset, localOffset), planetFogAnchorLength(high), length(cross(high, axis)));
+        vec2 offset = planetFogRadialProjection(side * vec2(highOffset, localOffset), high, length(cross(high, axis)));
         float clearance = (u_planetRadius - offset.x) + (u_fogPlanetRadiusLow - offset.y);
         if (clearance <= 0.0) return vec2(0.0);
         float chord = sqrt(clearance * (u_planetRadius + (offset.x + offset.y)));

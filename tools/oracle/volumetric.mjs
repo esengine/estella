@@ -723,11 +723,12 @@ function planetFogNearSurface(inward = false) {
     about: 'A short ray above a large planet still integrates the nearby haze' };
 }
 
-function planetFogTangentHeight(volumetric, { yaw = 0, translated = false, rebaseAxis } = {}) {
-  const suffix = rebaseAxis ? `-rebase-${rebaseAxis}` : yaw ? '-turned' : translated ? '-translated' : '';
+function planetFogTangentHeight(volumetric, { yaw = 0, translated = false, rebaseAxis, oblique = false } = {}) {
+  const suffix = oblique ? '-oblique' : rebaseAxis ? `-rebase-${rebaseAxis}` : yaw ? '-turned' : translated ? '-translated' : '';
   const id = `oracle-${volumetric ? 'volumetric' : 'height'}-fog-planet-tangent-height${suffix}`;
   const radius = translated ? 99999971.25 : 100000000;
   const centerY = translated ? -99999975.5 : 0;
+  const obliqueAnchor = 70710680;
   const altitude = 8, eyeY = centerY + radius + altitude, distance = 64, skyDistance = 90;
   const halfHeight = 6, density = 0.012, falloff = 0.095, intensity = 0.35, skyHaze = 0.8;
   const fog = volumetric ? 0 : 1;
@@ -739,19 +740,22 @@ function planetFogTangentHeight(volumetric, { yaw = 0, translated = false, rebas
       ...(volumetric ? [sun(sunAim(0, 180), intensity, undefined, { meshShadows: false })] : []),
       volume([{ type: 'heightFog', enabled: true, uniforms: {
         u_planetRadius: radius, ...(translated ? { u_planetY: centerY } : {}),
+        ...(oblique ? { u_planetX: -obliqueAnchor, u_planetY: -obliqueAnchor } : {}),
         u_density: density, u_heightFalloff: falloff, u_skyFog: skyHaze, u_skyFogDistance: skyDistance,
         u_followSun: 1, u_inscatter: volumetric ? 1 : 0, u_volumetric: volumetric ? 1 : 0,
         u_volumeRange: 100, u_temporal: 0,
       }, colors: { u_fogColor: { r: fog, g: fog, b: fog, a: 1 } } }]),
     ];
   });
-  if (yaw || rebaseAxis) {
-    const turn = rebaseAxis === 'x' ? axisAngle([0, 0, 1], -90)
+  if (yaw || rebaseAxis || oblique) {
+    const turn = oblique ? axisAngle([0, 0, 1], -45)
+      : rebaseAxis === 'x' ? axisAngle([0, 0, 1], -90)
       : rebaseAxis === 'z' ? axisAngle([1, 0, 0], 90) : axisAngle([0, 1, 0], yaw);
     for (const item of doc.entities) {
       const t = item.components.find(c => c.type === 'Transform').data;
       const [x, y, z] = rotate(turn, [t.position.x, t.position.y, t.position.z]);
-      t.position = { x, y, z };
+      // Keep the local camera near zero while placing the planet on an oblique anchor.
+      t.position = oblique ? { x: x - obliqueAnchor, y: y - obliqueAnchor, z } : { x, y, z };
       t.rotation = mulQ(turn, t.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
     }
   }
@@ -764,7 +768,7 @@ function planetFogTangentHeight(volumetric, { yaw = 0, translated = false, rebas
       return { x, y: y / (SIZE - 1), rgb: encodeLinear8([shade, shade, shade]), tol: 3 };
     });
   });
-  // This grid point rounds three units away when its coordinate is uploaded as a single float.
+  // In the single-axis rebase tests the grid coordinate rounds three units away.
   return { id, doc, colorSpace: 'linear', originStep: rebaseAxis ? radius + 5 : 128, warm: true, expect,
     about: 'Fog on both sides of a planetary skyline preserves smooth altitude changes smaller than one radius-scale float step' };
 }
@@ -1557,6 +1561,8 @@ export const VOLUMETRIC_SCENES = [
   planetFogTangentHeight(true, { translated: true }),
   planetFogTangentHeight(false, { rebaseAxis: 'x' }),
   planetFogTangentHeight(true, { rebaseAxis: 'z' }),
+  planetFogTangentHeight(false, { oblique: true }),
+  planetFogTangentHeight(true, { oblique: true }),
   planetFogTangent(),
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),
