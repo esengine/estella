@@ -1,0 +1,188 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-wind-phase-rebased",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435456,
+       "y": 7,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 7.4,
+      "nearPlane": 1,
+      "farPlane": 20,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Field anchor",
+   "parent": null,
+   "children": [
+    2,
+    3
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 268435456,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Grass",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-wind-phase.esmaterial",
+      "sizeX": 12,
+      "sizeZ": 6,
+      "count": 220,
+      "cellSize": 16,
+      "seed": 17,
+      "bladeWidth": 0.2,
+      "bladeHeight": 1.7,
+      "minScale": 0.9,
+      "maxScale": 1,
+      "bladeLean": 0.15,
+      "lodDistance": 20,
+      "drawDistance": 32,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Soil",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 16,
+      "sizeZ": 16,
+      "cellSize": 0.5,
+      "height": 0,
+      "collision": false,
+      "layerColor0": {
+       "r": 0.11,
+       "g": 0.06,
+       "b": 0.03,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.11,
+       "g": 0.06,
+       "b": 0.03,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.11,
+       "g": 0.06,
+       "b": 0.03,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.11,
+       "g": 0.06,
+       "b": 0.03,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

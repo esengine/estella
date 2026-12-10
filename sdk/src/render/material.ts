@@ -164,7 +164,7 @@ export interface MaterialData {
     /** Last change submitted for this material's resolved state. */
     revision_?: number;
     /** Temporary numeric inputs supplied by a runtime system. Never serialized or copied as authored overrides. */
-    runtimeUniforms_?: Map<string, number>;
+    runtimeUniforms_?: Map<string, Exclude<UniformValue, TextureRef>>;
 }
 
 // =============================================================================
@@ -218,7 +218,7 @@ export function clearMaterialUniforms(material: MaterialHandle, names: readonly 
 }
 
 /** @internal Mask the authored parameter temporarily. Undefined reveals it or the shader default again. */
-export function setRuntimeMaterialUniform(material: MaterialHandle, name: string, value: number | undefined): void {
+export function setRuntimeMaterialUniform(material: MaterialHandle, name: string, value: Exclude<UniformValue, TextureRef> | undefined): void {
     const data = materials.get(material);
     if (!data) return;
     if (Object.is(data.runtimeUniforms_?.get(name), value)) {

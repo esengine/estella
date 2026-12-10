@@ -2430,6 +2430,42 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
 }
 
 for (const far of [false, true]) {
+  const id = `oracle-foliage-wind-phase-${far ? 'rebased' : 'near'}`;
+  // A direction of 90 degrees and a frequency of 0.5 give the same phase
+  // in the distant field and a field translated by the remainder of one wave.
+  const distant = 2 ** 28;
+  const shift = far ? distant : (distant * 0.5 % (2 * Math.PI)) / 0.5;
+  const grass = 'oracle-foliage-wind-phase.esmaterial';
+  const ground = { r: 0.11, g: 0.06, b: 0.03, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 7.4, farPlane: 20 });
+    view.components[0].data.position = { x: shift, y: 7, z: 0 };
+    const anchor = entity('Field anchor', [transform([shift, 0, 0])]);
+    const field = entity('Grass', [transform([0, 0, 0]), { type: 'Foliage', data: {
+      material: `/scenes/${grass}`, sizeX: 12, sizeZ: 6, count: 220, cellSize: 16, seed: 17,
+      bladeWidth: 0.2, bladeHeight: 1.7, minScale: 0.9, maxScale: 1, bladeLean: 0.15,
+      lodDistance: 20, drawDistance: 32, castShadows: false,
+    } }]);
+    const lawn = entity('Soil', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 16, sizeZ: 16, cellSize: 0.5, height: 0, collision: false,
+      layerColor0: ground, layerColor1: ground, layerColor2: ground, layerColor3: ground,
+    } }]);
+    anchor.children = [field.id, lawn.id];
+    for (const child of [field, lawn]) child.parent = anchor.id;
+    return [view, ambient(1), anchor, field, lawn];
+  });
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 16, warm: true, steps: 64, msaa: 1,
+    expect: [[71, 111, [77, 110, 58]], [100, 90, [91, 122, 66]], [205, 86, [92, 124, 68]],
+      [81, 123, [95, 73, 54]], [106, 97, [95, 73, 54]], [147, 171, [95, 73, 54]]]
+      .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 10 })),
+    files: { [grass]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_windDirection: 90, u_gustScale: 0.5, u_windSpeed: 0, u_windStrength: 2, u_flutter: 0,
+        u_translucency: 0, u_specular: 0, u_bladeFaceEye: 0 },
+    } }, about: 'A frozen gust bends grass in the same bands near and far from the world origin',
+  });
+}
+
+for (const far of [false, true]) {
   const id = `oracle-foliage-contact-${far ? 'rebased' : 'near'}`;
   const shift = far ? 2 ** 28 : 0;
   const grass = 'oracle-foliage-contact.esmaterial', soil = 'oracle-foliage-contact-ground.esmaterial';
