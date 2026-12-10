@@ -1,0 +1,54 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_tint0": {
+      "r": 0.42,
+      "g": 0.45,
+      "b": 0.4,
+      "a": 1
+    },
+    "u_tint1": {
+      "r": 0.42,
+      "g": 0.45,
+      "b": 0.4,
+      "a": 1
+    },
+    "u_tint2": {
+      "r": 0.42,
+      "g": 0.45,
+      "b": 0.4,
+      "a": 1
+    },
+    "u_tint3": {
+      "r": 0.42,
+      "g": 0.45,
+      "b": 0.4,
+      "a": 1
+    },
+    "u_macroVariation": 0,
+    "u_antiTile": 0,
+    "u_relief": 0,
+    "u_blendNoise": 0,
+    "u_heightBlend": 0,
+    "u_terrainOrigin": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 0
+    },
+    "u_colorMap": "/scenes/oracle-planet-perspective-layer-distance.png",
+    "u_colorMapStrength": 1,
+    "u_colorMapArea": {
+      "x": 268435453.25,
+      "y": 1,
+      "z": 5.5,
+      "w": 2
+    }
+  }
+}

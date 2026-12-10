@@ -2046,6 +2046,41 @@ for (const yaw of [90, 270]) {
   });
 }
 
+for (const far of [false, true]) {
+  const id = `oracle-terrain-mesh-area-map-${far ? 'rebased' : 'near'}`;
+  const base = far ? 2 ** 28 : 0;
+  const rows = [
+    { z: -2, origin: base, corner: -2.75 },
+    { z: 2, origin: 0, corner: base - 2.75 },
+  ];
+  const tint = { r: 0.42, g: 0.45, b: 0.40, a: 1 };
+  const material = i => `${id}-${i}.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 5, farPlane: 120 });
+    view.components[0].data.position = { x: base, y: 5, z: 0 };
+    return [view, ambient(1), ...rows.map(({ z }, i) =>
+      mesh(`Mapped bank ${i + 1}`, 'cube', [base, 0, z], [0.08, 0.001, 0.03], [1, 1, 1],
+        { material: `/scenes/${material(i)}`, castShadows: false }))];
+  });
+  const files = Object.fromEntries(rows.map(({ z, origin, corner }, i) => [material(i), {
+    version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_tint0: tint, u_tint1: tint, u_tint2: tint, u_tint3: tint,
+      u_macroVariation: 0, u_antiTile: 0, u_relief: 0, u_blendNoise: 0, u_heightBlend: 0,
+      u_terrainOrigin: { x: origin, y: 0, z: 0, w: 0 },
+      u_colorMap: '/scenes/oracle-planet-perspective-layer-distance.png', u_colorMapStrength: 1,
+      u_colorMapArea: { x: corner, y: z - 1, z: 5.5, w: 2 },
+    },
+  }]));
+  TERRAIN_SCENES.push({ id, doc, files, colorSpace: 'linear', originStep: 8, msaa: 1, warm: true,
+    expect: [76, 179].flatMap(y => [
+      [45, [174, 180, 171, 255]],
+      [102, [43, 103, 171, 255]],
+      [158, [234, 157, 61, 255]],
+    ].map(([x, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 4 }))),
+    about: 'A modelled bank keeps its area map coverage and texture detail under a large render-origin shift' });
+}
+
 for (const mode of ['live', 'baked', 'legacy']) {
   const id = `oracle-terrain-large-area-maps-${mode}`;
   const farX = 2 ** 27, tint = { r: 0.16, g: 0.5, b: 0.22, a: 1 };

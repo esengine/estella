@@ -43,6 +43,7 @@ const TERRAIN_AREA_MAP_PARAMS = `// A picture laid over the whole ground and mix
 // The corner and size in terrain-local x and z. The first image row lies along the area's least z.
 #pragma param u_colorMapArea vec4 default(0,0,1,1)
 #pragma param u_colorMapPatchCorner vec2 default(0,0) ui(hidden)
+#pragma param u_colorMapRenderCorner vec3 default(0,0,0) ui(hidden)
 ${TERRAIN_COMPONENT_MAP_PARAMS}// The red channel controls ambient occlusion. Direct sunlight uses the horizon data.
 #pragma param u_occlusionMap texture default(white) texel(data)
 #pragma param u_occlusionStrength float default(0) range(0,1) ui(slider)
@@ -56,7 +57,10 @@ AreaMapProjection tnAreaMap(vec2 localXZ, vec3 dpx, vec3 dpy, float componentMap
         bounds = vec4(terrain.xy, terrain.zw - terrain.xy);
     } else if (paged) {
         bounds = vec4(u_colorMapPatchCorner, bounds.zw);
+    } else if (u_colorMapRenderCorner.z > 0.5) {
+        return projectAreaMap(localXZ, dpx.xz, dpy.xz, vec4(u_colorMapRenderCorner.xy, bounds.zw));
     }
+    if (!paged) localXZ = (localXZ + u_renderOrigin.xz) - u_terrainOrigin.xz;
     return projectAreaMap(localXZ, dpx.xz, dpy.xz, bounds);
 }
 vec4 tnApplyAreaMaps(vec3 colour, vec2 localXZ, vec3 dpx, vec3 dpy) {
@@ -96,8 +100,11 @@ fn tnAreaMap(localXZ : vec2f, dpx : vec3f, dpy : vec3f, componentMap : f32) -> A
         bounds = vec4f(terrain.xy, terrain.zw - terrain.xy);
     } else if (paged) {
         bounds = vec4f(mc.u_colorMapPatchCorner, bounds.zw);
+    } else if (mc.u_colorMapRenderCorner.z > 0.5) {
+        return projectAreaMap(localXZ, dpx.xz, dpy.xz, vec4f(mc.u_colorMapRenderCorner.xy, bounds.zw));
     }
-    return projectAreaMap(localXZ, dpx.xz, dpy.xz, bounds);
+    let position = select((localXZ + frame.renderOrigin.xz) - mc.u_terrainOrigin.xz, localXZ, paged);
+    return projectAreaMap(position, dpx.xz, dpy.xz, bounds);
 }
 fn tnApplyAreaMaps(colour : vec3f, localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> vec4f {
     let hasColour = mc.u_colorMapStrength > 0.0;
@@ -866,7 +873,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec3 repeatAt = u_terrainPages > 0.5
         ? vec3(P.x - u_terrainLayerFrame.x, P.y - u_terrainFrameOrigin.y, P.z - u_terrainLayerFrame.y) : Pw;
-    vec2 localXZ = u_terrainPages > 0.5 ? repeatAt.xz : Pw.xz - u_terrainOrigin.xz;
+    vec2 localXZ = u_terrainPages > 0.5 ? repeatAt.xz : P.xz;
     // A paged ground reads its paint and its normal where the vertex said it lies in the page, filtered; off its area there is none.
     vec4 paint = v_color;
     vec3 overview = vec3(0.0);
@@ -1055,7 +1062,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     let Pw = P + frame.renderOrigin.xyz;
     let layerPosition = vec3f(P.x - mc.u_terrainLayerFrame.x, P.y - mc.u_terrainFrameOrigin.y, P.z - mc.u_terrainLayerFrame.y);
     let repeatAt = select(Pw, layerPosition, mc.u_terrainPages > 0.5);
-    let localXZ = select(Pw.xz - mc.u_terrainOrigin.xz, layerPosition.xz, mc.u_terrainPages > 0.5);
+    let localXZ = select(P.xz, layerPosition.xz, mc.u_terrainPages > 0.5);
     var paint = v.v_color;
     var overview = vec3f(0.0);
     if (mc.u_terrainPages > 0.5) {
@@ -1324,7 +1331,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 Pw = P + u_renderOrigin.xyz;
     vec3 local = u_terrainPages > 0.5
         ? vec3(P.x - u_terrainLayerFrame.x, P.y - u_terrainFrameOrigin.y, P.z - u_terrainLayerFrame.y) : Pw;
-    vec2 localXZ = u_terrainPages > 0.5 ? local.xz : Pw.xz - u_terrainOrigin.xz;
+    vec2 localXZ = u_terrainPages > 0.5 ? local.xz : P.xz;
     vec3 overview = vec3(0.0);
     if (u_terrainPages > 0.5) {
         overview = tnOverviewSample(v_color.xy);
