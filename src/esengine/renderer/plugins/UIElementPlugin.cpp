@@ -80,7 +80,7 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
         transform.ensureDecomposed();
 
         // Screen-space UI is laid out in screen units, which have no origin to take; UI standing in the world has.
-        glm::vec3 position = collect_ctx.isOverlay() ? glm::vec3(transform.worldPosition) : rebased(transform.worldPosition);
+        glm::vec3 position = collect_ctx.isOverlay() ? transform.worldPosition : rebased(transform);
         const auto& rotation = transform.worldRotation;
         const auto& scale = transform.worldScale;
         const bool parented = parents.contains(entity);

@@ -104,7 +104,51 @@ function rebasedLocalParticles(trails = false) {
   ], about: 'CPU and GPU local particles align with their parented emitters at a sub-float offset from the world origin' };
 }
 
+function rebasedWorldUI() {
+  const id = 'oracle-rebased-world-ui';
+  const px = value => ({ value, unit: 0 });
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 8, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([100000000, 0, 10]);
+    const anchor = entity('World anchor', [transform([100000000, 0, 0])]);
+    const canvas = entity('World canvas', [transform([0, 0, 0]),
+      { type: 'Canvas', data: {} }, { type: 'UINode', data: {} },
+    ]);
+    canvas.parent = anchor.id;
+    anchor.children = [canvas.id];
+    const parts = [-3, 3].flatMap((x, mode) => {
+      const mask = entity(mode ? 'Stencil' : 'Scissor', [transform([0, 0, 0]), { type: 'UINode', data: {
+        position: 1, width: px(2), height: px(4),
+        insetLeft: { value: 50, unit: 1 }, insetTop: { value: 50, unit: 1 },
+        marginLeft: px(x - 1), marginTop: px(-2),
+      } }, { type: 'UIMask', data: { mode } }]);
+      if (mode) mask.components.push({ type: 'UIVisual', data: {
+        visualType: 1, color: { r: 1, g: 1, b: 1, a: 0 }, enabled: true,
+      } });
+      const fill = entity('Overflowing bar', [transform([0, 0, 0]), { type: 'UINode', data: {
+        position: 1, width: px(4), height: px(2), insetLeft: px(-1), insetTop: px(1),
+      } }, { type: 'UIVisual', data: { visualType: 1, color: { r: 0, g: 1, b: mode, a: 1 }, enabled: true } }]);
+      const marker = mesh('World marker', 'cube', [x, 3, 0], [0.007, 0.007, 0.007], [1, 0, 0], { lit: false });
+      canvas.children.push(mask.id);
+      mask.parent = canvas.id;
+      mask.children = [fill.id];
+      fill.parent = mask.id;
+      marker.parent = anchor.id;
+      anchor.children.push(marker.id);
+      return [mask, fill, marker];
+    });
+    return [eye, anchor, canvas, ...parts];
+  });
+  return { id, doc, originStep: 128, warm: true, expect: [
+    { x: 0.3125, y: 0.5, rgb: [0, 255, 0], tol: 5 },
+    { x: 0.6875, y: 0.5, rgb: [0, 255, 255], tol: 5 },
+    ...[0.3125, 0.6875].map(x => ({ x, y: 0.3125, rgb: [255, 0, 0], tol: 5 })),
+    ...[0.21875, 0.40625, 0.5, 0.59375, 0.78125].map(x => ({ x, y: 0.5, rgb: [0, 0, 0], tol: 5 })),
+  ], about: 'World canvas visuals stay aligned with their scissor and stencil masks after rebasing' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
+  rebasedWorldUI(),
 ];
