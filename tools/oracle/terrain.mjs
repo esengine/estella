@@ -95,6 +95,42 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 });
 TERRAIN_SCENES.push(finiteTerrainShadow(), terrainReliefFootprint());
 
+{
+  const id = 'oracle-terrain-sharp-paint-blend';
+  const material = `${id}.esmaterial`, legacy = `${id}-legacy.esmaterial`;
+  const names = ['soil', 'grass', 'sand', 'rock'].map(name => `${id}-${name}.esterrainlayer`);
+  const tint = [0.65, 0.4, 0.16];
+  const properties = { u_sharpness: 8, u_blendNoise: 0, u_heightBlend: 0, u_macroVariation: 0, u_antiTile: 0 };
+  const materialDoc = (shader, properties) => ({
+    version: '1.0', type: 'material', shader, blendMode: 0, depthTest: true, depthWrite: true, properties,
+  });
+  const plots = [[-60, 'Live layers'], [0, 'Baked layers'], [60, 'Legacy material']];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1), ...plots.map(([x, name]) => entity(name, [
+    transform([x, 0, 0]),
+    { type: 'Terrain', data: {
+      sizeX: 48, sizeZ: 96, height: 0, cellSize: 2, collision: false,
+      splatmap: `/scenes/${id}.png`, material: `/scenes/${x === 60 ? legacy : material}`,
+      ...(x === 60 ? {} : { layers: names.map(name => `/scenes/${name}`) }),
+      virtualTexture: x === 0, virtualTextureFrom: 0,
+    } },
+  ]))]);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 36, softwareWatchdogMs: 120_000,
+    files: {
+      ...Object.fromEntries(names.map(name => [name, { ...layer(10), tint }])),
+      [material]: materialDoc('builtin:terrain-layers', properties),
+      [legacy]: materialDoc('builtin:terrain', {
+        ...properties, u_relief: 0,
+        ...Object.fromEntries(names.map((_, i) => [`u_tint${i}`, { r: tint[0], g: tint[1], b: tint[2], a: 1 }])),
+      }),
+    },
+    countersMin: { 'render.bakes.drawn': 2 },
+    // All four layers have the same tint. A four-way blend in the centre should match pure paint on either end.
+    expect: plots.flatMap(([x]) => [-36, 0, 36].map(z => ({ ...probe(x, z), rgb: encodeLinear8(tint), tol: 5 }))),
+    about: 'Sharp paint blends preserve brightness in live, baked and legacy terrain materials',
+  });
+}
+
 for (const infinite of [false, true]) {
   const id = `oracle-terrain-world-scale-${infinite ? 'endless' : 'area'}`;
   const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };

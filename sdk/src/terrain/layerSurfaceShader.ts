@@ -283,13 +283,10 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
     // the most say are kept, heaviest first.
     vec4 wt = vec4(0.0);
     ivec4 id = ivec4(0);
-    float sum = 0.0;
     vec4 activeA = max(sign(paintA), vec4(0.0)) * step(vec4(1.0, 2.0, 3.0, 4.0), vec4(float(count)));
     vec4 activeB = max(sign(paintB), vec4(0.0)) * step(vec4(5.0, 6.0, 7.0, 8.0), vec4(float(count)));
     // A lone painted layer stays at weight 1 after noise, sharpening and height blending.
-    // Keep faint paint on the general path, where the normalization floor can affect it.
     bool single = dot(activeA + activeB, vec4(1.0)) == 1.0
-        && dot(activeA, paintA) + dot(activeB, paintB) >= 1e-3
         && blendNoise >= 0.0 && blendNoise <= 1.0 && sharpness > 0.0;
     if (single) {
         id.x = int(dot(activeA, vec4(0.0, 1.0, 2.0, 3.0)) + dot(activeB, vec4(4.0, 5.0, 6.0, 7.0)));
@@ -307,7 +304,6 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
                              + tnNoise(at.xz / (tileSize * 0.11) + float(i) * 5.0 + 29.0) * 0.2;
                 v *= mix(1.0, 0.35 + 1.3 * wander, blendNoise);
             }
-            sum += v;
             if (v > wt.w) {
                 if (v > wt.x) { wt = vec4(v, wt.xyz); id = ivec4(i, id.xyz); }
                 else if (v > wt.y) { wt = vec4(wt.x, v, wt.yz); id = ivec4(id.x, i, id.yz); }
@@ -317,9 +313,10 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         }
         // Ground no layer here has a say in (paint that names only layers that are not packed yet, or none at all) is the first
         // layer's: it is drawn as ground, where with no weight at all it was black.
-        if (sum <= 0.0) { wt = vec4(1.0, 0.0, 0.0, 0.0); id = ivec4(0); sum = 1.0; }
-        wt = pow(wt / max(sum, 1e-4), vec4(sharpness));
-        wt /= max(dot(wt, vec4(1.0)), 1e-4);
+        if (wt.x <= 0.0) { wt.x = 1.0; }
+        // Keep the strongest weight at one through sharpening so even blends keep their brightness.
+        wt = pow(wt / wt.x, vec4(sharpness));
+        wt /= dot(wt, vec4(1.0));
     }
 
     vec3 albedo[4];
@@ -556,11 +553,9 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
     let count = i32(mc.u_layerCount + 0.5);
     var wt = vec4f(0.0);
     var id = vec4i(0);
-    var sum = 0.0;
     let activeA = max(sign(paintA), vec4f(0.0)) * step(vec4f(1.0, 2.0, 3.0, 4.0), vec4f(f32(count)));
     let activeB = max(sign(paintB), vec4f(0.0)) * step(vec4f(5.0, 6.0, 7.0, 8.0), vec4f(f32(count)));
     let single = dot(activeA + activeB, vec4f(1.0)) == 1.0
-        && dot(activeA, paintA) + dot(activeB, paintB) >= 1e-3
         && blendNoise >= 0.0 && blendNoise <= 1.0 && sharpness > 0.0;
     if (single) {
         id.x = i32(dot(activeA, vec4f(0.0, 1.0, 2.0, 3.0)) + dot(activeB, vec4f(4.0, 5.0, 6.0, 7.0)));
@@ -579,7 +574,6 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
                            + tnNoise(at.xz / (tileSize * 0.11) + vec2f(f32(i) * 5.0 + 29.0)) * 0.2;
                 v *= mix(1.0, 0.35 + 1.3 * wander, blendNoise);
             }
-            sum = sum + v;
             if (v > wt.w) {
                 if (v > wt.x) { wt = vec4f(v, wt.xyz); id = vec4i(i, id.xyz); }
                 else if (v > wt.y) { wt = vec4f(wt.x, v, wt.yz); id = vec4i(id.x, i, id.yz); }
@@ -588,9 +582,9 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
             }
         }
         // See the GLSL twin: ground no layer has a say in is the first layer's.
-        if (sum <= 0.0) { wt = vec4f(1.0, 0.0, 0.0, 0.0); id = vec4i(0); sum = 1.0; }
-        wt = pow(wt / max(sum, 1e-4), vec4f(sharpness));
-        wt = wt / max(dot(wt, vec4f(1.0)), 1e-4);
+        if (wt.x <= 0.0) { wt.x = 1.0; }
+        wt = pow(wt / wt.x, vec4f(sharpness));
+        wt = wt / dot(wt, vec4f(1.0));
     }
 
     var albedo : array<vec3f, 4>;

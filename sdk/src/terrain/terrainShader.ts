@@ -823,15 +823,16 @@ ${SCENE_LOG_DEPTH_GLSL}
     }
     float softness = tnOverviewPaintSoftness(overview.z);
     vec4 w = max(paint, vec4(0.0));
-    w /= max(dot(w, vec4(1.0)), 1e-4);
     // Each layer's say wanders by slow noise of its own, so where two meet the edge is ragged, not the paint's gradient.
     vec4 wander = vec4(tnNoise(Pw.xz / (u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (u_tile1 * 2.3) + 11.0),
                        tnNoise(Pw.xz / (u_tile2 * 2.3) + 23.0), tnNoise(Pw.xz / (u_tile3 * 2.3) + 37.0));
     w *= mix(vec4(1.0), 0.35 + 1.3 * wander, u_blendNoise * (1.0 - softness));
-    w /= max(dot(w, vec4(1.0)), 1e-4);
-    // The strongest layer wins its seam more cleanly the higher the sharpness.
-    w = pow(w, vec4(mix(u_sharpness, 1.0, softness)));
-    w /= max(dot(w, vec4(1.0)), 1e-4);
+    // Keep the strongest layer at one during sharpening so an even blend keeps its brightness.
+    float peak = max(max(w.x, w.y), max(w.z, w.w));
+    if (peak > 0.0) {
+        w = pow(w / peak, vec4(mix(u_sharpness, 1.0, softness)));
+        w /= dot(w, vec4(1.0));
+    }
 
     // Only the layers the ground has are read, from gradients taken here, where every lane runs. Near the eye each is read a second time
     // and blended by slow noise of its own tile's scale, so no repeat is seen; far off, where a repeat is too small to see, it is not.
@@ -985,13 +986,14 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     }
     let softness = tnOverviewPaintSoftness(overview.z);
     var w = max(paint, vec4f(0.0));
-    w = w / max(dot(w, vec4f(1.0)), 1e-4);
     let wander = vec4f(tnNoise(Pw.xz / (mc.u_tile0 * 2.3) + 3.0), tnNoise(Pw.xz / (mc.u_tile1 * 2.3) + 11.0),
                        tnNoise(Pw.xz / (mc.u_tile2 * 2.3) + 23.0), tnNoise(Pw.xz / (mc.u_tile3 * 2.3) + 37.0));
     w = w * mix(vec4f(1.0), vec4f(0.35) + 1.3 * wander, vec4f(mc.u_blendNoise * (1.0 - softness)));
-    w = w / max(dot(w, vec4f(1.0)), 1e-4);
-    w = pow(w, vec4f(mix(mc.u_sharpness, 1.0, softness)));
-    w = w / max(dot(w, vec4f(1.0)), 1e-4);
+    let peak = max(max(w.x, w.y), max(w.z, w.w));
+    if (peak > 0.0) {
+        w = pow(w / peak, vec4f(mix(mc.u_sharpness, 1.0, softness)));
+        w = w / dot(w, vec4f(1.0));
+    }
 
     // Derivatives taken here, in uniform control flow; the layers are read only where the ground has them.
     let dpx = dpdx(P);

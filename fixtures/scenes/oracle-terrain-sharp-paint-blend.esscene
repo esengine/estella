@@ -1,0 +1,186 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-sharp-paint-blend",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Live layers",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -60,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 48,
+      "sizeZ": 96,
+      "height": 0,
+      "cellSize": 2,
+      "collision": false,
+      "splatmap": "/scenes/oracle-terrain-sharp-paint-blend.png",
+      "material": "/scenes/oracle-terrain-sharp-paint-blend.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-sharp-paint-blend-soil.esterrainlayer",
+       "/scenes/oracle-terrain-sharp-paint-blend-grass.esterrainlayer",
+       "/scenes/oracle-terrain-sharp-paint-blend-sand.esterrainlayer",
+       "/scenes/oracle-terrain-sharp-paint-blend-rock.esterrainlayer"
+      ],
+      "virtualTexture": false,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Baked layers",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 48,
+      "sizeZ": 96,
+      "height": 0,
+      "cellSize": 2,
+      "collision": false,
+      "splatmap": "/scenes/oracle-terrain-sharp-paint-blend.png",
+      "material": "/scenes/oracle-terrain-sharp-paint-blend.esmaterial",
+      "layers": [
+       "/scenes/oracle-terrain-sharp-paint-blend-soil.esterrainlayer",
+       "/scenes/oracle-terrain-sharp-paint-blend-grass.esterrainlayer",
+       "/scenes/oracle-terrain-sharp-paint-blend-sand.esterrainlayer",
+       "/scenes/oracle-terrain-sharp-paint-blend-rock.esterrainlayer"
+      ],
+      "virtualTexture": true,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Legacy material",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 60,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 48,
+      "sizeZ": 96,
+      "height": 0,
+      "cellSize": 2,
+      "collision": false,
+      "splatmap": "/scenes/oracle-terrain-sharp-paint-blend.png",
+      "material": "/scenes/oracle-terrain-sharp-paint-blend-legacy.esmaterial",
+      "virtualTexture": false,
+      "virtualTextureFrom": 0
+     }
+    }
+   ]
+  }
+ ]
+}
