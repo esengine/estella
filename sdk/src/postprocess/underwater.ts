@@ -28,6 +28,11 @@ export interface UnderwaterState {
     /** How fast each colour is absorbed per world unit of water (red first), and the water's density: the numbers of the surface's own material. */
     absorption: [number, number, number];
     density: number;
+    /**
+     * How much what lies under the water is dimmed by the water its light came down through, 0 to 1: the surface material's
+     * `u_bedShade`, so a bed reads the same from beside it as from above. Absent is 1, what water does.
+     */
+    bedShade?: number;
     /** The colour the water gives back, at the camera's depth, before the light fades with depth. */
     scatter: [number, number, number];
     /** The surface at the camera: its normal (out of the water) and the offset along it (`dot(normal, p) = offset` on the surface). A pixel is under water where its place on the camera's near plane is. */
@@ -89,6 +94,7 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
     if (!effect.colors.has('u_absorption')) effect.colors.set('u_absorption', colour(state.absorption));
     if (!effect.colors.has('u_scatterColor')) effect.colors.set('u_scatterColor', colour(state.scatter));
     if (!effect.uniforms.has('u_density')) effect.uniforms.set('u_density', state.density);
+    if (!effect.uniforms.has('u_bedShade')) effect.uniforms.set('u_bedShade', state.bedShade ?? 1);
     const bodies = !effect.uniforms.has('u_causticStrength') && state.light !== false ? state.causticBodies : null;
     if (bodies) {
         effect.textures.set('u_zoneSurfaceData', runtimeTextureRef('waterSurfaceData', bodies.texture));

@@ -37,6 +37,7 @@ export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
 #pragma param u_absorption color default(0.45,0.09,0.05,1)
 #pragma param u_scatterColor color default(0.03,0.2,0.28,1)
 #pragma param u_density float default(${WATER_DENSITY}) range(0,0.04)
+#pragma param u_bedShade float default(1) range(0,1)
 #pragma param u_amount float default(1) range(0,1)
 #pragma param u_cameraDepth float default(0) range(0,100000)
 #pragma param u_lightFalloff float default(0) range(0,1) unit(perLength)
@@ -171,6 +172,9 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
             colour *= 1.0 + light * mix(1.0, visibility, shadowStrength);
         }
     }
+    // What lies under the water was lit through the water above it, colour by colour: the Water material dims the bed it is seen
+    // through by the same law from above (its u_bedShade), and without this a bed seen from beside it was as bright as dry ground.
+    if (!sky) colour *= exp(-sigma * (max(lightSurface - dot(lightUp, target), 0.0) * u_bedShade));
 
     // The water gives back its own colour, less of it the deeper the camera is: the light it scatters is what reached it from above.
     vec3 scatter = u_scatterColor.rgb;
@@ -321,6 +325,8 @@ export function registerUnderwaterEffect(): void {
         uniforms: [
             // Per WORLD unit of water: how much of the light a unit takes out (times each colour's absorption). The Water shader's own default.
             { name: 'u_density', label: 'Density', min: 0, max: 0.04, step: 0.0001, defaultValue: WATER_DENSITY, neutralValue: 0 },
+            // How much what is under the water is dimmed by the water above it (the surface material's own), 1 what water does.
+            { name: 'u_bedShade', label: 'Bed Shade', min: 0, max: 1, step: 0.01, defaultValue: 1 },
             { name: 'u_amount', label: 'Amount', min: 0, max: 1, step: 0.01, defaultValue: 1, neutralValue: 0 },
             // The lengths below are in the reference's centimetres and follow the project's unit, as the Water material's do: in a metre
             // project they stayed as written, so the shafts were walked two kilometres in 24 steps and the sky was fogged by four.
@@ -377,7 +383,7 @@ function single(instance: number, name: string, fallback: number): number {
 }
 
 /** What the world looks like from under one body's water. */
-interface UnderLook { absorption: [number, number, number]; density: number; shallow: [number, number, number]; deep: [number, number, number]; caustics: number }
+interface UnderLook { absorption: [number, number, number]; density: number; shallow: [number, number, number]; deep: [number, number, number]; caustics: number; bedShade: number }
 
 /** A body's look from under its water: its own, or the zone material's, as its surface is drawn. */
 function lookOf(body: WaterBodyData | null, instance: number): UnderLook {
@@ -386,18 +392,18 @@ function lookOf(body: WaterBodyData | null, instance: number): UnderLook {
     if (!own) {
         return { absorption: triple(instance, 'u_absorption', [0.45, 0.09, 0.05]), density: single(instance, 'u_density', WATER_DENSITY / worldUnitScale()),
             shallow: triple(instance, 'u_shallowColor', [0.10, 0.42, 0.46]), deep: triple(instance, 'u_deepColor', [0.01, 0.08, 0.15]),
-            caustics: single(instance, 'u_causticStrength', WATER_CAUSTICS.strength.value) };
+            caustics: single(instance, 'u_causticStrength', WATER_CAUSTICS.strength.value), bedShade: single(instance, 'u_bedShade', 1) };
     }
     const shallow: [number, number, number] = [own.underwaterColor.r, own.underwaterColor.g, own.underwaterColor.b];
     return { absorption: [own.underwaterAbsorption.r, own.underwaterAbsorption.g, own.underwaterAbsorption.b], density: own.underwaterDensity / worldUnitsPerMeter(),
-        shallow, deep: [shallow[0] * 0.15, shallow[1] * 0.3, shallow[2] * 0.45], caustics: own.underwaterCaustics };
+        shallow, deep: [shallow[0] * 0.15, shallow[1] * 0.3, shallow[2] * 0.45], caustics: own.underwaterCaustics, bedShade: 1 };
 }
 
 /** One look laid over another by `t`. */
 function mixLook(a: UnderLook, b: UnderLook, t: number): UnderLook {
     const m = (p: number, q: number): number => p + (q - p) * t;
     const m3 = (p: [number, number, number], q: [number, number, number]): [number, number, number] => [m(p[0], q[0]), m(p[1], q[1]), m(p[2], q[2])];
-    return { absorption: m3(a.absorption, b.absorption), density: m(a.density, b.density), shallow: m3(a.shallow, b.shallow), deep: m3(a.deep, b.deep), caustics: m(a.caustics, b.caustics) };
+    return { absorption: m3(a.absorption, b.absorption), density: m(a.density, b.density), shallow: m3(a.shallow, b.shallow), deep: m3(a.deep, b.deep), caustics: m(a.caustics, b.caustics), bedShade: m(a.bedShade, b.bedShade) };
 }
 
 function smoothstep(t: number): number {
@@ -446,6 +452,7 @@ function sampleUnderwater(app: App, eye: Vec3, near: number, orthographicHalfSpa
         depth,
         absorption: look.absorption,
         density,
+        bedShade: look.bedShade,
         scatter: [shallow[0] + (deep[0] - shallow[0]) * toDeep, shallow[1] + (deep[1] - shallow[1]) * toDeep, shallow[2] + (deep[2] - shallow[2]) * toDeep],
         plane: [n[0], n[1], n[2], n[0] * sample.surface[0] + n[1] * sample.surface[1] + n[2] * sample.surface[2]],
         band: Math.max(near * 0.08, 0.05),

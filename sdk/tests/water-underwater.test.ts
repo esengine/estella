@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applyUnderwaterToEffects, setUnderwaterResolver, underwaterAt, lensReach, type UnderwaterState } from '../src/postprocess/underwater';
 import { World } from '../src/ecs/world';
 import { setWorldUnitsPerMeter } from '../src/ecs/worldUnits';
-import { registerUnderwaterEffect } from '../src/water/underwater';
+import { registerUnderwaterEffect, UNDERWATER_SHADER } from '../src/water/underwater';
 import type { BlendedEffect } from '../src/postprocess/volumeBlending';
 
 const state = (extra: Partial<UnderwaterState> = {}): UnderwaterState => ({
@@ -59,6 +59,21 @@ describe('applyUnderwaterToEffects', () => {
         // The authored amount is a ceiling on how much the effect shows, and the camera's own submersion scales it.
         expect(authored.uniforms.get('u_amount')).toBeCloseTo(0.25, 10);
         expect(authored.uniforms.get('u_cameraDepth')).toBe(7);
+    });
+
+    it('dims what lies under the water by the water above it, as the surface material dims the bed seen from above', () => {
+        const effects = new Map<string, BlendedEffect>();
+        applyUnderwaterToEffects(effects, state({ bedShade: 0.4 }));
+        expect(effects.get('underwater')!.uniforms.get('u_bedShade')).toBe(0.4);
+        const unsaid = new Map<string, BlendedEffect>();
+        applyUnderwaterToEffects(unsaid, state());
+        expect(unsaid.get('underwater')!.uniforms.get('u_bedShade')).toBe(1);
+        const authored = blank();
+        authored.uniforms.set('u_bedShade', 0);
+        applyUnderwaterToEffects(new Map([['underwater', authored]]), state({ bedShade: 0.4 }));
+        expect(authored.uniforms.get('u_bedShade')).toBe(0);
+        // Each colour through the depth of water above the point it lands on, and never the sky, which is nowhere.
+        expect(UNDERWATER_SHADER).toContain('if (!sky) colour *= exp(-sigma * (max(lightSurface - dot(lightUp, target), 0.0) * u_bedShade));');
     });
 
     it('inherits surface optics when the volume only adjusts the light shafts', () => {
