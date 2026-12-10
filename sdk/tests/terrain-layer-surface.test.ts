@@ -36,7 +36,8 @@ describe('the ground\'s layers are one piece of shader code', () => {
             expect(code).toContain('u_groundNearZ1');
             expect(code).toMatch(/tnVertexLayerHeight\(uv, (?:regularUv|uv \+ phase), i, lod\) - 0\.5\) \* tile/);
             expect(code).toMatch(/tnVertexLayerDisplace\(terrainAt, 0, (mc\.)?u_tiles0\.x, spacingTexels\)/);
-            expect(code).toMatch(/layerAt = \(corner\.xz - (?:mc\.)?u_terrainLayerFrame\) \+ at \* size/);
+            expect(code).toMatch(/cornerOnPatch = corner\.xz - (?:mc\.)?u_terrainLayerFrame/);
+            expect(code).toMatch(/layerAt = cornerOnPatch \+ at \* size/);
             expect(code).toMatch(/tnVertexDisplace\(layerAt,\s+paint\.a, paint\.b/);
         }
         // The four-layer Terrain shader has no layer heights to stand on.

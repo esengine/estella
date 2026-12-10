@@ -219,7 +219,7 @@ const TERRAIN_PAGE_HEIGHT_GLSL = `
 vec4 tnPatchBounds(vec2 corner, float size) {
     // Unbounded pages keep their full patch and sampling border.
     if (u_terrainUnbounded > 0.5) return vec4(-1.0, -1.0, 2.0, 2.0);
-    return (u_terrainBounds - corner.xyxy) / size;
+    return (u_terrainPatchBounds - corner.xyxy) / size;
 }
 float tnRangeFloat(ivec2 at) {
     highp uvec4 b = uvec4(round(texelFetch(u_heightPages, at, 0) * 255.0));
@@ -453,9 +453,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     mat4 model = esInstanceModel();
     float size = model[0][0], rise = max(model[1][1], 1e-6);
     vec3 corner = model[3].xyz;
-    // The instance corner, terrain origin and selected LOD eye use the same frame coordinates.
+    // The patch chart keeps the corner and its clipping bounds close together.
     vec3 terrainFrameOrigin = u_terrainFrameOrigin.xyz;
-    vec2 cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
+    vec2 cornerOnPatch = corner.xz - u_terrainLayerFrame;
     float patchInfo = tint.z * ${TERRAIN_LEVEL_ENCODING}.0;
     float level = floor(patchInfo + 0.5) - 1.0;
     // The tint holds the page's corner plus half a texel (so it is never zero); its first sample is one texel in, past the border.
@@ -474,15 +474,15 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     if (edge != 0u) k = float(edge - 1u);
     vec2 g = groundLodGrid(uv * u_patchCells, vec2(-1.0), k);
     // Clip the mesh here so colour, depth and shadows rasterize the same footprint.
-    vec4 bounds = tnPatchBounds(cornerOnTerrain, size);
+    vec4 bounds = tnPatchBounds(cornerOnPatch, size);
     vec2 low = bounds.xy, high = bounds.zw;
     vec2 at = clamp(g / u_patchCells, low, high);
     vec2 texel = page + tnPageSampleOffset(at, low, high, u_pageTexels) + 0.5;
-    vec4 vertexRead = tnVertexSample(page, texel, g, at, cornerOnTerrain, size);
+    vec4 vertexRead = tnVertexSample(page, texel, g, at, cornerOnPatch, size);
     float h = tnPageHeight(vertexRead.xy, tnPageRange(vertexRead.zw));
     vec2 nxz = decodeGroundNormalAxes(textureLod(u_heightPages, vertexRead.xy / u_atlasTexels, 0.0).ba);
     float overviewWeight;
-    vec4 overview = tnOverviewTransition(page, g, at, cornerOnTerrain, size, edges, overviewWeight);
+    vec4 overview = tnOverviewTransition(page, g, at, cornerOnPatch, size, edges, overviewWeight);
     if (overviewWeight > 0.0) {
         h = mix(h, tnPageHeight(overview.xy, tnPageRange(overview.zw)), overviewWeight);
         nxz = mix(nxz, decodeGroundNormalAxes(textureLod(u_heightPages, overview.xy / u_atlasTexels, 0.0).ba), overviewWeight);
@@ -501,7 +501,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             if (cornerLevel != 0u) footprintMorph = float(cornerLevel - 1u);
         }
         // Use the same pattern origin as the surface. Remove it before adding the small vertex offset.
-        vec2 layerAt = (corner.xz - u_terrainLayerFrame) + at * size;
+        vec2 layerAt = cornerOnPatch + at * size;
         displacement = tnVertexDisplace(layerAt,
             paint.a, paint.b, size / u_patchCells * exp2(footprintMorph)) * u_layerDisplace * n.y * n.y;
         h += displacement;
@@ -532,7 +532,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 ${LOD_MORPH_WGSL}${surface ? TERRAIN_DISPLACE_WGSL + TERRAIN_LAYER_PAINT_WGSL : ''}
 fn tnPatchBounds(corner : vec2f, size : f32) -> vec4f {
     if (mc.u_terrainUnbounded > 0.5) { return vec4f(-1.0, -1.0, 2.0, 2.0); }
-    return (mc.u_terrainBounds - corner.xyxy) / size;
+    return (mc.u_terrainPatchBounds - corner.xyxy) / size;
 }
 fn tnRangeFloat(at : vec2i) -> f32 {
     let b = vec4u(round(textureLoad(u_heightPages, at, 0) * 255.0));
@@ -601,7 +601,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let rise = max(model[1][1], 1e-6);
     let corner = model[3].xyz;
     let terrainFrameOrigin = mc.u_terrainFrameOrigin.xyz;
-    let cornerOnTerrain = corner.xz - terrainFrameOrigin.xz;
+    let cornerOnPatch = corner.xz - mc.u_terrainLayerFrame;
     let patchInfo = tint.z * ${TERRAIN_LEVEL_ENCODING}.0;
     let level = floor(patchInfo + 0.5) - 1.0;
     let page = tint.xy * mc.u_atlasTexels + vec2f(0.5);
@@ -616,16 +616,16 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     else if (edge == 0u && uv.y >= 1.0) { edge = (edges >> 6u) & 3u; }
     if (edge != 0u) { k = f32(edge - 1u); }
     let g = groundLodGrid(uv * mc.u_patchCells, vec2f(-1.0), k);
-    let bounds = tnPatchBounds(cornerOnTerrain, size);
+    let bounds = tnPatchBounds(cornerOnPatch, size);
     let low = bounds.xy;
     let high = bounds.zw;
     let at = clamp(g / mc.u_patchCells, low, high);
     let texel = page + tnPageSampleOffset(at, low, high, mc.u_pageTexels) + vec2f(0.5);
-    let vertexRead = tnVertexSample(page, texel, g, at, cornerOnTerrain, size);
+    let vertexRead = tnVertexSample(page, texel, g, at, cornerOnPatch, size);
     var h = tnPageHeight(vertexRead.xy, tnPageRange(vertexRead.zw));
     var nxz = decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, vertexRead.xy / mc.u_atlasTexels, 0.0).ba);
     var overviewWeight: f32;
-    let overview = tnOverviewTransition(page, g, at, cornerOnTerrain, size, edges, &overviewWeight);
+    let overview = tnOverviewTransition(page, g, at, cornerOnPatch, size, edges, &overviewWeight);
     if (overviewWeight > 0.0) {
         h = mix(h, tnPageHeight(overview.xy, tnPageRange(overview.zw)), overviewWeight);
         nxz = mix(nxz, decodeGroundNormalAxes(textureSampleLevel(u_heightPages, u_heightPages_s, overview.xy / mc.u_atlasTexels, 0.0).ba), overviewWeight);
@@ -641,7 +641,7 @@ ${surface ? `    var displacement = 0.0;
             let cornerLevel = (corners >> (2u * index)) & 3u;
             if (cornerLevel != 0u) { footprintMorph = f32(cornerLevel - 1u); }
         }
-        let layerAt = (corner.xz - mc.u_terrainLayerFrame) + at * size;
+        let layerAt = cornerOnPatch + at * size;
         displacement = tnVertexDisplace(layerAt,
             paint.a, paint.b, size / mc.u_patchCells * exp2(footprintMorph)) * mc.u_layerDisplace * n.y * n.y;
         h += displacement;
@@ -747,6 +747,7 @@ ${TERRAIN_WETNESS_PARAMS}${TERRAIN_AREA_MAP_PARAMS}
 #pragma param u_terrainFrameEye vec2 default(0,0) ui(hidden)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
+#pragma param u_terrainPatchBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000) ui(hidden)
 #pragma param u_terrainUnbounded float default(0)
 
 ${BRUSH_PARAMS}${terrainVertex(false)}#pragma fragment
@@ -1184,6 +1185,7 @@ const TERRAIN_LAYERS_PARAMS = `${layerParams({ sharpness: 1.6, heightBlend: 0.8,
 #pragma param u_terrainFrameEye vec2 default(0,0) ui(hidden)
 #pragma param u_terrainEye vec4 default(0,0,0,0)
 #pragma param u_terrainBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000)
+#pragma param u_terrainPatchBounds vec4 default(-1000000000,-1000000000,1000000000,1000000000) ui(hidden)
 #pragma param u_terrainUnbounded float default(0)
 
 `;

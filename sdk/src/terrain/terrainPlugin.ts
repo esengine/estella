@@ -36,7 +36,7 @@ import { renderViewpoint } from '../camera/RenderViewpoint';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { log } from '../util/logger';
 import { bakesOf } from '../runtime/bakes';
-import type { Color, Entity, Vec3 } from '../types';
+import type { Color, Entity, Vec3, Vec4 } from '../types';
 import { erosionJob, heightfieldFromPixels, heightfieldWithCells, HeightmapFormat, type Heightfield } from './heightfield';
 import { findGroundPath, type ReachOptions, type ReachResult } from './reach';
 import { paintWeights } from './paint';
@@ -388,6 +388,7 @@ interface Built {
     nodes: Map<string, Entity>;
     placement?: NodePlacement;
     nodeAnchor?: { entity: Entity; x: number; z: number };
+    patchFrame?: TerrainPatchFrame;
     spare: Entity[];
     /** Pages wanted and not made yet, by key. */
     wanted: Map<string, TerrainNode>;
@@ -436,7 +437,10 @@ interface Built {
     /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
     arrays: number[];
     layerTiles?: readonly number[];
-    layerRepeats?: { origin: Vec3; tiles: readonly number[]; farScale: number; strataSpan: number; bakeBasis?: SurfaceBakeBasis };
+    layerRepeats?: {
+        origin: Vec3; tiles: readonly number[]; farScale: number; strataSpan: number;
+        frame?: TerrainPatchFrame; bakeBasis?: SurfaceBakeBasis;
+    };
     packed: string;
     layerSources?: LayerSourceWatch;
     packing: boolean;
@@ -520,6 +524,17 @@ function invalidatePageWork(built: Built): void {
 }
 
 type GroundBounds = readonly [number, number, number, number];
+
+interface TerrainPatchFrame {
+    readonly x: number;
+    readonly z: number;
+    readonly bounds: GroundBounds | null;
+}
+
+function relativePatchBounds(bounds: GroundBounds, frame?: TerrainPatchFrame): Vec4 {
+    const x = frame?.x ?? 0, z = frame?.z ?? 0;
+    return { x: bounds[0] - x, y: bounds[1] - z, z: bounds[2] - x, w: bounds[3] - z };
+}
 
 /** Refreshes the pages sampled from the changed world regions. Null means the whole ground. */
 function remakeGroundPages(built: Built, source: ModifiedSource, regions: readonly GroundBounds[] | null): void {
@@ -1757,8 +1772,8 @@ export class TerrainPlugin implements Plugin {
             Material.setUniform(material, 'u_terrainFrameEye', { x: x + eye[0], y: z + eye[2] });
         }
         if (materialDeclaresUniform(material, 'u_terrainLayerFrame')) {
-            const basis = built.layerRepeats?.bakeBasis;
-            Material.setUniform(material, 'u_terrainLayerFrame', { x: x + (basis?.x ?? 0), y: z + (basis?.z ?? 0) });
+            const frame = built.patchFrame;
+            Material.setUniform(material, 'u_terrainLayerFrame', { x: x + (frame?.x ?? 0), y: z + (frame?.z ?? 0) });
         }
         if (materialDeclaresUniform(material, 'u_terrainWetLevelBias')) {
             const level = Material.getUniform(material, 'u_wetLevel');
@@ -1769,7 +1784,7 @@ export class TerrainPlugin implements Plugin {
         }
     }
 
-    private setLayerRepeats(built: Built, centre: Vec3, offset?: { x: number; z: number }): void {
+    private setLayerRepeats(built: Built, centre: Vec3, frame?: TerrainPatchFrame): void {
         if (!materialDeclaresUniform(built.instance, 'u_groundNearX0')) return;
         let tiles = built.layerTiles;
         if (!tiles?.length && materialDeclaresUniform(built.instance, 'u_tile0')) {
@@ -1783,12 +1798,12 @@ export class TerrainPlugin implements Plugin {
         const farScale = typeof authored === 'number' ? authored : DEFAULT_LAYER_FAR_SCALE;
         const authoredSpan = Material.getUniform(built.instance, 'u_strataSpan');
         const strataSpan = Math.fround(typeof authoredSpan === 'number' ? authoredSpan : DEFAULT_STRATA_SPAN);
-        const origin = offset ? { x: centre.x + offset.x, y: centre.y, z: centre.z + offset.z } : centre;
+        const origin = frame ? { x: centre.x + frame.x, y: centre.y, z: centre.z + frame.z } : centre;
         const previous = built.layerRepeats;
         const sameSettings = previous && previous.farScale === farScale && previous.strataSpan === strataSpan
             && (previous.tiles === tiles || (previous.tiles.length === tiles.length && tiles.every((tile, i) => tile === previous.tiles[i])));
         if (sameSettings && previous.origin.x === origin.x && previous.origin.y === origin.y && previous.origin.z === origin.z
-            && previous.bakeBasis?.x === offset?.x && previous.bakeBasis?.z === offset?.z) return;
+            && previous.frame === frame) return;
         const layerTiles = tiles;
         const bind = (material: number): void => {
             bindLayerRepeatPhases(material, origin, layerTiles, farScale);
@@ -1802,10 +1817,15 @@ export class TerrainPlugin implements Plugin {
             }
         };
         bind(built.instance);
-        const bakeBasis = offset ? { ...offset, bind } : undefined;
-        built.layerRepeats = { origin, tiles, farScale, strataSpan, bakeBasis };
+        const bakeBasis = frame ? { x: frame.x, z: frame.z, bind(material: number) {
+            bind(material);
+            if (frame.bounds && materialDeclaresUniform(material, 'u_terrainPatchBounds')) {
+                Material.setUniform(material, 'u_terrainPatchBounds', relativePatchBounds(frame.bounds, frame));
+            }
+        } } : undefined;
+        built.layerRepeats = { origin, tiles, farScale, strataSpan, frame, bakeBasis };
         // Moving the numerical reference leaves the authored pattern unchanged.
-        if (!sameSettings || !offset) built.surfaceGen++;
+        if (!sameSettings || !frame) built.surfaceGen++;
     }
 
     private draw(app: App, drawRoot: Entity, at: Vec3, built: Built): void {
@@ -1851,14 +1871,21 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainLevels', tree.levels);
         set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, lodEye[1]));
         set('u_terrainOrigin', { x: at.x, y: at.y, z: at.z, w: 0 });
-        // Keep the pattern near the selected pages, even if the camera has not
-        // pushed this frame's render origin yet. The page grid stays fixed.
-        const layerGrid = 256;
-        const offset = !source.bounds
-            ? { x: Math.fround(Math.round(lodEye[0] / layerGrid) * layerGrid), z: Math.fround(Math.round(lodEye[2] / layerGrid) * layerGrid) }
-            : undefined;
-        const layerOffset = materialDeclaresUniform(built.instance, 'u_terrainLayerFrame') ? offset : undefined;
-        this.setLayerRepeats(built, at, layerOffset);
+        // Anchor nearby patches, their clipping bounds and material to the
+        // same local coordinates. Clamp the eye to the area before snapping
+        // the reference so a distant view keeps it near the selected ground.
+        const bounds = source.bounds;
+        const grid = 256;
+        let frame: TerrainPatchFrame | undefined;
+        if (!bounds || bounds.some(value => Math.abs(value) >= grid / 2)) {
+            const x = bounds ? Math.min(bounds[2], Math.max(bounds[0], lodEye[0])) : lodEye[0];
+            const z = bounds ? Math.min(bounds[3], Math.max(bounds[1], lodEye[2])) : lodEye[2];
+            const frameX = Math.fround(Math.round(x / grid) * grid), frameZ = Math.fround(Math.round(z / grid) * grid);
+            const old = built.patchFrame;
+            frame = old?.x === frameX && old.z === frameZ && old.bounds === bounds ? old : { x: frameX, z: frameZ, bounds };
+        }
+        built.patchFrame = frame;
+        this.setLayerRepeats(built, at, materialDeclaresUniform(built.instance, 'u_terrainLayerFrame') ? frame : undefined);
         // Shadow passes draw from the same selection as the colour pass.
         built.lodEye = lodEye;
         this.setFrameOrigin(built, at);
@@ -1869,6 +1896,9 @@ export class TerrainPlugin implements Plugin {
         set('u_terrainEye', { x: eyeAt[0] + at.x, y: eyeAt[1] + at.y, z: eyeAt[2] + at.z, w: 1 });
         const b = source.bounds;
         set('u_terrainBounds', b ? { x: b[0], y: b[1], z: b[2], w: b[3] } : { x: -1e9, y: -1e9, z: 1e9, w: 1e9 });
+        if (b && materialDeclaresUniform(built.instance, 'u_terrainPatchBounds')) {
+            set('u_terrainPatchBounds', relativePatchBounds(b, frame));
+        }
         const tiled = source instanceof ModifiedSource ? source.base : source;
         set('u_terrainUnbounded', Number(b === null));
         const wash = b && built.data.colorMap ? built.data.colorMapStrength : 0;
@@ -1930,7 +1960,7 @@ export class TerrainPlugin implements Plugin {
             built.pageJoins?.sync(drawn, tiled.overviewPageSpacing, (y, height, bytes) =>
                 updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes));
         }
-        this.place(app, drawRoot, built, drawn, surfaces, offset);
+        this.place(app, drawRoot, built, drawn, surfaces, frame);
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */

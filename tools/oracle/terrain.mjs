@@ -1238,7 +1238,7 @@ for (const seam of [false, true]) {
   const id = 'oracle-terrain-local-layer-repeat';
   const tile = 0.42, farScale = 2.75, half = 1.125;
   const centre = [2 ** 22, 0, -(2 ** 22)];
-  const cameraX = centre[0] + 2, cameraZ = centre[2] + 1.75;
+  const areaEdge = 2 ** 27 + 0.375;
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
   const stripe = (uv, wide) => {
     const u = uv - Math.floor(uv);
@@ -1246,25 +1246,34 @@ for (const seam of [false, true]) {
     return u > 0.10 && u < (wide ? 0.32 : 0.20) ? [34, 101, 170]
       : u > 0.57 && u < (wide ? 0.80 : 0.67) ? [234, 156, 55] : null;
   };
-  for (const mode of ['live', 'baked', 'wide', 'legacy', 'legacy-wide', 'endless', 'endless-baked', 'endless-legacy']) {
+  for (const mode of ['live', 'baked', 'wide', 'legacy', 'legacy-wide', 'endless', 'endless-baked', 'endless-legacy',
+                       'large-area', 'large-area-baked', 'large-area-legacy']) {
     const endless = mode.startsWith('endless');
+    const largeArea = mode.startsWith('large-area');
     const baked = mode.endsWith('baked'), wide = mode.endsWith('wide'), legacy = mode.includes('legacy');
     const name = mode === 'live' ? id : `${id}-${mode}`;
     const surfaceMaterial = legacy ? `${id}-legacy.esmaterial` : material;
     const eyeHeight = wide ? 18 : 4;
+    const cameraX = largeArea ? 2 ** 27 : centre[0] + 2;
+    const cameraZ = largeArea ? 1.75 : centre[2] + 1.75;
     const doc = scene(name, () => {
       const view = camera({ clearFlags: 3, orthoSize: half, nearPlane: 0.1, farPlane: 32,
         ...(wide ? { projectionType: 0, fov: 2 * Math.atan(half / eyeHeight) * 180 / Math.PI } : {}) });
       view.components[0].data.position = { x: cameraX, y: eyeHeight, z: cameraZ };
-      return [view, ambient(1), entity('Ground with short world-space repeats', [transform(endless ? [0, 0, 0] : centre), { type: 'Terrain', data: {
+      return [view, ambient(1), entity('Ground with short world-space repeats', [transform(endless || largeArea ? [0, 0, 0] : centre), { type: 'Terrain', data: {
         sizeX: 16, sizeZ: 16, cellSize: 0.125, height: 0, collision: false, material: `/scenes/${surfaceMaterial}`,
         ...(endless ? { extent: 1, drawDistance: 32 } : {}),
+        ...(largeArea ? { sizeX: areaEdge * 2, resolution: 17 } : {}),
         ...(legacy ? {} : { layers: [`/scenes/${soil}`], virtualTexture: baked, virtualTextureFrom: 0 }),
       } }])];
     });
     const expect = [];
     for (let x = 16; x < SIZE - 16; x += wide ? 5 : 7) {
       const worldX = cameraX + ((x + 0.5) / SIZE * 2 - 1) * half;
+      if (largeArea && worldX > areaEdge) {
+        expect.push({ x: x / (SIZE - 1), y: 0.5, rgb: [0, 0, 0], tol: 2 });
+        continue;
+      }
       const nearBand = stripe(worldX / Math.fround(tile), wide);
       if (!nearBand) continue;
       // The perspective camera is beyond 40 tile periods, so the wide read supplies 65 percent of the colour.
@@ -1273,6 +1282,12 @@ for (const seam of [false, true]) {
       const rgb = wide ? encodeLinear8(nearBand.map((c, i) =>
         0.35 * srgbDecode(c / 255) + 0.65 * srgbDecode(wideBand[i] / 255))) : nearBand;
       expect.push({ x: x / (SIZE - 1), y: 0.5, rgb, tol: 11 });
+    }
+    // The true boundary falls between pixels 170 and 171. Single-precision
+    // terrain-local bounds would clip at the centre of the view instead.
+    if (largeArea) {
+      expect.push({ x: 170 / (SIZE - 1), y: 0.5, rgb: [234, 156, 55], tol: 11 });
+      expect.push({ x: 171 / (SIZE - 1), y: 0.5, rgb: [0, 0, 0], tol: 2 });
     }
     TERRAIN_SCENES.push({ id: name, doc, colorSpace: 'linear', originStep: baked ? 7 : 16, runtimeTextures: true,
       warm: true, steps: 64, stepWaitMs: 12, msaa: 1, expect,
@@ -1286,7 +1301,8 @@ for (const seam of [false, true]) {
             u_farScale: farScale,
           } },
         ...(legacy ? {} : { [soil]: { ...layer(tile), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' } }),
-      }, about: 'Live and baked flat terrain preserve world-space texture repeats far from the origin' });
+      }, about: largeArea ? 'A large terrain area clips at its fractional edge while keeping its world-space repeats'
+        : 'Live and baked flat terrain preserve world-space texture repeats far from the origin' });
   }
 }
 
