@@ -585,9 +585,24 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         }
         chunk_read_ = now;
 
+        // A mask can reach a new chunk when only the mask's own sprite
+        // changed. Use the current view's clips to mark affected chunks
+        // without visiting every retained sprite.
+        clips.forEachClippedEntity([&](Entity entity) {
+            const u32 index = entity.index();
+            if (index < chunk_of_.size() && chunk_of_[index] != ~0u) {
+                chunks_[chunk_of_[index]].clippedInView = true;
+            }
+        });
+
         const u32 stride = buffers.vertexStride(LayoutId::Batch);
         std::vector<u32>& shifted = run_indices_;
         for (SpriteChunk& chunk : chunks_) {
+            if (chunk.clipped != chunk.clippedInView) {
+                chunk.clipped = chunk.clippedInView;
+                chunk.dirty = true;
+            }
+            chunk.clippedInView = false;
             if (!chunk.dirty && chunk.cacheable) {
                 bool holds = true;
                 for (const auto& picture : chunk.pictures) {
@@ -626,7 +641,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
             if (lay) {
                 building = &chunk;
                 cullEach = false;
-                chunk.cacheable = true;
+                chunk.cacheable = !chunk.clipped;
                 chunk.drawn = 0;
                 chunk.pictures.clear();
             }

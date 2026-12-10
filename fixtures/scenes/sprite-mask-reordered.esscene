@@ -1,0 +1,40 @@
+{
+  "version": 4,
+  "name": "Sprite mask moves across a retained sprite",
+  "entities": [
+    {
+      "id": 0,
+      "name": "Camera",
+      "parent": null,
+      "children": [],
+      "components": [
+        { "type": "Transform", "data": { "position": { "x": 0, "y": 0, "z": 10 } } },
+        { "type": "Camera", "data": { "projectionType": 1, "orthoSize": 128, "isActive": true, "priority": 0, "clearFlags": 3 } }
+      ],
+      "visible": true
+    },
+    {
+      "id": 1,
+      "name": "Mask",
+      "parent": null,
+      "children": [],
+      "components": [
+        { "type": "Transform", "data": { "position": { "x": -64, "y": 0, "z": 0 } } },
+        { "type": "Sprite", "data": { "size": { "x": 128, "y": 256 }, "layer": 3, "enabled": true } },
+        { "type": "SpriteMask", "data": { "enabled": true } }
+      ],
+      "visible": true
+    },
+    {
+      "id": 2,
+      "name": "Masked sprite",
+      "parent": null,
+      "children": [],
+      "components": [
+        { "type": "Transform", "data": { "position": { "x": 0, "y": 0, "z": 0 } } },
+        { "type": "Sprite", "data": { "size": { "x": 256, "y": 256 }, "color": { "r": 0, "g": 1, "b": 0, "a": 1 }, "layer": 2, "maskInteraction": 1, "enabled": true } }
+      ],
+      "visible": true
+    }
+  ]
+}

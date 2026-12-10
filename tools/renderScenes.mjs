@@ -277,6 +277,26 @@ export const SCENES = [
   // paints the frame red; a side that inverted swaps green and red. The blue bar states
   // no interaction and must survive, or masking is not opt-in.
   { id: "sprite-mask", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/sprite-mask.esscene", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.25,\"y\":0.5,\"rgb\":[0,255,0],\"tol\":30},{\"x\":0.75,\"y\":0.5,\"rgb\":[255,0,0],\"tol\":30},{\"x\":0.25,\"y\":0.9375,\"rgb\":[0,0,255],\"tol\":30},{\"x\":0.75,\"y\":0.9375,\"rgb\":[0,0,255],\"tol\":30}]" } },
+  ...[false, true].map(restore => ({ id: restore ? 'sprite-mask-reordered-restored' : 'sprite-mask-reordered', tier: 'pr', webgpu: true, env: {
+    ESTELLA_VERIFY_SCENE: '/scenes/sprite-mask-reordered.esscene',
+    ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '4',
+    // Only the last subject is visible. The mask and this subject are in separate sprite chunks.
+    ESTELLA_VERIFY_SCALE: JSON.stringify({ copies: 257, cols: 513, spacing: [512, 0], keep: ['Camera', 'Mask'] }),
+    ESTELLA_VERIFY_SET_FIELD: JSON.stringify([
+      { entity: 1, component: 'Sprite', key: 'layer', value: 3, steps: 8 },
+      { entity: 1, component: 'Sprite', key: 'layer', value: 1, steps: 1 },
+      ...(restore ? [{ entity: 1, component: 'Sprite', key: 'layer', value: 3, steps: 4 }] : []),
+    ]),
+    ESTELLA_VERIFY_EXPECT: JSON.stringify([
+      { x: 0.25, y: 0.5, rgb: [0, 255, 0], tol: 4 },
+      { x: 0.75, y: 0.5, rgb: restore ? [0, 255, 0] : [0, 0, 0], tol: 4 },
+    ]),
+    ...(restore ? {
+      ESTELLA_VERIFY_UNIFORM: '1',
+      ESTELLA_VERIFY_COUNT: JSON.stringify([{ rgb: [0, 255, 0], tol: 4, atLeast: 256 * 256 }]),
+      ESTELLA_VERIFY_COUNTERS_MIN: JSON.stringify({ 'render.sprite.chunks.replayed': 1 }),
+    } : {}),
+  } })),
   { id: "parallax-shape", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/parallax-shape.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/parallax-shape.textures.json", ESTELLA_VERIFY_STEPS: "4", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.5,\"y\":0.5,\"rgb\":[0,255,0],\"tol\":40},{\"x\":0.25,\"y\":0.5,\"rgb\":[255,0,0],\"tol\":40}]" } },
   // Frame N on screen is cell N — the clip's sheet window reaching Sprite UVs, which
   // no pixel had ever read. Four probes INSIDE one sprite: a window that failed to

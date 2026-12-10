@@ -117,6 +117,13 @@ public:
         return entry && entry->hasEmptyScissor();
     }
 
+    /// Visit only entities with a scissor, stencil or soft edge in this view.
+    void forEachClippedEntity(auto&& visit) const {
+        for (const auto& [entity, entry] : entries_) {
+            visit(Entity::fromRaw(entity));
+        }
+    }
+
     void clear() { entries_.clear(); }
     bool empty() const { return entries_.empty(); }
 

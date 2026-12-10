@@ -86,6 +86,8 @@ private:
         u32 count = 0;
         bool dirty = true;
         bool cacheable = false;
+        bool clipped = false;
+        bool clippedInView = false;
         /// Laid down again under the change audit though it held: what it draws now is compared with what it kept.
         bool audit = false;
         /// Kept under the change audit, when its sprites are each derived afresh (no runs): what an audit compares with.
