@@ -1,0 +1,138 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-legacy-layer-distance",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 3300,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 5000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 16,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "First layer tile 100",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": -137
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 780,
+      "sizeZ": 176,
+      "height": 0,
+      "cellSize": 8,
+      "collision": false,
+      "splatmap": "/scenes/terrain-paint/splat.png",
+      "material": "/scenes/oracle-terrain-legacy-layer-distance-100.esmaterial"
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "First layer tile 1600",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 137
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 780,
+      "sizeZ": 176,
+      "height": 0,
+      "cellSize": 8,
+      "collision": false,
+      "splatmap": "/scenes/terrain-paint/splat.png",
+      "material": "/scenes/oracle-terrain-legacy-layer-distance-1600.esmaterial"
+     }
+    }
+   ]
+  }
+ ]
+}

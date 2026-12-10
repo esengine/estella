@@ -75,6 +75,15 @@ export const tnHexWeightsWGSL = (samples: string): string => `    let hexWeight 
 const HEX_BLEND = 'smoothstep(0.01, 0.15, strength)';
 export const TN_HEX_BLEND_GLSL = `float tnHexBlend(float strength) { return ${HEX_BLEND}; }`;
 export const TN_HEX_BLEND_WGSL = `fn tnHexBlend(strength : f32) -> f32 { return ${HEX_BLEND}; }`;
+// The blend into the wider tile and the fade out of hex tiling are measured in repeats of the sampled layer.
+const HEX_DISTANCE_BLEND = '(1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * antiTile';
+const WIDE_DISTANCE_BLEND = 'smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65';
+export const TN_NEAR_FAR_GLSL = `vec2 tnNearFar(float eye, float scale, float antiTile) {
+    return vec2(${HEX_DISTANCE_BLEND}, ${WIDE_DISTANCE_BLEND});
+}`;
+export const TN_NEAR_FAR_WGSL = `fn tnNearFar(eye : f32, scale : f32, antiTile : f32) -> vec2f {
+    return vec2f(${HEX_DISTANCE_BLEND}, ${WIDE_DISTANCE_BLEND});
+}`;
 // At most two of the three normalized weights can fall below this threshold.
 const HEX_TAP_WEIGHT_MIN = 1 / 65536;
 // 0.193^7 < 1e-5, below the colour/normal cutoff even before normalizing the mask weights.
@@ -263,10 +272,7 @@ vec3 tnBend(vec2 slope, vec3 T, vec3 B, vec3 N) {
     vec3 detail = slope.x * T + slope.y * B;
     return detail - N * dot(N, detail);
 }
-// How strongly the layers are read without repeat (x) and how much of the wide tile is mixed in (y), at this distance from the eye.
-vec2 tnNearFar(float eye, float scale) {
-    return vec2((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
-}
+${TN_NEAR_FAR_GLSL}
 
 // What the layers make of a pixel: its colour, the slope its normal maps add, and its mask (occlusion, roughness, height).
 struct TnSurface { vec3 albedo; vec3 slope; vec3 mask; float tileScale; };
@@ -329,7 +335,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, vec3 at, vec3 dpx, vec3 dpy, vec3 N
         int i = tnPickId(id, k);
         float layer = float(i), tile = tnTile(i);
         tileSizes[k] = tile;
-        vec2 nearFar = tnNearFar(eye, tile);
+        vec2 nearFar = tnNearFar(eye, tile, u_antiTile);
         if (planes.y > 0.0) {
             vec2 uv = at.xz / tile, gx = dpx.xz / tile, gy = dpy.xz / tile;
             float hexBlend = tnHexBlend(nearFar.x);
@@ -543,9 +549,7 @@ fn tnBend(slope : vec2f, T : vec3f, B : vec3f, N : vec3f) -> vec3f {
     let detail = slope.x * T + slope.y * B;
     return detail - N * dot(N, detail);
 }
-fn tnNearFar(eye : f32, scale : f32) -> vec2f {
-    return vec2f((1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * mc.u_antiTile, smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65);
-}
+${TN_NEAR_FAR_WGSL}
 struct TnSurface { albedo : vec3f, slope : vec3f, mask : vec3f, tileScale : f32 };
 fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f, N : vec3f, planes : vec3f, eye : f32, toEye : vec3f, orthoFootprint : f32, overviewSoftness : f32) -> TnSurface {
     let blendNoise = mc.u_blendNoise * (1.0 - overviewSoftness);
@@ -599,7 +603,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         let i = id[k];
         let tile = tnTile(i);
         tileSizes[k] = tile;
-        let nearFar = tnNearFar(eye, tile);
+        let nearFar = tnNearFar(eye, tile, mc.u_antiTile);
         if (planes.y > 0.0) {
             let uv = at.xz / tile;
             let gx = dpx.xz / tile;

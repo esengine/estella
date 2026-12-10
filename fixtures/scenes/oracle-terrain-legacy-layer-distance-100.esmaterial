@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_layer1": "/scenes/oracle-terrain-displacement-stripes.png",
+    "u_tint1": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_tile0": 100,
+    "u_tile1": 100,
+    "u_antiTile": 0,
+    "u_blendNoise": 0,
+    "u_heightBlend": 0,
+    "u_relief": 0,
+    "u_macroVariation": 0
+  }
+}

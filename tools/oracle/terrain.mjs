@@ -96,6 +96,47 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 TERRAIN_SCENES.push(finiteTerrainShadow(), terrainReliefFootprint());
 
 {
+  const id = 'oracle-terrain-legacy-layer-distance';
+  const eye = 3300, fov = 16, offset = 137;
+  const tiles = [100, 1600];
+  const materials = tiles.map(tile => `${id}-${tile}.esmaterial`);
+  const plots = [-offset, offset];
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, farPlane: 5000, clearFlags: 3 });
+    view.components[0].data.position.y = eye;
+    return [view, ambient(1), ...plots.map((z, i) => entity(`First layer tile ${tiles[i]}`, [
+      transform([0, 0, z]),
+      { type: 'Terrain', data: {
+        sizeX: 780, sizeZ: 176, height: 0, cellSize: 8, collision: false,
+        splatmap: '/scenes/terrain-paint/splat.png', material: `/scenes/${materials[i]}`,
+      } },
+    ]))];
+  });
+  // Both strips are equally far from the camera. Their right halves carry only the second layer.
+  // The sampled texture varies in world X, so paired pixels must see the same pattern.
+  const half = eye * Math.tan(fov * Math.PI / 360);
+  const imageX = x => (Math.floor((x / (2 * half) + 0.5) * SIZE)) / (SIZE - 1);
+  const row = Math.floor((-offset / (2 * half) + 0.5) * SIZE);
+  const pairs = [54, 78, 104, 127, 150, 175, 204, 228, 253, 278, 303, 329].map(x => [
+    imageX(x), row / (SIZE - 1), imageX(x), 1 - row / (SIZE - 1),
+  ]);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24,
+    files: Object.fromEntries(materials.map((name, i) => [name, {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: {
+        u_layer1: '/scenes/oracle-terrain-displacement-stripes.png', u_tint1: white, u_tile0: tiles[i], u_tile1: 100,
+        u_antiTile: 0, u_blendNoise: 0, u_heightBlend: 0, u_relief: 0, u_macroVariation: 0,
+      },
+    }])),
+    twins: { pairs, tol: 5 },
+    expect: [{ x: imageX(-170), y: row / (SIZE - 1), rgb: encodeLinear8([0.28, 0.46, 0.2]), tol: 5 }],
+    about: 'A painted terrain layer uses its own tile size for the distant texture blend',
+  });
+}
+
+{
   const id = 'oracle-terrain-sharp-paint-blend';
   const material = `${id}.esmaterial`, legacy = `${id}-legacy.esmaterial`;
   const names = ['soil', 'grass', 'sand', 'rock'].map(name => `${id}-${name}.esterrainlayer`);

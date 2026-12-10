@@ -10,7 +10,7 @@ import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import {
     layerParams, LAYER_RELIEF_FADE_END, LAYER_RELIEF_MIN_PIXELS, LAYER_SURFACE_GLSL, TN_NOISE_GLSL, TN_NOISE_WGSL, TN_HASH2_GLSL, TN_HASH2_WGSL,
     TN_HEX_CELLS_GLSL, TN_HEX_CELLS_WGSL, TN_PROJECTION_WEIGHTS_GLSL, TN_PROJECTION_WEIGHTS_WGSL, tnHexWeightsGLSL, tnHexWeightsWGSL,
-    TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL,
+    TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL,
 } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
@@ -763,6 +763,7 @@ float tnLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 ${TN_HASH2_GLSL}
 ${TN_PROJECTION_WEIGHTS_GLSL}
 ${TN_HEX_BLEND_GLSL}
+${TN_NEAR_FAR_GLSL}
 // One reading of a layer in a hex cell: shifted and turned by the cell's own random numbers (the gradients turn with it).
 vec3 tnHexTap(sampler2D layer, vec2 uv, vec2 cell, vec2 gx, vec2 gy) {
     vec2 r = tnHash2(cell);
@@ -781,17 +782,18 @@ ${TN_HEX_CELLS_GLSL}
 ${tnHexWeightsGLSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
-vec3 tnRead(sampler2D layer, vec2 p, float tile, float t, float far, vec2 gx, vec2 gy) {
+vec3 tnRead(sampler2D layer, vec2 p, float tile, float eye, vec2 gx, vec2 gy) {
     vec2 uv = p / tile, dx = gx / tile, dy = gy / tile;
-    float hexBlend = tnHexBlend(t);
+    vec2 nearFar = tnNearFar(eye, tile, u_antiTile);
+    float hexBlend = tnHexBlend(nearFar.x);
     vec3 c;
     if (hexBlend > 0.0) {
-        c = tnHex(layer, uv, dx, dy, t);
+        c = tnHex(layer, uv, dx, dy, nearFar.x);
         if (hexBlend < 1.0) c = mix(textureGrad(layer, uv, dx, dy).rgb, c, hexBlend);
     } else c = textureGrad(layer, uv, dx, dy).rgb;
-    if (far > 0.01) {
+    if (nearFar.y > 0.01) {
         float big = tile * u_farScale;
-        c = mix(c, textureGrad(layer, p / big + 0.21, gx / big, gy / big).rgb, far);
+        c = mix(c, textureGrad(layer, p / big + 0.21, gx / big, gy / big).rgb, nearFar.y);
     }
     return c;
 }
@@ -838,18 +840,16 @@ ${SCENE_LOG_DEPTH_GLSL}
     // and blended by slow noise of its own tile's scale, so no repeat is seen; far off, where a repeat is too small to see, it is not.
     vec3 dpx = dFdx(P), dpy = dFdy(P);
     float eye = u_camera.w > 0.5 ? length(P - u_camera.xyz) : 0.0;
-    float near = (1.0 - smoothstep(u_tile0 * 20.0, u_tile0 * 45.0, eye)) * u_antiTile;
-    float far = smoothstep(u_tile0 * 6.0, u_tile0 * 40.0, eye) * 0.65;
     vec3 s0 = vec3(0.0), s1 = vec3(0.0), s2 = vec3(0.0), s3 = vec3(0.0);
-    if (w.x > 1e-3) s0 = tnRead(u_layer0, Pw.xz, u_tile0, near, far, dpx.xz, dpy.xz);
-    if (w.y > 1e-3) s1 = tnRead(u_layer1, Pw.xz, u_tile1, near, far, dpx.xz, dpy.xz);
-    if (w.z > 1e-3) s2 = tnRead(u_layer2, Pw.xz, u_tile2, near, far, dpx.xz, dpy.xz);
+    if (w.x > 1e-3) s0 = tnRead(u_layer0, Pw.xz, u_tile0, eye, dpx.xz, dpy.xz);
+    if (w.y > 1e-3) s1 = tnRead(u_layer1, Pw.xz, u_tile1, eye, dpx.xz, dpy.xz);
+    if (w.z > 1e-3) s2 = tnRead(u_layer2, Pw.xz, u_tile2, eye, dpx.xz, dpy.xz);
     if (w.w > 1e-3) {
         // Rock is seen from three sides, in proportion to how the ground faces them, so a sheer face is not stretched; a side that
         // carries almost none of it is not read.
         vec3 axis = pow(abs(N), vec3(4.0));
         axis = tnProjectionWeights(axis / dot(axis, vec3(1.0)));
-        s3 = tnRead(u_layer3, Pw.xz, u_tile3, near, far, dpx.xz, dpy.xz) * axis.y;
+        s3 = tnRead(u_layer3, Pw.xz, u_tile3, eye, dpx.xz, dpy.xz) * axis.y;
         if (axis.x > 0.0) s3 += textureGrad(u_layer3, Pw.zy / u_tile3, dpx.zy / u_tile3, dpy.zy / u_tile3).rgb * axis.x;
         if (axis.z > 0.0) s3 += textureGrad(u_layer3, Pw.xy / u_tile3, dpx.xy / u_tile3, dpy.xy / u_tile3).rgb * axis.z;
     }
@@ -916,6 +916,7 @@ fn tnLuma(c : vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
 ${TN_HASH2_WGSL}
 ${TN_PROJECTION_WEIGHTS_WGSL}
 ${TN_HEX_BLEND_WGSL}
+${TN_NEAR_FAR_WGSL}
 fn tnHexTap(layer : texture_2d<f32>, smp : sampler, uv : vec2f, cell : vec2f, gx : vec2f, gy : vec2f) -> vec3f {
     let r = tnHash2(cell);
     let a = r.x * 6.2831853 * mc.u_antiTileTurn;
@@ -931,19 +932,20 @@ ${TN_HEX_CELLS_WGSL}
 ${tnHexWeightsWGSL('lum')}
     return c1 * w.x + c2 * w.y + c3 * w.z;
 }
-fn tnRead(layer : texture_2d<f32>, smp : sampler, p : vec2f, tile : f32, t : f32, far : f32, gx : vec2f, gy : vec2f) -> vec3f {
+fn tnRead(layer : texture_2d<f32>, smp : sampler, p : vec2f, tile : f32, eye : f32, gx : vec2f, gy : vec2f) -> vec3f {
     let uv = p / tile;
     let dx = gx / tile;
     let dy = gy / tile;
-    let hexBlend = tnHexBlend(t);
+    let nearFar = tnNearFar(eye, tile, mc.u_antiTile);
+    let hexBlend = tnHexBlend(nearFar.x);
     var c : vec3f;
     if (hexBlend > 0.0) {
-        c = tnHex(layer, smp, uv, dx, dy, t);
+        c = tnHex(layer, smp, uv, dx, dy, nearFar.x);
         if (hexBlend < 1.0) { c = mix(textureSampleGrad(layer, smp, uv, dx, dy).rgb, c, vec3f(hexBlend)); }
     } else { c = textureSampleGrad(layer, smp, uv, dx, dy).rgb; }
-    if (far > 0.01) {
+    if (nearFar.y > 0.01) {
         let big = tile * mc.u_farScale;
-        c = mix(c, textureSampleGrad(layer, smp, p / big + vec2f(0.21), gx / big, gy / big).rgb, vec3f(far));
+        c = mix(c, textureSampleGrad(layer, smp, p / big + vec2f(0.21), gx / big, gy / big).rgb, vec3f(nearFar.y));
     }
     return c;
 }
@@ -1000,19 +1002,17 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     let dpy = dpdy(P);
     var eye = 0.0;
     if (frame.camera.w > 0.5) { eye = length(P - frame.camera.xyz); }
-    let near = (1.0 - smoothstep(mc.u_tile0 * 20.0, mc.u_tile0 * 45.0, eye)) * mc.u_antiTile;
-    let far = smoothstep(mc.u_tile0 * 6.0, mc.u_tile0 * 40.0, eye) * 0.65;
     var s0 = vec3f(0.0);
     var s1 = vec3f(0.0);
     var s2 = vec3f(0.0);
     var s3 = vec3f(0.0);
-    if (w.x > 1e-3) { s0 = tnRead(u_layer0, u_layer0_s, Pw.xz, mc.u_tile0, near, far, dpx.xz, dpy.xz); }
-    if (w.y > 1e-3) { s1 = tnRead(u_layer1, u_layer1_s, Pw.xz, mc.u_tile1, near, far, dpx.xz, dpy.xz); }
-    if (w.z > 1e-3) { s2 = tnRead(u_layer2, u_layer2_s, Pw.xz, mc.u_tile2, near, far, dpx.xz, dpy.xz); }
+    if (w.x > 1e-3) { s0 = tnRead(u_layer0, u_layer0_s, Pw.xz, mc.u_tile0, eye, dpx.xz, dpy.xz); }
+    if (w.y > 1e-3) { s1 = tnRead(u_layer1, u_layer1_s, Pw.xz, mc.u_tile1, eye, dpx.xz, dpy.xz); }
+    if (w.z > 1e-3) { s2 = tnRead(u_layer2, u_layer2_s, Pw.xz, mc.u_tile2, eye, dpx.xz, dpy.xz); }
     if (w.w > 1e-3) {
         let axisWeight = pow(abs(N), vec3f(4.0));
         let axis = tnProjectionWeights(axisWeight / dot(axisWeight, vec3f(1.0)));
-        s3 = tnRead(u_layer3, u_layer3_s, Pw.xz, mc.u_tile3, near, far, dpx.xz, dpy.xz) * axis.y;
+        s3 = tnRead(u_layer3, u_layer3_s, Pw.xz, mc.u_tile3, eye, dpx.xz, dpy.xz) * axis.y;
         if (axis.x > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.zy / mc.u_tile3, dpx.zy / mc.u_tile3, dpy.zy / mc.u_tile3).rgb * axis.x; }
         if (axis.z > 0.0) { s3 = s3 + textureSampleGrad(u_layer3, u_layer3_s, Pw.xy / mc.u_tile3, dpx.xy / mc.u_tile3, dpy.xy / mc.u_tile3).rgb * axis.z; }
     }
