@@ -19659,7 +19659,7 @@ Logger
 
 ## mergeMeshes — function @experimental
 ```
-(parts: readonly BatchPart[]): MeshData
+(parts: readonly BatchPart[], origin?: { x: number; y: number; z: number; }): MeshData
 ```
 
 ## meshRendererPlugin — const @experimental

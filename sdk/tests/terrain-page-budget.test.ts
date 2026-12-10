@@ -59,7 +59,7 @@ describe('incremental terrain pages', () => {
         old.table.claim('0:0:0', 0, 0);
         old.table.claim('0:1:0', 0, 0);
         const next = { ...build(2, ['grass.esterrainlayer']), previousDraw: old };
-        const draw = () => plugin['draw'](app, 1 as never, Transform._default, next as never);
+        const draw = () => plugin['draw'](app, 1 as never, { x: 0, y: 0, z: 0 }, next as never);
         plugin['eye'] = () => null;
         plugin['makePages'] = () => {};
         plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, tree, input: [] });

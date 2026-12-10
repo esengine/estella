@@ -158,7 +158,7 @@ underEdge: MeshRendererGeometry | null
 
 ## buildRoadDecal — function @experimental
 ```
-(spline: SplineData, road: RoadDecalData, origin: { x: number; y: number; z: number; }, ground: RoadGround | null): MeshData | null
+(spline: SplineData, road: RoadDecalData, origin: Vec3, ground: RoadGround | null, transform?: Pick<TransformData, "worldRotation" | "worldScale">): MeshData | null
 ```
 
 ## buildTerrainBand — function @experimental
