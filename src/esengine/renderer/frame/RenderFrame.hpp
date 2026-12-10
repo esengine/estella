@@ -1097,6 +1097,7 @@ private:
         BufferHandle frameUbo = BufferHandle::Invalid;
         Entity receiver = INVALID_ENTITY;
         PlanarReflectionCamera camera;
+        glm::dvec3 origin{0.0};
         u64 lastSeen = 0;
         u64 generation = 0;
         u32 revision = 0;

@@ -125,6 +125,7 @@ void RenderFrame::declarePlanarReflection(ecs::Registry& registry) {
     if (due) {
         capture.receiver = selected;
         capture.camera = camera;
+        capture.origin = renderOrigin();
         capture.mask = surface.cullingMask;
         capture.revision = surface.revision;
         capture.generation = device_.deviceGeneration();
@@ -143,7 +144,7 @@ void RenderFrame::declarePlanarReflection(ecs::Registry& registry) {
     planar_resource_ = resource;
     planar_receiver_ = selected;
     planar_texture_ = static_cast<u32>(capture.target->getColorAttachment());
-    planar_constants_.projection = capture.camera.samplingProjection;
+    planar_constants_.projection = viewProjectionFromOrigin(capture.camera.samplingProjection, capture.origin);
     // y: the rows' direction, 1 on every backend now that WebGPU lays a target's rows bottom-up as GL does.
     planar_constants_.params = {1.0f, 1.0f, 1.0f / w, 1.0f / h};
 }

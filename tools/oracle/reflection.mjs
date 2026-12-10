@@ -85,6 +85,7 @@ function lobeReflection({ P, view, rough, boxes, project, eye, maxDistance, thic
   }
   return sum.map((c) => c / (n * n));
 }
+import { readFileSync } from 'node:fs';
 import { scene, camera, mesh, ambient, volume, SIZE } from './scene.mjs';
 import { encodeLinear8, axisAngle, rotate, norm, dot, sub, smoothstep, clamp01 } from './formulas.mjs';
 
@@ -270,7 +271,26 @@ function faceOnEnvironment(enabled) {
     files: { [materialName]: material(1, 0.05) } };
 }
 
+function rebasedPlanarCapture() {
+  const id = 'oracle-planar-capture-rebased';
+  const doc = JSON.parse(readFileSync(new URL('../../fixtures/scenes/planar-reflection.esscene', import.meta.url), 'utf8'));
+  doc.name = id;
+  const receiver = doc.entities.find(item => item.name === 'Mirror');
+  receiver.components.find(component => component.type === 'PlanarReflection').data.update = 2; // OnDemand
+  const eye = doc.entities.find(item => item.name === 'Camera');
+  const move = 2.2;
+  const shift = move / 12; // The orthographic view spans 12 world units.
+  return { id, doc, originStep: 2, warm: true,
+    setField: { entity: eye.id, component: 'Transform', key: 'position.x', value: move, steps: 3 },
+    expect: [
+      { x: 0.390625 - shift, y: 0.41015625, rgb: [255, 0, 0], tol: 25 },
+      { x: 0.390625 - shift, y: 0.56640625, rgb: [255, 0, 0], tol: 25 },
+      { x: 0.60546875 - shift, y: 0.5234375, rgb: [0, 255, 0], tol: 25 },
+    ], about: 'An on-demand planar reflection stays on its original world geometry after the camera crosses an origin boundary' };
+}
+
 export const REFLECTION_SCENES = [
+  rebasedPlanarCapture(),
   mirrorFloor({ id: 'oracle-ssr-mirror', metallic: 1, roughness: 0.05 }),
   mirrorFloor({ id: 'oracle-ssr-glossy', metallic: 1, roughness: 0.4 }),
   mirrorFloor({ id: 'oracle-ssr-dielectric', metallic: 0, roughness: 0.05 }),
