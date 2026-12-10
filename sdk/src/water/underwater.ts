@@ -26,7 +26,7 @@ import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
 import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData } from './waterPlugin';
 import { IGN_GLSL, PHASE_HG_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
-import { FIT_HDR_TARGET_GLSL, FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS,
+import { FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS,
     VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qualitySettings/water';
 
@@ -78,7 +78,6 @@ ${SUN_MESH_SHADOW_GLSL}
 ${VIEW_RAY_DIRECTION_GLSL}
 ${FOG_VIEW_DEPTH_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
-${FIT_HDR_TARGET_GLSL}
 ${IGN_GLSL}
 /// How much of a ray's light a particle scatters toward the viewer: forward, the way water glows around the sun.
 ${PHASE_HG_GLSL}
@@ -112,12 +111,14 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
             }
         }
     }
-    float wet = smoothstep(-u_band, u_band, immersion);
+    float descent = -dot(up, dir);
+    // A rising ray can leave a standalone volume before the near plane and still cross water at the eye.
+    float maskDepth = u_managedSurface <= 0.5 && descent < 0.0 ? max(immersion, planeOffset - dot(up, entry)) : immersion;
+    float wet = smoothstep(-u_band, u_band, maskDepth);
     if (wet <= 0.0 || u_amount <= 0.0) return src;
 
     // The lens mask lives at the near plane, but light also crossed the water in
     // front of that plane. Keep any part of that interval that lies under water.
-    float descent = -dot(up, dir);
     if (descent > 0.0 && lensDepth < length(lens - entry) * descent) {
         entry = lens - dir * (max(lensDepth, 0.0) / descent);
     }
@@ -269,7 +270,7 @@ void main() {
     // Only mixed pixels walk a second ray. Keep one shading call so inlining
     // backends do not get a copy of the underwater shaft loop for each layer.
     vec3 surface = vec3(0.0);
-    vec3 combined = vec3(0.0);
+    vec3 skyColor = vec3(0.0);
     for (int layer = 0; layer < (split ? 2 : 1); ++layer) {
         bool skyLayer = layer == 1;
         vec3 base = !split ? src.rgb : skyLayer ? max(src.rgb - geometry.rgb, vec3(0.0)) : geometry.rgb;
@@ -277,11 +278,10 @@ void main() {
         float layerDepth = !split ? depth : skyLayer ? 1.0 : surfaceDepth;
         vec3 shaded = split && !skyLayer && surfaceDepth >= 1.0 ? base
             : underwaterLayer(base, coverage, layerDepth, layerDepth >= 1.0, facing);
-        if (!skyLayer) surface = shaded;
-        combined += shaded;
+        if (skyLayer) skyColor = shaded;
+        else surface = shaded;
     }
-    float scale = split ? esHDRTargetScale(combined) : 1.0;
-    fragColor = keepGeometry ? vec4(surface * scale, geometry.a) : vec4(combined * scale, src.a);
+    fragColor = split ? compositeSkyFog(surface, geometry.a, skyColor, src.a) : vec4(surface, src.a);
 }
 #pragma end
 

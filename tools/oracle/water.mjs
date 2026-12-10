@@ -114,12 +114,12 @@ function underwaterLensEntry() {
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
 }
 
-function underwaterLensExit() {
-  const id = 'oracle-underwater-lens-exit';
+function underwaterLensExit(nearPlane = 1) {
+  const id = nearPlane > 1 ? 'oracle-underwater-exit-before-near-plane' : 'oracle-underwater-lens-exit';
   const height = 1250, depth = 10, wallDistance = 80, density = 0.06;
   const colour = [0.8, 0.8, 0.8];
   const doc = scene(id, () => {
-    const view = camera({ projectionType: 0, fov: 90, nearPlane: 1 });
+    const view = camera({ projectionType: 0, fov: 90, nearPlane });
     view.components[0] = transform([0, height, 0]);
     return [view, mesh('Wall through the waterline', 'cube', [0, height, -wallDistance - 1], [3, 3, 0.02], colour, { lit: false }),
       volume([{ type: 'underwater', enabled: true, uniforms: { u_planeD: height + depth, u_density: density } }])];
@@ -133,7 +133,8 @@ function underwaterLensExit() {
       rgb: encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * submerged))), tol: 3 };
   });
   return { id, doc, colorSpace: 'linear', originStep: 1000, expect,
-    about: 'A rising ray absorbs through the submerged part of its path to a wall above the waterline' };
+    about: nearPlane > 1 ? 'A rising ray absorbs through water even when it exits before the near plane'
+      : 'A rising ray absorbs through the submerged part of its path to a wall above the waterline' };
 }
 
 function underwaterRebasedWaterline() {
@@ -1151,6 +1152,7 @@ export const WATER_SCENES = [
   underwaterTargetedExclusion(false),
   underwaterLensEntry(),
   underwaterLensExit(),
+  underwaterLensExit(48),
   underwaterRebasedWaterline(),
   underwaterOrthographicWaterline(),
   underwaterOrthographicWaterline({ rebased: true }),
