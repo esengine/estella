@@ -393,6 +393,8 @@ export class PostProcessAPI {
     private fusePasses_ = true;
     private readonly renderedSuns_ = new Map<Entity, [number, number, number] | null>();
 
+    constructor(private readonly requestFrame_?: () => void) {}
+
     _beginRenderedFrame(): void {
         this.renderedSuns_.clear();
     }
@@ -544,6 +546,7 @@ export class PostProcessAPI {
     setOutputTransform(transform: OutputTransform): void {
         try {
             getModule().postprocess_setOutputTransform(outputTransformCode(transform));
+            this.requestFrame_?.();
         } catch (e) {
             handleWasmError(e, 'PostProcess.setOutputTransform');
         }
@@ -557,6 +560,7 @@ export class PostProcessAPI {
     setMsaaSamples(samples: number): void {
         try {
             getModule().postprocess_setMsaaSamples(samples >>> 0);
+            this.requestFrame_?.();
         } catch (e) {
             handleWasmError(e, 'PostProcess.setMsaaSamples');
         }

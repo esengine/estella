@@ -38,6 +38,8 @@ function createPostProcessMockModule() {
         postprocess_setUniformVec4: vi.fn(),
         postprocess_isInitialized: vi.fn().mockReturnValue(true),
         postprocess_setBypass: vi.fn(),
+        postprocess_setOutputTransform: vi.fn(),
+        postprocess_setMsaaSamples: vi.fn(),
         postprocess_setOutputViewport: vi.fn(),
     };
 
@@ -63,6 +65,22 @@ describe('PostProcess API', () => {
 
     afterEach(() => {
         shutdownPostProcessAPI();
+    });
+
+    it('requests a frame after applying live output and multisample settings', () => {
+        const requestFrame = vi.fn();
+        const api = new PostProcessAPI(requestFrame);
+
+        api.setOutputTransform('neutral');
+        expect(mock.postprocess_setOutputTransform).toHaveBeenCalledWith(2);
+        expect(requestFrame).toHaveBeenCalledTimes(1);
+
+        api.setMsaaSamples(4);
+        expect(mock.postprocess_setMsaaSamples).toHaveBeenCalledWith(4);
+        expect(requestFrame).toHaveBeenCalledTimes(2);
+
+        api.setBypass(true);
+        expect(requestFrame).toHaveBeenCalledTimes(2);
     });
 
     // =========================================================================

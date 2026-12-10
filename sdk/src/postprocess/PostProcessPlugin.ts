@@ -90,7 +90,7 @@ export class PostProcessPlugin implements Plugin {
     build(app: App): void {
         // Per-App post-process API, injected into the render pipeline as an
         // optional stage (the pipeline has no hard dependency on it).
-        const api = new PostProcessAPI();
+        const api = new PostProcessAPI(() => app.pipeline?.demand.request());
         app.insertResource(PostProcess, api);
         app.pipeline?.setPostProcess(api);
 
