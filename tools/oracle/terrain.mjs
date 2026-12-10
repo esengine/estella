@@ -96,6 +96,30 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 TERRAIN_SCENES.push(finiteTerrainShadow(), terrainReliefFootprint());
 
 {
+  const id = 'oracle-terrain-brush-selection';
+  const variants = [[-50, 'inside', 1], [50, 'outside', 2]];
+  const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1), ...variants.map(([x, name]) => entity(`Paint ${name}`, [
+    transform([x, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 88, sizeZ: 115, height: 0, cellSize: 3, collision: false, material: `/scenes/${id}-${name}.esmaterial`,
+    } },
+  ]))]);
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 24, msaa: 1,
+    files: Object.fromEntries(variants.map(([x, name, mode]) => [`${id}-${name}.esmaterial`, {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: {
+        u_sculptBrush: { x, y: 0, z: 34, w: 0.5 }, u_macroVariation: 0, u_relief: 0,
+        u_sculptRegion: { x: x - 40, y: -40, z: x, w: 40 }, u_sculptRegionMode: mode,
+      },
+    }])),
+    expect: variants.flatMap(([x, , mode]) => [-10, 10].map(dx => ({
+      ...probe(x + dx, 0), rgb: (dx < 0) === (mode === 1) ? [159, 170, 181] : [146, 181, 125], tol: 5,
+    }))),
+    about: 'The terrain paint preview shows only the part of a brush allowed by the selection mask',
+  });
+}
+
+{
   const id = 'oracle-terrain-distant-brush';
   const material = `${id}.esmaterial`;
   const anchor = 1_000_001_024, radius = 80;

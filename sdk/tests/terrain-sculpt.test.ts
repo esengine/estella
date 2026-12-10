@@ -214,6 +214,8 @@ it('clears the previous terrain when the preview moves to a custom material or l
         expect(terrains.previewBrush(2 as never, brush)).toBe(false);
         expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
         expect(terrains.previewBrush(1 as never, brush)).toBe(true);
+        expect(terrains.previewBrush(1 as never, brush, { region: [0, 0, 10, 10] })).toBe(false);
+        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
         expect(terrains.previewBrush(null, null)).toBe(false);
         expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
         declaring.mockReturnValue([11]);
@@ -235,11 +237,17 @@ it('keeps the sub-unit brush center when the render origin moves', () => {
     try {
         setRenderOriginStep(32);
         expect(followRenderOrigin(origin, 0, -origin)).toBe(true);
-        expect(terrains.previewBrush(1 as never, brush)).toBe(true);
+        const region = [origin - 4.5, -origin - 2.25, origin + 6.5, -origin + 7.25] as const;
+        expect(terrains.previewBrush(1 as never, brush, { region, inverse: true })).toBe(true);
         expect(uniform).toHaveBeenCalledWith(11, 'u_sculptFrame', { x: 0.25, y: -0.75, z: 1, w: 0 });
+        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptRegionMode', 2);
+        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptRegion', { x: -4.5, y: -2.25, z: 6.5, w: 7.25 });
         expect(followRenderOrigin(origin + 64, 0, -origin + 64)).toBe(true);
         terrains.updatePreviewOrigin_();
-        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptFrame', { x: -63.75, y: -64.75, z: 1, w: 0 });
+        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptFrame', { x: -63.75, y: -64.75, z: 1, w: 0 });
+        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptRegion', { x: -68.5, y: -66.25, z: -57.5, w: -56.75 });
+        expect(terrains.previewBrush(1 as never, brush)).toBe(true);
+        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptRegionMode', 0);
         terrains.previewBrush(null, null);
         uniform.mockClear();
         terrains.updatePreviewOrigin_();

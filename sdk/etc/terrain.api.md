@@ -207,6 +207,7 @@ seed: number
 sortPriority: number
 start: LandscapeEnd
 stream: boolean
+widthEase: readonly [number, number] | undefined
 ```
 
 ## LandscapeSpan — class @experimental
@@ -219,6 +220,8 @@ derivative: (t: number) => Vec3
 from: Vec3
 into: Vec3
 segment: LandscapeSegment
+widthAt: (t: number) => number
+widthEase: readonly [number, number]
 static new (a: LandscapePoint, b: LandscapePoint, segment: LandscapeSegment): LandscapeSpan
 static prototype: LandscapeSpan
 ```
@@ -865,6 +868,7 @@ static prototype: TerrainUnavailable
 @internal remake_: (b: GroundBounds, only?: Entity) => void
 @internal revision_: number
 @internal sampleAt: (x: number, z: number) => GroundSample | null
+@internal updatePreviewOrigin_: () => void
 areaBounds: () => [number, number, number, number] | null
 collisionReadyAt: (x: number, z: number) => boolean
 deleteModifier: (id: string) => void
@@ -884,7 +888,7 @@ normalAt: (x: number, z: number) => [number, number, number] | null
 paintAt: (x: number, z: number) => readonly number[] | null
 pending: number
 preparing: boolean
-previewBrush: (entity: Entity | null, brush: Brush | null) => boolean
+previewBrush: (entity: Entity | null, brush: Brush | null, paint?: Pick<TerrainPaintSettings, "inverse" | "region">) => boolean
 raycast: (origin: { x: number; y: number; z: number; }, direction: { x: number; y: number; z: number; }, maxDistance: number) => { distance: number; point: { x: number; y: number; z: number; }; normal: { x: number; y: number; z: number; }; entity: Entity; } | null
 repaint: () => void
 setModifier: (modifier: TerrainModifier) => void

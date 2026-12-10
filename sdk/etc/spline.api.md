@@ -70,7 +70,7 @@ position: (s: number) => [number, number, number]
 tangent: (s: number) => [number, number, number]
 value: (key: SplinePointValue, s: number) => number | null
 width: (s: number) => number
-static new (points: readonly SplinePoint[], closed?: boolean): SplineCurve
+static new (points: readonly SplinePoint[], closed?: boolean, sampleWidth?: (segment: number, t: number) => number): SplineCurve
 static prototype: SplineCurve
 ```
 

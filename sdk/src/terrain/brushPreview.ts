@@ -8,8 +8,11 @@ export const brushCurveId: Record<BrushCurve, number> = { smooth: 0, linear: 1, 
 // The footprint belongs to the material instance drawing the selected ground. It is
 // applied after lighting and after reading baked pages, never to the pages themselves.
 // u_sculptFrame carries the frame-relative center in xy when z is set by the terrain toolkit.
+// The paint region uses frame coordinates too. Mode 1 keeps its interior and mode 2 keeps its exterior.
 export const BRUSH_PARAMS = `#pragma param u_sculptBrush vec4 default(0,0,0,0)
 #pragma param u_sculptFrame vec4 default(0,0,0,0)
+#pragma param u_sculptRegion vec4 default(0,0,0,0)
+#pragma param u_sculptRegionMode float default(0)
 #pragma param u_sculptProfile vec2 default(0,0)
 #pragma param u_sculptMapping vec4 default(0,0,0,0)
 #pragma param u_sculptUV vec2 default(0,0)
@@ -46,6 +49,10 @@ export const BRUSH_GLSL = `vec3 tnBrush(vec3 lit, vec2 frameXZ) {
     float gap = abs(d - 1.0);
     if (core > 0.0 && core < 1.0) gap = min(gap, abs(d - core));
     float pixels = gap / clamp(fwidth(d), 0.000001, 0.08);
+    if (u_sculptRegionMode > 0.5) {
+        bool inside = all(greaterThanEqual(frameXZ, u_sculptRegion.xy)) && all(lessThanEqual(frameXZ, u_sculptRegion.zw));
+        if (inside == (u_sculptRegionMode > 1.5)) return lit;
+    }
     if (kind == 3.0) {
         vec3 fill = mix(lit, vec3(1.0, 0.48, 0.035), 0.42 * weight);
         return mix(fill, vec3(1.0, 0.54, 0.035), 1.0 - smoothstep(0.4, 1.45, pixels));
@@ -82,6 +89,10 @@ export const BRUSH_WGSL = `fn tnBrush(lit: vec3f, frameXZ: vec2f) -> vec3f {
     var gap = abs(d - 1.0);
     if (core > 0.0 && core < 1.0) { gap = min(gap, abs(d - core)); }
     let pixels = gap / clamp(fwidth(d), 0.000001, 0.08);
+    if (mc.u_sculptRegionMode > 0.5) {
+        let inside = all(frameXZ >= mc.u_sculptRegion.xy) && all(frameXZ <= mc.u_sculptRegion.zw);
+        if (inside == (mc.u_sculptRegionMode > 1.5)) { return lit; }
+    }
     if (kind == 3.0) {
         let fill = mix(lit, vec3f(1.0, 0.48, 0.035), 0.42 * weight);
         return mix(fill, vec3f(1.0, 0.54, 0.035), 1.0 - smoothstep(0.4, 1.45, pixels));

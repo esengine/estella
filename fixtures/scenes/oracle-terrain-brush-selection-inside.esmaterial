@@ -1,0 +1,25 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_sculptBrush": {
+      "x": -50,
+      "y": 0,
+      "z": 34,
+      "w": 0.5
+    },
+    "u_macroVariation": 0,
+    "u_relief": 0,
+    "u_sculptRegion": {
+      "x": -90,
+      "y": -40,
+      "z": -50,
+      "w": 40
+    },
+    "u_sculptRegionMode": 1
+  }
+}

@@ -79,6 +79,7 @@ import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
 import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
 import { TiledGroundEdit } from './tiledGroundEdit';
 import type { Brush, BrushMask } from './sculpt';
+import type { TerrainPaintSettings } from './weightBrush';
 import { brushShapeId, brushCurveId } from './brushPreview';
 
 /**
@@ -560,7 +561,9 @@ export class Terrains {
     private canPreview_ = false;
     private canPreviewTypes_ = false;
     private canPreviewFrame_ = false;
+    private canPreviewRegion_ = false;
     private previewCenter_: { x: number; z: number } | null = null;
+    private previewRegion_: TerrainPaintSettings['region'];
     private previewImage_: BrushMask['image'] | null = null;
     private previewTexture_ = 0;
     private boundMask_ = 0;
@@ -575,16 +578,20 @@ export class Terrains {
 
     /** @internal Refresh the active brush when the camera moves the render origin. */
     updatePreviewOrigin_(): void {
-        if (!this.previewCenter_) return;
+        const center = this.previewCenter_, region = this.previewRegion_;
+        if (!center && !region) return;
         const origin = renderOrigin();
-        Material.setUniform(this.previewMaterial_, 'u_sculptFrame', {
-            x: this.previewCenter_.x - origin.x, y: this.previewCenter_.z - origin.z, z: 1, w: 0,
+        if (center) Material.setUniform(this.previewMaterial_, 'u_sculptFrame', {
+            x: center.x - origin.x, y: center.z - origin.z, z: 1, w: 0,
+        });
+        if (region) Material.setUniform(this.previewMaterial_, 'u_sculptRegion', {
+            x: region[0] - origin.x, y: region[1] - origin.z, z: region[2] - origin.x, w: region[3] - origin.z,
         });
     }
 
     /** Project a brush on one terrain for the current view. Passing null clears the last
      * footprint. Returns false for a material without brush support so a tool can draw its outline. */
-    previewBrush(entity: Entity | null, brush: Brush | null): boolean {
+    previewBrush(entity: Entity | null, brush: Brush | null, paint?: Pick<TerrainPaintSettings, 'region' | 'inverse'>): boolean {
         const built = entity !== null && brush ? this.built_.get(entity) : undefined;
         const material = (built?.previousDraw ?? built)?.instance ?? 0;
         if (material !== this.previewMaterial_) {
@@ -592,16 +599,18 @@ export class Terrains {
             if (this.boundMask_) Material.setUniform(this.previewMaterial_, 'u_sculptMask', Material.tex(0));
             this.boundMask_ = 0;
             this.previewCenter_ = null;
+            this.previewRegion_ = undefined;
             this.previewMaterial_ = material;
             this.canPreview_ = material !== 0 && Material.materialsDeclaring('u_sculptBrush').includes(material);
             this.canPreviewTypes_ = this.canPreview_ && Material.materialsDeclaring('u_sculptDetail').includes(material);
             this.canPreviewFrame_ = this.canPreview_ && Material.materialsDeclaring('u_sculptFrame').includes(material);
+            this.canPreviewRegion_ = this.canPreview_ && Material.materialsDeclaring('u_sculptRegionMode').includes(material);
         }
         if (!this.canPreview_ || !brush) return false;
         const { mask, component } = brush;
-        if ((mask || component) && !this.canPreviewTypes_) {
-            // A material authored against the older geometric brush can still draw those brushes.
+        if (((mask || component) && !this.canPreviewTypes_) || (paint?.region && !this.canPreviewRegion_)) {
             this.previewCenter_ = null;
+            this.previewRegion_ = undefined;
             Material.setUniform(material, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
             return false;
         }
@@ -631,8 +640,10 @@ export class Terrains {
         if (this.canPreviewFrame_) {
             // Subtract in JavaScript before the GPU narrows the coordinates to floats.
             this.previewCenter_ = { x: brush.x, z: brush.z };
-            this.updatePreviewOrigin_();
         }
+        this.previewRegion_ = paint?.region;
+        if (this.canPreviewRegion_) Material.setUniform(material, 'u_sculptRegionMode', paint?.region ? (paint.inverse ? 2 : 1) : 0);
+        this.updatePreviewOrigin_();
         Material.setUniform(material, 'u_sculptBrush', { x: brush.x, y: brush.z, z: brush.radius, w: falloff });
         Material.setUniform(material, 'u_sculptProfile', { x: brushShapeId[brush.shape ?? 'circle'], y: brushCurveId[brush.curve ?? 'smooth'] });
         return true;
