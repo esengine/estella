@@ -55,16 +55,12 @@ public:
         for (auto& command : commands_) command.shader_id = remap(command.shader_id);
     }
 
-    /// The lowest and highest sort key of the commands it holds; false when it holds none. Two lists drawn one after the other
-    /// draw as one list would only while the first's highest is below the second's lowest.
-    bool sortKeyRange(u64& lo, u64& hi) const {
+    /// After finalize(), returns the range of submitted keys, including draws inside merged batches.
+    /// Two lists can draw in sequence when the first range ends before the second begins.
+    bool finalizedSortKeyRange(u64& lo, u64& hi) const {
         if (commands_.empty()) return false;
-        lo = ~u64{0};
-        hi = 0;
-        for (const DrawCommand& command : commands_) {
-            lo = std::min(lo, command.sort_key);
-            hi = std::max(hi, command.sort_key);
-        }
+        lo = keys_in_order_ ? sorted_keys_.front() : sort_entries_.front().key;
+        hi = keys_in_order_ ? sorted_keys_.back() : sort_entries_.back().key;
         return true;
     }
 

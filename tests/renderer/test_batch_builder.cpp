@@ -4364,11 +4364,17 @@ TEST_CASE("transparent: sorted index runs preserve distinct depth keys and quant
     appendQuad(h.pool, h.list, h.clips, quad, nearer);
     appendQuad(h.pool, h.list, h.clips, quad, farther);
     CHECK(h.list.command(1).sort_key < h.list.command(0).sort_key);
+    const auto firstKey = h.list.command(1).sort_key;
+    const auto lastKey = h.list.command(0).sort_key;
     h.list.finalize(h.pool);
 
     REQUIRE(h.list.mergedDrawCallCount() == 1);
     CHECK(h.list.command(0).texture_ids[0] == 2);
     CHECK(h.list.command(0).texture_ids[1] == 1);
+    u64 lo = 0, hi = 0;
+    REQUIRE(h.list.finalizedSortKeyRange(lo, hi));
+    CHECK(lo == firstKey);
+    CHECK(hi == lastKey);
     const auto* sorted = h.pool.indexData(LayoutId::Batch) + h.list.command(0).index_offset;
     CHECK(sorted[0] == 4);
     CHECK(sorted[6] == 0);

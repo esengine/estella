@@ -678,7 +678,7 @@ void RenderFrame::endSegmentedOverlay(RenderTargetManager::Handle target) {
         u64 previous = 0;
         for (auto& segment : segments_) {
             u64 lo = 0, hi = 0;
-            if (!segment.hold || !segment.hold->list.sortKeyRange(lo, hi)) continue;
+            if (!segment.hold || !segment.hold->list.finalizedSortKeyRange(lo, hi)) continue;
             if ((any && lo <= previous) || segment.hold->list.anyUsesScreenColor(context_.materials())) ordered = false;
             previous = hi;
             any = true;
