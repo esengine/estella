@@ -1,0 +1,176 @@
+{
+ "version": 4,
+ "name": "oracle-rebased-world-text",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 8,
+      "nearPlane": 1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    2,
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Label panel",
+   "parent": 1,
+   "children": [
+    3
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -3,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "ContentRect",
+     "data": {
+      "size": {
+       "x": 3,
+       "y": 4
+      }
+     }
+    },
+    {
+     "type": "UIMask",
+     "data": {
+      "mode": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Clipped world label",
+   "parent": 2,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.0625,
+       "y": 0.0625,
+       "z": 1
+      }
+     }
+    },
+    {
+     "type": "Text",
+     "data": {
+      "content": "HHH",
+      "fontSize": 64,
+      "align": 1,
+      "verticalAlign": 1,
+      "boxWidth": 160,
+      "boxHeight": 64,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Panel marker",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -3,
+       "y": 3,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.007,
+       "y": 0.007,
+       "z": 0.007
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  }
+ ]
+}

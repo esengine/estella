@@ -4599,11 +4599,10 @@ void RenderFrame::collectAll(ecs::Registry& registry, bool sceneGBuffer, bool re
             ES_PROFILE_SCOPE(plugin->collectScope());
             plugin->collect(collectCtx);
         }
-        // After every plugin, so a label draws over what shares its layer: the world's labels, culled in world space (the view is rebased).
+        // After every plugin, so a label draws over what shares its layer.
         if (retainedTextCollected(registry)) {
             ES_PROFILE_SCOPE("render.collect.text");
-            const glm::mat4 world = ctx.view_projection * glm::translate(glm::mat4(1.0f), -glm::vec3(renderOrigin()));
-            submitRetainedText(registry, false, glm::value_ptr(world));
+            submitRetainedText(registry, false, glm::value_ptr(ctx.view_projection));
         }
 
         // The other half of what the frame cost: what it did NOT draw. Accumulated

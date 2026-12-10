@@ -147,8 +147,37 @@ function rebasedWorldUI() {
   ], about: 'World canvas visuals stay aligned with their scissor and stencil masks after rebasing' };
 }
 
+function rebasedWorldText() {
+  const id = 'oracle-rebased-world-text';
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 8, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([100000000, 0, 10]);
+    const anchor = entity('World anchor', [transform([100000000, 0, 0])]);
+    const panel = entity('Label panel', [transform([-3, 0, 0]),
+      { type: 'ContentRect', data: { size: { x: 3, y: 4 } } },
+      { type: 'UIMask', data: { mode: 0 } },
+    ]);
+    const label = entity('Clipped world label', [transform([0, 0, 0], null, [0.0625, 0.0625, 1]),
+      { type: 'Text', data: { content: 'HHH', fontSize: 64, align: 1, verticalAlign: 1,
+        boxWidth: 160, boxHeight: 64, color: { r: 1, g: 1, b: 1, a: 1 } } },
+    ]);
+    const marker = mesh('Panel marker', 'cube', [-3, 3, 0], [0.007, 0.007, 0.007], [1, 0, 0], { lit: false });
+    anchor.children = [panel.id, marker.id];
+    panel.parent = marker.parent = anchor.id;
+    panel.children = [label.id];
+    label.parent = panel.id;
+    return [eye, anchor, panel, label, marker];
+  });
+  return { id, doc, originStep: 128, warm: true, expect: [
+    { x: 0.3125, y: 0.3125, rgb: [255, 0, 0], tol: 5 },
+    { x: 0.3125, y: 0.48, rgb: [255, 255, 255], tol: 30 },
+    { x: 0.13, y: 0.48, rgb: [0, 0, 0], tol: 5 },
+    { x: 0.5, y: 0.48, rgb: [0, 0, 0], tol: 5 },
+  ], about: 'Retained world text stays aligned with its parent and scissor mask after rebasing' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
-  rebasedWorldUI(),
+  rebasedWorldUI(), rebasedWorldText(),
 ];

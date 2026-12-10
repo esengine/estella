@@ -75,11 +75,10 @@ void RenderFrame::submitRetainedText(ecs::Registry& registry, bool screen, const
         }
         // Screen draws all share one depth: their order is the UI tree's, and a z left on a screen root would outrank a sibling.
         f32 depth = 0.0f;
-        if (!text.screen) {
-            if (auto* transform = registry.tryGet<ecs::Transform>(entity)) {
-                transform->ensureDecomposed();
-                depth = transform->worldPosition.z;
-            }
+        if (!screen) {
+            const auto& transform = registry.get<ecs::Transform>(entity);
+            depth = transform.worldPosition.z;
+            matrix[3] = glm::vec4(rebased(transform), 1.0f);
         }
         const u32 cullBit = visual ? visual->uiCullBit : 0u;
         const f32* model = glm::value_ptr(matrix);
