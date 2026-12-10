@@ -244,29 +244,40 @@ function underwaterRebasedTiltedWaterline() {
     about: 'A tilted underwater plane keeps a thin blend at a large world origin' };
 }
 
-function underwaterOrthographicWaterline({ rebased = false, managed = false } = {}) {
-  const id = `oracle-underwater-orthographic-waterline${managed ? '-water-body' : rebased ? '-rebased' : ''}`;
-  const height = rebased ? 983040 : 0;
-  const half = 100, atEye = 5, distance = 160, density = 0.025, falloff = 0.01;
+function underwaterOrthographicWaterline({ rebased = false, managed = false, raised = false } = {}) {
+  const id = `oracle-underwater-orthographic-waterline${raised ? '-raised-body' : managed ? '-water-body' : rebased ? '-rebased' : ''}`;
+  const height = raised ? 100_000_000 : rebased ? 983040 : 0;
+  const half = raised ? 6 : 100, atEye = raised ? 3.75 : 5, distance = raised ? 12 : 160;
+  const density = raised ? 0.22 : 0.025, falloff = raised ? 0.04 : 0.01;
   const colour = [0.56, 0.55, 0.45], scatter = [0.35, 0.75, 1];
-  const doc = scene(id, () => [
-    camera({ orthoSize: half }),
-    mesh('Ahead of the camera plane', 'cube', [-50, height, -distance - 1], [1, 2, 0.02], colour, { lit: false }),
-    mesh('Behind the camera plane', 'cube', [50, height, distance + 1], [1, 2, 0.02], colour, { lit: false }),
-    ambient(1),
-    ...(managed ? [
+  const doc = scene(id, () => {
+    const foreground = [
+      camera({ orthoSize: half }),
+      mesh('Ahead of the camera plane', 'cube', [-half / 2, height, -distance - 1], [half / 100, half / 50, 0.02], colour, { lit: false }),
+      mesh('Behind the camera plane', 'cube', [half / 2, height, distance + 1], [half / 100, half / 50, 0.02], colour, { lit: false }),
+      ambient(1),
+    ];
+    const waterEntities = managed ? [
       entity('Zone', [transform([0, height, 0]), {
         type: 'WaterZone', data: { sizeX: 800, sizeZ: 800, resolution: 64, surf: 0, ripples: 0, farDistance: false },
       }]),
-      entity('Flat water', [transform([0, height + atEye, 0]), {
+      entity('Flat water', [transform([0, raised ? atEye : height + atEye, 0]), {
         type: 'WaterBody', data: { form: 0, waveHeight: 0, shoreWidth: 0 },
       }]),
-    ] : []),
-    volume([{ type: 'underwater', enabled: true, uniforms: {
-      u_planeD: height + atEye, u_cameraDepth: atEye, u_density: density, u_lightFalloff: falloff,
-      u_causticStrength: 0, u_shaftStrength: 0,
-    }, colors: { u_scatterColor: { r: scatter[0], g: scatter[1], b: scatter[2], a: 1 } } }]),
-  ]);
+    ] : [];
+    if (raised) {
+      const [zone, water] = waterEntities;
+      water.parent = zone.id;
+      zone.children = [water.id];
+    }
+    return [
+      ...foreground, ...waterEntities,
+      volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: height + atEye, u_cameraDepth: atEye, u_density: density, u_lightFalloff: falloff,
+        u_causticStrength: 0, u_shaftStrength: 0,
+      }, colors: { u_scatterColor: { r: scatter[0], g: scatter[1], b: scatter[2], a: 1 } } }]),
+    ];
+  });
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: height, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
   });
@@ -280,9 +291,10 @@ function underwaterOrthographicWaterline({ rebased = false, managed = false } = 
     });
     return [[0.25, water], [0.75, colour]].map(([x, rgb]) => ({ x, y: row / (SIZE - 1), rgb: encodeLinear8(rgb), tol: 4 }));
   });
-  return { id, doc, colorSpace: 'linear', expect, ...(rebased ? { originStep: 512 } : {}),
+  return { id, doc, colorSpace: 'linear', expect, ...(raised || rebased ? { originStep: 512 } : {}),
     ...(managed ? { steps: 12, stepWaitMs: 20, watchdogMs: 120_000, quality: { mode: 'low', asyncShaderCompile: false } } : {}),
-    about: 'Orthographic underwater light fades with each ray’s depth and skips geometry behind the camera plane' };
+    about: raised ? 'Water at a fractional elevation dims a submerged wall by the same amount far from the origin'
+      : 'Orthographic underwater light fades with each ray’s depth and skips geometry behind the camera plane' };
 }
 
 function orthographicLensTouchesWater({ rolled = false, dry = false } = {}) {
@@ -1463,6 +1475,7 @@ export const WATER_SCENES = [
   underwaterOrthographicWaterline(),
   underwaterOrthographicWaterline({ rebased: true }),
   underwaterOrthographicWaterline({ managed: true }),
+  underwaterOrthographicWaterline({ managed: true, raised: true }),
   orthographicLensTouchesWater(),
   orthographicLensTouchesWater({ rolled: true }),
   orthographicLensTouchesWater({ dry: true }),

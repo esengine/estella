@@ -53,6 +53,7 @@ ${CAUSTIC_PARAMS}
 ${CAUSTIC_FIELD_PARAMS}
 #pragma param u_zoneSurfaceData texture default(white) texel(data)
 #pragma param u_causticLevel float default(0)
+#pragma param u_causticLevelLow float default(0) ui(hidden)
 #pragma param u_lensSurface texture default(black) texel(data)
 #pragma param u_managedSurface float default(0)
 #pragma param u_hasSceneDepth float default(1) ui(hidden)
@@ -162,7 +163,8 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
     findSun(sunDir, sunColor, tiles);
     float shadowStrength = sunMeshShadowStrength(tiles);
     vec3 lightUp = u_managedSurface > 0.5 ? vec3(0.0, 1.0, 0.0) : up;
-    float lightSurface = u_managedSurface > 0.5 ? u_causticLevel - u_renderOrigin.y : planeOffset;
+    float restSurface = (u_causticLevel - u_renderOrigin.y) + (u_causticLevelLow - u_renderOriginLow.y);
+    float lightSurface = u_managedSurface > 0.5 ? restSurface : planeOffset;
     float cosUp = dot(sunDir.xyz, lightUp);
     bool sunny = sunDir.w > 0.5 && cosUp > 0.0;
     vec3 sunWater = waterSunRay(sunDir.xyz, lightUp);

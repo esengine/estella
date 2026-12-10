@@ -107,7 +107,10 @@ export function applyUnderwaterToEffects(effects: Map<string, BlendedEffect>, st
     if (!effect.uniforms.has('u_causticScale')) effect.uniforms.set('u_causticScale', state.causticScale);
     if (!effect.uniforms.has('u_causticSpeed')) effect.uniforms.set('u_causticSpeed', state.causticSpeed);
     effect.uniforms.set('u_managedSurface', state.level === undefined ? 0 : 1);
-    effect.uniforms.set('u_causticLevel', state.level ?? 0);
+    const level = state.level ?? 0;
+    const levelHigh = Math.fround(level);
+    effect.uniforms.set('u_causticLevel', levelHigh);
+    effect.uniforms.set('u_causticLevelLow', level - levelHigh);
     const field = state.opticalField;
     const rect = field?.rect;
     effect.colors.set('u_causticRect', { r: rect?.x ?? 0, g: rect?.y ?? 0, b: rect?.z ?? (state.waveCaustics ? -1 : 0), a: rect?.w ?? 0 });
