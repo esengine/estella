@@ -88,7 +88,6 @@ export const RIPPLE_SHADER = `#pragma shader "Water Ripples"
 #pragma param u_bakeA vec4 default(0,0,0,0)
 #pragma param u_bakeB vec4 default(0,1,1,1)
 #pragma param u_zoneSurfaceData texture default(white) texel(data)
-#pragma param u_zoneOrigin vec2 default(0,0)
 #pragma param u_zoneSize vec2 default(1,1)
 #pragma param u_zoneRange vec4 default(0,0,0,0)
 #pragma param u_rippleWindow vec4 default(0,0,1,0)
@@ -98,11 +97,11 @@ precision highp float;
 in vec2 v_texCoord;
 out vec4 fragColor;
 ${WATER_ZONE_LAYER_GLSL}
-// The current at the middle of cell p, in cells a substep: u_rippleWindow is (origin x, z, cell, substep seconds).
+// The current at the middle of cell p, in cells a substep. The window starts in the zone's frame.
 vec2 rippleDrift(ivec2 p) {
     if (u_rippleCurrent < 0.5) return vec2(0.0);
-    vec2 world = u_rippleWindow.xy + (vec2(p) + 0.5) * u_rippleWindow.z;
-    vec2 uv = (world - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
+    vec2 point = u_rippleWindow.xy + (vec2(p) + 0.5) * u_rippleWindow.z;
+    vec2 uv = point / max(u_zoneSize, vec2(1e-4));
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0);
     vec2 flow = (waterZoneLayer(uv, 0.0).gb - 0.5) * 2.0 * u_zoneRange.z;
     return flow * u_rippleWindow.w / max(u_rippleWindow.z, 1e-6);
@@ -383,10 +382,11 @@ export class GpuRipples {
             Material.setUniform(m, 'u_rippleCurrent', on ? 1 : 0);
             if (!on) continue;
             Material.setUniform(m, 'u_zoneSurfaceData', Material.tex(current!.texture));
-            Material.setUniform(m, 'u_zoneOrigin', current!.origin);
             Material.setUniform(m, 'u_zoneSize', current!.size);
             Material.setUniform(m, 'u_zoneRange', { x: 0, y: 0, z: current!.flowRange, w: 0 });
-            Material.setUniform(m, 'u_rippleWindow', { x: this.originX, y: this.originZ, z: this.cell, w: h });
+            Material.setUniform(m, 'u_rippleWindow', {
+                x: this.originX - current!.origin.x, y: this.originZ - current!.origin.y, z: this.cell, w: h,
+            });
         }
     }
 

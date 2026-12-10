@@ -1627,7 +1627,9 @@ export class WaterPlugin implements Plugin {
         }
         set('u_causticLayers', q.causticLayers);
         set('u_waveSpace', 1);
-        set('u_origin', { x: ox, y: oz });
+        const tileX = Math.fround(ox), tileZ = Math.fround(oz);
+        set('u_origin', { x: tileX, y: tileZ });
+        set('u_waterTileOriginLow', { x: ox - tileX, y: oz - tileZ });
         set('u_waterHeightOrigin', heightOrigin);
         const validZone = field.grid.nx >= 2 && field.grid.nz >= 2;
         set('u_tileZoneOffset', { x: ox - (validZone ? field.grid.minX : 1e9),
@@ -1733,7 +1735,9 @@ export class WaterPlugin implements Plugin {
             set('u_rippleOn', 0);
             return false;
         }
-        set('u_rippleOrigin', { x: field.originX, y: field.originZ });
+        const x = Math.fround(field.originX), z = Math.fround(field.originZ);
+        set('u_rippleOrigin', { x, y: z });
+        set('u_rippleOriginLow', { x: field.originX - x, y: field.originZ - z });
         set('u_rippleSize', field.size);
         set('u_rippleTexel', 1 / n);
         return true;
@@ -1782,7 +1786,9 @@ export class WaterPlugin implements Plugin {
             set('u_rainRippleOn', 0);
             return false;
         }
-        set('u_rainRippleOrigin', { x: field.originX, y: field.originZ });
+        const x = Math.fround(field.originX), z = Math.fround(field.originZ);
+        set('u_rainRippleOrigin', { x, y: z });
+        set('u_rainRippleOriginLow', { x: field.originX - x, y: field.originZ - z });
         set('u_rainRippleSize', field.size);
         set('u_rainRippleTexel', 1 / n);
         return true;

@@ -296,6 +296,9 @@ const SLOPES_GLSL = WAVE_SET.map((w, i) => i === 0
  *  takes from the grid beside it. */
 const RIPPLE_AT_GLSL = `vec2 rippleAt(vec2 uv, vec4 rect, float texel) {
     return rect.xy + clamp(uv, vec2(0.5 * texel), vec2(1.0 - 0.5 * texel)) * rect.zw;
+}
+vec2 rippleWindowPoint(vec2 local, vec2 high, vec2 low, vec2 windowHigh, vec2 windowLow) {
+    return local + ((high - windowHigh) + (low - windowLow));
 }`;
 const RIPPLE_AT_WGSL = `fn rippleAtVertex(uv : vec2f, rect : vec4f, texel : f32) -> vec2f {
     return rect.xy + clamp(uv, vec2f(0.5 * texel), vec2f(1.0 - 0.5 * texel)) * rect.zw;
@@ -304,9 +307,9 @@ const RIPPLE_AT_WGSL = `fn rippleAtVertex(uv : vec2f, rect : vec4f, texel : f32)
 const WATER_RIPPLE_HEIGHT_GLSL = `// The height the ripples lift the surface by at p, fading out toward the edge of their window as the shading's slope does. A mesh of
 // cell-sized cells draws them as the waves are drawn (waveFade): their shortest, four grid cells, not at all below three mesh cells to it
 // and wholly from six; a coarser ring keeps them in its shading only, where a ring too coarse for them would fold into faces turned away.
-float waterRippleHeight(vec2 p, float cell) {
+float waterRippleHeight(vec2 windowPoint, float cell) {
     if (u_rippleOn < 0.5) return 0.0;
-    vec2 ru = (p - u_rippleOrigin) / max(u_rippleSize, 1e-4);
+    vec2 ru = windowPoint / max(u_rippleSize, 1e-4);
     vec2 edge = min(ru, 1.0 - ru);
     if (min(edge.x, edge.y) <= 0.0) return 0.0;
     float fade = cell > 0.0 ? clamp((4.0 * u_rippleSize * u_rippleTexel / cell - 3.0) / 3.0, 0.0, 1.0) : 1.0;
@@ -681,7 +684,8 @@ vec3 waterFlowPhase(float time) {
     float ph0 = fract(time / cycle);
     return vec3(ph0 * cycle, fract(time / cycle + 0.5) * cycle, 1.0 - abs(2.0 * ph0 - 1.0));
 }
-vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
+vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, vec2 local, vec2 high, vec2 low,
+                  float time, float waveSpan, vec4 px, vec4 zone, bool zoneOn, bool zoneRead, float shoreDist, vec2 flow,
                   vec4 flowPx, float damp, float calm, float surfStep, out float crest, out float ripFoam, out vec3 surf, out vec2 toSea,
                   out float rainNear, out float area) {
     // The surf: its height across the shore distance gives its slope along the way to the shore, and where it breaks it is white.
@@ -711,7 +715,7 @@ vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, float time, float w
     // its near tiles): it carries none of their reads, and a phone's compiler holds no registers for code no pixel there takes.
 #ifndef WATER_FAR
     // The ripples at this pixel: their height on four sides gives the slope they add, and the foam is what they left.
-    vec2 ripUv = (wp - u_rippleOrigin) / max(u_rippleSize, 1e-4);
+    vec2 ripUv = rippleWindowPoint(local, high, low, u_rippleOrigin, u_rippleOriginLow) / max(u_rippleSize, 1e-4);
     bool ripIn = u_rippleOn > 0.5 && u_waveSpace > 0.5 && all(greaterThanEqual(ripUv, vec2(0.0))) && all(lessThanEqual(ripUv, vec2(1.0)));
     if (ripIn) {
         float ripCell = max(u_rippleSize * u_rippleTexel, 1e-5);
@@ -728,7 +732,7 @@ vec2 surfaceSlope(vec2 wp, vec2 ripplePoint, vec2 zonePoint, float time, float w
     // The rain's rings near the eye: drops that landed in a fine grid of their own (the rain's GpuRipples, its column of u_rippleMap), spread by the
     // wave equation, so rings that meet add and cancel and run on through each other. Where a pixel covers more than a couple of its cells
     // the rings are finer than it can show (they would shimmer): there rainNear falls to 0 and the roughness takes the rain over.
-    vec2 rainUv = (wp - u_rainRippleOrigin) / max(u_rainRippleSize, 1e-4);
+    vec2 rainUv = rippleWindowPoint(local, high, low, u_rainRippleOrigin, u_rainRippleOriginLow) / max(u_rainRippleSize, 1e-4);
     if (u_rainRippleOn > 0.5 && all(greaterThanEqual(rainUv, vec2(0.0))) && all(lessThanEqual(rainUv, vec2(1.0)))) {
         float rainCell = max(u_rainRippleSize * u_rainRippleTexel, 1e-5);
         float footprint = max(length(px.xy), length(px.zw));
@@ -843,6 +847,7 @@ const WATER = `#pragma shader "Water"
 #pragma param u_rain float default(0) range(0,4) ui(hidden)
 #pragma param u_rainRippleOn float default(0) range(0,1) ui(hidden)
 #pragma param u_rainRippleOrigin vec2 default(0,0) ui(hidden)
+#pragma param u_rainRippleOriginLow vec2 default(0,0) ui(hidden)
 #pragma param u_rainRippleSize float default(800) range(0.01,100000) ui(hidden)
 #pragma param u_rainRippleTexel float default(0.002) range(0,1) ui(hidden)
 #pragma param u_rainRippleRect vec4 default(0,0,1,1) ui(hidden)
@@ -873,6 +878,7 @@ const WATER = `#pragma shader "Water"
 // to the zone's water and its waves.
 #pragma param u_waveSpace float default(0) range(0,1) ui(hidden)
 #pragma param u_origin vec2 default(0,0) ui(hidden)
+#pragma param u_waterTileOriginLow vec2 default(0,0) ui(hidden)
 // The cell size of the mesh's finest ring: a vertex in a coarser ring (its colour's red says which) fades the waves it cannot draw, those shorter
 // than six of its cells. 0 draws every wave at every vertex.
 #pragma param u_cellSize float default(0) range(0,100000) ui(hidden)
@@ -953,6 +959,7 @@ ${CAUSTIC_PARAMS}
 #pragma param u_waveletRect vec4 default(0,0,1,0) ui(hidden)
 #pragma param u_waveFieldOn float default(0) ui(hidden)
 #pragma param u_rippleOrigin vec2 default(0,0) ui(hidden)
+#pragma param u_rippleOriginLow vec2 default(0,0) ui(hidden)
 #pragma param u_rippleSize float default(64) range(0.01,100000) ui(hidden)
 #pragma param u_rippleTexel float default(0.0156) range(0,1) ui(hidden)
 #pragma param u_sceneColor texture default(white) ui(hidden)
@@ -1004,6 +1011,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 heightReference = vec2(u_waterHeightOrigin, 0.0);
     if (u_farSurface > 0.5) { local.y += waterOceanHeight(heightReference); return; }
     vec2 p = uv + u_origin;
+    vec2 ripPoint = rippleWindowPoint(uv, u_origin, u_waterTileOriginLow, u_rippleOrigin, u_rippleOriginLow);
     vec2 zonePoint = uv + (u_tileZoneOffset.z > 0.5 ? u_tileZoneOffset.xy : u_origin - u_zoneOrigin);
     float cell = u_cellSize > 0.0 ? u_cellSize * exp2(es_vertexColor.r * 7.0) : 0.0;
     if (u_tileMorph.x > 0.0) {
@@ -1017,6 +1025,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             local.xz += shift;
             p += shift;
             zonePoint += shift;
+            ripPoint += shift;
             cell *= 1.0+morph;
         }
     }
@@ -1031,7 +1040,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // cliff, or on the land beside one, would lift a strip of sea eighty kilometres long to the river's height.
     float rest = es_vertexColor.g < 0.5 && u_oceanOn > 0.5 ? waterOceanHeight(heightReference) : zone.x;
     float lifted = u_geoWaves * (es_vertexColor.g < 0.5 || u_waterMeshView > 1.5 ? 0.0 : 1.0);
-    local.y += rest + (waterWaveHeight(p, u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * lifted;
+    local.y += rest + (waterWaveHeight(p, u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(ripPoint, cell)) * lifted;
     // The chop carries the water toward the crests; the shading reads the waves where it rested (v_texCoord), so it needs no undoing.
     local.xz += waterChop(p, u_time.x, cell) * (zone.z * field.w * lifted);
     // A breaker leans as it comes to break: its water is carried toward the shore by as much as it stands, so its face steepens to a
@@ -1149,9 +1158,9 @@ ${WATER_ZONE_STEEP_WGSL}
 ${WATER_SURF_WGSL}
 ${WATER_CURL_WGSL}
 ${RIPPLE_AT_WGSL}
-fn waterRippleHeight(p : vec2f, cell : f32) -> f32 {
+fn waterRippleHeight(windowPoint : vec2f, cell : f32) -> f32 {
     if (mc.u_rippleOn < 0.5) { return 0.0; }
-    let ru = (p - mc.u_rippleOrigin) / max(mc.u_rippleSize, 1e-4);
+    let ru = windowPoint / max(mc.u_rippleSize, 1e-4);
     let edge = min(ru, vec2f(1.0) - ru);
     if (min(edge.x, edge.y) <= 0.0) { return 0.0; }
     var fade = 1.0;
@@ -1164,6 +1173,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let heightReference = vec2f(mc.u_waterHeightOrigin, 0.0);
     if (mc.u_farSurface > 0.5) { (*local).y += waterOceanHeight(heightReference); return; }
     var p = uv + mc.u_origin;
+    var ripPoint = uv + ((mc.u_origin - mc.u_rippleOrigin) + (mc.u_waterTileOriginLow - mc.u_rippleOriginLow));
     var zonePoint = uv + select(mc.u_origin - mc.u_zoneOrigin, mc.u_tileZoneOffset.xy, mc.u_tileZoneOffset.z > 0.5);
     var cell = 0.0;
     if (mc.u_cellSize > 0.0) { cell = mc.u_cellSize * exp2(es_vertexColor.r * 7.0); }
@@ -1175,7 +1185,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
             let parent = floor(uv/(2.0*cell)+0.001)*(2.0*cell);
             let shift = (parent-uv)*morph;
             (*local).x += shift.x; (*local).z += shift.y;
-            p += shift; zonePoint += shift; cell *= 1.0+morph;
+            p += shift; zonePoint += shift; ripPoint += shift; cell *= 1.0+morph;
         }
     }
     var zone = vec4f(0.0, 0.0, 1.0, 1.0);
@@ -1190,7 +1200,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     var rest = zone.x;
     if (es_vertexColor.g < 0.5 && mc.u_oceanOn > 0.5) { rest = waterOceanHeight(heightReference); }
     let lifted = mc.u_geoWaves * select(1.0,0.0,es_vertexColor.g < 0.5 || mc.u_waterMeshView > 1.5);
-    (*local).y = (*local).y + rest + (waterWaveHeight(p, tc.u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(p, cell)) * lifted;
+    (*local).y = (*local).y + rest + (waterWaveHeight(p, tc.u_time.x, cell) * zone.z * field.w + surf + waterRippleHeight(ripPoint, cell)) * lifted;
     let carry = waterChop(p, tc.u_time.x, cell) * (zone.z * field.w * lifted);
     (*local).x += carry.x; (*local).z += carry.y;
     if (surfMost > 0.0 && field.x > 0.0 && mc.u_zoneOn > 0.5 && zone.y < mc.u_zoneRange.w * 0.99) {
@@ -1560,7 +1570,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     // An orthographic pixel covers the same span at any distance. Its signed
     // depth is relative to the render origin and only used for depth tests.
     float waveSpan = perspective ? waterDist / (u_waveLength * 220.0) : footprint / u_waveLength;
-    vec2 wp = waveLocal + (uvWaves ? u_origin : u_renderOrigin.xz);
+    vec2 waveBaseHigh = uvWaves ? u_origin : u_renderOrigin.xz;
+    vec2 waveBaseLow = uvWaves ? u_waterTileOriginLow : u_renderOriginLow.xz;
+    vec2 wp = waveLocal + waveBaseHigh;
 
     // The apron uses the open ocean's colours. It needs no shore field, optical
     // atlas, or reflection trace.
@@ -1630,9 +1642,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     float crest, ripFoam, rainNear, area;
     vec3 surf;
     vec2 toSea;
-    vec2 ripplePoint = waveLocal + ((uvWaves ? u_origin : u_renderOrigin.xz) - u_rippleAnchor.xy)
-                      + ((uvWaves ? vec2(0.0) : u_renderOriginLow.xz) - u_rippleAnchor.zw);
-    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
+    vec2 ripplePoint = rippleWindowPoint(waveLocal, waveBaseHigh, waveBaseLow, u_rippleAnchor.xy, u_rippleAnchor.zw);
+    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, waveLocal, waveBaseHigh, waveBaseLow,
+        time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
     // Rain softens the reflection more where its rings are too fine to draw.
     float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
     // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
@@ -2028,11 +2040,13 @@ void main() {
     vec3 surf;
     vec2 toSea;
     vec2 ripplePoint = (u_bakeA.xy - u_rippleAnchor.xy) + (u_causticRectLow - u_rippleAnchor.zw) + offset;
-    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
+    vec2 slope = surfaceSlope(wp, ripplePoint, zonePoint, offset, u_bakeA.xy, u_causticRectLow,
+                              time, 0.0, px, zone, zoneOn, zoneRead, shoreDist,
                               flow, flowPx, damp, calm, surfStep, crest, foam, surf, toSea, rainNear, area);
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     // The surface as the mesh's finest ring draws it, and Waters.sample reads it: waves it cannot hold are in the normal only.
-    float height = zone.x + (waterWaveHeight(wp, time, u_cellSize) * damp + surf.x + waterRippleHeight(wp, u_cellSize)) * u_geoWaves;
+    vec2 ripPoint = rippleWindowPoint(offset, u_bakeA.xy, u_causticRectLow, u_rippleOrigin, u_rippleOriginLow);
+    float height = zone.x + (waterWaveHeight(wp, time, u_cellSize) * damp + surf.x + waterRippleHeight(ripPoint, u_cellSize)) * u_geoWaves;
     float code = floor(clamp((height - u_bakeB.x) / u_bakeB.y, 0.0, 1.0) * 65535.0 + 0.5);
     fragColor = vec4((normal.xz * 127.0 + 128.0) / 255.0, floor(code / 256.0) / 255.0, mod(code, 256.0) / 255.0);
 }

@@ -1602,7 +1602,49 @@ function distantCausticShore(wind = false) {
       : 'The baked refraction shadow respects a narrow lake’s actual boundary far from the world origin' };
 }
 
+function localRippleWindow(far) {
+  const id = `oracle-water-local-ripple-window-${far ? 'rebased' : 'near'}`;
+  const shift = far ? 2 ** 28 : 0;
+  const material = 'oracle-water-local-ripple-window.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 4.5, nearPlane: 0.1, farPlane: 28, clearFlags: 3 });
+    view.components[0].data.position = { x: shift, y: 7, z: shift };
+    const anchor = entity('Lake anchor', [transform([shift, 0, shift])]);
+    const bed = mesh('Dark lake bed', 'cube', [0, -1.75, 0], [0.1, 0.005, 0.1], [0.045, 0.12, 0.15], { lit: false });
+    const markers = [-3.1, -2.35, -1.6, -0.85, -0.1, 0.65, 1.4, 2.15, 2.9].map(x =>
+      mesh('Bed marker', 'cube', [x, -1.47, 0], [0.0018, 0.0004, 0.07], [0.75, 0.71, 0.48], { lit: false }));
+    const zone = entity('Zone', [transform([0, 0, 0]), { type: 'WaterZone', data: {
+      sizeX: 12, sizeZ: 12, resolution: 64, tileSize: 2, extentInTiles: { x: 3, y: 3 },
+      waveSpeed: 0, surf: 0, ripples: 48, rippleSize: 9, rippleSpeed: 4, rippleDamping: 2, foamFade: 0, farDistance: false,
+      material: `/scenes/${material}`,
+    } }]);
+    const lake = entity('Still lake', [transform([0, 0.4, 0]), { type: 'WaterBody', data: {
+      form: 1, sizeX: 8, sizeZ: 8, waveHeight: 0, shoreWidth: 0, affectsTerrain: false,
+    } }]);
+    const children = [bed, ...markers, zone, lake];
+    for (const child of children) child.parent = anchor.id;
+    anchor.children = children.map(child => child.id);
+    return [view, anchor, ...children, ambient(0.12), sun(sunAim(82, 55), 2)];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 16, warm: true, steps: 5, stepWaitMs: 12, msaa: 1, watchdogMs: 120_000,
+    // The bright part of the ring and its darker centre differ from the undisturbed water.
+    expect: [[138, 169, [105, 128, 136], 8], [139, 170, [104, 127, 135], 8],
+      [100, 130, [67, 102, 112], 6], [92, 139, [67, 101, 111], 6],
+      [12, 12, [60, 97, 108], 6], [146, 50, [228, 223, 188], 8]]
+      .map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
+    waterDisturb: [shift - 0.85, shift + 0.45, 1.4, 0.4],
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
+      waterCaustics: false, waterDisplacement: true, waterRippleCells: 64,
+    } } },
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: { u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_foamWidth: 0, u_foamCrest: 0,
+        u_causticStrength: 0, u_refractionStrength: 2, u_density: 0.05, u_roughness: 0.27, u_reflectance: 0.09 },
+    } }, about: 'A local disturbance keeps its visible ripple when its lake is translated into a large world',
+  };
+}
+
 export const WATER_SCENES = [
+  localRippleWindow(false), localRippleWindow(true),
   distantCausticShore(),
   distantCausticShore(true),
   raisedWaveCaustics(),

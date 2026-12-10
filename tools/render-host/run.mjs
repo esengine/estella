@@ -509,6 +509,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
           return -1;
         })()`);
         console.log(`[verify:water-disturb] ${taken}`);
+        if (!(taken > 0)) throw new Error('water-disturb: the water never accepted the disturbance');
       }
       if (STEP_WAIT_MS > 0) {
         // One frame a task, as a browser's frame loop runs them: what the device answers between tasks (a readback's fence, a
