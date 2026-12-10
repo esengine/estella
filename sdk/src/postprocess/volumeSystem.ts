@@ -8,6 +8,7 @@ import type { World } from '../ecs/world';
 import type { App } from '../app/app';
 import { EditorView, editorViewClipNear, editorViewEye } from '../camera/EditorView';
 import { OrthographicViewSpans, RenderViewpoint } from '../camera/RenderViewpoint';
+import { cameraWorldPosition } from '../camera/cameraWorldPosition';
 import { EDITOR_VIEW_ENTITY } from '../camera/uiLayoutRect';
 import { defineResource, Res } from '../ecs/resource';
 import { Query } from '../ecs/query';
@@ -743,7 +744,7 @@ export const postProcessVolumeSystem = defineSystem(
                 continue;
             }
             // Where the camera IS: a camera under a player has a local position near zero.
-            const p = cameraTransform.worldPosition ?? cameraTransform.position;
+            const p = cameraWorldPosition(world, cameraEntity, cameraTransform);
             const perspective = cameraData.projectionType !== ProjectionType.Orthographic;
             const submerged = perspective ? underwaterAt(world, p, cameraData.nearPlane)
                 : underwaterAt(world, p, 0, orthographicSpans?.get(cameraEntity) ?? 0);

@@ -723,20 +723,35 @@ function planetFogNearSurface(inward = false) {
     about: 'A short ray above a large planet still integrates the nearby haze' };
 }
 
-function planetFogTangentHeight(volumetric, { yaw = 0, translated = false, rebaseAxis, oblique = false } = {}) {
-  const suffix = oblique ? '-oblique' : rebaseAxis ? `-rebase-${rebaseAxis}` : yaw ? '-turned' : translated ? '-translated' : '';
+function planetFogTangentHeight(volumetric, { yaw = 0, translated = false, rebaseAxis, oblique = false, cameraRig = false } = {}) {
+  const suffix = cameraRig ? '-camera-rig' : oblique ? '-oblique' : rebaseAxis ? `-rebase-${rebaseAxis}` : yaw ? '-turned' : translated ? '-translated' : '';
   const id = `oracle-${volumetric ? 'volumetric' : 'height'}-fog-planet-tangent-height${suffix}`;
   const radius = translated ? 99999971.25 : 100000000;
   const centerY = translated ? -99999975.5 : 0;
   const obliqueAnchor = 70710680;
-  const altitude = 8, eyeY = centerY + radius + altitude, distance = 64, skyDistance = 90;
+  const altitude = cameraRig ? 11.25 : 8;
+  const eyeY = centerY + radius + altitude, distance = 64, skyDistance = 90;
   const halfHeight = 6, density = 0.012, falloff = 0.095, intensity = 0.35, skyHaze = 0.8;
   const fog = volumetric ? 0 : 1;
   const doc = scene(id, () => {
     const eye = camera({ orthoSize: halfHeight, nearPlane: 0.1, farPlane: 150, clearFlags: 3 });
     eye.components[0] = transform([0, eyeY, 0]);
+    const ancestors = [];
+    if (cameraRig) {
+      // Both translations fit in their respective local floats. Their composed sum does not.
+      const turn = axisAngle([0, 0, 1], 180);
+      const rig = entity('Remote camera rig', [transform([0, radius + 8, 0], turn, [1, 0.5, 1])]);
+      const folder = entity('Camera group', []);
+      rig.children = [folder.id];
+      folder.parent = rig.id;
+      folder.children = [eye.id];
+      eye.parent = folder.id;
+      eye.components[0] = transform([0, -6.5, 0], turn);
+      ancestors.push(rig, folder);
+    }
     return [eye,
-      mesh('Distant ridge', 'cube', [-3, eyeY, -distance - 1], [0.06, 0.13, 0.02], [0, 0, 0], { lit: false }),
+      ...ancestors,
+      mesh('Distant ridge', 'cube', [-3, eyeY, -distance - 1], [0.06, cameraRig ? 0.35 : 0.13, 0.02], [0, 0, 0], { lit: false }),
       ...(volumetric ? [sun(sunAim(0, 180), intensity, undefined, { meshShadows: false })] : []),
       volume([{ type: 'heightFog', enabled: true, uniforms: {
         u_planetRadius: radius, ...(translated ? { u_planetY: centerY } : {}),
@@ -1563,6 +1578,8 @@ export const VOLUMETRIC_SCENES = [
   planetFogTangentHeight(true, { rebaseAxis: 'z' }),
   planetFogTangentHeight(false, { oblique: true }),
   planetFogTangentHeight(true, { oblique: true }),
+  planetFogTangentHeight(false, { cameraRig: true }),
+  planetFogTangentHeight(true, { cameraRig: true }),
   planetFogTangent(),
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),

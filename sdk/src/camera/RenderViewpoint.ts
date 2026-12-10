@@ -7,6 +7,7 @@ import { q } from '../math/quat';
 import type { Entity, Vec3 } from '../types';
 import { EditorView, editorViewBasis, editorViewClipFar, editorViewpoint } from './EditorView';
 import { cameraFarPlane } from './cameraAspect';
+import { cameraWorldPosition } from './cameraWorldPosition';
 
 interface Viewpoint {
     position: Vec3;
@@ -52,11 +53,12 @@ export function renderViewpoint(app: App): Viewpoint | null {
     for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
         const camera = app.world.get(entity, Camera);
         if (!camera.isActive) continue;
-        const { worldPosition: position, worldRotation } = app.world.get(entity, Transform);
+        const transform = app.world.get(entity, Transform);
+        const position = cameraWorldPosition(app.world, entity, transform);
         return camera.projectionType === ProjectionType.Perspective ? { position, perspective: true }
             : { position, perspective: false, orthoHalfHeight: camera.orthoSize,
                 orthoHalfDepth: cameraFarPlane(camera.farPlane),
-                orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }) };
+                orthoForward: q.rotate(transform.worldRotation, { x: 0, y: 0, z: -1 }) };
     }
     return null;
 }

@@ -46,6 +46,7 @@ import { Input } from '../input/input';
 import { pendingShaders } from '../render/shaderWarmup';
 import { renderTargetSize } from '../render/renderTexture';
 import { cameraClearColor } from './cameraClear';
+import { cameraWorldPosition } from './cameraWorldPosition';
 import { Renderer } from '../render/renderer';
 import type { RenderPipeline, Viewport } from '../render/renderPipeline';
 import { xrPresentation, placeEye, headingOf, sharedEyeView, type XRPresentationState } from '../xr/xrPresentation';
@@ -311,15 +312,15 @@ function readCameraPOV(
     entity: number,
     camera: CameraFields,
     transform: CameraTransformFields,
+    position = transform.worldPosition,
 ): CameraPOV {
     const q = transform.worldRotation;
-    const p = transform.worldPosition;
     return {
         entity,
         isActive: camera.isActive,
-        x: p.x,
-        y: p.y,
-        z: p.z,
+        x: position.x,
+        y: position.y,
+        z: position.z,
         rotation: 2 * Math.atan2(q.z, q.w), // quaternion → Z angle (2D convention)
         // Kept whole only when it says something the Z angle cannot: a camera
         // that looks at 3D content from anywhere but straight down -Z.
@@ -489,9 +490,13 @@ function collectCameraPOVs(
     for (const e of filtered) {
         // Through the world when there is one: it reads the two out of the engine's memory, where the registry's getters
         // build each as a new object field by field, and this runs twice a frame for every camera.
-        out.push(world
-            ? readCameraPOV(e, world.get(e as Entity, Camera) as CameraFields, world.get(e as Entity, Transform) as CameraTransformFields)
-            : readCameraPOV(e, registry.getCamera(e), registry.getTransform(e)));
+        if (world) {
+            const entity = e as Entity;
+            const transform = world.get(entity, Transform);
+            out.push(readCameraPOV(e, world.get(entity, Camera), transform, cameraWorldPosition(world, entity, transform)));
+        } else {
+            out.push(readCameraPOV(e, registry.getCamera(e), registry.getTransform(e)));
+        }
     }
     return out;
 }
@@ -501,7 +506,7 @@ function previewCameraPOV(world: World, entity: Entity): CameraPOV | null {
     if (!world.isEntityActive(entity)) return null;
     const camera = world.tryGet(entity, Camera);
     const transform = world.tryGet(entity, Transform);
-    return camera && transform ? readCameraPOV(entity, camera as CameraFields, transform as CameraTransformFields) : null;
+    return camera && transform ? readCameraPOV(entity, camera, transform, cameraWorldPosition(world, entity, transform)) : null;
 }
 
 export function collectCameras(
