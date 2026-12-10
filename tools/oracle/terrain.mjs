@@ -2078,6 +2078,39 @@ for (const far of [false, true]) {
     about: 'A terrain material on a mesh keeps its procedural layer transitions and tint far from the world origin' });
 }
 
+for (const [wrap, far] of [['repeat', false], ['repeat', true], ['mirror', false], ['mirror', true], ['clamp', true]]) {
+  const id = `oracle-terrain-mesh-tiles-${wrap}-${far ? 'rebased' : 'near'}`;
+  const material = `${id}.esmaterial`;
+  const texture = '/scenes/oracle-planet-perspective-layer-distance.png';
+  const x = far ? 2 ** 26 : 0;
+  const wide = wrap === 'mirror', eye = wide ? 96 : 8;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 6, nearPlane: 0.1, farPlane: 150,
+      ...(wide ? { projectionType: 0, fov: 2 * Math.atan(6 / eye) * 180 / Math.PI } : {}) });
+    view.components[0].data.position = { x, y: eye, z: 0 };
+    return [view, ambient(1), mesh('Mapped ground', 'cube', [x, 0, 0], [0.1, 0.0001, 0.075], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: false })];
+  });
+  doc.textureImporterSettings = { [texture]: { filterMode: 'linear', wrapMode: wrap, mipmaps: false } };
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  const blue = [43, 103, 171, 255], orange = [234, 157, 61, 255];
+  const samples = wrap === 'repeat' ? [[36, orange], [46, blue], [110, orange], [135, blue]]
+    : wrap === 'mirror' ? [[36, blue], [68, [150, 126, 144, 255]], [135, blue], [193, [195, 141, 115, 255]]]
+      : [[36, orange], [110, orange], [193, orange]];
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 37, msaa: 1, warm: true,
+    expect: samples.map(([x, rgb]) => ({ x: x / 255, y: 128 / 255, rgb, tol: 6 })),
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_layer0: texture, u_layer1: texture, u_layer2: texture, u_layer3: texture,
+        u_tint0: white, u_tint1: white, u_tint2: white, u_tint3: white,
+        u_tile0: 2, u_tile1: 2, u_tile2: 2, u_tile3: 2, u_farScale: 4,
+        u_antiTile: 0, u_macroVariation: 0, u_blendNoise: 0, u_relief: 0, u_heightBlend: 0,
+      },
+    } },
+    about: `A distant terrain mesh preserves its ${wrap} sampler${wide ? ' across near and wide tiles' : ' across an origin shift'}` });
+}
+
 for (const far of [false, true]) {
   const id = `oracle-terrain-mesh-area-map-${far ? 'rebased' : 'near'}`;
   const base = far ? 2 ** 28 : 0;
