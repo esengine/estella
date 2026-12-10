@@ -12,29 +12,32 @@ inline constexpr char WATER_SUN_GLSL[] = R"(
 precision highp float;
 precision highp int;
 uniform highp sampler2D u_waterSunField;
-float waterSunHash(vec2 p) {
-    p = fract(p * vec2(0.1031, 0.1030));
+// Integer lattice phases have an exact 10,000-cell period, including across negative coordinates.
+float waterSunHash(ivec2 cell) {
+    vec2 p = fract(vec2((cell * ivec2(1031, 1030)) % 10000) * 0.0001);
     p += dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
 float waterSunNoise(vec2 p) {
-    vec2 i = floor(p);
+    ivec2 i = ivec2(floor(p));
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(waterSunHash(i), waterSunHash(i + vec2(1.0, 0.0)), f.x),
-               mix(waterSunHash(i + vec2(0.0, 1.0)), waterSunHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    return mix(mix(waterSunHash(i), waterSunHash(i + ivec2(1, 0)), f.x),
+               mix(waterSunHash(i + ivec2(0, 1)), waterSunHash(i + ivec2(1, 1)), f.x), f.y);
 }
 // Past the measured window the bed still lies under moving waves: the threads the water module draws for its cheapest tier, about the mean
 // flux of one, so the light does not end its pattern in a square round the camera. Its cells follow the window, which follows the wave length.
 float waterSunPattern(vec2 at, float t) {
-    vec2 p = at / max(u_waterRect.z / 21.0, 1e-4);
+    vec2 local = at / max(u_waterRect.z / 21.0, 1e-4);
+    vec2 p = local + u_waterPatternPhase.xy;
+    vec2 q = local * 1.37 + u_waterPatternPhase.zw;
     float sum = 0.0;
     float weight = 1.0;
     float norm = 0.0;
     for (int i = 0; i < 2; ++i) {
         float s = exp2(float(i));
         float a = waterSunNoise(p * s + vec2(0.31, 0.12) * t * (1.0 + 0.3 * float(i)) + 7.0 * float(i));
-        float b = waterSunNoise(p * s * 1.37 - vec2(0.17, 0.4) * t * (1.0 + 0.2 * float(i)) + 31.0 * float(i));
+        float b = waterSunNoise(q * s - vec2(0.17, 0.4) * t * (1.0 + 0.2 * float(i)) + 31.0 * float(i));
         float thread = max(1.0 - abs(a - b) * 3.2, 0.0);
         sum += weight * thread * thread * thread * thread;
         norm += weight;
@@ -55,10 +58,12 @@ void waterIncidentSun(inout Light lamp, vec3 position) {
         // below the level. It softens with depth, as the threads do.
         float out_ = max(max(-edge.x, -edge.y), 0.0);
         float near = 1.0 - smoothstep(1.0, 2.0, out_);
-        float soften = 1.0 / (1.0 + depth / max(reach, 1e-4));
-        // Less the pattern's own mean (0.310, over 400 000 samples; its deviation is 0.34), so it moves light about and adds none; u_waterSun.w sets how far.
-        float far = (waterSunPattern(position.xz + u_waterSun.xy * depth, u_time.x * 0.35) - 0.310) * soften;
-        lamp.color.rgb *= max(0.0, 1.0 + (1.0 - fade) * near * far * u_waterSun.w);
+        if (near > 0.0 && u_waterSun.w != 0.0) {
+            float soften = 1.0 / (1.0 + depth / max(reach, 1e-4));
+            // Subtract the pattern's mean so it redistributes rather than adds light.
+            float far = (waterSunPattern(position.xz + u_waterSun.xy * depth, u_time.x * 0.35) - 0.310) * soften;
+            lamp.color.rgb *= max(0.0, 1.0 + (1.0 - fade) * near * far * u_waterSun.w);
+        }
     }
     if (fade <= 0.0) return;
     int n = textureSize(u_waterSunField, 0).y;
@@ -105,27 +110,29 @@ void waterIncidentSun(inout Light lamp, vec3 position) {
 inline constexpr char WATER_SUN_WGSL[] = R"(
 #ifdef ES_SURFACE_3D
 @group(1) @binding(32) var u_waterSunField : texture_2d<f32>;
-fn waterSunHash(q : vec2f) -> f32 {
-    var p = fract(q * vec2f(0.1031, 0.1030));
+fn waterSunHash(cell : vec2i) -> f32 {
+    var p = fract(vec2f((cell * vec2i(1031, 1030)) % vec2i(10000)) * 0.0001);
     p = p + dot(p, p.yx + 33.33);
     return fract((p.x + p.y) * p.x);
 }
 fn waterSunNoise(p : vec2f) -> f32 {
-    let i = floor(p);
+    let i = vec2i(floor(p));
     var f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(waterSunHash(i), waterSunHash(i + vec2f(1.0, 0.0)), f.x),
-               mix(waterSunHash(i + vec2f(0.0, 1.0)), waterSunHash(i + vec2f(1.0, 1.0)), f.x), f.y);
+    return mix(mix(waterSunHash(i), waterSunHash(i + vec2i(1, 0)), f.x),
+               mix(waterSunHash(i + vec2i(0, 1)), waterSunHash(i + vec2i(1, 1)), f.x), f.y);
 }
 fn waterSunPattern(at : vec2f, t : f32) -> f32 {
-    let p = at / max(lc.u_waterRect.z / 21.0, 1e-4);
+    let local = at / max(lc.u_waterRect.z / 21.0, 1e-4);
+    let p = local + lc.u_waterPatternPhase.xy;
+    let q = local * 1.37 + lc.u_waterPatternPhase.zw;
     var sum = 0.0;
     var weight = 1.0;
     var norm = 0.0;
     for (var i = 0; i < 2; i++) {
         let s = exp2(f32(i));
         let a = waterSunNoise(p * s + vec2f(0.31, 0.12) * t * (1.0 + 0.3 * f32(i)) + 7.0 * f32(i));
-        let b = waterSunNoise(p * s * 1.37 - vec2f(0.17, 0.4) * t * (1.0 + 0.2 * f32(i)) + 31.0 * f32(i));
+        let b = waterSunNoise(q * s - vec2f(0.17, 0.4) * t * (1.0 + 0.2 * f32(i)) + 31.0 * f32(i));
         let thread = max(1.0 - abs(a - b) * 3.2, 0.0);
         sum += weight * thread * thread * thread * thread;
         norm += weight;
@@ -145,9 +152,11 @@ fn waterIncidentSun(input : Light, position : vec3f) -> Light {
     if (fade < 1.0 && depth > 0.0) {
         let out_ = max(max(-edge.x, -edge.y), 0.0);
         let near = 1.0 - smoothstep(1.0, 2.0, out_);
-        let soften = 1.0 / (1.0 + depth / max(reach, 1e-4));
-        let far = (waterSunPattern(position.xz + lc.u_waterSun.xy * depth, tc.u_time.x * 0.35) - 0.310) * soften;
-        lamp.color = vec4f(lamp.color.rgb * max(0.0, 1.0 + (1.0 - fade) * near * far * lc.u_waterSun.w), lamp.color.a);
+        if (near > 0.0 && lc.u_waterSun.w != 0.0) {
+            let soften = 1.0 / (1.0 + depth / max(reach, 1e-4));
+            let far = (waterSunPattern(position.xz + lc.u_waterSun.xy * depth, tc.u_time.x * 0.35) - 0.310) * soften;
+            lamp.color = vec4f(lamp.color.rgb * max(0.0, 1.0 + (1.0 - fade) * near * far * lc.u_waterSun.w), lamp.color.a);
+        }
     }
     if (fade <= 0.0) { return lamp; }
     let n = i32(textureDimensions(u_waterSunField, 0).y);

@@ -403,7 +403,17 @@ void RenderFrame::drawScene(DrawList::Phase phase) {
     field.rect.y -= origin.z;
     field.depth.x = static_cast<f32>(field.level - origin.y);
     field.sun.z = static_cast<f32>(cloud_sun_slot_);
-    context_.lights().setWaterSun(glm::vec4(field.rect), field.depth, field.sun);
+    glm::vec4 patternPhase(0.0f);
+    if (field.rect.z > 0.0 && field.sun.w != 0.0f) {
+        const f32 cell = std::max(static_cast<f32>(field.rect.z) / 21.0f, 1e-4f);
+        const glm::dvec2 p = glm::dvec2(origin.x, origin.z) / static_cast<f64>(cell);
+        // Match the two frequencies and the integer hash period in WaterSunShader.hpp.
+        // Reduce in double precision before adding the phase to render-relative positions on the GPU.
+        const auto wrap = [](f64 x) { return static_cast<f32>(std::remainder(x, 10000.0)); };
+        const glm::dvec2 q = p * static_cast<f64>(1.37f);
+        patternPhase = {wrap(p.x), wrap(p.y), wrap(q.x), wrap(q.y)};
+    }
+    context_.lights().setWaterSun(glm::vec4(field.rect), field.depth, field.sun, patternPhase);
     // The unit is the water's or the 2D gathered light's (EngineTextureUnits.hpp): the water's when the frame has its field.
     const bool radiance2D = field.texture == TextureHandle::Invalid && radiance_2d_light_texture_ != 0;
     context_.lights().setRadiance2D(radiance2D ? radiance_2d_intensity_ : 0.0f, radiance2D ? radiance_2d_margin_ : 0.0f);

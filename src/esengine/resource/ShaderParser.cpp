@@ -1959,6 +1959,7 @@ struct LightConstants {
     u_waterDepth : vec4f,
     u_waterSun : vec4f,
     u_shadowProjection : array<vec4f, 16>,
+    u_waterPatternPhase : vec4f,
 };
 @group(0) @binding(2) var<uniform> lc : LightConstants;
 )";
@@ -3948,6 +3949,7 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "    highp mat4 u_tileView;\n"
             "    highp vec4 u_waterRect, u_waterDepth, u_waterSun;\n"
             "    highp vec4 u_shadowProjection[16];\n"
+            "    highp vec4 u_waterPatternPhase;\n"
             "};\n";
         static const char* kCloudShadowGLSL =
             // What of the sun a sky's clouds leave at a world point, from the tile the sky drew it into before the scene (RenderFrame's cloud

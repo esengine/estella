@@ -344,11 +344,13 @@ public:
         dirty_ = true;
     }
 
-    void setWaterSun(const glm::vec4& rect, const glm::vec4& depth, const glm::vec4& sun) {
-        if (data_.waterRect == rect && data_.waterDepth == depth && data_.waterSun == sun) return;
+    void setWaterSun(const glm::vec4& rect, const glm::vec4& depth, const glm::vec4& sun, const glm::vec4& patternPhase) {
+        if (data_.waterRect == rect && data_.waterDepth == depth && data_.waterSun == sun
+            && data_.waterPatternPhase == patternPhase) return;
         data_.waterRect = rect;
         data_.waterDepth = depth;
         data_.waterSun = sun;
+        data_.waterPatternPhase = patternPhase;
         dirty_ = true;
     }
 

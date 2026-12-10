@@ -207,6 +207,8 @@ struct LightConstants {
     /// y is the depth row length, z is 1 for a perspective tile, and w is 1 for a directional cascade.
     /// Cloud tiles carry their own coverage encoding.
     glm::vec4 shadowProjection[MAX_SHADOW_TILES]{};
+    // The render origin reduced modulo the far caustic noise period, in each of its two scales.
+    glm::vec4 waterPatternPhase{};
 };
 
 /**
@@ -258,7 +260,7 @@ static_assert(sizeof(LightConstants) == 16 + 96 * MAX_LIGHTS + 16
                                         + 16 + 16 * 9 + 16 + 16
                                         + 16 + 32 * MAX_REFLECTION_PROBES + 16
                                         + 96 * MAX_TILED_LIGHTS + 16 * TILE_COLUMNS * TILE_ROWS + 16 + 16 + 64 + 48
-                                        + 16 * MAX_SHADOW_TILES,
+                                        + 16 * MAX_SHADOW_TILES + 16,
               "LightConstants must match the std140 GLSL block layout");
 
 }  // namespace esengine

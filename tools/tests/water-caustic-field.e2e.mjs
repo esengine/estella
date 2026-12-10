@@ -129,13 +129,13 @@ try {
     const fragment = `precision highp float;
 #define ES_SURFACE_3D
 struct Light { vec4 posDir; vec4 color; };
-uniform vec4 u_waterRect, u_waterDepth, u_waterSun, u_time;
-uniform float receiverY;
+uniform vec4 u_waterRect, u_waterDepth, u_waterSun, u_waterPatternPhase, u_time;
+uniform vec3 receiver;
 out vec4 colour;
 ${body}
 void main() {
     Light sun = Light(vec4(0,-1,1,0), vec4(1));
-    waterIncidentSun(sun,vec3(0,receiverY,0));
+    waterIncidentSun(sun,receiver);
     colour = vec4(sun.color.rgb * 0.25,1);
 }`;
     for (const [stage, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -153,18 +153,28 @@ void main() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.uniform4f(gl.getUniformLocation(program, 'u_waterRect'), -4, -4, 8, 0.2);
     gl.uniform4f(gl.getUniformLocation(program, 'u_waterDepth'), 0, 0, 64, 4);
-    const shade = (flux, gain, y = -32) => {
+    const shade = (flux, gain, y = -32, x = 0, z = 0) => {
       // Packed depth .75 lands at 32. Alpha 128 is exactly gain zero even on UNORM8.
       const texels = new Uint8Array([32*flux,16*flux,16*flux,32*flux,191,63,191,Math.round(128+31.75*gain),0,0,0,0]);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,3,1,0,gl.RGBA,gl.UNSIGNED_BYTE,texels);
-      gl.uniform1f(gl.getUniformLocation(program, 'receiverY'), y);
+      gl.uniform3f(gl.getUniformLocation(program, 'receiver'), x, y, z);
       gl.drawArrays(gl.TRIANGLES,0,3);
       const pixel = new Uint8Array(4);
       gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
       return pixel[0];
     };
-    return {flat:shade(1,1), dim:shade(.5,1), bright:shade(2,1), empty:shade(0,1),
+    const samples = {flat:shade(1,1), dim:shade(.5,1), bright:shade(2,1), empty:shade(0,1),
       off:shade(0,0), above:shade(2,1,2), hidden:shade(2,1,-36), highGain:shade(.5,4)};
+    gl.uniform4f(gl.getUniformLocation(program, 'u_waterSun'), 0, 0, 0, 2);
+    const region = (dx, dz) => {
+      gl.uniform4f(gl.getUniformLocation(program, 'u_waterRect'), -4-dx, -4-dz, 8, 0.2);
+      const cell = Math.fround(8/21), second = Math.fround(1.37);
+      const x = (100000128 + dx) / cell, z = (-100000128 + dz) / cell;
+      const wrap = a => a - Math.round(a / 10000) * 10000;
+      gl.uniform4f(gl.getUniformLocation(program, 'u_waterPatternPhase'), wrap(x), wrap(z), wrap(x*second), wrap(z*second));
+      return Array.from({length: 12}, (_, i) => shade(0, 0, -4, 5+i*0.45-dx, -2+i*0.31-dz));
+    };
+    return {...samples, far: region(0, 0), rebased: region(53, -31)};
   }, receiver);
   assert.ok(Math.abs(values.flat-64)<=1 && Math.abs(values.dim-32)<=1 && Math.abs(values.bright-128)<=2);
   assert.equal(values.empty,0);
@@ -172,6 +182,9 @@ void main() {
   assert.equal(values.above,values.flat);
   assert.equal(values.hidden,0);
   assert.ok(values.highGain>0 && values.highGain<values.dim);
+  assert.ok(new Set(values.far).size > 4, 'the procedural caustics vary across the bed');
+  assert.ok(values.far.every((v, i) => Math.abs(v - values.rebased[i]) <= 1),
+    `moving the render origin changed far caustics: ${values.far} vs ${values.rebased}`);
   console.log('Water caustic flux and first hits verified on the bed and a raised receiver.');
 } finally {
   await browser.close();
