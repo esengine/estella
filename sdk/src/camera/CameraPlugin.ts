@@ -40,7 +40,7 @@ import { EditorView, DEFAULT_EDITOR_VIEW, editorViewStandoff, editorViewEye, edi
 import { ScreenScaling, SCREEN_FIT_OFF } from './ScreenScaling';
 import { RenderResolution } from './presentPlan';
 import { cameraFarPlane, cameraViewportPixels, isFullFrame, orthographicFrame } from './cameraAspect';
-import { CameraDirector, CameraEvent, createDirectorState, pickActive, resolveMainPOV, type CameraDirectorState, type CameraEventPayload } from './CameraDirector';
+import { CameraDirector, CameraEvent, cameraMotionNeedsFrame, createDirectorState, pickActive, resolveMainPOV, type CameraDirectorState, type CameraEventPayload } from './CameraDirector';
 import { EventWriter, type EventWriterInstance } from '../ecs/event';
 import { Input } from '../input/input';
 import { pendingScenePreparation, pendingShaders } from '../render/shaderWarmup';
@@ -1148,17 +1148,22 @@ export function cameraPlugin(
                     const xr = xrPresentation(app);
                     const { width, height } = xr ? { width: xr.framebufferWidth, height: xr.framebufferHeight } : viewport();
                     if (width === 0 || height === 0) return;
-                    // A game that asked for only the frames that can look different leaves the others out: the screen keeps the last picture.
-                    // Not in a headset, which shows nothing at all for a frame not drawn.
-                    if (!xr && pipeline.demand.enabled && !pipeline.shouldRender({
-                        width, height,
-                        worldVersion: app.world.getWorldVersion(),
-                        pendingShaders: pendingShaders(module),
-                        scenePreparing: pendingScenePreparation(app) > 0,
-                        input: app.hasResource(Input) ? app.getResource(Input) : null,
-                    })) return;
                     // Materials and camera motion share gameplay's clock, including pause, time scale and explicit stepping.
                     const elapsed = app.getResource(Time).elapsed;
+                    // A headset needs every frame. On a screen the last picture stays while the scene is still.
+                    if (!xr && pipeline.demand.enabled) {
+                        const editorView = app.hasResource(EditorView) && app.getResource(EditorView).active;
+                        if (!editorView && app.hasResource(CameraDirector) && cameraMotionNeedsFrame(app.getResource(CameraDirector), elapsed)) {
+                            pipeline.demand.request();
+                        }
+                        if (!pipeline.shouldRender({
+                            width, height,
+                            worldVersion: app.world.getWorldVersion(),
+                            pendingShaders: pendingShaders(module),
+                            scenePreparing: pendingScenePreparation(app) > 0,
+                            input: app.hasResource(Input) ? app.getResource(Input) : null,
+                        })) return;
+                    }
 
                     if (width !== lastResizeW || height !== lastResizeH) {
                         app.measureFrameScope('render.resize', () => Renderer.resize(width, height));

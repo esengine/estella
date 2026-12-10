@@ -154,6 +154,8 @@ export interface CameraDirectorState {
   pendingTarget: number;
   pendingTime: number; // seconds
   pendingCurve: number;
+  /** A view command the renderer has yet to see. */
+  frameRequested: boolean;
   // Active blend.
   blending: boolean;
   from: CameraPOV | null;
@@ -256,6 +258,7 @@ export const DEFAULT_DIRECTOR: CameraDirectorState = {
   pendingTarget: -1,
   pendingTime: 0,
   pendingCurve: BlendCurve.EaseInOut,
+  frameRequested: false,
   blending: false,
   from: null,
   startTime: 0,
@@ -315,6 +318,7 @@ export function setViewTarget(
 ): void {
   const dir = directorOf(host);
   dir.hasPending = true;
+  dir.frameRequested = true;
   dir.pendingTarget = entity;
   dir.pendingTime = opts?.time ?? 0;
   dir.pendingCurve = opts?.curve ?? BlendCurve.EaseInOut;
@@ -326,10 +330,16 @@ export function setViewTarget(
  */
 export function setTimelineShot(host: CameraDirectorHost, owner: number, shot: TimelineShot | null): void {
   const dir = directorOf(host);
+  const previous = dir.timelineShot;
   if (shot) {
-    dir.timelineShot = shot;
+    if (!previous || shot.from !== previous.from || shot.to !== previous.to ||
+        shot.weight !== previous.weight || shot.curve !== previous.curve) {
+      dir.timelineShot = { ...shot };
+      dir.frameRequested = true;
+    }
     dir.timelineOwner = owner;
   } else if (dir.timelineOwner === owner) {
+    if (previous) dir.frameRequested = true;
     dir.timelineShot = null;
     dir.timelineOwner = -1;
   }
@@ -346,6 +356,7 @@ export function shakeCamera(
   opts?: { amplitude?: number; rotation?: number; frequency?: number; duration?: number },
 ): void {
   const dir = directorOf(host);
+  dir.frameRequested = true;
   dir.shakes.push({
     amplitude: opts?.amplitude ?? 12,
     rotation: opts?.rotation ?? 0,
@@ -354,6 +365,12 @@ export function shakeCamera(
     startTime: -1,
     seed: dir.shakeSeq++,
   });
+}
+
+/** @internal The main view has a command or an in-flight effect to render on this tick. */
+export function cameraMotionNeedsFrame(dir: CameraDirectorState, now: number): boolean {
+  return dir.frameRequested ||
+    (dir.candidates.length > 0 && now !== dir.lastNow && (dir.blending || dir.shakes.length > 0));
 }
 
 // Deterministic smooth pseudo-noise in ~[-1, 1] (two decorrelated sines).
@@ -496,6 +513,7 @@ export function resolveMainPOV(
   now: number,
   advance: boolean,
 ): CameraPOV | null {
+  if (advance) dir.frameRequested = false;
   if (candidates.length === 0) {
     if (advance) {
       dir.currentMain = null;

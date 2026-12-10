@@ -11,6 +11,9 @@ import {
   resolveMainPOV,
   BlendCurve,
   createDirectorState,
+  cameraMotionNeedsFrame,
+  setTimelineShot,
+  setViewTarget,
   shakeCamera,
   cameraDirectorReport,
   blendFor,
@@ -77,6 +80,54 @@ describe('lerpPOV', () => {
 describe('resolveMainPOV', () => {
   const A = mkPOV({ entity: 1, isActive: true, x: 0 });
   const B = mkPOV({ entity: 2, x: 100 });
+
+  it('requests the first, intermediate and final frames of a view transition', () => {
+    const state = dir();
+    const views = [A, B];
+    resolveMainPOV(state, views, 0, true);
+    expect(cameraMotionNeedsFrame(state, 1)).toBe(false);
+    setViewTarget(state, B.entity, { time: 1, curve: BlendCurve.Linear });
+    resolveMainPOV(state, views, 1, false);
+    expect(cameraMotionNeedsFrame(state, 1)).toBe(true);
+    expect(resolveMainPOV(state, views, 1, true)?.x).toBe(0);
+    expect(cameraMotionNeedsFrame(state, 1)).toBe(false);
+    expect(cameraMotionNeedsFrame(state, 1.5)).toBe(true);
+    expect(resolveMainPOV(state, views, 1.5, true)?.x).toBe(50);
+    expect(cameraMotionNeedsFrame(state, 2)).toBe(true);
+    expect(resolveMainPOV(state, views, 2, true)?.x).toBe(100);
+    expect(cameraMotionNeedsFrame(state, 3)).toBe(false);
+  });
+
+  it('wakes for shake and timeline shot changes without keeping a held shot live', () => {
+    const state = dir();
+    const views = [A, B];
+    resolveMainPOV(state, views, 0, true);
+    const shot = { from: A.entity, to: B.entity, curve: BlendCurve.Linear, weight: 0.5 };
+    setTimelineShot(state, 7, shot);
+    expect(cameraMotionNeedsFrame(state, 0.1)).toBe(true);
+    resolveMainPOV(state, views, 0.1, true);
+    setTimelineShot(state, 7, { ...shot });
+    setTimelineShot(state, 8, null);
+    expect(cameraMotionNeedsFrame(state, 0.2)).toBe(false);
+    shot.weight = 0.75;
+    setTimelineShot(state, 7, shot);
+    expect(cameraMotionNeedsFrame(state, 0.2)).toBe(true);
+    expect(resolveMainPOV(state, views, 0.2, true)?.x).toBe(75);
+    setTimelineShot(state, 7, null);
+    expect(cameraMotionNeedsFrame(state, 0.3)).toBe(true);
+    resolveMainPOV(state, views, 0.3, true);
+
+    shakeCamera(state, { duration: 0.5 });
+    expect(cameraMotionNeedsFrame(state, 1)).toBe(true);
+    resolveMainPOV(state, views, 1, true);
+    expect(cameraMotionNeedsFrame(state, 1.5)).toBe(true);
+    resolveMainPOV(state, views, 1.5, true);
+    expect(cameraMotionNeedsFrame(state, 2)).toBe(false);
+
+    shakeCamera(state);
+    resolveMainPOV(state, [], 2, true);
+    expect(cameraMotionNeedsFrame(state, 3)).toBe(false);
+  });
 
   it('picks the isActive camera (authoritative over priority)', () => {
     const lowActive = mkPOV({ entity: 1, isActive: true, priority: 0 });
