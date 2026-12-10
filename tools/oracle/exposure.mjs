@@ -522,6 +522,39 @@ function exposureSkyAfterColorPass() {
     about: 'The meter excludes the sky background even after a colour pass no longer carries the separate sky layer' };
 }
 
+function exposureGradedSkyCoverage(fused = false) {
+  const id = `oracle-exposure-graded-sky-coverage${fused ? '-fused' : ''}`;
+  const shade = 0.036, rock = 0.084, contrast = 1.28, coverage = 0.5;
+  const applyGrade = value => 0.18 * (value / 0.18) ** contrast;
+  const shaded = applyGrade(shade), exposed = applyGrade(rock);
+  // The test writes its premultiplied colour directly and supplies coverage in alpha.
+  const veiled = applyGrade(shade / coverage);
+  const sky = [0.1, 0.2, 0.9].map(applyGrade);
+  const compressedSky = fused ? highlightCompression(sky, 1.2, 0.7) : sky;
+  const grey = value => [value, value, value];
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: SIZE / 2 });
+    view.components[0] = transform([0, 0, 0]);
+    const veil = mesh('Half-covered distant surface', 'cube', [32, 0, -400], [0.64, 2.56, 0.01], grey(shade), { lit: false });
+    veil.components[1].data.color.a = coverage;
+    return [view,
+      mesh('Shaded slope', 'cube', [-64, 64, -400], [1.28, 1.28, 0.01], grey(shade), { lit: false }),
+      mesh('Exposed slope', 'cube', [-64, -64, -400], [1.28, 1.28, 0.01], grey(rock), { lit: false }),
+      veil,
+      volume([fx('verifySky', {}), fx('colorGrade', { u_contrast: contrast }),
+        ...(fused ? [fx('highlightCompression', { u_intensity: 1.2, u_threshold: 0.7 })] : []),
+        fx('autoExposure', { u_meterSkyWeight: 0 })]),
+    ];
+  });
+  // The uncovered sky has no meter weight. Of the three equally sized surfaces, the third gives only half its area to the meter.
+  const gain = 2 ** settledEv((shaded * exposed * veiled ** coverage) ** (1 / (2 + coverage)), {});
+  const mix = compressedSky.map(channel => channel * (1 - coverage) + veiled * coverage);
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 24,
+    expect: [[64, 64, grey(shaded)], [64, 192, grey(exposed)], [160, 64, mix], [224, 64, compressedSky]]
+      .map(([x, y, rgb]) => ({ x: frac(x), y: frac(y), rgb: encodeLinear8(rgb.map(channel => channel * gain)), tol: 4 })),
+    about: 'Grading preserves separately covered sky so a bright background does not darken the terrain meter' };
+}
+
 function exposureWithoutSamples(mode) {
   const id = `oracle-exposure-no-samples-${mode}`;
   const bright = 0.42, dark = 0.04;
@@ -569,6 +602,8 @@ export const EXPOSURE_SCENES = [
   exposureSkyCoverage(true),
   exposureSkyCoverage(false, 0.25),
   exposureSkyAfterColorPass(),
+  exposureGradedSkyCoverage(),
+  exposureGradedSkyCoverage(true),
   exposureWithoutSamples('hold'),
   exposureWithoutSamples('resume'),
   exposureWithoutSamples('acquire'),

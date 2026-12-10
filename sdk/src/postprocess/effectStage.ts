@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { FIT_HDR_TARGET_GLSL } from './sources/shared';
+import { EXPOSURE_SKY_LAYER_GLSL, EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './sources/shared';
 
 export interface EffectStage {
     params: readonly string[];
@@ -8,6 +8,8 @@ export interface EffectStage {
     glsl: string;
     fn: string;
     neighbours?: boolean;
+    /** The stage can transform the straight colour of the sky and surface independently. */
+    separatesSky?: boolean;
 }
 
 export interface FusedStage {
@@ -39,6 +41,43 @@ const NEIGHBOUR_MAIN = (fn: string, after: string): string => `void main() {
 ${after}    fragColor = esStageOutput(c);
 }`;
 
+const SKY_STAGE_PARAMS = [SCENE_ALPHA_COVERAGE_PARAM, EXPOSURE_SKY_LAYER_PARAMS,
+    '#pragma param u_skyGeometryOnly float default(0) ui(hidden)'];
+
+function pointStageMain(apply: string, separatesSky: boolean): string {
+    const main = `vec4 esApplyStages(vec4 c) {
+${apply}    return c;
+}`;
+    if (!separatesSky) return `${main}
+
+void main() {
+    fragColor = esStageOutput(esApplyStages(texture(u_texture, v_texCoord)));
+}`;
+    return `${main}
+
+uniform highp sampler2D u_sceneDepth;
+${EXPOSURE_SKY_LAYER_GLSL}
+
+void main() {
+    vec4 scene = texture(u_texture, v_texCoord);
+    vec4 surface;
+    vec3 sky;
+    bool keepSurface = u_skyGeometryOnly > 0.5;
+    if (exposureSkyLayers(v_texCoord, scene, surface, sky)) {
+        float skyCoverage = 1.0 - surface.a;
+        vec3 foreground = esApplyStages(vec4(surface.rgb / surface.a, 1.0)).rgb * surface.a;
+        vec3 background = esApplyStages(vec4(sky / skyCoverage, 1.0)).rgb * skyCoverage;
+        vec3 combined = foreground + background;
+        float scale = esHDRTargetScale(combined);
+        fragColor = keepSurface ? vec4(foreground * scale, surface.a) : vec4(combined * scale, scene.a);
+        return;
+    }
+    vec4 colour = esStageOutput(esApplyStages(scene));
+    if (keepSurface) colour = surface.a > 0.0 ? vec4(colour.rgb, surface.a) : surface;
+    fragColor = colour;
+}`;
+}
+
 function shaderSource(name: string, params: readonly string[], body: string): string {
     return `#pragma shader "${name}"
 #pragma version 300 es
@@ -55,13 +94,12 @@ ${body}
 }
 
 export function stageShaderSource(name: string, stage: EffectStage): string {
-    const params = [...(stage.rendererParams ?? []), ...stage.params];
+    const rendererParams = new Set(stage.rendererParams);
+    const separatesSky = !stage.neighbours && stage.separatesSky === true;
+    if (separatesSky) SKY_STAGE_PARAMS.forEach(param => rendererParams.add(param));
+    const params = [...rendererParams, ...stage.params];
     if (stage.neighbours) return shaderSource(name, params, `${TAP}\n\n${stage.glsl}\n\n${NEIGHBOUR_MAIN(stage.fn, '')}`);
-    return shaderSource(name, params, `${stage.glsl}
-
-void main() {
-    fragColor = esStageOutput(${stage.fn}(texture(u_texture, v_texCoord), v_texCoord));
-}`);
+    return shaderSource(name, params, `${stage.glsl}\n\n${pointStageMain(`    c = ${stage.fn}(c, v_texCoord);\n`, separatesSky)}`);
 }
 
 const PARAM = /^#pragma\s+param\s+(\w+)/;
@@ -101,12 +139,12 @@ ${apply(0, k, 'uv')}    return c;
         }
         body.push(part.glsl);
     }
-    body.push(k < 0 ? `void main() {
-    vec4 c = texture(u_texture, v_texCoord);
-${apply(0, stages.length, 'v_texCoord')}    fragColor = esStageOutput(c);
-}` : NEIGHBOUR_MAIN(stages[k]!.stage.fn, apply(k + 1, stages.length, 'v_texCoord')));
+    const separatesSky = k < 0 && stages.every(({ stage }) => stage.separatesSky === true);
+    body.push(k < 0 ? pointStageMain(apply(0, stages.length, 'v_texCoord'), separatesSky)
+        : NEIGHBOUR_MAIN(stages[k]!.stage.fn, apply(k + 1, stages.length, 'v_texCoord')));
     const name = `PP ${stages.map((s) => s.effect).join(' + ')}`;
     // These uniforms are written by the renderer using their original names.
     const rendererParams = new Set(stages.flatMap(({ stage }) => stage.rendererParams ?? []));
+    if (separatesSky) SKY_STAGE_PARAMS.forEach(param => rendererParams.add(param));
     return shaderSource(name, [...rendererParams, ...parts.flatMap((p) => p.params)], body.join('\n\n'));
 }

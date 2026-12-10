@@ -423,6 +423,7 @@ void main() {
             ],
             rendererParams: [SCENE_ALPHA_COVERAGE_PARAM],
             fn: 'esColorGrade',
+            separatesSky: true,
             glsl: `vec4 esColorGrade(vec4 src, vec2 at) {
     // Grade the covered surface and premultiply again for the sky composite.
     // Preserve empty pixels and additive light when there is no surface to grade.
@@ -476,6 +477,7 @@ void main() {
                 '#pragma param u_threshold float default(0.8) range(0,8)',
             ],
             fn: 'esHighlightCompression',
+            separatesSky: true,
             glsl: `vec4 esHighlightCompression(vec4 src, vec2 at) {
 #ifdef ES_LINEAR
     float peak = max(src.r, max(src.g, src.b));
