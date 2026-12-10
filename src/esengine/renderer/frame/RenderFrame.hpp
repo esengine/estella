@@ -359,6 +359,8 @@ public:
         std::vector<u8> pixels;
         u32 width = 0;
         u32 height = 0;
+        /// Draws the last picture left out because their program was still compiling (0: it is whole).
+        u32 waiting = 0;
     };
 
     /**
@@ -680,6 +682,8 @@ public:
 
     /** Lands the preview's async readback; same 0/1/2 contract as pollSnapshotReadback(). */
     i32 pollPreviewReadback();
+    /// Draws the last preview left out because their program was still compiling: a picture to take again, not to keep.
+    u32 previewWaitingForPrograms() const { return preview_.waiting; }
 
     // — Skeletal previews —————————————————————————————————————————————————————
     // Every call names its handle: no current preview, no mode, no begin/end
@@ -1774,6 +1778,8 @@ private:
     u32 scene_open_depth_tested_draws_ = 0;
     /// Whether the opaque scene is drawn twice, depth alone first. See DrawList::DrawPass.
     bool depth_prepass_ = false;
+    /// Set while a preview is drawn: its collect takes no stand-in program (RenderFrameContext::exact_programs).
+    bool exact_programs_ = false;
     bool probes_per_pixel_ = true;
     bool lighting_direct_ = false;
     f32 lod_distance_scale_ = 1.0f;

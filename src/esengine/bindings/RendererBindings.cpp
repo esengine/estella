@@ -2467,17 +2467,19 @@ bool renderMeshPreviewToTarget(ecs::Registry& reg, const glm::vec3& lo, const gl
     return g_renderFrame->renderToTarget(reg, camera.viewProjection, width, height, camera.origin);
 }
 
-// A preview is one picture, read back once: a program still compiling in the background would leave it empty, and the
-// next one asks for a freshly loaded material whose program is compiling again. So a preview waits for its programs.
-struct WaitForPrograms {
+// A preview is one picture, read back once. It used to wait here for every program it drew with, and a program the driver
+// was still compiling held the whole page for its link: selecting a model of many materials stopped the editor for a
+// third of a second. Now a draw whose program is still compiling is left out and counted (renderer_getPreviewWaitingForPrograms),
+// the program goes on compiling in the background, and the caller takes the picture again once nothing is left out.
+struct SkipPendingPrograms {
     GfxDevice* device;
     bool was;
-    WaitForPrograms() : device(g_device), was(g_device && g_device->skipPendingPrograms()) {
-        if (device) device->setSkipPendingPrograms(false);
+    SkipPendingPrograms() : device(g_device), was(g_device && g_device->skipPendingPrograms()) {
+        if (device) device->setSkipPendingPrograms(true);
     }
-    ~WaitForPrograms() { if (device) device->setSkipPendingPrograms(was); }
-    WaitForPrograms(const WaitForPrograms&) = delete;
-    WaitForPrograms& operator=(const WaitForPrograms&) = delete;
+    ~SkipPendingPrograms() { if (device) device->setSkipPendingPrograms(was); }
+    SkipPendingPrograms(const SkipPendingPrograms&) = delete;
+    SkipPendingPrograms& operator=(const SkipPendingPrograms&) = delete;
 };
 }  // namespace
 
@@ -2488,7 +2490,7 @@ void renderer_setPreviewOrbit(f32 yawDegrees, f32 pitchDegrees) {
 
 bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u32 textureId) {
     if (!g_renderFrame || w <= 0 || h <= 0) return false;
-    const WaitForPrograms wait;
+    const SkipPendingPrograms skip;
 
     ecs::Registry reg;
     auto light = reg.create();
@@ -2543,7 +2545,7 @@ bool renderer_renderMaterialPreview(u32 materialId, i32 w, i32 h, u32 meshId, u3
  */
 bool renderer_renderMeshPreview(u32 meshId, i32 w, i32 h) {
     if (!g_renderFrame || w <= 0 || h <= 0) return false;
-    const WaitForPrograms wait;
+    const SkipPendingPrograms skip;
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     const Mesh* res = rm ? rm->getMesh(resource::MeshHandle{meshId}) : nullptr;
     if (!res) return false;
@@ -2580,7 +2582,7 @@ bool renderer_renderMeshSetPreview(uintptr_t meshesPtr, uintptr_t materialsPtr, 
     auto* mats = boundarySpan<u32>(materialsPtr, static_cast<u64>(count), "renderer_renderMeshSetPreview.materials");
     auto* rm = ctx().tryGet<resource::ResourceManager>();
     if (!meshes || !mats || !rm) return false;
-    const WaitForPrograms wait;
+    const SkipPendingPrograms skip;
 
     ecs::Registry reg;
     glm::vec3 lo{std::numeric_limits<f32>::max()}, hi{-std::numeric_limits<f32>::max()};
@@ -2621,7 +2623,7 @@ bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldView
         ? boundarySpan<f32>(screenProjectionPtr, 16, "renderer_renderRegistryPreview.screenProjection")
         : nullptr;
     if (screenProjectionPtr != 0 && !screen) return false;
-    const WaitForPrograms wait;
+    const SkipPendingPrograms skip;
     ensureTransformsUpdated(registry);
     const auto* ui = ctx().tryGet<ecs::UISystem>();
     const glm::mat4 worldVP = glm::make_mat4(world);
@@ -2638,6 +2640,10 @@ bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldView
 // Same 0/1/2 contract as renderer_pollSnapshotReadback, for the material preview.
 i32 renderer_pollPreviewReadback() {
     return g_renderFrame ? g_renderFrame->pollPreviewReadback() : 2;
+}
+
+u32 renderer_getPreviewWaitingForPrograms() {
+    return g_renderFrame ? g_renderFrame->previewWaitingForPrograms() : 0;
 }
 
 uintptr_t renderer_getPreviewPtr() {

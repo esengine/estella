@@ -975,6 +975,8 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_getPendingProgramLabels?(): string;
     /** Same 0/1/2 readback contract as renderer_pollSnapshotReadback. */
     renderer_pollPreviewReadback(): number;
+    /** Draws the last preview left out because their program was still compiling: 0 when the picture is whole. */
+    renderer_getPreviewWaitingForPrograms?(): number;
     renderer_getPreviewPtr(): number;
     renderer_getPreviewSize(): number;
     renderer_getPreviewWidth(): number;

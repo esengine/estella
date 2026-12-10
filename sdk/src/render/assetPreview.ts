@@ -16,7 +16,7 @@ import { awaitReadback, imageFromHeapReadback, isRgbaImageSize, READBACK_READY }
  */
 export type PreviewCore = Pick<ESEngineModule,
     'renderer_renderMaterialPreview' | 'renderer_renderMeshPreview' | 'renderer_setPreviewOrbit' | 'renderer_pollPreviewReadback'
-    | 'renderer_getPreviewSize' | 'renderer_getPreviewWidth'
+    | 'renderer_getPreviewWaitingForPrograms' | 'renderer_getPreviewSize' | 'renderer_getPreviewWidth'
     | 'renderer_getPreviewHeight' | 'renderer_getPreviewPtr' | 'HEAPU8'>;
 
 /** Where a preview is seen from, degrees: yaw about up, pitch above the horizon. @experimental */
@@ -55,15 +55,35 @@ export function drawPreview(m: PreviewCore, draw: () => void, signal?: AbortSign
     return result;
 }
 
+/**
+ * How long a preview is taken again while a program it draws with is still compiling: past it, the picture is answered as it is
+ * (the parts not yet compiled left out) rather than never. A large material compiles in a second or two.
+ */
+const PREVIEW_PROGRAM_WAIT_MS = 15_000;
+
+/** The next frame, or a frame's worth of time where there are no frames (a worker, a test). */
+const nextFrame = (): Promise<void> => new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 16);
+});
+
 async function readPreview(m: PreviewCore, draw: () => void, signal?: AbortSignal): Promise<ImageData | null> {
     // An owner can disappear while waiting for another preview's readback.
     // Skip both draw and poll, rather than return the previous task's pixels.
     if (signal?.aborted) return null;
-    const submitted: unknown = draw();
-    if (submitted === false) return null;
-    if (await awaitReadback(() => m.renderer_pollPreviewReadback()) !== READBACK_READY) return null;
+    // The engine does not wait for a program still compiling: it leaves that draw out and says so, and the picture is taken again a
+    // frame later — the page goes on while the driver compiles, where waiting for the link held it for the whole compile.
+    const started = performance.now();
+    for (;;) {
+        const submitted: unknown = draw();
+        if (submitted === false) return null;
+        if (await awaitReadback(() => m.renderer_pollPreviewReadback()) !== READBACK_READY) return null;
+        if (signal?.aborted) return null;
+        if (!(m.renderer_getPreviewWaitingForPrograms?.() ?? 0) || performance.now() - started > PREVIEW_PROGRAM_WAIT_MS) break;
+        await nextFrame();
+        if (signal?.aborted) return null;
+    }
     // Drain a submitted transfer before releasing the shared surface, even if its pixels are obsolete.
-    if (signal?.aborted) return null;
     const size = m.renderer_getPreviewSize();
     const w = m.renderer_getPreviewWidth();
     const h = m.renderer_getPreviewHeight();

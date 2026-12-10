@@ -2315,7 +2315,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     readyForPrepass = status.ready;
                     // The preview has neither the material's vertex hook nor its alpha coverage.
                     // Wait for the real program when the preview would draw a different shape.
-                    if (!status.ready && (key.materialId == 0
+                    if (!status.ready && !ctx.exact_programs && (key.materialId == 0
                         || (!ctx.materials->hasVertexHook(key.materialId) && !ctx.materials->alphaIsCoverage(key.materialId)))) {
                         const u32 preview = previewProgram(ctx, drawVariant);
                         if (preview != 0 && device.programReady(ShaderHandle{preview})) {

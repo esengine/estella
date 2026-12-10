@@ -621,6 +621,8 @@ bool renderer_renderRegistryPreview(ecs::Registry& registry, uintptr_t worldView
 /** @brief The angle the next mesh or material preview is seen from, degrees: yaw about up, pitch above the horizon. */
 void renderer_setPreviewOrbit(f32 yawDegrees, f32 pitchDegrees);
 i32 renderer_pollPreviewReadback();
+/** Draws the last preview left out because their program was still compiling: 0 when the picture is whole, else take it again later. */
+u32 renderer_getPreviewWaitingForPrograms();
 uintptr_t renderer_getPreviewPtr();
 u32 renderer_getPreviewSize();
 u32 renderer_getPreviewWidth();

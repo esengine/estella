@@ -233,6 +233,7 @@ export interface NativeEngineApi {
     renderer_getPresentWorkMs?(): number;
     renderer_getPreviewHeight?(): number;
     renderer_getPreviewSize?(): number;
+    renderer_getPreviewWaitingForPrograms?(): number;
     renderer_getPreviewWidth?(): number;
     renderer_getProbeAtlasBytes?(): number;
     renderer_getProbeDraws?(perPixel: boolean): number;
@@ -722,6 +723,7 @@ export function createNativeEngineApi(
     bind('renderer_getPresentWorkMs', 'es_renderer_getPresentWorkMs', false);
     bind('renderer_getPreviewHeight', 'es_renderer_getPreviewHeight', false);
     bind('renderer_getPreviewSize', 'es_renderer_getPreviewSize', false);
+    bind('renderer_getPreviewWaitingForPrograms', 'es_renderer_getPreviewWaitingForPrograms', false);
     bind('renderer_getPreviewWidth', 'es_renderer_getPreviewWidth', false);
     bind('renderer_getProbeAtlasBytes', 'es_renderer_getProbeAtlasBytes', false);
     bind('renderer_getProbeDraws', 'es_renderer_getProbeDraws', false);

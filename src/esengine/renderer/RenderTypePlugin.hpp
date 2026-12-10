@@ -83,6 +83,9 @@ struct RenderFrameContext {
     bool gbuffer = false;
     /// This scene will draw an opaque depth prepass. Other collects prepare their own shaders.
     bool depth_prepass = false;
+    /// A picture taken once (an asset's preview): no draw is given the preview program in place of its own while that one is still
+    /// compiling. It is left out unready instead, and counted, so the picture is taken again once it is ready rather than kept wrong.
+    bool exact_programs = false;
     /// A temporal effect in the chain reads per-object motion, so the scene collect remembers where each mesh
     /// was, and the Motion collect has something to compare against. Per view: `motion_key` names which.
     bool track_motion = false;

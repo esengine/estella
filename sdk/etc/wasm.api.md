@@ -585,6 +585,7 @@ renderer_getPresentWorkMs: (() => number) | undefined
 renderer_getPreviewHeight: () => number
 renderer_getPreviewPtr: () => number
 renderer_getPreviewSize: () => number
+renderer_getPreviewWaitingForPrograms: (() => number) | undefined
 renderer_getPreviewWidth: () => number
 renderer_getProbeAtlasBytes: (() => number) | undefined
 renderer_getProbeDraws: ((perPixel: boolean) => number) | undefined

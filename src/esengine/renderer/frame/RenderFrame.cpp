@@ -1577,8 +1577,11 @@ bool RenderFrame::renderSurface(ecs::Registry& registry, const glm::mat4& viewPr
     draw_list_.clear();
     clip_state_.clear();
 
-    // A preview target is a plain one, whatever the camera's chain is doing.
+    // A preview target is a plain one, whatever the camera's chain is doing. A draw whose program is still compiling is left out,
+    // not drawn with a stand-in, and counted below: the caller takes the picture again rather than waiting here for the link.
+    exact_programs_ = true;
     collectAll(registry, /*sceneGBuffer=*/false);
+    exact_programs_ = false;
 
     // AFTER the collect, because the clear above would have eaten them. Geometry
     // a caller posed itself and handed over, replayed through the one skeletal
@@ -1596,6 +1599,7 @@ bool RenderFrame::renderSurface(ecs::Registry& registry, const glm::mat4& viewPr
     context_.lights().uploadAndBind();
     draw_list_.execute(device_, pool_, context_.materials(), context_.getWhiteTextureId(),
                        nullptr, context_.perDrawBlocks());
+    surface.waiting = device_.skipPendingPrograms() ? draw_list_.skippedForProgram() : 0;
 
     rt->unbind();
     device_.invalidatePipelineCache();
@@ -1643,13 +1647,17 @@ bool RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const e
     draw_list_.clear();
     clip_state_.clear();
     processMasks(registry, worldViewProjection, 0, 0, static_cast<i32>(w), static_cast<i32>(h));
+    // As renderSurface: what is still compiling is left out and counted, for the caller to take the picture again.
+    exact_programs_ = true;
     collectAll(registry, /*sceneGBuffer=*/false);
+    exact_programs_ = false;
     draw_list_.finalize(pool_);
     pool_.upload();
     context_.updateCameraConstants(worldViewProjection);
     context_.lights().uploadAndBind();
     draw_list_.execute(device_, pool_, context_.materials(), context_.getWhiteTextureId(),
                        nullptr, context_.perDrawBlocks());
+    surface.waiting = device_.skipPendingPrograms() ? draw_list_.skippedForProgram() : 0;
 
     // Screen-space UI: the camera collect leaves it out by design, and the
     // overlay pass is the one that draws it — over the world, as on screen.
@@ -1667,6 +1675,7 @@ bool RenderFrame::renderRegistryToTarget(ecs::Registry& registry, Shared<const e
         context_.updateCameraConstants(overlay_projection_);
         draw_list_.execute(device_, pool_, context_.materials(), context_.getWhiteTextureId(),
                            nullptr, context_.perDrawBlocks());
+        if (device_.skipPendingPrograms()) surface.waiting += draw_list_.skippedForProgram();
         device_.setScissorTest(false);
     }
 
@@ -2069,6 +2078,7 @@ RenderFrameContext RenderFrame::makeContext() {
         environment_texture_id_
     };
     ctx.depth_prepass = depth_prepass_;
+    ctx.exact_programs = exact_programs_;
     ctx.lighting_direct = lighting_direct_;
     const glm::vec4 eye = cameraFromViewProjection(view_projection_);
     ctx.has_view_eye = eye.w > 0.5f;

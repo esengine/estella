@@ -148,3 +148,39 @@ describe('shared preview readback ownership', () => {
         expect(getPixels).toHaveBeenCalledOnce();
     });
 });
+
+describe('a preview whose programs are still compiling', () => {
+    it('is taken again each frame until nothing is left out, rather than answered with the parts missing', async () => {
+        imageData();
+        const waiting = [3, 1, 0];
+        const m = {
+            ...core(), HEAPU8: new Uint8Array(256),
+            renderer_renderMaterialPreview: vi.fn(), renderer_renderMeshPreview: vi.fn(() => true),
+            renderer_getPreviewWaitingForPrograms: vi.fn(() => waiting.shift() ?? 0),
+        };
+        expect((await renderMeshPreview(m, 1, 1, 1))?.width).toBe(1);
+        expect(m.renderer_renderMeshPreview).toHaveBeenCalledTimes(3);
+        expect(m.renderer_getPreviewWaitingForPrograms).toHaveBeenCalledTimes(3);
+    });
+
+    it('is answered as it is once a program has compiled for longer than any should, rather than never', async () => {
+        imageData();
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => (now += 4_000));
+        const m = {
+            ...core(), HEAPU8: new Uint8Array(256),
+            renderer_renderMaterialPreview: vi.fn(), renderer_renderMeshPreview: vi.fn(() => true),
+            renderer_getPreviewWaitingForPrograms: vi.fn(() => 2),
+        };
+        expect((await renderMeshPreview(m, 1, 1, 1))?.width).toBe(1);
+        expect(m.renderer_renderMeshPreview.mock.calls.length).toBeLessThan(10);
+        vi.restoreAllMocks();
+    });
+
+    it('is drawn once by a core that cannot say', async () => {
+        imageData();
+        const m = { ...core(), HEAPU8: new Uint8Array(256), renderer_renderMaterialPreview: vi.fn(), renderer_renderMeshPreview: vi.fn(() => true) };
+        expect((await renderMeshPreview(m, 1, 1, 1))?.width).toBe(1);
+        expect(m.renderer_renderMeshPreview).toHaveBeenCalledOnce();
+    });
+});

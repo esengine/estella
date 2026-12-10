@@ -1110,6 +1110,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_renderRegistryPreview", ES_RENDER_BIND(renderer_renderRegistryPreview));
     emscripten::function("renderer_setPreviewOrbit", ES_RENDER_BIND(renderer_setPreviewOrbit));
     emscripten::function("renderer_pollPreviewReadback", ES_RENDER_BIND(renderer_pollPreviewReadback));
+    emscripten::function("renderer_getPreviewWaitingForPrograms", ES_RENDER_BIND(renderer_getPreviewWaitingForPrograms));
     emscripten::function("renderer_getPreviewPtr", ES_RENDER_BIND(renderer_getPreviewPtr));
     emscripten::function("renderer_getPreviewSize", ES_RENDER_BIND(renderer_getPreviewSize));
     emscripten::function("renderer_getPreviewWidth", ES_RENDER_BIND(renderer_getPreviewWidth));
