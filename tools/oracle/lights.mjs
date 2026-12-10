@@ -339,7 +339,34 @@ function overlappingLightCookies(capped) {
   };
 }
 
+function rebasedProbe(reflection) {
+  const id = `oracle-${reflection ? 'reflection' : 'light'}-probe-rebased`;
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 4, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([100000000, 0, 10]);
+    const anchor = entity('World anchor', [transform([100000000, 0, 0])]);
+    const halfExtents = { x: 1.2, y: 1.2, z: 1.2 };
+    const volume = entity('Baked probe', [transform([-2, 0, 0]), reflection
+      ? { type: 'ReflectionProbe', data: { reflection: '/scenes/reflect-atlas.esenv', halfExtents, slot: 1, enabled: true } }
+      : { type: 'LightProbeVolume', data: { probes: '/scenes/probe-red.esprobes', halfExtents, enabled: true } }]);
+    const receivers = [-2, 2].map(x => mesh(x < 0 ? 'Inside' : 'Outside', 'cube', [x, 0, 0], [1.6, 1.6, 1], [1, 1, 1], {
+      mesh: '/scenes/shadow-quad.esmesh', ...(reflection ? { material: '/scenes/mat-env/mirror.esmaterial' } : {}),
+    }));
+    const children = [volume, ...receivers];
+    anchor.children = children.map(child => child.id);
+    for (const child of children) child.parent = anchor.id;
+    if (reflection) return [eye, anchor, ...children, ambient(1, [1, 1, 1], { environment: '/scenes/studio.esenv' })];
+    return [eye, anchor, ...children];
+  });
+  return { id, doc, originStep: 128, warm: true, expect: [
+    { x: 0.25, y: 0.5, rgb: [255, 0, 0], tol: 30 },
+    { x: 0.75, y: 0.5, rgb: reflection ? [0, 228, 0] : [0, 0, 0], tol: 30 },
+  ], about: `A parented ${reflection ? 'reflection' : 'light'} probe keeps its local box far from the world origin` };
+}
+
 export const LIGHT_SCENES = [
+  rebasedProbe(false),
+  rebasedProbe(true),
   parentedClockSun(),
   clockWithDirectionalFill(),
   rebasedSpriteLight(false),

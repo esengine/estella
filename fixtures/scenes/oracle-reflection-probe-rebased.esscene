@@ -1,0 +1,207 @@
+{
+ "version": 4,
+ "name": "oracle-reflection-probe-rebased",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 4,
+      "nearPlane": 1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "World anchor",
+   "parent": null,
+   "children": [
+    2,
+    3,
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 0,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Baked probe",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -2,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "ReflectionProbe",
+     "data": {
+      "reflection": "/scenes/reflect-atlas.esenv",
+      "halfExtents": {
+       "x": 1.2,
+       "y": 1.2,
+       "z": 1.2
+      },
+      "slot": 1,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Inside",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -2,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 1.6,
+       "y": 1.6,
+       "z": 1
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "/scenes/shadow-quad.esmesh",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/mat-env/mirror.esmaterial"
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Outside",
+   "parent": 1,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 2,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 1.6,
+       "y": 1.6,
+       "z": 1
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "/scenes/shadow-quad.esmesh",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/mat-env/mirror.esmaterial"
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1,
+      "environment": "/scenes/studio.esenv"
+     }
+    }
+   ]
+  }
+ ]
+}

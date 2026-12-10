@@ -2140,8 +2140,9 @@ void RenderFrame::collectProbes(ecs::Registry& registry) {
         // The box is axis-aligned around the entity's world position: a grid was
         // solved on world axes, so a turned volume would be read along axes it
         // never had. Scale is not read for the same reason.
-        const auto* transform = registry.tryGet<ecs::Transform>(entity);
-        const glm::vec3 centre = transform ? rebased(transform->worldPosition) : rebased(glm::vec3(0.0f));
+        auto* transform = registry.tryGet<ecs::Transform>(entity);
+        if (transform) transform->ensureDecomposed();
+        const glm::vec3 centre = transform ? rebased(*transform) : rebased(glm::vec3(0.0f));
         const glm::vec3 half = glm::abs(volume.halfExtents);
         probes.add(centre - half, centre + half, grid);
     }
@@ -2490,9 +2491,10 @@ void RenderFrame::collectReflections(ecs::Registry& registry) {
     for (auto entity : view) {
         const auto& probe = view.get(entity);
         if (!probe.enabled || !probe.reflection.isValid()) continue;
-        const auto* transform = registry.tryGet<ecs::Transform>(entity);
+        auto* transform = registry.tryGet<ecs::Transform>(entity);
         if (!transform) continue;
-        const glm::vec3 centre = rebased(transform->worldPosition);
+        transform->ensureDecomposed();
+        const glm::vec3 centre = rebased(*transform);
         const glm::vec3 half = glm::abs(probe.halfExtents);
         store.add(centre - half, centre + half, probe.slot, probe.reflection.id());
     }
@@ -2503,9 +2505,10 @@ void RenderFrame::collectReflections(ecs::Registry& registry) {
         for (auto entity : volumes) {
             const auto found = probe_reflections_.find(static_cast<u32>(entity));
             if (found == probe_reflections_.end() || !volumes.get(entity).enabled) continue;
-            const auto* transform = registry.tryGet<ecs::Transform>(entity);
+            auto* transform = registry.tryGet<ecs::Transform>(entity);
             if (!transform) continue;
-            const glm::vec3 centre = rebased(transform->worldPosition);
+            transform->ensureDecomposed();
+            const glm::vec3 centre = rebased(*transform);
             const glm::vec3 half = glm::abs(volumes.get(entity).halfExtents);
             store.add(centre - half, centre + half, found->second.slot, found->second.environment);
         }
