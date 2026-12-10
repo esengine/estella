@@ -583,18 +583,20 @@ const float REDUCE_MIN = 1.0 / 128.0;
 const float REDUCE_MUL = 1.0 / 8.0;
 const float SPAN_MAX = 8.0;
 
-float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-
 void main() {
     vec2 inv = u_viewport.zw;
     vec4 srcM = texture(u_texture, v_texCoord);
-    vec3 rgbNW = texture(u_texture, v_texCoord + vec2(-1.0, -1.0) * inv).rgb;
-    vec3 rgbNE = texture(u_texture, v_texCoord + vec2( 1.0, -1.0) * inv).rgb;
-    vec3 rgbSW = texture(u_texture, v_texCoord + vec2(-1.0,  1.0) * inv).rgb;
-    vec3 rgbSE = texture(u_texture, v_texCoord + vec2( 1.0,  1.0) * inv).rgb;
+    vec4 nw = texture(u_texture, v_texCoord + vec2(-1.0, -1.0) * inv);
+    vec4 ne = texture(u_texture, v_texCoord + vec2( 1.0, -1.0) * inv);
+    vec4 sw = texture(u_texture, v_texCoord + vec2(-1.0,  1.0) * inv);
+    vec4 se = texture(u_texture, v_texCoord + vec2( 1.0,  1.0) * inv);
 
-    float lM = luma(srcM.rgb);
-    float lNW = luma(rgbNW), lNE = luma(rgbNE), lSW = luma(rgbSW), lSE = luma(rgbSE);
+    // Coverage makes even black silhouettes visible before the background is composed.
+    float minAlpha = min(srcM.a, min(min(nw.a, ne.a), min(sw.a, se.a)));
+    float maxAlpha = max(srcM.a, max(max(nw.a, ne.a), max(sw.a, se.a)));
+    vec4 guide = maxAlpha - minAlpha >= 1.0 / 255.0 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(0.299, 0.587, 0.114, 0.0);
+    float lM = dot(srcM, guide);
+    float lNW = dot(nw, guide), lNE = dot(ne, guide), lSW = dot(sw, guide), lSE = dot(se, guide);
     float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
     float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
 
@@ -605,16 +607,17 @@ void main() {
     float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
     dir = clamp(dir * rcpMin, vec2(-SPAN_MAX), vec2(SPAN_MAX)) * inv;
 
-    vec3 rgbA = 0.5 * (
-        texture(u_texture, v_texCoord + dir * (1.0 / 3.0 - 0.5)).rgb +
-        texture(u_texture, v_texCoord + dir * (2.0 / 3.0 - 0.5)).rgb);
-    vec3 rgbB = rgbA * 0.5 + 0.25 * (
-        texture(u_texture, v_texCoord + dir * -0.5).rgb +
-        texture(u_texture, v_texCoord + dir *  0.5).rgb);
+    vec4 nearTaps = 0.5 * (
+        texture(u_texture, v_texCoord + dir * (1.0 / 3.0 - 0.5)) +
+        texture(u_texture, v_texCoord + dir * (2.0 / 3.0 - 0.5)));
+    vec4 wideTaps = nearTaps * 0.5 + 0.25 * (
+        texture(u_texture, v_texCoord + dir * -0.5) +
+        texture(u_texture, v_texCoord + dir *  0.5));
 
-    float lB = luma(rgbB);
-    vec3 aa = (lB < lMin || lB > lMax) ? rgbA : rgbB;
-    fragColor = vec4(mix(srcM.rgb, aa, clamp(u_intensity, 0.0, 1.0)), srcM.a);
+    float wideGuide = dot(wideTaps, guide);
+    vec4 aa = (wideGuide < lMin || wideGuide > lMax) ? nearTaps : wideTaps;
+    // Colour is premultiplied by coverage. Filter both with identical weights.
+    fragColor = mix(srcM, aa, clamp(u_intensity, 0.0, 1.0));
 }
 #pragma end
 

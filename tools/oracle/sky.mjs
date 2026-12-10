@@ -13,7 +13,7 @@
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, HALF, SIZE } from './scene.mjs';
 import { entity, transform, volume } from './scene.mjs';
-import { axisAngle, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
+import { axisAngle, mulQ, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
 const BETA_R = [0.0058, 0.0135, 0.0331], BETA_M = 0.021, H_R = 8, H_M = 1.2, SUN_I = 22, G = 0.76, SKY_GLOW = 0.03;
@@ -930,6 +930,52 @@ function distanceFogPerspectiveFragmentRange() {
   return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, steps: 8,
     expect: [{ x: 0.5, y: 0.06, rgb: encodeLinear8([0.1, 0.2, 0.9]), tol: 3 }],
     webglExpect, about: 'Distance fog applied before MSAA resolve retains the range of a distant perspective surface' };
+}
+
+function fxaaSkyCoverage() {
+  const id = 'oracle-fxaa-sky-coverage';
+  const rotation = cameraQuat(12, 0), angle = 24;
+  const silhouette = axisAngle([0, 0, 1], angle);
+  const panels = [[-56, [0, 0, 0]], [56, [1, 0.35, 0.06]]];
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: SIZE / 2, clearFlags: 3 });
+    Object.assign(eye.components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
+    return [eye, ...panels.map(([x, rgb], i) => {
+      const panel = mesh(i === 0 ? 'Dark silhouette' : 'Lit silhouette', 'cube', rotate(rotation, [x, 0, -400]),
+        [0.36, 1.22, 0.002], rgb, { lit: false });
+      panel.components[0].data.rotation = mulQ(rotation, silhouette);
+      return panel;
+    }), volume([
+      { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } },
+      { type: 'verifySky', enabled: true, uniforms: {} },
+    ])];
+  });
+  const cos = Math.cos(angle * Math.PI / 180), sin = Math.sin(angle * Math.PI / 180);
+  const mask = (x, y) => {
+    const u = x + 0.5 - SIZE / 2 + 56, v = SIZE / 2 - 0.5 - y;
+    return Math.abs(u * cos + v * sin) < 18 && Math.abs(v * cos - u * sin) < 61 ? 1 : 0;
+  };
+  const filtered = (x, y) => {
+    const a = mask(x - 1, y - 1), b = mask(x + 1, y - 1), c = mask(x - 1, y + 1), d = mask(x + 1, y + 1);
+    const dx = c + d - a - b, dy = a + c - b - d;
+    const divisor = Math.min(Math.abs(dx), Math.abs(dy)) + Math.max((a + b + c + d) / 32, 1 / 128);
+    const sample = t => {
+      const u = x + Math.max(-8, Math.min(8, dx / divisor)) * t;
+      const v = y + Math.max(-8, Math.min(8, dy / divisor)) * t;
+      const i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j;
+      return (mask(i, j) * (1 - f) + mask(i + 1, j) * f) * (1 - g)
+        + (mask(i, j + 1) * (1 - f) + mask(i + 1, j + 1) * f) * g;
+    };
+    return (sample(-1 / 6) + sample(1 / 6) + sample(-0.5) + sample(0.5)) / 4;
+  };
+  const background = [0.1, 0.2, 0.9];
+  const expect = panels.flatMap(([, rgb], i) => [[52, 128], [53, 128], [54, 128], [72, 128], [44, 128]].map(([x, y]) => {
+    const coverage = filtered(x, y);
+    return { x: (x + i * 112) / (SIZE - 1), y: y / (SIZE - 1), tol: 4,
+      rgb: encodeLinear8(background.map((b, channel) => b * (1 - coverage) + rgb[channel] * coverage)) };
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8, expect,
+    about: 'FXAA filters silhouette coverage before underlaying the sky, including radiance-free black surfaces' };
 }
 
 function heightFogOnSkyEdge(skyHaze, graded = false) {
@@ -2144,6 +2190,7 @@ export const SKY_SCENES = [
   distanceFogSkyEdge(true),
   distanceFogSkyEdge(false),
   distanceFogPerspectiveFragmentRange(),
+  fxaaSkyCoverage(),
   distanceFogOnPartialDepth(),
   distanceFogOnPartialDepth(true),
   distanceFogWithScreenEffect(),
