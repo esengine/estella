@@ -751,19 +751,63 @@ function planetFogTangent({ volumetric = false, steep = false, shadowed = false 
     const across = pixelCenter(x), height = radius + altitude - pixelCenter(y);
     const count = 100000, step = len / count;
     let tau = 0;
-    let lightTau = 0;
+    let litOpacity = 0;
     for (let i = 0; i < count; i++) {
-      const h = Math.hypot(across, height, closest - (i + 0.5) * step) - radius;
+      const t = (i + 0.5) * step;
+      const h = Math.hypot(across, height, closest - t) - radius;
       const segment = density * Math.exp(Math.max(-60, -Math.max(h, 0) * falloff)) * step;
       tau += segment;
-      if (volumetric && (i + 1) * step <= distance) lightTau += segment;
+      // The horizontal sun shines along the view ray. On a ray passing inside the sphere's outline,
+      // only air past the centre plane receives sunlight.
+      if (volumetric && (i + 1) * step <= distance && (t >= closest || Math.hypot(across, height) >= radius)) {
+        litOpacity += Math.exp(-tau + segment) * -Math.expm1(-segment);
+      }
     }
     // In the shadowed case the thick upper cloud blocks sunlight through the dense part of the ray.
-    const scatter = volumetric && !shadowed ? -Math.expm1(-lightTau) * phaseHG(1) * intensity * 0.5 : 0;
+    const scatter = volumetric && !shadowed ? litOpacity * phaseHG(1) * intensity * 0.5 : 0;
     const light = (-Math.expm1(-tau) + scatter) * opacity;
     return { x, y, rgb: encodeLinear8([light, light, light]), tol: 3 };
   }));
   return { id, doc, colorSpace: 'linear', expect, about: 'A ray skimming a small planet crosses its dense fog before reaching a distant slope or the sky' };
+}
+
+function planetFogSunShadow(volumetric) {
+  const id = `oracle-${volumetric ? 'volumetric' : 'height'}-fog-planet-sun-shadow`;
+  const radius = 1000, centerZ = -1600, half = 80, cameraY = -18, distance = 1000;
+  const density = 0.0014, aim = sunAim(0, 165), peak = 1.6;
+  const value = [0.036, 0.07, 0.1];
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: half, farPlane: 5000 });
+    Object.assign(eye.components[0].data, {
+      position: { x: 0, y: cameraY, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+    });
+    return [eye, sun(aim, peak * 2, [1, 0.85, 0.62], { meshShadows: false }),
+      mesh('Distant slope', 'cube', [0, cameraY, -distance - 1], [1.8, 1.8, 0.02], value, { lit: false }),
+      mesh('Near ridge', 'sphere', [-62, -88, -350], [0.9, 0.7, 0.12], [0.085, 0.14, 0.11], { lit: false }),
+      mesh('Middle ridge', 'sphere', [-52, -89, -650], [0.62, 0.88, 0.12], [0.17, 0.21, 0.24], { lit: false }),
+      mesh('Far ridge', 'sphere', [69, -98, -880], [0.24, 0.57, 0.1], [0.12, 0.2, 0.21], { lit: false }),
+      volume([{ type: 'heightFog', enabled: true, uniforms: {
+        u_planetRadius: radius, u_planetY: -radius, u_planetZ: centerZ, u_density: density, u_heightFalloff: 0,
+        u_skyFog: 0, u_inscatter: 1, u_volumetric: volumetric ? 0.7 : 0,
+        u_volumeRange: 780, u_temporal: 0,
+      }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }])];
+  });
+  const lit = len => -Math.expm1(-density * len);
+  const H = dot(aim.toLight, [0, 0, -1]);
+  const expect = [[128, 55], [128, 133], [128, 178], [128, 230], [209, 200]].map(([x, y]) => {
+    const xy = pixel => ((pixel + 0.5) / SIZE * 2 - 1) * half;
+    const height = radius + cameraY - xy(y);
+    const chord = Math.sqrt(Math.max(0, radius ** 2 - height ** 2));
+    // The parallel view ray enters the sun's shadow cylinder before any possible exit.
+    const sunlit = height >= radius ? distance : Math.max(0, Math.min(distance,
+      -centerZ + (xy(x) * H - chord) / aim.toLight[0]));
+    const marched = volumetric ? 0.7 * lit(Math.min(780, sunlit)) : 0;
+    const light = (lit(sunlit) - marched) * clamp01(peak * H ** SUN_EXPONENT) + marched * peak * phaseHG(H);
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), tol: 4,
+      rgb: encodeLinear8(value.map((v, i) => v * Math.exp(-density * distance) + light * srgbDecode([1, 0.85, 0.62][i]))) };
+  });
+  return { id, doc, colorSpace: 'linear', expect, warm: true,
+    about: 'Planet shadows limit direct fog light to the sunlit air in front of a distant slope' };
 }
 
 function heightFogThinExtinction() {
@@ -1415,6 +1459,8 @@ export const VOLUMETRIC_SCENES = [
   planetFogTangent({ volumetric: true }),
   planetFogTangent({ volumetric: true, steep: true }),
   planetFogTangent({ volumetric: true, steep: true, shadowed: true }),
+  planetFogSunShadow(false),
+  planetFogSunShadow(true),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
