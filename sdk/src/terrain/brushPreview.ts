@@ -7,7 +7,9 @@ export const brushCurveId: Record<BrushCurve, number> = { smooth: 0, linear: 1, 
 
 // The footprint belongs to the material instance drawing the selected ground. It is
 // applied after lighting and after reading baked pages, never to the pages themselves.
+// u_sculptFrame carries the frame-relative center in xy when z is set by the terrain toolkit.
 export const BRUSH_PARAMS = `#pragma param u_sculptBrush vec4 default(0,0,0,0)
+#pragma param u_sculptFrame vec4 default(0,0,0,0)
 #pragma param u_sculptProfile vec2 default(0,0)
 #pragma param u_sculptMapping vec4 default(0,0,0,0)
 #pragma param u_sculptUV vec2 default(0,0)
@@ -15,13 +17,14 @@ export const BRUSH_PARAMS = `#pragma param u_sculptBrush vec4 default(0,0,0,0)
 #pragma param u_sculptMask texture default(white) texel(data)
 `;
 
-export const BRUSH_GLSL = `vec3 tnBrush(vec3 lit, vec2 worldXZ) {
+export const BRUSH_GLSL = `vec3 tnBrush(vec3 lit, vec2 frameXZ) {
     if (u_sculptBrush.z <= 0.0) return lit;
-    vec2 p = abs(worldXZ - u_sculptBrush.xy) / u_sculptBrush.z;
+    vec2 center = u_sculptFrame.z > 0.5 ? u_sculptFrame.xy : u_sculptBrush.xy - u_renderOrigin.xz;
+    vec2 delta = frameXZ - center;
+    vec2 p = abs(delta) / u_sculptBrush.z;
     float d = length(p);
     if (u_sculptProfile.x == 1.0) d = max(p.x, p.y);
     if (u_sculptProfile.x == 2.0) d = p.x + p.y;
-    vec2 delta = worldXZ - u_sculptBrush.xy;
     vec2 uv = u_sculptUV + vec2(dot(delta, u_sculptMapping.xy), dot(delta, u_sculptMapping.zw));
     float kind = u_sculptDetail.x;
     if (kind == 1.0) d = 2.0 * max(abs(uv.x - 0.5), abs(uv.y - 0.5));
@@ -52,13 +55,14 @@ export const BRUSH_GLSL = `vec3 tnBrush(vec3 lit, vec2 worldXZ) {
     return mix(ink, vec3(0.95, 0.92, 1.0), 0.92 * (1.0 - smoothstep(0.35, 1.15, pixels)));
 }`;
 
-export const BRUSH_WGSL = `fn tnBrush(lit: vec3f, worldXZ: vec2f) -> vec3f {
+export const BRUSH_WGSL = `fn tnBrush(lit: vec3f, frameXZ: vec2f) -> vec3f {
     if (mc.u_sculptBrush.z <= 0.0) { return lit; }
-    let p = abs(worldXZ - mc.u_sculptBrush.xy) / mc.u_sculptBrush.z;
+    let center = select(mc.u_sculptBrush.xy - frame.renderOrigin.xz, mc.u_sculptFrame.xy, mc.u_sculptFrame.z > 0.5);
+    let delta = frameXZ - center;
+    let p = abs(delta) / mc.u_sculptBrush.z;
     var d = length(p);
     if (mc.u_sculptProfile.x == 1.0) { d = max(p.x, p.y); }
     if (mc.u_sculptProfile.x == 2.0) { d = p.x + p.y; }
-    let delta = worldXZ - mc.u_sculptBrush.xy;
     let uv = mc.u_sculptUV + vec2f(dot(delta, mc.u_sculptMapping.xy), dot(delta, mc.u_sculptMapping.zw));
     let kind = mc.u_sculptDetail.x;
     if (kind == 1.0) { d = 2.0 * max(abs(uv.x - 0.5), abs(uv.y - 0.5)); }

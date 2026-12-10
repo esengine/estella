@@ -96,6 +96,31 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 TERRAIN_SCENES.push(finiteTerrainShadow(), terrainReliefFootprint());
 
 {
+  const id = 'oracle-terrain-distant-brush';
+  const material = `${id}.esmaterial`;
+  const anchor = 1_000_001_024, radius = 80;
+  const rim = [242, 240, 247];
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 100 });
+    view.components[0].data.position = { x: anchor, y: 400, z: -anchor };
+    return [view, ambient(1), entity('Brush preview on distant ground', [transform([anchor, 0, -anchor]), {
+      type: 'Terrain', data: { sizeX: 320, sizeZ: 320, height: 0, cellSize: 4, collision: false, material: `/scenes/${material}` },
+    }])];
+  });
+  TERRAIN_SCENES.push({
+    id, doc, colorSpace: 'linear', originStep: 1024, msaa: 1, runtimeTextures: true, warm: true, steps: 24,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:terrain', blendMode: 0, depthTest: true, depthWrite: true,
+      properties: { u_sculptBrush: { x: anchor, y: -anchor, z: radius, w: 0.5 }, u_macroVariation: 0, u_relief: 0 },
+    } },
+    // A corner stays green and the brush's centre is filled. The circular rim crosses each of these three pixels.
+    expect: [[8, 8, [146, 181, 125]], [128, 128, [159, 170, 181]], [25, 127, rim], [128, 25, rim], [53, 57, rim]]
+      .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 7 })),
+    about: 'A distant sculpt brush draws a smooth outline in the rebased terrain viewport',
+  });
+}
+
+{
   const id = 'oracle-terrain-legacy-layer-distance';
   const eye = 3300, fov = 16, offset = 137;
   const tiles = [100, 1600];

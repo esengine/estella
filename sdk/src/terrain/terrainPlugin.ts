@@ -559,6 +559,8 @@ export class Terrains {
     private previewMaterial_ = 0;
     private canPreview_ = false;
     private canPreviewTypes_ = false;
+    private canPreviewFrame_ = false;
+    private previewCenter_: { x: number; z: number } | null = null;
     private previewImage_: BrushMask['image'] | null = null;
     private previewTexture_ = 0;
     private boundMask_ = 0;
@@ -571,6 +573,15 @@ export class Terrains {
         this.previewImage_ = null;
     }
 
+    /** @internal Refresh the active brush when the camera moves the render origin. */
+    updatePreviewOrigin_(): void {
+        if (!this.previewCenter_) return;
+        const origin = renderOrigin();
+        Material.setUniform(this.previewMaterial_, 'u_sculptFrame', {
+            x: this.previewCenter_.x - origin.x, y: this.previewCenter_.z - origin.z, z: 1, w: 0,
+        });
+    }
+
     /** Project a brush on one terrain for the current view. Passing null clears the last
      * footprint. Returns false for a material without brush support so a tool can draw its outline. */
     previewBrush(entity: Entity | null, brush: Brush | null): boolean {
@@ -580,14 +591,17 @@ export class Terrains {
             if (this.canPreview_) Material.setUniform(this.previewMaterial_, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
             if (this.boundMask_) Material.setUniform(this.previewMaterial_, 'u_sculptMask', Material.tex(0));
             this.boundMask_ = 0;
+            this.previewCenter_ = null;
             this.previewMaterial_ = material;
             this.canPreview_ = material !== 0 && Material.materialsDeclaring('u_sculptBrush').includes(material);
             this.canPreviewTypes_ = this.canPreview_ && Material.materialsDeclaring('u_sculptDetail').includes(material);
+            this.canPreviewFrame_ = this.canPreview_ && Material.materialsDeclaring('u_sculptFrame').includes(material);
         }
         if (!this.canPreview_ || !brush) return false;
         const { mask, component } = brush;
         if ((mask || component) && !this.canPreviewTypes_) {
             // A material authored against the older geometric brush can still draw those brushes.
+            this.previewCenter_ = null;
             Material.setUniform(material, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
             return false;
         }
@@ -614,6 +628,11 @@ export class Terrains {
             z: component?.halfX ?? (mask ? 0.5 / mask.image.width : 0), w: component?.halfZ ?? (mask ? 0.5 / mask.image.height : 0),
         });
         const falloff = component || (mask && !mask.repeat) ? 0 : Math.max(0, Math.min(1, brush.falloff));
+        if (this.canPreviewFrame_) {
+            // Subtract in JavaScript before the GPU narrows the coordinates to floats.
+            this.previewCenter_ = { x: brush.x, z: brush.z };
+            this.updatePreviewOrigin_();
+        }
         Material.setUniform(material, 'u_sculptBrush', { x: brush.x, y: brush.z, z: brush.radius, w: falloff });
         Material.setUniform(material, 'u_sculptProfile', { x: brushShapeId[brush.shape ?? 'circle'], y: brushCurveId[brush.curve ?? 'smooth'] });
         return true;
@@ -1218,6 +1237,7 @@ export class TerrainPlugin implements Plugin {
         app.insertResource(TerrainsRes, terrains);
         const stopDespawn = app.world.onDespawn(entity => this.dropTerrain(app, terrains, entity));
         const stopRebase = onRenderOriginPushed(app.world, () => {
+            terrains.updatePreviewOrigin_();
             for (const [entity, built] of terrains.built_) {
                 const transform = app.world.tryGet(entity, Transform);
                 if (!transform) continue;

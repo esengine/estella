@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Material } from '../src/render/material';
+import { followRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
 import { GroundEdit } from '../src/terrain/groundEdit';
 import { Terrains } from '../src/terrain/terrainPlugin';
 import { FieldSource, ModifiedSource, type Splat } from '../src/terrain/source';
@@ -219,6 +220,32 @@ it('clears the previous terrain when the preview moves to a custom material or l
         expect(terrains.previewBrush(1 as never, { ...brush, component: { halfX: 4, halfZ: 2 } })).toBe(true);
         expect(uniform).toHaveBeenCalledWith(11, 'u_sculptBrush', { x: 1, y: 2, z: 10, w: 0 });
     } finally {
+        declaring.mockRestore();
+        uniform.mockRestore();
+    }
+});
+
+it('keeps the sub-unit brush center when the render origin moves', () => {
+    const terrains = new Terrains();
+    terrains.built_.set(1 as never, { instance: 11 } as never);
+    const origin = 1_000_000_000;
+    const brush = { x: origin + 0.25, z: -origin - 0.75, radius: 10, falloff: 0.5 };
+    const declaring = vi.spyOn(Material, 'materialsDeclaring').mockReturnValue([11]);
+    const uniform = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+    try {
+        setRenderOriginStep(32);
+        expect(followRenderOrigin(origin, 0, -origin)).toBe(true);
+        expect(terrains.previewBrush(1 as never, brush)).toBe(true);
+        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptFrame', { x: 0.25, y: -0.75, z: 1, w: 0 });
+        expect(followRenderOrigin(origin + 64, 0, -origin + 64)).toBe(true);
+        terrains.updatePreviewOrigin_();
+        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptFrame', { x: -63.75, y: -64.75, z: 1, w: 0 });
+        terrains.previewBrush(null, null);
+        uniform.mockClear();
+        terrains.updatePreviewOrigin_();
+        expect(uniform).not.toHaveBeenCalled();
+    } finally {
+        setRenderOriginStep(0);
         declaring.mockRestore();
         uniform.mockRestore();
     }

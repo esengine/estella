@@ -893,7 +893,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     ext.horizonStrength = u_horizonShadow;
     vec3 viewDir = viewDirection(P);
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext);
-    fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);
+    fragColor = vec4(tnBrush(lit, P.xz), 1.0);
 #ifdef ES_GBUFFER
     fragSurface = vec4(packNormal(N), roughness, 0.75);
     fragAlbedo = vec4(albedo, 1.0);
@@ -1056,7 +1056,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     ext.horizonRest = horizon.rest;
     ext.horizonStrength = mc.u_horizonShadow;
     let viewDir = viewDirection(P);
-    let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext), Pw.xz);
+    let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext), P.xz);
 #if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
     var frag : FragOut;
     frag.color = vec4f(lit, 1.0);
@@ -1378,7 +1378,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
     ext.horizonStrength = u_horizonShadow;
     vec3 lit = applyLightingSurface(g.colour, g.N, P, viewDir, 0.0, g.roughness, 0.5, g.ao, ext);
-    fragColor = vec4(tnBrush(lit, Pw.xz), 1.0);
+    fragColor = vec4(tnBrush(lit, P.xz), 1.0);
 #ifdef ES_GBUFFER
     fragSurface = vec4(packNormal(g.N), g.roughness, 0.75);
     fragAlbedo = vec4(g.colour, 1.0);

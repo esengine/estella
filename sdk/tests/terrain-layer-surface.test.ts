@@ -93,8 +93,8 @@ describe('the ground\'s layers are one piece of shader code', () => {
             const code = withWgslTwin(shader.source);
             expect(code).toContain('vec3 tnBrush(');
             expect(code).toContain('fn tnBrush(');
-            expect(code).toMatch(/tnBrush\([^;]+Pw\.xz\)/);
-            expect(code.split('#pragma fragment wgsl')[1]).toMatch(/tnBrush\([^;]+Pw\.xz\)/);
+            expect(code).toMatch(/tnBrush\([^;]+\bP\.xz\)/);
+            expect(code.split('#pragma fragment wgsl')[1]).toMatch(/tnBrush\([^;]+\bP\.xz\)/);
         }
         expect(TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source).not.toContain('u_sculptBrush');
     });
