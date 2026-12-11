@@ -1407,6 +1407,23 @@ ${PIXEL_FOOTPRINT_GLSL}
 ${TERRAIN_WETNESS_GLSL}
 ${TERRAIN_JOIN_SAMPLE_GLSL}
 ${TERRAIN_LAYER_PAINT_GLSL}
+// Albedo is packed with a square root for precision near black. Filter
+// in linear light so a blend of dark and bright layers keeps its energy.
+vec4 tnSurfaceAlbedoTap(ivec2 texel) {
+    vec4 sampleValue = texelFetch(u_surfacePages, texel, 0);
+    return vec4(sampleValue.rgb * sampleValue.rgb, sampleValue.a);
+}
+
+vec4 tnSurfaceAlbedo(vec2 pageTexel) {
+    vec2 at = pageTexel - 0.5;
+    ivec2 lo = ivec2(floor(at));
+    ivec2 hi = min(lo + 1, ivec2(u_surfaceAtlas.xy) - 1);
+    vec2 f = fract(at);
+    vec4 bottom = mix(tnSurfaceAlbedoTap(lo), tnSurfaceAlbedoTap(ivec2(hi.x, lo.y)), f.x);
+    vec4 top = mix(tnSurfaceAlbedoTap(ivec2(lo.x, hi.y)), tnSurfaceAlbedoTap(hi), f.x);
+    return mix(bottom, top, f.y);
+}
+
 // Every packed layer can contribute to the page. Compare its distance-dependent tiling
 // weights with the weights at the distance baked for the node. Accept nearby distances
 // and matching ends of the blend without trading the rest of the page for live shading.
@@ -1564,8 +1581,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         // A texel beyond the atlas range marks its bilinear footprint for live shading.
         baked = b.a >= 1.0;
         if (baked) {
-            vec4 a = textureLod(u_surfacePages, surfaceUV, 0.0);
-            g.colour = a.rgb * a.rgb * TN_BAKED_ALBEDO_RANGE;
+            vec4 a = tnSurfaceAlbedo(pageTexel);
+            g.colour = a.rgb * TN_BAKED_ALBEDO_RANGE;
             g.roughness = a.a;
             g.N = tnOctDecode(b.xy);
             g.ao = b.z;

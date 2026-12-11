@@ -1,0 +1,11 @@
+{
+  "tile": 128,
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "normalStrength": 0,
+  "albedo": "/scenes/oracle-terrain-displacement-stripes.png",
+  "roughness": 1
+}

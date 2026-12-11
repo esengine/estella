@@ -1956,6 +1956,35 @@ for (const yaw of [90, 270]) {
 }
 
 {
+  const id = 'oracle-terrain-baked-linear-filter';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 128 }), ambient(0.6),
+    ...[-64, 64].map((z, i) => entity(i ? 'Live layers' : 'Baked layers', [
+      transform([0, 0, z]), { type: 'Terrain', data: {
+        sizeX: 1024, sizeZ: 112, cellSize: 32, height: 0, collision: false,
+        material: `/scenes/${material}`, layers: [`/scenes/${soil}`], virtualTexture: !i, virtualTextureFrom: 0,
+      } },
+    ])),
+  ]);
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 40,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainSurfaceTexels: 64 } } },
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_macroVariation: 0, u_antiTile: 0, u_surfaceSharp: 0, u_blendNoise: 0 } },
+      [soil]: { ...layer(128), albedo: '/scenes/oracle-terrain-displacement-stripes.png', roughness: 1 },
+    },
+    countersMin: { 'render.bakes.drawn': 4 },
+    // Compare the middle of the transition and solid colours on both strips.
+    // A smaller baked page can spread the edges over a different footprint.
+    expect: [64, 192].flatMap(y => [[109, 203], [127, 157], [128, 141], [154, 13]].map(([x, blue]) =>
+      ({ x: x / 255, y: y / 255, rgb: [203, 203, blue], tol: 4 }))),
+    twins: { pairs: [127, 128].map(x => [x / 255, 64 / 255, x / 255, 192 / 255]), tol: 4 },
+    about: 'Terrain surface pages blend contrasting albedo in linear light like live terrain',
+  });
+}
+
+{
   const id = 'oracle-terrain-baked-area-edge';
   const origin = 2 ** 28, half = 128;
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
