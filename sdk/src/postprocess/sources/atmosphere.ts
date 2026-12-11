@@ -1715,7 +1715,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     if (follow) sunTint = sunlight / max(peak, 1e-6);
     bool spherical = u_planetRadius > 0.0;
     // Flat fog uses the resolved sky horizon. Planet fog measures the shadow along the ray.
-    float sunVisible = spherical ? 1.0 : skySunVisibility(sun);
+    float sunVisible = spherical ? 1.0 : skySunVisibility(sun, skySunHorizonWeight(lightDir.w > 0.5));
     float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
     float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0) * sunVisible;
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance

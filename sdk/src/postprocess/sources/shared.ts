@@ -9,17 +9,22 @@ import { PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/s
 import { PUDDLE_NOISE, WET_SPOT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
 
 export const SKY_SUN_HORIZON_PARAMS = `#pragma param u_skyHorizonWeight float default(0) ui(hidden)
+#pragma param u_skyHorizonFallbackWeight float default(0) ui(hidden)
 #pragma param u_skyUpX float default(0) ui(hidden)
 #pragma param u_skyUpY float default(1) ui(hidden)
 #pragma param u_skyUpZ float default(0) ui(hidden)
 #pragma param u_skyHorizonMin float default(0) ui(hidden)
 #pragma param u_skyHorizonMax float default(0) ui(hidden)`;
 
-export const SKY_SUN_HORIZON_GLSL = `float skySunVisibility(vec3 sun) {
-    if (u_skyHorizonWeight <= 0.0) return 1.0;
+export const SKY_SUN_HORIZON_GLSL = `float skySunHorizonWeight(bool hasSceneSun) {
+    return hasSceneSun ? u_skyHorizonWeight : u_skyHorizonFallbackWeight;
+}
+
+float skySunVisibility(vec3 sun, float weight) {
+    if (weight <= 0.0) return 1.0;
     float height = dot(sun, vec3(u_skyUpX, u_skyUpY, u_skyUpZ));
     float visible = smoothstep(u_skyHorizonMin, u_skyHorizonMax, height);
-    return mix(1.0, visible, u_skyHorizonWeight);
+    return mix(1.0, visible, weight);
 }`;
 
 export const SCENE_ALPHA_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';

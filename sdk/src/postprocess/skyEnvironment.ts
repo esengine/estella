@@ -708,7 +708,9 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const lit = [['lightShafts', shafts], ['heightFog', fog]] as const;
     if (shafts?.enabled) shafts.uniforms.set('u_shaftSunRadius', SKY_SUN_RADIUS_DEGREES);
     for (const [, effect] of lit) {
-        if (effect?.enabled) effect.uniforms.set('u_skyHorizonWeight', 0);
+        if (!effect?.enabled) continue;
+        effect.uniforms.set('u_skyHorizonWeight', 0);
+        effect.uniforms.set('u_skyHorizonFallbackWeight', 0);
     }
     const sky = effects.get('skyAtmosphere');
     if (!sky?.enabled) return;
@@ -716,7 +718,7 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     // The clock writes the sky's direction explicitly so the sky never draws the moon as the sun.
     // The scene key light still belongs to that sky when both share the clock.
     const skyFollowsSceneSun = P('u_followSun') > 0.5 || clockSharesSceneSun;
-    const authoredSkySun = skyFollowsSceneSun ? null : skySunOf(P, null);
+    const authoredSkySun = skySunOf(P, null);
     // Keep Background blends the two skies. Only the procedural sky has a known horizon.
     const weight = 1 - clamp01(P('u_panorama'));
     if (weight <= 0) return;
@@ -729,11 +731,18 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
         if (!effect?.enabled) continue;
         const followsSceneSun = (effect.uniforms.get('u_followSun') ?? 1) > 0.5;
         // Compare directions so headings at either end of the angle range agree.
-        const sharesAuthoredSun = !followsSceneSun && authoredSkySun !== null
-            && skySunOf(effectParamsOf(type, effect), null).every((v, i) => Math.abs(v - authoredSkySun[i]!) <= 1e-6);
-        if (!(skyFollowsSceneSun && followsSceneSun) && !sharesAuthoredSun && !(effect === fog && clockAimsPreviewFog)) continue;
+        const matchesAuthoredSun = skySunOf(effectParamsOf(type, effect), null)
+            .every((v, i) => Math.abs(v - authoredSkySun[i]!) <= 1e-6);
+        const previewFog = effect === fog && clockAimsPreviewFog;
+        const sharesSceneSun = (skyFollowsSceneSun && followsSceneSun)
+            || (!skyFollowsSceneSun && !followsSceneSun && matchesAuthoredSun) || previewFog;
+        // Without a scene sun the sky and fog use their authored directions.
+        // Shafts that follow a scene light are disabled in that case.
+        const sharesFallbackSun = (matchesAuthoredSun && (effect === fog || !followsSceneSun)) || previewFog;
+        if (!sharesSceneSun && !sharesFallbackSun) continue;
         if (effect === shafts) effect.uniforms.set('u_shaftSunRadius', radiusDegrees);
-        effect.uniforms.set('u_skyHorizonWeight', weight);
+        if (sharesSceneSun) effect.uniforms.set('u_skyHorizonWeight', weight);
+        if (sharesFallbackSun) effect.uniforms.set('u_skyHorizonFallbackWeight', weight);
         effect.uniforms.set('u_skyUpX', up[0]);
         effect.uniforms.set('u_skyUpY', up[1]);
         effect.uniforms.set('u_skyUpZ', up[2]);

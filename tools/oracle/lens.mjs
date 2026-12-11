@@ -633,15 +633,16 @@ function lightShaftsThroughClouds(above = false, manual = false) {
       : 'The shadow cast by a dense cloud slab dims the screen-space shafts of the scene sun' };
 }
 
-function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0, authoredSun = false) {
+function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0, authoredSun = false, fallbackSky = false) {
   const elevation = -3, view = planet ? 'planet' : panorama ? 'panorama-blend' : altitude === 0 ? 'ground' : 'altitude';
-  const id = `oracle-shafts-sky-horizon-${view}${authoredSun ? '-authored' : ''}`;
+  const mode = fallbackSky ? '-authored-fallback-sky' : authoredSun ? '-authored' : '';
+  const id = `oracle-shafts-sky-horizon-${view}${mode}`;
   const test = lightShafts({ id, ortho: false, sunElevation: elevation, sceneSun: authoredSun ? undefined : 2,
     intensity: 0.65, tint: [1, 0.85, 0.65], wall: false });
   const effects = test.doc.entities.at(-1).components[1].data.effects;
   effects.unshift(fx('skyAtmosphere', { u_altitude: altitude, u_intensity: 0, u_sunBrightness: 0,
     u_clouds: 0, u_moon: 0, u_stars: 0,
-    ...(authoredSun ? { u_sunAzimuth: 180, u_sunElevation: elevation, u_followSun: 0 } : { u_followSun: 1 }),
+    ...(authoredSun ? { u_sunAzimuth: 180, u_sunElevation: elevation, u_followSun: Number(fallbackSky) } : { u_followSun: 1 }),
     ...(panorama ? { u_panorama: panorama } : {}) }));
   test.doc.entities.splice(-1, 0,
     mesh('Shadowed slope', 'cube', [-100, -105, -300], [2, 0.5, 0.01], [0.04, 0.04, 0.04], { lit: false }),
@@ -665,7 +666,8 @@ function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0, authore
     { x: 0.25, y: 0.73, rgb: encodeLinear8([0.04, 0.04, 0.04]), tol: 3 },
     { x: 0.75, y: 0.73, rgb: encodeLinear8([0.18, 0.18, 0.18]), tol: 3 },
   ];
-  return { ...test, about: altitude > 0 ? 'The depressed sky horizon at altitude leaves the scene sun visible to light shafts'
+  return { ...test, about: fallbackSky ? 'Authored shafts respect the sky horizon when the sky falls back to their authored sun direction'
+    : altitude > 0 ? 'The depressed sky horizon at altitude leaves the scene sun visible to light shafts'
     : 'A scene sun hidden by the sky horizon casts no screen-space glow over distant slopes' };
 }
 
@@ -1139,6 +1141,7 @@ export const LENS_SCENES = [
   lightShaftsAtSkyHorizon(0, true),
   lightShaftsAtSkyHorizon(0, false, 0.25),
   lightShaftsAtSkyHorizon(0, false, 0, true),
+  lightShaftsAtSkyHorizon(0, false, 0, true, true),
   lightShaftsAtSkyHorizon(20, false, 0, true),
   lightShaftsThroughClouds(),
   lightShaftsThroughClouds(true),

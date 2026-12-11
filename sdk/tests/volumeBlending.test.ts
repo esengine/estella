@@ -642,6 +642,11 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         ];
         const resolve = (x: number) => effectsAt(volumes, x, 0, 0).get(type)!.uniforms;
         expect(resolve(0).get('u_skyHorizonWeight')).toBe(1);
+        expect(resolve(0).get('u_skyHorizonFallbackWeight')).toBe(type === 'heightFog' ? 1 : 0);
+        uniforms.u_sunElevation = 3;
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(1);
+        expect(resolve(0).get('u_skyHorizonFallbackWeight')).toBe(0);
+        uniforms.u_sunElevation = -3;
         expect(resolve(0).get('u_skyHorizonMax')).toBeLessThan(-0.07);
         skyUniforms.u_altitude = 0;
         const seaLevelHorizon = resolve(0).get('u_skyHorizonMax');
@@ -651,6 +656,7 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         expect(belowGround.get(type)!.uniforms.get('u_skyHorizonMax')).toBe(seaLevelHorizon);
         expect(skyUniforms.u_altitude).toBe(-0.4);
         expect(resolve(20).get('u_skyHorizonWeight')).toBe(0);
+        expect(resolve(20).get('u_skyHorizonFallbackWeight')).toBe(0);
         skyUniforms.u_panorama = 0.01;
         expect(resolve(0).get('u_skyHorizonWeight')).toBeCloseTo(0.99);
         skyUniforms.u_panorama = 0.25;
@@ -660,10 +666,16 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         skyUniforms.u_panorama = 0;
         uniforms.u_followSun = 0;
         expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
+        expect(resolve(0).get('u_skyHorizonFallbackWeight')).toBe(1);
         skyUniforms.u_followSun = 0;
         expect(resolve(0).get('u_skyHorizonWeight')).toBe(1);
+        expect(resolve(0).get('u_skyHorizonFallbackWeight')).toBe(1);
+        uniforms.u_followSun = 1;
+        expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
+        expect(resolve(0).get('u_skyHorizonFallbackWeight')).toBe(type === 'heightFog' ? 1 : 0);
         uniforms.u_sunElevation = 2;
         expect(resolve(0).get('u_skyHorizonWeight')).toBe(0);
+        expect(resolve(0).get('u_skyHorizonFallbackWeight')).toBe(0);
     });
 
     it('enables cloud-mask sampling only while the texture is available', async () => {

@@ -1726,7 +1726,7 @@ float shaftSkyOpen(vec2 uv, ivec2 size, bool hasCoverage) {
     return texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
 }
 
-float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCoverage) {
+float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCoverage, float sunRadius) {
     // Project a small angular disc in the tangent plane of the sun direction.
     // At the edge, use the footprint at the boundary to avoid extrapolating the projection near clipW = 0.
     vec2 ndc = clamp(sunUv * 2.0 - 1.0, vec2(-1.0), vec2(1.0));
@@ -1734,7 +1734,7 @@ float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCovera
     vec3 rowX = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x) - ndc.x * rowW;
     vec3 rowY = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y) - ndc.y * rowW;
     vec2 radius = vec2(length(rowX - dot(rowX, sun) * sun), length(rowY - dot(rowY, sun) * sun));
-    radius *= 0.5 * tan(radians(u_shaftSunRadius)) / clipW;
+    radius *= 0.5 * tan(radians(sunRadius)) / clipW;
     vec2 offset = max(radius * 0.7, 1.0 / vec2(size));
     // Continue the visible edge's coverage for the part of the disc just outside it.
     // As the source leaves the frame, fade to the off-screen estimate of open sky.
@@ -1759,7 +1759,8 @@ void main() {
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-    float sunVisibility = skySunVisibility(sun);
+    float horizonWeight = skySunHorizonWeight(lightDir.w > 0.5);
+    float sunVisibility = skySunVisibility(sun, horizonWeight);
     if (follow && sunVisibility > 0.0 && u_shadowParams.x > 0.5) {
         // The cloud atlas already records the light reaching this view's altitude.
         int slot = int(u_shadowParams.z) - 1;
@@ -1781,7 +1782,8 @@ void main() {
         vec2 sunUv = clip.xy / clip.w * 0.5 + 0.5;
         // A short ray may end before its light source, so test the disc separately.
         if (hasCoverage || hasDepth) {
-            sunVisibility *= shaftSunOpen(sunUv, sun, clip.w, size, hasCoverage);
+            float sunRadius = horizonWeight > 0.0 ? u_shaftSunRadius : ${SKY_SUN_RADIUS_DEGREES};
+            sunVisibility *= shaftSunOpen(sunUv, sun, clip.w, size, hasCoverage, sunRadius);
             if (sunVisibility <= 0.0) { fragColor = src; return; }
         }
         toSun = (sunUv - v_texCoord) * u_reach;
