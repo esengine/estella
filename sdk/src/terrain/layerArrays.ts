@@ -21,14 +21,18 @@ import { Material } from '../render/material';
 import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
 
-/** An image file's pixels exactly as stored (no premultiply, no colour conversion), by its project path or reference. */
-export async function imagePixelsAt(app: App, path: string): Promise<{ width: number; height: number; pixels: Uint8Array; wide?: Uint16Array } | null> {
+/** Reads image pixels without premultiplying or converting colors. Records the image and any recipe inputs before reading them. */
+export async function imagePixelsAt(app: App, path: string, onRead?: (ref: string) => void): Promise<{ width: number; height: number; pixels: Uint8Array; wide?: Uint16Array } | null> {
     if (!app.hasResource(Assets)) return null;
     const assets = app.getResource(Assets);
     try {
+        onRead?.(path);
         // Classify the bytes the catalog will deliver, including recipes addressed by ID and recipes already baked to PNG.
         const resolved = assets.catalog.getBuildPath(assets.resolveLoadPath(path));
-        if (isTextureRecipePath(resolved)) return await renderTextureRecipe(path, (p) => assets.fetchBinary(p));
+        if (isTextureRecipePath(resolved)) return await renderTextureRecipe(path, ref => {
+            if (ref !== path) onRead?.(ref);
+            return assets.fetchBinary(ref);
+        });
         const bitmap = typeof createImageBitmap === 'function' && typeof Blob !== 'undefined';
         // Read PNG data before a platform image decoder can reduce its height or weight channels.
         if (bitmap || /\.png(?:[?#]|$)/i.test(resolved)) {
@@ -208,8 +212,7 @@ async function readLayerSources<T>(app: App, refs: readonly string[], most: numb
             const { value: def } = scope.add(await assets.acquireTyped<TerrainLayerDef>('terrain-layer', ref));
             const image = async (path: string | undefined): Promise<LayerImage | null> => {
                 if (!path) return null;
-                watch?.record(path);
-                const got = await imagePixelsAt(app, path);
+                const got = await imagePixelsAt(app, path, watch && (ref => watch.record(ref)));
                 if (!got) log.warn('terrain', `the texture ${path} of terrain layer ${ref} could not be read`);
                 return got;
             };

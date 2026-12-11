@@ -9,6 +9,7 @@ import type { App } from '../src/app/app';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { Assets } from '../src/asset/Assets';
 import { HttpBackend } from '../src/asset/Backend';
+import { setTextureRecipeDrawer } from '../src/asset/textureRecipe';
 import { DeviceStatus } from '../src/render/renderer';
 import { TextureContent, type CppResourceManager } from '../src/wasm';
 import { getTextureDimensions, initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
@@ -56,6 +57,7 @@ function engine() {
 
 afterEach(() => {
     shutdownResourceManager();
+    setTextureRecipeDrawer(null);
     device.generation = 0;
     device.status = DeviceStatus.Live;
 });
@@ -146,6 +148,54 @@ it('keeps the last complete layer pack while a named texture is unavailable duri
     expect(ground.arrays).not.toBe(good);
     expect(rm.releaseTexture.mock.calls.flat()).toEqual(good);
     expect(bound).toHaveBeenCalledTimes(2);
+    revisions.stop();
+});
+
+it('repacks after a nested recipe input changes and discards a pack read during another edit', async () => {
+    const { rm } = engine();
+    const recipe = 'ground.esimage', child = 'bands.esimage', map = 'base.png';
+    setTextureRecipeDrawer({
+        revision: 'terrain-layer-source-watch-test',
+        needs: source => JSON.parse(source) as string[],
+        draw: (_source, files) => ({
+            width: 1, height: 1, pixels: Uint8Array.of(new Uint8Array(files.get(map)!)[0]!, 0, 0, 255),
+        }),
+    });
+    const encode = (value: string) => new TextEncoder().encode(value).buffer;
+    let red = 32;
+    let sourceChanged!: (path: string) => void;
+    const readMap = vi.fn(async () => Uint8Array.of(red).buffer);
+    const assets = {
+        acquireTyped: async () => ownedAssetLease('ground.esterrainlayer', 1, { tile: 4, tint: [1, 1, 1], albedo: recipe }, () => {}),
+        sourceIdentity: (ref: string) => ref, resolveLoadPath: (ref: string) => ref, catalog: { getBuildPath: (ref: string) => ref },
+        fetchBinary: (ref: string) => ref === map ? readMap() : Promise.resolve(encode(JSON.stringify([ref === recipe ? child : map]))),
+        onSourceChanged: (listener: (path: string) => void) => { sourceChanged = listener; return () => {}; },
+    };
+    const app = { getResource: () => assets, hasResource: () => true, wasmModule: null,
+        pipeline: { demand: { request: vi.fn() } } } as unknown as App;
+    const ground = { data: { layers: ['ground.esterrainlayer'] }, instance: 1, epoch: 1, arrays: [], packed: '', packing: false };
+    const revisions = new ImageRevisions();
+    const update = () => refreshGroundLayers(app, ground, revisions, 4, 'terrain');
+    expect(await update()).toBe(true);
+    const initial = ground.arrays;
+
+    let finish!: (bytes: ArrayBuffer) => void;
+    const pending = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
+    readMap.mockReturnValueOnce(pending);
+    sourceChanged(map);
+    const obsolete = update();
+    expect(obsolete).toBeDefined();
+    await vi.waitFor(() => expect(readMap).toHaveBeenCalledTimes(2));
+    red = 192;
+    sourceChanged(map);
+    finish(Uint8Array.of(96).buffer);
+    expect(await obsolete).toBe(false);
+    expect(ground.arrays).toBe(initial);
+    expect(rm.createTextureArrayFromBytes).toHaveBeenCalledTimes(3);
+
+    expect(await update()).toBe(true);
+    expect(rm.createTextureArrayFromBytes.mock.calls[3]?.[3][0]).toBe(192);
+    expect(update()).toBeUndefined();
     revisions.stop();
 });
 
