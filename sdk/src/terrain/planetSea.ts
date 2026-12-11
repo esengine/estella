@@ -160,12 +160,14 @@ out vec4 fragColor;
 ${SCENE_COPY_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
 ${WATER_SURFACE_GLSL}
-// One train of waves over the sphere: its slope at p, along the way it runs. A wave shorter than a couple of pixels is left out, faded
-// and not cut, or far water glitters with crests no pixel can hold.
+// A footprint along a crest stays in phase. Fade only what the pixel crosses.
+float seaCrestVisibility(vec3 way, float period, vec3 dx, vec3 dy) {
+    float cycles = length(vec2(dot(way, dx), dot(way, dy))) / period;
+    return 1.0 - smoothstep(0.12, 0.45, cycles);
+}
+
 vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3 dx, vec3 dy) {
-    // A long footprint along a crest does not cross the wave. Filter by its phase change per pixel.
-    float cycles = length(vec2(dot(way, dx), dot(way, dy))) / crest;
-    float keep = 1.0 - smoothstep(0.12, 0.45, cycles);
+    float keep = seaCrestVisibility(way, crest, dx, dy);
     return way * (cos((dot(way, p) / crest) * ${TAU} + u_time.x * speed + phase) * keep);
 }
 
@@ -223,9 +225,11 @@ ${SCENE_LOG_DEPTH_GLSL}
             float band = max(u_shallowDepth * ${SEA_FOAM_DEPTH_FRACTION}, 1e-3);
             shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);
             float edge = 1.0 - smoothstep(0.0, band, depth);
-            // The line of foam comes and goes along the shore with the waves that run into it.
-            float surge = 0.6 + 0.4 * sin(dot(q, vec3(${SEA_FOAM_DIRECTION.join(', ')})) / (L * ${SEA_FOAM_LENGTH})
-                + u_seaWarpFoamPhase.w + u_time.x * 1.3);
+            // Resolve the variation where the pixel can see it and keep the mean foam farther away.
+            vec3 foamDirection = vec3(${SEA_FOAM_DIRECTION.join(', ')});
+            float foamScale = L * ${SEA_FOAM_LENGTH};
+            float keep = seaCrestVisibility(foamDirection, foamScale * ${TAU}, dx, dy);
+            float surge = 0.6 + 0.4 * keep * sin(dot(q, foamDirection) / foamScale + u_seaWarpFoamPhase.w + u_time.x * 1.3);
             foam = edge * surge * u_foam;
         }
     }

@@ -1282,6 +1282,38 @@ function planetSeaShallowCoast(perspective = false, split = false) {
       : 'A shallow coast retains water over the submerged slope even on a smaller planet' };
 }
 
+function planetSeaDistantFoam() {
+  const id = 'oracle-planet-sea-distant-foam';
+  const radius = 5000;
+  const ground = { r: 0.19, g: 0.13, b: 0.075, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 48, farPlane: 220, clearFlags: 3 });
+    eye.components[0].data.position.y = radius + 90;
+    return [eye, ambient(0.82),
+      entity('Shallow ocean', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius, cellSize: 2, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+        layerColor0: ground, layerColor1: ground, layerColor2: ground, layerColor3: ground,
+        sea: true, seaLevel: 0.25, seaOpacity: 1, seaWaveSteepness: 0, seaWaveLength: 0.1, seaShallowDepth: 4,
+        seaColor: { r: 0.03, g: 0.22, b: 0.46, a: 1 },
+      } }]),
+      mesh('Land above the sea', 'cube', [35, radius + 0.85, 0], [0.45, 0.008, 0.98],
+        [0.58, 0.25, 0.08], { lit: false, castShadows: false }),
+    ];
+  });
+  // These neighbours see the same shallow bed, but span different phases of a
+  // foam crest shorter than one pixel. They should reflect the mean coverage.
+  const pairs = [[70, 66, 71, 66], [84, 112, 85, 112], [92, 144, 93, 144], [103, 194, 104, 194]]
+    .map(pair => pair.map(pixel => pixel / (SIZE - 1)));
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 46, stepWaitMs: 10,
+    expect: [
+      { x: 84 / (SIZE - 1), y: 112 / (SIZE - 1), rgb: [140, 163, 169], tol: 5 },
+      { x: 103 / (SIZE - 1), y: 194 / (SIZE - 1), rgb: [140, 163, 169], tol: 5 },
+      { x: 0.88, y: 0.5, rgb: encodeLinear8([0.58, 0.25, 0.08]), tol: 5 },
+    ],
+    twins: { pairs, tol: 4 },
+    about: 'Unresolved foam crests average to their coverage on a distant shallow sea' };
+}
+
 function planetSeaShortWaves() {
   const id = 'oracle-planet-sea-short-waves';
   const radius = 2 ** 22, seaLevel = 192, angle = Math.PI / 5;
@@ -2018,6 +2050,7 @@ export const WATER_SCENES = [
   planetSeaShallowCoast(),
   planetSeaShallowCoast(true),
   planetSeaShallowCoast(true, true),
+  planetSeaDistantFoam(),
   planetSeaShortWaves(),
   planetSeaGlint(false),
   planetSeaGlint(true),
