@@ -176,6 +176,9 @@ export interface WorldGenStatus {
 }
 
 interface BuiltWorld {
+    /** Registered chunk layers survive a rule change until a new plan takes over. */
+    layerIds: Set<string>;
+    publishedLayers: boolean;
     assets: AssetLease<AssetScope>;
     retired: boolean;
     meshData: Map<number, MeshData | null | Promise<MeshData | null>>;
@@ -308,12 +311,6 @@ function zoneIdOf(app: App, entity: Entity): string {
         : `zone:${entity}`;
 }
 const FACE_KEYS = ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'] as const;
-
-/** Lets go of a layer's chunks, near and far, on a plane and on every face of a planet. */
-function dropLayer(app: App, entity: Entity, layer: string): void {
-    const chunks = chunksOf(app);
-    for (const key of ['', ...FACE_KEYS]) { chunks.remove(layerIdOf(entity, layer, key)); chunks.remove(layerIdOf(entity, `${layer}:far`, key)); }
-}
 
 /** Run-time access to the generated worlds. */
 export class WorldGens {
@@ -480,7 +477,8 @@ export class WorldGenPlugin implements Plugin {
         const assets = ownedAssetLease(`worldgen:${entity}`, (had?.assets.generation ?? 0) + 1, new AssetScope(), scope => {
             try { scope.releaseAll(); } finally { meshData.clear(); }
         });
-        const built: BuiltWorld = { assets, retired: false, meshData, signature: `${JSON.stringify(data)}#${worldRulesRevision()}`,
+        const built: BuiltWorld = { assets, retired: false, meshData, layerIds: had?.layerIds ?? new Set(), publishedLayers: false,
+            signature: `${JSON.stringify(data)}#${worldRulesRevision()}`,
             planId: ++nextPlanId, inputs: new Set(), data: { ...data }, rules: null, plan: null, farPlan: null, failure: null,
             ground: '', flatY: 0, listeners: [], levelled: new Set(), paint: null, levelling: new Set(), plants: null, plantsReady: null, faces: null, waitingForPlanet: false };
         // Rules in a project file are read first, then made like rules registered by code.
@@ -496,7 +494,7 @@ export class WorldGenPlugin implements Plugin {
             void assets.acquireTyped<WorldRules>('world-rules', data.rules).then((receipt) => {
                 if (built.retired || gens.built_.get(entity) !== built) { receipt.release(); return; }
                 built.assets.value.add(receipt);
-                this.adopt(app, gens, entity, built, receipt.value, had);
+                this.adopt(app, gens, entity, built, receipt.value);
             }, (e: unknown) => {
                 if (gens.built_.get(entity) !== built) return;
                 built.failure = `the world rules file ${data.rules} could not be read: ${e instanceof Error ? e.message : String(e)}`;
@@ -508,10 +506,9 @@ export class WorldGenPlugin implements Plugin {
         if (!rules) {
             built.failure = `no world rules ${data.rules || '(none named)'} are registered`;
             log.error('worldgen', `the world ${data.world} cannot be laid out: ${built.failure}`);
-            for (const l of had?.rules?.layers ?? []) dropLayer(app, entity, l.id);
             return built;
         }
-        this.adopt(app, gens, entity, built, rules, had);
+        this.adopt(app, gens, entity, built, rules);
         return built;
     }
 
@@ -534,18 +531,14 @@ export class WorldGenPlugin implements Plugin {
     }
 
     /** Takes a WorldGen's rules, once they are known: checks the version, and makes the plan (loading what the recipes name first). */
-    private adopt(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld, rules: WorldRules, had: BuiltWorld | undefined): void {
+    private adopt(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld, rules: WorldRules): void {
         const data = built.data;
         if (!rules.versions.includes(data.version)) built.failure = `the world rules ${rules.id} have no version ${data.version} (they have ${rules.versions.join(', ')})`;
         else built.rules = rules;
         if (built.failure) {
             log.error('worldgen', `the world ${data.world} cannot be laid out: ${built.failure}`);
-            // A world that cannot be laid out shows nothing of the one before it.
-            for (const l of had?.rules?.layers ?? []) dropLayer(app, entity, l.id);
             return;
         }
-        // Layers the new rules no longer have are let go; the ones they keep keep their chunks until they are made again.
-        for (const l of had?.rules?.layers ?? []) if (!rules.layers.some((n) => n.id === l.id)) dropLayer(app, entity, l.id);
         // The plants the recipes name: as kinds, and their parts read once there is a renderer to grow them with. A chunk waits for them.
         if (rules.plants && Object.keys(rules.plants).length > 0 && app.hasResource(Assets)) {
             const set = expandPlants(rules.plants);
@@ -797,8 +790,10 @@ export class WorldGenPlugin implements Plugin {
 
     /** Hands each of the rules' layers to the chunks, made from the plan: of the one plane, or of each face of a planet. */
     private publish(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld): void {
+        if (built.failure) { this.dropLayers(app, built.layerIds); return; }
         const plan = built.plan, rules = built.rules;
         if (!plan || !rules) return;
+        const layerIds = built.publishedLayers ? built.layerIds : new Set<string>();
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
         const water = waterOf(app);
         if (built.faces) {
@@ -815,8 +810,9 @@ export class WorldGenPlugin implements Plugin {
                     key: FACE_KEYS[unit.face.face]!, plan: unit.plan, farPlan: unit.farPlan, face: unit.face,
                     bounds: [-half, -half, half, half], known: (x, z) => unit.face.ground(x, z) !== null,
                     away: pool && facts.worker ? this.awayOf(pool, built, unit, facts) : undefined,
-                }, `planet:${facts.radius}`, false);
+                }, `planet:${facts.radius}`, false, layerIds);
             }
+            this.adoptLayers(app, built, layerIds);
             return;
         }
         const hasTerrain = terrains?.hasActiveTerrain ?? false;
@@ -842,7 +838,25 @@ export class WorldGenPlugin implements Plugin {
             known: (x, z) => !terrains || terrains.groundKnownAt(x, z),
             loadingIn: terrains ? (area) => isGroundLoadingIn(app, area) : undefined,
             away: this.awayOnPlane(gens, built, terrains, water, waitingForWater || !!terrains?.loading),
-        }, ground, waitingForWater);
+        }, ground, waitingForWater, layerIds);
+        this.adoptLayers(app, built, layerIds);
+    }
+
+    private adoptLayers(app: App, built: BuiltWorld, layerIds: Set<string>): void {
+        if (built.publishedLayers) return;
+        const chunks = app.getResource(ProceduralChunksRes);
+        for (const id of built.layerIds) {
+            if (!layerIds.has(id)) chunks.remove(id);
+        }
+        built.layerIds = layerIds;
+        built.publishedLayers = true;
+    }
+
+    private dropLayers(app: App, layerIds: Set<string>): void {
+        if (layerIds.size === 0) return;
+        const chunks = app.getResource(ProceduralChunksRes);
+        for (const id of layerIds) chunks.remove(id);
+        layerIds.clear();
     }
 
     /**
@@ -935,7 +949,7 @@ export class WorldGenPlugin implements Plugin {
     }
 
     /** One unit's layers as chunks: nearest first within the frame's budget, with the far versions of its plants a layer of their own. */
-    private publishUnit(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld, unit: Unit, ground: string, waiting: boolean): void {
+    private publishUnit(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld, unit: Unit, ground: string, waiting: boolean, layerIds: Set<string>): void {
         const rules = built.rules!;
         const diffs = gens.diffs(built.data.world);
         const rendering = app.hasResource(Assets);
@@ -953,7 +967,9 @@ export class WorldGenPlugin implements Plugin {
             const size = layer.chunkSize ?? 64;
             const extent: [number, number, number, number] | null = bounds
                 ? [Math.floor(bounds[0] / size), Math.floor(bounds[1] / size), Math.ceil(bounds[2] / size), Math.ceil(bounds[3] / size)] : null;
-            chunks.set<PlacedChunk>(layerIdOf(entity, layer.id, unit.key), {
+            const nearId = layerIdOf(entity, layer.id, unit.key);
+            layerIds.add(nearId);
+            chunks.set<PlacedChunk>(nearId, {
                 label: 'Laying out the world',
                 async: !!unit.away,
                 originX: 0, originZ: 0, sizeX: size, sizeZ: size, extent,
@@ -973,20 +989,24 @@ export class WorldGenPlugin implements Plugin {
                     if (!rendering || plan.hasInteractive(layer.id)) return this.ownChunk(built, () => prepare(plan.placementsIn(...bounds)));
                     return this.planningChunk(built, plan.placementSteps(...bounds), prepare);
                 },
-                publish: (_cx, _cz, value) => this.place(app, gens, entity, value),
+                publish: (_cx, _cz, value) => this.place(app, gens, entity, built, value),
                 release: (_cx, _cz, value) => this.unplace(app, gens, entity, value),
                 discard,
             });
             // The plants' far versions are a layer of their own, wanted as far as the furthest of them goes: they are cheap, so the whole world stands at once,
             // where the plants themselves are only grown near the eye. They are shown from past what their kinds draw as themselves.
             const farId = layerIdOf(entity, `${layer.id}:far`, unit.key);
-            if (!rendering || !built.plants || built.plants.reach <= 0) { chunks.remove(farId); continue; }
+            if (!rendering || !built.plants || built.plants.reach <= 0) {
+                if (layerIds.delete(farId)) chunks.remove(farId);
+                continue;
+            }
             // A far cell is as many chunks wide as the shortest span a far version is shown over allows: the far versions are one draw a kind a cell, and a ring
             // of ground cover a few chunks wide would otherwise be thousands of them.
             const farSide = Math.min(Math.max(Math.floor(built.plants.span / size), 1), 2);
             const fsize = size * farSide;
             const fextent: [number, number, number, number] | null = bounds
                 ? [Math.floor(bounds[0] / fsize), Math.floor(bounds[1] / fsize), Math.ceil(bounds[2] / fsize), Math.ceil(bounds[3] / fsize)] : null;
+            layerIds.add(farId);
             chunks.set<PlacedChunk>(farId, {
                 label: 'Laying out the far plants',
                 async: !!unit.away,
@@ -1005,7 +1025,7 @@ export class WorldGenPlugin implements Plugin {
                     const steps = (sparse || plan).placementSteps(x0, z0, x0 + fsize, z0 + fsize, [layer.id]);
                     return this.planningChunk(built, steps, prepare);
                 },
-                publish: (_cx, _cz, value) => this.place(app, gens, entity, value),
+                publish: (_cx, _cz, value) => this.place(app, gens, entity, built, value),
                 release: (_cx, _cz, value) => this.unplace(app, gens, entity, value),
                 discard,
             });
@@ -1131,12 +1151,11 @@ export class WorldGenPlugin implements Plugin {
     }
 
     /** Puts a chunk in the world: a mesh a kind of decoration, an entity an interactive placement. */
-    private place(app: App, gens: WorldGens, parent: Entity, chunk: PlacedChunk): void {
+    private place(app: App, gens: WorldGens, parent: Entity, built: BuiltWorld, chunk: PlacedChunk): void {
         const world = app.world;
         if (!world.valid(parent) || !world.has(parent, WorldGen) || !world.has(parent, Transform)) return;
         const assets = app.hasResource(Assets) ? app.getResource(Assets) : null;
-        const built = gens.built_.get(parent);
-        const planting = chunk.planted && built?.plants && built.plantsReady;
+        const planting = chunk.planted && built.plants && built.plantsReady;
         if (!planting && !chunk.decor.length && !chunk.objects.length) return;
         let frames = this.frames_.get(parent);
         if (!frames) {
@@ -1155,7 +1174,7 @@ export class WorldGenPlugin implements Plugin {
         const base = chunk.about ? { x: chunk.about[0], y: chunk.about[1], z: chunk.about[2] }
             : { ...frame.origin!, y: chunk.flatY ?? frame.origin!.y };
         const placementParent = frame.root ?? parent;
-        if (chunk.planted && built?.plants && built.plantsReady) {
+        if (chunk.planted && built.plants && built.plantsReady) {
             // The plants of the chunk: its entity stands at once, and they grow in it over the frames, as a placed foliage's do.
             const e = world.spawn('WorldGenPlants');
             world.insert(e, RuntimeOnly);
@@ -1265,10 +1284,10 @@ export class WorldGenPlugin implements Plugin {
 
     private drop(app: App, gens: WorldGens, entity: Entity): void {
         const built = gens.built_.get(entity);
-        if (app.hasResource(ProceduralChunksRes)) {
-            for (const l of built?.rules?.layers ?? []) dropLayer(app, entity, l.id);
+        if (built) {
+            this.dropLayers(app, built.layerIds);
+            this.retire(app, gens, entity, built);
         }
-        if (built) this.retire(app, gens, entity, built);
         const surfaces = this.frames_.get(entity)?.surfaces;
         this.frames_.delete(entity);
         for (const frame of surfaces?.values() ?? []) dropWorldTranslation(app.world, frame.root);

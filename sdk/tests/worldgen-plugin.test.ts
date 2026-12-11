@@ -209,6 +209,55 @@ describe('a generated world with no renderer', () => {
         }
     });
 
+    it.each(['remove', 'replace', 'fail'] as const)('can %s a world with an unfinished rules load without leaving its old chunks', async action => {
+        const app = boot();
+        const pending = reservePromise<string>();
+        const assets = AssetRealm.create({ module: app.wasmModule, backend: {
+            resolveUrl: path => path, fetchText: () => pending.promise, fetchBinary: async () => new ArrayBuffer(0),
+        } });
+        assets.register(new WorldRulesAssetLoader());
+        app.insertResource(Assets, assets);
+        const replacement = {
+            ...rules, id: 'test:replacement-ores', biomes: [{ ...rules.biomes[0]!,
+                recipes: [{ recipe: 'ore', layer: 'new-ores', density: 0.7 }] }],
+            layers: [{ ...rules.layers[0]!, id: 'new-ores' }],
+        };
+        registerWorldRules(replacement);
+        const { gen } = world(app);
+        const gens = app.getResource(WorldGenRes);
+        const layer = `worldgen:${gen}:ores`;
+        const newLayer = `worldgen:${gen}:new-ores`;
+        const chunks = chunksOf(app);
+        try {
+            await tick(app, 20);
+            const first = app.world.getEntitiesWithComponents([PlacedObject]);
+            expect(first.length).toBeGreaterThan(0);
+            app.world.update(gen, WorldGen, data => { data.rules = 'assets/pending.esworld'; });
+            await tick(app, 3);
+            expect(gens.status(gen)?.state).toBe('loading');
+            expect(app.world.getEntitiesWithComponents([PlacedObject])).toEqual(first);
+
+            if (action === 'remove') app.world.remove(gen, WorldGen);
+            else if (action === 'replace') app.world.update(gen, WorldGen, data => { data.rules = replacement.id; });
+            else pending.reject(new Error('rules file unavailable'));
+            await tick(app, 20);
+            expect(chunks.has(layer)).toBe(false);
+            expect(first.every(entity => !app.world.valid(entity))).toBe(true);
+            expect(chunks.has(newLayer)).toBe(action === 'replace');
+            expect(objects(app).length > 0).toBe(action === 'replace');
+            if (action === 'fail') expect(gens.status(gen)?.state).toBe('failed');
+
+            pending.resolve(JSON.stringify(rules));
+            await tick(app, 4);
+            expect(chunks.has(layer)).toBe(false);
+            expect(objects(app).length > 0).toBe(action === 'replace');
+        } finally {
+            pending.resolve(JSON.stringify(rules));
+            app.quit();
+            assets.releaseAll();
+        }
+    });
+
     it('waits for running chunks and leaves unavailable ground out of shader warm-up', async () => {
         const app = boot();
         app.wasmModule!.renderer_getPendingShaders = () => 0;
