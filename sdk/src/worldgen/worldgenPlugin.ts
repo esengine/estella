@@ -31,7 +31,7 @@ import { Assets } from '../asset/AssetPlugin';
 import { AssetScope, ownedAssetLease, type AssetLease } from '../asset/AssetLease';
 import type { MeshData } from '../asset/meshFormat';
 import { log } from '../util/logger';
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
 import { isGroundLoadingIn, Terrains, TerrainsRes } from '../terrain/terrainPlugin';
 import { flattenModifier } from '../terrain/source';
 import { buildBillboardMesh, buildInstancedMesh, type Plant } from '../foliage/builder';
@@ -217,6 +217,7 @@ interface FaceUnit { face: PlanetFace; plan: WorldPlan; farPlan: WorldPlan | nul
 
 /** One piece of a world laid out and published in chunks: the whole of a plane, or a face of a planet. */
 interface Unit {
+    flatY?: number;
     /** Names its layers' chunks: empty for a plane, `f0` to `f5` for a face. */
     key: string;
     /** What lays this unit out off the main thread, when something can: asked for the square of a layer, it answers with what is placed there. */
@@ -246,6 +247,7 @@ interface PlacedChunk {
      * moved (a game that keeps the eye at the origin and moves the world past it) is somewhere else by the time the chunk is put in the world.
      */
     about: [number, number, number] | null;
+    flatY?: number;
     /** The chunk's side. */
     side: number;
     nearDrawLimit: number;
@@ -261,9 +263,24 @@ interface PlacedChunk {
 /** The water, as worldgen asks it (the water module is optional: read by name, not imported). */
 interface WaterQuery { depthAt(x: number, z: number, y: number): number | null; shoreAt?(x: number, z: number): number | null; queryData?(): WaterQueryData | null; readonly empty?: boolean; revision_: number; baking: boolean }
 
+type PlacementFrameKind = 'planet' | 'flat' | 'terrain';
+
+function placementFrameKind(chunk: PlacedChunk): PlacementFrameKind {
+    if (chunk.about) return 'planet';
+    return chunk.flatY === undefined ? 'terrain' : 'flat';
+}
+
 interface PlacementFrame {
+    kind: PlacementFrameKind;
     chunks: Set<PlacedChunk>;
+    /** A planar plan names fixed world positions; a planet plan names positions relative to its centre. */
+    origin: Vec3 | null;
     root?: Entity;
+}
+
+interface PlacementFrames {
+    position: Vec3;
+    surfaces: Map<PlacementFrameKind, PlacementFrame>;
 }
 
 function inheritsRotationOrScale(world: World, entity: Entity): boolean {
@@ -387,7 +404,7 @@ export class WorldGenPlugin implements Plugin {
     private watching_: (() => void) | null = null;
     private releaseWarmup_: (() => void) | null = null;
     private offDespawn_: (() => void) | null = null;
-    private readonly frames_ = new Map<Entity, PlacementFrame>();
+    private readonly frames_ = new Map<Entity, PlacementFrames>();
 
     build(app: App): void {
         enableSceneOrigins(app);
@@ -395,15 +412,20 @@ export class WorldGenPlugin implements Plugin {
         gens.app_ = app;
         app.insertResource(WorldGenRes, gens);
         this.offDespawn_ = app.world.onDespawn(entity => {
-            const frame = this.frames_.get(entity);
-            if (frame) dropWorldTranslation(app.world, frame.root);
+            for (const frame of this.frames_.get(entity)?.surfaces.values() ?? []) dropWorldTranslation(app.world, frame.root);
         });
         const syncFrames = () => {
-            for (const [entity, frame] of this.frames_) {
-                if (app.world.valid(entity) && app.world.has(entity, WorldGen) && app.world.has(entity, Transform)) {
-                    this.syncFrame(app.world, entity, frame);
-                } else if (frame.root !== undefined) {
-                    app.world.setEntitySelfActive(frame.root, false);
+            const { world } = app;
+            if (this.frames_.size) world.ensureTransformsComposed();
+            for (const [entity, frames] of this.frames_) {
+                const transform = world.valid(entity) && world.has(entity, WorldGen) ? world.tryGet(entity, Transform) : null;
+                if (transform) {
+                    frames.position = renderWorldPosition(world, entity, transform);
+                    for (const frame of frames.surfaces.values()) this.syncFrame(world, entity, frame, frames.position);
+                } else {
+                    for (const frame of frames.surfaces.values()) {
+                        if (frame.root !== undefined) world.setEntitySelfActive(frame.root, false);
+                    }
                 }
             }
         };
@@ -816,6 +838,7 @@ export class WorldGenPlugin implements Plugin {
         // A world on a terrain of an area ends where the terrain does: its chunks are counted over that, and not over a radius of empty world.
         this.publishUnit(app, gens, entity, built, {
             key: '', plan, farPlan: built.farPlan, face: null, bounds: terrains?.areaBounds() ?? null,
+            flatY: hasTerrain ? undefined : built.flatY,
             known: (x, z) => !terrains || terrains.groundKnownAt(x, z),
             loadingIn: terrains ? (area) => isGroundLoadingIn(app, area) : undefined,
             away: this.awayOnPlane(gens, built, terrains, water, waitingForWater || !!terrains?.loading),
@@ -941,7 +964,7 @@ export class WorldGenPlugin implements Plugin {
                     const x0 = cx * size, z0 = cz * size;
                     // The plants' parts are read before any chunk: a chunk made without them would leave the plants out until it is made again.
                     if (rendering && built.plants && !built.plantsReady) return null;
-                    const prepare = (placed: readonly Placement[]) => this.chunk(app, built.meshData, placed, diffs, layer, x0, z0, size, rendering, built.plants, face);
+                    const prepare = (placed: readonly Placement[]) => this.chunk(app, built.meshData, placed, diffs, layer, x0, z0, size, rendering, built.plants, unit);
                     const away = unit.away?.(layer.id, false, x0, z0, x0 + size, z0 + size);
                     if (away) return this.ownChunk(built, () => away.then(prepare));
                     if (waiting || !known(x0, z0, size)) return null;
@@ -975,7 +998,7 @@ export class WorldGenPlugin implements Plugin {
                     const x0 = cx * fsize, z0 = cz * fsize;
                     if (!built.plantsReady) return null;
                     const sparse = (layer.farSpacing ?? 1) > 1 && unit.farPlan;
-                    const prepare = (placed: readonly Placement[]) => this.chunk(app, built.meshData, placed, diffs, layer, x0, z0, fsize, rendering, built.plants, face, true, sparse ? layer.farSpacing! ** 2 : 1);
+                    const prepare = (placed: readonly Placement[]) => this.chunk(app, built.meshData, placed, diffs, layer, x0, z0, fsize, rendering, built.plants, unit, true, sparse ? layer.farSpacing! ** 2 : 1);
                     const away = unit.away?.(layer.id, true, x0, z0, x0 + fsize, z0 + fsize);
                     if (away) return this.ownChunk(built, () => away.then(prepare));
                     if (waiting || !known(x0, z0, fsize)) return null;
@@ -1009,7 +1032,7 @@ export class WorldGenPlugin implements Plugin {
 
     /** What one chunk of a layer places: its decoration merged by mesh, and its interactive placements, with the changes laid over. */
     private chunk(app: App, meshData: BuiltWorld['meshData'], plannedPlacements: readonly Placement[], diffs: PlacementDiffs, layer: PlacementLayer, x0: number, z0: number, size: number,
-                  rendering: boolean, plants: PlantSet | null, face: PlanetFace | null, far = false, thinnedBy = 1): PlacedChunk | Promise<PlacedChunk> {
+                  rendering: boolean, plants: PlantSet | null, { face, flatY }: Pick<Unit, 'face' | 'flatY'>, far = false, thinnedBy = 1): PlacedChunk | Promise<PlacedChunk> {
         const placements: Placement[] = [];
         const stood = face?.planet()?.centre;
         const about: [number, number, number] | null = stood ? [stood[0], stood[1], stood[2]] : null;
@@ -1027,7 +1050,7 @@ export class WorldGenPlugin implements Plugin {
         const decor = rendering && !far ? placements.filter((p) => p.interactive === null && p.mesh) : [];
         const meshes = [...new Set(decor.map((p) => p.mesh))];
         const finish = (): PlacedChunk => {
-            const out: PlacedChunk = { decor: [], objects, planted: null, at: centre, about, side: size, nearDrawLimit: layer.drawDistance,
+            const out: PlacedChunk = { decor: [], objects, planted: null, at: centre, about, flatY, side: size, nearDrawLimit: layer.drawDistance,
                 grown: null, far, thinnedBy, entities: [], meshes: [] };
             // The plants: each at its kind (its colouring there), relative to the chunk's centre, sunk by what its kind says.
             if (plants && rendering) {
@@ -1086,11 +1109,11 @@ export class WorldGenPlugin implements Plugin {
         })).then(finish);
     }
 
-    private syncFrame(world: World, entity: Entity, frame: PlacementFrame): Entity {
+    private syncFrame(world: World, entity: Entity, frame: PlacementFrame, generatorAt: Vec3): void {
         const oldRoot = frame.root;
-        if (inheritsRotationOrScale(world, entity)) {
-            world.ensureTransformsComposed();
-            const position = renderWorldPosition(world, entity, world.get(entity, Transform));
+        const position = frame.kind === 'flat' ? { ...frame.origin!, y: generatorAt.y } : (frame.origin ?? generatorAt);
+        if (position.x !== generatorAt.x || position.y !== generatorAt.y || position.z !== generatorAt.z ||
+            inheritsRotationOrScale(world, entity)) {
             frame.root = placeWorldTranslation(world, oldRoot, 'WorldGenPlacementFrame', position);
             const active = world.isEntityActive(entity);
             if (world.isEntityActive(frame.root) !== active) world.setEntitySelfActive(frame.root, active);
@@ -1105,23 +1128,33 @@ export class WorldGenPlugin implements Plugin {
             }
             if (frame.root === undefined) dropWorldTranslation(world, oldRoot);
         }
-        return parent;
     }
 
     /** Puts a chunk in the world: a mesh a kind of decoration, an entity an interactive placement. */
     private place(app: App, gens: WorldGens, parent: Entity, chunk: PlacedChunk): void {
         const world = app.world;
         if (!world.valid(parent) || !world.has(parent, WorldGen) || !world.has(parent, Transform)) return;
-        // On a planet the offsets are relative to the centre used to plan the chunk.
-        const base = chunk.about ? { x: chunk.about[0], y: chunk.about[1], z: chunk.about[2] }
-            : renderWorldPosition(world, parent, world.get(parent, Transform));
         const assets = app.hasResource(Assets) ? app.getResource(Assets) : null;
         const built = gens.built_.get(parent);
         const planting = chunk.planted && built?.plants && built.plantsReady;
         if (!planting && !chunk.decor.length && !chunk.objects.length) return;
-        let frame = this.frames_.get(parent);
-        if (!frame) this.frames_.set(parent, frame = { chunks: new Set() });
-        const placementParent = this.syncFrame(world, parent, frame);
+        let frames = this.frames_.get(parent);
+        if (!frames) {
+            world.ensureTransformsComposed();
+            frames = { position: renderWorldPosition(world, parent, world.get(parent, Transform)), surfaces: new Map() };
+            this.frames_.set(parent, frames);
+        }
+        const surface = placementFrameKind(chunk);
+        let frame = frames.surfaces.get(surface);
+        if (!frame) {
+            frame = { kind: surface, chunks: new Set(), origin: chunk.about ? null : frames.position };
+            frames.surfaces.set(surface, frame);
+            this.syncFrame(world, parent, frame, frames.position);
+        }
+        // A planet chunk keeps the offsets from its plan's centre even when the planet moves before publication.
+        const base = chunk.about ? { x: chunk.about[0], y: chunk.about[1], z: chunk.about[2] }
+            : { ...frame.origin!, y: chunk.flatY ?? frame.origin!.y };
+        const placementParent = frame.root ?? parent;
         if (chunk.planted && built?.plants && built.plantsReady) {
             // The plants of the chunk: its entity stands at once, and they grow in it over the frames, as a placed foliage's do.
             const e = world.spawn('WorldGenPlants');
@@ -1189,7 +1222,6 @@ export class WorldGenPlugin implements Plugin {
     }
 
     private unplace(app: App, gens: WorldGens, entity: Entity, chunk: PlacedChunk): void {
-        this.frames_.get(entity)?.chunks.delete(chunk);
         if (chunk.grown) { plantGrowthOf(app).release(app, chunk.grown); chunk.grown = null; }
         const mine = new Set(chunk.entities);
         for (const p of chunk.objects) if (mine.has(gens.objects_.get(p.id)!)) gens.objects_.delete(p.id);
@@ -1200,6 +1232,14 @@ export class WorldGenPlugin implements Plugin {
         chunk.meshes.length = 0;
         chunk.assets?.release();
         chunk.assets = undefined;
+        const surfaces = this.frames_.get(entity)?.surfaces;
+        const surface = placementFrameKind(chunk);
+        const frame = surfaces?.get(surface);
+        if (surfaces && frame?.chunks.delete(chunk) && frame.chunks.size === 0) {
+            surfaces.delete(surface);
+            if (surfaces.size === 0) this.frames_.delete(entity);
+            dropWorldTranslation(app.world, frame.root);
+        }
     }
 
     private retire(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld): void {
@@ -1229,9 +1269,9 @@ export class WorldGenPlugin implements Plugin {
             for (const l of built?.rules?.layers ?? []) dropLayer(app, entity, l.id);
         }
         if (built) this.retire(app, gens, entity, built);
-        const frame = this.frames_.get(entity);
+        const surfaces = this.frames_.get(entity)?.surfaces;
         this.frames_.delete(entity);
-        dropWorldTranslation(app.world, frame?.root);
+        for (const frame of surfaces?.values() ?? []) dropWorldTranslation(app.world, frame.root);
         gens.built_.delete(entity);
     }
 

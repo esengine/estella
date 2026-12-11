@@ -32,10 +32,12 @@ The generator publishes objects and decorations around the
 [streaming sources](/docs/world/streaming/#streaming-sources) (or the camera), as
 [procedural chunks](/docs/world/streaming/#procedural-chunks).
 Placements use the ground's world axes and keep the orientation and size chosen
-by the rules. They are children of the generator when its hierarchy uses only
-translation. A rotated or scaled hierarchy uses a separate runtime parent that
-follows the generator's world position and activity. Read `WorldGenRes` and call
-`objectOf(id)` to find an interactive placement by its stable ID.
+by the rules. Planar placements use the world positions sampled by the plan.
+With no terrain, the fallback plane takes its height from the generator.
+On a planet, placements move with the planet's centre. Both follow the
+generator's activity. Read `WorldGenRes` and call `objectOf(id)` to find an
+interactive placement by its stable ID, including when the engine uses a
+separate runtime parent to keep placements aligned with the ground.
 
 ![Details of a World Gen component: rules, version, world, seed, paint ground and surface](@/assets/guides/en/details-worldgen.png)
 
