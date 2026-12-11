@@ -15,6 +15,7 @@ import {
 import { sceneManagerPlugin, sceneStreamingSystem } from '../src/scene/scenePlugin';
 import { SceneManager, SceneManagerState } from '../src/scene/sceneManager';
 import { reservePromise } from '../src/util/reservePromise';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
@@ -112,6 +113,32 @@ describe('computeStreaming', () => {
 });
 
 describe('sceneStreamingSystem', () => {
+    it.skipIf(!HAS_WASM)('selects the scene at a distant parented focus', async () => {
+        const core = await loadWasmModule(), app = App.new();
+        app.connectCpp(new core.Registry(), core, { ownedRegistry: true });
+        const far = 2 ** 28;
+        try {
+            setRenderOriginStep(16);
+            app.addPlugin(sceneManagerPlugin);
+            const { host, calls } = mockHost();
+            const streaming = new SceneStreamingController(host, { loadRadius: 2, unloadRadius: 3 });
+            app.insertResource(SceneStreaming, streaming);
+            streaming.register({ scene: 'west', x: far, y: 0, radius: 0 });
+            streaming.register({ scene: 'east', x: far + 10, y: 0, radius: 0 });
+            const { world } = app;
+            const rig = world.spawn(), focus = world.spawn();
+            world.insert(rig, Transform, { position: { x: far, y: 0, z: 0 } });
+            world.insert(focus, Transform, { position: { x: 10, y: 0, z: 0 } });
+            world.setParent(focus, rig);
+            streaming.setFocusEntity(focus);
+            await app.tick(1 / 60);
+            expect(calls).toEqual(['load:east']);
+        } finally {
+            setRenderOriginStep(0);
+            app.quit();
+        }
+    });
+
     it('follows the focus entity in all three axes', () => {
         const seen: number[][] = [];
         const streaming = {

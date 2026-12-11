@@ -5,8 +5,13 @@
  *        for inputs that are gone.
  */
 import { describe, expect, it } from 'vitest';
-import { ChunkWork, ProceduralChunks, type ChunkLayer, type ChunkSource } from '../src/residency/chunks';
+import { App } from '../src/app/app';
+import { Camera, Transform } from '../src/ecs/component';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
+import { WorldStreamingSource } from '../src/residency/components';
+import { chunksOf, ChunkWork, ProceduralChunks, type ChunkLayer, type ChunkSource } from '../src/residency/chunks';
 import { Bakes } from '../src/runtime/bakes';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 /** A layer that records what it was asked, and what is in the world because of it. */
 function recording(over: Partial<ChunkLayer<string>> = {}) {
@@ -36,6 +41,31 @@ function recording(over: Partial<ChunkLayer<string>> = {}) {
 const always = () => true;
 
 describe('procedural chunks', () => {
+    it.skipIf(!HAS_WASM).each(['streaming source', 'camera'] as const)('loads the chunk under a distant parented %s', async kind => {
+        const core = await loadWasmModule(), app = App.new();
+        app.connectCpp(new core.Registry(), core, { ownedRegistry: true });
+        const far = 2 ** 28;
+        try {
+            setRenderOriginStep(16);
+            const { world } = app;
+            const rig = world.spawn(), focus = world.spawn();
+            world.insert(rig, Transform, { position: { x: far, y: 0, z: 0 } });
+            world.insert(focus, Transform, { position: { x: 10, y: 0, z: 3 } });
+            world.setParent(focus, rig);
+            if (kind === 'camera') world.insert(focus, Camera, { isActive: true });
+            else world.insert(focus, WorldStreamingSource);
+
+            const chunks = chunksOf(app);
+            const { layer, live } = recording({ originX: far, sizeX: 8, sizeZ: 8, loadRadius: 0, unloadRadius: 0 });
+            chunks.set('ground', layer);
+            chunks.step(always);
+            expect([...live.keys()]).toEqual(['1,0']);
+        } finally {
+            setRenderOriginStep(0);
+            app.quit();
+        }
+    });
+
     it('hold a bounded number of chunks for a source walking for ever, and make none twice on the way back within the band', () => {
         const chunks = new ProceduralChunks();
         let at: ChunkSource = { x: 0, z: 0 };

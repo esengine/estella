@@ -33,6 +33,7 @@ import type { Vec3 } from '../types';
 import { WorldStreamingSource, type WorldStreamingSourceData } from './components';
 import { bakesOf } from '../runtime/bakes';
 import { holdShaderWarmup } from '../render/shaderWarmup';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { log } from '../util/logger';
 
 /** Express a point along the grid axes, keeping the layer's corner as the coordinate origin. */
@@ -538,16 +539,18 @@ function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
     const out: WorldChunkSource[] = [];
     for (const e of world.getEntitiesWithComponents([WorldStreamingSource, Transform])) {
         if (!(world.get(e, WorldStreamingSource) as WorldStreamingSourceData).enabled) continue;
-        const p = (world.get(e, Transform) as TransformData).worldPosition;
-        out.push({ x: p.x, y: p.y, z: p.z });
+        const t = world.get(e, Transform) as TransformData;
+        const { x, y, z } = renderWorldPosition(world, e, t);
+        out.push({ x, y, z });
     }
     if (out.length > 0) return out;
     for (const e of world.getEntitiesWithComponents([Camera, Transform])) {
         const camera = world.get(e, Camera) as CameraData;
         if (!camera.isActive) continue;
-        const { worldPosition: at, worldRotation } = world.get(e, Transform) as TransformData;
+        const t = world.get(e, Transform) as TransformData;
+        const at = renderWorldPosition(world, e, t);
         const ortho = cameraRays && camera.projectionType === ProjectionType.Orthographic;
-        out.push(ortho ? { ...at, orthoForward: q.rotate(worldRotation, { x: 0, y: 0, z: -1 }), orthoHalfDepth: cameraFarPlane(camera.farPlane) } : { ...at });
+        out.push(ortho ? { ...at, orthoForward: q.rotate(t.worldRotation, { x: 0, y: 0, z: -1 }), orthoHalfDepth: cameraFarPlane(camera.farPlane) } : { ...at });
     }
     return out;
 }

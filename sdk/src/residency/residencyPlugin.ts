@@ -9,6 +9,7 @@
 import type { App, Plugin } from '../app/app';
 import { setAppHostPaused } from '../app/hostPause';
 import { bakesOf } from '../runtime/bakes';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { SceneManager } from '../scene/sceneManager';
 import { WorldStreaming, WorldStreamer } from './WorldStreamer';
 import { WorldMemory, WorldMemoryRes } from './worldMemory';
@@ -23,9 +24,7 @@ import type { World } from '../ecs/world';
 /**
  * Sample every enabled source and hand the whole list to the streamer.
  *
- * A list, not a focus: the streamer unions them. Exported because this is the
- * only place a `Transform` becomes a residency ask, which is what the criterion
- * for "a second source cannot delete the first one's world" has to reach.
+ * The streamer unions the enabled sources' demand for cooked cells.
  */
 export const worldResidencySystem = defineSystem(
     [Res(WorldStreaming), GetWorld()],
@@ -47,7 +46,7 @@ export const worldResidencySystem = defineSystem(
                 if (owner && !streamer.sourceSceneAllowed(owner)) continue;
             }
             const transform = world.get(entity, Transform) as TransformData;
-            const at = transform.worldPosition ?? transform.position;
+            const at = renderWorldPosition(world, entity, transform);
             sources.push({
                 x: at.x,
                 z: planeSecond(at, plane),

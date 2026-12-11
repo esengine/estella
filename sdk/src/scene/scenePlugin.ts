@@ -13,6 +13,7 @@ import { defineSystem, Schedule, GetWorld } from '../ecs/system';
 import { Res, ResMut, Time } from '../ecs/resource';
 import { Transform, type TransformData } from '../ecs/component';
 import { playModeOnly } from '../ecs/env';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import type { SystemDef } from '../ecs/system';
 import type { World } from '../ecs/world';
 import { log } from '../util/logger';
@@ -35,7 +36,7 @@ export const sceneStreamingSystem = defineSystem(
         if (focus != null && world.valid(focus) && world.has(focus, Transform)) {
             world.ensureTransformsComposed();
             const t = world.get(focus, Transform) as TransformData;
-            const at = t.worldPosition ?? t.position;
+            const at = renderWorldPosition(world, focus, t);
             streaming.setFocus(at.x, at.y, at.z);
         }
         streaming.update();

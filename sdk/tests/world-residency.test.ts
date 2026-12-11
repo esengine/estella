@@ -11,8 +11,10 @@ import {
 import { WorldStreaming, WorldStreamer, type WorldStreamHost } from '../src/residency/WorldStreamer';
 import { farProxySceneName } from '../src/residency/farProxy';
 import { worldResidencyReport } from '../src/residency/report';
+import { WorldStreamingSource } from '../src/residency/components';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
 import { enableSceneOrigins } from '../src/scene/sceneOrigins';
-import { MeshRenderer, Sprite } from '../src/ecs/component';
+import { MeshRenderer, Sprite, Transform } from '../src/ecs/component';
 import type { RenderReadiness } from '../src/render/renderReadiness';
 import type { WorldManifest } from '../src/residency/cells';
 import { World } from '../src/ecs/world';
@@ -229,6 +231,33 @@ function recordingHost(readiness?: () => RenderReadiness) {
 
 const manifest = (...cells: WorldCell[]): WorldManifest =>
     ({ version: 1, scene: 'main', cellSize: 100, persistentRefs: [], cells });
+
+it.skipIf(!HAS_WASM)('loads the cooked cell under a distant parented source', async () => {
+    const core = await loadWasmModule(), app = App.new();
+    app.connectCpp(new core.Registry(), core, { ownedRegistry: true });
+    app.addPlugin(sceneManagerPlugin);
+    const { host, loaded } = recordingHost();
+    const { world } = app;
+    const streamer = new WorldStreamer(host, world);
+    app.insertResource(WorldStreaming, streamer);
+    const far = 2 ** 28;
+    try {
+        setRenderOriginStep(16);
+        const rig = world.spawn(), focus = world.spawn();
+        world.insert(rig, Transform, { position: { x: far, y: 0, z: 0 } });
+        world.insert(focus, Transform, { position: { x: 10, y: 0, z: 3 } });
+        world.setParent(focus, rig);
+        world.insert(focus, WorldStreamingSource, { loadRadius: 0, unloadRadius: 0, prefetchRadius: 0 });
+        const cx = far / 8;
+        await streamer.loadManifest({ ...manifest(cell(cx, 0, 8), cell(cx + 1, 0, 8)), cellSize: 8 });
+        await app.tick(1 / 60);
+        await vi.waitFor(() => expect([...loaded]).toEqual([`c_${cx + 1}_0`]));
+    } finally {
+        setRenderOriginStep(0);
+        await streamer.clear();
+        app.quit();
+    }
+});
 
 describe('WorldStreamer', () => {
     it.each(['wait', 'publish', 'budget'] as const)('keeps returning demand urgent through cell teardown under %s', async policy => {
