@@ -192,6 +192,28 @@ describe('incremental terrain pages', () => {
         expect(requests(0)).toEqual([]);
     });
 
+    it('preserves only pages whose layer tiling stays constant when the LOD range changes', () => {
+        const terrain = new TerrainPlugin();
+        const table = new PageTable(PAGE_SIDE * 2);
+        const drawn = new Map([0, 3, 5].map(level => {
+            const key = `${level}:0:0`;
+            table.claim(key, 0, 10);
+            return [key, { level, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 * 2 ** level }];
+        }));
+        const built = { table, data: { virtualTextureFrom: 0 }, layerTiles: [2, 3] };
+        const requests = (range0: number) => terrain['surfaceRequests'](built as never, drawn, 0, 0, 'surface', { range0 });
+        const first = requests(10);
+        const second = requests(12);
+
+        expect(second.map(page => page.viewDistance)).toEqual([9, 72, 288]);
+        expect(second[0]?.source).toBe(first[0]?.source);
+        expect(second[1]?.source).not.toBe(first[1]?.source);
+        expect(second[2]?.source).toBe(first[2]?.source);
+
+        table.claim('5:0:0', 0, 10);
+        expect(requests(12)[2]?.source).not.toBe(second[2]?.source);
+    });
+
     it.each([
         { backend: 'native', wasm: false },
         { backend: 'WebAssembly', wasm: true },

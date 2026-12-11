@@ -71,7 +71,10 @@ import {
     ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
 } from './layerArrays';
 import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases, bindStrataWarpPhase } from './groundPhases';
-import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES, SURFACE_VIEW_DISTANCE_FRACTION } from './layerSurfaceShader';
+import {
+    DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN, LAYER_HEX_BLEND_END, LAYER_WIDE_BLEND_START,
+    LEGACY_TERRAIN_TILES, SURFACE_VIEW_DISTANCE_FRACTION,
+} from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceBakeBasis, type SurfaceRequest } from './surfaceCache';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
@@ -2151,14 +2154,21 @@ export class TerrainPlugin implements Plugin {
             if (same) return previous.requests;
         }
         const requests: (SurfaceRequest & { distance: number })[] = [];
+        const tiles = built.layerTiles ?? [];
+        const nearEnd = tiles.length ? Math.min(...tiles) * LAYER_WIDE_BLEND_START : -Infinity;
+        const farStart = tiles.length ? Math.max(...tiles) * LAYER_HEX_BLEND_END : Infinity;
         for (const [key, n] of drawn) {
             if (n.level < from) continue;
             const page = table.get(key);
             if (!page) continue;
             const [pageX, pageY] = table.origin(page.slot);
             const distance = Math.hypot(n.x0 + n.size / 2 - eyeX, n.z0 + n.size / 2 - eyeZ);
-            requests.push({ key, source: `${source}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size,
-                viewDistance: perspective ? levelRange(perspective, n.level) * SURFACE_VIEW_DISTANCE_FRACTION : 0, pageX, pageY, distance });
+            const viewDistance = perspective ? levelRange(perspective, n.level) * SURFACE_VIEW_DISTANCE_FRACTION : 0;
+            // The bake has no parallax. Outside the tiling transitions for every layer, a different LOD range
+            // still produces the same surface. Keep the precise distance while any tiling weight can change.
+            const tiling = !perspective ? 'ortho' : viewDistance <= nearEnd ? 'near' : viewDistance >= farStart ? 'far' : perspective.range0;
+            requests.push({ key, source: `${materialSource}:${tiling}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size,
+                viewDistance, pageX, pageY, distance });
         }
         requests.sort((a, b) => a.distance - b.distance);
         built.surfacePlan = { table, revision: table.revision, from, source, eyeX, eyeZ, drawn, requests };
