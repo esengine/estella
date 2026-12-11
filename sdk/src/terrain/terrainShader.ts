@@ -543,7 +543,7 @@ fn tnLayerPaint(uv : vec2f, overview : vec3f) -> TnPaint {
 `;
 
 const terrainVertex = (surface: boolean): string => `#pragma depthinput u_heightPages
-#pragma vertexoffset
+${surface ? '#pragma depthinput u_paintPages\n#pragma depthinput u_maskLayers\n' : ''}#pragma vertexoffset
 ${GROUND_NORMAL_DECODE_GLSL}
 ${TERRAIN_PAGE_HEIGHT_GLSL}
 ${LOD_MORPH_GLSL}${surface ? TERRAIN_DISPLACE_GLSL + TERRAIN_LAYER_PAINT_GLSL : ''}

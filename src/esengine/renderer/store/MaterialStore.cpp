@@ -642,9 +642,14 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
             layout.params.push_back(slot);
         }
     }
-    if (const auto* input = layout.findTexture(parsed.depthInput)) {
-        layout.depthInputUnit = static_cast<i32>(input->unit);
-        layout.depthReadsRainCover = layout.vertexHook && input->name == "u_rainCover";
+    for (const auto& name : parsed.depthInputs) {
+        const auto* input = layout.findTexture(name);
+        if (!input) {
+            layout.depthInputUnits.clear();
+            break;
+        }
+        layout.depthInputUnits.push_back(input->unit);
+        layout.depthReadsRainCover |= layout.vertexHook && input->name == "u_rainCover";
     }
     if (usesStrandShadowCoverage(parsed)) {
         if (const auto* coverage = layout.findTexture("u_coverageMap")) {

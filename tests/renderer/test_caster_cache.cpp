@@ -447,6 +447,37 @@ void main() { fragColor = vec4(1.0); }
     device.updateTexture(resources.getTexture(coverage)->handle(), 0, 0, 1, 1, pixels, false);
     CHECK(bake(), "a strand mask pixel write redraws the fixed receiver map");
     CHECK(!bake(), "the fixed receiver map is reusable again");
+
+    constexpr const char* layeredSource = R"(#pragma shader "Layered height"
+#pragma version 300 es
+#pragma param u_height texture default(black)
+#pragma param u_paint texture default(black)
+#pragma depthinput u_paint
+#pragma depthinput u_height
+#pragma vertexoffset
+void esMaterialVertex(inout vec3 local, inout vec3 normal, in vec2 uv) {
+    local.y += textureLod(u_height, uv, 0.0).r + textureLod(u_paint, uv, 0.0).r;
+}
+#pragma end
+#pragma fragment
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0); }
+#pragma end
+)";
+    const auto layeredShader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(layeredShader, layeredSource, "");
+    materials.registerLayout(layeredShader, MaterialStore::layoutOf(resource::ShaderParser::parse(layeredSource)));
+    material.shaderRef = layeredShader;
+    materials.define(1, material);
+    materials.setTexture(1, "u_height", base);
+    materials.setTexture(1, "u_paint", coverage);
+    CHECK(bake(), "the layered receiver redraws with its displacement shader");
+    CHECK(!bake(), "unchanged displacement textures reuse the fixed receiver map");
+    for (const auto texture : {coverage, base}) {
+        device.updateTexture(resources.getTexture(texture)->handle(), 0, 0, 1, 1, pixels, false);
+        CHECK(bake(), "changing either vertex texture redraws the fixed receiver map");
+        CHECK(!bake(), "the layered receiver is reusable after the write");
+    }
 }
 
 void testMaterialProgramSelection() {

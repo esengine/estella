@@ -5,6 +5,7 @@
 #include "../RenderOrigin.hpp"
 #include "../../core/FrameProfiler.hpp"
 #include "../../core/Hash.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace esengine {
@@ -136,8 +137,9 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
                     trackTexture(TextureHandle{draw.texture_ids[0]});
                 }
                 for (const auto& binding : material->textures) {
-                    const i32 unit = static_cast<i32>(binding.unit);
-                    if (unit != layout->depthInputUnit && (!cutout || unit != layout->shadowCoverageUnit)) continue;
+                    const bool vertexInput = std::ranges::find(layout->depthInputUnits, binding.unit) != layout->depthInputUnits.end();
+                    const bool coverageInput = cutout && static_cast<i32>(binding.unit) == layout->shadowCoverageUnit;
+                    if (!vertexInput && !coverageInput) continue;
                     const auto* texture = resource_manager_.getTexture(binding.texture);
                     if (texture) trackTexture(texture->handle());
                     else trusted = false;

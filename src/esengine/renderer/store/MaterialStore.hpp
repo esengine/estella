@@ -176,7 +176,7 @@ struct MaterialUniformLayout {
     /// program of its own for the second.
     float vertexBounds = 0.0f;
     bool vertexHook = false;
-    i32 depthInputUnit = -1;  ///< The tracked sampler of a deterministic vertex hook.
+    std::vector<u32> depthInputUnits;  ///< Tracked samplers of a deterministic vertex hook.
     i32 shadowCoverageUnit = -1;  ///< An extra coverage texture read by the shadow program.
     bool depthReadsRainCover = false;  ///< The mesh's silhouette depends on the overhead cover capture.
     /// Neither lit nor reading the light block (an Unlit shader without `#pragma lights`): no light reaches what it draws, so no shadow does.
@@ -456,13 +456,13 @@ public:
     bool hasUntrackedDepthHook(u32 materialId) const {
         const auto* material = find(materialId);
         const auto* layout = material ? layoutFor(material->shaderRef) : nullptr;
-        return layout && layout->vertexHook && layout->depthInputUnit < 0;
+        return layout && layout->vertexHook && layout->depthInputUnits.empty();
     }
 
     bool hasTextureDepthInput(u32 materialId) const {
         const auto* material = find(materialId);
         const auto* layout = material ? layoutFor(material->shaderRef) : nullptr;
-        return layout && layout->depthInputUnit >= 0;
+        return layout && !layout->depthInputUnits.empty();
     }
 
     bool writesFragmentDepth(u32 materialId, u32 program) const {

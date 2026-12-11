@@ -1087,7 +1087,8 @@ ParsedShader ShaderParser::parse(const std::string& source, const ShaderIncludeR
         }
 
         if (directive == "depthinput") {
-            result.depthInput = trim(argument);
+            const auto name = trim(argument);
+            if (!name.empty()) result.depthInputs.push_back(name);
             continue;
         }
 
