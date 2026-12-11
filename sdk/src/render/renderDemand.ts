@@ -9,11 +9,11 @@
  *  - something asked for it ({@link RenderDemand.request}) or is holding the screen live ({@link RenderDemand.hold}: a tween, a video, a
  *    particle burst, anything the engine cannot see move on its own);
  *  - the player did something (a key, a button, a finger, the pointer moved, the wheel turned);
- *  - the surface changed size, or entities were created or destroyed;
+ *  - the surface changed size, camera views changed, or entities were created or destroyed;
  *  - shaders are compiling, material bakes need a frame, or scene producers are preparing renderable data.
  * and for `tailFrames` frames after the last of those, so what settles over a few frames (an exposure adapting, a blend finishing) does.
  *
- * What the engine does NOT see is a component's value changing by script or an animation playing: those are what `request` and `hold` are for.
+ * Use `request` and `hold` for script changes and animations outside the automatically tracked inputs.
  * That is why this is opt-in; a game that turns it on states which of its screens are still.
  */
 import type { InputState } from '../input/input';

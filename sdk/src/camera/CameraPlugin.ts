@@ -828,6 +828,23 @@ function sameMatrix(a: Float32Array, b: Float32Array): boolean {
     return true;
 }
 
+/** Compare the resolved render passes, including overlays and render textures. */
+function sameCameraViews(previous: readonly CameraInfo[], next: readonly CameraInfo[]): boolean {
+    return previous.length === next.length && next.every((cam, index) => {
+        const old = previous[index]!;
+        const { viewport, renderOrigin: origin } = cam;
+        return old.entity === cam.entity && old.renderTarget === cam.renderTarget && old.priority === cam.priority
+            && old.clearFlags === cam.clearFlags && old.cullingMask === cam.cullingMask && old.pixelPerfect === cam.pixelPerfect
+            && old.perspective === cam.perspective && old.clipNear === cam.clipNear && old.clipFar === cam.clipFar
+            && old.cameraX === cam.cameraX && old.cameraY === cam.cameraY && old.cameraZ === cam.cameraZ
+            && old.halfW === cam.halfW && old.halfH === cam.halfH
+            && old.viewport.x === viewport.x && old.viewport.y === viewport.y
+            && old.viewport.w === viewport.w && old.viewport.h === viewport.h
+            && old.renderOrigin.x === origin.x && old.renderOrigin.y === origin.y && old.renderOrigin.z === origin.z
+            && sameMatrix(old.renderViewProjection, cam.renderViewProjection);
+    });
+}
+
 function parallaxCenterFor(anchor: CameraCommitData['parallaxAnchor'], origin: CameraInfo['renderOrigin']) {
     return anchor && { x: anchor.x - origin.x, y: anchor.y - origin.y };
 }
@@ -1112,6 +1129,9 @@ export function cameraPlugin(
             // Per-App scratch pool for collectCameras — one per plugin instance,
             // so two Apps running at once never clobber each other's CameraInfo.
             const cameraInfoPool: CameraInfo[] = [];
+            // The early UI peek must never overwrite the last submitted views.
+            let nextDemandPool: CameraInfo[] = [], drawnDemandPool: CameraInfo[] = [];
+            let drawnDemandViews: readonly CameraInfo[] = [];
             // Last size pushed to the renderer — resize only when it actually
             // changes (the C++ viewport state persists across frames), so a stable
             // viewport pays no per-frame WASM crossing. Mirrors RenderPipeline.render.
@@ -1181,12 +1201,25 @@ export function cameraPlugin(
                     if (width === 0 || height === 0) return;
                     // Materials and camera motion share gameplay's clock, including pause, time scale and explicit stepping.
                     const elapsed = app.getResource(Time).elapsed;
-                    // A headset needs every frame. On a screen the last picture stays while the scene is still.
-                    if (!xr && pipeline.demand.enabled) {
-                        const editorView = app.hasResource(EditorView) && app.getResource(EditorView).active;
+                    const activeScenes = runningScenes(app);
+                    const frameCanvas = resolveFrameCanvas(app, module, cppRegistry, app.world, activeScenes);
+                    const editorView = app.hasResource(EditorView) && app.getResource(EditorView).active;
+                    const resolveFrameCameras = (pool: CameraInfo[]) => {
+                        app.measureFrameScope('render.updateTransforms', () =>
+                            Renderer.updateTransforms({ _cpp: cppRegistry }));
+                        return app.measureFrameScope('render.resolveCameras', () =>
+                            resolveCameras(app, module, cppRegistry, width, height, app.world, activeScenes, frameCanvas, pool, elapsed, 'tick'));
+                    };
+                    // Render demand checks the final camera state after game and rig
+                    // updates. Resolve once, and only open a GPU frame if needed.
+                    const onDemand = !xr && pipeline.demand.enabled;
+                    let demandViews: CameraInfo[] | undefined;
+                    if (onDemand) {
                         if (!editorView && app.hasResource(CameraDirector) && cameraMotionNeedsFrame(app.getResource(CameraDirector), elapsed)) {
                             pipeline.demand.request();
                         }
+                        demandViews = resolveFrameCameras(nextDemandPool);
+                        if (!sameCameraViews(drawnDemandViews, demandViews)) pipeline.demand.request();
                         if (!pipeline.shouldRender({
                             width, height,
                             worldVersion: app.world.getWorldVersion(),
@@ -1203,15 +1236,10 @@ export function cameraPlugin(
                         lastResizeH = height;
                     }
 
-                    const activeScenes = runningScenes(app);
-                    const frameCanvas = resolveFrameCanvas(app, module, cppRegistry, app.world, activeScenes);
                     const clearColor: { x: number; y: number; z: number; w: number } | undefined = frameCanvas.data?.backgroundColor;
 
                     pipeline.setActiveScenes(activeScenes ?? null);
 
-                    // Transforms resolve BEFORE any camera is read — a view is built
-                    // from Transform.worldPosition, and a pass behind the read hands
-                    // back the previous frame's placement. beginFrame clears the memo.
                     // The editor view's lighting reaches the engine only while that view is
                     // the one drawing; play mode and shipped games push the neutral state.
                     lastViewLighting = pushEditorViewLighting(
@@ -1231,12 +1259,7 @@ export function cameraPlugin(
                         app.hasResource(EditorView) && app.getResource(EditorView).active,
                         lastViewSelection);
                     pipeline.beginFrame(elapsed);
-                    app.measureFrameScope('render.updateTransforms', () =>
-                        Renderer.updateTransforms({ _cpp: cppRegistry }));
-
-                    // The regular render ticks the director's blend.
-                    const cameras = app.measureFrameScope('render.resolveCameras', () =>
-                        resolveCameras(app, module, cppRegistry, width, height, app.world, activeScenes, frameCanvas, cameraInfoPool, elapsed, 'tick'));
+                    const cameras = demandViews ?? resolveFrameCameras(cameraInfoPool);
 
                     prepareCameraRenderOrigin(app);
 
@@ -1332,6 +1355,12 @@ export function cameraPlugin(
                     // The frame is drawn; say which camera drew it. After the
                     // submit, so nothing can publish a commit for a picture that
                     // then failed to render.
+                    if (demandViews) {
+                        const available = drawnDemandPool;
+                        drawnDemandPool = nextDemandPool;
+                        nextDemandPool = available;
+                        drawnDemandViews = demandViews;
+                    }
                     commitCamera(app, primaryScreenCamera(cameras), app.getResource(UICameraInfo), anchor ?? undefined);
                 },
             };

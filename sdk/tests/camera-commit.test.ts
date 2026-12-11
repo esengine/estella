@@ -95,6 +95,73 @@ describe('the camera a frame was drawn with', () => {
         expect(Array.from(commit.viewProjection)).toEqual(Array.from(drawnWith!));
     });
 
+    it.each([
+        { projection: ProjectionType.Orthographic, field: 'orthoSize', value: 150 },
+        { projection: ProjectionType.Perspective, field: 'fov', value: 38 },
+    ] as const)('wakes a resting frame when Update changes camera $field', async ({ projection, field, value }) => {
+        const { app, cam } = bootWithCamera();
+        const pipeline = app.pipeline!;
+        app.world.update(cam, Camera, camera => { camera.projectionType = projection; });
+        pipeline.demand.enable({ tailFrames: 1 });
+        for (let i = 0; i < 5; i++) await app.tick(1 / 60);
+        const previous = Array.from(app.getResource(CameraCommit).viewProjection);
+        const before = pipeline.completedScreenFrames;
+        expect(pipeline.demand.stats.skipped).toBeGreaterThan(0);
+
+        // A game system writes the camera after the early UI sync.
+        app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
+            app.world.update(cam, Camera, camera => { camera[field] = value; });
+        }));
+        const worldVersion = app.world.getWorldVersion();
+        await app.tick(1 / 60);
+        expect(app.world.getWorldVersion()).toBe(worldVersion);
+        expect(pipeline.completedScreenFrames).toBe(before + 1);
+        expect(Array.from(app.getResource(CameraCommit).viewProjection)).not.toEqual(previous);
+
+        await app.tick(1 / 60);
+        const settled = pipeline.completedScreenFrames;
+        // The system keeps writing the same value, so the GPU can sleep again.
+        for (let i = 0; i < 4; i++) await app.tick(1 / 60);
+        expect(pipeline.completedScreenFrames).toBe(settled);
+    });
+
+    it('draws again when only an overlay camera changes its layer mask', async () => {
+        const { app, cam, registry } = bootWithCamera();
+        const overlay = app.world.spawn('overlay camera');
+        app.world.insert(overlay, Transform);
+        app.world.insert(overlay, Camera, {
+            isActive: true, viewport: { x: 0.5, y: 0.5, z: 0.5, w: 0.5 }, clearFlags: ClearFlags.Depth,
+        });
+        registry.getCameraEntities = () => [cam, overlay];
+        const pipeline = app.pipeline!;
+        pipeline.demand.enable({ tailFrames: 1 });
+        for (let i = 0; i < 5; i++) await app.tick(1 / 60);
+        const before = pipeline.completedScreenFrames;
+        const submit = vi.spyOn(pipeline, 'renderCamera');
+
+        app.world.update(overlay, Camera, camera => { camera.cullingMask = 8; });
+        await app.tick(1 / 60);
+        expect(pipeline.completedScreenFrames).toBe(before + 1);
+        expect(submit.mock.calls.map(([pass]) => pass.cameraEntity)).toEqual([cam, overlay]);
+        expect(submit.mock.lastCall?.[0].cullingMask).toBe(8);
+    });
+
+    it('wakes the editor view when its camera pans while the viewport is idle', async () => {
+        const { app } = bootWithCamera();
+        const pipeline = app.pipeline!;
+        const view = app.getResource(EditorView);
+        view.active = true;
+        pipeline.demand.enable({ tailFrames: 1 });
+        for (let i = 0; i < 5; i++) await app.tick(1 / 60);
+        const before = pipeline.completedScreenFrames;
+        expect(pipeline.demand.stats.skipped).toBeGreaterThan(0);
+
+        view.x = 120;
+        await app.tick(1 / 60);
+        expect(pipeline.completedScreenFrames).toBe(before + 1);
+        expect(app.getResource(PresentedCameraView).screenToWorld(400, 300)?.x).toBeCloseTo(120);
+    });
+
     it.each(['missing', 'unavailable', 'ready'] as const)('maps the picture under integer scaling with post-processing %s', async support => {
         const { app, cam } = bootWithCamera();
         app.world.update(cam, Camera, data => { data.orthoSize = 200; });
