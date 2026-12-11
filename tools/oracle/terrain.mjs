@@ -27,6 +27,32 @@ function finiteTerrainShadow() {
     about: 'Only the visible footprint of a finite terrain projects a shadow onto the receiver' };
 }
 
+function proceduralTerrainLodLighting() {
+  const id = 'oracle-terrain-procedural-lod-lighting';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 165, nearPlane: 0.1, farPlane: 1050 });
+    view.components[0] = transform([110, 390, 190], { x: -0.55, y: 0, z: 0, w: Math.sqrt(1 - 0.55 ** 2) });
+    const heading = { rotation: { x: -0.34, y: 0.31, z: 0.12, w: Math.sqrt(1 - 0.34 ** 2 - 0.31 ** 2 - 0.12 ** 2) } };
+    return [
+      view, ambient(0.23), sun(heading, 2.8),
+      entity('Ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        extent: 1, sizeX: 520, sizeZ: 520, height: 100, cellSize: 4, detail: 0.925,
+        seed: 41, frequency: 5, octaves: 5, persistence: 0.55, ridged: 0.4, warp: 0, erosion: 0,
+        rockSlope: 0.52, dirtHeight: 0.28, snowHeight: 0.83,
+        color0: { r: 0.22, g: 0.33, b: 0.10, a: 1 }, color1: { r: 0.46, g: 0.23, b: 0.08, a: 1 },
+        color2: { r: 0.69, g: 0.62, b: 0.50, a: 1 }, color3: { r: 0.31, g: 0.25, b: 0.18, a: 1 },
+      } }]),
+    ];
+  });
+  // The first four pixels follow the fine side of a vertical LOD join. The last is away from its blend band.
+  const points = [[44, 55, [201, 183, 153]], [43, 85, [213, 194, 162]],
+    [44, 131, [201, 183, 153]], [45, 185, [236, 214, 180]], [92, 131, [231, 209, 176]]];
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 120,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    expect: points.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 10 })),
+    about: 'Procedural terrain shades the fine side of an LOD join with the neighbouring coarse normals' };
+}
+
 function terrainReliefFootprint() {
   const id = 'oracle-terrain-relief-footprint';
   const material = `${id}.esmaterial`;
@@ -93,7 +119,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), terrainReliefFootprint());
+TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainReliefFootprint());
 
 {
   const id = 'oracle-terrain-brush-selection';

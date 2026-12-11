@@ -1,0 +1,177 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-procedural-lod-lighting",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 110,
+       "y": 390,
+       "z": 190
+      },
+      "rotation": {
+       "x": -0.55,
+       "y": 0,
+       "z": 0,
+       "w": 0.8351646544245033
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 165,
+      "nearPlane": 0.1,
+      "farPlane": 1050,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.23
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.34,
+       "y": 0.31,
+       "z": 0.12,
+       "w": 0.8797158632194829
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 2.8
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "extent": 1,
+      "sizeX": 520,
+      "sizeZ": 520,
+      "height": 100,
+      "cellSize": 4,
+      "detail": 0.925,
+      "seed": 41,
+      "frequency": 5,
+      "octaves": 5,
+      "persistence": 0.55,
+      "ridged": 0.4,
+      "warp": 0,
+      "erosion": 0,
+      "rockSlope": 0.52,
+      "dirtHeight": 0.28,
+      "snowHeight": 0.83,
+      "color0": {
+       "r": 0.22,
+       "g": 0.33,
+       "b": 0.1,
+       "a": 1
+      },
+      "color1": {
+       "r": 0.46,
+       "g": 0.23,
+       "b": 0.08,
+       "a": 1
+      },
+      "color2": {
+       "r": 0.69,
+       "g": 0.62,
+       "b": 0.5,
+       "a": 1
+      },
+      "color3": {
+       "r": 0.31,
+       "g": 0.25,
+       "b": 0.18,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
