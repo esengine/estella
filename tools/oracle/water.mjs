@@ -717,6 +717,38 @@ function waterCausticShelfEdge(immersed = false) {
     about: 'Procedural caustics use the normal of the surface on each side of a depth step on the bed' };
 }
 
+function waterCausticsMinified(immersed = false) {
+  const id = immersed ? 'oracle-underwater-caustics-minified' : 'oracle-water-caustics-minified';
+  const source = waterCausticShelfEdge(immersed);
+  const doc = structuredClone(source.doc);
+  doc.name = id;
+  doc.entities[0].components[1].data.orthoSize *= 12;
+  for (const e of doc.entities.filter(entity => entity.components.some(c => c.type === 'MeshRenderer'))) {
+    const tr = e.components[0].data;
+    tr.position.x *= 12;
+    tr.position.z *= 12;
+    tr.scale.x *= 12;
+    tr.scale.z *= 12;
+  }
+  const material = `${id}.esmaterial`;
+  let files = {};
+  if (immersed) {
+    doc.entities.at(-1).components.find(c => c.type === 'PostProcessVolume').data.effects[0].uniforms.u_causticScale = 5;
+  } else {
+    const original = Object.values(source.files)[0];
+    doc.entities.at(-1).components[1].data.material = `/scenes/${material}`;
+    files = { [material]: { ...original, properties: { ...original.properties, u_causticScale: 5 } } };
+  }
+  // The two sides of the submerged step have the same material and light.
+  const pairs = [[54, 51, 55, 51], [86, 121, 87, 121], [149, 164, 150, 164], [213, 202, 214, 202]]
+    .map(pair => pair.map(pixel => pixel / (SIZE - 1)));
+  return { id, doc, files, colorSpace: 'linear', msaa: 1, warm: true, steps: 36, quality: source.quality,
+    uniform: true, count: [{ rgb: [144, 144, 144], tol: 4, atLeast: SIZE * SIZE }],
+    expect: [86, 213].map(x => ({ x: x / (SIZE - 1), y: 121 / (SIZE - 1), rgb: [144, 144, 144], tol: 5 })),
+    twins: { pairs, tol: 3 },
+    about: 'Sunlight on a submerged bed keeps its average intensity when the caustic pattern is smaller than a pixel' };
+}
+
 function waterRefractionShadowStrength() {
   const id = 'oracle-water-refraction-shadow-strength';
   const materialName = `${id}_m0.esmaterial`;
@@ -1994,6 +2026,7 @@ function waterWindGusts(far) {
 }
 
 export const WATER_SCENES = [
+  waterCausticsMinified(), waterCausticsMinified(true),
   waterWindGusts(false), waterWindGusts(true),
   waterGrazingShelf(), waterGrazingShelf(true),
   waterShoreFoam(false), waterShoreFoam(true),

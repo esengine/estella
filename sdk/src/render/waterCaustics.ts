@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /** Sunlight at a water receiver, shared by the surface and underwater passes. */
 import { MOST_WATER_CAUSTIC_LAYERS } from './qualitySettings/water';
+import { WATER_DETAIL_VISIBILITY_GLSL } from './shaderLib';
 
 /** Reconstruct a caustic receiver's normal. The depth reader supplies (depth, validity) in the pass's own depth encoding. */
 export function waterReceiverNormalGlsl(readDepth: string, receiverAt: string): string {
@@ -20,10 +21,10 @@ export function waterReceiverNormalGlsl(readDepth: string, receiverAt: string): 
     return forward ? point - centre : centre - point;
 }
 
-vec3 waterReceiverNormal(ivec2 pixel, ivec2 size, float depth, vec3 fallback) {
+vec3 waterReceiverNormal(ivec2 pixel, ivec2 size, float depth, vec3 fallback, out vec3 dx, out vec3 dy) {
     vec3 centre = ${receiverAt}((vec2(pixel) + 0.5) / vec2(size), depth);
-    vec3 dx = waterReceiverTangent(pixel, size, ivec2(1, 0), centre, depth);
-    vec3 dy = waterReceiverTangent(pixel, size, ivec2(0, 1), centre, depth);
+    dx = waterReceiverTangent(pixel, size, ivec2(1, 0), centre, depth);
+    dy = waterReceiverTangent(pixel, size, ivec2(0, 1), centre, depth);
     vec3 face = cross(dx, dy);
     if (dot(face, face) <= 1e-12) return fallback;
     return normalize(dot(face, viewDirection(centre)) < 0.0 ? -face : face);
@@ -168,7 +169,8 @@ float causticNoise(vec2 p) {
     return mix(mix(causticHash(i), causticHash(i + ivec2(1, 0)), f.x),
                mix(causticHash(i + ivec2(0, 1)), causticHash(i + ivec2(1, 1)), f.x), f.y);
 }
-float causticPattern(vec2 local, float t, float layers) {
+${WATER_DETAIL_VISIBILITY_GLSL}
+float causticPattern(vec2 local, float t, float layers, float pixel) {
     vec2 p = local + u_causticPatternPhase.xy;
     vec2 q = local * 1.37 + u_causticPatternPhase.zw;
     float sum = 0.0;
@@ -177,10 +179,16 @@ float causticPattern(vec2 local, float t, float layers) {
     for (int i = 0; i < ${MOST_WATER_CAUSTIC_LAYERS}; ++i) {
         if (float(i) >= layers) break;
         float s = exp2(float(i));
-        float a = causticNoise(p * s + vec2(0.31, 0.12) * t * (1.0 + 0.3 * float(i)) + 7.0 * float(i));
-        float b = causticNoise(q * s - vec2(0.17, 0.4) * t * (1.0 + 0.2 * float(i)) + 31.0 * float(i));
-        float thread = max(1.0 - abs(a - b) * 3.2, 0.0);
-        sum += weight * thread * thread * thread * thread;
+        float keep = waterDetailVisibility(pixel * s * 1.37);
+        // The fourth-power thread averages about 0.15 over the two noise fields.
+        float energy = 0.15;
+        if (keep > 0.0) {
+            float a = causticNoise(p * s + vec2(0.31, 0.12) * t * (1.0 + 0.3 * float(i)) + 7.0 * float(i));
+            float b = causticNoise(q * s - vec2(0.17, 0.4) * t * (1.0 + 0.2 * float(i)) + 31.0 * float(i));
+            float thread = max(1.0 - abs(a - b) * 3.2, 0.0);
+            energy = mix(energy, thread * thread * thread * thread, keep);
+        }
+        sum += weight * energy;
         norm += weight;
         weight *= 0.55;
     }
@@ -209,7 +217,7 @@ float causticHeightInFrame(float height) {
 }
 // Coordinates refer to the receiver actually sampled by the view. The atlas stores an additive
 // sum over all incident surface cells, including multiple branches at a fold.
-bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float time, bool surface,
+bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float time, bool surface, float footprint,
                     out vec3 ray, out float travel, out float focus) {
     ray = meanRay;
     travel = max(depth, 0.0) / max(dot(meanRay, up), 0.08);
@@ -227,7 +235,8 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
     // the field and through its border fade. Share the call across these paths for inlining drivers.
     bool wantPattern = depth > 0.0 && (u_causticRect.z == 0.0 || (baked && surface)) && fade < 1.0;
     vec2 entry = (receiver.xz - causticCornerInFrame(u_causticPatternAnchor.xy, u_causticPatternAnchor.zw)) + meanRay.xz * travel;
-    float far = wantPattern ? causticPattern(entry / max(u_causticScale,1e-4), time*u_causticSpeed, u_causticLayers) : 0.0;
+    float cell = max(u_causticScale, 1e-4);
+    float far = wantPattern ? causticPattern(entry / cell, time*u_causticSpeed, u_causticLayers, footprint / cell) : 0.0;
     focus = far;
     if (fade <= 0.0) return true;
     int n = textureSize(u_causticField,0).y;
@@ -263,7 +272,7 @@ bool waterSunBundle(vec3 receiver, float depth, vec3 up, vec3 meanRay, float tim
 }
 
 vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec3 sun, vec4 sunlight,
-                         vec3 extinction, float strength, float time) {
+                         vec3 extinction, float strength, float time, vec3 receiverDx, vec3 receiverDy) {
     if (u_causticBodyOcean.w > 0.5) {
         vec2 uv = (receiver.xz - causticCornerInFrame(u_causticBodyRect.xy, u_causticBodyRectLow)) / max(u_causticBodyRect.zw, vec2(1e-5));
         vec2 body = u_causticBodyOcean.xy;
@@ -275,9 +284,15 @@ vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec
     float airCos = dot(sun, up);
     if (airCos <= 0.0 || sunlight.a <= 0.0 || strength <= 0.0) return vec3(0.0);
     vec3 meanRay = waterSunRay(sun, up);
+    // Project the receiver's neighbouring samples back along the mean sun
+    // ray, since the procedural pattern is sampled at the water surface.
+    vec2 slope = meanRay.xz / max(dot(meanRay, up), 0.08);
+    vec2 entryDx = receiverDx.xz - slope * dot(receiverDx, up);
+    vec2 entryDy = receiverDy.xz - slope * dot(receiverDy, up);
+    float footprint = max(length(entryDx), length(entryDy));
     vec3 ray;
     float travel, focus;
-    if (!waterSunBundle(receiver, depth, up, meanRay, time, true, ray, travel, focus)) return vec3(0.0);
+    if (!waterSunBundle(receiver, depth, up, meanRay, time, true, footprint, ray, travel, focus)) return vec3(0.0);
     return sunlight.rgb * (strength * focus * max(dot(receiverN, ray), 0.0) * waterSunFlux(airCos, dot(meanRay, up))
          * min(sunlight.a, 2.0) * 0.5) * exp(-extinction * travel);
 }

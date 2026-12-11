@@ -1,0 +1,205 @@
+{
+ "version": 4,
+ "name": "oracle-underwater-caustics-minified",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 30,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 1536,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Lower bed",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -5,
+       "z": 0
+      },
+      "scale": {
+       "x": 36,
+       "y": 0.1,
+       "z": 36
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.12,
+       "g": 0.12,
+       "b": 0.12,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Raised shelf",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -48,
+       "y": 20,
+       "z": 0
+      },
+      "scale": {
+       "x": 12.72,
+       "y": 0.04,
+       "z": 19.200000000000003
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.12,
+       "g": 0.12,
+       "b": 0.12,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 4.329780281177467e-17,
+       "x": -4.329780281177466e-17,
+       "y": 0.7071067811865476,
+       "z": 0.7071067811865475
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 2,
+      "meshShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "underwater",
+        "enabled": true,
+        "uniforms": {
+         "u_planeD": 39,
+         "u_density": 0,
+         "u_shaftStrength": 0,
+         "u_causticScale": 5,
+         "u_causticSpeed": 0,
+         "u_causticStrength": 4
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -28,7 +28,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_FULL_COVERAGE_ALPHA, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_DETAIL_VISIBILITY_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_FULL_COVERAGE_ALPHA, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // These lookups take XZ relative to the baked zone corner, in world units.
@@ -1468,12 +1468,11 @@ float waterFoamLace(vec2 p, float time, float size, float pixel, float c) {
     return smoothstep(edge - 0.05, edge + 0.3, density) * shows;
 }
 ${SURFACE_WAVES}
-${WATER_DETAIL_VISIBILITY_GLSL}
+${CAUSTICS_GLSL}
 float waterFoamBreakupNoise(vec2 p, float cellsPerPixel) {
     float keep = waterDetailVisibility(cellsPerPixel);
     return keep > 0.0 ? mix(0.5, waterNoise(p), keep) : 0.5;
 }
-${CAUSTICS_GLSL}
 // The zone's water at p: its surface's height, its depth and how high its waves stand, each texel decoded before the four about p are blended
 // (bytes blended are no number). Past the region: the ocean's, where there is one.
 ${WATER_ZONE_AT_GLSL}
@@ -1857,10 +1856,12 @@ ${SCENE_LOG_DEPTH_GLSL}
             if (sun.w > 0.5) {
                 ivec2 size = textureSize(u_sceneDepthMap, 0);
                 ivec2 pixel = clamp(ivec2(uv1 * vec2(size)), ivec2(0), size - ivec2(1));
-                vec3 receiverN = waterReceiverNormal(pixel, size, dist1, Ngeo);
+                vec3 receiverDx, receiverDy;
+                vec3 receiverN = waterReceiverNormal(pixel, size, dist1, Ngeo, receiverDx, receiverDy);
                 float depth = zoneOn ? waterZoneAt(receiver.xz + zoneFrame, heightReference).x - receiver.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
-                vec3 light = waterReceiverLight(receiver, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
+                vec3 light = waterReceiverLight(receiver, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction,
+                                                u_causticStrength, time, receiverDx, receiverDy);
                 if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * sunSurfaceVisibility(receiver, tiles);
             }
         }

@@ -183,9 +183,11 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     if (u_causticRect.z == 0.0 && !sky && sunny && (u_causticStrength > 0.0 || u_causticBodyOcean.w > 0.5)) {
         ivec2 size = textureSize(u_sceneDepth, 0);
         vec3 fallback = dot(up, dir) > 0.0 ? -up : up;
-        vec3 normal = waterReceiverNormal(fogDepthTexel(v_texCoord, size), size, depth, fallback);
+        vec3 receiverDx, receiverDy;
+        vec3 normal = waterReceiverNormal(fogDepthTexel(v_texCoord, size), size, depth, fallback, receiverDx, receiverDy);
         float below = lightSurface - dot(lightUp, target);
-        vec3 light = waterReceiverLight(target, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density, u_causticStrength, u_time.x);
+        vec3 light = waterReceiverLight(target, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density,
+                                        u_causticStrength, u_time.x, receiverDx, receiverDy);
         if (any(greaterThan(light, vec3(0.0)))) {
             float visibility = shadowStrength > 0.0 ? sunVisibility(target, tiles.x, tiles.y) : 1.0;
             colour *= 1.0 + light * mix(1.0, visibility, shadowStrength);
@@ -270,7 +272,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
                 if (below > 0.0) {
                     vec3 beam;
                     float travel, focus;
-                    bool visible = waterSunBundle(p, below, lightUp, sunWater, u_time.x, false, beam, travel, focus);
+                    bool visible = waterSunBundle(p, below, lightUp, sunWater, u_time.x, false, 0.0, beam, travel, focus);
                     // The waves' pattern is a web of thin bright sheets, which a walk of this many steps finds or misses a pixel at a time:
                     // it is kept where it is near enough to be seen as shafts and to be walked finely (the first quarter of the range), and
                     // further off the water has the light the pattern holds on average, which is all of it.
