@@ -200,8 +200,13 @@ function volumetricCascadeEnd() {
   return { ...test, expect, about: 'Volumetric fog returns to open light at the same cascade coverage as surfaces' };
 }
 
+const CUTOUT_SUN = sunAim(45, 0);
+function cutoutFloorProbe(x, z, shadowed = false) {
+  const value = ALBEDO * (AMBIENT + (shadowed ? 0 : CUTOUT_SUN.toLight[1]));
+  return { ...probe(x, z), rgb: encodeLinear8([value, value, value]), tol: 7 };
+}
+
 function cutoutShadow({ id, shader, properties, cutout, about }) {
-  const aim = sunAim(45, 0);
   const files = {};
   const doc = scene(id, () => [
     camera(),
@@ -213,17 +218,42 @@ function cutoutShadow({ id, shader, properties, cutout, about }) {
       return mesh(i === 0 ? 'Cutout' : 'Opaque control', 'cube', [x, 55, 30], [0.47, 0.05, 0.38], [1, 1, 1],
         { material: `/scenes/${material}` });
     }),
-    sun(aim, 1, [1, 1, 1], { meshShadows: true, sourceAngle: 0, shadowExtent: 200 }),
+    sun(CUTOUT_SUN, 1, [1, 1, 1], { meshShadows: true, sourceAngle: 0, shadowExtent: 200 }),
     ambient(AMBIENT),
   ]);
-  const lit = ALBEDO * (AMBIENT + aim.toLight[1]);
-  const shadow = ALBEDO * AMBIENT;
-  const expect = [[-43, -20, lit], [43, -20, shadow], [-43, 30, lit], [0, -20, lit]]
-    .map(([x, z, value]) => ({ ...probe(x, z), rgb: encodeLinear8([value, value, value]), tol: 7 }));
+  const expect = [cutoutFloorProbe(-43, -20), cutoutFloorProbe(43, -20, true), cutoutFloorProbe(-43, 30),
+    cutoutFloorProbe(0, -20)];
   return { id, doc, files, expect, colorSpace: 'linear', about };
 }
 
+function editedCutoutShadows() {
+  const tint = { r: 0.2, g: 0.7, b: 0.25 };
+  const base = cutoutShadow({
+    id: 'oracle-cutout-shadow-before-edit', shader: 'builtin:sprite-unlit',
+    properties: { u_alphaCutoff: 0, u_tint: { ...tint, a: 0.75 } },
+    cutout: { u_alphaCutoff: 0.5, u_tint: { ...tint, a: 0.25 } },
+    about: 'A clipped mesh leaves the floor lit in both its footprint and its projected shadow',
+  });
+  const materialRgb = encodeLinear8([tint.r, tint.g, tint.b]);
+  const visible = (x) => ({ ...probe(x, 30), rgb: materialRgb, tol: 7 });
+  const editedId = 'oracle-cutout-shadow-after-edit';
+  return [
+    { ...base, warm: true, expect: [...base.expect, visible(43)] },
+    {
+      ...base, id: editedId, doc: { ...base.doc, name: editedId }, warm: true,
+      materialWrites: [
+        { entity: base.doc.entities[2].id, component: 'MeshRenderer', field: 'material', name: 'u_alphaCutoff', value: 0 },
+        { entity: base.doc.entities[3].id, component: 'MeshRenderer', field: 'material', name: 'u_alphaCutoff', value: 1 },
+      ],
+      expect: [cutoutFloorProbe(-43, -20, true), cutoutFloorProbe(43, -20), visible(-43), cutoutFloorProbe(43, 30),
+        cutoutFloorProbe(0, -20)],
+      about: 'Changing cutoffs on held casters updates the visible mesh and cached shadow in both directions',
+    },
+  ];
+}
+
 export const SHADOW_SCENES = [
+  ...editedCutoutShadows(),
   cutoutShadow({ id: 'oracle-tinted-cutout-shadow', shader: 'builtin:toon',
     properties: { u_specThreshold: 1 },
     cutout: { u_tint: { r: 0.2, g: 0.7, b: 0.25, a: 0.2 } },
