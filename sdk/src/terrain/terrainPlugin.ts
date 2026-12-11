@@ -1916,7 +1916,9 @@ export class TerrainPlugin implements Plugin {
         // sources not yet back.
         if (built.targets.length > 0 && pagesOutlivedDevice(built, deviceGeneration(), getDeviceStatus() === DeviceStatus.Live)) forgetPages(built);
         table.tick();
+        const previousCut = built.pageCut?.lastDrawn;
         const drawn = this.visiblePages(built, fitted.nodes, tree);
+        const cut = built.pageCut;
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
         // and a page chosen above and not yet marked was that one, gone by the time its node was placed.
         for (const key of drawn.keys()) table.touch(key);
@@ -1926,6 +1928,26 @@ export class TerrainPlugin implements Plugin {
             const packing = layers.length > 0 && (built.packed !== JSON.stringify(layers) || !built.layerSources?.current());
             if (built.pageCut?.hasUncovered || packing) {
                 this.draw(app, drawRoot, at, built.previousDraw);
+                return;
+            }
+        }
+
+        const tiled = source instanceof ModifiedSource ? source.base : source;
+        // The new cut needs its edge addresses and clipping records before the old draw can be retired.
+        if (built.pageJoins) {
+            try {
+                built.pageJoins.sync(drawn, tiled instanceof TiledSource ? tiled.overviewPageSpacing : 0, (y, height, bytes) =>
+                    updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes), source.bounds);
+                built.pageJoinsPending = false;
+            } catch (error) {
+                if (!built.pageJoinsPending) log.warn('terrain', 'updating the terrain atlas edge joins failed', error);
+                built.pageJoinsPending = true;
+                app.pipeline?.demand.request();
+                if (cut) {
+                    cut.lastDrawn = previousCut;
+                    cut.resident = undefined;
+                }
+                if (built.previousDraw) this.draw(app, drawRoot, at, built.previousDraw);
                 return;
             }
         }
@@ -1964,7 +1986,6 @@ export class TerrainPlugin implements Plugin {
         if (b && materialDeclaresUniform(built.instance, 'u_terrainPatchBounds')) {
             set('u_terrainPatchBounds', relativePatchBounds(b, frame));
         }
-        const tiled = source instanceof ModifiedSource ? source.base : source;
         set('u_terrainUnbounded', Number(b === null));
         const wash = b && built.data.colorMap ? built.data.colorMapStrength : 0;
         const shade = b && built.data.occlusionMap ? built.data.occlusionStrength : 0;
@@ -2027,21 +2048,8 @@ export class TerrainPlugin implements Plugin {
                 }
             }
         }
-        // The new cut needs its edge addresses and clipping records before the old draw can be retired.
-        if (built.pageJoins) {
-            try {
-                built.pageJoins.sync(drawn, tiled instanceof TiledSource ? tiled.overviewPageSpacing : 0, (y, height, bytes) =>
-                    updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes), source.bounds);
-                built.pageJoinsPending = false;
-            } catch (error) {
-                if (!built.pageJoinsPending) log.warn('terrain', 'updating the terrain atlas edge joins failed', error);
-                built.pageJoinsPending = true;
-                app.pipeline?.demand.request();
-                if (built.previousDraw) this.draw(app, drawRoot, at, built.previousDraw);
-                return;
-            }
-        }
         this.place(app, drawRoot, built, drawn, surfaces, frame);
+        if (built.pageJoins) table.publishDrawn(drawn);
         if (built.previousDraw) this.releasePreviousDraw(app, built);
     }
 

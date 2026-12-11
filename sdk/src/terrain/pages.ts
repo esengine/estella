@@ -281,6 +281,10 @@ export class PageTable {
     private readonly free_: number[] = [];
     /** Slots held for pages being drawn into them, by key: not resident yet, so not drawn, and not given up. */
     private readonly held_ = new Map<string, number>();
+    private readonly drawnSlots_ = new Set<number>();
+    private readonly retiredSlots_ = new Set<number>();
+    private drawnPages_?: ReadonlyMap<string, unknown>;
+    private drawnRevision_ = -1;
     private clock_ = 0;
     private revision_ = 0;
 
@@ -297,6 +301,25 @@ export class PageTable {
     /** Changes when a page arrives, leaves, is replaced or needs to be rebuilt. Touching only updates eviction order. */
     get revision(): number {
         return this.revision_;
+    }
+
+    /** Keep the atlas slots named by the actual draw alive until the renderer places another cut. */
+    publishDrawn(drawn: ReadonlyMap<string, unknown>): void {
+        if (this.drawnPages_ === drawn && this.drawnRevision_ === this.revision_) return;
+        for (const slot of this.retiredSlots_) this.free_.push(slot);
+        this.retiredSlots_.clear();
+        this.drawnSlots_.clear();
+        for (const key of drawn.keys()) {
+            const page = this.pages_.get(key);
+            if (page) this.drawnSlots_.add(page.slot);
+        }
+        this.drawnPages_ = drawn;
+        this.drawnRevision_ = this.revision_;
+    }
+
+    private freeSlot(slot: number): void {
+        if (this.drawnSlots_.has(slot)) this.retiredSlots_.add(slot);
+        else this.free_.push(slot);
     }
 
     /** Marks pages drawn this frame, so they are the last to be given up. */
@@ -336,7 +359,7 @@ export class PageTable {
     private publish(key: string, slot: number, min: number, max: number): Page {
         const had = this.pages_.get(key);
         if (had) {
-            if (had.slot !== slot) this.free_.push(had.slot);
+            if (had.slot !== slot) this.freeSlot(had.slot);
             had.slot = slot; had.min = min; had.max = max; had.used = this.clock_; had.stale = false;
             had[PAGE_CONTENT_VERSION] = ++this.revision_;
             return had;
@@ -352,7 +375,7 @@ export class PageTable {
         if (free !== undefined) return free;
         let oldest: string | null = null, at = this.clock_;
         this.pages_.forEach((p, key) => {
-            if (p.used < at && key !== preserve && !this.held_.has(key)) { at = p.used; oldest = key; }
+            if (p.used < at && key !== preserve && !this.held_.has(key) && !this.drawnSlots_.has(p.slot)) { at = p.used; oldest = key; }
         });
         if (oldest === null) return null;
         const slot = this.pages_.get(oldest)!.slot;
@@ -391,7 +414,7 @@ export class PageTable {
         const slot = this.held_.get(key);
         if (slot === undefined) return;
         this.held_.delete(key);
-        if (this.pages_.get(key)?.slot !== slot) this.free_.push(slot);
+        if (this.pages_.get(key)?.slot !== slot) this.freeSlot(slot);
     }
 
     /** Forgets the pages `test` names (the ground changed under them): they are made again as they are wanted. */
@@ -399,7 +422,7 @@ export class PageTable {
         for (const [key, page] of this.pages_) {
             if (!test(key)) continue;
             this.pages_.delete(key);
-            if (this.held_.get(key) !== page.slot) this.free_.push(page.slot);
+            if (this.held_.get(key) !== page.slot) this.freeSlot(page.slot);
             this.revision_++;
         }
     }
@@ -426,6 +449,9 @@ export class PageTable {
         if (this.pages_.size > 0) this.revision_++;
         this.pages_.clear();
         this.held_.clear();
+        this.drawnSlots_.clear();
+        this.retiredSlots_.clear();
+        this.drawnPages_ = undefined;
         this.free_.length = 0;
         for (let s = this.capacity - 1; s >= 0; s--) this.free_.push(s);
     }

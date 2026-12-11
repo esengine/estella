@@ -182,6 +182,28 @@ describe('incremental terrain pages', () => {
         }
     });
 
+    it('keeps the atlas slots of the displayed cut until its replacement is placed', () => {
+        const table = new PageTable(PAGE_SIDE * 2);
+        const a = table.claim('a', 0, 1)!.slot;
+        const b = table.claim('b', 0, 1)!.slot;
+        table.claim('c', 0, 1);
+        table.claim('d', 0, 1);
+        const displayed = new Map([['a', true], ['b', true]]);
+        table.publishDrawn(displayed);
+        table.tick();
+
+        const replacement = table.upload('a', 2, 3, () => {})!.slot;
+        expect([a, b]).not.toContain(replacement);
+        table.forget(key => key === 'b');
+        expect([a, b]).not.toContain(table.claim('e', 0, 1)!.slot);
+        table.tick();
+        expect([a, b]).not.toContain(table.claim('f', 0, 1)!.slot);
+
+        table.publishDrawn(displayed);
+        const reclaimed = [table.claim('g', 0, 1)!.slot, table.claim('h', 0, 1)!.slot];
+        expect(reclaimed).toEqual(expect.arrayContaining([a, b]));
+    });
+
     it('keeps settled surface requests and refreshes their order and page sources as the ground changes', () => {
         const terrain = new TerrainPlugin();
         const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
