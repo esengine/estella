@@ -7,6 +7,7 @@ import { readComponentProjection } from '../src/ecs/componentProjection';
 import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
 import { Renderer } from '../src/render/renderer';
+import { PageJoins } from '../src/terrain/pageJoins';
 import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolvePageCut, type PageCutCache, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
@@ -42,12 +43,13 @@ describe('incremental terrain pages', () => {
         }
     });
 
-    it.each(['ready', 'unavailable', 'stalled'])('hands off covered terrain when the replacement surfaces are %s', (surfaceState) => {
+    it.each(['ready', 'unavailable', 'stalled', 'waiting for edge records'])('hands off covered terrain as the replacement draw becomes %s', (surfaceState) => {
         const plugin = new TerrainPlugin();
         const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
         const right = { ...left, ix: 1, x0: 64 };
         const tree = { leafSize: 64, levels: 1, range0: 64, bounds: null, minHeight: 0, maxHeight: 0 };
-        const app = {} as App;
+        const request = vi.fn();
+        const app = { pipeline: { demand: { request } } } as unknown as App;
         const placed: number[] = [], retired: number[] = [];
         const build = (instance: number, layers: string[]) => ({
             data: { ...Terrain._default, layers }, instance, source: tree,
@@ -59,7 +61,7 @@ describe('incremental terrain pages', () => {
         const old = build(1, []);
         old.table.claim('0:0:0', 0, 0);
         old.table.claim('0:1:0', 0, 0);
-        const next = { ...build(2, ['grass.esterrainlayer']), previousDraw: old };
+        const next = { ...build(2, ['grass.esterrainlayer']), previousDraw: old, pageJoins: undefined as PageJoins | undefined };
         const draw = () => plugin['draw'](app, 1 as never, { x: 0, y: 0, z: 0 }, next as never);
         plugin['eye'] = () => null;
         plugin['makePages'] = () => {};
@@ -67,7 +69,10 @@ describe('incremental terrain pages', () => {
         const bakedSurfaces = new Map([['0:0:0', 0]]);
         plugin['surfaces'] = () => bakedSurfaces;
         plugin['place'] = (_app, _root, built) => { placed.push(built.instance); };
-        plugin['destroy'] = (_app, built) => { retired.push(built.instance); };
+        plugin['destroy'] = (_app, built) => {
+            expect(placed.at(-1)).toBe(2);
+            retired.push(built.instance);
+        };
 
         next.table.claim('0:0:0', 0, 0);
         draw();
@@ -83,11 +88,23 @@ describe('incremental terrain pages', () => {
         expect(placed).toEqual([1, 1, 1]);
         expect(retired).toEqual([]);
 
-        if (surfaceState === 'ready') bakedSurfaces.set('0:1:0', 1);
+        if (surfaceState === 'ready' || surfaceState === 'waiting for edge records') bakedSurfaces.set('0:1:0', 1);
         if (surfaceState === 'unavailable') next.baked.failed = true;
         if (surfaceState === 'stalled') next.pageDrawFrame = 1000;
+        if (surfaceState === 'waiting for edge records') {
+            next.pageJoins = new PageJoins(next.table);
+            vi.spyOn(next.pageJoins, 'sync').mockImplementation(() => {})
+                .mockImplementationOnce(() => { throw new Error('join upload rejected'); });
+            expect(() => draw()).not.toThrow();
+            expect(next.previousDraw).toBe(old);
+            expect(placed).toEqual([1, 1, 1, 1]);
+            expect(retired).toEqual([]);
+            expect(request).toHaveBeenCalledOnce();
+        }
+
         draw();
-        expect(placed).toEqual([1, 1, 1, 2]);
+        expect(placed.at(-1)).toBe(2);
+        expect(placed.filter(instance => instance === 2)).toHaveLength(1);
         expect(retired).toEqual([1]);
         expect(next.previousDraw).toBeUndefined();
     });

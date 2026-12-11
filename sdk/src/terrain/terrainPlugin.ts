@@ -425,6 +425,7 @@ interface Built extends GroundLayerState {
     pairedPaint: boolean;
     pageRanges?: PageRangeRow;
     pageJoins?: PageJoins;
+    pageJoinsPending?: boolean;
     /** The atlases' render targets (heights, paint, then paint2), where pages can be drawn into them, and the device they were last whole on. */
     targets: RenderTargetHandle[];
     atlasGeneration: number;
@@ -1152,7 +1153,8 @@ export class Terrains {
         const world = this.app_?.world;
         for (const [entity, b] of this.built_) {
             if (b.failure || !world?.isEntityActive(entity)) continue;
-            n += b.wanted.size + (b.loading || !b.instance || b.packing ? 1 : 0) + Number(b.surfacePreparing ?? false);
+            n += b.wanted.size + (b.loading || !b.instance || b.packing ? 1 : 0)
+                + Number(b.surfacePreparing ?? false) + Number(b.pageJoinsPending ?? false);
         }
         return n;
     }
@@ -2024,11 +2026,23 @@ export class TerrainPlugin implements Plugin {
                     return;
                 }
             }
-            this.releasePreviousDraw(app, built);
         }
-        built.pageJoins?.sync(drawn, tiled instanceof TiledSource ? tiled.overviewPageSpacing : 0, (y, height, bytes) =>
-            updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes), source.bounds);
+        // The new cut needs its edge addresses and clipping records before the old draw can be retired.
+        if (built.pageJoins) {
+            try {
+                built.pageJoins.sync(drawn, tiled instanceof TiledSource ? tiled.overviewPageSpacing : 0, (y, height, bytes) =>
+                    updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes), source.bounds);
+                built.pageJoinsPending = false;
+            } catch (error) {
+                if (!built.pageJoinsPending) log.warn('terrain', 'updating the terrain atlas edge joins failed', error);
+                built.pageJoinsPending = true;
+                app.pipeline?.demand.request();
+                if (built.previousDraw) this.draw(app, drawRoot, at, built.previousDraw);
+                return;
+            }
+        }
         this.place(app, drawRoot, built, drawn, surfaces, frame);
+        if (built.previousDraw) this.releasePreviousDraw(app, built);
     }
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
