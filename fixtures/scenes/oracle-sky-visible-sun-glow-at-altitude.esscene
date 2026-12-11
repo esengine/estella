@@ -1,0 +1,124 @@
+{
+ "version": 4,
+ "name": "oracle-sky-visible-sun-glow-at-altitude",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Distant hillside",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -42,
+       "z": -400
+      },
+      "scale": {
+       "x": 3,
+       "y": 0.8,
+       "z": 0.01
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.06,
+       "b": 0.035,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_altitude": 55,
+         "u_followSun": 0,
+         "u_sunElevation": -3,
+         "u_sunAzimuth": 180,
+         "u_sunSize": 8,
+         "u_sunBrightness": 400,
+         "u_sunGlow": 4,
+         "u_intensity": 0,
+         "u_haze": 0,
+         "u_clouds": 0,
+         "u_moon": 0,
+         "u_stars": 0
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

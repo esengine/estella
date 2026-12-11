@@ -1493,10 +1493,18 @@ void main() {
     // and faint further out, measured in the disc's own radii so a larger sun has a larger glow. Most of how bright a sun looks is
     // this; the disc alone is a point. Reddened by the same air as the disc.
     if (u_sunGlow > 0.0 && u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
-        float radii = 2.0 * asin(min(length(sunDelta) * 0.5, 1.0)) / max(sunR, 1e-5);
-        vec3 glowPixel = sunGlowProjection(worldSun, sunR);
-        float aureole = sunGlowAureole(radii, glowPixel.xy, glowPixel.z);
-        col += directSunTransmission(u_altitude, dir, haze) * (aureole * (1.0 - disc) * u_sunGlow * u_sunBrightness * celestialVisibility);
+        // Fade the direct halo with the disc's soft edge at the geometric horizon.
+        // The atmosphere's scattering above a hidden sun was already integrated.
+        float sunClearance = asin(clamp(sun.y, -1.0, 1.0)) - asin(horizon);
+        float discEdge = 2.0 * asin(sunChord.y * 0.5);
+        float visibleSun = smoothstep(-discEdge, discEdge, sunClearance);
+        if (visibleSun > 0.0) {
+            float radii = 2.0 * asin(min(length(sunDelta) * 0.5, 1.0)) / max(sunR, 1e-5);
+            vec3 glowPixel = sunGlowProjection(worldSun, sunR);
+            float aureole = sunGlowAureole(radii, glowPixel.xy, glowPixel.z);
+            col += directSunTransmission(u_altitude, dir, haze) *
+                (aureole * (1.0 - disc) * u_sunGlow * u_sunBrightness * celestialVisibility * visibleSun);
+        }
     }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.

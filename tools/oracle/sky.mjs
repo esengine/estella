@@ -286,6 +286,34 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
     about };
 }
 
+function sunGlowAtHorizon(altitude = 0) {
+  const id = altitude > 0 ? 'oracle-sky-visible-sun-glow-at-altitude' : 'oracle-sky-hidden-sun-glow';
+  const elevation = -3, fov = 12;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov });
+    view.components[0] = transform([0, 0, 0]);
+    return [view, mesh('Distant hillside', 'cube', [0, -42, -400], [3, 0.8, 0.01], [0.04, 0.06, 0.035], { lit: false }),
+      volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+        u_altitude: altitude, u_followSun: 0, u_sunElevation: elevation, u_sunAzimuth: 180,
+        u_sunSize: 8, u_sunBrightness: 400, u_sunGlow: 4,
+        u_intensity: 0, u_haze: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
+      } }]),
+    ];
+  });
+  const night = 1 - smoothstep(-0.10, 0.12, sunVector(elevation, 180)[1]);
+  const expect = [[128, 112], [128, 75], [208, 112]].map(([x, y]) => {
+    const ray = pixelDir(x, y, 0, 0, fov);
+    const nearHorizon = (1 - Math.max(ray[1], 0)) ** 3;
+    const rgb = [0.016, 0.024, 0.06].map((h, i) => night *
+      (srgbDecode([0.003, 0.006, 0.02][i]) * (1 - nearHorizon) + srgbDecode(h) * nearHorizon));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: altitude > 0 ? [255, 255, 255] : encodeLinear8(rgb), tol: 3 };
+  });
+  expect.push({ x: 128 / (SIZE - 1), y: 185 / (SIZE - 1), rgb: encodeLinear8([0.04, 0.06, 0.035]), tol: 3 });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: altitude > 0 ? 'From 55 km a sun below level remains above the geometric horizon and still illuminates its halo'
+      : 'A fully occulted sun cannot add its direct artistic halo above the horizon' };
+}
+
 function integratedSunAtHorizon(resolved = false) {
   const id = resolved ? 'oracle-sky-resolved-sun-at-horizon' : 'oracle-sky-subpixel-sun-at-horizon';
   const altitude = resolved ? 0 : 20, size = resolved ? 12 : 0.2, brightness = resolved ? 7 : 36;
@@ -2318,6 +2346,8 @@ export const SKY_SCENES = [
   // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
   sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),
+  sunGlowAtHorizon(),
+  sunGlowAtHorizon(55),
   sunAtHorizon({ id: 'oracle-sky-submeter-sunrise', altitude: 0.0002, elevation: 0, size: 0.2, fov: 1,
     rows: [124, 127, 128, 129, 130, 131, 132, 135], discTolerance: 8,
     about: 'A camera twenty centimetres above sea level still sees direct sunlight below the horizontal' }),
