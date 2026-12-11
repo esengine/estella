@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Material, initMaterialAPI, shutdownMaterialAPI } from '../src/render/material';
 import type { ESEngineModule } from '../src/wasm';
 import { ownedAssetLease } from '../src/asset/AssetLease';
+import { MaterialShaderSource } from '../src/asset/loaders/MaterialShaderAssetLoader';
 import { initResourceManager, shutdownResourceManager } from '../src/wasm/resourceManager';
 
 const SOURCE = `#pragma switch USE_FOG
@@ -13,16 +14,18 @@ const SOURCE = `#pragma switch USE_FOG
 
 describe('a material switching to another permutation of its shader', () => {
     let define: ReturnType<typeof vi.fn>;
+    let compileShader: ReturnType<typeof vi.fn>;
     let compiled: string[][];
 
     beforeEach(() => {
         define = vi.fn();
+        compileShader = vi.fn();
         compiled = [];
         const resourceManager = { createShader: vi.fn().mockReturnValue(1), releaseShader: vi.fn() };
         initResourceManager(resourceManager as never);
         initMaterialAPI({
             getResourceManager: () => resourceManager,
-            material_compileEsshader: vi.fn(),
+            material_compileEsshader: compileShader,
             material_define: define,
             material_setUniform: vi.fn(),
             material_setTexture: vi.fn(),
@@ -94,6 +97,24 @@ describe('a material switching to another permutation of its shader', () => {
         expect(Material.recompile(instance, { USE_FOG: true, MESH_STYLE: false })).toBe(true);
         expect(compiled).toEqual([['MESH_STYLE'], ['MESH_STYLE', 'USE_FOG']]);
         expect(Material.getShader(parent)).toBe(base);
+    });
+
+    it('keeps the previous permutation and switches when a runtime variant fails to compile', () => {
+        compileShader.mockImplementation((_source, features) => features === '' ? 1 : features === 'USE_RIM' ? 2 : 0);
+        const source = new MaterialShaderSource('surface.esshader', SOURCE);
+        const material = Material.create({ shader: source.compileDocument({}) });
+        define.mockClear();
+
+        expect(Material.recompile(material, { USE_FOG: true, USE_RIM: true })).toBe(false);
+        expect(Material.getShader(material)).toBe(1);
+        expect(Material.getSwitch(material, 'USE_FOG')).toBe(false);
+        expect(Material.getSwitch(material, 'USE_RIM')).toBe(false);
+        expect(define).not.toHaveBeenCalled();
+        expect(() => source.compileDocument({ USE_FOG: true })).toThrow('Failed to compile material shader: surface.esshader');
+
+        expect(Material.recompile(material, { USE_RIM: true })).toBe(true);
+        expect(Material.getShader(material)).toBe(2);
+        expect(Material.getSwitch(material, 'USE_RIM')).toBe(true);
     });
 
     it('switches an instance for itself and leaves its parent and siblings on theirs', () => {

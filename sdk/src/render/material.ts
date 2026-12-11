@@ -684,6 +684,7 @@ export const Material = {
     /**
      * Apply changes to declared switches while retaining the shader's active features and the material's parameters and textures.
      * An instance switches for itself and leaves its parent as it is. Answers whether the shader changed.
+     * If compilation fails, the previous shader and switch values stay in place.
      */
     recompile(material: MaterialHandle, changes: Record<string, boolean>): boolean {
         const data = materials.get(material);
@@ -694,13 +695,16 @@ export const Material = {
         if (!data || !origin) return false;
         const on = new Set(origin.features);
         for (const [name, value] of Object.entries(changes)) {
-            data.switches[name] = value;
             if (!origin.declared.has(name)) continue;
             if (value) on.add(name); else on.delete(name);
         }
         const features = [...on].sort();
         const next = origin.compile(features);
-        if (next === current || next <= 0) return false;
+        if (next <= 0) return false;
+        if (next === current) {
+            Object.assign(data.switches, changes);
+            return false;
+        }
         if (owner !== undefined && owner !== material) {
             const program = ownedPrograms.get(owner);
             if (program) {
@@ -709,6 +713,7 @@ export const Material = {
                 ownedPrograms.set(material, held);
             }
         }
+        Object.assign(data.switches, changes);
         if (data.parent === undefined) data.shader = next; else data.ownShader = next;
         declarationsRevision++;
         flushMaterial(material);

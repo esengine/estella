@@ -17,13 +17,19 @@ export class MaterialShaderSource {
     }
 
     compile(features: string[]): ShaderHandle {
+        const handle = this.tryCompile(features);
+        if (!handle) throw new Error(`Failed to compile material shader: ${this.path_}`);
+        return handle;
+    }
+
+    private tryCompile(features: string[]): ShaderHandle {
         const key = JSON.stringify(features);
         const cached = this.programs_.get(key);
         if (cached !== undefined) return cached;
         const handle = Material.compileShader(this.source_, features);
-        if (!handle) throw new Error(`Failed to compile material shader: ${this.path_}`);
+        if (!handle) return 0;
         this.programs_.set(key, handle);
-        Material.noteProgram(handle, features, this.source_, next => this.compile(next));
+        Material.noteProgram(handle, features, this.source_, next => this.tryCompile(next));
         return handle;
     }
 

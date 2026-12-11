@@ -22,6 +22,7 @@
 #include <bit>
 #include <chrono>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,39 @@ bool isDepthFormat(WGPUTextureFormat format) {
     return format == WGPUTextureFormat_Depth24Plus ||
            format == WGPUTextureFormat_Depth24PlusStencil8;
 }
+
+#if !defined(__EMSCRIPTEN__)
+// Dawn creates an error module for invalid WGSL. Its compilation info is
+// ready immediately, but the browser's equivalent request is asynchronous.
+std::string shaderModuleError(WGPUInstance instance, WGPUShaderModule module) {
+    auto error = std::make_shared<std::string>();
+    WGPUCompilationInfoCallbackInfo callback{};
+    callback.mode = WGPUCallbackMode_WaitAnyOnly;
+    callback.userdata1 = new std::shared_ptr<std::string>(error);
+    callback.callback = [](WGPUCompilationInfoRequestStatus status, const WGPUCompilationInfo* info,
+                           void* userdata, void*) {
+        const std::unique_ptr<std::shared_ptr<std::string>> result(
+            static_cast<std::shared_ptr<std::string>*>(userdata));
+        if (status != WGPUCompilationInfoRequestStatus_Success || !info) {
+            **result = "shader compilation info unavailable";
+            return;
+        }
+        for (size_t i = 0; i < info->messageCount; ++i) {
+            const auto& message = info->messages[i];
+            if (message.type != WGPUCompilationMessageType_Error) continue;
+            **result = fromSv(message.message);
+            if ((**result).empty()) **result = "invalid shader module";
+            return;
+        }
+    };
+    WGPUFutureWaitInfo request{};
+    request.future = wgpuShaderModuleGetCompilationInfo(module, callback);
+    if (wgpuInstanceWaitAny(instance, 1, &request, 0) != WGPUWaitStatus_Success || !request.completed) {
+        return "shader compilation info unavailable";
+    }
+    return std::move(*error);
+}
+#endif
 
 u32 dsVariantOf(WGPUTextureFormat format) {
     if (format == WGPUTextureFormat_Undefined) return WebGPUDevice::kDsNone;
@@ -1481,12 +1515,29 @@ bool WebGPUDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
         wgsl.code = sv(code);
         WGPUShaderModuleDescriptor md{};
         md.nextInChain = &wgsl.chain;
-        return wgpuDeviceCreateShaderModule(device_, &md);
+        auto module = wgpuDeviceCreateShaderModule(device_, &md);
+#if !defined(__EMSCRIPTEN__)
+        if (module) {
+            auto error = shaderModuleError(instance_, module);
+            if (!error.empty()) {
+                if (outLog) *outLog = std::move(error);
+                wgpuShaderModuleRelease(module);
+                return nullptr;
+            }
+        }
+#endif
+        return module;
     };
 
     ProgramRec rec{};
     rec.vertex = makeModule(source.vertexSrc);
-    rec.fragment = makeModule(source.fragmentSrc);
+    if (rec.vertex) rec.fragment = makeModule(source.fragmentSrc);
+    if (!rec.vertex || !rec.fragment) {
+        if (rec.vertex) wgpuShaderModuleRelease(rec.vertex);
+        if (outLog && outLog->empty()) *outLog = "shader module creation failed";
+        if (outFailedStage) *outFailedStage = rec.vertex ? GfxShaderStage::Fragment : GfxShaderStage::Vertex;
+        return false;
+    }
     // Reflection-by-scan: bind groups must match the pipeline's auto layout
     // exactly, so record which group-0 UBO slots and group-1 texture/sampler
     // bindings the program declares (twin discipline: declare = use).
@@ -1509,14 +1560,6 @@ bool WebGPUDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
     // one it was not given is a pipeline WebGPU rejects with nothing named.
     rec.group1VertexMask = scanWGSLBindingMask(source.vertexSrc, 1);
     rec.group1FragmentMask = scanWGSLBindingMask(source.fragmentSrc, 1);
-    if (!rec.vertex || !rec.fragment) {
-        if (rec.vertex) wgpuShaderModuleRelease(rec.vertex);
-        if (rec.fragment) wgpuShaderModuleRelease(rec.fragment);
-        if (outLog) *outLog = "shader module creation failed";
-        if (outFailedStage) *outFailedStage = rec.vertex ? GfxShaderStage::Fragment : GfxShaderStage::Vertex;
-        return false;
-    }
-
     programs_[id] = rec;
     return true;
 }
