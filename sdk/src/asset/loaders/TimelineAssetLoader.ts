@@ -12,7 +12,9 @@ import { parseTimelineAsset, extractTimelineAssetPaths, resolveTimelineClipRefs 
 import type { PublishedTimeline } from '../../timeline/TimelineTypes';
 import type { PreparedPrefab } from '../../prefab/preparedPrefab';
 import type { AtlasFrameInfo } from '../Catalog';
+import { RuntimeConfig } from '../../defaults';
 import { log } from '../../util/logger';
+import { runWithConcurrency } from '../../util/runWithConcurrency';
 
 export class TimelineAssetLoader implements AssetLoader<TimelineResult> {
     readonly type = 'timeline';
@@ -37,7 +39,7 @@ export class TimelineAssetLoader implements AssetLoader<TimelineResult> {
                 }
             }
 
-            for (const texPath of textures) {
+            await runWithConcurrency(textures.map(texPath => async () => {
                 const ref = resolve(texPath);
                 try {
                     const lease = await ctx.acquireTexture(ref, true, 'imported');
@@ -48,7 +50,7 @@ export class TimelineAssetLoader implements AssetLoader<TimelineResult> {
                     log.warn('asset', `Failed to load texture: ${texPath}`, e);
                     textureHandles.set(texPath, 0);
                 }
-            }
+            }), RuntimeConfig.preloadConcurrency);
             const published: PublishedTimeline = { asset, textureHandles, ...(textureAtlases.size ? { textureAtlases } : {}) };
             if (ctx.preparePrefab) {
                 const recipes = new Map<string, PreparedPrefab>();

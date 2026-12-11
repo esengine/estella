@@ -13,7 +13,9 @@ import type { AssetLoader, LoadContext, AnimClipResult, RegistryAssetLoader } fr
 import type { RegistryEra } from '../registryAssets';
 import { bakeAnimClip, extractAnimClipTexturePaths, parseAnimClipAsset, type AnimClipTexture } from '../../animation/AnimClipLoader';
 import { atlasFrameSourceSize } from '../Catalog';
+import { RuntimeConfig } from '../../defaults';
 import { log } from '../../util/logger';
+import { runWithConcurrency } from '../../util/runWithConcurrency';
 
 export class AnimClipAssetLoader implements AssetLoader<AnimClipResult> {
     readonly type = 'anim-clip';
@@ -28,13 +30,12 @@ export class AnimClipAssetLoader implements AssetLoader<AnimClipResult> {
             const textures = new Map<string, AnimClipTexture>();
 
             const frameTextures = data.frames.length ? extractAnimClipTexturePaths(data) : [];
-            for (const ref of frameTextures) {
+            await runWithConcurrency(frameTextures.map(ref => async () => {
                 const texPath = ctx.catalog.resolveDocumentRef(document, ref, ctx.assetTypeOf);
                 try {
                     const lease = await ctx.acquireTexture(texPath, true, 'imported');
                     const atlas = ctx.getAtlasFrame ? ctx.getAtlasFrame(texPath) : ctx.catalog.getAtlasFrame(texPath);
                     const sourceSize = atlas ? undefined : ctx.catalog.getSourceImageSize(texPath);
-                    // A frame's natural size is its whole picture's, however little of it was packed.
                     const packed = atlas ? atlasFrameSourceSize(atlas) : undefined;
                     const width = packed?.w ?? sourceSize?.width ?? lease.value.width;
                     const height = packed?.h ?? sourceSize?.height ?? lease.value.height;
@@ -43,7 +44,7 @@ export class AnimClipAssetLoader implements AssetLoader<AnimClipResult> {
                 } catch (e) {
                     log.warn('asset', `Failed to load texture: ${texPath}`, e);
                 }
-            }
+            }), RuntimeConfig.preloadConcurrency);
             return {
                 published: bakeAnimClip(path, data, ref => textures.get(ref)),
                 value: { clipId: path },
