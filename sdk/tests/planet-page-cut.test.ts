@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { App } from '../src/app/app';
+import { Material } from '../src/render/material';
+import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
+import { PlanetPageJoins } from '../src/terrain/planetPageJoins';
 import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
 import { PAGE_SHARE } from '../src/terrain/pageFit';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection } from '../src/terrain/planetPageCut';
@@ -21,6 +25,69 @@ const load = (table: PageTable, nodes: readonly SphereNode[]): void => {
 };
 
 describe('planet page cuts', () => {
+    it('keeps the placed planet cut and its atlas slots until new edge records upload', () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(512);
+        const joins = PlanetPageJoins.create(table)!;
+        const first = selection([...roots.slice(1), ...children(0)]);
+        const next = { ...selection([...roots.filter(node => node.face !== 1), ...children(1)]), share: 1.5 };
+        load(table, [...roots, ...children(0), ...children(1)]);
+        const built = {
+            table, joins, tree: first.tree, instance: 1, drawRoot: 1, wanted: new Map(), data: Planet._default,
+            visibleCut: undefined as Parameters<typeof canHoldPlanetPageCut>[2] | undefined,
+        };
+        const demand = { request: vi.fn() };
+        const app = { pipeline: { demand } } as unknown as App;
+        let selected = first;
+        plugin['eye'] = () => [...selected.eye];
+        plugin['cutOf'] = () => ({ ...selected, budget: table.capacity, requestedFinest: 0, held: 1 });
+        plugin['makePages'] = () => {};
+        plugin['pack'] = () => {};
+        plugin['setGroundCentre'] = () => {};
+        const place = vi.fn();
+        plugin['place'] = (_app, _root, _built, cut) => place(cut);
+        const publish = vi.spyOn(table, 'publishDrawn');
+        const sync = vi.spyOn(joins, 'sync').mockImplementation(() => {});
+        const uniform = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        const draw = () => plugin['draw'](app, 1 as never, built as never, { x: 0, y: 0, z: 0 });
+        const rejectUpload = () => { throw new Error('join upload rejected'); };
+        try {
+            sync.mockImplementationOnce(rejectUpload);
+            draw();
+            expect(new Set(built.visibleCut?.nodes.keys())).toEqual(keys(roots));
+            expect(uniform).toHaveBeenCalledWith(1, 'u_planetPageJoins', 0);
+            expect(demand.request).toHaveBeenCalledOnce();
+            place.mockClear();
+            publish.mockClear();
+            demand.request.mockClear();
+            uniform.mockClear();
+
+            draw();
+            const original = built.visibleCut;
+            expect(original?.nodes.size).toBe(9);
+            expect(publish.mock.calls).toEqual([[original!.nodes]]);
+            expect(uniform).toHaveBeenCalledWith(1, 'u_planetPageJoins', joins.firstRow);
+            uniform.mockClear();
+            selected = next;
+            sync.mockImplementationOnce(rejectUpload);
+
+            draw();
+            expect(built.visibleCut).toBe(original);
+            expect(place).toHaveBeenCalledTimes(1);
+            expect(publish).toHaveBeenCalledTimes(1);
+            expect(uniform).not.toHaveBeenCalled();
+            expect(demand.request).toHaveBeenCalledOnce();
+
+            draw();
+            expect(built.visibleCut?.nodes.has(sphereNodeKey(children(1)[0]!))).toBe(true);
+            expect(publish).toHaveBeenLastCalledWith(built.visibleCut!.nodes);
+            expect(place).toHaveBeenCalledTimes(2);
+            expect(uniform).toHaveBeenCalledWith(1, 'u_lodRange0', 1.5);
+        } finally {
+            uniform.mockRestore();
+        }
+    });
+
     it('requests a stitchable cut even when the atlas forces a very short LOD range', () => {
         const table = new PageTable(512);
         const tree = { radius: 1024, minHeight: 0, maxHeight: 20, leafSize: 1.6, range0: 1 };

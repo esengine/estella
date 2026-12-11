@@ -692,12 +692,11 @@ export class PlanetPlugin implements Plugin {
             && this.syncAtlasJoins(app, replacement, pageCut.target, cut.levels)) {
             this.useAtlas(app, built, replacement);
         }
-        const previous = built.visibleCut;
-        const view = previous && (built.replacementAtlas || canHoldPlanetPageCut(table, pageCut, previous, eye)) ? previous : {
+        const previous = built.visibleCut?.nodes.size ? built.visibleCut : undefined;
+        let view = previous && (built.replacementAtlas || canHoldPlanetPageCut(table, pageCut, previous, eye)) ? previous : {
             nodes: pageCut.ready, eye, range0: pageCut.range0,
             lodRadius: sphereLodRadius(tree, Math.hypot(...eye)),
         };
-        built.visibleCut = view;
         // A distant jump can need the coarsest cut even when none of its pages were visible.
         for (const key of pageCut.roots.keys()) table.touch(key);
         if (!built.replacementAtlas) for (const key of view.nodes.keys()) table.touch(key);
@@ -705,13 +704,18 @@ export class PlanetPlugin implements Plugin {
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, pageCut.target.size, pageCut.roots, atlas);
         this.pack(app, built);
-        const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-        if (built.joins) {
-            const joined = this.syncAtlasJoins(app, built, view.nodes, cut.levels);
-            // A resident cut can draw its own paint and normals while its edge records retry.
-            set('u_planetPageJoins', joined ? built.joins.firstRow : 0);
-        }
         this.setGroundCentre(built, centre);
+        // A rejected join upload leaves the previous rows intact. Keep their
+        // mesh, page slots and morph parameters together until a cut can draw.
+        const joined = !built.replacementAtlas && this.syncAtlasJoins(app, built, view.nodes, cut.levels);
+        if (!joined) {
+            if (previous || ![...pageCut.roots.keys()].every(key => table.get(key))) return;
+            // With no previous draw, the complete set of equal-level roots
+            // needs no edge records and can cover the planet during the retry.
+            view = { ...view, nodes: pageCut.roots };
+        }
+        const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
+        set('u_planetPageJoins', joined ? built.joins?.firstRow ?? 0 : 0);
         set('u_lodRange0', view.range0);
         set('u_terrainLodRadius', view.lodRadius);
         // Not the pass's camera: a shadow is drawn from the light, and its ground must be the one the eye sees.
@@ -721,6 +725,8 @@ export class PlanetPlugin implements Plugin {
         set('u_tintLayers', d.tintLayers ? 1 : 0);
         set('u_macroVariation', d.macroVariation);
         this.place(app, built.drawRoot!, built, view.nodes);
+        built.table.publishDrawn(view.nodes);
+        built.visibleCut = view;
     }
 
     private setGroundCentre(built: Built, centre: Vec3): void {
