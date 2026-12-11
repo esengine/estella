@@ -245,12 +245,19 @@ float pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3
     float side = u_pageTexels + 3.0;
     vec2 page = floor(texel / side);
     vec2 at = clamp((texel - page * side - 1.5) / u_pageTexels, 0.0, 1.0);
-    vec2 band = groundEdgeBand(at * u_patchCells, u_patchCells);
-    float weight = band.y;
-    if (weight <= 0.0) return 0.0;
-    int edge = int(band.x);
+    vec2 grid = at * u_patchCells;
+    vec2 band = groundEdgeBand(grid, u_patchCells);
+    int nearest = int(band.x);
+    int perpendicular = nearest < 2 ? 2 + int(at.y > 0.5) : int(at.x > 0.5);
+    uint nearestMode = (edges >> uint(nearest * 3)) & 7u;
+    int edge = nearestMode >= 2u ? nearest : perpendicular;
     uint mode = (edges >> uint(edge * 3)) & 7u;
     if (mode < 2u) return 0.0;
+    float distance = edge < 2 ? min(grid.x, u_patchCells - grid.x) : min(grid.y, u_patchCells - grid.y);
+    float weight = edge == nearest ? band.y : 0.0;
+    int beside = edge == nearest ? perpendicular : nearest;
+    bool sameLevelBeside = ((edges >> uint(beside * 3)) & 7u) == 0u;
+    if (distance >= 4.0 || (weight <= 0.0 && !sameLevelBeside)) return 0.0;
     int perRow = int(floor(u_atlasTexels / side)), width = int(u_atlasTexels);
     int index = (int(page.y) * perRow + int(page.x)) * 4 + edge;
     ivec2 recordAt = ivec2(index % width, int(u_planetPageJoins) + index / width);
@@ -260,7 +267,14 @@ float pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3
     int adjacentEdge = record.z & 3;
     float t = edge < 2 ? at.y : at.x;
     if ((record.z & 4) != 0) t = 1.0 - t;
-    t = (float(record.w & 31) + t) / exp2(float(delta));
+    float segment = float(record.w & 31);
+    float segments = exp2(float(delta));
+    float end = segment + float(t > 0.5);
+    // At an interior subdivision of the coarse edge, the fine patch beside us
+    // shares the same coarse paint and normal. Carry the band across that corner.
+    if (sameLevelBeside && end > 0.0 && end < segments) weight = 1.0 - smoothstep(0.0, 4.0, distance);
+    if (weight <= 0.0) return 0.0;
+    t = (segment + t) / segments;
     vec2 coarseAt = adjacentEdge < 2 ? vec2(float(adjacentEdge), t) : vec2(t, float(adjacentEdge - 2));
     int slot = record.x | (record.y << 8);
     vec2 coarse = (vec2(slot % perRow, slot / perRow) * side + 1.5 + coarseAt * u_pageTexels) / u_atlasTexels;
