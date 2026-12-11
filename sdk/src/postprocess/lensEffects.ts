@@ -168,9 +168,12 @@ ${FIT_HDR_TARGET_GLSL}
 ${prefiltered ? '' : FLARE_HIGHLIGHT_GLSL}
 
 vec3 highlightAt(vec2 uv) {
-    // The camera frame is the light source for these reflections. Outside it there is no recorded highlight.
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
-    return ${prefiltered ? 'texture(u_texture, uv).rgb' : 'flareHighlight(texture(u_texture, uv).rgb)'};
+    // Extend the bilinear footprint onto black beyond the camera frame. The
+    // sampler clamps to the edge texel, so keep only its in-frame weight.
+    vec2 coverage = clamp(min(uv, 1.0 - uv) * vec2(textureSize(u_texture, 0)) + 0.5, 0.0, 1.0);
+    if (coverage.x <= 0.0 || coverage.y <= 0.0) return vec3(0.0);
+    vec3 highlight = ${prefiltered ? 'texture(u_texture, uv).rgb' : 'flareHighlight(texture(u_texture, uv).rgb)'};
+    return highlight * (coverage.x * coverage.y);
 }
 
 vec3 bright(vec2 uv, vec2 spread) {

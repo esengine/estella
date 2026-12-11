@@ -918,6 +918,26 @@ function flareEdge() {
   ], about: 'Lens ghosts leave the frame without wrapping to highlights across the opposite edge' };
 }
 
+function flareBorderFilter() {
+  const id = 'oracle-lens-flare-border-filter';
+  const doc = scene(id, () => [
+    camera(),
+    mesh('Clipped HDR window', 'cube', [-100, 10, 0], [0.1, 0.01, 0.88], [18, 10, 3], { lit: false }),
+    ...Array.from({ length: 8 }, (_, i) =>
+      mesh(`Ridge ${i}`, 'cube', [0, -10, -90 + 24 * i], [2.2, 0.01, 0.24], [0.025, 0.045, 0.07], { lit: false })),
+    volume([fx('lensFlare', { u_threshold: 1, u_intensity: 1.5, u_ghosts: 5, u_dispersal: 0.9, u_haloWidth: 0, u_chromatic: 0 },
+      { u_tint: { r: 1, g: 1, b: 1, a: 1 } })]),
+  ]);
+  return { id, doc, width: 257, height: 257, colorSpace: 'linear', expect: [
+    // Just outside the ghost, the source contributes nothing. Across its left
+    // edge, the bilinear footprint covers progressively more of the bright source.
+    { x: 76 / 256, y: 0.5, rgb: [44, 60, 75], tol: 3 },
+    { x: 78 / 256, y: 0.5, rgb: [148, 122, 95], tol: 5 },
+    { x: 79 / 256, y: 0.5, rgb: [184, 148, 107], tol: 5 },
+    { x: 81 / 256, y: 0.5, rgb: [180, 145, 105], tol: 5 },
+  ], about: 'A bright source cut by the camera edge falls smoothly to black in reflected ghosts' };
+}
+
 function flareHalo(width, height, weight = 1) {
   const id = weight < 1 ? 'oracle-lens-flare-volume-fade' : `oracle-lens-flare-halo-${width > height ? 'wide' : 'tall'}`;
   const radius = 0.32, shortSide = Math.min(width, height);
@@ -1116,6 +1136,7 @@ export const LENS_SCENES = [
   outlineDepthStep('depthOutline'),
   outlineDepthStep('edgeOutline'),
   flareEdge(),
+  flareBorderFilter(),
   flareHalo(512, 256),
   flareHalo(256, 512),
   flareHalo(512, 256, 0.5),
