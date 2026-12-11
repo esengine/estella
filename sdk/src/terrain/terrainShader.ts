@@ -1654,7 +1654,7 @@ precision highp sampler2DArray;
 in vec2 v_texCoord;
 out vec4 fragColor;
 
-${layerSurfaceGlsl(8)}
+${layerSurfaceGlsl(8, true)}
 ${TERRAIN_GROUND_GLSL}
 ${TERRAIN_PAGE_HEIGHT_GLSL}
 void main() {

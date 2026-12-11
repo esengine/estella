@@ -285,9 +285,10 @@ export function groundHexBlock(wgsl = false, pick = 'tnPick'): string {
 }
 
 /** The layers in GLSL: helpers, then `tnLayers`. Needs `precision highp sampler2DArray`. */
-export function layerSurfaceGlsl(repeatLayers: 0 | 4 | 8 = 0): string {
+export function layerSurfaceGlsl(repeatLayers: 0 | 4 | 8 = 0, surfaceBake = false): string {
     const localRepeats = repeatLayers !== 0;
     const flatTerrain = repeatLayers === 8;
+    const sample = surfaceBake ? 'tnLayerRead' : 'textureGrad';
     const hexExtra = flatTerrain ? ', regularUv, skewed, block' : '';
     const tileUv = (plane: string): string => localRepeats ? `localRepeat.${plane}` : `at.${plane} / tile`;
     const wideUv = (plane: string, scale: string): string => localRepeats ? `wideRepeat.${plane}` : `at.${plane} / ${scale}`;
@@ -319,12 +320,22 @@ vec2 tnNormalSlope(vec3 packedNormal) {
 TnTap tnMix(TnTap a, TnTap b, float weight) {
     return TnTap(mix(a.albedo, b.albedo, weight), mix(a.slope, b.slope, weight), mix(a.mask, b.mask, weight));
 }
-TnTap tnPlain(vec2 uv, float layer, vec2 gx, vec2 gy) {
+${surfaceBake ? `vec4 tnLayerRead(sampler2DArray source, vec3 at, vec2 gx, vec2 gy) {
+    // A footprint inside one source texel needs only bilinear magnification.
+    // Explicit LOD avoids a driver's anisotropic filter widening those
+    // samples when the resulting baked texels will be filtered again.
+    vec2 size = vec2(textureSize(source, 0).xy);
+    vec2 dx = gx * size, dy = gy * size;
+    float extentSquared = max(dot(dx, dx), dot(dy, dy)) + abs(dot(dx, dy));
+    if (extentSquared <= 1.0001) return textureLod(source, at, 0.0);
+    return textureGrad(source, at, gx, gy);
+}
+` : ''}TnTap tnPlain(vec2 uv, float layer, vec2 gx, vec2 gy) {
     vec3 at = vec3(uv, layer);
     TnTap t;
-    t.albedo = textureGrad(u_albedoLayers, at, gx, gy).rgb;
-    t.slope = tnNormalSlope(textureGrad(u_normalLayers, at, gx, gy).rgb);
-    t.mask = textureGrad(u_maskLayers, at, gx, gy).rgb;
+    t.albedo = ${sample}(u_albedoLayers, at, gx, gy).rgb;
+    t.slope = tnNormalSlope(${sample}(u_normalLayers, at, gx, gy).rgb);
+    t.mask = ${sample}(u_maskLayers, at, gx, gy).rgb;
     return t;
 }
 // Read the mask first: the height sets the weight before we need the colour or the normal.
@@ -336,14 +347,14 @@ TnHexRead tnHexMask(vec2 uv, float layer, vec2 cell, vec2 gx, vec2 gy${flatTerra
     vec2 rotation = vec2(cos(a), sin(a));
     mat2 turn = tnHexTurn(rotation);
     vec2 at = ${flatTerrain ? 'tnGroundHexTap(regularUv, skewed - cell, worldCell, turn, r)' : 'turn * uv + r'};
-    return TnHexRead(at, rotation, textureGrad(u_maskLayers, vec3(at, layer), turn * gx, turn * gy).rgb);
+    return TnHexRead(at, rotation, ${sample}(u_maskLayers, vec3(at, layer), turn * gx, turn * gy).rgb);
 }
 void tnHexAccumulate(TnHexRead cell, float layer, vec2 gx, vec2 gy, float weight, inout TnTap t) {
     mat2 turn = tnHexTurn(cell.rotation);
     vec2 dx = turn * gx, dy = turn * gy;
     vec3 at = vec3(cell.uv, layer);
-    vec3 colour = textureGrad(u_albedoLayers, at, dx, dy).rgb;
-    vec2 slope = tnNormalSlope(textureGrad(u_normalLayers, at, dx, dy).rgb);
+    vec3 colour = ${sample}(u_albedoLayers, at, dx, dy).rgb;
+    vec2 slope = tnNormalSlope(${sample}(u_normalLayers, at, dx, dy).rgb);
     t.albedo += colour * weight;
     t.slope += (slope * turn) * weight;
 }
@@ -391,11 +402,11 @@ ${flatTerrain ? TN_GROUND_HEX_CELLS_GLSL : TN_HEX_CELLS_GLSL}
     }
     vec2 hx = turn * gx, hy = turn * gy;
     // A crest can intersect the ray at its origin, before it enters a lower texel.
-    float reached = 0.0, over = 1.0 - textureGrad(u_maskLayers, vec3(${flatTerrain ? 'probe' : 'turn * uv + shift'}, layer), hx, hy).b;
+    float reached = 0.0, over = 1.0 - ${sample}(u_maskLayers, vec3(${flatTerrain ? 'probe' : 'turn * uv + shift'}, layer), hx, hy).b;
     if (over <= 0.0) return uv;
     for (int n = 1; n <= 5; n++) {
         float next = float(n) * 0.2;
-        float gap = (1.0 - next) - textureGrad(u_maskLayers, vec3(${flatTerrain ? 'probe - turn * lean * next' : 'turn * (uv - lean * next) + shift'}, layer), hx, hy).b;
+        float gap = (1.0 - next) - ${sample}(u_maskLayers, vec3(${flatTerrain ? 'probe - turn * lean * next' : 'turn * (uv - lean * next) + shift'}, layer), hx, hy).b;
         if (gap <= 0.0) return uv - lean * mix(reached, next, over / max(over - gap, 1e-4));
         reached = next; over = gap;
     }
