@@ -389,6 +389,36 @@ function polarClockSun() {
   ], about: 'A clock at the North Pole draws the morning sun at its polar azimuth and declination' };
 }
 
+function moonHaloAtHorizon(altitude) {
+  const id = 'oracle-sky-moon-halo-' + (altitude === 0 ? 'ground' : 'altitude');
+  const elevation = 0, azimuth = 0, fov = 20, pitch = 0;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_altitude: altitude, u_followSun: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth,
+      u_intensity: 0, u_clouds: 0, u_moon: 4, u_stars: 0, u_sunBrightness: 0,
+    } }]),
+  ]);
+  doc.entities[0].components[0].data.rotation = cameraQuat(pitch, 0);
+  const moon = sunVector(12, 180);
+  const horizon = -Math.sqrt(altitude * (2 * R_E + altitude)) / (R_E + altitude);
+  const night = 1 - smoothstep(-0.10, 0.12, 0);
+  const expect = [45, 95, 122, 135, 151, 171, 189, 205].map(y => {
+    const ray = pixelDir(128, y, pitch, 0, fov);
+    const md = Math.max(0, dot(ray, moon));
+    const moonGlow = 0.5 * md ** 2500 + 0.015 * md ** 60;
+    const visibility = smoothstep(0, 0.04, ray[1] - horizon);
+    const nearHorizon = (1 - Math.max(0, ray[1])) ** 3;
+    const rgb = encodeLinear8([0.8, 0.88, 1].map((tint, k) => {
+      const zenith = srgbDecode([0.003, 0.006, 0.02][k]);
+      const ground = srgbDecode([0.016, 0.024, 0.06][k]);
+      return night * (zenith * (1 - nearHorizon) + ground * nearHorizon + 4 * moonGlow * visibility * srgbDecode(tint));
+    }));
+    return { x: 128 / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  });
+  return { id, doc, colorSpace: 'linear', expect, about: 'Moon glow follows the visible horizon as camera altitude changes' };
+}
+
 function moonlessStars() {
   const id = 'oracle-sky-moonless-stars';
   const doc = scene(id, () => [
@@ -2303,6 +2333,8 @@ export const SKY_SCENES = [
   integratedSunAtHorizon(),
   integratedSunAtHorizon(true),
   polarClockSun(),
+  moonHaloAtHorizon(0),
+  moonHaloAtHorizon(20),
   moonlessStars(),
   starsAtAltitude(true),
   starsAtAltitude(false),

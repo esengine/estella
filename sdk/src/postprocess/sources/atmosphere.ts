@@ -1505,7 +1505,8 @@ void main() {
     bool showStars = night > 0.02 && horizonClearance > 0.0 && u_stars > 0.0 && celestialVisibility > 0.0;
     float moonStarMask = 0.0;
     float moonBrightness = u_moon * celestialVisibility;
-    if (night > 0.0 && moonBrightness > 0.0) {
+    // The moon and its halo fade from the same geometric horizon as the stars.
+    if (night > 0.0 && moonBrightness > 0.0 && horizonClearance > 0.0) {
         float sAz = atan(sun.x, sun.z);
         float sEl = asin(clamp(sun.y, -1.0, 1.0));
         float mEl = -sEl * 0.85 + radians(12.0);
@@ -1515,9 +1516,10 @@ void main() {
         float moonR = radians(0.26 * 2.5);
         float moonDisc = smoothstep(cos(moonR * 1.1), cos(moonR * 0.9), md);
         float moonGlow = pow(max(md, 0.0), 2500.0) * 0.5 + pow(max(md, 0.0), 60.0) * 0.015;
-        col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * moonBrightness * night * smoothstep(-0.02, 0.04, dir.y));
+        float moonVisibility = smoothstep(0.0, 0.04, horizonClearance);
+        col += lin(vec3(0.80, 0.88, 1.0)) * ((moonDisc * 3.0 + moonGlow) * moonBrightness * night * moonVisibility);
         // Keep the star fade continuous when a volume blends the moon to zero brightness.
-        moonStarMask = 0.9 * min(moonBrightness, 1.0) * smoothstep(0.97, 0.999, md);
+        moonStarMask = 0.9 * min(moonBrightness, 1.0) * smoothstep(0.97, 0.999, md) * moonVisibility;
     }
 
     // Stars: a point in some of the cells of a lattice over the sphere, brighter and more coloured at random.
