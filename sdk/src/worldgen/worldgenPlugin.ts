@@ -37,7 +37,7 @@ import { ChunkWork, chunksOf, ProceduralChunksRes, streamingSourcesOf, type Chun
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { plantGrowthOf, prepareKinds, type GrownCell, type ReadyKinds } from '../foliage/plantGrowth';
 import { plantInteractionOf } from '../foliage/plantInteraction';
-import { PlanetRegistryRes, type PlanetFacts } from '../terrain/planetQuery';
+import { PlanetRegistryRes, type PlanetFacts, type PlanetPainter } from '../terrain/planetQuery';
 import { faceOf } from '../terrain/sphere';
 import { farRulesOf, makeFacePlan } from './facePlan';
 import { makePlanePlan } from './planePlan';
@@ -200,6 +200,7 @@ interface BuiltWorld {
     plantsReady: ReadyKinds | null;
     /** A planet's six faces, each laid out as a plane (null for a world on a plane). */
     faces: FaceUnit[] | null;
+    planetPaint?: PlanetPainter;
     /** A world on a planet whose plan waits for the planet to say what it is (its ground and layers), which it does a frame after it is made. */
     waitingForPlanet: boolean;
 }
@@ -407,7 +408,7 @@ export class WorldGenPlugin implements Plugin {
 
     /** A WorldGen's rules and plan, or why it has none. */
     private make(app: App, gens: WorldGens, entity: Entity, data: WorldGenData, had: BuiltWorld | undefined): BuiltWorld {
-        if (had) this.retire(app, gens, had);
+        if (had) this.retire(app, gens, entity, had);
         const meshData: BuiltWorld['meshData'] = new Map();
         const assets = ownedAssetLease(`worldgen:${entity}`, (had?.assets.generation ?? 0) + 1, new AssetScope(), scope => {
             try { scope.releaseAll(); } finally { meshData.clear(); }
@@ -621,7 +622,9 @@ export class WorldGenPlugin implements Plugin {
                     const reach = l.spacing * 3;
                     chunks.invalidate(layerIdOf(entity, l.id, FACE_KEYS[face.face]), bounds[0] - reach, bounds[1] - reach, bounds[2] + reach, bounds[3] + reach);
                 }
-                if (data.paintGround && (zone.biome || zone.fields)) registry.setPaint(entity, registry.paintOf(entity), registry.remotePaintOf(entity));
+                if ((zone.biome || zone.fields) && built.planetPaint && registry.paintOf(entity) === built.planetPaint) {
+                    registry.setPaint(entity, built.planetPaint, registry.remotePaintOf(entity));
+                }
             };
             return { face, plan, farPlan, zones };
         });
@@ -631,11 +634,12 @@ export class WorldGenPlugin implements Plugin {
         // The ground is painted where the direction falls: by the plan of the face it is on. A worker paints it the same way from the same plans.
         if (data.paintGround) {
             const remote = facts()?.worker ? { get keys() { return faces.map((u) => plugin.planKey(built, u)); }, spec: (face: number) => plugin.planSpec(built, faces[face]!, facts()!) } : null;
-            registry.setPaint(entity, (dx, dy, dz, base) => {
+            built.planetPaint = (dx, dy, dz, base) => {
                 const unit = faces[faceOf(dx, dy, dz).face]!;
                 const at = unit.face.planeOf(dx, dy, dz);
                 return at ? unit.plan.paint(at.x, at.z, base) : base;
-            }, remote);
+            };
+            registry.setPaint(entity, built.planetPaint, remote);
         }
     }
 
@@ -1114,7 +1118,7 @@ export class WorldGenPlugin implements Plugin {
         chunk.assets = undefined;
     }
 
-    private retire(app: App, gens: WorldGens, built: BuiltWorld): void {
+    private retire(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld): void {
         built.retired = true;
         for (const stop of built.listeners.splice(0)) stop();
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
@@ -1124,6 +1128,11 @@ export class WorldGenPlugin implements Plugin {
             const remaining = [...gens.built_.values()].reverse().find(other => !other.retired && other.paint);
             terrains.setPaint(remaining?.paint ?? null);
         }
+        if (built.planetPaint && app.hasResource(PlanetRegistryRes)) {
+            const registry = app.getResource(PlanetRegistryRes);
+            if (registry.paintOf(entity) === built.planetPaint) registry.setPaint(entity, null);
+        }
+        built.planetPaint = undefined;
         if (terrains && built.pager && terrains.pager_ === built.pager) terrains.setPager(null);
         built.pager = null;
         built.paint = null;
@@ -1134,9 +1143,8 @@ export class WorldGenPlugin implements Plugin {
         const built = gens.built_.get(entity);
         if (app.hasResource(ProceduralChunksRes)) {
             for (const l of built?.rules?.layers ?? []) dropLayer(app, entity, l.id);
-            if (built?.faces && app.hasResource(PlanetRegistryRes)) app.getResource(PlanetRegistryRes).setPaint(entity, null);
         }
-        if (built) this.retire(app, gens, built);
+        if (built) this.retire(app, gens, entity, built);
         gens.built_.delete(entity);
     }
 

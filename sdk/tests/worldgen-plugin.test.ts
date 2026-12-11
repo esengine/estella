@@ -146,6 +146,41 @@ describe('a generated world with no renderer', () => {
         } finally { app.quit(); }
     });
 
+    it('retires biome paint when disabling planetary WorldGen paint and keeps a newer painter', async () => {
+        const app = boot();
+        const registry = new PlanetRegistry();
+        app.insertResource(PlanetRegistryRes, registry);
+        const { gen } = world(app, { surface: WorldSurface.Planet });
+        const data = app.world.get(gen, WorldGen);
+        registry.planets.set(gen, {
+            radius: 1024, centre: [0, 0, 0], gravity: 0, height: () => 0, paint: null,
+            layers: [], fieldNames: [], fieldsAt: null,
+            sampleMany: (_directions, count) => ({ heights: new Float32Array(count) }),
+        });
+        try {
+            await tick(app);
+            const biome = registry.paintOf(gen);
+            expect(biome).not.toBeNull();
+            expect(registry.paintRevisionOf(gen)).toBeGreaterThan(0);
+
+            app.world.insert(gen, WorldGen, { ...data, paintGround: false });
+            await tick(app);
+            expect(registry.paintOf(gen)).toBeNull();
+            expect(registry.paintRevisionOf(gen)).toBe(0);
+            expect(app.getResource(WorldGenRes).status(gen)?.state).toBe('ready');
+
+            app.world.insert(gen, WorldGen, { ...data, paintGround: true });
+            await tick(app);
+            expect(registry.paintOf(gen)).toBeTypeOf('function');
+            expect(registry.paintOf(gen)).not.toBe(biome);
+            const customPaint = () => [0, 1, 0, 0];
+            registry.setPaint(gen, customPaint);
+            app.world.remove(gen, WorldGen);
+            await tick(app);
+            expect(registry.paintOf(gen)).toBe(customPaint);
+        } finally { app.quit(); }
+    });
+
     it('places objects on ready ground while a separate terrain area is loading', async () => {
         const app = boot();
         const load = reservePromise<void>();
