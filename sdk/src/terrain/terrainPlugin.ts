@@ -71,7 +71,7 @@ import {
     ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
 } from './layerArrays';
 import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases, bindStrataWarpPhase } from './groundPhases';
-import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES } from './layerSurfaceShader';
+import { DEFAULT_LAYER_FAR_SCALE, DEFAULT_LAYER_SHADER_TILE, DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES, SURFACE_VIEW_DISTANCE_FRACTION } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceBakeBasis, type SurfaceRequest } from './surfaceCache';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
@@ -1600,6 +1600,10 @@ export class TerrainPlugin implements Plugin {
 
     private static layersBound(built: Built, tiles: readonly number[]): void {
         built.layerTiles = tiles;
+        if (materialDeclaresUniform(built.instance, 'u_surfaceTileSpan')) {
+            const span = tiles.length ? { x: Math.min(...tiles), y: Math.max(...tiles) } : { x: 0, y: 0 };
+            Material.setUniform(built.instance, 'u_surfaceTileSpan', span);
+        }
         built.surfaceGen++;
     }
 
@@ -2132,7 +2136,7 @@ export class TerrainPlugin implements Plugin {
             const [pageX, pageY] = table.origin(page.slot);
             const distance = Math.hypot(n.x0 + n.size / 2 - eyeX, n.z0 + n.size / 2 - eyeZ);
             requests.push({ key, source: `${source}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size,
-                viewDistance: perspective ? levelRange(perspective, n.level) * 0.75 : 0, pageX, pageY, distance });
+                viewDistance: perspective ? levelRange(perspective, n.level) * SURFACE_VIEW_DISTANCE_FRACTION : 0, pageX, pageY, distance });
         }
         requests.sort((a, b) => a.distance - b.distance);
         built.surfacePlan = { table, revision: table.revision, from, source, eyeX, eyeZ, drawn, requests };

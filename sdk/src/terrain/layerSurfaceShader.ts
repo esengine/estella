@@ -101,8 +101,13 @@ const HEX_BLEND = 'smoothstep(0.01, 0.15, strength)';
 export const TN_HEX_BLEND_GLSL = `float tnHexBlend(float strength) { return ${HEX_BLEND}; }`;
 export const TN_HEX_BLEND_WGSL = `fn tnHexBlend(strength : f32) -> f32 { return ${HEX_BLEND}; }`;
 // The blend into the wider tile and the fade out of hex tiling are measured in repeats of the sampled layer.
-const HEX_DISTANCE_BLEND = '(1.0 - smoothstep(scale * 20.0, scale * 45.0, eye)) * antiTile';
-const WIDE_DISTANCE_BLEND = 'smoothstep(scale * 6.0, scale * 40.0, eye) * 0.65';
+export const LAYER_WIDE_BLEND_START = 6;
+export const LAYER_WIDE_BLEND_END = 40;
+export const LAYER_HEX_BLEND_END = 45;
+/** Representative distance within the node's LOD range for baked layer tiling. */
+export const SURFACE_VIEW_DISTANCE_FRACTION = 0.75;
+const HEX_DISTANCE_BLEND = `(1.0 - smoothstep(scale * 20.0, scale * ${LAYER_HEX_BLEND_END}.0, eye)) * antiTile`;
+const WIDE_DISTANCE_BLEND = `smoothstep(scale * ${LAYER_WIDE_BLEND_START}.0, scale * ${LAYER_WIDE_BLEND_END}.0, eye) * 0.65`;
 export const TN_NEAR_FAR_GLSL = `vec2 tnNearFar(float eye, float scale, float antiTile) {
     return vec2(${HEX_DISTANCE_BLEND}, ${WIDE_DISTANCE_BLEND});
 }`;

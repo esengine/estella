@@ -228,6 +228,18 @@ describe('the ground\'s layers are one piece of shader code', () => {
         expect(withWgslTwin(lit).split('tnOctDecode(b.xy)').length).toBe(3);
     });
 
+    it('checks baked tiling against the current perspective distance without shifting surface atlas UVs', () => {
+        const source = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
+        const wgsl = withWgslTwin(source);
+        for (const shader of [source, wgsl]) {
+            expect(shader).toContain('surf.y += level');
+            expect(shader).toMatch(/v_color\.w\s*-\s*surfaceLevel/);
+            expect(shader).toMatch(/if\s*\(\s*baked\s*&&\s*perspective\s*\)/);
+            expect(shader).toContain('tnCachedTilingWeight(bakedEye, eyeDistance)');
+            expect(shader).toMatch(/texture(?:Lod|SampleLevel)\(u_surfacePages, [^\n]*surfaceUV/);
+        }
+    });
+
     it('reads the paint weights only on the live layers path', () => {
         const source = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
         const fragment = source.split('#pragma fragment\n')[1]!;

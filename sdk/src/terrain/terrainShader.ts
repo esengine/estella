@@ -15,6 +15,7 @@ import {
     TN_HEX_BLEND_GLSL, TN_HEX_BLEND_WGSL, TN_NEAR_FAR_GLSL, TN_NEAR_FAR_WGSL, groundHexBlock, groundHexPhase, groundHexParams,
     TN_GROUND_HEX_CELLS_GLSL, TN_GROUND_HEX_CELLS_WGSL, TN_GROUND_HEX_GLSL, TN_GROUND_HEX_WGSL,
     DEFAULT_STRATA_SPAN, LEGACY_TERRAIN_TILES, STRATA_DETAIL_SCALE,
+    LAYER_WIDE_BLEND_START, LAYER_WIDE_BLEND_END, LAYER_HEX_BLEND_END, SURFACE_VIEW_DISTANCE_FRACTION,
 } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
@@ -613,7 +614,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // Carry the interpolated vertical displacement in worldNormal.y for their slope correction.
     if (u_layerDisplace > 0.0) localNormal.y = displacement * rise;` : ''}
     // The fragment reads the page where the vertex is: the colour carries it, divided by the tint it is multiplied by on the way.${surface ? `
-    // And where the node's baked surface is (tint w is 2 + its slot; 1 none): its page's x and y, or below zero.
+    // And where the baked surface is (tint w is 2 + its slot; 1 none). Keep the node's LOD in the integer part of the atlas V.
     vec2 surf = vec2(-1.0);
     float slot = floor(tint.w + 0.5) - 2.0;
     if (u_surfaceOn > 0.5 && slot >= 0.0) {
@@ -621,6 +622,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         vec2 start = max(low, vec2(0.0)), end = min(high, vec2(1.0));
         vec2 surfaceUV = (at - start) / max(end - start, vec2(1e-6));
         surf = (vec2(col * 2.0, row) * (u_surfaceTexels + 2.0) + 1.0 + surfaceUV * u_surfaceTexels) / u_surfaceAtlas.xy;
+        surf.y += level;
     }
     es_vertexColor = vec4(texel / u_atlasTexels, surf) / tint;` : `
     // Keep the first border texel centre constant across this patch for the relief derivatives.
@@ -751,6 +753,7 @@ ${surface ? `    if (mc.u_layerDisplace > 0.0) { (*localNormal).y = displacement
         let end = min(high, vec2f(1.0));
         let surfaceUV = (at - start) / max(end - start, vec2f(1e-6));
         surf = (vec2f(col * 2.0, row) * (mc.u_surfaceTexels + 2.0) + 1.0 + surfaceUV * mc.u_surfaceTexels) / mc.u_surfaceAtlas.xy;
+        surf.y += level;
     }
     es_vertexColor = vec4f(texel / mc.u_atlasTexels, surf) / tint;` : `
     es_vertexColor = vec4f(texel, page - vec2f(0.5)) / mc.u_atlasTexels / tint;`}
@@ -1299,6 +1302,8 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 #pragma param u_surfacePerRow float default(1) range(1,64) ui(slider)
 // Atlas dimensions, the offset to the second half of a page, and the projection it was baked for (1 perspective).
 #pragma param u_surfaceAtlas vec4 default(1,1,0,0)
+// Smallest and largest packed layer repeat. Zero when no layers are packed yet.
+#pragma param u_surfaceTileSpan vec2 default(0,0) ui(hidden)
 // How far up ground must face (its normal's up) to use its baked page: below this limit the layers are drawn live.
 // The page fades in over the next tenth of the normal's upward component.
 #pragma param u_surfaceUp float default(0.65) range(0,1) ui(slider)
@@ -1396,6 +1401,30 @@ ${PIXEL_FOOTPRINT_GLSL}
 ${TERRAIN_WETNESS_GLSL}
 ${TERRAIN_JOIN_SAMPLE_GLSL}
 ${TERRAIN_LAYER_PAINT_GLSL}
+// Every packed layer can contribute to the page. Compare its distance-dependent tiling
+// weights with the weights at the distance baked for the node. Accept nearby distances
+// and matching ends of the blend without trading the rest of the page for live shading.
+float tnCachedTilingWeight(float bakedEye, float liveEye) {
+    float largest = u_surfaceTileSpan.y;
+    if (largest > 0.0) {
+        float fullWide = u_antiTile > 0.0 ? ${LAYER_HEX_BLEND_END}.0 : ${LAYER_WIDE_BLEND_END}.0;
+        if (max(bakedEye, liveEye) <= u_surfaceTileSpan.x * ${LAYER_WIDE_BLEND_START}.0
+            || min(bakedEye, liveEye) >= largest * fullWide) return 1.0;
+    }
+    float mismatch = 0.0;
+    int count = largest > 0.0 && largest == u_surfaceTileSpan.x ? 1 : max(1, int(u_layerCount + 0.5));
+    for (int layer = 0; layer < 8; layer++) {
+        if (layer >= count) break;
+        float tile = tnTile(layer);
+        vec2 liveTiles = tnNearFar(liveEye, tile, u_antiTile);
+        vec2 bakedTiles = tnNearFar(bakedEye, tile, u_antiTile);
+        vec2 delta = abs(liveTiles - bakedTiles);
+        float hexBlend = abs(tnHexBlend(liveTiles.x) - tnHexBlend(bakedTiles.x));
+        mismatch = max(mismatch, max(delta.y, max(delta.x, hexBlend)));
+        if (mismatch >= 0.10) return 0.0;
+    }
+    return 1.0 - smoothstep(0.015, 0.10, mismatch);
+}
 void main() {
 ${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
@@ -1436,7 +1465,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The atlas may be shared by views. Only sample a page baked for this projection.
     bool perspective = u_camera.w > 0.5;
     // How many texels of its page each pixel covers, along the way the page is spread widest.
-    vec2 pageTexel = v_color.zw * u_surfaceAtlas.xy;
+    float surfaceLevel = floor(v_color.w);
+    vec2 surfaceUV = vec2(v_color.z, v_color.w - surfaceLevel);
+    vec2 pageTexel = surfaceUV * u_surfaceAtlas.xy;
     vec2 pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel);
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5);
@@ -1480,6 +1511,12 @@ ${SCENE_LOG_DEPTH_GLSL}
         baked = cacheBlend > 0.0;
     }
     vec3 eyeOffset = u_camera.xyz - P;
+    float eyeDistance = perspective ? length(eyeOffset) : 0.0;
+    if (baked && perspective) {
+        float bakedEye = u_lodRange0 * exp2(surfaceLevel) * ${SURFACE_VIEW_DISTANCE_FRACTION};
+        cacheBlend *= tnCachedTilingWeight(bakedEye, eyeDistance);
+        baked = cacheBlend > 0.0;
+    }
     vec3 viewDir = viewDirection(P);
     float reliefFacing = dot(viewDir, N);
     float orthoFootprint = !perspective && u_layerRelief > 0.0 ? pixelFootprintMajorAxis(dpx, dpy) : 0.0;
@@ -1514,11 +1551,11 @@ ${SCENE_LOG_DEPTH_GLSL}
         baked = all(greaterThanEqual(edge, max(vec2(0.5), radius)));
     }
     if (baked) {
-        vec4 b = textureLod(u_surfacePages, v_color.zw + vec2(u_surfaceAtlas.z, 0.0), 0.0);
+        vec4 b = textureLod(u_surfacePages, surfaceUV + vec2(u_surfaceAtlas.z, 0.0), 0.0);
         // A texel beyond the atlas range marks its bilinear footprint for live shading.
         baked = b.a >= 1.0;
         if (baked) {
-            vec4 a = textureLod(u_surfacePages, v_color.zw, 0.0);
+            vec4 a = textureLod(u_surfacePages, surfaceUV, 0.0);
             g.colour = a.rgb * a.rgb * TN_BAKED_ALBEDO_RANGE;
             g.roughness = a.a;
             g.N = tnOctDecode(b.xy);
@@ -1529,7 +1566,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         // The baked page already includes the paint; only the live layers need its weights.
         TnPaint paint = TnPaint(v_color, vec4(0.0));
         if (u_terrainPages > 0.5) paint = tnLayerPaint(v_color.xy, overview);
-        TnGround live = tnGround(local, N, paint.a, paint.b, dpx, dpy, perspective ? length(eyeOffset) : 0.0,
+        TnGround live = tnGround(local, N, paint.a, paint.b, dpx, dpy, eyeDistance,
                                  viewDir, orthoFootprint, groundEdgeSoftness(overview.z));
         if (baked) {
             g.colour = mix(live.colour, g.colour, cacheBlend);
