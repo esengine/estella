@@ -28,7 +28,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_FULL_COVERAGE_ALPHA, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { FIT_HDR_TARGET_GLSL, PIXEL_FOOTPRINT_GLSL, SCENE_COPY_GLSL, SCENE_FULL_COVERAGE_ALPHA, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // These lookups take XZ relative to the baked zone corner, in world units.
@@ -540,7 +540,13 @@ const WATER_CHOP_WGSL = `fn waterChop(p : vec2f, time : f32, cell : f32) -> vec2
     return carry * (mc.u_waveHeight * mc.u_waveChop);
 }`;
 
-const SURFACE_WAVES = `vec2 waterTiledUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
+const SURFACE_WAVES = `${PIXEL_FOOTPRINT_GLSL}
+float waterPixelFootprint(vec4 axes) {
+    // The longest projected direction can lie between the screen axes when the camera rolls.
+    return pixelFootprintMajorAxis(vec3(axes.xy, 0.0), vec3(axes.zw, 0.0));
+}
+
+vec2 waterTiledUv(vec2 world, vec2 local, vec2 drift, float tile, vec4 phase) {
     vec2 worldUv = (world + drift) / tile;
     vec2 localUv = (local + drift) / tile + phase.xy;
     return vec2(phase.z > 0.5 ? localUv.x : worldUv.x, phase.w > 0.5 ? localUv.y : worldUv.y);
@@ -568,7 +574,7 @@ vec2 rippleSlope(vec2 p, vec2 local, float time, vec4 px) {
     float fine = tile * u_rippleFineSize;
     float wide = tile * u_rippleWideSize;
     vec3 repeats = vec3(tile, fine, wide);
-    float footprint = max(length(px.xy), length(px.zw));
+    float footprint = waterPixelFootprint(px);
     // The longest built-in ripple spans half a repeat. Fade the slope between
     // two pixels per wave and one, so RGBA8 mip rounding leaves no constant tilt.
     vec3 weights = vec3(u_rippleWeight, u_rippleFineWeight, u_rippleWideWeight)
@@ -759,7 +765,7 @@ vec2 surfaceSlope(vec2 wp, vec2 waterPoint, vec2 zonePoint, vec2 local, vec2 hig
     vec2 rainUv = rippleWindowPoint(local, high, low, u_rainRippleOrigin, u_rainRippleOriginLow) / max(u_rainRippleSize, 1e-4);
     if (waterManagedSurface && u_rainRippleOn > 0.5 && all(greaterThanEqual(rainUv, vec2(0.0))) && all(lessThanEqual(rainUv, vec2(1.0)))) {
         float rainCell = max(u_rainRippleSize * u_rainRippleTexel, 1e-5);
-        float footprint = max(length(px.xy), length(px.zw));
+        float footprint = waterPixelFootprint(px);
         vec2 rainEdge = min(rainUv, 1.0 - rainUv);
         rainNear = smoothstep(0.0, 0.15, min(rainEdge.x, rainEdge.y)) * (1.0 - smoothstep(1.0, 3.0, footprint / rainCell));
         if (rainNear > 0.0) {
@@ -1620,7 +1626,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // A constant origin does not change the footprint. Differentiate before adding
     // it so moving across a pixel is still visible to the filter far from world zero.
     vec4 px = vec4(dFdx(waveLocal), dFdy(waveLocal));
-    float footprint = max(length(px.xy), length(px.zw));
+    float footprint = waterPixelFootprint(px);
     // An orthographic pixel covers the same span at any distance. Its signed
     // depth is relative to the render origin and only used for depth tests.
     float waveSpan = perspective ? waterDist / (u_waveLength * 220.0) : footprint / u_waveLength;

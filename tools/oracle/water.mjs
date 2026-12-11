@@ -12,7 +12,7 @@
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
 import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
-import { axisAngle, dot, encodeLinear8, highlightCompression, norm, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, highlightCompression, mulQ, norm, srgbDecode, sunAim } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.6 a metre at 100 units a metre. */
 const WATER_DENSITY = 0.006;
@@ -943,6 +943,45 @@ function waterOrthographicWaves({ distant = false, shift = 0, unresolved = false
     ...(unresolved ? { uniform: true, count: [{ rgb: flat, tol: 4, atLeast: SIZE * SIZE }] } : {}),
     about: unresolved ? 'Orthographic water filters waves smaller than a screen pixel'
       : 'Orthographic wave detail follows the projected footprint when the water and camera change elevation together' };
+}
+
+function waterRolledFootprint() {
+  const id = 'oracle-water-rolled-footprint';
+  const material = `${id}.esmaterial`;
+  const size = 129;
+  const pitch = axisAngle([1, 0, 0], -32);
+  const doc = scene(id, () => {
+    const views = [0, 45].map((roll, i) => {
+      const view = camera({ clearFlags: 3, orthoSize: 12, farPlane: 140, priority: i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = roll ? 'Rolled camera' : 'Level camera';
+      view.components[0] = transform([0.1875, 24, 39], mulQ(pitch, axisAngle([0, 0, 1], roll)));
+      return view;
+    });
+    return [...views,
+      mesh('Dark bed', 'cube', [0, -14, 0], [2, 0.025, 2], [0.003, 0.004, 0.007], { lit: false }),
+      sun(sunAim(32, 180), 0.13),
+      mesh('Open water', 'cube', [0, 0, 0], [2, 0.01, 2], [1, 1, 1],
+        { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+    ];
+  });
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0,
+    depthTest: true, depthWrite: true, cull: 0, properties: {
+      u_farSurface: 1, u_roughness: 0.095, u_reflectance: 0.04,
+      u_waveHeight: 0.16, u_waveLength: 1.4, u_waveDirection: 28, u_waveChop: 0, u_waveSpeed: 0,
+      u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_density: 0,
+      u_refractionStrength: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0,
+      u_edgeSoftness: 0, u_causticStrength: 0, u_crestScatter: 0,
+      u_shallowColor: { r: 0.016, g: 0.042, b: 0.054, a: 1 },
+      u_deepColor: { r: 0.008, g: 0.024, b: 0.041, a: 1 },
+    },
+  } };
+  // Each odd-width view samples the same world point at its centre. Camera roll
+  // cannot change wavelength coverage, and the sun glint must survive in both views.
+  return { id, doc, files, width: size * 2, height: size, colorSpace: 'linear', warm: true,
+    expect: [64, 193].map((x) => ({ x: x / (size * 2 - 1), y: 0.5, rgb: [64, 64, 65], tol: 6 })),
+    about: 'Rolling a grazing camera preserves the water wave footprint and centre reflection' };
 }
 
 function waterSubpixelGlint(betweenPixels, distant = false) {
@@ -2082,6 +2121,7 @@ export const WATER_SCENES = [
   waterRefractionCascadeEnd(),
   waterCrestScene(),
   waterCrestScene(true),
+  waterRolledFootprint(),
   waterSubpixelGlint(false),
   waterSubpixelGlint(true),
   waterSubpixelGlint(false, true),

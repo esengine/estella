@@ -1,0 +1,212 @@
+{
+ "version": 4,
+ "name": "oracle-water-rolled-footprint",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Level camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0.1875,
+       "y": 24,
+       "z": 39
+      },
+      "rotation": {
+       "w": 0.9612616959383189,
+       "x": -0.27563735581699916,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 12,
+      "nearPlane": 1,
+      "farPlane": 140,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "viewport": {
+       "x": 0,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Rolled camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0.1875,
+       "y": 24,
+       "z": 39
+      },
+      "rotation": {
+       "w": 0.8880900062645007,
+       "x": -0.2546557114348564,
+       "y": 0.10548184941208678,
+       "z": 0.36785892520276314
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 12,
+      "nearPlane": 1,
+      "farPlane": 140,
+      "isActive": true,
+      "priority": 1,
+      "clearFlags": 3,
+      "viewport": {
+       "x": 0.5,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Dark bed",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -14,
+       "z": 0
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.025,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.003,
+       "g": 0.004,
+       "b": 0.007,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 5.886030295369093e-17,
+       "x": -1.6877920276336405e-17,
+       "y": 0.9612616959383189,
+       "z": 0.27563735581699916
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.13
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Open water",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.01,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": false,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-water-rolled-footprint.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  }
+ ]
+}
