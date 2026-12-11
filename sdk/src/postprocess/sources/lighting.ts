@@ -31,6 +31,22 @@ const DOF_FOCUS_DEPTH_GLSL = `float dofFocusDepth(ivec2 texel, ivec2 size, float
     return length(worldFromDepth(uv, depth) - worldFromDepth(uv, 0.5));
 }`;
 
+const TEMPORAL_COVERAGE_PARAMS = `#pragma param u_hasResolvedCoverage float default(0) ui(hidden)
+#pragma param u_sceneCoverageSource texture default(black)`;
+
+const TEMPORAL_REPROJECT_GLSL = `vec4 temporalPreviousClip(vec2 uv, float depth) {
+    mat4 previous = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
+    if (u_camera.w > 0.5 && depth >= 1.0) {
+        ivec2 size = textureSize(u_sceneCoverageSource, 0);
+        // The original coverage can identify a blended surface without a depth write.
+        if (u_hasResolvedCoverage <= 0.5 || texelFetch(u_sceneCoverageSource, screenTexel(uv, size), 0).a == 0.0) {
+            // Sky history follows a direction at infinity. Camera translation and the far plane cannot move it.
+            return previous * vec4(perspectiveRayPerViewDepth(uv), 0.0);
+        }
+    }
+    return previous * vec4(worldFromDepth(uv, depth), 1.0);
+}`;
+
 // The reduction stores weighted log luminance, from the shadow floor through the largest half-float scene colour.
 const AUTO_EXPOSURE_METER_RANGE_GLSL = `const float EXPOSURE_LOG_MIN = -12.0;
 const float EXPOSURE_LOG_SPAN = 28.0;
@@ -1204,6 +1220,7 @@ vec3 expand(vec3 c) { return c / max(1.0 - max(max(c.r, c.g), c.b), 1e-4); }`;
 #pragma param u_prevViewProjection3 color default(0,0,0,1)
 #pragma param u_history texture default(black)
 #pragma param u_velocity texture default(black)
+${TEMPORAL_COVERAGE_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -1216,6 +1233,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 
 ${OBJECT_MOTION_DEPTH_GLSL}
+${TEMPORAL_REPROJECT_GLSL}
 ${GLSL}
 
 /// The history at a uv, by a Catmull-Rom fit in five taps. A bilinear fetch at a fractional offset blurs the picture a little, and every frame
@@ -1270,9 +1288,7 @@ void main() {
     // still point projects back to v_texCoord and the history is read where the unshifted picture has it.
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     float d = depthAt(screenTexel(uvNow, dsize), dsize);
-    vec3 world = worldFromDepth(uvNow, d);
-    vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1,
-                     u_prevViewProjection2, u_prevViewProjection3) * vec4(world, 1.0);
+    vec4 prev = temporalPreviousClip(uvNow, d);
     vec2 puv = prev.xy / max(prev.w, 1e-6) * 0.5 + 0.5;
     bool inFront = prev.w > 1e-6;
     // A surface that moved by itself: the frame drew its displacement in a pass of its own, and where what it
@@ -1341,6 +1357,7 @@ vec3 expand(vec3 c) { return c / max(1.0 - max(max(c.r, c.g), c.b), 1e-4); }`;
 #pragma param u_prevViewProjection3 color default(0,0,0,1)
 #pragma param u_history texture default(black)
 #pragma param u_velocity texture default(black)
+${TEMPORAL_COVERAGE_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -1353,6 +1370,7 @@ out vec4 fragColor;
 ${SSAO_GLSL}
 
 ${OBJECT_MOTION_DEPTH_GLSL}
+${TEMPORAL_REPROJECT_GLSL}
 ${GLSL}
 
 /// The history at a uv, by a Catmull-Rom fit in five taps. A bilinear fetch at a fractional offset blurs the picture a little, and every frame
@@ -1418,9 +1436,7 @@ void main() {
     vec2 uvC = (vec2(base) + 0.5) * texel;
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     float d = depthAt(screenTexel(uvC, dsize), dsize);
-    vec3 world = worldFromDepth(uvC, d);
-    vec4 prev = mat4(u_prevViewProjection0, u_prevViewProjection1,
-                     u_prevViewProjection2, u_prevViewProjection3) * vec4(world, 1.0);
+    vec4 prev = temporalPreviousClip(uvC, d);
     vec2 puv = prev.xy / max(prev.w, 1e-6) * 0.5 + 0.5 + (uvNow - uvC);
     bool inFront = prev.w > 1e-6;
     ivec2 vsize = textureSize(u_velocity, 0);

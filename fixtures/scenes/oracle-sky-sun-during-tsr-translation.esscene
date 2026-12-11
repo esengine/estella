@@ -1,0 +1,129 @@
+{
+ "version": 4,
+ "name": "oracle-sky-sun-during-tsr-translation",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 240,
+      "isActive": true,
+      "priority": 0,
+      "fov": 30
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ridge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 6,
+       "y": -15,
+       "z": -180
+      },
+      "scale": {
+       "x": 0.8,
+       "y": 0.09,
+       "z": 0.005
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.055,
+       "g": 0.075,
+       "b": 0.095,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_followSun": 0,
+         "u_sunElevation": 6,
+         "u_sunAzimuth": 180,
+         "u_sunBrightness": 3,
+         "u_sunSize": 10,
+         "u_intensity": 0.55,
+         "u_clouds": 0,
+         "u_moon": 0,
+         "u_stars": 0
+        }
+       },
+       {
+        "type": "tsr",
+        "enabled": true,
+        "uniforms": {
+         "u_blend": 0.05,
+         "u_objectMotion": 0
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

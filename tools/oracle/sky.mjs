@@ -487,6 +487,28 @@ function smallMoon(pixelCenter) {
     about: 'The moon disc retains its area and brightness across pixel centres and corners in a wide-angle view' };
 }
 
+function translatedSunHistory(effect) {
+  const id = `oracle-sky-sun-during-${effect}-translation`;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 30, nearPlane: 0.1, farPlane: 240 }),
+    mesh('Ridge', 'cube', [6, -15, -180], [0.8, 0.09, 0.005], [0.055, 0.075, 0.095], { lit: false }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_followSun: 0, u_sunElevation: 6, u_sunAzimuth: 180, u_sunBrightness: 3,
+      u_sunSize: 10, u_intensity: 0.55, u_clouds: 0, u_moon: 0, u_stars: 0,
+    } }, { type: effect, enabled: true, uniforms: { u_blend: 0.05, u_objectMotion: 0 } }]),
+  ]);
+  doc.entities[0].components[0] = transform([0, 0, 0]);
+  const move = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x' };
+  const setField = [{ ...move, value: 0, steps: 24 }, { ...move, value: 6, steps: 1 }];
+  // Compare the sun's edge with a stationary camera at the same destination and frame.
+  const sunEdge = effect === 'taa' ? [202, 208, 221, 213] : [201, 207, 220, 210];
+  const expect = [[117, 56], [118, 56], [125, 55], [133, 55]].map(([x, y], i) =>
+    ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: [255, 255, sunEdge[i]], tol: 6 }));
+  expect.push({ x: 32 / (SIZE - 1), y: 167 / (SIZE - 1), rgb: encodeLinear8([0.055, 0.075, 0.095]), tol: 3 });
+  return { id, doc, colorSpace: 'linear', setField, expect,
+    about: 'A sideways camera move reuses the same sky directions while the ridge moves in perspective' };
+}
+
 function moonlessStars() {
   const id = 'oracle-sky-moonless-stars';
   const doc = scene(id, () => [
@@ -2407,6 +2429,8 @@ export const SKY_SCENES = [
   moonHaloAtHorizon(20),
   smallMoon(false),
   smallMoon(true),
+  translatedSunHistory('taa'),
+  translatedSunHistory('tsr'),
   moonlessStars(),
   starsAtAltitude(true),
   starsAtAltitude(false),
