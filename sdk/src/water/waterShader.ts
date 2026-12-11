@@ -330,7 +330,14 @@ export const WAVE_FADE_CELLS = 3;
 // is high, levels, levels to a row); u_waveFieldAt: (the eye x and z the field was baked about, level 0's texel in world units, texels
 // along a level's side); u_waveFieldPhase.xy: a vertex of the mesh, whose lattice every level's texel centres lie on;
 // u_waveFieldPhase.z: the index of the shared calm tile, or past the last level if no calm tile is needed.
-const WAVE_FIELD_GLSL = `// Where level l starts (its first texel's corner): the eye snapped to the level's texels on the mesh's lattice, so they stay where they
+const WATER_MESH_MODE_GLSL = `#ifdef WATER_STATIC_MESH
+const bool waterManagedSurface = false;
+#else
+const bool waterManagedSurface = true;
+#endif
+`;
+
+const WAVE_FIELD_GLSL = `${WATER_MESH_MODE_GLSL}// Where level l starts (its first texel's corner): the eye snapped to the level's texels on the mesh's lattice, so they stay where they
 // are as the eye moves and a vertex finds the texel centred on it.
 vec2 waveFieldOrigin(float l) {
     float c = u_waveFieldAt.z * exp2(l);
@@ -348,7 +355,7 @@ vec4 waveFieldLevel(vec2 p, float l) {
 /// cells long, fading in to six) or the first after it that holds p: height, the slope along x and z, and how tall the swell stands there
 /// over the open sea's (1 where nothing in the water acts). Past the field the water is calm.
 vec4 waveField(vec2 p, float cell) {
-    if (u_waveFieldOn < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (!waterManagedSurface || u_waveFieldOn < 0.5) return vec4(0.0, 0.0, 0.0, 1.0);
     float top = u_waveField.z - 1.0;
     vec2 d = abs(p - u_waveFieldAt.xy);
     // How many levels out p lies: level l holds p while this is under l (a texel of margin each side).
@@ -658,7 +665,7 @@ vec2 detailSlope(vec2 p, vec2 local, float time, vec4 px) {
 /// What stands in the water makes of the waves at p (waveletGrid.ts), as the wave field holds it: xy the slope it adds, z how tall the swell
 /// stands over the open sea's. Outside the grid nothing, and the open sea's swell.
 vec3 waveletSlope(vec2 p, vec4 px) {
-    if (u_waveletRect.w < 0.5) return vec3(0.0, 0.0, 1.0);
+    if (!waterManagedSurface || u_waveletRect.w < 0.5) return vec3(0.0, 0.0, 1.0);
     vec2 rel = (p - u_waveletRect.xy) / u_waveletRect.z;
     if (any(lessThan(rel, vec2(0.0))) || any(greaterThan(rel, vec2(1.0)))) return vec3(0.0, 0.0, 1.0);
     return waveField(p, 0.5 * min(length(px.xy), length(px.zw))).gba;
@@ -679,7 +686,7 @@ vec2 waterSurface(vec2 p, vec2 ripplePoint, float time, float waveSpan, vec4 px,
 
 const waterZoneSample = (heightReference: string) => `    vec2 zoneUv = zonePoint / max(u_zoneSize, vec2(1e-4));
     bool zoneIn = all(greaterThanEqual(zoneUv, vec2(0.0))) && all(lessThanEqual(zoneUv, vec2(1.0)));
-    bool zoneOn = u_zoneOn > 0.5 && u_waveSpace > 0.5;
+    bool zoneOn = waterManagedSurface && u_zoneOn > 0.5 && u_waveSpace > 0.5;
     bool zoneRead = zoneOn && (zoneIn || u_oceanOn < 0.5);
     vec4 zoneTex = vec4(0.5, 0.5, 0.5, 1.0);
     vec4 zone = vec4(waterOceanHeight(${heightReference}), 1e6, u_oceanWaves, 1.0);
@@ -733,7 +740,7 @@ vec2 surfaceSlope(vec2 wp, vec2 waterPoint, vec2 zonePoint, vec2 local, vec2 hig
 #ifndef WATER_FAR
     // The ripples at this pixel: their height on four sides gives the slope they add, and the foam is what they left.
     vec2 ripUv = rippleWindowPoint(local, high, low, u_rippleOrigin, u_rippleOriginLow) / max(u_rippleSize, 1e-4);
-    bool ripIn = u_rippleOn > 0.5 && u_waveSpace > 0.5 && all(greaterThanEqual(ripUv, vec2(0.0))) && all(lessThanEqual(ripUv, vec2(1.0)));
+    bool ripIn = waterManagedSurface && u_rippleOn > 0.5 && u_waveSpace > 0.5 && all(greaterThanEqual(ripUv, vec2(0.0))) && all(lessThanEqual(ripUv, vec2(1.0)));
     if (ripIn) {
         float ripCell = max(u_rippleSize * u_rippleTexel, 1e-5);
         float ripL = textureLod(u_rippleMap, rippleAt(ripUv - vec2(u_rippleTexel, 0.0), u_rippleRect, u_rippleTexel), 0.0).r;
@@ -750,7 +757,7 @@ vec2 surfaceSlope(vec2 wp, vec2 waterPoint, vec2 zonePoint, vec2 local, vec2 hig
     // wave equation, so rings that meet add and cancel and run on through each other. Where a pixel covers more than a couple of its cells
     // the rings are finer than it can show (they would shimmer): there rainNear falls to 0 and the roughness takes the rain over.
     vec2 rainUv = rippleWindowPoint(local, high, low, u_rainRippleOrigin, u_rainRippleOriginLow) / max(u_rainRippleSize, 1e-4);
-    if (u_rainRippleOn > 0.5 && all(greaterThanEqual(rainUv, vec2(0.0))) && all(lessThanEqual(rainUv, vec2(1.0)))) {
+    if (waterManagedSurface && u_rainRippleOn > 0.5 && all(greaterThanEqual(rainUv, vec2(0.0))) && all(lessThanEqual(rainUv, vec2(1.0)))) {
         float rainCell = max(u_rainRippleSize * u_rainRippleTexel, 1e-5);
         float footprint = max(length(px.xy), length(px.zw));
         vec2 rainEdge = min(rainUv, 1.0 - rainUv);
@@ -812,6 +819,8 @@ const WATER = `#pragma shader "Water"
 #pragma lighting direct
 // The distant tiles' program: the plugin turns it on for its own instance of the material, never an author (see WaterPlugin's tiers).
 #pragma switch WATER_FAR
+// Standalone mesh water has no managed shore, wave field or displaced vertices.
+#pragma switch WATER_STATIC_MESH
 // The waves summed in the shader instead of read from the baked field: the plugin's, for a device that cannot bake one.
 #pragma switch WATER_ANALYTIC_WAVES
 // The colour the water scatters back: lighter where it is shallow, darker where it is deep.
@@ -1030,7 +1039,7 @@ ${WATER_CURL_GLSL}
 ${RIPPLE_AT_GLSL}
 ${WATER_RIPPLE_HEIGHT_GLSL}
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
-    if (u_waveSpace < 0.5) return;
+    if (!waterManagedSurface || u_waveSpace < 0.5) return;
     vec2 heightReference = vec2(u_waterHeightOrigin, 0.0);
     if (u_farSurface > 0.5) { local.y += waterOceanHeight(heightReference); return; }
     vec2 p = uv + u_origin;
@@ -1192,6 +1201,9 @@ fn waterRippleHeight(windowPoint : vec2f, cell : f32) -> f32 {
     return textureSampleLevel(u_rippleMap, u_rippleMap_s, rippleAtVertex(ru, mc.u_rippleRect, mc.u_rippleTexel), 0.0).r * smoothstep(0.0, 0.15, min(edge.x, edge.y)) * fade;
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
+    #ifdef WATER_STATIC_MESH
+    return;
+    #endif
     if (mc.u_waveSpace < 0.5) { return; }
     let heightReference = vec2f(mc.u_waterHeightOrigin, 0.0);
     if (mc.u_farSurface > 0.5) { (*local).y += waterOceanHeight(heightReference); return; }
@@ -1584,8 +1596,9 @@ ${SCENE_LOG_DEPTH_GLSL}
     bool perspective = u_camera.w > 0.5;
     float waterDist = perspective ? length(P - u_camera.xyz) : -dot(P, u_camera.xyz);
 
-    bool farSurface = u_farSurface > 0.5 && u_waterMeshView < 0.5;
-    bool uvWaves = !farSurface && u_waveSpace > 0.5 && u_tileMorph.x <= 0.0;
+    bool managedWaveSpace = waterManagedSurface && u_waveSpace > 0.5;
+    bool farSurface = waterManagedSurface && u_farSurface > 0.5 && u_waterMeshView < 0.5;
+    bool uvWaves = !farSurface && managedWaveSpace && u_tileMorph.x <= 0.0;
     vec2 waveLocal = uvWaves ? v_texCoord : P.xz;
     // A constant origin does not change the footprint. Differentiate before adding
     // it so moving across a pixel is still visible to the filter far from world zero.
@@ -1682,7 +1695,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // How much of this is a breaker's lip come over (the surface faces down there: the roof of its tube, and the sheet falling from it).
     float lipOver = 0.0;
 #ifdef MESH_NORMALS
-    if (u_waveSpace > 0.5) {
+    if (managedWaveSpace) {
         // The zone's surface: the mesh's normal is up (the hook lifts the vertices and leaves it alone, but for a breaker's lip).
         Ngeo = normalize(v_worldNormal);
         lipOver = 1.0 - smoothstep(-0.25, 0.15, Ngeo.y);
@@ -1696,7 +1709,7 @@ ${SCENE_LOG_DEPTH_GLSL}
 #endif
     // Seen from below, the surface turns over, and light goes the other way through it: out of the water, into the air.
     // A near crest can face an eye below its rest tangent. The displaced triangle determines which medium the view ray leaves.
-    bool below = u_waveSpace > 0.5 ? !gl_FrontFacing : dot(viewDir, Ngeo) < 0.0;
+    bool below = managedWaveSpace ? !gl_FrontFacing : dot(viewDir, Ngeo) < 0.0;
     if (below) { N = -N; Ngeo = -Ngeo; }
     // A face turned away from the eye cannot be seen: the steep front of a breaker seen from behind is hidden by its crest, and only the
     // surface's coarseness leaves a sliver of it on screen. Shaded by its own normal it mirrors the sky whole (N.V under zero is Fresnel 1),
@@ -1737,7 +1750,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         if ((ground.y > 0.5 && ground.x < 0.05) || (ground.y <= 0.5 && under > 0.0)) discard;
     }
 
-    if (u_waterMeshView > 0.5) {
+    if (waterManagedSurface && u_waterMeshView > 0.5) {
         vec3 bary = vec3(v_color.ba, 1.0-v_color.b-v_color.a);
         vec3 edge = smoothstep(vec3(0.0), max(fwidth(bary),vec3(1e-6))*1.05, bary);
         float line = 1.0-min(edge.x,min(edge.y,edge.z));

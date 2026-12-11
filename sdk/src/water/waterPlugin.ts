@@ -2049,7 +2049,10 @@ export class WaterPlugin implements Plugin {
     }
 
     private wavesOf(instance: number): number {
-        if (instance && this.analyticWaves_) Material.recompile(instance, { WATER_ANALYTIC_WAVES: true });
+        if (instance) Material.recompile(instance, {
+            WATER_STATIC_MESH: false,
+            ...(this.analyticWaves_ ? { WATER_ANALYTIC_WAVES: true } : {}),
+        });
         return instance;
     }
 

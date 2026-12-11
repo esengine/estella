@@ -6,6 +6,7 @@
   "depthTest": true,
   "depthWrite": true,
   "cull": 0,
+  "switches": { "WATER_STATIC_MESH": true },
   "properties": {
     "u_waveLength": 220,
     "u_waveHeight": 5,
