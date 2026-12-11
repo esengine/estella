@@ -116,7 +116,7 @@ describe('incremental terrain pages', () => {
         const built = { baked: active, surfaceOn: true, instance: 1, pageDrawFrame: 0 };
         const bakes = { mark: vi.fn(), clear: vi.fn() };
         const app = { hasResource: () => true, getResource: () => bakes } as unknown as App;
-        const requests: SurfaceRequest[] = [{ key: 'ground', source: 'stable', level: 0, x0: 0, z0: 0, size: 32, pageX: 0, pageY: 0 }];
+        const requests: SurfaceRequest[] = [{ key: 'ground', source: 'stable', viewDistance: 0, x0: 0, z0: 0, size: 32, pageX: 0, pageY: 0 }];
         let ready = false, refuse = false, restoring = false;
         const released: number[] = [];
         const calls: [number, number][] = [];
@@ -173,8 +173,8 @@ describe('incremental terrain pages', () => {
         table.claim('0:1:0', 0, 10);
         const built = { table, data: { virtualTextureFrom: 0 } };
         const selection = new Map([['0:1:0', right], ['0:0:0', left]]);
-        const requests = (eyeX: number, source = 'surface', drawn = new Map(selection)) =>
-            terrain['surfaceRequests'](built as never, drawn, eyeX, 0, source);
+        const requests = (eyeX: number, source = 'surface', drawn = new Map(selection), range0: number | null = 80) =>
+            terrain['surfaceRequests'](built as never, drawn, eyeX, 0, source, range0 === null ? null : { range0 });
 
         const initial = requests(0);
         expect(initial.map(p => p.key)).toEqual(['0:0:0', '0:1:0']);
@@ -184,8 +184,10 @@ describe('incremental terrain pages', () => {
         expect(requests(64, 'surface', new Map([...selection].reverse())).map(p => p.key)).toEqual(['0:0:0', '0:1:0']);
 
         table.claim('0:0:0', 0, 10);
-        expect(requests(0)[0]?.source).toBe('surface:3');
-        expect(requests(0, 'new layers')[0]?.source).toBe('new layers:3');
+        expect(requests(0)[0]).toMatchObject({ source: 'surface:80:3', viewDistance: 60 });
+        expect(requests(0, 'new layers')[0]?.source).toBe('new layers:80:3');
+        expect(requests(0, 'surface', selection, 160)[0]).toMatchObject({ source: 'surface:160:3', viewDistance: 120 });
+        expect(requests(0, 'surface', selection, null)[0]).toMatchObject({ source: 'surface:ortho:3', viewDistance: 0 });
         built.data.virtualTextureFrom = 1;
         expect(requests(0)).toEqual([]);
     });

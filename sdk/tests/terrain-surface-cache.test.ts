@@ -56,7 +56,7 @@ vi.mock('../src/wasm/resourceManager', () => ({
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from '../src/terrain/surfaceCache';
 import { selectNodes, type QuadtreeParams } from '../src/terrain/quadtree';
 
-const node = (key: string, source = 's'): SurfaceRequest => ({ key, source, x0: 0, z0: 0, size: 32, level: 1, pageX: 4, pageY: 5 });
+const node = (key: string, source = 's'): SurfaceRequest => ({ key, source, x0: 0, z0: 0, size: 32, viewDistance: 120, pageX: 4, pageY: 5 });
 
 describe('terrain surface atlas layout', () => {
     const terrain: QuadtreeParams = { leafSize: 32, levels: 3, range0: 80, bounds: [-17, -11, 58, 29], minHeight: 0, maxHeight: 8 };
@@ -101,7 +101,7 @@ describe('a terrain\'s baked surface pages', () => {
         expect(cache.update([node('a')], 1, 2, 4).size).toBe(0);
         // Two squares of 16 texels and a border each, the second beside the first, halves 0 and 1.
         expect(engine.bakes.map((b) => [b.x, b.y, b.w, b.h, b.a[3]])).toEqual([[0, 0, 18, 18, 0], [18, 0, 18, 18, 1]]);
-        expect(engine.bakes[0]!.b).toEqual([4, 5, 1, 16]);
+        expect(engine.bakes.map(bake => bake.b)).toEqual([[4, 5, 120, 16], [4, 5, 120, 16]]);
         expect(cache.update([node('a')], 1, 2, 4).size).toBe(0);
         engine.draw();
         expect(cache.update([node('a')], 1, 2, 4)).toEqual(new Map([['a', 0]]));
@@ -121,7 +121,7 @@ describe('a terrain\'s baked surface pages', () => {
     it('holds each queued bake in its own coordinate basis across a rebase', () => {
         const cache = new SurfaceCache(16, 2, 1);
         const a = { ...node('a'), x0: 4_194_304.125, z0: -4_194_304 };
-        const b = { ...node('b'), x0: 4_194_560.125, z0: -4_194_304 };
+        const b = { ...node('b'), viewDistance: 240, x0: 4_194_560.125, z0: -4_194_304 };
         const bindFirst = vi.fn();
         const bindSecond = vi.fn();
         const first = { x: 4_194_304, z: -4_194_304, bind: bindFirst };
@@ -133,6 +133,7 @@ describe('a terrain\'s baked surface pages', () => {
         expect(engine.bakes.map(bake => [bake.material, bake.a[0], bake.a[1]])).toEqual([
             [100, 0.125, 0], [100, 0.125, 0], [101, 0.125, 0], [101, 0.125, 0],
         ]);
+        expect(engine.bakes.map(bake => bake.b[2])).toEqual([120, 120, 240, 240]);
         expect(engine.releasedMaterials).toEqual([]);
         engine.draw();
         expect(cache.update([a, b], 1, 2, 2, second)).toEqual(new Map([['a', 0], ['b', 1]]));

@@ -52,7 +52,7 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { PageJoins, pageJoinRows } from './pageJoins';
-import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
@@ -2006,8 +2006,8 @@ export class TerrainPlugin implements Plugin {
         if (!drawn.size) return NO_SURFACES;
         // The bake uses the terrain's position and representative distance. Area maps are sampled when drawing, so edits to
         // their component bindings or texture pixels do not change the cached surface.
-        const common = `${built.surfaceGen}:${materialRevision(d.material)}:${perspective ? tree.range0 : 'ortho'}`;
-        const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common, perspective);
+        const materialSource = `${built.surfaceGen}:${materialRevision(d.material)}`;
+        const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], materialSource, perspective ? tree : null);
         const prior = built.baked;
         const oldTexture = prior?.allocatedTexture;
         const ready = this.updateSurfaceAtlas(app, built, texels, layout, requests, shader);
@@ -2106,8 +2106,9 @@ export class TerrainPlugin implements Plugin {
         return this.surfaceTextureLimit_.size;
     }
 
-    private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, source: string,
-                            perspective = true): readonly SurfaceRequest[] {
+    private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, materialSource: string,
+                            perspective: Pick<QuadtreeParams, 'range0'> | null): readonly SurfaceRequest[] {
+        const source = `${materialSource}:${perspective?.range0 ?? 'ortho'}`;
         const table = built.table;
         const from = Math.max(0, Math.floor(built.data.virtualTextureFrom));
         const previous = built.surfacePlan;
@@ -2131,7 +2132,7 @@ export class TerrainPlugin implements Plugin {
             const [pageX, pageY] = table.origin(page.slot);
             const distance = Math.hypot(n.x0 + n.size / 2 - eyeX, n.z0 + n.size / 2 - eyeZ);
             requests.push({ key, source: `${source}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size,
-                level: perspective ? n.level : -1, pageX, pageY, distance });
+                viewDistance: perspective ? levelRange(perspective, n.level) * 0.75 : 0, pageX, pageY, distance });
         }
         requests.sort((a, b) => a.distance - b.distance);
         built.surfacePlan = { table, revision: table.revision, from, source, eyeX, eyeZ, drawn, requests };

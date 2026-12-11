@@ -1575,8 +1575,8 @@ ${SCENE_LOG_DEPTH_GLSL}
 // each point of the node before lighting it, drawn once over a square of texels and read back by every frame after. Drawn through the
 // ground's own material (Renderer.bakeMaterial), so the same params say the same thing. u_bakeA: the node's corner relative to
 // its pattern origin, its size, and which half (0 the colour and roughness, 1 the normal and occlusion); u_bakeB: its page's corner in the height
-// and paint atlases, its level (-1 in an orthographic view), and the surface page's side in texels. The square carries a texel of border all round, so a page read
-// bilinearly at its edge meets its neighbour.
+// and paint atlases, its representative view distance (zero in an orthographic view), and the surface page's side in texels.
+// The square carries a texel of border all round, so a page read bilinearly at its edge meets its neighbour.
 const TERRAIN_SURFACE_BAKE = `#pragma shader "Terrain Surface Bake"
 #pragma version 300 es
 #pragma domain PostProcess
@@ -1618,9 +1618,8 @@ void main() {
         paintB = textureLod(u_paintPages2, uv, 0.0);
     }
     vec4 paintA = textureLod(u_paintPages, paintUV, 0.0);
-    // The layers are read as far off as the node's level is drawn: without repeat close in, with the wider tile mixed in further out.
-    float eye = u_bakeB.z < 0.0 ? 0.0 : u_lodRange0 * exp2(u_bakeB.z) * 0.75;
-    TnGround g = tnGround(local, N, paintA, paintB, dFdx(local), dFdy(local), eye, vec3(0.0), 0.0, 0.0);
+    // Use the request's distance even if the live terrain changes LOD range before this draw.
+    TnGround g = tnGround(local, N, paintA, paintB, dFdx(local), dFdy(local), u_bakeB.z, vec3(0.0), 0.0, 0.0);
     // The square root retains dark steps in eight bits. Mark colours the atlas cannot represent for live shading.
     if (u_bakeA.w < 0.5) {
         fragColor = vec4(sqrt(clamp(g.colour / TN_BAKED_ALBEDO_RANGE, 0.0, 1.0)), g.roughness);

@@ -56,15 +56,15 @@ export function surfaceAtlasLayout(texels: number, tree: Pick<QuadtreeParams, 'l
     return best;
 }
 
-/** What a page is drawn from: the node's corner, size and level, its page of heights and paint, and what it was all made from. */
+/** What a page is drawn from: the node's corner, size and representative view distance, its page of heights and paint, and what it was all made from. */
 export interface SurfaceRequest {
     key: string;
     source: string;
     x0: number;
     z0: number;
     size: number;
-    /** Quadtree level for the distance fade, or -1 for orthographic tiling. */
-    level: number;
+    /** Distance for the material's tiling blend, captured when the page is requested. Zero for orthographic views. */
+    viewDistance: number;
     pageX: number;
     pageY: number;
 }
@@ -261,7 +261,7 @@ export class SurfaceCache {
         const side = this.texels + 2;
         const x = (page.slot % this.perRow) * 2 * side, y = Math.floor(page.slot / this.perRow) * side;
         const x0 = r.x0 - (basis?.x ?? 0), z0 = r.z0 - (basis?.z ?? 0);
-        const b = [r.pageX, r.pageY, r.level, this.texels] as const;
+        const b = [r.pageX, r.pageY, r.viewDistance, this.texels] as const;
         page.tickets = [
             Renderer.bakeMaterial(material, shader, this.target_, x, y, side, side, [x0, z0, r.size, 0], b),
             Renderer.bakeMaterial(material, shader, this.target_, x + side, y, side, side, [x0, z0, r.size, 1], b),
