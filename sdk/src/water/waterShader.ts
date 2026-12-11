@@ -1806,9 +1806,12 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The lateral offset arrives at the opaque receiver. Projecting that offset at the
     // interface instead magnifies it without bound as the camera approaches the water.
     vec3 farPoint = waterReceiverAt(straightUv, behindDist);
-    vec4 clip1 = u_projection * vec4(farPoint + (bentWave - bentFlat) * reach, 1.0);
-    vec2 uv1 = clip1.xy / max(clip1.w, 1e-4) * 0.5 + 0.5;
-    if (clip1.w <= 0.0 || any(lessThan(uv1,vec2(0.001))) || any(greaterThan(uv1,vec2(0.999)))) uv1 = straightUv;
+    vec4 offset = u_projection * vec4((bentWave - bentFlat) * reach, 0.0);
+    float clipW = (u_projection * vec4(farPoint, 1.0)).w + offset.w;
+    // Project the change relative to the known straight ray. A zero offset must
+    // leave its texel exactly where it was, even when reconstructing farPoint rounded it.
+    vec2 uv1 = straightUv + (offset.xy - (straightUv * 2.0 - 1.0) * offset.w) * (0.5 / max(clipW, 1e-4));
+    if (clipW <= 0.0 || any(lessThan(uv1, vec2(0.001))) || any(greaterThan(uv1, vec2(0.999)))) uv1 = straightUv;
     vec3 behind = vec3(0.0);
     float column = column0;
     float receiverDepth = column0 * incidence;
