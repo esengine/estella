@@ -288,6 +288,23 @@ void applyStencilHierarchy(ecs::Registry& registry, RenderFrame& frame,
 }  // anonymous namespace
 
 void RenderFrame::processMasks(ecs::Registry& registry, i32 vpX, i32 vpY, i32 vpW, i32 vpH) {
+    // Project world scissors into the same viewport as the scene pass. A
+    // captured camera's viewport starts in its own target, before compositing.
+    if (scene_viewport_.w > 0 && scene_viewport_.h > 0) {
+        vpX = std::max(scene_viewport_.x, 0);
+        vpY = std::max(scene_viewport_.y, 0);
+        vpW = static_cast<i32>(scene_viewport_.w);
+        vpH = static_cast<i32>(scene_viewport_.h);
+    } else {
+        const auto [width, height] = graph_.extentOf(scene_resource_);
+        if (width > 0 && height > 0) {
+            vpX = 0;
+            vpY = 0;
+            vpW = static_cast<i32>(width);
+            vpH = static_cast<i32>(height);
+        }
+    }
+
     g_masksInWorld = true;
     processMasks(registry, view_projection_, vpX, vpY, vpW, vpH);
     g_masksInWorld = false;

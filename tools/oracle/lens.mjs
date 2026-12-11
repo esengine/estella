@@ -1087,6 +1087,39 @@ function splitCameraLinearOverlay(neutral = false) {
   ], about: 'A depth-only split camera blends its translucent foreground in linear light within its own view' };
 }
 
+function splitCameraScissorMask() {
+  const id = 'oracle-split-camera-scissor-mask';
+  const doc = scene(id, () => {
+    const base = camera({ clearFlags: 3, cullingMask: 1 });
+    base.components[0] = transform([0, 0, 400]);
+    const overlay = camera({ clearFlags: 2, cullingMask: 2, priority: 1, orthoSize: 48,
+      viewport: { x: 0.5, y: 0.25, z: 0.5, w: 0.5 } });
+    overlay.name = 'Inset depth-only camera';
+    overlay.components[0] = transform([0, 0, 400]);
+    const mask = entity('Centred scissor window', [transform([0, 0, 16]),
+      { type: 'ContentRect', data: { size: { x: 64, y: 48 }, pivot: { x: 0.5, y: 0.5 } } },
+      { type: 'UIMask', data: { enabled: true, mode: 0 } },
+    ]);
+    const clipped = entity('Translucent red panel', [transform([0, 0, 0]), { type: 'Sprite', data: {
+      size: { x: 120, y: 88 }, pivot: { x: 0.5, y: 0.5 }, layer: 1, enabled: true, color: { r: 1, g: 0, b: 0, a: 0.5 },
+    } }]);
+    // A visible overlay reference that stays outside the mask.
+    const reference = entity('White inset marker', [transform([-51, 32, 16]), { type: 'Sprite', data: {
+      size: { x: 8, y: 8 }, pivot: { x: 0.5, y: 0.5 }, layer: 1, enabled: true, color: { r: 1, g: 1, b: 1, a: 1 },
+    } }]);
+    mask.children.push(clipped.id);
+    clipped.parent = mask.id;
+    return [base, overlay, mesh('Blue backdrop', 'cube', [0, 0, -120], [4, 3, 0.1], [0, 0, 1], { lit: false }),
+      mask, clipped, reference];
+  });
+  const width = 256, height = 192;
+  const probes = [[141, 64, [1, 1, 1]], [159, 96, [0, 0, 1]], [192, 96, [0.5, 0, 0.5]],
+    [222, 96, [0.5, 0, 0.5]], [225, 96, [0, 0, 1]], [192, 70, [0, 0, 1]], [192, 124, [0, 0, 1]]];
+  const expect = probes.map(([x, y, rgb]) => ({ x: x / (width - 1), y: y / (height - 1), rgb: encodeLinear8(rgb), tol: 3 }));
+  return { id, doc, width, height, colorSpace: 'linear', msaa: 1, expect,
+    about: 'A scissor mask clips a depth-only inset camera in its scene capture before linear compositing' };
+}
+
 function flareEdge() {
   const id = 'oracle-lens-flare-edge';
   const doc = scene(id, () => [
@@ -1418,6 +1451,7 @@ export const LENS_SCENES = [
   lightShaftTransparentCamera(false),
   lightShaftDepthOnlyOverlay(),
   splitCameraLinearOverlay(),
+  splitCameraScissorMask(),
   splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
