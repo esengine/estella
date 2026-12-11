@@ -53,7 +53,7 @@ vi.mock('../src/wasm/resourceManager', () => ({
     getResourceManager: () => ({ wrapDeviceTexture: () => engine.allowTexture ? 700 : 0, releaseTexture: () => {} }),
 }));
 
-import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from '../src/terrain/surfaceCache';
+import { SurfaceCache, surfaceAtlasLayout, SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS, type SurfaceRequest } from '../src/terrain/surfaceCache';
 import { selectNodes, type QuadtreeParams } from '../src/terrain/quadtree';
 
 const node = (key: string, source = 's'): SurfaceRequest => ({ key, source, x0: 0, z0: 0, size: 32, viewDistance: 120, pageX: 4, pageY: 5 });
@@ -108,6 +108,32 @@ describe('a terrain\'s baked surface pages', () => {
         // Ready, it is not drawn again.
         cache.update([node('a')], 1, 2, 4);
         expect(engine.bakes).toHaveLength(2);
+    });
+
+    it('fades a newly drawn page in without changing its slot or rebaking it', () => {
+        const cache = new SurfaceCache(16, 1, 1);
+        const requests = [node('a')];
+        const update = (delta: number) => cache.update(requests, 1, 2, 1, undefined, delta).get('a');
+
+        expect(update(0.01)).toBeUndefined();
+        expect(cache.fading).toBe(false);
+        engine.draw();
+        expect(update(0.01)).toBe(SURFACE_FADE_STEPS / SURFACE_FADE_ENCODING);
+        expect(cache.fading).toBe(true);
+        expect(update(0.075)).toBe(4 / SURFACE_FADE_ENCODING);
+        expect(update(0.08)).toBe(0);
+        expect(cache.fading).toBe(false);
+        expect(engine.bakes).toHaveLength(2);
+    });
+
+    it('keeps a page presented without a fade fully visible on later updates', () => {
+        const cache = new SurfaceCache(16, 1, 1);
+        const requests = [node('a')];
+        cache.update(requests, 1, 2, 1);
+        engine.draw();
+        expect(cache.update(requests, 1, 2, 1).get('a')).toBe(0);
+        expect(cache.update(requests, 1, 2, 1, undefined, 0.016).get('a')).toBe(0);
+        expect(cache.fading).toBe(false);
     });
 
     it('draws no more pages a frame than its budget, nearest (first) first', () => {

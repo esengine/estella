@@ -23,6 +23,10 @@ import type { QuadtreeParams } from './quadtree';
 const TARGET_FLAGS = 2;
 const MAX_COLUMNS = 7;
 const MAX_ROWS = 9;
+const SURFACE_FADE_SECONDS = 0.15;
+export const SURFACE_FADE_STEPS = 7;
+/** Fits the fade steps inside the half-unit left by rounded terrain edge codes. */
+export const SURFACE_FADE_ENCODING = 16;
 
 /** Reserve enough slots for any cut of a bounded terrain, even as the eye moves. */
 export function surfaceAtlasLayout(texels: number, tree: Pick<QuadtreeParams, 'leafSize' | 'levels' | 'bounds'>,
@@ -89,6 +93,7 @@ interface Page {
     tickets: [number, number] | null;
     done: [boolean, boolean];
     ready: boolean;
+    readyAt: number;
     used: number;
     frame?: BakeFrame;
 }
@@ -105,6 +110,8 @@ export class SurfaceCache {
     private readonly pages_ = new Map<string, Page>();
     private readonly free_: number[] = [];
     private tick_ = 0;
+    private seconds_ = 0;
+    private fading_ = false;
     private failed_ = false;
     private bakeFrame_?: BakeFrame;
 
@@ -146,6 +153,7 @@ export class SurfaceCache {
     }
 
     get allocatedTexture(): number { return this.texture_; }
+    get fading(): boolean { return this.fading_; }
 
     /** Whether a bake failed outright (no target, shader or material that bakes): the ground is drawn from its layers. */
     get failed(): boolean { return this.failed_; }
@@ -158,13 +166,18 @@ export class SurfaceCache {
     /**
      * One frame: hands back the slot of each requested node whose page is ready, and asks for at most `budget` new pages to be drawn
      * through `material` and `shader`. The nearest requests, at the front of the list, have priority for atlas slots.
+     * With an unscaled frame delta the slot's fractional part carries the remaining fade steps.
      */
-    update(requests: readonly SurfaceRequest[], material: number, shader: number, budget: number, basis?: SurfaceBakeBasis): Map<string, number> {
+    update(requests: readonly SurfaceRequest[], material: number, shader: number, budget: number,
+           basis?: SurfaceBakeBasis, unscaledDelta?: number): Map<string, number> {
+        this.fading_ = false;
+        this.seconds_ += unscaledDelta ?? 0;
+        const fade = unscaledDelta !== undefined;
         const ready = new Map<string, number>();
         if (!this.texture()) return ready;
         const tick = ++this.tick_;
         for (const page of this.pages_.values()) {
-            if (this.poll(page)) continue;
+            if (this.poll(page, fade)) continue;
             log.warn('terrain', 'the engine could not bake the ground\'s surface; it is drawn from its layers');
             this.release();
             this.failed_ = true;
@@ -178,7 +191,7 @@ export class SurfaceCache {
             const r = requests[i]!;
             const page = this.pages_.get(r.key);
             if (page) page.used = tick;
-            if (page?.ready && page.source === r.source) ready.set(r.key, page.slot);
+            if (page?.ready && page.source === r.source) ready.set(r.key, this.slotForDraw(page, fade));
         }
         for (let i = 0; ready.size < admitted && budget > 0 && i < admitted; i++) {
             const r = requests[i]!;
@@ -189,7 +202,7 @@ export class SurfaceCache {
             if (!page) {
                 const slot = this.claim(tick);
                 if (slot < 0) continue;
-                page = { slot, source: '', tickets: null, done: [false, false], ready: false, used: tick };
+                page = { slot, source: '', tickets: null, done: [false, false], ready: false, readyAt: 0, used: tick };
                 this.pages_.set(r.key, page);
             }
             this.bake(page, r, material, shader, basis);
@@ -201,13 +214,22 @@ export class SurfaceCache {
             const page = this.pages_.get(r.key);
             if (page?.ready && page.source === r.source) {
                 page.used = tick;
-                ready.set(r.key, page.slot);
+                ready.set(r.key, this.slotForDraw(page, fade));
             }
         }
         return ready;
     }
 
+    private slotForDraw(page: Page, fade: boolean): number {
+        const age = this.seconds_ - page.readyAt;
+        if (!fade || age >= SURFACE_FADE_SECONDS) return page.slot;
+        const steps = Math.ceil((1 - age / SURFACE_FADE_SECONDS) * SURFACE_FADE_STEPS);
+        this.fading_ = true;
+        return page.slot + steps / SURFACE_FADE_ENCODING;
+    }
+
     release(): void {
+        this.fading_ = false;
         if (this.texture_) getResourceManager()?.releaseTexture(this.texture_);
         if (this.target_) Renderer.releaseRenderTarget(this.target_);
         // Releasing the target cancels queued writes. Consume any results that finished before it was released.
@@ -278,7 +300,7 @@ export class SurfaceCache {
         if (--frame.pending === 0 && frame !== this.bakeFrame_) Material.release(frame.material);
     }
 
-    private poll(page: Page): boolean {
+    private poll(page: Page, fade: boolean): boolean {
         if (!page.tickets) return true;
         for (const i of [0, 1] as const) {
             if (page.done[i]) continue;
@@ -289,6 +311,7 @@ export class SurfaceCache {
         if (page.done[0] && page.done[1]) {
             page.tickets = null;
             page.ready = true;
+            page.readyAt = fade ? this.seconds_ : -Infinity;
             this.releasePageFrame(page);
         }
         return true;

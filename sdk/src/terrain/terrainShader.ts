@@ -22,6 +22,7 @@ import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { GROUND_EDGE_BAND_GLSL, GROUND_EDGE_BAND_WGSL } from './groundEdgeBand';
 import { PAGE_JOIN_LEVEL_MASK, OVERVIEW_CONTINUE_START, OVERVIEW_CONTINUE_END, OVERVIEW_JOIN,
     TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from './pageJoins';
+import { SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS } from './surfaceCache';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
@@ -566,7 +567,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     vec2 offset = (corner.xz - u_terrainFrameEye) + uv * size;
     float dist = length(vec3(offset, u_terrainLodHeight));
     float k = groundLodMorph(level, u_terrainLevels, u_lodRange0, dist);
-    uint edges = uint(round(fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0));
+    float edgeInfo = fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0;
+    uint edges = uint(round(edgeInfo));
     uint edge = 0u;
     if (uv.x <= 0.0) edge = edges & 3u;
     else if (uv.x >= 1.0) edge = (edges >> 2u) & 3u;
@@ -622,6 +624,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         vec2 start = max(low, vec2(0.0)), end = min(high, vec2(1.0));
         vec2 surfaceUV = (at - start) / max(end - start, vec2(1e-6));
         surf = (vec2(col * 2.0, row) * (u_surfaceTexels + 2.0) + 1.0 + surfaceUV * u_surfaceTexels) / u_surfaceAtlas.xy;
+        // Keep the fade in the integer part of atlas U, separately from the level in V.
+        surf.x += round((edgeInfo - float(edges)) * ${SURFACE_FADE_ENCODING}.0);
         surf.y += level;
     }
     es_vertexColor = vec4(texel / u_atlasTexels, surf) / tint;` : `
@@ -703,7 +707,8 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     let offset = (corner.xz - mc.u_terrainFrameEye) + uv * size;
     let dist = length(vec3f(offset, mc.u_terrainLodHeight));
     var k = groundLodMorph(level, mc.u_terrainLevels, mc.u_lodRange0, dist);
-    let edges = u32(round(fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0));
+    let edgeInfo = fract(patchInfo) * ${TERRAIN_EDGE_ENCODING}.0;
+    let edges = u32(round(edgeInfo));
     var edge = 0u;
     if (uv.x <= 0.0) { edge = edges & 3u; }
     else if (uv.x >= 1.0) { edge = (edges >> 2u) & 3u; }
@@ -753,6 +758,7 @@ ${surface ? `    if (mc.u_layerDisplace > 0.0) { (*localNormal).y = displacement
         let end = min(high, vec2f(1.0));
         let surfaceUV = (at - start) / max(end - start, vec2f(1e-6));
         surf = (vec2f(col * 2.0, row) * (mc.u_surfaceTexels + 2.0) + 1.0 + surfaceUV * mc.u_surfaceTexels) / mc.u_surfaceAtlas.xy;
+        surf.x += round((edgeInfo - f32(edges)) * ${SURFACE_FADE_ENCODING}.0);
         surf.y += level;
     }
     es_vertexColor = vec4f(texel / mc.u_atlasTexels, surf) / tint;` : `
@@ -1465,14 +1471,17 @@ ${SCENE_LOG_DEPTH_GLSL}
     // The atlas may be shared by views. Only sample a page baked for this projection.
     bool perspective = u_camera.w > 0.5;
     // How many texels of its page each pixel covers, along the way the page is spread widest.
+    float fadeStepsLeft = floor(v_color.z);
     float surfaceLevel = floor(v_color.w);
-    vec2 surfaceUV = vec2(v_color.z, v_color.w - surfaceLevel);
+    vec2 surfaceUV = vec2(v_color.z - fadeStepsLeft, v_color.w - surfaceLevel);
     vec2 pageTexel = surfaceUV * u_surfaceAtlas.xy;
     vec2 pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel);
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
         && perspective == (u_surfaceAtlas.w > 0.5);
     // Baked normals follow the original slope. Fade to live shading as the mesh eases into the overview.
-    float cacheBlend = 1.0 - overview.z;
+    float readyBlend = fadeStepsLeft > 0.0 ? 1.0 - fadeStepsLeft / ${SURFACE_FADE_STEPS}.0 : 1.0;
+    float cacheBlend = readyBlend * (1.0 - overview.z);
+    baked = baked && cacheBlend > 0.0;
     if (baked && u_terrainPageJoins > 0.5) {
         float surfaceSide = u_surfaceTexels + 2.0;
         vec2 surfaceAt = mod(pageTexel, vec2(surfaceSide)) - 1.0;

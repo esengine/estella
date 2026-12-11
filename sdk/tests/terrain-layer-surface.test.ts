@@ -240,6 +240,16 @@ describe('the ground\'s layers are one piece of shader code', () => {
         }
     });
 
+    it('applies the page handoff weight without changing the terrain edge or atlas address', () => {
+        const source = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
+        for (const shader of [source, withWgslTwin(source)]) {
+            expect(shader).toMatch(/edges[^=]*= (?:uint|u32)\(round\(edgeInfo\)\)/);
+            expect(shader).toMatch(/surf\.x \+= round\(\(edgeInfo - (?:float|f32)\(edges\)\)/);
+            expect(shader).toMatch(/v_color\.z - fadeStepsLeft/);
+            expect(shader).toMatch(/cacheBlend[^=]*= readyBlend \* \(1\.0 - overview\.z\)/);
+        }
+    });
+
     it('reads the paint weights only on the live layers path', () => {
         const source = TERRAIN_LAYERS_SHADER_TEMPLATE.source;
         const fragment = source.split('#pragma fragment\n')[1]!;

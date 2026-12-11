@@ -17,7 +17,7 @@
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
-import { defineResource } from '../ecs/resource';
+import { defineResource, Time } from '../ecs/resource';
 import { readProjection } from '../ecs/componentProjection';
 import {
     defineComponent, MeshRenderer, RuntimeOnly, Transform,
@@ -2043,9 +2043,11 @@ export class TerrainPlugin implements Plugin {
         const { perRow, rows } = layout;
         const matches = (cache: SurfaceCache): boolean => cache.texels === texels && cache.perRow === perRow && cache.rows === rows;
         const active = built.baked ??= new SurfaceCache(texels, perRow, rows);
+        // A replacement can already show the previous baked surface while it waits.
+        const delta = built.previousDraw ? undefined : app.getResource(Time)?.unscaledDelta;
         if (matches(active)) {
             this.clearSurfaceReplacement(app, built);
-            return this.bakeSurfacePages(app, built, active, requests, shader);
+            return this.bakeSurfacePages(app, built, active, requests, shader, delta);
         }
 
         const generation = deviceGeneration();
@@ -2063,7 +2065,9 @@ export class TerrainPlugin implements Plugin {
                     if (built.surfaceOn && !active.failed && pendingSurfacePages(incoming, requests, ready)
                         && built.pageDrawFrame - replacement.started < PAGE_DRAW_PATIENCE) {
                         // Only the replacement gets the bake budget. Old slots are usable only for unchanged requests.
-                        return active.update(requests, built.instance, shader, 0);
+                        const shown = active.update(requests, built.instance, shader, 0, undefined, delta);
+                        if (active.fading) app.pipeline?.demand.request();
+                        return shown;
                     }
                     bakesOf(app).clear(active);
                     active.release();
@@ -2078,12 +2082,13 @@ export class TerrainPlugin implements Plugin {
                 replacement.refused = true;
             }
         }
-        return this.bakeSurfacePages(app, built, active, requests, shader);
+        return this.bakeSurfacePages(app, built, active, requests, shader, delta);
     }
 
     private bakeSurfacePages(app: App, built: Built, cache: SurfaceCache, requests: readonly SurfaceRequest[],
-                             shader: number): ReadonlyMap<string, number> {
-        const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame, built.layerRepeats?.bakeBasis);
+                             shader: number, delta?: number): ReadonlyMap<string, number> {
+        const ready = cache.update(requests, built.instance, shader, this.quality_.terrainSurfacesPerFrame, built.layerRepeats?.bakeBasis, delta);
+        if (cache.fading) app.pipeline?.demand.request();
         // Shown with the rest of the ground's making while pages are being baked: of the nodes there are pages for, how many are drawn
         // from theirs.
         const wanted = Math.min(requests.length, cache.perRow * cache.rows);
@@ -2584,15 +2589,16 @@ export class TerrainPlugin implements Plugin {
             const [ox, oy] = table.origin(page.slot);
             // The tint names the page and the level (see the Terrain shader's hook), and the baked surface's page (2 + its slot; 1 none): every
             // channel above zero, as the hook divides by it.
-            const surface = surfaces.get(key);
+            const surface = surfaces.get(key) ?? -1;
+            const slot = Math.floor(surface);
             const r = (ox + 0.5) / table.atlasSize;
             const g = (oy + 0.5) / table.atlasSize;
-            // Preserve the rounded level for custom shaders. The fractional part describes the drawn neighbours.
+            // Preserve the rounded level and edge codes. The remaining fraction holds the surface fade.
             const joins = displacement?.get(key);
             const edges = joins?.edges ?? terrainMorphEdges(n, drawn);
-            const b = (n.level + 1 + edges / TERRAIN_EDGE_ENCODING) / TERRAIN_LEVEL_ENCODING;
+            const b = (n.level + 1 + (edges + surface - slot) / TERRAIN_EDGE_ENCODING) / TERRAIN_LEVEL_ENCODING;
             // The rounded surface slot is unchanged. Its fraction holds four two-bit displacement corner levels.
-            const a = (surface === undefined ? 1 : 2 + surface) + (joins?.corners ?? 0) / TERRAIN_CORNER_ENCODING;
+            const a = (2 + slot) + (joins?.corners ?? 0) / TERRAIN_CORNER_ENCODING;
             // Compare in the registry's float32 precision, including fractional heights and cell sizes.
             const joined = built.pageJoins?.bounds.get(key);
             const min = joined?.[0] ?? page.min, max = joined?.[1] ?? page.max;
