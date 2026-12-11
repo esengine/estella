@@ -248,3 +248,38 @@ describe('a Foliage that changes its material', () => {
         expect(released.has(old)).toBe(true);
     }, 30_000);
 });
+
+it('grows nothing while its mesh cannot be read, and the plants once it can', async () => {
+    // A mesh handle let go while an asset reloaded used to make the field grass, drawn with the plant's material: a square of
+    // pale blades where flowers were meant to stand.
+    ensureBuiltinComponentsRegistered();
+    spies();
+    setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+    const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+    let handle = 1, readable = false;
+    const plant: MeshData = {
+        channels: [{ semantic: 0, components: 3, type: 0, offset: 0 }] as never, vertexStride: 12, vertexCount: 3,
+        vertices: new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer), indices: new Uint32Array([0, 1, 2]),
+        aabbMin: [0, 0, 0], aabbMax: [1, 1, 0],
+    };
+    const readMeshData = vi.fn(async () => (readable ? plant : null));
+    app.insertResource(Assets, {
+        createMesh: () => handle++, releaseBuiltMesh: () => {}, onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+        readMeshData, pathForHandle: (_kind: string, h: number) => (readable && h === 5 ? 'bloom.esmesh' : null),
+    } as never);
+    app.addPlugin(new FoliagePlugin());
+    const source = app.world.spawn();
+    app.world.insert(source, Transform); app.world.insert(source, WorldStreamingSource, { ...WorldStreamingSource._default });
+    const entity = app.world.spawn(); app.world.insert(entity, Transform);
+    app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 40, sizeZ: 40, cellSize: 20, count: 12, drawDistance: 100,
+        castShadows: false, material: 7, mesh: 5, densityMap: 'density.png' });
+    try {
+        await frames(app, 24);
+        expect(readMeshData).toHaveBeenCalled();
+        expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(0);
+        readable = true;
+        await frames(app, 60);
+        expect(readMeshData.mock.calls.length).toBeGreaterThan(1);
+        expect(app.world.getEntitiesWithComponents([MeshRenderer]).length).toBeGreaterThan(0);
+    } finally { app.quit(); }
+});

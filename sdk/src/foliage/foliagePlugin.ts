@@ -196,6 +196,11 @@ interface BuiltFoliage {
     density: { width: number; height: number; values: Uint8Array } | null;
     scale: { width: number; height: number; values: Uint8Array } | null;
     loading: boolean;
+    /**
+     * Its plant is a mesh whose geometry could not be read (a handle let go while an asset was reloaded, or not loaded yet):
+     * nothing grows until it can be, rather than grass drawn with the plant's material. `retryAt` is the frame to ask again.
+     */
+    meshMissing?: { retryAt: number };
     epoch: number;
     /** What its cells are being grown for now: a cell that lands for an earlier one is not put in the world. */
     generation?: string;
@@ -257,6 +262,8 @@ const layerOf = (entity: Entity, level = 0): string => (level === 0 ? `foliage:$
 const farLevelsOf = (data: FoliageData, mesh: boolean): number =>
     (data.material && (!mesh || !data.farCards) ? Math.min(Math.max(Math.floor(data.farLevels), 1), FAR_LEVELS) : 0);
 /** Where far version `level` (1 on) takes over from the one before. */
+/** How many frames a field whose mesh could not be read waits before it asks again. */
+const MESH_RETRY_FRAMES = 30;
 const takesOverAt = (data: FoliageData, level: number): number => data.lodDistance * Math.pow(Math.max(data.farStep, 1.01), level - 1);
 
 /** Says which instance a standing cell draws with (0 when it is gone), keeping the count of cells on each. */
@@ -326,6 +333,8 @@ export class FoliagePlugin implements Plugin {
     readonly activeWhen = [Foliage];
     private clearHooks_: (() => void) | null = null;
     private images_ = new ImageRevisions();
+    /** Frames the system has run: when a field waiting for its mesh asks again. */
+    private frame_ = 0;
 
     build(app: App): void {
         const field = new FoliageField();
@@ -363,6 +372,7 @@ export class FoliagePlugin implements Plugin {
             const waiting = !!terrains?.loading || !!water?.baking;
             const detail = qualityProfileOf(app).detailScale;
             const orthographic = renderViewpoint(app)?.perspective === false;
+            this.frame_++;
             for (const entity of app.world.getEntitiesWithComponents([Foliage, Transform])) {
                 const authored = app.world.get(entity, Foliage) as FoliageData;
                 const data: FoliageData = detail === 1 ? authored : { ...authored, lodDistance: authored.lodDistance * detail, drawDistance: authored.drawDistance * detail };
@@ -390,6 +400,13 @@ export class FoliagePlugin implements Plugin {
                         }
                     }
                     built = { signature, data: { ...data }, source: null, instance, density: null, scale: null, loading: true, epoch: (built?.epoch ?? 0) + 1 };
+                    field.built_.set(entity, built);
+                    void this.start(app, built);
+                }
+                if (built.meshMissing && !built.loading && this.frame_ >= built.meshMissing.retryAt && data.mesh
+                    && app.getResource(Assets).pathForHandle('mesh', data.mesh)) {
+                    // The mesh can be read again (its asset came back under the same handle): grow it as it was meant.
+                    built = { ...built, source: null, density: null, scale: null, loading: true, meshMissing: undefined, epoch: built.epoch + 1 };
                     field.built_.set(entity, built);
                     void this.start(app, built);
                 }
@@ -427,7 +444,11 @@ export class FoliagePlugin implements Plugin {
         try {
             if (data.mesh) {
                 built.source = await app.getResource(Assets).readMeshData(data.mesh);
-                if (!built.source) log.warn('foliage', `the geometry of mesh ${data.mesh} cannot be read, so its plants are grass instead`);
+                if (!built.source) {
+                    // Grown as grass with the plant's material it drew a square of pale blades where the plants were meant to stand.
+                    built.meshMissing = { retryAt: this.frame_ + MESH_RETRY_FRAMES };
+                    log.warn('foliage', `the geometry of mesh ${data.mesh} cannot be read yet, so its plants wait for it`);
+                }
             }
             const numbers = async (path: string, what: string, without: string): Promise<BuiltFoliage['density']> => {
                 const image = await imagePixelsAt(app, path);
@@ -471,7 +492,7 @@ export class FoliagePlugin implements Plugin {
                 label: 'Growing the plants',
                 // Made on the workers where they can be: the layer then takes none of the frame's budget to make, only to land.
                 async: away !== null,
-                waiting: waiting || built.loading,
+                waiting: waiting || built.loading || !!built.meshMissing,
                 ...area,
                 cameraGround: centre,
                 sizeX: area.sizeX / cells.x, sizeZ: area.sizeZ / cells.z,
@@ -480,7 +501,7 @@ export class FoliagePlugin implements Plugin {
                 unloadRadius: reach + side * 1.5,
                 generation,
                 // Plants stand on the ground and keep out of the water: while either is still being made, they wait.
-                make: (cx, cz, signal) => (waiting || built.loading ? null : this.grow(app, entity, built, cx, cz, away, generation, signal, only)),
+                make: (cx, cz, signal) => (waiting || built.loading || built.meshMissing ? null : this.grow(app, entity, built, cx, cz, away, generation, signal, only)),
                 publish: (_cx, _cz, cell) => { if (cell.entity !== null) app.world.setParent(cell.entity, entity); },
                 release: (_cx, _cz, cell) => {
                     if (cell.entity !== null && app.hasResource(FoliageRes)) drawWith(app.getResource(FoliageRes), cell.entity, 0);
