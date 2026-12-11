@@ -96,7 +96,7 @@ export interface ChunkLayer<T> {
     make(cx: number, cz: number, signal: AbortSignal): ChunkAnswer<T> | ChunkWork<T>;
     /** Puts a made chunk into the world. An older version of it, if one was published, has just been released. */
     publish(cx: number, cz: number, value: T): void;
-    /** Takes a published chunk out of the world: everything it put there. */
+    /** Takes a published chunk out of the world. The scheduler retains this callback with the publication that owns it. */
     release(cx: number, cz: number, value: T): void;
     /** Disposes an async answer that arrived after its generation or chunk was dropped. */
     discard?(value: T): void;
@@ -131,6 +131,8 @@ interface Chunk<T> {
     /** What is published now, and for which generation. */
     value: T | null;
     publishedFor: number | string | null;
+    publishedBy?: ChunkLayer<T>;
+    release?: ChunkLayer<T>['release'];
     /** Being made: for which generation, and how to stop it. */
     making: Making<T> | null;
     failedFor: number | string | null;
@@ -180,7 +182,7 @@ export class ProceduralChunks {
     remove(id: string): void {
         const layer = this.layers_.get(id);
         if (!layer) return;
-        for (const c of layer.chunks.values()) this.drop(layer, c);
+        for (const c of layer.chunks.values()) this.drop(c);
         this.layers_.delete(id);
     }
 
@@ -318,7 +320,7 @@ export class ProceduralChunks {
                     if (c.value === null) { layer.chunks.delete(key); continue; }
                 }
                 if (near.has(key) || keep.has(key)) continue;
-                this.drop(layer, c);
+                this.drop(c);
                 layer.chunks.delete(key);
             }
             if (!stood) layer.wanted = new Set(near.keys());
@@ -441,12 +443,15 @@ export class ProceduralChunks {
     }
 
     private publish(layer: Layer<unknown>, c: Chunk<unknown>, value: unknown, generation: number | string): void {
-        if (c.value !== null) layer.def.release(c.cx, c.cz, c.value);
+        const def = layer.def, release = def.release;
+        this.unpublish(c);
         c.value = value;
         c.publishedFor = generation;
+        c.publishedBy = def;
+        c.release = release;
         c.failedFor = null;
         c.reason = undefined;
-        layer.def.publish(c.cx, c.cz, value);
+        def.publish(c.cx, c.cz, value);
     }
 
     private fail(layer: Layer<unknown>, c: Chunk<unknown>, generation: number | string, e: unknown): void {
@@ -456,12 +461,20 @@ export class ProceduralChunks {
     }
 
     /** Releases what a chunk published and stops what it is making. */
-    private drop(layer: Layer<unknown>, c: Chunk<unknown>): void {
+    private drop(c: Chunk<unknown>): void {
         c.making?.abort.abort();
         c.making = null;
-        if (c.value !== null) layer.def.release(c.cx, c.cz, c.value);
+        this.unpublish(c);
+    }
+
+    private unpublish(c: Chunk<unknown>): void {
+        const { value, publishedBy, release } = c;
+        if (value === null) return;
         c.value = null;
         c.publishedFor = null;
+        c.publishedBy = undefined;
+        c.release = undefined;
+        release?.call(publishedBy, c.cx, c.cz, value);
     }
 
     /** @internal The labels and progress of the layers still making chunks, for the bakes list. */

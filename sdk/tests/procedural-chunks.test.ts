@@ -273,6 +273,32 @@ describe('procedural chunks', () => {
         expect(chunks.status('l')).toMatchObject({ ready: count, stale: 0, pending: 0 });
     });
 
+    it.each(['replace', 'remove'] as const)('uses the original publication callback to release a chunk on %s', action => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 5, z: 5 }];
+        const first = recording({ generation: 1, loadRadius: 0, unloadRadius: 0 });
+        const second = recording({ generation: 2, loadRadius: 0, unloadRadius: 0 });
+        const release = first.layer.release;
+        first.layer.release = function (cx, cz, value) {
+            expect(this).toBe(first.layer);
+            release(cx, cz, value);
+        };
+        chunks.set('l', first.layer);
+        chunks.step(always);
+        first.layer.release = second.layer.release;
+        chunks.set('l', second.layer);
+
+        if (action === 'replace') chunks.step(always);
+        else chunks.remove('l');
+        expect(first.live.size).toBe(0);
+        expect(first.log.released).toEqual(['0,0@1']);
+        expect(second.log.released).toEqual([]);
+
+        chunks.remove('l');
+        expect(second.live.size).toBe(0);
+        expect(second.log.released).toEqual(action === 'replace' ? ['0,0@2'] : []);
+    });
+
     it('throw away an answer for inputs that are gone, and stop what a source has left', async () => {
         const chunks = new ProceduralChunks();
         let at: ChunkSource = { x: 5, z: 5 };
