@@ -188,6 +188,13 @@ describe('RenderPipeline', () => {
             Material.setUniform(material, 'u_tint', [0, 0, 1, 1]);
             draw();
             expect(pipeline.shouldRender(probe)).toBe(false);
+
+            Material.setDepthTest(material, true);
+            draw();
+            Material.setDepthTest(material, true);
+            draw();
+            Material.setDepthTest(material, true);
+            expect(pipeline.shouldRender(probe)).toBe(false);
         } finally {
             shutdownMaterialAPI();
         }

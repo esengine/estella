@@ -197,6 +197,8 @@ const declarationQueries = new Map<string, MaterialHandle[]>();
 /** readsScreenColor's answer, and the materials and declarations it was worked out for. */
 const screenReaders = { answer: false, revision: -1, count: -1, next: -1 };
 const materials = new Map<MaterialHandle, MaterialData>();
+/** Render state actually sent to the connected core, including inherited values. */
+const sentDefinitions = new WeakMap<MaterialData, { shader: ShaderHandle; blend: BlendMode; flags: number; depthBias: number }>();
 
 /** @internal Changes when a live material's shader declarations or the connected core can change. */
 export function materialDeclarationsRevision(): number {
@@ -319,6 +321,7 @@ export function initMaterialAPI(engine: NonNullable<EngineApi>): void {
         declarationsRevision++;
         for (const data of materials.values()) {
             data.sent_?.clear();
+            sentDefinitions.delete(data);
             data.pushed_ = false;
         }
     }
@@ -523,21 +526,24 @@ function flushMaterial(handle: MaterialHandle, previous?: ReadonlyMap<MaterialHa
             const removed = old && [...old.uniforms.keys()].some(name => !resolved.uniforms.has(name));
             if (removed) {
                 module.material_undefine(id);
+                sentDefinitions.delete(data);
+                data.pushed_ = false;
             }
-            if (removed || (old && old.shader !== resolved.shader)) {
-                data?.sent_?.clear();
-            }
-            const skipUnchanged = !!data?.pushed_ && old?.shader === resolved.shader && !removed;
-            if (!skipUnchanged || old.blendMode !== resolved.blendMode
-                || old.depthTest !== resolved.depthTest || old.depthWrite !== resolved.depthWrite
-                || old.cull !== resolved.cull || old.depthBias !== resolved.depthBias) {
-                module.material_define(id, resolved.shader, resolved.blendMode,
-                    materialFlags(resolved.depthTest, resolved.depthWrite, resolved.cull),
-                    resolved.depthBias);
+            const { shader, blendMode, depthTest, depthWrite, cull, depthBias } = resolved;
+            const sent = sentDefinitions.get(data);
+            const sameShader = sent?.shader === shader;
+            const flags = materialFlags(depthTest, depthWrite, cull);
+            if (!sameShader || sent.blend !== blendMode || sent.flags !== flags || !Object.is(sent.depthBias, depthBias)) {
+                module.material_define(id, shader, blendMode, flags, depthBias);
+                sentDefinitions.set(data, { shader, blend: blendMode, flags, depthBias });
                 data.revision_ = nextMaterialRevision++;
             }
-            for (const [name, value] of resolved.uniforms) pushUniform(id, data, name, packUniform(value), skipUnchanged);
-            if (data) data.pushed_ = true;
+            if (!sameShader) {
+                data.sent_?.clear();
+                data.pushed_ = false;
+            }
+            for (const [name, value] of resolved.uniforms) pushUniform(id, data, name, packUniform(value), true);
+            data.pushed_ = true;
         }
         if (data) data.dirty_ = true;
     });

@@ -423,9 +423,7 @@ describe('Material API', () => {
             expect(mock.material_define).toHaveBeenCalledWith(
                 inherits, 1, BlendMode.Normal, flags(false, true, CullMode.None), -9,
             );
-            expect(mock.material_define).toHaveBeenCalledWith(
-                overrides, 1, BlendMode.Normal, flags(false, true, CullMode.None), -16,
-            );
+            expect(mock.material_define).toHaveBeenCalledTimes(2);
         });
 
         it('should set cull mode and push state', () => {

@@ -62,6 +62,25 @@ describe('writing one uniform of a material', () => {
         expect(mock.material_setUniform).not.toHaveBeenCalled();
     });
 
+    it('records equal depth overrides and submits only effective changes', () => {
+        const parent = made();
+        const child = Material.createInstance(parent);
+        const inherits = Material.createInstance(parent);
+        const revision = materialRevision(child);
+        mock.material_define.mockClear();
+        mock.material_setUniform.mockClear();
+
+        Material.setDepthWrite(child, true);
+        expect(Material.toAssetData(child, '', 'parent.esmaterial')?.depthWrite).toBe(true);
+        expect(materialRevision(child)).toBe(revision);
+        expect(mock.material_define).not.toHaveBeenCalled();
+
+        Material.setDepthWrite(parent, false);
+        Material.setDepthWrite(parent, false);
+        expect(mock.material_define.mock.calls).toEqual([[parent, 1, 0, 0, 0], [inherits, 1, 0, 0, 0]]);
+        expect(mock.material_setUniform).not.toHaveBeenCalled();
+    });
+
     it('compares reused vectors and arrays to the components last sent to the engine', () => {
         const m = made();
         const value = { x: 1, y: 2, z: 3, w: 4 };
