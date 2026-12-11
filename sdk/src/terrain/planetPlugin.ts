@@ -22,6 +22,7 @@ import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { CullMode, Material, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { BlendMode } from '../render/blend';
+import { DeviceStatus, getDeviceStatus } from '../render/renderer';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { renderViewpoint } from '../camera/RenderViewpoint';
@@ -185,7 +186,7 @@ interface Built extends PlanetAtlas {
     tree: SphereTreeParams | null;
     epoch: number;
     draws: number;
-    /** CPU copies of the six coarse pages, to populate a replacement atlas before displaying it. */
+    /** CPU copies of the six coarse pages, to populate a new or restored atlas before displaying it. */
     rootImages?: Map<string, PlanetPagePixels>;
     refusedAtlasSize?: number;
     mesh: number;
@@ -421,7 +422,7 @@ export class PlanetPlugin implements Plugin {
             if (built.epoch !== epoch || built.draws !== draws) return;
             const assets = app.getResource(Assets);
             built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS, true));
-            const atlas = this.createAtlas(app, built.table);
+            const atlas = this.createAtlas(app, built.table, built);
             if (atlas) Object.assign(built, atlas);
             built.instance = Material.createInstance(material);
             if (!built.mesh || !atlas || !built.instance) {
@@ -446,11 +447,12 @@ export class PlanetPlugin implements Plugin {
         }
     }
 
-    private createAtlas(app: App, table: PageTable): PlanetAtlas | undefined {
+    private createAtlas(app: App, table: PageTable, built: Built): PlanetAtlas | undefined {
         const joins = PlanetPageJoins.create(table);
         const [heights = 0, paint = 0] = createPageAtlases(app, 2, table.atlasSize, () => {
             table.clear();
             joins?.clear();
+            if (built.table === table) this.forgetAtlasWork(built);
         }).textures;
         const atlas = { table, heights, paint, joins };
         if (heights && paint) return atlas;
@@ -490,7 +492,7 @@ export class PlanetPlugin implements Plugin {
         // Build the replacement's complete surface while the old atlas still backs the draws.
         let atlas: PlanetAtlas | undefined;
         try {
-            atlas = this.createAtlas(app, new PageTable(size));
+            atlas = this.createAtlas(app, new PageTable(size), built);
             if (!atlas) throw new Error('the engine refused the replacement atlas');
             for (const [key, image] of roots) {
                 if (!this.uploadPage(app, atlas, key, image)) throw new Error('the replacement atlas cannot fit the coarse pages');
@@ -539,10 +541,19 @@ export class PlanetPlugin implements Plugin {
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
     private draw(app: App, entity: Entity, built: Built, centre: Vec3): void {
+        const table = built.table;
+        if (table.size === 0) {
+            // A recovered atlas is blank. Restore the coarse cut that fits in
+            // it before choosing visible pages or waiting for the provider.
+            if (getDeviceStatus() !== DeviceStatus.Live) return;
+            for (const [key, image] of built.rootImages ?? []) {
+                if (!this.uploadPage(app, built, key, image)) break;
+            }
+            if (table.size > 0) app.pipeline?.demand.request();
+        }
         const tree = built.tree!;
         const eye = this.eye(app, centre, tree);
         const cut = this.cutOf(built, eye);
-        const table = built.table;
         table.tick();
 
         const pageCut = resolvePlanetPageCut(table, cut, built.pageCut ??= {});

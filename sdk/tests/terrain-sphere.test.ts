@@ -7,6 +7,8 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
+import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
+import type { CppResourceManager } from '../src/wasm';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
@@ -179,6 +181,48 @@ describe('a planet as a cube', () => {
                 }
                 expect(nodeDirections(levels, node, PATCH_CELLS)).toEqual(shared);
             }
+        }
+    });
+
+    it('restores the root cut from retained pixels before asking for new pages after a device loss', async () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(PAGE_SIDE * 4);
+        const eye: [number, number, number] = [0, 4410, 0];
+        const nodes = FACES.map((_, face) => ({ face, level: 1, ix: 0, iz: 0 }));
+        const image = { min: 10, max: 20, heights: new Uint8Array(), paint: new Uint8Array() };
+        const rootImages = new Map(nodes.map(node => [sphereNodeKey(node), image]));
+        const request = vi.fn();
+        const app = { wasmModule: null, pipeline: { demand: { request } } };
+        const built = {
+            table, tree: planet, source: { levels: 2 }, rootImages, draws: 0, asked: new Set(rootImages.keys()),
+            wanted: new Map(), instance: 0, data: Planet._default,
+        } as Parameters<PlanetPlugin['draw']>[2];
+        plugin['eye'] = () => eye;
+        plugin['cutOf'] = () => ({ tree: planet, eye, levels: 2, finest: 1, requestedFinest: 1, budget: 16, held: 1, nodes, share: 1 });
+        plugin['pack'] = () => {};
+        plugin['makePages'] = vi.fn();
+        plugin['place'] = vi.fn();
+        plugin['uploadPage'] = vi.fn((_app, atlas, key, pixels) => !!atlas.table.claim(key, pixels.min, pixels.max));
+        let handle = 10;
+        initResourceManager({
+            createTextureFromBytes: () => handle++,
+            restoreTextureContent: () => {},
+        } as unknown as CppResourceManager);
+        try {
+            const atlas = plugin['createAtlas'](app as never, table, built)!;
+            Object.assign(built, atlas);
+            for (const key of rootImages.keys()) table.claim(key, image.min, image.max);
+            for (const texture of [atlas.heights, atlas.paint]) await textureRefill(texture)!();
+
+            expect(table.size).toBe(0);
+            plugin['draw'](app as never, 1 as never, built, { x: 0, y: 0, z: 0 });
+            expect(built.asked.size).toBe(0);
+            expect(built.wanted.size).toBe(0);
+            expect([...rootImages.keys()].every(key => table.get(key)?.min === image.min)).toBe(true);
+            expect(plugin['uploadPage']).toHaveBeenCalledTimes(6);
+            expect(request).toHaveBeenCalledOnce();
+        } finally {
+            shutdownResourceManager();
         }
     });
 
