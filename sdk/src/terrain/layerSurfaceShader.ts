@@ -109,11 +109,18 @@ export const LAYER_HEX_BLEND_END = 45;
 export const SURFACE_VIEW_DISTANCE_FRACTION = 0.75;
 const HEX_DISTANCE_BLEND = `(1.0 - smoothstep(scale * 20.0, scale * ${LAYER_HEX_BLEND_END}.0, eye)) * antiTile`;
 const WIDE_DISTANCE_BLEND = `smoothstep(scale * ${LAYER_WIDE_BLEND_START}.0, scale * ${LAYER_WIDE_BLEND_END}.0, eye) * 0.65`;
-export const TN_NEAR_FAR_GLSL = `vec2 tnNearFar(float eye, float scale, float antiTile) {
-    return vec2(${HEX_DISTANCE_BLEND}, ${WIDE_DISTANCE_BLEND});
+// Keep the wide texture tap off through the 1% cutoff, then fade its contribution in.
+export const TN_NEAR_FAR_GLSL = `float tnWideBlend(float weight) {
+    return weight * smoothstep(0.01, 0.02, weight);
+}
+vec2 tnNearFar(float eye, float scale, float antiTile) {
+    return vec2(${HEX_DISTANCE_BLEND}, tnWideBlend(${WIDE_DISTANCE_BLEND}));
 }`;
-export const TN_NEAR_FAR_WGSL = `fn tnNearFar(eye : f32, scale : f32, antiTile : f32) -> vec2f {
-    return vec2f(${HEX_DISTANCE_BLEND}, ${WIDE_DISTANCE_BLEND});
+export const TN_NEAR_FAR_WGSL = `fn tnWideBlend(weight : f32) -> f32 {
+    return weight * smoothstep(0.01, 0.02, weight);
+}
+fn tnNearFar(eye : f32, scale : f32, antiTile : f32) -> vec2f {
+    return vec2f(${HEX_DISTANCE_BLEND}, tnWideBlend(${WIDE_DISTANCE_BLEND}));
 }`;
 // At most two of the three normalized weights can fall below this threshold.
 const HEX_TAP_WEIGHT_MIN = 1 / 65536;
@@ -514,7 +521,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, ${flatTerrain ? '' : 'vec3 at, '}${
                     top = tnMix(plain, top, hexBlend);
                 }
             } else top = plain;
-            if (nearFar.y > 0.01) {
+            if (nearFar.y > 0.0) {
                 float big = tile * u_farScale;
                 TnTap wide = tnPlain(${wideUv('xz', 'big')} + 0.21, layer, dpx.xz / big, dpy.xz / big);
                 top = tnMix(top, wide, nearFar.y);
@@ -526,11 +533,11 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, ${flatTerrain ? '' : 'vec3 at, '}${
             mask[k] = vec3(0.0);
         }
         // A wall's second reading: the wider tile, by as much as the distance asks for or u_wallBreak, whichever is more.
-        float wallWide = max(nearFar.y, u_wallBreak);
+        float wallWide = max(nearFar.y, tnWideBlend(u_wallBreak));
         float wallTile = tile * u_farScale;
         if (planes.x > 0.0) {
             TnTap x = tnPlain(${tileUv('zy')}, layer, dpx.zy / tile, dpy.zy / tile);
-            if (wallWide > 0.01) {
+            if (wallWide > 0.0) {
                 TnTap wide = tnPlain(${wideUv('zy', 'wallTile')} + 0.37, layer, dpx.zy / wallTile, dpy.zy / wallTile);
                 x = tnMix(x, wide, wallWide);
             }
@@ -539,7 +546,7 @@ TnSurface tnLayers(vec4 paintA, vec4 paintB, ${flatTerrain ? '' : 'vec3 at, '}${
         }
         if (planes.z > 0.0) {
             TnTap z = tnPlain(${tileUv('xy')}, layer, dpx.xy / tile, dpy.xy / tile);
-            if (wallWide > 0.01) {
+            if (wallWide > 0.0) {
                 TnTap wide = tnPlain(${wideUv('xy', 'wallTile')} + 0.61, layer, dpx.xy / wallTile, dpy.xy / wallTile);
                 z = tnMix(z, wide, wallWide);
             }
@@ -784,7 +791,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
                     top = tnMix(plain, top, hexBlend);
                 }
             } else { top = plain; }
-            if (nearFar.y > 0.01) {
+            if (nearFar.y > 0.0) {
                 let big = tile * mc.u_farScale;
                 let wide = tnPlain(at.xz / big + vec2f(0.21), i, dpx.xz / big, dpy.xz / big);
                 top = tnMix(top, wide, nearFar.y);
@@ -795,11 +802,11 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         } else {
             mask[k] = vec3f(0.0);
         }
-        let wallWide = max(nearFar.y, mc.u_wallBreak);
+        let wallWide = max(nearFar.y, tnWideBlend(mc.u_wallBreak));
         let wallTile = tile * mc.u_farScale;
         if (planes.x > 0.0) {
             var x = tnPlain(at.zy / tile, i, dpx.zy / tile, dpy.zy / tile);
-            if (wallWide > 0.01) {
+            if (wallWide > 0.0) {
                 let wide = tnPlain(at.zy / wallTile + vec2f(0.37), i, dpx.zy / wallTile, dpy.zy / wallTile);
                 x = tnMix(x, wide, wallWide);
             }
@@ -809,7 +816,7 @@ fn tnLayers(paintA : vec4f, paintB : vec4f, at : vec3f, dpx : vec3f, dpy : vec3f
         }
         if (planes.z > 0.0) {
             var z = tnPlain(at.xy / tile, i, dpx.xy / tile, dpy.xy / tile);
-            if (wallWide > 0.01) {
+            if (wallWide > 0.0) {
                 let wide = tnPlain(at.xy / wallTile + vec2f(0.61), i, dpx.xy / wallTile, dpy.xy / wallTile);
                 z = tnMix(z, wide, wallWide);
             }

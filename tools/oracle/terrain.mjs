@@ -1269,6 +1269,30 @@ for (const seam of [false, true]) {
   }
 }
 
+{
+  const id = 'oracle-planet-wide-repeat-fade';
+  const soil = `${id}.esterrainlayer`;
+  const radius = 10000;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 65, nearPlane: 0.1, farPlane: 300, clearFlags: 3 });
+    view.components[0].data.position.y = radius + 72;
+    return [view, ambient(1), entity('Planet with high-contrast repeats', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius, cellSize: 2, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0,
+      layers: [`/scenes/${soil}`],
+    } }])];
+  });
+  // Each pair crosses the 1% wide-repeat cutoff while remaining in the same
+  // dark near stripe. The corresponding wide stripe is bright.
+  const pairs = [[188, 234, 188, 241], [190, 233, 190, 240], [192, 231, 192, 238]]
+    .map(pair => pair.map(px => px / (SIZE - 1)));
+  const expect = [[190, 233, 25], [190, 240, 25], [205, 214, 255]].map(([x, y, value]) =>
+    ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: [value, value, value], tol: 4 }));
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 38, stepWaitMs: 10, msaa: 1,
+    files: { [soil]: { ...layer(10), albedo: `/scenes/${id}.png` } },
+    expect, twins: { pairs, tol: 3 },
+    about: 'The wider detail repeat starts without a hard ring crossing dark stripes on the planet' });
+}
+
 for (const overviewFirst of [false, true]) {
   const id = `oracle-planet-orthographic-layer-zoom${overviewFirst ? '-reverse' : ''}`;
   const surface = 'oracle-planet-orthographic-layer-zoom.esterrainlayer';

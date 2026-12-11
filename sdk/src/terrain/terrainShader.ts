@@ -945,7 +945,7 @@ vec3 tnRead(sampler2D layer, int i, vec2 p, float tile, float eye, vec2 gx, vec2
         c = tnHex(layer, local, dx, dy, nearFar.x, uv, phase, block);
         if (hexBlend < 1.0) c = mix(textureGrad(layer, uv, dx, dy).rgb, c, hexBlend);
     } else c = textureGrad(layer, uv, dx, dy).rgb;
-    if (nearFar.y > 0.01) {
+    if (nearFar.y > 0.0) {
         float big = tile * u_farScale;
         vec2 wide = p / big + ${layerRepeatPhaseGlsl(4, 'Wide', ['X', 'Z'])};
         c = mix(c, textureGrad(layer, wide + 0.21, gx / big, gy / big).rgb, nearFar.y);
@@ -1126,7 +1126,7 @@ fn tnRead(layer : texture_2d<f32>, smp : sampler, i : i32, p : vec2f, tile : f32
         c = tnHex(layer, smp, local, dx, dy, nearFar.x, uv, phase, block);
         if (hexBlend < 1.0) { c = mix(textureSampleGrad(layer, smp, uv, dx, dy).rgb, c, vec3f(hexBlend)); }
     } else { c = textureSampleGrad(layer, smp, uv, dx, dy).rgb; }
-    if (nearFar.y > 0.01) {
+    if (nearFar.y > 0.0) {
         let big = tile * mc.u_farScale;
         let wide = p / big + vec2f(tnPick(mc.u_groundWideX0, i), tnPick(mc.u_groundWideZ0, i));
         c = mix(c, textureSampleGrad(layer, smp, wide + vec2f(0.21), gx / big, gy / big).rgb, vec3f(nearFar.y));
