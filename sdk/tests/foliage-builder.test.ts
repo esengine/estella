@@ -62,6 +62,8 @@ describe('grass', () => {
         const mesh = buildGrassMesh(plants, { height: 10, width: 2, segments: 3, thin: 1 });
         expect(mesh.vertexCount).toBe(3 * 7);
         expect(mesh.indices.length / 3).toBe(3 * 5);
+        expect([...mesh.indices.subarray(0, 15)]).toEqual([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
+        expect([...mesh.indices.subarray(15, 18)]).toEqual([7, 8, 9]);
     });
 
     it('draws every n-th blade, broader, so the far version costs a share of the near one', () => {

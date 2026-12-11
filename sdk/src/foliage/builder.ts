@@ -119,42 +119,66 @@ function vertex(b: Builder, x: number, y: number, z: number, u: number, v: numbe
                 r: number, g: number, bl: number, nx: number, ny: number, nz: number): number {
     b.pos.push(x, y, z);
     b.uv.push(u, v);
-    b.color.push(r, g, bl, b.alpha);
+    b.color.push(r, g, bl);
     b.nrm.push(nx, ny, nz);
     return b.pos.length / 3 - 1;
 }
 
-function pack(b: Builder): MeshData {
+const colorByte = (value: number): number => Math.round(Math.min(Math.max(value, 0), 1) * 255);
+
+/** Lay out a foliage mesh once. A builder that knows its counts can write straight into these buffers. */
+function patchWriter(vertexCount: number, indices: Uint32Array, alpha: number, hasSeat: boolean) {
     const { channels, vertexStride } = packChannels([
         { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.TexCoord0, components: 2, type: MeshChannelType.Float32 },
         { semantic: MeshChannel.Color, components: 4, type: MeshChannelType.UNorm8 },
         { semantic: MeshChannel.Normal, components: 3, type: MeshChannelType.Float32 },
-        ...(b.seat ? [{ semantic: MeshChannel.TexCoord1, components: 2, type: MeshChannelType.Float32 }] : []),
+        ...(hasSeat ? [{ semantic: MeshChannel.TexCoord1, components: 2, type: MeshChannelType.Float32 }] : []),
     ]);
-    const seatAt = b.seat ? channels[4]!.offset : -1;
-    const vertexCount = b.pos.length / 3;
     const vertices = new Uint8Array(Math.max(1, vertexCount) * vertexStride);
     const view = new DataView(vertices.buffer);
     const posAt = channels[0]!.offset, uvAt = channels[1]!.offset, colorAt = channels[2]!.offset, normalAt = channels[3]!.offset;
-    const min: [number, number, number] = [Infinity, Infinity, Infinity];
-    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < vertexCount; i++) {
-        const at = i * vertexStride;
-        for (let k = 0; k < 3; k++) {
-            const value = b.pos[i * 3 + k]!;
-            view.setFloat32(at + posAt + k * 4, value, true);
-            view.setFloat32(at + normalAt + k * 4, b.nrm[i * 3 + k]!, true);
-            if (value < min[k]!) min[k] = value;
-            if (value > max[k]!) max[k] = value;
+    const seatAt = hasSeat ? channels[4]!.offset : -1;
+    const min: MeshData['aabbMin'] = vertexCount ? [Infinity, Infinity, Infinity] : [0, 0, 0];
+    const max: MeshData['aabbMax'] = vertexCount ? [-Infinity, -Infinity, -Infinity] : [0, 0, 0];
+    const mesh: MeshData = { channels, vertexStride, vertexCount, vertices, indices, aabbMin: min, aabbMax: max };
+    const alphaBits = colorByte(alpha) << 24;
+    let at = 0;
+    const write = (x: number, y: number, z: number, u: number, v: number,
+                   r: number, g: number, b: number, nx: number, ny: number, nz: number, seatX = 0, seatZ = 0): void => {
+        view.setFloat32(at + posAt, x, true);
+        view.setFloat32(at + posAt + 4, y, true);
+        view.setFloat32(at + posAt + 8, z, true);
+        view.setFloat32(at + uvAt, u, true);
+        view.setFloat32(at + uvAt + 4, v, true);
+        view.setUint32(at + colorAt, colorByte(r) | (colorByte(g) << 8) | (colorByte(b) << 16) | alphaBits, true);
+        view.setFloat32(at + normalAt, nx, true);
+        view.setFloat32(at + normalAt + 4, ny, true);
+        view.setFloat32(at + normalAt + 8, nz, true);
+        if (hasSeat) {
+            view.setFloat32(at + seatAt, seatX, true);
+            view.setFloat32(at + seatAt + 4, seatZ, true);
         }
-        view.setFloat32(at + uvAt, b.uv[i * 2]!, true);
-        view.setFloat32(at + uvAt + 4, b.uv[i * 2 + 1]!, true);
-        if (seatAt >= 0) { view.setFloat32(at + seatAt, b.seat![i * 2] ?? 0, true); view.setFloat32(at + seatAt + 4, b.seat![i * 2 + 1] ?? 0, true); }
-        for (let k = 0; k < 4; k++) view.setUint8(at + colorAt + k, Math.round(Math.min(Math.max(b.color[i * 4 + k]!, 0), 1) * 255));
+        if (x < min[0]) min[0] = x;
+        if (y < min[1]) min[1] = y;
+        if (z < min[2]) min[2] = z;
+        if (x > max[0]) max[0] = x;
+        if (y > max[1]) max[1] = y;
+        if (z > max[2]) max[2] = z;
+        at += vertexStride;
+    };
+    return { mesh, write };
+}
+
+function pack(b: Builder): MeshData {
+    const { mesh, write } = patchWriter(b.pos.length / 3, new Uint32Array(b.idx), b.alpha, b.seat !== undefined);
+    for (let i = 0; i < mesh.vertexCount; i++) {
+        const xyz = i * 3, uv = i * 2;
+        write(b.pos[xyz]!, b.pos[xyz + 1]!, b.pos[xyz + 2]!, b.uv[uv]!, b.uv[uv + 1]!,
+            b.color[xyz]!, b.color[xyz + 1]!, b.color[xyz + 2]!, b.nrm[xyz]!, b.nrm[xyz + 1]!, b.nrm[xyz + 2]!,
+            b.seat?.[uv], b.seat?.[uv + 1]);
     }
-    if (vertexCount === 0) { min.fill(0); max.fill(0); }
-    return { channels, vertexStride, vertexCount, vertices, indices: new Uint32Array(b.idx), aabbMin: min, aabbMax: max };
+    return mesh;
 }
 
 /** How blades are drawn. */
@@ -180,12 +204,15 @@ export interface BladeParams {
  * so a meadow is lit as one surface and not as ten thousand knives.
  */
 export function buildGrassMesh(plants: readonly Plant[], blade: BladeParams): MeshData {
-    const b = newBuilder(bandAlpha(blade.band));
-    if (blade.roots) b.seat = [];
     const segments = Math.max(1, Math.floor(blade.segments));
     const thin = Math.max(1, Math.floor(blade.thin));
+    const bladeCount = plants.length ? Math.floor((plants.length - 1) / thin) + 1 : 0;
+    const verticesPerBlade = 2 * segments + 1;
+    const indices = new Uint32Array(bladeCount * (2 * segments - 1) * 3);
+    const { mesh, write } = patchWriter(bladeCount * verticesPerBlade, indices, bandAlpha(blade.band), !!blade.roots);
     const widen = Math.sqrt(thin);
     const over = blade.lean ?? 0.12;
+    let base = 0, index = 0;
     for (let i = 0; i < plants.length; i += thin) {
         const p = plants[i]!;
         const h = blade.height * p.scale * (widen > 1 ? 1.1 : 1);
@@ -193,32 +220,32 @@ export function buildGrassMesh(plants: readonly Plant[], blade: BladeParams): Me
         const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
         // The blade's width runs along (cos, 0, -sin) and it faces (sin, 0, cos).
         const fx = sin, fz = cos;
-        const base = b.pos.length / 3;
-        const ring: number[] = [];
+        const nx = fx * 0.75, ny = 0.65, nz = fz * 0.75;
         for (let s = 0; s <= segments; s++) {
             const t = s / segments;
             const half = s === segments ? 0 : w * (1 - t * 0.85);
             const lean = t * t * h * over;
             const y = p.y + t * h;
             const cx = p.x + fx * lean, cz = p.z + fz * lean;
-            const color = blade.paint ? paintColor(blade.paint, t, p.shade) : [t, p.phase, p.shade * (0.55 + 0.45 * t)] as const;
-            const ny = 0.65;
-            const nx = fx * 0.75, nz = fz * 0.75;
-            const left = vertex(b, cx - cos * half, y, cz + sin * half, 0, t, color[0], color[1], color[2], nx, ny, nz);
-            b.seat?.push(p.x, p.z);
-            if (s === segments) { ring.push(left, left); continue; }
-            const right = vertex(b, cx + cos * half, y, cz - sin * half, 1, t, color[0], color[1], color[2], nx, ny, nz);
-            b.seat?.push(p.x, p.z);
-            ring.push(left, right);
+            const color = blade.paint ? paintColor(blade.paint, t, p.shade) : null;
+            const r = color?.[0] ?? t, g = color?.[1] ?? p.phase, b = color?.[2] ?? p.shade * (0.55 + 0.45 * t);
+            write(cx - cos * half, y, cz + sin * half, 0, t, r, g, b, nx, ny, nz, p.x, p.z);
+            if (s === segments) break;
+            write(cx + cos * half, y, cz - sin * half, 1, t, r, g, b, nx, ny, nz, p.x, p.z);
+            const left = base + 2 * s;
+            indices[index++] = left;
+            indices[index++] = left + 1;
+            indices[index++] = left + 2;
+            // The top ring has one vertex, so its last segment uses a single triangle.
+            if (s + 1 < segments) {
+                indices[index++] = left + 1;
+                indices[index++] = left + 3;
+                indices[index++] = left + 2;
+            }
         }
-        void base;
-        for (let s = 0; s < segments; s++) {
-            const l0 = ring[s * 2]!, r0 = ring[s * 2 + 1]!, l1 = ring[s * 2 + 2]!, r1 = ring[s * 2 + 3]!;
-            b.idx.push(l0, r0, l1);
-            if (r1 !== l1) b.idx.push(r0, r1, l1);
-        }
+        base += verticesPerBlade;
     }
-    return pack(b);
+    return mesh;
 }
 
 function paintColor(paint: NonNullable<BladeParams['paint']>, t: number, shade: number): [number, number, number] {
