@@ -640,6 +640,31 @@ describe('Material API', () => {
             expect(Material.getUniform(inst, 'u_a')).toBe(7); // overridden value
         });
 
+        it('round-trips effective render state and numeric uniforms into a standalone asset', () => {
+            const shader = 3 as ShaderHandle;
+            const base = Material.create({ shader, uniforms: { u_tint: [0.2, 0.4, 0.6, 0.8], u_amount: [2], u_pair: [3, 4] } });
+            const parent = Material.createInstance(base);
+            const leaf = Material.createInstance(parent);
+            Material.setBlendMode(base, BlendMode.Additive);
+            Material.setDepthWrite(base, false);
+            Material.setDepthBias(base, -2);
+            Material.setDepthTest(parent, true);
+            Material.setCull(parent, CullMode.Front);
+            Material.setUniform(leaf, 'u_normal', [5, 6, 7]);
+
+            const standalone = JSON.parse(JSON.stringify(Material.toAssetData(leaf, 'tint.esshader'))) as MaterialAssetData;
+            expect(standalone.instanceOf).toBeUndefined();
+            const restored = Material.createFromAsset(standalone, shader);
+            expect(Material.getRenderState(restored)).toEqual(Material.getRenderState(leaf));
+            expect(Material.getUniforms(restored)).toEqual(new Map<string, unknown>([
+                ['u_tint', { x: 0.2, y: 0.4, z: 0.6, w: 0.8 }],
+                ['u_amount', 2], ['u_pair', { x: 3, y: 4 }], ['u_normal', { x: 5, y: 6, z: 7 }],
+            ]));
+            expect(Material.toAssetData(leaf, 'tint.esshader', 'parent.esmaterial')?.properties).toEqual({
+                u_normal: { x: 5, y: 6, z: 7 },
+            });
+        });
+
         it('a base material still serializes its full state', () => {
             const h = Material.create({ shader: 1 as ShaderHandle, blendMode: BlendMode.Multiply });
             const asset = Material.toAssetData(h, 'x.esshader')!;

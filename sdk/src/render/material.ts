@@ -1092,7 +1092,8 @@ export const Material = {
     },
 
     /**
-     * Exports material to serializable asset data.
+     * Exports material to serializable asset data. An instance with a parent
+     * path writes its overrides; a standalone export includes inherited state.
      * @param material Material handle
      * @param shaderPath Shader file path for asset reference
      * @returns Material asset data
@@ -1104,11 +1105,21 @@ export const Material = {
         // An instance serializes as a diff: instanceOf + only its overridden params (the local
         // uniforms map) and overridden render-state. A base writes its full state.
         const isInstance = data.parent !== undefined && parentPath !== undefined;
+        const resolved = isInstance ? null : resolveMaterial(material, true, false);
 
         const properties: Record<string, unknown> = {};
-        const localUniforms = isInstance ? data.uniforms : resolveMaterial(material, true, false)?.uniforms ?? data.uniforms;
-        for (const [key, value] of localUniforms) {
-            properties[key] = isTextureRef(value) && value.textureId === 0 ? 0 : value;
+        for (const [key, value] of resolved?.uniforms ?? data.uniforms) {
+            if (Array.isArray(value)) {
+                const [arity, x, y, z, w] = packUniformFloats(value);
+                switch (arity) {
+                    case 1: properties[key] = x; break;
+                    case 2: properties[key] = { x, y }; break;
+                    case 3: properties[key] = { x, y, z }; break;
+                    case 4: properties[key] = { x, y, z, w }; break;
+                }
+            } else {
+                properties[key] = isTextureRef(value) && value.textureId === 0 ? 0 : value;
+            }
         }
 
         if (isInstance) {
@@ -1123,15 +1134,16 @@ export const Material = {
             return asset;
         }
 
+        const renderState = resolved ?? data;
         const asset: MaterialAssetData = {
             version: MATERIAL_FORMAT_VERSION,
             type: 'material',
             shader: shaderPath,
-            blendMode: data.blendMode,
-            depthTest: data.depthTest,
-            depthWrite: data.depthWrite,
-            cull: data.cull,
-            depthBias: data.depthBias,
+            blendMode: renderState.blendMode,
+            depthTest: renderState.depthTest,
+            depthWrite: renderState.depthWrite,
+            cull: renderState.cull,
+            depthBias: renderState.depthBias,
             properties,
         };
         if (Object.keys(data.switches).length > 0) asset.switches = { ...data.switches };
