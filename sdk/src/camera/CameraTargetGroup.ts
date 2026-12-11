@@ -13,7 +13,7 @@
  *          do it (its orthoSize, or its field of view) or dollies, moving along where it looks; a dolly that reaches its
  *          range zooms for the rest. A finalize stage (CameraRig.ts): it runs after the camera is placed and aimed.
  */
-import { defineComponent, Transform, Camera } from '../ecs/component';
+import { defineComponent, Transform, Camera, type CameraData } from '../ecs/component';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
 import { cameraAspect, type CameraAspectInput } from './cameraAspect';
@@ -212,11 +212,58 @@ export function neededHalfHeight(halfW: number, halfH: number, aspect: number, m
 /** Per dollying camera: where the rig wanted it, where the framing put it, and how far along it is held. */
 const held = new WeakMap<World, Map<Entity, CameraCorrection & { offset: number }>>();
 
+interface LensCorrection {
+  lifetime: symbol;
+  field: 'fov' | 'orthoSize';
+  original: number;
+  written: number;
+}
+
+const lenses = new WeakMap<World, Map<Entity, LensCorrection>>();
+
+const lensField = (camera: CameraData): LensCorrection['field'] => camera.projectionType === 0 ? 'fov' : 'orthoSize';
+
+function originalLens(world: World, e: Entity, camera: CameraData, field: LensCorrection['field']): number {
+  const previous = lenses.get(world)?.get(e);
+  return previous?.lifetime === world.entityLifetime && previous.field === field && previous.written === camera[field]
+    ? previous.original : camera[field];
+}
+
+function writeLens(world: World, e: Entity, camera: CameraData, field: LensCorrection['field'], value: number): void {
+  if (!(Math.abs(value - camera[field]) > 1e-4)) return;
+  const original = originalLens(world, e, camera, field);
+  world.set(e, Camera, { ...camera, [field]: value });
+  let cams = lenses.get(world);
+  if (!cams) lenses.set(world, cams = new Map());
+  cams.set(e, { lifetime: world.entityLifetime, field, original, written: world.get(e, Camera)[field] });
+}
+
+function releaseLens(world: World, e: Entity): void {
+  const cams = lenses.get(world);
+  if (!cams) return;
+  const previous = cams.get(e);
+  if (!previous) return;
+  cams.delete(e);
+  if (previous.lifetime !== world.entityLifetime) return;
+  const camera = world.tryGet(e, Camera);
+  if (camera?.[previous.field] === previous.written) {
+    world.set(e, Camera, { ...camera, [previous.field]: previous.original });
+  }
+}
+
 /**
  * Takes last frame's dolly back, before the position stages run: a camera the framing moved, and that nothing has moved
  * since, goes back to where its rig wanted it. Run after the deoccluder's restore, which undoes what was done after it.
  */
 export function groupFramingRestore(world: World): void {
+  const activeLenses = lenses.get(world);
+  if (activeLenses) {
+    for (const [e, lens] of activeLenses) {
+      const camera = world.tryGet(e, Camera);
+      if (lens.lifetime !== world.entityLifetime || !camera || !world.has(e, Transform) ||
+          !world.has(e, GroupFraming) || lensField(camera) !== lens.field) releaseLens(world, e);
+    }
+  }
   const cams = held.get(world);
   if (!cams) return;
   for (const [e, h] of cams) {
@@ -244,11 +291,14 @@ export function groupFramingUpdate(world: World, dt: number, screen: CameraAspec
   for (const e of world.getEntitiesWithComponents([GroupFraming, Transform, Camera])) {
     const framing = world.get(e, GroupFraming);
     const g = groupOf(world, e, framing);
-    if (!g) continue;
-    const groupData = world.get(g, CameraTargetGroup);
-    const members = groupMembers(world, groupData);
-    const center = groupCenter(members, groupData.center);
-    if (!center) continue;
+    const groupData = g === null ? null : world.get(g, CameraTargetGroup);
+    const members = groupData ? groupMembers(world, groupData) : [];
+    const center = groupData && groupCenter(members, groupData.center);
+    if (!groupData || !center) {
+      held.get(world)?.delete(e);
+      releaseLens(world, e);
+      continue;
+    }
     const camera = world.get(e, Camera);
     const camT = world.get(e, Transform);
     const aspect = cameraAspect(camera, screen);
@@ -260,11 +310,12 @@ export function groupFramingUpdate(world: World, dt: number, screen: CameraAspec
     if (camera.projectionType !== 0) {
       const size = clamp(need, framing.minOrthoSize, framing.maxOrthoSize);
       const next = camera.orthoSize + (size - camera.orthoSize) * k;
-      if (Math.abs(next - camera.orthoSize) > 1e-4) world.set(e, Camera, { ...camera, orthoSize: next });
+      held.get(world)?.delete(e);
+      writeLens(world, e, camera, 'orthoSize', next);
       continue;
     }
 
-    const tanHalf = Math.tan((clamp(camera.fov, 1, 179) * Math.PI) / 360);
+    const tanHalf = Math.tan((clamp(originalLens(world, e, camera, 'fov'), 1, 179) * Math.PI) / 360);
     // How far the near face of the box is in front of the group's centre.
     const nearOffset = box.centerDepth - box.near;
     let nearFace = box.near;
@@ -282,9 +333,9 @@ export function groupFramingUpdate(world: World, dt: number, screen: CameraAspec
       if (!cams) held.set(world, (cams = new Map()));
       cams.set(e, { ...correction, offset });
       nearFace = box.near - offset;
-    }
+    } else held.get(world)?.delete(e);
     const wantFov = clamp((2 * Math.atan(need / Math.max(1e-3, nearFace)) * 180) / Math.PI, framing.minFov, framing.maxFov);
     const fov = camera.fov + (wantFov - camera.fov) * k;
-    if (Math.abs(fov - camera.fov) > 1e-4) world.set(e, Camera, { ...world.get(e, Camera), fov });
+    writeLens(world, e, camera, 'fov', fov);
   }
 }

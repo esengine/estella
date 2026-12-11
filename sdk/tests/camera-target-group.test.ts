@@ -139,4 +139,44 @@ describe('a camera framing a group', () => {
     expect(world.get(cam, Transform).worldPosition.z).toBeCloseTo(500, 3);
     expect(world.get(cam, Camera).fov).toBeCloseTo((2 * Math.atan(350 / 450) * 180) / Math.PI, 3);
   });
+
+  it.each([['orthographic', ProjectionType.Orthographic, 'orthoSize', 260], ['perspective', ProjectionType.Perspective, 'fov', 60]] as const)(
+    'releases the %s lens when its group becomes empty', (_label, projectionType, field, authored) => {
+      world.insert(cam, Transform, at(0, 0, 1000));
+      world.insert(cam, Camera, { projectionType, [field]: authored });
+      world.insert(cam, GroupFraming, { group, damping: 0 });
+      groupFramingUpdate(world, 1 / 60, 1);
+      expect(world.get(cam, Camera)[field]).not.toBeCloseTo(authored, 1);
+      world.update(group, CameraTargetGroup, t => { t.members = []; });
+      groupFramingRestore(world);
+      groupFramingUpdate(world, 1 / 60, 1);
+      expect(world.get(cam, Camera)[field]).toBe(authored);
+    },
+  );
+
+  it('restores the last explicitly set field of view when framing is removed', () => {
+    world.insert(cam, Transform, at(0, 0, 1000));
+    world.insert(cam, Camera, { projectionType: ProjectionType.Perspective, fov: 60 });
+    world.insert(cam, GroupFraming, { group, damping: 0 });
+    groupFramingUpdate(world, 1 / 60, 1);
+    world.update(cam, Camera, c => { c.fov = 52; });
+    groupFramingUpdate(world, 1 / 60, 1);
+    expect(world.get(cam, Camera).fov).not.toBeCloseTo(52, 2);
+    world.remove(cam, GroupFraming);
+    groupFramingRestore(world);
+    expect(world.get(cam, Camera).fov).toBe(52);
+  });
+
+  it('uses the authored lens to dolly once the previous distance limit is lifted', () => {
+    world.insert(cam, Transform, at(0, 0, 1000));
+    world.insert(cam, Camera, { projectionType: ProjectionType.Perspective, fov: 60 });
+    world.insert(cam, GroupFraming, { group, framingSize: 1, damping: 0, adjustment: FramingAdjustment.DollyThenZoom, maxDistance: 500, minFov: 1, maxFov: 170 });
+    groupFramingUpdate(world, 1 / 60, 1);
+    expect(world.get(cam, Camera).fov).toBeGreaterThan(60);
+    world.update(cam, GroupFraming, f => { f.maxDistance = 5000; });
+    groupFramingRestore(world);
+    groupFramingUpdate(world, 1 / 60, 1);
+    expect(world.get(cam, Transform).position.z).toBeCloseTo(350 / Math.tan(Math.PI / 6) + 50, 3);
+    expect(world.get(cam, Camera).fov).toBeCloseTo(60, 3);
+  });
 });
