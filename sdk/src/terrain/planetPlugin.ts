@@ -22,7 +22,7 @@ import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { CullMode, Material, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { BlendMode } from '../render/blend';
-import { DeviceStatus, getDeviceStatus } from '../render/renderer';
+import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { renderViewpoint } from '../camera/RenderViewpoint';
@@ -188,7 +188,7 @@ interface Built extends PlanetAtlas {
     draws: number;
     /** CPU copies of the six coarse pages, to populate a new or restored atlas before displaying it. */
     rootImages?: Map<string, PlanetPagePixels>;
-    refusedAtlasSize?: number;
+    refusedAtlas?: { size: number; generation: number };
     mesh: number;
     instance: number;
     renderCentre?: Vec3;
@@ -478,16 +478,18 @@ export class PlanetPlugin implements Plugin {
 
     private resizeAtlas(app: App, built: Built, size: number): void {
         if (built.table.atlasSize === size) {
-            built.refusedAtlasSize = undefined;
+            built.refusedAtlas = undefined;
             return;
         }
-        if (built.pending || built.refusedAtlasSize === size) return;
+        if (built.pending) return;
         if (!built.instance) {
             built.table = new PageTable(size);
             return;
         }
         const roots = built.rootImages;
-        if (!roots || roots.size !== FACES.length) return;
+        if (!roots || roots.size !== FACES.length || getDeviceStatus() !== DeviceStatus.Live) return;
+        const generation = deviceGeneration();
+        if (built.refusedAtlas?.size === size && built.refusedAtlas.generation === generation) return;
 
         // Build the replacement's complete surface while the old atlas still backs the draws.
         let atlas: PlanetAtlas | undefined;
@@ -499,7 +501,7 @@ export class PlanetPlugin implements Plugin {
             }
         } catch (e) {
             if (atlas) this.releaseAtlas(atlas);
-            built.refusedAtlasSize = size;
+            built.refusedAtlas = { size, generation };
             log.warn('planet', `replacing the atlas at ${size} texels failed`, e);
             return;
         }
@@ -507,7 +509,7 @@ export class PlanetPlugin implements Plugin {
         this.forgetAtlasWork(built);
         this.bindAtlas(built, atlas);
         Object.assign(built, atlas);
-        built.refusedAtlasSize = undefined;
+        built.refusedAtlas = undefined;
         this.releaseAtlas(old);
         app.pipeline?.demand.request();
     }

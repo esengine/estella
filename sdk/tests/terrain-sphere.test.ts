@@ -7,6 +7,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
+import { DeviceStatus } from '../src/render/renderer';
 import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
@@ -20,6 +21,13 @@ import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src
 import {
     FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
+
+const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
+vi.mock('../src/render/renderer', async importOriginal => ({
+    ...await importOriginal<typeof import('../src/render/renderer')>(),
+    deviceGeneration: () => device.generation,
+    getDeviceStatus: () => device.status,
+}));
 
 const planet: SphereTreeParams = { radius: 4000, minHeight: -30, maxHeight: 200, leafSize: 48, range0: 180 };
 const levels = levelsFor(planet.radius, planet.leafSize);
@@ -350,6 +358,50 @@ describe('a planet as a cube', () => {
         expect(allocate).toHaveBeenCalledOnce();
         expect(built.table).toBe(table);
         expect(plugin['releaseAtlas']).not.toHaveBeenCalled();
+    });
+
+    it('retries the requested atlas once the next graphics device is live', () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(512);
+        const image = { min: 0, max: 1, heights: new Uint8Array(4), paint: new Uint8Array(4) };
+        const rootImages = new Map(FACES.map((_, face) => [sphereNodeKey({ face, level: 1, ix: 0, iz: 0 }), image]));
+        const built = {
+            table, heights: 1, paint: 2, instance: 3, rootImages, draws: 0, wanted: new Map(),
+        } as Parameters<PlanetPlugin['resizeAtlas']>[1];
+        const allocate = vi.fn<PlanetPlugin['createAtlas']>((_app, replacement) => ({ table: replacement, heights: 4, paint: 5 }))
+            .mockReturnValueOnce(undefined);
+        plugin['createAtlas'] = allocate;
+        plugin['uploadPage'] = (_app, atlas, key, pixels) => !!atlas.table.claim(key, pixels.min, pixels.max);
+        plugin['bindAtlas'] = vi.fn();
+        plugin['releaseAtlas'] = vi.fn();
+        const request = vi.fn();
+        const app = { pipeline: { demand: { request } } } as never;
+        const resize = () => plugin['resizeAtlas'](app, built, 1024);
+        try {
+            resize();
+            resize();
+            expect(allocate).toHaveBeenCalledTimes(1);
+            expect(built.table).toBe(table);
+            expect(request).not.toHaveBeenCalled();
+
+            device.generation++;
+            device.status = DeviceStatus.Recovering;
+            resize();
+            expect(allocate).toHaveBeenCalledTimes(1);
+            expect(built.table).toBe(table);
+            device.status = DeviceStatus.Live;
+            resize();
+
+            expect(allocate).toHaveBeenCalledTimes(2);
+            expect(built.table.atlasSize).toBe(1024);
+            expect(built.table.size).toBe(6);
+            expect(plugin['releaseAtlas']).toHaveBeenCalledOnce();
+            expect(plugin['releaseAtlas']).toHaveBeenCalledWith({ table, heights: 1, paint: 2 });
+            expect(request).toHaveBeenCalledOnce();
+        } finally {
+            device.generation = 0;
+            device.status = DeviceStatus.Live;
+        }
     });
 
     it('waits for a worker slot before measuring the next page requests', () => {
