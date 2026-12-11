@@ -451,7 +451,7 @@ Promise.resolve(app?.whenReady()).then(async () => {
     }
     if (process.env.ESTELLA_VERIFY_WARM) {
       const warmed = await exec(`window.__estellaHeadless.api.warm(${Number(process.env.ESTELLA_VERIFY_WARM) > 1 ? Number(process.env.ESTELLA_VERIFY_WARM) : 60000})`);
-      if (warmed.timedOut) throw new Error(`warm: the scene was still being made after ${Math.round(warmed.ms)} ms (${warmed.pending} shader(s) compiling)`);
+      if (warmed.timedOut) throw new Error(warmed.diagnostic ?? `warm: the scene was still being made after ${Math.round(warmed.ms)} ms (${warmed.pending} shader(s) compiling)`);
     }
     if (process.env.ESTELLA_VERIFY_TEXTURE_WRITES || process.env.ESTELLA_VERIFY_MATERIAL_WRITES) {
       const textures = JSON.parse(process.env.ESTELLA_VERIFY_TEXTURE_WRITES ?? '[]');

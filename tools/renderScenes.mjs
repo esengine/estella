@@ -82,49 +82,38 @@ export const SCENES = [
   })),
   // A ground with no layer files reads its paint from the last of its eight textures, the one past the material's seven units:
   // 0.104.0 shipped with that texture given no unit, and every such ground one colour from edge to edge.
-  {
-    id: 'terrain-paint', tier: 'pr', webgpu: true,
-    env: {
-      ESTELLA_VERIFY_SCENE: '/scenes/terrain-paint.esscene',
-      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '30', ESTELLA_VERIFY_SETTLE_MS: '2500',
-      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+  ...[
+    {
+      id: 'terrain-paint',
+      expect: [
         { x: 0.3, y: 0.5, rgb: [255, 0, 0], tol: 90 },
         { x: 0.7, y: 0.5, rgb: [0, 0, 255], tol: 90 },
-      ]),
+      ],
     },
-  },
-  // The same ground with its pages made on the CPU and uploaded, as a ground no shader can read has them (and one whose project turns
-  // `terrainPagesOnGpu` off): the scene above draws them on the GPU.
-  {
-    id: 'terrain-paint-cpu-pages', tier: 'pr', webgpu: true,
-    env: {
-      ESTELLA_VERIFY_RUNTIME: JSON.stringify({ terrainPagesOnGpu: false }),
-      ESTELLA_VERIFY_SCENE: '/scenes/terrain-paint.esscene',
-      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '30', ESTELLA_VERIFY_SETTLE_MS: '2500',
-      ESTELLA_VERIFY_EXPECT: JSON.stringify([
-        { x: 0.3, y: 0.5, rgb: [255, 0, 0], tol: 90 },
-        { x: 0.7, y: 0.5, rgb: [0, 0, 255], tol: 90 },
-      ]),
-    },
-  },
-  // A plot levelled over the ground (a modifier, which is code): its samples are worked out on the CPU and the shader draws the rest of
-  // each page, its slopes and its paint. The plot stands over the snow line, so it is snow with a rim of rock in ground that is grass;
-  // and the same with every page made on the CPU.
-  ...[['terrain-plot', true], ['terrain-plot-cpu-pages', false]].map(([id, gpu]) => ({
-    id, tier: 'pr', webgpu: true,
-    env: {
-      ESTELLA_VERIFY_SCENE: '/scenes/terrain-plot.esscene',
-      ESTELLA_VERIFY_RUNTIME: JSON.stringify({ terrainPagesOnGpu: gpu }),
-      ESTELLA_VERIFY_FLATTEN: JSON.stringify([{ shape: { type: 'circle', x: 0, z: 0, radius: 5 }, height: 19, falloff: 0 }]),
-      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '30', ESTELLA_VERIFY_SETTLE_MS: '2500',
-      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+    // A plot over the snow line: a modifier works out its samples on the CPU.
+    // The GPU path bakes those samples together with the rest of each page.
+    {
+      id: 'terrain-plot',
+      flattened: [{ shape: { type: 'circle', x: 0, z: 0, radius: 5 }, height: 19, falloff: 0 }],
+      expect: [
         { x: 0.5, y: 0.5, rgb: [0, 235, 0], tol: 40 },
         { x: 0.5, y: 0.4, rgb: [0, 235, 0], tol: 40 },
         { x: 0.1, y: 0.1, rgb: [235, 0, 0], tol: 40 },
         { x: 0.9, y: 0.5, rgb: [235, 0, 0], tol: 40 },
-      ]),
+      ],
     },
-  })),
+  ].flatMap(({ id, flattened, expect }) => [true, false].map(gpu => ({
+    id: gpu ? id : `${id}-cpu-pages`, tier: 'pr', webgpu: true,
+    env: {
+      ESTELLA_VERIFY_SCENE: `/scenes/${id}.esscene`,
+      ESTELLA_VERIFY_RUNTIME: JSON.stringify({ terrainPagesOnGpu: gpu }),
+      ...(flattened ? { ESTELLA_VERIFY_FLATTEN: JSON.stringify(flattened) } : {}),
+      // Wait for the scene's height data, pages and shaders. A cold shader can
+      // use a wall-clock settle window before the terrain draws its first pixel.
+      ESTELLA_VERIFY_WARM: '30000', ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '3',
+      ESTELLA_VERIFY_EXPECT: JSON.stringify(expect),
+    },
+  }))),
   // A terrain layer's sky occlusion dims the sky's light on it and nothing else: two white layers, the right one at 0.5, are half as
   // bright under the ambient light alone and the same under a sun alone.
   ...[
