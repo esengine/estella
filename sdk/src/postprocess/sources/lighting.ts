@@ -1745,6 +1745,51 @@ float shaftDiscBefore(float x) {
     return 0.5 + (asin(x) + x * sqrt(max(1.0 - x * x, 0.0))) * 0.3183098862;
 }
 
+${sourceOnly ? `
+// Integrate the area of a projected disc above a horizontal texel boundary.
+// X is in radii from the centre; the tilted ellipse has a vertical centre of
+// shear * x and a half-height of height * sqrt(1 - x*x).
+float shaftEllipseStrip(float low, float high, float line, float shear, float height) {
+    if (high <= low) return 0.0;
+    float arc = 3.141592654 * (shaftDiscBefore(high) - shaftDiscBefore(low));
+    float mid = 0.5 * (low + high);
+    float centre = shear * mid;
+    float reach = height * sqrt(max(1.0 - mid * mid, 0.0));
+    if (line >= centre + reach) return 0.0;
+    if (line <= centre - reach) return height * arc;
+    return 0.5 * height * arc + (centre - line) * (high - low);
+}
+
+float shaftEllipseAbove(float low, float high, float line, float shear, float height) {
+    float span2 = shear * shear + height * height;
+    float crossing = span2 - line * line;
+    if (crossing <= 0.0) {
+        return line >= 0.0 ? 0.0 : height * 3.141592654 * (shaftDiscBefore(high) - shaftDiscBefore(low));
+    }
+    float offset = height * sqrt(crossing);
+    vec2 split = clamp((shear * line + vec2(-offset, offset)) / span2, low, high);
+    return shaftEllipseStrip(low, split.x, line, shear, height)
+         + shaftEllipseStrip(split.x, split.y, line, shear, height)
+         + shaftEllipseStrip(split.y, high, line, shear, height);
+}
+
+float shaftDiscTexels(vec2 centre, vec2 axisX, float height, ivec2 lo, ivec2 hi, ivec2 size, bool hasCoverage) {
+    float open = 0.0;
+    // At most seven texels per axis while the projected radii are below 3 px.
+    for (int x = lo.x; x <= hi.x; ++x) {
+        vec2 strip = clamp((vec2(float(x), float(x + 1)) - centre.x) / axisX.x, -1.0, 1.0);
+        float above = shaftEllipseAbove(strip.x, strip.y, float(lo.y) - centre.y, axisX.y, height);
+        for (int y = lo.y; y <= hi.y; ++y) {
+            float next = shaftEllipseAbove(strip.x, strip.y, float(y + 1) - centre.y, axisX.y, height);
+            open += max(above - next, 0.0) * shaftSkyOpenAt(ivec2(x, y), size, hasCoverage);
+            above = next;
+        }
+    }
+    return clamp(open / (3.141592654 * height), 0.0, 1.0);
+}
+
+` : ''}
+
 ${sourceOnly ? `float shaftCoverageAt(vec2 point, ivec2 size, bool hasCoverage) {
     vec2 texel = point - 0.5;
     ivec2 base = ivec2(floor(texel));
@@ -1800,16 +1845,29 @@ float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCovera
         float shear = dot(acrossX, acrossY) / max(extent.x, 1e-6);
         vec2 axisX = vec2(extent.x, shear) * scale * dimensions;
         vec2 axisY = vec2(0.0, sqrt(max(extent.y * extent.y - shear * shear, 0.0))) * scale * dimensions;
-        open = 0.0;
-        for (int ring = 0; ring < 4; ++ring) {
-            float r = sqrt((float(ring) + 0.5) * 0.25);
-            for (int sector = 0; sector < 16; ++sector) {
-                float angle = (float(sector) + 0.25 + 0.5 * float(ring & 1)) * 0.3926990817;
-                vec2 point = centre + r * (axisX * cos(angle) + axisY * sin(angle));
-                open += shaftCoverageAt(point, size, hasCoverage);
-            }
+        // Integrate the original resolved coverage texels for small discs.
+        // Filtering adjacent texels here would light the disc even where it
+        // only grazes the ridge's edge or a texel corner.
+        float footprint = max(radiusPixels.x, radiusPixels.y);
+        float precise = 0.0;
+        if (footprint < 3.0 && axisY.y > 1e-6) {
+            precise = shaftDiscTexels(centre, axisX, axisY.y, ivec2(lo), ivec2(hi), size, hasCoverage);
         }
-        open *= 1.0 / 64.0;` : `
+        if (footprint <= 2.0 && axisY.y > 1e-6) {
+            open = precise;
+        } else {
+            open = 0.0;
+            for (int ring = 0; ring < 4; ++ring) {
+                float r = sqrt((float(ring) + 0.5) * 0.25);
+                for (int sector = 0; sector < 16; ++sector) {
+                    float angle = (float(sector) + 0.25 + 0.5 * float(ring & 1)) * 0.3926990817;
+                    vec2 point = centre + r * (axisX * cos(angle) + axisY * sin(angle));
+                    open += shaftCoverageAt(point, size, hasCoverage);
+                }
+            }
+            open *= 1.0 / 64.0;
+            if (footprint < 3.0 && axisY.y > 1e-6) open = mix(precise, open, smoothstep(2.0, 3.0, footprint));
+        }` : `
         // The standalone shader keeps the bounded per-pixel cost for callers assembling their own chain.
         float crossAxis = dot(acrossX, acrossY);
         vec2 tapX = vec2(extent.x, crossAxis / max(extent.x, 1e-6)) * (0.7 * scale);

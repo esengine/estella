@@ -843,8 +843,10 @@ function lightShaftSubpixelSource(occlusion) {
   const depth = 300, fov = 100, intensity = 0.8;
   const tangent = Math.tan(fov * Math.PI / 360);
   const pixel = 2 * tangent / SIZE;
-  const azimuth = Math.PI - Math.atan(pixel * 0.5);
-  const sunHeight = occlusion === 'partial' ? 0.99 : 0.5;
+  const corner = occlusion === 'corner';
+  const pixelX = corner ? 0 : 0.5;
+  const azimuth = Math.PI - Math.atan(pixel * pixelX);
+  const sunHeight = corner ? 0.91 : occlusion === 'partial' ? 0.99 : 0.5;
   const elevation = Math.atan(pixel * sunHeight * -Math.cos(azimuth));
   const top = (occlusion === 'open' ? 0 : 1) * pixel * (depth - 1);
   const sun = { u_sunAzimuth: azimuth * 180 / Math.PI, u_sunElevation: elevation * 180 / Math.PI, u_followSun: 0 };
@@ -870,7 +872,7 @@ function lightShaftSubpixelSource(occlusion) {
     : 0.5 - (Math.asin(edge) + edge * Math.sqrt(1 - edge * edge)) / Math.PI;
   const expect = [0.25, 0.5, 0.75].map(x => {
     const y = 0.3;
-    const distance = Math.hypot(x - (0.5 + 0.5 / SIZE), y - (0.5 - sunHeight / SIZE));
+    const distance = Math.hypot(x - (0.5 + pixelX / SIZE), y - (0.5 - sunHeight / SIZE));
     const light = transmission * intensity * (1 - smoothstep(0, 1.2, distance));
     return { x, y, rgb: encodeLinear8([light, light, light]), tol: 8 };
   });
@@ -1278,6 +1280,7 @@ export const LENS_SCENES = [
   lightShaftSubpixelSource('blocked'),
   lightShaftSubpixelSource('open'),
   lightShaftSubpixelSource('partial'),
+  lightShaftSubpixelSource('corner'),
   lightShaftDiscAtRidge(true),
   lightShaftDiscAtRidge(false),
   lightShaftSourceAtFrameEdge(),
