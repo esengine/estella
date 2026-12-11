@@ -251,6 +251,7 @@ void main() {
                 '#pragma param u_roundness float default(0) range(0,1)',
             ],
             fn: 'esVignette',
+            separatesSky: true,
             glsl: `vec4 esVignette(vec4 color, vec2 at) {
     vec2 uv = at * 2.0 - 1.0;
     vec2 round = vec2(u_viewport.x / max(u_viewport.y, 1.0), 1.0);

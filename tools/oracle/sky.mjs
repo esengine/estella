@@ -1364,6 +1364,29 @@ function lensEffectBeforeSkyGrade(type = 'bloom') {
   })), about: 'The lens effect keeps the sky and ridge separate for the highlight shoulder even with no glow' };
 }
 
+function vignetteBeforeSkyGrade() {
+  const id = 'oracle-vignette-before-sky-grade-ridge';
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  const intensity = 0.95, radius = 0.95, softness = 0.9;
+  doc.entities[3].components[1].data.effects.push(
+    { type: 'vignette', enabled: true, uniforms: { u_intensity: intensity, u_radius: radius, u_softness: softness } },
+    { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: 4 } },
+  );
+  const sky = [0.9, 0.5, 0.95];
+  const ridge = [0.18, 0.43, 0.32].map(tint => srgbDecode(tint) * 0.75);
+  const expect = [145, 153, 169].flatMap(y => [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => {
+    const distance = Math.hypot(2 * (x + 0.5) / SIZE - 1, 2 * (y + 0.5) / SIZE - 1);
+    const gain = 1 - intensity * smoothstep(radius - softness, radius, distance);
+    const shoulder = rgb => highlightCompression(scale(rgb, gain), 4, 0);
+    const surface = shoulder(ridge);
+    const rgb = encodeLinear8(shoulder(sky).map((c, i) => c * (1 - coverage) + surface[i] * coverage));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 3 };
+  }));
+  return { ...reference, id, expect, about: 'Vignette attenuates both the sky and the ridge before the highlight shoulder' };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2643,6 +2666,7 @@ export const SKY_SCENES = [
   hdrCustomSkyRidge(true),
   lensEffectBeforeSkyGrade(),
   lensEffectBeforeSkyGrade('lensFlare'),
+  vignetteBeforeSkyGrade(),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),
