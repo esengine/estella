@@ -316,7 +316,7 @@ export class WaterField {
         const blend = texel * 1.5;
         // Lakes before rivers: a river that runs into a lake is the lake's there, as both are the ocean's betters.
         const bounded = [...bodies.filter((b) => b.kind === 'lake'), ...bodies.filter((b) => b.kind === 'river')] as (ZoneLake | ZoneRiver)[];
-        const boxes = bounded.map((b) => boundsOf(b));
+        const boxes = bounded.map(waterBodyBounds);
         const riversByBody = bounded.map(b => b.kind === 'river' ? riverBakeGeometry(b.stations) : null);
         const kept = exclusions.map((e) => {
             let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -712,8 +712,8 @@ function* openSea(grid: ZoneGrid, grounds: Float64Array, level: number, at: numb
     return sea;
 }
 
-/** A body's box on the world's xz plane, [minX, minZ, maxX, maxZ]. */
-function boundsOf(body: ZoneLake | ZoneRiver): [number, number, number, number] {
+/** A body's box on the world's xz plane, including positive shoreline dilation. */
+export function waterBodyBounds(body: ZoneLake | ZoneRiver): [number, number, number, number] {
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
     const grow = Math.max(body.dilation ?? 0, 0);
     if (body.kind === 'river') {

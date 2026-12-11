@@ -82,6 +82,41 @@ it('bakes a lake once against the terrain it carves, and once again when it move
     } finally { app.quit(); }
 });
 
+it('bakes lake dilation beyond the original implicit grid', async () => {
+    setDefaultContext(new AppContext());
+    setEditorMode(false);
+    setPlayMode(false);
+    const app = App.new();
+    const module = createMockModule();
+    app.connectCpp(module.getRegistry(), module);
+    try {
+        app.addPlugin(new WaterPlugin());
+        const lake = app.world.spawn();
+        const position = { x: 0, y: 4, z: 0 };
+        app.world.insert(lake, Transform, { position, worldPosition: position });
+        const body = { form: WaterForm.Lake, sizeX: 20, sizeZ: 20, waveHeight: 0, shoreWidth: 0, affectsTerrain: false };
+        app.world.insert(lake, WaterBody, body);
+        const exclusion = app.world.spawn();
+        const exclusionPosition = { x: -20, y: 4, z: 0 };
+        app.world.insert(exclusion, Transform, { position: exclusionPosition, worldPosition: exclusionPosition });
+        app.world.insert(exclusion, WaterBody, { form: WaterForm.Exclusion, sizeX: 4, sizeZ: 4 });
+        const step = async () => {
+            for (let i = 0; i < 30; i++) await app.tick(1 / 60);
+        };
+        await step();
+        const waters = app.getResource(WatersRes);
+        expect(waters.depthAt(0, 0, 0)).toBe(4);
+        expect(waters.depthAt(20, 0, 0)).toBeNull();
+        expect(waters.influencesOf(lake).exclusions).toEqual([]);
+
+        app.world.insert(lake, WaterBody, { ...body, shapeDilation: 14 });
+        await step();
+        expect(waters.depthAt(20, 0, 0)).toBe(4);
+        expect(waters.depthAt(28, 0, 0)).toBeNull();
+        expect(waters.influencesOf(lake).exclusions).toEqual([exclusion]);
+    } finally { app.quit(); }
+});
+
 it('publishes the dry shoreline once and ignores late bakes after reverting or removing a lake', async () => {
     setDefaultContext(new AppContext());
     setEditorMode(false);

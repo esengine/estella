@@ -48,6 +48,7 @@ import { log } from '../util/logger';
 import { bakesOf, elsewhere, finish, type WorkJob } from '../runtime/bakes';
 import { createJobPool, type JobPool } from '../runtime/jobs';
 import { placedSpace, placementOf, type Placement } from './zonePlacement';
+import { waterBodyBounds } from './zoneField';
 import { zoneBakeJob, zoneBakeTransfer } from './zoneBake';
 import { ZONE_BAKE_WORKER_SOURCE } from './zoneBakeWorkerBundle.generated';
 import type { Entity } from '../types';
@@ -1231,9 +1232,7 @@ export class WaterPlugin implements Plugin {
             for (const [x, z] of pts) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
             return [x0 - grow, z0 - grow, x1 + grow, z1 + grow];
         };
-        const bodyBoxes = bodies.map((b) => ({ key: b.key, box: b.kind === 'ocean' ? null
-            : b.kind === 'river' ? boxOf(b.stations.map((s) => [s.x, s.z] as [number, number]), Math.max(...b.stations.map((s) => s.half)))
-            : boxOf(b.outline.map((p) => b.toWorld(p.x, p.y))) }));
+        const bodyBoxes = bodies.map((b) => ({ key: b.key, box: b.kind === 'ocean' ? null : waterBodyBounds(b) }));
         const actors: Array<{ entity: number; kind: 'islands' | 'exclusions'; box: [number, number, number, number]; only?: ReadonlySet<number> }> = [];
         for (const entity of app.world.getEntitiesWithComponents([WaterBody, Transform])) {
             const d = app.world.get(entity, WaterBody) as WaterBodyData;
@@ -2249,18 +2248,9 @@ function implicitGrid(bodies: readonly ZoneBody[], zone: WaterZoneData): ZoneGri
     for (const b of bodies) {
         if (b.kind === 'ocean') continue;
         margin = Math.max(margin, b.shoreWidth);
-        if (b.kind === 'river') {
-            for (const s of b.stations) {
-                minX = Math.min(minX, s.x - s.half); maxX = Math.max(maxX, s.x + s.half);
-                minZ = Math.min(minZ, s.z - s.half); maxZ = Math.max(maxZ, s.z + s.half);
-            }
-        } else {
-            for (const p of b.outline) {
-                const [x, z] = b.toWorld(p.x, p.y);
-                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-                minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
-            }
-        }
+        const [x0, z0, x1, z1] = waterBodyBounds(b);
+        minX = Math.min(minX, x0); minZ = Math.min(minZ, z0);
+        maxX = Math.max(maxX, x1); maxZ = Math.max(maxZ, z1);
     }
     if (!Number.isFinite(minX)) return { minX: 0, minZ: 0, sizeX: 0, sizeZ: 0, nx: 0, nz: 0 };
     const longer = Math.max(maxX - minX, maxZ - minZ);
