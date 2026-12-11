@@ -10,7 +10,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { stageShaderSource, type EffectStage } from './effectStage';
-import { FIT_HDR_TARGET_GLSL, OBJECT_MOTION_DEPTH_GLSL, SSAO_GLSL } from './sources/shared';
+import { ADDITIVE_SKY_LAYER_GLSL, ADDITIVE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, OBJECT_MOTION_DEPTH_GLSL, SSAO_GLSL } from './sources/shared';
 import { IGN_GLSL } from '../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
 
@@ -291,6 +291,7 @@ void main() {
         const source = `#pragma shader "PP LensFlare Composite"
 #pragma version 300 es
 #pragma domain PostProcess
+${ADDITIVE_SKY_LAYER_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -300,11 +301,13 @@ uniform sampler2D u_texture;
 uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
-${FIT_HDR_TARGET_GLSL}
+${ADDITIVE_SKY_LAYER_GLSL}
 
 void main() {
+    vec4 surface;
+    if (skipAdditiveSkySurface(v_texCoord, surface)) { fragColor = surface; return; }
     vec4 scene = texture(u_sceneTexture, v_texCoord);
-    fragColor = vec4(esFitHDRTarget(scene.rgb + texture(u_texture, v_texCoord).rgb), scene.a);
+    fragColor = compositeAdditiveSky(scene, surface, texture(u_texture, v_texCoord).rgb);
 }
 #pragma end
 

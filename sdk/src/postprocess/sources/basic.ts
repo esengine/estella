@@ -12,7 +12,7 @@ import { registerEffectSources, registerComputeSource } from '../effectSources';
 import { stageShaderSource, type EffectStage } from '../effectStage';
 import { SHARPEN_TAP_COLOR, SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
-import { EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SSAO_GLSL, GBUFFER_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
+import { ADDITIVE_SKY_LAYER_GLSL, ADDITIVE_SKY_LAYER_PARAMS, SSAO_GLSL, GBUFFER_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
 /** Extract light before filtering it into the half-size bloom target. */
 function bloomPrefilterSource(): string {
@@ -364,8 +364,7 @@ void main() {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_intensity float default(1.5) range(0,5)
-${EXPOSURE_SKY_LAYER_PARAMS}
-#pragma param u_skyGeometryOnly float default(0) ui(hidden)
+${ADDITIVE_SKY_LAYER_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -375,15 +374,11 @@ uniform sampler2D u_texture;
 uniform sampler2D u_sceneTexture;
 out vec4 fragColor;
 
-${FIT_HDR_TARGET_GLSL}
+${ADDITIVE_SKY_LAYER_GLSL}
 
 void main() {
-    bool keepSurface = u_skyGeometryOnly > 0.5;
-    vec4 surface = vec4(0.0);
-    if (keepSurface) {
-        surface = texture(u_skySource, v_texCoord);
-        if (surface.a <= 0.0) { fragColor = surface; return; }
-    }
+    vec4 surface;
+    if (skipAdditiveSkySurface(v_texCoord, surface)) { fragColor = surface; return; }
     vec2 ts = 1.0 / vec2(textureSize(u_texture, 0));
     vec3 blur = texture(u_texture, v_texCoord).rgb * 4.0
         + (texture(u_texture, v_texCoord + vec2(ts.x, 0.0)).rgb + texture(u_texture, v_texCoord - vec2(ts.x, 0.0)).rgb
@@ -391,17 +386,7 @@ void main() {
         + texture(u_texture, v_texCoord + ts).rgb + texture(u_texture, v_texCoord - ts).rgb
         + texture(u_texture, v_texCoord + vec2(ts.x, -ts.y)).rgb + texture(u_texture, v_texCoord + vec2(-ts.x, ts.y)).rgb;
     vec4 scene = texture(u_sceneTexture, v_texCoord);
-    vec3 glow = blur * (u_intensity / 16.0);
-    vec3 combined = scene.rgb + glow;
-    float fit = esHDRTargetScale(combined);
-    if (keepSurface) {
-        // Bloom adds the same lens glow to every covered sample. Keep its
-        // share on each layer before a later tone curve reads them separately.
-        float coverage = surface.a >= ${SCENE_FULL_COVERAGE_ALPHA} ? 1.0 : surface.a;
-        fragColor = vec4((surface.rgb + glow * coverage) * fit, surface.a);
-    } else {
-        fragColor = vec4(combined * fit, scene.a);
-    }
+    fragColor = compositeAdditiveSky(scene, surface, blur * (u_intensity / 16.0));
 }
 #pragma end
 

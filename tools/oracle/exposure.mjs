@@ -75,8 +75,8 @@ function bloomHDRComposite() {
   });
 }
 
-function bloomBeforeTranslucentSkyGrade() {
-  const id = 'oracle-bloom-before-sky-grade-pane';
+function lensEffectBeforeTranslucentSkyGrade(flare = false) {
+  const id = flare ? 'oracle-lens-flare-before-sky-grade-pane' : 'oracle-bloom-before-sky-grade-pane';
   const skyGain = 3, threshold = 0.4, intensity = 0.8;
   const rock = [0.03, 0.14, 0.25], coverage = 0.5;
   const doc = scene(id, () => {
@@ -89,19 +89,29 @@ function bloomBeforeTranslucentSkyGrade() {
     pane.components[1].data.color.a = coverage;
     return [view, pane, volume([
       fx('verifySky', { u_intensity: skyGain }),
-      fx('bloom', { u_threshold: threshold, u_intensity: intensity }),
+      flare ? { ...fx('lensFlare', { u_threshold: threshold, u_intensity: intensity, u_ghosts: 1, u_haloWidth: 0, u_chromatic: 0 }),
+        colors: { u_tint: { r: 1, g: 1, b: 1, a: 1 } } } : fx('bloom', { u_threshold: threshold, u_intensity: intensity }),
       fx('highlightCompression', { u_threshold: 0, u_intensity: 4 }),
     ])];
   });
   const sky = [0.1, 0.2, 0.9].map(v => v * skyGain);
   const input = sky.map((v, i) => v * (1 - coverage) + rock[i] * coverage);
-  const glow = input.map(v => v * intensity * bloomContrib(input, threshold));
-  const grade = layer => highlightCompression(layer.map((v, i) => v + glow[i]), 4, 0);
-  const foreground = grade(rock), background = grade(sky);
-  const rgb = encodeLinear8(background.map((v, i) => v * (1 - coverage) + foreground[i] * coverage));
-  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8, uniform: true,
-    expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }], count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
-    about: 'A uniform bloom adds the same glow behind and in front of a translucent pane before the highlight shoulder' };
+  const contribution = flare ? lum(input.map(v => Math.max(0, v - threshold))) / lum(input) : bloomContrib(input, threshold);
+  const samples = flare ? [[128, 128], [56, 92], [205, 157]] : [[128, 128]];
+  const expect = samples.map(([x, y]) => {
+    // A single ghost mirrors the uniform source and attenuates it by the cube
+    // of the lens's centre weight. Half-resolution interpolation is within tolerance.
+    const radial = Math.hypot((x + 0.5) / SIZE - 0.5, (y + 0.5) / SIZE - 0.5);
+    const falloff = flare ? (1 - radial / Math.SQRT1_2) ** 3 : 1;
+    const glow = input.map(v => v * intensity * contribution * falloff);
+    const grade = layer => highlightCompression(layer.map((v, i) => v + glow[i]), 4, 0);
+    const foreground = grade(rock), background = grade(sky);
+    const rgb = encodeLinear8(background.map((v, i) => v * (1 - coverage) + foreground[i] * coverage));
+    return { x: frac(x), y: frac(y), rgb, tol: 3 };
+  });
+  const uniform = flare ? {} : { uniform: true, count: [{ rgb: expect[0].rgb, tol: 3, atLeast: SIZE * SIZE }] };
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8, expect, ...uniform,
+    about: 'The lens glow is added behind and in front of a translucent pane before the highlight shoulder' };
 }
 
 // ---- auto exposure ---------------------------------------------------------------------------------------------------------------
@@ -675,7 +685,8 @@ export const EXPOSURE_SCENES = [
   bloomUniform({ id: 'oracle-bloom-over', colour: [0.7, 0.7, 0.7], threshold: 0.2, intensity: 0.5, radius: 1 }),
   bloomUniform({ id: 'oracle-bloom-below', colour: [0.2, 0.2, 0.2], threshold: 0.6, intensity: 2, radius: 1 }),
   bloomHDRComposite(),
-  bloomBeforeTranslucentSkyGrade(),
+  lensEffectBeforeTranslucentSkyGrade(),
+  lensEffectBeforeTranslucentSkyGrade(true),
   exposureUniform({ id: 'oracle-exposure-mid', colour: [0.5, 0.5, 0.5] }),
   exposureSplitViews(),
   exposureSplitViews(true),

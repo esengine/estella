@@ -1345,23 +1345,23 @@ function hdrCustomSkyRidge(overlay) {
   return { ...reference, id, expect, about: 'An over-range custom sky retains its hue through fog and highlight compression at a ridge edge' };
 }
 
-function bloomBeforeSkyGrade() {
-  const id = 'oracle-bloom-before-sky-grade-ridge';
+function lensEffectBeforeSkyGrade(type = 'bloom') {
+  const id = `oracle-${type === 'bloom' ? 'bloom' : 'lens-flare'}-before-sky-grade-ridge`;
   const reference = heightFogSkyOverlayEdge();
   const { doc } = reference;
   doc.name = id;
   doc.entities[3].components[1].data.effects.push(
-    { type: 'bloom', enabled: true, uniforms: { u_threshold: 2, u_intensity: 1.5 } },
+    { type, enabled: true, uniforms: { u_threshold: 2, u_intensity: 1.5 } },
     { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: 4 } },
   );
-  // The sky peak is below the knee at 1. Bloom runs with zero added light, so
+  // The sky peak is below the bloom knee and the flare threshold, so
   // the two sides of the ridge must still enter the shoulder separately.
   const sky = highlightCompression([0.9, 0.5, 0.95], 4, 0);
   const ridge = highlightCompression([0.18, 0.43, 0.32].map(tint => srgbDecode(tint) * 0.75), 4, 0);
   const edge = ridge.map((c, i) => 0.5 * (c + sky[i]));
   return { ...reference, id, expect: [[63, sky], [64, edge], [65, ridge]].map(([x, rgb]) => ({
     x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
-  })), about: 'Bloom keeps the sky and ridge separate for the highlight shoulder even with no glow' };
+  })), about: 'The lens effect keeps the sky and ridge separate for the highlight shoulder even with no glow' };
 }
 
 function heightFogThinRidge(stacked = false, graded = false) {
@@ -2641,7 +2641,8 @@ export const SKY_SCENES = [
   gammaCustomSkyRidge(true),
   hdrCustomSkyRidge(false),
   hdrCustomSkyRidge(true),
-  bloomBeforeSkyGrade(),
+  lensEffectBeforeSkyGrade(),
+  lensEffectBeforeSkyGrade('lensFlare'),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),

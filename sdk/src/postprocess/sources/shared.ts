@@ -366,6 +366,27 @@ fn skySurface(pixel : vec2i, size : vec2i, alpha : f32, depth : f32, covered : b
 export const EXPOSURE_SKY_LAYER_PARAMS = `#pragma param u_skySource texture default(black)
 #pragma param u_hasSkySource float default(0) ui(hidden)`;
 
+export const ADDITIVE_SKY_LAYER_PARAMS = `${EXPOSURE_SKY_LAYER_PARAMS}
+#pragma param u_skyGeometryOnly float default(0) ui(hidden)`;
+
+/** Preserve the surface share when a lens effect adds light equally to each covered sample. */
+export const ADDITIVE_SKY_LAYER_GLSL = `${FIT_HDR_TARGET_GLSL}
+bool skipAdditiveSkySurface(vec2 uv, out vec4 surface) {
+    surface = vec4(0.0);
+    if (u_skyGeometryOnly <= 0.5) return false;
+    surface = texture(u_skySource, uv);
+    return surface.a <= 0.0;
+}
+vec4 compositeAdditiveSky(vec4 scene, vec4 surface, vec3 glow) {
+    vec3 combined = scene.rgb + glow;
+    float fit = esHDRTargetScale(combined);
+    if (u_skyGeometryOnly > 0.5) {
+        float coverage = surface.a >= ${SCENE_FULL_COVERAGE_ALPHA} ? 1.0 : surface.a;
+        return vec4((surface.rgb + glow * coverage) * fit, surface.a);
+    }
+    return vec4(combined * fit, scene.a);
+}`;
+
 /** Use the same resolved coverage rule for both exposure effects as for the sky. */
 export const EXPOSURE_SKY_LAYER_GLSL = `${SKY_SURFACE_GLSL}
 bool exposureSkyMix(vec2 uv, float coverage) {
