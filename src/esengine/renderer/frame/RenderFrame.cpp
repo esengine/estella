@@ -1145,7 +1145,10 @@ void RenderFrame::end() {
                 if (grabDepth != rg::kNoResource) blendedPass.dependencies.push_back(grabDepth);
                 blendedPass.execute = [this, grabDepth](const rg::PassContext&) {
                     if (grabDepth != rg::kNoResource) context_.materials().setSceneDepth(graph_.textureOf(grabDepth));
+                    // Drawn again over the surface (scene-blended-over), which writes the depth: written here too, each failed its own test there.
+                    draw_list_.setBlendedDepthWrites(false);
                     drawScene(DrawList::Phase::BlendedOnly);
+                    draw_list_.setBlendedDepthWrites(true);
                     context_.materials().setSceneDepth(TextureHandle::Invalid);
                 };
                 overPass = scene;

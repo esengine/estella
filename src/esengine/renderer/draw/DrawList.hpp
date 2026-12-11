@@ -69,6 +69,7 @@ public:
     void copySettingsFrom(const DrawList& other) {
         shader_run_sink_ = other.shader_run_sink_;
         defer_screen_color_ = other.defer_screen_color_;
+        blended_depth_writes_ = other.blended_depth_writes_;
         layer_alpha_ = other.layer_alpha_;
         layerless_visible_ = other.layerless_visible_;
         gbuffer_pass_ = other.gbuffer_pass_;
@@ -117,6 +118,10 @@ public:
     bool anyUsesSceneColor(const MaterialStore& materials) const;
     bool anyUsesScreenColor(const MaterialStore& materials) const;
     void setDeferScreenColor(bool defer) { defer_screen_color_ = defer; }
+    /// Whether the blended stages' draws write the depth they ask to. Off while they are drawn under a surface that reads the picture
+    /// (water, glass) to be drawn again over it: a draw that wrote its depth the first time failed its own depth test the second, and
+    /// a translucent mesh with an unblended material vanished from any scene with water in it.
+    void setBlendedDepthWrites(bool on) { blended_depth_writes_ = on; }
     void setLayerAlpha(bool layer) { layer_alpha_ = layer; }
     void setSceneDistanceFog(bool enabled) { scene_distance_fog_ = enabled; }
     bool supportsSceneDistanceFog(GfxDevice& device) const;
@@ -316,6 +321,7 @@ private:
     std::function<void(const char*)> shader_run_sink_;
     u32 skipped_for_program_ = 0;
     bool defer_screen_color_ = false;
+    bool blended_depth_writes_ = true;
     bool layer_alpha_ = false;
     bool scene_distance_fog_ = false;
     bool explicit_sample_coverage_ = false;

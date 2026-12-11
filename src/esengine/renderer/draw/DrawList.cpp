@@ -819,7 +819,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
         desc.blendEnabled = cmd.blend_mode != BlendMode::None;
         desc.layerAlpha = layer_alpha_ && desc.blendEnabled;
         desc.depthTest = cmd.depth_test;
-        desc.depthWrite = cmd.depth_write;
+        desc.depthWrite = cmd.depth_write && (blended_depth_writes_ || !isBlendedStage(cmd.stage));
         desc.stencil = stencil;
         desc.cullEnabled = cmd.cull != 0;
         desc.cullFront = cmd.cull == 2;

@@ -3464,6 +3464,40 @@ TEST_CASE("finalize: a skinned mesh keeps its own draw, because a pose is per dr
     CHECK(h.list.mergedDrawCallCount() == 2);
 }
 
+TEST_CASE("execute: blended draws drawn under a surface that reads the picture leave depth to their second drawing") {
+    // A scene with water draws its blended stages twice: under the water, for the copy it refracts, and again over it. A
+    // translucent mesh whose material is unblended wrote its depth the first time and failed its own depth test the second,
+    // so it vanished from every scene with water in it. Opaque draws are not drawn twice and keep writing.
+    Harness h;
+    BatchDrawKey blended = meshKey(5);
+    blended.stage = RenderStage::Transparent;
+    BatchDrawKey opaque = meshKey(6);
+    pushMeshInstance(h, blended, 1.0f);
+    pushMeshInstance(h, opaque, 2.0f);
+    h.list.finalize(h.pool);
+    h.pool.upload();
+    MaterialStore materials;
+    std::vector<PipelineDesc> states;
+    h.device.observeDrawElementsInstanced = [&](const PipelineDesc& state) { states.push_back(state); };
+
+    h.list.setBlendedDepthWrites(false);
+    h.list.execute(h.device, h.pool, materials, 1, nullptr, {}, DrawList::Phase::BlendedOnly);
+    REQUIRE(states.size() == 1);
+    CHECK(states[0].depthTest);
+    CHECK_FALSE(states[0].depthWrite);
+
+    states.clear();
+    h.list.execute(h.device, h.pool, materials, 1, nullptr, {}, DrawList::Phase::OpaqueOnly);
+    REQUIRE(states.size() == 1);
+    CHECK(states[0].depthWrite);
+
+    states.clear();
+    h.list.setBlendedDepthWrites(true);
+    h.list.execute(h.device, h.pool, materials, 1, nullptr, {}, DrawList::Phase::BlendedOnly);
+    REQUIRE(states.size() == 1);
+    CHECK(states[0].depthWrite);
+}
+
 TEST_CASE("execute: a merged mesh draw asks the device for its instances in one call") {
     Harness h;
     BatchDrawKey key = meshKey(5);
