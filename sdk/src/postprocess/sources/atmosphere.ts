@@ -849,6 +849,7 @@ function skyCloudsSource(): string {
 #pragma param u_altitude float default(${CLOUD_VERTICAL_DEFAULTS.altitude}) range(0,20)
 #pragma param u_sunSize float default(1) range(0.2,8)
 #pragma param u_sunBrightness float default(40) range(0,400)
+#pragma param u_sunGlow float default(0) range(0,4)
 #pragma param u_moon float default(1) range(0,4)
 #pragma param u_stars float default(1) range(0,4)
 #pragma param u_clouds float default(${CLOUD_DEFAULT_COVERAGE}) range(0,1)
@@ -1020,6 +1021,7 @@ function skyCloudsBakeSource(): string {
 #pragma param u_altitude float default(${CLOUD_VERTICAL_DEFAULTS.altitude}) range(0,20)
 #pragma param u_sunSize float default(1) range(0.2,8)
 #pragma param u_sunBrightness float default(40) range(0,400)
+#pragma param u_sunGlow float default(0) range(0,4)
 #pragma param u_moon float default(1) range(0,4)
 #pragma param u_stars float default(1) range(0,4)
 #pragma param u_clouds float default(${CLOUD_DEFAULT_COVERAGE}) range(0,1)
@@ -1128,6 +1130,7 @@ export const atmosphereEffects = {
 #pragma param u_altitude float default(${CLOUD_VERTICAL_DEFAULTS.altitude}) range(0,20)
 #pragma param u_sunSize float default(1) range(0.2,8)
 #pragma param u_sunBrightness float default(40) range(0,400)
+#pragma param u_sunGlow float default(0) range(0,4)
 #pragma param u_moon float default(1) range(0,4)
 #pragma param u_stars float default(1) range(0,4)
 #pragma param u_clouds float default(${CLOUD_DEFAULT_COVERAGE}) range(0,1)
@@ -1436,6 +1439,14 @@ void main() {
             vec3 discTrans = directSunTransmission(u_altitude, lightRay, haze);
             col += discTrans * (disc * u_sunBrightness * celestialVisibility);
         }
+    }
+    // The sun's glow (its aureole): the light the air scatters a little off the way it came, bright at the rim of the disc and wide
+    // and faint further out, measured in the disc's own radii so a larger sun has a larger glow. Most of how bright a sun looks is
+    // this; the disc alone is a point. Reddened by the same air as the disc.
+    if (u_sunGlow > 0.0 && u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
+        float radii = 2.0 * asin(min(length(sunDelta) * 0.5, 1.0)) / max(sunR, 1e-5);
+        float aureole = 0.05 * exp(-radii / 3.0) + 0.006 * exp(-radii / 24.0);
+        col += directSunTransmission(u_altitude, dir, haze) * (aureole * (1.0 - disc) * u_sunGlow * u_sunBrightness * celestialVisibility);
     }
 
     // The moon stands opposite the sun and a little above where it would be, so it is up when the sun is well down.

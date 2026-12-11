@@ -604,6 +604,9 @@ registerEffect({
         { name: 'u_altitude', label: 'Altitude', min: 0, max: 20, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.altitude },
         { name: 'u_sunSize', label: 'Sun Size', min: 0.2, max: 8, step: 0.1, defaultValue: 1 },
         { name: 'u_sunBrightness', label: 'Sun Brightness', min: 0, max: 400, step: 1, defaultValue: 40 },
+        // The glow round the sun, which the air scatters just off it: 0 is the disc alone, 1 a hazy noon, 3 the blinding sun of a
+        // thick alien air. It scales with Sun Size and Sun Brightness and reddens with the disc at the horizon.
+        { name: 'u_sunGlow', label: 'Sun Glow', min: 0, max: 4, step: 0.01, defaultValue: 0, neutralValue: 0 },
         { name: 'u_moon', label: 'Moon', min: 0, max: 4, step: 0.05, defaultValue: 1 },
         { name: 'u_stars', label: 'Stars', min: 0, max: 4, step: 0.05, defaultValue: 1 },
         // How much of the sky the clouds cover, 0 to 1. A weather raises it.
