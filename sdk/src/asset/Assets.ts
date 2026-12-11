@@ -549,6 +549,7 @@ export class Assets {
      * from, so the data itself is kept: a device loss puts it back from here.
      */
     private builtMeshes_ = new Map<number, MeshData>();
+    private borrowedMeshes_ = new Set<number>();
     private meshOwners_?: Map<number, MeshRecoverySource>;
     private builtTextures_ = new Set<number>();
     private textureOwner_: CppResourceManager | null = null;
@@ -891,8 +892,28 @@ export class Assets {
         return handle;
     }
 
-    /** Gives back geometry {@link createMesh} made. */
+    /**
+     * A mesh of the vertices of `source` (a mesh {@link createMesh} made) drawn through triangles of its own: `indices` number
+     * those vertices. Only the indices are uploaded, and the mesh follows `source` when that comes back after a lost device, so a
+     * thousand meshes each drawing part of one patch hold one copy of its vertices. Returns 0 where the engine has no such mesh
+     * or refuses the indices (one names a vertex `source` does not have); give it back with {@link releaseBuiltMesh}.
+     */
+    borrowMesh(source: number, indices: Uint32Array): number {
+        this.assertLoading_();
+        const loader = this.getLoader<MeshResult>('mesh');
+        if (!(loader instanceof MeshAssetLoader) || !this.builtMeshes_.has(source)) return 0;
+        const handle = loader.borrowData(source, indices);
+        if (handle !== 0) this.borrowedMeshes_.add(handle);
+        return handle;
+    }
+
+    /** Gives back geometry {@link createMesh} or {@link borrowMesh} made. */
     releaseBuiltMesh(handle: number): void {
+        if (this.borrowedMeshes_.delete(handle)) {
+            const loader = this.getLoader<MeshResult>('mesh');
+            if (loader instanceof MeshAssetLoader) loader.releaseData(handle);
+            return;
+        }
         if (!this.builtMeshes_.delete(handle)) return;
         const loader = this.meshOwners_?.get(handle)?.loader ?? this.getLoader<MeshResult>('mesh');
         this.forgetMeshOwner_(handle);
@@ -3133,6 +3154,7 @@ export class Assets {
                     const generations = this.genericRefs_.drain();
                     disposeAll(generations, ({ value }) => this.retire_(value));
                 },
+                () => disposeAll([...this.borrowedMeshes_], handle => this.releaseBuiltMesh(handle)),
                 () => disposeAll([...this.builtMeshes_.keys()], handle => this.releaseBuiltMesh(handle)),
                 () => disposeAll([...this.builtTextures_], handle => this.releaseBuiltTexture(handle)),
                 () => this.refCounter_?.clear(),

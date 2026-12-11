@@ -35,7 +35,7 @@ import type { Zones } from '../worldgen/zones';
 import { installFoliageContacts } from './foliageContacts';
 import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render/lodDistance';
 import { qualityProfileOf } from '../render/qualityRuntime';
-import { buildFoliageCell, buildGrassTemplate, foliageCellVersions, grassCellGrid, type CellSurroundings, type CellVersion, type DensityMap, type FoliageCellSpec, type GrassGrid } from './cellBuild';
+import { buildFoliageCell, buildGrassTemplate, grassPatchBlades, grassStandingIndices, type GrassPatchBlades, foliageCellVersions, grassCellGrid, type CellSurroundings, type CellVersion, type DensityMap, type FoliageCellSpec, type GrassGrid } from './cellBuild';
 import { createTextureFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
@@ -317,6 +317,9 @@ function gridInstancesOf(field: FoliageField): Map<Entity, number> {
     return map;
 }
 
+/** The blades of each shared grass patch, by its handle: which of the patch's indices draw which blade, to pick a cell's standing ones. */
+const patchBlades = new Map<number, GrassPatchBlades | null>();
+
 /** How many hold each shared plant mesh, a field's: its field while it is current, and every cell that draws it. */
 const sharedHolds = new WeakMap<FoliageField, Map<number, number>>();
 
@@ -332,6 +335,7 @@ function dropShared(field: FoliageField, handle: number): void {
     const left = (holds?.get(handle) ?? 1) - 1;
     if (left > 0) { holds!.set(handle, left); return; }
     holds?.delete(handle);
+    patchBlades.delete(handle);
     const app = field.app_;
     if (app?.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(handle);
 }
@@ -826,6 +830,7 @@ export class FoliagePlugin implements Plugin {
             const made = buildGrassTemplate(spec, only);
             patch = made ? app.getResource(Assets).createMesh(made) : 0;
             if (!patch) return { entity: null, handles: [] };
+            patchBlades.set(patch, grassPatchBlades(made!));
             built.shared.set(key, patch);
             holdShared(field, patch);
         }
@@ -843,12 +848,25 @@ export class FoliagePlugin implements Plugin {
             ? [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]]
             : [[1, 0, 0, 1], [-1, 0, 0, -1]];
         const [a, b, c, d] = turns[pick % turns.length]!;
+        const shift: [number, number] = [((pick >>> 8) % 1009) / 1009 * grid.sizeX, ((pick >>> 18) % 1013) / 1013 * grid.sizeZ];
+        // Only the blades that stand here are drawn: a mesh of the patch's vertices and the indices of those blades. Over half a meadow's
+        // blades stand nowhere in their cell, and were drawn, every vertex of them, to be folded to a point.
+        const blades = patchBlades.get(patch);
+        const standing = blades ? grassStandingIndices(blades, grid, [a, b, c, d], shift) : null;
+        if (standing && standing.length === 0) {
+            withdrawTextureContent(texture);
+            getResourceManager()?.releaseTexture(texture);
+            dropShared(field, patch);
+            return { entity: null, handles: [] };
+        }
+        const assets = app.getResource(Assets);
+        const own = standing && typeof assets.borrowMesh === 'function' ? assets.borrowMesh(patch, standing) : 0;
         const instance = Material.createInstance(built.instance);
         Material.setUniform(instance, 'u_grassGridOn', 1);
         Material.setUniform(instance, 'u_grassGrid', Material.tex(texture));
         Material.setUniform(instance, 'u_grassCell', { x: grid.sizeX, y: grid.sizeZ, z: grid.min, w: grid.range });
         Material.setUniform(instance, 'u_grassTurn', { x: a, y: b, z: c, w: d });
-        Material.setUniform(instance, 'u_grassShift', { x: ((pick >>> 8) % 1009) / 1009 * grid.sizeX, y: ((pick >>> 18) % 1013) / 1013 * grid.sizeZ, z: 0, w: 0 });
+        Material.setUniform(instance, 'u_grassShift', { x: shift[0], y: shift[1], z: 0, w: 0 });
         // The patch is a flat square: its blades are stood up to the ground's height here, which the cell's box grows by.
         const reach = Math.max(Math.abs(grid.min), Math.abs(grid.min + grid.range)) + data.bladeHeight * Math.max(data.maxScale, 1) * 2;
         Material.setUniform(instance, 'u_vertexReach', reach);
@@ -856,14 +874,14 @@ export class FoliagePlugin implements Plugin {
         world.insert(cell, RuntimeOnly);
         world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
         world.insert(cell, MeshRenderer, {
-            mesh: patch, material: instance, lit: true, opaque: true, cullBackfaces: false,
+            mesh: own || patch, material: instance, lit: true, opaque: true, cullBackfaces: false,
             castShadows: data.castShadows !== false, color: { r: 1, g: 1, b: 1, a: 1 },
         } as Partial<MeshRendererData>);
         drawWith(field, cell, built.instance);
         const grids = gridInstancesOf(field);
         grids.set(cell, instance);
         return {
-            entity: cell, handles: [], shared: [patch],
+            entity: cell, handles: own ? [own] : [], shared: [patch],
             dispose: () => {
                 Material.release(grids.get(cell) ?? instance);
                 grids.delete(cell);

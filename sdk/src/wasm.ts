@@ -354,6 +354,12 @@ export interface ESEngineModule extends TilemapBindings {
     mesh_setClusters?(meshHandle: number, clustersPtr: number, clusterCount: number,
                       indexPtr: number, indexCount: number): number;
     /**
+     * A mesh drawn from `sourceHandle`'s vertices through `indexCount` u32 triangle indices of its own, numbering the
+     * source's vertices; it follows the source when that is realized again. Returns its handle (give it back with
+     * mesh_release), or 0 where refused. Optional: an older wasm build has none.
+     */
+    mesh_createBorrowing?(sourceHandle: number, indexPtr: number, indexCount: number): number;
+    /**
      * Give a skinned mesh the chunks it is drawn in: `chunkCount` records of three u32 (first index, index count, bones
      * named) and every chunk's bones as u16. Returns 1, or 0 where the engine refused them. Optional: an older wasm build
      * has no chunks, and a mesh past one draw's bones is drawn static there.

@@ -848,6 +848,78 @@ MeshHandle ResourceManager::createMesh(ConstSpan<u8> vertexBytes, ConstSpan<u32>
     return meshes_.add(std::move(mesh));
 }
 
+MeshHandle ResourceManager::createMesh(MeshHandle source, ConstSpan<u32> indices, MeshRecovery recovery) {
+    const Mesh* from = meshes_.get(source);
+    if (!from || from->isBorrowing() || !from->hasRealization()) {
+        ES_LOG_ERROR("createMesh: handle {} names no realized mesh of its own vertices to borrow", source.id());
+        return MeshHandle();
+    }
+    if (indices.empty() || indices.size() % 3 != 0) {
+        ES_LOG_ERROR("createMesh: {} indices borrowing mesh {} are no whole triangles", indices.size(), source.id());
+        return MeshHandle();
+    }
+    for (const u32 index : indices) {
+        if (index >= from->vertexCount) {
+            ES_LOG_ERROR("createMesh: an index borrowing mesh {} names vertex {} of its {}", source.id(), index, from->vertexCount);
+            return MeshHandle();
+        }
+    }
+    auto mesh = makeUnique<Mesh>();
+    mesh->recovery = recovery;
+    mesh->borrowsFrom = source.id();
+    mesh->borrowedIndices.assign(indices.begin(), indices.end());
+    if (!followSource(*mesh, *from)) return MeshHandle();
+    return meshes_.add(std::move(mesh));
+}
+
+bool ResourceManager::followSource(Mesh& mesh, const Mesh& source) {
+    std::vector<u32> numbered(mesh.borrowedIndices);
+    if (source.arenaFirstVertex != 0) for (u32& index : numbered) index += source.arenaFirstVertex;
+    // Not kept twice: a source replayed after a loss is realized again, and that puts these back from borrowedIndices
+    // (refreshBorrowers). Only a source the device keeps, which nothing replays, has the device keep these too.
+    const GfxContent content = source.recovery == MeshRecovery::SourceReplayable
+        ? toGfxContent(ResourceContent::Mesh)
+        : GfxContent::retained();
+    const IndexBufferHandle indices = createIndexBuffer(content, ConstSpan<u32>(numbered));
+    const IndexBuffer* ib = getIndexBuffer(indices);
+    if (!ib || ib->handle() == BufferHandle::Invalid) {
+        releaseIndexBuffer(indices);
+        return false;
+    }
+    releaseIndexBuffer(mesh.indices);
+    mesh.indices = indices;
+    mesh.indexBuffer = ib->handle();
+    mesh.indexCount = static_cast<u32>(numbered.size());
+    mesh.firstIndex = 0;
+    mesh.vertexBuffer = source.vertexBuffer;
+    mesh.layout = source.layout;
+    mesh.vertexCount = source.vertexCount;
+    mesh.hasNormals = source.hasNormals;
+    mesh.hasLightmapUV = source.hasLightmapUV;
+    mesh.hasTangents = source.hasTangents;
+    mesh.uvDensity = source.uvDensity;
+    mesh.localMin = source.localMin;
+    mesh.localMax = source.localMax;
+    mesh.revision = nextRevision();
+    meshes_revision_ = mesh.revision;
+    return true;
+}
+
+void ResourceManager::refreshBorrowers(MeshHandle source, bool released) {
+    const Mesh* from = released ? nullptr : meshes_.get(source);
+    meshes_.forEachAlive([&](MeshHandle, Mesh& mesh) {
+        if (mesh.borrowsFrom != source.id()) return;
+        if (from && followSource(mesh, *from)) return;
+        // Its source is gone (or could not be followed): it keeps its indices and draws nothing, rather than another
+        // mesh's vertices through a buffer handle that no longer names its source's.
+        mesh.vertexBuffer = BufferHandle::Invalid;
+        mesh.layout = VertexLayoutHandle::Invalid;
+        if (released) mesh.borrowsFrom = 0;
+        mesh.revision = nextRevision();
+        meshes_revision_ = mesh.revision;
+    });
+}
+
 bool ResourceManager::rematerializeMesh(MeshHandle target, ConstSpan<u8> vertexBytes,
                                         ConstSpan<u32> indices,
                                         ConstSpan<GfxVertexAttribute> channels, u32 vertexStride,
@@ -871,6 +943,7 @@ bool ResourceManager::rematerializeMesh(MeshHandle target, ConstSpan<u8> vertexB
                      target.id());
         return false;
     }
+    refreshBorrowers(target, false);
     return true;
 }
 
@@ -950,6 +1023,8 @@ std::vector<MeshHandle> ResourceManager::meshesAwaitingRematerialization() const
     const std::vector<GfxOwedContent> owed = device_->owedContent();
     if (owed.empty()) return out;
     meshes_.forEachAlive([&](MeshHandle handle, const Mesh& mesh) {
+        // A borrowing mesh's own indices are kept by the device; its vertices come back with its source's.
+        if (mesh.isBorrowing()) return;
         if (meshOwed(mesh, owed)) out.push_back(handle);
     });
     return out;
@@ -973,6 +1048,13 @@ void ResourceManager::releaseMesh(MeshHandle handle) {
     Mesh* mesh = meshes_.get(handle);
     if (!mesh) return;
     meshes_revision_ = nextRevision();
+    if (mesh->isBorrowing() || !mesh->borrowedIndices.empty()) {
+        // Its vertices and layout are its source's: only the indices are its own.
+        releaseIndexBuffer(mesh->indices);
+        meshes_.release(handle.id());
+        return;
+    }
+    refreshBorrowers(handle, true);
     releaseMeshGeometry(mesh->vertices, mesh->indices, mesh->layout, mesh->arenaPage, mesh->arenaFirstVertex,
                         mesh->vertexCount, mesh->firstIndex, mesh->indexCount);
     releaseIndexBuffer(mesh->edges);

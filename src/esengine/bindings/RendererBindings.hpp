@@ -225,6 +225,13 @@ u32 mesh_setClusters(u32 meshHandle, uintptr_t clustersPtr, u32 clusterCount, ui
  */
 u32 mesh_setSkinChunks(u32 meshHandle, uintptr_t chunksPtr, u32 chunkCount, uintptr_t bonesPtr, u32 boneCount);
 
+/**
+ * @brief A mesh drawn from `sourceHandle`'s vertices through `indexCount` u32 triangle indices of its own (numbering the
+ *        source's vertices), which follows the source when it is realized again. Returns its handle, or 0 where the source
+ *        names no mesh of its own vertices or an index names a vertex it does not have. Given back with mesh_release.
+ */
+u32 mesh_createBorrowing(u32 sourceHandle, uintptr_t indexPtr, u32 indexCount);
+
 void mesh_release(u32 meshHandle);
 
 /** @brief Registers a baked environment (27 irradiance floats + a reflection atlas,

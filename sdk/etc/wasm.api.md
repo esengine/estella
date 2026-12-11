@@ -430,6 +430,7 @@ meshRenderer_setGeometry: ((registry: CppRegistry, entity: number, posUvPtr: num
 meshRenderer_setMaterialAll: ((registry: CppRegistry, materialId: number) => number) | undefined
 meshRenderer_setMeshAll: ((registry: CppRegistry, meshHandle: number) => number) | undefined
 meshRenderer_trySetGeometry: ((registry: CppRegistry, entity: number, posUvPtr: number, vertexCount: number, colorsPtr: number, indicesPtr: number, indexCount: number) => boolean) | undefined
+mesh_createBorrowing: ((sourceHandle: number, indexPtr: number, indexCount: number) => number) | undefined
 mesh_createFromChannels: ((channelsPtr: number, channelCount: number, vertexStride: number, vertexPtr: number, vertexBytes: number, indexPtr: number, indexCount: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, bindPtr: number, bindFloats: number, morphPtr: number, morphFloats: number, morphTargets: number, morphNormals: number) => number) | undefined
 mesh_release: ((meshHandle: number) => void) | undefined
 mesh_rematerializeFromChannels: ((targetHandle: number, channelsPtr: number, channelCount: number, vertexStride: number, vertexPtr: number, vertexBytes: number, indexPtr: number, indexCount: number, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, bindPtr: number, bindFloats: number, morphPtr: number, morphFloats: number, morphTargets: number, morphNormals: number) => number) | undefined

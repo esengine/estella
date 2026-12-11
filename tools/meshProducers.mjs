@@ -59,6 +59,15 @@ export const MESH_PRODUCERS = [
             + ' `mesh:<handle>` → path on the load, so the file can be decoded and uploaded again',
     },
     {
+        id: 'mesh_createBorrowing',
+        file: 'src/esengine/bindings/RendererBindings.cpp',
+        class: 'host-only-retained',
+        why: 'it mints a mesh that borrows another mesh’s vertices and owns only triangle indices handed'
+            + ' over once (a cell’s standing blades of a field’s grass patch). Nothing on disk holds them:'
+            + ' the engine keeps the indices beside the mesh, and when the source comes back after a loss'
+            + ' (or is the device’s to keep) the borrowing mesh follows it (ResourceManager::refreshBorrowers).',
+    },
+    {
         id: 'freezeMeshGeometry',
         file: 'src/esengine/bindings/RendererBindings.cpp',
         class: 'host-only-retained',

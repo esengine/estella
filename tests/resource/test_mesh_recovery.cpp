@@ -297,6 +297,62 @@ int main() {
         CHECK(rm.meshesRevision() == released, "a mesh already gone does not");
     }
 
+    // --- A mesh borrowing another's vertices draws through them with indices of its own, and follows them ---
+    {
+        MockGfxDevice d;
+        resource::ResourceManager rm;
+        rm.init(d);
+        const auto other = makeMesh(rm, MeshRecovery::SourceReplayable);
+        const auto source = makeMesh(rm, MeshRecovery::SourceReplayable);
+        const Mesh* from = rm.getMesh(source);
+        CHECK(from->arenaFirstVertex != 0, "a source placed in a page past another mesh's vertices");
+        const u32 none[2] = {0, 1};
+        const u32 past[3] = {0, 1, 3};
+        CHECK(!rm.createMesh(source, ConstSpan<u32>(none, 2), MeshRecovery::HostOnly).isValid(), "no borrowing of part of a triangle");
+        CHECK(!rm.createMesh(source, ConstSpan<u32>(past, 3), MeshRecovery::HostOnly).isValid(),
+              "nor of a vertex the source does not have");
+        const u32 own[3] = {2, 1, 0};
+        const auto borrower = rm.createMesh(source, ConstSpan<u32>(own, 3), MeshRecovery::HostOnly);
+        const Mesh* b = rm.getMesh(borrower);
+        CHECK(b && b->isDrawable() && b->isBorrowing(), "borrows a drawable mesh");
+        CHECK(b->vertexBuffer == from->vertexBuffer && b->layout == from->layout, "through the source's vertex buffer and layout");
+        CHECK(b->indexBuffer != from->indexBuffer && b->firstIndex == 0 && b->indexCount == 3, "with an index buffer of its own");
+        const auto contentOf = [&d](BufferHandle buffer) -> const std::vector<u8>* {
+            for (auto it = d.createdBuffers.rbegin(); it != d.createdBuffers.rend(); ++it) {
+                if (it->id == static_cast<u32>(buffer)) return &it->bytes;
+            }
+            return nullptr;
+        };
+        const std::vector<u8>* bytes = contentOf(b->indexBuffer);
+        const u32* drawn = bytes ? reinterpret_cast<const u32*>(bytes->data()) : nullptr;
+        CHECK(drawn && drawn[0] == 2 + from->arenaFirstVertex && drawn[2] == from->arenaFirstVertex,
+              "its indices numbered from the source's first vertex in the page");
+        CHECK(!rm.createMesh(borrower, ConstSpan<u32>(own, 3), MeshRecovery::HostOnly).isValid(), "a borrowing mesh lends nothing");
+
+        loseAndRecover(d);
+        const auto awaiting = rm.meshesAwaitingRematerialization();
+        CHECK(owes(awaiting, source) && !owes(awaiting, borrower), "after a loss its source is owed, and it is not");
+        rm.releaseMesh(other);
+        const u64 seen = rm.getMesh(borrower)->revision;
+        CHECK(rematerializeWide(rm, source), "the source comes back, of another shape and so in another page");
+        from = rm.getMesh(source);
+        b = rm.getMesh(borrower);
+        CHECK(b->vertexBuffer == from->vertexBuffer && b->layout == from->layout && b->revision != seen,
+              "and the borrowing mesh follows it to its new buffers");
+        bytes = contentOf(b->indexBuffer);
+        drawn = bytes ? reinterpret_cast<const u32*>(bytes->data()) : nullptr;
+        CHECK(drawn && drawn[0] == 2 + from->arenaFirstVertex, "numbered from where the source now starts");
+        CHECK(b->hasNormals == from->hasNormals, "and reads the channels the source now has");
+        CHECK(d.deviceStatus() != GfxDeviceStatus::Recovering, "its indices put back with the source, nothing is owed");
+
+        rm.releaseMesh(source);
+        b = rm.getMesh(borrower);
+        CHECK(b && !b->isDrawable(), "a borrowing mesh whose source is released draws nothing");
+        const int layouts = d.deleteVertexLayoutCalls;
+        rm.releaseMesh(borrower);
+        CHECK(rm.getMesh(borrower) == nullptr && d.deleteVertexLayoutCalls == layouts, "and gives back only its own indices");
+    }
+
     // --- A texture's revision moves when the device is given new content or sampling for it ---
     {
         MockGfxDevice d;

@@ -189,7 +189,21 @@ export class MeshAssetLoader implements AssetLoader<MeshResult> {
         m.mesh_setSkinChunks(handle, recordPtr, count, bonePtr, chunks.bones.length);
     }
 
-    /** Gives back a handle {@link uploadData} minted. */
+    /**
+     * A mesh of `source`'s vertices drawn through `indices` of its own (numbering those vertices), which follows `source`
+     * when it is realized again. 0 where this engine build has no such mesh or refuses these indices.
+     */
+    borrowData(source: number, indices: Uint32Array): number {
+        const m = marshallingCore(this.core_());
+        if (!m?.mesh_createBorrowing || indices.length === 0) return 0;
+        return withScratch(m, (alloc) => {
+            const indexPtr = alloc(indices.byteLength);
+            m.HEAPU8.set(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength), indexPtr);
+            return m.mesh_createBorrowing!(source, indexPtr, indices.length);
+        });
+    }
+
+    /** Gives back a handle {@link uploadData} or {@link borrowData} minted. */
     releaseData(handle: number): void {
         this.core_()?.mesh_release?.(handle);
     }

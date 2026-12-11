@@ -648,6 +648,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("mesh_createFromChannels", ES_RENDER_BIND(mesh_createFromChannels));
     emscripten::function("mesh_rematerializeFromChannels", ES_RENDER_BIND(mesh_rematerializeFromChannels));
     emscripten::function("mesh_setClusters", ES_RENDER_BIND(mesh_setClusters));
+    emscripten::function("mesh_createBorrowing", ES_RENDER_BIND(mesh_createBorrowing));
     emscripten::function("mesh_setSkinChunks", ES_RENDER_BIND(mesh_setSkinChunks));
     emscripten::function("mesh_release", ES_RENDER_BIND(mesh_release));
     emscripten::function("environment_create", ES_RENDER_BIND(environment_create));

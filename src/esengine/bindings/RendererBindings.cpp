@@ -687,6 +687,16 @@ u32 mesh_setClusters(u32 meshHandle, uintptr_t clustersPtr, u32 clusterCount, ui
     return rm->setMeshClusters(resource::MeshHandle(meshHandle), std::move(hierarchy)) ? 1 : 0;
 }
 
+// Triangles of a mesh's vertices that another mesh draws (Mesh::borrowsFrom). Its indices are its own, kept by the engine
+// beside it; its vertices are the source's, which its own producer brings back, and the indices are put back with them.
+u32 mesh_createBorrowing(u32 sourceHandle, uintptr_t indexPtr, u32 indexCount) {
+    auto* rm = ctx().tryGet<resource::ResourceManager>();
+    if (!rm || sourceHandle == 0 || indexCount == 0) return 0;
+    const u32* indices = boundarySpan<u32>(indexPtr, indexCount, "mesh_createBorrowing");
+    if (!indices) return 0;
+    return rm->createMesh(resource::MeshHandle(sourceHandle), ConstSpan<u32>(indices, indexCount), MeshRecovery::HostOnly).id();
+}
+
 void mesh_release(u32 meshHandle) {
     if (auto* rm = ctx().tryGet<resource::ResourceManager>()) {
         rm->releaseMesh(resource::MeshHandle(meshHandle));

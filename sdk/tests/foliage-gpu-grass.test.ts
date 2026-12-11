@@ -27,7 +27,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { Material } from '../src/render/material';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
-import { buildGrassTemplate, cellGround, grassCellGrid, GRASS_GRID_SIDE, type FoliageCellSpec, type GrassGrid } from '../src/foliage/cellBuild';
+import { buildGrassTemplate, cellGround, grassCellGrid, grassPatchBlades, grassStandingIndices, GRASS_GRID_SIDE, type FoliageCellSpec, type GrassGrid } from '../src/foliage/cellBuild';
 import { WorldStreamingSource } from '../src/residency/components';
 import { createMockModule } from './mocks/wasm';
 
@@ -67,6 +67,56 @@ describe('the patch of blades a grass field shares', () => {
         // Over the cell's square, standing on flat ground: the shader stands them on the ground.
         for (const [x, z] of nearRoots) { expect(Math.abs(x)).toBeLessThanOrEqual(8); expect(Math.abs(z)).toBeLessThanOrEqual(8); }
         expect(near.aabbMin[1]).toBeCloseTo(0, 5);
+    });
+});
+
+describe('the blades of the patch a cell stands', () => {
+    // A flat 16 m cell's grid: every texel standing the share `stand(x)` gives at its x (0 to 1 across the cell), at full size.
+    const gridOf = (stand: (x: number) => number): GrassGrid => {
+        const side = GRASS_GRID_SIDE, bytes = new Uint8Array(side * side * 4);
+        for (let j = 0; j < side; j++) {
+            for (let i = 0; i < side; i++) {
+                const k = (j * side + i) * 4;
+                bytes[k + 2] = Math.round(stand(i / (side - 1)) * 255);
+                bytes[k + 3] = 255;
+            }
+        }
+        return { side, bytes, min: 0, range: 0, sizeX: 16, sizeZ: 16 };
+    };
+    const patch = buildGrassTemplate(spec(), 0)!;
+    const blades = grassPatchBlades(patch)!;
+    const bladeRoots = (indices: Uint32Array) => {
+        const all = roots(patch), out = new Set<string>();
+        for (const v of indices) out.add(all[v]!.join(','));
+        return [...out].map((k) => k.split(',').map(Number) as [number, number]);
+    };
+
+    it('finds each blade of the patch and the run of its indices', () => {
+        expect(blades.firstIndex).toHaveLength(400);
+        let sum = 0;
+        for (const count of blades.indexCount) sum += count;
+        expect(sum).toBe(patch.indices.length);
+    });
+
+    it('keeps every blade where all stand, none where none does, and about the share where some do', () => {
+        expect(grassStandingIndices(blades, gridOf(() => 1), [1, 0, 0, 1], [0, 0])).toEqual(patch.indices);
+        expect(grassStandingIndices(blades, gridOf(() => 0), [1, 0, 0, 1], [0, 0])).toHaveLength(0);
+        const half = bladeRoots(grassStandingIndices(blades, gridOf(() => 0.5), [1, 0, 0, 1], [0, 0])).length;
+        expect(half).toBeGreaterThan(400 * 0.35);
+        expect(half).toBeLessThan(400 * 0.65);
+    });
+
+    it('reads where each blade stands in the cell as the shader puts it, turned and slid', () => {
+        // Standing only in the cell's half of greater x: as it is drawn, unturned, then turned half round.
+        const east = gridOf((x) => (x > 0.5 ? 1 : 0));
+        const unturned = bladeRoots(grassStandingIndices(blades, east, [1, 0, 0, 1], [0, 0]));
+        expect(unturned.length).toBeGreaterThan(150);
+        for (const [x] of unturned) expect(x).toBeGreaterThan(-0.6);
+        const turned = bladeRoots(grassStandingIndices(blades, east, [-1, 0, 0, -1], [0, 0]));
+        for (const [x] of turned) expect(x).toBeLessThan(0.6);
+        // Slid by half the cell, the half that stands wraps round to the other side.
+        const slid = bladeRoots(grassStandingIndices(blades, east, [1, 0, 0, 1], [8, 0]));
+        for (const [x] of slid) expect(x).toBeLessThan(0.6);
     });
 });
 
@@ -159,6 +209,50 @@ describe('a grass field the GPU grows', () => {
             expect(dropped.sort()).toEqual([1, 2]);
             for (const m of materials) expect(released).toContain(m);
             expect(textures.released.sort()).toEqual([...textures.made].sort());
+        } finally { app.quit(); }
+    });
+
+    it('draws in each cell only the blades that stand there, through a mesh of the patch\'s vertices, given back with the cell', async () => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        let next = 100;
+        vi.spyOn(Material, 'createInstance').mockImplementation(() => next++);
+        vi.spyOn(Material, 'release').mockImplementation(() => {});
+        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        vi.spyOn(Material, 'get').mockImplementation(() => undefined);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        let mesh = 1;
+        const made = new Map<number, MeshData>(), borrowed = new Map<number, { source: number; indices: Uint32Array }>(), dropped: number[] = [];
+        app.insertResource(Assets, {
+            createMesh: (m: MeshData) => { made.set(mesh, m); return mesh++; },
+            borrowMesh: (source: number, indices: Uint32Array) => { borrowed.set(mesh, { source, indices: indices.slice() }); return mesh++; },
+            releaseBuiltMesh: (h: number) => { dropped.push(h); },
+            onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        const eye = app.world.spawn();
+        app.world.insert(eye, Transform); app.world.insert(eye, WorldStreamingSource, { ...WorldStreamingSource._default });
+        const entity = app.world.spawn(); app.world.insert(entity, Transform);
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 80, sizeZ: 80, cellSize: 20, count: 300, drawDistance: 200,
+            lodDistance: 60, farLevels: 1, castShadows: false, material: 7 });
+        try {
+            await frames(app, 60);
+            const cells = app.world.getEntitiesWithComponents([MeshRenderer]);
+            expect(cells.length).toBeGreaterThan(16);
+            const drawn = cells.map((e) => (app.world.get(e, MeshRenderer) as MeshRendererData).mesh);
+            // Every cell draws a mesh of its own, borrowing one of the two patches.
+            expect(new Set(drawn).size).toBe(cells.length);
+            for (const h of drawn) {
+                const own = borrowed.get(h)!;
+                expect(made.has(own.source)).toBe(true);
+                const patch = made.get(own.source)!;
+                // All of a cell stands on bare flat ground: which blades a grid keeps is the cases above.
+                expect(own.indices.length).toBeLessThanOrEqual(patch.indices.length);
+                expect(own.indices.length % 3).toBe(0);
+            }
+            app.world.remove(entity, Foliage);
+            await frames(app, 4);
+            expect(dropped.sort((a, b) => a - b)).toEqual([...made.keys(), ...borrowed.keys()].sort((a, b) => a - b));
         } finally { app.quit(); }
     });
 });

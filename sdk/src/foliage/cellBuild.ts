@@ -12,7 +12,7 @@
  *          belongs, or on the main thread where a worker cannot be given the ground (a terrain with modifiers laid on it, a game's own
  *          provider). One implementation is also why the two cannot come to disagree about a cell.
  */
-import type { MeshData } from '../asset/meshFormat';
+import { MeshChannel, type MeshData } from '../asset/meshFormat';
 import { fieldPoint, type FieldArea, type FieldAxes } from './fieldArea';
 import { buildBillboardMesh, buildGrassMesh, rankedPlants, buildInstancedMesh, scatterCell, type Ground, type Plant } from './builder';
 
@@ -339,6 +339,89 @@ export function buildGrassTemplate(spec: FoliageCellSpec, level: number): MeshDa
     if (kept.length === 0) return null;
     const blade = { height: spec.look.bladeHeight, width: spec.look.bladeWidth, lean: spec.look.bladeLean, paint: spec.paint, band: level, roots: true };
     return level === 0 ? buildGrassMesh(kept, { ...blade, segments: 3, thin: 1 }) : buildGrassMesh(kept, { ...blade, height: blade.height * 1.1, segments: 1, thin: 1 });
+}
+
+/** The blades of a grass patch ({@link buildGrassTemplate}): each one's root, and the run of the patch's indices that draws it. */
+export interface GrassPatchBlades {
+    roots: Float32Array;
+    firstIndex: Uint32Array;
+    indexCount: Uint32Array;
+    indices: Uint32Array;
+}
+
+/** Finds a patch's blades from its triangles: a run of triangles whose first vertices share a root is one blade. Null for a patch
+ *  without roots. */
+export function grassPatchBlades(patch: MeshData): GrassPatchBlades | null {
+    const seat = patch.channels.find((c) => c.semantic === MeshChannel.TexCoord1);
+    if (!seat || patch.indices.length === 0) return null;
+    const view = new DataView(patch.vertices.buffer, patch.vertices.byteOffset, patch.vertices.byteLength);
+    const rootX = (v: number) => view.getFloat32(v * patch.vertexStride + seat.offset, true);
+    const rootZ = (v: number) => view.getFloat32(v * patch.vertexStride + seat.offset + 4, true);
+    const roots: number[] = [], first: number[] = [], count: number[] = [];
+    let x = NaN, z = NaN;
+    for (let t = 0; t < patch.indices.length; t += 3) {
+        const v = patch.indices[t]!;
+        const rx = rootX(v), rz = rootZ(v);
+        if (rx !== x || rz !== z) {
+            x = rx; z = rz;
+            roots.push(rx, rz); first.push(t); count.push(0);
+        }
+        count[count.length - 1]! += 3;
+    }
+    return { roots: new Float32Array(roots), firstIndex: new Uint32Array(first), indexCount: new Uint32Array(count), indices: patch.indices };
+}
+
+/** The Foliage shader's grassHash, in the shader's 32-bit floats: a blade's own number from its root. */
+function grassHash(x: number, y: number): number {
+    const f = Math.fround;
+    const fract = (v: number) => f(v - Math.floor(v));
+    let qx = fract(f(x * f(0.1031))), qy = fract(f(y * f(0.1031))), qz = qx;
+    const d = f(f(f(qx * f(qy + f(33.33))) + f(qy * f(qz + f(33.33)))) + f(qz * f(qx + f(33.33))));
+    qx = f(qx + d); qy = f(qy + d); qz = f(qz + d);
+    return fract(f(f(qx + qy) * qz));
+}
+
+/**
+ * The patch's indices that draw the blades standing in a cell: the test the Foliage shader's grassPlace makes of each blade, on the cell's
+ * grid turned by `turn` (the columns of a 2x2) and slid by `shift`, as the cell's material instance is given them. A hair generous, as the
+ * shader's arithmetic is not this one's to the last bit: a blade let through here that the shader finds bare is still folded there.
+ */
+export function grassStandingIndices(blades: GrassPatchBlades, grid: GrassGrid, turn: readonly [number, number, number, number],
+                                     shift: readonly [number, number]): Uint32Array {
+    const side = grid.side, last = side - 1, bytes = grid.bytes;
+    const sizeX = Math.max(grid.sizeX, 1e-3), sizeZ = Math.max(grid.sizeZ, 1e-3);
+    const [a, b, c, d] = turn;
+    const kept: number[] = [];
+    let total = 0;
+    const n = blades.firstIndex.length;
+    for (let i = 0; i < n; i++) {
+        const rx = blades.roots[i * 2]!, rz = blades.roots[i * 2 + 1]!;
+        let ax = a * rx + c * rz + shift[0] + sizeX * 0.5, az = b * rx + d * rz + shift[1] + sizeZ * 0.5;
+        ax -= sizeX * Math.floor(ax / sizeX);
+        az -= sizeZ * Math.floor(az / sizeZ);
+        const fx = Math.min(Math.max(ax / sizeX * last, 0), last), fz = Math.min(Math.max(az / sizeZ * last, 0), last);
+        const ix = Math.min(Math.floor(fx), last), iz = Math.min(Math.floor(fz), last);
+        const jx = Math.min(ix + 1, last), jz = Math.min(iz + 1, last);
+        const tx = fx - ix, tz = fz - iz;
+        const at = (x: number, z: number, k: number) => bytes[(z * side + x) * 4 + k]! / 255;
+        const mixed = (k: number) => {
+            const near = at(ix, iz, k) + (at(jx, iz, k) - at(ix, iz, k)) * tx;
+            const far = at(ix, jz, k) + (at(jx, jz, k) - at(ix, jz, k)) * tx;
+            return near + (far - near) * tz;
+        };
+        const stand = mixed(2);
+        if (stand <= 0 || mixed(3) < 0.03 - 0.004 || grassHash(rx, rz) >= stand + 0.01) continue;
+        kept.push(i);
+        total += blades.indexCount[i]!;
+    }
+    const out = new Uint32Array(total);
+    let o = 0;
+    for (const i of kept) {
+        const from = blades.firstIndex[i]!;
+        out.set(blades.indices.subarray(from, from + blades.indexCount[i]!), o);
+        o += blades.indexCount[i]!;
+    }
+    return out;
 }
 
 /** The buffers of a cell's meshes, to hand them between threads without a copy. */

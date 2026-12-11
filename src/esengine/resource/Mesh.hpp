@@ -185,6 +185,16 @@ public:
     std::vector<u16> skinChunkBones;
     bool isChunked() const { return !skinChunks.empty(); }
 
+    /**
+     * A mesh drawn from another mesh's vertices through indices of its own (ResourceManager::createMesh with a source): the
+     * source's handle id, and its own triangles as given, numbering the source's vertices. Its vertex buffer and layout are the
+     * source's, followed whenever the source is realized again; it owns its index buffer and nothing else. 0 for a mesh of its
+     * own vertices. A field of grass is one patch of blades and, per cell, the blades that stand there.
+     */
+    u32 borrowsFrom = 0;
+    std::vector<u32> borrowedIndices;
+    bool isBorrowing() const { return borrowsFrom != 0; }
+
     /** Changes whenever this mesh's geometry does (it is realized again: a reload, a recovery): see core/Revision.hpp. */
     u64 revision = 0;
 

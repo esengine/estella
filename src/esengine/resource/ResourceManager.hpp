@@ -526,6 +526,18 @@ public:
                           const MeshMorphSource& morph = {});
 
     /**
+     * @brief A mesh of another mesh's vertices and triangles of its own (Mesh::borrowsFrom).
+     *
+     * @details Only the indices are uploaded: the source's vertex buffer and layout are drawn through, and followed when the
+     *          source is realized again (a reload, a recovery), so a thousand meshes drawing parts of one patch hold one copy
+     *          of its vertices. The indices are kept beside the buffer for that: a source placed again in a shared page
+     *          numbers its vertices from a new first one, and a source replayed after a loss brings them back with it. Released with releaseMesh; releasing the source first leaves it
+     *          drawing nothing.
+     * @return Invalid when the source names no live mesh of its own vertices, or an index names a vertex it does not have.
+     */
+    MeshHandle createMesh(MeshHandle source, ConstSpan<u32> indices, MeshRecovery recovery);
+
+    /**
      * @brief Puts new geometry behind an EXISTING mesh handle.
      *
      * @details Same identity, a fresh realization. Re-uploading through createMesh
@@ -739,6 +751,10 @@ private:
     u64 meshes_revision_ = 0;
     u64 texture_metadata_revision_ = 0;
     /** Gives back what a mesh's geometry holds, its own buffers and layout or its place in a page; the edges are apart. */
+    /** Points a borrowing mesh at its source's buffers as they stand, its indices numbered from the source's first vertex. */
+    bool followSource(Mesh& mesh, const Mesh& source);
+    /** Every mesh that borrows `source`'s vertices, made to follow it after it was realized again or, released, to draw nothing. */
+    void refreshBorrowers(MeshHandle source, bool released);
     void releaseMeshGeometry(VertexBufferHandle vertices, IndexBufferHandle indices, VertexLayoutHandle layout,
                              u32 arenaPage, u32 arenaFirstVertex, u32 vertexCount, u32 firstIndex, u32 indexCount);
 
