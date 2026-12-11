@@ -1007,7 +1007,7 @@ describe('a planet node\'s page', () => {
 
         expect(painter).not.toHaveBeenCalled();
         expect(upload).not.toHaveBeenCalled();
-        make();
+        for (let step = 0; step < PAGE_SIDE && painter.mock.calls.length === 0; step++) make();
         expect(painter).toHaveBeenCalled();
         expect(upload).not.toHaveBeenCalled();
         for (let step = 0; step < PAGE_SIDE && upload.mock.calls.length === 0; step++) make();
@@ -1152,6 +1152,38 @@ describe('a planet node\'s page', () => {
         expect(page.max).toBe(decode(page, k));
         // The normal is stored in the frame at the sample: x and z are the tangents, so level ground leans neither way (128 of 255).
         expect([...page.heights.subarray(k * 4 + 2, k * 4 + 4)]).toEqual([128, 128]);
+    });
+
+    it.each([false, true])('keeps the base paint when a painter leaves it unchanged (provider paint: %s)', async (painted) => {
+        const base = src(d => 200 * Math.sin(d[0] * 40));
+        const source: PlanetPageSource = { ...base, minHeight: -200, maxHeight: 250 };
+        if (painted) source.provider = {
+            ...base.provider,
+            sample: async region => {
+                const samples = await base.provider.sample(region);
+                const paint = new Float32Array(region.count * 4);
+                for (let i = 0; i < region.count; i++) paint[i * 4 + i % 2] = 1;
+                return { ...samples, paint };
+            },
+        };
+        const node = { face: 4, level: levels - 1, ix: 0, iz: 0 };
+        const plain = await makePlanetPage(source, node);
+        expect(plain.paint.some((weight, i) => i % 4 === (painted ? 1 : 3) && weight > 0)).toBe(true);
+        const unchanged = await makePlanetPage({ ...source, paint: () => (_x, _y, _z, weights) => [...weights] }, node);
+        expect(unchanged).toEqual(plain);
+    });
+
+    it('preserves the base on one side of a page while a painter replaces the other', async () => {
+        const source = src(d => 200 * Math.sin(d[0] * 40));
+        const node = { face: 4, level: levels - 1, ix: 0, iz: 0 };
+        const plain = await makePlanetPage(source, node);
+        const painted = await makePlanetPage({ ...source, paint: () => (x, _y, _z, weights) =>
+            x < 0 ? [0, 1, 0, 0] : weights }, node);
+        const middle = Math.floor(PAGE_SIDE / 2) * PAGE_SIDE;
+        const at = (i: number) => (middle + i) * 4;
+        expect(painted.paint.subarray(at(PAGE_SIDE - 2), at(PAGE_SIDE - 2) + 4))
+            .toEqual(plain.paint.subarray(at(PAGE_SIDE - 2), at(PAGE_SIDE - 2) + 4));
+        expect([...painted.paint.subarray(at(2), at(2) + 4)]).toEqual([0, 255, 0, 0]);
     });
 
     it('reports the interior height range of the quantized shell the shader draws', async () => {

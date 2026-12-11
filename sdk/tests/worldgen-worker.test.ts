@@ -74,10 +74,11 @@ describe('a planet\'s pages made in a worker', () => {
             centre: [0, -radius, 0], radius, gravity: 0, height: null, paint: null, layers: ['grass', 'dirt', 'snow', 'rock'], fieldNames: ['ecology.island', 'ecology.wild'], fieldsAt: null,
             sampleMany: (directions, count) => provider.sample({ world: 'w', seed: 9, version: 1, radius, directions, count }),
         };
+        const paintRules = { ...rules, biomes: rules.biomes.map(biome => ({ ...biome, paint: [0, 0, 1, 0] })) };
         const faces = [0, 1, 2, 3, 4, 5].map((f) => {
             const face = new PlanetFace(f, () => facts);
             const zones = new FaceZones(face);
-            return { face, ...makeFacePlan(face, { rules, farRules: null, seed: 9, world: 'w', seaLevel: 0, layers: facts.layers, fieldNames: facts.fieldNames, zones: zones.zones }) };
+            return { face, ...makeFacePlan(face, { rules: paintRules, farRules: null, seed: 9, world: 'w', seaLevel: 0, layers: facts.layers, fieldNames: facts.fieldNames, zones: zones.zones }) };
         });
         const painter = (dx: number, dy: number, dz: number, base: readonly number[]) => {
             const u = faces[faceOf(dx, dy, dz).face]!;
@@ -90,7 +91,7 @@ describe('a planet\'s pages made in a worker', () => {
         const keys = [0, 1, 2, 3, 4, 5].map((f) => `pk${f}`);
         const request: PageRequest = {
             id: 1, type: 'page', node, ...common, provider: { source: providerSource, seed: 9, version: 1, world: 'w' },
-            paintKeys: keys, specs: keys.map((_k, f) => spec(f)),
+            paintKeys: keys, specs: keys.map((_k, f) => ({ ...spec(f), rules: paintRules })),
         };
         const away = (await page(request, loader)).result;
         expect(Buffer.from(away.heights)).toEqual(Buffer.from(here.heights));
@@ -99,6 +100,7 @@ describe('a planet\'s pages made in a worker', () => {
         expect(away.max).toBe(here.max);
         // And without a painter, the provider's own paint.
         const plainHere = await makePlanetPage({ provider, world: 'w', seed: 9, version: 1, ...common }, node);
+        expect(Buffer.from(here.paint)).not.toEqual(Buffer.from(plainHere.paint));
         const plainAway = (await page({ ...request, id: 2, paintKeys: null, specs: [] }, loader)).result;
         expect(Buffer.from(plainAway.paint)).toEqual(Buffer.from(plainHere.paint));
     });

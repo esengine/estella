@@ -113,7 +113,7 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
     const u: [number, number, number] = [0, 0, 0], v: [number, number, number] = [0, 0, 0];
     const normal: [number, number, number] = [0, 0, 0];
     const painter = src.paint?.() ?? null;
-    const lattice = painter ? yield* paintLattice(painter, dirs, given) : null;
+    const heightProgress = painter ? 0.75 : 1;
     let above = new Float64Array(n * 3), row = new Float64Array(n * 3), below = new Float64Array(n * 3);
     positionRow(0, row);
     positionRow(1, below);
@@ -143,21 +143,21 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
             heights[k * 4 + 3] = encodeGroundNormalAxis(lz / len);
             // The paint the provider gave; without it, rock where it is steep and grass elsewhere, so a planet with no paint is still readable.
             let w0 = 0, w1 = 0, w2 = 0, w3 = 0;
-            if (lattice) { const w = lattice(i, j); w0 = w[0]!; w1 = w[1]!; w2 = w[2]!; w3 = w[3]!; }
-            else if (given) { w0 = given[k * 4]!; w1 = given[k * 4 + 1]!; w2 = given[k * 4 + 2]!; w3 = given[k * 4 + 3]!; }
+            if (given) { w0 = given[k * 4]!; w1 = given[k * 4 + 1]!; w2 = given[k * 4 + 2]!; w3 = given[k * 4 + 3]!; }
             else { const steep = Math.min(Math.max((0.9 - up / len) * 6, 0), 1); w0 = 1 - steep; w3 = steep; }
             paint[k * 4] = Math.round(Math.min(Math.max(w0, 0), 1) * 255);
             paint[k * 4 + 1] = Math.round(Math.min(Math.max(w1, 0), 1) * 255);
             paint[k * 4 + 2] = Math.round(Math.min(Math.max(w2, 0), 1) * 255);
             paint[k * 4 + 3] = Math.round(Math.min(Math.max(w3, 0), 1) * 255);
         }
-        if ((j + 1) % 4 === 0) yield 0.25 + 0.75 * (j + 1) / n;
+        if ((j + 1) % 4 === 0) yield heightProgress * (j + 1) / n;
         const previous = above;
         above = row;
         row = below;
         below = previous;
         if (j + 2 < n) positionRow(j + 2, below);
     }
+    if (painter) yield* applyPaintLattice(painter, dirs, given, paint);
     return { heights, paint, paint2, ...decodedPageHeightBounds(min, max, range) };
 }
 
@@ -165,27 +165,52 @@ function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float3
 const PAINT_STRIDE = 8;
 
 /**
- * The page's paint from a painter asked every PAINT_STRIDE samples (from the first sample inside the page, so two pages that share an edge ask the same
- * places there and agree on it), filtered between. A sample outside the lattice takes the nearest.
+ * The painter is sampled on a lattice shared at page edges. A point where the
+ * painter leaves the base alone contributes the texel's own base paint to the
+ * interpolation, preserving slope colours and details between painter samples.
  */
-function* paintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Float32Array, given: Float32Array | undefined): WorkJob<(i: number, j: number) => number[]> {
+function* applyPaintLattice(painter: import('./planetQuery').PlanetPainter, dirs: Float32Array,
+                            given: Float32Array | undefined, paint: Uint8Array): WorkJob<void> {
     const n = PAGE_SIDE;
     const cells = Math.floor((n - 3) / PAINT_STRIDE) + 1;
-    const grid: number[][] = new Array(cells * cells);
-    for (let b = 0; b < cells; b++) for (let a = 0; a < cells; a++) {
-        const i = 1 + a * PAINT_STRIDE, j = 1 + b * PAINT_STRIDE, k = j * n + i;
-        const base = given ? [given[k * 4]!, given[k * 4 + 1]!, given[k * 4 + 2]!, given[k * 4 + 3]!] : [1, 0, 0, 0];
-        const got = painter(dirs[k * 3]!, dirs[k * 3 + 1]!, dirs[k * 3 + 2]!, base);
-        grid[b * cells + a] = [got[0] ?? 0, got[1] ?? 0, got[2] ?? 0, got[3] ?? 0];
-        if (a === cells - 1) yield 0.25 * (b + 1) / cells;
+    const grid: (number[] | undefined)[] = new Array(cells * cells);
+    let changed = false;
+    for (let b = 0; b < cells; b++) {
+        for (let a = 0; a < cells; a++) {
+            const i = 1 + a * PAINT_STRIDE, j = 1 + b * PAINT_STRIDE, k = j * n + i;
+            const pixel = k * 4;
+            const base = Array.from({ length: 4 }, (_, c) => given?.[pixel + c] ?? paint[pixel + c]! / 255);
+            const got = painter(dirs[k * 3]!, dirs[k * 3 + 1]!, dirs[k * 3 + 2]!, base);
+            const weights = [got[0] ?? 0, got[1] ?? 0, got[2] ?? 0, got[3] ?? 0];
+            // Normalising an unchanged blend can differ by floating-point round-off.
+            if (weights.every((weight, c) => Math.abs(weight - base[c]!) < 1e-6)) continue;
+            grid[b * cells + a] = weights;
+            changed = true;
+        }
+        yield 0.75 + 0.1 * (b + 1) / cells;
     }
-    const out = [0, 0, 0, 0];
-    return (i, j) => {
-        const fa = Math.min(Math.max((i - 1) / PAINT_STRIDE, 0), cells - 1), fb = Math.min(Math.max((j - 1) / PAINT_STRIDE, 0), cells - 1);
-        const a0 = Math.min(Math.floor(fa), cells - 2), b0 = Math.min(Math.floor(fb), cells - 2);
-        const ta = fa - a0, tb = fb - b0;
-        const p00 = grid[b0 * cells + a0]!, p10 = grid[b0 * cells + a0 + 1]!, p01 = grid[(b0 + 1) * cells + a0]!, p11 = grid[(b0 + 1) * cells + a0 + 1]!;
-        for (let c = 0; c < 4; c++) out[c] = (p00[c]! * (1 - ta) + p10[c]! * ta) * (1 - tb) + (p01[c]! * (1 - ta) + p11[c]! * ta) * tb;
-        return out;
-    };
+    if (!changed) return;
+
+    for (let j = 0; j < n; j++) {
+        const fb = Math.min(Math.max((j - 1) / PAINT_STRIDE, 0), cells - 1);
+        const b0 = Math.min(Math.floor(fb), cells - 2);
+        const tb = fb - b0;
+        for (let i = 0; i < n; i++) {
+            const fa = Math.min(Math.max((i - 1) / PAINT_STRIDE, 0), cells - 1);
+            const a0 = Math.min(Math.floor(fa), cells - 2);
+            const ta = fa - a0;
+            const p00 = grid[b0 * cells + a0], p10 = grid[b0 * cells + a0 + 1];
+            const p01 = grid[(b0 + 1) * cells + a0], p11 = grid[(b0 + 1) * cells + a0 + 1];
+            if (!p00 && !p10 && !p01 && !p11) continue;
+            const pixel = (j * n + i) * 4;
+            for (let c = 0; c < 4; c++) {
+                const base = given?.[pixel + c] ?? paint[pixel + c]! / 255;
+                const top = (p00?.[c] ?? base) * (1 - ta) + (p10?.[c] ?? base) * ta;
+                const bottom = (p01?.[c] ?? base) * (1 - ta) + (p11?.[c] ?? base) * ta;
+                const weight = top * (1 - tb) + bottom * tb;
+                paint[pixel + c] = Math.round(Math.min(Math.max(weight, 0), 1) * 255);
+            }
+        }
+        if ((j + 1) % 4 === 0) yield 0.85 + 0.15 * (j + 1) / n;
+    }
 }
