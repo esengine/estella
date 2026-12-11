@@ -8,6 +8,7 @@
 import type { CppRegistry } from '../wasm';
 import type { App } from '../app/app';
 import { ClearFlags } from '../ecs/component';
+import { linearColorSpace } from '../ecs/env';
 import type { World } from '../ecs/world';
 import type { Entity, Vec3 } from '../types';
 import { getWidePerspectiveDepthRatio, Renderer } from './renderer';
@@ -141,6 +142,8 @@ export class RenderPipeline {
     private drawnScale_ = 1;
     private warnedMissingPresent_ = false;
     private presentationTarget_ = 0;
+    private screenCaptureActive_ = false;
+    private composeCameras_ = false;
     /** The last camera that drew to this frame's output surface. */
     private overScreenView_: {
         viewProjection: Float32Array;
@@ -337,20 +340,26 @@ export class RenderPipeline {
         return !!(pp && pp.screenStack && pp.screenStack.enabledPassCount > 0);
     }
 
-    beginScreenCapture(): void {
+    beginScreenCapture(camerasShareColor = false): void {
         const pp = this.postProcess_;
-        if (pp?.screenStack && pp.screenStack.enabledPassCount > 0 && this.ensurePostProcess()) {
-            pp._applyScreenStack();
-            pp._beginScreenCapture();
-        }
+        const screenEffects = this.screenEffectsActive;
+        const composeCameras = camerasShareColor && linearColorSpace() && !screenEffects;
+        if (!pp || (!screenEffects && !composeCameras) || !this.ensurePostProcess()) return;
+        // Keep each camera's own capture (including MSAA), then composite its
+        // scene values before applying the display transform to the whole frame.
+        this.composeCameras_ = composeCameras;
+        this.screenCaptureActive_ = true;
+        pp._applyScreenStack();
+        pp._beginScreenCapture();
     }
 
     endScreenCapture(): void {
         const pp = this.postProcess_;
-        if (pp?.screenStack && pp.screenStack.enabledPassCount > 0 && pp.isInitialized()) {
-            pp._endScreenCapture();
-            pp._executeScreenPasses();
-        }
+        if (!pp || !this.screenCaptureActive_) return;
+        this.screenCaptureActive_ = false;
+        this.composeCameras_ = false;
+        pp._endScreenCapture();
+        pp._executeScreenPasses();
     }
 
     submitScene(
@@ -462,7 +471,8 @@ export class RenderPipeline {
             && this.ensurePostProcess();
         // A material that reads the picture behind it (water, a heat haze) needs the copy only a frame drawn through the chain takes.
         const readsScreen = pp !== null && Material.readsScreenColor() && this.ensurePostProcess();
-        const usePostProcess = useStack || !plan.oneToOne || depthCapture || readsScreen;
+        const composeCamera = this.composeCameras_ && target === 0;
+        const usePostProcess = useStack || !plan.oneToOne || depthCapture || readsScreen || composeCamera;
         const scene: Viewport = plan.oneToOne && !depthCapture
             ? vp
             : { x: 0, y: 0, w: plan.renderWidth, h: plan.renderHeight };
@@ -473,7 +483,7 @@ export class RenderPipeline {
             pp.setOutputViewport(present.x, present.y, present.w, present.h);
             // A letterbox at 1x, an isolated depth capture or a frame read behind needs a present
             // even when the source and destination rects are the same size.
-            pp.setPresentRequired(!plan.oneToOne || depthCapture || readsScreen);
+            pp.setPresentRequired(!plan.oneToOne || depthCapture || readsScreen || composeCamera);
             pp.setPresentPixelArt(params.pixelArt === true);
         }
         if (usePostProcess) pp!.begin();
@@ -511,7 +521,7 @@ export class RenderPipeline {
 
         if (usePostProcess) {
             pp!.end();
-            if (depthCapture || readsScreen) pp!.setPresentRequired(false);
+            if (depthCapture || readsScreen || composeCamera) pp!.setPresentRequired(false);
             if (useStack) pp!._resetAfterCamera();
         }
     }

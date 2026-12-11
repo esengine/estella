@@ -714,7 +714,6 @@ export class PostProcessAPI {
 
     _applyScreenStack(): void {
         const stack = this.state.screenStack;
-        if (!stack || stack.isDestroyed || stack.enabledPassCount === 0) return;
 
         const m = getModule();
         try {
@@ -724,6 +723,7 @@ export class PostProcessAPI {
             return;
         }
 
+        if (!stack || stack.isDestroyed || stack.enabledPassCount === 0) return;
         for (const pass of stack.passes) {
             if (!pass.enabled || !this.allowQualityPass_(pass.name)) continue;
             try {

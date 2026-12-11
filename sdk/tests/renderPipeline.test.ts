@@ -84,6 +84,7 @@ import {
     registerDrawCallback, registerOverScreenDrawCallback, registerPreSceneDrawCallback,
 } from '../src/render/customDraw';
 import { World } from '../src/ecs/world';
+import { setLinearColorSpace } from '../src/ecs/env';
 import { App } from '../src/app/app';
 import { addSkeletalSubmit } from '../src/skeletal/submitDomains';
 import type { Entity } from '../src/types';
@@ -751,6 +752,27 @@ describe('RenderPipeline', () => {
             pipeline.endScreenCapture();
             expect(PostProcess._endScreenCapture).toHaveBeenCalled();
             expect(PostProcess._executeScreenPasses).toHaveBeenCalled();
+        });
+
+        it('keeps private camera captures for linear screen composition and resets after presenting', () => {
+            (PostProcess as any).screenStack = null;
+            const camera = { registry, viewProjection, viewportPixels: { x: 200, y: 0, w: 200, h: 300 }, clearFlags: 2, elapsed: 0 };
+            setLinearColorSpace(true);
+            try {
+                pipeline.beginScreenCapture(true);
+                pipeline.renderCamera({ ...camera, renderTarget: 12 });
+                expect(PostProcess.begin).not.toHaveBeenCalled();
+                pipeline.renderCamera(camera);
+                expect(PostProcess._beginScreenCapture).toHaveBeenCalledTimes(1);
+                expect(PostProcess.begin).toHaveBeenCalledTimes(1);
+                expect(PostProcess.setPresentRequired).toHaveBeenLastCalledWith(false);
+                pipeline.endScreenCapture();
+                expect(PostProcess._executeScreenPasses).toHaveBeenCalledTimes(1);
+                pipeline.renderCamera(camera);
+                expect(PostProcess.begin).toHaveBeenCalledTimes(1);
+            } finally {
+                setLinearColorSpace(false);
+            }
         });
 
         it('initializes postprocess if not yet initialized', () => {

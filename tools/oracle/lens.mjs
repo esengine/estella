@@ -5,7 +5,7 @@
  * Depth-dependent effects cover orthographic and perspective views. The flare probes cover the screen edges and aspect ratio.
  */
 import { scene, camera, mesh, ambient, sun, entity, transform, volume, probe, probeFrom, turnPlanetScene, SIZE } from './scene.mjs';
-import { axisAngle, encodeLinear8, clamp01, srgbDecode, sunAim, dot, norm, smoothstep, highlightCompression } from './formulas.mjs';
+import { axisAngle, encodeLinear8, pbrNeutral, clamp01, srgbDecode, sunAim, dot, norm, smoothstep, highlightCompression } from './formulas.mjs';
 
 const FLOOR_TOP = 5;
 const FLOOR = 0.8;
@@ -1057,6 +1057,36 @@ function lightShaftDepthOnlyOverlay() {
     about: 'A depth-only foreground camera keeps the earlier camera’s colour and attenuates its own shafts through a translucent sprite' };
 }
 
+function splitCameraLinearOverlay(neutral = false) {
+  const id = neutral ? 'oracle-split-camera-linear-overlay-neutral' : 'oracle-split-camera-linear-overlay';
+  const doc = scene(id, () => {
+    const base = camera({ clearFlags: 3, cullingMask: 1 });
+    base.components[0] = transform([0, 0, 900]);
+    const overlay = camera({ clearFlags: 2, cullingMask: 2, priority: 1,
+      viewport: { x: 0.5, y: 0, z: 0.5, w: 1 } });
+    overlay.name = 'Right half depth-only camera';
+    overlay.components[0] = transform([0, 0, 400]);
+    return [
+      base, overlay,
+      mesh('Blue backdrop', 'cube', [0, 0, -120], [5.2, 2.6, 0.1], [0, 0, 1], { lit: false }),
+      mesh('Distant slope', 'cube', [94, -52, 0], [3.4, 0.8, 0.1], [0, 0.4, 0.1], { lit: false }),
+      mesh('Foreground ridge', 'cone', [162, -30, 20], [1.3, 1.6, 0.7], [0, 0.2, 0.3], { lit: false }),
+      entity('Translucent red foreground', [transform([0, 0, 10]), { type: 'Sprite', data: {
+        layer: 1, size: { x: 116, y: 176 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 1, g: 0, b: 0, a: 0.5 },
+      } }]),
+    ];
+  });
+  const output = rgb => encodeLinear8(neutral ? pbrNeutral(rgb) : rgb);
+  return { id, doc, width: SIZE * 2, height: SIZE, colorSpace: 'linear',
+    ...(neutral ? { outputTransform: 'neutral', msaa: 4 } : {}), expect: [
+    { x: 0.25, y: 0.25, rgb: output([0, 0, 1]), tol: 2 },
+    { x: 0.55, y: 0.25, rgb: output([0, 0, 1]), tol: 2 },
+    { x: 0.75, y: 0.25, rgb: output([0.5, 0, 0.5]), tol: 3 },
+    { x: 0.68, y: 0.75, rgb: output([0.5, 0.2, 0.05]), tol: 3 },
+    { x: 0.95, y: 0.25, rgb: output([0, 0, 1]), tol: 2 },
+  ], about: 'A depth-only split camera blends its translucent foreground in linear light within its own view' };
+}
+
 function flareEdge() {
   const id = 'oracle-lens-flare-edge';
   const doc = scene(id, () => [
@@ -1387,6 +1417,8 @@ export const LENS_SCENES = [
   lightShaftTransparentCamera(true),
   lightShaftTransparentCamera(false),
   lightShaftDepthOnlyOverlay(),
+  splitCameraLinearOverlay(),
+  splitCameraLinearOverlay(true),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
   // Keep the wall beyond the near plane and the sun at the same screen position.

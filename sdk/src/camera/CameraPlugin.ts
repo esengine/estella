@@ -868,6 +868,23 @@ function screenCamerasClearDepth(cameras: CameraInfo[]): boolean {
         || (cam.clearFlags & ClearFlags.Depth) !== 0);
 }
 
+// A depth-only camera can lay colour over a previous view. Independent views
+// and offscreen cameras do not need a shared screen composition surface.
+function screenCamerasShareColor(cameras: CameraInfo[]): boolean {
+    for (const [index, cam] of cameras.entries()) {
+        if (cam.renderTarget !== 0 || !hasViewportPixels(cam) || (cam.clearFlags & ClearFlags.Color) !== 0) continue;
+        const view = cam.viewport;
+        for (let earlier = 0; earlier < index; ++earlier) {
+            const base = cameras[earlier];
+            if (base.renderTarget !== 0 || !hasViewportPixels(base)) continue;
+            const rect = base.viewport;
+            if (rect.x < view.x + view.w && view.x < rect.x + rect.w
+                && rect.y < view.y + view.h && view.y < rect.y + rect.h) return true;
+        }
+    }
+    return false;
+}
+
 function cameraPassTarget(cam: CameraInfo, screenTarget = 0): number | null {
     if (!hasViewportPixels(cam)) return null;
     if (cam.renderTarget === 0) return screenTarget;
@@ -1248,7 +1265,6 @@ export function cameraPlugin(
                                 frameAlreadyBegun: true,
                             });
                         } else {
-                            pipeline.beginScreenCapture();
                             // One project-level choice, read once: a per-camera answer
                             // would let two cameras present the same surface at two
                             // resolutions, which is a picture nobody asked for.
@@ -1257,6 +1273,7 @@ export function cameraPlugin(
                                 : undefined;
                             const xrRig = xr ? primaryScreenCamera(cameras) : null;
                             const independentScreenDepth = !xr && screenCamerasClearDepth(cameras);
+                            pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras));
                             for (const cam of cameras) {
                                 if (xr && cam.renderTarget === 0) {
                                     // A headset shows one camera, through both eyes; another drawing to the screen has no screen there.
@@ -1408,8 +1425,8 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
             Renderer.begin(IDENTITY, target ?? 0, 3, clearColor, { x: 0, y: 0, w: width, h: height });
             Renderer.end();
         }
-        if (!target) pipeline.beginScreenCapture();
         const independentScreenDepth = !target && screenCamerasClearDepth(cameras);
+        if (!target) pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras));
         const colorOnlyTarget = !!target && options?.colorOnly === true && cameras.every(cam =>
             cameraPassTarget(cam, target) !== target || (cam.clearFlags & ClearFlags.Depth) !== 0);
         for (const cam of cameras) {
