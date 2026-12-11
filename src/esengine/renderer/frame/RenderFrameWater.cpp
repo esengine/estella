@@ -131,11 +131,13 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
                 const auto* layout = material ? materials.layoutFor(material->shaderRef) : nullptr;
                 if (!layout) { trusted = false; break; }
                 key = hash::combineWords(key, material->uboBytes.data(), material->uboBytes.size());
-                if (materials.castsCutoutShadow(draw.material_id) && draw.texture_count) {
+                const bool cutout = materials.castsCutoutShadow(draw.material_id);
+                if (cutout && draw.texture_count) {
                     trackTexture(TextureHandle{draw.texture_ids[0]});
                 }
                 for (const auto& binding : material->textures) {
-                    if (static_cast<i32>(binding.unit) != layout->depthInputUnit) continue;
+                    const i32 unit = static_cast<i32>(binding.unit);
+                    if (unit != layout->depthInputUnit && (!cutout || unit != layout->shadowCoverageUnit)) continue;
                     const auto* texture = resource_manager_.getTexture(binding.texture);
                     if (texture) trackTexture(texture->handle());
                     else trusted = false;

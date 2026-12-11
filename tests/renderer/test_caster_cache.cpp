@@ -356,6 +356,7 @@ void testPlainShadowTextureInputs() {
 void testShadowTextureWrites() {
     MockGfxDevice device;
     RenderContext context(device);
+    context.init();
     resource::ResourceManager resources;
     resources.init(device);
     RenderFrame frame(device, context, resources);
@@ -419,6 +420,33 @@ void main() { fragColor = vec4(1.0); }
         drawFrame(frame, registry, vp);
         CHECK(counter("render.shadow.reused") == 1.0, "the shadow can be reused after the texture write");
     }
+
+    const auto bakeShader = resources.createShader("vertex", "fragment", false);
+    const auto projection = resources.createShader("vertex", "fragment", false);
+    materials.registerLayout(bakeShader, {});
+    MaterialUniformLayout projectionLayout;
+    projectionLayout.textures.push_back({"u_bakeReceiverDepth", 0});
+    materials.registerLayout(projection, std::move(projectionLayout));
+    MaterialRecord bakeMaterial, projector;
+    bakeMaterial.shaderRef = bakeShader;
+    projector.shaderRef = projection;
+    materials.define(2, bakeMaterial);
+    materials.define(3, projector);
+    const u32 surface = frame.targetManager().create(16, 16, false);
+    const u32 atlas = frame.targetManager().create(48, 16, false);
+    const auto bake = [&] {
+        const u32 ticket = frame.queueMaterialBake(2, bakeShader.id(), surface, 0, 0, 16, 16,
+                                                   {-32, -48, 64, 0}, {-16, 32, 8, 80});
+        CHECK(frame.projectMaterialBake(ticket, 3, atlas, 1), "the bake projects onto the water receiver map");
+        drawFrame(frame, registry, vp);
+        CHECK(frame.materialBakeState(ticket) == 1, "the optical bake completes");
+        return FrameProfiler::get().lastJson().find("\"render.water.causticReceivers\"") != std::string::npos;
+    };
+    CHECK(bake(), "the initial optical bake draws the fixed receiver map");
+    CHECK(!bake(), "unchanged inputs reuse the fixed receiver map");
+    device.updateTexture(resources.getTexture(coverage)->handle(), 0, 0, 1, 1, pixels, false);
+    CHECK(bake(), "a strand mask pixel write redraws the fixed receiver map");
+    CHECK(!bake(), "the fixed receiver map is reusable again");
 }
 
 void testMaterialProgramSelection() {
