@@ -37,7 +37,7 @@ import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render
 import { qualityProfileOf } from '../render/qualityRuntime';
 import { buildFoliageCell, type CellSurroundings, type DensityMap, type FoliageCellSpec } from './cellBuild';
 import { fieldArea, fieldPoint, type FieldArea } from './fieldArea';
-import { ImageRevisions, imagePixelsAt } from '../terrain/layerArrays';
+import { ImageRevisions, imagePixelsAt, type LayerSourceWatch } from '../terrain/layerArrays';
 import { bakesOf } from '../runtime/bakes';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
 import type { FoliageCellRequest, FoliageSurroundingsSpec } from '../worldgen/planWorker';
@@ -188,6 +188,7 @@ export const Foliage: ComponentDef<FoliageData> = defineComponent<FoliageData>('
 
 interface BuiltFoliage {
     signature: string;
+    mapSources?: LayerSourceWatch;
     data: FoliageData;
     source: MeshData | null;
     /** The field's own instance of its material (0 with none): what its cells are drawn with and where everything the field itself says is written, so two fields on one material do not write over each other. */
@@ -378,9 +379,9 @@ export class FoliagePlugin implements Plugin {
                 const data: FoliageData = detail === 1 ? authored : { ...authored, lodDistance: authored.lodDistance * detail, drawDistance: authored.drawDistance * detail };
                 // The colour map is read by the material each frame: changing it grows nothing again.
                 const { colorMap: _c, colorMapStrength: _s, colorMapFrom: _f, palette: _p, ...grown } = data;
-                const signature = JSON.stringify(grown) + this.images_.of(app, [data.densityMap, data.scaleMap]);
+                const signature = JSON.stringify(grown);
                 let built = field.built_.get(entity);
-                if (!built || built.signature !== signature) {
+                if (!built || built.signature !== signature || built.mapSources?.current() === false) {
                     // The instance outlives a rebuild on the same material; one on a material no longer the field's is let go once its old cells are.
                     const kept = built && built.data.material === data.material ? built.instance : 0;
                     if (built && built.instance && !kept) field.retired_.push({ instance: built.instance, frames: 600 });
@@ -399,16 +400,17 @@ export class FoliagePlugin implements Plugin {
                             drawWith(field, cell, instance);
                         }
                     }
-                    built = { signature, data: { ...data }, source: null, instance, density: null, scale: null, loading: true, epoch: (built?.epoch ?? 0) + 1 };
+                    const mapSources = data.densityMap || data.scaleMap ? this.images_.watch(app) : undefined;
+                    built = { signature, mapSources, data: { ...data }, source: null, instance, density: null, scale: null, loading: true, epoch: (built?.epoch ?? 0) + 1 };
                     field.built_.set(entity, built);
-                    void this.start(app, built);
+                    void this.start(app, entity, built);
                 }
                 if (built.meshMissing && !built.loading && this.frame_ >= built.meshMissing.retryAt && data.mesh
                     && app.getResource(Assets).pathForHandle('mesh', data.mesh)) {
                     // The mesh can be read again (its asset came back under the same handle): grow it as it was meant.
                     built = { ...built, source: null, density: null, scale: null, loading: true, meshMissing: undefined, epoch: built.epoch + 1 };
                     field.built_.set(entity, built);
-                    void this.start(app, built);
+                    void this.start(app, entity, built);
                 }
                 built.data = { ...data };
                 this.wash(app, entity, built);
@@ -438,12 +440,18 @@ export class FoliagePlugin implements Plugin {
         field.landed_.length = 0;
     }
 
-    /** Reads the plant's geometry, if it has one; the cells wait for it. */
-    private async start(app: App, built: BuiltFoliage): Promise<void> {
+    /** Reads plant geometry and placement maps before its cells can grow. */
+    private async start(app: App, entity: Entity, built: BuiltFoliage): Promise<void> {
         const data = built.data;
+        const field = app.getResource(FoliageRes);
+        const sources = built.mapSources;
+        const current = () => field.built_.get(entity) === built && sources?.current() !== false;
+        if (data.densityMap) sources?.record(data.densityMap);
+        if (data.scaleMap) sources?.record(data.scaleMap);
         try {
             if (data.mesh) {
                 built.source = await app.getResource(Assets).readMeshData(data.mesh);
+                if (!current()) return;
                 if (!built.source) {
                     // Grown as grass with the plant's material it drew a square of pale blades where the plants were meant to stand.
                     built.meshMissing = { retryAt: this.frame_ + MESH_RETRY_FRAMES };
@@ -451,16 +459,18 @@ export class FoliagePlugin implements Plugin {
                 }
             }
             const numbers = async (path: string, what: string, without: string): Promise<BuiltFoliage['density']> => {
-                const image = await imagePixelsAt(app, path);
+                const image = await imagePixelsAt(app, path, sources?.record);
+                if (!current()) return null;
                 if (!image) { log.warn('foliage', `the ${what} ${path} cannot be read, so its plants ${without}`); return null; }
                 const values = new Uint8Array(image.width * image.height);
                 for (let i = 0; i < values.length; i++) values[i] = image.pixels[i * 4]!;
                 return { width: image.width, height: image.height, values };
             };
             if (data.densityMap) built.density = await numbers(data.densityMap, 'density map', 'grow everywhere');
+            if (!current()) return;
             if (data.scaleMap) built.scale = await numbers(data.scaleMap, 'scale map', 'keep their own size');
         } catch (e) {
-            log.error('foliage', 'growing the foliage failed', e);
+            if (current()) log.error('foliage', 'growing the foliage failed', e);
         } finally {
             built.loading = false;
         }

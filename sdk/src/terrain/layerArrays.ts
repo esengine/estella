@@ -54,13 +54,6 @@ export class ImageRevisions {
     private stop_: (() => void) | null = null;
     private assets_: AssetStore | null = null;
 
-    of(app: App, paths: readonly string[]): string {
-        if (!app.hasResource(Assets) || paths.every((p) => !p)) return '';
-        const assets = app.getResource(Assets);
-        this.attach(assets);
-        return paths.map((p) => (p ? this.counts_.get(assets.sourceIdentity(p)) ?? 0 : 0)).join(',');
-    }
-
     private attach(assets: AssetStore): void {
         if (assets !== this.assets_) {
             this.stop();

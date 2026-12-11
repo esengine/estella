@@ -4,13 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // The density map is read through this; a test holds the read to keep a field's new generation from being made.
 let held: Promise<void> | null = null;
+let recipePixel: ((path: string, onRead?: (ref: string) => void) => number) | null = null;
 vi.mock('../src/terrain/layerArrays', async (original) => {
     const real = await original<typeof import('../src/terrain/layerArrays')>();
     return {
         ...real,
-        imagePixelsAt: async () => {
+        imagePixelsAt: async (_app: unknown, path: string, onRead?: (ref: string) => void) => {
             if (held) await held;
-            return { width: 1, height: 1, pixels: new Uint8Array([255, 255, 255, 255]) };
+            const red = recipePixel?.(path, onRead) ?? 255;
+            return { width: 1, height: 1, pixels: new Uint8Array([red, red, red, 255]) };
         },
     };
 });
@@ -44,7 +46,7 @@ function boot() {
     return { app, entity };
 }
 
-afterEach(() => { held = null; setCurrentWeather(null); vi.restoreAllMocks(); });
+afterEach(() => { held = null; recipePixel = null; setCurrentWeather(null); vi.restoreAllMocks(); });
 
 function spies() {
     let next = 100;
@@ -105,6 +107,51 @@ it('fills rectangular cells after the field is translated and scaled', async () 
         worldPosition: { x: 8, y: 0, z: 5 }, worldScale: { x: 2, y: 1, z: 0.5 } });
     await frames(app, 20);
     expect(check()).not.toBe(first);
+});
+
+it('regrows standing cells when density and scale recipes read a changed source image', async () => {
+    const { app, entity } = boot();
+    const assets = app.getResource(Assets);
+    let changed!: (path: string) => void;
+    vi.spyOn(assets, 'onSourceChanged').mockImplementation(listener => { changed = listener; return () => {}; });
+    let updated = false;
+    recipePixel = (path, onRead) => {
+        onRead?.('placement.png');
+        if (!updated) return 255;
+        return path === 'density.esimage' ? 128 : 64;
+    };
+    const meshes: MeshData[] = [];
+    vi.spyOn(assets, 'createMesh').mockImplementation(mesh => meshes.push(mesh));
+    const eye = app.world.spawn();
+    app.world.insert(eye, Transform, {});
+    app.world.insert(eye, Camera, { projectionType: ProjectionType.Orthographic, isActive: true });
+    app.world.set(entity, Foliage, { ...app.world.get(entity, Foliage),
+        material: 0, sizeX: 12, sizeZ: 8, cellSize: 20, count: 200, bladeHeight: 1,
+        densityMap: 'density.esimage', scaleMap: 'scale.esimage' });
+    const visibleMesh = () => {
+        const cell = app.world.getEntitiesWithComponents([MeshRenderer])[0]!;
+        return meshes[app.world.get(cell, MeshRenderer).mesh - 1]!;
+    };
+    let finish!: () => void;
+    try {
+        await frames(app, 20);
+        const before = visibleMesh();
+        held = new Promise<void>(resolve => { finish = resolve; });
+        updated = true;
+        changed('placement.png');
+        await frames(app, 6);
+        expect(visibleMesh()).toBe(before);
+        finish();
+        held = null;
+        await frames(app, 20);
+        const after = visibleMesh();
+        expect(after.vertexCount).toBeLessThan(before.vertexCount);
+        expect(after.vertexCount).toBeGreaterThan(0);
+        expect(after.aabbMax[1]).toBeLessThan(before.aabbMax[1] / 2);
+    } finally {
+        finish?.();
+        app.quit();
+    }
 });
 
 it('saves the foliage source and regenerates its cells after a scene round trip', async () => {

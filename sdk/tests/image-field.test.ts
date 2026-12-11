@@ -84,19 +84,23 @@ describe('a changed image file', () => {
         expect(told).toHaveBeenCalledWith('ground/height.png');
     });
 
-    it('moves the revision of the paths that name it, by uuid or by path, and no other', () => {
+    it('invalidates the read of a changed image by uuid or path and leaves other reads current', () => {
         const app = App.new();
         const assets = buildAssets();
         app.insertResource(AssetsRes, assets);
         const revisions = new ImageRevisions();
-        const before = revisions.of(app, ['@uuid:hm', 'ground/splat.png', '']);
+        const byId = revisions.watch(app);
+        byId.record('@uuid:hm');
+        const byPath = revisions.watch(app);
+        byPath.record('ground/height.png');
+        const other = revisions.watch(app);
+        other.record('ground/splat.png');
         assets.invalidate('ground/height.png');
-        const after = revisions.of(app, ['@uuid:hm', 'ground/splat.png', '']);
-        expect(after).not.toBe(before);
-        expect(after.split(',')[1]).toBe(before.split(',')[1]);
+        expect(byId.current()).toBe(false);
+        expect(byPath.current()).toBe(false);
+        expect(other.current()).toBe(true);
         revisions.stop();
-        assets.invalidate('ground/height.png');
-        expect(revisions.of(app, ['@uuid:hm'])).toBe('0');
+        expect(other.current()).toBe(false);
     });
 
     it('invalidates a layer pack only when one of its sources changes or its asset owner is replaced', () => {
