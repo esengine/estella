@@ -1317,6 +1317,34 @@ function gammaCustomSkyRidge(overlay) {
   };
 }
 
+function hdrCustomSkyRidge(overlay) {
+  const id = overlay ? 'oracle-hdr-custom-sky-overlay-ridge' : 'oracle-hdr-custom-sky-ridge';
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  const [base, layer, fog] = doc.entities[3].components[1].data.effects;
+  const baseGain = overlay ? 0.42 : 1;
+  const effects = [{ ...base, type: 'verifyHdrSky', uniforms: { u_intensity: baseGain } }];
+  if (overlay) effects.push({ ...layer, type: 'verifyHdrSkyOverlay' });
+  effects.push(fog,
+    { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: 4 } },
+    { type: 'colorGrade', enabled: true, uniforms: { u_exposure: -2 } });
+  doc.entities[3].components[1].data.effects = effects;
+  const fullSky = [100000, 35000, 16000].map((v, i) => v * baseGain + (overlay ? [110000, 50000, 20000][i] : 0));
+  const rock = [fog.colors.u_fogColor.r, fog.colors.u_fogColor.g, fog.colors.u_fogColor.b].map(v => srgbDecode(v) * 0.75);
+  const grade = rgb => highlightCompression(rgb, 4, 0).map(v => v * 0.25);
+  const surface = grade(rock);
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => {
+    const skyCoverage = 1 - coverage;
+    // The target stores premultiplied sky. Grading later measures its straight
+    // radiance, independent of how much of the fogged ridge covers the pixel.
+    const sky = grade(scale(fullSky, Math.min(1, 65504 / (fullSky[0] * skyCoverage))));
+    const rgb = encodeLinear8(sky.map((v, i) => v * skyCoverage + surface[i] * coverage));
+    return { x: x / (SIZE - 1), y: 0.6, rgb, tol: 4 };
+  });
+  return { ...reference, id, expect, about: 'An over-range custom sky retains its hue through fog and highlight compression at a ridge edge' };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2592,6 +2620,8 @@ export const SKY_SCENES = [
   heightFogSkyOverlayEdge(true),
   gammaCustomSkyRidge(false),
   gammaCustomSkyRidge(true),
+  hdrCustomSkyRidge(false),
+  hdrCustomSkyRidge(true),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),

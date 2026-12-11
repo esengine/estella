@@ -14,11 +14,13 @@ export const SCENE_SUBSURFACE_ALPHA = 0.996;
 /** Fully covered depth-writing pixels include the subsurface marker, after target quantization. */
 export const SCENE_FULL_COVERAGE_ALPHA = 0.995;
 
+const HDR_TARGET_MAX = '65504.0';
+
 /** Keep finite linear HDR results representable when the pass writes a half-float target. */
 const hdrTargetScale = (declarePeak: string) => `
     // One scale for all signed channels keeps their ratios for later grading and tone mapping.
     ${declarePeak} = max(abs(colour.r), max(abs(colour.g), abs(colour.b)));
-    if (peak > 65504.0) { return 65504.0 / peak; }
+    if (peak > ${HDR_TARGET_MAX}) { return ${HDR_TARGET_MAX} / peak; }
     return 1.0;
 `;
 
@@ -36,6 +38,23 @@ vec3 esFitHDRTarget(vec3 colour) {
 export const FIT_HDR_TARGET_WGSL = `fn esHDRTargetScale(colour : vec3f) -> f32 {${hdrTargetScale('let peak')}}
 fn esFitHDRTarget(colour : vec3f) -> vec3f {
     return colour * esHDRTargetScale(colour);
+}`;
+
+/** Fit an added HDR layer without changing the base colour held by another pass. */
+const fitHDRComposite = (vec: string, declare: (name: string) => string) => `
+#ifdef ES_LINEAR
+    if (max(abs(combined.r), max(abs(combined.g), abs(combined.b))) > ${HDR_TARGET_MAX}) {
+        ${declare('addition')} = combined - base;
+        ${declare('room')} = max(${vec}(${HDR_TARGET_MAX}) - sign(addition) * base, ${vec}(0.0));
+        ${declare('fit')} = room / max(abs(addition), ${vec}(1e-20));
+        return base + addition * min(1.0, min(fit.r, min(fit.g, fit.b)));
+    }
+#endif
+    return combined;`;
+
+export const FIT_HDR_COMPOSITE_GLSL = `vec3 esFitHDRComposite(vec3 base, vec3 combined) {${fitHDRComposite('vec3', (name) => `vec3 ${name}`)}
+}`;
+export const FIT_HDR_COMPOSITE_WGSL = `fn esFitHDRComposite(base : vec3f, combined : vec3f) -> vec3f {${fitHDRComposite('vec3f', (name) => `let ${name}`)}
 }`;
 
 /** Height above a split world altitude, in a frame drawn relative to the camera's render origin. */

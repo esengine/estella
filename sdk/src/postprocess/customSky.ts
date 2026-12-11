@@ -27,6 +27,7 @@ import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { registerEffect, type EffectColorDef, type EffectUniformDef } from './effects';
 import { CLOUD_SHADOW_PARAMS } from './cloudShadowParams';
+import { FIT_HDR_COMPOSITE_GLSL, FIT_HDR_COMPOSITE_WGSL } from '../render/shaderLib';
 import { SKY_SURFACE_GLSL, SKY_SURFACE_WGSL, VIEW_RAY_DIRECTION_GLSL, VIEW_RAY_DIRECTION_WGSL } from './sources/shared';
 import type { BuiltinTexture } from './effects';
 
@@ -239,6 +240,7 @@ ${src.glsl}
 
 ${VIEW_RAY_DIRECTION_GLSL}
 ${SKY_SURFACE_GLSL}
+${FIT_HDR_COMPOSITE_GLSL}
 
 vec3 esSkyPanoramaDir(vec2 uv) {
     float phi = (uv.x - 0.5) * 6.28318531;
@@ -295,14 +297,14 @@ ${src.over ? `    // Add light to the sky alone. A following fog pass can still 
     }
     vec3 col = ${src.still ? 'u_skyStillOn > 0.5 ? esStillRadiance(dir) * u_intensity : ' : ''}skyRadiance(dir, sun, sunColor, 0.0) * u_intensity;
     float room = 1.0 - src.a;
-${src.over ? `    vec3 skyCodes = vec3(0.0);
+${src.over ? `    vec3 foreground = src.rgb;
     if (u_hasSkySource > 0.5) {
         room = 1.0 - surface.a;
-        skyCodes = src.rgb - surface.rgb;
+        foreground = surface.rgb;
     } else if (u_backgroundSky > 0.5) {
         if (depth >= 1.0) {
             room = 1.0;
-            skyCodes = src.rgb;
+            foreground = vec3(0.0);
         }
     } else {
         room = 1.0 - texture(u_sceneColor, v_texCoord).a;
@@ -310,14 +312,15 @@ ${src.over ? `    vec3 skyCodes = vec3(0.0);
 #ifndef ES_LINEAR
     // Add in linear light on the uncovered sky, leaving the encoded surface untouched.
     if (room > 0.0) {
-        skyCodes = max(skyCodes, vec3(0.0)) / room;
+        vec3 skyCodes = max(src.rgb - foreground, vec3(0.0)) / room;
         col = linearToSrgb(max(srgbToLinear(skyCodes) + col, vec3(0.0))) - skyCodes;
     }
 #endif
 ` : `#ifndef ES_LINEAR
     col = linearToSrgb(max(col, vec3(0.0)));
 #endif
-`}    fragColor = vec4(src.rgb + room * col, src.a > 0.99 ? src.a : 1.0);
+`}    vec3 combined = esFitHDRComposite(${src.over ? 'foreground' : 'src.rgb'}, src.rgb + room * col);
+    fragColor = vec4(combined, src.a > 0.99 ? src.a : 1.0);
 }
 #pragma end
 
@@ -328,6 +331,7 @@ ${src.wgsl}
 
 ${VIEW_RAY_DIRECTION_WGSL}
 ${SKY_SURFACE_WGSL}
+${FIT_HDR_COMPOSITE_WGSL}
 
 fn esSkyPanoramaDir(uv : vec2f) -> vec3f {
     let phi = (uv.x - 0.5) * 6.28318531;
@@ -382,28 +386,29 @@ ${src.over ? `    var surface = vec4f(0.0);
     var a = 1.0;
     if (src.a > 0.99) { a = src.a; }
     var room = 1.0 - src.a;
-${src.over ? `    var skyCodes = vec3f(0.0);
+${src.over ? `    var foreground = src.rgb;
     if (mc.u_hasSkySource > 0.5) {
         room = 1.0 - surface.a;
-        skyCodes = src.rgb - surface.rgb;
+        foreground = surface.rgb;
     } else if (mc.u_backgroundSky > 0.5) {
         if (depth >= 1.0) {
             room = 1.0;
-            skyCodes = src.rgb;
+            foreground = vec3f(0.0);
         }
     } else {
         room = 1.0 - textureSampleLevel(u_sceneColor, u_sceneColor_s, v.v_texCoord, 0.0).a;
     }
 #ifndef ES_LINEAR
     if (room > 0.0) {
-        skyCodes = max(skyCodes, vec3f(0.0)) / room;
+        let skyCodes = max(src.rgb - foreground, vec3f(0.0)) / room;
         col = linearToSrgb(max(srgbToLinear(skyCodes) + col, vec3f(0.0))) - skyCodes;
     }
 #endif
 ` : `#ifndef ES_LINEAR
     col = linearToSrgb(max(col, vec3f(0.0)));
 #endif
-`}    return vec4f(src.rgb + room * col, a);
+`}    let combined = esFitHDRComposite(${src.over ? 'foreground' : 'src.rgb'}, src.rgb + room * col);
+    return vec4f(combined, a);
 }
 #pragma end
 `;

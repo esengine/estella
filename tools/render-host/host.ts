@@ -240,6 +240,17 @@ defineSkyEffect({
     wgsl: 'fn skyRadiance(dir: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f { return vec3f(0.8, 0.3, 0.05); }',
 });
 
+// Deliberately exceed a half-float target in only one channel before grading.
+for (const { type, over, radiance } of [
+    { type: 'verifyHdrSky', over: false, radiance: '100000.0, 35000.0, 16000.0' },
+    { type: 'verifyHdrSkyOverlay', over: true, radiance: '110000.0, 50000.0, 20000.0' },
+]) {
+    defineSkyEffect({ type, label: type, over,
+        glsl: `vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) { return vec3(${radiance}); }`,
+        wgsl: `fn skyRadiance(dir: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f { return vec3f(${radiance}); }`,
+    });
+}
+
 // A sky with a known formula, for the oracle scenes (tools/oracle/sky.mjs): a gradient from a warm horizon to a blue zenith by the
 // height of the view direction, and the sun's colour in a narrow lobe round the sun, so that what a pixel shows is a sum a test can write.
 defineSkyEffect({

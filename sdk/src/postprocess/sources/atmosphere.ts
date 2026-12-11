@@ -20,7 +20,7 @@ import { SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUF
     SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS, SKY_SUN_HORIZON_GLSL, SKY_SUN_HORIZON_PARAMS, VIEW_RAY_DIRECTION_GLSL,
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
-import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
+import { FIT_HDR_COMPOSITE_GLSL, HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
 import { MIST_BANK_NOISE, MIST_WARP_NOISE, MIST_WARP_SCALE, PUDDLE_NOISE, SNOW_DRIFT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
 import { SUN_GLOW_GLSL } from '../sunGlow';
 import { RIVULET_GLSL, RIVULET_PHASE_PARAMS } from '../wallRivulets';
@@ -1255,6 +1255,7 @@ ${SCATTER_GLSL}
 ${CLOUD_GLSL}
 ${CLOUD_VIEW_ORIGIN_GLSL}
 ${SKY_SURFACE_GLSL}
+${FIT_HDR_COMPOSITE_GLSL}
 
 const float UP_MIN_WEIGHT = 0.15;
 
@@ -1582,10 +1583,11 @@ void main() {
 
     if (covered) {
         // Under the geometry by its coverage; a mark in the alpha (a scattering surface's 0.996) is kept, a partial edge becomes whole.
-        fragColor = vec4(src.rgb + (1.0 - src.a) * col, src.a > 0.99 ? src.a : 1.0);
+        fragColor = vec4(esFitHDRComposite(src.rgb, src.rgb + (1.0 - src.a) * col), src.a > 0.99 ? src.a : 1.0);
         return;
     }
-    fragColor = vec4(mix(col, src.rgb, clamp(u_panorama, 0.0, 1.0)), src.a);
+    float keep = clamp(u_panorama, 0.0, 1.0);
+    fragColor = vec4(esFitHDRComposite(src.rgb * keep, mix(col, src.rgb, keep)), src.a);
 }
 #pragma end
 
