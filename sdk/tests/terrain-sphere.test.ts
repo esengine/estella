@@ -15,7 +15,8 @@ import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
 import { planetPageJoin, PlanetPageJoins } from '../src/terrain/planetPageJoins';
-import { registerPlanetProvider } from '../src/terrain/planetProvider';
+import { registerPlanetProvider, type PlanetSamples } from '../src/terrain/planetProvider';
+import { samplePlanetPoint } from '../src/terrain/planetPointSamples';
 import { PlanetRegistry, PlanetRegistryRes } from '../src/terrain/planetQuery';
 import { RigidBody3D } from '../src/physics3d/Physics3DComponents';
 import { CollisionGeometryRes } from '../src/runtime/collisionGeometry';
@@ -254,6 +255,53 @@ describe('a planet as a cube', () => {
         plugin.cleanup(app);
         expect(registry.planets.size).toBe(0);
         expect(geometry.size).toBe(0);
+    });
+
+    it('uses one asynchronous sample for height, paint and fields at a planet point', async () => {
+        setDefaultContext(new AppContext());
+        const app = App.new();
+        const module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        app.insertResource(Assets, {} as never);
+        const plugin = new PlanetPlugin();
+        plugin['prepare'] = async (_app, built) => { built.pending = true; };
+        app.addPlugin(plugin);
+        const pending: ((samples: PlanetSamples) => void)[] = [];
+        const sample = vi.fn(() => new Promise<PlanetSamples>(resolve => pending.push(resolve)));
+        const provider = 'planet-async-point-test';
+        registerPlanetProvider({ id: provider, fields: ['moisture'], versions: [1], range: () => [0, 8], sample });
+        const entity = app.world.spawn();
+        app.world.insert(entity, Transform, {});
+        app.world.insert(entity, Planet, { provider, radius: 64, cellSize: 2, collision: false });
+        await app.tick(1 / 60);
+
+        const registry = app.getResource(PlanetRegistryRes);
+        const facts = registry.planets.get(entity)!;
+        expect(registry.groundPoint(entity, 0, 70, 0)).toBeNull();
+        expect(facts.paint!(0, 1, 0)).toBeNull();
+        expect(facts.fieldsAt!(0, 1, 0)).toBeNull();
+        expect(registry.groundHeight(entity, 70, 0, 0)).toBeNull();
+        expect(sample).toHaveBeenCalledTimes(2);
+        const heights = Float32Array.of(4);
+        pending[0]!({ heights, paint: Float32Array.of(0, 1, 0, 0), fields: Float32Array.of(0.75) });
+        pending[1]!({ heights: Float32Array.of(2) });
+        await Promise.resolve();
+        heights[0] = 6;
+
+        await app.tick(1 / 60);
+        expect(registry.groundHeight(entity, 70, 0, 0)).toBe(2);
+        expect(registry.groundPoint(entity, 0, 70, 0)).toEqual([0, 68, 0]);
+        expect(facts.paint!(0, 1, 0)).toEqual([0, 1, 0, 0]);
+        expect(facts.fieldsAt!(0, 1, 0)).toEqual([0.75]);
+        expect(sample).toHaveBeenCalledTimes(2);
+
+        app.world.update(entity, Planet, data => { data.seed++; });
+        await app.tick(1 / 60);
+        expect(registry.groundHeight(entity, 0, 70, 0)).toBeNull();
+        pending[2]!({ heights: Float32Array.of(8) });
+        await Promise.resolve();
+        expect(registry.groundHeight(entity, 0, 70, 0)).toBe(8);
+        plugin.cleanup(app);
     });
 
     it('ranks waiting pages from the new eye while reusing their centres', () => {
@@ -1032,6 +1080,46 @@ describe('a planet node\'s page', () => {
         world: 'w', seed: 1, version: 1, radius: planet.radius, levels, minHeight: -50, maxHeight: 250,
     });
     const decode = (page: { heights: Uint8Array }, k: number) => (page.heights[k * 4]! * 256 + page.heights[k * 4 + 1]!) / 65535 * 300 - 50;
+
+    it('reads the right planet when a synchronous provider reuses its result buffer', () => {
+        const heights = new Float32Array(1);
+        const sample = vi.fn(({ seed }: { seed: number }) => {
+            heights[0] = seed;
+            return { heights };
+        });
+        const source = src(() => 0);
+        source.provider.sample = sample;
+        const another = { ...source, seed: 2 };
+        expect(samplePlanetPoint(source, 0, 1, 0)?.heights[0]).toBe(1);
+        expect(samplePlanetPoint(source, 0, 1, 0)?.heights[0]).toBe(1);
+        expect(sample).toHaveBeenCalledTimes(1);
+        expect(samplePlanetPoint(another, 0, 1, 0)?.heights[0]).toBe(2);
+        expect(samplePlanetPoint(source, 0, 1, 0)?.heights[0]).toBe(1);
+    });
+
+    it('bounds pending point samples and lets a failed point retry', async () => {
+        const pending: ((error: Error) => void)[] = [];
+        const sample = vi.fn(() => new Promise<PlanetSamples>((_resolve, reject) => pending.push(reject)));
+        const source = src(() => 0);
+        source.provider.sample = sample;
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+        try {
+            for (let i = 0; i < 32; i++) expect(samplePlanetPoint(source, Math.sin(i), Math.cos(i), 0)).toBeNull();
+            expect(sample).toHaveBeenCalledTimes(8);
+            pending[0]!(new Error('Temporarily unavailable'));
+            await Promise.resolve();
+            expect(samplePlanetPoint(source, 0, 1, 0)).toBeNull();
+            expect(sample).toHaveBeenCalledTimes(8);
+            clock.mockReturnValue(2000);
+            sample.mockResolvedValueOnce({ heights: Float32Array.of(3) });
+            expect(samplePlanetPoint(source, 0, 1, 0)).toBeNull();
+            await Promise.resolve();
+            expect(samplePlanetPoint(source, 0, 1, 0)?.heights[0]).toBe(3);
+            expect(sample).toHaveBeenCalledTimes(9);
+        } finally {
+            clock.mockRestore();
+        }
+    });
 
     it('encodes the same painted page in batches and with an asynchronous provider', async () => {
         const source: PlanetPageSource = {

@@ -104,7 +104,7 @@ export class PlanetRegistry {
         return p ? Math.hypot(x - p.centre[0], y - p.centre[1], z - p.centre[2]) - p.radius : null;
     }
 
-    /** The ground's height above the radius under the position, from the generator; null where it cannot say yet. */
+    /** The ground's height above the radius under the position. An asynchronous provider returns null until its sample is ready. */
     groundHeight(entity: Entity, x: number, y: number, z: number): number | null {
         const p = this.planets.get(entity);
         if (!p?.height) return null;

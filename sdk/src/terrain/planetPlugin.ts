@@ -51,7 +51,7 @@ import { planetProvider, planetProvidersRevision, type PlanetProvider } from './
 import { preparePlanetPage, type PlanetPageSource } from './planetPages';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
 import type { PageRequest } from '../worldgen/planWorker';
-import type { PlanetSamples } from './planetProvider';
+import { samplePlanetPoint } from './planetPointSamples';
 import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
@@ -999,15 +999,15 @@ export class PlanetPlugin implements Plugin {
     private publishSurface(app: App, registry: PlanetRegistry, entity: Entity, built: Built, source: PlanetPageSource, at: Vec3): void {
         registry.planets.set(entity, {
             centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
-            height: (dx, dy, dz) => sampleAt(source, dx, dy, dz)?.heights[0] ?? null,
-            paint: (dx, dy, dz) => { const got = sampleAt(source, dx, dy, dz); return got?.paint ? Array.from(got.paint.subarray(0, 4)) : null; },
+            height: (dx, dy, dz) => samplePlanetPoint(source, dx, dy, dz)?.heights[0] ?? null,
+            paint: (dx, dy, dz) => { const got = samplePlanetPoint(source, dx, dy, dz); return got?.paint ? Array.from(got.paint.subarray(0, 4)) : null; },
             sampleMany: (directions, count) => {
                 const got = source.provider.sample({ world: source.world, seed: source.seed, version: source.version, radius: source.radius, directions, count });
                 return got instanceof Promise ? null : got;
             },
             worker: source.provider.workerSource ? { source: source.provider.workerSource, seed: source.seed, version: source.version, world: source.world } : null,
             fieldNames: source.provider.fields ?? [],
-            fieldsAt: source.provider.fields ? (dx, dy, dz) => { const got = sampleAt(source, dx, dy, dz); return got?.fields ? Array.from(got.fields) : null; } : null,
+            fieldsAt: source.provider.fields ? (dx, dy, dz) => { const got = samplePlanetPoint(source, dx, dy, dz); return got?.fields ? Array.from(got.fields) : null; } : null,
             layers: built.data.layers.map((ref, i) => (ref.split('/').pop() ?? '').replace(/\.[^.]*$/, '') || `layer${i}`),
         });
         updatePlanetCollision(app, entity, source, built.epoch, built.data, at);
@@ -1098,19 +1098,6 @@ export class PlanetPlugin implements Plugin {
         }
         atlas.table.clear();
     }
-}
-
-/** The last place asked of a provider, and what it said: a generated world reads the height, the paint and each field of one point in turn. */
-let lastAsked: { source: PlanetPageSource; key: string; got: PlanetSamples } | null = null;
-
-/** The provider's answer for one direction, from its last answer where it is the same place; null while it answers later. */
-function sampleAt(source: PlanetPageSource, dx: number, dy: number, dz: number): PlanetSamples | null {
-    const key = `${dx},${dy},${dz}`;
-    if (lastAsked && lastAsked.source === source && lastAsked.key === key) return lastAsked.got;
-    const got = source.provider.sample({ world: source.world, seed: source.seed, version: source.version, radius: source.radius, directions: Float32Array.of(dx, dy, dz), count: 1 });
-    if (got instanceof Promise) return null;
-    lastAsked = { source, key, got };
-    return got;
 }
 
 /** Only changes to the sampled ground or page grid require rebuilding the planet. */
