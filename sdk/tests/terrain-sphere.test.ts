@@ -12,6 +12,7 @@ import { DeviceStatus } from '../src/render/renderer';
 import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
+import { resolvePlanetPageCut } from '../src/terrain/planetPageCut';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
 import { planetPageJoin, PlanetPageJoins } from '../src/terrain/planetPageJoins';
@@ -301,6 +302,71 @@ describe('a planet as a cube', () => {
         pending[2]!({ heights: Float32Array.of(8) });
         await Promise.resolve();
         expect(registry.groundHeight(entity, 0, 70, 0)).toBe(8);
+        plugin.cleanup(app);
+    });
+
+    it('publishes a re-registered generator only when its new cut is ready', async () => {
+        setDefaultContext(new AppContext());
+        const app = App.new();
+        const module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        app.insertResource(Assets, {} as never);
+        const plugin = new PlanetPlugin();
+        plugin['prepare'] = async (_app, built) => { built.instance = 1; };
+        let ready = false;
+        const generator = (id: string, height: number, versions = [1]) => ({
+            id, versions, range: (): [number, number] => [height, height],
+            sample: ({ count }: { count: number }) => ({ heights: new Float32Array(count).fill(height) }),
+        });
+        const id = 'planet-reload-test', first = generator(id, 2);
+        const second = generator(id, 9);
+        plugin['draw'] = (_app, _entity, built) => {
+            const tree = built.tree!, levels = built.source!.levels;
+            const nodes = FACES.map((_, face) => ({ face, level: levels - 1, ix: 0, iz: 0 }));
+            const eye = [0, 80, 0] as const;
+            if ((built.provider === first || ready) && built.table.size === 0) {
+                for (const node of nodes) built.table.claim(sphereNodeKey(node), tree.minHeight, tree.maxHeight);
+                built.nodes.set('fixture', app.world.spawn());
+            }
+            const cut = resolvePlanetPageCut(built.table, { tree, eye, levels, nodes, finest: levels - 1, share: 1 }, built.pageCut ??= {});
+            built.visibleCut = { nodes: cut.ready, eye, range0: cut.range0, lodRadius: tree.radius };
+        };
+        app.addPlugin(plugin);
+        registerPlanetProvider(first);
+        const entity = app.world.spawn();
+        app.world.insert(entity, Transform, {});
+        app.world.insert(entity, Planet, { provider: id, collision: false, radius: 64, cellSize: 2 });
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        const registry = app.getResource(PlanetRegistryRes);
+        const ground = () => registry.groundHeight(entity, 0, 80, 0);
+        const built = plugin['planets_']!.built_.get(entity)!;
+        const previousRoot = built.drawRoot!;
+        const generation = registry.planets.get(entity)!.groundGeneration!;
+
+        registerPlanetProvider(generator('unrelated-planet-reload-test', 5));
+        await app.tick(1 / 60);
+        expect(plugin['planets_']!.built_.get(entity)).toBe(built);
+        expect(built.replacementGround).toBeUndefined();
+        registerPlanetProvider(generator(id, 5, [2]));
+        await app.tick(1 / 60);
+        expect(ground()).toBe(2);
+        expect(app.world.isEntityActive(previousRoot)).toBe(true);
+
+        registerPlanetProvider(second);
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        const nextRoot = built.replacementGround!.drawRoot!;
+        expect(app.world.isEntityActive(nextRoot)).toBe(false);
+        expect(registry.planets.get(entity)?.groundGeneration).toBe(generation);
+        expect(ground()).toBe(2);
+
+        ready = true;
+        await app.tick(1 / 60);
+        expect(app.world.valid(previousRoot)).toBe(false);
+        expect(app.world.isEntityActive(nextRoot)).toBe(true);
+        expect(registry.planets.get(entity)?.groundGeneration).toBeGreaterThan(generation);
+        expect(ground()).toBe(9);
         plugin.cleanup(app);
     });
 

@@ -200,6 +200,7 @@ interface BuiltWorld {
     plantsReady: ReadyKinds | null;
     /** A planet's six faces, each laid out as a plane (null for a world on a plane). */
     faces: FaceUnit[] | null;
+    planetGroundGeneration?: number;
     planetPaint?: PlanetPainter;
     /** A world on a planet whose plan waits for the planet to say what it is (its ground and layers), which it does a frame after it is made. */
     waitingForPlanet: boolean;
@@ -377,15 +378,18 @@ export class WorldGenPlugin implements Plugin {
         });
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             this.sweep(app, gens);
+            const planets = app.hasResource(PlanetRegistryRes) ? app.getResource(PlanetRegistryRes) : null;
             for (const entity of app.world.getEntitiesWithComponents([WorldGen, Transform])) {
                 const data = app.world.get(entity, WorldGen) as WorldGenData;
                 const signature = `${JSON.stringify(data)}#${worldRulesRevision()}`;
                 let built = gens.built_.get(entity);
-                if (!built || built.signature !== signature) {
+                const planet = data.surface === WorldSurface.Planet ? planets?.planets.get(entity) : undefined;
+                if (!built || built.signature !== signature
+                    || (built.faces && planet?.groundGeneration !== undefined && built.planetGroundGeneration !== planet.groundGeneration)) {
                     built = this.make(app, gens, entity, data, built);
                     gens.built_.set(entity, built);
                 }
-                if (built.waitingForPlanet && built.rules && app.hasResource(PlanetRegistryRes) && app.getResource(PlanetRegistryRes).planets.has(entity)) {
+                if (built.waitingForPlanet && built.rules && planet) {
                     built.waitingForPlanet = false;
                     this.plan(app, gens, entity, built, built.rules);
                 }
@@ -605,13 +609,15 @@ export class WorldGenPlugin implements Plugin {
         if (!app.hasResource(PlanetRegistryRes)) { built.failure = 'a world on a planet needs the Planet plugin'; log.error('worldgen', built.failure); return; }
         const registry = app.getResource(PlanetRegistryRes);
         const facts = (): PlanetFacts | null => registry.planets.get(entity) ?? null;
-        if (!facts()) { built.waitingForPlanet = true; return; }
+        const ground = facts();
+        if (!ground) { built.waitingForPlanet = true; return; }
+        built.planetGroundGeneration = ground.groundGeneration;
         const farRules = farRulesOf(rules);
         built.faces = planetFaces(facts, Math.max(data.groundStep || GROUND_STEP, 0.1)).map((face) => {
             const zones = new FaceZones(face);
             const { plan, farPlan } = makeFacePlan(face, {
                 rules, farRules, seed: data.seed, world: data.world, seaLevel: data.seaLevel,
-                layers: facts()?.layers ?? [], fieldNames: facts()?.fieldNames ?? [], zones: zones.zones,
+                layers: ground.layers, fieldNames: ground.fieldNames, zones: zones.zones,
             });
             // A zone that changes makes again only the chunks of this face it reaches, and paints the ground under it again.
             zones.zones.onChange = (bounds, zone) => {

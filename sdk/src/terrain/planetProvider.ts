@@ -54,7 +54,6 @@ export interface PlanetProvider {
 }
 
 const providers_ = /* @__PURE__ */ new Map<string, PlanetProvider>();
-let revision_ = 0;
 
 /**
  * Makes `provider` available to every Planet that names it. A second provider under the same id replaces the first. A planet that named one not yet
@@ -63,15 +62,9 @@ let revision_ = 0;
  */
 export function registerPlanetProvider(provider: PlanetProvider): void {
     providers_.set(provider.id, provider);
-    revision_++;
 }
 
 /** The provider registered under `id`, if any. */
 export function planetProvider(id: string): PlanetProvider | undefined {
     return providers_.get(id);
-}
-
-/** @internal Bumped on every registration, so a planet whose provider was missing asks again. */
-export function planetProvidersRevision(): number {
-    return revision_;
 }

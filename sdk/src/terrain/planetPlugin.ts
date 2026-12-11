@@ -47,7 +47,7 @@ import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh, planetSeaWavePhases } from './planetSea';
 import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
-import { planetProvider, planetProvidersRevision, type PlanetProvider } from './planetProvider';
+import { planetProvider, type PlanetProvider } from './planetProvider';
 import { preparePlanetPage, type PlanetPageSource } from './planetPages';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
 import type { PageRequest } from '../worldgen/planWorker';
@@ -190,6 +190,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     /** CPU copies of the six coarse pages, to populate a new or restored atlas before displaying it. */
     rootImages?: Map<string, PlanetPagePixels>;
     replacementAtlas?: PlanetAtlas;
+    replacementGround?: Built;
     refusedAtlas?: { size: number; generation: number };
     mesh: number;
     instance: number;
@@ -214,8 +215,6 @@ interface Built extends PlanetAtlas, GroundLayerState {
     pending: boolean;
     failure: string | null;
     layerTiles?: readonly number[];
-    /** The registry's revision when the provider was last looked for, so a late registration is noticed. */
-    providers: number;
     /** The painters' revision the pages were last painted at. */
     painted: number;
     /** The sea's entity, mesh and material instance, when the planet has one. */
@@ -300,24 +299,19 @@ export class PlanetPlugin implements Plugin {
             for (const entity of entities) {
                 const data = app.world.get(entity, Planet) as PlanetData;
                 const signature = signatureOf(data);
+                const provider = planetProvider(data.provider) ?? null;
                 let built = planets.built_.get(entity);
-                if (!built || built.signature !== signature || (built.failure && built.providers !== planetProvidersRevision())) {
+                if (!built || built.signature !== signature
+                    || (built.provider !== provider && !built.replacementGround && !built.visibleCut?.nodes.size)) {
                     if (built) this.dropPlanet(app, planets, registry, entity);
-                    built = this.make(signature, data, (built?.epoch ?? 0) + 1);
+                    built = this.make(signature, data, (built?.epoch ?? 0) + 1, provider);
                     planets.built_.set(entity, built);
                 }
                 built.data = { ...data };
                 if (built.failure || !built.source || !built.tree) continue;
-                const range0 = built.tree.leafSize * 2.5 * Math.max(data.detail, 0.25) * this.quality_.detailScale;
-                if (range0 !== built.tree.range0) {
-                    built.tree = { ...built.tree, range0 };
-                }
+                this.configureGround(app, registry, entity, built);
                 const at = renderWorldPosition(app.world, entity, app.world.get(entity, Transform));
-                const source = built.source;
-                source.paint = () => registry.paintOf(entity);
-                this.refreshPaint(built, registry.paintRevisionOf(entity));
-                this.resizeAtlas(app, built, this.quality_.terrainAtlasSize);
-                this.publishSurface(app, registry, entity, built, source, at);
+                this.publishSurface(app, registry, entity, built, built.source, at);
                 const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'PlanetDrawRoot', at);
                 built.drawRoot = drawRoot;
                 this.syncDrawRootActivity(app, drawRoot, true);
@@ -327,6 +321,11 @@ export class PlanetPlugin implements Plugin {
                     continue;
                 }
                 this.draw(app, entity, built, at);
+                const next = this.advanceGroundReplacement(app, registry, entity, built, provider, at);
+                if (next) {
+                    planets.built_.set(entity, next);
+                    this.publishSurface(app, registry, entity, next, next.source!, at);
+                }
             }
         }, { name: 'PlanetSystem' }));
         const syncActivity = () => this.syncActivity(app, planets, registry);
@@ -349,13 +348,12 @@ export class PlanetPlugin implements Plugin {
     }
 
     /** What a planet is made against, from its fields: its provider, and the cut its tree is made with. */
-    private make(signature: string, data: PlanetData, epoch: number): Built {
+    private make(signature: string, data: PlanetData, epoch: number, provider: PlanetProvider | null): Built {
         const built: Built = {
-            signature, data: { ...data }, provider: null, source: null, tree: null, epoch, draws: 0, table: new PageTable(this.quality_.terrainAtlasSize),
+            signature, data: { ...data }, provider, source: null, tree: null, epoch, draws: 0, table: new PageTable(this.quality_.terrainAtlasSize),
             heights: 0, paint: 0, mesh: 0, instance: 0, nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, arrays: [], packed: '', packing: false,
-            providers: planetProvidersRevision(), painted: 0, sea: null,
+            painted: 0, sea: null,
         };
-        const provider = planetProvider(data.provider);
         if (!provider) {
             built.failure = data.provider ? `the planet provider "${data.provider}" is not registered` : 'the planet names no provider';
             return built;
@@ -364,17 +362,78 @@ export class PlanetPlugin implements Plugin {
             built.failure = `the planet provider ${provider.id} has no version ${data.generatorVersion} (it has ${provider.versions.join(', ') || 'none'})`;
             return built;
         }
-        const [minHeight, maxHeight] = provider.range(data.seed, data.generatorVersion, data.radius);
+        let range: [number, number];
+        try {
+            range = provider.range(data.seed, data.generatorVersion, data.radius);
+        } catch (error) {
+            built.failure = `the planet provider ${provider.id} could not read its height range`;
+            log.warn('planet', built.failure, error);
+            return built;
+        }
+        const [minHeight, maxHeight] = range;
+        if (!Number.isFinite(minHeight) || !Number.isFinite(maxHeight) || minHeight > maxHeight) {
+            built.failure = `the planet provider ${provider.id} returned an invalid height range`;
+            return built;
+        }
         const leafSize = PATCH_CELLS * Math.max(data.cellSize, 1e-3);
         const levels = levelsFor(data.radius, leafSize);
         if (levels > MAX_PLANET_TREE_LEVELS) {
             built.failure = `a planet of radius ${data.radius} m with ${data.cellSize} m cells needs ${levels} levels of tree; ${MAX_PLANET_TREE_LEVELS} is the most (raise cellSize)`;
             return built;
         }
-        built.provider = provider;
         built.tree = { radius: data.radius, minHeight, maxHeight, leafSize, range0: leafSize * 2.5 * Math.max(data.detail, 0.25) };
         built.source = { provider, world: data.world, seed: data.seed, version: data.generatorVersion, radius: data.radius, levels, minHeight, maxHeight };
         return built;
+    }
+
+    private configureGround(app: App, registry: PlanetRegistry, entity: Entity, built: Built): void {
+        const tree = built.tree!;
+        const range0 = tree.leafSize * 2.5 * Math.max(built.data.detail, 0.25) * this.quality_.detailScale;
+        if (range0 !== tree.range0) built.tree = { ...tree, range0 };
+        built.source!.paint = () => registry.paintOf(entity);
+        this.refreshPaint(built, registry.paintRevisionOf(entity));
+        this.resizeAtlas(app, built, this.quality_.terrainAtlasSize);
+    }
+
+    /** Build the new provider's cut offscreen so the old ground and its queries stay available together. */
+    private advanceGroundReplacement(app: App, registry: PlanetRegistry, entity: Entity, built: Built,
+                                     provider: PlanetProvider | null, at: Vec3): Built | undefined {
+        if (built.replacementGround && built.replacementGround.provider !== provider) this.cancelGroundReplacement(app, built);
+        if (built.provider === provider || getDeviceStatus() !== DeviceStatus.Live) return;
+        const next = built.replacementGround ??= this.make(built.signature, built.data, built.epoch + 1, provider);
+        if (next.failure) return;
+        next.data = { ...built.data };
+        this.configureGround(app, registry, entity, next);
+        if (!next.instance) {
+            if (!next.pending) void this.prepare(app, next);
+            return;
+        }
+        const root = next.drawRoot = groundDrawRoot(app.world, next.drawRoot, 'PlanetDrawRoot', at);
+        this.syncDrawRootActivity(app, root, false);
+        this.draw(app, entity, next, at);
+        const cut = next.pageCut?.selection?.cut;
+        const layerKey = JSON.stringify(next.data.layers);
+        const layersReady = !next.data.layers.length || (!next.packing && next.packed === layerKey
+            && (built.completeLayerPack !== layerKey || next.completeLayerPack === layerKey));
+        if (!cut || cut.ready !== cut.target || cut.wanted.size || next.replacementAtlas || !next.nodes.size || !layersReady) return;
+
+        if (built.sea) {
+            app.world.setParent(built.sea.entity, root);
+            next.sea = built.sea;
+            built.sea = null;
+        }
+        built.replacementGround = undefined;
+        this.destroy(app, built);
+        this.syncDrawRootActivity(app, root, true);
+        app.pipeline?.demand.request();
+        return next;
+    }
+
+    private cancelGroundReplacement(app: App, built: Built): void {
+        const next = built.replacementGround;
+        if (!next) return;
+        built.replacementGround = undefined;
+        this.destroy(app, next);
     }
 
     /** Keep the resident geometry and paint until each page can take its new paint in place. */
@@ -998,6 +1057,7 @@ export class PlanetPlugin implements Plugin {
 
     private publishSurface(app: App, registry: PlanetRegistry, entity: Entity, built: Built, source: PlanetPageSource, at: Vec3): void {
         registry.planets.set(entity, {
+            groundGeneration: built.epoch,
             centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
             height: (dx, dy, dz) => samplePlanetPoint(source, dx, dy, dz)?.heights[0] ?? null,
             paint: (dx, dy, dz) => { const got = samplePlanetPoint(source, dx, dy, dz); return got?.paint ? Array.from(got.paint.subarray(0, 4)) : null; },
@@ -1045,6 +1105,7 @@ export class PlanetPlugin implements Plugin {
 
     private destroy(app: App, built: Built): void {
         built.epoch++;
+        this.cancelGroundReplacement(app, built);
         this.dropSea(app, built);
         this.releaseDraw(app, built);
         dropGroundDrawRoot(app.world, built.drawRoot);

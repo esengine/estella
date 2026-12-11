@@ -16,6 +16,8 @@ import type { PlanetSamples } from './planetProvider';
 
 /** What a planet says of itself, from its component and its provider. */
 export interface PlanetFacts {
+    /** Changes when the planet publishes a different ground source. */
+    groundGeneration?: number;
     /** The centre, in world units. */
     centre: [number, number, number];
     radius: number;

@@ -153,7 +153,7 @@ describe('a generated world with no renderer', () => {
         const { gen } = world(app, { surface: WorldSurface.Planet });
         const data = app.world.get(gen, WorldGen);
         registry.planets.set(gen, {
-            radius: 1024, centre: [0, 0, 0], gravity: 0, height: () => 0, paint: null,
+            groundGeneration: 1, radius: 1024, centre: [0, 0, 0], gravity: 0, height: () => 0, paint: null,
             layers: [], fieldNames: [], fieldsAt: null,
             sampleMany: (_directions, count) => ({ heights: new Float32Array(count) }),
         });
@@ -162,6 +162,19 @@ describe('a generated world with no renderer', () => {
             const biome = registry.paintOf(gen);
             expect(biome).not.toBeNull();
             expect(registry.paintRevisionOf(gen)).toBeGreaterThan(0);
+
+            const gens = app.getResource(WorldGenRes);
+            const face = gens.built_.get(gen)!.faces![2]!.face;
+            expect(face.ground(0, 0)?.y).toBe(0);
+            registry.planets.set(gen, {
+                ...registry.planets.get(gen)!, groundGeneration: 2,
+                sampleMany: (_directions, count) => ({ heights: new Float32Array(count).fill(12) }),
+            });
+            await tick(app);
+            const updatedFace = gens.built_.get(gen)!.faces![2]!.face;
+            expect(updatedFace).not.toBe(face);
+            expect(updatedFace.ground(0, 0)?.y).toBe(12);
+            expect(registry.paintOf(gen)).not.toBe(biome);
 
             app.world.insert(gen, WorldGen, { ...data, paintGround: false });
             await tick(app);
