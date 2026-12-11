@@ -376,6 +376,12 @@ public:
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
                     bool tangents = false, bool tipPass = false, bool opaque = false, bool surfaceOnly = false,
                     bool build = true, bool outlinePass = false) const;
+    /// Materials in the same family ask for the same program for a given vertex shape and pass.
+    u64 meshProgramFamily(const MaterialRecord& material, bool surfaceOnly) const {
+        const bool standard = !surfaceOnly && device_ && (material.standardModelRevision == material.revision
+            ? material.standardModel : hasStandardModelInputs(material));
+        return (static_cast<u64>(material.shaderRef.id()) << 1) | u64{standard};
+    }
     u32 logarithmicDepthProgram(u32 program) const;
 
     void setLightingDirect(bool on) { lighting_direct_ = on; }

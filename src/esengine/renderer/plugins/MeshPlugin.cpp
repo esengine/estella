@@ -1550,7 +1550,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     // Material selection is constant for this collect. The store still owns the
     // compiled variants and resolves them again on the next collect.
     struct MaterialProgram { u32 material = 0; u32 shape = 0; u32 program = 0; };
-    std::array<MaterialProgram, 128> materialPrograms{};
+    struct ShadingProgram { u64 family = 0; u32 shape = 0; u32 program = 0; };
+    std::array<ShadingProgram, 128> shadingPrograms{};
     // For a given material, depth variants depend on the vertex layout and the depth fragment.
     // A zero program is also an answer for this collect.
     std::array<MaterialProgram, 128> materialDepthPrograms{};
@@ -1687,6 +1688,20 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     std::array<u64, 3> placementTriangles{};
     u32 eligibleReceivers = 0, causticCullReused = 0;
     u32 materialProgramLookups = 0;
+    const auto resolveShadingProgram = [&](const MaterialRecord& material, u32 materialId, const Mesh& mesh,
+                                           bool skinned, bool envMapped, bool opaque, bool surfaceOnly) {
+        const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1) | (u32{envMapped} << 2)
+            | (u32{mesh.hasLightmapUV} << 3) | (u32{mesh.hasTangents} << 5) | (u32{opaque} << 6) | (u32{surfaceOnly} << 7);
+        const u64 family = ctx.materials->meshProgramFamily(material, surfaceOnly);
+        const u64 hash = family + shape * 17u + (surfaceOnly ? 67u : 0u);
+        auto& selected = shadingPrograms[hash % shadingPrograms.size()];
+        if (selected.family != family || selected.shape != shape) {
+            ++materialProgramLookups;
+            selected = {family, shape, ctx.materials->meshProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
+                envMapped, mesh.hasLightmapUV, false, mesh.hasTangents, false, opaque, surfaceOnly)};
+        }
+        return selected.program;
+    };
     // Where the scene's opaque meshes went in the choice of a depth prepass: taken, left out for a cut-out or a bent vertex, or no program to be had.
     u32 prepassTaken = 0, prepassCutout = 0, prepassBent = 0, prepassNoProgram = 0;
     const auto tick = [&](int slot) {
@@ -2278,19 +2293,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 // one compiled for THIS source; a failed variant falls back.
                 u32 materialProgram = 0;
                 if (key.materialId != 0 && ctx.materials) {
-                    const bool envMapped = key.envTextureId != 0;
-                    const bool opaque = key.blend == BlendMode::None;
-                    const u32 shape = u32{resident->hasNormals} | (u32{skinned} << 1)
-                        | (u32{envMapped} << 2) | (u32{resident->hasLightmapUV} << 3)
-                        | (u32{resident->hasTangents} << 5) | (u32{opaque} << 6);
-                    auto& selected = materialPrograms[(key.materialId + shape * 17u) % materialPrograms.size()];
-                    if (selected.material != key.materialId || selected.shape != shape) {
-                        ++materialProgramLookups;
-                        selected = {key.materialId, shape, ctx.materials->meshProgram(key.materialId, ctx.resources,
-                            resident->hasNormals, skinned, envMapped, resident->hasLightmapUV, false,
-                            resident->hasTangents, false, opaque)};
-                    }
-                    materialProgram = selected.program;
+                    materialProgram = resolveShadingProgram(*material, key.materialId, *resident, skinned,
+                        key.envTextureId != 0, key.blend == BlendMode::None, false);
                     if (materialProgram == 0) {
                         if (!warned_material_) {
                             warned_material_ = true;
@@ -2332,18 +2336,8 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 // stands in for a shape still compiling, and the record waits for that shape's own.
                 if (ctx.gbuffer && !shadowDepth) {
                     if (key.materialId != 0 && ctx.materials) {
-                        const bool opaque = key.blend == BlendMode::None;
-                        const u32 shape = 128u | u32{resident->hasNormals} | (u32{skinned} << 1)
-                            | (u32{key.envTextureId != 0} << 2) | (u32{resident->hasLightmapUV} << 3)
-                            | (u32{resident->hasTangents} << 5) | (u32{opaque} << 6);
-                        auto& selected = materialPrograms[(key.materialId + shape * 17u) % materialPrograms.size()];
-                        if (selected.material != key.materialId || selected.shape != shape) {
-                            ++materialProgramLookups;
-                            selected = {key.materialId, shape, ctx.materials->meshProgram(key.materialId, ctx.resources,
-                                resident->hasNormals, skinned, key.envTextureId != 0, resident->hasLightmapUV, false,
-                                resident->hasTangents, false, opaque, true)};
-                        }
-                        key.surfaceShaderId = selected.program;
+                        key.surfaceShaderId = resolveShadingProgram(*material, key.materialId, *resident, skinned,
+                            key.envTextureId != 0, key.blend == BlendMode::None, true);
                     } else if ((drawVariant & 256u) != 0 && key.shaderId == residentShader) {
                         key.surfaceShaderId = meshProgram(ctx, drawVariant | MESH_VARIANT_SURFACE);
                     }
