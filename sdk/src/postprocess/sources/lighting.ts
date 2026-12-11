@@ -1791,7 +1791,7 @@ float shaftEllipseAbove(float low, float high, float line, float shear, float he
 
 float shaftDiscTexels(vec2 centre, vec2 axisX, float height, ivec2 lo, ivec2 hi, ivec2 size, bool hasCoverage) {
     float open = 0.0;
-    // At most seven texels per axis while the projected radii are below 3 px.
+    // At most thirteen texels per axis while the projected radii are below 6 px.
     for (int x = lo.x; x <= hi.x; ++x) {
         vec2 strip = clamp((vec2(float(x), float(x + 1)) - centre.x) / axisX.x, -1.0, 1.0);
         float above = shaftEllipseAbove(strip.x, strip.y, float(lo.y) - centre.y, axisX.y, height);
@@ -1867,24 +1867,33 @@ float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCovera
         // Filtering adjacent texels here would light the disc even where it
         // only grazes the ridge's edge or a texel corner.
         float footprint = max(radiusPixels.x, radiusPixels.y);
+        const float preciseRadius = 5.0;
+        const float filteredRadius = 6.0;
         float precise = 0.0;
-        if (footprint < 3.0 && axisY.y > 1e-6) {
+        if (footprint < filteredRadius && axisY.y > 1e-6) {
             precise = shaftDiscTexels(centre, axisX, axisY.y, ivec2(lo), ivec2(hi), size, hasCoverage);
         }
-        if (footprint <= 2.0 && axisY.y > 1e-6) {
+        if (footprint <= preciseRadius && axisY.y > 1e-6) {
             open = precise;
         } else {
+            // Area divided by an upper bound on the longest axis is a lower
+            // bound on the shortest. Keep the bilinear tap centres inside
+            // the disc, so rays sampled at the limb cannot borrow clear sky.
+            float shortest = (axisX.x * axisY.y) / max(length(vec2(length(axisX), axisY.y)), 1e-6);
             open = 0.0;
             for (int ring = 0; ring < 4; ++ring) {
                 float r = sqrt((float(ring) + 0.5) * 0.25);
+                float filterWeight = smoothstep(1.41421356, 2.41421356, shortest * (1.0 - r));
                 for (int sector = 0; sector < 16; ++sector) {
                     float angle = (float(sector) + 0.25 + 0.5 * float(ring & 1)) * 0.3926990817;
                     vec2 point = centre + r * (axisX * cos(angle) + axisY * sin(angle));
-                    open += shaftCoverageAt(point, size, hasCoverage);
+                    float nearest = shaftSkyOpenAt(ivec2(floor(point)), size, hasCoverage);
+                    if (filterWeight > 0.0) nearest = mix(nearest, shaftCoverageAt(point, size, hasCoverage), filterWeight);
+                    open += nearest;
                 }
             }
             open *= 1.0 / 64.0;
-            if (footprint < 3.0 && axisY.y > 1e-6) open = mix(precise, open, smoothstep(2.0, 3.0, footprint));
+            if (footprint < filteredRadius && axisY.y > 1e-6) open = mix(precise, open, smoothstep(preciseRadius, filteredRadius, footprint));
         }` : `
         // The standalone shader keeps the bounded per-pixel cost for callers assembling their own chain.
         float crossAxis = dot(acrossX, acrossY);

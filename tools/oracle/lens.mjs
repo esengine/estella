@@ -947,6 +947,45 @@ function lightShaftDiscAtRidge(above) {
     about: 'A disc spanning several pixels stays near half visible on both sides of a ridge edge' };
 }
 
+function lightShaftTangentDisc(partial = false, sunSize = 3.6) {
+  const large = sunSize > 4;
+  const pose = partial ? 'partial' : large ? 'large-blocked' : 'blocked';
+  const id = `oracle-shafts-tangent-disc-${pose}`;
+  const depth = 300, fov = 50, intensity = 2.4;
+  const pixel = 2 * Math.tan(fov * Math.PI / 360) / SIZE;
+  const ridge = 64 * pixel;
+  const solarAngle = 0.265 * sunSize * Math.PI / 180;
+  const elevation = Math.atan(ridge) - solarAngle + (partial ? 0.23 * solarAngle : -0.02 * pixel);
+  const aim = { u_sunAzimuth: 180, u_sunElevation: elevation * 180 / Math.PI, u_followSun: 0 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, projectionType: 0, fov, nearPlane: 1, farPlane: 1000 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view,
+      mesh('Ridge covering the solar disc', 'cube', [0, ridge * (depth - 1) - 75, -depth], [9, 1.5, 0.02],
+        [0.022, 0.04, 0.065], { lit: false }),
+      volume([
+        fx('skyAtmosphere', { ...aim, u_altitude: 0.1, u_sunSize: sunSize, u_intensity: 0,
+          u_sunBrightness: 0, u_sunGlow: 0, u_clouds: 0, u_stars: 0, u_moon: 0 }),
+        fx('lightShafts', { ...aim, u_intensity: intensity, u_decay: 1, u_reach: 0.6 },
+          { u_sunColor: { r: 1, g: 0.76, b: 0.48, a: 1 } }),
+      ]),
+    ];
+  });
+  const radius = Math.tan(solarAngle) / Math.cos(elevation) ** 2;
+  const cut = Math.min(1, (ridge - Math.tan(elevation)) / radius);
+  const visible = 0.5 - (Math.asin(cut) + cut * Math.sqrt(1 - cut * cut)) / Math.PI;
+  const sunY = 0.5 - Math.tan(elevation) / (pixel * SIZE);
+  const expect = [48, 128, 207].map(x => {
+    const y = 25;
+    const distance = Math.hypot((x + 0.5) / SIZE - 0.5, (y + 0.5) / SIZE - sunY);
+    const light = visible * intensity * (1 - smoothstep(0, 1.2, distance));
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8([1, 0.76, 0.48].map(c => srgbDecode(c) * light)), tol: large ? 1 : 3 };
+  });
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, expect,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: large ? 1 : 0.75, skipEffects: [] } } },
+    about: partial ? 'A visible solar cap emits shafts in proportion to its area' : 'Open sky beside a fully covered solar disc cannot seed shafts' };
+}
+
 function lightShaftSilhouette(mode = 'surface') {
   const translucent = mode === 'translucent';
   const design = mode === 'design';
@@ -1415,6 +1454,9 @@ export const LENS_SCENES = [
   lightShaftSubpixelSource('open'),
   lightShaftSubpixelSource('partial'),
   lightShaftSubpixelSource('corner'),
+  lightShaftTangentDisc(),
+  lightShaftTangentDisc(true),
+  lightShaftTangentDisc(false, 4.7),
   lightShaftDiscAtRidge(true),
   lightShaftDiscAtRidge(false),
   lightShaftSourceAtFrameEdge(),
