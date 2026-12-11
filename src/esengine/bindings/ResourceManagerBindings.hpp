@@ -106,10 +106,10 @@ emscripten::val rm_measureBitmapText(resource::ResourceManager& rm, u32 fontHand
                                       const std::string& text, f32 fontSize, f32 spacing);
 #endif
 #endif
-void rm_updateTextureSubregion(resource::ResourceManager& rm, u32 handleId,
+bool rm_updateTextureSubregion(resource::ResourceManager& rm, u32 handleId,
                                 u32 x, u32 y, u32 width, u32 height,
                                 uintptr_t pixelsPtr, u32 pixelsLen);
-void updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 handleId,
+bool updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 handleId,
                                        u32 x, u32 y, u32 width, u32 height, ConstSpan<u8> pixels);
 
 void rm_setTextureMetadata(resource::ResourceManager& rm, u32 handleId,

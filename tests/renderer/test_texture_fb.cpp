@@ -109,6 +109,28 @@ int main() {
         CHECK(d.updateTextureCalls == before + 1, "setDataRaw uploads when size is sufficient");
     }
 
+    {
+        MockGfxDevice d;
+        TextureSpecification spec;
+        spec.width = 4; spec.height = 4; spec.format = TextureFormat::RGBA8;
+        const auto tex = Texture::create(d, GfxContent::transient(), spec);
+        const std::array<u8, 4> pixel{30, 60, 90, 255};
+        const auto revision = d.textureRevision(tex->handle());
+        CHECK(!tex->updateSubRegion(4, 0, 1, 1, pixel.data(), pixel.size(), false),
+              "a rectangle outside the texture is reported as rejected");
+        CHECK(!tex->updateSubRegion(0, 0, 1, 1, pixel.data(), 3, false),
+              "a short upload is reported as rejected");
+        CHECK(d.updateTextureCalls == 0, "validation failures never reach the backend");
+        d.updateTextureFails = true;
+        CHECK(!tex->updateSubRegion(0, 0, 1, 1, pixel.data(), pixel.size(), false),
+              "a backend rejection is returned to the upload caller");
+        CHECK(d.textureRevision(tex->handle()) == revision, "a rejected upload leaves the previous texture revision");
+        d.updateTextureFails = false;
+        CHECK(tex->updateSubRegion(0, 0, 1, 1, pixel.data(), pixel.size(), false),
+              "the same write succeeds once the backend accepts it");
+        CHECK(d.textureRevision(tex->handle()) != revision, "an accepted upload publishes a texture revision");
+    }
+
     // --- a mipmapped texture's chain follows its pixels; a plain one has none ---
     {
         MockGfxDevice d;

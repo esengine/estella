@@ -441,10 +441,11 @@ public:
     void deleteTexture(TextureHandle texture);
 
     /**
-     * @brief Uploads pixels to a sub-rectangle of a texture (transfer format from its desc).
+     * @brief Accepts pixels for a sub-rectangle of a texture (transfer format from its desc).
+     * @return Whether the write was submitted or retained for device recovery.
      * @param flipY Vertical flip on upload (WebGL upload state; no-op on native backends).
      */
-    void updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u32 height,
+    bool updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u32 height,
                        const void* pixels, bool flipY);
 
     /** @brief Sets texture filtering and wrap parameters */
@@ -1040,7 +1041,7 @@ protected:
     virtual void backendDeleteTexture(u32 id) = 0;
     /** @brief Re-keys @p from's native texture under @p into; @p into holds none on entry. */
     virtual void backendMoveTexture(u32 into, u32 from) = 0;
-    virtual void backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
+    virtual bool backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                                       const void* pixels, bool flipY) = 0;
     virtual void backendSetTextureParams(u32 id, const TextureDesc& desc) = 0;
     // Pixels, if present, are the entire base level in the requested upload orientation.

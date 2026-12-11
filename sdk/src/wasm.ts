@@ -119,7 +119,7 @@ export interface CppResourceManager {
                              content: TextureContent): number;
     /** Module-free {@link updateTextureSubregion} — native byte upload for the
      *  glyph atlas, symmetric with {@link createTextureFromBytes}. */
-    updateTextureSubregionFromBytes?(handle: number, x: number, y: number, width: number, height: number, pixels: Uint8Array): void;
+    updateTextureSubregionFromBytes?(handle: number, x: number, y: number, width: number, height: number, pixels: Uint8Array): boolean | void;
     createShader(vertSrc: string, fragSrc: string): number;
     registerExternalTexture(glTextureId: number, width: number, height: number, content: TextureContent): number;
     /** Like registerExternalTexture, but with the actual GPU byte size for the
@@ -167,7 +167,7 @@ export interface CppResourceManager {
     setTextureMetadata(handle: number, left: number, right: number, top: number, bottom: number): void;
     /** One of @p count corners of the outline a whole-picture sprite of the texture is drawn as; absent on an older core. */
     setTextureOutlinePoint?(handle: number, index: number, count: number, u: number, v: number): void;
-    updateTextureSubregion(handle: number, x: number, y: number, width: number, height: number, pixels: number, pixelsLen: number): void;
+    updateTextureSubregion(handle: number, x: number, y: number, width: number, height: number, pixels: number, pixelsLen: number): boolean | void;
     registerTextureWithPath(handle: number, path: string): void;
     setTextureBudget(bytes: number): void;
     /** Optional: the native core does not wire it. */

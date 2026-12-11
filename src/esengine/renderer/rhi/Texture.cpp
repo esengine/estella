@@ -280,27 +280,28 @@ void Texture::setDataRaw(const void* data, u32 sizeBytes, bool flipY) {
     device_->updateTexture(handle_, 0, 0, width_, height_, data, flipY);
 }
 
-void Texture::updateSubRegion(u32 xoffset, u32 yoffset, u32 width, u32 height,
+bool Texture::updateSubRegion(u32 xoffset, u32 yoffset, u32 width, u32 height,
                               const void* data, u32 sizeBytes, bool flipY) {
+    if (!device_ || !data || width == 0 || height == 0) return false;
     // The sub-rect must lie fully inside the texture; otherwise the upload
     // writes outside the allocated texture storage (GL error / undefined).
     if (width > width_ || xoffset > width_ - width ||
         height > height_ || yoffset > height_ - height) {
         ES_LOG_ERROR("Texture::updateSubRegion: rect {}x{} at ({},{}) exceeds texture {}x{}; skipping",
                      width, height, xoffset, yoffset, width_, height_);
-        return;
+        return false;
     }
     // Always-on size guard (ES_ASSERT is stripped in release): updateTexture
     // reads width*height*bpp bytes from `data`; a smaller buffer would OOB-read
     // WASM linear memory.
-    u32 expectedSize = width * height * bytesPerPixel(format_);
+    const u64 expectedSize = static_cast<u64>(width) * height * bytesPerPixel(format_);
     if (sizeBytes < expectedSize) {
         ES_LOG_ERROR("Texture::updateSubRegion: data size {} < required {} for {}x{}; skipping to avoid OOB read",
                      sizeBytes, expectedSize, width, height);
-        return;
+        return false;
     }
 
-    device_->updateTexture(handle_, static_cast<i32>(xoffset), static_cast<i32>(yoffset),
+    return device_->updateTexture(handle_, static_cast<i32>(xoffset), static_cast<i32>(yoffset),
                            width, height, data, flipY);
 }
 

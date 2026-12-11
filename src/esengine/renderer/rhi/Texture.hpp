@@ -224,7 +224,7 @@ public:
      * @param width,height    sub-rect size, in texels
      * @param data,sizeBytes  pixel buffer matching the texture's format
      */
-    void updateSubRegion(u32 xoffset, u32 yoffset, u32 width, u32 height,
+    bool updateSubRegion(u32 xoffset, u32 yoffset, u32 width, u32 height,
                          const void* data, u32 sizeBytes, bool flipY = false);
 
     // =========================================================================

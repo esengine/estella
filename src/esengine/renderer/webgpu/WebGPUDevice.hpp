@@ -213,7 +213,7 @@ protected:
     bool backendAdoptTexture(u32, u32, TextureDesc&) override { return false; }
     void backendDeleteTexture(u32 id) override;
     void backendMoveTexture(u32 into, u32 from) override;
-    void backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
+    bool backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                               const void* pixels, bool flipY) override;
     void backendSetTextureParams(u32 id, const TextureDesc& desc) override;
     void backendGenerateMipmaps(u32 id, const void*, bool) override;
@@ -488,7 +488,7 @@ private:
     /** @brief A texture and its views; false with @p out untouched when creation fails. */
     bool makeTexture(const TextureDesc& desc, const void* pixels, TextureRec& out);
     /** @brief Writes a rectangle of one layer (layer 0 of a plain 2D texture). */
-    void writeTexture(const TextureRec& rec, i32 x, i32 y, u32 width, u32 height,
+    bool writeTexture(const TextureRec& rec, i32 x, i32 y, u32 width, u32 height,
                       const void* pixels, bool flipY, u32 layer = 0);
     /** @brief Releases a texture's views and storage, dropping bind groups that name them. */
     void releaseTexture(TextureRec& rec);

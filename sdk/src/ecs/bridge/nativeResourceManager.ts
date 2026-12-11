@@ -89,13 +89,13 @@ export function createNativeResourceManager(
                 : null;
         },
 
-        updateTextureSubregionFromBytes: (handle, x, y, width, height, pixels): void => {
+        updateTextureSubregionFromBytes: (handle, x, y, width, height, pixels): boolean => {
             if (typeof scope[TEXT_BINDINGS.updateTextureSubregionBytes] === 'function') {
-                hostCall(scope, TEXT_BINDINGS.updateTextureSubregionBytes, [handle, x, y, width, height, pixels]);
-                return;
+                return hostCall(scope, TEXT_BINDINGS.updateTextureSubregionBytes, [handle, x, y, width, height, pixels]) !== false;
             }
-            hostCallOpt(scope, TEXT_BINDINGS.updateTextureSubregion,
-                [handle, x, y, width, height, pixels, pixels.length]);
+            if (typeof scope[TEXT_BINDINGS.updateTextureSubregion] !== 'function') return false;
+            return hostCall(scope, TEXT_BINDINGS.updateTextureSubregion,
+                [handle, x, y, width, height, pixels, pixels.length]) !== false;
         },
 
         // The id a draw command binds a texture by. Named for GL because that is

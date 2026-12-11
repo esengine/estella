@@ -25,6 +25,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { RuntimeConfig } from '../src/defaults';
 import { shutdownResourceManager } from '../src/wasm/resourceManager';
 import { TextureContent } from '../src/wasm';
+import { updateTextureSubregion } from '../src/runtime/runtimeAssets';
 import { setPlatform } from '../src/platform/base';
 import type { NativeBridge } from '../src/platform/native/bridge';
 import { withRegistryOps } from './helpers/nativeRegistryOps';
@@ -517,6 +518,15 @@ describe('createNativeResourceManager', () => {
         const rm = createNativeResourceManager({});
         expect(() => rm.createTexture(1, 1, 0, 4, 1, true, TextureContent.Asset)).toThrow(/not supported/);
         expect(() => rm.registerExternalTexture(0, 1, 1, TextureContent.Asset)).toThrow(/not supported/);
+    });
+
+    it('reports a rejected byte upload to its caller and keeps compatibility with void hosts', () => {
+        const direct = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const scope = { es_updateTextureSubregionFromBytes: direct };
+        const upload = () => updateTextureSubregion(null, 7, 12, 9, 2, 2, new Uint8Array(16), createNativeResourceManager(scope));
+        expect(upload).toThrow(/Texture 7 rejected/);
+        expect(upload).not.toThrow();
+        expect(upload).not.toThrow();
     });
 
     it('passes subregion byte views directly when supported and keeps the legacy upload otherwise', () => {

@@ -77,6 +77,7 @@ struct MockGfxDevice : GfxDevice {
     int createCompressedTextureCalls = 0;
     int importExternalTextureCalls = 0;
     int deleteTextureCalls = 0;
+    bool updateTextureFails = false;
     int updateTextureCalls = 0;
     int setTextureParamsCalls = 0;
     int generateMipmapsCalls = 0;
@@ -337,9 +338,10 @@ protected:
     }
     void backendDeleteTexture(u32 id) override { ++deleteTextureCalls; lastDeletedTexture = TextureHandle{id}; }
     void backendMoveTexture(u32, u32) override {}
-    void backendUpdateTexture(u32, i32 x, i32 y, u32 width, u32 height, const void*, bool) override {
+    bool backendUpdateTexture(u32, i32 x, i32 y, u32 width, u32 height, const void*, bool) override {
         ++updateTextureCalls;
         lastTextureUpdate = {x, y, width, height};
+        return !updateTextureFails;
     }
     void backendSetTextureParams(u32, const TextureDesc&) override { ++setTextureParamsCalls; }
     void backendGenerateMipmaps(u32, const void* pixels, bool flipY) override {

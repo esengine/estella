@@ -1375,19 +1375,18 @@ void WebGPUDevice::backendMoveTexture(u32 into, u32 from) {
     invalidateTextureGroups();
 }
 
-void WebGPUDevice::backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
+bool WebGPUDevice::backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                                         const void* pixels, bool flipY) {
     auto it = textures_.find(id);
-    if (it == textures_.end()) return;
-    writeTexture(it->second, x, y, width, height, pixels, flipY);
+    return it != textures_.end() && writeTexture(it->second, x, y, width, height, pixels, flipY);
 }
 
-void WebGPUDevice::writeTexture(const TextureRec& rec, i32 x, i32 y, u32 width, u32 height,
+bool WebGPUDevice::writeTexture(const TextureRec& rec, i32 x, i32 y, u32 width, u32 height,
                                 const void* pixels, bool flipY, u32 layer) {
-    if (!pixels || !queue_ || !rec.texture) return;
+    if (!pixels || !queue_ || !rec.texture) return false;
     if (isDepthFormat(rec.format)) {
         ES_LOG_ERROR("WebGPUDevice::updateTexture: depth-stencil textures are attachment-only");
-        return;
+        return false;
     }
     WGPUTexelCopyTextureInfo dst{};
     dst.texture = rec.texture;
@@ -1419,6 +1418,7 @@ void WebGPUDevice::writeTexture(const TextureRec& rec, i32 x, i32 y, u32 width, 
 
     WGPUExtent3D extent{width, height, 1};
     wgpuQueueWriteTexture(queue_, &dst, src, dstRow * height, &layout, &extent);
+    return true;
 }
 
 void WebGPUDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {

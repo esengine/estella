@@ -80,19 +80,19 @@ esjs::Val js_createTextureArrayFromBytes(const esjs::Args& a) {
 }
 
 esjs::Val js_updateTextureSubregionFromBytes(const esjs::Args& a) {
-    if (a.size() < 6) return esjs::undefined();
+    if (a.size() < 6) return esjs::boolean(false);
     const auto handle = esjs::toUint32(a[0]);
     const auto x = esjs::toUint32(a[1]);
     const auto y = esjs::toUint32(a[2]);
     const auto width = esjs::toUint32(a[3]);
     const auto height = esjs::toUint32(a[4]);
     esjs::Bytes pixels;
-    if (!esjs::bytesOf(a[5], &pixels)) return esjs::undefined();
-    host().ctx->renderThread().invoke([&] {
-        updateTextureSubregionFromPixelSpan(host().ctx->require<resource::ResourceManager>(),
+    if (!esjs::bytesOf(a[5], &pixels)) return esjs::boolean(false);
+    const bool accepted = host().ctx->renderThread().invoke([&] {
+        return updateTextureSubregionFromPixelSpan(host().ctx->require<resource::ResourceManager>(),
             handle, x, y, width, height, {pixels.data, pixels.size});
     });
-    return esjs::undefined();
+    return esjs::boolean(accepted);
 }
 
 // es_createTextureKTX2(ArrayBuffer|TypedArray, srgb?, mipmaps?, maxEdge?, content?)

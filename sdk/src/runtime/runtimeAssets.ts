@@ -185,7 +185,7 @@ export function createTextureArrayFromPixels(
  * Upload pixels into a sub-rectangle of an existing texture. Lets the dynamic
  * glyph atlas pack glyphs individually instead of re-uploading
  * the whole atlas. `pixels` must match the texture's format (RGBA8) and the
- * rect must lie inside the texture (the engine bounds-checks and no-ops if not).
+ * rect must lie inside the texture. Throws when the engine rejects the upload.
  */
 export function updateTextureSubregion(
     module: ESEngineModule | null,
@@ -197,16 +197,24 @@ export function updateTextureSubregion(
     pixels: Uint8Array,
     owner?: CppResourceManager,
 ): void {
-    if (width <= 0 || height <= 0 || pixels.length === 0) return;
+    if (width <= 0 || height <= 0) return;
+    if (pixels.length === 0) throw new Error('A nonempty texture region needs pixel data');
     const rm = owner ?? requireResourceManager();
     // Native byte path (no wasm heap); web embind lacks it and takes the heap path.
+    let accepted: boolean | void;
     if (rm.updateTextureSubregionFromBytes) {
-        rm.updateTextureSubregionFromBytes(handle, x, y, width, height, pixels);
-        return;
+        accepted = rm.updateTextureSubregionFromBytes(handle, x, y, width, height, pixels);
+    } else if (rm.updateTextureSubregion && module) {
+        accepted = withMalloc(module, pixels.length, ptr => {
+            if (!ptr) return false;
+            module.HEAPU8.set(pixels, ptr);
+            return rm.updateTextureSubregion(handle, x, y, width, height, ptr, pixels.length);
+        });
+    } else {
+        accepted = false;
     }
-    if (!rm.updateTextureSubregion || !module) return;
-    withMalloc(module, pixels.length, ptr => {
-        module.HEAPU8.set(pixels, ptr);
-        rm.updateTextureSubregion(handle, x, y, width, height, ptr, pixels.length);
-    });
+    // Older packaged hosts completed the call without a status.
+    if (accepted === false) {
+        throw new Error(`Texture ${handle} rejected a ${width}x${height} upload at (${x}, ${y})`);
+    }
 }

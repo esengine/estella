@@ -364,19 +364,19 @@ emscripten::val rm_measureBitmapText(resource::ResourceManager& rm, u32 fontHand
 #endif  // __EMSCRIPTEN__
 #endif  // ES_ENABLE_BITMAP_TEXT
 
-void rm_updateTextureSubregion(resource::ResourceManager& rm, u32 handleId,
+bool rm_updateTextureSubregion(resource::ResourceManager& rm, u32 handleId,
                                 u32 x, u32 y, u32 width, u32 height,
                                 uintptr_t pixelsPtr, u32 pixelsLen) {
     const u8* pixels = boundarySpan<u8>(pixelsPtr, pixelsLen, "rm_updateTextureSubregion");
-    if (!pixels) return;
-    updateTextureSubregionFromPixelSpan(rm, handleId, x, y, width, height, {pixels, pixelsLen});
+    if (!pixels) return false;
+    return updateTextureSubregionFromPixelSpan(rm, handleId, x, y, width, height, {pixels, pixelsLen});
 }
 
-void updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 handleId,
+bool updateTextureSubregionFromPixelSpan(resource::ResourceManager& rm, u32 handleId,
                                        u32 x, u32 y, u32 width, u32 height, ConstSpan<u8> pixels) {
     auto* tex = rm.getTexture(resource::TextureHandle(handleId));
-    if (!tex || pixels.empty() || pixels.size() > std::numeric_limits<u32>::max()) return;
-    tex->updateSubRegion(x, y, width, height, pixels.data(), static_cast<u32>(pixels.size()), /*flipY=*/false);
+    if (!tex || pixels.empty() || pixels.size() > std::numeric_limits<u32>::max()) return false;
+    return tex->updateSubRegion(x, y, width, height, pixels.data(), static_cast<u32>(pixels.size()), /*flipY=*/false);
 }
 
 void rm_setTextureMetadata(resource::ResourceManager& rm, u32 handleId,

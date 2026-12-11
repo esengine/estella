@@ -877,6 +877,7 @@ describe('a planet as a cube', () => {
 
     it('keeps the resident fallback when an old camera request finishes', async () => {
         const plugin = new PlanetPlugin();
+        plugin['uploadPage'] = (_app, atlas, key, page) => !!atlas.table.claim(key, page.min, page.max);
         plugin['pagesAway'] = () => true;
         const pending = new Map<string, (image: PageImage) => void>();
         plugin['pageOf'] = (_app, _entity, _src, node) => new Promise(resolve => pending.set(sphereNodeKey(node), resolve));

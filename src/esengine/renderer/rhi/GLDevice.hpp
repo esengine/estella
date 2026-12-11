@@ -150,7 +150,7 @@ protected:
     bool backendAdoptTexture(u32 id, u32 nativeId, TextureDesc& desc) override;
     void backendDeleteTexture(u32 id) override;
     void backendMoveTexture(u32 into, u32 from) override;
-    void backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
+    bool backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                               const void* pixels, bool flipY) override;
     void backendSetTextureParams(u32 id, const TextureDesc& desc) override;
     void backendGenerateMipmaps(u32 id, const void* pixels, bool flipY) override;

@@ -1984,17 +1984,20 @@ void GLDevice::backendMoveTexture(u32 into, u32 from) {
     setName(texture_names_, from, 0);
 }
 
-void GLDevice::backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
+bool GLDevice::backendUpdateTexture(u32 id, i32 x, i32 y, u32 width, u32 height,
                                     const void* pixels, bool flipY) {
     const TextureDesc* desc = textureDesc(TextureHandle{id});
     const GfxPixelFormat fmt = desc ? desc->format : GfxPixelFormat::RGBA8;
     auto gl = toGLPixelFormat(fmt);
-    bindTextureForEdit(nameOf(texture_names_, id));
+    const auto name = nameOf(texture_names_, id);
+    if (!name || isRenderbuffer(id)) return false;
+    bindTextureForEdit(name);
     const TightRowScope rows(fmt, width);
     const FlippedRows upload(flipY, pixels, fmt, width, height, upload_scratch_);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y,
                     static_cast<GLsizei>(width), static_cast<GLsizei>(height),
                     gl.format, gl.type, upload.pixels());
+    return true;
 }
 
 void GLDevice::backendSetTextureParams(u32 id, const TextureDesc& desc) {

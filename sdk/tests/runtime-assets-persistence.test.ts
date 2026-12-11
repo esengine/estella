@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { loadRuntimeScene } from '../src/runtime/runtimeLoader';
+import { updateTextureSubregion } from '../src/runtime/runtimeAssets';
 import { createPackagedAssetSource, indexPackagedManifest } from '../src/runtime/packagedRuntime';
 import { Audio, AudioAPI } from '../src/audio/Audio';
 import '../src/audio/AudioComponents';
@@ -68,6 +69,29 @@ function loadScene(app: App, sceneData: SceneData): Promise<void> {
         spineManager: null,
     });
 }
+
+it('releases the upload scratch buffer on rejection and never uses pointer zero', () => {
+    const write = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const allocate = vi.fn().mockReturnValueOnce(8).mockReturnValueOnce(0).mockReturnValueOnce(8);
+    const free = vi.fn();
+    const module = { _malloc: allocate, _free: free, HEAPU8: new Uint8Array(32) } as unknown as ESEngineModule;
+    const manager = { updateTextureSubregion: write } as unknown as CppResourceManager;
+    const pixels = new Uint8Array([1, 2, 3, 4]);
+    const upload = () => updateTextureSubregion(module, 7, 2, 3, 1, 1, pixels, manager);
+
+    expect(() => updateTextureSubregion(module, 7, 2, 3, 1, 1, new Uint8Array(0), manager))
+        .toThrow(/needs pixel data/);
+    expect(allocate).not.toHaveBeenCalled();
+    expect(upload).toThrow(/Texture 7 rejected/);
+    expect(free).toHaveBeenCalledWith(8);
+    expect(upload).toThrow(/Texture 7 rejected/);
+    expect(write).toHaveBeenCalledOnce();
+    expect(free).toHaveBeenCalledOnce();
+    expect(module.HEAPU8.slice(0, 4)).toEqual(new Uint8Array(4));
+    expect(upload).not.toThrow();
+    expect(write).toHaveBeenLastCalledWith(7, 2, 3, 1, 1, 8, 4);
+    expect(free).toHaveBeenCalledTimes(2);
+});
 
 describe('per-App runtime Assets persistence', () => {
     it('rejects circular prefab parenting before replacing the running scene', async () => {

@@ -603,17 +603,22 @@ void GfxDevice::deleteTexture(TextureHandle texture) {
     settleRecovery();
 }
 
-void GfxDevice::updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u32 height,
+bool GfxDevice::updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u32 height,
                               const void* pixels, bool flipY) {
     const u32 id = static_cast<u32>(texture);
     auto* record = registry_.textures.find(id);
-    if (!record || !pixels || record->compressed) return;
+    if (!record || !pixels || record->compressed || width == 0 || height == 0) return false;
     if (record->desc.layered()) {
         ES_LOG_ERROR("GfxDevice::updateTexture: texture {} is an array or volume, whose slices are fixed at creation", id);
-        return;
+        return false;
     }
     const TextureDesc& desc = record->desc;
-    const bool whole = x == 0 && y == 0 && width >= desc.width && height >= desc.height;
+    if (x < 0 || y < 0 || width > desc.width || height > desc.height
+        || static_cast<u32>(x) > desc.width - width || static_cast<u32>(y) > desc.height - height) return false;
+    const bool whole = x == 0 && y == 0 && width == desc.width && height == desc.height;
+    if (record->realized) {
+        if (!backendUpdateTexture(id, x, y, width, height, pixels, flipY)) return false;
+    } else if (record->bytes.empty() && !whole) return false;
     if (!record->bytes.empty()) {
         patchImage(record->bytes, desc.width, desc.height, gfxBytesPerPixel(desc.format),
                    x, y, width, height, static_cast<const u8*>(pixels), flipY);
@@ -622,7 +627,6 @@ void GfxDevice::updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u3
         upload.flipY = flipY;
         keepBytes(record->bytes, uploadOrderImage(upload, pixels));
     }
-    if (record->realized) backendUpdateTexture(id, x, y, width, height, pixels, flipY);
     record->revision = nextRevision();
     // An owed texture's chain is rebuilt when it is paid.
     const bool rebuildChain = record->realized && desc.mipmaps && !record->owed;
@@ -634,6 +638,7 @@ void GfxDevice::updateTexture(TextureHandle texture, i32 x, i32 y, u32 width, u3
             backendGenerateMipmaps(id, retainedMipPixels(*record));
         }
     }
+    return true;
 }
 
 void GfxDevice::setTextureParams(TextureHandle texture, TextureFilter min, TextureFilter mag,
