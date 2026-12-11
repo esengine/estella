@@ -196,6 +196,27 @@ bool grassPlace(inout vec3 local, inout vec3 localNormal, inout float heightAbov
     localNormal.xz = turn * localNormal.xz;
     return true;
 }
+// A plant's own number, 0 to 1: what it is thinned by.
+float foliagePlantNumber() {
+    return u_plantNumberFromInstance > 0.5 ? es_vertexColor.g * esInstanceTint().g : es_vertexColor.g;
+}
+// The share of plants kept where this cell stands (2 where none is thinned; -1 outside this version's band of distances).
+float foliageThinKeep() {
+    if (!(u_thinDistance > 0.0 && u_camera.w > 0.5)) return 2.0;
+    // Measured from the cell's centre, so every vertex of a blade agrees on whether it is kept.
+    vec3 cell = (esInstanceModel() * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float away = max(length(cell - u_camera.xyz), 1e-3);
+    float keep = min(pow(u_thinDistance / (u_thinStep * away), log(1.0 / u_thinKeep) / log(u_thinStep)), 1.0);
+    float melt = u_thinEnd > 0.0 ? smoothstep(u_thinEnd * (1.0 - u_thinFade), u_thinEnd, away) : 0.0;
+    keep *= 1.0 - melt;
+    if (u_thinLevels > 0.5) {
+        float level = floor(es_vertexColor.a * 3.0 + 0.5);
+        float nearEdge = level < 0.5 ? 0.0 : u_thinDistance * pow(u_thinStep, level - 1.0);
+        float farEdge = level > u_thinLevels - 0.5 ? 1e30 : u_thinDistance * pow(u_thinStep, level);
+        if (away < nearEdge || away >= farEdge) keep = -1.0;
+    }
+    return keep;
+}
 void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv, float heightAboveRoot) {
     bool headCanFace = u_grassGridOn < 0.5 && dot(es_vertexUv1, es_vertexUv1) > 0.0;
 #ifdef SHADOW_DEPTH
@@ -246,7 +267,7 @@ void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv, float h
         }
     }
     float weight = es_vertexColor.r;
-    float plantNumber = u_plantNumberFromInstance > 0.5 ? es_vertexColor.g * esInstanceTint().g : es_vertexColor.g;
+    float plantNumber = foliagePlantNumber();
     float phase = plantNumber * 6.2831853;
     // The wind is in the world, so its phase is by the world's own position, not the render origin's.
     vec3 frameAnchor = (esInstanceModel() * vec4(local, 1.0)).xyz;
@@ -315,6 +336,9 @@ void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv, float h
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float heightAboveRoot = uv.y * u_bladeHeight;
     bool gone = u_grassGridOn > 0.5 && !grassPlace(local, localNormal, heightAboveRoot);
+    // A blade of GPU-grown grass that does not stand, or that this distance thins away, is done with here: over half a meadow's
+    // blades are, and the wind, the parting and the widening are worth nothing for a vertex that goes to a point.
+    if (gone || (u_grassGridOn > 0.5 && foliagePlantNumber() > foliageThinKeep())) { local = vec3(0.0); return; }
     foliageVertex(local, localNormal, uv, heightAboveRoot);
     // Last, as a thinned blade is: every vertex of a blade not standing goes to one point, whatever the wind did to each.
     if (gone) local = vec3(0.0);
@@ -382,6 +406,28 @@ fn grassPlace(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, 
     (*localNormal).z = turned.y;
     return true;
 }
+fn foliagePlantNumber() -> f32 {
+    if (mc.u_plantNumberFromInstance > 0.5) { return es_vertexColor.g * esInstanceTint().g; }
+    return es_vertexColor.g;
+}
+fn foliageThinKeep() -> f32 {
+    if (!(mc.u_thinDistance > 0.0 && frame.camera.w > 0.5)) { return 2.0; }
+    let cell = (esInstanceModel() * vec4f(0.0, 0.0, 0.0, 1.0)).xyz;
+    let away = max(length(cell - frame.camera.xyz), 1e-3);
+    var keep = min(pow(mc.u_thinDistance / (mc.u_thinStep * away), log(1.0 / mc.u_thinKeep) / log(mc.u_thinStep)), 1.0);
+    var melt = 0.0;
+    if (mc.u_thinEnd > 0.0) { melt = smoothstep(mc.u_thinEnd * (1.0 - mc.u_thinFade), mc.u_thinEnd, away); }
+    keep = keep * (1.0 - melt);
+    if (mc.u_thinLevels > 0.5) {
+        let level = floor(es_vertexColor.a * 3.0 + 0.5);
+        var nearEdge = 0.0;
+        if (level > 0.5) { nearEdge = mc.u_thinDistance * pow(mc.u_thinStep, level - 1.0); }
+        var farEdge = 1e30;
+        if (level < mc.u_thinLevels - 0.5) { farEdge = mc.u_thinDistance * pow(mc.u_thinStep, level); }
+        if (away < nearEdge || away >= farEdge) { keep = -1.0; }
+    }
+    return keep;
+}
 fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f, heightAboveRoot : f32) {
     var headCanFace = mc.u_grassGridOn < 0.5 && dot(es_vertexUv1, es_vertexUv1) > 0.0;
 #ifdef SHADOW_DEPTH
@@ -429,8 +475,7 @@ fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f
         }
     }
     let weight = es_vertexColor.r;
-    var plantNumber = es_vertexColor.g;
-    if (mc.u_plantNumberFromInstance > 0.5) { plantNumber = plantNumber * esInstanceTint().g; }
+    let plantNumber = foliagePlantNumber();
     let phase = plantNumber * 6.2831853;
     let frameAnchor = (esInstanceModel() * vec4f(*local, 1.0)).xyz;
     let anchor = frameAnchor + frame.renderOrigin.xyz;
@@ -500,7 +545,10 @@ fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     var heightAboveRoot = uv.y * mc.u_bladeHeight;
     var gone = false;
-    if (mc.u_grassGridOn > 0.5) { gone = !grassPlace(local, localNormal, &heightAboveRoot); }
+    if (mc.u_grassGridOn > 0.5) {
+        gone = !grassPlace(local, localNormal, &heightAboveRoot);
+        if (gone || foliagePlantNumber() > foliageThinKeep()) { *local = vec3f(0.0); return; }
+    }
     foliageVertex(local, localNormal, uv, heightAboveRoot);
     if (gone) { *local = vec3f(0.0); }
 }
