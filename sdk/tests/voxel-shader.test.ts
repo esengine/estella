@@ -27,4 +27,14 @@ describe('Voxel Ground, derived from the Model shader', () => {
     it('keeps the three materials it lays by world position', () => {
         expect(textureParams(derived)).toEqual(expect.arrayContaining(['u_voxelMap1', 'u_voxelMap2', 'u_voxelMap3']));
     });
+
+    it('uses the sampler axes of each triplanar layer for its world phase in both languages', () => {
+        expect(derived).toContain('vec2(W.z + phaseS.z, W.y + phaseT.y)');
+        expect(derived).toContain('vec2(W.x + phaseS.x, W.z + phaseT.z)');
+        expect(derived).toContain('vec2(W.x + phaseS.x, W.y + phaseT.y)');
+        const twin = withWgslTwin(derived);
+        for (let layer = 0; layer < 4; layer++) {
+            expect(twin).toMatch(new RegExp(`voxelRead.*u_voxelPhaseS${layer}.*u_voxelPhaseT${layer}`));
+        }
+    });
 });

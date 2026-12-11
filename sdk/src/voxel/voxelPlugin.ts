@@ -17,7 +17,8 @@ import { defineResource } from '../ecs/resource';
 import { defineComponent, MeshRenderer, RuntimeOnly, Transform, type ComponentDef, type MeshRendererData } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { Material, MATERIAL_FORMAT_VERSION } from '../render/material';
+import { Material, MATERIAL_FORMAT_VERSION, materialDeclaresUniform } from '../render/material';
+import { bindVoxelBaseTexture, VOXEL_BASE_PHASE } from '../render/voxelTextureProjection';
 import { BlendMode } from '../render/blend';
 import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkSource } from '../residency/chunks';
@@ -390,6 +391,7 @@ export class VoxelPlugin implements Plugin {
             const material = await this.stock(app);
             if (built.epoch !== epoch || !material) return;
             built.instance = Material.createInstance(material);
+            bindVoxelBaseTexture(built.instance, built.data.map0);
         } catch (e) {
             log.error('voxel', 'preparing the volume failed', e);
         } finally {
@@ -488,6 +490,15 @@ export class VoxelPlugin implements Plugin {
 
     private draw(app: App, built: Built): void {
         const d = built.data;
+        if (!built.instance && d.map0 && materialDeclaresUniform(d.material, VOXEL_BASE_PHASE)) {
+            // Volumes using the same authored material can use different base samplers.
+            const material = built.instance = Material.createInstance(d.material);
+            bindVoxelBaseTexture(material, d.map0);
+            // A live shader edit can make an already drawn volume use the voxel projection.
+            for (const { entity } of built.drawn.values()) {
+                app.world.update(entity, MeshRenderer, renderer => { renderer.material = material; });
+            }
+        }
         const instance = built.instance;
         if (instance && !d.material) {
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(instance, name, value); };

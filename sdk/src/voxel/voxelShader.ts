@@ -24,11 +24,15 @@ const PARAMS = `// The colour of each material, multiplied into its picture.
 #pragma param u_voxelTile float default(8) range(0.01,100000) ui(slider)
 // How rough each material is.
 #pragma param u_voxelRoughness vec4 default(0.95,0.95,0.85,0.45)
-`;
+` + [0, 1, 2, 3].map(layer => `#pragma param u_voxelPhaseS${layer} vec3 default(0,0,0) ui(hidden)
+#pragma param u_voxelPhaseT${layer} vec3 default(0,0,0) ui(hidden)
+`).join('');
 
 const GLSL_HELPERS = `
-vec4 voxelRead(sampler2D map, highp vec3 W, vec3 side) {
-    return texture(map, W.zy) * side.x + texture(map, W.xz) * side.y + texture(map, W.xy) * side.z;
+vec4 voxelRead(sampler2D map, highp vec3 W, vec3 side, highp vec3 phaseS, highp vec3 phaseT) {
+    return texture(map, vec2(W.z + phaseS.z, W.y + phaseT.y)) * side.x
+         + texture(map, vec2(W.x + phaseS.x, W.z + phaseT.z)) * side.y
+         + texture(map, vec2(W.x + phaseS.x, W.y + phaseT.y)) * side.z;
 }
 `;
 
@@ -38,10 +42,10 @@ const GLSL_SURFACE = `#ifdef MESH_NORMALS
     vec3 voxelSide = pow(abs(normalize(v_worldNormal)), vec3(4.0));
     voxelSide /= max(voxelSide.x + voxelSide.y + voxelSide.z, 1e-4);
     vec4 voxelMix = v_color / max(v_color.r + v_color.g + v_color.b + v_color.a, 1e-4);
-    vec4 base = voxelRead(u_textures[0], voxelW, voxelSide) * u_voxelTint0 * voxelMix.r
-              + voxelRead(u_voxelMap1, voxelW, voxelSide) * u_voxelTint1 * voxelMix.g
-              + voxelRead(u_voxelMap2, voxelW, voxelSide) * u_voxelTint2 * voxelMix.b
-              + voxelRead(u_voxelMap3, voxelW, voxelSide) * u_voxelTint3 * voxelMix.a;
+    vec4 base = voxelRead(u_textures[0], voxelW, voxelSide, u_voxelPhaseS0, u_voxelPhaseT0) * u_voxelTint0 * voxelMix.r
+              + voxelRead(u_voxelMap1, voxelW, voxelSide, u_voxelPhaseS1, u_voxelPhaseT1) * u_voxelTint1 * voxelMix.g
+              + voxelRead(u_voxelMap2, voxelW, voxelSide, u_voxelPhaseS2, u_voxelPhaseT2) * u_voxelTint2 * voxelMix.b
+              + voxelRead(u_voxelMap3, voxelW, voxelSide, u_voxelPhaseS3, u_voxelPhaseT3) * u_voxelTint3 * voxelMix.a;
     base.a = 1.0;
     base.rgb *= u_tint.rgb;
 #else
