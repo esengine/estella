@@ -22,6 +22,7 @@ import { SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUF
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
 import { MIST_BANK_NOISE, MIST_WARP_NOISE, MIST_WARP_SCALE, PUDDLE_NOISE, SNOW_DRIFT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
+import { SUN_GLOW_GLSL } from '../sunGlow';
 import { RIVULET_GLSL, RIVULET_PHASE_PARAMS } from '../wallRivulets';
 
 /** The Earth's air, as the composite's Air Colour default. */
@@ -1268,6 +1269,23 @@ vec3 compositeSun() {
     return follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
 }
 
+${SUN_GLOW_GLSL}
+float sunPixelAreaScale(vec3 px, vec3 py, vec3 pw, float clipW, vec2 size) {
+    return abs(dot(cross(px, py), pw)) * size.x * size.y * 0.25 / (clipW * clipW * clipW);
+}
+vec3 sunGlowProjection(vec3 worldSun, float sunR) {
+    // In an orthographic view all rays travel in the same direction.
+    if (u_camera.w <= 0.5) return vec3(0.0);
+    vec4 clip = u_projection * vec4(worldSun, 0.0);
+    if (clip.w <= 1e-4) return vec3(0.0);
+    vec3 px = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x);
+    vec3 py = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y);
+    vec3 pw = vec3(u_projection[0].w, u_projection[1].w, u_projection[2].w);
+    vec2 size = vec2(textureSize(u_sceneTexture, 0));
+    vec2 offset = ((clip.xy / clip.w * 0.5 + 0.5) - v_texCoord) * size;
+    return vec3(offset, sunR * sqrt(sunPixelAreaScale(px, py, pw, clip.w, size)));
+}
+
 float sunDiscCoverage(vec3 delta, vec2 chordSquared) {
     return 1.0 - smoothstep(chordSquared.x, chordSquared.y, dot(delta, delta));
 }
@@ -1284,7 +1302,7 @@ void integrateSunPixel(vec3 worldSun, vec3 localSun, mat3 skyFrame, vec2 sunChor
     vec3 px = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x);
     vec3 py = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y);
     vec3 pw = vec3(u_projection[0].w, u_projection[1].w, u_projection[2].w);
-    float areaScale = abs(dot(cross(px, py), pw)) * size.x * size.y * 0.25 / (clip.w * clip.w * clip.w);
+    float areaScale = sunPixelAreaScale(px, py, pw, clip.w, size);
     // Equivalent pixel width of the smooth spherical cap.
     float width = sqrt(3.14159265 * 0.5 * dot(sunChord, sunChord) * areaScale);
     vec2 ndc = clip.xy / clip.w;
@@ -1445,7 +1463,8 @@ void main() {
     // this; the disc alone is a point. Reddened by the same air as the disc.
     if (u_sunGlow > 0.0 && u_sunBrightness > 0.0 && celestialVisibility > 0.0) {
         float radii = 2.0 * asin(min(length(sunDelta) * 0.5, 1.0)) / max(sunR, 1e-5);
-        float aureole = 0.05 * exp(-radii / 3.0) + 0.006 * exp(-radii / 24.0);
+        vec3 glowPixel = sunGlowProjection(worldSun, sunR);
+        float aureole = sunGlowAureole(radii, glowPixel.xy, glowPixel.z);
         col += directSunTransmission(u_altitude, dir, haze) * (aureole * (1.0 - disc) * u_sunGlow * u_sunBrightness * celestialVisibility);
     }
 
