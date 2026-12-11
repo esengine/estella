@@ -208,6 +208,11 @@ export function materialRevision(material: MaterialHandle): number {
     return materials.get(material)?.revision_ ?? 0;
 }
 
+/** @internal Advances when the SDK submits a material change to the renderer. */
+export function submittedMaterialsRevision(): number {
+    return nextMaterialRevision;
+}
+
 /** @internal Remove only the named local uniforms, restoring inherited values or shader defaults. */
 export function clearMaterialUniforms(material: MaterialHandle, names: readonly string[]): void {
     const data = materials.get(material);
@@ -949,8 +954,12 @@ export const Material = {
         if (materials.delete(material)) declarationsRevision++;
         const textures = ownedTextures.get(material); ownedTextures.delete(material);
         const program = ownedPrograms.get(material); ownedPrograms.delete(material);
-        try { module?.material_undefine(material); }
-        finally { releaseReceipts([...(textures?.values() ?? []), ...(program ? [program] : [])]); }
+        try {
+            if (module) {
+                module.material_undefine(material);
+                if (data) nextMaterialRevision++;
+            }
+        } finally { releaseReceipts([...(textures?.values() ?? []), ...(program ? [program] : [])]); }
     },
 
     /**

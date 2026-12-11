@@ -10,6 +10,7 @@
  *    particle burst, anything the engine cannot see move on its own);
  *  - the player did something (a key, a button, a finger, the pointer moved, the wheel turned);
  *  - the surface changed size, camera views changed, or entities were created or destroyed;
+ *  - the SDK submitted material changes since the last screen frame;
  *  - shaders are compiling, material bakes need a frame, or scene producers are preparing renderable data.
  * and for `tailFrames` frames after the last of those, so what settles over a few frames (an exposure adapting, a blend finishing) does.
  *

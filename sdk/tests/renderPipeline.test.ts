@@ -74,6 +74,7 @@ vi.mock('../src/render/draw', () => ({
 }));
 
 import { RenderPipeline } from '../src/render/renderPipeline';
+import { initMaterialAPI, Material, shutdownMaterialAPI } from '../src/render/material';
 import { QualityController } from '../src/render/quality';
 import { Renderer } from '../src/render/renderer';
 import { PostProcess, type PostProcessAPI } from '../src/postprocess';
@@ -163,6 +164,33 @@ describe('RenderPipeline', () => {
         drawAndSettle();
         quality.setPreferences(null);
         expect(pipeline.shouldRender(probe)).toBe(false);
+    });
+
+    it('presents changed material uniforms and goes idle again after identical writes', () => {
+        initMaterialAPI({ material_define: vi.fn(), material_setUniform: vi.fn(), material_undefine: vi.fn() } as never);
+        try {
+            const material = Material.create({ shader: 1, uniforms: { u_tint: [1, 0, 0, 1] } });
+            pipeline.demand.enable({ tailFrames: 1 });
+            const probe = { width: 100, height: 100, worldVersion: 0, pendingShaders: 0, input: null };
+            const draw = (): void => {
+                expect(pipeline.shouldRender(probe)).toBe(true);
+                pipeline.beginFrame();
+                pipeline.endFrame();
+            };
+            draw();
+            draw();
+            expect(pipeline.shouldRender(probe)).toBe(false);
+
+            Material.setUniform(material, 'u_tint', [0, 0, 1, 1]);
+            pipeline.beginFrame(0, 12);
+            pipeline.endFrame();
+            draw();
+            Material.setUniform(material, 'u_tint', [0, 0, 1, 1]);
+            draw();
+            expect(pipeline.shouldRender(probe)).toBe(false);
+        } finally {
+            shutdownMaterialAPI();
+        }
     });
 
     it('draws the over-screen callbacks after the screen overlay, through the last screen camera', () => {

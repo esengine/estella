@@ -20,7 +20,7 @@ import { log } from '../util/logger';
 import { planPresent, RenderResolution, type PresentPlan } from '../camera/presentPlan';
 import type { QualityController, QualityProfile } from './quality';
 import { RenderDemand, type RenderDemandProbe } from './renderDemand';
-import { Material } from './material';
+import { Material, submittedMaterialsRevision } from './material';
 
 type PassCallback = (registry: { _cpp: CppRegistry }, viewProjection?: Float32Array) => void;
 type PassStill = (registry: { _cpp: CppRegistry }) => boolean;
@@ -140,6 +140,7 @@ export class RenderPipeline {
     private applyQuality_: (() => void) | null = null;
     private drawnQuality_: Readonly<QualityProfile> | null = null;
     private drawnScale_ = 1;
+    private drawnMaterialsRevision_ = submittedMaterialsRevision();
     private warnedMissingPresent_ = false;
     private presentationTarget_ = 0;
     private screenCaptureActive_ = false;
@@ -169,7 +170,8 @@ export class RenderPipeline {
     shouldRender(probe: RenderDemandProbe): boolean {
         const quality = this.quality_;
         const profile = quality?.enabled ? quality.profile : null;
-        if (profile !== this.drawnQuality_ || (quality?.renderScale ?? 1) !== this.drawnScale_) {
+        if (profile !== this.drawnQuality_ || (quality?.renderScale ?? 1) !== this.drawnScale_
+            || this.drawnMaterialsRevision_ !== submittedMaterialsRevision()) {
             this.demand.request();
         }
         return this.demand.shouldRender(probe);
@@ -249,7 +251,11 @@ export class RenderPipeline {
      */
     endFrame(): void {
         Renderer.endFrame();
-        if (this.presentationTarget_ === 0) ++this.completedScreenFrames_;
+        if (this.presentationTarget_ === 0) {
+            // Count per-view material inputs prepared during the frame as part of this submission.
+            this.drawnMaterialsRevision_ = submittedMaterialsRevision();
+            ++this.completedScreenFrames_;
+        }
     }
 
     /**
