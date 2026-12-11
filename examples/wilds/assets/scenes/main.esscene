@@ -94,6 +94,7 @@
          "u_density": 0.000055,
          "u_heightFalloff": 0.0014,
          "u_baseHeight": 112,
+         "u_maxOpacity": 0.68,
          "u_inscatter": 0.6,
          "u_skyFog": 0.5,
          "u_volumetric": 0.5,
