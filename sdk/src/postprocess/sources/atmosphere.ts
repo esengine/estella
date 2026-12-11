@@ -38,13 +38,9 @@ const SPHERE_HALF_CHORD_GLSL = `float sphereHalfChord(float radiusSquared, float
 }`;
 const LIGHT_DEPTH_GLSL = `const int LIGHT_DEPTH_STEPS_MAX = ${qualityUniformMax('skyLightDepthSteps')};
 ${SKY_OZONE_GLSL}
-vec4 lightDepth(vec3 p, vec3 d) {
-    float b = dot(p, d);
-    float b2 = b * b;
-    float radius2 = dot(p, p);
-    float aboveGround = radius2 - R_E * R_E;
+vec4 lightDepth(float b, float radius2, float aboveGround, float direction2) {
     // At the surface, an inward ray enters the ground at t = 0.
-    if (b < 0.0 && b2 >= aboveGround) return vec4(0.0);
+    if (b < 0.0 && b * b >= aboveGround) return vec4(0.0);
     float halfChord = sphereHalfChord(radius2, b, R_A);
     if (halfChord < 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
     float start = max(0.0, -b - halfChord);
@@ -61,7 +57,6 @@ vec4 lightDepth(vec3 p, vec3 d) {
     // Only the radius of each sample is needed. Reuse the ray's dot products
     // instead of constructing and measuring a new point at every step.
     float twiceB = 2.0 * b;
-    float direction2 = dot(d, d);
     for (int j = 0; j < LIGHT_DEPTH_STEPS_MAX; ++j) {
         if (float(j) >= n) break;
         // Two Gauss–Legendre nodes per interval resolve the steep density in the low sunlight path.
@@ -75,6 +70,10 @@ vec4 lightDepth(vec3 p, vec3 d) {
         ds += 2.0 * growth;
     }
     return vec4(od, ozoneDepth(radius2, b), 1.0);
+}
+vec4 lightDepth(vec3 p, vec3 d) {
+    float radius2 = dot(p, p);
+    return lightDepth(dot(p, d), radius2, radius2 - R_E * R_E, dot(d, d));
 }`;
 const UP_FRAME_GLSL = `mat3 upFrame(vec3 up) {
     vec3 v = vec3(-up.z, 0.0, up.x);
@@ -116,14 +115,18 @@ vec3 cloudFieldPosition(vec3 p, vec3 eye, mat3 frame, bool spherical) {
     return vec3(p.x + u_renderOrigin.x, p.y - eye.y, p.z + u_renderOrigin.z);
 }`;
 const SCATTER_GLSL = `const int SCATTER_STEPS_MAX = ${qualityUniformMax('skyScatterSteps')};
-vec3 directSunTransmission(vec3 eye, vec3 ray, float haze) {
-    vec4 st = lightDepth(eye, ray);
+vec3 directSunTransmission(float altitude, vec3 ray, float haze) {
+    float radius = R_E + altitude;
+    // Compute the squared distance above the ground sphere from altitude so the
+    // horizon test retains heights smaller than one float step of the radius.
+    float aboveGround = altitude * (R_E + radius);
+    vec4 st = lightDepth(radius * ray.y, radius * radius, aboveGround, dot(ray, ray));
     if (st.w <= 0.5) return vec3(0.0);
     return exp(-(airBeta() * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z));
 }
 vec3 cloudSunTransmission(vec3 sun, float haze, float altitude, float base, float thickness, vec3 eyeSun) {
     float center = 0.5 * (max(altitude, base) + base + thickness);
-    vec3 cloudSun = directSunTransmission(vec3(0.0, R_E + center, 0.0), sun, haze);
+    vec3 cloudSun = directSunTransmission(center, sun, haze);
     return mix(cloudSun, eyeSun, smoothstep(0.0, ${CLOUD_SUN_TWILIGHT_END}, sun.y));
 }
 // From outside the atmosphere, cluster steps near the tangent or the ground.
@@ -1430,7 +1433,7 @@ void main() {
         vec3 lightRay = dir;
         integrateSunPixel(worldSun, sun, frame, sunChord, horizon, disc, lightRay);
         if (disc > 0.0) {
-            vec3 discTrans = directSunTransmission(vec3(0.0, R_E + u_altitude, 0.0), lightRay, haze);
+            vec3 discTrans = directSunTransmission(u_altitude, lightRay, haze);
             col += discTrans * (disc * u_sunBrightness * celestialVisibility);
         }
     }
@@ -1481,7 +1484,7 @@ void main() {
         const float G = 0.86;
         float phase = 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosd, 1.5);
         vec3 ambient = dome * 0.7 + lin(vec3(0.55, 0.65, 0.9)) * (0.015 * night);
-        vec3 sunTrans = directSunTransmission(vec3(0.0, radius, 0.0), sun, haze);
+        vec3 sunTrans = directSunTransmission(u_altitude, sun, haze);
         vec3 direct = vec3(0.0);
         if (se >= ${CLOUD_SUN_TWILIGHT_END}) {
             direct = sunTrans * (D.x + D.y);

@@ -235,12 +235,12 @@ function orbitAtmosphereReflection() {
     about: 'The orbital sky environment preserves the atmospheric limb reflected in polished metal' };
 }
 
-function pixelSunTransmission(x, y, pitch, sun, radius, altitude) {
+function pixelSunTransmission(x, y, pitch, sun, radius, altitude, fov = FOV) {
   const rgb = [0, 0, 0];
   const steps = 64;
   const inner = Math.cos(radius * 0.85), outer = Math.cos(radius * 1.15);
   for (let j = 0; j < steps; j++) for (let i = 0; i < steps; i++) {
-    const ray = pixelDir(x + (i + 0.5) / steps - 0.5, y + (j + 0.5) / steps - 0.5, pitch, 0);
+    const ray = pixelDir(x + (i + 0.5) / steps - 0.5, y + (j + 0.5) / steps - 0.5, pitch, 0, fov);
     const coverage = smoothstep(outer, inner, dot(ray, sun));
     if (coverage <= 0) continue;
     const light = sunTransmittance(ray, altitude, 0);
@@ -249,11 +249,11 @@ function pixelSunTransmission(x, y, pitch, sun, radius, altitude) {
   return rgb;
 }
 
-function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, brightness = 40, discTolerance = 12,
+function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, brightness = 40, discTolerance = 12, fov = FOV,
   about = 'Each ray through the sun disc is clipped at the planet horizon for the camera altitude' }) {
   const sun = sunVector(elevation, 180);
   const doc = scene(id, () => [
-    camera({ projectionType: 0, fov: FOV }),
+    camera({ projectionType: 0, fov }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
       u_altitude: altitude, u_sunElevation: elevation, u_sunAzimuth: 180, u_sunSize: size,
       u_sunBrightness: brightness, u_haze: 0, u_intensity: 0, u_clouds: 0, u_moon: 0, u_stars: 0,
@@ -269,11 +269,11 @@ function sunAtHorizon({ id, altitude, elevation, size, rows, uniform = false, br
   const horizonY = -Math.sqrt(altitude * (2 * R_E + altitude)) / (R_E + altitude);
   const expect = rows.map((y) => {
     const x = SIZE / 2;
-    const dir = pixelDir(x, y, elevation, 0);
+    const dir = pixelDir(x, y, elevation, 0, fov);
     const disc = smoothstep(Math.cos(radius * 1.15), Math.cos(radius * 0.85), dot(dir, sun));
-    const cutsPixel = pixelDir(x, y - 0.5, elevation, 0)[1] > horizonY
-      && pixelDir(x, y + 0.5, elevation, 0)[1] < horizonY;
-    const transmission = cutsPixel ? pixelSunTransmission(x, y, elevation, sun, radius, altitude)
+    const cutsPixel = pixelDir(x, y - 0.5, elevation, 0, fov)[1] > horizonY
+      && pixelDir(x, y + 0.5, elevation, 0, fov)[1] < horizonY;
+    const transmission = cutsPixel ? pixelSunTransmission(x, y, elevation, sun, radius, altitude, fov)
       : sunTransmittance(dir, altitude, 0).map(value => value * disc);
     const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
     const rgb = encodeLinear8(transmission.map((t, i) =>
@@ -2288,6 +2288,9 @@ export const SKY_SCENES = [
   // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
   sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),
+  sunAtHorizon({ id: 'oracle-sky-submeter-sunrise', altitude: 0.0002, elevation: 0, size: 0.2, fov: 1,
+    rows: [124, 127, 128, 129, 130, 131, 132, 135], discTolerance: 8,
+    about: 'A camera twenty centimetres above sea level still sees direct sunlight below the horizontal' }),
   sunAtHorizon({ id: 'oracle-sky-partial-sunset', altitude: 0, elevation: -0.5, size: 8, rows: [125, 126, 128, 130] }),
   sunAtHorizon({ id: 'oracle-sky-partial-sunrise', altitude: 0, elevation: 0.5, size: 8, rows: [125, 128, 129, 131] }),
   sunAtHorizon({ id: 'oracle-sky-altitude-sunset', altitude: 20, elevation: -2.5, size: 8, rows: [124, 128, 131, 136] }),
