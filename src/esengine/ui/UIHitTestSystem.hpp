@@ -55,7 +55,7 @@ inline bool pointInOBB(
 struct PickRay {
     glm::dvec3 origin{0.0, 0.0, 0.0};
     glm::vec3 dir{0.0f, 0.0f, -1.0f};
-    f32 maxDistance = std::numeric_limits<f32>::infinity();
+    f64 maxDistance = std::numeric_limits<f64>::infinity();
 };
 
 /**
@@ -69,7 +69,7 @@ inline bool rayHitsPlaneZ(const PickRay& ray, f64 planeZ, f64& outX, f64& outY, 
     const glm::dvec3 origin(ray.origin), dir(ray.dir);
     const f64 t = (planeZ - origin.z) / dir.z;
     constexpr f64 limit = std::numeric_limits<f32>::max();
-    if (!(t >= 0.0 && t <= static_cast<f64>(ray.maxDistance) && t <= limit)) return false;
+    if (!(t >= 0.0 && t <= ray.maxDistance && t <= limit)) return false;
     const f64 x = origin.x + dir.x * t;
     const f64 y = origin.y + dir.y * t;
     if (!(std::abs(x) <= limit && std::abs(y) <= limit)) return false;
@@ -104,7 +104,7 @@ inline bool rayHitsOBB(const PickRay& ray,
                        const glm::vec3& scale,
                        const glm::vec3& localMin, const glm::vec3& localMax,
                        f64& outT) {
-    if (!(ray.maxDistance >= 0.0f) || ray.dir == glm::vec3(0.0f) || !std::isfinite(rotation.w)) return false;
+    if (!(ray.maxDistance >= 0.0) || ray.dir == glm::vec3(0.0f) || !std::isfinite(rotation.w)) return false;
     const glm::dvec3 worldDir(ray.dir);
     glm::dvec3 origin = ray.origin - centre;
     glm::dvec3 dir = worldDir;
@@ -123,7 +123,7 @@ inline bool rayHitsOBB(const PickRay& ray,
     const glm::dvec3 b = glm::dvec3(localMax) * glm::dvec3(scale);
 
     f64 enter = 0.0;
-    f64 exit = static_cast<f64>(ray.maxDistance);
+    f64 exit = ray.maxDistance;
     for (int axis = 0; axis < 3; ++axis) {
         if (!std::isfinite(dir[axis]) || !std::isfinite(origin[axis])
             || !std::isfinite(a[axis]) || !std::isfinite(b[axis])) return false;

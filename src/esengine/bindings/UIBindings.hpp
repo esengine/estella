@@ -52,16 +52,16 @@ void uiHitTest_updateDomains(ecs::Registry& registry,
 /** A negative distance leaves that domain unbounded. A zero direction disables it. */
 void uiHitTest_updateClippedDomains(ecs::Registry& registry,
                                     f64 worldOriginX, f64 worldOriginY, f64 worldOriginZ,
-                                    f32 worldDirX, f32 worldDirY, f32 worldDirZ, f32 worldMaxDistance,
+                                    f32 worldDirX, f32 worldDirY, f32 worldDirZ, f64 worldMaxDistance,
                                     f64 screenOriginX, f64 screenOriginY, f64 screenOriginZ,
-                                    f32 screenDirX, f32 screenDirY, f32 screenDirZ, f32 screenMaxDistance);
+                                    f32 screenDirX, f32 screenDirY, f32 screenDirZ, f64 screenMaxDistance);
 bool uiHitTest_inputsChanged(ecs::Registry& registry);
 u32 uiHitTest_getHitEntity();
 u32 uiHitTest_getHitEntityInWorld(ecs::Registry& registry);
 u32 uiHitTest_pick(ecs::Registry& registry, f64 worldX, f64 worldY);
 u32 uiHitTest_pickAll(ecs::Registry& registry, f64 worldX, f64 worldY);
 u32 uiHitTest_pickAllRay(ecs::Registry& registry, bool screen,
-                        f64 originX, f64 originY, f64 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance);
+                        f64 originX, f64 originY, f64 originZ, f32 dirX, f32 dirY, f32 dirZ, f64 maxDistance);
 u32 uiHitTest_pickResult(u32 index);
 u32 uiHitTest_pickResultInWorld(ecs::Registry& registry, u32 index);
 

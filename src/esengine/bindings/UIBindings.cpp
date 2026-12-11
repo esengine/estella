@@ -63,13 +63,13 @@ void uiHitTest_updateDomains(ecs::Registry& registry,
 
 void uiHitTest_updateClippedDomains(ecs::Registry& registry,
                                     f64 worldOriginX, f64 worldOriginY, f64 worldOriginZ,
-                                    f32 worldDirX, f32 worldDirY, f32 worldDirZ, f32 worldMaxDistance,
+                                    f32 worldDirX, f32 worldDirY, f32 worldDirZ, f64 worldMaxDistance,
                                     f64 screenOriginX, f64 screenOriginY, f64 screenOriginZ,
-                                    f32 screenDirX, f32 screenDirY, f32 screenDirZ, f32 screenMaxDistance) {
+                                    f32 screenDirX, f32 screenDirY, f32 screenDirZ, f64 screenMaxDistance) {
     ecs::PickRay world{{worldOriginX, worldOriginY, worldOriginZ}, {worldDirX, worldDirY, worldDirZ}};
     ecs::PickRay screen{{screenOriginX, screenOriginY, screenOriginZ}, {screenDirX, screenDirY, screenDirZ}};
-    if (worldMaxDistance >= 0.0f) world.maxDistance = worldMaxDistance;
-    if (screenMaxDistance >= 0.0f) screen.maxDistance = screenMaxDistance;
+    if (worldMaxDistance >= 0.0) world.maxDistance = worldMaxDistance;
+    if (screenMaxDistance >= 0.0) screen.maxDistance = screenMaxDistance;
     ctx().require<ecs::UISystem>().hitTestUpdate(registry, world, screen,
                                                  ctx().tryGet<resource::ResourceManager>());
 }
@@ -91,9 +91,9 @@ u32 uiHitTest_pickAll(ecs::Registry& registry, f64 worldX, f64 worldY) {
 }
 
 u32 uiHitTest_pickAllRay(ecs::Registry& registry, bool screen,
-                        f64 originX, f64 originY, f64 originZ, f32 dirX, f32 dirY, f32 dirZ, f32 maxDistance) {
+                        f64 originX, f64 originY, f64 originZ, f32 dirX, f32 dirY, f32 dirZ, f64 maxDistance) {
     ecs::PickRay ray{{originX, originY, originZ}, {dirX, dirY, dirZ}};
-    if (maxDistance >= 0.0f) ray.maxDistance = maxDistance;
+    if (maxDistance >= 0.0) ray.maxDistance = maxDistance;
     return ctx().require<ecs::UISystem>().pickAllAlongRay(registry, ray, screen);
 }
 
