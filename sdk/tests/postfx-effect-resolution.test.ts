@@ -30,6 +30,7 @@ import { QUALITY_SETTINGS, qualityEffectUniforms, type QualitySetting } from '..
 import { registerBasicEffectSources } from '../src/postprocess/sources/basic';
 import { registerLightingEffectSources } from '../src/postprocess/sources/lighting';
 import { registerAtmosphereEffectSources } from '../src/postprocess/sources/atmosphere';
+import { defineSkyEffect } from '../src/postprocess/customSky';
 import { advanceSkyClock, seekSkyClock, setSkyClockState, skyClockState } from '../src/postprocess/skyClock';
 import { resetWeatherSystem, sceneClock, seekSceneClock, weatherSystem } from '../src/postprocess/weatherSystem';
 import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
@@ -292,6 +293,25 @@ describe('what the engine is told', () => {
         const names = api.volumeStacks.get(CAMERA)!.passes.map(pass => pass.name);
         expect(names).toContain('gtao_composite');
         expect(names.slice(-3)).toEqual(['gtao_composite', 'sky_composite', 'fog_composite']);
+    });
+
+    it.each(['starfield', 'testAoSkyOverlay'])('keeps ambient occlusion out of the %s sky layers read by fog', (overlay) => {
+        if (overlay !== 'starfield') defineSkyEffect({
+            type: overlay, label: 'Test Sky Overlay', over: true,
+            glsl: 'vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) { return vec3(0.1); }',
+        });
+        for (const order of [[overlay, 'gtao', 'heightFog'], ['gtao', overlay, 'heightFog'], ['gtao', 'heightFog', overlay]]) {
+            frame(api, ['skyAtmosphere', ...order], { skyAtmosphere: { u_clouds: 0 } });
+            const names = api.volumeStacks.get(CAMERA)!.passes.map(pass => pass.name);
+            expect(names.slice(-4)).toEqual(['gtao_composite', 'sky_composite', overlay, 'fog_composite']);
+        }
+    });
+
+    it('keeps authored occlusion order when a different effect separates the sky layers', () => {
+        frame(api, ['skyAtmosphere', 'fxaa', 'starfield', 'gtao', 'heightFog'], { skyAtmosphere: { u_clouds: 0 } });
+        const names = api.volumeStacks.get(CAMERA)!.passes.map(pass => pass.name);
+        expect(names.filter(name => ['sky_composite', 'fxaa', 'starfield', 'fog_composite', 'gtao_composite'].includes(name)))
+            .toEqual(['sky_composite', 'fxaa', 'starfield', 'fog_composite', 'gtao_composite']);
     });
 
     it('uses the current physical sky fog distance even if an older inspector saved one in a weighted volume', () => {

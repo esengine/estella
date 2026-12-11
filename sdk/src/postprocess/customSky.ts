@@ -62,10 +62,14 @@ export interface SkyEffectSource {
 }
 
 /** The sky types defined here: what the volumes look for, beside Sky Atmosphere, to light the scene. */
-const skyTypes = new Set<string>();
+const skyTypes = new Map<string, boolean>();
 
 export function isCustomSky(type: string): boolean {
     return skyTypes.has(type);
+}
+
+export function isCustomSkyOverlay(type: string): boolean {
+    return skyTypes.get(type) === true;
 }
 
 /** The panorama's size: the light a sky sends is smooth. Equal to Sky Atmosphere's. */
@@ -352,7 +356,7 @@ ${src.over ? `    var surface = vec4f(0.0);
  */
 export function defineSkyEffect(src: SkyEffectSource): void {
     let shader: ShaderHandle | null = null;
-    skyTypes.add(src.type);
+    skyTypes.set(src.type, src.over === true);
     if (src.still) {
         let bake: ShaderHandle | null = null;
         stillSkies.set(src.type, () => (bake ??= Material.compileShader(skyStillBakeSource(src))));

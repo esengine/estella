@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { applySkyStill } from './skyStill';
-import { isCustomSky } from './customSky';
+import { isCustomSky, isCustomSkyOverlay } from './customSky';
 import type { BuiltinTexture, EffectCategory, EffectDef, EffectSubPass } from './effects';
 import { defineSystem, GetWorld } from '../ecs/system';
 import type { World } from '../ecs/world';
@@ -418,36 +418,51 @@ function withDistanceFogBeforeSky(effects: ResolvedEffects): ResolvedEffects {
 function withVolumeFogAfterSky(effects: ResolvedEffects): ResolvedEffects {
     if (!effects.get('heightFog')?.enabled && !effects.get('froxelFog')?.enabled && !effects.get('underwater')?.enabled) return effects;
     const entries = [...effects];
-    let sky = -1;
-    for (const [i, [type, effect]] of entries.entries()) {
-        if (effect.enabled && (type === 'skyAtmosphere' || isCustomSky(type) || (type === 'starfield' && sky >= 0))) sky = i;
-    }
-    if (sky < 0) return effects;
-
-    const before = entries.slice(0, sky);
-    const after = entries.slice(sky + 1);
     const underwater = entries.find(([type, effect]) => type === 'underwater' && effect.enabled);
     const isFog = ([type, effect]: [string, BlendedEffect]): boolean =>
         effect.enabled && (type === 'heightFog' || type === 'froxelFog');
     const atmosphericFog = entries.filter(isFog);
-    const [skyType, skyEffect] = entries[sky]!;
+    const chain = entries.filter(entry => entry !== underwater && !isFog(entry));
+    const isOcclusion = (type: string): boolean => type === 'gtao' || type === 'ssao';
+    let sky = -1;
+    let underlay = -1;
+    let skyUnderlay = -1;
+    for (const [i, [type, effect]] of chain.entries()) {
+        if (!effect.enabled) continue;
+        if (isCustomSkyOverlay(type) || (type === 'starfield' && sky >= 0)) {
+            sky = i;
+            skyUnderlay = underlay;
+        } else if (type === 'skyAtmosphere' || isCustomSky(type)) {
+            sky = underlay = skyUnderlay = i;
+        } else if (!isOcclusion(type)) {
+            underlay = -1;
+        }
+    }
+    if (sky < 0) return effects;
+
+    const after = chain.slice(sky + 1);
     const movedOcclusion = new Set<string>();
-    if (skyType !== 'skyAtmosphere' || (skyEffect.uniforms.get('u_panorama') ?? 0) <= 0.001) {
-        for (const [type, effect] of after) {
-            if (!effect.enabled) continue;
-            if (type !== 'gtao' && type !== 'ssao') break;
-            movedOcclusion.add(type);
+    if (skyUnderlay >= 0) {
+        const [type, effect] = chain[skyUnderlay]!;
+        if (type !== 'skyAtmosphere' || (effect.uniforms.get('u_panorama') ?? 0) <= 0.001) {
+            for (let i = skyUnderlay + 1; i < chain.length; i++) {
+                const [name, item] = chain[i]!;
+                if (!item.enabled) continue;
+                if (isOcclusion(name)) movedOcclusion.add(name);
+                else if (i > sky) break;
+            }
         }
     }
     // Keep the depth-dependent fog together while the sky and geometry are
     // still separate. Underwater attenuates the light after its path through air.
+    const start = skyUnderlay >= 0 ? skyUnderlay : sky;
     return new Map([
-        ...before.filter(entry => entry !== underwater && !isFog(entry)),
-        ...after.filter(([type]) => movedOcclusion.has(type)),
-        entries[sky]!,
+        ...chain.slice(0, start),
+        ...chain.filter(([type]) => movedOcclusion.has(type)),
+        ...chain.slice(start, sky + 1).filter(([type]) => !movedOcclusion.has(type)),
         ...atmosphericFog,
         ...(underwater ? [underwater] : []),
-        ...after.filter(entry => entry !== underwater && !isFog(entry) && !movedOcclusion.has(entry[0])),
+        ...after.filter(([type]) => !movedOcclusion.has(type)),
     ]);
 }
 
