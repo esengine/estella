@@ -281,9 +281,9 @@ void PostProcessPipeline::shutdown() {
         resourceManager_.releaseShader(rgbmShader_);
         rgbmShader_ = resource::ShaderHandle{};
     }
-    if (copyDepthShader_.isValid()) {
-        resourceManager_.releaseShader(copyDepthShader_);
-        copyDepthShader_ = resource::ShaderHandle{};
+    for (auto& shader : copyDepthShader_) {
+        if (shader.isValid()) resourceManager_.releaseShader(shader);
+        shader = resource::ShaderHandle{};
     }
     if (occlusionDepthShader_.isValid()) {
         resourceManager_.releaseShader(occlusionDepthShader_);
@@ -1721,22 +1721,24 @@ void PostProcessPipeline::drawSelectionGround(TextureHandle depth) {
     device_.bindTexture(kSceneDepthUnit, TextureHandle::Invalid);
 }
 
-void PostProcessPipeline::grabDepth() {
-    if (!copyDepthShader_.isValid()) {
-        copyDepthShader_ = compileBlit({"ES_COPY_DEPTH"});
-        if (!copyDepthShader_.isValid()) {
+void PostProcessPipeline::grabDepth(bool colourHasCoverage) {
+    auto& handle = copyDepthShader_[colourHasCoverage ? 1 : 0];
+    if (!handle.isValid()) {
+        handle = colourHasCoverage ? compileBlit({"ES_COPY_DEPTH", "ES_DEPTH_COLOUR_COVERAGE"})
+                                   : compileBlit({"ES_COPY_DEPTH"});
+        if (!handle.isValid()) {
             ES_LOG_ERROR("PostProcessPipeline: no depth copy shader; water sees no depth behind it");
             return;
         }
     }
-    Shader* shader = resourceManager_.getShader(copyDepthShader_);
+    Shader* shader = resourceManager_.getShader(handle);
     if (!shader) return;
     applyPassPipeline(*shader);
     if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
     if (shader->hasUniform("u_sceneDepth")) shader->setUniform("u_sceneDepth", static_cast<i32>(kSceneDepthUnit));
     shader->commitParams();
     device_.bindTexture(kSceneDepthUnit, graph_ ? graph_->depthTextureOf(sceneResource_) : TextureHandle::Invalid);
-    bindBlitInputs(copyDepthShader_);
+    bindBlitInputs(handle);
     drawScreenQuad();
 }
 
@@ -1786,7 +1788,8 @@ void PostProcessPipeline::bindBlitInputs(const resource::ShaderHandle& handle) {
     const MaterialUniformLayout* layout = context_.materials().layoutFor(handle);
     if (!layout) return;
     // Only the last pass applies the look: the copies share the file, and read the amount as none.
-    const bool lastPass = handle.id() != copyShader_.id() && handle.id() != exactCopyShader_.id() && handle.id() != copyDepthShader_.id();
+    const bool lastPass = handle.id() != copyShader_.id() && handle.id() != exactCopyShader_.id()
+        && handle.id() != copyDepthShader_[0].id() && handle.id() != copyDepthShader_[1].id();
     const f32 amount = lastPass && displayLutActive() ? display_lut_amount_ : 0.0f;
     if (layout->blockSize > 0) {
         if (blitParamUbo_ == BufferHandle::Invalid || blitParamAmount_ != amount) {

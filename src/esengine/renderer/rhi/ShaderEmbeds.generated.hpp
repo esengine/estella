@@ -554,7 +554,12 @@ void main() {
     ivec2 depthSize = textureSize(u_sceneDepth, 0);
     float rawDepth = texelFetch(u_sceneDepth, clamp(ivec2(v_texCoord * vec2(depthSize)), ivec2(0), depthSize - ivec2(1)), 0).r;
     if (rawDepth >= 1.0) {
+
+#ifdef ES_DEPTH_COLOUR_COVERAGE
+        fragColor = vec4(65504.0, 1.0, 65504.0, 0.25);
+#else
         fragColor = vec4(65504.0, 1.0, 65504.0, 0.5);
+#endif
         return;
     }
     fragColor = packSceneDistance(distanceToEye(worldFromDepth(v_texCoord, rawDepth)));
@@ -726,12 +731,18 @@ fn displayLookup(c : vec3f) -> vec3f {
 #ifdef ES_COPY_DEPTH
     let depthSize = vec2i(textureDimensions(t7, 0));
     let rawDepth = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(depthSize)), vec2i(0), depthSize - vec2i(1)), 0);
-    if (rawDepth >= 1.0) { return vec4f(65504.0, 1.0, 65504.0, 0.5); }
+    if (rawDepth >= 1.0) {
+#ifdef ES_DEPTH_COLOUR_COVERAGE
+)esshader"
+    R"esshader(        return vec4f(65504.0, 1.0, 65504.0, 0.25);
+#else
+        return vec4f(65504.0, 1.0, 65504.0, 0.5);
+#endif
+    }
     return packSceneDistance(distanceToEye(worldFromDepth(v.v_texCoord, rawDepth)));
 #endif
 #ifdef ES_UPSCALE
-)esshader"
-    R"esshader(    var c = upscale(v.v_texCoord);
+    var c = upscale(v.v_texCoord);
 #else
     var c = textureSampleLevel(t0, s0, v.v_texCoord, 0.0);
 #endif

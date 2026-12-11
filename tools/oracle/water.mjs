@@ -993,6 +993,49 @@ function underwaterReflectionFallback(mode = 'mirror') {
       : 'A totally reflected ray sees the same open water under the ocean apron as under the tiled water' };
 }
 
+function waterDepthlessBackdrop(sky = true) {
+  const id = sky ? 'oracle-water-depthless-backdrop' : 'oracle-water-opaque-clear';
+  const backdrop = `${id}-panel.esmaterial`;
+  const colors = [[0.85, 0.23, 0.06], [0.06, 0.65, 0.77]];
+  const sea = [0.025, 0.2, 0.35];
+  const water = i => `${id}-${i}.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 48 });
+    view.components[0] = transform([0, -40, 40], axisAngle([1, 0, 0], 70));
+    return [view, ambient(1),
+      ...(sky ? [volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_stars: 0, u_moon: 0 } }])] : []),
+      ...[-1, 1].flatMap((side, i) => [
+        ...(sky ? [mesh(i ? 'Cyan painted backdrop' : 'Orange painted backdrop', 'cube', [side * 24, 26, 17],
+          [0.35, 0.08, 0.36], colors[i], { lit: false, opaque: false, castShadows: false, material: `/scenes/${backdrop}` })] : []),
+        mesh(i ? 'Ocean apron' : 'Tiled water', 'cube', [side * 48, 0, -140], [0.96, 0.01, 4.8],
+          [1, 1, 1], { material: `/scenes/${water(i)}`, opaque: false, castShadows: false }),
+      ]),
+    ];
+  });
+  const files = sky ? { [backdrop]: {
+    version: '1.0', type: 'material', shader: 'refraction-coverage-pane.esshader', blendMode: 9,
+    depthTest: true, depthWrite: false, cull: 1, properties: {},
+  } } : {};
+  for (const i of [0, 1]) files[water(i)] = {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_shallowColor: { r: sea[0], g: sea[1], b: sea[2], a: 1 },
+      u_deepColor: { r: sea[0], g: sea[1], b: sea[2], a: 1 },
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0.02,
+      u_edgeSoftness: 0, u_causticStrength: 0, u_farSurface: i,
+    },
+  };
+  const expect = [0.25, 0.75].flatMap((x, i) => [
+    { x, y: 0.16, rgb: [255, 255, 255], tol: 5 },
+    { x, y: 0.5, rgb: sky ? encodeLinear8(colors[i].map((c, j) => 0.98 * c + 0.02 * sea[j] + 0.02)) : [255, 255, 255], tol: 5 },
+  ]);
+  return { id, doc, files, colorSpace: 'linear', warm: true, expect,
+    about: sky ? 'Opaque painted backdrops without depth stay visible from under the tiled water and its ocean apron'
+      : 'The opaque camera clear does not replace the sky seen through either water surface',
+  };
+}
+
 function waterOrthographicReflection(shift = 0) {
   const id = shift ? 'oracle-water-orthographic-reflection-shifted' : 'oracle-water-orthographic-reflection';
   const material = 'oracle-water-reflection-depth-edge.esmaterial';
@@ -1844,6 +1887,8 @@ export const WATER_SCENES = [
   underwaterReflectionFallback(),
   underwaterReflectionFallback('reflection'),
   underwaterReflectionFallback('snell-window'),
+  waterDepthlessBackdrop(),
+  waterDepthlessBackdrop(false),
   waterOrthographicReflection(),
   waterOrthographicReflection(100),
   waterHDRGlint(),

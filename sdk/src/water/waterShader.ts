@@ -27,7 +27,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_FULL_COVERAGE_ALPHA, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // These lookups take XZ relative to the baked zone corner, in world units.
@@ -1321,12 +1321,12 @@ WaterColorFootprint waterColorFootprint(vec2 uv, ivec2 size) {
         vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y));
 }
 
-vec3 filteredWaterColor(vec2 uv, WaterColorFootprint taps, vec4 weights, float total) {
-    if (total >= 0.99999) return textureLod(u_sceneColor, uv, 0.0).rgb;
-    return (texelFetch(u_sceneColor, taps.lo, 0).rgb * weights.x
-          + texelFetch(u_sceneColor, ivec2(taps.hi.x, taps.lo.y), 0).rgb * weights.y
-          + texelFetch(u_sceneColor, ivec2(taps.lo.x, taps.hi.y), 0).rgb * weights.z
-          + texelFetch(u_sceneColor, taps.hi, 0).rgb * weights.w) / total;
+vec4 filteredWaterColor(vec2 uv, WaterColorFootprint taps, vec4 weights, float total) {
+    if (total >= 0.99999) return textureLod(u_sceneColor, uv, 0.0);
+    return (texelFetch(u_sceneColor, taps.lo, 0) * weights.x
+          + texelFetch(u_sceneColor, ivec2(taps.hi.x, taps.lo.y), 0) * weights.y
+          + texelFetch(u_sceneColor, ivec2(taps.lo.x, taps.hi.y), 0) * weights.z
+          + texelFetch(u_sceneColor, taps.hi, 0) * weights.w) / total;
 }
 
 struct WaterRefractionHit {
@@ -1348,7 +1348,7 @@ float waterRefractionWeight(ivec2 pixel, vec2 size, float weight, WaterRefractio
     return dot(waterReceiverAt(uv, distance_) - hit.surface, hit.normal) > 0.0 ? 0.0 : weight;
 }
 
-vec3 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, vec3 receiver, float distance_, bool sky) {
+vec4 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, vec3 receiver, float distance_, bool sky) {
     ivec2 size = textureSize(u_sceneColor, 0);
     WaterColorFootprint taps = waterColorFootprint(uv, size);
     float tolerance = 0.0;
@@ -1365,8 +1365,14 @@ vec3 waterRefractionColor(vec2 uv, vec2 straightUv, vec3 P, vec3 Ngeo, vec3 rece
         waterRefractionWeight(ivec2(taps.lo.x, taps.hi.y), vec2(size), taps.weights.z, hit),
         waterRefractionWeight(taps.hi, vec2(size), taps.weights.w, hit));
     float total = dot(weights, vec4(1.0));
-    if (total <= 1e-6) return textureLod(u_sceneColor, straightUv, 0.0).rgb;
+    if (total <= 1e-6) return textureLod(u_sceneColor, straightUv, 0.0);
     return filteredWaterColor(uv, taps, weights, total);
+}
+
+bool waterNeedsSky(vec4 depth, vec4 colour) {
+    // The depth copy tags clear pixels with 0.25 when scene alpha represents coverage.
+    // The scene colour copy halves that coverage.
+    return depth.g > 0.5 && (depth.a > 0.375 || colour.a < ${SCENE_FULL_COVERAGE_ALPHA} * 0.5);
 }
 
 bool waterUncoveredReceiver(vec3 surface, vec3 normal, inout vec2 uv, inout vec4 depth) {
@@ -1570,7 +1576,7 @@ vec4 waterReflect(vec3 p, vec3 r, float eyeDist) {
                 waterReflectionWeight(taps.hi, vec2(size), taps.weights.w, sceneDist, thickness));
             float total = dot(weights, vec4(1.0));
             if (total <= 1e-6) return vec4(0.0);
-            return vec4(filteredWaterColor(uv, taps, weights, total), smoothstep(0.0, 0.08, min(edge.x, edge.y)));
+            return vec4(filteredWaterColor(uv, taps, weights, total).rgb, smoothstep(0.0, 0.08, min(edge.x, edge.y)));
         }
         previousGap = scene.g < 0.5 ? -gap : -1.0;
         previousDepth = sceneDist;
@@ -1640,8 +1646,10 @@ ${SCENE_LOG_DEPTH_GLSL}
                 bool haveColor = texture(u_sceneColor, vec2(0.5)).a < 0.75;
                 bool haveDepth = haveColor && sceneDepthAt(vec2(0.5)).a < 0.75;
                 vec3 bent = refract(-viewDir, oceanNormal, WATER_IOR);
-                vec3 through = haveColor ? texture(u_sceneColor, uv).rgb : vec3(0.0);
-                if ((!haveColor || (haveDepth && sceneDepthAt(uv).g > 0.5)) && dot(bent, bent) > 0.5)
+                vec4 picture = haveColor ? texture(u_sceneColor, uv) : vec4(0.0);
+                vec3 through = picture.rgb;
+                bool emptyRay = haveDepth && waterNeedsSky(sceneDepthAt(uv), picture);
+                if ((!haveColor || emptyRay) && dot(bent, bent) > 0.5)
                     through = envRadiance(normalize(bent), 0.0, reflectionColumn(), P);
                 color += through * (1.0 - fresnel);
             }
@@ -1812,12 +1820,14 @@ ${SCENE_LOG_DEPTH_GLSL}
                 receiver = farPoint;
             }
         }
-        behind = haveDepth && any(notEqual(uv1, straightUv))
+        vec4 picture = haveDepth && any(notEqual(uv1, straightUv))
             ? waterRefractionColor(uv1, straightUv, P, Ngeo, receiver, dist1, depthSample.g > 0.5)
-            : texture(u_sceneColor, uv1).rgb;
-        // From below, what is seen through the window is the air above, and where that is open sky the picture does not hold it yet (the sky
-        // is drawn after the water): it is the sky's own light, along the ray as it left the water.
-        if (below && haveDepth && depthSample.g > 0.5 && dot(bentWave, bentWave) > 0.5) behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
+            : texture(u_sceneColor, uv1);
+        behind = picture.rgb;
+        // A fully covered backdrop can leave depth clear. Only fall back to the sky
+        // along the bent ray when the grab leaves room for it.
+        if (below && haveDepth && waterNeedsSky(depthSample, picture) && dot(bentWave, bentWave) > 0.5)
+            behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
         column = max(dist1 - waterDist, 0.0);
         // The refracted bed lies on a different view ray. Its depth under this
         // surface comes from the reconstructed point, in the surface's normal direction.

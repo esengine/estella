@@ -1243,7 +1243,9 @@ void RenderFrame::end() {
                 copyDepth.name = "scene-grab-depth";
                 copyDepth.reads = {scene_resource_};
                 copyDepth.write = grabDepth;
-                copyDepth.execute = [this](const rg::PassContext&) { post_process_->grabDepth(); };
+                copyDepth.execute = [this, sceneAlphaIsCoverage](const rg::PassContext&) {
+                    post_process_->grabDepth(sceneAlphaIsCoverage);
+                };
                 graph_.addPass(std::move(copyDepth));
             }
             if (layered) {
