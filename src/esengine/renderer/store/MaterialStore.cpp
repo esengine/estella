@@ -684,21 +684,34 @@ void MaterialStore::setWorldUnitsPerMeter(f32 unitsPerMeter) {
     if (scale == world_unit_scale_) return;
     const f32 was = world_unit_scale_;
     world_unit_scale_ = scale;
-    // Blocks filled before the project said its unit hold the old defaults. No record says which params a material set, so one is
-    // taken to be unset where it still holds exactly what the default was.
     for (auto& [id, rec] : materials_) {
         auto lit = layouts_.find(rec.shaderRef.id());
-        if (lit == layouts_.end() || rec.uboBytes.size() < lit->second.blockSize) continue;
+        if (lit == layouts_.end()) continue;
+        const bool packed = rec.uboBytes.size() >= lit->second.blockSize;
+        bool changed = false;
         for (const auto& p : lit->second.params) {
             if (p.worldUnits == 0) continue;
-            f32 before[4], now[4];
-            defaultInUnits(p, was, before);
-            if (std::memcmp(rec.uboBytes.data() + p.offset, before, p.arity * sizeof(f32)) != 0) continue;
+            f32 now[4];
             defaultInUnits(p, scale, now);
-            std::memcpy(rec.uboBytes.data() + p.offset, now, p.arity * sizeof(f32));
+            if (!packed) {
+                // Pass selection can already have read a default from a lazy block.
+                f32 before[4];
+                defaultInUnits(p, was, before);
+                changed |= std::memcmp(before, now, p.arity * sizeof(f32)) != 0;
+                continue;
+            }
+            const auto index = p.offset / sizeof(f32);
+            const auto& authored = rec.authoredWorldComponents;
+            const u32 first = index < authored.size() ? authored[index] : 0;
+            if (first >= p.arity) continue;
+            auto* bytes = rec.uboBytes.data() + p.offset + first * sizeof(f32);
+            const auto size = (p.arity - first) * sizeof(f32);
+            if (std::memcmp(bytes, now + first, size) == 0) continue;
+            std::memcpy(bytes, now + first, size);
+            changed = true;
             rec.uboDirty = true;
-                rec.revision = revise();
         }
+        if (changed) rec.revision = revise();
     }
 }
 

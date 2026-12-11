@@ -277,6 +277,8 @@ struct MaterialRecord {
     /// Packed std140 MaterialConstants payload (sized to the shader's blockSize), the GPU
     /// UBO it uploads to (lazy), and whether the bytes changed since the last upload.
     std::vector<u8> uboBytes;
+    /// Number of explicitly written components for a world-unit slot, indexed by its float offset.
+    std::vector<u8> authoredWorldComponents;
     BufferHandle ubo = BufferHandle::Invalid;
     bool uboDirty = false;
 
@@ -555,14 +557,17 @@ public:
         const bool shaderChanged = rec.shaderRef != record.shaderRef;
         const BufferHandle ubo = rec.ubo;
         std::vector<u8> bytes = std::move(rec.uboBytes);
+        auto authored = std::move(rec.authoredWorldComponents);
         auto texs = std::move(rec.textures);
         rec = record;        // render state
         rec.ubo = ubo;       // keep the GPU buffer
         if (shaderChanged) {
             rec.uboBytes.clear();   // old layout invalid; re-packed on next set
+            rec.authoredWorldComponents.clear();
             rec.textures.clear();
         } else {
             rec.uboBytes = std::move(bytes);
+            rec.authoredWorldComponents = std::move(authored);
             rec.textures = std::move(texs);
         }
         rec.uboDirty = true; // re-upload on next bind
@@ -581,6 +586,12 @@ public:
         if (!slot) return;
         ensureDefaults(rec, lit->second);
         const u32 n = std::min(arity, slot->arity);
+        if (slot->worldUnits != 0 && n > 0) {
+            const auto index = slot->offset / sizeof(f32);
+            auto& authored = rec.authoredWorldComponents;
+            if (authored.size() <= index) authored.resize(index + 1);
+            authored[index] = std::max(authored[index], static_cast<u8>(n));
+        }
         // Set to what it holds, a material has not changed: whoever keeps what they drew from it keeps it.
         if (std::memcmp(rec.uboBytes.data() + slot->offset, values, n * sizeof(f32)) == 0) return;
         std::memcpy(rec.uboBytes.data() + slot->offset, values, n * sizeof(f32));
@@ -746,7 +757,7 @@ public:
                      const std::vector<std::pair<std::string, glm::vec4>>& overrides, u32 scratch);
 
     /// Says what a world unit is (the project's units per metre). A param a material left at its default follows the change;
-    /// one it set, to anything else, is the material's and stays.
+    /// every component it explicitly set stays in place, even if it matches the old default.
     void setWorldUnitsPerMeter(f32 unitsPerMeter);
 
     /// Frees every per-material GPU UBO and clears all records/layouts. Call while the
@@ -761,6 +772,7 @@ private:
     void ensureDefaults(MaterialRecord& rec, const MaterialUniformLayout& layout) const {
         if (layout.blockSize == 0 || rec.uboBytes.size() >= layout.blockSize) return;
         rec.uboBytes.resize(layout.blockSize, 0);
+        rec.authoredWorldComponents.clear();
         for (const auto& p : layout.params) {
             f32 value[4];
             defaultInUnits(p, world_unit_scale_, value);

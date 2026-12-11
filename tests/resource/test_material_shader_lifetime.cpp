@@ -211,7 +211,9 @@ void main() {
         MaterialRecord material;
         material.shaderRef = shader;
         store.define(1, material);
+        const auto beforeUnitChange = store.revisionOf(1);
         store.setWorldUnitsPerMeter(200.0f);
+        CHECK(store.revisionOf(1) != beforeUnitChange, "a world-unit change invalidates cached reads of lazy defaults");
 
         CHECK(store.alphaIsCoverage(1) && store.castsCutoutShadow(1), "default coverage enables the first draw and its shadow path");
         CHECK(store.hasTipPass(1) && store.usesSceneColor(1), "default tip and transmission select their passes before binding");
@@ -222,6 +224,15 @@ void main() {
               "packing does not change pass selection or the scaled default");
         store.setWorldUnitsPerMeter(400.0f);
         CHECK(store.hairShadowDensity(1) == 0.125f, "a packed default tracks later world unit changes");
+        const f32 authoredDensity = 0.125f;
+        store.setUniform(1, "u_hairShadow", &authoredDensity, 1);
+        store.define(1, material);
+        store.setWorldUnitsPerMeter(800.0f);
+        CHECK(store.hairShadowDensity(1) == authoredDensity,
+              "an explicit world-unit value equal to the old default survives a unit change and render-state push");
+        store.undefine(1);
+        store.define(1, material);
+        CHECK(store.hairShadowDensity(1) == 0.0625f, "removing the override restores the default in the current units");
 
         const f32 zero = 0.0f;
         store.setUniform(1, "u_alphaCutoff", &zero, 1);
@@ -243,6 +254,27 @@ void main() {
         CHECK(store.usesSurfaceDepth(1), "an opted-in material publishes depth after scene colour");
         store.setUniform(1, "u_surfaceDepth", &zero, 1);
         CHECK(!store.usesSurfaceDepth(1), "disabling surface depth drops the extra draw");
+    }
+
+    {
+        MaterialStore store;
+        const resource::ShaderHandle shader{1};
+        MaterialUniformLayout layout;
+        layout.blockSize = 16;
+        layout.params = {{"u_lengths", 0, 3, {2.0f, 4.0f, 6.0f, 0.0f}, 1}};
+        store.registerLayout(shader, layout);
+        MaterialRecord material;
+        material.shaderRef = shader;
+        store.define(1, material);
+        const f32 authored[] = {2.0f, 7.0f};
+        store.setUniform(1, "u_lengths", authored, 2);
+        store.setWorldUnitsPerMeter(200.0f);
+        const auto* rec = store.find(1);
+        const auto* packedLayout = store.layoutFor(shader);
+        CHECK(store.paramValue(*rec, *packedLayout, 0, 0) == 2.0f &&
+              store.paramValue(*rec, *packedLayout, 0, 1) == 7.0f &&
+              store.paramValue(*rec, *packedLayout, 0, 2) == 12.0f,
+              "a partial uniform write keeps its authored components and scales the remaining default");
     }
 
     // --- A material's revision moves with every change to it, and only then ---
