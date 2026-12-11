@@ -220,12 +220,13 @@ vec3 exposeLocal(vec3 colour, float coverage) {
         if (!hasLocalLog(s.ba)) continue;
         float across = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
         float like = (unpackLocalLog(s.ba) - own) / max(u_edge, 0.1);
-        // A pixel unlike all four blocks (a wire against the sky) still has a base: the four, as they lie.
-        float w = across * (exp(-0.5 * like * like) + 1e-3);
+        float w = across * exp(-0.5 * like * like);
         sum += unpackLocalLog(s.rg) * w;
         weight += w;
     }
-    float base = weight > 0.0 ? sum / weight : own;
+    // Thin silhouettes can be absent from all four guide cells. Fade to the pixel's
+    // luminance when less than one percent of the footprint supports the guide.
+    float base = mix(own, sum / max(weight, 1e-6), smoothstep(0.0, 0.01, weight));
     // Middle grey is where an auto exposure put the picture's mean; the base is pulled toward it, the detail rides on top.
     float middle = log2(0.18) + u_middle;
     float away = base - middle;

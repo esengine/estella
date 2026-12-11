@@ -516,7 +516,7 @@ function localExposureThinHighlights(odd = false) {
   return { id, doc, width, height, colorSpace: 'linear', warm: true, expect: [
     { x: 51 / (width - 1), y: 0.5, rgb: exposed(base), tol: 2 },
     { x: 207 / (width - 1), y: 0.5, rgb: exposed(dark), tol: 2 },
-    { x: 48 / (width - 1), y: 0.5, rgb: [255, 255, 255], tol: 2 },
+    { x: 48 / (width - 1), y: 0.5, rgb: encodeLinear8(grey(bright * (0.18 / bright) ** (1 - contrast))), tol: 2 },
   ], about: 'Local exposure meters narrow HDR highlights by their pixel area in log luminance' };
 }
 
@@ -525,7 +525,9 @@ function localExposureCoverage(mode) {
   const transparent = mode !== 'opaque-black', halfCovered = mode === 'msaa-edge';
   const light = 0.04, contrast = 0.25;
   const grey = value => [value, value, value];
-  const effects = [fx('localExposure', { u_highlightContrast: contrast, u_shadowContrast: contrast })];
+  const effects = [fx('localExposure', {
+    u_highlightContrast: contrast, u_shadowContrast: contrast, ...(transparent ? {} : { u_edge: 2 }),
+  })];
   // Compose black sky after the exposure pass, so the meter sees transparent space while the final image has a black background.
   if (transparent) effects.push(fx('skyAtmosphere', { u_intensity: 0, u_sunBrightness: 0, u_clouds: 0, u_stars: 0 }));
   const doc = scene(id, () => [
@@ -572,6 +574,34 @@ function localExposureSkyEdge(global = false) {
     expect: [[42, exposedSky], [63, exposedSky], [64, mix], [65, exposedShade], [85, exposedShade]]
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 0.5, rgb: encodeLinear8(rgb), tol: 5 })),
     about: 'A half-covered ridge retains its own local exposure beside the sky, including after automatic exposure' };
+}
+
+function localExposureSkySilhouette() {
+  const id = 'oracle-local-exposure-sky-silhouette';
+  const contrast = 0.35;
+  const shade = [0.014, 0.020, 0.028];
+  const sky = [0.1, 0.2, 0.9];
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: SIZE / 2 });
+    view.components[0] = transform([0, 0, 0]);
+    return [
+      view,
+      mesh('Wide shaded rock', 'cube', [66, 0, -100], [0.92, 1.72, 0.02], shade, { lit: false }),
+      ...[59, 72, 87].map((x, i) => mesh(`Thin ridge ${i + 1}`, 'cube',
+        [x - SIZE / 2, 0, -100], [0.02, 1.44 - i * 0.24, 0.02], shade, { lit: false })),
+      volume([fx('verifySky', {}), fx('localExposure', {
+        u_highlightContrast: contrast, u_shadowContrast: contrast, u_edge: 0.35,
+      })]),
+    ];
+  });
+  const exposed = rgb => {
+    const luminance = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    return encodeLinear8(rgb.map(value => value * (0.18 / luminance) ** (1 - contrast)));
+  };
+  return { id, doc, colorSpace: 'linear', msaa: 4, warm: true, expect: [
+    ...[58, 71, 86, 194].map(x => ({ x: x / (SIZE - 1), y: 0.5, rgb: exposed(shade), tol: 4 })),
+    { x: 104 / (SIZE - 1), y: 0.5, rgb: exposed(sky), tol: 4 },
+  ], about: 'Local exposure keeps thin shaded ridges readable when the surrounding guide contains only bright sky' };
 }
 
 function gradeSkyCoverage(fused) {
@@ -626,6 +656,7 @@ export const POST_SCENES = [
   localExposureCoverage('msaa-edge'),
   localExposureSkyEdge(),
   localExposureSkyEdge(true),
+  localExposureSkySilhouette(),
   gradeSkyCoverage(false),
   gradeSkyCoverage(true),
   parentedLocalVolume(),

@@ -148,7 +148,8 @@
         "enabled": true,
         "uniforms": {
          "u_highlightContrast": 0.25,
-         "u_shadowContrast": 0.25
+         "u_shadowContrast": 0.25,
+         "u_edge": 2
         }
        }
       ]
