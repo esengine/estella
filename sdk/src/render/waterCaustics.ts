@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /** Sunlight at a water receiver, shared by the surface and underwater passes. */
 import { MOST_WATER_CAUSTIC_LAYERS } from './qualitySettings/water';
-import { WATER_DETAIL_VISIBILITY_GLSL } from './shaderLib';
+import { PIXEL_FOOTPRINT_GLSL, WATER_DETAIL_VISIBILITY_GLSL } from './shaderLib';
 
 /** Reconstruct a caustic receiver's normal. The depth reader supplies (depth, validity) in the pass's own depth encoding. */
 export function waterReceiverNormalGlsl(readDepth: string, receiverAt: string): string {
@@ -157,6 +157,7 @@ float waterSunFlux(float airCos, float waterCos) {
 `;
 
 export const CAUSTICS_GLSL = `precision highp int;
+${PIXEL_FOOTPRINT_GLSL}
 float causticHash(ivec2 cell) {
     vec2 p = fract(vec2((cell * ivec2(1031, 1030)) % ivec2(10000)) * 0.0001);
     p += dot(p, p.yx + 33.33);
@@ -289,7 +290,7 @@ vec3 waterReceiverLight(vec3 receiver, vec3 receiverN, vec3 up, float depth, vec
     vec2 slope = meanRay.xz / max(dot(meanRay, up), 0.08);
     vec2 entryDx = receiverDx.xz - slope * dot(receiverDx, up);
     vec2 entryDy = receiverDy.xz - slope * dot(receiverDy, up);
-    float footprint = max(length(entryDx), length(entryDy));
+    float footprint = pixelFootprintMajorAxis(vec3(entryDx, 0.0), vec3(entryDy, 0.0));
     vec3 ray;
     float travel, focus;
     if (!waterSunBundle(receiver, depth, up, meanRay, time, true, footprint, ray, travel, focus)) return vec3(0.0);

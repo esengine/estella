@@ -749,6 +749,38 @@ function waterCausticsMinified(immersed = false) {
     about: 'Sunlight on a submerged bed keeps its average intensity when the caustic pattern is smaller than a pixel' };
 }
 
+function waterCausticsRolled(immersed = false) {
+  const id = immersed ? 'oracle-underwater-caustics-rolled' : 'oracle-water-caustics-rolled';
+  const material = `${id}.esmaterial`;
+  const size = 129;
+  const scale = 40;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 270, farPlane: 1900 });
+    const pitch = axisAngle([1, 0, 0], -18);
+    view.components[0] = transform([0, 230, 708], mulQ(pitch, axisAngle([0, 0, 1], 45)));
+    return [view,
+      mesh('Pool floor', 'cube', [0, -5, 0], [24, 0.1, 24], [0.12, 0.12, 0.12], { lit: false, castShadows: false }),
+      sun(sunAim(90, 180), 2, undefined, { meshShadows: false }),
+      immersed ? volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: 500, u_density: 0, u_shaftStrength: 0, u_causticScale: scale, u_causticSpeed: 0, u_causticStrength: 4,
+      } }]) : mesh('Water', 'cube', [0, 38, 0], [24, 0.02, 24], [1, 1, 1],
+        { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+    ];
+  });
+  const original = waterCausticShelfEdge().files['oracle-water-caustic-shelf-edge.esmaterial'];
+  const files = immersed ? undefined : { [material]: { ...original, properties: { ...original.properties, u_causticScale: scale } } };
+  // The bed footprint spans 2 * 270 / (129 * sin(18°)) world units along its
+  // longest axis. The pattern must reach its constant mean even after roll
+  // places that axis between the screen derivatives.
+  const mean = immersed ? 143 : 132;
+  const expect = [48, 64, 80].flatMap(y => [48, 64, 80].map(x => ({
+    x: x / (size - 1), y: y / (size - 1), rgb: [mean, mean, mean], tol: 4,
+  })));
+  return { id, doc, files, size, colorSpace: 'linear', msaa: 1, warm: true,
+    quality: { mode: 'off', asyncShaderCompile: false }, expect,
+    about: 'A rolled grazing camera averages unresolved caustics across the longest bed footprint' };
+}
+
 function waterRefractionShadowStrength() {
   const id = 'oracle-water-refraction-shadow-strength';
   const materialName = `${id}_m0.esmaterial`;
@@ -2066,6 +2098,7 @@ function waterWindGusts(far) {
 
 export const WATER_SCENES = [
   waterCausticsMinified(), waterCausticsMinified(true),
+  waterCausticsRolled(), waterCausticsRolled(true),
   waterWindGusts(false), waterWindGusts(true),
   waterGrazingShelf(), waterGrazingShelf(true),
   waterShoreFoam(false), waterShoreFoam(true),

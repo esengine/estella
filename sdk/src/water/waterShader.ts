@@ -540,8 +540,7 @@ const WATER_CHOP_WGSL = `fn waterChop(p : vec2f, time : f32, cell : f32) -> vec2
     return carry * (mc.u_waveHeight * mc.u_waveChop);
 }`;
 
-const SURFACE_WAVES = `${PIXEL_FOOTPRINT_GLSL}
-float waterPixelFootprint(vec4 axes) {
+const SURFACE_WAVES = `float waterPixelFootprint(vec4 axes) {
     // The longest projected direction can lie between the screen axes when the camera rolls.
     return pixelFootprintMajorAxis(vec3(axes.xy, 0.0), vec3(axes.zw, 0.0));
 }
@@ -1473,8 +1472,8 @@ float waterFoamLace(vec2 p, float time, float size, float pixel, float c) {
     }
     return smoothstep(edge - 0.05, edge + 0.3, density) * shows;
 }
-${SURFACE_WAVES}
 ${CAUSTICS_GLSL}
+${SURFACE_WAVES}
 float waterFoamBreakupNoise(vec2 p, float cellsPerPixel) {
     float keep = waterDetailVisibility(cellsPerPixel);
     return keep > 0.0 ? mix(0.5, waterNoise(p), keep) : 0.5;
@@ -2099,6 +2098,7 @@ ${WATER_ZONE_AT_GLSL}
 ${WATER_ZONE_SURF_GLSL}
 ${WATER_ZONE_STILL_GLSL}
 ${WATER_SURF_GLSL}
+${PIXEL_FOOTPRINT_GLSL}
 ${SURFACE_WAVES}
 ${RIPPLE_AT_GLSL}
 ${SURFACE_SLOPE}
