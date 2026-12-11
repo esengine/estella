@@ -20,6 +20,8 @@ export const WIND_PASS_UNIFORMS: readonly string[] = Array.from({ length: WIND_P
 export const WIND_PASS_V_UNIFORMS: readonly string[] = Array.from({ length: WIND_PASSES }, (_, i) => `u_windPassV${i}`);
 export const WIND_FRONT_UNIFORMS: readonly string[] = Array.from({ length: WIND_FRONTS }, (_, i) => `u_windFront${i}`);
 export const WIND_FRONT_P_UNIFORMS: readonly string[] = Array.from({ length: WIND_FRONTS }, (_, i) => `u_windFrontP${i}`);
+/** Materials declaring this switch can read wind positions relative to the render origin. */
+export const WIND_FIELD_FRAME = 'u_windFieldFrame';
 
 /** The `#pragma param` lines a shader that reads the field declares. */
 export const WIND_FIELD_PARAMS = [

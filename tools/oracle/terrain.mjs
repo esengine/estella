@@ -2528,6 +2528,38 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   });
 }
 
+function foliageBurst(far) {
+  const id = `oracle-foliage-burst-${far ? 'rebased' : 'near'}`;
+  const material = 'oracle-foliage-burst.esmaterial';
+  const shift = far ? 2 ** 28 : 0;
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 22, farPlane: 260, clearFlags: 3 });
+    view.components[0] = transform([shift, 64, 64], axisAngle([1, 0, 0], -45));
+    const origin = entity('Field origin', [transform([shift, 0, 0])]);
+    const blade = mesh('Grass blade', 'cube', [0, 0, 0], [1, 1, 1], [1, 1, 1],
+      { material: `/scenes/${material}`, castShadows: false, cullBackfaces: false });
+    blade.components[1].data.mesh = '/scenes/oracle-foliage-strand-shadow.esmesh';
+    const burst = mesh('Burst origin', 'cube', [8, 1, 0], [0.022, 0.022, 0.022], [1, 0.26, 0.08],
+      { castShadows: false, lit: false });
+    burst.components.push({ type: 'WindBurst', data: { speed: 100, strength: 50, reach: 28 } });
+    const ground = mesh('Ground', 'cube', [0, -1, 0], [0.46, 0.012, 0.52], [0.09, 0.07, 0.055],
+      { lit: false, castShadows: false });
+    const contents = [ground, blade, burst];
+    origin.children = contents.map(e => e.id);
+    for (const e of contents) e.parent = origin.id;
+    return [view, origin, ...contents, ambient(1)];
+  });
+  const green = { r: 0.1, g: 0.72, b: 0.18, a: 1 };
+  return { id, doc, colorSpace: 'linear', originStep: 16, warm: true, play: true, steps: 17, msaa: 1,
+    expect: [[56, 106], [86, 115]].map(([x, y]) => ({ x: x / 255, y: y / 255, rgb: [89, 221, 118], tol: 8 })),
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:foliage', depthTest: true, depthWrite: true, cull: 0,
+        properties: { u_baseColor: green, u_tipColor: green, u_windStrength: 0, u_flutter: 0, u_wakeBend: 0.55,
+          u_wakeMax: 18, u_bladeWidth: 0.4, u_strandMinPx: 2, u_bladeFaceEye: 0, u_specular: 0 } },
+    }, about: 'A pressure front bends a nearby blade at the same place in a rebased world' };
+}
+TERRAIN_SCENES.push(foliageBurst(false), foliageBurst(true));
+
 {
   const id = 'oracle-foliage-projected-strand';
   const material = `${id}.esmaterial`;

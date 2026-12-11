@@ -15,15 +15,17 @@
  *          is the same arithmetic on the CPU, for whatever leans a plant there.
  */
 import type { App } from '../app/app';
-import type { Entity } from '../types';
+import type { Entity, Vec3 } from '../types';
 import { defineComponent, Transform, type TransformData } from '../ecs/component';
 import { defineSystem, Schedule } from '../ecs/system';
 import { Query } from '../ecs/query';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { isEditor, isPlayMode } from '../ecs/env';
-import { Material } from './material';
+import { Material, materialDeclaresUniform } from './material';
+import { onRenderOriginPushed, renderOrigin } from './renderOrigin';
+import { renderWorldPosition } from './renderWorldPosition';
 import {
-    WIND_FRONTS, WIND_FRONT_P_UNIFORMS, WIND_FRONT_UNIFORMS, WIND_PASSES, WIND_PASS_UNIFORMS, WIND_PASS_V_UNIFORMS, WIND_RING, springAt,
+    WIND_FIELD_FRAME, WIND_FRONTS, WIND_FRONT_P_UNIFORMS, WIND_FRONT_UNIFORMS, WIND_PASSES, WIND_PASS_UNIFORMS, WIND_PASS_V_UNIFORMS, WIND_RING, springAt,
 } from './windFieldShader';
 
 export {
@@ -159,18 +161,21 @@ export function stepWind(
 }
 
 /** The values the shaders take: the newest passes and fronts, unused ones shoving nothing. */
-export function windUniforms(memory: WindMemory, t: number): Map<string, { x: number; y: number; z: number; w: number }> {
+export function windUniforms(memory: WindMemory, t: number, origin?: Vec3): Map<string, { x: number; y: number; z: number; w: number }> {
     const out = new Map<string, { x: number; y: number; z: number; w: number }>();
+    const relative = (at: Vec3, age: number) => ({
+        x: at.x - (origin?.x ?? 0), y: at.y - (origin?.y ?? 0), z: at.z - (origin?.z ?? 0), w: age,
+    });
     const passes = [...memory.passes].sort((a, b) => b.t0 - a.t0).slice(0, WIND_PASSES);
     const fronts = [...memory.fronts].sort((a, b) => b.t0 - a.t0).slice(0, WIND_FRONTS);
     for (let i = 0; i < WIND_PASSES; i++) {
         const p = passes[i];
-        out.set(WIND_PASS_UNIFORMS[i]!, p ? { x: p.x, y: p.y, z: p.z, w: t - p.t0 } : { x: 0, y: 0, z: 0, w: 0 });
+        out.set(WIND_PASS_UNIFORMS[i]!, p ? relative(p, t - p.t0) : { x: 0, y: 0, z: 0, w: 0 });
         out.set(WIND_PASS_V_UNIFORMS[i]!, p ? { x: p.vx, y: p.vy, z: p.vz, w: p.radius } : { x: 0, y: 0, z: 0, w: 0 });
     }
     for (let i = 0; i < WIND_FRONTS; i++) {
         const f = fronts[i];
-        out.set(WIND_FRONT_UNIFORMS[i]!, f ? { x: f.x, y: f.y, z: f.z, w: t - f.t0 } : { x: 0, y: 0, z: 0, w: 0 });
+        out.set(WIND_FRONT_UNIFORMS[i]!, f ? relative(f, t - f.t0) : { x: 0, y: 0, z: 0, w: 0 });
         out.set(WIND_FRONT_P_UNIFORMS[i]!, f ? { x: f.speed, y: f.strength, z: f.reach, w: 0 } : { x: 0, y: 0, z: 0, w: 0 });
     }
     return out;
@@ -194,15 +199,29 @@ export function emitWindBurst(app: App, at: { x: number; y: number; z: number },
 export function installWindField(app: App): () => void {
     const memory = windMemory();
     memories.set(app, memory);
-    let written = false;
+    let publishedTime: number | null = null;
     const names = [...WIND_PASS_UNIFORMS, ...WIND_PASS_V_UNIFORMS, ...WIND_FRONT_UNIFORMS, ...WIND_FRONT_P_UNIFORMS];
+    const publish = (): void => {
+        if (publishedTime === null) return;
+        let local: ReturnType<typeof windUniforms> | undefined;
+        let absolute: ReturnType<typeof windUniforms> | undefined;
+        for (const material of Material.materialsDeclaring(names[0]!)) {
+            const inFrame = materialDeclaresUniform(material, WIND_FIELD_FRAME);
+            if (inFrame) Material.setUniform(material, WIND_FIELD_FRAME, 1);
+            const values = inFrame ? (local ??= windUniforms(memory, publishedTime, renderOrigin()))
+                : (absolute ??= windUniforms(memory, publishedTime));
+            for (const [name, value] of values) Material.setUniform(material, name, value);
+        }
+    };
+    const stopRebase = onRenderOriginPushed(app.world, publish);
     const clear = (): void => {
         memory.passes = [];
         memory.fronts = [];
         memory.last.clear();
-        if (!written) return;
-        written = false;
+        if (publishedTime === null) return;
+        publishedTime = null;
         for (const material of Material.materialsDeclaring(names[0]!)) {
+            if (materialDeclaresUniform(material, WIND_FIELD_FRAME)) Material.setUniform(material, WIND_FIELD_FRAME, 0);
             for (const name of names) Material.setUniform(material, name, { x: 0, y: 0, z: 0, w: 0 });
         }
     };
@@ -217,28 +236,25 @@ export function installWindField(app: App): () => void {
                 live.add(entity as number);
                 if (fired.has(entity as number)) continue;
                 fired.add(entity as number);
-                addWindFront(memory, transform.worldPosition, t, burst);
+                addWindFront(memory, renderWorldPosition(app.world, entity, transform), t, burst);
             }
             for (const id of [...fired]) if (!live.has(id)) fired.delete(id);
             const bodies = [];
             for (const [entity, wake, transform] of wakes) {
                 if (!wake.enabled || wake.radius <= 0 || wake.strength <= 0) continue;
-                const p = transform.worldPosition;
+                const p = renderWorldPosition(app.world, entity, transform);
                 bodies.push({ id: entity as number, x: p.x, y: p.y, z: p.z, radius: wake.radius, strength: wake.strength });
             }
             stepWind(memory, bodies, t);
             if (memory.passes.length === 0 && memory.fronts.length === 0) {
-                if (written) clear();
+                if (publishedTime !== null) clear();
                 return;
             }
-            const values = windUniforms(memory, t);
-            written = true;
-            for (const material of Material.materialsDeclaring(names[0]!)) {
-                for (const [name, value] of values) Material.setUniform(material, name, value);
-            }
+            publishedTime = t;
+            publish();
         },
         { name: 'WindFieldSystem' },
     );
     app.addSystemToSchedule(Schedule.PostUpdate, system);
-    return () => { clear(); memories.delete(app); };
+    return () => { stopRebase(); clear(); memories.delete(app); };
 }

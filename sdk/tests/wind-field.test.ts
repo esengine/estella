@@ -96,4 +96,20 @@ describe('the wind field', () => {
         expect(WIND_FIELD_WGSL).toContain('mc.u_windFrontP3');
         expect(WIND_FIELD_GLSL).not.toContain('u_time');
     });
+
+    it('keeps sub-unit source offsets when publishing wakes and bursts relative to the renderer', () => {
+        const origin = { x: 2 ** 28, y: 0, z: 2 ** 28 };
+        const memory = windMemory();
+        const body = { id: 1, x: origin.x + 0.25, y: 0, z: origin.z + 1.5, radius: 1, strength: 1 };
+        stepWind(memory, [body], 0);
+        stepWind(memory, [{ ...body, x: body.x + 0.5 }], 0.5);
+        addWindFront(memory, { x: origin.x + 0.125, y: 0, z: origin.z - 0.75 }, 0,
+            { speed: 40, strength: 20, reach: 10 });
+
+        const frame = windUniforms(memory, 0.5, origin);
+        expect(frame.get('u_windPass0')).toEqual({ x: 0.5, y: 0, z: 1.5, w: 0.25 });
+        expect(frame.get('u_windPassV0')).toEqual({ x: 1, y: 0, z: 0, w: 1 });
+        expect(frame.get('u_windFront0')).toEqual({ x: 0.125, y: 0, z: -0.75, w: 0.5 });
+        expect(windUniforms(memory, 0.5).get('u_windFront0')?.x).toBe(origin.x + 0.125);
+    });
 });

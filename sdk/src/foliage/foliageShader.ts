@@ -7,7 +7,7 @@
  * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install the module carries none of it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
+import { WIND_FIELD_FRAME, WIND_FIELD_GLSL, WIND_FIELD_PARAMS, WIND_FIELD_WGSL } from '../render/windFieldShader';
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_PLANE_PIXEL_GLSL, VIEW_PLANE_PIXEL_WGSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 import { AREA_MAP_GLSL } from '../render/areaMapShader';
 import { FOLIAGE_GUST_SCALE, VEGETATION_WIND_PARAMS } from '../render/vegetationWind';
@@ -136,6 +136,7 @@ ${VEGETATION_WIND_PARAMS}
 // The most a plant's tip is moved by it, in world units, however hard the air pushes.
 #pragma param u_wakeMax float default(24) range(0,100000) ui(slider) unit(length)
 ${WIND_FIELD_PARAMS}
+#pragma param ${WIND_FIELD_FRAME} float default(0) ui(hidden)
 // The furthest the hook moves a vertex, which culling grows a cell's box by: a length, as what moves it is.
 #pragma param u_vertexReach float default(30) range(0,100000) unit(length)
 #pragma depthinput u_grassGrid
@@ -288,7 +289,7 @@ void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv, float h
         local.xz += parted;
         local.y -= length(parted) * 0.6 * weight;
     }
-    vec2 wake = esWindFieldXZ(anchor) * u_wakeBend;
+    vec2 wake = esWindFieldXZ(${WIND_FIELD_FRAME} > 0.5 ? frameAnchor : anchor) * u_wakeBend;
     float wakeLen = length(wake);
     if (wakeLen > 0.0) {
         // In the world, then into the plant's own space: a placed plant is turned and scaled, and a world unit of lean is not one of its own.
@@ -485,7 +486,7 @@ fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f
         (*local).z = (*local).z + parted.y;
         (*local).y = (*local).y - length(parted) * 0.6 * weight;
     }
-    var wake = esWindFieldXZ(anchor) * mc.u_wakeBend;
+    var wake = esWindFieldXZ(select(anchor, frameAnchor, mc.${WIND_FIELD_FRAME} > 0.5)) * mc.u_wakeBend;
     let wakeLen = length(wake);
     if (wakeLen > 0.0) {
         // See the GLSL: the lean is a world one, taken into the plant's own space.
