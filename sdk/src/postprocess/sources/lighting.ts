@@ -1898,6 +1898,7 @@ void main() {
 #pragma param u_meterSize float default(0.35) range(0.02,1)
 #pragma param u_meterSkyWeight float default(1) range(0,1)
 #pragma param u_hasSceneDepth float default(0) ui(hidden)
+#pragma param u_sampledDepthResolve float default(0) ui(hidden)
 ${SCENE_ALPHA_COVERAGE_PARAM}
 ${EXPOSURE_SKY_LAYER_PARAMS}
 #pragma highprecision
@@ -1919,13 +1920,14 @@ float exposureLog(float lum) {
     return log2(max(lum, exp2(EXPOSURE_LOG_MIN)));
 }
 
-bool exposureBackground(vec2 uv) {
+bool exposureBackground(vec2 uv, ivec2 sourceSize) {
     if (u_hasSceneDepth < 0.5) return false;
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     if (texelFetch(u_sceneDepth, pixel, 0).r < 1.0) return false;
-    // A colour pass can lose the separated sky layer. Keep samples near a
-    // depth silhouette in the meter when the resolved depth could miss it.
+    // At matching resolutions with exact depth, a clear pixel beside a
+    // silhouette is still sky. A sampled resolve or resampling can miss coverage.
+    if (u_sampledDepthResolve < 0.5 && all(equal(size, sourceSize))) return true;
     return !skyDepthCovers(pixel + ivec2(1, 0), size)
         && !skyDepthCovers(pixel + ivec2(-1, 0), size)
         && !skyDepthCovers(pixel + ivec2(0, 1), size)
@@ -1985,7 +1987,7 @@ void main() {
             }
             if (skyWeight < 1.0) {
                 bool background = u_hasSkySource > 0.5 && sampleColor.a >= ${SCENE_FULL_COVERAGE_ALPHA}
-                    ? surface.a <= 0.0 : exposureBackground(uv);
+                    ? surface.a <= 0.0 : exposureBackground(uv, sourceSize);
                 if (background) meterWeight *= skyWeight;
             }
             float coverage = exposureCoverage(sampleColor.a);

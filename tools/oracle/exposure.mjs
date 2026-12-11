@@ -522,6 +522,28 @@ function exposureSkyAfterColorPass() {
     about: 'The meter excludes the sky background even after a colour pass no longer carries the separate sky layer' };
 }
 
+function exposureSkyBetweenThinBranches() {
+  const id = 'oracle-exposure-sky-between-thin-branches';
+  const dark = [0.04, 0.04, 0.04];
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: SIZE / 2 });
+    view.components[0] = transform([0, 0, 0]);
+    return [
+      view,
+      mesh('Shaded hillside', 'cube', [-SIZE / 4 - 2, 0, -400], [(SIZE / 2 - 4) / 100, SIZE / 100, 0.01], dark, { lit: false }),
+      ...[-2.5, 0.5, 3.5].map(x => mesh('Thin branch', 'cube',
+        [x, 0, -400], [0.01, SIZE / 100, 0.01], dark, { lit: false })),
+      // This pass keeps colour at zero intensity but does not carry separate sky layers.
+      volume([fx('verifySky', {}), fx('chromaticAberration', { u_intensity: 0 }),
+        fx('autoExposure', { u_meterSkyWeight: 0, u_metering: 2, u_meterSize: 0.02 })]),
+    ];
+  });
+  const rgb = encodeLinear8([0.18, 0.18, 0.18]);
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true,
+    expect: [64, 128].map(x => ({ x: frac(x), y: 0.5, rgb, tol: 3 })),
+    about: 'Uncovered pixels between thin branches do not meter as terrain when single-sample depth is available' };
+}
+
 function exposureGradedSkyCoverage(fused = false) {
   const id = `oracle-exposure-graded-sky-coverage${fused ? '-fused' : ''}`;
   const shade = 0.036, rock = 0.084, contrast = 1.28, coverage = 0.5;
@@ -602,6 +624,7 @@ export const EXPOSURE_SCENES = [
   exposureSkyCoverage(true),
   exposureSkyCoverage(false, 0.25),
   exposureSkyAfterColorPass(),
+  exposureSkyBetweenThinBranches(),
   exposureGradedSkyCoverage(),
   exposureGradedSkyCoverage(true),
   exposureWithoutSamples('hold'),
