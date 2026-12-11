@@ -958,11 +958,18 @@ export function waterHasSingleView(app: App): boolean {
     return cameras.filter(entity => app.world.get(entity, Camera).isActive).length <= 1;
 }
 
-interface FootprintRead {
-    mesh: number;
+interface FootprintValue {
     shape: Footprint | null;
     revision: number;
+}
+
+interface FootprintRead extends FootprintValue {
     state: 'reading' | 'ready' | 'dirty';
+}
+
+interface FootprintSourceState {
+    reads: Map<number, FootprintRead>;
+    last?: FootprintValue;
 }
 
 /**
@@ -1002,7 +1009,7 @@ export class WaterPlugin implements Plugin {
     /** The beds cut into the terrain, by river: what they were cut from, and the ids of their modifiers. */
     private beds_ = new Map<number, { signature: string; ids: string[] }>();
     /** A mesh's last usable outline is kept while its source is read again. */
-    private footprints_ = new Map<string | number, FootprintRead>();
+    private footprints_ = new Map<string | number, FootprintSourceState>();
     private footprintKeys_ = new Map<number, string | number>();
     private footprintRevision_ = 0;
     private footprintAssets_: AssetStore | null = null;
@@ -1014,7 +1021,7 @@ export class WaterPlugin implements Plugin {
         waters.app_ = app;
         app.insertResource(WatersRes, waters);
         this.releaseWarmup_ = holdShaderWarmup(app, () => waters.baking || Boolean(this.surface_?.pending)
-            || [...this.footprints_.values()].some(read => read.state !== 'ready'));
+            || [...this.footprints_.values()].some(source => [...source.reads.values()].some(read => !read.shape && read.state !== 'ready')));
         installWaterfalls(app);
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
@@ -1214,7 +1221,10 @@ export class WaterPlugin implements Plugin {
         }
         this.footprintKeys_ = usedShapes;
         const usedKeys = new Set(usedShapes.values());
-        for (const key of this.footprints_.keys()) if (!usedKeys.has(key)) this.footprints_.delete(key);
+        for (const [key, source] of this.footprints_) {
+            if (!usedKeys.has(key)) this.footprints_.delete(key);
+            else for (const mesh of source.reads.keys()) if (usedShapes.get(mesh) !== key) source.reads.delete(mesh);
+        }
         // Which islands and exclusion volumes act on which body: those whose ground (their outline, grown by an island's slope) overlaps it.
         const boxOf = (pts: ReadonlyArray<[number, number]>, grow = 0): [number, number, number, number] => {
             let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -1299,31 +1309,44 @@ export class WaterPlugin implements Plugin {
         this.footprintKeys_.clear();
     }
 
-    /** The mesh's source identifies its outline even when a live asset binding moves to a new handle. */
-    private footprintOf(app: App, mesh: number, used: Map<number, string | number>): FootprintRead | null {
+    /** A new mesh handle can use the source's last outline while reading its own geometry. */
+    private footprintOf(app: App, mesh: number, used: Map<number, string | number>): FootprintValue | null {
         if (!mesh || !app.hasResource(Assets)) return null;
         const assets = app.getResource(Assets);
         if (this.footprintAssets_ !== assets) {
             this.clearFootprints();
             this.footprintAssets_ = assets;
             this.stopFootprints_ = assets.onSourceChanged(path => {
-                const had = this.footprints_.get(path);
-                if (had) this.footprints_.set(path, { ...had, state: 'dirty' });
+                const source = this.footprints_.get(path);
+                if (source) for (const [handle, read] of source.reads) source.reads.set(handle, { ...read, state: 'dirty' });
             });
         }
         const path = assets.pathForHandle('mesh', mesh);
         const key = path ? assets.sourceIdentity(path) : this.footprintKeys_.get(mesh) ?? mesh;
         used.set(mesh, key);
-        const had = this.footprints_.get(key);
+        let source = this.footprints_.get(key);
+        if (!source) this.footprints_.set(key, source = { reads: new Map() });
+        const { reads } = source;
+        const had = reads.get(mesh);
         // Live rebind can retire the old handle before writing the replacement to the component.
-        if (!path && typeof key === 'string') return had ?? null;
-        if (had?.state === 'reading' || (had?.state === 'ready' && (had.shape || had.mesh === mesh))) return had;
-        const read: FootprintRead = { mesh, shape: had?.shape ?? null, revision: had?.revision ?? 0, state: 'reading' };
-        this.footprints_.set(key, read);
+        if (!path && typeof key === 'string') return had ?? source.last ?? null;
+        if (had && had.state !== 'dirty') return had;
+        const held = had?.shape ? had : source.last;
+        const revision = ++this.footprintRevision_;
+        const read: FootprintRead = { shape: held?.shape ?? null, revision: held?.revision ?? 0, state: 'reading' };
+        reads.set(mesh, read);
         const finish = (shape: Footprint | null): void => {
             // An invalidation, removal or replacement can overtake this asynchronous read.
-            if (this.footprints_.get(key) !== read) return;
-            this.footprints_.set(key, { mesh, shape, revision: ++this.footprintRevision_, state: 'ready' });
+            const current = this.footprints_.get(key);
+            if (current !== source || reads.get(mesh) !== read) return;
+            if (!shape) {
+                reads.set(mesh, { ...read, state: 'ready' });
+                return;
+            }
+            const ready: FootprintRead = { shape, revision, state: 'ready' };
+            reads.set(mesh, ready);
+            if (!current.last || revision > current.last.revision) current.last = ready;
+            app.pipeline?.demand.request();
         };
         void assets.readMeshData(mesh)
             .then(data => finish(data ? Footprint.ofMesh(data) : null))

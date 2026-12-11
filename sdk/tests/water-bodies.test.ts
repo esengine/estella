@@ -405,7 +405,7 @@ describe('the water in a running app with no renderer', () => {
         expect(app.getResource(WatersRes).sample(0, 0, 0)?.entity).toBe(sea);
     });
 
-    it('rebakes a custom water body after its source changes and ignores an overtaken read', async () => {
+    it('keeps a custom shoreline through failed reads and uses the outline of each mesh handle', async () => {
         setDefaultContext(new AppContext());
         setEditorMode(false);
         setPlayMode(false);
@@ -422,8 +422,8 @@ describe('the water in a running app with no renderer', () => {
                 indices: new Uint32Array([0, 2, 1, 0, 3, 2]), aabbMin: [x - 10, 1, -10], aabbMax: [x + 10, 1, 10],
             };
         };
-        const reads: ((mesh: MeshData) => void)[] = [];
-        const readMeshData = vi.fn(() => new Promise<MeshData>(resolve => reads.push(resolve)));
+        const reads: ((mesh: MeshData | null) => void)[] = [];
+        const readMeshData = vi.fn((_handle: number) => new Promise<MeshData | null>(resolve => reads.push(resolve)));
         let changed: ((path: string) => void) | undefined;
         const stop = vi.fn();
         let retired = false;
@@ -474,6 +474,29 @@ describe('the water in a running app with no renderer', () => {
         await tick(24);
         expect(hasWater(25)).toBe(false);
         expect(hasWater(50)).toBe(true);
+
+        const held = waters.queryData();
+        const revision = waters.revision_;
+        changed?.('pool.esmesh');
+        await tick(2);
+        expect(readMeshData).toHaveBeenCalledTimes(4);
+        reads[3]!(null);
+        await tick(24);
+        expect(hasWater(50)).toBe(true);
+        expect(waters.queryData()).toBe(held);
+        expect(waters.revision_).toBe(revision);
+        expect(readMeshData).toHaveBeenCalledTimes(4);
+
+        const second = app.world.spawn();
+        app.world.insert(second, Transform);
+        app.world.insert(second, WaterBody, { ...WaterBody._default, form: WaterForm.Custom, shapeMesh: 31, waveHeight: 0, shoreWidth: 0 });
+        await tick(2);
+        expect(readMeshData).toHaveBeenLastCalledWith(31);
+        reads[4]!(meshAt(-50));
+        await tick(24);
+        expect(waters.bodyAt(-50, 0)?.entity).toBe(second);
+        expect(waters.bodyAt(50, 0)?.entity).toBe(pool);
+        expect(readMeshData).toHaveBeenCalledTimes(5);
 
         plugin.cleanup(app);
         expect(stop).toHaveBeenCalledOnce();
