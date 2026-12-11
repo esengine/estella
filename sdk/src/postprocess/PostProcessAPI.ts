@@ -187,9 +187,7 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = [], or
     if ((x !== 0 || y !== 0 || z !== 0) && shaderDeclaresUniform(pass.shader, RIVULET_PHASE_UNIFORM)) {
         floats.push(...rivuletOriginUniforms({ x, y, z }, pass.floatUniforms.get('u_metre') ?? 100, pass.floatUniforms.get('u_rivuletSpacing') ?? 0.06));
     }
-    if (x === 0 && z === 0) return floats;
-
-    if (shaderDeclaresUniform(pass.shader, 'u_precipPhaseX')) {
+    if ((x !== 0 || z !== 0) && shaderDeclaresUniform(pass.shader, 'u_precipPhaseX')) {
         const cell = precipitationCellSize(pass.floatUniforms.get('u_metre') ?? 100);
         if (cell > 0 && Number.isFinite(cell)) {
             floats.push(['u_precipPhaseX', periodicRenderPhase(x, cell, PRECIPITATION_PERIOD_CELLS)]);
@@ -197,18 +195,21 @@ function passFloats(pass: PassConfig, levelUniforms: [string, number][] = [], or
         }
     }
     const wetMapSize = pass.floatUniforms.get('u_wetMapSize') ?? 0;
-    if (wetMapSize > 0 && shaderDeclaresUniform(pass.shader, 'u_wetMapX')) {
+    if ((x !== 0 || z !== 0) && wetMapSize > 0 && shaderDeclaresUniform(pass.shader, 'u_wetMapX')) {
         floats.push(['u_wetMapX', (pass.floatUniforms.get('u_wetMapX') ?? 0) - x]);
         floats.push(['u_wetMapZ', (pass.floatUniforms.get('u_wetMapZ') ?? 0) - z]);
     }
+    if (x === 0 && y === 0 && z === 0) return floats;
     for (const field of SURFACE_NOISE_FIELDS) {
-        if (!shaderDeclaresUniform(pass.shader, surfaceNoisePhaseParam(field, 0, 'X'))) continue;
+        const second = field.plane === 'xy' ? y : z;
+        if (x === 0 && second === 0) continue;
+        if (!shaderDeclaresUniform(pass.shader, surfaceNoisePhaseParam(field, 0, 0))) continue;
         const size = Math.max(Math.fround(field.minSize), Math.fround(pass.floatUniforms.get(field.size) ?? field.defaultSize));
         if (!Number.isFinite(size)) continue;
         for (const [i, layer] of field.layers.entries()) {
             const cell = Math.fround(size * Math.fround(layer.scale));
-            floats.push([surfaceNoisePhaseParam(field, i, 'X'), periodicRenderPhase(x, cell, PERIODIC_NOISE2D_CELLS)]);
-            floats.push([surfaceNoisePhaseParam(field, i, 'Z'), periodicRenderPhase(z, cell, PERIODIC_NOISE2D_CELLS)]);
+            floats.push([surfaceNoisePhaseParam(field, i, 0), periodicRenderPhase(x, cell, PERIODIC_NOISE2D_CELLS)]);
+            floats.push([surfaceNoisePhaseParam(field, i, 1), periodicRenderPhase(second, cell, PERIODIC_NOISE2D_CELLS)]);
         }
     }
     return floats;

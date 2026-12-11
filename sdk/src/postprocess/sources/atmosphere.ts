@@ -20,7 +20,7 @@ import { SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUF
     fogDepthAtSilhouetteGlsl } from './shared';
 import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/precipitation';
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
-import { PUDDLE_NOISE, SNOW_DRIFT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
+import { MIST_BANK_NOISE, MIST_WARP_NOISE, MIST_WARP_SCALE, PUDDLE_NOISE, SNOW_DRIFT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
 import { RIVULET_GLSL, RIVULET_PHASE_PARAMS } from '../wallRivulets';
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
@@ -2435,30 +2435,18 @@ void main() {
         // fogs that measure a distance see nothing to fog. This one is a layer of drifting noise laid over the ground in WORLD
         // units, found from the screen by un-projecting at the near plane, which for an orthographic eye is the world's x and y.
         // It sits over the finished picture, so what is lit shows through it: `u_glow` lets a lamp's light scatter in the haze.
-        const GLSL = `
-float mistHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float mistNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mistHash(i), mistHash(i + vec2(1.0, 0.0)), f.x), mix(mistHash(i + vec2(0.0, 1.0)), mistHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float mistFbm(vec2 p) {
-    float a = 0.5;
-    float s = 0.0;
-    for (int k = 0; k < 3; k++) { s += a * mistNoise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; }
-    return s / 0.875;
-}`;
         const source = `#pragma shader "PP Mist 2D"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_fogColor color default(0.62,0.72,0.76,1)
 #pragma param u_density float default(0.55) range(0,1)
 #pragma param u_coverage float default(0.6) range(0,1)
-#pragma param u_scale float default(520) range(40,4000)
+#pragma param u_scale float default(${MIST_BANK_NOISE.defaultSize}) range(40,4000)
 #pragma param u_speed float default(18) range(0,400)
 #pragma param u_direction float default(25) range(0,360)
 #pragma param u_glow float default(0.6) range(0,2)
+${surfaceNoiseParams(MIST_BANK_NOISE)}
+${surfaceNoiseParams(MIST_WARP_NOISE)}
 
 #pragma fragment
 precision highp float;
@@ -2466,15 +2454,23 @@ precision highp float;
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
 out vec4 fragColor;
-${GLSL}
+${PERIODIC_NOISE2D_GLSL}
+
+float mistWarp(vec2 p) {
+    return ${surfaceNoiseGlsl(MIST_WARP_NOISE, 'p')};
+}
 
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
-    vec2 world = worldFromDepth(v_texCoord, 0.0).xy + u_renderOrigin.xy;
+    vec2 local = worldFromDepth(v_texCoord, 0.0).xy;
     float angle = radians(u_direction);
-    vec2 p = (world - vec2(cos(angle), sin(angle)) * (u_speed * u_time.x)) / max(u_scale, 1.0);
+    vec2 p = local - vec2(cos(angle), sin(angle)) * (u_speed * u_time.x);
     // Warped by a slower noise of its own, so the banks fold into one another and do not just slide.
-    float n = mistFbm(p + 0.4 * vec2(mistFbm(p * 0.6 + 3.1), mistFbm(p * 0.6 + 8.4)));
+    float size = max(u_scale, 1.0);
+    float warpSize = size / ${MIST_WARP_SCALE};
+    vec2 warp = vec2(mistWarp(p + vec2(3.1 * warpSize)), mistWarp(p + vec2(8.4 * warpSize)));
+    vec2 banks = p + warp * (0.4 * size);
+    float n = ${surfaceNoiseGlsl(MIST_BANK_NOISE, 'banks')};
     float lo = 1.0 - u_coverage * 0.9;
     float t = smoothstep(lo, lo + 0.35, n) * u_density;
     vec3 fog = u_fogColor.rgb;

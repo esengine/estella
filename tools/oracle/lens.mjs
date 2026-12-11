@@ -159,6 +159,36 @@ function snowCoverGrainOrigin(originStep) {
     about: 'Partly covered ground retains the same snow drifts across different render origins' };
 }
 
+function mist2dOrigin(originStep) {
+  const id = `oracle-mist-2d-origin-${originStep}`;
+  const x = 2 ** 34, y = -(2 ** 34);
+  const doc = scene(id, () => {
+    const view = camera({ orthoSize: 192, farPlane: 512, clearFlags: 3 });
+    view.components[0] = transform([x, y, 10], { x: 0, y: 0, z: 0, w: 1 });
+    const anchor = entity('World anchor', [transform([x, y, 0])]);
+    const backdrop = (name, dx, dy, z, width, height, color) => {
+      const piece = mesh(name, 'cube', [dx, dy, z], [width / 100, height / 100, 0.01], color, { lit: false });
+      piece.parent = anchor.id;
+      anchor.children.push(piece.id);
+      return piece;
+    };
+    return [view, anchor,
+      backdrop('Sky', 0, 0, 0, 400, 400, [0.035, 0.075, 0.12]),
+      backdrop('River bank', 0, -140, 1, 400, 100, [0.018, 0.05, 0.044]),
+      backdrop('Dock', -60, -115, 2, 104, 16, [0.13, 0.075, 0.045]),
+      backdrop('Pier', -86, -150, 2, 12, 64, [0.13, 0.075, 0.045]),
+      backdrop('Pier', -34, -150, 2, 12, 64, [0.13, 0.075, 0.045]),
+      volume([fx('mist2d', { u_scale: 56, u_speed: 0, u_density: 0.8, u_coverage: 0.88, u_glow: 0 })]),
+    ];
+  });
+  return { id, doc, originStep, colorSpace: 'linear', msaa: 1, warm: true,
+    expect: [
+      [54, 38, [144, 169, 180]], [56, 119, [130, 153, 165]], [100, 161, [53, 78, 98]],
+      [169, 176, [136, 160, 171]], [73, 204, [148, 168, 176]], [154, 216, [137, 160, 169]],
+    ].map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 4 })),
+    about: '2D mist keeps its visible banks far from the world origin as the render origin changes' };
+}
+
 // ---- rain ------------------------------------------------------------------------------------------------------------------------
 
 // What the rain effect does to what it wets (atmosphere.ts createRain), at its defaults: a porous surface darkens by u_wetDarken of its
@@ -1080,6 +1110,8 @@ export const LENS_SCENES = [
   snowCoverWorldAltitude(true),
   snowCoverGrainOrigin(37),
   snowCoverGrainOrigin(251),
+  mist2dOrigin(37),
+  mist2dOrigin(251),
   subsurfaceDepthBoundary(),
   outlineDepthStep('depthOutline'),
   outlineDepthStep('edgeOutline'),

@@ -6,7 +6,8 @@ interface SurfaceNoise {
     size: string;
     defaultSize: number;
     minSize: number;
-    layers: readonly { scale: number; weight: number; offset: number }[];
+    plane?: 'xy';
+    layers: readonly { scale: number; weight: number; offset: number | readonly [number, number] }[];
 }
 
 export const SNOW_DRIFT_NOISE: SurfaceNoise = {
@@ -35,14 +36,31 @@ export const WET_SPOT_NOISE: SurfaceNoise = {
     ],
 };
 
-export const SURFACE_NOISE_FIELDS = [SNOW_DRIFT_NOISE, PUDDLE_NOISE, WET_SPOT_NOISE];
+export const MIST_WARP_SCALE = 0.6;
+export const MIST_BANK_NOISE: SurfaceNoise = {
+    phase: 'u_mistBankPhase', size: 'u_scale', defaultSize: 520, minSize: 1, plane: 'xy',
+    layers: [
+        { scale: 1, weight: 4 / 7, offset: 0 },
+        { scale: 1 / 2.03, weight: 2 / 7, offset: [17.3, 9.1] },
+        { scale: 1 / (2.03 * 2.03), weight: 1 / 7, offset: [52.419, 27.573] },
+    ],
+};
 
-export function surfaceNoisePhaseParam(field: SurfaceNoise, layer: number, axis: 'X' | 'Z'): string {
-    return `${field.phase}${layer}${axis}`;
+export const MIST_WARP_NOISE: SurfaceNoise = {
+    ...MIST_BANK_NOISE,
+    phase: 'u_mistWarpPhase',
+    layers: MIST_BANK_NOISE.layers.map(layer => ({ ...layer, scale: layer.scale / MIST_WARP_SCALE })),
+};
+
+export const SURFACE_NOISE_FIELDS = [SNOW_DRIFT_NOISE, PUDDLE_NOISE, WET_SPOT_NOISE, MIST_BANK_NOISE, MIST_WARP_NOISE];
+
+export function surfaceNoisePhaseParam(field: SurfaceNoise, layer: number, axis: 0 | 1): string {
+    const axes = field.plane === 'xy' ? 'XY' : 'XZ';
+    return `${field.phase}${layer}${axes[axis]}`;
 }
 
 export function surfaceNoiseParams(field: SurfaceNoise): string {
-    return field.layers.flatMap((_, i) => (['X', 'Z'] as const).map(axis =>
+    return field.layers.flatMap((_, i) => ([0, 1] as const).map(axis =>
         `#pragma param ${surfaceNoisePhaseParam(field, i, axis)} float default(0) ui(hidden)`)).join('\n');
 }
 
@@ -53,7 +71,8 @@ function glslFloat(value: number): string {
 export function surfaceNoiseGlsl(field: SurfaceNoise, position: string): string {
     return field.layers.map(({ scale, weight, offset }, i) => {
         const cell = `max(${field.size}, ${glslFloat(field.minSize)}) * ${glslFloat(scale)}`;
-        const phase = `vec2(${surfaceNoisePhaseParam(field, i, 'X')}, ${surfaceNoisePhaseParam(field, i, 'Z')})`;
-        return `periodicNoise2d(${position} / (${cell}) + ${phase} + ${glslFloat(offset)}) * ${weight}`;
+        const phase = `vec2(${surfaceNoisePhaseParam(field, i, 0)}, ${surfaceNoisePhaseParam(field, i, 1)})`;
+        const bias = typeof offset === 'number' ? glslFloat(offset) : `vec2(${offset.map(glslFloat).join(', ')})`;
+        return `periodicNoise2d(${position} / (${cell}) + ${phase} + ${bias}) * ${weight}`;
     }).join('\n        + ');
 }

@@ -22,7 +22,7 @@ import type { voxelGIFallback as VoxelGIFallback } from './voxelGIFallback';
 import type { froxelFogPasses as FroxelFogPasses } from './froxelFog';
 import { VOXEL_ATLAS } from './voxelAtlas';
 import { SSR_DEPTH_LEVELS } from './ssrPyramid';
-import { PUDDLE_NOISE, SNOW_DRIFT_NOISE } from './surfaceNoise';
+import { MIST_BANK_NOISE, PUDDLE_NOISE, SNOW_DRIFT_NOISE } from './surfaceNoise';
 
 // The effect shaders are installed by group (see effectSources.ts). These read like the objects they stand for.
 /** The factories of the built-in effects' shaders. Calling one needs the group that carries it installed. */
@@ -469,7 +469,7 @@ registerEffect({
         // How much of the ground it covers: 0 is none, 1 nearly all.
         { name: 'u_coverage', label: 'Coverage', min: 0, max: 1, step: 0.01, defaultValue: 0.6, volumeBlend: 'setting' },
         // WORLD lengths: the size of the banks, how fast they drift, and which way (degrees from +X).
-        { name: 'u_scale', label: 'Scale', min: 40, max: 4000, step: 10, defaultValue: 520, volumeBlend: 'setting' },
+        { name: 'u_scale', label: 'Scale', min: 40, max: 4000, step: 10, defaultValue: MIST_BANK_NOISE.defaultSize, volumeBlend: 'setting' },
         { name: 'u_speed', label: 'Speed', min: 0, max: 400, step: 1, defaultValue: 18, volumeBlend: 'setting' },
         { name: 'u_direction', label: 'Direction', min: 0, max: 360, step: 1, defaultValue: 25, volumeBlend: 'heading' },
         // How much of what is lit scatters in the mist: a lamp glows in it.
