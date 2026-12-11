@@ -280,14 +280,14 @@ function material(name, shader, properties, extra = {}) {
 function materials() {
   material('terrain', 'builtin:terrain', {
     u_layer0: 'assets/textures/grass.png', u_layer1: 'assets/textures/dirt.png', u_layer2: 'assets/textures/snow.png', u_layer3: 'assets/textures/rock.png',
-    u_tint0: { r: 1, g: 1, b: 1, a: 1 }, u_tint1: { r: 1, g: 1, b: 1, a: 1 }, u_tint2: { r: 1, g: 1, b: 1, a: 1 }, u_tint3: { r: 1, g: 1, b: 1, a: 1 },
+    u_tint0: { r: 1, g: 1, b: 1, a: 1 }, u_tint1: { r: 1, g: 1, b: 1, a: 1 }, u_tint2: { r: 0.64, g: 0.71, b: 0.78, a: 1 }, u_tint3: { r: 1, g: 1, b: 1, a: 1 },
     u_tile0: 60, u_tile1: 70, u_tile2: 90, u_tile3: 120, u_macroVariation: 0.5, u_sharpness: 2.2, u_roughness: 0.93,
   });
   material('water', 'builtin:water', {
     u_waveLength: 220, u_waveHeight: 5, u_waveSpeed: 0.8, u_waveDirection: 25, u_rippleLength: 26, u_rippleStrength: 0.34,
     u_density: 0.009, u_foamWidth: 34, u_foamCrest: 0.35, u_distortionRange: 180, u_fallbackDepth: 120, u_roughness: 0.03,
     u_shallowColor: { r: 0.14, g: 0.46, b: 0.46, a: 1 }, u_deepColor: { r: 0.012, g: 0.07, b: 0.13, a: 1 },
-  });
+  }, { switches: { WATER_STATIC_MESH: true } });
   material('grass', 'builtin:foliage', {
     u_baseColor: { r: 0.1, g: 0.22, b: 0.05, a: 1 }, u_tipColor: { r: 0.5, g: 0.66, b: 0.2, a: 1 },
     u_windStrength: 3, u_windSpeed: 1.3, u_windDirection: 30, u_gustScale: 0.012, u_flutter: 0.35, u_translucency: 0.5,
