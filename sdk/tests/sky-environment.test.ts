@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect, vi } from 'vitest';
-import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
+import { SkyEnvironment, skyRadianceAt, skyPanorama, skyForFrame, skyEnvironmentKey, skySunOf, skyAirOf, type SkyEnvironmentInput } from '../src/postprocess/skyEnvironment';
 import { projectIrradianceSH, samplePanorama } from '../src/lightmap/environmentAtlas';
 import { panoramaDirection } from '../src/lightmap/panorama';
 import { evalIrradianceSH } from '../src/lightmap/sh';
@@ -64,6 +64,31 @@ describe('sky environment', () => {
             shutdownResourceManager();
             setNativeEngineApi(null);
         }
+    });
+
+    it('takes the colour of its air: the Earth by default, a red sky with a bluer low sun for air that scatters red', () => {
+        const effect = (uniforms: [string, number][], colors: [string, { r: number; g: number; b: number; a: number }][]) =>
+            ({ enabled: true, uniforms: new Map(uniforms), textures: new Map(), colors: new Map(colors) });
+        const earth = skyAirOf(effect([], []));
+        expect(earth.map((b) => +b.toFixed(5))).toEqual([0.0058, 0.0135, 0.0331]);
+        expect(at({ ...clear(), air: earth }, [0, 1, 0])).toEqual(at(clear(), [0, 1, 0]));
+
+        const air = skyAirOf(effect([], [['u_airColor', { r: 1, g: 0.4, b: 0.15, a: 1 }]]));
+        const zenith = at({ ...clear(), air }, [0, 1, 0]);
+        expect(zenith[0]).toBeGreaterThan(zenith[2]!);
+        // The air takes red out of a low sun's light on its long way through, so the sky toward it is bluer than overhead.
+        const toward = at({ ...clear(3), air }, [0, 0.05, 1]);
+        expect(toward[2]! / toward[0]!).toBeGreaterThan(zenith[2]! / zenith[0]!);
+        expect(skyEnvironmentKey({ ...clear(), air })).not.toBe(skyEnvironmentKey(clear()));
+        // The panorama the scene is lit by is worked out in the same air, and the air is put back after.
+        const panorama = skyPanorama({ ...clear(), air }, 32);
+        const up = new Float32Array(3);
+        samplePanorama(panorama, 0, 1, 0, up);
+        expect(up[0]).toBeGreaterThan(up[2]!);
+        expect(at(clear(), [0, 1, 0])).toEqual(at({ ...clear(), air: earth }, [0, 1, 0]));
+
+        const thin = skyAirOf(effect([['u_airDensity', 0.25]], []));
+        expect(at({ ...clear(), air: thin }, [0, 1, 0])[2]).toBeLessThan(at(clear(), [0, 1, 0])[2]!);
     });
 
     it('is a blue sky by day, bluer overhead than at the horizon', () => {

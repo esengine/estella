@@ -45,7 +45,9 @@ function lightDepth(p, d, steps) {
   return [r, m, o];
 }
 
-export function scatterRef(dir, sun, alt, haze, N = 480, M = 96) {
+/** `beta` is the air's Rayleigh coefficients per km: the Earth's unless an Air Colour and Air Density say otherwise. */
+export function scatterRef(dir, sun, alt, haze, N = 480, M = 96, beta = BETA_R) {
+  const BETA_R = beta;
   const o = [0, R_E + alt, 0], start = Math.max(0, sphereNear(o, dir, R_A));
   const ground = alt > R_A - R_E ? sphereNear(o, dir, R_E) : -1;
   const end = ground > 0 ? ground : sphereFar(o, dir, R_A);
@@ -75,12 +77,12 @@ export function scatterRef(dir, sun, alt, haze, N = 480, M = 96) {
 }
 
 /** What the composite shows of that radiance: x 0.55 x brightness, dimmed below the horizon (a cloud-free day, so no night glow). */
-export function domeRef(dir, sun, { altitude, haze, intensity }) {
+export function domeRef(dir, sun, { altitude, haze, intensity, beta = BETA_R }) {
   const dip = Math.acos(R_E / (R_E + altitude));
   const horizon = -Math.sin(dip);
   const azimuth = Math.atan2(dir[0], dir[2]);
   const ray = dir[1] >= horizon ? dir : [Math.cos(dip) * Math.sin(azimuth), horizon, Math.cos(dip) * Math.cos(azimuth)];
-  const col = scatterRef(ray, sun, altitude, haze).map((v) => v * 0.55 * intensity);
+  const col = scatterRef(ray, sun, altitude, haze, 480, 96, beta).map((v) => v * 0.55 * intensity);
   const below = 1 - 0.75 * smoothstep(0, 0.3, horizon - dir[1]);
   return col.map((v) => v * below);
 }
@@ -118,20 +120,23 @@ const sunVector = (elevation, azimuth) => {
 };
 
 /** The sun's light by the time it reaches the viewer (the disc's colour): the transmittance along the sun's own ray. */
-function sunTransmittance(sun, alt, haze) {
+function sunTransmittance(sun, alt, haze, beta = BETA_R) {
   const od = lightDepth([0, R_E + alt, 0], sun, 256);
   if (!od) return [0, 0, 0];
-  return BETA_R.map((b, k) => Math.exp(-(b * od[0] + BETA_M * haze * 1.1 * od[1] + BETA_O[k] * od[2])));
+  return beta.map((b, k) => Math.exp(-(b * od[0] + BETA_M * haze * 1.1 * od[1] + BETA_O[k] * od[2])));
 }
 
 function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, nearPlane = 1, farPlane = 2000, haze = 1, intensity = 0.5, tol = 18, grid = 5,
   glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false, altitude = 0.1,
-  fov = FOV, quality }) {
+  fov = FOV, quality, air = null }) {
+  // An air of another colour: { color: [r, g, b], density }, whose Rayleigh coefficients are colour x 0.0331 x density per km (airScatter.ts).
+  const beta = air ? air.color.map((c) => c * 0.0331 * air.density) : BETA_R;
   const sun = sunVector(elevation, azimuth);
   const doc = scene(id, () => [
     camera({ projectionType: 0, fov, nearPlane, farPlane }),
     volume([{ type: 'skyAtmosphere', enabled: true, uniforms: { u_clouds: 0, u_sunElevation: elevation, u_sunAzimuth: azimuth, u_haze: haze, u_intensity: intensity, u_altitude: altitude, u_sunBrightness: sunBrightness,
-      ...(twilight ? { u_moon: 0, u_stars: 0 } : {}) } }]),
+      ...(twilight ? { u_moon: 0, u_stars: 0 } : {}), ...(air ? { u_airDensity: air.density } : {}) },
+      ...(air ? { colors: { u_airColor: { r: air.color[0], g: air.color[1], b: air.color[2], a: 1 } } } : {}) }]),
   ]);
   const cam = doc.entities.find((e) => e.name === 'Camera');
   cam.components[0].data.position = { x: 0, y: 0, z: 0 };
@@ -144,7 +149,7 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
       const dir = pixelDir(i, j, pitch, yaw, fov);
       if (dot(dir, sun) > Math.cos(((glow ? 1.5 : 12) * Math.PI) / 180)) continue; // the sun's disc, and its glow unless this scene is about it
       if (dir[1] < low || dir[1] > high) continue;
-      const col = domeRef(dir, sun, { altitude, haze, intensity });
+      const col = domeRef(dir, sun, { altitude, haze, intensity, beta });
       if (twilight) {
         const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
         const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
@@ -158,9 +163,9 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
   if (disc) {
     // The frame's middle is the corner of four pixels, so the disc lies over a part of each: that share of the sun's own transmitted
     // light is added to the dome.
-    const j = SIZE / 2, dir = pixelDir(j, j, pitch, yaw, fov), trans = sunTransmittance(sun, altitude, haze);
+    const j = SIZE / 2, dir = pixelDir(j, j, pitch, yaw, fov), trans = sunTransmittance(sun, altitude, haze, beta);
     const share = sunDiscShare(j, j, sun, { pitch, yaw, fov });
-    const col = domeRef(dir, sun, { altitude, haze, intensity }).map((v, k) => v + trans[k] * sunBrightness * share);
+    const col = domeRef(dir, sun, { altitude, haze, intensity, beta }).map((v, k) => v + trans[k] * sunBrightness * share);
     expect.push({ x: j / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(col.map(clamp01)), tol, dir });
   }
   return { id, doc, colorSpace, quality, expect: expect.map(({ dir, ...e }) => e), range: [Math.min(...expect.map((e) => Math.min(...e.rgb))), Math.max(...expect.map((e) => Math.max(...e.rgb)))],
@@ -2405,6 +2410,9 @@ export const SKY_SCENES = [
   movingPlanetCloudShadow(false),
   movingPlanetCloudShadow(true),
   skyDome({ id: 'oracle-sky-hazy', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, haze: 3, intensity: 0.4 }),
+  // Another world's air: one that scatters red most (Air Colour), and thicker than the Earth's (Air Density). The dome is red overhead.
+  skyDome({ id: 'oracle-sky-alien-air', elevation: 35, azimuth: 40, pitch: 30, yaw: 140, air: { color: [1, 0.45, 0.2], density: 1.6 } }),
+  skyDome({ id: 'oracle-sky-alien-air-low-sun', elevation: 8, azimuth: 40, pitch: 25, yaw: 215, air: { color: [1, 0.45, 0.2], density: 1.6 } }),
   southPoleSky(),
   // Slab 1.5 to 4.0 km. A floor at altitude 5 - 0.395 is above it, a floor at 1 - 0.395 is below its base.
   cloudShadow({ id: 'oracle-cloud-shadow-clear-ortho', ortho: true, altitude: 5, shadowed: false }),

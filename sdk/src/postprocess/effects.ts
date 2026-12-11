@@ -21,6 +21,7 @@ import type { localExposurePasses as LocalExposurePasses } from './localExposure
 import type { voxelGIFallback as VoxelGIFallback } from './voxelGIFallback';
 import type { froxelFogPasses as FroxelFogPasses } from './froxelFog';
 import { VOXEL_ATLAS } from './voxelAtlas';
+import { AIR_COLOR_EARTH } from './airScatter';
 import { SSR_DEPTH_LEVELS } from './ssrPyramid';
 import { MIST_BANK_NOISE, PUDDLE_NOISE, SNOW_DRIFT_NOISE } from './surfaceNoise';
 
@@ -658,6 +659,15 @@ registerEffect({
         { name: 'u_temporal', label: 'Reuse Previous Frames', min: 0, max: 1, step: 1, defaultValue: 1, neutralValue: 1 },
         // Set each frame by cloudBake.ts: 1 once the panorama has been filled.
         { name: 'u_cloudPanoramaOn', label: 'Cloud Panorama Ready', min: 0, max: 1, step: 1, defaultValue: 0, internal: true },
+        // How much air there is to scatter the light (Rayleigh), times the Earth's: 0.3 is a thin sky that stays dark and sharp, as on a
+        // high, cold world; 3 a thick one, deep in colour overhead and pale and long-lit at the horizon. Air Colour says which colour.
+        { name: 'u_airDensity', label: 'Air Density', min: 0, max: 8, step: 0.01, defaultValue: 1 },
+    ],
+    colors: [
+        // The colour the air scatters most (Rayleigh): the Earth's air scatters blue far more than red, so its sky is blue overhead and
+        // its low sun red. Another world's air scatters other light: a green sky, a red sky with a blue sunset. Its channels are how
+        // strongly each is scattered, blue being 1 on Earth; the sun is reddened by what the air takes from it, so sunsets follow.
+        { name: 'u_airColor', label: 'Air Colour', defaultValue: { r: AIR_COLOR_EARTH[0], g: AIR_COLOR_EARTH[1], b: AIR_COLOR_EARTH[2], a: 1 } },
     ],
     textures: [
         { name: 'u_cloudMask', label: 'Cloud Mask (tileable coverage, linear, repeat)' },

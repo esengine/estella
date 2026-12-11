@@ -11,6 +11,7 @@ import { HEIGHT_FOG_SKY_DISTANCE } from '../effects';
 import { CLOUD_DEFAULT_COVERAGE, CLOUD_EXTINCTION, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_STRENGTH, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SHADOW_PARAMS, CLOUD_SUN_HISTORY_COSINE, CLOUD_SUN_HISTORY_PARAM, CLOUD_SUN_TWILIGHT_END, CLOUD_UNITS_PARAM, CLOUD_VERTICAL_DEFAULTS, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from '../cloudShadowParams';
 import { qualityUniformMax, qualityUniformParam } from '../qualityParams';
 import { SKY_OZONE_GLSL } from '../skyOzone';
+import { AIR_BETA_GLSL, AIR_COLOR_EARTH } from '../airScatter';
 import { SKY_ATMOSPHERE_RADIUS_KM, SKY_GROUND_RADIUS_KM, SKY_SUN_RADIUS_DEGREES } from '../skyEnvironment';
 import { rain2dEffects } from './rain2d';
 import { fog2dEffects } from './fog2d';
@@ -22,6 +23,9 @@ import { PRECIPITATION_CELL_METRES, PRECIPITATION_GLSL } from '../../render/prec
 import { HASH11_GLSL, HASH13_GLSL, HASH21_GLSL, IGN_GLSL, PHASE_HG_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA, SUN_MESH_SHADOW_GLSL, VALUE_NOISE3_GLSL, WORLD_HEIGHT_GLSL } from '../../render/shaderLib';
 import { MIST_BANK_NOISE, MIST_WARP_NOISE, MIST_WARP_SCALE, PUDDLE_NOISE, SNOW_DRIFT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
 import { RIVULET_GLSL, RIVULET_PHASE_PARAMS } from '../wallRivulets';
+
+/** The Earth's air, as the composite's Air Colour default. */
+const AIR_COLOR_EARTH_PARAM = `${AIR_COLOR_EARTH.join(',')},1`;
 
 const CLOUD_LEVEL_PARAMS = ['cloudSteps', 'cloudUpperSteps', 'cloudShadowSamples'].map(qualityUniformParam).join('\n');
 const SKY_LEVEL_PARAMS = ['skyScatterSteps', 'skyLightDepthSteps'].map(qualityUniformParam).join('\n') + '\n' + CLOUD_LEVEL_PARAMS;
@@ -115,7 +119,7 @@ const SCATTER_GLSL = `const int SCATTER_STEPS_MAX = ${qualityUniformMax('skyScat
 vec3 directSunTransmission(vec3 eye, vec3 ray, float haze) {
     vec4 st = lightDepth(eye, ray);
     if (st.w <= 0.5) return vec3(0.0);
-    return exp(-(BETA_R * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z));
+    return exp(-(airBeta() * st.x + BETA_M * haze * 1.1 * st.y + BETA_O * st.z));
 }
 vec3 cloudSunTransmission(vec3 sun, float haze, float altitude, float base, float thickness, vec3 eyeSun) {
     float center = 0.5 * (max(altitude, base) + base + thickness);
@@ -151,6 +155,7 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
     float g = 0.76;
     float phaseR = 3.0 / (16.0 * 3.14159265) * (1.0 + mu * mu);
     float phaseM = 3.0 / (8.0 * 3.14159265) * ((1.0 - g * g) * (1.0 + mu * mu)) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+    vec3 betaR = airBeta();
     vec3 viewTransmission = vec3(1.0);
     vec3 sumR = vec3(0.0);
     vec3 sumM = vec3(0.0);
@@ -162,7 +167,7 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
         vec3 p = o + dir * (start + len * (a + b) * 0.5);
         float h = length(p) - R_E;
         vec3 dens = vec3(exp(-h / vec2(H_R, H_M)), ozoneDensity(h)) * ds;
-        vec3 tau = BETA_R * dens.x + BETA_M * haze * 1.1 * dens.y + BETA_O * dens.z;
+        vec3 tau = betaR * dens.x + BETA_M * haze * 1.1 * dens.y + BETA_O * dens.z;
         vec3 stepTransmission = exp(-tau);
         // Use the centroid of the transmitted part of the step to sample the incoming sunlight.
         // Green estimates the centroid for all three channels so there is still one sunlight ray.
@@ -175,15 +180,15 @@ vec3 scatter(vec3 dir, vec3 sun, float alt, float haze, bool stopAtGround) {
             vec3 average = mix(1.0 - 0.5 * tau, (1.0 - stepTransmission) / max(tau, vec3(1e-3)),
                 step(vec3(1e-3), tau));
             vec3 toEye = viewTransmission * average;
-            vec3 fromSun = exp(-(BETA_R * ol.x + BETA_M * haze * 1.1 * ol.y + BETA_O * ol.z));
+            vec3 fromSun = exp(-(betaR * ol.x + BETA_M * haze * 1.1 * ol.y + BETA_O * ol.z));
             vec3 attn = toEye * fromSun;
             sumR += attn * dens.x;
             sumM += attn * dens.y;
-            sumG += toEye * mix(fromSun, vec3(dot(fromSun, vec3(1.0 / 3.0))), 0.5) * (BETA_R * dens.x + BETA_M * haze * dens.y);
+            sumG += toEye * mix(fromSun, vec3(dot(fromSun, vec3(1.0 / 3.0))), 0.5) * (betaR * dens.x + BETA_M * haze * dens.y);
         }
         viewTransmission *= stepTransmission;
     }
-    return (sumR * BETA_R * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
+    return (sumR * betaR * phaseR + sumM * BETA_M * haze * phaseM + sumG * SKY_GLOW) * SUN_I;
 }`;
 const CLOUD_FIELD_GLSL = `float cloudShadowFade(float sunHeight) {
     return smoothstep(${CLOUD_SHADOW_MIN_SUN_HEIGHT}, ${CLOUD_SHADOW_FULL_SUN_HEIGHT}, sunHeight);
@@ -1159,6 +1164,8 @@ ${CLOUD_SHADOW_PARAMS.join(String.fromCharCode(10))}
 #pragma param u_cloud2DriftX float default(0) range(-100000000,100000000)
 #pragma param u_cloud2DriftZ float default(0) range(-100000000,100000000)
 #pragma param u_cloudEvolve float default(0) range(0,100000000)
+#pragma param u_airDensity float default(1) range(0,8)
+#pragma param u_airColor color default(${AIR_COLOR_EARTH_PARAM})
 ${SKY_LEVEL_PARAMS}
 #pragma lights
 
@@ -1173,7 +1180,7 @@ out vec4 fragColor;
 
 const float R_E = ${SKY_GROUND_RADIUS_KM.toFixed(1)};
 const float R_A = ${SKY_ATMOSPHERE_RADIUS_KM.toFixed(1)};
-const vec3 BETA_R = vec3(0.0058, 0.0135, 0.0331);
+${AIR_BETA_GLSL}
 const float BETA_M = 0.021;
 const float H_R = 8.0;
 const float H_M = 1.2;

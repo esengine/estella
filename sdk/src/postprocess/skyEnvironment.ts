@@ -20,6 +20,7 @@
  */
 import { getEffectDef, uniformInUnits } from './effects';
 import { BETA_O, ozoneDensity, ozoneDepth } from './skyOzone';
+import { airBetaOf } from './airScatter';
 import type { BlendedEffect } from './volumeBlending';
 import { marshallingCore, type MarshallingCore } from '../asset/loaders/engineCore';
 import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
@@ -44,6 +45,8 @@ export interface SkyEnvironmentInput {
     cloudSteps?: number;
     /** World position of the view for a spherical sky. */
     eye?: { x: number; y: number; z: number };
+    /** The air's Rayleigh coefficients per kilometre, from its Air Colour and Air Density ({@link skyAirOf}); the Earth's when left out. */
+    air?: readonly [number, number, number];
 }
 
 // The constants of the effect's own shader (sources/atmosphere.ts): kilometres, per kilometre.
@@ -57,7 +60,17 @@ function skyHorizonY(altitude: number): number {
     return -Math.sqrt(altitude * (R_E + radius)) / radius;
 }
 const R_A = SKY_ATMOSPHERE_RADIUS_KM;
-const BETA_R = [0.0058, 0.0135, 0.0331] as const;
+const EARTH_AIR = airBetaOf(undefined, 1);
+/**
+ * The Rayleigh coefficients of the sky being worked out: set from its input by the two ways in ({@link skyRadianceAt},
+ * {@link skyPanorama}) for every march under them, and put back after, so the march's functions need not carry it.
+ */
+let BETA_R: readonly [number, number, number] = EARTH_AIR;
+function withAir<T>(input: SkyEnvironmentInput, run: () => T): T {
+    const before = BETA_R;
+    BETA_R = input.air ?? EARTH_AIR;
+    try { return run(); } finally { BETA_R = before; }
+}
 const BETA_M = 0.021;
 const H_R = 8;
 const H_M = 1.2;
@@ -418,7 +431,7 @@ function cloudLayer(dir: readonly number[], sun: readonly number[], dome: Float6
  * clouds over it and the grey an overcast lends it. In the frame's units, before exposure.
  */
 export function skyRadianceAt(dir: readonly number[], input: SkyEnvironmentInput, out: Float64Array): void {
-    skyRadianceAndClouds(dir, input, out);
+    withAir(input, () => skyRadianceAndClouds(dir, input, out));
 }
 
 /** {@link skyRadianceAt}, answering also how much of the light behind the clouds along dir comes through them (1 = clear). */
@@ -539,6 +552,10 @@ function skyCloudAnchor({ eye, params: P }: SkyEnvironmentInput) {
 
 /** The sky as a world-oriented equirectangular panorama of radiance, `width` by `width / 2`. */
 export function skyPanorama(input: SkyEnvironmentInput, width = SKY_PANORAMA_WIDTH): Panorama {
+    return withAir(input, () => airSkyPanorama(input, width));
+}
+
+function airSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     const frame = planetSkyFrame(input);
     const anchor = skyCloudAnchor(input);
     const values = new Map<string, number>();
@@ -751,6 +768,13 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     }
 }
 
+/** The air's Rayleigh coefficients as the effect resolves them: its Air Colour (a colour param) times its Air Density. */
+export function skyAirOf(effect: BlendedEffect): [number, number, number] {
+    const def = getEffectDef('skyAtmosphere');
+    const color = effect.colors.get('u_airColor') ?? def?.colors?.find((c) => c.name === 'u_airColor')?.defaultValue;
+    return airBetaOf(color, skyParamsOf(effect)('u_airDensity'));
+}
+
 /** Toward the sun as the effect places it: the first directional light when it follows one, else its own azimuth and elevation. */
 export function skySunOf(params: (name: string) => number, light: [number, number, number] | null): [number, number, number] {
     if (params('u_followSun') > 0.5 && light) return light;
@@ -779,6 +803,7 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
         r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(P('u_groundAlbedo'), 0.01),
         Number(input.linear), Number(lowerVisible), Number(upperVisible),
+        ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)),
     ];
     if (lowerVisible || upperVisible) {
         const anchor = skyCloudAnchor(input);
