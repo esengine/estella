@@ -1,0 +1,147 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-orthographic-crest-glint",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0.09375,
+       "y": 120,
+       "z": 0.09375
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 48,
+      "nearPlane": 1,
+      "farPlane": 220,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.18
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.6532814824381883,
+       "x": -0.6532814824381882,
+       "y": 0.2705980500730985,
+       "z": 0.27059805007309845
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.12
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Glossy hill",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 144,
+      "sizeZ": 144,
+      "height": 70,
+      "cellSize": 0.75,
+      "detail": 1,
+      "collision": false,
+      "virtualTexture": false,
+      "heightmap": "/scenes/oracle-terrain-orthographic-glint-crest.png",
+      "heightmapFormat": 1,
+      "material": "/scenes/oracle-terrain-orthographic-crest-glint.esmaterial"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -27,7 +27,7 @@ import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
     PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, PIXEL_FOOTPRINT_GLSL, PIXEL_FOOTPRINT_WGSL,
-    VIEW_SPECULAR_AA_GLSL, VIEW_SPECULAR_AA_WGSL,
+    NORMAL_SPECULAR_AA_GLSL, NORMAL_SPECULAR_AA_WGSL, VIEW_SPECULAR_AA_GLSL, VIEW_SPECULAR_AA_WGSL,
     SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL,
 } from '../render/shaderLib';
 import { AREA_MAP_GLSL, AREA_MAP_WGSL } from '../render/areaMapShader';
@@ -894,6 +894,7 @@ ${GROUND_NORMAL_DECODE_GLSL}
 ${TERRAIN_AREA_MAP_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
+${NORMAL_SPECULAR_AA_GLSL}
 ${TERRAIN_WETNESS_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -985,6 +986,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
     float softness = groundEdgeSoftness(overview.z);
+    // Ground normals turn across a pixel even in an orthographic view.
+    float groundKernel = normalSpecularKernel(dFdx(N), dFdy(N));
     vec4 w = max(paint, vec4(0.0));
     // Each layer's say wanders by slow noise of its own, so where two meet the edge is ragged, not the paint's gradient.
     vec4 wander = vec4(tnBlendWander(repeatAt, u_tile0, 0, 3.0), tnBlendWander(repeatAt, u_tile1, 1, 11.0),
@@ -1061,7 +1064,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
     ext.horizonStrength = u_horizonShadow;
     vec3 viewDir = viewDirection(P);
-    float roughness = viewFilteredRoughness(mix(u_roughness, 0.3, wet), viewSpecularKernel(viewDir));
+    float roughness = viewFilteredRoughness(mix(u_roughness, 0.3, wet), min(viewSpecularKernel(viewDir) + groundKernel, 0.18));
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext);
     fragColor = vec4(tnBrush(lit, P.xz), 1.0);
 #ifdef ES_GBUFFER
@@ -1077,6 +1080,7 @@ ${BRUSH_WGSL}
 ${TERRAIN_AREA_MAP_WGSL}
 ${PIXEL_FOOTPRINT_WGSL}
 ${VIEW_SPECULAR_AA_WGSL}
+${NORMAL_SPECULAR_AA_WGSL}
 ${TERRAIN_WETNESS_WGSL}
 fn tnHash(p0 : vec2f) -> f32 {
     var p = fract(p0 * vec2f(0.1031, 0.1030));
@@ -1178,6 +1182,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
         N = normalize(vec3f(pageNormal.x, sqrt(max(1.0 - dot(pageNormal, pageNormal), 0.0)), pageNormal.y));
     }
     let softness = groundEdgeSoftness(overview.z);
+    let groundKernel = normalSpecularKernel(dpdx(N), dpdy(N));
     var w = max(paint, vec4f(0.0));
     let wander = vec4f(tnBlendWander(repeatAt, mc.u_tile0, 0, 3.0), tnBlendWander(repeatAt, mc.u_tile1, 1, 11.0),
                         tnBlendWander(repeatAt, mc.u_tile2, 2, 23.0), tnBlendWander(repeatAt, mc.u_tile3, 3, 37.0));
@@ -1253,7 +1258,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     ext.horizonRest = horizon.rest;
     ext.horizonStrength = mc.u_horizonShadow;
     let viewDir = viewDirection(P);
-    let roughness = viewFilteredRoughness(mix(mc.u_roughness, 0.3, wet), viewSpecularKernel(viewDir));
+    let roughness = viewFilteredRoughness(mix(mc.u_roughness, 0.3, wet), min(viewSpecularKernel(viewDir) + groundKernel, 0.18));
     let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext), P.xz);
 #if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
     var frag : FragOut;
@@ -1423,6 +1428,7 @@ ${TERRAIN_AREA_MAP_GLSL}
 ${BRUSH_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
+${NORMAL_SPECULAR_AA_GLSL}
 ${TERRAIN_WETNESS_GLSL}
 ${TERRAIN_JOIN_SAMPLE_GLSL}
 ${TERRAIN_LAYER_PAINT_GLSL}
@@ -1487,6 +1493,8 @@ ${SCENE_LOG_DEPTH_GLSL}
         vec2 nxz = tnOverviewNormal(overview, decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba));
         N = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     }
+    // Use the same ground-normal footprint for live layers and cached pages.
+    float groundKernel = normalSpecularKernel(dFdx(N), dFdy(N));
     // Gradients taken here, where every lane runs. Near the eye a layer is read without repeat, far off a wider tile is mixed in.
     vec3 dpx = dFdx(P), dpy = dFdy(P);
 #ifdef MESH_NORMALS
@@ -1645,7 +1653,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Apply it after choosing the surface so cached and live ground use the same height.
     float wet = tnWetness(P.y);
     g.colour *= mix(1.0, 0.55, wet);
-    g.roughness = viewFilteredRoughness(mix(g.roughness, 0.3, wet), viewSpecularKernel(viewDir));
+    g.roughness = viewFilteredRoughness(mix(g.roughness, 0.3, wet), min(viewSpecularKernel(viewDir) + groundKernel, 0.18));
     SurfaceExt ext = surfaceExtNone(g.N);
     TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;

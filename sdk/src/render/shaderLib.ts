@@ -98,6 +98,11 @@ export const NORMAL_SPECULAR_AA_GLSL = `float normalSpecularKernel(highp vec3 dn
     return min(2.0 * variance, 0.18);
 }`;
 
+export const NORMAL_SPECULAR_AA_WGSL = `fn normalSpecularKernel(dndx : vec3f, dndy : vec3f) -> f32 {
+    let variance = 0.25 * (dot(dndx, dndx) + dot(dndy, dndy));
+    return min(2.0 * variance, 0.18);
+}`;
+
 /** Broaden sharp specular lobes over the directions a perspective pixel sees. Use before fragment discards. */
 export const VIEW_SPECULAR_AA_GLSL = `float viewSpecularKernel(vec3 viewDir) {
     // Near the peak, the half-vector moves about half as far as the view direction.

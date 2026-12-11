@@ -1967,6 +1967,37 @@ function terrainSurfaceGlint(betweenPixels, surface = 'layer') {
 TERRAIN_SCENES.push(terrainSurfaceGlint(false), terrainSurfaceGlint(true), terrainSurfaceGlint(true, 'legacy'),
   terrainSurfaceGlint(false, 'planet'), terrainSurfaceGlint(true, 'planet'));
 
+for (const shader of ['terrain', 'terrain-layers']) {
+  const id = `oracle-${shader}-orthographic-crest-glint`;
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const layered = shader === 'terrain-layers';
+  const tint = { r: 0.08, g: 0.15, b: 0.06, a: 1 };
+  const size = 128;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 48, farPlane: 220 });
+    // Put the crest partway between pixel centers. The 16-bit heightmap samples
+    // max(0, 65 - (x*x + z*z)/72) on a one-world-unit grid from -72 to +72.
+    view.components[0].data.position = { x: 0.09375, y: 120, z: 0.09375 };
+    return [view, ambient(0.18), sun(sunAim(90, 45), 0.12),
+      entity('Glossy hill', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 144, sizeZ: 144, height: 70, cellSize: 0.75, detail: 1, collision: false, virtualTexture: false,
+        heightmap: '/scenes/oracle-terrain-orthographic-glint-crest.png', heightmapFormat: 1,
+        material: `/scenes/${material}`, ...(layered ? { layers: [`/scenes/${soil}`] } : {}),
+      } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, size, colorSpace: 'linear', msaa: 1, warm: true, steps: 48,
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: `builtin:${shader}`, depthTest: true, depthWrite: true,
+        properties: { u_macroVariation: 0, u_antiTile: 0,
+          ...(layered ? {} : { u_relief: 0, u_roughness: 0.1, u_tint0: tint, u_tint1: tint, u_tint2: tint, u_tint3: tint }) } },
+      ...(layered ? { [soil]: { tile: 10, tint: [tint.r, tint.g, tint.b], roughness: 0.1, normalStrength: 0 } } : {}),
+    },
+    expect: [[63, 63, [220, 223, 219], 12], [65, 65, [72, 83, 69], 8], [48, 48, [45, 61, 39], 5]]
+      .map(([x, y, rgb, tol]) => ({ x: x / (size - 1), y: y / (size - 1), rgb, tol })),
+    about: 'Area terrain filters a narrow highlight where the ground normal turns across an orthographic pixel',
+  });
+}
+
 function planetOrthographicGlint(betweenPixels) {
   const id = 'oracle-planet-orthographic-glint-' + (betweenPixels ? 'between-pixels' : 'on-pixel');
   const soil = `${id}.esterrainlayer`;
