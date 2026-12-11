@@ -1,0 +1,159 @@
+{
+ "version": 4,
+ "name": "oracle-water-opaque-clear",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -40,
+       "z": 40
+      },
+      "rotation": {
+       "x": 0.573576436351046,
+       "y": 0,
+       "z": 0,
+       "w": 0.8191520442889918
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 48,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Tiled water",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -48,
+       "y": 0,
+       "z": -140
+      },
+      "scale": {
+       "x": 0.96,
+       "y": 0.01,
+       "z": 4.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": false,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-water-opaque-clear-0.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Ocean apron",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 48,
+       "y": 0,
+       "z": -140
+      },
+      "scale": {
+       "x": 0.96,
+       "y": 0.01,
+       "z": 4.8
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": false,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-water-opaque-clear-1.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  }
+ ]
+}

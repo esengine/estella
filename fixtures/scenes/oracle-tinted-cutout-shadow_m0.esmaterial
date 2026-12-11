@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:toon",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "properties": {
+    "u_alphaCutoff": 0.5,
+    "u_tint": {
+      "r": 0.2,
+      "g": 0.7,
+      "b": 0.25,
+      "a": 0.2
+    },
+    "u_specThreshold": 1
+  }
+}

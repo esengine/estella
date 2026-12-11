@@ -1,0 +1,143 @@
+{
+ "version": 4,
+ "name": "oracle-shafts-subpixel-source-partial",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 1000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 100
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ridge at the solar disc",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -57.21613809229946,
+       "z": -300
+      },
+      "scale": {
+       "x": 9,
+       "y": 1.2,
+       "z": 0.02
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.04,
+       "g": 0.05,
+       "b": 0.06,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "skyAtmosphere",
+        "enabled": true,
+        "uniforms": {
+         "u_sunAzimuth": 179.73327360228132,
+         "u_sunElevation": 0.5281014045008906,
+         "u_followSun": 0,
+         "u_altitude": 0.1,
+         "u_sunSize": 0.2,
+         "u_intensity": 0,
+         "u_sunBrightness": 0,
+         "u_sunGlow": 0,
+         "u_clouds": 0,
+         "u_stars": 0,
+         "u_moon": 0
+        }
+       },
+       {
+        "type": "lightShafts",
+        "enabled": true,
+        "uniforms": {
+         "u_sunAzimuth": 179.73327360228132,
+         "u_sunElevation": 0.5281014045008906,
+         "u_followSun": 0,
+         "u_intensity": 0.8,
+         "u_decay": 1,
+         "u_reach": 0.6
+        },
+        "colors": {
+         "u_sunColor": {
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
