@@ -56,6 +56,8 @@ export interface ChunkSource { x: number; z: number; /** Its height, where a lay
 
 interface WorldChunkSource extends ChunkSource { orthoForward?: Vec3; orthoHalfDepth?: number }
 
+type ChunkGeneration = number | string | symbol;
+
 /** One kind of chunk: how it is cut, where it is wanted and how it is made. */
 export interface ChunkLayer<T> {
     /** Footprint center for orthographic fallback cameras on this XZ layer. Explicit streaming sources still use their positions. */
@@ -82,7 +84,7 @@ export interface ChunkLayer<T> {
     loadRadius: number;
     unloadRadius: number;
     /** Names the layer's inputs: when it changes every chunk is made again, and answers for an older one are thrown away. */
-    generation: number | string;
+    generation: ChunkGeneration;
     /** Where the layer is wanted round; absent, the world's streaming sources (or the eye, where there are none). */
     sources?(): Iterable<ChunkSource>;
     /**
@@ -100,6 +102,8 @@ export interface ChunkLayer<T> {
     release(cx: number, cz: number, value: T): void;
     /** Disposes an async answer that arrived after its generation or chunk was dropped. */
     discard?(value: T): void;
+    /** Ends this definition's registration. Chunks it published retain their own cleanup until released. */
+    detached?(): void;
 }
 
 /** Where one chunk stands: being made, published (for the layer's generation now, or an older one), or failed. */
@@ -120,7 +124,7 @@ export interface ChunkLayerStatus {
 }
 
 interface Making<T> {
-    generation: number | string;
+    generation: ChunkGeneration;
     abort: AbortHandle;
     work?: ChunkWork<T>;
 }
@@ -130,12 +134,12 @@ interface Chunk<T> {
     cz: number;
     /** What is published now, and for which generation. */
     value: T | null;
-    publishedFor: number | string | null;
+    publishedFor: ChunkGeneration | null;
     publishedBy?: ChunkLayer<T>;
     release?: ChunkLayer<T>['release'];
     /** Being made: for which generation, and how to stop it. */
     making: Making<T> | null;
-    failedFor: number | string | null;
+    failedFor: ChunkGeneration | null;
     reason?: string;
 }
 
@@ -145,7 +149,7 @@ interface Layer<T> {
     /** The chunks within the load radius of a source, as of the last frame. */
     wanted: Set<string>;
     /** The last walk of the cells round the sources, kept while they stand where they stood: see {@link WALK_SLACK}. */
-    walk?: { from: string; at: readonly ChunkSource[]; near: Map<string, number>; keep: Set<string>; settledFor?: number | string };
+    walk?: { from: string; at: readonly ChunkSource[]; near: Map<string, number>; keep: Set<string>; settledFor?: ChunkGeneration };
 }
 
 /**
@@ -160,7 +164,7 @@ const WALK_SLACK = 1 / 16;
 const keyOf = (cx: number, cz: number): string => `${cx},${cz}`;
 
 /** What a published chunk's generation is set to when it is made out of date by hand: no layer's generation. */
-const OUTDATED = Symbol('outdated') as unknown as string;
+const OUTDATED = Symbol('outdated');
 
 /** The procedural chunks of every layer. Read {@link ProceduralChunks.status} for where they stand. */
 export class ProceduralChunks {
@@ -174,16 +178,25 @@ export class ProceduralChunks {
     /** Adds a layer under `id`, or takes the new definition of one already there (its chunks stay and follow the new generation). */
     set<T>(id: string, def: ChunkLayer<T>): void {
         const had = this.layers_.get(id);
-        if (had) had.def = def as ChunkLayer<unknown>;
-        else this.layers_.set(id, { def: def as ChunkLayer<unknown>, chunks: new Map(), wanted: new Set() });
+        if (had) {
+            const previous = had.def;
+            had.def = def as ChunkLayer<unknown>;
+            if (previous !== had.def) previous.detached?.();
+        } else {
+            this.layers_.set(id, { def: def as ChunkLayer<unknown>, chunks: new Map(), wanted: new Set() });
+        }
     }
 
     /** Takes a layer away, releasing every chunk it published and stopping what is being made. */
     remove(id: string): void {
         const layer = this.layers_.get(id);
         if (!layer) return;
-        for (const c of layer.chunks.values()) this.drop(c);
         this.layers_.delete(id);
+        try {
+            layer.def.detached?.();
+        } finally {
+            for (const c of layer.chunks.values()) this.drop(c);
+        }
     }
 
     has(id: string): boolean {
@@ -442,7 +455,7 @@ export class ProceduralChunks {
         });
     }
 
-    private publish(layer: Layer<unknown>, c: Chunk<unknown>, value: unknown, generation: number | string): void {
+    private publish(layer: Layer<unknown>, c: Chunk<unknown>, value: unknown, generation: ChunkGeneration): void {
         const def = layer.def, release = def.release;
         this.unpublish(c);
         c.value = value;
@@ -454,7 +467,7 @@ export class ProceduralChunks {
         def.publish(c.cx, c.cz, value);
     }
 
-    private fail(layer: Layer<unknown>, c: Chunk<unknown>, generation: number | string, e: unknown): void {
+    private fail(layer: Layer<unknown>, c: Chunk<unknown>, generation: ChunkGeneration, e: unknown): void {
         c.failedFor = generation;
         c.reason = e instanceof Error ? e.message : String(e);
         log.error('chunks', `making chunk ${c.cx},${c.cz} of ${layer.def.label} failed`, e);
@@ -501,7 +514,7 @@ function pendingOf(layer: Layer<unknown>): number {
     return n;
 }
 
-function stateOf(c: Chunk<unknown>, generation: number | string): ChunkState {
+function stateOf(c: Chunk<unknown>, generation: ChunkGeneration): ChunkState {
     if (c.failedFor === generation) return 'failed';
     if (c.value !== null) return c.publishedFor === generation ? 'ready' : 'stale';
     return 'making';

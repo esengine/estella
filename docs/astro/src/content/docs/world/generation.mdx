@@ -339,6 +339,8 @@ world.diffs.remove(tree.id);                      // felled: only that chunk is 
   members) belongs to the chunk its anchor stands in.
 - **Player changes** are a `PlacementDiffs`, applied over the plan before a chunk is shown; `diffs.toJSON()` and
   `diffs.load()` are the save.
+- **Replacing a world.** Calling `createWorld2D` again with the same ID rebuilds its chunks with the latest
+  options and publisher, even with the same seed. The previous handle can be disposed independently.
 - **Zones**: a `ZoneDef` whose `z` is world y keeps an area clear or holds it to a biome (a camp the player built).
 - A recipe's `ring` is in world units and `arc` in degrees from +x toward +y. `mesh`, `material`, `attach` and `minUp`
   are 3D properties and are not read.

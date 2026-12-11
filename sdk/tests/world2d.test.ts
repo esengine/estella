@@ -13,6 +13,7 @@ import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { createMockModule } from './mocks/wasm';
+import { chunksOf } from '../src/residency/chunks';
 
 const rules: WorldRules = {
     id: 'test:2d', versions: [1],
@@ -151,4 +152,48 @@ it('updates both 2D consumers of shared saved changes and releases only the disp
     worlds[1]!.dispose();
     diffs.remove(id);
     expect(changed).toHaveBeenCalledTimes(3);
+});
+
+it.each(['before', 'after'] as const)('rebuilds a same-name world when the old handle is disposed %s publication', when => {
+    const app = App.new();
+    const module = createMockModule();
+    app.connectCpp(module.getRegistry(), module);
+    const chunks = chunksOf(app);
+    const diffs = new PlacementDiffs();
+    const subscribe = diffs.subscribe.bind(diffs);
+    const subscriptions = vi.spyOn(diffs, 'subscribe').mockImplementation(listener => vi.fn(subscribe(listener)));
+    const common = { rules, seed: 7, world: 'shared', diffs, chunkSize: SIZE,
+        loadRadius: 0, unloadRadius: 0, sources: () => [{ x: 256, y: 256 }] };
+    const shown = new Set<World2DChunk>();
+    const publish = (chunk: World2DChunk) => {
+        shown.add(chunk);
+        return () => { shown.delete(chunk); };
+    };
+    const first = createWorld2D(app, 'map', { ...common, cellSize: 64, publish });
+    chunks.step(() => true);
+    const original = [...shown][0]!;
+    expect(original.cells).toBe(8);
+    const second = createWorld2D(app, 'map', { ...common, cellSize: 32, publish });
+    try {
+        expect(subscriptions.mock.results[0]!.value).toHaveBeenCalledTimes(1);
+        if (when === 'before') first.dispose();
+        expect([...shown]).toEqual([original]);
+        chunks.step(() => true);
+        expect([...shown][0]?.cells).toBe(16);
+        if (when === 'after') first.dispose();
+        expect(first.status()).toEqual({ ready: 0, pending: 0, failed: 0 });
+        expect(second.status().ready).toBe(1);
+        const [current] = [...shown];
+        expect(shown.size).toBe(1);
+        expect(current?.cells).toBe(16);
+        const id = current!.placements[0]!.id;
+        diffs.remove(id);
+        chunks.step(() => true);
+        expect([...shown][0]!.placements.some(p => p.id === id)).toBe(false);
+    } finally {
+        first.dispose();
+        second.dispose();
+        app.quit({ keepRenderer: true });
+    }
+    expect(shown.size).toBe(0);
 });

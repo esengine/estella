@@ -104,7 +104,7 @@ export interface World2D {
     biomeAt(x: number, y: number): string | null;
     /** The chunks counted: ready, pending, failed. */
     status(): { ready: number; pending: number; failed: number };
-    /** Takes the world away, releasing every chunk. */
+    /** Takes this world's chunks away if it is still the registered world for its id. */
     dispose(): void;
 }
 
@@ -163,7 +163,7 @@ interface Published {
     dispose: (() => void) | null;
 }
 
-/** Lays out a world by `rules` over the screen plane and publishes it in chunks round the camera, as `id`. */
+/** Lays out a world by `rules` over the screen plane, replacing any world registered under the same `id`. */
 export function createWorld2D(app: App, id: string, options: World2DOptions): World2D {
     const rules = typeof options.rules === 'string' ? worldRules(options.rules) : options.rules;
     if (!rules) throw new Error(`createWorld2D("${id}"): there are no rules registered as "${String(options.rules)}"`);
@@ -180,6 +180,7 @@ export function createWorld2D(app: App, id: string, options: World2DOptions): Wo
     const { plan } = makePlanePlan({ rules, farRules: null, seed, world, ground: null, flatY: 0, water: null, layers: [], zones });
 
     const chunks = chunksOf(app);
+    let attached = true;
     /** The chunk each placement id was last made into, so a change to it makes only that chunk again. */
     const ownerOf = new Map<string, { cx: number; cy: number }>();
 
@@ -187,12 +188,19 @@ export function createWorld2D(app: App, id: string, options: World2DOptions): Wo
         ? (): Iterable<ChunkSource> => [...options.sources!()].map((s) => ({ x: s.x, z: s.y }))
         : undefined;
 
+    // A change to one placement makes only the chunk it stood in again.
+    const stopListening = diffs.subscribe((changed) => {
+        const owner = ownerOf.get(changed);
+        if (!owner) return;
+        const x = owner.cx * size, y = owner.cy * size;
+        chunks.invalidate(id, x + 1, y + 1, x + size - 1, y + size - 1);
+    });
     chunks.set<Made & Published>(id, {
         label: `World ${id}`,
         plane: 'xy',
         originX: 0, originZ: 0, sizeX: size, sizeZ: size, extent: null,
         loadRadius, unloadRadius,
-        generation: `${rules.id}:${seed}:${world}`,
+        generation: Symbol(id),
         ...(sources ? { sources } : {}),
         make: (cx, cy) => ({ ...world2dChunk(plan, diffs, cx, cy, size, cells), dispose: null }),
         publish: (cx, cy, made) => {
@@ -207,27 +215,22 @@ export function createWorld2D(app: App, id: string, options: World2DOptions): Wo
                 if (owner && owner.cx === cx && owner.cy === cy) ownerOf.delete(placed);
             }
         },
-    });
-
-    // A change to one placement makes only the chunk it stood in again.
-    const stopListening = diffs.subscribe((changed) => {
-        const owner = ownerOf.get(changed);
-        if (!owner) return;
-        const x = owner.cx * size, y = owner.cy * size;
-        chunks.invalidate(id, x + 1, y + 1, x + size - 1, y + size - 1);
+        detached: () => {
+            attached = false;
+            stopListening();
+            ownerOf.clear();
+        },
     });
 
     return {
         plan, diffs,
         biomeAt: (x, y) => plan.biomeAt(x, y),
         status: () => {
-            const s = chunks.status(id);
+            const s = attached ? chunks.status(id) : null;
             return s ? { ready: s.ready, pending: s.pending, failed: s.failed } : { ready: 0, pending: 0, failed: 0 };
         },
         dispose: () => {
-            stopListening();
-            chunks.remove(id);
-            ownerOf.clear();
+            if (attached) chunks.remove(id);
         },
     };
 }
