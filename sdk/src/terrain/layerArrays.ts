@@ -26,10 +26,10 @@ export async function imagePixelsAt(app: App, path: string): Promise<{ width: nu
     if (!app.hasResource(Assets)) return null;
     const assets = app.getResource(Assets);
     try {
-        // A recipe is drawn, and is then pixels as a decoded image's are.
-        if (isTextureRecipePath(path)) return await renderTextureRecipe(path, (p) => assets.fetchBinary(p));
+        // Classify the bytes the catalog will deliver, including recipes addressed by ID and recipes already baked to PNG.
+        const resolved = assets.catalog.getBuildPath(assets.resolveLoadPath(path));
+        if (isTextureRecipePath(resolved)) return await renderTextureRecipe(path, (p) => assets.fetchBinary(p));
         const bitmap = typeof createImageBitmap === 'function' && typeof Blob !== 'undefined';
-        const resolved = bitmap ? path : assets.resolveLoadPath(path);
         // Read PNG data before a platform image decoder can reduce its height or weight channels.
         if (bitmap || /\.png(?:[?#]|$)/i.test(resolved)) {
             const bytes = new Uint8Array(await assets.fetchBinary(path));

@@ -118,6 +118,7 @@ it('keeps the last complete layer pack while a named texture is unavailable duri
         acquireTyped: async () => ownedAssetLease('ground.esterrainlayer', 1,
             { tile: 4, tint: [1, 1, 1], albedo: texture }, () => {}),
         sourceIdentity: (ref: string) => ref, resolveLoadPath: (ref: string) => ref, fetchBinary,
+        catalog: { getBuildPath: (ref: string) => ref },
         onSourceChanged: (listener: (path: string) => void) => { sourceChanged = listener; return () => {}; },
     };
     const app = { getResource: () => assets, hasResource: () => true, wasmModule: null,

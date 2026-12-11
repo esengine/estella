@@ -165,11 +165,16 @@ describe('what a recipe draws on the device', () => {
         await expect(renderTextureRecipe('sign.esimage', project({ 'sign.esimage': sign }))).rejects.toThrow(/2D canvas.*bake/);
     });
 
-    it('whatever reads an image as numbers reads a recipe as its pixels', async () => {
+    it.each([
+        ['assets/flag.esimage', 'assets/flag.esimage'],
+        ['@uuid:flag', 'assets/3d7c2415aed67488.esimage.bin'],
+    ])('reads the recipe named by terrain reference %s as pixels', async (ref, stagedPath) => {
         await install();
-        const read = project({ 'assets/flag.esimage': FLAG });
-        const app = { hasResource: (r: unknown) => r === Assets, getResource: () => ({ fetchBinary: read }) } as unknown as App;
-        const image = await imagePixelsAt(app, 'assets/flag.esimage');
+        const read = project({ [ref]: FLAG });
+        const app = { hasResource: (r: unknown) => r === Assets, getResource: () => ({
+            fetchBinary: read, resolveLoadPath: () => ref, catalog: { getBuildPath: () => stagedPath },
+        }) } as unknown as App;
+        const image = await imagePixelsAt(app, ref);
         expect([image!.width, image!.height]).toEqual([8, 4]);
         expect(Array.from(image!.pixels.subarray(0, 4))).toEqual([255, 0, 0, 255]);
     });

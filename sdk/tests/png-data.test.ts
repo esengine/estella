@@ -48,7 +48,7 @@ describe('a PNG read as data', () => {
         const bytes = png(2, 2, 0, [[0x12, 0x34, 0xff, 0xfe], [0x80, 0x01, 0, 0]], 4, 16);
         const fetchBinary = vi.fn(async () => bytes.slice().buffer);
         const app = { hasResource: (r: unknown) => r === Assets, getResource: () => ({
-            fetchBinary, resolveLoadPath: () => 'assets/ground.png',
+            fetchBinary, resolveLoadPath: () => 'assets/ground.png', catalog: { getBuildPath: (path: string) => path },
         }) } as unknown as App;
         vi.stubGlobal('createImageBitmap', undefined);
         vi.stubGlobal('DecompressionStream', undefined);
@@ -60,6 +60,18 @@ describe('a PNG read as data', () => {
             const splat = await decodePngData(png(1, 1, 6, [[255, 0, 0, 0]]));
             expect(splat?.pixels).toEqual(Uint8Array.of(255, 0, 0, 0));
         } finally { vi.unstubAllGlobals(); }
+    });
+
+    it('reads the PNG staged from a baked recipe without invoking the recipe drawer', async () => {
+        const bytes = png(1, 1, 6, [[44, 99, 177, 255]]);
+        const fetchBinary = vi.fn(async () => bytes.slice().buffer);
+        const ref = 'assets/ground.esimage';
+        const app = { hasResource: (r: unknown) => r === Assets, getResource: () => ({
+            fetchBinary, resolveLoadPath: () => ref, catalog: { getBuildPath: () => 'assets/abc123.png' },
+        }) } as unknown as App;
+
+        expect((await imagePixelsAt(app, ref))?.pixels).toEqual(Uint8Array.of(44, 99, 177, 255));
+        expect(fetchBinary).toHaveBeenCalledWith(ref);
     });
 
     it('rejects bad zlib checksums and inflated sizes on the portable path', async () => {
