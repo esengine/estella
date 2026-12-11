@@ -447,6 +447,46 @@ function moonHaloAtHorizon(altitude) {
   return { id, doc, colorSpace: 'linear', expect, about: 'Moon glow follows the visible horizon as camera altitude changes' };
 }
 
+function smallMoon(pixelCenter) {
+  const id = `oracle-sky-small-moon-${pixelCenter ? 'centred' : 'between-pixels'}`;
+  const fov = 140, elevation = -30, brightness = 0.22;
+  const mEl = -elevation * 0.85 + 12;
+  const step = Math.tan(fov * Math.PI / 360) / SIZE;
+  const pitch = mEl - (pixelCenter ? Math.atan(step) * 180 / Math.PI : 0);
+  const yaw = pixelCenter ? Math.atan(step / Math.cos(mEl * Math.PI / 180)) * 180 / Math.PI : 0;
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov }),
+    volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+      u_followSun: 0, u_sunElevation: elevation, u_sunAzimuth: 0, u_sunBrightness: 0,
+      u_intensity: 0, u_clouds: 0, u_moon: brightness, u_stars: 0,
+    } }]),
+  ]);
+  doc.entities[0].components[0].data.rotation = cameraQuat(pitch, yaw);
+  const moon = sunVector(mEl, 180);
+  const radius = 0.65 * Math.PI / 180;
+  const inner = Math.cos(radius * 0.9), outer = Math.cos(radius * 1.1);
+  const expect = [];
+  for (let y = 126; y <= 129; y++) for (let x = 126; x <= 129; x++) {
+    let disc = 0;
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+      const ray = pixelDir(x + (i + 0.5) / 64 - 0.5, y + (j + 0.5) / 64 - 0.5, pitch, yaw, fov);
+      disc += smoothstep(outer, inner, dot(ray, moon)) / 4096;
+    }
+    const ray = pixelDir(x, y, pitch, yaw, fov);
+    const md = Math.max(0, dot(ray, moon));
+    const halo = 0.5 * md ** 2500 + 0.015 * md ** 60;
+    const nearHorizon = (1 - ray[1]) ** 3;
+    const rgb = encodeLinear8([0.8, 0.88, 1].map((tint, k) => {
+      const zenith = srgbDecode([0.003, 0.006, 0.02][k]);
+      const ground = srgbDecode([0.016, 0.024, 0.06][k]);
+      return zenith * (1 - nearHorizon) + ground * nearHorizon + brightness * (3 * disc + halo) * srgbDecode(tint);
+    }));
+    expect.push({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 });
+  }
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'The moon disc retains its area and brightness across pixel centres and corners in a wide-angle view' };
+}
+
 function moonlessStars() {
   const id = 'oracle-sky-moonless-stars';
   const doc = scene(id, () => [
@@ -2365,6 +2405,8 @@ export const SKY_SCENES = [
   polarClockSun(),
   moonHaloAtHorizon(0),
   moonHaloAtHorizon(20),
+  smallMoon(false),
+  smallMoon(true),
   moonlessStars(),
   starsAtAltitude(true),
   starsAtAltitude(false),
