@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { gradientNoise } from '../image/imageNoise';
-import type { Dirty, PaintDab } from './sculpt';
+import type { Brush, Dirty, PaintDab } from './sculpt';
 import type { Splat } from './source';
 
 export type PaintTool = 'paint' | 'smooth' | 'flatten' | 'noise';
@@ -26,6 +26,16 @@ export interface TerrainPaintSettings {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const paintKernel = (s?: TerrainPaintSettings): number => s?.tool === 'smooth' ? clamp(Math.round(s.kernel ?? 1), 1, 8) : 1;
+
+/** @internal Skip a dab that is entirely outside a positive selection before loading or seeding its maps. */
+export function touchesPaintSelection(brush: Brush, sizeX: number, sizeZ: number, settings?: TerrainPaintSettings): boolean {
+    if (!settings?.region || settings.inverse) return true;
+    const { x, z, radius, component } = brush;
+    const [x0, z0, x1, z1] = settings.region;
+    const rx = component?.halfX ?? radius, rz = component?.halfZ ?? radius;
+    const eps = 8 * Number.EPSILON * Math.max(1, Math.abs(x) + rx, Math.abs(z) + rz, sizeX, sizeZ);
+    return x + rx >= x0 - eps && x - rx <= x1 + eps && z + rz >= z0 - eps && z - rz <= z1 + eps;
+}
 
 /** Snapshot just the selected channel plus the filter halo so every output sees the same input. */
 function smoothing(map: Splat, channel: number, span: Dirty, s: TerrainPaintSettings) {

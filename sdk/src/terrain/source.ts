@@ -125,10 +125,18 @@ export class FieldSource implements TerrainSource {
      * when there are no authored weights. Make an empty second map when `second` asks for layers 5 to 8.
      */
     ensureSplats(second: boolean): { a: Splat; b: Splat | null } {
+        const { a, b, publish } = this.prepareSplats(second);
+        publish?.();
+        return { a, b };
+    }
+
+    /** @internal Seed missing maps for a dab without changing the ground until a sample changes. */
+    prepareSplats(second: boolean): { a: Splat; b: Splat | null; publish?: () => void } {
+        let a = this.splat, b = this.splat2;
         const f = this.field, width = Math.min(f.width, 1024), height = Math.min(f.height, 1024);
-        if (!this.splat) {
+        if (!a) {
             const pixels = new Uint8Array(width * height * 4);
-            if (!this.splat2) {
+            if (!b) {
                 const sx = this.data.sizeX, sz = this.data.sizeZ;
                 for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
                     const x = (i / (width - 1) - 0.5) * sx, z = (j / (height - 1) - 0.5) * sz;
@@ -137,10 +145,11 @@ export class FieldSource implements TerrainSource {
                     writeWeightBytes(pixels, (j * width + i) * 4, w);
                 }
             }
-            this.splat = { width, height, pixels };
+            a = { width, height, pixels };
         }
-        if (second && !this.splat2) this.splat2 = { width: this.splat.width, height: this.splat.height, pixels: new Uint8Array(this.splat.width * this.splat.height * 4) };
-        return { a: this.splat, b: this.splat2 };
+        if (second && !b) b = { width: a.width, height: a.height, pixels: new Uint8Array(a.width * a.height * 4) };
+        const publish = a !== this.splat || b !== this.splat2 ? () => { this.splat = a; this.splat2 = b; } : undefined;
+        return { a, b, publish };
     }
 
     /** The splatmaps now, null where the ground has none. */

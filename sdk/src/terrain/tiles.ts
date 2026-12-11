@@ -592,8 +592,15 @@ export class TiledSource implements TerrainSource {
 
     /** @internal Gives a tile in memory its splatmaps where it has none, painted as the ground is painted now. */
     ensureTileSplats(tile: Tile, tx: number, tz: number, second: boolean): void {
+        this.prepareTileSplats(tile, tx, tz, second).publish?.();
+    }
+
+    /** @internal Seed the missing maps without replacing paint inherited from the overview. */
+    prepareTileSplats(tile: Tile, tx: number, tz: number, second: boolean): {
+        splat: Splat; splat2: Splat | null; publish?: () => void;
+    } {
         const needsFirst = !tile.splat, needsSecond = !tile.splat2 && (second || this.tileUsesSecondPaintBank(tile));
-        if (!needsFirst && !needsSecond) return;
+        if (!needsFirst && !needsSecond) return { splat: tile.splat!, splat2: tile.splat2 };
         const t = this.doc.tileSamples, n = t - 1;
         const sizeX = this.params.sizeX / this.doc.tilesX, sizeZ = this.params.sizeZ / this.doc.tilesZ;
         const first = needsFirst ? new Uint8Array(t * t * 4) : null;
@@ -609,11 +616,15 @@ export class TiledSource implements TerrainSource {
             if (first) writeWeightBytes(first, at, w);
             if (extra) writeWeightBytes(extra, at, w, 4);
         }
-        if (first) tile.splat = { width: t, height: t, pixels: first };
-        if (extra) tile.splat2 = { width: t, height: t, pixels: extra };
-        const bytes = (first?.byteLength ?? 0) + (extra?.byteLength ?? 0);
-        tile.bytes += bytes;
-        this.bytes_ += bytes;
+        const splat = first ? { width: t, height: t, pixels: first } : tile.splat!;
+        const splat2 = extra ? { width: t, height: t, pixels: extra } : tile.splat2;
+        return { splat, splat2, publish: () => {
+            const bytes = (tile.splat ? 0 : splat.pixels.byteLength) + (tile.splat2 ? 0 : splat2?.pixels.byteLength ?? 0);
+            tile.splat = splat;
+            tile.splat2 = splat2;
+            tile.bytes += bytes;
+            this.bytes_ += bytes;
+        } };
     }
 
     /** @internal The overview's splatmaps, made at the overview's size where it has none. */

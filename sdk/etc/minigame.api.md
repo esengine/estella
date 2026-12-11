@@ -5051,6 +5051,7 @@ swell: number
 ## FieldSource — class @experimental
 ```
 @internal paintAt: (x: number, z: number, ground: Pick<TerrainSource, "height">) => LayerWeights
+@internal prepareSplats: (second: boolean) => { a: Splat; b: Splat | null; publish?: () => void; }
 bounds: readonly [number, number, number, number]
 ensureSplats: (second: boolean) => { a: Splat; b: Splat | null; }
 field: Heightfield
@@ -14268,6 +14269,7 @@ title: number
 @internal overviewDirty: boolean
 @internal overviewPaintForEdit: (u: number, v: number) => LayerWeights
 @internal overviewSplats: (make: boolean, second: boolean) => { a: Splat | null; b: Splat | null; }
+@internal prepareTileSplats: (tile: Tile, tx: number, tz: number, second: boolean) => { splat: Splat; splat2: Splat | null; publish?: () => void; }
 @internal refreshTileImages: (matches: (ref: string) => boolean) => void
 @internal requestTile: (tx: number, tz: number) => void
 @internal residentDirtyTiles: () => Iterable<{ tile: Tile; entry: TerrainTileEntry; }>

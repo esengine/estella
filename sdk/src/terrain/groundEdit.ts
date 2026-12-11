@@ -10,7 +10,7 @@
  *          {@link GroundEdit.apply} lays down either way, which is what an editor's undo is made of. Nothing here writes a file: the
  *          arrays are what {@link GroundEdit.heightmapPixels} and {@link GroundEdit.splatmapPixels} hand over to be saved.
  */
-import { paintKernel, type TerrainPaintSettings } from './weightBrush';
+import { paintKernel, touchesPaintSelection, type TerrainPaintSettings } from './weightBrush';
 import type { Heightfield } from './heightfield';
 import type { FieldSource, Splat } from './source';
 import type { ModifiedSource } from './source';
@@ -161,26 +161,35 @@ export class GroundEdit {
     /** One dab of paint at the world position (x, z). Layers 5 to 8 make the second splatmap if there is none. */
     paint(layer: number, x: number, z: number, radius: number, falloff: number, strength: number, erase = false, profile?: BrushProfile, settings?: TerrainPaintSettings): void {
         if (!validPaintDab(layer, strength)) return;
+        const world = { ...profile, x, z, radius, falloff };
+        if (!touchesPaintSelection(world, this.sizeX, this.sizeZ, settings)) return;
         const o = this.modified.origin;
-        const { a, b } = this.source.ensureSplats(layer > 3 || (settings?.weighted ?? 0) > 15);
-        const brush = { ...profile, x: x - o.x, z: z - o.z, radius, falloff };
+        const brush = { ...world, x: x - o.x, z: z - o.z };
+        const { a, b, publish } = this.source.prepareSplats(layer > 3 || (settings?.weighted ?? 0) > 15);
         const dab = { layer, brush, strength, erase, settings, worldCenter: { x, z } };
         if (a.width === 1 || a.height === 1 || (b && (b.width !== a.width || b.height !== a.height))) {
-            this.paintOnMixedGrids(a, b, dab);
+            this.paintOnMixedGrids(a, b, dab, publish);
             return;
         }
         const span = reach(a.width, a.height, this.sizeX, this.sizeZ, brush);
+        let beforeA = this.open_?.splat, beforeB = this.open_?.splat2;
         if (this.open_ && span) {
-            (this.open_.splat ??= new BeforeTiles(a.width, a.height, 4)).keep(a.pixels, span);
-            if (b) (this.open_.splat2 ??= new BeforeTiles(b.width, b.height, 4)).keep(b.pixels, span);
+            (beforeA ??= new BeforeTiles(a.width, a.height, 4)).keep(a.pixels, span);
+            if (b) (beforeB ??= new BeforeTiles(b.width, b.height, 4)).keep(b.pixels, span);
         }
         const hit = paintSplat(a, b, this.sizeX, this.sizeZ, dab);
         if (!hit) return;
-        if (this.open_) { this.open_.s = unionDirty(this.open_.s, hit); if (b) this.open_.s2 = unionDirty(this.open_.s2, hit); }
+        publish?.();
+        if (this.open_) {
+            this.open_.splat = beforeA ?? null;
+            this.open_.splat2 = beforeB ?? null;
+            this.open_.s = unionDirty(this.open_.s, hit);
+            if (b) this.open_.s2 = unionDirty(this.open_.s2, hit);
+        }
         this.remakeGrid(a, hit);
     }
 
-    private paintOnMixedGrids(a: Splat, b: Splat | null, dab: PaintDab): void {
+    private paintOnMixedGrids(a: Splat, b: Splat | null, dab: PaintDab, publish?: () => void): void {
         const width = Math.max(a.width === 1 ? 3 : a.width, b?.width ?? 0);
         const height = Math.max(a.height === 1 ? 3 : a.height, b?.height ?? 0);
         const span = reach(width, height, this.sizeX, this.sizeZ, dab.brush);
@@ -206,16 +215,18 @@ export class GroundEdit {
         if (!hit) return;
         const placement = { x: -i0, z: -j0, cellsX: width - 1, cellsZ: height - 1 };
         const write = (target: Splat, previous: Uint8Array, next: Uint8Array, bank: 'splat' | 'splat2') => {
-            const dirty = projectPaintChange(target, { width: w, height: h, previous, next, hit }, placement, (rect) => {
+            return projectPaintChange(target, { width: w, height: h, previous, next, hit }, placement, (rect) => {
                 if (!this.open_) return;
                 (this.open_[bank] ??= new BeforeTiles(target.width, target.height, 4)).keep(target.pixels, rect);
                 if (bank === 'splat') this.open_.s = unionDirty(this.open_.s, rect);
                 else this.open_.s2 = unionDirty(this.open_.s2, rect);
             });
-            if (dirty) this.remakeGrid(target, dirty);
         };
-        write(a, beforeA, first.pixels, 'splat');
-        if (b && second && beforeB) write(b, beforeB, second.pixels, 'splat2');
+        const dirtyA = write(a, beforeA, first.pixels, 'splat');
+        const dirtyB = b && second && beforeB ? write(b, beforeB, second.pixels, 'splat2') : null;
+        if (dirtyA || dirtyB) publish?.();
+        if (dirtyA) this.remakeGrid(a, dirtyA);
+        if (b && dirtyB) this.remakeGrid(b, dirtyB);
     }
 
     usedPaintSlots(): number {

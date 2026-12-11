@@ -314,6 +314,19 @@ describe('Terrains.load', () => {
 });
 
 describe('GroundEdit', () => {
+    it('keeps procedural paint when the selection masks the whole dab', () => {
+        const source = new FieldSource(flat(65), data, null, null);
+        const modified = new ModifiedSource(source, () => [], { x: 0, y: 0, z: 0 }, 1);
+        const remake = vi.fn();
+        const edit = new GroundEdit({ remake }, source, modified, 100, 100);
+        edit.begin();
+        edit.paint(4, 0, 0, 5, 0.5, 1, false, undefined, { region: [40, 40, 45, 45] });
+        edit.paint(4, 0, 0, 5, 0.5, 1, true);
+        expect(edit.end()).toBeNull();
+        expect(edit.splatmapPixels()).toEqual({ a: null, b: null });
+        expect(remake).not.toHaveBeenCalled();
+    });
+
     it('leaves procedural terrain paint in place when a dab has zero strength', () => {
         const source = new FieldSource(flat(65), data, null, null);
         const modified = new ModifiedSource(source, () => [], { x: 10, y: 0, z: 10 }, 1);

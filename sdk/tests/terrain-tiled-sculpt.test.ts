@@ -74,6 +74,28 @@ function stitched(source: TiledSource): Float32Array {
 const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
 
 describe('brushes on ground kept as tiles', () => {
+    it('keeps masked dabs and an adjacent brush halo from installing tile paint maps', async () => {
+        const { source, edit, remade } = tiled();
+        const left = (await source.readTile(0, 0))!;
+        const right = (await source.readTile(1, 0))!;
+        const bytes = source.stats().bytes;
+        const center = -SIZE / 2 + SIZE / TILES / 2;
+        const cell = SIZE / (N - 1);
+        edit.begin();
+        edit.paint(4, seam - cell, center, 1, 0.5, 1, false, undefined, { region: [0, 0, 50, 50] });
+        edit.paint(4, seam - cell, center, 1, 0.5, 1, true, undefined, { weighted: 15 });
+        expect(edit.end()).toBeNull();
+        expect(left).toMatchObject({ splat: null, splat2: null });
+        expect(right).toMatchObject({ splat: null, splat2: null });
+        expect(source.stats().bytes).toBe(bytes);
+        expect(remade).toEqual([]);
+
+        edit.paint(3, seam - cell, center, 1, 0.5, 1);
+        expect(left.splat).not.toBeNull();
+        expect(right).toMatchObject({ splat: null, splat2: null });
+        expect(source.dirtyTiles()).toEqual(['0:0']);
+    });
+
     it('leaves a resident tile unpainted and does not request neighbors for a zero-strength dab', async () => {
         const { source, edit, reads, remade } = tiled();
         const tile = await source.readTile(0, 0);

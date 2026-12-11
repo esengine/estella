@@ -13,7 +13,7 @@
 import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, validPaintDab, type Brush, type BrushProfile, type Dirty } from './sculpt';
 import { BeforeTiles, clearChannel, groundGridBounds, usedChannels, put, type Piece } from './groundEdit';
 import type { ModifiedSource, Splat } from './source';
-import { paintKernel, type TerrainPaintSettings } from './weightBrush';
+import { paintKernel, touchesPaintSelection, type TerrainPaintSettings } from './weightBrush';
 import { sampleSplat } from './paint';
 import { writeWeightBytes } from './paintLayers';
 import { filteredSamples, gridFootprint, gridFraction, projectPaintChange } from './paintProjection';
@@ -24,6 +24,7 @@ import type { GroundHost } from './groundEdit';
 /** What one stroke changed in one array of a tiled ground. */
 interface Arrays { heights: Piece<Float32Array> | null; splat: Piece<Uint8Array> | null; splat2: Piece<Uint8Array> | null }
 type PaintBank = 'splat' | 'splat2';
+type PreparedTilePaint = ReturnType<TiledSource['prepareTileSplats']>;
 
 /** What one stroke on a tiled ground changed: in each tile it reached, and in the overview. @experimental */
 export interface TiledGroundPatch { tiles: Map<string, Arrays>; overview: Arrays; bounds: [number, number, number, number] }
@@ -118,22 +119,27 @@ export class TiledGroundEdit {
 
     paint(layer: number, x: number, z: number, radius: number, falloff: number, strength: number, erase = false, profile?: BrushProfile, settings?: TerrainPaintSettings): void {
         if (!validPaintDab(layer, strength)) return;
-        this.dab({ ...profile, x, z, radius, falloff }, 'paint', (win, sx, sz, brush) => {
+        const world = { ...profile, x, z, radius, falloff };
+        if (!touchesPaintSelection(world, this.sizeX, this.sizeZ, settings)) return;
+        this.dab(world, 'paint', (win, sx, sz, brush) => {
             const second = layer > 3 || (settings?.weighted ?? 0) > 15 || win.tiles.some(({ tile }) => this.source.tileUsesSecondPaintBank(tile));
-            for (const { tile, tx, tz } of win.tiles) this.source.ensureTileSplats(tile, tx, tz, second);
-            const read = (bank: PaintBank): Splat => ({ width: win.w, height: win.h,
-                pixels: this.readWindow(win, t => t[bank]!.pixels, 4, bank, settings?.tool === 'smooth'
-                    ? (out, at, u, v) => writeWeightBytes(out, at, this.source.overviewPaintForEdit(u, v), bank === 'splat' ? 0 : 4)
-                    : undefined),
-            });
+            const maps = new Map(win.tiles.map(({ tile, tx, tz }) => [tile, this.source.prepareTileSplats(tile, tx, tz, second)]));
+            const read = (bank: PaintBank): Splat => {
+                const splat = (tile: Tile) => maps.get(tile)![bank]!;
+                return { width: win.w, height: win.h,
+                    pixels: this.readWindow(win, tile => splat(tile).pixels, 4, splat, settings?.tool === 'smooth'
+                        ? (out, at, u, v) => writeWeightBytes(out, at, this.source.overviewPaintForEdit(u, v), bank === 'splat' ? 0 : 4)
+                        : undefined),
+                };
+            };
             const a = read('splat'), b = second ? read('splat2') : null;
             const side = this.source.doc.tileSamples;
-            const beforeA = win.tiles.some(({ tile }) => !onTileGrid(tile.splat!, side)) ? a.pixels.slice() : undefined;
-            const beforeB = b && win.tiles.some(({ tile }) => !onTileGrid(tile.splat2!, side)) ? b.pixels.slice() : undefined;
+            const beforeA = win.tiles.some(({ tile }) => !onTileGrid(maps.get(tile)!.splat, side)) ? a.pixels.slice() : undefined;
+            const beforeB = b && win.tiles.some(({ tile }) => !onTileGrid(maps.get(tile)!.splat2!, side)) ? b.pixels.slice() : undefined;
             const hit = paintSplat(a, b, sx, sz, { layer, brush, strength, erase, settings, worldCenter: { x, z } });
             if (!hit) return null;
-            const primary = this.writeWindow(win, hit, a.pixels, 4, 'splat', beforeA);
-            const extra = b ? this.writeWindow(win, hit, b.pixels, 4, 'splat2', beforeB) : null;
+            const primary = this.writeWindow(win, hit, a.pixels, 4, 'splat', beforeA, maps);
+            const extra = b ? this.writeWindow(win, hit, b.pixels, 4, 'splat2', beforeB, maps) : null;
             return unionDirty(primary, extra);
         }, paintKernel(settings));
     }
@@ -416,10 +422,10 @@ export class TiledGroundEdit {
     }
 
     /** The window's values of one array, read from whichever tile holds each sample. */
-    private readWindow<T extends Float32Array | Uint8Array>(win: Window, of: (t: Tile) => T, stride: number, bank?: PaintBank,
+    private readWindow<T extends Float32Array | Uint8Array>(win: Window, of: (t: Tile) => T, stride: number, paint?: (tile: Tile) => Splat,
         overview?: (out: T, at: number, u: number, v: number) => void): T {
         const n = this.source.doc.tileSamples - 1, t = n + 1;
-        const weights = bank ? [0, 0, 0, 0] : undefined;
+        const weights = paint ? [0, 0, 0, 0] : undefined;
         const ArrayType = of(win.tiles[0]!.tile).constructor as { new (size: number): T };
         const out = new ArrayType(win.w * win.h * stride);
         // Overview samples are read-only context for a filter. Copy resident tiles afterward so their shared edge samples win.
@@ -436,7 +442,7 @@ export class TiledGroundEdit {
         for (const { tile, tx, tz } of win.tiles) {
             const src = of(tile);
             const gi0 = Math.max(win.i0, tx * n), gi1 = Math.min(win.i1, tx * n + n), gj0 = Math.max(win.j0, tz * n), gj1 = Math.min(win.j1, tz * n + n);
-            const splat = bank && tile[bank];
+            const splat = paint?.(tile);
             const resample = splat && !onTileGrid(splat, t) ? splat : undefined;
             for (let gj = gj0; gj <= gj1; gj++) {
                 const from = ((gj - tz * n) * t + (gi0 - tx * n)) * stride;
@@ -454,18 +460,36 @@ export class TiledGroundEdit {
 
     /** Writes the window's `hit` back into every tile that holds a sample of it, keeping each tile's values first for undo. */
     private writeWindow(win: Window, hit: Dirty, values: Float32Array | Uint8Array, stride: number,
-                        which: 'heights' | PaintBank, previous?: Uint8Array): Dirty | null {
+                        which: 'heights' | PaintBank, previous?: Uint8Array, maps?: ReadonlyMap<Tile, PreparedTilePaint>): Dirty | null {
         const n = this.source.doc.tileSamples - 1, t = n + 1;
         const gi0 = hit.i0 + win.i0, gi1 = hit.i1 + win.i0, gj0 = hit.j0 + win.j0, gj1 = hit.j1 + win.j0;
         let changed: Dirty | null = null;
         for (const { tile, tx, tz } of win.tiles) {
-            if (which !== 'heights' && previous && !onTileGrid(tile[which]!, t)) {
-                changed = unionDirty(changed, this.projectPaint(win, hit, values, previous, tile[which]!, which, tx, tz));
-                continue;
+            const prepared = maps?.get(tile);
+            if (which !== 'heights' && previous) {
+                const splat = prepared?.[which] ?? tile[which]!;
+                if (!onTileGrid(splat, t)) {
+                    const hitTile = this.projectPaint(win, hit, values, previous, splat, which, tx, tz);
+                    if (hitTile) prepared?.publish?.();
+                    changed = unionDirty(changed, hitTile);
+                    continue;
+                }
             }
             const a0 = Math.max(gi0, tx * n), a1 = Math.min(gi1, tx * n + n), b0 = Math.max(gj0, tz * n), b1 = Math.min(gj1, tz * n + n);
             if (a0 > a1 || b0 > b1) continue;
-            const into = which === 'heights' ? tile.field.data : which === 'splat' ? tile.splat!.pixels : tile.splat2!.pixels;
+            const into = which === 'heights' ? tile.field.data : (prepared?.[which] ?? tile[which]!).pixels;
+            if (which !== 'heights' && prepared?.publish && (tile.splat !== prepared.splat || tile.splat2 !== prepared.splat2)) {
+                let differs = false;
+                for (let gj = b0; gj <= b1 && !differs; gj++) {
+                    const from = ((gj - win.j0) * win.w + (a0 - win.i0)) * stride;
+                    const at = ((gj - tz * n) * t + (a0 - tx * n)) * stride;
+                    for (let i = 0; i < (a1 - a0 + 1) * stride; i++) {
+                        if (into[at + i] !== values[from + i]) { differs = true; break; }
+                    }
+                }
+                if (!differs) continue;
+                prepared.publish();
+            }
             const local = { i0: a0 - tx * n, j0: b0 - tz * n, i1: a1 - tx * n, j1: b1 - tz * n };
             if (this.open_) {
                 const key = `${tx}:${tz}`;
