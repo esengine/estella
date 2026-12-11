@@ -1834,7 +1834,8 @@ ${FOG_UPPER_CLOUD_PARAMS}
 #pragma param u_cloudMask2Tile float default(0) range(0,100)
 #pragma param u_temporal float default(1) range(0,1)
 #pragma param u_atmosphereHistoryReset float default(0) range(0,1)
-${CLOUD_SUN_HISTORY_PARAM}
+// A small change in a grazing sun can move the shadows across the whole fog ray.
+#pragma param u_sunHistoryCosine float default(${Math.cos(Math.PI / 180)}) ui(hidden)
 // What the engine hands a pass that keeps its last frame (u_feedback): that frame, whether there is one, and the camera that saw it.
 #pragma param u_feedback texture default(black)
 #pragma param u_historyValid float default(0) range(0,1)

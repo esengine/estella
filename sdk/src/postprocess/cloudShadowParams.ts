@@ -15,7 +15,7 @@ export const CLOUD_DEFAULT_COVERAGE = 0.45;
 export const CLOUD_SHADOW_MIN_STRENGTH = 0.001;
 export const CLOUD_SHADOW_MIN_SUN_HEIGHT = 0.02;
 export const CLOUD_SHADOW_FULL_SUN_HEIGHT = 0.14;
-/** Angular changes beyond five degrees can move the bright lobe across cloud and fog history. */
+/** Angular changes beyond five degrees can move the bright lobe across cloud history. */
 export const CLOUD_SUN_HISTORY_COSINE = Math.cos(5 * Math.PI / 180);
 export const CLOUD_SUN_HISTORY_PARAM = `#pragma param u_sunHistoryCosine float default(${CLOUD_SUN_HISTORY_COSINE}) range(0,1)`;
 // Fade from the cloud's own horizon to the authored daytime lighting as the shadow clears.

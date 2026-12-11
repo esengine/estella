@@ -478,6 +478,38 @@ function volumetricFogPartialShadowReveal() {
     about: 'Fog follows a moving partial shadow on the first frame' };
 }
 
+function volumetricFogGrazingSunChange() {
+  const id = 'oracle-volumetric-grazing-sun-change';
+  const density = 0.004, range = 320, intensity = 0.75;
+  const before = sunAim(11, 180), after = sunAim(7, 180);
+  const doc = scene(id, () => [
+    camera({ orthoSize: 50, farPlane: 1000 }),
+    sun(before, intensity, [1, 0.85, 0.65], { meshShadows: true, shadowExtent: 800 }),
+    mesh('Overhanging ridge', 'cube', [-55, 20, -218], [1.1, 0.012, 0.85], [0.02, 0.04, 0.09], { lit: false }),
+    mesh('Distant slope', 'cube', [0, 0, -450.5], [2, 0.8, 0.01], [0.04, 0.09, 0.16],
+      { lit: false, castShadows: false }),
+    mesh('Distant crest', 'cube', [-26, 26, -440.5], [0.53, 0.2, 0.01], [0.06, 0.12, 0.2],
+      { lit: false, castShadows: false }),
+    volume([{ type: 'heightFog', enabled: true, uniforms: {
+      u_density: density, u_heightFalloff: 0, u_skyFog: 0, u_inscatter: 1, u_volumetric: 1,
+      u_volumeRange: range, u_temporal: 1,
+    }, colors: { u_fogColor: { r: 0.08, g: 0.1, b: 0.14, a: 1 } } }]),
+  ]);
+  Object.assign(doc.entities[0].components[0].data, {
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+  });
+  const edit = { entity: doc.entities[1].id, component: 'Transform', key: 'rotation' };
+  return { id, doc, colorSpace: 'linear', quality: { mode: 'off', asyncShaderCompile: false }, warm: true,
+    setField: [{ ...edit, value: before.rotation, steps: 32 }, { ...edit, value: after.rotation, steps: 1 }],
+    expect: [
+      // The shorter lit segment darkens the new shadow, while the old shadow
+      // farther down the ridge clears on the same frame.
+      { x: 64 / 255, y: 128 / 255, rgb: [150, 131, 109], tol: 5 },
+      { x: 64 / 255, y: 155 / 255, rgb: [185, 160, 129], tol: 5 },
+      { x: 192 / 255, y: 128 / 255, rgb: [194, 167, 135], tol: 3 },
+    ], about: 'A low sun changes the fog shadow on distant geometry on the first frame' };
+}
+
 function volumetricFogMediumCut(change) {
   const id = `oracle-volumetric-medium-${change}-cut`;
   const doc = fogCutScene(id);
@@ -1581,6 +1613,7 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogCameraCut({ moveCaster: true, enterShadow: true }),
   volumetricFogCameraCut({ moveCaster: true, surface: true }),
   volumetricFogPartialShadowReveal(),
+  volumetricFogGrazingSunChange(),
   volumetricFogSunCut('intensity'),
   volumetricFogSunCut('colour'),
   volumetricFogSunCut('dim-colour'),
