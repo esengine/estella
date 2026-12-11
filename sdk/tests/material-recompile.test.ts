@@ -84,6 +84,18 @@ describe('a material switching to another permutation of its shader', () => {
         expect(Material.get(m)!.shader).not.toBe(both);
     });
 
+    it('retains active shader features when an instance changes a declared switch', () => {
+        const base = program(['MESH_STYLE']);
+        const parent = Material.create({ shader: base });
+        const instance = Material.createInstance(parent);
+
+        expect(Material.recompile(instance, { UNKNOWN_SWITCH: true })).toBe(false);
+        expect(Material.getShader(instance)).toBe(base);
+        expect(Material.recompile(instance, { USE_FOG: true, MESH_STYLE: false })).toBe(true);
+        expect(compiled).toEqual([['MESH_STYLE'], ['MESH_STYLE', 'USE_FOG']]);
+        expect(Material.getShader(parent)).toBe(base);
+    });
+
     it('switches an instance for itself and leaves its parent and siblings on theirs', () => {
         const base = program([]);
         const parent = Material.create({ shader: base });

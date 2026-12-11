@@ -682,9 +682,8 @@ export const Material = {
     },
 
     /**
-     * Switch a material to the permutation of its own shader source that has `changes` applied: a switch the shader does not declare is left out
-     * (a project's macro the effect never branched on), and the material takes the permutation at once, with its parameters and textures
-     * carried over. A material that inherits (an instance) switches for itself and leaves its parent as it is. Answers whether the shader changed.
+     * Apply changes to declared switches while retaining the shader's active features and the material's parameters and textures.
+     * An instance switches for itself and leaves its parent as it is. Answers whether the shader changed.
      */
     recompile(material: MaterialHandle, changes: Record<string, boolean>): boolean {
         const data = materials.get(material);
@@ -696,9 +695,10 @@ export const Material = {
         const on = new Set(origin.features);
         for (const [name, value] of Object.entries(changes)) {
             data.switches[name] = value;
+            if (!origin.declared.has(name)) continue;
             if (value) on.add(name); else on.delete(name);
         }
-        const features = [...on].filter(name => origin.declared.has(name)).sort();
+        const features = [...on].sort();
         const next = origin.compile(features);
         if (next === current || next <= 0) return false;
         if (owner !== undefined && owner !== material) {
