@@ -22,7 +22,7 @@ import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { GROUND_EDGE_BAND_GLSL, GROUND_EDGE_BAND_WGSL } from './groundEdgeBand';
 import { PAGE_JOIN_LEVEL_MASK, PAGE_JOIN_SHADE_ONLY, OVERVIEW_CONTINUE_START, OVERVIEW_CONTINUE_END, OVERVIEW_JOIN,
     TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from './pageJoins';
-import { SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS } from './surfaceCache';
+import { SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS, SURFACE_PERSPECTIVE_SLOT } from './surfaceCache';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
@@ -624,6 +624,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     // And where the baked surface is (tint w is 2 + its slot; 1 none). Keep the node's LOD in the integer part of the atlas V.
     vec2 surf = vec2(-1.0);
     float slot = floor(tint.w + 0.5) - 2.0;
+    bool perspectivePage = u_surfacePageProjection > 0.5 && slot >= ${SURFACE_PERSPECTIVE_SLOT}.0;
+    if (perspectivePage) slot -= ${SURFACE_PERSPECTIVE_SLOT}.0;
     if (u_surfaceOn > 0.5 && slot >= 0.0) {
         float row = floor(slot / u_surfacePerRow), col = slot - row * u_surfacePerRow;
         vec2 start = max(low, vec2(0.0)), end = min(high, vec2(1.0));
@@ -631,7 +633,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         surf = (vec2(col * 2.0, row) * (u_surfaceTexels + 2.0) + 1.0 + surfaceUV * u_surfaceTexels) / u_surfaceAtlas.xy;
         // Keep the fade in the integer part of atlas U, separately from the level in V.
         surf.x += round((edgeInfo - float(edges)) * ${SURFACE_FADE_ENCODING}.0);
-        surf.y += level;
+        surf.y += level + (perspectivePage ? ${TERRAIN_LEVEL_ENCODING}.0 : 0.0);
     }
     es_vertexColor = vec4(texel / u_atlasTexels, surf) / tint;` : `
     // Keep the first border texel centre constant across this patch for the relief derivatives.
@@ -755,7 +757,9 @@ ${surface ? `    var displacement = 0.0;
     *localNormal = vec3f(n.x * size, n.y * rise, n.z * size);
 ${surface ? `    if (mc.u_layerDisplace > 0.0) { (*localNormal).y = displacement * rise; }
     var surf = vec2f(-1.0);
-    let slot = floor(tint.w + 0.5) - 2.0;
+    var slot = floor(tint.w + 0.5) - 2.0;
+    let perspectivePage = mc.u_surfacePageProjection > 0.5 && slot >= ${SURFACE_PERSPECTIVE_SLOT}.0;
+    if (perspectivePage) { slot -= ${SURFACE_PERSPECTIVE_SLOT}.0; }
     if (mc.u_surfaceOn > 0.5 && slot >= 0.0) {
         let row = floor(slot / mc.u_surfacePerRow);
         let col = slot - row * mc.u_surfacePerRow;
@@ -764,7 +768,7 @@ ${surface ? `    if (mc.u_layerDisplace > 0.0) { (*localNormal).y = displacement
         let surfaceUV = (at - start) / max(end - start, vec2f(1e-6));
         surf = (vec2f(col * 2.0, row) * (mc.u_surfaceTexels + 2.0) + 1.0 + surfaceUV * mc.u_surfaceTexels) / mc.u_surfaceAtlas.xy;
         surf.x += round((edgeInfo - f32(edges)) * ${SURFACE_FADE_ENCODING}.0);
-        surf.y += level;
+        surf.y += level + select(0.0, ${TERRAIN_LEVEL_ENCODING}.0, perspectivePage);
     }
     es_vertexColor = vec4f(texel / mc.u_atlasTexels, surf) / tint;` : `
     es_vertexColor = vec4f(texel, page - vec2f(0.5)) / mc.u_atlasTexels / tint;`}
@@ -1313,6 +1317,7 @@ const TERRAIN_SURFACE_PARAMS = `// The ground's surface baked into pages, a runt
 #pragma param u_surfacePerRow float default(1) range(1,64) ui(slider)
 // Atlas dimensions, the offset to the second half of a page, and the projection it was baked for (1 perspective).
 #pragma param u_surfaceAtlas vec4 default(1,1,0,0)
+#pragma param u_surfacePageProjection float default(0) ui(hidden)
 // Smallest and largest packed layer repeat. Zero when no layers are packed yet.
 #pragma param u_surfaceTileSpan vec2 default(0,0) ui(hidden)
 // How far up ground must face (its normal's up) to use its baked page: below this limit the layers are drawn live.
@@ -1494,12 +1499,15 @@ ${SCENE_LOG_DEPTH_GLSL}
     bool perspective = u_camera.w > 0.5;
     // How many texels of its page each pixel covers, along the way the page is spread widest.
     float fadeStepsLeft = floor(v_color.z);
-    float surfaceLevel = floor(v_color.w);
-    vec2 surfaceUV = vec2(v_color.z - fadeStepsLeft, v_color.w - surfaceLevel);
+    float pageInfo = floor(v_color.w);
+    bool bakedPerspective = u_surfacePageProjection > 0.5
+        ? pageInfo >= ${TERRAIN_LEVEL_ENCODING}.0 : u_surfaceAtlas.w > 0.5;
+    float surfaceLevel = mod(pageInfo, ${TERRAIN_LEVEL_ENCODING}.0);
+    vec2 surfaceUV = vec2(v_color.z - fadeStepsLeft, v_color.w - pageInfo);
     vec2 pageTexel = surfaceUV * u_surfaceAtlas.xy;
     vec2 pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel);
     bool baked = u_surfaceOn > 0.5 && u_terrainPages > 0.5 && v_color.z >= 0.0 && N.y >= u_surfaceUp
-        && perspective == (u_surfaceAtlas.w > 0.5);
+        && perspective == bakedPerspective;
     // Baked normals follow the original slope. Fade to live shading as the mesh eases into the overview.
     float readyBlend = fadeStepsLeft > 0.0 ? 1.0 - fadeStepsLeft / ${SURFACE_FADE_STEPS}.0 : 1.0;
     float cacheBlend = readyBlend * (1.0 - overview.z);

@@ -364,6 +364,7 @@ interface TerrainViewEye {
 
 interface TerrainDrawEye {
     camera?: Entity;
+    perspective: boolean;
     eye: TerrainLodEye;
     viewEye: TerrainLodEye;
 }
@@ -479,6 +480,7 @@ interface Built extends GroundLayerState {
     surfaceOn: boolean;
     surfacePreparing?: boolean;
     surfacePerspective?: boolean;
+    surfacePageProjection?: boolean;
     surfaceReplacement?: SurfaceAtlasReplacement;
     surfacePlan?: {
         table: PageTable;
@@ -487,6 +489,7 @@ interface Built extends GroundLayerState {
         source: string;
         eyeX: number;
         eyeZ: number;
+        otherEyes: string;
         drawn: ReadonlyMap<string, TerrainNode>;
         requests: SurfaceRequest[];
     };
@@ -1831,7 +1834,7 @@ export class TerrainPlugin implements Plugin {
         const eye = view?.orthoForward && distance !== undefined
             ? orthographicGroundEye(viewEye, view.orthoForward, source.minHeight, source.maxHeight, distance, source.bounds, view.orthoHalfDepth)
             : viewEye;
-        return { camera: view?.camera, eye, viewEye };
+        return { camera: view?.camera, perspective: view?.perspective ?? true, eye, viewEye };
     }
 
     /** Select and retain the quadtree cut. */
@@ -2086,7 +2089,7 @@ export class TerrainPlugin implements Plugin {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        const surfaces = this.surfaces(app, built, drawn, drawTree, drawEye, eye?.perspective ?? true);
+        const surfaces = this.surfaces(app, built, drawn, drawLod);
         if (built.previousDraw) {
             const cache = built.baked;
             // A replacement with an active atlas can finish its admitted pages behind the displayed draw.
@@ -2125,8 +2128,8 @@ export class TerrainPlugin implements Plugin {
      * The baked surface (virtualTexture): asks for the pages of the nodes drawn from its first level out, nearest first, and hands back
      * the slot of each whose page is ready. Ground without layers, or with the setting off, reads none.
      */
-    private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, tree: QuadtreeParams,
-                     eye: TerrainLodEye, perspective: boolean): ReadonlyMap<string, number> {
+    private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>,
+                     { tree, eye, perspective, others }: NonNullable<Built['drawLod']>): ReadonlyMap<string, number> {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '';
         const texels = on ? (built.drawQuality?.surfaceTexels ?? surfaceTexelsOf(app)) : 0;
@@ -2155,7 +2158,10 @@ export class TerrainPlugin implements Plugin {
         // The bake uses the terrain's position and representative distance. Area maps are sampled when drawing, so edits to
         // their component bindings or texture pixels do not change the cached surface.
         const materialSource = `${built.surfaceGen}:${materialRevision(d.material)}`;
-        const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], materialSource, perspective ? tree : null);
+        const pageProjection = !!others?.some(view => view.perspective !== perspective)
+            && materialDeclaresUniform(built.instance, 'u_surfacePageProjection');
+        const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], materialSource, perspective ? tree : null,
+            others, pageProjection ? tree : undefined);
         const prior = built.baked;
         const oldTexture = prior?.allocatedTexture;
         const ready = this.updateSurfaceAtlas(app, built, texels, layout, requests, shader);
@@ -2163,14 +2169,17 @@ export class TerrainPlugin implements Plugin {
         const texture = cache.allocatedTexture;
         built.surfacePreparing = preparing && !!texture && !cache.failed && pendingSurfacePages(cache, requests, ready);
         if (!texture) this.disableSurfaceAtlas(built);
-        else if (!built.surfaceOn || oldTexture !== texture || prior !== cache || built.surfacePerspective !== perspective) {
+        else if (!built.surfaceOn || oldTexture !== texture || prior !== cache
+            || built.surfacePerspective !== perspective || built.surfacePageProjection !== pageProjection) {
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
             set('u_surfacePages', Material.tex(texture));
             set('u_surfaceTexels', cache.texels);
             set('u_surfacePerRow', cache.perRow);
             set('u_surfaceAtlas', { x: cache.width, y: cache.height, z: (cache.texels + 2) / cache.width, w: perspective ? 1 : 0 });
+            if (pageProjection || built.surfacePageProjection) set('u_surfacePageProjection', Number(pageProjection));
             set('u_surfaceOn', 1);
             built.surfacePerspective = perspective;
+            built.surfacePageProjection = pageProjection;
             built.surfaceOn = true;
         }
         return ready;
@@ -2262,13 +2271,17 @@ export class TerrainPlugin implements Plugin {
     }
 
     private surfaceRequests(built: Built, drawn: ReadonlyMap<string, TerrainNode>, eyeX: number, eyeZ: number, materialSource: string,
-                            perspective: Pick<QuadtreeParams, 'range0'> | null): readonly SurfaceRequest[] {
-        const source = `${materialSource}:${perspective?.range0 ?? 'ortho'}`;
+                            perspective: Pick<QuadtreeParams, 'range0'> | null, others?: readonly TerrainDrawEye[],
+                            mixedTree?: Pick<QuadtreeParams, 'range0'>): readonly SurfaceRequest[] {
+        const source = `${materialSource}:${perspective?.range0 ?? 'ortho'}:${mixedTree?.range0 ?? ''}`;
+        const views = others?.filter(view => mixedTree || view.perspective === (perspective !== null));
+        const otherEyes = views?.map(view => `${view.eye[0]},${view.eye[2]},${Number(view.perspective)}`).join(';') ?? '';
         const table = built.table;
         const from = Math.max(0, Math.floor(built.data.virtualTextureFrom));
         const previous = built.surfacePlan;
         if (previous && previous.table === table && previous.revision === table.revision && previous.from === from
-            && previous.source === source && previous.eyeX === eyeX && previous.eyeZ === eyeZ && previous.drawn.size === drawn.size) {
+            && previous.source === source && previous.eyeX === eyeX && previous.eyeZ === eyeZ
+            && previous.otherEyes === otherEyes && previous.drawn.size === drawn.size) {
             // Preserve the draw order for ties in bake priority. Polling and scheduling still run each frame.
             const oldNodes = previous.drawn.values();
             let same = true;
@@ -2288,16 +2301,24 @@ export class TerrainPlugin implements Plugin {
             const page = table.get(key);
             if (!page) continue;
             const [pageX, pageY] = table.origin(page.slot);
-            const distance = Math.hypot(n.x0 + n.size / 2 - eyeX, n.z0 + n.size / 2 - eyeZ);
-            const viewDistance = perspective ? levelRange(perspective, n.level) * SURFACE_VIEW_DISTANCE_FRACTION : 0;
+            const x = n.x0 + n.size / 2, z = n.z0 + n.size / 2;
+            let distance = Math.hypot(x - eyeX, z - eyeZ);
+            let projection = perspective;
+            if (views) for (const view of views) {
+                const d = Math.hypot(x - view.eye[0], z - view.eye[2]);
+                if (d >= distance) continue;
+                distance = d;
+                projection = view.perspective ? mixedTree ?? perspective : null;
+            }
+            const viewDistance = projection ? levelRange(projection, n.level) * SURFACE_VIEW_DISTANCE_FRACTION : 0;
             // The bake has no parallax. Outside the tiling transitions for every layer, a different LOD range
             // still produces the same surface. Keep the precise distance while any tiling weight can change.
-            const tiling = !perspective ? 'ortho' : viewDistance <= nearEnd ? 'near' : viewDistance >= farStart ? 'far' : perspective.range0;
+            const tiling = !projection ? 'ortho' : viewDistance <= nearEnd ? 'near' : viewDistance >= farStart ? 'far' : projection.range0;
             requests.push({ key, source: `${materialSource}:${tiling}:${pageContentVersion(page)}`, x0: n.x0, z0: n.z0, size: n.size,
-                viewDistance, pageX, pageY, distance });
+                viewDistance, pageX, pageY, distance, ...(mixedTree ? { perspective: projection !== null } : {}) });
         }
         requests.sort((a, b) => a.distance - b.distance);
-        built.surfacePlan = { table, revision: table.revision, from, source, eyeX, eyeZ, drawn, requests };
+        built.surfacePlan = { table, revision: table.revision, from, source, eyeX, eyeZ, otherEyes, drawn, requests };
         return requests;
     }
 

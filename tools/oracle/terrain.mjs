@@ -1816,6 +1816,43 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
       : 'A perspective view preserves the layer relief near the eye while virtual texture pages are available',
   };
 }
+function terrainSurfaceSplitProjection() {
+  const id = 'oracle-terrain-surface-split-projection';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const doc = scene(id, () => {
+    const cameras = [false, true].map((ortho, i) => {
+      const view = camera({ projectionType: ortho ? 1 : 0, priority: i, clearFlags: 3,
+        fov: 29, orthoSize: 48, farPlane: 600, viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = ortho ? 'Orthographic camera' : 'Perspective camera';
+      view.components[0] = transform([ortho ? 64 : -64, 120, 0], axisAngle([1, 0, 0], -90));
+      return view;
+    });
+    return [...cameras, ambient(1), entity('Shared baked terrain', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 240, sizeZ: 112, height: 0, cellSize: 1, detail: 1, collision: false,
+      heightmap: '/scenes/terrain-paint/height.png', material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+      virtualTexture: true, virtualTextureFrom: 0,
+    } }])];
+  });
+  return {
+    id, doc, width: SIZE * 2, height: SIZE, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 72,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { terrainSurfaceTexels: 256, renderScale: 1 } } },
+    countersMin: { 'render.bakes.drawn': 4 },
+    expect: [
+      { x: 384 / 511, y: 31 / 255, rgb: [38, 120, 187], tol: 6 },
+      { x: 384 / 511, y: 36 / 255, rgb: [245, 178, 56], tol: 6 },
+    ],
+    count: [{ rgb: [0, 0, 0], tol: 2, atMost: 0 }],
+    files: {
+      [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_antiTile: 0, u_macroVariation: 0, u_layerRelief: 0 } },
+      [soil]: { ...layer(14), albedo: '/scenes/oracle-terrain-displaced-strata.png' },
+    },
+    about: 'Perspective and orthographic split views preserve the shared terrain surface and can both use baked pages',
+  };
+}
+
+TERRAIN_SCENES.push(terrainSurfaceSplitProjection());
+
 const orthographicTexture = terrainVirtualTextureRelief('orthographic');
 TERRAIN_SCENES.push(terrainVirtualTextureRelief(), terrainVirtualTextureRelief('rolled'), orthographicTexture);
 

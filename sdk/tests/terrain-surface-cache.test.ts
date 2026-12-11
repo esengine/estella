@@ -53,7 +53,7 @@ vi.mock('../src/wasm/resourceManager', () => ({
     getResourceManager: () => ({ wrapDeviceTexture: () => engine.allowTexture ? 700 : 0, releaseTexture: () => {} }),
 }));
 
-import { SurfaceCache, surfaceAtlasLayout, SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS, type SurfaceRequest } from '../src/terrain/surfaceCache';
+import { SurfaceCache, surfaceAtlasLayout, SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS, SURFACE_PERSPECTIVE_SLOT, type SurfaceRequest } from '../src/terrain/surfaceCache';
 import { selectNodes, type QuadtreeParams } from '../src/terrain/quadtree';
 
 const node = (key: string, source = 's'): SurfaceRequest => ({ key, source, x0: 0, z0: 0, size: 32, viewDistance: 120, pageX: 4, pageY: 5 });
@@ -124,6 +124,20 @@ describe('a terrain\'s baked surface pages', () => {
         expect(update(0.08)).toBe(0);
         expect(cache.fading).toBe(false);
         expect(engine.bakes).toHaveLength(2);
+    });
+
+    it('publishes projection and fade with the slot without drawing an unchanged page again', () => {
+        const cache = new SurfaceCache(16, 2, 1);
+        const west = node('west'), east = { ...node('east'), viewDistance: 0 };
+        cache.update([west, east], 1, 2, 2, undefined, 0.01);
+        engine.draw();
+        const fade = SURFACE_FADE_STEPS / SURFACE_FADE_ENCODING;
+        const mixed = [{ ...west, perspective: true }, { ...east, perspective: false }];
+        expect(cache.update(mixed, 1, 2, 2, undefined, 0.01)).toEqual(new Map([
+            ['west', SURFACE_PERSPECTIVE_SLOT + fade], ['east', 1 + fade],
+        ]));
+        expect(cache.update([west, east], 1, 2, 2)).toEqual(new Map([['west', 0], ['east', 1]]));
+        expect(engine.bakes).toHaveLength(4);
     });
 
     it('keeps a page presented without a fade fully visible on later updates', () => {

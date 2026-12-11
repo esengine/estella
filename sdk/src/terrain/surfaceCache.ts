@@ -23,6 +23,8 @@ import type { QuadtreeParams } from './quadtree';
 const TARGET_FLAGS = 2;
 const MAX_COLUMNS = 7;
 const MAX_ROWS = 9;
+/** Offset added to a perspective page's published slot in a mixed-projection atlas. */
+export const SURFACE_PERSPECTIVE_SLOT = MAX_COLUMNS * MAX_ROWS + 1;
 const SURFACE_FADE_SECONDS = 0.15;
 export const SURFACE_FADE_STEPS = 7;
 /** Fits the fade steps inside the half-unit left by rounded terrain edge codes. */
@@ -69,6 +71,8 @@ export interface SurfaceRequest {
     size: number;
     /** Distance for the material's tiling blend, captured when the page is requested. Zero for orthographic views. */
     viewDistance: number;
+    /** Present when the shader reads the projection from the page slot. */
+    perspective?: boolean;
     pageX: number;
     pageY: number;
 }
@@ -191,7 +195,7 @@ export class SurfaceCache {
             const r = requests[i]!;
             const page = this.pages_.get(r.key);
             if (page) page.used = tick;
-            if (page?.ready && page.source === r.source) ready.set(r.key, this.slotForDraw(page, fade));
+            if (page?.ready && page.source === r.source) ready.set(r.key, this.slotForDraw(page, fade, r.perspective));
         }
         for (let i = 0; ready.size < admitted && budget > 0 && i < admitted; i++) {
             const r = requests[i]!;
@@ -214,22 +218,23 @@ export class SurfaceCache {
             const page = this.pages_.get(r.key);
             if (page?.ready && page.source === r.source) {
                 page.used = tick;
-                ready.set(r.key, this.slotForDraw(page, fade));
+                ready.set(r.key, this.slotForDraw(page, fade, r.perspective));
             }
         }
         return ready;
     }
 
-    private slotForDraw(page: Page, fade: boolean): number {
+    private slotForDraw(page: Page, fade: boolean, perspective?: boolean): number {
+        const slot = page.slot + (perspective ? SURFACE_PERSPECTIVE_SLOT : 0);
         if (!fade) {
             page.readyAt = -Infinity;
-            return page.slot;
+            return slot;
         }
         const age = this.seconds_ - page.readyAt;
-        if (age >= SURFACE_FADE_SECONDS) return page.slot;
+        if (age >= SURFACE_FADE_SECONDS) return slot;
         const steps = Math.ceil((1 - age / SURFACE_FADE_SECONDS) * SURFACE_FADE_STEPS);
         this.fading_ = true;
-        return page.slot + steps / SURFACE_FADE_ENCODING;
+        return slot + steps / SURFACE_FADE_ENCODING;
     }
 
     release(): void {

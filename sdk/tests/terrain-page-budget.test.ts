@@ -273,6 +273,33 @@ describe('incremental terrain pages', () => {
         expect(requests(0)).toEqual([]);
     });
 
+    it('plans shared surface pages for the nearest compatible view and refreshes when it moves', () => {
+        const terrain = new TerrainPlugin();
+        const table = new PageTable(PAGE_SIDE * 2);
+        const drawn = new Map([0, 1, 2].map(ix => {
+            const key = `0:${ix}:0`;
+            table.claim(key, 0, 10);
+            return [key, { level: 0, ix, iz: 0, x0: ix * 64, z0: 0, size: 64 }];
+        }));
+        const built = { table, data: { virtualTextureFrom: 0 } };
+        const range = { range0: 80 };
+        const eye = (x: number, perspective: boolean) => ({ eye: [x, 0, 32] as const, viewEye: [x, 0, 32] as const, perspective });
+        const requests = (otherX: number, mixed: boolean, perspective = false) => terrain['surfaceRequests'](
+            built as never, drawn, 32, 32, 'surface', range, [eye(otherX, perspective)], mixed ? range : undefined,
+        );
+
+        const mixed = requests(160, true);
+        expect(mixed.map(({ key, perspective, viewDistance }) => [key, perspective, viewDistance])).toEqual([
+            ['0:0:0', true, 60], ['0:2:0', false, 0], ['0:1:0', true, 60],
+        ]);
+        expect(requests(160, true)).toBe(mixed);
+        expect(requests(96, true).find(page => page.key === '0:1:0')?.perspective).toBe(false);
+        // Legacy materials do not read per-page projection, but still share the
+        // priority order with cameras that use the same projection.
+        expect(requests(160, false).map(page => page.key)).toEqual(['0:0:0', '0:1:0', '0:2:0']);
+        expect(requests(160, false, true).map(page => page.key)).toEqual(['0:0:0', '0:2:0', '0:1:0']);
+    });
+
     it('preserves only pages whose layer tiling stays constant when the LOD range changes', () => {
         const terrain = new TerrainPlugin();
         const table = new PageTable(PAGE_SIDE * 2);
