@@ -38,10 +38,10 @@ import { holdShaderWarmup, pendingShaders } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
 import { renderOrigin } from '../render/renderOrigin';
 import { renderWorldPosition } from '../render/renderWorldPosition';
-import { deviceGeneration } from '../render/renderer';
+import { deviceGeneration, Renderer } from '../render/renderer';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
-import { TextureContent, type ESEngineModule } from '../wasm';
+import { TextureContent } from '../wasm';
 import { isGroundLoadingIn, TerrainsRes } from '../terrain/terrainPlugin';
 import { BlendMode } from '../render/blend';
 import { log } from '../util/logger';
@@ -63,6 +63,7 @@ const SETTLE_STEPS_A_FRAME = 6;
 const LIVE_IDLE_EVERY = 4;
 import { waterTileLayout, waterCoverage, waterViewPlanes, selectWaterTiles, buildWaterTiles, buildWaterApron, waterMaterialMeshes, waterTileIsDistant, type TileLayout, type WaterRect } from './waterTiles';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
+import { engineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { UICameraInfo } from '../ui/core/ui-camera-info';
 import { installWaterfalls, Waterfall } from './waterfall';
 import { type Point2 } from './shore';
@@ -1080,7 +1081,7 @@ export class WaterPlugin implements Plugin {
             app.measureFrameScope('water.ripples', () => {
                 const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
                 const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
-                this.shareSurface(zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid), app.getResource(Time).delta, app.wasmModule);
+                this.shareSurface(app, zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid), app.getResource(Time).delta);
             });
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
@@ -1819,8 +1820,12 @@ export class WaterPlugin implements Plugin {
     private packed_: WaveletPacked | null = null;
     /** Lets a pack go that was queued for a settle no longer wanted. */
     private dropPacked(): void {
-        if (this.packed_) RenderTexture.release(this.packed_.target);
+        const packed = this.packed_;
         this.packed_ = null;
+        if (!packed) return;
+        RenderTexture.release(packed.target);
+        // Release cancels queued writes; consume a result that had already finished.
+        Renderer.bakeState(packed.ticket);
     }
     /** Whether the live grid was last started from the settled one. */
     private liveOnSettled_ = false;
@@ -1832,7 +1837,7 @@ export class WaterPlugin implements Plugin {
      * Settles the zone's wavelet grid toward the sea its shores make, a few steps a frame, from the start again when the zone's field or
      * its waves change; the grid once settled (twice across it), else null.
      */
-    private settle(s: Surface, zoneData: WaterZoneData, length: number, module: ESEngineModule | null): WaveletInputState | null {
+    private settle(s: Surface, zoneData: WaterZoneData, length: number, api: EngineApi | null): WaveletInputState | null {
         const field = this.waters_.field_;
         if (!field || !s.instance) return null;
         const materialDirection = Material.getUniform(s.instance, 'u_waveDirection');
@@ -1856,19 +1861,25 @@ export class WaterPlugin implements Plugin {
             this.settledSteps_ += count;
             if (this.settledSteps_ < total) return null;
         }
-        // Settled: read it back once, for Waters.sample, packed this frame and read on the next (the pack is drawn when this frame's
-        // passes run). A device that cannot read a target back keeps the summed waves there.
-        if (this.packed_ && module && !this.reading_) {
-            const packed = this.packed_, want = this.readKey_;
-            this.packed_ = null;
-            this.reading_ = true;
-            void WaveletGrid.readPacked(module, packed).then((read) => {
-                this.reading_ = false;
-                if (read && want === this.settledKey_) this.waters_.waveletRead_ = read;
-            }, () => { this.reading_ = false; });
+        // Read the packed grid once the renderer has actually drawn it, for Waters.sample and floating bodies.
+        if (this.packed_ && api && !this.reading_) {
+            const packed = this.packed_;
+            const state = Renderer.bakeState(packed.ticket);
+            if (state < 0) {
+                this.packed_ = null;
+                RenderTexture.release(packed.target);
+            } else if (state > 0) {
+                const want = this.readKey_;
+                this.packed_ = null;
+                this.reading_ = true;
+                void WaveletGrid.readPacked(api, packed).then((read) => {
+                    this.reading_ = false;
+                    if (read && this.surface_ === s && want === this.settledKey_) this.waters_.waveletRead_ = read;
+                }, () => { this.reading_ = false; });
+            }
         } else if (this.readKey_ !== key && !this.reading_) {
             this.readKey_ = key;
-            this.packed_ = this.settled_.pack(module);
+            this.packed_ = this.settled_.pack(api);
         }
         return { texture: this.settled_.texture, plan };
     }
@@ -1880,8 +1891,7 @@ export class WaterPlugin implements Plugin {
      * then the grids stepped this frame (the zone's ripples, the rain's) side by side, and tells every material where each lies. Every
      * frame: the passes end on either of a grid's targets, and a material made since (a body's own) has not been told.
      */
-    private shareSurface(zone: boolean, rain: boolean, zoneData: WaterZoneData, eye: readonly [number, number, number], dt: number,
-                         module: ESEngineModule | null): void {
+    private shareSurface(app: App, zone: boolean, rain: boolean, zoneData: WaterZoneData, eye: readonly [number, number, number], dt: number): void {
         const s = this.surface_;
         if (!s) return;
         const set = (name: string, value: number | { x: number; y: number; z: number; w: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
@@ -1901,11 +1911,11 @@ export class WaterPlugin implements Plugin {
             // Where shaders compile in the background the grids wait for their programs: a step queued before then draws nothing and is
             // counted all the same, and a zone that took its settling steps that way stood still for good (a sea with no swell in it, and
             // Waters.sample reading nothing where the waves were).
-            const compiling = this.waters_.quality.wavelets && this.wavelets_.prepare() && this.settled_.prepare() && pendingShaders(module) > 0;
+            const compiling = this.waters_.quality.wavelets && this.wavelets_.prepare() && this.settled_.prepare() && pendingShaders(app) > 0;
             if (compiling) {
                 // Nothing this frame: the summed waves, as before the zone has settled.
             } else if (this.waters_.quality.wavelets) {
-                const settled = this.settle(s, zoneData, length, module);
+                const settled = this.settle(s, zoneData, length, engineApi(app));
                 // The live grid started before the zone settled holds the open sea: start it again from the settled one, which a
                 // shadow far up the swell would otherwise take minutes to cross the window from.
                 if (!!settled !== this.liveOnSettled_) { this.wavelets_.restart(); this.liveOnSettled_ = !!settled; this.liveSteps_ = 0; }
@@ -2131,6 +2141,9 @@ export class WaterPlugin implements Plugin {
         this.settled_.release();
         this.foam_.release();
         this.settledKey_ = '';
+        this.readKey_ = '';
+        this.waters_.waveletRead_ = null;
+        this.dropPacked();
         this.dropFieldTextures(s);
         for (const group of [...s.groups.values(), ...s.distant.values()]) releaseDrawn(app, group);
         s.distant.clear();

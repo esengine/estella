@@ -16,6 +16,8 @@
 import { awaitReadback, READBACK_READY } from './readback';
 import { withScratch } from '../wasm/wasmScratch';
 import type { ESEngineModule } from '../wasm';
+import type { EngineApi } from '../ecs/bridge/engineApi';
+import type { NativeHeap } from '../ecs/bridge/nativeHeap';
 
 /** Pixels as every capture consumer expects them: RGBA, rows bottom-up. */
 export interface FramePixels {
@@ -28,9 +30,12 @@ type CaptureModule = ESEngineModule & {
     renderer_captureFrame?(w: number, h: number): number;
     renderer_pollFrameCapture?(handle: number): number;
     renderer_takeFrameCapture?(handle: number, dest: number, destSize: number): boolean;
-    renderer_captureTarget?(target: number, w: number, h: number): number;
-    renderer_takeTargetCapture?(handle: number, dest: number, destSize: number): boolean;
 };
+
+type PixelHeap = Pick<NativeHeap, '_malloc' | '_free' | 'HEAPU8'>;
+type PixelPoll = Pick<EngineApi, 'renderer_pollFrameCapture'>;
+type TargetReadback = PixelPoll & Pick<EngineApi, 'renderer_captureTarget' | 'renderer_takeTargetCapture'>;
+type TargetPixelSource = TargetReadback & Partial<PixelHeap>;
 
 /** Whether this build can return its own pixels — an older wasm cannot. */
 export function canCaptureFramePixels(module: ESEngineModule): boolean {
@@ -67,11 +72,13 @@ export async function captureFramePixels(
 }
 
 /** Whether this build can read a render target back — an older wasm cannot. */
-export function canCaptureTargetPixels(module: ESEngineModule): boolean {
-    const m = module as CaptureModule;
-    return typeof m.renderer_captureTarget === 'function'
-        && typeof m.renderer_pollFrameCapture === 'function'
-        && typeof m.renderer_takeTargetCapture === 'function';
+export function canCaptureTargetPixels(source: TargetPixelSource | null): source is Required<TargetReadback> & PixelHeap {
+    return typeof source?.renderer_captureTarget === 'function'
+        && typeof source.renderer_pollFrameCapture === 'function'
+        && typeof source.renderer_takeTargetCapture === 'function'
+        && typeof source._malloc === 'function'
+        && typeof source._free === 'function'
+        && source.HEAPU8 !== undefined;
 }
 
 /**
@@ -83,21 +90,21 @@ export function canCaptureTargetPixels(module: ESEngineModule): boolean {
  * @beta
  */
 export async function captureTargetPixels(
-    module: ESEngineModule,
+    source: TargetPixelSource,
     target: number,
     width: number,
     height: number,
 ): Promise<FramePixels | null> {
-    const m = module as CaptureModule;
-    if (!canCaptureTargetPixels(module) || width <= 0 || height <= 0) return null;
-    const handle = m.renderer_captureTarget!(target, width, height);
+    if (!canCaptureTargetPixels(source) || width <= 0 || height <= 0) return null;
+
+    const handle = source.renderer_captureTarget(target, width, height);
     if (!handle) return null;
-    return landPixels(m, handle, width, height, m.renderer_takeTargetCapture!);
+    return landPixels(source, handle, width, height, source.renderer_takeTargetCapture);
 }
 
 /** Waits for a booked readback and copies it out of the engine. */
 async function landPixels(
-    m: CaptureModule, handle: number, width: number, height: number,
+    m: PixelPoll & PixelHeap, handle: number, width: number, height: number,
     take: (handle: number, dest: number, destSize: number) => boolean,
 ): Promise<FramePixels | null> {
     if (await awaitReadback(() => m.renderer_pollFrameCapture!(handle)) !== READBACK_READY) return null;

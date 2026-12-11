@@ -46,6 +46,30 @@ describe('the wavelet grid', () => {
         }
     });
 
+    it('reads the packed water state through the native heap', async () => {
+        const target = { target: 2 as RenderTargetHandle } as ReturnType<typeof RenderTexture.create>;
+        const release = vi.spyOn(RenderTexture, 'release').mockImplementation(() => {});
+        const HEAPU8 = new Uint8Array(16);
+        const renderer_captureTarget = vi.fn(() => 3);
+        const renderer_takeTargetCapture = vi.fn((handle: number, dest: number, size: number) => {
+            HEAPU8.set([64, 0, 0, 0].slice(0, size), dest);
+            return handle === 3;
+        });
+        const _free = vi.fn();
+        const plan = waveletPlan(1400, 1, 0, 0);
+        const read = await WaveletGrid.readPacked({
+            HEAPU8, _malloc: () => 4, _free, renderer_captureTarget, renderer_takeTargetCapture,
+            renderer_pollFrameCapture: () => 1,
+        }, { target, width: 1, height: 1, plan, ticket: 1 });
+
+        expect(renderer_captureTarget).toHaveBeenCalledWith(target.target, 1, 1);
+        expect(renderer_takeTargetCapture).toHaveBeenCalledWith(3, 4, 4);
+        expect(_free).toHaveBeenCalledWith(4);
+        expect(release).toHaveBeenCalledWith(target);
+        HEAPU8.fill(0);
+        expect(read).toEqual({ bytes: new Uint8Array([64, 0, 0, 0]), width: 1, height: 1, plan });
+    });
+
     it('restarts from the boundary without recreating compatible GPU resources', () => {
         let id = 10;
         const create = vi.spyOn(RenderTexture, 'create').mockImplementation(({ width, height }) => {

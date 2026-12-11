@@ -21,7 +21,7 @@
  *          Waters.sample reads the zone's settled grid back (waveletSurface): once settled it is the sea the zone's shores make, the same on
  *          every machine whatever the camera, and a floating body rides the difference as the water is drawn with it.
  */
-import type { ESEngineModule } from '../wasm';
+import type { EngineApi } from '../ecs/bridge/engineApi';
 import { Material } from '../render/material';
 import { Renderer } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
@@ -471,6 +471,7 @@ export interface WaveletPacked {
     width: number;
     height: number;
     plan: WaveletPlan;
+    ticket: number;
 }
 
 /** A settled grid read back: its state in bytes (rows from the window's -z edge, four headings a texel), and where it lies. */
@@ -580,9 +581,9 @@ export class WaveletGrid {
      * Queues the state the queued steps end on packed into bytes, for {@link readPacked} on a later frame (a target is drawn when the
      * frame's passes run, after this returns): what Waters.sample adds to the waves. Null where the device cannot read a target back.
      */
-    pack(module: ESEngineModule | null): WaveletPacked | null {
+    pack(api: EngineApi | null): WaveletPacked | null {
         const plan = this.before, state = this.states[this.current];
-        if (!module || !plan || !state?.texture || !canCaptureTargetPixels(module)) return null;
+        if (!plan || !state?.texture || !canCaptureTargetPixels(api)) return null;
         const [width, height] = this.size;
         if (!this.packShader) this.packShader = Material.compileShader(WAVELET_PACK_SHADER);
         if (!this.packShader) return null;
@@ -594,14 +595,13 @@ export class WaveletGrid {
         if (!target?.target) return null;
         const ticket = Renderer.bakeMaterial(this.packMaterial, this.packShader, target.target, 0, 0, width, height, [0, 0, 0, 0], [0, 0, 0, 0]);
         if (!ticket) { RenderTexture.release(target); return null; }
-        void Renderer.bakeState(ticket);
-        return { target, width, height, plan };
+        return { target, width, height, plan, ticket };
     }
 
     /** Reads a pack queued on an earlier frame back to the CPU, and lets its target go. */
-    static async readPacked(module: ESEngineModule, packed: WaveletPacked): Promise<WaveletReadback | null> {
+    static async readPacked(api: EngineApi, packed: WaveletPacked): Promise<WaveletReadback | null> {
         try {
-            const pixels = await captureTargetPixels(module, packed.target.target, packed.width, packed.height);
+            const pixels = await captureTargetPixels(api, packed.target.target, packed.width, packed.height);
             return pixels ? { bytes: pixels.rgba, width: packed.width, height: packed.height, plan: packed.plan } : null;
         } finally {
             RenderTexture.release(packed.target);
