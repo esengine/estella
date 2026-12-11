@@ -32,6 +32,7 @@
 // unlike the morph weights below — because a vertex attribute a shader does not
 // declare may not appear in the layout it is drawn through, which WebGPU rejects.
 #pragma feature MESH_LIGHTMAP
+#pragma feature MESH_UV1
 // A tangent frame the geometry carries (xyz along +u, w the handedness of the bitangent), for a lit mesh with normals: the
 // normal map is then read against the frame it was baked in rather than one derived per pixel from screen-space derivatives.
 #pragma feature MESH_TANGENTS
@@ -50,6 +51,7 @@
 #pragma feature SHADOW_ALPHA
 #pragma feature SHADOW_TINT_ALPHA
 #pragma feature SHADOW_STRAND_COVERAGE
+#pragma feature SHADOW_ALBEDO_COVERAGE
 
 // The scene's depth prepass of a cut-out: the depth program writes the coverage the colour pass's fragment writes, by the same expression on the same
 // inputs, so under alpha-to-coverage both draw the same samples and the colour pass lands on the depth this one left. With ES_SCENE_DEPTH.
@@ -78,7 +80,7 @@ layout(location = 3) in vec3 a_normal;
 layout(location = 5) in uvec4 a_joints;
 layout(location = 6) in vec4 a_weights;
 #endif
-#ifdef MESH_LIGHTMAP
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
 layout(location = 7) in vec2 a_texCoord1;
 #endif
 #ifdef MESH_TANGENTS
@@ -185,7 +187,7 @@ void main() {
     esApplyMorph(local, localNormal);
 #ifdef ES_MATERIAL_VERTEX
     es_vertexColor = a_color;
-#ifdef MESH_LIGHTMAP
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
     es_vertexUv1 = a_texCoord1;
 #else
     es_vertexUv1 = vec2(0.0);
@@ -349,6 +351,11 @@ highp vec2 coverageUv() {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 highp float coverageAlpha() {
     highp vec2 uv = coverageUv();
+#ifdef SHADOW_ALBEDO_COVERAGE
+    // Some vertex hooks use colour alpha as data. Follow the material's optional albedo instead.
+    if (u_useTexture <= 0.5) return 1.0;
+    return texture(u_albedo, uv, cutoutMipBias(u_alphaCutoff)).a;
+#else
 #ifdef SHADOW_STRAND_COVERAGE
     highp float bias = u_sharpen;
 #else
@@ -366,6 +373,7 @@ highp float coverageAlpha() {
     alpha *= texture(u_coverageMap, uv, bias).r;
 #endif
     return alpha;
+#endif
 }
 #endif
 
@@ -482,7 +490,7 @@ struct VSIn {
     @location(5) a_joints : vec4u,
     @location(6) a_weights : vec4f,
 #endif
-#ifdef MESH_LIGHTMAP
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
     @location(7) a_texCoord1 : vec2f,
 #endif
 #ifdef MESH_TANGENTS
@@ -558,7 +566,7 @@ fn esPrevBone(joint : u32) -> mat4x4f {
     esApplyMorph(&local, &localNormal, v.vertexIndex);
 #ifdef ES_MATERIAL_VERTEX
     es_vertexColor = v.a_color;
-#ifdef MESH_LIGHTMAP
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
     es_vertexUv1 = v.a_texCoord1;
 #else
     es_vertexUv1 = vec2f(0.0);
@@ -746,6 +754,10 @@ fn coverageAlpha(v : VSOut) -> f32 {
 #endif
     let duvx = dpdx(uv) * sharpen;
     let duvy = dpdy(uv) * sharpen;
+#ifdef SHADOW_ALBEDO_COVERAGE
+    if (mc.u_useTexture <= 0.5) { return 1.0; }
+    return textureSampleGrad(u_albedo, u_albedo_s, uv, duvx, duvy).a;
+#else
 #ifdef PREPASS_COVERAGE
     var alpha = textureSampleGrad(t0, s0, uv, duvx, duvy).a * v.v_coverageAlpha;
 #else
@@ -758,6 +770,7 @@ fn coverageAlpha(v : VSOut) -> f32 {
     alpha *= textureSampleGrad(u_coverageMap, u_coverageMap_s, uv, duvx, duvy).r;
 #endif
     return alpha;
+#endif
 }
 #endif
 

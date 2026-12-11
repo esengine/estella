@@ -894,6 +894,7 @@ inline constexpr const char* MESH = R"esshader(#pragma shader "Mesh"
 
 
 #pragma feature MESH_LIGHTMAP
+#pragma feature MESH_UV1
 
 
 #pragma feature MESH_TANGENTS
@@ -912,6 +913,7 @@ inline constexpr const char* MESH = R"esshader(#pragma shader "Mesh"
 #pragma feature SHADOW_ALPHA
 #pragma feature SHADOW_TINT_ALPHA
 #pragma feature SHADOW_STRAND_COVERAGE
+#pragma feature SHADOW_ALBEDO_COVERAGE
 
 
 
@@ -940,7 +942,7 @@ layout(location = 3) in vec3 a_normal;
 layout(location = 5) in uvec4 a_joints;
 layout(location = 6) in vec4 a_weights;
 #endif
-#ifdef MESH_LIGHTMAP
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
 layout(location = 7) in vec2 a_texCoord1;
 #endif
 #ifdef MESH_TANGENTS
@@ -1047,7 +1049,7 @@ void main() {
     esApplyMorph(local, localNormal);
 #ifdef ES_MATERIAL_VERTEX
     es_vertexColor = a_color;
-#ifdef MESH_LIGHTMAP
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
     es_vertexUv1 = a_texCoord1;
 #else
     es_vertexUv1 = vec2(0.0);
@@ -1211,6 +1213,11 @@ highp vec2 coverageUv() {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 highp float coverageAlpha() {
     highp vec2 uv = coverageUv();
+#ifdef SHADOW_ALBEDO_COVERAGE
+
+    if (u_useTexture <= 0.5) return 1.0;
+    return texture(u_albedo, uv, cutoutMipBias(u_alphaCutoff)).a;
+#else
 #ifdef SHADOW_STRAND_COVERAGE
     highp float bias = u_sharpen;
 #else
@@ -1228,6 +1235,7 @@ highp float coverageAlpha() {
     alpha *= texture(u_coverageMap, uv, bias).r;
 #endif
     return alpha;
+#endif
 }
 #endif
 
@@ -1344,7 +1352,7 @@ struct VSIn {
     @location(5) a_joints : vec4u,
     @location(6) a_weights : vec4f,
 #endif
-#ifdef MESH_LIGHTMAP
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
     @location(7) a_texCoord1 : vec2f,
 #endif
 #ifdef MESH_TANGENTS
@@ -1419,8 +1427,9 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 
     esApplyMorph(&local, &localNormal, v.vertexIndex);
 #ifdef ES_MATERIAL_VERTEX
-    es_vertexColor = v.a_color;
-#ifdef MESH_LIGHTMAP
+)esshader"
+    R"esshader(    es_vertexColor = v.a_color;
+#if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
     es_vertexUv1 = v.a_texCoord1;
 #else
     es_vertexUv1 = vec2f(0.0);
@@ -1431,8 +1440,7 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 
 
     let pose = v.a_weights.x * skin.bones[v.a_joints.x]
-)esshader"
-    R"esshader(             + v.a_weights.y * skin.bones[v.a_joints.y]
+             + v.a_weights.y * skin.bones[v.a_joints.y]
              + v.a_weights.z * skin.bones[v.a_joints.z]
              + v.a_weights.w * skin.bones[v.a_joints.w];
     let world = pose * vec4f(local, 1.0);
@@ -1609,6 +1617,10 @@ fn coverageAlpha(v : VSOut) -> f32 {
 #endif
     let duvx = dpdx(uv) * sharpen;
     let duvy = dpdy(uv) * sharpen;
+#ifdef SHADOW_ALBEDO_COVERAGE
+    if (mc.u_useTexture <= 0.5) { return 1.0; }
+    return textureSampleGrad(u_albedo, u_albedo_s, uv, duvx, duvy).a;
+#else
 #ifdef PREPASS_COVERAGE
     var alpha = textureSampleGrad(t0, s0, uv, duvx, duvy).a * v.v_coverageAlpha;
 #else
@@ -1621,6 +1633,7 @@ fn coverageAlpha(v : VSOut) -> f32 {
     alpha *= textureSampleGrad(u_coverageMap, u_coverageMap_s, uv, duvx, duvy).r;
 #endif
     return alpha;
+#endif
 }
 #endif
 

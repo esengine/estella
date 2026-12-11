@@ -2645,6 +2645,40 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   }
 }
 
+function foliageGridShadow() {
+  const id = 'oracle-foliage-grid-shadow';
+  const material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, projectionType: 0, fov: 42, nearPlane: 0.1, farPlane: 498 });
+    view.components[0] = transform([0, 105, 106], axisAngle([1, 0, 0], -45));
+    return [view, ambient(0.16), sun(sunAim(43, 80), 1, [1, 1, 1], { meshShadows: true, shadowExtent: 275, shadowBias: 0.001 }),
+      mesh('Soil', 'cube', [0, -0.7, 0], [2.24, 0.014, 2.24], [0.55, 0.47, 0.37], { castShadows: false }),
+      mesh('Shadow reference', 'cube', [38, 11, 0], [0.1, 0.22, 0.12], [0.9, 0.44, 0.12], { castShadows: true }),
+      entity('Meadow', [transform([-20, 0, 0]), { type: 'Foliage', data: {
+        material: `/scenes/${material}`, sizeX: 30, sizeZ: 27, cellSize: 64, count: 32, seed: 54,
+        minScale: 0.9, maxScale: 1.1, bladeHeight: 18, bladeWidth: 5.3, bladeLean: 0.10,
+        drawDistance: 500, lodDistance: 500, castShadows: true, farLevels: 1,
+      } }]),
+    ];
+  });
+  const dark = [84, 78, 70], lit = [182, 170, 153];
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 72,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_baseColor: { r: 0.09, g: 0.38, b: 0.047, a: 1 }, u_tipColor: { r: 0.43, g: 0.69, b: 0.14, a: 1 }, u_tipFrom: 0.10,
+        u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0, u_strandMinPx: 0,
+      },
+    } },
+    // The first three points receive shadows from individual blades of grass.
+    expect: [[35, 141, dark], [85, 123, dark], [88, 132, dark], [55, 138, lit], [170, 122, dark]]
+      .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
+    about: 'GPU grass casts shadows from the same root positions as the visible blades, including the nearest distance band',
+  };
+}
+TERRAIN_SCENES.push(foliageGridShadow());
+
 function foliageShadowCameraDistance() {
   const id = 'oracle-foliage-shadow-camera-distance';
   const faded = id + '-fade.esmaterial';

@@ -256,10 +256,11 @@ u32 MaterialStore::meshProgram(u32 materialId, resource::ResourceManager& resour
 }
 
 u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resources,
-                                 bool withNormals, bool skinned, bool tangents, bool scenePrepass) const {
+                                 bool withNormals, bool skinned, bool tangents, bool withUv1, bool scenePrepass) const {
     const MaterialRecord* rec = find(materialId);
     if (!rec || !rec->shaderRef.isValid()) return 0;
     const u64 shape = (1ull << 37) | (withNormals ? (1ull << 32) : 0ull) | (skinned ? (1ull << 33) : 0ull)
+                    | (withUv1 ? (1ull << 36) : 0ull)
                     | (tangents && withNormals ? (1ull << 39) : 0ull) | (scenePrepass ? (1ull << 49) : 0ull);
     auto& variants = mesh_programs_[rec->shaderRef.id()];
     auto cached = variants.find(shape);
@@ -299,6 +300,7 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
     features.emplace_back(scenePrepass ? "ES_SCENE_DEPTH" : "SHADOW_DEPTH");
     if (hooked) {
         features.emplace_back("ES_MATERIAL_VERTEX");
+        if (withUv1) features.emplace_back("MESH_UV1");
         // The hook places the same vertices in the color, scene depth and shadow passes.
         // Keep the material switches enabled for that hook while the depth pass selects its own engine features.
         const auto enabled = resource::ShaderParser::splitFeatures(src->second.features);
@@ -308,6 +310,9 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
     }
     if (cutout) {
         features.emplace_back("SHADOW_ALPHA");
+        if (std::ranges::find(material.features, "SHADOW_ALBEDO_COVERAGE") != material.features.end()) {
+            features.emplace_back("SHADOW_ALBEDO_COVERAGE");
+        }
         if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
         // An authored feature declares that this shader multiplies coverage by its tint.
         // Keep the implicit rule for older copies of Model.

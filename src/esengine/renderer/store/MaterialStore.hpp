@@ -498,7 +498,7 @@ public:
     /// The engine depth shader with the material's vertex hook and parameters. The camera prepass
     /// uses the same non-shadow hook path as the colour pass. Returns 0 if no program could be built.
     u32 depthProgram(u32 materialId, resource::ResourceManager& resources,
-                     bool withNormals, bool skinned, bool tangents, bool scenePrepass) const;
+                     bool withNormals, bool skinned, bool tangents, bool withUv1, bool scenePrepass) const;
 
     /// The program that draws @p materialId's depth for the scene's prepass when its alpha is coverage: the engine's depth shader writing the coverage
     /// the material's own fragment writes, so under alpha-to-coverage the two pass draw the same samples. Only for the engine's Model shader, whose

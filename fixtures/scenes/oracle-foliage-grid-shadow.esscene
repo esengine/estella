@@ -1,0 +1,238 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-grid-shadow",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 105,
+       "z": 106
+      },
+      "rotation": {
+       "x": -0.3826834323650898,
+       "y": 0,
+       "z": 0,
+       "w": 0.9238795325112867
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 498,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "fov": 42
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.16
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.7127412077329038,
+       "x": -0.2807562281284366,
+       "y": 0.5980608845335287,
+       "z": 0.2355824474732954
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1,
+      "meshShadows": true,
+      "shadowExtent": 275,
+      "shadowBias": 0.001
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Soil",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -0.7,
+       "z": 0
+      },
+      "scale": {
+       "x": 2.24,
+       "y": 0.014,
+       "z": 2.24
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.55,
+       "g": 0.47,
+       "b": 0.37,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Shadow reference",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 38,
+       "y": 11,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.1,
+       "y": 0.22,
+       "z": 0.12
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.9,
+       "g": 0.44,
+       "b": 0.12,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Meadow",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -20,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-grid-shadow.esmaterial",
+      "sizeX": 30,
+      "sizeZ": 27,
+      "cellSize": 64,
+      "count": 32,
+      "seed": 54,
+      "minScale": 0.9,
+      "maxScale": 1.1,
+      "bladeHeight": 18,
+      "bladeWidth": 5.3,
+      "bladeLean": 0.1,
+      "drawDistance": 500,
+      "lodDistance": 500,
+      "castShadows": true,
+      "farLevels": 1
+     }
+    }
+   ]
+  }
+ ]
+}

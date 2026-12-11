@@ -1556,12 +1556,14 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
     std::array<MaterialProgram, 128> materialDepthPrograms{};
     const auto materialDepthProgram = [&](u32 materialId, const Mesh& mesh, bool skinned, bool coverage) {
         const u32 shape = u32{mesh.hasNormals} | (u32{skinned} << 1)
-            | (u32{mesh.hasTangents && mesh.hasNormals} << 2) | (u32{coverage} << 3);
+            | (u32{mesh.hasTangents && mesh.hasNormals} << 2) | (u32{coverage} << 3)
+            | (u32{!coverage && mesh.hasLightmapUV} << 4);
         auto& selected = materialDepthPrograms[(materialId + shape * 17u) % materialDepthPrograms.size()];
         if (selected.material != materialId || selected.shape != shape) {
             const u32 program = coverage
                 ? ctx.materials->prepassCoverageProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents)
-                : ctx.materials->depthProgram(materialId, ctx.resources, mesh.hasNormals, skinned, mesh.hasTangents, !shadowDepth);
+                : ctx.materials->depthProgram(materialId, ctx.resources, mesh.hasNormals, skinned,
+                                              mesh.hasTangents, mesh.hasLightmapUV, !shadowDepth);
             selected = {materialId, shape, program};
         }
         return selected.program;

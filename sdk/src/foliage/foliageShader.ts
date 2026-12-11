@@ -28,6 +28,7 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma version 300 es
 #pragma domain Lit
 #pragma feature ES_LOG_SCENE_DEPTH
+#pragma feature SHADOW_ALBEDO_COVERAGE
 #pragma param u_baseColor color default(0.14,0.30,0.08,1)
 #pragma param u_tipColor color default(0.55,0.72,0.25,1)
 // How far up the plant the tip's colour begins: 0 runs from the root (a blade), 0.85 keeps a stem the base colour under a head of the tip's.
