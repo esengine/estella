@@ -173,7 +173,7 @@ export class TextureStreaming {
     readonly textures = new Map<number, StreamedTexture>();
     /** Textures something other than a mesh draws, left at their size. */
     readonly held = new Set<number>();
-    /** Textures that came back larger than asked (a host that cannot cut a file at a level): left alone from then on. */
+    /** Textures whose current acquisition refused a bounded resize or a full-size restore. */
     readonly refused = new Set<number>();
     /** Textures being put back at their size because something other than a mesh draws them. */
     readonly restoring = new Set<number>();
@@ -212,6 +212,14 @@ export class TextureStreamingPlugin implements Plugin {
         let sampledFrame = 0;
         let screenWants = new Map<number, number>();
         const wantsSincePlan = new Map<number, number>();
+        const refusals = new Map<number, { binding: object; resize?: true; restore?: true }>();
+        const rememberRefusal = (handle: number, binding: object, kind: 'resize' | 'restore'): void => {
+            const previous = refusals.get(handle);
+            const entry = previous?.binding === binding ? previous : { binding };
+            entry[kind] = true;
+            refusals.set(handle, entry);
+            state.refused.add(handle);
+        };
         const activeProfile = (api = engineApi(app)): Readonly<QualityProfile> | null => {
             const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
             return quality?.enabled && quality.profile.textureStreaming && api?.renderer_takeTextureWants ? quality.profile : null;
@@ -271,15 +279,22 @@ export class TextureStreamingPlugin implements Plugin {
             for (const handle of state.textures.keys()) {
                 if (!assets.textureResizable(handle)) state.textures.delete(handle);
             }
-            for (const handle of state.refused) {
-                if (!assets.textureResizable(handle)) state.refused.delete(handle);
+            for (const [handle, refusal] of refusals) {
+                if (loader.streamingBinding(handle) !== refusal.binding || !assets.textureResizable(handle)) {
+                    owed ||= refusal.restore === true;
+                    refusals.delete(handle);
+                    state.refused.delete(handle);
+                }
             }
             const putBack = (handle: number): void => {
                 const binding = loader.streamingBinding(handle);
-                if (!binding) return;
+                if (!binding || refusals.get(handle)?.restore || moving.has(handle) || loader.isResizing(handle)) return;
                 const full = loader.fullSize(handle);
                 const refuse = (): void => {
-                    if (loader.streamingBinding(handle) === binding) { state.failures++; state.refused.add(handle); }
+                    if (loader.streamingBinding(handle) === binding) {
+                        state.failures++;
+                        rememberRefusal(handle, binding, 'restore');
+                    }
                 };
                 state.restoring.add(handle);
                 state.inFlight++;
@@ -296,7 +311,7 @@ export class TextureStreamingPlugin implements Plugin {
                 const held: Pick<StreamedTexture, 'handle' | 'fullWidth' | 'fullHeight' | 'edge'>[] = [];
                 for (const handle of loader.resizableHandles()) {
                     const full = loader.fullSize(handle), size = getTextureDimensions(handle);
-                    if (full && size && !state.refused.has(handle)) held.push({ handle, fullWidth: full.width, fullHeight: full.height, edge: Math.max(size.width, size.height) });
+                    if (full && size && !refusals.get(handle)?.restore) held.push({ handle, fullWidth: full.width, fullHeight: full.height, edge: Math.max(size.width, size.height) });
                 }
                 const back = planRestore(held, state.restoring);
                 if (back.length === 0 && state.restoring.size === 0) owed = false;
@@ -321,7 +336,7 @@ export class TextureStreamingPlugin implements Plugin {
             const wants = onDemand ? wantsSincePlan : parse(api.renderer_takeTextureWants());
             for (const [handle, side] of wants) {
                 if (state.held.has(handle)) { state.textures.delete(handle); continue; }
-                if (state.refused.has(handle)) continue;
+                if (refusals.get(handle)?.resize) continue;
                 let entry = state.textures.get(handle);
                 if (!entry) {
                     if (!assets.textureResizable(handle)) continue;
@@ -357,6 +372,7 @@ export class TextureStreamingPlugin implements Plugin {
                 if (state.inFlight >= inFlight) break;
                 const entry = state.textures.get(move.handle)!;
                 const binding = loader.streamingBinding(move.handle);
+                if (!binding) continue;
                 const current = () => loader.streamingBinding(move.handle) === binding
                     && state.textures.get(move.handle) === entry && !loader.importedSizeReaders.has(move.handle);
                 const full = Math.max(entry.fullWidth, entry.fullHeight);
@@ -371,7 +387,7 @@ export class TextureStreamingPlugin implements Plugin {
                     if (size && Math.max(size.width, size.height) > move.edge && move.edge < full) {
                         // It could not be made that small, and asking again would decode it again for nothing.
                         entry.edge = Math.max(size.width, size.height);
-                        state.refused.add(move.handle);
+                        rememberRefusal(move.handle, binding, 'resize');
                         state.textures.delete(move.handle);
                     } else if (size) { entry.edge = Math.max(size.width, size.height); state.moves++; }
                     else failed();

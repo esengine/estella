@@ -178,6 +178,42 @@ describe('textures streaming shrank, once the quality level stops streaming', ()
         expect(resized).toEqual([[2, 0]]);
     });
 
+    it('does not keep restoring an unmeasured texture that could not return to full size', async () => {
+        const { world, resized, run, state, bindings } = harness();
+        world.insert(world.spawn(), TilemapLayer, { tileset: 1 });
+        dims.set(1, { width: 64, height: 64 });
+        DECODES_AT_MOST.set(1, 64);
+
+        await run(1000);
+        await run(1500);
+        await run(2000);
+        expect(resized).toEqual([[1, 0]]);
+        expect(state().failures).toBe(1);
+
+        // A new acquisition on the same handle can read different source content.
+        bindings.set(1, {});
+        DECODES_AT_MOST.delete(1);
+        await run(2500);
+        expect(resized).toEqual([[1, 0], [1, 0]]);
+        expect(dims.get(1)?.width).toBe(2048);
+        expect(state().refused.has(1)).toBe(false);
+    });
+
+    it('still restores a texture to full size if its smaller streaming target was refused', async () => {
+        const { profile, assets, run, state } = harness();
+        dims.set(1, { width: 256, height: 256 });
+        const resize = vi.spyOn(assets, 'resizeTexture').mockResolvedValueOnce({ width: 256, height: 256 });
+        wants = '1:64'; await run(1000);
+        wants = '1:64'; await run(4500);
+        expect(state().refused.has(1)).toBe(true);
+        expect(resize.mock.calls).toEqual([[1, 64]]);
+
+        profile.textureStreaming = false;
+        await run(5000);
+        expect(resize.mock.calls).toEqual([[1, 64], [1, 0]]);
+        expect(dims.get(1)?.width).toBe(2048);
+    });
+
     it('leave nothing to move when no level ever streamed', async () => {
         const { profile, resized, run } = harness();
         profile.textureStreaming = false;
