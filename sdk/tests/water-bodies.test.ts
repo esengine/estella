@@ -374,7 +374,7 @@ describe('the water in a running app with no renderer', () => {
         const pool = app.world.spawn();
         app.world.insert(pool, Transform);
         app.world.insert(pool, WaterBody, { ...WaterBody._default, form: WaterForm.Custom, shapeMesh: 23, waveHeight: 0, shoreWidth: 0 });
-        const tick = async (frames: number) => { for (let f = 0; f < frames; f++) { app.tick(1 / 60); await Promise.resolve(); } };
+        const tick = async (frames: number) => { for (let f = 0; f < frames; f++) await app.tick(1 / 60); };
         const waters = app.getResource(WatersRes);
         const hasWater = (x: number) => waters.sample(x, 0, 0)?.entity === pool;
 

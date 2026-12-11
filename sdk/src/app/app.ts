@@ -230,6 +230,8 @@ export class App {
     /** The source {@link queuedFrame_} was asked of, so it is cancelled where it was queued. */
     private queuedSource_: FrameSource | null = null;
     private frameInFlight_: Promise<void> | null = null;
+    /** The one tick waiting for a frame in flight to finish: what every further tick asked for meanwhile answers with. */
+    private queuedTick_: Promise<void> | null = null;
     private frameTiming_: FrameTiming | null = null;
     private lastTime_ = 0;
     private fixedTimestep_ = 1 / 60;
@@ -1332,12 +1334,33 @@ export class App {
     async tick(delta: number): Promise<void> {
         if (this.isExecutionHeld()) return;
         const epoch = this.executionEpoch_;
+        // One frame at a time. A frame awaits between its schedules, so a tick started while the loop's frame (or another tick's)
+        // is between two of them ran its schedules among that frame's: two renderer frames open at once, and the engine's heap
+        // was written over (an editor driven by tools while its own loop ran died with every system out of bounds). A tick asked
+        // for while a frame is in flight runs after it; more asked for meanwhile are that one, not a burst of frames to catch up.
+        if (this.frameInFlight_) {
+            if (this.queuedTick_) return this.queuedTick_;
+            const queued = (async () => {
+                while (this.frameInFlight_) await this.frameInFlight_.catch(() => undefined);
+                this.queuedTick_ = null;
+                return this.tick(delta);
+            })();
+            this.queuedTick_ = queued;
+            return queued;
+        }
+        if (epoch !== this.executionEpoch_ || this.isExecutionHeld()) return;
         this.frame_paused_ = false;
         this.boot_();
 
         await this.flushStartupSystems_();
-        if (epoch !== this.executionEpoch_ || this.isExecutionHeld()) return;
-        await this.runFrame_(delta);
+        if (epoch !== this.executionEpoch_ || this.isExecutionHeld() || this.frameInFlight_) {
+            if (this.frameInFlight_) return this.tick(delta);
+            return;
+        }
+        const frame = this.runFrame_(delta);
+        this.frameInFlight_ = frame;
+        try { await frame; }
+        finally { if (this.frameInFlight_ === frame) this.frameInFlight_ = null; }
     }
 
     /** Hold frame execution without changing the game's own pause state. */
@@ -1566,6 +1589,11 @@ export class App {
         this.boot_();
         await this.flushStartupSystems_();
         if (!this.running_ || this.isExecutionHeld() || version !== this.loopVersion_) return;
+        // A tick a tool or a driver asked for is mid-frame: this one waits for the next animation frame rather than run beside it.
+        if (this.frameInFlight_) {
+            this.queueLoopFrame_();
+            return;
+        }
         const frame = this.runFrame_(delta, Math.max(0, deltaMs));
         this.frameInFlight_ = frame;
         try { await frame; }

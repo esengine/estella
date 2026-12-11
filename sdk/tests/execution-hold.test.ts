@@ -98,3 +98,41 @@ it('a frame observer that unsubscribes itself does not skip the next one',async(
     const off=app.onFrameEnd(()=>{seen.push('first');off();});app.onFrameEnd(()=>seen.push('second'));
     await app.tick(1/60);expect(seen).toEqual(['first','second']);
 });
+it('runs a tick after the loop frame it lands in, never between its schedules',async()=>{
+    // An editor drives frames with tick() while its own loop runs: a tick that ran inside a loop frame's await interleaved two
+    // frames' schedules, and the renderer, with two frames open at once, wrote over the engine's heap.
+    const app=build(),waiting=deferred(),started=deferred(),events:string[]=[];let blocked=true;
+    app.addSystemToSchedule(Schedule.Update,defineSystem([],async()=>{events.push('update');if(blocked){blocked=false;started.resolve();await waiting.promise;}},{name:'AsyncUpdate'}));
+    app.addSystemToSchedule(Schedule.Last,defineSystem([],()=>{events.push('last');}));
+    void app.run();
+    await started.promise;
+    const tick=app.tick(1/60);
+    for(let i=0;i<5;i++)await Promise.resolve();
+    expect(events).toEqual(['update']);
+    waiting.resolve();await tick;
+    expect(events).toEqual(['update','last','update','last']);
+});
+it('lets the loop wait for a tick that is mid-frame instead of running beside it',async()=>{
+    const app=build(),waiting=deferred(),started=deferred(),events:string[]=[];let blocked=false;
+    app.addSystemToSchedule(Schedule.Update,defineSystem([],async()=>{events.push('update');if(blocked){blocked=false;started.resolve();await waiting.promise;}},{name:'AsyncUpdate'}));
+    app.addSystemToSchedule(Schedule.Last,defineSystem([],()=>{events.push('last');}));
+    void app.run();
+    await vi.waitFor(()=>expect(frames.size).toBe(1));
+    expect(events).toEqual(['update','last']);
+    blocked=true;const tick=app.tick(1/60);await started.promise;
+    const [id,callback]=frames.entries().next().value!;frames.delete(id);await callback(performance.now());
+    expect(events).toEqual(['update','last','update']);
+    // The loop put its frame off to the next animation frame.
+    expect(frames.size).toBe(1);
+    waiting.resolve();await tick;
+    expect(events).toEqual(['update','last','update','last']);
+});
+it('answers ticks asked for during a frame with one frame after it, not a burst',async()=>{
+    // A native host asks for a frame each update without waiting: a frame held up behind an await must not come back as a pile.
+    const app=build(),waiting=deferred(),started=deferred(),events:string[]=[];let blocked=true;
+    app.addSystemToSchedule(Schedule.Update,defineSystem([],async()=>{events.push('update');if(blocked){blocked=false;started.resolve();await waiting.promise;}},{name:'AsyncUpdate'}));
+    const first=app.tick(1/60);await started.promise;
+    const later=[app.tick(1/60),app.tick(1/60),app.tick(1/60)];
+    waiting.resolve();await first;await Promise.all(later);
+    expect(events).toEqual(['update','update']);
+});
