@@ -254,6 +254,7 @@ export interface NativeEngineApi {
     renderer_getTriangles?(): number;
     renderer_getWidePerspectiveDepthRatio?(): number;
     renderer_hasCapturedData?(): boolean;
+    renderer_hasQueuedMaterialBakes?(): boolean;
     renderer_init?(width: number, height: number): void;
     renderer_keepScreenOverlay?(registry: unknown, hostStill: boolean): boolean;
     renderer_lightStatus?(entity: number, outPtr: number): number;
@@ -745,6 +746,7 @@ export function createNativeEngineApi(
     bind('renderer_getTriangles', 'es_renderer_getTriangles', false);
     bind('renderer_getWidePerspectiveDepthRatio', 'es_renderer_getWidePerspectiveDepthRatio', false);
     bind('renderer_hasCapturedData', 'es_renderer_hasCapturedData', false);
+    bind('renderer_hasQueuedMaterialBakes', 'es_renderer_hasQueuedMaterialBakes', false);
     bind('renderer_init', 'es_renderer_init', false);
     bind('renderer_keepScreenOverlay', 'es_renderer_keepScreenOverlay', true);
     bind('renderer_lightStatus', 'es_renderer_lightStatus', false);

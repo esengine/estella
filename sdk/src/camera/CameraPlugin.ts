@@ -47,7 +47,7 @@ import { pendingScenePreparation, pendingShaders } from '../render/shaderWarmup'
 import { renderTargetSize } from '../render/renderTexture';
 import { cameraClearColor } from './cameraClear';
 import { renderWorldPosition } from '../render/renderWorldPosition';
-import { Renderer } from '../render/renderer';
+import { Renderer, hasQueuedMaterialBakes } from '../render/renderer';
 import type { RenderPipeline, Viewport } from '../render/renderPipeline';
 import { xrPresentation, placeEye, headingOf, sharedEyeView, type XRPresentationState } from '../xr/xrPresentation';
 import { XRController, XRHead, syncXRPoses } from '../xr/xrComponents';
@@ -1160,6 +1160,7 @@ export function cameraPlugin(
                             width, height,
                             worldVersion: app.world.getWorldVersion(),
                             pendingShaders: pendingShaders(module),
+                            materialBaking: hasQueuedMaterialBakes(),
                             scenePreparing: pendingScenePreparation(app) > 0,
                             input: app.hasResource(Input) ? app.getResource(Input) : null,
                         })) return;

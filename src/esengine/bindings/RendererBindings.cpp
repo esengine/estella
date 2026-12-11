@@ -1339,6 +1339,10 @@ i32 renderer_materialBakeState(u32 ticket) {
     return g_renderFrame->materialBakeState(ticket);
 }
 
+bool renderer_hasQueuedMaterialBakes() {
+    return g_renderFrame && g_renderFrame->hasQueuedMaterialBakes();
+}
+
 u32 renderer_getDrawCalls() {
     if (!g_renderFrame) return 0;
     return g_renderFrame->stats().draw_calls;

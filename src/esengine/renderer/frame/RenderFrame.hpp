@@ -431,6 +431,7 @@ public:
     /** @brief A bake's state: 0 waiting, 1 drawn, -1 not drawable (no target, shader or material, or no post-processing in this build). A
      *         drawn or failed ticket is forgotten once asked. */
     i32 materialBakeState(u32 ticket);
+    bool hasQueuedMaterialBakes() const { return !material_bakes_.empty(); }
     void cancelMaterialBakesFor(u32 target);
     bool projectMaterialBake(u32 ticket, u32 material, u32 target, u32 instances);
 

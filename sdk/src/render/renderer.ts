@@ -259,6 +259,11 @@ export function canCancelMaterialBakes(): boolean {
     return !!engine()?.renderer_cancelMaterialBakesFor;
 }
 
+/** Whether another render frame is needed to run queued material bakes. */
+export function hasQueuedMaterialBakes(): boolean {
+    return engine()?.renderer_hasQueuedMaterialBakes?.() ?? false;
+}
+
 export function cancelMaterialBakesFor(target: RenderTargetHandle): void {
     engine()?.renderer_cancelMaterialBakesFor?.(target);
 }

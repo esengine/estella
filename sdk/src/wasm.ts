@@ -781,6 +781,7 @@ export interface ESEngineModule extends TilemapBindings {
                                a0: number, a1: number, a2: number, a3: number, b0: number, b1: number, b2: number, b3: number): number;
     renderer_projectMaterialBake?(ticket: number, material: number, target: number, instances: number): boolean;
     renderer_materialBakeState(ticket: number): number;
+    renderer_hasQueuedMaterialBakes?(): boolean;
     renderer_cancelMaterialBakesFor?(target: number): void;
     renderer_getTargetDepthTexture(handle: number): number;
     /**

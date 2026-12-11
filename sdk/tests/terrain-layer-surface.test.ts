@@ -130,8 +130,9 @@ describe('the ground\'s layers are one piece of shader code', () => {
                 expect(code).toContain('smoothstep(0.01, 0.15, strength)');
                 expect(code).toMatch(/if \(+hexBlend < 1\.0\)+/);
                 if (template !== TERRAIN_SHADER_TEMPLATE) {
+                    expect(code).toContain('tnMix(plain, top, hexBlend)');
                     for (const channel of ['albedo', 'slope', 'mask']) {
-                        expect(code).toContain(`mix(plain.${channel}, top.${channel},`);
+                        expect(code).toContain(`mix(a.${channel}, b.${channel},`);
                     }
                 }
             }

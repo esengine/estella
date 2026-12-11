@@ -65,6 +65,14 @@ describe('render on demand', () => {
         expect(drawn(demand, 10, () => still())).toBe(1);
     });
 
+    it('runs queued material bakes and presents the result before settling', () => {
+        const demand = new RenderDemand();
+        demand.enable({ tailFrames: 1 });
+        drawn(demand, 10, () => still());
+        expect(drawn(demand, 4, () => ({ ...still(), materialBaking: true }))).toBe(4);
+        expect(drawn(demand, 10, () => still())).toBe(1);
+    });
+
     it('draws for the player: pointer moves, edges, and anything held down', () => {
         const demand = new RenderDemand();
         demand.enable({ tailFrames: 1 });

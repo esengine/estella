@@ -954,6 +954,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_queueMaterialBake", ES_RENDER_BIND(renderer_queueMaterialBake));
     emscripten::function("renderer_projectMaterialBake", ES_RENDER_BIND(renderer_projectMaterialBake));
     emscripten::function("renderer_materialBakeState", ES_RENDER_BIND(renderer_materialBakeState));
+    emscripten::function("renderer_hasQueuedMaterialBakes", ES_RENDER_BIND(renderer_hasQueuedMaterialBakes));
     emscripten::function("renderer_cancelMaterialBakesFor", ES_RENDER_BIND(renderer_cancelMaterialBakesFor));
     emscripten::function("renderer_getTargetDepthTexture", ES_RENDER_BIND(renderer_getTargetDepthTexture));
     emscripten::function("renderer_getDrawCalls", ES_RENDER_BIND(renderer_getDrawCalls));
