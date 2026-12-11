@@ -1849,11 +1849,13 @@ void main() {
      * small target averages the LOG of the luminance over a block of the scene — the log, because
      * the eye judges brightness by ratio, and an average of raw values is decided by whatever
      * lamp or sun is in view. Visible samples below 2^-12 are measured at that floor.
+     * The meter and apply pass only distinguish clear depth from covered pixels. Both depth encodings use the same clear value.
      */
     createAutoExposureMeasure(): ShaderHandle {
         const source = `#pragma shader "PP Auto Exposure Measure"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_targetWidth float default(16)
 #pragma param u_targetHeight float default(16)
 #pragma param u_metering float default(0) range(0,2)
@@ -2046,6 +2048,7 @@ void main() {
         const source = `#pragma shader "PP Auto Exposure Apply"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 ${SCENE_ALPHA_COVERAGE_PARAM}
 ${EXPOSURE_SKY_LAYER_PARAMS}
 #pragma param u_skyGeometryOnly float default(0) ui(hidden)

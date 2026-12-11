@@ -692,6 +692,14 @@ function perspectiveRidgeWithoutEffects() {
     about: 'An independent perspective camera retains distant geometry without a post-processing stack' };
 }
 
+function perspectiveRidgeWithExposure() {
+  const ridge = perspectiveBacklitRidge({ nearPlane: 0.01, distantDepth: 180000, suffix: '-with-exposure' });
+  const { effects } = ridge.doc.entities.at(-1).components[1].data;
+  // Hold a unit gain so the depth-enabled and exposure-free fixtures have the same expected colours.
+  effects.push({ type: 'autoExposure', enabled: true, uniforms: { u_minEV: 0, u_maxEV: 0, u_meterSkyWeight: 0 } });
+  return { ...ridge, steps: 12, about: 'Auto exposure meters the scene without disabling precise depth for backlit slopes' };
+}
+
 function perspectiveRidgeDepthPrecision(guides = false) {
   const id = `oracle-perspective-ridge-depth-precision${guides ? '-guides' : ''}`;
   const ridge = perspectiveBacklitRidge({ nearPlane: 0.05, distantDepth: 180000 });
@@ -2303,6 +2311,7 @@ export const SKY_SCENES = [
   backlitRidge('shoulder'),
   perspectiveBacklitRidge(),
   perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),
+  perspectiveRidgeWithExposure(),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-silhouette' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', farComponent: 'sprite' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-particle', farComponent: 'particle' }),
