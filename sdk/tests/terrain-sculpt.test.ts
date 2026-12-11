@@ -3,8 +3,10 @@
 /**
  * @file  Brushes on an area's ground: what each one does to a field and to the splatmaps, and that a stroke can be taken back.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { Material } from '../src/render/material';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Material, initMaterialAPI, shutdownMaterialAPI } from '../src/render/material';
+import { ownedAssetLease } from '../src/asset/AssetLease';
+import { BRUSH_PARAMS } from '../src/terrain/brushPreview';
 import { followRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
 import { GroundEdit } from '../src/terrain/groundEdit';
 import { Terrains } from '../src/terrain/terrainPlugin';
@@ -198,65 +200,105 @@ describe('paintSplat', () => {
     });
 });
 
-it('clears the previous terrain when the preview moves to a custom material or leaves the view', () => {
-    const terrains = new Terrains();
-    terrains.built_.set(1 as never, { instance: 11 } as never);
-    terrains.built_.set(2 as never, { instance: 12 } as never);
-    const brush = { x: 1, z: 2, radius: 10, falloff: 0.5, shape: 'square', curve: 'tip' } as const;
-    const declaring = vi.spyOn(Material, 'materialsDeclaring').mockImplementation(name => name === 'u_sculptBrush' ? [11] : []);
-    const uniform = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
-    try {
-        expect(terrains.previewBrush(1 as never, brush)).toBe(true);
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptBrush', { x: 1, y: 2, z: 10, w: 0.5 });
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptProfile', { x: 1, y: 3 });
-        expect(terrains.previewBrush(1 as never, { ...brush, component: { halfX: 4, halfZ: 2 } })).toBe(false);
-        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
-        expect(terrains.previewBrush(2 as never, brush)).toBe(false);
-        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
-        expect(terrains.previewBrush(1 as never, brush)).toBe(true);
-        expect(terrains.previewBrush(1 as never, brush, { region: [0, 0, 10, 10] })).toBe(false);
-        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
-        expect(terrains.previewBrush(null, null)).toBe(false);
-        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
-        declaring.mockReturnValue([11]);
-        expect(terrains.previewBrush(1 as never, { ...brush, component: { halfX: 4, halfZ: 2 } })).toBe(true);
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptBrush', { x: 1, y: 2, z: 10, w: 0 });
-    } finally {
-        declaring.mockRestore();
-        uniform.mockRestore();
+describe('terrain brush preview', () => {
+    function materialWith(...uniforms: string[]): number {
+        const params = BRUSH_PARAMS.split('\n').filter(line => uniforms.includes(line.split(' ')[2] ?? '')).join('\n');
+        return Material.create({ shader: Material.compileShader(params) });
     }
-});
 
-it('keeps the sub-unit brush center when the render origin moves', () => {
-    const terrains = new Terrains();
-    terrains.built_.set(1 as never, { instance: 11 } as never);
-    const origin = 1_000_000_000;
-    const brush = { x: origin + 0.25, z: -origin - 0.75, radius: 10, falloff: 0.5 };
-    const declaring = vi.spyOn(Material, 'materialsDeclaring').mockReturnValue([11]);
-    const uniform = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
-    try {
-        setRenderOriginStep(32);
-        expect(followRenderOrigin(origin, 0, -origin)).toBe(true);
-        const region = [origin - 4.5, -origin - 2.25, origin + 6.5, -origin + 7.25] as const;
-        expect(terrains.previewBrush(1 as never, brush, { region, inverse: true })).toBe(true);
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptFrame', { x: 0.25, y: -0.75, z: 1, w: 0 });
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptRegionMode', 2);
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptRegion', { x: -4.5, y: -2.25, z: 6.5, w: 7.25 });
-        expect(followRenderOrigin(origin + 64, 0, -origin + 64)).toBe(true);
-        terrains.updatePreviewOrigin_();
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptFrame', { x: -63.75, y: -64.75, z: 1, w: 0 });
-        expect(uniform).toHaveBeenLastCalledWith(11, 'u_sculptRegion', { x: -68.5, y: -66.25, z: -57.5, w: -56.75 });
-        expect(terrains.previewBrush(1 as never, brush)).toBe(true);
-        expect(uniform).toHaveBeenCalledWith(11, 'u_sculptRegionMode', 0);
-        terrains.previewBrush(null, null);
-        uniform.mockClear();
-        terrains.updatePreviewOrigin_();
-        expect(uniform).not.toHaveBeenCalled();
-    } finally {
-        setRenderOriginStep(0);
-        declaring.mockRestore();
-        uniform.mockRestore();
-    }
+    beforeEach(() => {
+        let shader = 0;
+        initMaterialAPI({
+            material_compileEsshader: () => ++shader,
+            material_define: () => {},
+            material_undefine: () => {},
+            material_setUniform: () => {},
+        } as never);
+    });
+    afterEach(shutdownMaterialAPI);
+
+    it('clears the previous terrain when the preview moves to a custom material or leaves the view', () => {
+        const terrains = new Terrains();
+        const plain = materialWith('u_sculptBrush', 'u_sculptProfile');
+        const unsupported = materialWith();
+        terrains.built_.set(1 as never, { instance: plain } as never);
+        terrains.built_.set(2 as never, { instance: unsupported } as never);
+        const brush = { x: 1, z: 2, radius: 10, falloff: 0.5, shape: 'square', curve: 'tip' } as const;
+        const uniform = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        try {
+            expect(terrains.previewBrush(1 as never, brush)).toBe(true);
+            expect(uniform).toHaveBeenCalledWith(plain, 'u_sculptBrush', { x: 1, y: 2, z: 10, w: 0.5 });
+            expect(uniform).toHaveBeenCalledWith(plain, 'u_sculptProfile', { x: 1, y: 3 });
+            expect(terrains.previewBrush(1 as never, { ...brush, component: { halfX: 4, halfZ: 2 } })).toBe(false);
+            expect(uniform).toHaveBeenLastCalledWith(plain, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
+            expect(terrains.previewBrush(2 as never, brush)).toBe(false);
+            expect(uniform).toHaveBeenLastCalledWith(plain, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
+            expect(terrains.previewBrush(1 as never, brush)).toBe(true);
+            expect(terrains.previewBrush(1 as never, brush, { region: [0, 0, 10, 10] })).toBe(false);
+            expect(uniform).toHaveBeenLastCalledWith(plain, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
+            expect(terrains.previewBrush(null, null)).toBe(false);
+            expect(uniform).toHaveBeenLastCalledWith(plain, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
+            const layered = materialWith('u_sculptBrush', 'u_sculptProfile', 'u_sculptDetail');
+            terrains.built_.set(1 as never, { instance: layered } as never);
+            expect(terrains.previewBrush(1 as never, { ...brush, component: { halfX: 4, halfZ: 2 } })).toBe(true);
+            expect(uniform).toHaveBeenCalledWith(layered, 'u_sculptBrush', { x: 1, y: 2, z: 10, w: 0 });
+        } finally {
+            uniform.mockRestore();
+        }
+    });
+
+    it('keeps the sub-unit brush center when the render origin moves', () => {
+        const terrains = new Terrains();
+        const material = Material.create({ shader: Material.compileShader(BRUSH_PARAMS) });
+        terrains.built_.set(1 as never, { instance: material } as never);
+        const origin = 1_000_000_000;
+        const brush = { x: origin + 0.25, z: -origin - 0.75, radius: 10, falloff: 0.5 };
+        const uniform = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        try {
+            setRenderOriginStep(32);
+            expect(followRenderOrigin(origin, 0, -origin)).toBe(true);
+            const region = [origin - 4.5, -origin - 2.25, origin + 6.5, -origin + 7.25] as const;
+            expect(terrains.previewBrush(1 as never, brush, { region, inverse: true })).toBe(true);
+            expect(uniform).toHaveBeenCalledWith(material, 'u_sculptFrame', { x: 0.25, y: -0.75, z: 1, w: 0 });
+            expect(uniform).toHaveBeenCalledWith(material, 'u_sculptRegionMode', 2);
+            expect(uniform).toHaveBeenCalledWith(material, 'u_sculptRegion', { x: -4.5, y: -2.25, z: 6.5, w: 7.25 });
+            expect(followRenderOrigin(origin + 64, 0, -origin + 64)).toBe(true);
+            terrains.updatePreviewOrigin_();
+            expect(uniform).toHaveBeenCalledWith(material, 'u_sculptFrame', { x: -63.75, y: -64.75, z: 1, w: 0 });
+            expect(uniform).toHaveBeenLastCalledWith(material, 'u_sculptRegion', { x: -68.5, y: -66.25, z: -57.5, w: -56.75 });
+            expect(terrains.previewBrush(1 as never, brush)).toBe(true);
+            expect(uniform).toHaveBeenCalledWith(material, 'u_sculptRegionMode', 0);
+            terrains.previewBrush(null, null);
+            uniform.mockClear();
+            terrains.updatePreviewOrigin_();
+            expect(uniform).not.toHaveBeenCalled();
+        } finally {
+            setRenderOriginStep(0);
+            uniform.mockRestore();
+        }
+    });
+
+    it('updates brush support when the inherited program changes on the same terrain', () => {
+        const terrains = new Terrains();
+        const plain = Material.compileShader('#pragma param u_tint vec4');
+        const brushShader = Material.compileShader(BRUSH_PARAMS);
+        const parent = Material.create({ shader: plain });
+        const instance = Material.createInstance(parent);
+        const entity = 1 as never;
+        const brush = { x: 1, z: 2, radius: 10, falloff: 0.5 };
+        terrains.built_.set(entity, { instance } as never);
+        const replace = (shader: number) => Material.applyState(parent, {
+            program: { handle: shader, lease: ownedAssetLease('terrain-shader', shader, {}, () => {}) },
+        });
+
+        expect(terrains.previewBrush(entity, brush)).toBe(false);
+        replace(brushShader);
+        expect(terrains.previewBrush(entity, brush)).toBe(true);
+        expect(Material.getUniform(instance, 'u_sculptBrush')).toEqual({ x: 1, y: 2, z: 10, w: 0.5 });
+        replace(plain);
+        expect(terrains.previewBrush(entity, brush)).toBe(false);
+        expect(Material.getUniform(instance, 'u_sculptBrush')).toBeUndefined();
+    });
 });
 
 describe('Terrains.load', () => {

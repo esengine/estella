@@ -25,7 +25,7 @@ import {
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats } from '../render/material';
+import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats, shaderDeclaresUniform } from '../render/material';
 import { DeviceStatus, Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, deviceGeneration, getDeviceStatus, type RenderTargetHandle } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup, isShaderWarming } from '../render/shaderWarmup';
@@ -588,6 +588,7 @@ export class Terrains {
     }
 
     private previewMaterial_ = 0;
+    private previewShader_ = 0;
     private canPreview_ = false;
     private canPreviewTypes_ = false;
     private canPreviewFrame_ = false;
@@ -609,7 +610,7 @@ export class Terrains {
     /** @internal Refresh the active brush when the camera moves the render origin. */
     updatePreviewOrigin_(): void {
         const center = this.previewCenter_, region = this.previewRegion_;
-        if (!center && !region) return;
+        if ((!center && !region) || Material.getShader(this.previewMaterial_) !== this.previewShader_) return;
         const origin = renderOrigin();
         if (center) Material.setUniform(this.previewMaterial_, 'u_sculptFrame', {
             x: center.x - origin.x, y: center.z - origin.z, z: 1, w: 0,
@@ -624,17 +625,30 @@ export class Terrains {
     previewBrush(entity: Entity | null, brush: Brush | null, paint?: Pick<TerrainPaintSettings, 'region' | 'inverse'>): boolean {
         const built = entity !== null && brush ? this.built_.get(entity) : undefined;
         const material = (built?.previousDraw ?? built)?.instance ?? 0;
-        if (material !== this.previewMaterial_) {
-            if (this.canPreview_) Material.setUniform(this.previewMaterial_, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
-            if (this.boundMask_) Material.setUniform(this.previewMaterial_, 'u_sculptMask', Material.tex(0));
+        const shader = Material.getShader(material);
+        if (material !== this.previewMaterial_ || shader !== this.previewShader_) {
+            // A material instance can inherit a new program while the cursor stays on the same terrain.
+            const previous = this.previewMaterial_;
+            const previousShader = material === previous ? shader : Material.getShader(previous);
+            if (this.canPreview_) {
+                if (shaderDeclaresUniform(previousShader, 'u_sculptBrush')) {
+                    Material.setUniform(previous, 'u_sculptBrush', { x: 0, y: 0, z: 0, w: 0 });
+                } else clearMaterialUniforms(previous, ['u_sculptBrush']);
+            }
+            if (this.boundMask_) {
+                if (shaderDeclaresUniform(previousShader, 'u_sculptMask')) {
+                    Material.setUniform(previous, 'u_sculptMask', Material.tex(0));
+                } else clearMaterialUniforms(previous, ['u_sculptMask']);
+            }
             this.boundMask_ = 0;
             this.previewCenter_ = null;
             this.previewRegion_ = undefined;
             this.previewMaterial_ = material;
-            this.canPreview_ = material !== 0 && materialDeclaresUniform(material, 'u_sculptBrush');
-            this.canPreviewTypes_ = this.canPreview_ && materialDeclaresUniform(material, 'u_sculptDetail');
-            this.canPreviewFrame_ = this.canPreview_ && materialDeclaresUniform(material, 'u_sculptFrame');
-            this.canPreviewRegion_ = this.canPreview_ && materialDeclaresUniform(material, 'u_sculptRegionMode');
+            this.previewShader_ = shader;
+            this.canPreview_ = shaderDeclaresUniform(shader, 'u_sculptBrush');
+            this.canPreviewTypes_ = this.canPreview_ && shaderDeclaresUniform(shader, 'u_sculptDetail');
+            this.canPreviewFrame_ = this.canPreview_ && shaderDeclaresUniform(shader, 'u_sculptFrame');
+            this.canPreviewRegion_ = this.canPreview_ && shaderDeclaresUniform(shader, 'u_sculptRegionMode');
         }
         if (!this.canPreview_ || !brush) return false;
         const { mask, component } = brush;

@@ -108,7 +108,7 @@ describe('the ground\'s layers are one piece of shader code', () => {
 
     it('Terrain Layers and Planet both draw their layers with it, in both languages', () => {
         for (const [source, layers] of [[TERRAIN_LAYERS_SHADER_TEMPLATE.source, layerSurfaceGlsl(8)],
-            [TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source, layerSurfaceGlsl(8)],
+            [TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source, layerSurfaceGlsl(8, true)],
             [PLANET_SHADER_TEMPLATE.source, layerSurfaceGlsl(4)]] as const) {
             expect(source).toContain(layers);
             expect(source).toContain('TnSurface layers = tnLayers(');
