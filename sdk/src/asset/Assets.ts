@@ -728,6 +728,13 @@ export class Assets {
             }
             const path = logicalTextureKey(poolKey);
             if (content !== TextureContent.Asset || !path) {
+                // Let go of since the ledger was read: the refills before it are awaited, and a producer that made its content again
+                // meanwhile (a field of grass whose ground was made again) released the old texture and withdrew its refill. Nobody
+                // will draw it, so there is nothing to warn of: a meadow's cells logged hundreds of these after every lost device.
+                if (rm.getTextureRefCount?.(handle) === 0) {
+                    rm.forgoTextureContent?.(handle);
+                    continue;
+                }
                 log.warn('assets', `Device recovery: texture ${handle} (${textureContentName(content)})`
                     + ' has no provider to refill it; it stays blank');
                 rm.forgoTextureContent?.(handle);

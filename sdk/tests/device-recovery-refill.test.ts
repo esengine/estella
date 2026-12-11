@@ -51,6 +51,23 @@ describe('device recovery: texture refills', () => {
         expect(rm.forgoTextureContent).toHaveBeenCalledWith(8);
     });
 
+    it('forgoes without a warning a texture released while the recovery ran', async () => {
+        const { rm, assets } = owing([
+            [7, TextureContent.Composed, ''],
+            [8, TextureContent.Composed, ''],
+        ]);
+        // 7 was given back by its producer, with its refill, after the ledger was read; 8 is still held and nobody refills it.
+        (rm as unknown as { getTextureRefCount: (h: number) => number }).getTextureRefCount = (h) => (h === 7 ? 0 : 1);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            expect(await assets.reuploadTexturesAfterDeviceLoss()).toBe(0);
+            expect(rm.forgoTextureContent.mock.calls.map(([h]) => h)).toEqual([7, 8]);
+            const said = warn.mock.calls.map((c) => c.join(' ')).join(' / ');
+            expect(said).toContain('texture 8');
+            expect(said).not.toContain('texture 7');
+        } finally { warn.mockRestore(); }
+    });
+
     it('keeps a texture owed when its refill fails, so a later attempt can pay it', async () => {
         const { rm, assets } = owing([[9, TextureContent.AtlasPage, 'dragon/page.png']]);
         provideTextureContent(9, async () => { throw new Error('offline'); });
