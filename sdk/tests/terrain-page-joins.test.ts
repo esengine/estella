@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it, vi } from 'vitest';
-import { PageJoins, pageJoinRows, TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from '../src/terrain/pageJoins';
+import { PageJoins, pageJoinRows, PAGE_JOIN_SHADE_ONLY, OVERVIEW_JOIN, OVERVIEW_CONTINUE_END, TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from '../src/terrain/pageJoins';
 import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
 import { nodeKey, type TerrainNode } from '../src/terrain/quadtree';
 
@@ -45,6 +45,30 @@ describe('streamed terrain page joins', () => {
         const transition = upload.mock.calls[2]![2];
         expect(transition[(a.slot * TERRAIN_JOIN_RECORDS + 1) * 4 + 2]).toBe(128 + 64 + 1);
         expect(transition[(a.slot * TERRAIN_JOIN_RECORDS + 7) * 4 + 2]).toBe(1);
+    });
+
+    it('joins procedural shading to its coarse neighbour without making a height join', () => {
+        const table = new PageTable(512);
+        const coarse = { level: 1, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const fine = { level: 0, ix: -1, iz: 0, x0: -32, z0: 0, size: 32 };
+        const beside = { ...fine, iz: 1, z0: 32 };
+        const key = (node: TerrainNode) => nodeKey(node.level, node.ix, node.iz);
+        const drawn = new Map([coarse, fine, beside].map(node => [key(node), node]));
+        const coarsePage = table.claim(key(coarse), -50, 50)!;
+        const finePage = table.claim(key(fine), 0, 10)!;
+        table.claim(key(beside), 0, 10);
+        const joins = new PageJoins(table, true);
+        const upload = vi.fn<(y: number, rows: number, bytes: Uint8Array) => void>();
+        joins.sync(drawn, 0, upload);
+
+        const bytes = upload.mock.calls[0]![2];
+        const edge = (finePage.slot * TERRAIN_JOIN_RECORDS + 1) * 4;
+        expect([...bytes.slice(edge, edge + 4)]).toEqual([
+            coarsePage.slot, 0, OVERVIEW_JOIN | OVERVIEW_CONTINUE_END | PAGE_JOIN_SHADE_ONLY | 1, 3 + 4 * 16,
+        ]);
+        const firstCorner = (finePage.slot * TERRAIN_JOIN_RECORDS + 4) * 4;
+        expect(bytes.slice(firstCorner, firstCorner + 16).every(value => value === 0)).toBe(true);
+        expect(joins.bounds.size).toBe(0);
     });
 
     it('continues overview blending across matching coarse pages only while both sides are drawn', () => {

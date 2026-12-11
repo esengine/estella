@@ -8,6 +8,7 @@ export const TERRAIN_JOIN_RECORDS = 10;
 export const TERRAIN_JOIN_CLIP_LOW = 8;
 export const TERRAIN_JOIN_CLIP_HIGH = 9;
 export const PAGE_JOIN_LEVEL_MASK = 3;
+export const PAGE_JOIN_SHADE_ONLY = 16;
 export const OVERVIEW_CONTINUE_START = 32;
 export const OVERVIEW_CONTINUE_END = 64;
 export const OVERVIEW_JOIN = 128;
@@ -43,7 +44,7 @@ export class PageJoins {
     private clip: readonly [number, number, number, number] | null = null;
     readonly bounds = new Map<string, readonly [number, number]>();
 
-    constructor(private readonly table: PageTable) {
+    constructor(private readonly table: PageTable, private readonly shadeOnly = false) {
         this.firstRow = table.perRow * PAGE_SIDE;
         this.width = table.atlasSize;
         this.rows = pageJoinRows(table);
@@ -76,6 +77,7 @@ export class PageJoins {
         for (const [key, node] of drawn) {
             const sides = terrainMorphEdges(node, drawn);
             edges.set(key, sides);
+            if (this.shadeOnly) continue;
             for (let c = 0; c < 4; c++) record(node, c & 1, c >> 1);
             // The midpoint of a coarse edge can be a corner on the finer side.
             for (const [side, [dx, dz]] of PATCH_SIDES.entries()) {
@@ -94,8 +96,9 @@ export class PageJoins {
                 const offset = (page.slot * TERRAIN_JOIN_RECORDS + i) * 4;
                 this.next[offset] = other.slot & 255;
                 this.next[offset + 1] = other.slot >> 8;
-                const overview = i < 4 && pageSampleStep(node.size) < overviewSpacing && pageSampleStep(owner.size) >= overviewSpacing;
-                let flags = delta;
+                const overview = i < 4 && (this.shadeOnly
+                    || (pageSampleStep(node.size) < overviewSpacing && pageSampleStep(owner.size) >= overviewSpacing));
+                let flags = delta | (this.shadeOnly ? PAGE_JOIN_SHADE_ONLY : 0);
                 if (overview) {
                     flags |= OVERVIEW_JOIN;
                     if (continuesOverview(node, owner, i, -1, drawn)) flags |= OVERVIEW_CONTINUE_START;
@@ -103,15 +106,19 @@ export class PageJoins {
                 }
                 this.next[offset + 2] = flags;
                 this.next[offset + 3] = (x + 4) | ((z + 4) << 4);
-                min = Math.min(min, other.min);
-                max = Math.max(max, other.max);
+                if (!this.shadeOnly) {
+                    min = Math.min(min, other.min);
+                    max = Math.max(max, other.max);
+                }
             };
             const sides = edges.get(key)!;
             for (const [side, [dx, dz]] of PATCH_SIDES.entries()) {
                 if (((sides >> (side * 2)) & 3) !== 2) continue;
                 write(side, drawn.get(nodeKey(node.level + 1, Math.floor((node.ix + dx) / 2), Math.floor((node.iz + dz) / 2))));
             }
-            for (let c = 0; c < 4; c++) write(4 + c, corners.get(terrainCornerKey(node, c & 1, c >> 1)));
+            if (!this.shadeOnly) {
+                for (let c = 0; c < 4; c++) write(4 + c, corners.get(terrainCornerKey(node, c & 1, c >> 1)));
+            }
             if (min !== page.min || max !== page.max) this.bounds.set(key, [min, max]);
         }
         const old = this.previous;

@@ -20,7 +20,7 @@ import {
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { GROUND_EDGE_BAND_GLSL, GROUND_EDGE_BAND_WGSL } from './groundEdgeBand';
-import { PAGE_JOIN_LEVEL_MASK, OVERVIEW_CONTINUE_START, OVERVIEW_CONTINUE_END, OVERVIEW_JOIN,
+import { PAGE_JOIN_LEVEL_MASK, PAGE_JOIN_SHADE_ONLY, OVERVIEW_CONTINUE_START, OVERVIEW_CONTINUE_END, OVERVIEW_JOIN,
     TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from './pageJoins';
 import { SURFACE_FADE_ENCODING, SURFACE_FADE_STEPS } from './surfaceCache';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
@@ -352,7 +352,7 @@ float tnPageHeight(vec2 texel, vec2 heights) {
 // A streamed page can use different height data from its coarser neighbor.
 ${TERRAIN_JOIN_GLSL}
 vec4 tnReadJoin(ivec4 info, vec2 at, vec2 corner, float size) {
-    if ((info.z & ${PAGE_JOIN_LEVEL_MASK}) == 0) return vec4(-1.0);
+    if ((info.z & ${PAGE_JOIN_LEVEL_MASK}) == 0 || (info.z & ${PAGE_JOIN_SHADE_ONLY}) != 0) return vec4(-1.0);
     vec2 offset = tnJoinOffset(info);
     float scale = exp2(float(info.z & ${PAGE_JOIN_LEVEL_MASK}));
     vec2 otherAt = (at + offset) / scale;
@@ -659,7 +659,7 @@ fn tnPageHeight(texel : vec2f, heights : vec2f) -> f32 {
 }
 ${TERRAIN_JOIN_WGSL}
 fn tnReadJoin(info : vec4i, at : vec2f, corner : vec2f, size : f32) -> vec4f {
-    if ((info.z & ${PAGE_JOIN_LEVEL_MASK}) == 0) { return vec4f(-1.0); }
+    if ((info.z & ${PAGE_JOIN_LEVEL_MASK}) == 0 || (info.z & ${PAGE_JOIN_SHADE_ONLY}) != 0) { return vec4f(-1.0); }
     let offset = tnJoinOffset(info);
     let scale = exp2(f32(info.z & ${PAGE_JOIN_LEVEL_MASK}));
     let otherAt = (at + offset) / scale;

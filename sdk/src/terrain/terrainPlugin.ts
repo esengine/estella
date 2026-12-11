@@ -1698,9 +1698,11 @@ export class TerrainPlugin implements Plugin {
                 set('u_terrainPageRanges', 1);
             }
             const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
-            if (base instanceof TiledSource && pageJoinRows(built.table)
+            const shadeJoins = !built.data.material
+                && (base instanceof NoiseSource || (base instanceof ProviderSource && base.provider.id === NOISE_PROVIDER));
+            if ((base instanceof TiledSource || shadeJoins) && pageJoinRows(built.table)
                 && materialDeclaresUniform(built.instance, 'u_terrainPageJoins')) {
-                built.pageJoins = new PageJoins(built.table);
+                built.pageJoins = new PageJoins(built.table, shadeJoins);
                 set('u_terrainPageJoins', built.pageJoins.firstRow);
             }
             set('u_paintPages', Material.tex(built.paint));
@@ -2025,10 +2027,8 @@ export class TerrainPlugin implements Plugin {
             }
             this.releasePreviousDraw(app, built);
         }
-        if (tiled instanceof TiledSource) {
-            built.pageJoins?.sync(drawn, tiled.overviewPageSpacing, (y, height, bytes) =>
-                updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes), source.bounds);
-        }
+        built.pageJoins?.sync(drawn, tiled instanceof TiledSource ? tiled.overviewPageSpacing : 0, (y, height, bytes) =>
+            updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes), source.bounds);
         this.place(app, drawRoot, built, drawn, surfaces, frame);
     }
 
