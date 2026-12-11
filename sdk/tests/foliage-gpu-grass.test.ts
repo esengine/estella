@@ -27,7 +27,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { Material } from '../src/render/material';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
-import { buildGrassTemplate, grassCellGrid, GRASS_GRID_SIDE, type FoliageCellSpec, type GrassGrid } from '../src/foliage/cellBuild';
+import { buildGrassTemplate, cellGround, grassCellGrid, GRASS_GRID_SIDE, type FoliageCellSpec, type GrassGrid } from '../src/foliage/cellBuild';
 import { WorldStreamingSource } from '../src/residency/components';
 import { createMockModule } from './mocks/wasm';
 
@@ -86,12 +86,23 @@ describe('a cell\'s grass grid', () => {
         expect(decode(grid, 16, 16)).toMatchObject({ stand: 1, size: 1 });
     });
 
-    it('stands no blade under deep water or where the density map is black, and is nothing where none stands at all', () => {
-        const water = { depthAt: (x: number) => (x < 0 ? 1 : null) };
-        const grid = grassCellGrid(spec(), { ground: slope, flatY: 0, water, zones: null });
+    it('uses exact placement where water crosses the allowed depth and keeps fully shallow cells on the grid', () => {
+        const shallow = { depthAt: () => 0.25 };
+        const deep = { depthAt: () => 0.5 };
+        const mixed = { depthAt: (x: number) => x < 0 ? deep.depthAt() : shallow.depthAt() };
+        const cell = spec({ waterDepth: 0.25 });
+        const around = { ground: slope, flatY: 0, water: mixed, zones: null };
+        expect(grassCellGrid(cell, around)).toBe('edge');
+        expect(grassCellGrid(cell, { ...around, water: deep })).toBeNull();
+        const grid = grassCellGrid(cell, { ...around, water: shallow });
         if (!grid || grid === 'edge') throw new Error('Expected a grass grid');
-        expect(decode(grid, 2, 16).stand).toBe(0);
-        expect(decode(grid, 30, 16).stand).toBe(1);
+        expect(decode(grid, 2, 16).stand).toBe(1);
+        const groundAt = cellGround(cell, around);
+        expect(groundAt(-1, 0)).toBeNull();
+        expect(groundAt(0, 0)).toEqual({ y: 2, up: 0.97 });
+    });
+
+    it('makes no grid where the density map is black', () => {
         const black = { originX: -50, originZ: -50, sizeX: 100, sizeZ: 100, width: 1, height: 1, values: new Uint8Array([0]) };
         expect(grassCellGrid(spec(), { ground: slope, flatY: 0, water: null, zones: null, density: black })).toBeNull();
     });

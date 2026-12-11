@@ -2645,6 +2645,54 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   }
 }
 
+function foliageWaterDepthEdge() {
+  const id = 'oracle-foliage-water-depth-edge';
+  const grass = id + '-grass.esmaterial';
+  const water = id + '-pool.esmaterial';
+  const waterColor = { r: 0.016, g: 0.26, b: 0.42, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, projectionType: 0, fov: 39, nearPlane: 0.1, farPlane: 300 });
+    view.components[0] = transform([-1, 49, 25], axisAngle([1, 0, 0], -57));
+    return [view, ambient(1),
+      mesh('Bank and pool floor', 'cube', [0, -1, 0], [1.36, 0.02, 1.36], [0.23, 0.14, 0.076], { lit: false }),
+      entity('Water zone', [transform([0, 0, 0]), { type: 'WaterZone', data: {
+        sizeX: 142, sizeZ: 140, resolution: 192, surf: 0, ripples: 0, farDistance: false, material: `/scenes/${water}`,
+      } }]),
+      entity('Shallow pool', [transform([-29.8, 0.55, 0]), { type: 'WaterBody', data: {
+        form: 1, sizeX: 58, sizeZ: 87, waveHeight: 0, shoreWidth: 0, affectsTerrain: false,
+      } }]),
+      entity('Meadow', [transform([0, 0, 0]), { type: 'Foliage', data: {
+        material: `/scenes/${grass}`, sizeX: 100, sizeZ: 80, cellSize: 112, count: 6200, seed: 41,
+        minScale: 0.9, maxScale: 1.1, bladeHeight: 3.2, bladeWidth: 0.89, bladeLean: 0.075,
+        drawDistance: 178, lodDistance: 140, castShadows: false, farLevels: 1, waterDepth: 0,
+      } }]),
+    ];
+  });
+  const files = {
+    [grass]: { version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_baseColor: { r: 0.062, g: 0.38, b: 0.043, a: 1 }, u_tipColor: { r: 0.42, g: 0.75, b: 0.145, a: 1 },
+        u_tipFrom: 0.07, u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0, u_strandMinPx: 0,
+      } },
+    [water]: { version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_shallowColor: waterColor, u_deepColor: waterColor, u_waveHeight: 0, u_density: 0.72, u_mirror: 0,
+        u_foamWidth: 0, u_foamCrest: 0, u_rippleStrength: 0, u_reflectance: 0.03, u_causticStrength: 0,
+        u_refractionStrength: 0, u_edgeSoftness: 0,
+      } },
+  };
+  return { id, doc, files, colorSpace: 'linear', warm: true, steps: 80, msaa: 1,
+    // The first four rays lie inside the pool where blended grid density previously planted blades.
+    expect: [
+      [116, 50, [119, 117, 103], 8], [120, 74, [119, 117, 103], 8],
+      [121, 156, [119, 116, 102], 8], [120, 201, [120, 116, 101], 8],
+      [185, 62, [124, 177, 78], 18],
+    ].map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
+    about: 'Grass with a dry-ground depth limit stops at the pool edge even when the shoreline crosses the interior of a foliage cell',
+  };
+}
+TERRAIN_SCENES.push(foliageWaterDepthEdge());
+
 function foliageRaisedGroundEdge() {
   const id = 'oracle-foliage-raised-ground-edge';
   const material = id + '.esmaterial';

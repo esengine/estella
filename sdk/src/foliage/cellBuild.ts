@@ -106,6 +106,12 @@ function lot(x: number, z: number, seed: number): number {
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Both placement paths use the water query's depth at the candidate's ground height. */
+function waterTooDeep(water: CellSurroundings['water'], limit: number, x: number, z: number, y: number): boolean {
+    const depth = water?.depthAt(x, z, y);
+    return depth != null && depth > limit;
+}
+
 /** Where a plant may stand in a cell, as `scatterCell` asks it. */
 export function cellGround(spec: FoliageCellSpec, around: CellSurroundings): Ground {
     return (x, z) => {
@@ -115,8 +121,7 @@ export function cellGround(spec: FoliageCellSpec, around: CellSurroundings): Gro
         const y = around.ground ? around.ground.heightAt(x, z) : around.flatY;
         if (y === null) return null;
         // Nor under water deeper than it may stand in.
-        const depth = around.water?.depthAt(x, z, y);
-        if (depth != null && depth > spec.waterDepth) return null;
+        if (waterTooDeep(around.water, spec.waterDepth, x, z, y)) return null;
         if (!around.ground) return { y, up: 1 };
         const n = around.ground.normalAt(x, z);
         return { y, up: n ? n[1] : 1 };
@@ -268,14 +273,14 @@ function localSides(spec: FoliageCellSpec): { x: number; z: number; sx: number; 
 /**
  * What a cell of grass is, for the GPU to grow it from: the ground under it at GRASS_GRID_SIDE by GRASS_GRID_SIDE places, how many of
  * the blades stand at each (the density map, and none in a zone, in water too deep, on a slope too steep or out of the band of heights)
- * and how tall they are (the scale map). A mixed ground footprint needs exact per-blade placement: interpolating across
- * an absent sample puts blades below the ground or outside its edge. Null when there is no grass to place.
+ * and how tall they are (the scale map). Cells that cross a terrain edge or the water-depth limit use exact per-blade placement.
+ * Interpolating these boundaries could leave blades without ground or in deep water. Null when there is no grass to place.
  */
 export function grassCellGrid(spec: FoliageCellSpec, around: CellSurroundings): GrassGrid | 'edge' | null {
     const n = GRASS_GRID_SIDE, sides = localSides(spec);
     const sy = spec.parentScale?.y ?? 1;
     const heights = new Float32Array(n * n), stand = new Float32Array(n * n), size = new Float32Array(n * n);
-    let any = false, hasGround = false, missingGround = false, min = Infinity, max = -Infinity;
+    let any = false, hasPlantableGround = false, hasBlockedGround = false, min = Infinity, max = -Infinity;
     for (let j = 0; j < n; j++) {
         for (let i = 0; i < n; i++) {
             const k = j * n + i;
@@ -283,18 +288,16 @@ export function grassCellGrid(spec: FoliageCellSpec, around: CellSurroundings): 
             const fx = (i / (n - 1) - 0.5) * sides.x * sides.sx, fz = (j / (n - 1) - 0.5) * sides.z * sides.sz;
             const [x, z] = spec.gridAxes ? fieldPoint(spec.centerX, spec.centerZ, fx, fz, spec.gridAxes) : [spec.centerX + fx, spec.centerZ + fz];
             const y = around.ground ? around.ground.heightAt(x, z) : around.flatY;
-            if (y === null) {
-                if (hasGround) return 'edge';
-                missingGround = true;
+            if (y === null || waterTooDeep(around.water, spec.waterDepth, x, z, y)) {
+                if (hasPlantableGround) return 'edge';
+                hasBlockedGround = true;
                 continue;
             }
-            if (missingGround) return 'edge';
-            hasGround = true;
+            if (hasBlockedGround) return 'edge';
+            hasPlantableGround = true;
             heights[k] = (y - spec.baseY) / sy;
             let share = around.density ? densityAt(around.density, x, z) : 1;
             if (share > 0 && around.zones?.excluding(x, z, Math.max(0, spec.zonePadding), spec.tags, spec.seed)) share = 0;
-            const depth = share > 0 ? around.water?.depthAt(x, z, y) : null;
-            if (depth != null && depth > spec.waterDepth) share = 0;
             if (share > 0 && (y < spec.heightMin || y > spec.heightMax)) share = 0;
             if (share > 0 && around.ground) {
                 const up = around.ground.normalAt(x, z)?.[1] ?? 1;

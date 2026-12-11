@@ -1,0 +1,217 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-water-depth-edge",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -1,
+       "y": 49,
+       "z": 25
+      },
+      "rotation": {
+       "x": -0.4771587602596084,
+       "y": 0,
+       "z": 0,
+       "w": 0.8788171126619654
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 300,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "fov": 39
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Bank and pool floor",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -1,
+       "z": 0
+      },
+      "scale": {
+       "x": 1.36,
+       "y": 0.02,
+       "z": 1.36
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.23,
+       "g": 0.14,
+       "b": 0.076,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Water zone",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterZone",
+     "data": {
+      "sizeX": 142,
+      "sizeZ": 140,
+      "resolution": 192,
+      "surf": 0,
+      "ripples": 0,
+      "farDistance": false,
+      "material": "/scenes/oracle-foliage-water-depth-edge-pool.esmaterial"
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Shallow pool",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -29.8,
+       "y": 0.55,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "WaterBody",
+     "data": {
+      "form": 1,
+      "sizeX": 58,
+      "sizeZ": 87,
+      "waveHeight": 0,
+      "shoreWidth": 0,
+      "affectsTerrain": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Meadow",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-water-depth-edge-grass.esmaterial",
+      "sizeX": 100,
+      "sizeZ": 80,
+      "cellSize": 112,
+      "count": 6200,
+      "seed": 41,
+      "minScale": 0.9,
+      "maxScale": 1.1,
+      "bladeHeight": 3.2,
+      "bladeWidth": 0.89,
+      "bladeLean": 0.075,
+      "drawDistance": 178,
+      "lodDistance": 140,
+      "castShadows": false,
+      "farLevels": 1,
+      "waterDepth": 0
+     }
+    }
+   ]
+  }
+ ]
+}
