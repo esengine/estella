@@ -422,8 +422,8 @@ function exposureCentreSmall() {
  * all three), so a half-texel that a level carries one way and not the other shows as a pair that differs. And it has to reach: bloom that
  * did nothing would pass every symmetry, so a share of the dark frame must not be pure black.
  */
-function bloomSpot({ id }) {
-  const doc = scene(id, () => [camera(), mesh('Spot', 'cube', [0, 0, 0], [0.3125, 0.1, 0.3125], [3, 3, 3], { lit: false }), volume([fx('bloom', { u_threshold: 0.8, u_intensity: 1, u_radius: 1 })])]);
+function bloomSpot({ id, radius = 1 }) {
+  const doc = scene(id, () => [camera(), mesh('Spot', 'cube', [0, 0, 0], [0.3125, 0.1, 0.3125], [3, 3, 3], { lit: false }), volume([fx('bloom', { u_threshold: 0.8, u_intensity: 1, u_radius: radius })])]);
   const pairs = [];
   for (const d of [8, 16, 32, 60]) {
     const i = 128 - 20 - d; // d pixels outside the square's edge, to the left; its mirror is on the right
@@ -431,8 +431,15 @@ function bloomSpot({ id }) {
     pairs.push([0.5, frac(i), 0.5, frac(SIZE - 1 - i)]);   // top / bottom
     pairs.push([frac(i), 0.5, 0.5, frac(i)]);              // across the diagonal
   }
+  const symmetry = { id, doc, colorSpace: 'linear', twins: { pairs, tol: 2 } };
+  if (radius === 0.5) {
+    return { ...symmetry, expect: [
+      { x: frac(100), y: 0.5, rgb: [57, 57, 57], tol: 7 },
+      { x: frac(48), y: 0.5, rgb: [1, 1, 1], tol: 3 },
+    ], about: 'Minimum bloom radius preserves the glow near an HDR light while keeping the distant backdrop dark' };
+  }
   const black = [{ rgb: [0, 0, 0], tol: 0, atMost: Math.floor(SIZE * SIZE * 0.88) }];
-  return { id, doc, colorSpace: 'linear', twins: { pairs, tol: 2 }, count: black, about: 'Bloom of a bright square: symmetric every way, and it spreads' };
+  return { ...symmetry, count: black, about: 'Bloom of a bright square: symmetric every way, and it spreads' };
 }
 
 function bloomThinHighlights(size = SIZE) {
@@ -670,6 +677,7 @@ export const EXPOSURE_SCENES = [
   exposureBacklitViewport({ portrait: true }),
   exposureBacklitViewport({ metering: 1 }),
   bloomSpot({ id: 'oracle-bloom-spot' }),
+  bloomSpot({ id: 'oracle-bloom-spot-tight', radius: 0.5 }),
   bloomThinHighlights(),
   bloomThinHighlights(257),
   vignette({ id: 'oracle-vignette-gamma', colorSpace: 'gamma', colour: [0.5, 0.5, 0.5], intensity: 0.8, softness: 0.6 }),

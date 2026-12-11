@@ -98,9 +98,8 @@ void main() {
 
 /**
  * An upsample of bloom's pyramid: the smaller level (the chain's input) through a 3x3 tent of its own texels, mixed with
- * `from`, the level of this size the way down wrote. Radius widens the tent (in the smaller level's texels) and tips the
- * mix a little toward the wide light: at 1 each level keeps 0.6 of the one below it, about the usual weights of six
- * bloom sizes, so a bigger radius makes the whole glow wider rather than piling it into the flattest level.
+ * `from`, the level of this size the way down wrote. Lower radii also reduce the weight of the coarser levels:
+ * those levels already cover many screen pixels even with a tight tent. At radius 1 the usual 0.6 weight is kept.
  */
 function bloomUpSource(name: string, from: string): string {
     const tex = `u_pass_${from}`;
@@ -119,7 +118,8 @@ uniform sampler2D u_texture;
 out vec4 fragColor;
 
 void main() {
-    vec2 ts = max(u_radius, 0.25) / vec2(textureSize(u_texture, 0));
+    float radius = max(u_radius, 0.25);
+    vec2 ts = radius / vec2(textureSize(u_texture, 0));
     vec2 uv = v_texCoord;
     vec3 wide = texture(u_texture, uv).rgb * 4.0
         + (texture(u_texture, uv + vec2(ts.x, 0.0)).rgb + texture(u_texture, uv - vec2(ts.x, 0.0)).rgb
@@ -128,7 +128,7 @@ void main() {
         + texture(u_texture, uv + vec2(ts.x, -ts.y)).rgb + texture(u_texture, uv + vec2(-ts.x, ts.y)).rgb;
     wide *= 1.0 / 16.0;
     vec3 near = texture(${tex}, uv).rgb;
-    float scatter = clamp(0.5 + 0.1 * u_radius, 0.5, 0.75);
+    float scatter = min(0.6 * radius, min(0.5 + 0.1 * radius, 0.75));
     fragColor = vec4(mix(near, wide, scatter), 1.0);
 }
 #pragma end
