@@ -136,8 +136,8 @@
         "type": "bloom",
         "enabled": true,
         "uniforms": {
-         "u_threshold": 0.9,
-         "u_intensity": 0.4,
+         "u_threshold": 1.1,
+         "u_intensity": 0.18,
          "u_radius": 1.1
         }
        },
