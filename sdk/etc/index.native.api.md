@@ -20285,6 +20285,11 @@ PrefabsPlugin
 (world: World, target: Entity): () => void
 ```
 
+## previewViewpoint — function @experimental
+```
+(app: App, key: string, at: Vec3 | null, holdMs?: number): void
+```
+
 ## probeRegistrations — function @experimental
 ```
 (register: () => Promise<void>): Promise<ProbedRegistrations>

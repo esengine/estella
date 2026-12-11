@@ -389,7 +389,7 @@ export {
     type PrefabRoot,
     type WorldPartition,
     type CutWorld,
-    ProceduralChunks, ProceduralChunksRes, chunksOf, streamingSourcesOf,
+    ProceduralChunks, ProceduralChunksRes, chunksOf, streamingSourcesOf, previewViewpoint,
     type ChunkLayer, type ChunkSource, type ChunkState, type ChunkLayerStatus,
 } from './residency/index';
 

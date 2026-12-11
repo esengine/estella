@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { createMockModule } from './mocks/wasm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { DEFAULT_EDITOR_VIEW, EditorView, editorViewEye } from '../src/camera/EditorView';
 import { Camera, Transform } from '../src/ecs/component';
-import { streamingSourcesOf } from '../src/residency/chunks';
+import { previewViewpoint, streamingSourcesOf } from '../src/residency/chunks';
 import { WorldStreamingSource } from '../src/residency/components';
 
 const at = (x: number, y: number, z: number) => ({ position: { x, y, z }, worldPosition: { x, y, z } });
@@ -38,6 +38,36 @@ describe('what grows round the editor view', () => {
         const app = world();
         app.insertResource(EditorView, { ...DEFAULT_EDITOR_VIEW, active: true, x: 700, y: -250 });
         expect(streamingSourcesOf(app)).toEqual([{ x: 700, y: -250, z: 0 }]);
+    });
+
+    it('grows round a camera the editor previews as well, till it is let go or lapses', () => {
+        vi.useFakeTimers({ toFake: ['performance', 'Date'] });
+        try {
+            const app = world();
+            app.insertResource(EditorView, ORBIT);
+            const eye = editorViewEye(ORBIT);
+            previewViewpoint(app, 'camera:7', { x: -900, y: 10, z: -900 }, 1000);
+            expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z }, { x: -900, y: 10, z: -900 }]);
+            // Named again, it stands again for as long; unnamed for longer than that, it is gone.
+            vi.advanceTimersByTime(800);
+            previewViewpoint(app, 'camera:7', { x: -900, y: 10, z: -900 }, 1000);
+            vi.advanceTimersByTime(800);
+            expect(streamingSourcesOf(app)).toHaveLength(2);
+            vi.advanceTimersByTime(400);
+            expect(streamingSourcesOf(app)).toHaveLength(1);
+            previewViewpoint(app, 'camera:7', { x: 1, y: 2, z: 3 });
+            previewViewpoint(app, 'camera:7', null);
+            expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z }]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('leaves a preview out of the running game, which grows round its own cameras', () => {
+        const app = world();
+        app.insertResource(EditorView, { ...ORBIT, active: false });
+        previewViewpoint(app, 'camera:7', { x: 1, y: 2, z: 3 });
+        expect(streamingSourcesOf(app)).toEqual([{ x: 500, y: 0, z: 500 }]);
     });
 
     it('gives the running game its sources once the view stands down', () => {

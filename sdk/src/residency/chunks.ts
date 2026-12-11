@@ -498,13 +498,41 @@ export function streamingSourcesOf(app: App): ChunkSource[] {
     return worldChunkSources(app, false);
 }
 
+/** How long a preview viewpoint stands after it was last named: a panel that draws a camera every second keeps it alive. */
+const PREVIEW_VIEWPOINT_MS = 3000;
+const previewViewpoints = new WeakMap<App, Map<string, { at: Vec3; until: number }>>();
+
+/**
+ * A place the editor draws the world from besides its own view, by `key` (a camera it previews), or `null` to let it go. Chunks
+ * (plants, rules, voxels) are grown round it as round the view, so a preview of a camera standing elsewhere shows the grass there
+ * and not bare ground; it lapses `holdMs` after it was last named. Only an editor's chunks read it: a game grows round its own
+ * cameras and streaming sources already. @experimental
+ */
+export function previewViewpoint(app: App, key: string, at: Vec3 | null, holdMs = PREVIEW_VIEWPOINT_MS): void {
+    let points = previewViewpoints.get(app);
+    if (!points) previewViewpoints.set(app, points = new Map());
+    if (at) points.set(key, { at: { x: at.x, y: at.y, z: at.z }, until: performance.now() + holdMs });
+    else points.delete(key);
+}
+
+function previewSourcesOf(app: App): WorldChunkSource[] {
+    const points = previewViewpoints.get(app);
+    if (!points || points.size === 0) return [];
+    const now = performance.now(), out: WorldChunkSource[] = [];
+    for (const [key, point] of points) {
+        if (point.until < now) points.delete(key);
+        else out.push({ ...point.at });
+    }
+    return out;
+}
+
 function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
     const world = app.world;
     if (app.hasResource(EditorView)) {
         const view = app.getResource(EditorView);
         const at = editorViewpoint(view);
         if (at) return [cameraRays && !view.perspective
-            ? { ...at, orthoForward: editorViewBasis(view).forward, orthoHalfDepth: editorViewClipFar(view) } : at];
+            ? { ...at, orthoForward: editorViewBasis(view).forward, orthoHalfDepth: editorViewClipFar(view) } : at, ...previewSourcesOf(app)];
     }
     world.ensureTransformsComposed();
     const out: WorldChunkSource[] = [];
