@@ -34,6 +34,7 @@ interface Batch {
     scope: AssetScope;
     meshes: readonly string[];
     materials: readonly string[];
+    missing?: ReadonlySet<string>;
     stale: boolean;
 }
 export class LandscapeRenderer {
@@ -117,10 +118,10 @@ export class LandscapeRenderer {
         if (visible?.key === key && !visible.stale) this.building.delete(owner);
         else if (loading?.key !== key || loading.stale) {
             this.watchAssets(app);
-            const entries = [...graph.points, ...graph.segments.flatMap((s) => s.meshes)];
+            const entries = [...graph.points, ...graph.segments.flatMap((s) => s.meshes)].filter(entry => entry.mesh);
             const pending: Batch = {
                 key, items: [], scope: new AssetScope(), stale: false,
-                meshes: [...new Set(entries.map((entry) => entry.mesh).filter(Boolean))],
+                meshes: [...new Set(entries.map((entry) => entry.mesh))],
                 materials: [...new Set(entries.map((entry) => entry.material).filter(Boolean))],
             };
             this.building.set(owner, pending);
@@ -220,7 +221,8 @@ export class LandscapeRenderer {
             await Promise.all(
                 batch.materials.map(async (ref) => {
                     try {
-                        materials.set(ref, scope.add(await assets.acquireTyped<MaterialResult>('material', ref)).value.handle);
+                        const { handle } = scope.add(await assets.acquireTyped<MaterialResult>('material', ref)).value;
+                        if (handle) materials.set(ref, handle);
                     } catch (e) {
                         log.warn('terrain', 'Reading spline material ' + ref + ' failed', e);
                     }
@@ -228,6 +230,15 @@ export class LandscapeRenderer {
             );
             if (assets.assetGraphPending) await assets.assetGraphSettled();
             if (!current()) return;
+            const missing = [
+                ...batch.meshes.filter(ref => !meshes.has(ref)).map(ref => 'mesh:' + ref),
+                ...batch.materials.filter(ref => !materials.has(ref)).map(ref => 'material:' + ref),
+            ];
+            const visible = this.batches.get(owner);
+            // Keep the published geometry and collision when an asset reload is incomplete. Leave
+            // this request in the watch list so a change to an unavailable asset can retry it.
+            if (visible?.key === batch.key && missing.some(ref => !visible.missing?.has(ref))) return;
+            if (missing.length > 0) batch.missing = new Set(missing);
             for (const p of graph.points) {
                 const src = meshes.get(p.mesh),
                     mesh = src && landscapePointMesh(src, p);

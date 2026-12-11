@@ -22,9 +22,10 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
     let recovered = false;
     let materialHandle = 20;
     let addingMaterial: Promise<void> | undefined;
+    let missingType: string | undefined;
     const assets = {
         acquireTyped: vi.fn(async (type: string, ref: string) => {
-            if (ref === './missing' && !recovered) throw new Error('Not found');
+            if (type === missingType || (ref === './missing' && !recovered)) throw new Error('Not found');
             const handle = type === 'material' ? materialHandle : 1;
             if (type === 'material' && addingMaterial) await addingMaterial;
             if (ref === 'slow' && !recovered)
@@ -138,6 +139,26 @@ it('keeps the live road while a replacement loads and releases obsolete and remo
     await vi.waitFor(() => expect(released.slice(releasedBefore)).toContain('./road.esmaterial'));
     hasMaterial(21);
     await vi.waitFor(() => hasMaterial(23));
+
+    for (const [type, ref] of [['mesh', 'missing'], ['material', 'road.esmaterial']]) {
+        const published = [...live.keys()];
+        const lastRead = assets.acquireTyped.mock.calls.length;
+        const lastRelease = released.length;
+        missingType = type;
+        sourceChanged(ref);
+        update([0, 0, 0]);
+        await vi.waitFor(() => expect(released.slice(lastRelease)).toContain(type === 'mesh' ? './road.esmaterial' : './missing'));
+        hasMaterial(23);
+        expect([...live.keys()]).toEqual(published);
+        expect(assets.acquireTyped.mock.calls.length).toBe(lastRead + 2);
+
+        missingType = undefined;
+        sourceChanged(ref);
+        await vi.waitFor(() => {
+            hasMaterial(23);
+            expect([...live.keys()].every(entity => !published.includes(entity))).toBe(true);
+        });
+    }
 
     renderer.drop(app, 0 as Entity);
     expect(live.size).toBe(0);
