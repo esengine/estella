@@ -2645,6 +2645,42 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   }
 }
 
+function foliageScaledGrassFade() {
+  const id = 'oracle-foliage-scaled-grass-fade';
+  const material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, projectionType: 0, fov: 34, nearPlane: 0.1, farPlane: 300 });
+    eye.components[0] = transform([0, 26, 0], axisAngle([1, 0, 0], -22));
+    return [eye, ambient(1), mesh('Soil', 'cube', [0, -1, -65], [1.6, 0.02, 1.7], [0.23, 0.12, 0.061], { lit: false }),
+      ...[-53, -79, -91].map((z, i) => entity('Meadow band ' + i, [transform([0, 0, z]), {
+        type: 'Foliage', data: {
+          material: `/scenes/${material}`, sizeX: 48, sizeZ: 8, cellSize: 64, count: 750, seed: 23,
+          minScale: 0.32, maxScale: 0.32, bladeHeight: 14, bladeWidth: 2.8, bladeLean: 0.07,
+          drawDistance: 103, lodDistance: 110, castShadows: false, farLevels: 1,
+        },
+      }])),
+    ];
+  });
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_baseColor: { r: 0.09, g: 0.35, b: 0.035, a: 1 },
+      u_tipColor: { r: 0.56, g: 0.78, b: 0.19, a: 1 },
+      u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0, u_thinFade: 0.5, u_strandMinPx: 0,
+    },
+  } };
+  return { id, doc, files, colorSpace: 'linear', warm: true, steps: 52, msaa: 1,
+    // The fields use the same short blades. The two distant fields still have visible tips partway into the fade.
+    expect: [
+      [107, 78, [136, 167, 82]], [130, 94, [138, 174, 83]], [125, 147, [149, 186, 91]],
+      [128, 114, [132, 97, 70]],
+    ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 18 })),
+    count: [{ rgb: [146, 172, 77], tol: 17, atLeast: 4100 }],
+    about: 'Short GPU grass stays above ground partway into the distance fade',
+  };
+}
+TERRAIN_SCENES.push(foliageScaledGrassFade());
+
 for (const far of [false, true]) {
   const id = `oracle-tree-wind-phase-${far ? 'rebased' : 'near'}`;
   const shift = far ? 2 ** 28 : 0;

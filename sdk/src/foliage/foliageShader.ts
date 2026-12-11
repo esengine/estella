@@ -181,7 +181,7 @@ float grassHash(vec2 p) {
     return fract((q.x + q.y) * q.z);
 }
 // Stands a blade of the shared patch where it grows in this cell; false where the cell's grid has none there.
-bool grassPlace(inout vec3 local, inout vec3 localNormal) {
+bool grassPlace(inout vec3 local, inout vec3 localNormal, inout float heightAboveRoot) {
     vec2 root = es_vertexUv1;
     mat2 turn = mat2(u_grassTurn.xy, u_grassTurn.zw);
     vec2 size = max(u_grassCell.xy, vec2(1e-3));
@@ -191,11 +191,12 @@ bool grassPlace(inout vec3 local, inout vec3 localNormal) {
     vec3 g = grassGridAt(at / size * vec2(textureSize(u_grassGrid, 0) - ivec2(1)));
     if (grassHash(root) >= g.y || g.z < 0.03) return false;
     vec2 off = turn * (local.xz - root) * g.z;
-    local = vec3(at.x - halfSize.x + off.x, u_grassCell.z + g.x * u_grassCell.w + local.y * g.z, at.y - halfSize.y + off.y);
+    heightAboveRoot = local.y * g.z;
+    local = vec3(at.x - halfSize.x + off.x, u_grassCell.z + g.x * u_grassCell.w + heightAboveRoot, at.y - halfSize.y + off.y);
     localNormal.xz = turn * localNormal.xz;
     return true;
 }
-void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
+void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv, float heightAboveRoot) {
     bool headCanFace = u_grassGridOn < 0.5 && dot(es_vertexUv1, es_vertexUv1) > 0.0;
 #ifdef SHADOW_DEPTH
     headCanFace = headCanFace && u_camera.w > 0.5;
@@ -289,7 +290,8 @@ void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         float keep = min(pow(u_thinDistance / (u_thinStep * away), log(1.0 / u_thinKeep) / log(u_thinStep)), 1.0);
         float melt = u_thinEnd > 0.0 ? smoothstep(u_thinEnd * (1.0 - u_thinFade), u_thinEnd, away) : 0.0;
         keep *= 1.0 - melt;
-        if (u_bladeWidth > 0.0) local.y -= melt * uv.y * u_bladeHeight * 0.8;
+        // Short blades keep the same fraction of their height as tall ones throughout the fade.
+        if (u_bladeWidth > 0.0) local.y -= melt * heightAboveRoot * 0.8;
         if (u_thinLevels > 0.5) {
             float level = floor(es_vertexColor.a * 3.0 + 0.5);
             float nearEdge = level < 0.5 ? 0.0 : u_thinDistance * pow(u_thinStep, level - 1.0);
@@ -311,8 +313,9 @@ void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     }
 }
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
-    bool gone = u_grassGridOn > 0.5 && !grassPlace(local, localNormal);
-    foliageVertex(local, localNormal, uv);
+    float heightAboveRoot = uv.y * u_bladeHeight;
+    bool gone = u_grassGridOn > 0.5 && !grassPlace(local, localNormal, heightAboveRoot);
+    foliageVertex(local, localNormal, uv, heightAboveRoot);
     // Last, as a thinned blade is: every vertex of a blade not standing goes to one point, whatever the wind did to each.
     if (gone) local = vec3(0.0);
 }
@@ -362,7 +365,7 @@ fn grassHash(p : vec2f) -> f32 {
     q = q + dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
 }
-fn grassPlace(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>) -> bool {
+fn grassPlace(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, heightAboveRoot : ptr<function, f32>) -> bool {
     let root = es_vertexUv1;
     let turn = mat2x2f(mc.u_grassTurn.xy, mc.u_grassTurn.zw);
     let size = max(mc.u_grassCell.xy, vec2f(1e-3));
@@ -372,13 +375,14 @@ fn grassPlace(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>) 
     let g = grassGridAt(at / size * vec2f(vec2i(textureDimensions(u_grassGrid, 0)) - vec2i(1)));
     if (grassHash(root) >= g.y || g.z < 0.03) { return false; }
     let off = turn * ((*local).xz - root) * g.z;
-    *local = vec3f(at.x - halfSize.x + off.x, mc.u_grassCell.z + g.x * mc.u_grassCell.w + (*local).y * g.z, at.y - halfSize.y + off.y);
+    *heightAboveRoot = (*local).y * g.z;
+    *local = vec3f(at.x - halfSize.x + off.x, mc.u_grassCell.z + g.x * mc.u_grassCell.w + *heightAboveRoot, at.y - halfSize.y + off.y);
     let turned = turn * (*localNormal).xz;
     (*localNormal).x = turned.x;
     (*localNormal).z = turned.y;
     return true;
 }
-fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
+fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f, heightAboveRoot : f32) {
     var headCanFace = mc.u_grassGridOn < 0.5 && dot(es_vertexUv1, es_vertexUv1) > 0.0;
 #ifdef SHADOW_DEPTH
     headCanFace = headCanFace && frame.camera.w > 0.5;
@@ -470,7 +474,7 @@ fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f
         var melt = 0.0;
         if (mc.u_thinEnd > 0.0) { melt = smoothstep(mc.u_thinEnd * (1.0 - mc.u_thinFade), mc.u_thinEnd, away); }
         keep = keep * (1.0 - melt);
-        if (mc.u_bladeWidth > 0.0) { (*local).y = (*local).y - melt * uv.y * mc.u_bladeHeight * 0.8; }
+        if (mc.u_bladeWidth > 0.0) { (*local).y = (*local).y - melt * heightAboveRoot * 0.8; }
         if (mc.u_thinLevels > 0.5) {
             let level = floor(es_vertexColor.a * 3.0 + 0.5);
             var nearEdge = 0.0;
@@ -494,9 +498,10 @@ fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f
     }
 }
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
+    var heightAboveRoot = uv.y * mc.u_bladeHeight;
     var gone = false;
-    if (mc.u_grassGridOn > 0.5) { gone = !grassPlace(local, localNormal); }
-    foliageVertex(local, localNormal, uv);
+    if (mc.u_grassGridOn > 0.5) { gone = !grassPlace(local, localNormal, &heightAboveRoot); }
+    foliageVertex(local, localNormal, uv, heightAboveRoot);
     if (gone) { *local = vec3f(0.0); }
 }
 #pragma end

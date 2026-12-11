@@ -1,0 +1,233 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-scaled-grass-fade",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 26,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.1908089953765448,
+       "y": 0,
+       "z": 0,
+       "w": 0.981627183447664
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 300,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "fov": 34
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Soil",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -1,
+       "z": -65
+      },
+      "scale": {
+       "x": 1.6,
+       "y": 0.02,
+       "z": 1.7
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.23,
+       "g": 0.12,
+       "b": 0.061,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Meadow band 0",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": -53
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-scaled-grass-fade.esmaterial",
+      "sizeX": 48,
+      "sizeZ": 8,
+      "cellSize": 64,
+      "count": 750,
+      "seed": 23,
+      "minScale": 0.32,
+      "maxScale": 0.32,
+      "bladeHeight": 14,
+      "bladeWidth": 2.8,
+      "bladeLean": 0.07,
+      "drawDistance": 103,
+      "lodDistance": 110,
+      "castShadows": false,
+      "farLevels": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Meadow band 1",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": -79
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-scaled-grass-fade.esmaterial",
+      "sizeX": 48,
+      "sizeZ": 8,
+      "cellSize": 64,
+      "count": 750,
+      "seed": 23,
+      "minScale": 0.32,
+      "maxScale": 0.32,
+      "bladeHeight": 14,
+      "bladeWidth": 2.8,
+      "bladeLean": 0.07,
+      "drawDistance": 103,
+      "lodDistance": 110,
+      "castShadows": false,
+      "farLevels": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Meadow band 2",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": -91
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-scaled-grass-fade.esmaterial",
+      "sizeX": 48,
+      "sizeZ": 8,
+      "cellSize": 64,
+      "count": 750,
+      "seed": 23,
+      "minScale": 0.32,
+      "maxScale": 0.32,
+      "bladeHeight": 14,
+      "bladeWidth": 2.8,
+      "bladeLean": 0.07,
+      "drawDistance": 103,
+      "lodDistance": 110,
+      "castShadows": false,
+      "farLevels": 1
+     }
+    }
+   ]
+  }
+ ]
+}
