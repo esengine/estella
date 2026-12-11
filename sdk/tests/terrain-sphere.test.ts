@@ -9,6 +9,8 @@ import { MeshRenderer, Transform } from '../src/ecs/component';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { defineSystem, Schedule } from '../src/ecs/system';
 import { DeviceStatus } from '../src/render/renderer';
+import { pendingScenePreparation } from '../src/render/shaderWarmup';
+import type { Entity } from '../src/types';
 import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
@@ -154,6 +156,83 @@ describe('a planet as a cube', () => {
         expect(nearLimb.y / nearLimb.x).toBeCloseTo(3.8 / 31, 10);
         expect(Math.hypot(nearLimb.x, nearLimb.y, nearLimb.z)).toBeCloseTo(34, 10);
         expect(orthographicSphereEye(eye, forward, 32, 2, 100)).toEqual(orthographicSphereEye(eye, forward, 32, 2));
+    });
+
+    it('prepares seas independently and includes each pending sea in scene warm-up', async () => {
+        setDefaultContext(new AppContext());
+        const app = App.new();
+        const module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        app.insertResource(Assets, {} as never);
+        const plugin = new PlanetPlugin();
+        plugin['prepare'] = async (_app, built) => { built.pending = true; };
+        const completions = new Map<Entity, { resolve: () => void; reject: (reason: Error) => void }>();
+        const makeSea = vi.fn((_app: App, entity: Entity) => new Promise<void>((resolve, reject) => {
+            completions.set(entity, { resolve, reject });
+        }));
+        plugin['makeSea'] = makeSea;
+        const provider = 'independent-sea-preparation';
+        registerPlanetProvider({ id: provider, versions: [1], range: () => [0, 1],
+            sample: ({ count }) => ({ heights: new Float32Array(count) }) });
+        app.addPlugin(plugin);
+        const addPlanet = (): Entity => {
+            const entity = app.world.spawn();
+            app.world.insert(entity, Transform, {});
+            app.world.insert(entity, Planet, { provider, sea: true, collision: false });
+            return entity;
+        };
+        const first = addPlanet(), second = addPlanet();
+        const oldStatus = device.status;
+        device.status = DeviceStatus.Live;
+        try {
+            await app.tick(1 / 60);
+            expect([...completions.keys()]).toEqual([first, second]);
+            expect(pendingScenePreparation(app)).toBe(4);
+
+            completions.get(first)!.reject(new Error('sea source failed'));
+            await plugin['planets_']!.built_.get(first)!.seaLoading;
+            expect(pendingScenePreparation(app)).toBe(3);
+            await app.tick(1 / 60);
+            expect(makeSea).toHaveBeenCalledTimes(2);
+
+            const previous = completions.get(second)!;
+            const previousLoad = plugin['planets_']!.built_.get(second)!.seaLoading;
+            app.world.update(second, Planet, planet => { planet.sea = false; });
+            await app.tick(1 / 60);
+            expect(pendingScenePreparation(app)).toBe(2);
+            app.world.update(second, Planet, planet => { planet.sea = true; });
+            await app.tick(1 / 60);
+            expect(makeSea).toHaveBeenCalledTimes(3);
+            previous.resolve();
+            await previousLoad;
+            expect(pendingScenePreparation(app)).toBe(3);
+
+            app.world.despawn(second);
+            expect(pendingScenePreparation(app)).toBe(1);
+            completions.get(second)!.resolve();
+        } finally {
+            app.quit();
+            device.status = oldStatus;
+        }
+        expect(pendingScenePreparation(app)).toBe(0);
+    });
+
+    it('shares sea geometry by mesh resolution and releases each mesh after its last sea', () => {
+        const plugin = new PlanetPlugin();
+        const createMesh = vi.fn().mockReturnValueOnce(8).mockReturnValueOnce(9);
+        const releaseBuiltMesh = vi.fn();
+        const assets = { createMesh, releaseBuiltMesh } as never;
+        const uniform = plugin['acquireSeaMesh'](assets, false)!;
+        const cap = plugin['acquireSeaMesh'](assets, true)!;
+        const otherUniform = plugin['acquireSeaMesh'](assets, false)!;
+        expect(otherUniform.handle).toBe(uniform.handle);
+        expect(cap.handle).not.toBe(uniform.handle);
+        expect(createMesh).toHaveBeenCalledTimes(2);
+        uniform.release();
+        expect(releaseBuiltMesh).not.toHaveBeenCalled();
+        cap.release();
+        otherUniform.release();
+        expect(releaseBuiltMesh.mock.calls).toEqual([[9], [8]]);
     });
 
     it('updates detail distance without rebuilding the sampled ground or its resident pages', async () => {

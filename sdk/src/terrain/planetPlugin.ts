@@ -18,7 +18,7 @@ import {
     defineComponent, MeshRenderer, RuntimeOnly, Transform,
     type ComponentDef, type MeshRendererData, type TransformData,
 } from '../ecs/component';
-import { Assets } from '../asset/AssetPlugin';
+import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { CullMode, Material, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { BlendMode } from '../render/blend';
@@ -186,6 +186,12 @@ interface PlanetAtlas {
     joins?: PlanetPageJoins;
 }
 
+interface SeaMesh {
+    handle: number;
+    users: number;
+    release(): void;
+}
+
 interface Built extends PlanetAtlas, GroundLayerState {
     signature: string;
     data: PlanetData;
@@ -226,7 +232,9 @@ interface Built extends PlanetAtlas, GroundLayerState {
     /** The painters' revision the pages were last painted at. */
     painted: number;
     /** The sea's entity, mesh and material instance, when the planet has one. */
-    sea: { entity: Entity; mesh: number; material: number; base: number; cap: boolean; centre: Vec3; rotation?: Quat; frame?: { centre: Vec3; waveLength: number } } | null;
+    sea: { entity: Entity; mesh: SeaMesh; material: number; base: number; cap: boolean; centre: Vec3; rotation?: Quat; frame?: { centre: Vec3; waveLength: number } } | null;
+    seaLoading?: Promise<void>;
+    seaFailedOn?: number;
 }
 
 interface PlanetPageBox {
@@ -265,6 +273,7 @@ export class PlanetPlugin implements Plugin {
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
     private readonly pageBoxes_ = new WeakMap<Page, PlanetPageBox>();
     private readonly placementTracker_ = new NodePlacementTracker();
+    private readonly seaMeshes_ = new WeakMap<AssetsData, Map<boolean, SeaMesh>>();
 
     build(app: App): void {
         const planets = new Planets();
@@ -290,6 +299,7 @@ export class PlanetPlugin implements Plugin {
             for (const [entity, built] of planets.built_) {
                 if (built.failure || !app.world.isEntityActive(entity)) continue;
                 remaining += built.wanted.size + (!built.instance || built.packing ? 1 : 0);
+                if (built.data.sea && built.seaLoading) remaining++;
             }
             return remaining;
         });
@@ -753,14 +763,52 @@ export class PlanetPlugin implements Plugin {
         Material.setUniform(material, 'u_seaWavePhaseFifth', fifthWave);
     }
 
+    private acquireSeaMesh(assets: AssetsData, cap: boolean): SeaMesh | null {
+        let meshes = this.seaMeshes_.get(assets);
+        if (!meshes) {
+            meshes = new Map();
+            this.seaMeshes_.set(assets, meshes);
+        }
+        const existing = meshes.get(cap);
+        if (existing) {
+            existing.users++;
+            return existing;
+        }
+        const handle = assets.createMesh(buildSphereMesh(SEA_RINGS, SEA_SEGMENTS, cap ? SEA_CAP_RINGS : 1));
+        if (!handle) return null;
+        const mesh: SeaMesh = {
+            handle, users: 1,
+            release() {
+                if (--mesh.users > 0) return;
+                meshes.delete(cap);
+                assets.releaseBuiltMesh(handle);
+            },
+        };
+        meshes.set(cap, mesh);
+        return mesh;
+    }
+
     /** The sea: a sphere at the sea level standing at the planet, made when the planet has one and let go when it has not. */
     private keepSea(app: App, entity: Entity, drawRoot: Entity, built: Built, centre: Vec3): void {
         const d = built.data;
-        if (!d.sea || !app.hasResource(Assets)) { this.dropSea(app, built); return; }
+        if (!d.sea || !app.hasResource(Assets)) {
+            built.seaFailedOn = undefined;
+            built.seaLoading = undefined;
+            this.dropSea(app, built);
+            return;
+        }
         if (!built.sea) {
-            if (this.seaPending_) return;
-            this.seaPending_ = true;
-            void this.makeSea(app, entity, drawRoot, built).finally(() => { this.seaPending_ = false; });
+            const device = deviceGeneration();
+            if (built.seaLoading || built.seaFailedOn === device || getDeviceStatus() !== DeviceStatus.Live) return;
+            const current = (): boolean => built.seaLoading === loading && this.planets_?.built_.get(entity) === built;
+            const loading: Promise<void> = this.makeSea(app, entity, drawRoot, built, current).catch((error: unknown) => {
+                if (!current()) return;
+                built.seaFailedOn = device;
+                log.warn('planet', 'Could not make the sea', error);
+            }).finally(() => {
+                if (current()) built.seaLoading = undefined;
+            });
+            built.seaLoading = loading;
             return;
         }
         this.updateSea(app, built.sea, d, centre);
@@ -774,10 +822,10 @@ export class PlanetPlugin implements Plugin {
         // Keep the denser mesh for the rest of this sea's lifetime.
         if (!sea.cap && needsSeaCap(r, d.seaShallowDepth)) {
             const assets = app.getResource(Assets);
-            const mesh = assets.createMesh(buildSphereMesh(SEA_RINGS, SEA_SEGMENTS, SEA_CAP_RINGS));
+            const mesh = this.acquireSeaMesh(assets, true);
             if (mesh) {
-                world.update(sea.entity, MeshRenderer, renderer => { renderer.mesh = mesh; });
-                assets.releaseBuiltMesh(sea.mesh);
+                world.update(sea.entity, MeshRenderer, renderer => { renderer.mesh = mesh.handle; });
+                sea.mesh.release();
                 sea.mesh = mesh;
                 sea.cap = true;
             }
@@ -793,43 +841,48 @@ export class PlanetPlugin implements Plugin {
         Material.setUniform(sea.material, 'u_shallowDepth', d.seaShallowDepth);
     }
 
-    private seaPending_ = false;
-
     /** Makes the sea: the sphere, a material on the Planet Sea shader that blends over what is under it and is hidden by what is nearer, and the entity. */
-    private async makeSea(app: App, entity: Entity, drawRoot: Entity, built: Built): Promise<void> {
+    private async makeSea(app: App, entity: Entity, drawRoot: Entity, built: Built, current: () => boolean): Promise<void> {
         const world = app.world, assets = app.getResource(Assets);
         const source = await assets.load<MaterialShaderSource>('material-shader', 'builtin:planet-sea');
-        if (this.planets_?.built_.get(entity) !== built || !world.valid(drawRoot) || !built.data.sea) return;
+        if (!current() || !world.valid(drawRoot) || !world.tryGet(entity, Planet)?.sea
+            || !app.hasResource(Assets) || app.getResource(Assets) !== assets || getDeviceStatus() !== DeviceStatus.Live) return;
         const transform = world.tryGet(entity, Transform);
         if (!transform) return;
-        const shader = source.compile([]);
-        const base = Material.createFromAsset({
-            version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:planet-sea', blendMode: BlendMode.Normal,
-            depthTest: true, depthWrite: false, cull: CullMode.Back, properties: { u_surfaceDepth: 1 },
-        }, shader);
-        const material = Material.createInstance(base);
         const cap = needsSeaCap(built.data.radius + built.data.seaLevel, built.data.seaShallowDepth);
-        const mesh = assets.createMesh(buildSphereMesh(SEA_RINGS, SEA_SEGMENTS, cap ? SEA_CAP_RINGS : 1));
-        if (!material || !mesh || !world.valid(entity) || !built.data.sea || built.sea) {
-            if (material) Material.release(material);
-            Material.release(base);
-            if (mesh) assets.releaseBuiltMesh(mesh);
-            return;
+        const mesh = this.acquireSeaMesh(assets, cap);
+        if (!mesh) throw new Error('The graphics device refused the sea mesh');
+        let base = 0, material = 0;
+        try {
+            base = Material.createFromAsset({
+                version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:planet-sea', blendMode: BlendMode.Normal,
+                depthTest: true, depthWrite: false, cull: CullMode.Back, properties: { u_surfaceDepth: 1 },
+            }, source.compile([]));
+            material = base ? Material.createInstance(base) : 0;
+            if (!material) throw new Error('The graphics device refused the sea material');
+
+            const e = world.spawn('PlanetSea');
+            world.insert(e, RuntimeOnly);
+            world.insert(e, Transform, {});
+            world.insert(e, MeshRenderer, { mesh: mesh.handle, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
+            world.setParent(e, drawRoot);
+            const centre = renderWorldPosition(world, entity, transform);
+            built.sea = { entity: e, mesh, material, base, cap, centre };
+        } finally {
+            if (!built.sea) {
+                if (material) Material.release(material);
+                if (base) Material.release(base);
+                mesh.release();
+            }
         }
-        const e = world.spawn('PlanetSea');
-        world.insert(e, RuntimeOnly);
-        world.insert(e, Transform, {});
-        world.insert(e, MeshRenderer, { mesh, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
-        world.setParent(e, drawRoot);
-        const centre = renderWorldPosition(world, entity, transform);
-        built.sea = { entity: e, mesh, material, base, cap, centre };
-        this.updateSea(app, built.sea, built.data, centre);
+        this.updateSea(app, built.sea, built.data, built.sea.centre);
+        app.pipeline?.demand.request();
     }
 
     private dropSea(app: App, built: Built): void {
         if (!built.sea) return;
         if (app.world.valid(built.sea.entity)) app.world.despawn(built.sea.entity);
-        if (app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(built.sea.mesh);
+        built.sea.mesh.release();
         Material.release(built.sea.material);
         Material.release(built.sea.base);
         built.sea = null;
