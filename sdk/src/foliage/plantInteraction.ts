@@ -12,6 +12,7 @@
  */
 import type { App } from '../app/app';
 import { qualityProfileOf } from '../render/qualityRuntime';
+import { renderOrigin } from '../render/renderOrigin';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource, Res, Time, type TimeData } from '../ecs/resource';
@@ -135,6 +136,7 @@ interface ActivePlant {
 
 interface Falling {
     root: Entity;
+    visual: { anchor: Entity; pivot: Entity } | null;
     elapsed: number;
     seconds: number;
     lie: number;
@@ -616,11 +618,28 @@ export class PlantInteraction {
         const dx = direction.x, dz = direction.z;
         const len = Math.hypot(dx, dz) || 1;
         const root = world.spawn('Felled plant');
+        const position = plantPosition(frame, plant);
         world.insert(root, RuntimeOnly);
-        world.insert(root, Transform, { position: plantPosition(frame, plant), rotation: frame.worldRotation, scale: frame.worldScale });
+        world.insert(root, Transform, { position, rotation: frame.worldRotation, scale: frame.worldScale });
         world.insert(root, PlantProxy, { source: cell.source, key: plant.key ?? '' });
         // Kinematic: the fall drives the body, and what it lands on it pushes aside.
         this.insertCollider(root, cell.kinds[kind], plant.scale, frame.worldScale, 1);
+        let visual: Falling['visual'] = null;
+        if (renderOrigin().step > 0) {
+            // Keep the visual pivot independent of both cell residency and the float32 physics pose.
+            const at = { x: Math.fround(position.x), y: Math.fround(position.y), z: Math.fround(position.z) };
+            const anchor = world.spawn('Felled plant anchor');
+            world.insert(anchor, RuntimeOnly);
+            world.insert(anchor, Transform, { position: at });
+            const pivot = world.spawn('Felled plant visual');
+            world.insert(pivot, RuntimeOnly);
+            world.insert(pivot, Transform, {
+                position: { x: position.x - at.x, y: position.y - at.y, z: position.z - at.z },
+                rotation: frame.worldRotation, scale: frame.worldScale,
+            });
+            world.setParent(pivot, anchor);
+            visual = { anchor, pivot };
+        }
         const half = plant.yaw / 2;
         for (const r of parts) {
             const e = world.spawn('Felled part');
@@ -634,10 +653,10 @@ export class PlantInteraction {
                 castShadows: r.part.castShadows !== false,
                 color: { r: r.part.tint[0], g: r.part.tint[1], b: r.part.tint[2], a: r.part.tint[3] },
             } as Partial<MeshRendererData>);
-            world.setParent(e, root);
+            world.setParent(e, visual?.pivot ?? root);
         }
         this.falling_.add({
-            root, elapsed: 0, seconds, lie: interaction?.lieSeconds ?? 30,
+            root, visual, elapsed: 0, seconds, lie: interaction?.lieSeconds ?? 30,
             // A little short of flat: its crown takes the ground first, not its trunk.
             angle: (interaction?.fallAngle ?? 85) * Math.PI / 180,
             // Up crossed with where it falls.
@@ -654,24 +673,34 @@ export class PlantInteraction {
             const t = Math.min(1, f.elapsed / f.seconds);
             // As a thing falls: slowly from standing, and fastest at the end.
             const a = f.angle * t * t;
-            const transform = world.get(f.root, Transform) as TransformData;
             const s = Math.sin(a / 2);
-            transform.rotation = q.mul({ x: f.axisX * s, y: 0, z: f.axisZ * s, w: Math.cos(a / 2) }, f.restRotation);
+            const rotation = q.mul({ x: f.axisX * s, y: 0, z: f.axisZ * s, w: Math.cos(a / 2) }, f.restRotation);
             if (t >= 1 && !f.landed) {
                 f.landed = true;
                 this.emit('landed', f.plant);
             }
             const after = f.elapsed - f.seconds - f.lie;
-            if (after > 0) transform.position.y -= dt * (f.plant.scale / SINK_SECONDS);
-            world.set(f.root, Transform, transform);
+            const sink = after > 0 ? dt * (f.plant.scale / SINK_SECONDS) : 0;
+            this.poseFall(f.root, rotation, sink);
+            if (f.visual) this.poseFall(f.visual.pivot, rotation, sink);
             if (after > SINK_SECONDS) this.endFall(f);
         }
+    }
+
+    private poseFall(entity: Entity, rotation: Quat, sink: number): void {
+        const world = this.app_!.world;
+        const transform = world.tryGet(entity, Transform);
+        if (!transform) return;
+        transform.rotation = rotation;
+        transform.position.y -= sink;
+        world.set(entity, Transform, transform);
     }
 
     private endFall(f: Falling): void {
         this.falling_.delete(f);
         const world = this.app_?.world;
         if (world?.valid(f.root)) world.despawn(f.root);
+        if (f.visual && world?.valid(f.visual.anchor)) world.despawn(f.visual.anchor);
         f.assets?.release();
         f.assets = null;
     }

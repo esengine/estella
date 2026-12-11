@@ -14,6 +14,7 @@ import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
 import { q } from '../src/math/quat';
 import { setRenderOriginStep } from '../src/render/renderOrigin';
+import { renderWorldPosition } from '../src/render/renderWorldPosition';
 import { buildPlacements } from '../src/foliage/builder';
 import { PlacedFoliage, PlacedFoliagePlugin } from '../src/foliage/placedFoliage';
 import { FoliageContact, PlantInteractionRes, PlantProxy, plantInteractionOf, type PlantEvent, type PlantRef } from '../src/foliage/plantInteraction';
@@ -377,6 +378,41 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
     });
 
     describe('felling', () => {
+        it('keeps the rendered foot through a distant fall, even after its field unloads', async () => {
+            const s = await scene();
+            setRenderOriginStep(16);
+            const far = 2 ** 28;
+            const root = s.world.spawn();
+            s.world.insert(root, Transform, { position: { x: far, y: far, z: 0 } });
+            const [source] = s.world.getEntitiesWithComponents([WorldStreamingSource]);
+            s.world.setParent(source!, root);
+            const field = await s.field([TREE, STUMP], [0, 4, 0, 0, 0, 1], { sizeX: 32, sizeZ: 32, cellSize: 32 });
+            s.world.setParent(field, root);
+            move(s, field, 4, 0);
+            await s.tick(45);
+
+            const plant = one(s);
+            expect(plant.x).toBe(far + 8);
+            expect(s.plants().fell(plant, { x: 1, z: 0 })).toBe(true);
+            const part = s.world.getEntitiesWithComponents([MeshRenderer, Name]).find(e => s.world.get(e, Name).value === 'Felled part')!;
+            const foot = () => {
+                s.world.ensureTransformsComposed();
+                return renderWorldPosition(s.world, part, s.world.get(part, Transform));
+            };
+            expect.soft(foot()).toEqual({ x: far + 8, y: far, z: 0 });
+            s.world.despawn(field);
+            await s.tick(90);
+            expect(s.world.valid(part)).toBe(true);
+            expect.soft(foot()).toEqual({ x: far + 8, y: far, z: 0 });
+            await s.tick(60);
+            expect.soft(foot().y).toBeLessThan(far - 0.2);
+            await s.tick(100);
+            expect(s.world.valid(part)).toBe(false);
+            const remaining = s.world.getEntitiesWithComponents([Name]).map(e => s.world.get(e, Name).value);
+            expect(remaining.filter(name => name.startsWith('Felled plant'))).toEqual([]);
+            expect(s.receipts.size).toBe(0);
+        });
+
         it('takes health a blow at a time, and comes down away from the last', async () => {
             const s = await scene();
             await s.field([TREE, STUMP], [0, 0, 0, 0, 0, 1]);
