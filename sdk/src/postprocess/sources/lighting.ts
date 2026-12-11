@@ -2096,8 +2096,7 @@ void main() {
     /**
      * Depth of field, pass 1 of 3: where the lens is focused. A few texels hold one number, the focus distance —
      * the one the author wrote, or with `u_autoFocus` on, the distance of the surface under the focus point,
-     * which moves toward its target a little each frame so a rack focus is a glide and not a cut. A float
-     * target, because a distance in metres is not a share of 255.
+     * which moves toward its target a little each frame so a rack focus is a glide and not a cut.
      */
     createDofFocus(): ShaderHandle {
         const source = `#pragma shader "PP DoF Focus"
@@ -2125,8 +2124,10 @@ ${SSAO_GLSL}
 ${DOF_FOCUS_DEPTH_GLSL}
 
 void main() {
-    float prev = texture(u_feedback, vec2(0.5)).r;
-    float target = u_focusDistance;
+    vec3 history = texture(u_feedback, vec2(0.5)).rgb;
+    bool hasFocus = u_historyValid > 0.5 && history.b > 0.5;
+    float previousLog = history.r + history.g;
+    float targetLog = log2(max(u_focusDistance, 1e-3));
     if (u_autoFocus > 0.5) {
         ivec2 size = textureSize(u_sceneDepth, 0);
         // Nine taps a little apart: what is under the point, not whatever one pixel of it happens to be.
@@ -2143,15 +2144,18 @@ void main() {
             }
         }
         // Nothing but sky under the point: the lens stays where it was.
-        target = n > 0.5 ? sum / n : (u_historyValid > 0.5 ? prev : u_focusDistance);
+        if (n > 0.5) targetLog = log2(max(sum / n, 1e-3));
+        else if (hasFocus) targetLog = previousLog;
     }
-    float focus = target;
-    if (u_historyValid > 0.5 && prev > 0.0) {
+    float focusLog = targetLog;
+    if (hasFocus) {
         // In the log of the distance: the same share of a near thing and a far one per second.
         float k = 1.0 - exp(-clamp(u_time.y, 0.0, 0.25) * u_focusSpeed);
-        focus = exp(mix(log(prev), log(max(target, 1e-3)), k));
+        focusLog = mix(previousLog, targetLog, k);
     }
-    fragColor = vec4(focus, 0.0, 0.0, 1.0);
+    // A world distance can overflow the half-float history. Splitting the log keeps
+    // sub-stop precision even at long range so the lens can finish settling.
+    fragColor = vec4(floor(focusLog), fract(focusLog), 1.0, 1.0);
 }
 #pragma end
 
@@ -2185,7 +2189,8 @@ ${SSAO_GLSL}
 ${DOF_FOCUS_DEPTH_GLSL}
 
 void main() {
-    float focus = texture(u_texture, vec2(0.5)).r;
+    vec2 focusLog = texture(u_texture, vec2(0.5)).rg;
+    float focus = exp2(focusLog.r + focusLog.g);
     ivec2 size = textureSize(u_sceneDepth, 0);
     ivec2 texel = screenTexel(v_texCoord, size);
     float depth = depthAt(texel, size);

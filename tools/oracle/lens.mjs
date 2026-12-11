@@ -468,7 +468,7 @@ function puddleWorldProjection(originStep) {
  * min(aperture x (|distance - focus| - range) / distance, maxBlur) pixels. A step edge seen through a disc of that radius r gives, at a
  * pixel s pixels onto the white side, the white share  0.5 + (asin(s / r) + (s / r) x sqrt(1 - (s / r)^2)) / pi.
  */
-function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false, nearPlane }) {
+function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false, nearPlane, sceneScale = 1 }) {
   const DROP_NEAR = 400, DROP_FAR = 1000, FOCUS = 400, APERTURE = 24, MAX_BLUR = 8;
   const half = (drop) => (ortho ? 100 : drop * Math.tan((fov * Math.PI) / 360));
   // The world x of the frame's pixel boundary `px` on a plane `drop` below the camera.
@@ -479,7 +479,7 @@ function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false, near
   const nearTop = FLOOR_TOP, farTop = FLOOR_TOP + DROP_NEAR - DROP_FAR; // the camera stands DROP_NEAR over the near plane
   const wide = fov > 40;
   const doc = scene(id, () => [
-    eye(ortho, DROP_NEAR, ortho ? {} : { fov, ...(nearPlane === undefined ? {} : { nearPlane }) }),
+    eye(ortho, DROP_NEAR, ortho ? {} : { fov, farPlane: 8000 * sceneScale, ...(nearPlane === undefined ? {} : { nearPlane }) }),
     // In the wide view, the white patch sits over continuous dark ground.
     // Both tops are inside the focus slab, with no exposed seam at their join.
     cubeSpan('NearBlack', nearTop - (wide ? 0.5 : 0), nearTop - 5, -2000, wide ? 0 : NEAR_EDGE, 0.0),
@@ -489,8 +489,16 @@ function depthOfField({ id, ortho, fov = 40, range = 50, autofocus = false, near
       ...(autofocus ? { u_focusX: 0.07 } : {}), u_focusRange: range, u_aperture: APERTURE, u_maxBlur: MAX_BLUR, u_highlight: 0 })]),
   ]);
   placeCamera(doc, DROP_NEAR);
+  if (sceneScale !== 1) {
+    for (const e of doc.entities) {
+      const transform = e.components.find(c => c.type === 'Transform')?.data;
+      for (const value of [transform?.position, transform?.scale]) {
+        if (value) for (const axis of ['x', 'y', 'z']) value[axis] *= sceneScale;
+      }
+    }
+  }
   const row = Math.floor(SIZE / 2);
-  const coc = (drop) => Math.min((APERTURE * Math.max(Math.abs(drop - FOCUS) - range, 0)) / drop, MAX_BLUR);
+  const coc = (drop) => Math.min(APERTURE * Math.max(Math.abs(drop - FOCUS) - range / sceneScale, 0) / drop, MAX_BLUR);
   const share = (s, r) => (r < 0.01 ? (s > 0 ? 1 : 0) : s <= -r ? 0 : s >= r ? 1 : 0.5 + (Math.asin(s / r) + (s / r) * Math.sqrt(1 - (s / r) ** 2)) / Math.PI);
   const expect = [];
   const probeEdge = (edgePx, drop, offsets) => {
@@ -1123,6 +1131,7 @@ export const LENS_SCENES = [
   depthOfField({ id: 'oracle-dof-wide-autofocus-plane', ortho: false, fov: 100, range: 4, autofocus: true }),
   depthOfField({ id: 'oracle-dof-wide-depth-range', ortho: false, fov: 100, range: 4, nearPlane: 0.0004 }),
   depthOfField({ id: 'oracle-dof-autofocus-wide-depth-range', ortho: false, fov: 100, range: 4, autofocus: true, nearPlane: 0.0004 }),
+  depthOfField({ id: 'oracle-dof-autofocus-distant-plane', ortho: false, autofocus: true, nearPlane: 0.03, sceneScale: 300 }),
   depthOfFieldSkyCoverage(),
   lightShafts({ id: 'oracle-shafts-perspective', ortho: false, sunElevation: 20 }),
   lightShaftSourceOcclusion('blocked'),
