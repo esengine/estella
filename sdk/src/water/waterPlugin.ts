@@ -440,10 +440,17 @@ export class Waters {
     opticalFieldPending_ = false;
     /** Per-body optical overrides at receiver positions. @internal */
     causticBodies_: CausticBodies | null = null;
-    /** Bumped each time a new bake lands, so what is placed by the water (plants kept out of it) knows to place again. @internal */
+    /** Bumped when the published water changes, including when the last body goes away. @internal */
     revision_ = 0;
     /** Whether a bake is in hand: what is placed by the water waits for it. */
     baking = false;
+
+    /** Publish a new water field to the systems that place things by the water. @internal */
+    setField_(field: WaterField | null): void {
+        if (this.field_ === field) return;
+        this.field_ = field;
+        this.revision_++;
+    }
 
     /** The baked water as data a worker can answer `depthAt` and `shoreAt` from, or null where none is baked. */
     queryData(): WaterQueryData | null {
@@ -1024,12 +1031,8 @@ export class WaterPlugin implements Plugin {
             waters.bodies_ = inputs.bodies;
             waters.zoneEntity_ = inputs.zoneEntity;
             if (inputs.bodies.length === 0) {
-                this.baking_?.cancel();
-                this.baking_ = null;
-                this.interim_?.cancel();
-                this.interim_ = null;
-                waters.baking = false;
-                waters.field_ = null;
+                this.cancelBakes(waters);
+                waters.setField_(null);
                 this.prepared_ = null;
                 this.key_ = '';
                 this.dropRipples();
@@ -1040,10 +1043,7 @@ export class WaterPlugin implements Plugin {
             const { keyParts, grid, zone } = inputs;
             // An initial bake needs the shore heights inside its grid. Keep a previously published field during edits.
             if (!waters.field_ && isGroundLoadingIn(app, [grid.minX, grid.minZ, grid.minX + grid.sizeX, grid.minZ + grid.sizeZ])) {
-                this.baking_?.cancel();
-                this.baking_ = null;
-                this.interim_?.cancel();
-                this.interim_ = null;
+                this.cancelBakes(waters);
                 waters.baking = true;
                 return;
             }
@@ -1051,28 +1051,28 @@ export class WaterPlugin implements Plugin {
             const terrain = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
             const groundRevision = terrain && terrain.built_.size > 0 ? terrain.revision_ : -1;
             const key = JSON.stringify([keyParts, grid, groundRevision, zone.surfLength, zone.surfSpread, zone.waveLength]);
-            if (key !== this.key_ && this.baking_?.key !== key) {
+            if (key === this.key_) {
+                if (this.baking_) this.cancelBakes(waters);
+            } else if (this.baking_?.key !== key) {
                 // Keep one in-flight bake to fill an empty surface if the inputs change before its replacement is ready.
                 if (this.baking_ && !waters.field_ && !this.interim_) this.interim_ = this.baking_;
                 else this.baking_?.cancel();
                 const job = bakesOf(app).run('Baking the water', this.bake(app, inputs, this.ground(app)));
-                this.baking_ = { key, cancel: job.cancel };
+                const request = this.baking_ = { key, cancel: job.cancel };
                 waters.baking = true;
                 void job.done.then(({ field, prepared }) => {
-                    if (this.interim_?.key === key) this.interim_ = null;
-                    const latest = this.baking_?.key === key;
-                    if (!latest && waters.field_) return;
-                    if (latest) {
-                        this.baking_ = null;
-                        waters.baking = false;
-                        this.key_ = key;
-                    }
-                    waters.field_ = field;
+                    if (this.baking_ === request) this.cancelBakes(waters);
+                    else if (this.interim_ === request) {
+                        this.interim_ = null;
+                        if (waters.field_) return;
+                    } else return;
+                    this.key_ = key;
+                    waters.setField_(field);
                     this.prepared_ = prepared;
-                    waters.revision_++;
                 }, (e) => {
-                    if (this.interim_?.key === key) this.interim_ = null;
-                    if (this.baking_?.key === key) waters.baking = false;
+                    if (this.baking_ === request) waters.baking = false;
+                    else if (this.interim_ === request) this.interim_ = null;
+                    else return;
                     log.error('water', 'baking the water failed', e);
                 });
             }
@@ -1088,6 +1088,14 @@ export class WaterPlugin implements Plugin {
             if (surface.failure) this.prepared_ = null;
             if (surface.instance && surface.entity) this.update(app, surface, inputs.zone, eye ?? this.middle(inputs.grid));
         }, { name: 'WaterSystem' }));
+    }
+
+    private cancelBakes(waters: Waters): void {
+        this.baking_?.cancel();
+        this.baking_ = null;
+        this.interim_?.cancel();
+        this.interim_ = null;
+        waters.baking = false;
     }
 
     private *bake(app: App, inputs: Inputs, ground: ZoneGround | undefined): WorkJob<{ field: WaterField; prepared: PreparedWaterTextures | null }> {
@@ -1110,16 +1118,12 @@ export class WaterPlugin implements Plugin {
         this.clearFootprints();
         if (app) this.carve(app, []);
         if (!app?.hasResource(WatersRes)) return;
-        this.baking_?.cancel();
-        this.baking_ = null;
-        this.interim_?.cancel();
-        this.interim_ = null;
-        app.getResource(WatersRes).baking = false;
+        const waters = app.getResource(WatersRes);
+        this.cancelBakes(waters);
         this.dropRipples();
         this.dropRainRipples();
         this.dropSurface(app);
-        const waters = app.getResource(WatersRes);
-        waters.field_ = null;
+        waters.setField_(null);
         this.prepared_ = null;
         this.key_ = '';
         if (this.stock_) Material.release(this.stock_);

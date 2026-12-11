@@ -82,6 +82,71 @@ it('bakes a lake once against the terrain it carves, and once again when it move
     } finally { app.quit(); }
 });
 
+it('publishes the dry shoreline once and ignores late bakes after reverting or removing a lake', async () => {
+    setDefaultContext(new AppContext());
+    setEditorMode(false);
+    setPlayMode(false);
+    const app = App.new();
+    const module = createMockModule();
+    app.connectCpp(module.getRegistry(), module);
+    try {
+        app.addPlugin(new WaterPlugin());
+        const lake = app.world.spawn();
+        const place = (x: number) => {
+            const position = { x, y: 4, z: 0 };
+            app.world.insert(lake, Transform, { position, worldPosition: position });
+        };
+        place(0);
+        app.world.insert(lake, WaterBody, { form: WaterForm.Lake, sizeX: 20, sizeZ: 20, shoreWidth: 0, affectsTerrain: false });
+        const step = async (frames: number) => {
+            for (let i = 0; i < frames; i++) await app.tick(1 / 60);
+        };
+        await step(30);
+        const waters = app.getResource(WatersRes);
+        const field = waters.queryData(), revision = waters.revision_;
+        expect(waters.depthAt(0, 0, 0)).toBe(4);
+        expect(revision).toBeGreaterThan(0);
+
+        const bakes = bakesOf(app), run = bakes.run.bind(bakes);
+        const responses: (() => void)[] = [];
+        vi.spyOn(bakes, 'run').mockImplementation((label, work) => {
+            const job = run(label, work);
+            if (label !== 'Baking the water') return job;
+            // Finish the work but hold its response until after a newer choice of shoreline.
+            job.finish();
+            const release = reservePromise<void>();
+            responses.push(() => release.resolve());
+            return { ...job, done: job.done.then(value => release.promise.then(() => value)) };
+        });
+        place(50);
+        await step(2);
+        expect(responses).toHaveLength(1);
+        expect(waters.baking).toBe(true);
+        place(0);
+        await step(2);
+        responses[0]!();
+        await step(3);
+        expect(waters.queryData()).toBe(field);
+        expect(waters.revision_).toBe(revision);
+        expect(waters.baking).toBe(false);
+
+        app.world.setEntitySelfActive(lake, false);
+        await step(3);
+        expect(waters.queryData()).toBeNull();
+        expect(waters.revision_).toBe(revision + 1);
+        app.world.setEntitySelfActive(lake, true);
+        await step(2);
+        expect(responses).toHaveLength(2);
+        app.world.setEntitySelfActive(lake, false);
+        await step(2);
+        responses[1]!();
+        await step(3);
+        expect(waters.queryData()).toBeNull();
+        expect(waters.depthAt(0, 0, 0)).toBeNull();
+        expect(waters.revision_).toBe(revision + 1);
+    } finally { app.quit(); }
+});
+
 it.each([
     { terrainX: 0, overlaps: true },
     { terrainX: 500, overlaps: false },
