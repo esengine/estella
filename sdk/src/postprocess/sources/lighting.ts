@@ -1726,27 +1726,63 @@ float shaftSkyOpen(vec2 uv, ivec2 size, bool hasCoverage) {
     return texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
 }
 
+// The fraction of a disc before a straight edge at x, in units of its radius.
+float shaftDiscBefore(float x) {
+    x = clamp(x, -1.0, 1.0);
+    return 0.5 + (asin(x) + x * sqrt(max(1.0 - x * x, 0.0))) * 0.3183098862;
+}
+
 float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCoverage, float sunRadius) {
-    // Project a small angular disc in the tangent plane of the sun direction.
-    // At the edge, use the footprint at the boundary to avoid extrapolating the projection near clipW = 0.
+    // The projection's derivatives in the tangent plane of the sun direction.
+    // At the edge, use the footprint at the boundary to avoid extrapolating near clipW = 0.
     vec2 ndc = clamp(sunUv * 2.0 - 1.0, vec2(-1.0), vec2(1.0));
     vec3 rowW = vec3(u_projection[0].w, u_projection[1].w, u_projection[2].w);
     vec3 rowX = vec3(u_projection[0].x, u_projection[1].x, u_projection[2].x) - ndc.x * rowW;
     vec3 rowY = vec3(u_projection[0].y, u_projection[1].y, u_projection[2].y) - ndc.y * rowW;
-    vec2 radius = vec2(length(rowX - dot(rowX, sun) * sun), length(rowY - dot(rowY, sun) * sun));
-    radius *= 0.5 * tan(radians(sunRadius)) / clipW;
-    vec2 offset = max(radius * 0.7, 1.0 / vec2(size));
+    vec3 acrossX = rowX - dot(rowX, sun) * sun;
+    vec3 acrossY = rowY - dot(rowY, sun) * sun;
+    vec2 extent = vec2(length(acrossX), length(acrossY));
+    float scale = 0.5 * tan(radians(sunRadius)) / clipW;
+    vec2 radius = extent * scale;
+    vec2 dimensions = vec2(size);
     // Continue the visible edge's coverage for the part of the disc just outside it.
-    // As the source leaves the frame, fade to the off-screen estimate of open sky.
-    vec2 outside = abs(sunUv - clamp(sunUv, vec2(0.0), vec2(1.0))) / offset;
+    // Fade toward estimated open sky over at least one texel once its centre leaves the frame.
+    vec2 fadeSpan = max(radius * 0.7, 1.0 / dimensions);
+    vec2 outside = abs(sunUv - clamp(sunUv, vec2(0.0), vec2(1.0))) / fadeSpan;
     float departure = max(outside.x, outside.y);
     if (departure >= 1.0) return 1.0;
-    float open = shaftSkyOpen(sunUv, size, hasCoverage);
-    open += shaftSkyOpen(sunUv + vec2(offset.x, 0.0), size, hasCoverage);
-    open += shaftSkyOpen(sunUv - vec2(offset.x, 0.0), size, hasCoverage);
-    open += shaftSkyOpen(sunUv + vec2(0.0, offset.y), size, hasCoverage);
-    open += shaftSkyOpen(sunUv - vec2(0.0, offset.y), size, hasCoverage);
-    return mix(open * 0.2, 1.0, smoothstep(0.0, 1.0, departure));
+
+    vec2 centre = sunUv * dimensions;
+    vec2 radiusPixels = radius * dimensions;
+    vec2 lo = floor(centre - radiusPixels), hi = floor(centre + radiusPixels);
+    vec2 crossed = hi - lo;
+    float edges = crossed.x + crossed.y;
+    float open;
+    if (edges == 0.0) {
+        // A subpixel sun entirely in one texel cannot see adjacent sky.
+        open = shaftSkyOpen(sunUv, size, hasCoverage);
+    } else if (edges == 1.0) {
+        bool horizontal = crossed.x > 0.0;
+        float edge = horizontal ? hi.x - centre.x : hi.y - centre.y;
+        float width = horizontal ? radiusPixels.x : radiusPixels.y;
+        float before = shaftDiscBefore(edge / max(width, 1e-6));
+        float first = shaftSkyOpen((lo + 0.5) / dimensions, size, hasCoverage);
+        float second = shaftSkyOpen((hi + 0.5) / dimensions, size, hasCoverage);
+        open = mix(second, first, before);
+    } else {
+        // Take taps along the tangent directions of greatest screen-x and screen-y motion.
+        // With an oblique projection their cross-axis offsets keep the taps inside the disc.
+        float crossAxis = dot(acrossX, acrossY);
+        vec2 tapX = vec2(extent.x, crossAxis / max(extent.x, 1e-6)) * (0.7 * scale);
+        vec2 tapY = vec2(crossAxis / max(extent.y, 1e-6), extent.y) * (0.7 * scale);
+        open = shaftSkyOpen(sunUv, size, hasCoverage);
+        open += shaftSkyOpen(sunUv + tapX, size, hasCoverage);
+        open += shaftSkyOpen(sunUv - tapX, size, hasCoverage);
+        open += shaftSkyOpen(sunUv + tapY, size, hasCoverage);
+        open += shaftSkyOpen(sunUv - tapY, size, hasCoverage);
+        open *= 0.2;
+    }
+    return mix(open, 1.0, smoothstep(0.0, 1.0, departure));
 }
 
 void main() {

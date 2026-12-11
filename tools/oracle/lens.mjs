@@ -829,6 +829,46 @@ function lightShaftSourceOcclusion(occlusion) {
   return { ...test, about: `Perspective light shafts respect the solar disc with ${occlusion} coverage` };
 }
 
+function lightShaftSubpixelSource(occlusion) {
+  const id = `oracle-shafts-subpixel-source-${occlusion}`;
+  const depth = 300, fov = 100, intensity = 0.8;
+  const tangent = Math.tan(fov * Math.PI / 360);
+  const pixel = 2 * tangent / SIZE;
+  const azimuth = Math.PI - Math.atan(pixel * 0.5);
+  const sunHeight = occlusion === 'partial' ? 0.99 : 0.5;
+  const elevation = Math.atan(pixel * sunHeight * -Math.cos(azimuth));
+  const top = (occlusion === 'open' ? 0 : 1) * pixel * (depth - 1);
+  const sun = { u_sunAzimuth: azimuth * 180 / Math.PI, u_sunElevation: elevation * 180 / Math.PI, u_followSun: 0 };
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, nearPlane: 1, farPlane: 1000 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view,
+      mesh('Ridge at the solar disc', 'cube', [0, top - 60, -depth], [9, 1.2, 0.02], [0.04, 0.05, 0.06], { lit: false }),
+      volume([
+        fx('skyAtmosphere', { ...sun, u_altitude: 0.1, u_sunSize: 0.2, u_intensity: 0,
+          u_sunBrightness: 0, u_sunGlow: 0, u_clouds: 0, u_stars: 0, u_moon: 0 }),
+        fx('lightShafts', { ...sun, u_intensity: intensity, u_decay: 1, u_reach: 0.6 },
+          { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } }),
+      ]),
+    ];
+  });
+  const solarRadius = 0.265 * 0.2 * Math.PI / 180;
+  const tangentY = Math.tan(elevation) / -Math.cos(azimuth);
+  const clipW = Math.cos(elevation) * -Math.cos(azimuth);
+  const verticalRadius = Math.hypot(1, tangentY) * Math.tan(solarRadius) / (clipW * pixel);
+  const edge = clamp01((1 - sunHeight) / verticalRadius);
+  const transmission = occlusion === 'blocked' ? 0 : occlusion === 'open' ? 1
+    : 0.5 - (Math.asin(edge) + edge * Math.sqrt(1 - edge * edge)) / Math.PI;
+  const expect = [0.25, 0.5, 0.75].map(x => {
+    const y = 0.3;
+    const distance = Math.hypot(x - (0.5 + 0.5 / SIZE), y - (0.5 - sunHeight / SIZE));
+    const light = transmission * intensity * (1 - smoothstep(0, 1.2, distance));
+    return { x, y, rgb: encodeLinear8([light, light, light]), tol: 8 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: `Light shafts respect a subpixel sun near a ridge edge with ${occlusion} coverage` };
+}
+
 function lightShaftSourceAtFrameEdge(outside = false) {
   const id = `oracle-shafts-source-frame-edge${outside ? '-outside' : ''}`;
   const fov = 70, depth = 300, sunX = outside ? 1.002 : 0.998, elevation = 3, intensity = 0.7;
@@ -1190,6 +1230,9 @@ export const LENS_SCENES = [
   lightShaftSourceOcclusion('blocked'),
   lightShaftSourceOcclusion('open'),
   lightShaftSourceOcclusion('translucent'),
+  lightShaftSubpixelSource('blocked'),
+  lightShaftSubpixelSource('open'),
+  lightShaftSubpixelSource('partial'),
   lightShaftSourceAtFrameEdge(),
   lightShaftSourceAtFrameEdge(true),
   lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,
