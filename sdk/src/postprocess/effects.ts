@@ -282,6 +282,10 @@ registerEffect({
     ],
 });
 
+const BLOOM_INTENSITY_DEFAULT = 1.5;
+const bloomHasStrength = (u: ReadonlyMap<string, number>): boolean =>
+    (u.get('u_intensity') ?? BLOOM_INTENSITY_DEFAULT) !== 0;
+
 registerEffect({
     type: 'bloom',
     label: 'Bloom',
@@ -290,7 +294,7 @@ registerEffect({
         // Threshold reaches past 1: under the linear pipeline's HDR intermediates
         // only over-range energy (bright lights) blooms, leaving LDR art crisp.
         { name: 'u_threshold', label: 'Threshold', min: 0, max: 2, step: 0.01, defaultValue: 0.4, volumeBlend: 'setting' },
-        { name: 'u_intensity', label: 'Intensity', min: 0, max: 5, step: 0.1, defaultValue: 1.5, volumeBlend: 'strength' },
+        { name: 'u_intensity', label: 'Intensity', min: 0, max: 5, step: 0.1, defaultValue: BLOOM_INTENSITY_DEFAULT, volumeBlend: 'strength' },
         { name: 'u_radius', label: 'Radius', min: 0.5, max: 5, step: 0.1, defaultValue: 1, volumeBlend: 'setting' },
     ],
     // A pyramid, not a blur at full size: the over-range light at half size, five steps down to 1/64, five back up, each
@@ -309,7 +313,7 @@ registerEffect({
         { name: 'bloom_up_1', factory: () => postProcessEffects.createBloomUp(1, 'bloom_down_1'), scale: 0.25, levelStep: { key: 'bloomLevels', atLeast: 2 } },
         { name: 'bloom_up_0', factory: () => postProcessEffects.createBloomUp(0, 'bloom_prefilter'), scale: 0.5, levelStep: { key: 'bloomLevels', atLeast: 1 } },
         { name: 'bloom_composite', factory: () => postProcessEffects.createBloomComposite() },
-    ],
+    ].map(pass => ({ ...pass, when: bloomHasStrength })),
 });
 
 registerEffect({

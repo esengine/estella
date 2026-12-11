@@ -271,6 +271,20 @@ describe('what the engine is told', () => {
         expect(stack.passes[0]!.floatUniforms.get('u_feedbackWidth')).toBe(VOXEL_ATLAS.width);
     });
 
+    it('removes the full Bloom pyramid at zero strength and restores it when strength returns', () => {
+        const names = (settings: Record<string, number>) => {
+            frame(api, ['fxaa', 'bloom'], { bloom: settings });
+            return api.volumeStacks.get(CAMERA)!.passes.map(pass => pass.name);
+        };
+        const active = names({});
+        expect(active).toHaveLength(13);
+        expect(active[1]).toBe('bloom_prefilter');
+        expect(active.at(-1)).toBe('bloom_composite');
+        expect(names({ u_intensity: 0 })).toEqual(['fxaa']);
+        expect(names({ u_intensity: 0.01 })).toEqual(active);
+        expect(names({ u_intensity: 0 })).toEqual(['fxaa']);
+    });
+
     it('keeps analytic fog when its volume pass is skipped and restores the pass when shafts return', () => {
         const check = (settings: Record<string, number>, passes: string[], continuation: string[]): void => {
             mock.postprocess_addPass.mockClear();
