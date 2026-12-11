@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 
-import { pageJoinRows } from './pageJoins';
+import { pageJoinRows, uploadPageJoinRows } from './pageJoins';
 import { PAGE_SIDE, type PageTable } from './pages';
 import { sphereEdgeNeighbours } from './planetEdgeStitch';
 import { direction, facePlace, nodeRect, sphereNodeKey, type SphereNode } from './sphere';
@@ -54,10 +54,11 @@ export class PlanetPageJoins {
     readonly firstRow: number;
     private drawn?: ReadonlyMap<string, SphereNode>;
     private revision = -1;
+    private levels = 0;
     private previous?: Uint8Array;
     private next: Uint8Array;
 
-    private constructor(private readonly table: PageTable, private readonly rows: number) {
+    private constructor(private readonly table: PageTable, rows: number) {
         this.firstRow = table.perRow * PAGE_SIDE;
         this.next = new Uint8Array(table.atlasSize * rows * 4);
     }
@@ -69,9 +70,8 @@ export class PlanetPageJoins {
 
     sync(drawn: ReadonlyMap<string, SphereNode>, levels: number, upload: (y: number, rows: number, data: Uint8Array) => void): void {
         const { table } = this;
-        if (this.drawn === drawn && this.revision === table.revision) return;
-        this.drawn = drawn;
-        this.revision = table.revision;
+        const revision = table.revision;
+        if (this.drawn === drawn && this.revision === revision && this.levels === levels) return;
         this.next.fill(0);
         for (const [key, fine] of drawn) {
             const page = table.get(key)!;
@@ -88,8 +88,11 @@ export class PlanetPageJoins {
             }
         }
         const old = this.previous;
-        if (!old || this.next.some((value, i) => value !== old[i])) upload(this.firstRow, this.rows, this.next);
+        uploadPageJoinRows(this.firstRow, table.atlasSize, this.next, old, upload);
         this.previous = this.next;
         this.next = old ?? new Uint8Array(this.next.length);
+        this.drawn = drawn;
+        this.revision = revision;
+        this.levels = levels;
     }
 }

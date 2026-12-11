@@ -25,6 +25,24 @@ function continuesOverview(node: TerrainNode, owner: TerrainNode, side: number, 
 }
 type Upload = (y: number, height: number, bytes: Uint8Array) => void;
 
+/** Update the smallest row span that contains all changed atlas records. */
+export function uploadPageJoinRows(firstRow: number, width: number, next: Uint8Array,
+                                   previous: Uint8Array | undefined, upload: Upload): void {
+    const rowBytes = width * 4;
+    if (!previous) {
+        upload(firstRow, next.length / rowBytes, next);
+        return;
+    }
+    const before = new Uint32Array(previous.buffer, previous.byteOffset, previous.byteLength / 4);
+    const after = new Uint32Array(next.buffer, next.byteOffset, next.byteLength / 4);
+    let first = 0, last = after.length - 1;
+    while (first <= last && before[first] === after[first]) first++;
+    if (first > last) return;
+    while (before[last] === after[last]) last--;
+    const start = Math.floor(first / width), end = Math.floor(last / width) + 1;
+    upload(firstRow + start, end - start, next.subarray(start * rowBytes, end * rowBytes));
+}
+
 /** Join records go below the pages and above the last row reserved for height ranges. */
 export function pageJoinRows(table: PageTable, records = TERRAIN_JOIN_RECORDS): number {
     const rows = Math.ceil(table.capacity * records / table.atlasSize);
@@ -60,11 +78,8 @@ export class PageJoins {
     sync(drawn: ReadonlyMap<string, TerrainNode>, overviewSpacing: number, upload: Upload,
          clip: readonly [number, number, number, number] | null = null): void {
         const table = this.table;
-        if (this.drawn === drawn && this.revision === table.revision && this.overviewSpacing === overviewSpacing && this.clip === clip) return;
-        this.drawn = drawn;
-        this.revision = table.revision;
-        this.overviewSpacing = overviewSpacing;
-        this.clip = clip;
+        const revision = table.revision;
+        if (this.drawn === drawn && this.revision === revision && this.overviewSpacing === overviewSpacing && this.clip === clip) return;
         this.next.fill(0);
         this.bounds.clear();
         const edges = new Map<string, number>();
@@ -122,9 +137,13 @@ export class PageJoins {
             if (min !== page.min || max !== page.max) this.bounds.set(key, [min, max]);
         }
         const old = this.previous;
-        if (!old || this.next.some((value, i) => value !== old[i])) upload(this.firstRow, this.rows, this.next);
+        uploadPageJoinRows(this.firstRow, this.width, this.next, old, upload);
         this.previous = this.next;
         this.next = old ?? new Uint8Array(this.next.length);
+        this.drawn = drawn;
+        this.revision = revision;
+        this.overviewSpacing = overviewSpacing;
+        this.clip = clip;
     }
 
     private writeClip(slot: number, node: TerrainNode, clip: readonly [number, number, number, number]): void {
