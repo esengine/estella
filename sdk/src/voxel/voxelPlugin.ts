@@ -23,7 +23,7 @@ import { BlendMode } from '../render/blend';
 import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkSource } from '../residency/chunks';
 import { EditorView, editorViewEye } from '../camera/EditorView';
-import { dropGroundDrawRoot, groundDrawRoot } from '../terrain/drawRoot';
+import { dropWorldTranslation, placeWorldTranslation } from '../render/worldTranslation';
 import { movers } from '../terrain/movers';
 import { log } from '../util/logger';
 import type { Color, Entity } from '../types';
@@ -438,7 +438,7 @@ export class VoxelPlugin implements Plugin {
         const span = built.field.cellSize * built.field.chunkCells;
         const entity = had?.entity ?? world.spawn(`VoxelChunk ${chunk.key}`);
         if (!had) {
-            const root = built.drawRoot ??= groundDrawRoot(world, undefined, 'VoxelDrawRoot', built.origin);
+            const root = built.drawRoot ??= placeWorldTranslation(world, undefined, 'VoxelDrawRoot', built.origin);
             world.insert(entity, RuntimeOnly);
             world.insert(entity, Transform, { position: { x: chunk.cx * span, y: chunk.cy * span, z: chunk.cz * span } });
             world.setParent(entity, root);
@@ -588,7 +588,7 @@ export class VoxelPlugin implements Plugin {
             if (app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(had.mesh);
         }
         built.drawn.clear();
-        dropGroundDrawRoot(app.world, built.drawRoot);
+        dropWorldTranslation(app.world, built.drawRoot);
         if (built.instance) Material.release(built.instance);
         built.instance = 0;
     }

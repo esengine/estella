@@ -38,7 +38,7 @@ import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, ty
 import { sphereEdgeMorph } from './planetEdgeStitch';
 import { PlanetPageJoins } from './planetPageJoins';
 import { buildPatchMesh } from './patch';
-import { dropGroundDrawRoot, groundDrawRoot } from './drawRoot';
+import { dropWorldTranslation, placeWorldTranslation } from '../render/worldTranslation';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type GroundLayerState } from './layerArrays';
 import { bindLayerRepeatPhases } from './groundPhases';
@@ -312,7 +312,7 @@ export class PlanetPlugin implements Plugin {
                 this.configureGround(app, registry, entity, built);
                 const at = renderWorldPosition(app.world, entity, app.world.get(entity, Transform));
                 this.publishSurface(app, registry, entity, built, built.source, at);
-                const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'PlanetDrawRoot', at);
+                const drawRoot = placeWorldTranslation(app.world, built.drawRoot, 'PlanetDrawRoot', at);
                 built.drawRoot = drawRoot;
                 this.syncDrawRootActivity(app, drawRoot, true);
                 this.keepSea(app, entity, drawRoot, built, at);
@@ -408,7 +408,7 @@ export class PlanetPlugin implements Plugin {
             if (!next.pending) void this.prepare(app, next);
             return;
         }
-        const root = next.drawRoot = groundDrawRoot(app.world, next.drawRoot, 'PlanetDrawRoot', at);
+        const root = next.drawRoot = placeWorldTranslation(app.world, next.drawRoot, 'PlanetDrawRoot', at);
         this.syncDrawRootActivity(app, root, false);
         this.draw(app, entity, next, at);
         const cut = next.pageCut?.selection?.cut;
@@ -1112,7 +1112,7 @@ export class PlanetPlugin implements Plugin {
         this.cancelGroundReplacement(app, built);
         this.dropSea(app, built);
         this.releaseDraw(app, built);
-        dropGroundDrawRoot(app.world, built.drawRoot);
+        dropWorldTranslation(app.world, built.drawRoot);
         built.drawRoot = undefined;
     }
 

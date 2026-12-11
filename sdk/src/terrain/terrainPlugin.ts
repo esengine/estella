@@ -44,7 +44,7 @@ import { paintWeights } from './paint';
 export { paintWeights };
 import { GroundEdit } from './groundEdit';
 import { LandscapeRenderer } from './landscapeRenderer';
-import { dropGroundDrawRoot, groundDrawRoot } from './drawRoot';
+import { dropWorldTranslation, placeWorldTranslation } from '../render/worldTranslation';
 import type { World } from '../ecs/world';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import type { LandscapeSpline } from './landscapeSpline';
@@ -1401,7 +1401,7 @@ export class TerrainPlugin implements Plugin {
                 this.updatePaintLayers(app, built);
                 this.collide(app, entity, built, at);
                 if (built.loading || !built.source || !rendering || (built.failure && !built.previousDraw)) continue;
-                const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'TerrainDrawRoot', at);
+                const drawRoot = placeWorldTranslation(app.world, built.drawRoot, 'TerrainDrawRoot', at);
                 built.drawRoot = drawRoot;
                 this.splineMeshes.update(app, entity, drawRoot, data.landscapeSpline,
                     data.landscapeSpline?.segments.length ? this.eye(app, at) : null,
@@ -2733,7 +2733,7 @@ export class TerrainPlugin implements Plugin {
         built.cancel?.();
         built.cancel = null;
         bakesOf(app).clear(built);
-        if (built.drawRoot !== undefined && app.world.valid(built.drawRoot)) dropGroundDrawRoot(app.world, built.drawRoot);
+        if (built.drawRoot !== undefined && app.world.valid(built.drawRoot)) dropWorldTranslation(app.world, built.drawRoot);
         else {
             // The replacement owns the shared root and its spline meshes.
             if (built.nodeAnchor && app.world.valid(built.nodeAnchor.entity)) app.world.despawn(built.nodeAnchor.entity);

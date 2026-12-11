@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, expect, it } from 'vitest';
-import { BlobShadow, blobAlpha, buildBlobMesh } from '../src/render/blobShadow';
+import { describe, expect, it, vi } from 'vitest';
+import { App } from '../src/app/app';
+import { Assets } from '../src/asset/AssetPlugin';
+import type { Assets as AssetsApi } from '../src/asset/Assets';
+import { MeshRenderer, RuntimeOnly, Transform } from '../src/ecs/component';
+import { BlobShadow, blobAlpha, buildBlobMesh, installBlobShadows, setBlobShadowGround } from '../src/render/blobShadow';
+import { Material } from '../src/render/material';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
+import { renderWorldPosition } from '../src/render/renderWorldPosition';
 import { MeshChannel } from '../src/asset/meshFormat';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 function positionOf(mesh: ReturnType<typeof buildBlobMesh>, vertex: number): [number, number, number] {
     const at = mesh.channels.find((c) => c.semantic === MeshChannel.Position)!.offset;
@@ -49,4 +57,49 @@ describe('blob shadow disc', () => {
         expect(BlobShadow._name).toBe('BlobShadow');
         expect(BlobShadow._default).toMatchObject({ enabled: true, radius: 50, opacity: 0.5 });
     });
+});
+
+it.skipIf(!HAS_WASM)('projects a distant parented owner onto the ground beneath it and drops the shadow with the owner', async () => {
+    const core = await loadWasmModule(), app = App.new();
+    app.connectCpp(new core.Registry(), core, { ownedRegistry: true });
+    const material = vi.spyOn(Material, 'createFromAsset').mockReturnValue(1);
+    app.insertResource(Assets, {
+        createMesh: () => 1, releaseBuiltMesh: () => {}, load: async () => ({ compile: () => 1 }),
+    } as unknown as AssetsApi);
+    const dispose = installBlobShadows(app);
+    try {
+        setRenderOriginStep(16);
+        const far = 2 ** 28;
+        const { world } = app;
+        const root = world.spawn(), owner = world.spawn();
+        world.insert(root, Transform, { position: { x: far, y: far, z: far } });
+        world.insert(owner, Transform, { position: { x: 8, y: 5, z: -4 } });
+        world.setParent(owner, root);
+        world.insert(owner, BlobShadow, { fadeHeight: 4, lift: 0.125, radius: 6, shrink: 0, opacity: 0.8 });
+        const sample = vi.fn((x: number) => x === far + 8 ? far + 3 : far);
+        setBlobShadowGround(app, sample);
+        await app.tick(1 / 60);
+        await app.tick(1 / 60);
+        expect.soft(sample).toHaveBeenLastCalledWith(far + 8, far - 4);
+        const [disc] = world.getEntitiesWithComponents([MeshRenderer, RuntimeOnly]);
+        expect(disc).toBeDefined();
+        world.ensureTransformsComposed();
+        expect.soft(renderWorldPosition(world, disc!, world.get(disc!, Transform))).toEqual({ x: far + 8, y: far + 3.125, z: far - 4 });
+        expect.soft(world.get(disc!, MeshRenderer).color.a).toBeCloseTo(0.4);
+        world.despawn(root);
+        expect(world.getEntitiesWithComponents([RuntimeOnly])).toEqual([]);
+
+        setRenderOriginStep(0);
+        const near = world.spawn();
+        world.insert(near, Transform, { position: { x: 2, y: 1, z: 3 } });
+        world.insert(near, BlobShadow, { lift: 0.1 });
+        setBlobShadowGround(app, null);
+        await app.tick(1 / 60);
+        expect(world.getEntitiesWithComponents([RuntimeOnly])).toHaveLength(1);
+    } finally {
+        setRenderOriginStep(0);
+        dispose();
+        material.mockRestore();
+        app.quit();
+    }
 });

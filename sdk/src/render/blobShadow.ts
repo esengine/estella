@@ -16,8 +16,8 @@
 import type { App } from '../app/app';
 import type { Entity } from '../types';
 import {
-    defineComponent, MeshRenderer, RuntimeOnly, Transform,
-    type ComponentDef, type MeshRendererData, type TransformData,
+    defineComponent, MeshRenderer, Transform,
+    type ComponentDef, type MeshRendererData,
 } from '../ecs/component';
 import { defineResource } from '../ecs/resource';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -26,7 +26,9 @@ import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetL
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { CullMode, Material, MATERIAL_FORMAT_VERSION } from './material';
 import { BlendMode } from './blend';
-import { Renderer } from './renderer';
+import { renderOrigin } from './renderOrigin';
+import { renderWorldPosition } from './renderWorldPosition';
+import { dropWorldTranslation, placeWorldTranslation } from './worldTranslation';
 import { log } from '../util/logger';
 
 /** The fields of the `BlobShadow` component. @experimental */
@@ -190,7 +192,7 @@ export function installBlobShadows(app: App): () => void {
         const disc = discs.get(owner);
         if (!disc) return;
         discs.delete(owner);
-        if (app.world.valid(disc.entity)) app.world.despawn(disc.entity);
+        dropWorldTranslation(app.world, disc.entity);
     };
     const offDespawn = app.world.onDespawn((entity: Entity) => drop(entity));
 
@@ -204,46 +206,41 @@ export function installBlobShadows(app: App): () => void {
         const world = app.world;
         const owners = world.getEntitiesWithComponents([BlobShadow, Transform]);
         for (const owner of [...discs.keys()]) {
-            if (!world.valid(owner) || !world.has(owner, BlobShadow)) drop(owner);
+            if (!world.valid(owner) || !world.has(owner, BlobShadow) || !world.has(owner, Transform)) drop(owner);
         }
         if (owners.length === 0) return;
         const mat = ensureMaterial();
         if (!mat) return;
-        // The owners' world poses are resolved when the frame draws; read here they would be the previous frame's, and a shadow a frame behind
-        // its owner is visibly loose. Resolving them is a pass over the transforms the render system makes again, which costs next to nothing.
-        const cpp = world.getCppRegistry();
-        if (cpp) Renderer.updateTransforms({ _cpp: cpp });
+        world.ensureTransformsComposed();
         const sample = app.hasResource(Ground) ? app.getResource(Ground).sample : null;
+        const rebased = renderOrigin().step > 0;
 
         for (const owner of owners) {
             const data = world.get(owner, BlobShadow) as BlobShadowData;
             let disc = discs.get(owner);
             if (!data.enabled || data.radius <= 0 || data.opacity <= 0) { hide(disc); continue; }
-            const at = (world.get(owner, Transform) as TransformData).worldPosition;
+            const at = renderWorldPosition(world, owner, world.get(owner, Transform));
             const ground = sample?.(at.x, at.z) ?? data.groundY;
             const height = Math.max(at.y - ground, 0);
             const fade = data.fadeHeight > 0 ? Math.min(Math.max(1 - height / data.fadeHeight, 0), 1) : 1;
             if (fade <= 0) { hide(disc); continue; }
+            const radius = Math.fround(data.radius * (1 - data.shrink * (1 - fade)));
+            const y = ground + data.lift;
+            const entity = placeWorldTranslation(world, disc?.entity, 'BlobShadow',
+                rebased ? { x: at.x, y, z: at.z } : { x: Math.fround(at.x), y: Math.fround(y), z: Math.fround(at.z) },
+                { x: radius, y: 1, z: radius });
             if (!disc) {
-                const entity = world.spawn('BlobShadow');
-                world.insert(entity, RuntimeOnly);
-                world.insert(entity, Transform, {});
                 const mesh: Partial<MeshRendererData> = {
                     mesh: meshFor(data.softness), material: mat, lit: false, opaque: false, castShadows: false, enabled: true,
                 };
-                world.insert(entity, MeshRenderer, mesh);
                 disc = { entity, softness: data.softness, shown: true, mesh };
                 discs.set(owner, disc);
             } else if (disc.softness !== data.softness) {
                 disc.mesh = { ...disc.mesh, mesh: meshFor(data.softness) };
                 disc.softness = data.softness;
             }
-            const radius = data.radius * (1 - data.shrink * (1 - fade));
-            world.insert(disc.entity, Transform, {
-                position: { x: at.x, y: ground + data.lift, z: at.z },
-                scale: { x: radius, y: 1, z: radius },
-            });
-            world.insert(disc.entity, MeshRenderer, { ...disc.mesh, enabled: true, color: { r: 1, g: 1, b: 1, a: data.opacity * fade } });
+            disc.entity = entity;
+            world.insert(entity, MeshRenderer, { ...disc.mesh, enabled: true, color: { r: 1, g: 1, b: 1, a: data.opacity * fade } });
             disc.shown = true;
         }
     }, { name: 'BlobShadowSystem' });
