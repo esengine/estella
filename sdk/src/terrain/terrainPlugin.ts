@@ -1808,11 +1808,12 @@ export class TerrainPlugin implements Plugin {
         const input = [...eye, leafSize, range, reach, budget, built.fit, minHeight, maxHeight, ...(bounds ?? [])];
         const previous = built.cut;
         if (previous && previous.input.length === input.length && input.every((value, i) => Object.is(value, previous.input[i]))) return previous;
-        const tree = (share: number): QuadtreeParams => {
-            const range0 = range * share;
-            const levels = terrainLevelCount(bounds ? leafSize : range0, reach);
-            return { leafSize, levels, range0, bounds, minHeight, maxHeight };
-        };
+        // Detail pressure can shorten the split distances without changing the
+        // coverage or the root grid of an unbounded terrain.
+        const levels = terrainLevelCount(leafSize, reach);
+        const tree = (share: number): QuadtreeParams => ({
+            leafSize, levels, range0: range * share, bounds, reach: bounds ? undefined : reach, minHeight, maxHeight,
+        });
         const fit = fitRange(tree, eye[0], eye[1], eye[2], budget, built.fit);
         // Camera motion always updates LOD uniforms. A cut with the same patches can
         // keep its resident pages and mesh placement until their own inputs change.

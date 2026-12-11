@@ -21,7 +21,7 @@ export const TERRAIN_LEVEL_ENCODING = 64;
 export const TERRAIN_EDGE_ENCODING = 512;
 export const TERRAIN_CORNER_ENCODING = 512;
 
-/** Double the root span (finite area) or range (endless terrain) until it covers the requested reach. */
+/** Double the root span until it covers the requested reach. */
 export function terrainLevelCount(base: number, reach: number): number {
     let levels = 1;
     for (let span = base; span < reach && levels < TERRAIN_LEVEL_ENCODING; span *= 2) levels++;
@@ -46,8 +46,10 @@ export interface QuadtreeParams {
     levels: number;
     /** The distance within which level 0 is drawn; each level's is twice the one below's. */
     range0: number;
-    /** The area to draw, [minX, minZ, maxX, maxZ]; null draws the top level's nodes round the eye out to its range (an infinite ground). */
+    /** The finite source area, [minX, minZ, maxX, maxZ]. */
     bounds: readonly [number, number, number, number] | null;
+    /** Streaming radius for an infinite source. Defaults to the top level's detail range. */
+    reach?: number;
     /** The least and most height the ground has: the vertical extent every node's box is measured with. */
     minHeight: number;
     maxHeight: number;
@@ -75,15 +77,18 @@ function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: numbe
     if (p.bounds) {
         [minX, minZ, maxX, maxZ] = p.bounds;
     } else {
-        const reach = levelRange(p, top);
+        const reach = p.reach ?? levelRange(p, top);
         minX = ex - reach; maxX = ex + reach; minZ = ez - reach; maxZ = ez + reach;
     }
+    // Use the streaming bounds for cut selection only. Pages at the perimeter
+    // still draw their whole patch and keep their world-space addresses.
+    const selection = !p.bounds && p.reach !== undefined ? { ...p, bounds: [minX, minZ, maxX, maxZ] as const } : p;
     const i0 = Math.floor(minX / topSize), i1 = Math.ceil(maxX / topSize) - 1;
     const k0 = Math.floor(minZ / topSize), k1 = Math.ceil(maxZ / topSize) - 1;
     for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-        if (visit(p, top, i, k, ex, ey, ez, out, budget, finest)) return out;
+        if (visit(selection, top, i, k, ex, ey, ez, out, budget, finest)) return out;
     }
-    return balanceTerrainCut(p, out, budget);
+    return balanceTerrainCut(selection, out, budget);
 }
 
 function withinTerrainBounds(p: QuadtreeParams, x0: number, z0: number, size: number): boolean {

@@ -348,6 +348,30 @@ describe('a tree fitted to the pages there are', () => {
         }
     });
 
+    it('keeps the authored reach and finer ground under the eye on a small atlas', () => {
+        const leafSize = 768;
+        const reach = 22000;
+        const levels = terrainLevelCount(leafSize, reach);
+        const eye = [920, 150, -5800] as const;
+        const fitted = fitRange(share => ({
+            leafSize, reach, levels, range0: 12000 * share, bounds: null, minHeight: 0, maxHeight: 100,
+        }), ...eye, 41);
+
+        expect(fitted.nodes.length).toBeLessThanOrEqual(41);
+        const at = (x: number, z: number) => fitted.nodes.filter(node =>
+            node.x0 <= x && node.x0 + node.size > x && node.z0 <= z && node.z0 + node.size > z);
+        expect(at(eye[0], eye[2])).toEqual([expect.objectContaining({ level: 2 })]);
+        for (const dx of [-0.999, 0, 0.999]) for (const dz of [-0.999, 0, 0.999]) {
+            expect(at(eye[0] + dx * reach, eye[2] + dz * reach)).toHaveLength(1);
+        }
+        for (const node of fitted.nodes) {
+            expect(node.x0).toBeLessThan(eye[0] + reach);
+            expect(node.x0 + node.size).toBeGreaterThan(eye[0] - reach);
+            expect(node.z0).toBeLessThan(eye[2] + reach);
+            expect(node.z0 + node.size).toBeGreaterThan(eye[2] - reach);
+        }
+    });
+
     it('keeps complete root coverage when the atlas could not even hold the roots', () => {
         const fitted = fitRange(island, -300, 119, -640, 1);
         expect(fitted.share).toBeLessThanOrEqual(0.01);
