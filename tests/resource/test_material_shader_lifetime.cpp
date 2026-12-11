@@ -22,6 +22,41 @@ void main() { fragColor = v_color; }
 #pragma end
 )";
 int main() {
+    for (const bool outlineFirst : {true, false}) {
+        MockGfxDevice device; resource::ResourceManager rm; rm.init(device);
+        MaterialStore store; store.setDevice(&device); store.setResourceManager(&rm);
+        const auto shader = rm.createShader("vertex", "fragment", false);
+        const std::string outlineSource = R"(#pragma shader "Outline and blend"
+#pragma version 300 es
+#pragma domain Unlit
+#pragma fragment
+precision mediump float;
+out vec4 fragColor;
+void main() {
+#ifdef ES_OUTLINE_PASS
+    fragColor = vec4(1.0, 0.0, 0.0, 1.0);
+#else
+    fragColor = vec4(0.0, 0.0, 1.0, 0.5);
+#endif
+}
+#pragma end
+)";
+        store.rememberSource(shader, outlineSource, "");
+        MaterialRecord material; material.shaderRef = shader; store.define(1, material);
+
+        const u32 main = store.meshProgram(1, rm, true);
+        const auto buildOutline = [&] {
+            return store.meshProgram(1, rm, true, false, false, false, false,
+                                     false, false, false, false, true, true);
+        };
+        u32 outline = outlineFirst ? buildOutline() : 0;
+        const u32 blended = store.premultipliedOutputProgram(main);
+        if (!outlineFirst) outline = buildOutline();
+        CHECK(main && outline && outline != main, "the outline has its own mesh program");
+        CHECK(blended && blended != main && blended != outline, "multiply blending never reuses the outline program");
+        CHECK(store.premultipliedOutputProgram(main) == blended, "subsequent blended draws reuse their own program");
+        store.clear(); rm.releaseShader(shader); rm.shutdown();
+    }
     {
         MockGfxDevice device; resource::ResourceManager rm; rm.init(device);
         MaterialStore store; store.setDevice(&device); store.setResourceManager(&rm);

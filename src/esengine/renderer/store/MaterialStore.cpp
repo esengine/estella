@@ -430,10 +430,11 @@ u32 MaterialStore::wrappedMaterialProgram(u32 programId, u32 wrap) const {
     }
     u32 out = programId;
     if (origin.shaderId != 0) {
-        // Each wrap a shape of its own, so the twins are cached apart from the program they wrap and from each other.
-        // The standard model already uses bit 47 next to the two output flags.
+        // Keep output transforms in bits 51–53, above the mesh pass and vertex shape flags.
+        // A transform adds to the original shape, including when the source is an outline.
+        constexpr u32 outputTransformShift = 51;
         const bool sampleMask = (wrap & WRAP_SAMPLE_COVERAGE) != 0;
-        const u64 shape = origin.shape | (static_cast<u64>(wrap & 3u) << 45) | (sampleMask ? 1ull << 48 : 0);
+        const u64 shape = origin.shape | (static_cast<u64>(wrap) << outputTransformShift);
         const u32 twin = sampleMask && (origin.shape & (1ull << 41))
             ? prepassCoverageVariant(origin.shaderId, *resources_, shape, true)
             : variantForShader(origin.shaderId, *resources_, shape, origin.extra,
