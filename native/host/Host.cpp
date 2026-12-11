@@ -79,11 +79,15 @@ void fallbackFrame(HostState& h) {
 
 /** One cleared frame, presented — the host's own colour, since the game's lives
  *  on a Canvas that does not exist yet. */
-void paintBootFrame(HostState& h) {
-    if (!h.gfx || !h.ctx) return;
+void clearBootFrame(HostState& h) {
     auto& rf = h.ctx->require<RenderFrame>();
     rf.begin(glm::ortho(0.0f, h.w, 0.0f, h.h), 0, RenderFrame::PassClear{true, true, kFallbackClear});
     rf.end();
+}
+
+void paintBootFrame(HostState& h) {
+    if (!h.gfx || !h.ctx) return;
+    clearBootFrame(h);
     h.gfx->present();
 }
 
@@ -361,7 +365,8 @@ void frame(long long vsyncNanos) {
     // app.tick above ran the SDK's render system, which resolved the scene's
     // cameras and drove RenderFrame through the es_renderer_* bindings. What is
     // left here is what only a host can do: flip the swapchain.
-    if (!jsOwnsFrame(h)) renderer.invoke([&] { fallbackFrame(h); });
+    if (h.startupCover) renderer.invoke([&] { clearBootFrame(h); });
+    else if (!jsOwnsFrame(h)) renderer.invoke([&] { fallbackFrame(h); });
 #if defined(ESTELLA_DESKTOP)
     // Steam's callbacks, once per frame: without them the client never learns the
     // game is alive and the overlay never opens.

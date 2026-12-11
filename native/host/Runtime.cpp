@@ -227,6 +227,11 @@ esjs::Val js_clearTimer(const esjs::Args& a) {
 
 esjs::Val js_performanceNow(const esjs::Args&) { return esjs::number(nowMs()); }
 
+esjs::Val js_setStartupCover(const esjs::Args& a) {
+    host().startupCover = a.size() > 0 && esjs::toBool(a[0]);
+    return {};
+}
+
 /** Fire the timers that came due. Callbacks may add or clear timers, so they run
  *  off a snapshot — each holding its own reference, so a callback that clears its
  *  own interval does not release the function it is running. */
@@ -431,6 +436,7 @@ void initRuntime(HostState& h) {
     bindGlobal(global, "setInterval", js_setInterval, 2);
     bindGlobal(global, "clearTimeout", js_clearTimer, 1);
     bindGlobal(global, "clearInterval", js_clearTimer, 1);
+    bindGlobal(global, "es_setStartupCover", js_setStartupCover, 1);
     const esjs::Val perf = esjs::object();
     esjs::setFunction(perf, "now", js_performanceNow, 0);
     esjs::set(global, "performance", perf);

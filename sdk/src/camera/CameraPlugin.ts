@@ -1159,7 +1159,7 @@ export function cameraPlugin(
                         if (!pipeline.shouldRender({
                             width, height,
                             worldVersion: app.world.getWorldVersion(),
-                            pendingShaders: pendingShaders(module),
+                            pendingShaders: pendingShaders(app),
                             materialBaking: hasQueuedMaterialBakes(),
                             scenePreparing: pendingScenePreparation(app) > 0,
                             input: app.hasResource(Input) ? app.getResource(Input) : null,

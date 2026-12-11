@@ -9,6 +9,7 @@
  * compiling any more (behind a loading screen), and open on a complete picture.
  */
 import type { App } from '../app/app';
+import { engineApi } from '../ecs/bridge/engineApi';
 import type { ESEngineModule } from '../wasm';
 
 /** What a warm-up did. */
@@ -80,8 +81,8 @@ const now = (): number => (typeof performance !== 'undefined' ? performance.now(
  * @experimental
  */
 export function pendingShaders(source: App | ESEngineModule | null): number {
-    const module = source && 'wasmModule' in source ? (source as App).wasmModule : (source as ESEngineModule | null);
-    return module?.renderer_getPendingShaders?.() ?? 0;
+    const api = source && 'wasmModule' in source ? engineApi(source as App) : (source as ESEngineModule | null);
+    return api?.renderer_getPendingShaders?.() ?? 0;
 }
 
 /**
@@ -116,28 +117,28 @@ export async function waitForShaderCompiles(
 export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): Promise<ShaderWarmup> {
     const timeoutMs = options.timeoutMs ?? 30000;
     const settle = Math.max(options.settleFrames ?? 3, 1);
-    const module = app.wasmModule;
+    const api = engineApi(app);
     const start = now();
     let frames = 0;
     let quiet = 0;
     let pending = 0;
     // Scene holds also apply on hosts that compile shaders synchronously.
-    if (!module?.renderer_getPendingShaders && !holds.get(app)?.size) return { frames, ms: 0, pending: 0, timedOut: false };
+    if (!api?.renderer_getPendingShaders && !holds.get(app)?.size) return { frames, ms: 0, pending: 0, timedOut: false };
     warming.set(app, (warming.get(app) ?? 0) + 1);
     try {
         while (quiet < settle) {
             const ms = now() - start;
             if (ms > timeoutMs) {
-                pending = pendingShaders(module);
+                pending = pendingShaders(app);
                 const left = pendingScenePreparation(app);
-                const labels = module?.renderer_getPendingProgramLabels?.().trim();
+                const labels = api?.renderer_getPendingProgramLabels?.().trim();
                 const work = `${pending} pending shader(s), ${left} units of scene preparation`;
                 const diagnostic = `Startup continued after ${Math.round(ms)} ms of shader warm-up with ${work} remaining.`;
                 return { frames, ms, pending, timedOut: true, diagnostic: labels ? `${diagnostic}\n${labels}` : diagnostic };
             }
             await app.stepFrames(1, 1e-4);
             ++frames;
-            pending = pendingShaders(module);
+            pending = pendingShaders(app);
             const left = pendingScenePreparation(app);
             options.onProgress?.(pending, left);
             // Quiet is nothing compiling AND nothing still being made that will ask for more.

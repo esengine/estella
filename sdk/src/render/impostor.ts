@@ -197,7 +197,7 @@ export class ImpostorPlugin implements Plugin {
             if (!def) return;
             // Pictures set up two frames ago have been drawn: the cameras go, and the atlas is the kind's. Not while a shader compiles,
             // when the draws it is for are left out or stood in for: the atlas is taken once, so the cameras stay until it is done.
-            const compiling = pendingShaders(app.wasmModule) > 0;
+            const compiling = pendingShaders(app) > 0;
             for (const kind of state.kinds.values()) {
                 if (kind.ready || kind.since < 0) continue;
                 if (compiling) kind.since = frame;

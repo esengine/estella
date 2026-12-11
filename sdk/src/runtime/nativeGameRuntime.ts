@@ -27,6 +27,7 @@ import {
     packagedAppOptions, applyPackagedRenderDemand, packagedRuntimeInit, type PackagedGameConfig,
 } from './packagedRuntime';
 import { log } from '../util/logger';
+import { warmShaders } from '../render/shaderWarmup';
 
 export interface NativeGameOptions {
     /** Reuse registrations when an embedding host evaluates the project only once. */
@@ -40,6 +41,8 @@ export interface NativeGameOptions {
     height: number;
     /** Overrides the packaged config path (default `game.config.json`). */
     configPath?: string;
+    /** Keep the host's boot screen visible while the game draws its warm-up frames. */
+    setStartupCover?: (visible: boolean) => void;
 }
 
 export interface NativeGame {
@@ -87,6 +90,17 @@ async function bootNativeGame(options: NativeGameOptions, startup: GameStartup):
         // knows about is a host the next field never reaches.
         ...packagedRuntimeInit(config),
     });
+    if (config.quality?.asyncShaderCompile && config.quality.prewarmShaders && options.setStartupCover) {
+        options.setStartupCover(true);
+        try {
+            const warmed = await warmShaders(app, { timeoutMs: config.quality.prewarmTimeoutMs });
+            if (warmed.diagnostic) log.warn('native', warmed.diagnostic);
+        } catch (error) {
+            log.warn('native', 'Shader warm-up failed', error);
+        } finally {
+            options.setStartupCover(false);
+        }
+    }
     applyPackagedRenderDemand(app, config);
 
     log.info('native', `game up — ${selection.scenes.length} scene(s), entry "${selection.firstScene}"`);

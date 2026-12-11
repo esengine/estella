@@ -93,7 +93,10 @@ globalThis.__esNativeBridge = ESEngine.createHostBridge(globalThis);
 // game always comes from the editor.
 globalThis.__esGame = null;
 globalThis.init = function () {
-    ESEngine.initNativeGame({ bridge: globalThis.__esNativeBridge, scope: globalThis, width: W, height: H })
+    ESEngine.initNativeGame({
+        bridge: globalThis.__esNativeBridge, scope: globalThis, width: W, height: H,
+        setStartupCover: globalThis.es_setStartupCover,
+    })
         .then(function (game) { globalThis.__esGame = game; })
         .catch(function (e) {
             console.error('exported game failed to boot:', e && e.message ? e.message : e);

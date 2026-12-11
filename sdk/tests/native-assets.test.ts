@@ -12,7 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createNativeApp } from '../src/ecs/bridge/nativeRuntime';
-import { addPlugin, captureProjectRegistrations } from '../src/app/app';
+import { addPlugin, App, captureProjectRegistrations } from '../src/app/app';
 import { initNativeGame } from '../src/runtime/nativeGameRuntime';
 import { loadPackagedScenes, type PackagedGameConfig } from '../src/runtime/packagedRuntime';
 import { SceneManager } from '../src/scene/sceneManager';
@@ -123,6 +123,48 @@ describe('packaged scene files', () => {
         } finally {
             app.quit();
             setRendererBackend(null);
+        }
+    });
+
+    it('honours native shader warm-up before enabling render on demand', async () => {
+        const files: Record<string, unknown> = {
+            'game.config.json': { entryScene: 'main.json', quality: {
+                asyncShaderCompile: true, prewarmShaders: true, renderOnDemand: true,
+            } },
+            'asset-manifest.json': { version: '2.0', groups: {} },
+            'main.json': { version: 4, name: 'main', entities: [] },
+        };
+        const bridge = makeBridge({});
+        bridge.readFile = async path => new TextEncoder().encode(JSON.stringify(files[path])).buffer;
+        const events: string[] = [];
+        let pending = 4;
+        const scope = withRegistryOps({
+            ...Object.fromEntries(Object.values(RENDERER_BINDINGS).map(name => [name, vi.fn()])),
+            es_renderer_surfaceSize: () => ({ width: 32, height: 32 }),
+            es_Camera_buffer: () => null,
+            es_Camera_has: () => false,
+            es_Camera_remove: () => {},
+            es_renderer_getPendingShaders: () => {
+                events.push('poll');
+                return Math.max(0, pending--);
+            },
+        });
+        const step = vi.spyOn(App.prototype, 'stepFrames').mockImplementation(async () => { events.push('frame'); });
+        try {
+            const { app } = await initNativeGame({
+                bridge, scope, width: 32, height: 32,
+                setStartupCover: visible => events.push(visible ? 'cover' : 'reveal'),
+            });
+            try {
+                expect(events).toEqual(['cover', ...Array.from({ length: 7 }, () => ['frame', 'poll']).flat(), 'reveal']);
+                expect(app.pipeline!.demand.enabled).toBe(true);
+                expect(app.pipeline!.demand.stats).toEqual({ drawn: 0, skipped: 0 });
+            } finally {
+                app.quit();
+                setRendererBackend(null);
+            }
+        } finally {
+            step.mockRestore();
         }
     });
 
