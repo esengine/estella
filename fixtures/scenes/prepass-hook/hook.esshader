@@ -1,6 +1,7 @@
 #pragma shader "PrepassHook"
 #pragma version 300 es
 #pragma domain Lit
+#pragma switch RECESS_PANEL
 #pragma param u_lift texture default(black)
 #pragma param u_liftBy float default(40)
 #pragma param u_tint color default(0,1,0,1)
@@ -12,6 +13,9 @@
 #pragma vertexoffset
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     local.z += texelFetch(u_lift, ivec2(0), 0).r * u_liftBy;
+#ifdef RECESS_PANEL
+    local.z -= 50.0;
+#endif
 #ifdef SHADOW_DEPTH
     local.z += 500.0;
 #endif
@@ -21,6 +25,9 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 #pragma vertexoffset wgsl
 fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
     (*local).z = (*local).z + textureLoad(u_lift, vec2i(0), 0).r * mc.u_liftBy;
+#ifdef RECESS_PANEL
+    (*local).z -= 50.0;
+#endif
 #ifdef SHADOW_DEPTH
     (*local).z += 500.0;
 #endif
@@ -38,4 +45,8 @@ out vec4 fragColor;
 void main() {
     fragColor = vec4(u_tint.rgb, 1.0);
 }
+#pragma end
+
+#pragma fragment wgsl
+@fragment fn fs_main(v: VSOut) -> @location(0) vec4f { return vec4f(mc.u_tint.rgb, 1.0); }
 #pragma end

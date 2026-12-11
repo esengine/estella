@@ -3,6 +3,7 @@
   "type": "material",
   "name": "Displaced shadow caster",
   "shader": "caster.esshader",
+  "switches": { "CENTER_SHADOW_CASTER": true },
   "properties": {},
   "blendMode": 0,
   "depthTest": true,

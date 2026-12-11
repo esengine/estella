@@ -286,7 +286,15 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
     // The variant is still keyed by `tangents` so a mesh with and without them keeps its own program.
     if (skinned) features.emplace_back("SKINNED");
     features.emplace_back(scenePrepass ? "ES_SCENE_DEPTH" : "SHADOW_DEPTH");
-    if (hooked) features.emplace_back("ES_MATERIAL_VERTEX");
+    if (hooked) {
+        features.emplace_back("ES_MATERIAL_VERTEX");
+        // The hook places the same vertices in the color, scene depth and shadow passes.
+        // Keep the material switches enabled for that hook while the depth pass selects its own engine features.
+        const auto enabled = resource::ShaderParser::splitFeatures(src->second.features);
+        for (const auto& toggle : material.switches) {
+            if (std::ranges::find(enabled, toggle.name) != enabled.end()) features.push_back(toggle.name);
+        }
+    }
     if (cutout) {
         features.emplace_back("SHADOW_ALPHA");
         if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");

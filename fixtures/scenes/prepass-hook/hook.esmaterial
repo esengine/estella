@@ -2,6 +2,7 @@
   "version": "1.0",
   "type": "material",
   "shader": "hook.esshader",
+  "switches": { "RECESS_PANEL": true },
   "blendMode": 0,
   "depthTest": true,
   "depthWrite": true,
