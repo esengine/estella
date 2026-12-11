@@ -139,6 +139,31 @@ describe('a material switching to another permutation of its shader', () => {
         expect(compiled.at(-1)).toEqual(['USE_FOG', 'USE_RIM']);
     });
 
+    it('exports the current variant of the nearest shader owner', () => {
+        const root = Material.create({ shader: program(['MESH_STYLE', 'USE_FOG']) });
+        const variant = Material.createInstance(root);
+        const leaf = Material.createInstance(variant);
+        expect(Material.recompile(leaf, { USE_FOG: true })).toBe(false);
+        expect(Material.recompile(variant, { USE_FOG: false, USE_RIM: true, MESH_STYLE: false })).toBe(true);
+
+        const asset = Material.toAssetData(leaf, 'surface.esshader');
+        expect(asset?.switches).toEqual({ MESH_STYLE: true, USE_RIM: true });
+        expect(Material.toAssetData(leaf, 'surface.esshader', 'parent.esmaterial')?.switches).toBeUndefined();
+        Material.setSwitch(leaf, 'USE_RIM', false);
+        expect(Material.toAssetData(leaf, 'surface.esshader')?.switches).toEqual({ MESH_STYLE: true, USE_RIM: false });
+        expect(Material.recompile(leaf, { USE_RIM: true })).toBe(false);
+        expect(Material.toAssetData(leaf, 'surface.esshader')?.switches).toEqual({ MESH_STYLE: true, USE_RIM: true });
+    });
+
+    it('exports a direct compilation using the original feature list', () => {
+        compileShader.mockReturnValue(4);
+        const features = ['USE_FOG'];
+        const parent = Material.create({ shader: Material.compileShader(SOURCE, features) });
+        features.push('USE_RIM');
+        const leaf = Material.createInstance(parent);
+        expect(Material.toAssetData(leaf, 'surface.esshader')?.switches).toEqual({ USE_FOG: true });
+    });
+
     it('keeps an inherited program source alive when a local permutation outlives the parent program', () => {
         const parent = Material.create({ shader: 1 });
         const dispose = vi.fn();

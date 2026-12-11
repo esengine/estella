@@ -199,6 +199,8 @@ const screenReaders = { answer: false, revision: -1, count: -1, next: -1 };
 const materials = new Map<MaterialHandle, MaterialData>();
 /** Render state actually sent to the connected core, including inherited values. */
 const sentDefinitions = new WeakMap<MaterialData, { shader: ShaderHandle; blend: BlendMode; flags: number; depthBias: number }>();
+/** Switch edits explicitly staged for later compilation. */
+const stagedSwitches = new WeakMap<MaterialData, Map<string, boolean>>();
 
 /** @internal Changes when a live material's shader declarations or the connected core can change. */
 export function materialDeclarationsRevision(): number {
@@ -288,9 +290,12 @@ const childrenOf = new Map<MaterialHandle, Set<MaterialHandle>>();
 // A shader built from raw GLSL (createShader) declares nothing and gets no entry: no
 // vocabulary, no verdict.
 const declaredParams = new Map<ShaderHandle, Map<string, ShaderParam['type']>>();
-/** What a compiled permutation was made from, so a material can ask for the same source under other switches. */
-interface ProgramOrigin { features: readonly string[]; declared: ReadonlySet<string>; compile(features: string[]): ShaderHandle }
-const programOrigins = new Map<ShaderHandle, ProgramOrigin>();
+/** The features used to compile a program, plus its variant compiler when the source is owned by an asset. */
+interface ShaderProgram {
+    features: readonly string[];
+    origin?: { declared: ReadonlySet<string>; compile(features: string[]): ShaderHandle };
+}
+const shaderPrograms = new Map<ShaderHandle, ShaderProgram>();
 // One complaint per (shader, param). A uniform driven from a system is written every
 // frame, and a warning that repeats 60 times a second is a log nobody can read.
 const warnedParams = new Set<string>();
@@ -334,7 +339,7 @@ export function shutdownMaterialAPI(): void {
     ownedPrograms.clear();
     try { releaseReceipts([...textures, ...programs]); }
     finally {
-        materials.clear(); childrenOf.clear(); declaredParams.clear(); programOrigins.clear(); warnedParams.clear();
+        materials.clear(); childrenOf.clear(); declaredParams.clear(); shaderPrograms.clear(); warnedParams.clear();
         declarationQueries.clear();
         declarationsRevision++;
         nextMaterialId = 1; bridge.disconnect(); module = null;
@@ -585,7 +590,7 @@ export const Material = {
     releaseShader(shader: ShaderHandle): void {
         if (shader > 0) {
             if (declaredParams.delete(shader)) declarationsRevision++;
-            programOrigins.delete(shader);
+            shaderPrograms.delete(shader);
             requireResourceManager().releaseShader(shader);
         }
     },
@@ -640,6 +645,7 @@ export const Material = {
         // side so a write to a name that is not among them can be reported (warnUndeclared).
         if (handle > 0) {
             declaredParams.set(handle, new Map(reflectEsshader(esshaderSource).params.map(p => [p.name, p.type])));
+            shaderPrograms.set(handle, { features: features.slice() });
             declarationsRevision++;
         }
         return handle;
@@ -689,7 +695,7 @@ export const Material = {
     noteProgram(shader: ShaderHandle, features: readonly string[], esshaderSource: string, compile: (features: string[]) => ShaderHandle): void {
         const declared = new Set<string>();
         for (const m of esshaderSource.matchAll(/^[ \t]*#pragma[ \t]+switch[ \t]+(\w+)/gm)) declared.add(m[1]!);
-        programOrigins.set(shader, { features, declared, compile });
+        shaderPrograms.set(shader, { features: features.slice(), origin: { declared, compile } });
     },
 
     /**
@@ -702,9 +708,10 @@ export const Material = {
         const owner = shaderOwnerOf(material);
         const source = owner === undefined ? undefined : materials.get(owner);
         const current = source?.ownShader ?? source?.shader;
-        const origin = current !== undefined ? programOrigins.get(current) : undefined;
-        if (!data || !origin) return false;
-        const on = new Set(origin.features);
+        const program = current !== undefined ? shaderPrograms.get(current) : undefined;
+        if (!data || !program?.origin) return false;
+        const { origin } = program;
+        const on = new Set(program.features);
         for (const [name, value] of Object.entries(changes)) {
             if (!origin.declared.has(name)) continue;
             if (value) on.add(name); else on.delete(name);
@@ -712,11 +719,7 @@ export const Material = {
         const features = [...on].sort();
         const next = origin.compile(features);
         if (next <= 0) return false;
-        if (next === current) {
-            Object.assign(data.switches, changes);
-            return false;
-        }
-        if (owner !== undefined && owner !== material) {
+        if (next !== current && owner !== undefined && owner !== material) {
             const program = ownedPrograms.get(owner);
             if (program) {
                 const held = program.retain();
@@ -725,6 +728,9 @@ export const Material = {
             }
         }
         Object.assign(data.switches, changes);
+        const staged = stagedSwitches.get(data);
+        for (const name of Object.keys(changes)) if (origin.declared.has(name)) staged?.delete(name);
+        if (next === current) return false;
         if (data.parent === undefined) data.shader = next; else data.ownShader = next;
         declarationsRevision++;
         flushMaterial(material);
@@ -741,7 +747,11 @@ export const Material = {
      *  need it live recompile the shader with the new switch set. */
     setSwitch(material: MaterialHandle, name: string, on: boolean): void {
         const data = materials.get(material);
-        if (data) data.switches[name] = on;
+        if (!data) return;
+        data.switches[name] = on;
+        let staged = stagedSwitches.get(data);
+        if (!staged) stagedSwitches.set(data, staged = new Map());
+        staged.set(name, on);
     },
 
     /**
@@ -796,6 +806,7 @@ export const Material = {
         data.cull = state.cull ?? CullMode.None;
         data.depthBias = Math.round(state.depthBias ?? 0);
         data.switches = { ...state.switches };
+        stagedSwitches.delete(data);
         data.overrides.clear();
         if (data.parent !== undefined) {
             for (const key of ['blendMode', 'depthTest', 'depthWrite', 'cull', 'depthBias'] as const)
@@ -1146,7 +1157,19 @@ export const Material = {
             depthBias: renderState.depthBias,
             properties,
         };
-        if (Object.keys(data.switches).length > 0) asset.switches = { ...data.switches };
+        let switches = { ...data.switches };
+        if (data.parent !== undefined) {
+            const program = shaderPrograms.get(renderState.shader);
+            if (program) {
+                // The nearest compiled permutation includes features the leaf never authored.
+                switches = Object.fromEntries(program.features.map(name => [name, true]));
+                for (const [name, value] of stagedSwitches.get(data) ?? []) switches[name] = value;
+            } else {
+                const owner = shaderOwnerOf(material);
+                if (owner !== undefined) switches = { ...materials.get(owner)?.switches, ...switches };
+            }
+        }
+        if (Object.keys(switches).length > 0) asset.switches = switches;
         return asset;
     },
 
