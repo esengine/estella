@@ -49,7 +49,7 @@ vec4 waterZoneAt(vec2 p, vec2 reference) {
     vec2 da = mix(mix(a.ba * vec2(a.b, 1.0), b.ba * vec2(b.b, 1.0), t.x), mix(c.ba * vec2(c.b, 1.0), d.ba * vec2(d.b, 1.0), t.x), t.y);
     // The weather (u_waveHeight) raises a body's waves only as far as the wind has room to: w is that share, and z is put so that
     // u_waveHeight times it is the waves' height there.
-    float e = textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).r;
+    float e = textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0).r;
     float height = (u_zoneHeight.x - reference.x) + (u_zoneHeightLow - reference.y) + h * u_zoneHeight.y;
     vec4 zone = vec4(height, da.x * u_zoneRange.w, da.y * u_zoneRange.y * mix(1.0, u_waveHeight, e) / max(u_waveHeight, 1e-3), e);
     return !inside && u_oceanOn > 0.5 ? vec4(waterOceanHeight(reference), 1e6, u_oceanWaves, 1.0) : zone;
@@ -72,7 +72,7 @@ fn waterZoneAt(p : vec2f, reference : vec2f) -> vec4f {
     let h = mix(mix(ha.x, ha.y, t.x), mix(ha.z, ha.w, t.x), t.y);
     // The depth is stored as its square root, so the shallows (where it draws the shore) are fine: squared before blending.
     let da = mix(mix(a.ba * vec2f(a.b, 1.0), b.ba * vec2f(b.b, 1.0), t.x), mix(c.ba * vec2f(c.b, 1.0), d.ba * vec2f(d.b, 1.0), t.x), t.y);
-    let e = textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).r;
+    let e = textureSampleLevel(u_zoneExposure, u_zoneExposure_s, waterZoneTexelUv(uv, vec2f(textureDimensions(u_zoneExposure, 0))), 0.0).r;
     if (!inside && mc.u_oceanOn > 0.5) { return vec4f(waterOceanHeight(reference), 1e6, mc.u_oceanWaves, 1.0); }
     let height = (mc.u_zoneHeight.x - reference.x) + (mc.u_zoneHeightLow - reference.y) + h * mc.u_zoneHeight.y;
     return vec4f(height, da.x * mc.u_zoneRange.w,
@@ -100,32 +100,32 @@ export const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
 export const WATER_ZONE_SURF_GLSL = `float waterZoneSurf(vec2 p) {
     vec2 uv = p / max(u_zoneSize, vec2(1e-4));
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
-    float e = (textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).g - 0.5) * 2.0;
+    float e = (textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0).g - 0.5) * 2.0;
     return inside ? e * abs(e) * u_zoneRange.x : u_oceanOn > 0.5 ? 1e6 : -1.0;
 }`;
 export const WATER_ZONE_SURF_WGSL = `fn waterZoneSurf(p : vec2f) -> f32 {
     let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
     let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
-    let e = (textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).g - 0.5) * 2.0;
+    let e = (textureSampleLevel(u_zoneExposure, u_zoneExposure_s, waterZoneTexelUv(uv, vec2f(textureDimensions(u_zoneExposure, 0))), 0.0).g - 0.5) * 2.0;
     if (inside) { return e * abs(e) * mc.u_zoneRange.x; }
     if (mc.u_oceanOn > 0.5) { return 1e6; }
     return -1.0;
 }`;
 export const WATER_ZONE_STILL_GLSL = `float waterZoneStill(vec2 p) {
     vec2 uv = p / max(u_zoneSize, vec2(1e-4));
-    return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).b;
+    return textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0).b;
 }`;
 export const WATER_ZONE_STILL_WGSL = `fn waterZoneStill(p : vec2f) -> f32 {
     let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
-    return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).b;
+    return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, waterZoneTexelUv(uv, vec2f(textureDimensions(u_zoneExposure, 0))), 0.0).b;
 }`;
 const WATER_ZONE_STEEP_GLSL = `float waterZoneSteep(vec2 p) {
     vec2 uv = p / max(u_zoneSize, vec2(1e-4));
-    return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).a;
+    return textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0).a;
 }`;
 const WATER_ZONE_STEEP_WGSL = `fn waterZoneSteep(p : vec2f) -> f32 {
     let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
-    return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).a;
+    return textureSampleLevel(u_zoneExposure, u_zoneExposure_s, waterZoneTexelUv(uv, vec2f(textureDimensions(u_zoneExposure, 0))), 0.0).a;
 }`;
 export const WATER_SURF_GLSL = `vec3 waterSurf(float phase, float shore, float height, float time, float depth) {
     if (height <= 0.0 || u_surfLength <= 0.0) return vec3(0.0);

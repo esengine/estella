@@ -79,7 +79,7 @@ vec4 sprayZoneAt(vec2 uv) {
     vec4 ha = vec4(a.r * 65280.0 + a.g * 255.0, b.r * 65280.0 + b.g * 255.0, c.r * 65280.0 + c.g * 255.0, d.r * 65280.0 + d.g * 255.0) / 65535.0;
     float h = mix(mix(ha.x, ha.y, t.x), mix(ha.z, ha.w, t.x), t.y);
     vec2 da = mix(mix(a.ba * vec2(a.b, 1.0), b.ba * vec2(b.b, 1.0), t.x), mix(c.ba * vec2(c.b, 1.0), d.ba * vec2(d.b, 1.0), t.x), t.y);
-    float e = textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).r;
+    float e = textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0).r;
     return vec4(u_zoneHeight.x + h * u_zoneHeight.y, da.x * u_zoneRange.w, da.y * u_zoneRange.y * mix(1.0, u_waveHeight, e) / max(u_waveHeight, 1e-3), e);
 }
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
@@ -211,7 +211,7 @@ fn sprayZoneAt(uv : vec2f) -> vec4f {
     let ha = vec4f(a.r * 65280.0 + a.g * 255.0, b.r * 65280.0 + b.g * 255.0, c.r * 65280.0 + c.g * 255.0, d.r * 65280.0 + d.g * 255.0) / 65535.0;
     let h = mix(mix(ha.x, ha.y, t.x), mix(ha.z, ha.w, t.x), t.y);
     let da = mix(mix(a.ba * vec2f(a.b, 1.0), b.ba * vec2f(b.b, 1.0), t.x), mix(c.ba * vec2f(c.b, 1.0), d.ba * vec2f(d.b, 1.0), t.x), t.y);
-    let e = textureSampleLevel(u_zoneExposure, u_zoneExposure_s, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).r;
+    let e = textureSampleLevel(u_zoneExposure, u_zoneExposure_s, waterZoneTexelUv(uv, vec2f(textureDimensions(u_zoneExposure, 0))), 0.0).r;
     return vec4f(mc.u_zoneHeight.x + h * mc.u_zoneHeight.y, da.x * mc.u_zoneRange.w,
                  da.y * mc.u_zoneRange.y * mix(1.0, mc.u_waveHeight, e) / max(mc.u_waveHeight, 1e-3), e);
 }

@@ -143,14 +143,14 @@ float waveletDepth(vec2 p) {
 // How much a shore at p gives back: 1 a cliff, 0 a beach (the zone's steepness).
 float waveletShore(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
-    return textureLod(u_zoneExposure, clamp(uv, 0.0, 1.0), 0.0).a;
+    return textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0).a;
 }
 // How deep the water is at p (the zone's depth, as the Water shader decodes it); past the zone, and where the zone holds no ground, deep.
 float waveletWaterDepth(vec2 p) {
     if (u_zoneOn < 0.5) return 1e6;
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1e6;
-    float t = textureLod(u_zoneHeights, uv, 0.0).b;
+    float t = textureLod(u_zoneHeights, waterZoneTexelUv(uv, vec2(textureSize(u_zoneHeights, 0))), 0.0).b;
     // The top of the encoding is no ground under the water, or deeper than its range (zoneField.ts measure), which is deep water for
     // every wave the set draws: the open sea's, not a sea as deep as the range.
     if (t > 254.5 / 255.0) return 1e6;
@@ -161,8 +161,8 @@ float waveletWaterDepth(vec2 p) {
 float waveletWaveHeightAt(vec2 p) {
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     if (u_zoneOn < 0.5 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return u_waveHeight;
-    float e = textureLod(u_zoneExposure, uv, 0.0).r;
-    return textureLod(u_zoneHeights, uv, 0.0).a * u_zoneRange.y * mix(1.0, u_waveHeight, e);
+    float e = textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0).r;
+    return textureLod(u_zoneHeights, waterZoneTexelUv(uv, vec2(textureSize(u_zoneHeights, 0))), 0.0).a * u_zoneRange.y * mix(1.0, u_waveHeight, e);
 }
 // A band's wave number where the water is d deep, its frequency held: omega^2 = g k tanh(k d) with omega^2 = g k0 in deep water, so
 // k tanh(k d) = k0 (Newton's method from the shallow-water guess). Deep water, k0 itself.

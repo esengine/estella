@@ -43,16 +43,22 @@ export const CAUSTIC_FIELD_PARAMS = `#pragma param u_causticBodyRect vec4 defaul
 #pragma param u_causticElevation vec4 default(0,1,0,0) ui(hidden)
 #pragma param u_causticHeightOrigin float default(0) ui(hidden)`;
 
-// Three filtered data layers share one sampler, including on devices with sixteen units.
-// Clamp within each layer's outer texel centres so the neighbouring layer never bleeds in.
-export const WATER_ZONE_LAYER_GLSL = `vec4 waterZoneLayer(vec2 uv, float layer) {
-    vec2 border = vec2(0.5, 1.5) / vec2(textureSize(u_zoneSurfaceData, 0));
-    vec2 at = clamp(uv, border, 1.0 - border);
+// Baked grid endpoints are samples at the bounds, so world UV spans the first to last texel centres.
+// The packed surface data places three such grids vertically in one texture.
+export const WATER_ZONE_LAYER_GLSL = `vec2 waterZoneTexelUv(vec2 uv, vec2 size) {
+    return (clamp(uv, 0.0, 1.0) * (size - 1.0) + 0.5) / size;
+}
+vec4 waterZoneLayer(vec2 uv, float layer) {
+    vec2 size = vec2(textureSize(u_zoneSurfaceData, 0)) / vec2(1.0, 3.0);
+    vec2 at = waterZoneTexelUv(uv, size);
     return textureLod(u_zoneSurfaceData, vec2(at.x, (at.y + layer) / 3.0), 0.0);
 }`;
-export const WATER_ZONE_LAYER_WGSL = `fn waterZoneLayer(uv : vec2f, layer : f32) -> vec4f {
-    let border = vec2f(0.5, 1.5) / vec2f(textureDimensions(u_zoneSurfaceData, 0));
-    let at = clamp(uv, border, vec2f(1.0) - border);
+export const WATER_ZONE_LAYER_WGSL = `fn waterZoneTexelUv(uv : vec2f, size : vec2f) -> vec2f {
+    return (clamp(uv, vec2f(0.0), vec2f(1.0)) * (size - vec2f(1.0)) + vec2f(0.5)) / size;
+}
+fn waterZoneLayer(uv : vec2f, layer : f32) -> vec4f {
+    let size = vec2f(textureDimensions(u_zoneSurfaceData, 0)) / vec2f(1.0, 3.0);
+    let at = waterZoneTexelUv(uv, size);
     return textureSampleLevel(u_zoneSurfaceData, u_zoneSurfaceData_s, vec2f(at.x, (at.y + layer) / 3.0), 0.0);
 }`;
 
