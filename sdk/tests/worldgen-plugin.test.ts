@@ -28,6 +28,8 @@ import { registerTerrainProvider } from '../src/terrain/provider';
 import { PlanetRegistry, PlanetRegistryRes } from '../src/terrain/planetQuery';
 import { reservePromise } from '../src/util/reservePromise';
 import { warmShaders } from '../src/render/shaderWarmup';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 // These worlds are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
 beforeAll(() => setWorldUnitsPerMeter(1));
@@ -364,6 +366,45 @@ describe('a generated world with no renderer', () => {
 });
 
 describe('a zone that levels its ground', () => {
+    it.skipIf(!HAS_WASM)('levels and releases the ground under a moving zone parented far from the origin', async () => {
+        const core = await loadWasmModule();
+        const app = App.new().connectCpp(new core.Registry(), core, { ownedRegistry: true });
+        const far = 2 ** 28, provider = 'test:rebased-zone-ground';
+        const height = (x: number) => 12 + Math.min(20, Math.max(-20, x - far)) / 2;
+        registerTerrainProvider({
+            id: provider, versions: [1], range: () => [2, 22],
+            heightAt: (_world, _seed, _version, x) => height(x),
+            sample: ({ x0, spacing, count }) => ({
+                heights: Float32Array.from({ length: count * count }, (_, i) => height(x0 + (i % count) * spacing)),
+            }),
+        });
+        try {
+            setRenderOriginStep(16);
+            app.addPlugin(new TerrainPlugin());
+            app.addPlugin(new WorldGenPlugin());
+            const ground = app.world.spawn(), plot = app.world.spawn();
+            app.world.insert(ground, Transform, placed(far, 0, 0));
+            app.world.insert(ground, Terrain, { extent: TerrainExtent.Infinite, provider, cellSize: 1, collision: false });
+            const { source } = world(app);
+            app.world.update(source, Transform, t => { t.position.x = far; });
+            app.world.insert(plot, Transform, placed(10, 0, 0));
+            app.world.setParent(plot, ground);
+            app.world.insert(plot, WorldZone, { radius: 4, falloff: 1, flatten: true });
+            for (let i = 0; i < 20; i++) await app.tick(1 / 60);
+
+            const terrains = app.getResource(TerrainsRes), zones = app.getResource(WorldGenRes).zones('planet');
+            expect.soft([...zones.all()][0]?.shape).toMatchObject({ x: far + 10, z: 0 });
+            expect.soft(terrains.heightAt(far + 12, 0)).toBeCloseTo(height(far + 10), 5);
+            app.world.update(plot, Transform, t => { t.position.x = -10; });
+            for (let i = 0; i < 6; i++) await app.tick(1 / 60);
+            expect.soft(terrains.heightAt(far + 12, 0)).toBeCloseTo(height(far + 12), 5);
+            expect(terrains.heightAt(far - 12, 0)).toBeCloseTo(height(far - 10), 5);
+        } finally {
+            setRenderOriginStep(0);
+            app.quit({ keepRenderer: true });
+        }
+    });
+
     it('levels to the unmodified triangle under a centre between grid points', async () => {
         const app = boot();
         try {

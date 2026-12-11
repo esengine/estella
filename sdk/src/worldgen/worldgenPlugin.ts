@@ -35,6 +35,7 @@ import { flattenModifier } from '../terrain/source';
 import { buildBillboardMesh, buildInstancedMesh, type Plant } from '../foliage/builder';
 import { ChunkWork, chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkLayerStatus, type ChunkSource } from '../residency/chunks';
 import { holdShaderWarmup } from '../render/shaderWarmup';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { plantGrowthOf, prepareKinds, type GrownCell, type ReadyKinds } from '../foliage/plantGrowth';
 import { plantInteractionOf } from '../foliage/plantInteraction';
 import { PlanetRegistryRes, type PlanetFacts, type PlanetPainter } from '../terrain/planetQuery';
@@ -700,17 +701,20 @@ export class WorldGenPlugin implements Plugin {
             for (const id of authored) gens.zones(name).delete(id);
             gens.authored_.delete(name);
         }
-        const entities = app.world.getEntitiesWithComponents([WorldZone, Transform]);
+        const world = app.world;
+        const entities = world.getEntitiesWithComponents([WorldZone, Transform]);
+        if (entities.length > 0 && worlds.size > 0) world.ensureTransformsComposed();
         for (const [name, built] of worlds) this.syncWorldZones(app, gens, name, built, entities);
     }
 
     private syncWorldZones(app: App, gens: WorldGens, name: string, built: BuiltWorld, entities: readonly Entity[]): void {
         const zones = gens.zones(name);
+        const world = app.world;
         const seen = new Set<string>();
         for (const e of entities) {
-            const z = app.world.get(e, WorldZone) as WorldZoneData;
-            const t = app.world.get(e, Transform) as TransformData;
-            const p = t.worldPosition, q = t.worldRotation;
+            const z = world.get(e, WorldZone);
+            const t = world.get(e, Transform);
+            const p = renderWorldPosition(world, e, t), q = t.worldRotation;
             const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
             // On a planet a zone stands at a place in the world (its height too), and a box carries where its own x axis points.
             const onPlanet = built.data.surface === WorldSurface.Planet;
