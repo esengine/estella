@@ -2645,6 +2645,38 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   }
 }
 
+function foliageStrandCoverage() {
+  const id = 'oracle-foliage-strand-coverage';
+  const material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, projectionType: 0, fov: 120, nearPlane: 1, farPlane: 300 });
+    view.components[0] = transform([0, 13, 0]);
+    const patch = mesh('Paired blades in one cell', 'cube', [0, 0, -100], [1, 1, 1], [1, 1, 1], {
+      material: `/scenes/${material}`, castShadows: false, cullBackfaces: false, color: { r: 1, g: 1, b: 1, a: 0.45 },
+    });
+    patch.components[1].data.mesh = `/scenes/${id}.esmesh`;
+    return [view, ambient(1), patch];
+  });
+  const green = { r: 0.15, g: 0.9, b: 0.2, a: 1 };
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 72, msaa: 4,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_baseColor: green, u_tipColor: green, u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0,
+        u_thinDistance: 200, u_thinStep: 2, u_thinKeep: 0.34, u_thinGrow: 4,
+        u_bladeWidth: 0.85, u_bladeHeight: 28, u_strandMinPx: 2,
+      },
+    } },
+    expect: [
+      [128, 123, [50, 121, 58]], [128, 130, [45, 111, 53]], [212, 130, [45, 111, 53]], [212, 121, [0, 0, 0]],
+    ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 6 })),
+    twins: { pairs: [121, 123, 126, 130, 133, 137].map(y => [128, y, 212, y].map(v => v / (SIZE - 1))), tol: 2 },
+    about: 'Blade coverage follows the vertex widening in the same cell, even away from the centre of the camera',
+  };
+}
+TERRAIN_SCENES.push(foliageStrandCoverage());
+
 function foliageGridShadow() {
   const id = 'oracle-foliage-grid-shadow';
   const material = id + '.esmaterial';

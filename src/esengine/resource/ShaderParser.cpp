@@ -525,6 +525,9 @@ std::string canonicalVertexStageWGSL(bool lit, const std::string& hook = {}, con
         "    let world = esInstanceModel() * vec4f(local, 1.0);\n"
         "#endif\n"
         "    out.v_color = @@WGSL_MESH_COLOR@@ * esInstanceTint();\n"
+        "#ifdef ES_VERTEX_COVERAGE\n"
+        "    out.v_color.a = es_vertexColor.a;\n"
+        "#endif\n"
         "#else\n"
         "    let world = vec4f(v.a_position, 1.0);\n"
         "    out.v_color = v.a_color;\n"
@@ -802,6 +805,9 @@ std::string canonicalVertexStage(bool lit, const std::string& hook = {}, const s
         "    vec4 world = esInstanceModel() * vec4(local, 1.0);\n"
         "#endif\n"
         "    v_color = @@GLSL_MESH_COLOR@@ * esInstanceTint();\n"
+        "#ifdef ES_VERTEX_COVERAGE\n"
+        "    v_color.a = es_vertexColor.a;\n"
+        "#endif\n"
         "#else\n"
         "    vec4 world = vec4(a_position, 1.0);\n"
         "    v_color = a_color;\n"
@@ -3641,6 +3647,11 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
     features.erase(std::remove(features.begin(), features.end(), std::string("ES_VERTEX_WORLD_POSITION")), features.end());
     const bool canonicalMesh = target == ShaderTargetLanguage::WGSL ? parsed.wgslVertexIsCanonical : parsed.vertexIsCanonical;
     const auto& vertexHook = target == ShaderTargetLanguage::WGSL ? parsed.wgslVertexHook : parsed.vertexHook;
+    // An opted-in hook writes coverage into the colour varying's alpha without having it tinted as vertex colour.
+    features.erase(std::remove(features.begin(), features.end(), std::string("ES_VERTEX_COVERAGE")), features.end());
+    if (canonicalMesh && has(features, "MESH") && !vertexHook.empty() && has(parsed.features, "ES_VERTEX_COVERAGE")) {
+        features.emplace_back("ES_VERTEX_COVERAGE");
+    }
     if (!vertexHook.empty() && !has(features, "SKINNED") && has(parsed.features, "ES_VERTEX_WORLD_POSITION")
         && ((canonicalMesh && has(features, "MESH")) || has(features, "ES_MATERIAL_VERTEX"))) {
         features.emplace_back("ES_VERTEX_WORLD_POSITION");

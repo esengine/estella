@@ -29,6 +29,7 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma domain Lit
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma feature SHADOW_ALBEDO_COVERAGE
+#pragma feature ES_VERTEX_COVERAGE
 #pragma param u_baseColor color default(0.14,0.30,0.08,1)
 #pragma param u_tipColor color default(0.55,0.72,0.25,1)
 // How far up the plant the tip's colour begins: 0 runs from the root (a blade), 0.85 keeps a stem the base colour under a head of the tip's.
@@ -151,11 +152,13 @@ vec2 foliageContactPush(vec4 contact, vec3 at) {
 ${STRAND_GLSL}
 void foliageStrandWiden(inout vec3 local, vec3 localNormal, vec2 uv, float wider) {
 #ifndef SHADOW_DEPTH
-    // The minimum pixel width belongs to the camera, not the shadow map.
+    // LOD has consumed the band in vertex alpha. The colour pass carries the resulting strand coverage there.
+    es_vertexColor.a = 1.0;
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return;
     float need = u_strandMinPx * 0.5 * viewPlaneWorldPerPixel((esInstanceModel() * vec4(local, 1.0)).xyz);
     float have = foliageHalfWidth(uv.y, wider);
     if (have >= need) return;
+    es_vertexColor.a = clamp(have / need, 0.0, 1.0);
     vec2 side = normalize(vec2(localNormal.z, -localNormal.x) + vec2(1e-6, 0.0));
     local.xz += side * ((uv.x * 2.0 - 1.0) * (need - have));
 #endif
@@ -349,10 +352,12 @@ fn foliageContactPush(contact : vec4f, at : vec3f) -> vec2f {
 ${STRAND_WGSL}
 fn foliageStrandWiden(local : ptr<function, vec3f>, localNormal : vec3f, uv : vec2f, wider : f32) {
 #ifndef SHADOW_DEPTH
+    es_vertexColor.a = 1.0;
     if (mc.u_bladeWidth <= 0.0 || mc.u_strandMinPx <= 0.0) { return; }
     let need = mc.u_strandMinPx * 0.5 * viewPlaneWorldPerPixel((esInstanceModel() * vec4f(*local, 1.0)).xyz);
     let have = foliageHalfWidth(uv.y, wider);
     if (have >= need) { return; }
+    es_vertexColor.a = clamp(have / need, 0.0, 1.0);
     let side = normalize(vec2f(localNormal.z, -localNormal.x) + vec2f(1e-6, 0.0));
     let wide = side * ((uv.x * 2.0 - 1.0) * (need - have));
     (*local).x = (*local).x + wide.x;
@@ -550,21 +555,8 @@ ${PACK_NORMAL_GLSL}
 #else
 out vec4 fragColor;
 #endif
-${STRAND_GLSL}
 ${AREA_MAP_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
-// The share of a blade's drawn width it really has: below one, the vertex widened it to u_strandMinPx and alpha-to-coverage fades it.
-float foliageStrandCoverage(highp vec3 P, float v) {
-    if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return 1.0;
-    float wider = 0.0;
-    if (u_thinDistance > 0.0 && u_camera.w > 0.5) {
-        highp float dist = max(length(P - u_camera.xyz), 1e-3);
-        float keep = min(pow(u_thinDistance / (u_thinStep * dist), log(1.0 / u_thinKeep) / log(u_thinStep)), 1.0);
-        keep *= 1.0 - (u_thinEnd > 0.0 ? smoothstep(u_thinEnd * (1.0 - u_thinFade), u_thinEnd, dist) : 0.0);
-        if (keep > 0.0) wider = min(1.0 / keep, u_thinGrow) - 1.0;
-    }
-    return clamp(foliageHalfWidth(v, wider) / (u_strandMinPx * 0.5 * viewPlaneWorldPerPixel(P)), 0.0, 1.0);
-}
 
 void main() {
 #ifdef MESH_NORMALS
@@ -607,8 +599,8 @@ void main() {
         if (alpha <= 0.0) discard;
         alpha = min(alpha, 1.0);
     }
-#ifdef MESH_NORMALS
-    alpha *= foliageStrandCoverage(P, v_texCoord.y);
+#if defined(MESH_NORMALS) && defined(ES_VERTEX_COVERAGE)
+    alpha *= v_color.a;
 #endif
 #ifdef MESH_NORMALS
     if (u_colorMapStrength > 0.0) {
