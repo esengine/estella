@@ -18,11 +18,12 @@ export const TN_NOISE_WGSL = `fn tnNoise(p : vec2f) -> f32 {
     return mix(mix(tnHash(i), tnHash(i + vec2f(1.0, 0.0)), f.x), mix(tnHash(i + vec2f(0.0, 1.0)), tnHash(i + vec2f(1.0, 1.0)), f.x), f.y);
 }`;
 
-// Let a side fade in from the tap cutoff. Redistribute its missing weight so
-// the sum stays one even when the material is too close to flat for a side read.
-export const TN_PROJECTION_WEIGHTS_GLSL = `vec3 tnProjectionWeights(vec3 planes) {
-    vec2 fade = smoothstep(vec2(0.02), vec2(0.04), planes.xz);
-    vec3 weights = planes * vec3(fade.x, 1.0, fade.y);
+// Fade in weak projections at the tap cutoff and redistribute their weight.
+// Flat terrain keeps its top projection, while a planet has no preferred axis.
+export const TN_PROJECTION_WEIGHTS_GLSL = `vec3 tnProjectionWeights(vec3 planes, bool fadeTop) {
+    vec3 fade = smoothstep(vec3(0.02), vec3(0.04), planes);
+    if (!fadeTop) fade.y = 1.0;
+    vec3 weights = planes * fade;
     return weights / dot(weights, vec3(1.0));
 }`;
 export const TN_PROJECTION_WEIGHTS_WGSL = `fn tnProjectionWeights(planes : vec3f) -> vec3f {

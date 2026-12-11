@@ -11,7 +11,7 @@
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
 import { ORTHOGRAPHIC_LOD_DISTANCE_GLSL } from '../render/lodDistance';
-import { layerParams, layerRepeatParams, layerSurfaceGlsl } from './layerSurfaceShader';
+import { layerParams, layerRepeatParams, layerSurfaceGlsl, TN_PROJECTION_WEIGHTS_GLSL } from './layerSurfaceShader';
 import { GROUND_NORMAL_DECODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL } from './lodMorphShader';
@@ -239,6 +239,7 @@ out vec4 fragColor;
 ${PN_A_GLSL}
 ${PN_SURFACE_NORMAL_GLSL}
 ${layerSurfaceGlsl(4)}
+${TN_PROJECTION_WEIGHTS_GLSL}
 ${ORTHOGRAPHIC_LOD_DISTANCE_GLSL}
 ${GROUND_EDGE_BAND_GLSL}
 float pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3 normal) {
@@ -332,8 +333,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     if (u_layerCount > 0.5) {
         // Each layer on the three planes of the world's axes, those the ground faces by how much it does.
         vec3 axis = pow(abs(N), vec3(6.0));
-        axis *= step(0.04 * dot(axis, vec3(1.0)), axis);
-        axis /= max(dot(axis, vec3(1.0)), 1e-4);
+        axis = tnProjectionWeights(axis / dot(axis, vec3(1.0)), true);
         // Mesh LOD uses the shared terrain eye. Texture detail follows the view drawing this fragment.
         float eye = u_camera.w > 0.5 ? length(u_camera.xyz - P) : orthographicLodDistance(u_projection);
         TnSurface layers = tnLayers(paint, vec4(0.0), rel, P, dFdx(P), dFdy(P), N, axis, eye, vec3(0.0), 0.0, softness);

@@ -1175,6 +1175,47 @@ for (const seam of [false, true]) {
 }
 
 {
+  const id = 'oracle-planet-projection-fade';
+  const soil = `${id}.esterrainlayer`;
+  const radius = 128, z = 37.5, tile = 50, half = 5;
+  const projectionWeights = x => {
+    const ySquared = radius * radius - x * x - z * z;
+    const powers = [x ** 6, ySquared ** 3, z ** 6];
+    const sum = powers.reduce((a, b) => a + b, 0);
+    return powers.map(weight => weight / sum);
+  };
+  // Centre the view on the 4% side-projection cutoff of a smooth sphere.
+  let low = 0, high = radius * 0.75;
+  for (let i = 0; i < 26; i++) {
+    const mid = (low + high) * 0.5;
+    if (projectionWeights(mid)[0] < 0.04) low = mid;
+    else high = mid;
+  }
+  const center = (low + high) * 0.5;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: half, farPlane: 200 });
+    Object.assign(view.components[0].data.position, { x: center, y: 156, z });
+    return [view, ambient(1), entity('Planet with contrasting projections', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius, cellSize: 0.75, detail: 1, provider: 'verify-flat-planet', macroVariation: 0, collision: false, layers: [`/scenes/${soil}`],
+    } }])];
+  });
+  // The two unmixed colours in the planet layer-distance fixture under the same ambient light.
+  const blue = [44, 104, 171].map(v => srgbDecode(v / 255));
+  const ochre = [234, 157, 61].map(v => srgbDecode(v / 255));
+  const expect = [64, 116, 140, 190].map(px => {
+    const x = center + ((px + 0.5) / SIZE * 2 - 1) * half;
+    const [sideWeight, topWeight] = projectionWeights(x).map(weight => weight * smoothstep(0.02, 0.04, weight));
+    const side = sideWeight / (sideWeight + topWeight);
+    const rgb = encodeLinear8(blue.map((value, channel) => value * (1 - side) + ochre[channel] * side));
+    return { x: px / (SIZE - 1), y: 128 / (SIZE - 1), rgb, tol: 5 };
+  });
+  TERRAIN_SCENES.push({ id, doc, files: { [soil]: { ...layer(tile), albedo: '/scenes/oracle-planet-perspective-layer-distance.png' } },
+    colorSpace: 'linear', runtimeTextures: true, warm: true, msaa: 1, steps: 36, stepWaitMs: 10, expect,
+    twins: { pairs: [[116, 128, 140, 128].map(px => px / (SIZE - 1))], tol: 4 },
+    about: 'A contrasting side projection fades in continuously across a curved planet instead of drawing a contour at the tap cutoff' });
+}
+
+{
   const id = 'oracle-planet-layer-roughness';
   const smooth = `${id}-smooth.esterrainlayer`, rough = `${id}-rough.esterrainlayer`;
   const black = { r: 0, g: 0, b: 0, a: 1 };

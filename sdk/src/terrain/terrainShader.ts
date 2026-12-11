@@ -1006,7 +1006,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         // Rock is seen from three sides, in proportion to how the ground faces them, so a sheer face is not stretched; a side that
         // carries almost none of it is not read.
         vec3 axis = pow(abs(N), vec3(4.0));
-        axis = tnProjectionWeights(axis / dot(axis, vec3(1.0)));
+        axis = tnProjectionWeights(axis / dot(axis, vec3(1.0)), false);
         s3 = tnRead(u_layer3, 3, repeatAt.xz, u_tile3, eye, dpx.xz, dpy.xz) * axis.y;
         vec3 rockUV = repeatAt / u_tile3 + vec3(u_groundNearX0.w, u_groundNearY0.w, u_groundNearZ0.w);
         float sideZ = meshFrame ? repeatAt.z / u_tile3 + u_groundMeshRockZ : rockUV.z;
@@ -1348,7 +1348,7 @@ TnGround tnGround(vec3 localAt, vec3 N, vec4 paintA, vec4 paintB, vec3 dpx, vec3
     vec3 planes = vec3(0.0, 1.0, 0.0);
     if (side > 0.0) {
         vec3 axis = pow(abs(N), vec3(4.0));
-        planes = tnProjectionWeights(mix(planes, axis / dot(axis, vec3(1.0)), side));
+        planes = tnProjectionWeights(mix(planes, axis / dot(axis, vec3(1.0)), side), false);
     }
     // Rock beds vary by height on the side projections.
     float bedOffset = 0.0;
