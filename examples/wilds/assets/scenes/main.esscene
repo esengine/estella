@@ -47,7 +47,7 @@
         "type": "skyAtmosphere",
         "enabled": true,
         "uniforms": {
-         "u_intensity": 1.05,
+         "u_intensity": 0.65,
          "u_haze": 1.1,
          "u_sunBrightness": 40,
          "u_clouds": 0.5,
@@ -121,7 +121,8 @@
         "uniforms": {
          "u_bias": -0.1,
          "u_minEV": -2,
-         "u_maxEV": 2
+         "u_maxEV": 2,
+         "u_meterSkyWeight": 0.75
         }
        },
        {

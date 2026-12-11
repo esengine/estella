@@ -316,14 +316,15 @@ function scene() {
   const entity = (id, name, components) => ({ id, name, parent: null, children: [], visible: true, components });
   const white = { r: 1, g: 1, b: 1, a: 1 };
   const post = [
-    { type: 'skyAtmosphere', enabled: true, uniforms: { u_intensity: 1.05, u_haze: 1.1, u_sunBrightness: 40, u_clouds: 0.5, u_cloudShadow: 0.7, u_unitsPerKm: 1000, u_windSpeed: 0.03 } },
+    { type: 'skyAtmosphere', enabled: true, uniforms: { u_intensity: 0.65, u_haze: 1.1, u_sunBrightness: 40, u_clouds: 0.5, u_cloudShadow: 0.7, u_unitsPerKm: 1000, u_windSpeed: 0.03 } },
     { type: 'gtao', enabled: true, uniforms: { u_radius: 60, u_intensity: 1 } },
     { type: 'ssr', enabled: false, uniforms: { u_intensity: 0.7, u_maxDistance: 900, u_thickness: 10 } },
     { type: 'heightFog', enabled: true, colors: { u_fogColor: { r: 0.62, g: 0.72, b: 0.84, a: 1 }, u_sunColor: { r: 1, g: 0.86, b: 0.62, a: 1 } },
       uniforms: { u_density: 0.000055, u_heightFalloff: 0.0014, u_baseHeight: waterY, u_maxOpacity: 0.68, u_inscatter: 0.6, u_skyFog: 0.5, u_volumetric: 0.5, u_volumeRange: 4000 } },
     { type: 'lightShafts', enabled: true, uniforms: { u_intensity: 0.35 } },
     { type: 'taa', enabled: true, uniforms: { u_blend: 0.1 } },
-    { type: 'autoExposure', enabled: true, uniforms: { u_bias: -0.1, u_minEV: -2, u_maxEV: 2 } },
+    // Give the shaded shore more influence over exposure when the sky fills the view.
+    { type: 'autoExposure', enabled: true, uniforms: { u_bias: -0.1, u_minEV: -2, u_maxEV: 2, u_meterSkyWeight: 0.75 } },
     { type: 'colorGrade', enabled: true, uniforms: { u_contrast: 1.08, u_saturation: 1.12 } },
     // Keep the glow around highlights from washing over the backlit hills.
     { type: 'bloom', enabled: true, uniforms: { u_threshold: 1.1, u_intensity: 0.18, u_radius: 0.7 } },
