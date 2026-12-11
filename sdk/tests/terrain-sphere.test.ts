@@ -13,7 +13,7 @@ import type { CppResourceManager } from '../src/wasm';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
-import { planetPageJoin } from '../src/terrain/planetPageJoins';
+import { planetPageJoin, PlanetPageJoins } from '../src/terrain/planetPageJoins';
 import { registerPlanetProvider } from '../src/terrain/planetProvider';
 import { PlanetRegistry } from '../src/terrain/planetQuery';
 import { createMockModule } from './mocks/wasm';
@@ -69,6 +69,38 @@ describe('a planet as a cube', () => {
                 decoded.forEach((axis, i) => expect(axis).toBeCloseTo(expected[i]!, 10));
             }
         }
+    });
+
+    it.each([false, true])('continues a fine material edge across matching coarse pages (reversed face: %s)', reversed => {
+        const table = new PageTable(512);
+        const joins = PlanetPageJoins.create(table)!;
+        const lower = { face: reversed ? 3 : 4, level: 0, ix: reversed ? 3 : 1, iz: 1 };
+        const upper = { ...lower, iz: 2 };
+        const neighbour = (fine: SphereNode): SphereNode => {
+            const rect = nodeRect(3, fine);
+            const at = faceOf(...direction(fine.face, rect.u0 + rect.span + 0.001, rect.v0 + rect.span / 2));
+            return nodeAt(3, at.face, 1, at.u, at.v);
+        };
+        const lowerCoarse = neighbour(lower), upperCoarse = neighbour(upper);
+        expect(sphereNodeKey(lowerCoarse)).not.toBe(sphereNodeKey(upperCoarse));
+        const nodes = [lower, upper, lowerCoarse, upperCoarse];
+        const drawn = new Map(nodes.map(node => [sphereNodeKey(node), node]));
+        for (const key of drawn.keys()) table.claim(key, 0, 1);
+        const upload = vi.fn();
+        const flags = (fine: SphereNode): number => {
+            const data = upload.mock.lastCall![2] as Uint8Array;
+            const slot = table.get(sphereNodeKey(fine))!.slot;
+            return data[(slot * 4 + 1) * 4 + 2]! & 192;
+        };
+
+        joins.sync(drawn, 3, upload);
+        expect(flags(lower)).toBe(128);
+        expect(flags(upper)).toBe(64);
+
+        drawn.delete(sphereNodeKey(upperCoarse));
+        table.forget(key => key === sphereNodeKey(upperCoarse));
+        joins.sync(drawn, 3, upload);
+        expect(flags(lower)).toBe(0);
     });
 
     it('pins coarse edges and snaps fine edges across both tiles and cube faces', () => {

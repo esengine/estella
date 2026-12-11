@@ -941,9 +941,10 @@ for (const seam of [false, true]) {
     provider: 'verify-planet-painted-seam', layerColor0: { r: 0.62, g: 0.22, b: 0.06, a: 1 },
     layerColor1: { r: 0.15, g: 0.61, b: 0.17, a: 1 },
   });
-  // Sample the authored centre, the four feathered edges and two interior corners on coarse edges.
+  // Sample the authored centre, feathered edges, and corners within and between coarse pages.
   const paintedExpect = [[247, 250, [203, 137, 78]], [48, 177, [135, 195, 111]], [112, 440, [140, 192, 110]],
-    [436, 25, [141, 191, 109]], [474, 102, [137, 194, 110]], [36, 134, [196, 146, 82]], [475, 349, [193, 150, 85]]]
+    [436, 25, [141, 191, 109]], [474, 102, [137, 194, 110]], [36, 134, [196, 146, 82]], [475, 349, [193, 150, 85]],
+    [252, 31, [165, 176, 100]], [259, 445, [160, 179, 102]]]
     .map(([x, y, rgb]) => ({ x: x / 511, y: y / 511, rgb, tol: 6 }));
   TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120,
     stableRasterization: true, expect: paintedExpect,

@@ -16,6 +16,7 @@ import { GROUND_NORMAL_DECODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL } from './pageHeightShader';
 import { LOD_MORPH_GLSL } from './lodMorphShader';
 import { GROUND_EDGE_BAND_GLSL } from './groundEdgeBand';
+import { PLANET_JOIN_CONTINUE_END, PLANET_JOIN_CONTINUE_START } from './planetPageJoins';
 import { FACES, MAX_PLANET_TREE_LEVELS } from './sphere';
 import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
 
@@ -262,19 +263,15 @@ float pnBlendPageEdge(vec2 uv, vec3 up, uint edges, inout vec4 paint, inout vec3
     int index = (int(page.y) * perRow + int(page.x)) * 4 + edge;
     ivec2 recordAt = ivec2(index % width, int(u_planetPageJoins) + index / width);
     ivec4 record = ivec4(round(texelFetch(u_heightPages, recordAt, 0) * 255.0));
-    int delta = record.z >> 3;
+    int delta = (record.z >> 3) & 7;
     if (delta == 0) return 0.0;
     int adjacentEdge = record.z & 3;
     float t = edge < 2 ? at.y : at.x;
-    if ((record.z & 4) != 0) t = 1.0 - t;
-    float segment = float(record.w & 31);
-    float segments = exp2(float(delta));
-    float end = segment + float(t > 0.5);
-    // At an interior subdivision of the coarse edge, the fine patch beside us
-    // shares the same coarse paint and normal. Carry the band across that corner.
-    if (sameLevelBeside && end > 0.0 && end < segments) weight = 1.0 - smoothstep(0.0, 4.0, distance);
+    int continuation = t > 0.5 ? ${PLANET_JOIN_CONTINUE_END} : ${PLANET_JOIN_CONTINUE_START};
+    if ((record.z & continuation) != 0) weight = 1.0 - smoothstep(0.0, 4.0, distance);
     if (weight <= 0.0) return 0.0;
-    t = (segment + t) / segments;
+    if ((record.z & 4) != 0) t = 1.0 - t;
+    t = (float(record.w & 31) + t) / exp2(float(delta));
     vec2 coarseAt = adjacentEdge < 2 ? vec2(float(adjacentEdge), t) : vec2(t, float(adjacentEdge - 2));
     int slot = record.x | (record.y << 8);
     vec2 coarse = (vec2(slot % perRow, slot / perRow) * side + 1.5 + coarseAt * u_pageTexels) / u_atlasTexels;
