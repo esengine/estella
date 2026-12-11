@@ -472,6 +472,8 @@ export interface PageCutCache<T> {
     lastDrawn?: { table: PageTable; drawn: ReadonlyMap<string, T>; maxLevel: number; stitchable: boolean };
     /** Some selected nodes have no resident page or ancestor. */
     hasUncovered?: boolean;
+    /** The requested pages are for a new view, but this draw still uses the old cut. */
+    retainedPrevious?: boolean;
 }
 
 /** Select resident pages and request missing pages or replacements for stale ones. */
@@ -483,6 +485,7 @@ export function resolvePageCut<T extends { level: number }>(
     wanted.clear();
     const revision = table.revision;
     const resident = cache?.resident;
+    if (cache) cache.retainedPrevious = false;
     if (resident?.table === table && resident.revision === revision && resident.chosen === chosen && resident.levels === levels) return resident.drawn;
     if (cache) cache.resident = undefined;
     const history = cache?.lastDrawn?.table === table ? cache.lastDrawn : undefined;
@@ -575,7 +578,10 @@ export function resolvePageCut<T extends { level: number }>(
         cache.hasUncovered = hasUncovered;
         if (!stitchable && history?.stitchable && previous?.size && previous.size < table.capacity
             && [...drawn.keys()].some(key => previous.has(key))
-            && [...previous.keys()].every(key => table.get(key))) return previous;
+            && [...previous.keys()].every(key => table.get(key))) {
+            cache.retainedPrevious = true;
+            return previous;
+        }
         cache.lastDrawn = { table, drawn, maxLevel, stitchable };
         if (wanted.size === 0) cache.resident = { table, revision, chosen, levels, drawn };
     }

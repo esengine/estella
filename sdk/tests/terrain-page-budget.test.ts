@@ -453,21 +453,40 @@ describe('incremental terrain pages', () => {
         const right = [node(0, 0, 0), node(0, 0, 1), node(0, 1, 0), node(0, 1, 1)];
         const chosen = [...left, ...right];
         const key = ({ level, ix, iz }: TerrainNode) => `${level}:${ix}:${iz}`;
-        const draw = (nodes = chosen) => terrain['visiblePages']({ table, wanted, pageCut } as never, nodes, tree);
+        let view = { nodes: [left[0]!, ...right], tree };
+        const origin = { x: 0, y: 0, z: 0 };
+        const built = { table, wanted, pageCut, data: Terrain._default, source: tree, targets: [] };
+        const state = built as unknown as Parameters<TerrainPlugin['draw']>[3];
+        terrain['eye'] = () => null;
+        terrain['makePages'] = () => {};
+        terrain['cutOf'] = () => ({ ...view, share: 1, input: [] });
+        terrain['surfaces'] = () => new Map();
+        terrain['place'] = () => {};
+        const draw = () => {
+            terrain['draw']({} as App, 1 as never, origin, state);
+            return pageCut.lastDrawn?.drawn;
+        };
         for (const patch of [left[0]!, ...right]) table.claim(key(patch), 0, 10);
         table.claim('2:-1:0', 0, 10);
 
-        const previous = draw([left[0]!, ...right]);
+        const previous = draw();
+        const previousMorph = state.drawLod;
+        view = { nodes: chosen, tree: { ...tree, range0: 8 } };
         expect(draw()).toBe(previous);
+        expect(previousMorph?.tree.range0).toBe(20);
+        expect(state.drawLod).toBe(previousMorph);
+        expect(pageCut.retainedPrevious).toBe(true);
         expect(wanted.has(key(left[1]!))).toBe(true);
         expect(wanted.has('1:0:0')).toBe(true);
         table.claim('1:0:0', 0, 10);
-        expect([...draw().keys()]).toEqual(['2:-1:0', '1:0:0']);
+        expect([...draw()!.keys()]).toEqual(['2:-1:0', '1:0:0']);
+        expect(pageCut.retainedPrevious).toBe(false);
+        expect(state.drawLod?.tree.range0).toBe(8);
         expect(pageCut.lastDrawn?.drawn.has('0:0:0')).toBe(false);
         expect(pageCut.hasUncovered).toBe(false);
 
         for (const patch of left) table.claim(key(patch), 0, 10);
-        expect([...draw().keys()]).toEqual(chosen.map(key));
+        expect([...draw()!.keys()]).toEqual(chosen.map(key));
         expect(wanted.size).toBe(0);
     });
 

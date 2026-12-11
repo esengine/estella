@@ -402,7 +402,12 @@ interface Built extends GroundLayerState {
     fit: number;
     fitSaid?: boolean;
     cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
-    lodEye?: readonly [number, number, number];
+    /** Morph state of the cut that reached placement. */
+    drawLod?: {
+        tree: QuadtreeParams;
+        eye: readonly [number, number, number];
+        viewEye: readonly [number, number, number];
+    };
     pageCut?: PageCutCache<TerrainNode>;
     /** Pages owned by the current asynchronous requests, by key. */
     asked: Set<string>;
@@ -1834,7 +1839,7 @@ export class TerrainPlugin implements Plugin {
             (drawn, highest) => balanceResidentTerrainCut(drawn, built.wanted, tree.leafSize, highest, key => !!built.table.get(key)));
     }
 
-    private setFrameOrigin(built: Built, centre: Vec3): void {
+    private setFrameOrigin(built: Built, centre: Vec3, eye = built.drawLod?.eye): void {
         // Subtract before the material uniform is narrowed to float.
         const origin = renderOrigin();
         const material = built.instance;
@@ -1842,7 +1847,6 @@ export class TerrainPlugin implements Plugin {
         Material.setUniform(material, 'u_terrainFrameOrigin', {
             x, y: centre.y - origin.y, z, w: 0,
         });
-        const eye = built.lodEye;
         if (eye && materialDeclaresUniform(material, 'u_terrainFrameEye')) {
             Material.setUniform(material, 'u_terrainFrameEye', { x: x + eye[0], y: z + eye[2] });
         }
@@ -1959,11 +1963,16 @@ export class TerrainPlugin implements Plugin {
             }
         }
 
+        // A held cut keeps the range and eye that shaped its vertices. Moving
+        // the morph while its new neighbours are still streaming pops the old mesh.
+        const drawLod = cut?.retainedPrevious && built.drawLod
+            ? built.drawLod : { tree, eye: lodEye, viewEye: eyeAt };
+        const { tree: drawTree, eye: drawEye, viewEye } = drawLod;
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         set('u_heightRange', { x: source.minHeight, y: Math.max(source.maxHeight - source.minHeight, 1e-6) });
-        set('u_lodRange0', tree.range0);
-        set('u_terrainLevels', tree.levels);
-        set('u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, lodEye[1]));
+        set('u_lodRange0', drawTree.range0);
+        set('u_terrainLevels', drawTree.levels);
+        set('u_terrainLodHeight', heightRangeDistance(drawTree.minHeight, drawTree.maxHeight, drawEye[1]));
         set('u_terrainOrigin', { x: at.x, y: at.y, z: at.z, w: 0 });
         // Anchor nearby patches, their clipping bounds and material to the
         // same local coordinates. Clamp the eye to the area before snapping
@@ -1972,8 +1981,8 @@ export class TerrainPlugin implements Plugin {
         const grid = 256;
         let frame: TerrainPatchFrame | undefined;
         if (!bounds || bounds.some(value => Math.abs(value) >= grid / 2)) {
-            const x = bounds ? Math.min(bounds[2], Math.max(bounds[0], lodEye[0])) : lodEye[0];
-            const z = bounds ? Math.min(bounds[3], Math.max(bounds[1], lodEye[2])) : lodEye[2];
+            const x = bounds ? Math.min(bounds[2], Math.max(bounds[0], drawEye[0])) : drawEye[0];
+            const z = bounds ? Math.min(bounds[3], Math.max(bounds[1], drawEye[2])) : drawEye[2];
             const frameX = Math.fround(Math.round(x / grid) * grid), frameZ = Math.fround(Math.round(z / grid) * grid);
             const old = built.patchFrame;
             frame = old?.x === frameX && old.z === frameZ && old.bounds === bounds ? old : { x: frameX, z: frameZ, bounds };
@@ -1981,13 +1990,12 @@ export class TerrainPlugin implements Plugin {
         built.patchFrame = frame;
         this.setLayerRepeats(built, at, materialDeclaresUniform(built.instance, 'u_terrainLayerFrame') ? frame : undefined);
         // Shadow passes draw from the same selection as the colour pass.
-        built.lodEye = lodEye;
-        this.setFrameOrigin(built, at);
+        this.setFrameOrigin(built, at, drawEye);
         if (materialDeclaresUniform(built.instance, 'u_terrainLocalEye')) {
-            set('u_terrainLocalEye', { x: lodEye[0], y: lodEye[2] });
+            set('u_terrainLocalEye', { x: drawEye[0], y: drawEye[2] });
         }
         // Keep the absolute eye available to existing custom terrain materials.
-        set('u_terrainEye', { x: eyeAt[0] + at.x, y: eyeAt[1] + at.y, z: eyeAt[2] + at.z, w: 1 });
+        set('u_terrainEye', { x: viewEye[0] + at.x, y: viewEye[1] + at.y, z: viewEye[2] + at.z, w: 1 });
         const b = source.bounds;
         set('u_terrainBounds', b ? { x: b[0], y: b[1], z: b[2], w: b[3] } : { x: -1e9, y: -1e9, z: 1e9, w: 1e9 });
         if (b && materialDeclaresUniform(built.instance, 'u_terrainPatchBounds')) {
@@ -2041,7 +2049,7 @@ export class TerrainPlugin implements Plugin {
             const d = built.data;
             for (const [i, c] of [d.layerColor0, d.layerColor1, d.layerColor2, d.layerColor3].entries()) set(`u_tint${i}`, { x: c.r, y: c.g, z: c.b, w: c.a });
         }
-        const surfaces = this.surfaces(app, built, drawn, tree, lodEye, eye?.perspective ?? true);
+        const surfaces = this.surfaces(app, built, drawn, drawTree, drawEye, eye?.perspective ?? true);
         if (built.previousDraw) {
             const cache = built.baked;
             // A replacement with an active atlas can finish its admitted pages behind the displayed draw.
@@ -2056,6 +2064,7 @@ export class TerrainPlugin implements Plugin {
             }
         }
         this.place(app, drawRoot, built, drawn, surfaces, frame);
+        built.drawLod = drawLod;
         if (built.pageJoins) table.publishDrawn(drawn);
         if (built.previousDraw) this.releasePreviousDraw(app, built);
     }
