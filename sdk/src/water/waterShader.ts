@@ -1989,6 +1989,11 @@ ${SCENE_LOG_DEPTH_GLSL}
         mirror = mix(waterMediumRadiance(shallowColor, deepColor), met.rgb, met.a);
     }
     seen += mirror * fresnel * (1.0 - foam);
+    // Blend screen reflections into the surface lighting before adding
+    // transmission, which already accounts for Fresnel reflectance.
+    if (!below && traceMirror) {
+        lit = mix(lit, met.rgb, met.a * fresnel * (1.0 - foam) * 0.9);
+    }
     vec3 color = lit + seen;
     // Light through the crests: a wave's top is thin, and seen against a low sun the light that came through it is the water's own colour,
     // brightest where the eye looks into the sun and across the water (a crest seen from above is all depth), out of the sun's shadow.
@@ -2002,11 +2007,6 @@ ${SCENE_LOG_DEPTH_GLSL}
                        * (1.0 - fresnel) * (1.0 - foam);
             color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * sunSurfaceVisibility(P, sunTiles);
         }
-    }
-    // From above, what the surface mirrors is the world as well as the sky: the reflected ray followed through the picture. Where it meets
-    // something on screen that takes the reflected share's place; where it leaves the screen, the sky the lighting gave stays.
-    if (!below && traceMirror) {
-        color = mix(color, met.rgb, met.a * fresnel * (1.0 - foam) * 0.9);
     }
     // At its edge the water thins to nothing: over the last u_edgeSoftness of depth the ground behind shows through more and more, so the
     // water meets the shore along a soft line and not the zone's texel steps. The surf's white stays, riding up the sand.
