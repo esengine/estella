@@ -21,6 +21,7 @@ import { UINode, UIDisplay, UIPositionType, type UINodeData } from './ui-node';
 import { px } from './dimension';
 import { ScreenLayout, type ScreenLayoutData } from './screen-layout';
 import { renderScreenCamera } from '../../camera/RenderViewpoint';
+import { renderWorldPosition } from '../../render/renderWorldPosition';
 
 export interface EdgeInsets { left: number; top: number; right: number; bottom: number }
 
@@ -206,7 +207,7 @@ export function stepWorldAnchors(world: World, screen: ScreenLayoutData, resolve
         const cam = world.get(camEntity, Camera) as CameraData;
         const ct = world.get(camEntity, Transform) as TransformData;
         lens = {
-            position: ct.worldPosition as Vec3, rotation: ct.worldRotation as Quat,
+            position: renderWorldPosition(world, camEntity, ct), rotation: ct.worldRotation as Quat,
             perspective: cam.projectionType === ProjectionType.Perspective,
             fov: cam.fov, orthoSize: cam.orthoSize, near: cam.nearPlane,
         };
@@ -220,7 +221,7 @@ export function stepWorldAnchors(world: World, screen: ScreenLayoutData, resolve
         const lens = lensOf(camEntity);
         let point: Vec3 = a.offset;
         if (a.target !== 0 && world.valid(a.target) && world.has(a.target, Transform)) {
-            const tp = (world.get(a.target, Transform) as TransformData).worldPosition as Vec3;
+            const tp = renderWorldPosition(world, a.target, world.get(a.target, Transform));
             point = { x: tp.x + a.offset.x, y: tp.y + a.offset.y, z: tp.z + a.offset.z };
         }
         const room = a.edgeInsets;

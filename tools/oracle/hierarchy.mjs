@@ -288,10 +288,39 @@ function rebasedCameraDolly(tracking) {
       : 'A fixed dolly position keeps the distant rail?s offset from its parent' };
 }
 
+function rebasedScreenMarker() {
+  const id = 'oracle-rebased-screen-marker';
+  const doc = scene(id, () => {
+    const root = entity('Distant origin', [transform([100_000_000, 100_000_000, 0])]);
+    const eye = camera({ orthoSize: 8, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([1, 1, 10]);
+    const target = mesh('Tracked model', 'cube', [4, 2.5, 0], [0.012, 0.012, 0.012], [0, 1, 1], { lit: false });
+    root.children = [eye.id, target.id];
+    eye.parent = target.parent = root.id;
+    const canvas = entity('Screen canvas', [transform([0, 0, 0]), {
+      type: 'Canvas', data: { designResolution: { x: 256, y: 256 }, scaleMode: 1 },
+    }, { type: 'UINode', data: {} }]);
+    const marker = entity('Target marker', [transform([0, 0, 0]), {
+      type: 'UINode', data: { position: 1, width: { value: 6, unit: 0 }, height: { value: 14, unit: 0 },
+        marginLeft: { value: -3, unit: 0 }, marginTop: { value: -14, unit: 0 } },
+    }, {
+      type: 'UIVisual', data: { visualType: 1, color: { r: 1, g: 1, b: 0, a: 1 }, enabled: true },
+    }, { type: 'UIWorldAnchor', data: { target: target.id } }]);
+    canvas.children = [marker.id];
+    marker.parent = canvas.id;
+    return [root, eye, target, canvas, marker];
+  });
+  return { id, doc, colorSpace: 'linear', originStep: 128, play: true, warm: true, msaa: 1, expect: [
+    { x: 176 / 255, y: 94 / 255, rgb: [255, 255, 0], tol: 4 },
+    { x: 176 / 255, y: 108 / 255, rgb: [0, 255, 255], tol: 4 },
+    { x: 128 / 255, y: 119 / 255, rgb: [0, 0, 0], tol: 4 },
+  ], about: 'A screen marker preserves the local camera and model offsets inside a distant hierarchy' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
   rebasedCameraDolly(false), rebasedCameraDolly(true),
   rebasedCameraRig(false), rebasedCameraRig(true),
-  rebasedWorldUI(), rebasedWorldText(), rebasedStaticBatch(), rebasedFlatDraws(),
+  rebasedWorldUI(), rebasedWorldText(), rebasedScreenMarker(), rebasedStaticBatch(), rebasedFlatDraws(),
 ];

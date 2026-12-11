@@ -1,0 +1,194 @@
+{
+ "version": 4,
+ "name": "oracle-rebased-screen-marker",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Distant origin",
+   "parent": null,
+   "children": [
+    1,
+    2
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 100000000,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Camera",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1,
+       "y": 1,
+       "z": 10
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 8,
+      "nearPlane": 1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Tracked model",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 4,
+       "y": 2.5,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.012,
+       "y": 0.012,
+       "z": 0.012
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Screen canvas",
+   "parent": null,
+   "children": [
+    4
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Canvas",
+     "data": {
+      "designResolution": {
+       "x": 256,
+       "y": 256
+      },
+      "scaleMode": 1
+     }
+    },
+    {
+     "type": "UINode",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Target marker",
+   "parent": 3,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "UINode",
+     "data": {
+      "position": 1,
+      "width": {
+       "value": 6,
+       "unit": 0
+      },
+      "height": {
+       "value": 14,
+       "unit": 0
+      },
+      "marginLeft": {
+       "value": -3,
+       "unit": 0
+      },
+      "marginTop": {
+       "value": -14,
+       "unit": 0
+      }
+     }
+    },
+    {
+     "type": "UIVisual",
+     "data": {
+      "visualType": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "enabled": true
+     }
+    },
+    {
+     "type": "UIWorldAnchor",
+     "data": {
+      "target": 2
+     }
+    }
+   ]
+  }
+ ]
+}
