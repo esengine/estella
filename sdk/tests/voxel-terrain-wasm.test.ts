@@ -6,10 +6,12 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { App } from '../src/app/app';
-import { MeshRenderer, Parent, RuntimeOnly, Transform, type TransformData } from '../src/ecs/component';
+import { MeshRenderer, Name, Parent, RuntimeOnly, Transform, type TransformData } from '../src/ecs/component';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/worldUnits';
 import { Assets } from '../src/asset/AssetPlugin';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
+import { renderWorldPosition } from '../src/render/renderWorldPosition';
 import type { Assets as AssetsApi } from '../src/asset/Assets';
 import type { MeshData } from '../src/asset/meshFormat';
 import { WorldStreamingSource } from '../src/residency/components';
@@ -30,6 +32,7 @@ let core: ESEngineModule;
 const apps: App[] = [];
 afterEach(() => {
     while (apps.length) apps.pop()!.quit?.();
+    setRenderOriginStep(0);
     setEditorMode(false); setPlayMode(false);
     setWorldUnitsPerMeter(REFERENCE_UNITS_PER_METER);
 });
@@ -208,13 +211,54 @@ describe.skipIf(!HAS_WASM)('ground that is a volume', () => {
     describe('drawn', () => {
         const drawnOf = (s: Scene): Entity[] => [...s.world.getEntitiesWithComponents([RuntimeOnly, MeshRenderer])];
 
-        it('is an entity a chunk, under the volume, that a saved scene does not hold', async () => {
+        it('uses one translation for terrain meshes, queries and collision under a distant parent', async () => {
+            const s = await scene({ physics: false, fields: { drawDistance: 6, collisionDistance: 24 } });
+            setRenderOriginStep(16);
+            const far = 2 ** 28;
+            const rig = s.world.spawn();
+            s.world.insert(rig, Transform, {
+                position: { x: far, y: 10, z: 0 },
+                rotation: { x: 1, y: 0, z: 0, w: 0 },
+                scale: { x: 2, y: 3, z: 2 },
+            });
+            s.world.setParent(s.volume, rig);
+            s.world.update(s.volume, Transform, t => { t.position = { x: 5, y: 1, z: 0 }; });
+            const [source] = s.world.getEntitiesWithComponents([WorldStreamingSource]);
+            s.world.setParent(source!, rig);
+            s.world.update(source!, Transform, t => { t.position = { x: 6, y: 0, z: -1 }; });
+            ball(s, far, 9, 2);
+            s.terrains.setSource(s.volume, (x, y, _z, out) => { out.distance = y - x / 4; out.material = 2; });
+            await s.tick(15);
+
+            const origin = { x: far + 10, y: 7, z: 0 };
+            const chunk = drawnOf(s).find(e => s.world.get(e, Name).value === 'VoxelChunk 0,0,0')!;
+            expect(chunk).toBeDefined();
+            s.world.ensureTransformsComposed();
+            const pose = s.world.get(chunk, Transform);
+            expect.soft(renderWorldPosition(s.world, chunk, pose)).toEqual(origin);
+            expect.soft(pose.worldRotation).toEqual({ x: 0, y: 0, z: 0, w: 1 });
+            expect.soft(pose.worldScale).toEqual({ x: 1, y: 1, z: 1 });
+            expect.soft(s.terrains.raycast({ x: far + 12, y: 11, z: 2 }, { x: 0, y: -1, z: 0 })?.point.y).toBeCloseTo(7.5, 1);
+            const geometry = collisionGeometryOf(s.app);
+            expect.soft(geometry.get(`voxel:${s.volume}:0,0,0`)?.origin).toEqual([origin.x, origin.y, origin.z]);
+
+            s.world.despawn(rig);
+            await s.tick(1);
+            expect(drawnOf(s)).toEqual([]);
+            expect(s.meshes.size).toBe(0);
+            expect(geometry.size).toBe(0);
+            expect(s.world.getEntitiesWithComponents([RuntimeOnly])).toEqual([]);
+        });
+
+        it('uses a runtime-only draw root and runtime-only chunk meshes', async () => {
             const s = await scene({ physics: false });
             await s.tick(30);
             const chunks = drawnOf(s);
             expect(chunks.length).toBeGreaterThan(4);
+            const root = s.world.get(chunks[0]!, Parent).entity;
+            expect(s.world.has(root, RuntimeOnly)).toBe(true);
             for (const e of chunks) {
-                expect((s.world.get(e, Parent) as { entity: Entity }).entity).toBe(s.volume);
+                expect(s.world.get(e, Parent).entity).toBe(root);
                 const r = s.world.get(e, MeshRenderer) as { mesh: number; material: number; cullBackfaces: boolean };
                 expect(s.meshes.has(r.mesh)).toBe(true);
                 expect(r.material).toBe(1);

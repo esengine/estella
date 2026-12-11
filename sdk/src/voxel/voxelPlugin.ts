@@ -11,9 +11,10 @@
  */
 import type { App, Plugin } from '../app/app';
 import { qualityProfileOf } from '../render/qualityRuntime';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
-import { defineComponent, MeshRenderer, RuntimeOnly, Transform, type ComponentDef, type MeshRendererData, type TransformData } from '../ecs/component';
+import { defineComponent, MeshRenderer, RuntimeOnly, Transform, type ComponentDef, type MeshRendererData } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, MATERIAL_FORMAT_VERSION } from '../render/material';
@@ -21,6 +22,7 @@ import { BlendMode } from '../render/blend';
 import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkSource } from '../residency/chunks';
 import { EditorView, editorViewEye } from '../camera/EditorView';
+import { dropGroundDrawRoot, groundDrawRoot } from '../terrain/drawRoot';
 import { movers } from '../terrain/movers';
 import { log } from '../util/logger';
 import type { Color, Entity } from '../types';
@@ -147,6 +149,7 @@ interface Built {
     field: VoxelField;
     origin: VoxelPoint;
     data: VoxelTerrainData;
+    drawRoot?: Entity;
     drawn: Map<string, DrawnChunk>;
     /** The columns made to be drawn and to be collided with. */
     drawnColumns: Set<string>;
@@ -359,7 +362,7 @@ export class VoxelPlugin implements Plugin {
         if (!world.valid(entity) || !world.has(entity, VoxelTerrain) || !world.has(entity, Transform)) return null;
         world.ensureTransformsComposed();
         const data = world.get(entity, VoxelTerrain) as VoxelTerrainData;
-        const at = (world.get(entity, Transform) as TransformData).worldPosition;
+        const at = renderWorldPosition(world, entity, world.get(entity, Transform));
         const source = terrains.sources_.get(entity);
         const signature = signatureOf(data, at, source, terrains.sourceIds_);
         const had = terrains.built_.get(entity);
@@ -433,9 +436,10 @@ export class VoxelPlugin implements Plugin {
         const span = built.field.cellSize * built.field.chunkCells;
         const entity = had?.entity ?? world.spawn(`VoxelChunk ${chunk.key}`);
         if (!had) {
+            const root = built.drawRoot ??= groundDrawRoot(world, undefined, 'VoxelDrawRoot', built.origin);
             world.insert(entity, RuntimeOnly);
             world.insert(entity, Transform, { position: { x: chunk.cx * span, y: chunk.cy * span, z: chunk.cz * span } });
-            world.setParent(entity, built.entity);
+            world.setParent(entity, root);
         }
         const renderer = had ? world.get(entity, MeshRenderer) as MeshRendererData : null;
         world.insert(entity, MeshRenderer, {
@@ -573,6 +577,7 @@ export class VoxelPlugin implements Plugin {
             if (app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(had.mesh);
         }
         built.drawn.clear();
+        dropGroundDrawRoot(app.world, built.drawRoot);
         if (built.instance) Material.release(built.instance);
         built.instance = 0;
     }
