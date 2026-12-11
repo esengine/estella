@@ -11,7 +11,7 @@
  *          stylised sky lights the scene with the light it shows, under a real-time Sky Light.
  *
  *          The function is `skyRadiance(dir, sun, sunColor, env)`: `dir` and `sun` unit world directions (the sun is the
- *          first directional light, or straight up without one), `sunColor` that light's colour times intensity, and `env`
+ *          first directional light, or straight up without one), `sunColor` that light's linear colour times intensity, and `env`
  *          1 while the panorama is drawn — when a sun disc should be left out, since the directional light is the sun's
  *          direct light there. It returns linear radiance, before exposure. The effect's own params are uniforms like any
  *          effect's: in GLSL by name, in WGSL as `mc.<name>`; the time is `u_time.x` / `tc.u_time.x`. In a perspective view
@@ -253,7 +253,11 @@ void main() {
     ivec2 tiles;
     findSun(lightDir, lightColor, tiles);
     vec3 sun = lightDir.w > 0.5 ? lightDir.xyz : vec3(0.0, 1.0, 0.0);
-    vec3 sunColor = lightColor.rgb * lightColor.a;
+    vec3 sunColor = lightColor.rgb;
+#ifndef ES_LINEAR
+    sunColor = srgbToLinear(sunColor);
+#endif
+    sunColor *= lightColor.a;
 ${src.groundShadow ? `    if (u_cloudShadowPass > 0.5) {
         // A texel of the sun's cloud shadow map: a point on the ray through it, back in the world, and what of the sun is left there.
         // The pass covers the target, and this texel is found in the tile by the coordinates the sun's lookup reads it by.
@@ -291,10 +295,29 @@ ${src.over ? `    // Add light to the sky alone. A following fog pass can still 
     }
     vec3 col = ${src.still ? 'u_skyStillOn > 0.5 ? esStillRadiance(dir) * u_intensity : ' : ''}skyRadiance(dir, sun, sunColor, 0.0) * u_intensity;
     float room = 1.0 - src.a;
-${src.over ? `    if (u_hasSkySource > 0.5) room = 1.0 - surface.a;
-    else if (u_backgroundSky > 0.5) { if (depth >= 1.0) room = 1.0; }
-    else room = 1.0 - texture(u_sceneColor, v_texCoord).a;
-` : ''}    fragColor = vec4(src.rgb + room * col, src.a > 0.99 ? src.a : 1.0);
+${src.over ? `    vec3 skyCodes = vec3(0.0);
+    if (u_hasSkySource > 0.5) {
+        room = 1.0 - surface.a;
+        skyCodes = src.rgb - surface.rgb;
+    } else if (u_backgroundSky > 0.5) {
+        if (depth >= 1.0) {
+            room = 1.0;
+            skyCodes = src.rgb;
+        }
+    } else {
+        room = 1.0 - texture(u_sceneColor, v_texCoord).a;
+    }
+#ifndef ES_LINEAR
+    // Add in linear light on the uncovered sky, leaving the encoded surface untouched.
+    if (room > 0.0) {
+        skyCodes = max(skyCodes, vec3(0.0)) / room;
+        col = linearToSrgb(max(srgbToLinear(skyCodes) + col, vec3(0.0))) - skyCodes;
+    }
+#endif
+` : `#ifndef ES_LINEAR
+    col = linearToSrgb(max(col, vec3(0.0)));
+#endif
+`}    fragColor = vec4(src.rgb + room * col, src.a > 0.99 ? src.a : 1.0);
 }
 #pragma end
 
@@ -318,7 +341,11 @@ ${src.still ? STILL_READ_WGSL : ''}
     let found = findSun();
     var sun = vec3f(0.0, 1.0, 0.0);
     if (found.dir.w > 0.5) { sun = found.dir.xyz; }
-    let sunColor = found.color.rgb * found.color.a;
+    var sunColor = found.color.rgb;
+#ifndef ES_LINEAR
+    sunColor = srgbToLinear(sunColor);
+#endif
+    sunColor *= found.color.a;
 ${src.groundShadow ? `    if (mc.u_cloudShadowPass > 0.5) {
         let inTile = (v.v_texCoord - mc.u_cloudShadowRect.xy) / mc.u_cloudShadowRect.z;
         if (any(inTile < vec2f(0.0)) || any(inTile > vec2f(1.0))) { discard; }
@@ -351,14 +378,32 @@ ${src.over ? `    var surface = vec4f(0.0);
         esSkyPixel = sqrt(abs(dot(cross(dx, dy), dir)) / dot(ray, ray));
     }
     ${src.still ? `var col : vec3f;
-    if (mc.u_skyStillOn > 0.5) { col = esStillRadiance(dir) * mc.u_intensity; } else { col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity; }` : 'let col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity;'}
+    if (mc.u_skyStillOn > 0.5) { col = esStillRadiance(dir) * mc.u_intensity; } else { col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity; }` : 'var col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity;'}
     var a = 1.0;
     if (src.a > 0.99) { a = src.a; }
     var room = 1.0 - src.a;
-    ${src.over ? `if (mc.u_hasSkySource > 0.5) { room = 1.0 - surface.a; }
-    else if (mc.u_backgroundSky > 0.5) { if (depth >= 1.0) { room = 1.0; } }
-    else { room = 1.0 - textureSampleLevel(u_sceneColor, u_sceneColor_s, v.v_texCoord, 0.0).a; }` : ''}
-    return vec4f(src.rgb + room * col, a);
+${src.over ? `    var skyCodes = vec3f(0.0);
+    if (mc.u_hasSkySource > 0.5) {
+        room = 1.0 - surface.a;
+        skyCodes = src.rgb - surface.rgb;
+    } else if (mc.u_backgroundSky > 0.5) {
+        if (depth >= 1.0) {
+            room = 1.0;
+            skyCodes = src.rgb;
+        }
+    } else {
+        room = 1.0 - textureSampleLevel(u_sceneColor, u_sceneColor_s, v.v_texCoord, 0.0).a;
+    }
+#ifndef ES_LINEAR
+    if (room > 0.0) {
+        skyCodes = max(skyCodes, vec3f(0.0)) / room;
+        col = linearToSrgb(max(srgbToLinear(skyCodes) + col, vec3f(0.0))) - skyCodes;
+    }
+#endif
+` : `#ifndef ES_LINEAR
+    col = linearToSrgb(max(col, vec3f(0.0)));
+#endif
+`}    return vec4f(src.rgb + room * col, a);
 }
 #pragma end
 `;

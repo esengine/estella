@@ -13,7 +13,7 @@
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, HALF, SIZE } from './scene.mjs';
 import { entity, transform, volume } from './scene.mjs';
-import { axisAngle, mulQ, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
+import { axisAngle, mulQ, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, srgbEncode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
 const BETA_R = [0.0058, 0.0135, 0.0331], BETA_M = 0.021, H_R = 8, H_M = 1.2, SUN_I = 22, G = 0.76, SKY_GLOW = 0.03;
@@ -1294,6 +1294,29 @@ function heightFogSkyOverlayEdge(translucent = false) {
   })), about: 'An additive sky preserves the distant ridge coverage and gives only the visible sky its light' };
 }
 
+function gammaCustomSkyRidge(overlay) {
+  const id = overlay ? 'oracle-gamma-custom-sky-overlay-ridge' : 'oracle-gamma-custom-sky-ridge';
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  const effects = doc.entities[3].components[1].data.effects;
+  const [base, layer, fog] = effects;
+  const baseGain = 0.8, layerGain = overlay ? 0.5 : 0;
+  base.uniforms.u_intensity = baseGain;
+  layer.uniforms.u_intensity = layerGain;
+  if (!overlay) effects.splice(1, 1);
+  const sky = [0.1, 0.2, 0.9].map((v, i) => srgbEncode(v * baseGain + [0.8, 0.3, 0.05][i] * layerGain));
+  const rock = [fog.colors.u_fogColor.r, fog.colors.u_fogColor.g, fog.colors.u_fogColor.b].map(value => value * 0.75);
+  const mixed = rock.map((value, i) => (value + sky[i]) * 0.5);
+  return { ...reference, id, colorSpace: 'gamma',
+    expect: [[63, sky], [64, mixed], [65, rock]].map(([x, rgb]) => ({
+      x: x / (SIZE - 1), y: 0.6, rgb: rgb.map(v => Math.round(255 * v)), tol: 4,
+    })),
+    about: overlay ? 'A gamma sky adds the overlay in linear light before compositing the fogged ridge edge'
+      : 'A gamma sky encodes the light returned by the custom shader and preserves the fogged ridge edge',
+  };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2377,7 +2400,7 @@ function cloudOvercastCut(baked) {
  * `oracleSky` is a gradient by height plus the sun's light in a lobe round the sun, so a pixel is that sum exactly. An orthographic camera's
  * rays are parallel, so all of its pixels look along one direction and must be one colour.
  */
-function customSky({ id, ortho, pitch, yaw, sunPitch, sunYaw, farPlane = 2000, intensity = 0.9 }) {
+function customSky({ id, ortho, pitch, yaw, sunPitch, sunYaw, farPlane = 2000, intensity = 0.9, colorSpace = 'linear' }) {
   const aim = sunAim(sunPitch, sunYaw), sunColour = [1, 0.5, 0.25], sunI = 1;
   const doc = scene(id, () => [
     camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane: 1, farPlane }),
@@ -2403,7 +2426,7 @@ function customSky({ id, ortho, pitch, yaw, sunPitch, sunYaw, farPlane = 2000, i
   }
   // Every pixel one colour is the point of the orthographic case, and the harness wants that said: the colour, and all of the frame's pixels.
   const uniform = ortho ? { uniform: true, count: [{ rgb: expect[0].rgb, tol: 4, atLeast: SIZE * SIZE }] } : {};
-  return { id, doc, colorSpace: 'linear', expect, ...uniform, about: `Custom sky: gradient + sun lobe, ${ortho ? 'orthographic (one direction, one colour)' : 'perspective'}` };
+  return { id, doc, colorSpace, expect, ...uniform, about: `Custom sky: gradient + sun lobe, ${ortho ? 'orthographic (one direction, one colour)' : 'perspective'}` };
 }
 /** The one direction every ray of an orthographic camera looks along. */
 const pixelDirOrtho = (pitch, yaw) => norm(rotate(axisAngle([0, 1, 0], yaw), rotate(axisAngle([1, 0, 0], pitch), [0, 0, -1])));
@@ -2567,6 +2590,8 @@ export const SKY_SCENES = [
   heightFogAuthoredSkyDistance(),
   heightFogSkyOverlayEdge(),
   heightFogSkyOverlayEdge(true),
+  gammaCustomSkyRidge(false),
+  gammaCustomSkyRidge(true),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),
@@ -2655,5 +2680,6 @@ export const SKY_SCENES = [
   cloudShadow({ id: 'oracle-cloud-shadow-unlit-perspective', ortho: false, altitude: 2.2, shadowed: true, lit: false }),
   // The sun is 50 degrees up toward yaw 20; the camera looks 40 up toward it, so the lobe is on screen 10 degrees above the middle.
   customSky({ id: 'oracle-custom-sky-perspective', ortho: false, pitch: 40, yaw: 20, sunPitch: 50, sunYaw: 200 }),
+  customSky({ id: 'oracle-custom-sky-perspective-gamma', ortho: false, pitch: 40, yaw: 20, sunPitch: 50, sunYaw: 200, colorSpace: 'gamma' }),
   customSky({ id: 'oracle-custom-sky-ortho', ortho: true, pitch: 40, yaw: 20, sunPitch: 50, sunYaw: 200 }),
 ];
