@@ -1,0 +1,142 @@
+{
+ "version": 4,
+ "name": "oracle-bloom-before-sky-grade-pane",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0,
+       "w": 0.9945218953682733
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Translucent pane",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": -350
+      },
+      "scale": {
+       "x": 5,
+       "y": 5,
+       "z": 0.02
+      },
+      "rotation": {
+       "x": 0.10452846326765346,
+       "y": 0,
+       "z": 0,
+       "w": 0.9945218953682733
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.03,
+       "g": 0.14,
+       "b": 0.25,
+       "a": 0.5
+      },
+      "lit": false,
+      "opaque": false,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "verifySky",
+        "enabled": true,
+        "uniforms": {
+         "u_intensity": 3
+        }
+       },
+       {
+        "type": "bloom",
+        "enabled": true,
+        "uniforms": {
+         "u_threshold": 0.4,
+         "u_intensity": 0.8
+        }
+       },
+       {
+        "type": "highlightCompression",
+        "enabled": true,
+        "uniforms": {
+         "u_threshold": 0,
+         "u_intensity": 4
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

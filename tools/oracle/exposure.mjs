@@ -13,7 +13,7 @@
  *                 minimum and maximum, applied as colour x 2^EV.
  */
 import { scene, camera, mesh, transform, volume, SIZE } from './scene.mjs';
-import { encodeLinear8, encodeGamma8, clamp01, smoothstep, srgbDecode, highlightCompression } from './formulas.mjs';
+import { axisAngle, encodeLinear8, encodeGamma8, clamp01, smoothstep, srgbDecode, highlightCompression } from './formulas.mjs';
 
 const fx = (type, uniforms) => ({ type, enabled: true, uniforms });
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -73,6 +73,35 @@ function bloomHDRComposite() {
     expected: highlightCompression(ratios.map(c => c * peak), compression, threshold), tol: 2,
     about: 'Bloom keeps bright HDR colour representable so the highlight shoulder can preserve its hue',
   });
+}
+
+function bloomBeforeTranslucentSkyGrade() {
+  const id = 'oracle-bloom-before-sky-grade-pane';
+  const skyGain = 3, threshold = 0.4, intensity = 0.8;
+  const rock = [0.03, 0.14, 0.25], coverage = 0.5;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    const rotation = axisAngle([1, 0, 0], 12);
+    view.components[0] = transform([0, 0, 0], rotation);
+    const pane = mesh('Translucent pane', 'cube', [0, 0, -350], [5, 5, 0.02], rock,
+      { lit: false, opaque: false, castShadows: false });
+    pane.components[0].data.rotation = rotation;
+    pane.components[1].data.color.a = coverage;
+    return [view, pane, volume([
+      fx('verifySky', { u_intensity: skyGain }),
+      fx('bloom', { u_threshold: threshold, u_intensity: intensity }),
+      fx('highlightCompression', { u_threshold: 0, u_intensity: 4 }),
+    ])];
+  });
+  const sky = [0.1, 0.2, 0.9].map(v => v * skyGain);
+  const input = sky.map((v, i) => v * (1 - coverage) + rock[i] * coverage);
+  const glow = input.map(v => v * intensity * bloomContrib(input, threshold));
+  const grade = layer => highlightCompression(layer.map((v, i) => v + glow[i]), 4, 0);
+  const foreground = grade(rock), background = grade(sky);
+  const rgb = encodeLinear8(background.map((v, i) => v * (1 - coverage) + foreground[i] * coverage));
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8, uniform: true,
+    expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }], count: [{ rgb, tol: 3, atLeast: SIZE * SIZE }],
+    about: 'A uniform bloom adds the same glow behind and in front of a translucent pane before the highlight shoulder' };
 }
 
 // ---- auto exposure ---------------------------------------------------------------------------------------------------------------
@@ -646,6 +675,7 @@ export const EXPOSURE_SCENES = [
   bloomUniform({ id: 'oracle-bloom-over', colour: [0.7, 0.7, 0.7], threshold: 0.2, intensity: 0.5, radius: 1 }),
   bloomUniform({ id: 'oracle-bloom-below', colour: [0.2, 0.2, 0.2], threshold: 0.6, intensity: 2, radius: 1 }),
   bloomHDRComposite(),
+  bloomBeforeTranslucentSkyGrade(),
   exposureUniform({ id: 'oracle-exposure-mid', colour: [0.5, 0.5, 0.5] }),
   exposureSplitViews(),
   exposureSplitViews(true),
