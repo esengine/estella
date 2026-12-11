@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { SUN_OPTICS_GLSL, CAUSTIC_ATLAS_SIDE, CAUSTIC_SLICES, CAUSTIC_RECEIVER_GLSL, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL, DEFAULT_CAUSTIC_STRENGTH } from '../render/waterCaustics';
+import { SUN_OPTICS_GLSL, CAUSTIC_ATLAS_SIDE, CAUSTIC_SLICES, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL, DEFAULT_CAUSTIC_STRENGTH } from '../render/waterCaustics';
 import { WATER_DENSITY } from './waterShader';
 
 /** Stretch the reconstruction tent along the axes of the refracted cell. Its area
@@ -32,11 +32,21 @@ const FOOTPRINT_WGSL = `fn beamOffset(dx: vec2f, dz: vec2f, corner: vec2f) -> ve
     return vec3f(offset, major * minor);
 }`;
 
-const READ_RECEIVER_GLSL = `vec4 readReceiver(vec2 uv) {
+// The two capture targets use device clip depth. The copied atlas keeps the
+// zero-to-one device's packed format so all water readers decode it identically.
+const READ_RECEIVER_GLSL = `float receiverDepth01(vec4 record) {
+    return dot(record.rgb, vec3(1.0, 1.0/255.0, 1.0/65025.0)) * u_bakeReceiverEncoding.y + u_bakeReceiverEncoding.z;
+}
+float receiverPlaneDepth(vec4 record, vec4 levels) {
+    float reach = levels.w * ${CAUSTIC_SLICES - 1}.0;
+    float head = max(levels.x + levels.y - levels.z, 0.0) + reach * 0.01;
+    return receiverDepth01(record) * (head + reach) - head;
+}
+vec4 readReceiver(vec2 uv) {
     vec2 q = uv*u_bakeReceiverWindow.z + u_bakeReceiverWindow.xy;
     q.y = 1.0-q.y;
-    vec4 fixedHit = textureLod(u_bakeReceiverDepth,q,0.0);
-    if (fixedHit.r < 0.49) fixedHit.a = 0.0;
+    vec4 fixedHit = vec4(0.0);
+    if (u_bakeReceiverEncoding.x > 0.5) fixedHit = textureLod(u_bakeReceiverDepth,q,0.0);
     if (u_bakeReceiverWindow.w > 0.5) {
         vec4 movingHit = textureLod(u_bakeMovingDepth,q,0.0);
         if (movingHit.a > 0.5 && (fixedHit.a < 0.5 || receiverPlaneDepth(movingHit,u_levels) < receiverPlaneDepth(fixedHit,u_levels))) return movingHit;
@@ -44,17 +54,19 @@ const READ_RECEIVER_GLSL = `vec4 readReceiver(vec2 uv) {
     return fixedHit;
 }`;
 
-const RECEIVER_WGSL = `fn receiverPlaneDepth(record: vec4f) -> f32 {
+const RECEIVER_WGSL = `fn receiverDepth01(record: vec4f) -> f32 {
+    return dot(record.rgb, vec3f(1.0, 1.0/255.0, 1.0/65025.0)) * mc.u_bakeReceiverEncoding.y + mc.u_bakeReceiverEncoding.z;
+}
+fn receiverPlaneDepth(record: vec4f) -> f32 {
     let reach = mc.u_levels.w * ${CAUSTIC_SLICES - 1}.0;
     let head = max(mc.u_levels.x + mc.u_levels.y - mc.u_levels.z, 0.0) + reach * 0.01;
-    let z = 2.0 * dot(record.rgb, vec3f(1.0, 1.0/255.0, 1.0/65025.0)) - 1.0;
-    return z * (head + reach) - head;
+    return receiverDepth01(record) * (head + reach) - head;
 }
 fn readReceiver(uv: vec2f) -> vec4f {
     let q = uv*mc.u_bakeReceiverWindow.z + mc.u_bakeReceiverWindow.xy;
     let at = vec2f(q.x,1.0-q.y);
-    var fixedHit = textureSampleLevel(u_bakeReceiverDepth,u_bakeReceiverDepth_s,at,0.0);
-    if (fixedHit.r < 0.49) { fixedHit.a = 0.0; }
+    var fixedHit = vec4f(0.0);
+    if (mc.u_bakeReceiverEncoding.x > 0.5) { fixedHit = textureSampleLevel(u_bakeReceiverDepth,u_bakeReceiverDepth_s,at,0.0); }
     if (mc.u_bakeReceiverWindow.w > 0.5) {
         let movingHit = textureSampleLevel(u_bakeMovingDepth,u_bakeMovingDepth_s,at,0.0);
         if (movingHit.a > 0.5 && (fixedHit.a < 0.5 || receiverPlaneDepth(movingHit) < receiverPlaneDepth(fixedHit))) { return movingHit; }
@@ -70,6 +82,7 @@ export const CAUSTIC_PROJECTION = `#pragma shader "Water Forward Light Bundles"
 #pragma param u_bakeReceiverDepth texture default(black) texel(data)
 #pragma param u_bakeMovingDepth texture default(black) texel(data)
 #pragma param u_bakeReceiverWindow vec4 default(0,0,1,0)
+#pragma param u_bakeReceiverEncoding vec4 default(0,1,0,0)
 #pragma param u_window vec4 default(0,0,1,1)
 #pragma param u_causticRectLow vec2 default(0,0) ui(hidden)
 #pragma param u_levels vec4 default(0,1,0,1)
@@ -91,7 +104,6 @@ out vec4 v_moment;
 out vec2 v_tileUV;
 out vec2 v_hit;
 ${SUN_OPTICS_GLSL}
-${CAUSTIC_RECEIVER_GLSL}
 ${READ_RECEIVER_GLSL}
 float firstHit(vec2 entry, vec2 drift, float start, float reach) {
     // Walk in light space, where even a grazing flat ray is stationary. Refine the
@@ -197,7 +209,6 @@ in vec4 v_moment;
 in vec2 v_tileUV;
 in vec2 v_hit;
 out vec4 fragColor;
-${CAUSTIC_RECEIVER_GLSL}
 ${READ_RECEIVER_GLSL}
 ${WATER_ZONE_LAYER_GLSL}
 // The depth copy is one fragment per optical column. Keep dry and absent hits
@@ -226,7 +237,13 @@ void main() {
     if (v_hit.x != 0.0) {
         vec4 record = readReceiver(v_tileUV);
         if (v_hit.x < 0.0) {
-            if (record.a > 0.5) record.a = (128.0 + 31.75 * receiverGain(v_tileUV,receiverPlaneDepth(record,u_levels))) / 255.0;
+            if (record.a > 0.5) {
+                record.a = (128.0 + 31.75 * receiverGain(v_tileUV,receiverPlaneDepth(record,u_levels))) / 255.0;
+                if (u_bakeReceiverEncoding.y < 2.0) {
+                    vec3 packed = fract(clamp(receiverDepth01(record) * 0.5 + 0.5, 0.0, 0.999999) * vec3(1.0,255.0,65025.0));
+                    record.rgb = packed - packed.yzz * vec3(1.0/255.0,1.0/255.0,0.0);
+                }
+            }
             fragColor = record;
             return;
         }
@@ -352,7 +369,14 @@ fn receiverGain(uv: vec2f, depth: f32) -> f32 {
     if (v.hit.x != 0.0) {
         let record=readReceiver(v.tileUV);
         if (v.hit.x < 0.0) {
-            if (record.a > 0.5) { return vec4f(record.rgb,(128.0+31.75*receiverGain(v.tileUV,receiverPlaneDepth(record)))/255.0); }
+            if (record.a > 0.5) {
+                let alpha = (128.0+31.75*receiverGain(v.tileUV,receiverPlaneDepth(record)))/255.0;
+                if (mc.u_bakeReceiverEncoding.y < 2.0) {
+                    let packed = fract(clamp(receiverDepth01(record) * 0.5 + 0.5, 0.0, 0.999999) * vec3f(1.0,255.0,65025.0));
+                    return vec4f(packed - packed.yzz * vec3f(1.0/255.0,1.0/255.0,0.0), alpha);
+                }
+                return vec4f(record.rgb, alpha);
+            }
             return record;
         }
         if(record.a<0.5 || abs(receiverPlaneDepth(record)-v.hit.y)>2.5*mc.u_window.z/mc.u_window.w) { discard; }

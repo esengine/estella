@@ -1,4 +1,5 @@
 #include "MockGfxDevice.hpp"
+#include "esengine/renderer/frame/FrameConstants.hpp"
 #include "esengine/renderer/frame/RenderFrame.hpp"
 #include "esengine/renderer/frame/RenderContext.hpp"
 #include "esengine/renderer/frame/PostProcessPipeline.hpp"
@@ -480,10 +481,32 @@ void main() { fragColor = vec4(1.0); }
         CHECK(frame.materialBakeState(ticket) == 1, "the optical bake completes");
         return FrameProfiler::get().lastJson().find("\"render.water.causticReceivers\"") != std::string::npos;
     };
+    bool sawReceiverProjection = false;
+    device.observeUpdateBuffer = [&](const void* data, u32 size) {
+        if (size != sizeof(FrameConstants)) return;
+        FrameConstants constants;
+        std::memcpy(&constants, data, sizeof(constants));
+        const auto& p = constants.viewProjection;
+        if (std::abs(p[0][0] - 0.025f) > 1e-6f || std::abs(p[2][1] + 0.025f) > 1e-6f) return;
+        sawReceiverProjection = true;
+        const auto clipZ = [&](f32 worldY) {
+            const f32 relativeY = worldY - constants.renderOrigin.y - constants.renderOriginLow.y;
+            return (p * glm::vec4(0.0f, relativeY, 0.0f, 1.0f)).z;
+        };
+        const f32 nearClip = clipDepthNearZ(device.clipDepthRange());
+        CHECK(std::abs(clipZ(16.8f) - nearClip) < 1e-5f && std::abs(clipZ(-72.0f) - 1.0f) < 1e-5f,
+              "the optical capture spans the device's full clip range");
+        CHECK(clipZ(18.0f) < nearClip, "geometry above the optical window clips before writing depth");
+    };
     CHECK(bake(), "the initial optical bake draws the fixed receiver map");
+    CHECK(sawReceiverProjection, "the optical bake uploaded its receiver projection");
     CHECK(!bake(), "unchanged inputs reuse the fixed receiver map");
+    device.clipRange = ClipDepthRange::ZeroToOne;
+    sawReceiverProjection = false;
     device.updateTexture(resources.getTexture(coverage)->handle(), 0, 0, 1, 1, pixels, false);
     CHECK(bake(), "a strand mask pixel write redraws the fixed receiver map");
+    device.observeUpdateBuffer = {};
+    CHECK(sawReceiverProjection, "the optical bake uploaded its zero-to-one receiver projection");
     CHECK(!bake(), "the fixed receiver map is reusable again");
 
     constexpr const char* albedoSource = R"(#pragma shader "Named albedo caster"

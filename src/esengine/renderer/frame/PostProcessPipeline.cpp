@@ -1075,7 +1075,13 @@ bool PostProcessPipeline::drawProjectedMaterial(u32 material, u32 instances, u32
         if (projected_triangle_indices_ == BufferHandle::Invalid) return false;
     }
     applyPassPipeline(*shader, false, true);
-    if (!context_.materials().bindThrough(material, ref, {{"u_bakeSun", sun}, {"u_bakeReceiverWindow", receiverWindow}}, scratch)) return false;
+    // The shadow shader packs z * 0.5 + 0.5 on every device. Expand a
+    // zero-to-one device's upper half before using it as optical depth.
+    const f32 nearClip = clipDepthNearZ(device_.clipDepthRange());
+    const glm::vec4 receiverEncoding(receiverDepth != TextureHandle::Invalid ? 1.0f : 0.0f,
+                                     2.0f + nearClip, -1.0f - nearClip, 0.0f);
+    if (!context_.materials().bindThrough(material, ref, {{"u_bakeSun", sun}, {"u_bakeReceiverWindow", receiverWindow},
+                                                        {"u_bakeReceiverEncoding", receiverEncoding}}, scratch)) return false;
     device_.setVertexBuffer(0, screen_quad_vbo_, 0);
     if (receiverDepth != TextureHandle::Invalid) {
         if (const auto* slot = layout->findTexture("u_bakeReceiverDepth")) device_.bindTexture(slot->unit, receiverDepth);

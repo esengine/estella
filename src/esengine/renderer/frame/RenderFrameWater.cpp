@@ -39,9 +39,11 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
     matrix[1][1] = 2.0 * slope.y / extent;
     matrix[2][1] = -2.0 / extent;
     matrix[3][1] = 1.0 - 2.0 * (origin.z - z + slope.y * levelInFrame) / extent;
-    matrix[1][2] = -1.0 / height;
+    // Use the engine's full clip range so geometry above the optical window
+    // is clipped before it can hide a receiver in either depth map.
+    matrix[1][2] = -2.0 / height;
     matrix[2][2] = 0.0;
-    matrix[3][2] = (heightOriginInFrame + top) / height;
+    matrix[3][2] = 2.0 * (heightOriginInFrame + top) / height - 1.0;
     const glm::mat4 projection(matrix);
 
     Frustum frustum;
@@ -153,7 +155,7 @@ RenderFrame::ReceiverMaps RenderFrame::declareCausticReceivers(ecs::Registry& re
         }
         if (capture.constants == BufferHandle::Invalid) continue;
         capture.pool.upload();
-        context_.prepareFrameConstants(capture.constants, projection);
+        context_.prepareFrameConstants(capture.constants, toClipDepthRange(projection, device_.clipDepthRange()));
         rg::PassDesc pass;
         pass.name = moving ? "water-caustic-moving-receivers" : "water-caustic-fixed-receivers";
         pass.write = depth;
