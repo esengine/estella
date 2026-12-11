@@ -1,0 +1,172 @@
+{
+ "version": 4,
+ "name": "oracle-shafts-source-frame-edge-departed",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "w": 1
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 1000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 70
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Distant ridge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -120,
+       "z": -300
+      },
+      "scale": {
+       "x": 5.6,
+       "y": 1.5,
+       "z": 0.04
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.025,
+       "g": 0.055,
+       "b": 0.08,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ridge in front of the visible sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 230,
+       "y": -20,
+       "z": -294
+      },
+      "scale": {
+       "x": 1.3,
+       "y": 1.3,
+       "z": 0.03
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.035,
+       "g": 0.08,
+       "b": 0.11,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "lightShafts",
+        "enabled": true,
+        "uniforms": {
+         "u_sunAzimuth": 144.62485032383847,
+         "u_sunElevation": 3,
+         "u_followSun": 0,
+         "u_intensity": 0.7,
+         "u_decay": 1,
+         "u_reach": 0.6
+        },
+        "colors": {
+         "u_sunColor": {
+          "r": 1,
+          "g": 0.84,
+          "b": 0.65,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

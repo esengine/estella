@@ -880,9 +880,9 @@ function lightShaftSubpixelSource(occlusion) {
     about: `Light shafts respect a subpixel sun near a ridge edge with ${occlusion} coverage` };
 }
 
-function lightShaftSourceAtFrameEdge(outside = false) {
-  const id = `oracle-shafts-source-frame-edge${outside ? '-outside' : ''}`;
-  const fov = 70, depth = 300, sunX = outside ? 1.002 : 0.998, elevation = 3, intensity = 0.7;
+function lightShaftSourceAtFrameEdge(sunX = 0.998, suffix = '') {
+  const id = `oracle-shafts-source-frame-edge${suffix}`;
+  const fov = 70, depth = 300, elevation = 3, intensity = 0.7;
   const tanHalfFov = Math.tan(fov * Math.PI / 360);
   const yaw = Math.atan((sunX - 0.5) * 2 * tanHalfFov);
   const sunY = 0.5 - 0.5 * Math.tan(elevation * Math.PI / 180) / (Math.cos(yaw) * tanHalfFov);
@@ -894,8 +894,15 @@ function lightShaftSourceAtFrameEdge(outside = false) {
       u_intensity: intensity, u_decay: 1, u_reach: 0.6 }, { u_sunColor: { r: 1, g: 0.84, b: 0.65, a: 1 } })]),
   ]);
   Object.assign(doc.entities[0].components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
-  // The visible edge is all ridge. Once the sun's centre leaves the view, fade toward open sky over a texel.
-  const transmission = smoothstep(0, 1, Math.max(0, sunX - 1) * SIZE);
+  // The edge is all ridge. Its coverage continues until the last part of
+  // the projected disc exits, then fades toward an open-sky estimate.
+  const el = elevation * Math.PI / 180;
+  const direction = [Math.cos(el) * Math.sin(yaw), Math.sin(el), -Math.cos(el) * Math.cos(yaw)];
+  const row = [1 / tanHalfFov, 0, Math.min(2 * sunX - 1, 1)];
+  const component = row.reduce((sum, value, i) => sum + value * direction[i], 0);
+  const extent = Math.hypot(...row.map((value, i) => value - component * direction[i]));
+  const radius = 0.5 * Math.tan(0.265 * Math.PI / 180) * extent / -direction[2];
+  const transmission = smoothstep(0, 1, (sunX - 1 - radius) / Math.max(radius * 0.7, 1 / SIZE));
   const expect = [[0.5, 0.18], [0.65, 0.27], [0.72, 0.25]].map(([x, y]) => {
     const falloff = 1 - smoothstep(0, 1.2, Math.hypot(sunX - x, sunY - y));
     return { x, y, rgb: encodeLinear8([1, 0.84, 0.65].map(c => srgbDecode(c) * intensity * falloff * transmission)), tol: 5 };
@@ -1284,7 +1291,8 @@ export const LENS_SCENES = [
   lightShaftDiscAtRidge(true),
   lightShaftDiscAtRidge(false),
   lightShaftSourceAtFrameEdge(),
-  lightShaftSourceAtFrameEdge(true),
+  lightShaftSourceAtFrameEdge(1.002, '-outside'),
+  lightShaftSourceAtFrameEdge(1.007, '-departed'),
   lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { skipEffects: [], lightShaftSamples: 16 } } } }),
   lightShafts({ id: 'oracle-shafts-low-quality-no-decay', ortho: false, sunElevation: 20, decay: 1, intensity: 0.5,

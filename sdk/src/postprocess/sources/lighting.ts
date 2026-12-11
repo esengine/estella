@@ -1814,11 +1814,13 @@ float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCovera
     float scale = 0.5 * tan(radians(sunRadius)) / clipW;
     vec2 radius = extent * scale;
     vec2 dimensions = vec2(size);
-    // Continue the visible edge's coverage for the part of the disc just outside it.
-    // Fade toward estimated open sky over at least one texel once its centre leaves the frame.
+    // Extend the visible coverage to the offscreen part of the disc. Keep
+    // honouring the ridge until the disc clears the frame, then fade to an
+    // open-sky estimate over at least one texel.
     vec2 fadeSpan = max(radius * 0.7, 1.0 / dimensions);
-    vec2 outside = abs(sunUv - clamp(sunUv, vec2(0.0), vec2(1.0))) / fadeSpan;
-    float departure = max(outside.x, outside.y);
+    vec2 outside = abs(sunUv - clamp(sunUv, vec2(0.0), vec2(1.0)));
+    vec2 beyondDisc = max(outside - radius, vec2(0.0)) / fadeSpan;
+    float departure = max(beyondDisc.x, beyondDisc.y);
     if (departure >= 1.0) return 1.0;
 
     vec2 centre = sunUv * dimensions;
