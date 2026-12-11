@@ -709,6 +709,15 @@ function lightShaftsAtSkyHorizon(altitude, planet = false, panorama = 0, authore
     : 'A scene sun hidden by the sky horizon casts no screen-space glow over distant slopes' };
 }
 
+function lightShaftsAtAuthoredHorizon() {
+  const test = lightShaftsAtSkyHorizon(0);
+  const id = 'oracle-shafts-sky-horizon-ground-authored-sky';
+  test.doc.name = id;
+  const sky = test.doc.entities.at(-1).components[1].data.effects[0];
+  Object.assign(sky.uniforms, { u_followSun: 0, u_sunAzimuth: 180, u_sunElevation: -3 });
+  return { ...test, id, about: 'Scene light shafts share the authored sky horizon when both suns line up' };
+}
+
 function brightLightShafts() {
   const id = 'oracle-shafts-hdr-range';
   const tint = [1, 0.45, 0.25], intensity = 40000, threshold = 0, compression = 4;
@@ -1242,6 +1251,7 @@ export const LENS_SCENES = [
   lightShaftsFollowIntensity(0.25),
   lightShaftsFollowIntensity(0),
   lightShaftsAtSkyHorizon(0),
+  lightShaftsAtAuthoredHorizon(),
   lightShaftsAtSkyHorizon(20),
   lightShaftsAtSkyHorizon(0, true),
   lightShaftsAtSkyHorizon(0, false, 0.25),

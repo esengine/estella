@@ -12,14 +12,23 @@ export { FIT_HDR_TARGET_GLSL, FIT_HDR_TARGET_WGSL } from '../../render/shaderLib
 
 export const SKY_SUN_HORIZON_PARAMS = `#pragma param u_skyHorizonWeight float default(0) ui(hidden)
 #pragma param u_skyHorizonFallbackWeight float default(0) ui(hidden)
+#pragma param u_skyHorizonAlignedWeight float default(0) ui(hidden)
+#pragma param u_skyHorizonSunX float default(0) ui(hidden)
+#pragma param u_skyHorizonSunY float default(0) ui(hidden)
+#pragma param u_skyHorizonSunZ float default(0) ui(hidden)
 #pragma param u_skyUpX float default(0) ui(hidden)
 #pragma param u_skyUpY float default(1) ui(hidden)
 #pragma param u_skyUpZ float default(0) ui(hidden)
 #pragma param u_skyHorizonMin float default(0) ui(hidden)
 #pragma param u_skyHorizonMax float default(0) ui(hidden)`;
 
-export const SKY_SUN_HORIZON_GLSL = `float skySunHorizonWeight(bool hasSceneSun) {
-    return hasSceneSun ? u_skyHorizonWeight : u_skyHorizonFallbackWeight;
+export const SKY_SUN_HORIZON_GLSL = `float skySunHorizonWeight(vec4 sceneSun) {
+    if (sceneSun.w <= 0.5) return u_skyHorizonFallbackWeight;
+    if (u_skyHorizonAlignedWeight > 0.0) {
+        vec3 authored = vec3(u_skyHorizonSunX, u_skyHorizonSunY, u_skyHorizonSunZ);
+        if (all(lessThanEqual(abs(sceneSun.xyz - authored), vec3(1e-5)))) return u_skyHorizonAlignedWeight;
+    }
+    return u_skyHorizonWeight;
 }
 
 float skySunVisibility(vec3 sun, float weight) {

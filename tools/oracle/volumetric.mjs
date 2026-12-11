@@ -99,9 +99,10 @@ function volumetricFog({ id, ortho, shadows, density = DENSITY }) {
 }
 
 function volumetricFogBlendAtLowSun(skyAltitude, panorama = 0, authoredFallback = false, skyFollowsSun = true) {
-  const fallbackSuffix = authoredFallback ? (skyFollowsSun ? '-fallback' : '-fallback-authored-sky') : '';
+  const suffix = authoredFallback ? (skyFollowsSun ? '-fallback' : '-fallback-authored-sky')
+    : skyFollowsSun ? '' : '-authored-sky';
   const id = skyAltitude === undefined ? 'oracle-volumetric-blend-low-sun'
-    : `oracle-height-fog-sun-horizon-${panorama ? 'panorama-blend' : skyAltitude}${fallbackSuffix}`;
+    : `oracle-height-fog-sun-horizon-${panorama ? 'panorama-blend' : skyAltitude}${suffix}`;
   const fov = 12, far = 100000, density = -Math.log(0.82) / far;
   const share = 0.5, intensity = 4, elevation = skyAltitude === undefined ? 6 : -3;
   const aim = sunAim(elevation, 180);
@@ -137,6 +138,7 @@ function volumetricFogBlendAtLowSun(skyAltitude, panorama = 0, authoredFallback 
       u_altitude: skyAltitude, u_followSun: 1, u_clouds: 0, u_moon: 0, u_stars: 0,
       ...(panorama ? { u_panorama: panorama } : {}),
       ...fallbackSun,
+      ...(!skyFollowsSun && !authoredFallback ? { u_sunAzimuth: 180, u_sunElevation: elevation } : {}),
       u_followSun: Number(skyFollowsSun),
     } });
   }
@@ -1626,6 +1628,7 @@ export const VOLUMETRIC_SCENES = [
   scriptBoundHeightFog(),
   volumetricFogBlendAtLowSun(),
   volumetricFogBlendAtLowSun(0),
+  volumetricFogBlendAtLowSun(0, 0, false, false),
   volumetricFogBlendAtLowSun(20),
   volumetricFogBlendAtLowSun(0, 0.25),
   volumetricFogBlendAtLowSun(0, 0, true),

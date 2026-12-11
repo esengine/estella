@@ -1795,7 +1795,7 @@ void main() {
     float az = radians(u_sunAzimuth);
     float el = radians(u_sunElevation);
     vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
-    float horizonWeight = skySunHorizonWeight(lightDir.w > 0.5);
+    float horizonWeight = skySunHorizonWeight(lightDir);
     float sunVisibility = skySunVisibility(sun, horizonWeight);
     if (follow && sunVisibility > 0.0 && u_shadowParams.x > 0.5) {
         // The cloud atlas already records the light reaching this view's altitude.
