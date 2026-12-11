@@ -11,6 +11,7 @@ vi.mock('../src/render/material', () => ({
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
 import { PostProcessAPI, PostProcessStack, postProcessEffects, initPostProcessAPI, shutdownPostProcessAPI, getEffectDef } from '../src/postprocess';
+import { bindSceneCamera } from '../src/postprocess/PostProcessAPI';
 import { Material } from '../src/render/material';
 import { setLinearColorSpace } from '../src/ecs/env';
 import type { ESEngineModule } from '../src/wasm';
@@ -40,6 +41,7 @@ function createPostProcessMockModule() {
         postprocess_setBypass: vi.fn(),
         postprocess_setOutputTransform: vi.fn(),
         postprocess_setMsaaSamples: vi.fn(),
+        postprocess_setDisplayLut: vi.fn(),
         postprocess_setOutputViewport: vi.fn(),
     };
 
@@ -81,6 +83,55 @@ describe('PostProcess API', () => {
 
         api.setBypass(true);
         expect(requestFrame).toHaveBeenCalledTimes(2);
+    });
+
+    it('requests frames for attached post-process edits and ignores detached or unchanged stacks', () => {
+        const requestFrame = vi.fn(), api = new PostProcessAPI(requestFrame);
+        const stack = api.createStack().addPass('grade', 1);
+        expect(requestFrame).not.toHaveBeenCalled();
+
+        api.bind(1, stack);
+        expect(requestFrame).toHaveBeenCalledOnce();
+        stack.setUniform('grade', 'u_exposure', -2);
+        expect(requestFrame).toHaveBeenCalledTimes(2);
+        stack.setUniform('grade', 'u_exposure', -2);
+        api.bind(1, stack);
+        expect(requestFrame).toHaveBeenCalledTimes(2);
+
+        api.unbind(1);
+        expect(requestFrame).toHaveBeenCalledTimes(3);
+        stack.setEnabled('grade', false);
+        expect(requestFrame).toHaveBeenCalledTimes(3);
+
+        api.setScreenStack(stack);
+        expect(requestFrame).toHaveBeenCalledTimes(4);
+        stack.setEnabled('grade', true);
+        expect(requestFrame).toHaveBeenCalledTimes(5);
+        stack.destroy();
+        expect(requestFrame).toHaveBeenCalledTimes(6);
+        expect(api.screenStack).toBeNull();
+    });
+
+    it('redraws when the scene enables or bypasses a camera stack', () => {
+        const requestFrame = vi.fn(), api = new PostProcessAPI(requestFrame);
+        const stack = api.createStack().addPass('grade', 1);
+        const binding = bindSceneCamera(api, 1, stack, false);
+        requestFrame.mockClear();
+        stack.setUniform('grade', 'u_exposure', 1);
+        expect(requestFrame).not.toHaveBeenCalled();
+        binding.enabled = true;
+        expect(requestFrame).toHaveBeenCalledOnce();
+        binding.enabled = true;
+        expect(requestFrame).toHaveBeenCalledOnce();
+        binding.enabled = false;
+        expect(requestFrame).toHaveBeenCalledTimes(2);
+    });
+
+    it('applies a display LUT when it is the only effect on a camera', () => {
+        pp.bind(1, pp.createStack().setDisplayLut(7, 0.5));
+        pp._applyForCamera(1);
+        expect(mock.postprocess_setBypass).toHaveBeenCalledWith(false);
+        expect(mock.postprocess_setDisplayLut).toHaveBeenCalledWith(7, 0.5);
     });
 
     // =========================================================================

@@ -45,13 +45,23 @@ export interface SceneCameraBinding {
 class CameraBindings extends Map<Entity, PostProcessStack> {
     private readonly scenes_ = new Map<Entity, SceneCameraBinding>();
 
+    constructor(private readonly requestFrame_?: () => void) { super(); }
+
     claim(camera: Entity, enabled: boolean): SceneCameraBinding {
+        const before = this.activeStack(camera);
+        const requestFrame = this.requestFrame_;
         const binding: SceneCameraBinding = {
-            enabled,
+            get enabled() { return enabled; },
+            set enabled(value) {
+                if (value === enabled) return;
+                enabled = value;
+                if (binding.isCurrent()) requestFrame?.();
+            },
             isCurrent: () => this.scenes_.get(camera) === binding,
             release: () => { if (binding.isCurrent()) this.delete(camera); },
         };
         this.scenes_.set(camera, binding);
+        if (this.activeStack(camera) !== before) requestFrame?.();
         return binding;
     }
 
@@ -60,18 +70,26 @@ class CameraBindings extends Map<Entity, PostProcessStack> {
     }
 
     override set(camera: Entity, stack: PostProcessStack): this {
+        const before = this.activeStack(camera);
         this.scenes_.delete(camera);
-        return super.set(camera, stack);
+        super.set(camera, stack);
+        if (before !== stack) this.requestFrame_?.();
+        return this;
     }
 
     override delete(camera: Entity): boolean {
+        const before = this.activeStack(camera);
         this.scenes_.delete(camera);
-        return super.delete(camera);
+        const removed = super.delete(camera);
+        if (before) this.requestFrame_?.();
+        return removed;
     }
 
     override clear(): void {
+        const hadBinding = this.size > 0;
         this.scenes_.clear();
         super.clear();
+        if (hadBinding) this.requestFrame_?.();
     }
 }
 
@@ -83,8 +101,33 @@ class CameraBindings extends Map<Entity, PostProcessStack> {
 export class PostProcessState {
     nextStackId = 1;
     readonly stacks: Map<number, PostProcessStack> = new Map();
-    readonly cameraBindings = new CameraBindings();
-    screenStack: PostProcessStack | null = null;
+    readonly cameraBindings: CameraBindings;
+    private screenStack_: PostProcessStack | null = null;
+
+    constructor(private readonly requestFrame_?: () => void) {
+        this.cameraBindings = new CameraBindings(requestFrame_);
+    }
+
+    get screenStack(): PostProcessStack | null { return this.screenStack_; }
+    set screenStack(stack: PostProcessStack | null) {
+        if (stack === this.screenStack_) return;
+        this.screenStack_ = stack;
+        this.requestFrame_?.();
+    }
+
+    /** A stack can be edited while it is detached or its scene is suspended. */
+    requestStackFrame(stack: PostProcessStack): void {
+        if (!this.requestFrame_) return;
+        if (this.screenStack_ === stack) {
+            this.requestFrame_();
+            return;
+        }
+        for (const [camera, bound] of this.cameraBindings) {
+            if (bound !== stack || this.cameraBindings.activeStack(camera) !== stack) continue;
+            this.requestFrame_();
+            return;
+        }
+    }
 
     /** Create a stack owned by (and registered in) this state. */
     createStack(): PostProcessStack {
@@ -116,6 +159,11 @@ export class PostProcessStack {
         state.stacks.set(this.id, this);
     }
 
+    private changed(): void {
+        this.dirty_ = true;
+        this.state_.requestStackFrame(this);
+    }
+
     addPass(name: string, shader: ShaderHandle, scale = 1, continuesEffect = false, minScale?: number): this {
         this.passes_.push({
             name,
@@ -128,7 +176,7 @@ export class PostProcessStack {
             continuesEffect,
             ...(minScale !== undefined ? { minScale } : {}),
         });
-        this.dirty_ = true;
+        this.changed();
         return this;
     }
 
@@ -145,7 +193,7 @@ export class PostProcessStack {
             continuesEffect: false,
             compute,
         });
-        this.dirty_ = true;
+        this.changed();
         return this;
     }
 
@@ -162,7 +210,7 @@ export class PostProcessStack {
             continuesEffect: false,
             native: kind,
         });
-        this.dirty_ = true;
+        this.changed();
         return this;
     }
 
@@ -170,7 +218,7 @@ export class PostProcessStack {
         const idx = this.passes_.findIndex(p => p.name === name);
         if (idx !== -1) {
             this.passes_.splice(idx, 1);
-            this.dirty_ = true;
+            this.changed();
         }
         return this;
     }
@@ -178,7 +226,7 @@ export class PostProcessStack {
     clearPasses(): this {
         if (this.passes_.length > 0) {
             this.passes_.length = 0;
-            this.dirty_ = true;
+            this.changed();
         }
         this.setDisplayLut(0, 0);
         return this;
@@ -193,7 +241,7 @@ export class PostProcessStack {
         const wanted = texture !== 0 && amount > 0 ? { texture, amount: Math.min(amount, 1) } : { texture: 0, amount: 0 };
         if (wanted.texture !== this.displayLut_.texture || wanted.amount !== this.displayLut_.amount) {
             this.displayLut_ = wanted;
-            this.dirty_ = true;
+            this.changed();
         }
         return this;
     }
@@ -206,7 +254,7 @@ export class PostProcessStack {
         const pass = this.passes_.find(p => p.name === passName);
         if (pass && pass.effect !== effect) {
             pass.effect = effect;
-            this.dirty_ = true;
+            this.changed();
         }
         return this;
     }
@@ -215,7 +263,7 @@ export class PostProcessStack {
         const pass = this.passes_.find(p => p.name === name);
         if (pass && pass.enabled !== enabled) {
             pass.enabled = enabled;
-            this.dirty_ = true;
+            this.changed();
         }
         return this;
     }
@@ -225,7 +273,7 @@ export class PostProcessStack {
         if (pass) {
             if (pass.floatUniforms.get(uniform) !== value) {
                 pass.floatUniforms.set(uniform, value);
-                this.dirty_ = true;
+                this.changed();
             }
         }
         return this;
@@ -237,7 +285,7 @@ export class PostProcessStack {
         if (pass) {
             if (pass.textureUniforms.get(uniform) !== textureHandle) {
                 pass.textureUniforms.set(uniform, textureHandle);
-                this.dirty_ = true;
+                this.changed();
             }
         }
         return this;
@@ -249,19 +297,21 @@ export class PostProcessStack {
             const cur = pass.vec4Uniforms.get(uniform);
             if (!cur || cur.x !== value.x || cur.y !== value.y || cur.z !== value.z || cur.w !== value.w) {
                 pass.vec4Uniforms.set(uniform, { ...value });
-                this.dirty_ = true;
+                this.changed();
             }
         }
         return this;
     }
 
     setAllPassesEnabled(enabled: boolean): void {
+        let changed = false;
         for (const pass of this.passes_) {
             if (pass.enabled !== enabled) {
                 pass.enabled = enabled;
-                this.dirty_ = true;
+                changed = true;
             }
         }
+        if (changed) this.changed();
     }
 
     get passCount(): number {
@@ -302,6 +352,7 @@ export class PostProcessStack {
             }
         }
 
+        if (this.state_.screenStack === this) this.state_.screenStack = null;
         this.state_.stacks.delete(this.id);
     }
 }

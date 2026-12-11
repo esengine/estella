@@ -192,6 +192,18 @@ function sceneLut({ id, colorSpace = 'linear', bound = true }) {
   };
 }
 
+function displayLutOnly() {
+  const lut = { ...fx('displayLut', { u_intensity: 1 }), textures: { u_lut: '/scenes/lut-grade/lut.png' } };
+  return {
+    ...patches({
+      id: 'oracle-display-lut-only', colorSpace: 'linear', colours: COLOURS.slice(0, 4), effects: [lut],
+      out: ([red, green, blue]) => [blue, green, red],
+      about: 'A camera with only a display LUT exchanges red and blue after encoding',
+    }),
+    play: true, warm: true, steps: 12,
+  };
+}
+
 function sceneLutHdrRamp() {
   const id = 'oracle-scene-lut-hdr-ramp';
   const material = `${id}.esmaterial`;
@@ -713,6 +725,7 @@ export const POST_SCENES = [
   signedToneMap('none', true),
   ...['aces', 'neutral', 'tonemap', 'fitted'].map(gammaToneMap),
   sceneLut({ id: 'oracle-scene-lut-hdr' }),
+  displayLutOnly(),
   sceneLutHdrRamp(),
   linearAtlasData(),
   sceneLut({ id: 'oracle-scene-lut-gamma', colorSpace: 'gamma' }),

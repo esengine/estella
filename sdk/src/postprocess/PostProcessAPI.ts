@@ -376,7 +376,7 @@ export function bindSceneCamera(api: PostProcessAPI, camera: Entity, stack: Post
 }
 
 export class PostProcessAPI {
-    readonly state = new PostProcessState();
+    readonly state: PostProcessState;
 
     /** Volume-system bookkeeping (per-App): camera → the stack it created, and shared effect shaders. */
     readonly volumeStacks = new Map<Entity, PostProcessStack>();
@@ -394,7 +394,9 @@ export class PostProcessAPI {
     private fusePasses_ = true;
     private readonly renderedSuns_ = new Map<Entity, [number, number, number] | null>();
 
-    constructor(private readonly requestFrame_?: () => void) {}
+    constructor(private readonly requestFrame_?: () => void) {
+        this.state = new PostProcessState(requestFrame_);
+    }
 
     _beginRenderedFrame(): void {
         this.renderedSuns_.clear();
@@ -672,7 +674,7 @@ export class PostProcessAPI {
 
     _applyForCamera(camera: Entity, origin?: Readonly<Vec3>): void {
         const stack = this.state.cameraBindings.activeStack(camera);
-        if (!stack || stack.isDestroyed || stack.enabledPassCount === 0) {
+        if (!stack || stack.isDestroyed || (stack.enabledPassCount === 0 && stack.displayLut.amount === 0)) {
             this.setBypass(true);
             return;
         }
