@@ -97,6 +97,15 @@ ${VEGETATION_WIND_PARAMS}
 // 1 where each plant is drawn as an instance of one shared mesh (the Foliage component writes it): a plant's own number, which the
 // copies of a merged cell carry in their vertex colour's green, is then its instance's tint green, and the mesh's green is 1.
 #pragma param u_plantNumberFromInstance float default(0) range(0,1) ui(hidden)
+// Grass placed by the GPU (the Foliage component writes these): every cell draws one patch of blades the field shares, each blade's root
+// in its second uv, and stands it on the ground its cell's grid says (a picture of N by N texels over the cell: height in red and green,
+// how many of the blades stand in blue, how tall they are in alpha). u_grassCell is the cell's sides and the height its grid's 0 and 1
+// stand for; u_grassTurn turns and mirrors the patch, and u_grassShift slides it round the cell, so no two cells show one pattern.
+#pragma param u_grassGridOn float default(0) range(0,1) ui(hidden)
+#pragma param u_grassGrid texture default(black) texel(data) ui(hidden)
+#pragma param u_grassCell vec4 default(1,1,0,0) ui(hidden)
+#pragma param u_grassTurn vec4 default(1,0,0,1) ui(hidden)
+#pragma param u_grassShift vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_faceEye float default(0) range(0,1) ui(slider)
 #pragma param u_faceEyeBy float default(1) range(0.001,1000000) ui(slider)
 // Grass: a blade's width at its root (0 for a mesh) and the most it widens. As its neighbours are left out a blade widens by as much as
@@ -126,6 +135,7 @@ ${VEGETATION_WIND_PARAMS}
 ${WIND_FIELD_PARAMS}
 // The furthest the hook moves a vertex, which culling grows a cell's box by: a length, as what moves it is.
 #pragma param u_vertexReach float default(30) range(0,100000) unit(length)
+#pragma depthinput u_grassGrid
 #pragma vertexoffset
 ${WIND_FIELD_GLSL}
 // How far one contact parts a vertex: away from it on the ground, most near it and nothing at its reach or far above or below it.
@@ -149,8 +159,44 @@ void foliageStrandWiden(inout vec3 local, vec3 localNormal, vec2 uv, float wider
     local.xz += side * ((uv.x * 2.0 - 1.0) * (need - have));
 #endif
 }
-void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
-    bool headCanFace = dot(es_vertexUv1, es_vertexUv1) > 0.0;
+// The four texels about a place of a grass grid, each decoded before they are blended: height (0 to 1), share standing, size.
+vec3 grassGridAt(vec2 texel) {
+    ivec2 last = textureSize(u_grassGrid, 0) - ivec2(1);
+    vec2 f = clamp(texel, vec2(0.0), vec2(last));
+    ivec2 i = min(ivec2(floor(f)), last);
+    ivec2 j = min(i + ivec2(1), last);
+    vec2 t = f - vec2(i);
+    vec4 a = texelFetch(u_grassGrid, i, 0), b = texelFetch(u_grassGrid, ivec2(j.x, i.y), 0);
+    vec4 c = texelFetch(u_grassGrid, ivec2(i.x, j.y), 0), d = texelFetch(u_grassGrid, j, 0);
+    vec3 ga = vec3((a.r * 65280.0 + a.g * 255.0) / 65535.0, a.b, a.a);
+    vec3 gb = vec3((b.r * 65280.0 + b.g * 255.0) / 65535.0, b.b, b.a);
+    vec3 gc = vec3((c.r * 65280.0 + c.g * 255.0) / 65535.0, c.b, c.a);
+    vec3 gd = vec3((d.r * 65280.0 + d.g * 255.0) / 65535.0, d.b, d.a);
+    return mix(mix(ga, gb, t.x), mix(gc, gd, t.x), t.y);
+}
+// A number from 0 to 1 that is a blade's own, from where its root is in the patch.
+float grassHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+// Stands a blade of the shared patch where it grows in this cell; false where the cell's grid has none there.
+bool grassPlace(inout vec3 local, inout vec3 localNormal) {
+    vec2 root = es_vertexUv1;
+    mat2 turn = mat2(u_grassTurn.xy, u_grassTurn.zw);
+    vec2 size = max(u_grassCell.xy, vec2(1e-3));
+    vec2 halfSize = size * 0.5;
+    vec2 at = turn * root + u_grassShift.xy + halfSize;
+    at -= size * floor(at / size);
+    vec3 g = grassGridAt(at / size * vec2(textureSize(u_grassGrid, 0) - ivec2(1)));
+    if (grassHash(root) >= g.y || g.z < 0.03) return false;
+    vec2 off = turn * (local.xz - root) * g.z;
+    local = vec3(at.x - halfSize.x + off.x, u_grassCell.z + g.x * u_grassCell.w + local.y * g.z, at.y - halfSize.y + off.y);
+    localNormal.xz = turn * localNormal.xz;
+    return true;
+}
+void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
+    bool headCanFace = u_grassGridOn < 0.5 && dot(es_vertexUv1, es_vertexUv1) > 0.0;
 #ifdef SHADOW_DEPTH
     headCanFace = headCanFace && u_camera.w > 0.5;
 #endif
@@ -264,6 +310,12 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         foliageStrandWiden(local, localNormal, uv, 0.0);
     }
 }
+void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
+    bool gone = u_grassGridOn > 0.5 && !grassPlace(local, localNormal);
+    foliageVertex(local, localNormal, uv);
+    // Last, as a thinned blade is: every vertex of a blade not standing goes to one point, whatever the wind did to each.
+    if (gone) local = vec3(0.0);
+}
 #pragma end
 
 #pragma vertexoffset wgsl
@@ -290,8 +342,44 @@ fn foliageStrandWiden(local : ptr<function, vec3f>, localNormal : vec3f, uv : ve
     (*local).z = (*local).z + wide.y;
 #endif
 }
-fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
-    var headCanFace = dot(es_vertexUv1, es_vertexUv1) > 0.0;
+fn grassGridDecode(c : vec4f) -> vec3f {
+    return vec3f((c.r * 65280.0 + c.g * 255.0) / 65535.0, c.b, c.a);
+}
+fn grassGridAt(texel : vec2f) -> vec3f {
+    let last = vec2i(textureDimensions(u_grassGrid, 0)) - vec2i(1);
+    let f = clamp(texel, vec2f(0.0), vec2f(last));
+    let i = min(vec2i(floor(f)), last);
+    let j = min(i + vec2i(1), last);
+    let t = f - vec2f(i);
+    let ga = grassGridDecode(textureLoad(u_grassGrid, i, 0));
+    let gb = grassGridDecode(textureLoad(u_grassGrid, vec2i(j.x, i.y), 0));
+    let gc = grassGridDecode(textureLoad(u_grassGrid, vec2i(i.x, j.y), 0));
+    let gd = grassGridDecode(textureLoad(u_grassGrid, j, 0));
+    return mix(mix(ga, gb, t.x), mix(gc, gd, t.x), t.y);
+}
+fn grassHash(p : vec2f) -> f32 {
+    var q = fract(vec3f(p.x, p.y, p.x) * 0.1031);
+    q = q + dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+fn grassPlace(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>) -> bool {
+    let root = es_vertexUv1;
+    let turn = mat2x2f(mc.u_grassTurn.xy, mc.u_grassTurn.zw);
+    let size = max(mc.u_grassCell.xy, vec2f(1e-3));
+    let halfSize = size * 0.5;
+    var at = turn * root + mc.u_grassShift.xy + halfSize;
+    at = at - size * floor(at / size);
+    let g = grassGridAt(at / size * vec2f(vec2i(textureDimensions(u_grassGrid, 0)) - vec2i(1)));
+    if (grassHash(root) >= g.y || g.z < 0.03) { return false; }
+    let off = turn * ((*local).xz - root) * g.z;
+    *local = vec3f(at.x - halfSize.x + off.x, mc.u_grassCell.z + g.x * mc.u_grassCell.w + (*local).y * g.z, at.y - halfSize.y + off.y);
+    let turned = turn * (*localNormal).xz;
+    (*localNormal).x = turned.x;
+    (*localNormal).z = turned.y;
+    return true;
+}
+fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
+    var headCanFace = mc.u_grassGridOn < 0.5 && dot(es_vertexUv1, es_vertexUv1) > 0.0;
 #ifdef SHADOW_DEPTH
     headCanFace = headCanFace && frame.camera.w > 0.5;
 #endif
@@ -404,6 +492,12 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
     } else {
         foliageStrandWiden(local, *localNormal, uv, 0.0);
     }
+}
+fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f) {
+    var gone = false;
+    if (mc.u_grassGridOn > 0.5) { gone = !grassPlace(local, localNormal); }
+    foliageVertex(local, localNormal, uv);
+    if (gone) { *local = vec3f(0.0); }
 }
 #pragma end
 

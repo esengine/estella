@@ -242,6 +242,95 @@ export function foliageCellVersions(spec: FoliageCellSpec, around: CellSurroundi
     return out;
 }
 
+/** Texels along a side of a cell's grass grid: half a metre apart over a 16 m cell, finer than any ground a blade stands on. */
+export const GRASS_GRID_SIDE = 33;
+
+/** A cell's grass grid: what the shader stands the shared patch's blades on (u_grassGrid), and the heights its 0 and 1 stand for. */
+export interface GrassGrid {
+    side: number;
+    /** RGBA a texel, rows along x from the cell's least z: height in red and green (16 bits), share standing in blue, size in alpha. */
+    bytes: Uint8Array;
+    /** The height of the grid's 0 and how far its 1 is above it, in the cell's mesh space (from the field's own height). */
+    min: number;
+    range: number;
+    /** The cell's sides in its mesh space, which the patch is laid over. */
+    sizeX: number;
+    sizeZ: number;
+}
+
+/** A cell's sides in the space its mesh is drawn in (the field's scale taken out), as cellPlants puts its plants. */
+function localSides(spec: FoliageCellSpec): { x: number; z: number; sx: number; sz: number } {
+    const sx = spec.parentScale?.x ?? 1, sz = spec.parentScale?.z ?? 1;
+    const ax = spec.gridAxes ? Math.abs(sx) : sx, az = spec.gridAxes ? Math.abs(sz) : sz;
+    return { x: spec.size / Math.abs(ax), z: (spec.sizeZ ?? spec.size) / Math.abs(az), sx: ax, sz: az };
+}
+
+/**
+ * What a cell of grass is, for the GPU to grow it from: the ground under it at GRASS_GRID_SIDE by GRASS_GRID_SIDE places, how many of
+ * the blades stand at each (the density map, and none in a zone, in water too deep, on a slope too steep or out of the band of heights)
+ * and how tall they are (the scale map). Null where no blade stands anywhere in it.
+ */
+export function grassCellGrid(spec: FoliageCellSpec, around: CellSurroundings): GrassGrid | null {
+    const n = GRASS_GRID_SIDE, sides = localSides(spec);
+    const sy = spec.parentScale?.y ?? 1;
+    const heights = new Float32Array(n * n), stand = new Float32Array(n * n), size = new Float32Array(n * n);
+    let any = false, min = Infinity, max = -Infinity;
+    for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+            const k = j * n + i;
+            // The place in the field's own units, then in the world, as cellPlants scatters and stands a plant.
+            const fx = (i / (n - 1) - 0.5) * sides.x * sides.sx, fz = (j / (n - 1) - 0.5) * sides.z * sides.sz;
+            const [x, z] = spec.gridAxes ? fieldPoint(spec.centerX, spec.centerZ, fx, fz, spec.gridAxes) : [spec.centerX + fx, spec.centerZ + fz];
+            const y = around.ground ? around.ground.heightAt(x, z) : around.flatY;
+            heights[k] = ((y ?? spec.baseY) - spec.baseY) / sy;
+            if (y === null) continue;
+            let share = around.density ? densityAt(around.density, x, z) : 1;
+            if (share > 0 && around.zones?.excluding(x, z, Math.max(0, spec.zonePadding), spec.tags, spec.seed)) share = 0;
+            const depth = share > 0 ? around.water?.depthAt(x, z, y) : null;
+            if (depth != null && depth > spec.waterDepth) share = 0;
+            if (share > 0 && (y < spec.heightMin || y > spec.heightMax)) share = 0;
+            if (share > 0 && around.ground) {
+                const up = around.ground.normalAt(x, z)?.[1] ?? 1;
+                share *= Math.min(Math.max((up - spec.minUp) / 0.04 + 0.5, 0), 1);
+            }
+            stand[k] = share;
+            size[k] = around.scale ? densityAt(around.scale, x, z) : 1;
+            if (share > 0) any = true;
+        }
+    }
+    if (!any) return null;
+    for (const h of heights) { if (h < min) min = h; if (h > max) max = h; }
+    const range = Math.max(max - min, 1e-6);
+    const bytes = new Uint8Array(n * n * 4);
+    for (let k = 0; k < n * n; k++) {
+        const q = Math.round(((heights[k]! - min) / range) * 65535);
+        bytes[k * 4] = q >> 8;
+        bytes[k * 4 + 1] = q & 255;
+        bytes[k * 4 + 2] = Math.round(Math.min(Math.max(stand[k]!, 0), 1) * 255);
+        bytes[k * 4 + 3] = Math.round(Math.min(Math.max(size[k]!, 0), 1) * 255);
+    }
+    return { side: n, bytes, min, range, sizeX: sides.x, sizeZ: sides.z };
+}
+
+/**
+ * The patch of blades every cell of a grass field draws for its version `level` (0 the near one), each blade's root in its second uv:
+ * the field's own count of blades over one cell's square at the field's sizes, on flat ground, the shader standing them where the cell's
+ * grid says. A far version holds the blades the near one ranks first, so a blade does not jump from one to the next.
+ */
+export function buildGrassTemplate(spec: FoliageCellSpec, level: number): MeshData | null {
+    if (spec.look.kind !== 'grass') return null;
+    const sides = localSides(spec);
+    const plants = scatterCell({
+        centerX: 0, centerZ: 0, size: sides.x, sizeZ: sides.z, count: spec.count, seed: spec.seed, cellKey: 0,
+        minScale: spec.minScale, maxScale: spec.maxScale, minUp: 0, heightMin: -Infinity, heightMax: Infinity,
+    }, () => ({ y: 0, up: 1 }));
+    const share = Math.pow(Math.min(Math.max(spec.far.keep, 0.01), 1), level);
+    const kept = level === 0 ? plants : rankedPlants(plants, share, 1);
+    if (kept.length === 0) return null;
+    const blade = { height: spec.look.bladeHeight, width: spec.look.bladeWidth, lean: spec.look.bladeLean, paint: spec.paint, band: level, roots: true };
+    return level === 0 ? buildGrassMesh(kept, { ...blade, segments: 3, thin: 1 }) : buildGrassMesh(kept, { ...blade, height: blade.height * 1.1, segments: 1, thin: 1 });
+}
+
 /** The buffers of a cell's meshes, to hand them between threads without a copy. */
 export function cellTransfers(meshes: readonly MeshData[]): ArrayBuffer[] {
     const out: ArrayBuffer[] = [];

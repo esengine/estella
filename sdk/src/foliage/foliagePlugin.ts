@@ -35,7 +35,10 @@ import type { Zones } from '../worldgen/zones';
 import { installFoliageContacts } from './foliageContacts';
 import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render/lodDistance';
 import { qualityProfileOf } from '../render/qualityRuntime';
-import { buildFoliageCell, foliageCellVersions, type CellSurroundings, type CellVersion, type DensityMap, type FoliageCellSpec } from './cellBuild';
+import { buildFoliageCell, buildGrassTemplate, foliageCellVersions, grassCellGrid, type CellSurroundings, type CellVersion, type DensityMap, type FoliageCellSpec } from './cellBuild';
+import { createTextureFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
+import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
+import { TextureContent } from '../wasm';
 import { buildPlacements, buildPlantCards, buildPlantMesh, plantTint } from './builder';
 import { writeMeshInstances } from './plantGrowth';
 import { MeshInstanceRange } from '../wasm/wasm.generated';
@@ -243,7 +246,7 @@ function applyLegacyWind(instance: number, wind: number): void {
  * One grown cell: its entity (none where nothing grew), the meshes it owns, the shared meshes it holds, and the entities under it that
  * draw with the field's instance (where it is not the cell itself).
  */
-interface GrownCell { entity: Entity | null; handles: number[]; shared?: number[]; drawn?: Entity[] }
+interface GrownCell { entity: Entity | null; handles: number[]; shared?: number[]; drawn?: Entity[]; dispose?: () => void }
 
 /** The water, as foliage asks it (the water module is optional: read by name, not imported). */
 interface WaterQuery {
@@ -298,6 +301,15 @@ function drawWith(field: FoliageField, cell: Entity, instance: number): void {
     } else {
         field.cellInstance_.delete(cell);
     }
+}
+
+/** The instance each GPU-grown grass cell draws with, a child of its field's, holding the cell's own grid: a field's, by cell. */
+const gridInstances = new WeakMap<FoliageField, Map<Entity, number>>();
+
+function gridInstancesOf(field: FoliageField): Map<Entity, number> {
+    let map = gridInstances.get(field);
+    if (!map) gridInstances.set(field, map = new Map());
+    return map;
 }
 
 /** How many hold each shared plant mesh, a field's: its field while it is current, and every cell that draws it. */
@@ -438,9 +450,19 @@ export class FoliagePlugin implements Plugin {
                     if (built && built.instance && !kept && instance && built.data.material) {
                         for (const [name, value] of Material.get(built.instance)?.uniforms ?? []) Material.setUniform(instance, name, value);
                         const moving = [...field.cellInstance_].filter(([, used]) => used === built!.instance).map(([cell]) => cell);
+                        const grids = gridInstancesOf(field);
                         for (const cell of moving) {
+                            // A cell of GPU-grown grass draws with a child of the field's instance that holds its grid: a new child of the new one.
+                            const old = grids.get(cell);
+                            let drawn = instance;
+                            if (old) {
+                                drawn = Material.createInstance(instance);
+                                for (const [name, value] of Material.get(old)?.uniforms ?? []) Material.setUniform(drawn, name, value);
+                                grids.set(cell, drawn);
+                                Material.release(old);
+                            }
                             if (app.world.valid(cell) && app.world.has(cell, MeshRenderer)) {
-                                app.world.insert(cell, MeshRenderer, { ...(app.world.get(cell, MeshRenderer) as MeshRendererData), material: instance });
+                                app.world.insert(cell, MeshRenderer, { ...(app.world.get(cell, MeshRenderer) as MeshRendererData), material: drawn });
                             }
                             drawWith(field, cell, instance);
                         }
@@ -603,6 +625,7 @@ export class FoliagePlugin implements Plugin {
                     if (cell.entity !== null && app.world.valid(cell.entity)) app.world.despawn(cell.entity);
                     for (const handle of cell.handles) assets.releaseBuiltMesh(handle);
                     if (field) for (const handle of cell.shared ?? []) dropShared(field, handle);
+                    cell.dispose?.();
                 },
             });
         }
@@ -752,6 +775,10 @@ export class FoliagePlugin implements Plugin {
         });
         // Where they stand is a few hundred questions of the ground, made here: no worker is needed for what is not geometry.
         if (instanced) return this.landPlants(app, built, cx, cz, localX, lift, localZ, foliageCellVersions(spec, surroundings()), spec, only);
+        // Grass the GPU grows: a field whose versions are layers of their own, on a material that can stand blades by a grid.
+        if (!built.source && only !== null && built.instance && materialDeclaresUniform(built.instance, 'u_grassGridOn')) {
+            return this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, surroundings(), only);
+        }
         const here = (): MeshData[] => buildFoliageCell(spec, surroundings(), built.source);
         if (away) {
             const field = app.getResource(FoliageRes);
@@ -770,6 +797,70 @@ export class FoliagePlugin implements Plugin {
             }));
         }
         return this.land(app, built, cx, cz, localX, lift, localZ, here(), only !== null);
+    }
+
+    /**
+     * Puts a grass cell in the world as the GPU grows it: the patch of blades the field shares for this version, and a grid of the ground
+     * under the cell (GRASS_GRID_SIDE texels a side, four bytes each) that the shader stands each blade on. A cell holds no blade of its own:
+     * no geometry is made for it, on a worker or here, and none is kept to bring back after a lost device; its grid is sent again.
+     */
+    private landGrass(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number,
+                      spec: FoliageCellSpec, around: CellSurroundings, only: number): GrownCell {
+        const grid = grassCellGrid(spec, around);
+        if (!grid) return { entity: null, handles: [] };
+        const world = app.world, data = built.data, field = app.getResource(FoliageRes);
+        const key = `grass:${only}`;
+        built.shared ??= new Map();
+        let patch = built.shared.get(key) ?? 0;
+        if (!patch) {
+            const made = buildGrassTemplate(spec, only);
+            patch = made ? app.getResource(Assets).createMesh(made) : 0;
+            if (!patch) return { entity: null, handles: [] };
+            built.shared.set(key, patch);
+            holdShared(field, patch);
+        }
+        const texture = createTextureFromPixels(app.wasmModule, { width: grid.side, height: grid.side, pixels: grid.bytes }, TextureContent.Composed, false,
+            { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
+        if (!texture) return { entity: null, handles: [] };
+        // After a loss the grid comes back blank: its four kilobytes are sent again.
+        provideTextureContent(texture, () => { updateTextureSubregion(app.wasmModule, texture, 0, 0, grid.side, grid.side, grid.bytes); return true; });
+        holdShared(field, patch);
+        // Turned and slid round the cell by a number of its own, so the one patch never shows as a pattern across cells. Never mirrored:
+        // a mirrored blade shows its back where its front was, and is lit as its back, so a mirrored cell stood darker than its neighbours.
+        const pick = Math.abs(Math.imul(cx + 7919, 73856093) ^ Math.imul(cz + 104729, 19349663) ^ Math.imul(spec.seed | 0, 83492791));
+        const square = Math.abs(grid.sizeX - grid.sizeZ) < 1e-3 * Math.max(grid.sizeX, 1);
+        const turns: [number, number, number, number][] = square
+            ? [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]]
+            : [[1, 0, 0, 1], [-1, 0, 0, -1]];
+        const [a, b, c, d] = turns[pick % turns.length]!;
+        const instance = Material.createInstance(built.instance);
+        Material.setUniform(instance, 'u_grassGridOn', 1);
+        Material.setUniform(instance, 'u_grassGrid', Material.tex(texture));
+        Material.setUniform(instance, 'u_grassCell', { x: grid.sizeX, y: grid.sizeZ, z: grid.min, w: grid.range });
+        Material.setUniform(instance, 'u_grassTurn', { x: a, y: b, z: c, w: d });
+        Material.setUniform(instance, 'u_grassShift', { x: ((pick >>> 8) % 1009) / 1009 * grid.sizeX, y: ((pick >>> 18) % 1013) / 1013 * grid.sizeZ, z: 0, w: 0 });
+        // The patch is a flat square: its blades are stood up to the ground's height here, which the cell's box grows by.
+        const reach = Math.max(Math.abs(grid.min), Math.abs(grid.min + grid.range)) + data.bladeHeight * Math.max(data.maxScale, 1) * 2;
+        Material.setUniform(instance, 'u_vertexReach', reach);
+        const cell = world.spawn(`FoliageCell ${cx},${cz}`);
+        world.insert(cell, RuntimeOnly);
+        world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
+        world.insert(cell, MeshRenderer, {
+            mesh: patch, material: instance, lit: true, opaque: true, cullBackfaces: false,
+            castShadows: data.castShadows !== false, color: { r: 1, g: 1, b: 1, a: 1 },
+        } as Partial<MeshRendererData>);
+        drawWith(field, cell, built.instance);
+        const grids = gridInstancesOf(field);
+        grids.set(cell, instance);
+        return {
+            entity: cell, handles: [], shared: [patch],
+            dispose: () => {
+                Material.release(grids.get(cell) ?? instance);
+                grids.delete(cell);
+                withdrawTextureContent(texture);
+                getResourceManager()?.releaseTexture(texture);
+            },
+        };
     }
 
     /**

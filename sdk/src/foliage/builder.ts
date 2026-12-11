@@ -171,6 +171,8 @@ export interface BladeParams {
     paint?: { base: [number, number, number]; tip: [number, number, number] } | null;
     /** Which version of its cell this mesh is, 0 the near one to 3, written to every vertex for the Foliage shader to draw it only in its own band of distances. Absent: drawn at any. */
     band?: number;
+    /** Each blade's root (x, z) in its second uv: the patch every cell of a field shares, its blades stood on the ground by the shader (u_grassGridOn). */
+    roots?: boolean;
 }
 
 /**
@@ -179,6 +181,7 @@ export interface BladeParams {
  */
 export function buildGrassMesh(plants: readonly Plant[], blade: BladeParams): MeshData {
     const b = newBuilder(bandAlpha(blade.band));
+    if (blade.roots) b.seat = [];
     const segments = Math.max(1, Math.floor(blade.segments));
     const thin = Math.max(1, Math.floor(blade.thin));
     const widen = Math.sqrt(thin);
@@ -202,8 +205,10 @@ export function buildGrassMesh(plants: readonly Plant[], blade: BladeParams): Me
             const ny = 0.65;
             const nx = fx * 0.75, nz = fz * 0.75;
             const left = vertex(b, cx - cos * half, y, cz + sin * half, 0, t, color[0], color[1], color[2], nx, ny, nz);
+            b.seat?.push(p.x, p.z);
             if (s === segments) { ring.push(left, left); continue; }
             const right = vertex(b, cx + cos * half, y, cz - sin * half, 1, t, color[0], color[1], color[2], nx, ny, nz);
+            b.seat?.push(p.x, p.z);
             ring.push(left, right);
         }
         void base;

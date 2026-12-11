@@ -1972,6 +1972,7 @@ band: number | undefined
 height: number
 lean: number | undefined
 paint: { base: [number, number, number]; tip: [number, number, number]; } | null | undefined
+roots: boolean | undefined
 segments: number
 thin: number
 width: number
