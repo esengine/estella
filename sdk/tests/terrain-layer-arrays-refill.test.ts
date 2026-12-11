@@ -9,10 +9,18 @@ import type { App } from '../src/app/app';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { Assets } from '../src/asset/Assets';
 import { HttpBackend } from '../src/asset/Backend';
+import { DeviceStatus } from '../src/render/renderer';
 import { TextureContent, type CppResourceManager } from '../src/wasm';
 import { getTextureDimensions, initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import { createLayerArrays, ImageRevisions, refreshGroundLayers, releaseLayerArrays } from '../src/terrain/layerArrays';
 import type { PackedLayers } from '../src/terrain/layers';
+
+const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
+vi.mock('../src/render/renderer', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../src/render/renderer')>(),
+    deviceGeneration: () => device.generation,
+    getDeviceStatus: () => device.status,
+}));
 
 const packed = (size = 2): PackedLayers => {
     const layer = (): Uint8Array => new Uint8Array(size * size * 4);
@@ -46,7 +54,11 @@ function engine() {
     return { rm, content, owed, assets, app: { wasmModule: null } as unknown as App };
 }
 
-afterEach(() => shutdownResourceManager());
+afterEach(() => {
+    shutdownResourceManager();
+    device.generation = 0;
+    device.status = DeviceStatus.Live;
+});
 
 it('reloads a terrain layer selected again after its earlier pack was superseded', async () => {
     const { rm } = engine();
@@ -97,6 +109,43 @@ it('reloads a terrain layer selected again after its earlier pack was superseded
 });
 
 describe('terrain layer arrays after a device loss', () => {
+    it('retries a refused layer pack once the rebuilt device is live', async () => {
+        const { rm } = engine();
+        const acquireTyped = vi.fn(async () => ownedAssetLease('ground.esterrainlayer', 1,
+            { tile: 4, tint: [0.2, 0.4, 0.1] }, () => {}));
+        const assets = { acquireTyped, sourceIdentity: (ref: string) => ref, onSourceChanged: () => () => {} };
+        const request = vi.fn();
+        const app = { getResource: () => assets, hasResource: () => true, pipeline: { demand: { request } } } as unknown as App;
+        const ground = {
+            data: { layers: ['ground.esterrainlayer'] }, instance: 1, epoch: 1,
+            arrays: [4, 5, 6], packed: '', packing: false,
+        };
+        const revisions = new ImageRevisions();
+        const bound = vi.fn();
+        const update = () => refreshGroundLayers(app, ground, revisions, 4, 'terrain', bound);
+        rm.createTextureArrayFromBytes.mockReturnValueOnce(0);
+
+        expect(await update()).toBe(false);
+        expect(ground.arrays).toEqual([4, 5, 6]);
+        expect(rm.releaseTexture.mock.calls.flat()).toEqual([10, 11]);
+        expect(update()).toBeUndefined();
+        device.generation++;
+        device.status = DeviceStatus.Recovering;
+        expect(update()).toBeUndefined();
+        expect(acquireTyped).toHaveBeenCalledTimes(1);
+        expect(request).not.toHaveBeenCalled();
+
+        device.status = DeviceStatus.Live;
+        expect(await update()).toBe(true);
+        expect(ground.arrays).toEqual([12, 13, 14]);
+        expect(bound).toHaveBeenCalledOnce();
+        expect(request).toHaveBeenCalledOnce();
+        device.generation++;
+        expect(update()).toBeUndefined();
+        expect(acquireTyped).toHaveBeenCalledTimes(2);
+        revisions.stop();
+    });
+
     it('are made as content their creator composes, not bytes the device keeps', () => {
         const { content, app } = engine();
         const handles = createLayerArrays(app, packed(), ['albedo', 'normal', 'mask'], async () => packed())!;

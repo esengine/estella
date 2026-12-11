@@ -18,6 +18,7 @@ import { getResourceManager, provideTextureContent, textureRefill, withdrawTextu
 import { TextureContent } from '../wasm';
 import { log } from '../util/logger';
 import { Material } from '../render/material';
+import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
 import { packLayers, type LayerImage, type LayerSource, type PackedLayers, type TerrainLayerDef } from './layers';
 
 /** An image file's pixels exactly as stored (no premultiply, no colour conversion), by its project path or reference. */
@@ -105,6 +106,7 @@ interface LayeredGround {
     arrays: number[];
     packed: string;
     layerSources?: LayerSourceWatch;
+    refusedLayerGeneration?: number;
     packing: boolean;
 }
 
@@ -116,6 +118,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
     if (refs.length === 0) {
         ground.packed = '';
         ground.layerSources = undefined;
+        ground.refusedLayerGeneration = undefined;
         if (ground.arrays.length > 0) {
             Material.setUniform(ground.instance, 'u_layerCount', 0);
             releaseLayerArrays(ground.arrays);
@@ -127,14 +130,19 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
     }
     if (ground.packing) return;
     const wanted = JSON.stringify(refs);
-    if (wanted === ground.packed && ground.layerSources?.current()) return;
+    if (wanted === ground.packed && ground.layerSources?.current()
+        && (ground.refusedLayerGeneration === undefined || ground.refusedLayerGeneration === deviceGeneration())) return;
+    if (getDeviceStatus() !== DeviceStatus.Live) return;
+    const generation = deviceGeneration();
     const { epoch, instance } = ground;
     const sources = revisions.watch(app);
     const still = (): boolean => ground.epoch === epoch && ground.instance === instance
-        && JSON.stringify(ground.data.layers ?? []) === wanted && sources.current();
+        && JSON.stringify(ground.data.layers ?? []) === wanted && sources.current()
+        && deviceGeneration() === generation && getDeviceStatus() === DeviceStatus.Live;
     ground.packing = true;
     return (async () => {
         let attempted = false;
+        let refused = false;
         try {
             const got = await loadLayerArrays(app, refs, most, still, sources);
             if (got === undefined) return false;
@@ -144,6 +152,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
             }
             attempted = true;
             if (!got) {
+                refused = true;
                 log.warn(label, 'the engine refused the terrain layer texture arrays');
                 return false;
             }
@@ -162,6 +171,8 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
             if (attempted && still()) {
                 ground.packed = wanted;
                 ground.layerSources = sources;
+                // A device can refuse a pack that a later device generation can use.
+                ground.refusedLayerGeneration = refused ? generation : undefined;
             }
             ground.packing = false;
         }
