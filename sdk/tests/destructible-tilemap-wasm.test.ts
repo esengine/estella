@@ -561,7 +561,8 @@ describe.skipIf(!HAS_WASM)('destructible tilemap', () => {
         });
 
         it('does not block on a sensor tile, and does on a solid one, by the layer\'s collision', async () => {
-            const { app, open } = await withPhysics(0);
+            const { app, layer, open } = bare();
+            app.getResource(TilemapRuntimeState).setLayerTilesets(layer, ['builtin:collision']);
             await app.tick(1 / 60);
             const map = open();
             const grid = map.createNavGrid({ width: 3, height: 1 });

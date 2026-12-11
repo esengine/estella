@@ -639,7 +639,8 @@ describe('a planet as a cube', () => {
         const image = { min: 0, max: 1, heights: new Uint8Array(4), paint: new Uint8Array(4) };
         const rootImages = new Map(roots.map(node => [sphereNodeKey(node), image]));
         for (const node of [...roots, ...children]) table.claim(sphereNodeKey(node), 0, 1);
-        const visibleCut = { nodes: new Map(target.map(node => [sphereNodeKey(node), node])), eye, range0: 180, lodRadius: 4200 };
+        const visibleCut = { nodes: new Map(roots.map(node => [sphereNodeKey(node), node])), eye, range0: 180, lodRadius: 4200 };
+        table.publishDrawn(visibleCut.nodes);
         const built = {
             table, heights: 1, paint: 2, instance: 3, rootImages, visibleCut, tree: planet, source: { levels: 3 },
             wanted: new Map(), data: Planet._default,
@@ -667,7 +668,8 @@ describe('a planet as a cube', () => {
         draw();
         expect(built.table).toBe(table);
         expect(plugin['bindAtlas']).not.toHaveBeenCalled();
-        expect(plugin['place']).toHaveBeenLastCalledWith(app, undefined, built, visibleCut.nodes);
+        expect(built.visibleCut).toBe(visibleCut);
+        expect(plugin['place']).not.toHaveBeenCalled();
         expect(plugin['releaseAtlas']).not.toHaveBeenCalled();
         expect(plugin['makePages']).toHaveBeenLastCalledWith(app, 1, built, eye, target.length, expect.any(Map), replacement);
 
@@ -688,7 +690,8 @@ describe('a planet as a cube', () => {
         expect(built.table).toBe(table);
         expect(built.replacementAtlas).toBe(replacement);
         expect(plugin['bindAtlas']).not.toHaveBeenCalled();
-        expect(plugin['place']).toHaveBeenLastCalledWith(app, undefined, built, visibleCut.nodes);
+        expect(built.visibleCut).toBe(visibleCut);
+        expect(plugin['place']).not.toHaveBeenCalled();
         expect(request).toHaveBeenCalledOnce();
         expect(plugin['releaseAtlas']).toHaveBeenCalledTimes(1);
 
@@ -697,6 +700,8 @@ describe('a planet as a cube', () => {
         expect(plugin['bindAtlas']).toHaveBeenCalledWith(built, replacement);
         expect(plugin['releaseAtlas']).toHaveBeenCalledWith({ table, heights: 1, paint: 2 });
         expect([...built.visibleCut!.nodes.keys()]).toEqual(target.map(sphereNodeKey));
+        expect(plugin['place']).toHaveBeenCalledOnce();
+        expect(plugin['place']).toHaveBeenCalledWith(app, built.drawRoot, built, built.visibleCut!.nodes);
     });
 
     it('fills all coarse pages before switching the planet to a smaller atlas', () => {

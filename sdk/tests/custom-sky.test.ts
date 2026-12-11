@@ -63,13 +63,15 @@ describe('custom sky', () => {
         const under = skyEffectSource(sky);
         expect(under).not.toContain('u_sceneColor');
         expect(under).not.toContain('u_backgroundSky');
-        const over = skyEffectSource({ ...sky, over: true });
+        const over = skyEffectSource({ ...sky, over: true }).replace(/\s+/g, ' ');
         for (const line of ['#pragma param u_sceneColor texture', '#pragma param u_backgroundSky float',
                             'float room = 1.0 - src.a;',
-                            'else if (u_backgroundSky > 0.5) { if (depth >= 1.0) room = 1.0; }',
-                            'else room = 1.0 - texture(u_sceneColor, v_texCoord).a;',
+                            'if (u_hasSkySource > 0.5) { room = 1.0 - surface.a; foreground = surface.rgb; }',
+                            'else if (u_backgroundSky > 0.5) { if (depth >= 1.0) { room = 1.0; foreground = vec3(0.0); } }',
+                            'else { room = 1.0 - texture(u_sceneColor, v_texCoord).a; }',
                             'var room = 1.0 - src.a;',
-                            'else if (mc.u_backgroundSky > 0.5) { if (depth >= 1.0) { room = 1.0; } }',
+                            'if (mc.u_hasSkySource > 0.5) { room = 1.0 - surface.a; foreground = surface.rgb; }',
+                            'else if (mc.u_backgroundSky > 0.5) { if (depth >= 1.0) { room = 1.0; foreground = vec3f(0.0); } }',
                             'else { room = 1.0 - textureSampleLevel(u_sceneColor, u_sceneColor_s, v.v_texCoord, 0.0).a; }']) {
             expect(over).toContain(line);
         }
