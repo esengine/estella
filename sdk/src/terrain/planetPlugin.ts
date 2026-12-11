@@ -506,7 +506,9 @@ export class PlanetPlugin implements Plugin {
             return;
         }
         const old = { table: built.table, heights: built.heights, paint: built.paint };
-        this.forgetAtlasWork(built);
+        // Page requests and incremental encoding belong to the unchanged
+        // terrain source. Only the resident cut and placement used this atlas.
+        this.forgetAtlasView(built);
         this.bindAtlas(built, atlas);
         Object.assign(built, atlas);
         built.refusedAtlas = undefined;
@@ -975,6 +977,10 @@ export class PlanetPlugin implements Plugin {
         built.asked = new Set();
         built.wanted.clear();
         built.pageWork = undefined;
+        this.forgetAtlasView(built);
+    }
+
+    private forgetAtlasView(built: Built): void {
         built.pageCut = undefined;
         built.visibleCut = undefined;
         built.placement = undefined;

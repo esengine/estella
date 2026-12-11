@@ -334,10 +334,53 @@ describe('a planet as a cube', () => {
 
         expect(built.table.atlasSize).toBe(512);
         expect(built.instance).toBe(3);
-        expect(built.asked).not.toBe(oldRequests);
-        expect(built.draws).toBe(6);
+        expect(built.asked).toBe(oldRequests);
+        expect(built.draws).toBe(5);
         expect(release).toHaveBeenCalledOnce();
         expect(release).toHaveBeenCalledWith({ table: previous, heights: 1, paint: 2 });
+    });
+
+    it('uploads an outstanding page to the replacement atlas if the new cut still needs it', async () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(512);
+        const current = { face: 2, level: 0, ix: 0, iz: 0 };
+        const obsolete = { ...current, ix: 1 };
+        const currentKey = sphereNodeKey(current), obsoleteKey = sphereNodeKey(obsolete);
+        const image = { min: 1, max: 2, heights: new Uint8Array(4), paint: new Uint8Array(4), paint2: new Uint8Array(4) };
+        const rootImages = new Map(FACES.map((_, face) => [sphereNodeKey({ face, level: 1, ix: 0, iz: 0 }), image]));
+        const built = {
+            table, heights: 1, paint: 2, instance: 3, rootImages, tree: planet, epoch: 1, draws: 0, painted: 0, source: { levels: 2 },
+            asked: new Set(), wanted: new Map([[currentKey, current], [obsoleteKey, obsolete]]), pageRequestsInFlight: 0,
+        } as Parameters<PlanetPlugin['makePages']>[2];
+        const pending = new Map<string, (image: PageImage) => void>();
+        plugin['pagesAway'] = () => true;
+        plugin['pageOf'] = vi.fn((_app, _entity, _source, node) =>
+            new Promise(resolve => pending.set(sphereNodeKey(node), resolve)));
+        plugin['createAtlas'] = (_app, replacement) => ({ table: replacement, heights: 4, paint: 5 });
+        plugin['uploadPage'] = (_app, atlas, key, page) => !!atlas.table.claim(key, page.min, page.max);
+        plugin['bindAtlas'] = vi.fn();
+        plugin['releaseAtlas'] = vi.fn();
+        const request = vi.fn();
+        const app = {
+            hasResource: () => true, getResource: () => ({ mark: () => {} }), pipeline: { demand: { request } },
+        } as never;
+        const make = () => plugin['makePages'](app, 1 as never, built, [0, 4410, 0], 2);
+        make();
+        expect(pending.size).toBe(2);
+
+        plugin['resizeAtlas'](app, built, 1024);
+        built.wanted.delete(obsoleteKey);
+        make();
+        expect(plugin['pageOf']).toHaveBeenCalledTimes(2);
+        pending.get(obsoleteKey)!(image);
+        pending.get(currentKey)!(image);
+        await Promise.resolve();
+
+        expect(table.get(currentKey)).toBeUndefined();
+        expect(built.table.get(obsoleteKey)).toBeUndefined();
+        expect(built.table.get(currentKey)?.min).toBe(image.min);
+        expect(built.pageRequestsInFlight).toBe(0);
+        expect(request).toHaveBeenCalledTimes(2);
     });
 
     it('keeps the current atlas when a replacement cannot be allocated', () => {
