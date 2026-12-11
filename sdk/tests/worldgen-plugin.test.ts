@@ -72,7 +72,7 @@ const world = (app: App, data: Record<string, unknown> = {}): { gen: Entity; sou
 };
 
 describe('a generated world with no renderer', () => {
-    it.skipIf(!HAS_WASM)('keeps planar placements at their precise planned coordinates as the parented generator moves', async () => {
+    it.skipIf(!HAS_WASM)('keeps planar placements in the ground frame as a distant generator moves and turns', async () => {
         const core = await loadWasmModule();
         const app = App.new().connectCpp(new core.Registry(), core, { ownedRegistry: true });
         const far = 2 ** 28;
@@ -99,7 +99,7 @@ describe('a generated world with no renderer', () => {
             const rig = ecs.spawn();
             ecs.insert(rig, Transform, { position: { x: far, y: far, z: 0 } });
             ecs.setParent(gen, rig);
-            ecs.setParent(source, rig);
+            ecs.update(source, Transform, t => { t.position = { x: far, y: far, z: 0 }; });
             ecs.update(gen, Transform, t => { t.position = { x: 10, y: 6, z: 0 }; });
             const gens = app.getResource(WorldGenRes);
             const check = (y: number) => {
@@ -112,14 +112,17 @@ describe('a generated world with no renderer', () => {
                     const at = renderWorldPosition(ecs, e, ecs.get(e, Transform));
                     expect(planned.y).toBe(y);
                     expect(at.x - far).toBeCloseTo(planned.x - far, 4);
-                    expect(at.y).toBe(y);
+                    expect(at.y - far).toBeCloseTo(y - far, 4);
                     expect(at.z).toBeCloseTo(planned.z, 4);
                 }
                 const decor = ecs.getEntitiesWithComponents([MeshRenderer, Transform]);
                 expect(decor.length).toBeGreaterThan(0);
                 for (const e of decor) {
-                    const at = renderWorldPosition(ecs, e, ecs.get(e, Transform));
-                    expect(at.y).toBe(y);
+                    const transform = ecs.get(e, Transform);
+                    const at = renderWorldPosition(ecs, e, transform);
+                    expect(at.y - far).toBeCloseTo(y - far, 4);
+                    expect(transform.worldScale).toEqual({ x: 1, y: 1, z: 1 });
+                    expect(transform.worldRotation.w).toBeCloseTo(1);
                     const mesh = geometry.get(ecs.get(e, MeshRenderer).mesh)!;
                     expect(mesh.aabbMin[1]).toBeCloseTo(-1.5, 4);
                     expect(mesh.aabbMax[1]).toBeCloseTo(1.5, 4);
@@ -130,6 +133,34 @@ describe('a generated world with no renderer', () => {
             ecs.update(gen, Transform, t => { t.position.y = 9; });
             for (let i = 0; i < 18; i++) await app.tick(1 / 60);
             check(far + 9);
+            const live = ecs.getEntitiesWithComponents([PlacedObject])[0]!;
+            expect(ecs.get(live, Parent).entity).toBe(gen);
+            ecs.update(gen, Transform, t => { t.rotation = q.axis('y', Math.PI / 2); });
+            await app.tick(1 / 60);
+            check(far + 9);
+            expect(ecs.valid(live)).toBe(true);
+            ecs.update(gen, Transform, t => { t.rotation = { x: 0, y: 0, z: 0, w: 1 }; });
+            await app.tick(1 / 60);
+            expect(ecs.get(live, Parent).entity).toBe(gen);
+            ecs.update(rig, Transform, t => {
+                t.rotation = q.axis('z', Math.PI / 4);
+                t.scale = { x: 0, y: 2, z: 0.75 };
+            });
+            for (let i = 0; i < 18; i++) await app.tick(1 / 60);
+            const at = renderWorldPosition(ecs, gen, ecs.get(gen, Transform));
+            check(at.y);
+            const existing = ecs.getEntitiesWithComponents([PlacedObject])[0]!;
+            expect(ecs.isEntityActive(existing)).toBe(true);
+            ecs.setEntitySelfActive(rig, false);
+            await app.tick(1 / 60);
+            expect(ecs.isEntityActive(existing)).toBe(false);
+            ecs.setEntitySelfActive(rig, true);
+            await app.tick(1 / 60);
+            expect(ecs.isEntityActive(existing)).toBe(true);
+            ecs.despawn(rig);
+            expect(ecs.valid(existing)).toBe(false);
+            await app.tick(1 / 60);
+            expect(geometry.size).toBe(0);
         } finally {
             setRenderOriginStep(0);
             app.quit({ keepRenderer: true });

@@ -28,9 +28,14 @@ Responsibilities are divided as follows:
 | `seaLevel` | `0` | Shown for `Planet`: the height of the sea above the planet's radius. Ground below it is under water. |
 | `groundStep` | `1.5` | Shown for `Planet`: how far apart the ground is read under placements, in the planet's units. Larger values lay out faster and follow the ground less closely; layout cost falls with the square of this value. |
 
-What the rules place is published as the entity's children around the
+The generator publishes objects and decorations around the
 [streaming sources](/docs/world/streaming/#streaming-sources) (or the camera), as
 [procedural chunks](/docs/world/streaming/#procedural-chunks).
+Placements use the ground's world axes and keep the orientation and size chosen
+by the rules. They are children of the generator when its hierarchy uses only
+translation. A rotated or scaled hierarchy uses a separate runtime parent that
+follows the generator's world position and activity. Read `WorldGenRes` and call
+`objectOf(id)` to find an interactive placement by its stable ID.
 
 ![Details of a World Gen component: rules, version, world, seed, paint ground and surface](@/assets/guides/en/details-worldgen.png)
 
