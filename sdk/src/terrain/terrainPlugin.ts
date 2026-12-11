@@ -474,8 +474,8 @@ interface Built extends GroundLayerState {
     surfaceGen: number;
 }
 
-/** A page asked of the GPU: the draws it waits on (its row's, and its range's when that is written), its box, and what the ground was when it was asked. */
-interface PageDraw { parts: PageDraws[]; min: number; max: number; epoch: number; edits: number; asked: number; staged: number }
+/** A pending GPU page and the height range its row was encoded with. */
+interface PageDraw { row?: PageDraws; range: readonly [number, number]; min: number; max: number; epoch: number; edits: number; asked: number; staged: number }
 
 /**
  * Frames a ground waits for its page programs before the CPU makes its pages in the meantime: long enough for programs that are
@@ -500,14 +500,13 @@ function dropPageDraws(built: Built): void {
     for (const target of built.targets) cancelMaterialBakesFor(target);
     const rows = new Set<PageDraws>();
     for (const [key, draw] of built.pageDraws ?? []) {
-        for (const part of draw.parts) rows.add(part);
+        if (draw.row) rows.add(draw.row);
         built.pageBaker?.unstage(draw.staged);
         built.table.release(key);
     }
     for (const row of rows) for (const ticket of row.tickets) Renderer.bakeState(ticket);
     for (const ticket of built.pageBakeProbe?.tickets ?? []) Renderer.bakeState(ticket);
     built.pageBakeProbe = undefined;
-    if (built.pageDraws?.size) built.pageRanges?.clear();
     built.pageDraws?.clear();
 }
 
@@ -2247,7 +2246,7 @@ export class TerrainPlugin implements Plugin {
         }
         built.pageDrawFrame++;
         const pageDrawLimit = baker ? this.pacePageDraws(built) : 0;
-        this.settlePageDraws(built);
+        this.settlePageDraws(app, built);
         const replies = built.pageReplies;
         const asked = built.asked;
         discardUnwantedPageReplies(replies, asked, built.wanted);
@@ -2465,13 +2464,8 @@ export class TerrainPlugin implements Plugin {
             const staged = laid ? baker.stage(laid.texels) : 0;
             // Every staging slot is a page on its way: this one is asked for when one lands.
             if (laid && !staged) break;
-            const slot = table.hold(key);
+            const slot = table.holdReplacement(key);
             if (slot === null) { baker.unstage(staged); break; }
-            const ranged: PageDraws = { tickets: [], done: [] };
-            built.pageRanges?.write(slot, range, (from, width, bytes) => {
-                ranged.tickets.push(baker.bakeRange(targets.heights, from, table.atlasSize - 1, width, bytes));
-                ranged.done.push(false);
-            });
             asks.push({ slot, x0: node.x0, z0: node.z0, size: node.size, level: node.level, staged });
             let [min, max] = baker.box(node.x0, node.z0, node.size, range);
             if (laid && laid.min <= laid.max) {
@@ -2480,19 +2474,24 @@ export class TerrainPlugin implements Plugin {
                 min = Math.min(min, Math.max(laid.min - wide, range[0]));
                 max = Math.max(max, Math.min(laid.max + wide, range[0] + range[1]));
             }
-            asked.push({ key, draw: { parts: ranged.tickets.length ? [ranged] : [], min, max, epoch: built.epoch, edits: built.edits, asked: built.pageDrawFrame, staged } });
+            asked.push({ key, draw: { range, min, max, epoch: built.epoch, edits: built.edits, asked: built.pageDrawFrame, staged } });
             paced.asked++;
             // Working a modifier out is the frame's time, as a page made here is.
             if (laid && !hasTime()) break;
         }
         if (asks.length === 0) return;
         // A row of the atlas is one draw a target, whatever number of its slots are asked for.
-        const rows = baker.bakePages(targets, table.perRow, asks, range);
+        let rows: PageDraws[] | null = null;
+        try {
+            rows = baker.bakePages(targets, table.perRow, asks, range);
+        } catch (error) {
+            log.warn('terrain', 'queuing ground page draws failed', error);
+        }
         for (const [i, { key, draw }] of asked.entries()) {
-            if (rows) draw.parts.push(rows[i]!);
+            draw.row = rows?.[i];
             draws.set(key, draw);
         }
-        if (!rows || asked.some(({ draw }) => draw.parts.some(part => part.tickets.includes(0)))) {
+        if (!rows || rows.some(row => row.tickets.includes(0))) {
             dropPageDraws(built);
             built.pageBakeFailed = true;
         }
@@ -2511,17 +2510,18 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Makes resident the pages whose draws have landed, and asks again for one that never drew. */
-    private settlePageDraws(built: Built): void {
+    private settlePageDraws(app: App, built: Built): void {
         const draws = built.pageDraws;
         if (!draws?.size) return;
         const frame = built.pageDrawFrame, table = built.table;
         for (const [key, draw] of draws) {
             let waiting = false;
             // A ticket is asked after once, by the first page that holds it: the pages of a row hold the same ones.
-            for (const part of draw.parts) for (let i = 0; i < part.tickets.length; i++) {
-                if (part.done[i]) continue;
-                const state = Renderer.bakeState(part.tickets[i]!);
-                if (state === 1) part.done[i] = true;
+            const row = draw.row!;
+            for (let i = 0; i < row.tickets.length; i++) {
+                if (row.done[i]) continue;
+                const state = Renderer.bakeState(row.tickets[i]!);
+                if (state === 1) row.done[i] = true;
                 else if (state === 0) waiting = true;
                 else {
                     log.warn('terrain', 'the renderer could not draw a page of the ground; its pages are made on the CPU from here');
@@ -2538,9 +2538,18 @@ export class TerrainPlugin implements Plugin {
                 }
                 continue;
             }
+            const slot = table.heldSlot(key);
+            if (draw.epoch === built.epoch && slot !== undefined) {
+                try {
+                    this.writePageRange(app, built, slot, draw.range);
+                } catch (error) {
+                    log.warn('terrain', `uploading a baked page's height range (${key}) failed`, error);
+                    continue;
+                }
+            }
             draws.delete(key);
             built.pageBaker?.unstage(draw.staged);
-            if (draw.epoch !== built.epoch || !table.has(key)) { table.release(key); continue; }
+            if (draw.epoch !== built.epoch || slot === undefined) { table.release(key); continue; }
             table.claim(key, draw.min, draw.max);
             // The ground changed while the page was on its way: it is drawn, and made again.
             if (draw.edits !== built.edits) table.markStale(k => k === key);
@@ -2590,15 +2599,18 @@ export class TerrainPlugin implements Plugin {
             updateTextureSubregion(app.wasmModule, handle, x, row, PAGE_SIDE, PAGE_SIDE, bytes);
         put(built.heights, y, image.heights);
         if (built.pageRanges) {
-            const range = image.heightRange ?? pageHeightRange(built.source!);
-            built.pageRanges.write(slot, range, (x, width, bytes) =>
-                updateTextureSubregion(app.wasmModule, built.heights, x, built.table.atlasSize - 1, width, 1, bytes));
+            this.writePageRange(app, built, slot, image.heightRange ?? pageHeightRange(built.source!));
         }
         put(built.paint, y, image.paint);
         if (built.pairedPaint) put(built.paint, y + built.table.atlasSize, image.paint2);
         else if (built.paint2) put(built.paint2, y, image.paint2);
         // A CPU upload can finish before the camera sees that any pages were pending.
         app.pipeline?.demand.request();
+    }
+
+    private writePageRange(app: App, built: Built, slot: number, range: readonly [number, number]): void {
+        built.pageRanges?.write(slot, range, (x, width, bytes) =>
+            updateTextureSubregion(app.wasmModule, built.heights, x, built.table.atlasSize - 1, width, 1, bytes));
     }
 
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */

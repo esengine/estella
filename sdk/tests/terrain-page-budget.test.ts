@@ -6,6 +6,7 @@ import { ComponentMutationReader, type ComponentMutationBatch } from '../src/ecs
 import { readComponentProjection } from '../src/ecs/componentProjection';
 import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
+import { Renderer } from '../src/render/renderer';
 import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolvePageCut, type PageCutCache, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
@@ -652,6 +653,49 @@ describe('incremental terrain pages', () => {
         expect(uploads).toEqual([image.min]);
         expect(table.get('0:0:0')?.min).toBe(image.min);
         expect(built.pageRequestsInFlight).toBe(0);
+    });
+
+    it.each([false, true])('keeps the visible page and range until GPU height and paint finish (cancel: %s)', cancel => {
+        const plugin = new TerrainPlugin();
+        const table = new PageTable(PAGE_SIDE * 2);
+        const key = '0:0:0';
+        const resident = table.claim(key, 0, 1)!;
+        const oldSlot = resident.slot;
+        table.markStale(k => k === key);
+        const node = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 32 };
+        const wanted = new Map([[key, node]]);
+        const source = { minHeight: 2, maxHeight: 8, pageSlopeRadius: [0, 0] } as unknown as TerrainSource;
+        const row = { tickets: [101, 102], done: [false, false] };
+        const baker = { sync: () => true, box: () => [2, 8], bakePages: vi.fn(() => [row]), unstage: vi.fn() };
+        const pageRanges = { write: vi.fn(), clear: vi.fn() };
+        const built = { table, targets: [], pageRanges, pageBaker: baker, wanted, pageDrawFrame: 1, epoch: 0, edits: 0, pageDrawPace: { asked: 0 } };
+        const state = vi.spyOn(Renderer, 'bakeState').mockReturnValueOnce(1).mockReturnValueOnce(0).mockReturnValue(cancel ? -1 : 1);
+        try {
+            plugin['drawPages'](built as never, baker as never, source, wanted.entries().map(([key, node]) => ({ key, node })), { x: 0, z: 0 }, 1, () => true);
+            const newSlot = table.heldSlot(key);
+            expect(newSlot).toBeDefined();
+            expect(newSlot).not.toBe(oldSlot);
+            expect(pageRanges.write).not.toHaveBeenCalled();
+            plugin['settlePageDraws']({} as App, built as never);
+            expect(resident.slot).toBe(oldSlot);
+            expect(pageRanges.write).not.toHaveBeenCalled();
+
+            plugin['settlePageDraws']({} as App, built as never);
+            expect(table.heldSlot(key)).toBeUndefined();
+            expect(pageRanges.clear).not.toHaveBeenCalled();
+            if (cancel) {
+                expect(resident).toMatchObject({ slot: oldSlot, min: 0, stale: true });
+                expect(wanted.has(key)).toBe(true);
+                expect(table.claim('other', 0, 1)?.slot).toBe(newSlot);
+                expect(pageRanges.write).not.toHaveBeenCalled();
+            } else {
+                expect(pageRanges.write).toHaveBeenCalledWith(newSlot, [2, 6], expect.any(Function));
+                expect(resident).toMatchObject({ slot: newSlot, min: 2, max: 8, stale: false });
+                expect(wanted.has(key)).toBe(false);
+            }
+        } finally {
+            state.mockRestore();
+        }
     });
 
     it('uploads a burst of finished worker pages over the frames the budget allows', async () => {

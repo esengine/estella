@@ -322,15 +322,15 @@ export class PageTable {
     upload(key: string, min: number, max: number, write: (slot: number) => void): Page | null {
         // A queued GPU write owns its slot until it lands or is canceled.
         if (this.held_.has(key)) return null;
-        const slot = this.take(key);
+        const slot = this.holdReplacement(key);
         if (slot === null) return null;
         try {
             write(slot);
         } catch (error) {
-            this.free_.push(slot);
+            this.release(key);
             throw error;
         }
-        return this.publish(key, slot, min, max);
+        return this.claim(key, min, max);
     }
 
     private publish(key: string, slot: number, min: number, max: number): Page {
@@ -372,6 +372,15 @@ export class PageTable {
         return slot;
     }
 
+    /** Reserve a separate slot so a replacement's writes cannot reach the page still being drawn. */
+    holdReplacement(key: string): number | null {
+        const slot = this.held_.get(key) ?? this.take(key);
+        if (slot !== null) this.held_.set(key, slot);
+        return slot;
+    }
+
+    heldSlot(key: string): number | undefined { return this.held_.get(key); }
+
     /** Whether `key` has a slot to be drawn into: a resident page's, or one held for it. */
     has(key: string): boolean {
         return this.pages_.has(key) || this.held_.has(key);
@@ -382,7 +391,7 @@ export class PageTable {
         const slot = this.held_.get(key);
         if (slot === undefined) return;
         this.held_.delete(key);
-        if (!this.pages_.has(key)) this.free_.push(slot);
+        if (this.pages_.get(key)?.slot !== slot) this.free_.push(slot);
     }
 
     /** Forgets the pages `test` names (the ground changed under them): they are made again as they are wanted. */
@@ -390,7 +399,7 @@ export class PageTable {
         for (const [key, page] of this.pages_) {
             if (!test(key)) continue;
             this.pages_.delete(key);
-            if (!this.held_.has(key)) this.free_.push(page.slot);
+            if (this.held_.get(key) !== page.slot) this.free_.push(page.slot);
             this.revision_++;
         }
     }

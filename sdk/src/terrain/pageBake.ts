@@ -46,11 +46,10 @@ const PAGE_STAGE_COLUMNS = 16;
 const PAGE_STAGE_ROWS = 8;
 
 /** What a draw of the Terrain Page Bake shader writes (u_pageOut.x). */
-const OUT_HEIGHTS = 0, OUT_PAINT = 1, OUT_PAINT2 = 2, OUT_RANGE = 3;
+const OUT_HEIGHTS = 0, OUT_PAINT = 1, OUT_PAINT2 = 2;
 
 // u_bakeA: how far down its atlas the draw is (the second paint under the first), and the step between samples at level 0.
 // u_bakeB: what the heights are encoded from and over, in z and w. Each page's own numbers are in u_pageParams (PageBaker.bakePages).
-// A draw of the range row (u_pageOut.x = 3) is given the bytes of a page's range instead, each over 255.
 const TERRAIN_PAGE_BAKE = `#pragma shader "Terrain Page Bake"
 #pragma version 300 es
 #pragma domain PostProcess
@@ -199,11 +198,6 @@ float pbPick(vec4 a, vec4 b, float index) {
 }
 
 void main() {
-    if (u_pageOut.x > 2.5) {
-        // The row of ranges: a page's two numbers, a texel each.
-        fragColor = mod(floor(gl_FragCoord.x), 2.0) < 0.5 ? u_bakeA : u_bakeB;
-        return;
-    }
     // Which slot of the atlas this texel is in says which page it is a sample of.
     vec2 pixel = floor(gl_FragCoord.xy) - vec2(0.0, u_bakeA.x);
     ivec2 cell = ivec2(floor(pixel / ${PAGE_SIDE}.0));
@@ -591,7 +585,7 @@ export class PageBaker {
             const curved = source.heightFilterRadius === 2 ? ['PAGE_CURVED'] : [];
             const heights = this.compile(curved), paint = this.compile([...curved, 'PAGE_PAINT']);
             if (!heights || !paint) return false;
-            for (const out of [OUT_HEIGHTS, OUT_PAINT, OUT_PAINT2, OUT_RANGE]) {
+            for (const out of [OUT_HEIGHTS, OUT_PAINT, OUT_PAINT2]) {
                 const shader = out === OUT_PAINT || out === OUT_PAINT2 ? paint : heights;
                 const material = Material.create({ shader });
                 Material.setUniform(material, 'u_pageOut', { x: out, y: 0, z: 0, w: 0 });
@@ -753,12 +747,6 @@ export class PageBaker {
     /** Gives back what `stage` answered, once the page's draws have landed or been given up; 0 is nothing. */
     unstage(staged: number): void {
         if (staged > 0 && this.stage_ && !this.stage_.free.includes(staged - 1)) this.stage_.free.push(staged - 1);
-    }
-
-    /** Asks for `width` texels of the heights atlas's row `row`, from `x`, to be written with a page's range, as its bytes repeat in `bytes`. */
-    bakeRange(target: RenderTargetHandle, x: number, row: number, width: number, bytes: Uint8Array): number {
-        const part = (at: number): [number, number, number, number] => [bytes[at]! / 255, bytes[at + 1]! / 255, bytes[at + 2]! / 255, bytes[at + 3]! / 255];
-        return Renderer.bakeMaterial(this.materials_[OUT_RANGE]!, this.shaders_[OUT_RANGE]!, target, x, row, width, 1, part(0), part(4));
     }
 
     release(): void {
