@@ -1224,7 +1224,7 @@ describe('a planet node\'s page', () => {
         const source = src(() => 40);
         const sample = vi.spyOn(source.provider, 'sample');
         const table = new PageTable(PAGE_SIDE);
-        const claim = vi.spyOn(table, 'claim').mockReturnValue(null);
+        const upload = vi.spyOn(table, 'upload').mockReturnValue(null);
         const built = { table, tree: planet, source, wanted, asked: new Set(), pageRequestsInFlight: 0, pageWork: undefined as { key: string; image?: PageImage } | undefined };
         const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }) };
         const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 0);
@@ -1232,7 +1232,7 @@ describe('a planet node\'s page', () => {
         expect(built.pageWork?.key).toBe(aKey);
         make();
         expect(sample).toHaveBeenCalledTimes(1);
-        expect(claim).not.toHaveBeenCalled();
+        expect(upload).not.toHaveBeenCalled();
 
         wanted.delete(aKey);
         wanted.set(bKey, b);
@@ -1240,12 +1240,12 @@ describe('a planet node\'s page', () => {
         expect(built.pageWork?.key).toBe(bKey);
         for (let i = 0; i < PAGE_SIDE && !built.pageWork?.image; i++) make();
         expect(built.pageWork?.image).toBeDefined();
-        expect(claim).toHaveBeenCalledTimes(1);
+        expect(upload).toHaveBeenCalledTimes(1);
         const { min, max } = built.pageWork!.image!;
-        expect(claim).toHaveBeenCalledWith(bKey, min, max);
+        expect(upload).toHaveBeenCalledWith(bKey, min, max, expect.any(Function));
         make();
         expect(sample).toHaveBeenCalledTimes(2);
-        expect(claim).toHaveBeenCalledTimes(2);
+        expect(upload).toHaveBeenCalledTimes(2);
     });
 
     it('encodes asynchronous samples within the frame budget instead of in their reply callback', async () => {

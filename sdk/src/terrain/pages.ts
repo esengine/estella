@@ -312,29 +312,47 @@ export class PageTable {
 
     /** A slot for a new page under `key`: a free one, or the least recently drawn one not drawn this frame. Null when every slot is in use now. */
     claim(key: string, min: number, max: number): Page | null {
-        // A page the ground changed under is made again in its own slot, so what is drawn there changes in place and never goes missing.
+        const slot = this.held_.get(key) ?? this.pages_.get(key)?.slot ?? this.take();
+        if (slot === null) return null;
+        this.held_.delete(key);
+        return this.publish(key, slot, min, max);
+    }
+
+    /** Publish a CPU-produced page after every atlas write succeeds, preserving any resident version while uploading. */
+    upload(key: string, min: number, max: number, write: (slot: number) => void): Page | null {
+        // A queued GPU write owns its slot until it lands or is canceled.
+        if (this.held_.has(key)) return null;
+        const slot = this.take(key);
+        if (slot === null) return null;
+        try {
+            write(slot);
+        } catch (error) {
+            this.free_.push(slot);
+            throw error;
+        }
+        return this.publish(key, slot, min, max);
+    }
+
+    private publish(key: string, slot: number, min: number, max: number): Page {
         const had = this.pages_.get(key);
         if (had) {
-            this.held_.delete(key);
-            had.min = min; had.max = max; had.used = this.clock_; had.stale = false;
+            if (had.slot !== slot) this.free_.push(had.slot);
+            had.slot = slot; had.min = min; had.max = max; had.used = this.clock_; had.stale = false;
             had[PAGE_CONTENT_VERSION] = ++this.revision_;
             return had;
         }
-        const slot = this.held_.get(key) ?? this.take();
-        if (slot === null) return null;
-        this.held_.delete(key);
         const page: ResidentPage = { slot, min, max, used: this.clock_, [PAGE_CONTENT_VERSION]: ++this.revision_ };
         this.pages_.set(key, page);
         return page;
     }
 
     /** A free slot, or the least recently drawn page's (not one drawn this frame); null when every slot is in use now. */
-    private take(): number | null {
+    private take(preserve?: string): number | null {
         const free = this.free_.pop();
         if (free !== undefined) return free;
         let oldest: string | null = null, at = this.clock_;
         this.pages_.forEach((p, key) => {
-            if (p.used < at && !this.held_.has(key)) { at = p.used; oldest = key; }
+            if (p.used < at && key !== preserve && !this.held_.has(key)) { at = p.used; oldest = key; }
         });
         if (oldest === null) return null;
         const slot = this.pages_.get(oldest)!.slot;

@@ -2264,10 +2264,12 @@ export class TerrainPlugin implements Plugin {
         }
         bakes.urge(built, urgent);
         const store = (key: string, image: PageImage): boolean => {
-            const page = built.table.claim(key, image.min, image.max);
-            if (!page) return false;
-            this.uploadPage(app, built, page.slot, image);
-            return true;
+            try {
+                return built.table.upload(key, image.min, image.max, slot => this.uploadPage(app, built, slot, image)) !== null;
+            } catch (error) {
+                log.warn('terrain', `uploading a page (${key}) failed`, error);
+                return false;
+            }
         };
         if (replies?.size) {
             if (getDeviceStatus() !== DeviceStatus.Live) return;

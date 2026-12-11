@@ -689,6 +689,40 @@ describe('incremental terrain pages', () => {
         expect(pending).toHaveLength(3);
     });
 
+    it.each([false, true])('retries an interrupted worker page upload while drawing its resident replacement (%s)', stale => {
+        const plugin = new TerrainPlugin();
+        const terrains = new Terrains();
+        const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
+        const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
+        const source: TerrainSource = { infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] };
+        const table = new PageTable(PAGE_SIDE * 2);
+        const key = '0:0:0';
+        if (stale) {
+            table.claim(key, 0, 1);
+            table.markStale(k => k === key);
+        }
+        const previous = table.get(key)?.slot;
+        const image = makePage(source, 0, 0, 64) as PageImage;
+        const wanted = new Map([[key, { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 }]]);
+        const pageReplies = new Map([[key, image]]);
+        const built = { epoch: 1, edits: 0, heights: 1, asked: new Set([key]), pageRequestsInFlight: 0, table, wanted, pageReplies };
+        const upload = vi.fn().mockImplementationOnce(() => { throw new Error('paint upload interrupted'); });
+        plugin['uploadPage'] = upload;
+        const make = () => plugin['makePages'](app, built as never, source, [0, 0, 0], { x: 0, y: 0, z: 0 });
+
+        make();
+        expect(table.get(key)?.slot).toBe(previous);
+        expect(table.isStale(key)).toBe(stale);
+        expect(pageReplies.get(key)).toBe(image);
+        make();
+        expect(upload.mock.calls[1]?.[2]).toBe(upload.mock.calls[0]?.[2]);
+        expect(table.get(key)?.slot).not.toBe(previous);
+        expect(table.get(key)?.min).toBe(image.min);
+        expect(wanted.size).toBe(0);
+        expect(pageReplies.size).toBe(0);
+    });
+
     it('starts the refused page on the main thread and leaves the accepted page to the worker', () => {
         const terrains = new Terrains();
         const waiting = new Promise<PageImage>(() => {});

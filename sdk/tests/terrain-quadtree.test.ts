@@ -272,6 +272,33 @@ describe('the pages', () => {
         expect(table.isStale('a')).toBe(false);
         expect(table.size).toBe(2);
     });
+
+    it('preserves a visible page and queued GPU slot until another slot can hold the CPU upload', () => {
+        const table = new PageTable(PAGE_SIDE * 2);
+        const live = table.claim('live', 0, 1)!;
+        table.claim('other', 0, 1);
+        table.claim('visible', 0, 1);
+        const reserved = table.hold('gpu')!;
+        table.markStale(key => key === 'live');
+        const write = vi.fn();
+        expect(table.upload('live', 2, 3, write)).toBeNull();
+        expect(table.upload('gpu', 2, 3, write)).toBeNull();
+        expect(write).not.toHaveBeenCalled();
+
+        table.tick();
+        table.touch('live');
+        table.touch('visible');
+        const oldSlot = live.slot;
+        const replaced = table.upload('live', 2, 3, slot => {
+            expect(slot).not.toBe(oldSlot);
+            expect(slot).not.toBe(reserved);
+            expect(table.get('live')).toMatchObject({ slot: oldSlot, min: 0, stale: true });
+        });
+        expect(replaced).toMatchObject({ min: 2, max: 3, stale: false });
+        expect(table.get('other')).toBeUndefined();
+        expect(table.claim('gpu', 0, 1)?.slot).toBe(reserved);
+        expect(table.claim('new', 0, 1)?.slot).toBe(oldSlot);
+    });
 });
 
 describe('a tree fitted to the pages there are', () => {

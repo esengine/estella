@@ -516,12 +516,16 @@ export class PlanetPlugin implements Plugin {
     }
 
     private uploadPage(app: App, atlas: PlanetAtlas, key: string, image: PlanetPagePixels): boolean {
-        const page = atlas.table.claim(key, image.min, image.max);
-        if (!page) return false;
-        const [ox, oy] = atlas.table.origin(page.slot);
-        updateTextureSubregion(app.wasmModule, atlas.heights, ox, oy, PAGE_SIDE, PAGE_SIDE, image.heights);
-        updateTextureSubregion(app.wasmModule, atlas.paint, ox, oy, PAGE_SIDE, PAGE_SIDE, image.paint);
-        return true;
+        try {
+            return atlas.table.upload(key, image.min, image.max, slot => {
+                const [ox, oy] = atlas.table.origin(slot);
+                updateTextureSubregion(app.wasmModule, atlas.heights, ox, oy, PAGE_SIDE, PAGE_SIDE, image.heights);
+                updateTextureSubregion(app.wasmModule, atlas.paint, ox, oy, PAGE_SIDE, PAGE_SIDE, image.paint);
+            }) !== null;
+        } catch (error) {
+            log.warn('planet', `uploading a page (${key}) failed`, error);
+            return false;
+        }
     }
 
     private resizeAtlas(app: App, built: Built, size: number): void {
