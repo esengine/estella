@@ -21,7 +21,8 @@ import type { Entity, Vec3 } from '../types';
 import { worldUnitScale, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { WATER_DENSITY } from './waterShader';
 import { Material } from '../render/material';
-import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_CAUSTICS } from '../render/waterCaustics';
+import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_CAUSTICS,
+    waterReceiverNormalGlsl } from '../render/waterCaustics';
 import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
 import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData } from './waterPlugin';
@@ -93,7 +94,14 @@ vec3 averageTransmission(vec3 thickness) {
         step(vec3(0.01), thickness));
 }
 
-vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facing) {
+vec2 readUnderwaterReceiverDepth(ivec2 pixel) {
+    float depth = texelFetch(u_sceneDepth, pixel, 0).r;
+    return vec2(depth, float(depth < 1.0 && (u_camera.w > 0.5 || depth > rayStartDepth())));
+}
+
+${waterReceiverNormalGlsl('readUnderwaterReceiverDepth', 'worldFromDepth')}
+
+vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     vec3 lens = rayStart(v_texCoord);
     vec3 entry = viewRayOrigin(v_texCoord);
     vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
@@ -173,8 +181,9 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
     // Managed surfaces arrive already lit. The standalone procedural effect has no world-space field.
     vec3 colour = src;
     if (u_causticRect.z == 0.0 && !sky && sunny && (u_causticStrength > 0.0 || u_causticBodyOcean.w > 0.5)) {
-        vec3 normal = dot(facing, facing) > 1e-12 ? normalize(facing) : up;
-        if (dot(normal, dir) > 0.0) normal = -normal;
+        ivec2 size = textureSize(u_sceneDepth, 0);
+        vec3 fallback = dot(up, dir) > 0.0 ? -up : up;
+        vec3 normal = waterReceiverNormal(fogDepthTexel(v_texCoord, size), size, depth, fallback);
         float below = lightSurface - dot(lightUp, target);
         vec3 light = waterReceiverLight(target, normal, lightUp, below, sunDir.xyz, sunColor, u_absorption.rgb * u_density, u_causticStrength, u_time.x);
         if (any(greaterThan(light, vec3(0.0)))) {
@@ -287,11 +296,6 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky, vec3 facin
 void main() {
     vec4 src = texture(u_texture, v_texCoord);
     float depth = readFogDepth(v_texCoord);
-    // Take the receiver derivatives before branching on pixel coverage. Empty
-    // rays have no receiver, and their far-plane point may be at infinity.
-    vec3 receiver = depth < 1.0 ? worldFromDepth(v_texCoord, depth)
-        : viewRayOrigin(v_texCoord) + esViewRayDirection(v_texCoord) * u_range;
-    vec3 facing = cross(dFdx(receiver), dFdy(receiver));
     vec4 geometry;
     float surfaceDepth;
     bool split = skyFogLayers(v_texCoord, depth, geometry, surfaceDepth);
@@ -308,7 +312,7 @@ void main() {
         float coverage = !split ? 1.0 : skyLayer ? 1.0 - geometry.a : geometry.a;
         float layerDepth = !split ? depth : skyLayer ? 1.0 : surfaceDepth;
         vec3 shaded = split && !skyLayer && surfaceDepth >= 1.0 ? base
-            : underwaterLayer(base, coverage, layerDepth, layerDepth >= 1.0, facing);
+            : underwaterLayer(base, coverage, layerDepth, layerDepth >= 1.0);
         if (skyLayer) skyColor = shaded;
         else surface = shaded;
     }

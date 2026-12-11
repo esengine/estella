@@ -3,6 +3,34 @@
 /** Sunlight at a water receiver, shared by the surface and underwater passes. */
 import { MOST_WATER_CAUSTIC_LAYERS } from './qualitySettings/water';
 
+/** Reconstruct a caustic receiver's normal. The depth reader supplies (depth, validity) in the pass's own depth encoding. */
+export function waterReceiverNormalGlsl(readDepth: string, receiverAt: string): string {
+    return `vec3 waterReceiverTangent(ivec2 pixel, ivec2 size, ivec2 axis, vec3 centre, float depth) {
+    ivec2 before = max(pixel - axis, ivec2(0));
+    ivec2 after = min(pixel + axis, size - ivec2(1));
+    vec2 a = ${readDepth}(before);
+    vec2 b = ${readDepth}(after);
+    bool validA = any(notEqual(before, pixel)) && a.y > 0.5;
+    bool validB = any(notEqual(after, pixel)) && b.y > 0.5;
+    if (!validA && !validB) return vec3(0.0);
+    // Use the closer depth on each axis so the tangent stays on the receiver.
+    bool forward = validB && (!validA || abs(b.x - depth) <= abs(a.x - depth));
+    vec2 uv = (vec2(forward ? after : before) + 0.5) / vec2(size);
+    vec3 point = ${receiverAt}(uv, forward ? b.x : a.x);
+    return forward ? point - centre : centre - point;
+}
+
+vec3 waterReceiverNormal(ivec2 pixel, ivec2 size, float depth, vec3 fallback) {
+    vec3 centre = ${receiverAt}((vec2(pixel) + 0.5) / vec2(size), depth);
+    vec3 dx = waterReceiverTangent(pixel, size, ivec2(1, 0), centre, depth);
+    vec3 dy = waterReceiverTangent(pixel, size, ivec2(0, 1), centre, depth);
+    vec3 face = cross(dx, dy);
+    if (dot(face, face) <= 1e-12) return fallback;
+    return normalize(dot(face, viewDirection(centre)) < 0.0 ? -face : face);
+}
+`;
+}
+
 export const DEFAULT_CAUSTIC_STRENGTH = 0.6;
 export const MAX_CAUSTIC_STRENGTH = 4;
 

@@ -394,7 +394,7 @@ function underwaterSkyEdge(waterFirst = false) {
   const id = waterFirst ? 'oracle-underwater-before-sky-edge' : 'oracle-underwater-after-sky-edge';
   const ledge = [0.8, 0.35, 0.1], sky = [0.1, 0.2, 0.9];
   const absorption = [0.4, 0.32, 0.24];
-  const density = 0.01, depth = 100, range = 600;
+  const density = 0.01, depth = 100, range = 600, bedDepth = 300;
   const background = { type: 'verifySky', enabled: true, uniforms: {} };
   const grade = { type: 'colorGrade', enabled: true, uniforms: { u_exposure: 0 } };
   const fog = { type: 'underwater', enabled: true,
@@ -403,13 +403,14 @@ function underwaterSkyEdge(waterFirst = false) {
       u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } } };
   const doc = scene(id, () => {
     const view = camera();
-    view.components[0] = transform([0, -300, 0], axisAngle([1, 0, 0], 0));
+    view.components[0] = transform([0, -bedDepth, 0], axisAngle([1, 0, 0], 0));
     const left = 64.5 * 200 / SIZE - 100, right = 53;
-    return [view, mesh('Submerged ledge', 'cube', [(left + right) / 2, -300, -depth - 1], [(right - left) / 100, 1.2, 0.02],
+    return [view, mesh('Submerged ledge', 'cube', [(left + right) / 2, -bedDepth, -depth - 1], [(right - left) / 100, 1.2, 0.02],
       ledge, { lit: false }), volume(waterFirst ? [fog, background] : [background, grade, fog])];
   });
   const shade = (color, distance) => color.map((c, i) => c * Math.exp(-absorption[i] * density * distance));
-  const darkSky = shade(sky, range), litLedge = shade(ledge, depth);
+  // The ledge receives light through its depth below the water, then the camera sees it through another segment.
+  const darkSky = shade(sky, range), litLedge = shade(ledge, bedDepth + depth);
   const edge = litLedge.map((c, i) => (c + darkSky[i]) * 0.5);
   return { id, doc, colorSpace: 'linear', msaa: 4, warm: true,
     expect: [[63, darkSky], [64, edge], [65, litLedge]].map(([x, rgb]) => ({
@@ -681,20 +682,25 @@ function waterSnellWindow() {
   ], about: 'A tilted wave transmits a ray that a flat surface would totally reflect' };
 }
 
-function waterCausticShelfEdge() {
-  const id = 'oracle-water-caustic-shelf-edge';
+function waterCausticShelfEdge(immersed = false) {
+  const id = immersed ? 'oracle-underwater-caustic-shelf-edge' : 'oracle-water-caustic-shelf-edge';
   const material = `${id}.esmaterial`;
   const rock = [0.12, 0.12, 0.12];
   const litRock = [202, 202, 202];
-  const doc = scene(id, () => [
-    camera({ clearFlags: 3, orthoSize: 128 }),
-    mesh('Lower bed', 'cube', [0, -5, 0], [3, 0.1, 3], rock, { lit: false, castShadows: false }),
-    mesh('Raised shelf', 'cube', [-4, 20, 0], [1.06, 0.04, 1.60], rock, { lit: false, castShadows: false }),
-    sun(sunAim(90, 180), 2, undefined, { meshShadows: false }),
-    mesh('Water', 'cube', [0, 38, 0], [3, 0.02, 3], [1, 1, 1],
-      { material: `/scenes/${material}`, opaque: false, castShadows: false }),
-  ]);
-  const files = { [material]: {
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 128 });
+    if (immersed) view.components[0].data.position.y = 30;
+    return [view,
+      mesh('Lower bed', 'cube', [0, -5, 0], [3, 0.1, 3], rock, { lit: false, castShadows: false }),
+      mesh('Raised shelf', 'cube', [-4, 20, 0], [1.06, 0.04, 1.60], rock, { lit: false, castShadows: false }),
+      sun(sunAim(90, 180), 2, undefined, { meshShadows: false }),
+      immersed ? volume([{ type: 'underwater', enabled: true, uniforms: {
+        u_planeD: 39, u_density: 0, u_shaftStrength: 0, u_causticScale: 200000, u_causticSpeed: 0, u_causticStrength: 4,
+      } }]) : mesh('Water', 'cube', [0, 38, 0], [3, 0.02, 3], [1, 1, 1],
+        { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+    ];
+  });
+  const files = immersed ? {} : { [material]: {
     version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
     properties: {
       u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
@@ -1934,6 +1940,7 @@ export const WATER_SCENES = [
   waterRefractionShelfEdge(),
   waterSnellWindow(),
   waterCausticShelfEdge(),
+  waterCausticShelfEdge(true),
   waterRefractionShadowStrength(),
   waterRefractionCascadeEnd(),
   waterCrestScene(),

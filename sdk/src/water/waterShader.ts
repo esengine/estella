@@ -7,7 +7,8 @@
  * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install the module carries none of it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL, WATER_ZONE_SHORE_GLSL, WATER_ZONE_SHORE_WGSL } from '../render/waterCaustics';
+import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL, WATER_ZONE_SHORE_GLSL, WATER_ZONE_SHORE_WGSL,
+    waterReceiverNormalGlsl } from '../render/waterCaustics';
 import { WATER_DETAIL_TILES, WATER_FOAM_NOISE_WIDTH, WATER_FOAM_TILE, WATER_GUST_WIDE_FACTOR, WATER_NOISE_PERIOD, WATER_RIPPLE_DEFAULTS } from '../render/waterTiling';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 
@@ -1311,32 +1312,12 @@ vec3 waterReceiverAt(vec2 uv, float distance_) {
     return point - viewDirection(point) * (distance_ - distanceToEye(point));
 }
 
-vec3 waterReceiverTangent(ivec2 pixel, ivec2 size, ivec2 axis, vec3 centre, float distance_) {
-    ivec2 before = max(pixel - axis, ivec2(0));
-    ivec2 after = min(pixel + axis, size - ivec2(1));
-    vec4 a = texelFetch(u_sceneDepthMap, before, 0);
-    vec4 b = texelFetch(u_sceneDepthMap, after, 0);
-    bool validA = any(notEqual(before, pixel)) && a.g < 0.5 && a.a < 0.75;
-    bool validB = any(notEqual(after, pixel)) && b.g < 0.5 && b.a < 0.75;
-    if (!validA && !validB) return vec3(0.0);
-    float da = sceneDistance(a), db = sceneDistance(b);
-    // Use the nearer depth on each axis so the tangent does not bridge a silhouette.
-    bool forward = validB && (!validA || abs(db - distance_) <= abs(da - distance_));
-    vec2 uv = (vec2(forward ? after : before) + 0.5) / vec2(size);
-    vec3 point = waterReceiverAt(uv, forward ? db : da);
-    return forward ? point - centre : centre - point;
+vec2 readWaterReceiverDepth(ivec2 pixel) {
+    vec4 depth = texelFetch(u_sceneDepthMap, pixel, 0);
+    return vec2(sceneDistance(depth), float(depth.g < 0.5 && depth.a < 0.75));
 }
 
-vec3 waterReceiverNormal(vec2 uv, float distance_, vec3 fallback) {
-    ivec2 size = textureSize(u_sceneDepthMap, 0);
-    ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
-    vec3 centre = waterReceiverAt((vec2(pixel) + 0.5) / vec2(size), distance_);
-    vec3 dx = waterReceiverTangent(pixel, size, ivec2(1, 0), centre, distance_);
-    vec3 dy = waterReceiverTangent(pixel, size, ivec2(0, 1), centre, distance_);
-    vec3 face = cross(dx, dy);
-    if (dot(face, face) <= 1e-12) return fallback;
-    return normalize(dot(face, viewDirection(centre)) < 0.0 ? -face : face);
-}
+${waterReceiverNormalGlsl('readWaterReceiverDepth', 'waterReceiverAt')}
 
 struct WaterColorFootprint { ivec2 lo; ivec2 hi; vec4 weights; };
 
@@ -1866,7 +1847,9 @@ ${SCENE_LOG_DEPTH_GLSL}
             ivec2 tiles;
             waterSun(sun, sunColor, tiles);
             if (sun.w > 0.5) {
-                vec3 receiverN = waterReceiverNormal(uv1, dist1, Ngeo);
+                ivec2 size = textureSize(u_sceneDepthMap, 0);
+                ivec2 pixel = clamp(ivec2(uv1 * vec2(size)), ivec2(0), size - ivec2(1));
+                vec3 receiverN = waterReceiverNormal(pixel, size, dist1, Ngeo);
                 float depth = zoneOn ? waterZoneAt(receiver.xz + zoneFrame, heightReference).x - receiver.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
                 vec3 light = waterReceiverLight(receiver, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
