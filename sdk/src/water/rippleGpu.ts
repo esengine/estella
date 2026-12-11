@@ -10,9 +10,9 @@
  *              and the step before alike (so each starts at rest and spreads), feeds and fades the foam;
  *            - as many STEP passes as the frame needs substeps of one fixed length (see {@link RippleField.step} for why it is fixed),
  *              each carrying the grid along the current first where the zone has one (a wake in a river drifts downstream);
- *            - one PACK pass into an RGBA8 target: the height as 16 bits either side of rest, read back for {@link GpuRipples.heightAt}.
+ *            - a PACK pass when a readback slot is available: the height as 16 bits either side of rest in an RGBA8 target.
  *          The Water shader reads the last state for the height it lifts each vertex by, the slope it shades with and the foam: what is
- *          drawn and what is read back are one texture. The read back lands a frame or two late; it is for what looks at the ripples (a
+ *          drawn and what is read back are one texture. The readback lands asynchronously; it is for what looks at the ripples (a
  *          float that bobs on a wake), not for physics, which the waves alone hold up (`Waters.sample`): the window follows the camera, so
  *          ripples are not the same on every machine and a server has none.
  *
@@ -21,6 +21,7 @@
 import { Material, type MaterialHandle, type ShaderHandle } from '../render/material';
 import { Renderer, deviceGeneration } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
+import { nativeEngineApi, type EngineApi } from '../ecs/bridge/engineApi';
 import { captureTargetPixels, canCaptureTargetPixels } from '../render/framePixels';
 import { createTextureFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
@@ -228,7 +229,7 @@ export class GpuRipples {
     /** The last height read back, and the window and limit it was packed with. */
     private readback: RippleReadback | null = null;
     private pending: RenderTextureHandle | null = null;
-    private packed: PackedRippleFrame | null = null;
+    private packed: { ticket: number; frame: PackedRippleFrame } | null = null;
     /** Frames stepped: which frame's state a read back holds. */
     private frame = 0;
 
@@ -275,7 +276,7 @@ export class GpuRipples {
         this.drops.push({ x, z, radius, strength });
     }
 
-    /** The ripples' height at (x, z) as last read back from the GPU (a frame or two old), 0 outside the window or before any. */
+    /** The ripples' height at (x, z) as last read back from the GPU, 0 outside the window or before any. */
     heightAt(x: number, z: number): number {
         const r = this.readback;
         if (!r) return 0;
@@ -284,9 +285,10 @@ export class GpuRipples {
     }
 
     /** Explicitly reads the latest packed frame after rendering, without advancing the simulation. @internal */
-    async captureLatest(module: ESEngineModule): Promise<RippleReadback | null> {
-        const pack = this.pack, drawn = this.packed;
-        return pack && drawn ? this.capturePacked(module, pack, drawn) : null;
+    async captureLatest(api: EngineApi): Promise<RippleReadback | null> {
+        const pack = this.pack, drawn = this.readyPacked();
+        if (!pack || !drawn || !canCaptureTargetPixels(api)) return this.readback;
+        return await this.capturePacked(api, pack, drawn) ?? this.readback;
     }
 
     /**
@@ -295,7 +297,8 @@ export class GpuRipples {
      */
     update(module: ESEngineModule | null, dt: number, speed: number, damping: number, foamFade: number, current: RippleCurrent | null = null): boolean {
         if (this.failed) return false;
-        if (!this.ensure(module)) return false;
+        const api = module ?? nativeEngineApi();
+        if (!this.ensure(module, api)) return false;
         // Water's dispersion at the pace `speed` sets (rippleKernel.ts), in substeps as long as the scheme stays stable at.
         const { g, tension } = rippleCoefficients(this.cell, speed, waterGravity(), worldUnitsPerMeter());
         const h = rippleSubstep(this.cell, g, tension, RIPPLE_KERNEL_RADIUS);
@@ -315,7 +318,7 @@ export class GpuRipples {
             ok = this.pass([tensionTerm, 0, 0, MODE_DRIVE], b);
             if (ok) ok = this.pass([0, 0, 0, MODE_STEP], b);
         }
-        if (ok && this.readable) ok = this.packAndRead(module, b);
+        if (ok && this.pack && canCaptureTargetPixels(api)) this.packAndRead(api, this.pack, b);
         if (!ok) { this.failed = true; log.warn('water', 'ripples: the GPU passes could not be queued; the water keeps none'); }
         return ok;
     }
@@ -336,6 +339,7 @@ export class GpuRipples {
     release(): void {
         for (const s of this.states) if (s) RenderTexture.release(s);
         if (this.pack) RenderTexture.release(this.pack);
+        if (this.packed?.ticket) void Renderer.bakeState(this.packed.ticket);
         for (const m of this.materials) if (m) Material.release(m);
         if (this.shader) Material.releaseShader(this.shader);
         if (this.dropTexture) { withdrawTextureContent(this.dropTexture); getResourceManager()?.releaseTexture(this.dropTexture); }
@@ -349,20 +353,20 @@ export class GpuRipples {
     }
 
     /** Makes the targets and materials, again after the device was lost (the ripples start still). */
-    private ensure(module: ESEngineModule | null): boolean {
+    private ensure(module: ESEngineModule | null, api: EngineApi | null): boolean {
         const generation = deviceGeneration();
         if (generation !== this.generation) { this.release(); this.generation = generation; }
         if (this.shader) return true;
         this.shader = Material.compileShader(RIPPLE_SHADER);
         const make = (floatColor: boolean) => RenderTexture.create({ width: this.n, height: this.n, depth: false, filter: floatColor ? 'linear' : 'nearest', floatColor });
         this.states = [make(true), make(true)];
-        this.pack = this.readable ? make(false) : null;
+        this.pack = this.readable && canCaptureTargetPixels(api) ? make(false) : null;
         const bytes = this.dropBytes;
         this.dropTexture = createTextureFromPixels(module, { width: MAX_RIPPLE_DROPS * DROP_TEXELS, height: 1, pixels: bytes }, TextureContent.Retained, false,
             { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
         const drops = this.dropTexture;
         if (drops) provideTextureContent(drops, () => { updateTextureSubregion(module, drops, 0, 0, MAX_RIPPLE_DROPS * DROP_TEXELS, 1, bytes); return true; });
-        if (!this.shader || !this.states[0]?.texture || !this.states[1]?.texture || (this.readable && !this.pack?.target) || !drops) {
+        if (!this.shader || !this.states[0]?.texture || !this.states[1]?.texture || !drops) {
             this.failed = true;
             log.warn('water', 'ripples: this device cannot keep them on the GPU');
             return false;
@@ -431,27 +435,41 @@ export class GpuRipples {
         return true;
     }
 
-    /** Packs the state for reading back, and reads back the last frame's pack when none is on its way. */
-    private packAndRead(module: ESEngineModule | null, b: [number, number, number, number]): boolean {
-        const pack = this.pack!;
-        const ticket = Renderer.bakeMaterial(this.materials[this.current], this.shader, pack.target, 0, 0, this.n, this.n, [0, 0, 0, MODE_PACK], b);
-        if (!ticket) return false;
-        void Renderer.bakeState(ticket);
-        // The target holds what the passes queued LAST frame drew: read it with the window and limit it was packed with.
-        const drawn = this.packed;
-        this.packed = { originX: this.originX, originZ: this.originZ, limit: this.limit, frame: this.frame };
-        if (!drawn || this.pending || !module || !canCaptureTargetPixels(module)) return true;
-        this.pending = pack;
-        void this.capturePacked(module, pack, drawn).then((snapshot) => {
-            if (snapshot && this.pack === pack) this.readback = snapshot;
-        }, () => { /* A failed capture leaves the last good frame available. */ }).finally(() => {
-            if (this.pending === pack) this.pending = null;
-        });
-        return true;
+    /** Returns the metadata of the completed draw in the pack target. */
+    private readyPacked(): PackedRippleFrame | null {
+        const packed = this.packed;
+        if (!packed) return null;
+        if (packed.ticket) {
+            const state = Renderer.bakeState(packed.ticket);
+            if (state === 0) return null;
+            if (state < 0) { this.packed = null; return null; }
+            packed.ticket = 0;
+        }
+        return packed.frame;
     }
 
-    private async capturePacked(module: ESEngineModule, pack: RenderTextureHandle, drawn: PackedRippleFrame): Promise<RippleReadback | null> {
-        const pixels = await captureTargetPixels(module, pack.target, this.n, this.n);
+    /** Reads the completed pack and queues its replacement once a copy slot is available. */
+    private packAndRead(api: EngineApi, pack: RenderTextureHandle, b: [number, number, number, number]): void {
+        if (!pack.target || this.pending) return;
+        const drawn = this.readyPacked();
+        if (this.packed && !drawn) return;
+        if (drawn) {
+            // The copy is submitted now, before the next bake replaces the target.
+            this.pending = pack;
+            void this.capturePacked(api, pack, drawn).then((snapshot) => {
+                if (snapshot && this.pack === pack) this.readback = snapshot;
+            }, () => { /* A failed capture leaves the last good frame available. */ }).finally(() => {
+                if (this.pending === pack) this.pending = null;
+            });
+        }
+        const ticket = Renderer.bakeMaterial(this.materials[this.current], this.shader, pack.target, 0, 0, this.n, this.n, [0, 0, 0, MODE_PACK], b);
+        this.packed = ticket ? {
+            ticket, frame: { originX: this.originX, originZ: this.originZ, limit: this.limit, frame: this.frame },
+        } : null;
+    }
+
+    private async capturePacked(api: EngineApi, pack: RenderTextureHandle, drawn: PackedRippleFrame): Promise<RippleReadback | null> {
+        const pixels = await captureTargetPixels(api, pack.target, this.n, this.n);
         if (!pixels || this.pack !== pack || this.generation !== deviceGeneration()) return null;
         const heights = new Float32Array(this.n * this.n);
         for (let q = 0; q < heights.length; q++) {
