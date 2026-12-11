@@ -993,6 +993,38 @@ function lightShaftSilhouette(mode = 'surface') {
       : 'A half-covered ridge edge blocks half the light of a screen-space shaft' };
 }
 
+function lightShaftTransparentCamera(transparent) {
+  const id = `oracle-shafts-mixed-coverage-${transparent ? 'transparent' : 'opaque'}`;
+  const intensity = 0.4;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3 });
+    view.components[0] = transform([0, 0, 400]);
+    return [
+      view,
+      entity('Scene background', [transform([0, 0, 0]), { type: 'Canvas', data: {
+        designResolution: { x: SIZE, y: SIZE }, backgroundColor: { r: 0, g: 0, b: 0, a: transparent ? 0 : 1 },
+      } }]),
+      mesh('Opaque 3D ridge', 'cube', [-55, 0, 0], [0.34, 1.6, 0.1], [0, 0, 0], { lit: false }),
+      entity('Translucent 2D foreground', [
+        transform([34, 0, 8]),
+        { type: 'Sprite', data: {
+          size: { x: 58, y: 160 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 0, g: 0, b: 0, a: 0.5 },
+        } },
+      ]),
+      volume([fx('lightShafts', { u_sunAzimuth: 180, u_sunElevation: 0, u_followSun: 0, u_intensity: intensity, u_decay: 1 },
+        { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } })]),
+    ];
+  });
+  const expect = [[0.225, 0], [0.44, 1], [0.67, transparent ? 0.5 : 1], [0.92, 1]]
+    .map(([x, openness]) => {
+      const value = intensity * openness;
+      return { x, y: 0.5, rgb: encodeLinear8([value, value, value]), tol: 4 };
+    });
+  return { id, doc, colorSpace: 'linear', msaa: 1, expect,
+    about: transparent ? 'Coverage from both the sprite and the mesh attenuates light shafts without a sky effect'
+      : 'An opaque clear preserves depth-only shaft occlusion without a sky effect' };
+}
+
 function flareEdge() {
   const id = 'oracle-lens-flare-edge';
   const doc = scene(id, () => [
@@ -1320,6 +1352,8 @@ export const LENS_SCENES = [
   lightShaftSilhouette(),
   lightShaftSilhouette('translucent'),
   lightShaftSilhouette('design'),
+  lightShaftTransparentCamera(true),
+  lightShaftTransparentCamera(false),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
   // Keep the wall beyond the near plane and the sun at the same screen position.

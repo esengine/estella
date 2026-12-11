@@ -1082,7 +1082,8 @@ void RenderFrame::end() {
         // The grab passes sample a resolve but leave the original attachments
         // intact. Restoring a resolved image for layered refraction loses the
         // association between its original colour and depth samples.
-        if (usePostProcess && scene_clears_depth_ && post_process_->sceneCoverageWanted()) {
+        if (usePostProcess && scene_clears_depth_
+            && post_process_->sceneCoverageWanted(scene_clear_ == glm::vec4(0.0f))) {
             const bool useColorCheckpoint = layered && opaqueSamples == rg::kNoResource &&
                 device_.colorCheckpointComplete(scene_fbo_);
             sceneAlphaIsCoverage = post_process_->sceneSamples() == 1

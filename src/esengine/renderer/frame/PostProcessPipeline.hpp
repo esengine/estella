@@ -316,8 +316,9 @@ public:
      *          geometry's share premultiplied and the alpha is its coverage, which is exactly what the sky has to be laid UNDER.
      *          An enabled pass asks for it by declaring `u_sceneCoverage`, unless it keeps the scene's own background (`u_panorama` above zero):
      *          there the cleared pixels are what the picture shows, and they must stay the camera's colour.
+     *          If the camera already clears to transparent black, coverage readers can also use its alpha without changing the clear.
      */
-    bool sceneCoverageWanted();
+    bool sceneCoverageWanted(bool alreadyTransparent = false);
 
     /// Whether the chain holds a screen-space occlusion effect (SSAO or GTAO) that runs this frame: what RenderFrame lights the scene
     /// with, in place of darkening the finished picture with it.

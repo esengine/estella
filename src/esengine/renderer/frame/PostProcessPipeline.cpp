@@ -487,10 +487,11 @@ void PostProcessPipeline::trackView(const glm::mat4& viewProjection, u64 key) {
     ++state.frame;
 }
 
-bool PostProcessPipeline::sceneCoverageWanted() {
+bool PostProcessPipeline::sceneCoverageWanted(bool alreadyTransparent) {
     if (!initialized_ || bypass_) return false;
     for (const auto& pass : passes_) {
         if (!pass.enabled || !pass.nativeKind.empty()) continue;
+        if (alreadyTransparent && passHasTexture(pass, "u_sceneCoverageSource")) return true;
         const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader);
         if (!layout || !layout->find("u_sceneCoverage")) continue;
         if (const auto it = pass.floatUniforms.find("u_panorama"); it != pass.floatUniforms.end() && it->second > 0.001f) continue;
