@@ -51,11 +51,13 @@ export const localExposurePasses = {
     /**
      * Pass 1 of 4: the log luminance of each block of the picture, at an eighth of its size. The mean of the logs, so a small lamp in a
      * block does not decide it. Written twice: rg is blurred by the next two passes, ba stays as it is and tells them where the edges are.
+     * Measure and apply read depth only to separate sky and geometry coverage, which uses the same clear value in either encoding.
      */
     createLocalExposureMeasure(): ShaderHandle {
         const source = `#pragma shader "PP Local Exposure Measure"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_passSize vec4 default(1,1,0,0)
 ${SCENE_ALPHA_COVERAGE_PARAM}
 ${EXPOSURE_SKY_LAYER_PARAMS}
@@ -178,6 +180,7 @@ void main() {
         const source = `#pragma shader "PP Local Exposure Apply"
 #pragma version 300 es
 #pragma domain PostProcess
+#pragma feature ES_LOG_SCENE_DEPTH
 #pragma param u_highlightContrast float default(0.65) range(0,1)
 #pragma param u_shadowContrast float default(0.65) range(0,1)
 #pragma param u_detail float default(1) range(0,2)

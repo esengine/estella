@@ -692,12 +692,15 @@ function perspectiveRidgeWithoutEffects() {
     about: 'An independent perspective camera retains distant geometry without a post-processing stack' };
 }
 
-function perspectiveRidgeWithExposure() {
-  const ridge = perspectiveBacklitRidge({ nearPlane: 0.01, distantDepth: 180000, suffix: '-with-exposure' });
+function perspectiveRidgeWithExposure(local = false) {
+  const suffix = local ? '-with-local-exposure' : '-with-exposure';
+  const ridge = perspectiveBacklitRidge({ nearPlane: 0.01, distantDepth: 180000, suffix });
   const { effects } = ridge.doc.entities.at(-1).components[1].data;
   // Hold a unit gain so the depth-enabled and exposure-free fixtures have the same expected colours.
   effects.push({ type: 'autoExposure', enabled: true, uniforms: { u_minEV: 0, u_maxEV: 0, u_meterSkyWeight: 0 } });
-  return { ...ridge, steps: 12, about: 'Auto exposure meters the scene without disabling precise depth for backlit slopes' };
+  if (local) effects.push({ type: 'localExposure', enabled: true, uniforms: { u_highlightContrast: 1, u_shadowContrast: 1 } });
+  const effect = local ? 'Local exposure after auto exposure' : 'Auto exposure';
+  return { ...ridge, steps: 12, about: `${effect} keeps precise depth for backlit slopes` };
 }
 
 function perspectiveRidgeDepthPrecision(guides = false) {
@@ -2312,6 +2315,7 @@ export const SKY_SCENES = [
   perspectiveBacklitRidge(),
   perspectiveBacklitRidge({ nearPlane: 0.01, suffix: '-wide' }),
   perspectiveRidgeWithExposure(),
+  perspectiveRidgeWithExposure(true),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-silhouette' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-sprite', farComponent: 'sprite' }),
   perspectiveBacklitRidge({ nearPlane: 0.03, distantDepth: 180000, suffix: '-far-particle', farComponent: 'particle' }),
