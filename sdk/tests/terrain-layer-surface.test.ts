@@ -80,17 +80,19 @@ describe('the ground\'s layers are one piece of shader code', () => {
         }
     });
 
-    it('draws a page only where a pixel is given enough of its texels, in both languages, and every page by default', () => {
+    it('uses live layers when a baked page is magnified or minified, in both languages', () => {
         const code = withWgslTwin(TERRAIN_LAYERS_SHADER_TEMPLATE.source);
         expect(code).toContain('#pragma param u_surfaceSharp float default(0.7)');
         // Measure the page coordinates before branching and apply the threshold in either projection.
         expect(code).toContain('pageDx = dFdx(pageTexel), pageDy = dFdy(pageTexel)');
-        expect(code).toContain('if (baked && u_surfaceSharp > 0.0)');
+        expect(code).toContain('if (u_surfaceSharp > 0.0 && cacheBlend > 0.0)');
+        expect(code).toContain('cacheBlend *= 1.0 - smoothstep(1.0, 2.0, major)');
         expect(code).toContain('requiredArea = u_surfaceSharp * max(major, 1e-8)');
         expect(code).toContain('cacheBlend *= smoothstep(requiredArea, requiredArea * 1.25, area)');
         const twin = code.split('#pragma fragment wgsl')[1]!;
         expect(twin).toContain('pixelFootprintMajorAxis(vec3f(pageDx, 0.0), vec3f(pageDy, 0.0))');
         expect(twin).toMatch(/cacheBlend\s*\*=\s*smoothstep\(requiredArea, requiredArea\s*\*\s*1\.25, area\)/);
+        expect(twin).toMatch(/1\.0 - smoothstep\(1\.0, 2\.0, major\)/);
         expect(twin).toContain('dpdx(pageTexel)');
         expect(TERRAIN_SURFACE_BAKE_SHADER_TEMPLATE.source).not.toContain('pixelFootprintMajorAxis');
     });
@@ -233,7 +235,8 @@ describe('the ground\'s layers are one piece of shader code', () => {
         const wgsl = withWgslTwin(source);
         for (const shader of [source, wgsl]) {
             expect(shader).toContain('surf.y += level');
-            expect(shader).toMatch(/v_color\.w\s*-\s*surfaceLevel/);
+            expect(shader).toMatch(/v_color\.w\s*-\s*pageInfo/);
+            expect(shader).toContain('perspective == bakedPerspective');
             expect(shader).toMatch(/if\s*\(\s*baked\s*&&\s*perspective\s*\)/);
             expect(shader).toContain('tnCachedTilingWeight(bakedEye, eyeDistance)');
             expect(shader).toMatch(/texture(?:Lod|SampleLevel)\(u_surfacePages, [^\n]*surfaceUV/);

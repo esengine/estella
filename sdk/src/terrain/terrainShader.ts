@@ -1533,13 +1533,18 @@ ${SCENE_LOG_DEPTH_GLSL}
         cacheBlend *= smoothstep(u_surfaceUp, min(1.0, u_surfaceUp + 0.1), N.y);
         baked = cacheBlend > 0.0;
     }
-    if (baked && u_surfaceSharp > 0.0) {
-        // The footprint's area is the product of its axes. Below the requested shortest
-        // axis use the live layers, then fade to the page over the next quarter of that density.
-        float area = abs(pageDx.x * pageDy.y - pageDx.y * pageDy.x);
+    if (baked) {
         float major = pixelFootprintMajorAxis(vec3(pageDx, 0.0), vec3(pageDy, 0.0));
-        float requiredArea = u_surfaceSharp * max(major, 1e-8);
-        cacheBlend *= smoothstep(requiredArea, requiredArea * 1.25, area);
+        // The atlas stores only a base level. Fade to the mip-filtered layers
+        // as a pixel starts covering multiple texels, including grazing views.
+        cacheBlend *= 1.0 - smoothstep(1.0, 2.0, major);
+        if (u_surfaceSharp > 0.0 && cacheBlend > 0.0) {
+            // The area is the product of both axes. Keep the live layers when
+            // the shortest axis is below the requested density.
+            float area = abs(pageDx.x * pageDy.y - pageDx.y * pageDy.x);
+            float requiredArea = u_surfaceSharp * max(major, 1e-8);
+            cacheBlend *= smoothstep(requiredArea, requiredArea * 1.25, area);
+        }
         baked = cacheBlend > 0.0;
     }
     // Side projections sample by world height. Fade to the live layers before they

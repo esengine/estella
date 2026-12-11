@@ -1800,10 +1800,10 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
       [229, 56, [158, 146, 158], 11], [222, 49, [158, 146, 159], 11],
       [236, 39, [203, 162, 141], 5], [120, 130, [209, 163, 117], 5],
     ] : [
-      // Near probes come from the live scene with caching disabled. The distant probe retains the cached surface.
+      // The near probes preserve live relief. The distant probe also matches the live scene because its tiling differs from the bake.
       [160, 110, [42, 121, 187], 7], [80, 143, [187, 155, 137], 8],
       [128, 152, [245, 178, 57], 7], [184, 185, [39, 121, 187], 7],
-      [128, 12, [99, 132, 178], 14],
+      [128, 12, [193, 158, 136], 14],
     ]).map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
     files: {
       [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain-layers', blendMode: 0, depthTest: true, depthWrite: true,
@@ -1816,6 +1816,37 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
       : 'A perspective view preserves the layer relief near the eye while virtual texture pages are available',
   };
 }
+function terrainVirtualTextureMinification() {
+  const source = terrainVirtualTextureRelief();
+  const id = 'oracle-terrain-virtual-texture-minification';
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const { doc } = source;
+  doc.name = id;
+  const camera = doc.entities[0];
+  camera.components[0] = transform([0, 80, 315], axisAngle([1, 0, 0], -12));
+  Object.assign(camera.components[1].data, { projectionType: 1, orthoSize: 60, farPlane: 1200 });
+  Object.assign(doc.entities.find(e => e.name === 'Relief ground').components[1].data, {
+    sizeX: 144, sizeZ: 900, cellSize: 1, detail: 5, material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
+  });
+  return { ...source, id, doc, steps: 145, uniform: true,
+    quality: { mode: 'high', asyncShaderCompile: false, profiles: { high: { terrainSurfaceTexels: 128 } } },
+    softwareWatchdogMs: 120_000,
+    countersMin: { 'render.bakes.drawn': 80 },
+    files: {
+      [material]: { ...source.files['oracle-terrain-virtual-texture-relief.esmaterial'],
+        properties: { u_layerRelief: 0, u_antiTile: 0, u_macroVariation: 0 } },
+      [soil]: { ...source.files['oracle-terrain-virtual-texture-relief.esterrainlayer'], tile: 2 },
+    },
+    // At this angle the live texture's mip levels average the stripes. A base
+    // level read from the baked atlas gives alternating rows on the same plane.
+    expect: [],
+    count: [{ rgb: [183, 154, 142], tol: 5, atLeast: Math.floor(SIZE * SIZE * 0.99) }],
+    about: 'A grazing view uses mip-filtered layers where the baked surface would alias across many texels',
+  };
+}
+
+TERRAIN_SCENES.push(terrainVirtualTextureMinification());
+
 function terrainSurfaceSplitProjection() {
   const id = 'oracle-terrain-surface-split-projection';
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
