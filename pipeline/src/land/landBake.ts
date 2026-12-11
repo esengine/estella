@@ -436,10 +436,22 @@ function fillBetween(ys: (number | undefined)[], line: Line): number[] {
     return out;
 }
 
+/**
+ * A step's mask read once, from the ground as it stands before the step: read sample by sample while the step raised it, a
+ * sample's slope was the one its neighbours had just been given, so where a step went followed the order the samples were made
+ * in (dunes under `gentler` were hatched diagonally across every crest, a hill under it lost its flanks).
+ */
+function settled(g: Grid, mask: Mask, conditional: boolean): Mask {
+    if (!conditional) return mask;
+    const n = g.n, at = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) at[j * n + i] = mask(i, j);
+    return (i, j) => at[j * n + i]!;
+}
+
 // ---- the steps ---------------------------------------------------------------------
 function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out: StepOut, range: number): void {
     const n = g.n, h = g.h;
-    const mask = maskOf(g, step.where, range);
+    const mask = settled(g, maskOf(g, step.where, range), step.where !== undefined);
     const each = (box: [number, number, number, number], fn: (i: number, j: number, k: number, x: number, z: number) => void): void => {
         for (let j = box[1]; j <= box[3]; j++) { const z = g.z(j); for (let i = box[0]; i <= box[2]; i++) fn(i, j, j * n + i, g.x(i), z); }
     };

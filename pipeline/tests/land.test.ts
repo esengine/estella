@@ -22,6 +22,18 @@ describe('shaping ground', () => {
         expect(l.report.steps.map((s) => [s.op, s.raised, s.lowered])).toEqual([['fill', 10, 0], ['hill', 50, 0]]);
     });
 
+    it('reads where a step goes from the ground as it was, not as the step is changing it', () => {
+        // A step whose `where` reads the slope was masked sample by sample as it raised the ground: a sample read the slope its
+        // neighbours had just been given, so where it went followed the order the samples were made in. Dunes under
+        // `gentler` came out as diagonal hatching across every crest, which a low sun showed as rows of stripes.
+        // The ground was flat, gentler than 5 degrees everywhere, so the whole hill stands: the same hill as one with no `where`.
+        const hill = { op: 'hill', at: [0, 0], radius: 200, height: 60 } as const;
+        const masked = land([flat, { ...hill, where: { gentler: 5 } }]), free = land([flat, hill]);
+        for (const [x, z] of [[-160, 0], [-80, 0], [-40, 0], [40, 0], [120, 0], [0, -120], [0, 60], [90, 90]] as const) {
+            expect(landHeightAt(masked, x, z)).toBeCloseTo(landHeightAt(free, x, z), 3);
+        }
+    });
+
     it('stands pillars with shoulders and splinters when asked, and as bare shafts when not', () => {
         const forest = (more: object) => land([flat, { op: 'pillars', at: [0, 0], radius: 400, spacing: 120, height: [80, 80], width: [50, 50], clearings: 0, seed: 5, ...more } as LandStep]);
         const bare = forest({}), stepped = forest({ ledges: 2 }), split = forest({ cluster: 1 });
