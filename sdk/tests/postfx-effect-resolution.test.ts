@@ -288,6 +288,25 @@ describe('what the engine is told', () => {
         check({ u_volumetric: 0.5 }, ['fog_volume', 'fog_composite'], ['fog_composite']);
     });
 
+    it('switches both height fog shaders when the world becomes spherical and reuses the flat pair on return', () => {
+        const passesAtRadius = (radius?: number) => {
+            const settings = radius === undefined
+                ? { u_volumetric: 0.5 }
+                : { u_volumetric: 0.5, u_planetRadius: radius };
+            frame(api, ['heightFog'], { heightFog: settings });
+            const passes = api.volumeStacks.get(CAMERA)!.passes;
+            expect(passes.map(pass => pass.name)).toEqual(['fog_volume', 'fog_composite']);
+            return passes.map(pass => pass.shader);
+        };
+
+        const flat = passesAtRadius();
+        const planet = passesAtRadius(1000);
+        expect(planet[0]).not.toBe(flat[0]);
+        expect(planet[1]).not.toBe(flat[1]);
+        expect(passesAtRadius(2000)).toEqual(planet);
+        expect(passesAtRadius(0)).toEqual(flat);
+    });
+
     it('occludes geometry before the sky and fog composite its uncovered samples', () => {
         frame(api, ['skyAtmosphere', 'gtao', 'heightFog'], { skyAtmosphere: { u_clouds: 0 } });
         const names = api.volumeStacks.get(CAMERA)!.passes.map(pass => pass.name);

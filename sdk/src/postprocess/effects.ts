@@ -767,6 +767,7 @@ registerEffect({
 });
 
 const heightFogHasOpacity = (u: ReadonlyMap<string, number>): boolean => (u.get('u_maxOpacity') ?? 1) > 0;
+const heightFogIsFlat = (u: ReadonlyMap<string, number>): boolean => (u.get('u_planetRadius') ?? 0) <= 0;
 
 /** The fallback length used by height fog where the depth buffer has no surface. */
 export const HEIGHT_FOG_SKY_DISTANCE = 1000 * REFERENCE_UNITS_PER_METER;
@@ -784,8 +785,12 @@ registerEffect({
             when: (u) => heightFogHasOpacity(u) && (u.get('u_volumetric') ?? 0) > 0 && (u.get('u_followSun') ?? 1) > 0.5
                 && (u.get('u_inscatter') ?? 0.6) !== 0
                 && (u.get('u_volumeRange') ?? 3000) > (u.get('u_startDistance') ?? 0),
+            alternate: { key: 'fog_volume_flat', factory: () => postProcessEffects.createHeightFogVolume(true), when: heightFogIsFlat },
         },
-        { name: 'fog_composite', factory: () => postProcessEffects.createHeightFog(), when: heightFogHasOpacity },
+        {
+            name: 'fog_composite', factory: () => postProcessEffects.createHeightFog(), when: heightFogHasOpacity,
+            alternate: { key: 'fog_composite_flat', factory: () => postProcessEffects.createHeightFog(true), when: heightFogIsFlat },
+        },
     ],
     uniforms: [
         // Per WORLD unit at the base height: the share of light a unit of fog takes out.

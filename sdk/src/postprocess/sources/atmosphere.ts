@@ -321,7 +321,7 @@ float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 target) {
     float depthStep = length(worldFromDepth(uv, previousDepth) - target);
     return max(2.0 * footprint + depthStep, 1e-5);
 }`;
-const VOLUME_SCATTER_GLSL = `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
+const volumeScatterGlsl = (flatOnly: boolean) => `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
 /// A pass that keeps its last frame (the volume pass, see createHeightFogVolume) walks a share of the steps and moves where in each step it
 /// samples from frame to frame; what it walked before fills the rest in. Everything else walks every step from the same place.
 float volumeStepShare = 1.0;
@@ -348,11 +348,13 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
         cloudEntry = cloudFieldPosition(entry, skyEye(), cloudFrame, spherical);
         cloudDir = cloudFrame * dir;
     }
-    bool flatTerrain = u_planetRadius <= 0.0;
     float steps = clamp(floor(u_fogSteps), 1.0, float(VOLUME_STEPS_MAX));
     steps = max(floor(steps * volumeStepShare + 0.5), 1.0);
     float ds = span / steps;
-    vec4 planetRay = flatTerrain ? vec4(0.0) : planetFogRay(entry, dir);
+    ${flatOnly ? '' : `
+    bool spherical = u_planetRadius > 0.0;
+    vec4 planetRay = spherical ? planetFogRay(entry, dir) : vec4(0.0);
+    `}
     float stepRise = dir.y * ds;
     float firstLower = flatFogHeightAboveBase(entry.y) + dir.y * u_startDistance + min(stepRise, 0.0);
     float flatSpan = ds * fogMeanDensityFactor(stepRise);
@@ -367,16 +369,13 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
         // The remaining samples together cannot scatter more than the light still transmitted.
         if (float(i) >= steps || transmit <= 1e-5) break;
         // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
-        float start = u_startDistance + float(i) * ds;
-        float end = start + ds;
         float t = u_startDistance + (float(i) + jitter) * ds;
         float stepTransmit = 1.0;
         float stepOpacity = 0.0;
-        if (flatTerrain) {
-            float tau = fogDensityAboveBase(firstLower + float(i) * stepRise) * flatSpan;
-            stepTransmit = exp(-tau);
-            stepOpacity = fogOpacity(tau, stepTransmit);
-        } else {
+        ${flatOnly ? '' : `
+        if (spherical) {
+            float start = u_startDistance + float(i) * ds;
+            float end = start + ds;
             // At the planet's shadow boundary, integrate the lit intervals with
             // their own density. Shadowed air still attenuates the far interval.
             float first = max(start, planetShadow.x);
@@ -404,6 +403,12 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
                 if (pick < nearOpacity) t = mix(start, first, pick / nearOpacity);
                 else if (farOpacity > 0.0) t = mix(last, end, (pick - nearOpacity) / farOpacity);
             }
+        } else
+        `}
+        {
+            float tau = fogDensityAboveBase(firstLower + float(i) * stepRise) * flatSpan;
+            stepTransmit = exp(-tau);
+            stepOpacity = fogOpacity(tau, stepTransmit);
         }
         if (i % 3 == 0 && cloudShadowed) {
             cloudTransmission = fogCloudTransmission(cloudEntry + cloudDir * t, cloudSun, drift);
@@ -651,6 +656,9 @@ vec3 planetFogScattering(vec4 ray, vec2 shadow, float volumeEnd, float len) {
     }
     return vec3(fogOpacity(depth, exp(-depth)), lit, litVolume);
 }`;
+const PLANET_HEIGHT_FOG_GLSL = `${FOG_ALTITUDE_GLSL}
+${PLANET_FOG_DEPTH_GLSL}
+${PLANET_FOG_SHADOW_GLSL}`;
 const SHELTERED_AT_GLSL = `float shelteredAt(vec3 W) {
     if (u_coverActive < 0.5) return 0.0;
     vec4 c = mat4(u_coverMatrix0, u_coverMatrix1, u_coverMatrix2, u_coverMatrix3) * vec4(W, 1.0);
@@ -1593,8 +1601,12 @@ void main() {
      * and smooth, so the first pass walks it at half size and this one reads it back by how near each texel's ray is to the pixel's (see
      * createHeightFogVolume); the haze itself, which is analytic, is drawn here at full size.
      */
-    createHeightFog(): ShaderHandle {
-        const source = `#pragma shader "PP Height Fog"
+    createHeightFog(flatOnly = false): ShaderHandle {
+        const planetScattering = flatOnly ? '' : `if (spherical) {
+        if (glowWeight > 0.0 || useVolume) planetShadow = planetFogShadow(entry, dir, sun, len);
+        scattering = planetFogScattering(planetFogRay(entry, dir), planetShadow, volumeEnd, len);
+    } else`;
+        const source = `#pragma shader "PP Height Fog${flatOnly ? ' Flat' : ''}"
 #pragma version 300 es
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
@@ -1681,19 +1693,17 @@ ${UPPER_CLOUD_LIGHT_GLSL}
 ${CLOUD_LIGHT_GLSL}
 
 /// The height of a point above the ground the fog lies on: world Y on a flat world, the distance above the sphere's surface on a planet (never below it: inside the planet the fog is the ground's, not an exponential of a depth).
-${FOG_ALTITUDE_GLSL}
 /// What the exponential density integrates to along a ray: the eye's density, the length,
 /// and the term for how fast the ray leaves the fog. Written so a level ray (no climb)
 /// needs no division, and so a long ray downward cannot overflow.
 ${OPTICAL_DEPTH_GLSL}
-${PLANET_FOG_DEPTH_GLSL}
-${PLANET_FOG_SHADOW_GLSL}
+${flatOnly ? '' : PLANET_HEIGHT_FOG_GLSL}
 
 /// The sun's light through the haze, where the shadow map says it gets through: the air between the camera and the surface is walked in steps,
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
 
 ${planetSkyFrameSource('u_skyPlanet')}
-${VOLUME_SCATTER_GLSL}
+${volumeScatterGlsl(flatOnly)}
 
 ${FOG_DEPTH_TEXEL_GLSL}
 ${SKY_FOG_LAYERS_GLSL}
@@ -1776,9 +1786,9 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     vec3 sunlight = lightColor.rgb * strength;
     float peak = max(max(sunlight.r, sunlight.g), sunlight.b);
     if (follow) sunTint = sunlight / max(peak, 1e-6);
-    bool spherical = u_planetRadius > 0.0;
     // Flat fog uses the resolved sky horizon. Planet fog measures the shadow along the ray.
-    float sunVisible = spherical ? 1.0 : skySunVisibility(sun, skySunHorizonWeight(lightDir.w > 0.5));
+    ${flatOnly ? '' : 'bool spherical = u_planetRadius > 0.0;'}
+    float sunVisible = ${flatOnly ? '' : 'spherical ? 1.0 : '}skySunVisibility(sun, skySunHorizonWeight(lightDir.w > 0.5));
     float authoredStrength = (u_followSun > 0.5 && u_requireSceneSun > 0.5) ? 0.0 : 1.0;
     float glowWeight = clamp(glow * u_inscatter * (follow ? peak : authoredStrength), 0.0, 1.0) * sunVisible;
     bool useVolume = u_volumetric > 0.0 && follow && u_volumeRange > u_startDistance
@@ -1786,10 +1796,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     vec2 planetShadow = vec2(0.0);
     float volumeEnd = useVolume ? min(len, u_volumeRange) : u_startDistance;
     vec3 scattering;
-    if (spherical) {
-        if (glowWeight > 0.0 || useVolume) planetShadow = planetFogShadow(entry, dir, sun, len);
-        scattering = planetFogScattering(planetFogRay(entry, dir), planetShadow, volumeEnd, len);
-    } else {
+    ${planetScattering} {
         float height = flatFogHeightAboveBase(entry.y + dir.y * u_startDistance);
         float tau = flatFogOpticalDepth(height, dir.y, len - u_startDistance);
         float volumeTau = volumeEnd == len ? tau : flatFogOpticalDepth(height, dir.y, volumeEnd - u_startDistance);
@@ -1848,8 +1855,10 @@ void main() {
         return Material.compileShader(source);
     },
     /** RG holds sunlight visibility without and with full cloud shade, B marks shadow inputs, and alpha identifies the ray's endpoint. */
-    createHeightFogVolume(): ShaderHandle {
-        const source = `#pragma shader "PP Height Fog Volume"
+    createHeightFogVolume(flatOnly = false): ShaderHandle {
+        const planetShadow = flatOnly ? 'vec2(0.0)' : `u_planetRadius > 0.0 && shadowInputs != 0
+        ? planetFogShadow(entry, dir, lightDir.xyz, min(len, u_volumeRange)) : vec2(0.0)`;
+        const source = `#pragma shader "PP Height Fog Volume${flatOnly ? ' Flat' : ''}"
 #pragma version 300 es
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma domain PostProcess
@@ -1938,7 +1947,6 @@ ${UPPER_CLOUD_LIGHT_GLSL}
 ${CLOUD_LIGHT_GLSL}
 
 /// The height of a point above the ground the fog lies on: world Y on a flat world, the distance above the sphere's surface on a planet (never below it: inside the planet the fog is the ground's, not an exponential of a depth).
-${FOG_ALTITUDE_GLSL}
 /// What the exponential density integrates to along a ray: the eye's density, the length,
 /// and the term for how fast the ray leaves the fog. Written so a level ray (no climb)
 /// needs no division, and so a long ray downward cannot overflow.
@@ -1946,11 +1954,10 @@ ${OPTICAL_DEPTH_GLSL}
 
 /// The sun's light through the haze, where the shadow map says it gets through: the air between the camera and the surface is walked in steps,
 /// and each one that stands in light adds what it scatters toward the eye. What the sky's clouds let through of the sun is in it too.
-${PLANET_FOG_DEPTH_GLSL}
-${PLANET_FOG_SHADOW_GLSL}
+${flatOnly ? '' : PLANET_HEIGHT_FOG_GLSL}
 
 ${planetSkyFrameSource('u_skyPlanet')}
-${VOLUME_SCATTER_GLSL}
+${volumeScatterGlsl(flatOnly)}
 
 ${FOG_DEPTH_TEXEL_GLSL}
 
@@ -2081,8 +2088,7 @@ void main() {
         volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
     }
     float largestStep;
-    vec2 planetShadow = u_planetRadius > 0.0 && shadowInputs != 0
-        ? planetFogShadow(entry, dir, lightDir.xyz, min(len, u_volumeRange)) : vec2(0.0);
+    vec2 planetShadow = ${planetShadow};
     vec2 visibility = volumeVisibility(entry, dir, len, planetShadow, tiles, shadowStrength, cloudFrame, cloudSun, cloudShadowed, largestStep);
     float coarseStep = largestStep * shadowStrength;
     if (reused && (shadowInputs & FOG_SURFACE_SHADOW) != 0 && surfaceFogChanged(visibility.r, past.r, coarseStep)) {
