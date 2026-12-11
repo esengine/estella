@@ -47,8 +47,8 @@
         "type": "skyAtmosphere",
         "enabled": true,
         "uniforms": {
-         "u_intensity": 0.65,
-         "u_haze": 1.1,
+         "u_intensity": 0.49,
+         "u_haze": 0.8,
          "u_sunBrightness": 40,
          "u_clouds": 0.5,
          "u_cloudShadow": 0.7,
@@ -105,7 +105,7 @@
         "type": "lightShafts",
         "enabled": true,
         "uniforms": {
-         "u_intensity": 0.35
+         "u_intensity": 0.14
         }
        },
        {
@@ -122,7 +122,7 @@
          "u_bias": -0.1,
          "u_minEV": -2,
          "u_maxEV": 2,
-         "u_meterSkyWeight": 0.75
+         "u_meterSkyWeight": 0.48
         }
        },
        {
@@ -230,7 +230,7 @@
        "b": 1,
        "a": 1
       },
-      "intensity": 0.55,
+      "intensity": 0.73,
       "enabled": true
      }
     }
