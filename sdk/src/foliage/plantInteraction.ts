@@ -12,6 +12,7 @@
  */
 import type { App } from '../app/app';
 import { qualityProfileOf } from '../render/qualityRuntime';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource, Res, Time, type TimeData } from '../ecs/resource';
 import { defineComponent, getComponent, MeshRenderer, RuntimeOnly, Transform, type ComponentDef, type MeshRendererData, type TransformData } from '../ecs/component';
@@ -145,24 +146,26 @@ interface Falling {
     assets: AssetLease<AssetScope> | null;
 }
 
-function worldOffset(t: TransformData, point: Vec3): Vec3 {
+type PlantCellFrame = Pick<TransformData, 'worldPosition' | 'worldRotation' | 'worldScale'>;
+
+function worldOffset(t: PlantCellFrame, point: Vec3): Vec3 {
     const scale = t.worldScale;
     return q.rotate(t.worldRotation, { x: point.x * scale.x, y: point.y * scale.y, z: point.z * scale.z });
 }
 
-function plantPosition(t: TransformData, plant: Plant): Vec3 {
+function plantPosition(t: PlantCellFrame, plant: Plant): Vec3 {
     const p = worldOffset(t, plant);
     return { x: t.worldPosition.x + p.x, y: t.worldPosition.y + p.y, z: t.worldPosition.z + p.z };
 }
 
-function groundReach(t: TransformData, cell: InteractiveCell): number {
+function groundReach(t: PlantCellFrame, cell: InteractiveCell): number {
     const scale = t.worldScale;
     const up = worldOffset(t, { x: 0, y: 1, z: 0 });
     return cell.half * Math.hypot(scale.x, scale.z) + cell.rise * Math.hypot(up.x, up.z);
 }
 
 /** A sideways slope in world space, expressed in the axes of the instance's shear. */
-function localLean(t: TransformData, x: number, z: number): Vec3 {
+function localLean(t: PlantCellFrame, x: number, z: number): Vec3 {
     const v = q.rotate(q.conjugate(t.worldRotation), { x, y: 0, z });
     const scale = t.worldScale, height = Math.abs(scale.y);
     return { x: scale.x ? v.x * height / scale.x : 0, y: 0, z: scale.z ? v.z * height / scale.z : 0 };
@@ -452,7 +455,8 @@ export class PlantInteraction {
             const c = world.get(e, FoliageContact) as FoliageContactData;
             if (!c.enabled) continue;
             const t = world.get(e, Transform) as TransformData;
-            out.push({ x: t.worldPosition.x, y: t.worldPosition.y, z: t.worldPosition.z, radius: c.radius, strength: c.strength });
+            const { x, y, z } = renderWorldPosition(world, e, t);
+            out.push({ x, y, z, radius: c.radius, strength: c.strength });
         }
         return out;
     }
@@ -493,7 +497,7 @@ export class PlantInteraction {
         for (const id of [...this.active_.keys()]) if (!wanted.has(id)) this.deactivate(id);
     }
 
-    private activate(cell: InteractiveCell, key: string, entry: CellPlant, kind: number, id: string, frame: TransformData, p: Vec3): void {
+    private activate(cell: InteractiveCell, key: string, entry: CellPlant, kind: number, id: string, frame: PlantCellFrame, p: Vec3): void {
         const world = this.app_!.world;
         const e = world.spawn(`Plant ${key}`);
         world.insert(e, RuntimeOnly);
@@ -700,12 +704,14 @@ export class PlantInteraction {
 
     private growth(): PlantGrowth { return plantGrowthOf(this.app_!); }
 
-    private cellTransform(cell: InteractiveCell): TransformData | null {
+    private cellTransform(cell: InteractiveCell): PlantCellFrame | null {
         const world = this.app_!.world, e = cell.grown.entity;
         if (e === null || !world.valid(e)) return null;
         // The render cell is parented on publication and its parent's transform can change after that.
         world.ensureTransformsComposed();
-        return world.tryGet(e, Transform) as TransformData | null;
+        const t = world.tryGet(e, Transform);
+        if (!t) return null;
+        return { worldPosition: renderWorldPosition(world, e, t), worldRotation: t.worldRotation, worldScale: t.worldScale };
     }
 
     /** The kind a plant shows now, or -1 where nothing is there. */

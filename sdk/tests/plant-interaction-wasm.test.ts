@@ -13,6 +13,7 @@ import type { Assets as AssetsApi } from '../src/asset/Assets';
 import { ownedAssetLease } from '../src/asset/AssetLease';
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../src/asset/meshFormat';
 import { q } from '../src/math/quat';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
 import { buildPlacements } from '../src/foliage/builder';
 import { PlacedFoliage, PlacedFoliagePlugin } from '../src/foliage/placedFoliage';
 import { FoliageContact, PlantInteractionRes, PlantProxy, plantInteractionOf, type PlantEvent, type PlantRef } from '../src/foliage/plantInteraction';
@@ -59,6 +60,7 @@ let core: ESEngineModule;
 const apps: App[] = [];
 afterEach(() => {
     while (apps.length) apps.pop()!.quit?.();
+    setRenderOriginStep(0);
     setEditorMode(false); setPlayMode(false);
     vi.restoreAllMocks();
 });
@@ -565,6 +567,30 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
     });
 
     describe('leaning', () => {
+        it('finds and bends the visible plant under a distant parent', async () => {
+            const s = await scene();
+            setRenderOriginStep(16);
+            const far = 2 ** 28;
+            const root = s.world.spawn();
+            s.world.insert(root, Transform, { position: { x: far, y: 0, z: 0 } });
+            const [source] = s.world.getEntitiesWithComponents([WorldStreamingSource]);
+            s.world.setParent(source!, root);
+            const field = await s.field([BUSH], [0, 4, 0, 0, 0, 1], { sizeX: 32, sizeZ: 32, cellSize: 32 });
+            s.world.setParent(field, root);
+            move(s, field, 4, 0);
+            const c = s.contact(6, 0);
+            s.world.setParent(c, root);
+            await s.tick(90);
+
+            const lean = () => [...s.drawn].find(([entity, data]) => s.world.valid(entity) && data.length === 16)?.[1][1];
+            expect.soft(s.plants().near(far + 8, 0, 0.125).map(p => p.x)).toEqual([far + 8]);
+            expect.soft(s.plants().activeCount).toBe(1);
+            expect.soft(lean()).toBeGreaterThan(0.1);
+            move(s, c, 10, 0);
+            await s.tick(90);
+            expect(lean()).toBeLessThan(-0.1);
+        });
+
         it('leans a shrub away from what touches it, and stands up after, with any material', async () => {
             const s = await scene();
             await s.field([TREE, STUMP, BUSH, BARE], [2, 0, 0, 0, 0, 1]);
