@@ -126,6 +126,14 @@ function sunTransmittance(sun, alt, haze, beta = BETA_R) {
   return beta.map((b, k) => Math.exp(-(b * od[0] + BETA_M * haze * 1.1 * od[1] + BETA_O[k] * od[2])));
 }
 
+function twilightAirglow(dir, sun) {
+  const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
+  const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
+  const zenith = [0.003, 0.006, 0.02].map(srgbDecode);
+  const horizon = [0.016, 0.024, 0.06].map(srgbDecode);
+  return zenith.map((value, i) => night * (value * (1 - nearHorizon) + horizon[i] * nearHorizon));
+}
+
 function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, nearPlane = 1, farPlane = 2000, haze = 1, intensity = 0.5, tol = 18, grid = 5,
   glow = false, sunBrightness = 40, disc = glow, minElevation = 10, maxElevation = 90, twilight = false, altitude = 0.1,
   fov = FOV, quality, air = null }) {
@@ -151,11 +159,8 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
       if (dir[1] < low || dir[1] > high) continue;
       const col = domeRef(dir, sun, { altitude, haze, intensity, beta });
       if (twilight) {
-        const night = 1 - smoothstep(-0.10, 0.12, sun[1]);
-        const nearHorizon = (1 - Math.max(dir[1], 0)) ** 3;
-        const zenith = [0.003, 0.006, 0.02].map(srgbDecode);
-        const horizon = [0.016, 0.024, 0.06].map(srgbDecode);
-        for (let k = 0; k < 3; k++) col[k] += night * (zenith[k] * (1 - nearHorizon) + horizon[k] * nearHorizon);
+        const airglow = twilightAirglow(dir, sun);
+        for (let k = 0; k < 3; k++) col[k] += airglow[k];
       }
       expect.push({ x: i / (SIZE - 1), y: j / (SIZE - 1), rgb: encodeLinear8(col.map(clamp01)), tol, dir });
     }
@@ -170,6 +175,46 @@ function skyDome({ id, colorSpace = 'linear', elevation, azimuth, pitch, yaw, ne
   }
   return { id, doc, colorSpace, quality, expect: expect.map(({ dir, ...e }) => e), range: [Math.min(...expect.map((e) => Math.min(...e.rgb))), Math.max(...expect.map((e) => Math.max(...e.rgb)))],
     about: 'Sky dome: the single-scattering integral, converged, against the shader\'s 16 view steps' };
+}
+
+function lowQualityTwilightRidges() {
+  const id = 'oracle-sky-low-quality-twilight-ridges';
+  const elevation = -1.5, azimuth = 160, pitch = 8, fov = 25;
+  const altitude = 0.1, haze = 1, intensity = 3;
+  const near = [0.006, 0.009, 0.014], far = [0.015, 0.022, 0.032];
+  const ridge = (name, position, size, tilt, colour) => {
+    const object = mesh(name, 'cube', position, size, colour, { lit: false, castShadows: false });
+    object.components[0] = transform(position, axisAngle([0, 0, 1], tilt), size);
+    return object;
+  };
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, projectionType: 0, fov, farPlane: 12000 });
+    view.components[0] = transform([0, 0, 0], cameraQuat(pitch, 0));
+    return [view,
+      ridge('Distant ridge', [550, -400, -4200], [22, 4, 10], 11, far),
+      ridge('Near ridge', [-500, -500, -2400], [14, 6, 4], -13, near),
+      volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
+        u_sunElevation: elevation, u_sunAzimuth: azimuth, u_altitude: altitude, u_haze: haze, u_intensity: intensity,
+        u_clouds: 0, u_sunBrightness: 0, u_stars: 0, u_moon: 0, u_lightScene: 0,
+      } }]),
+    ];
+  });
+  const source = sunVector(elevation, azimuth);
+  // Cover the reddish gradient immediately around the tangent as well as the
+  // brighter sky above it. The reference integrates hundreds of view samples.
+  const sky = [[36, 84], [148, 116], [204, 144], [92, 172], [244, 180], [36, 204], [92, 208], [148, 211], [204, 214]];
+  const expect = sky.map(([x, y]) => {
+    const ray = pixelDir(x, y, pitch, 0, fov);
+    const airglow = twilightAirglow(ray, source);
+    const rgb = domeRef(ray, source, { altitude, haze, intensity }).map((c, i) => c + airglow[i]);
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(rgb), tol: y >= 204 ? 8 : 5 };
+  });
+  for (const [x, y, colour] of [[7, 254, near], [215, 241, far]]) {
+    expect.push({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(colour), tol: 3 });
+  }
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, expect,
+    quality: { mode: 'low', asyncShaderCompile: false },
+    about: 'The low sky preset keeps the twilight gradient and both ridge silhouettes with the sun below the horizon' };
 }
 
 function skyBelowAtmosphereGround() {
@@ -2407,6 +2452,7 @@ export const SKY_SCENES = [
     haze: 0.8, fov: 10, minElevation: -8, maxElevation: 3, tol: 12 }),
   // With the sun below the horizon, only the portions of the view ray that can still see it receive scattered sunlight.
   skyDome({ id: 'oracle-sky-horizon-twilight', elevation: -5, azimuth: 40, pitch: 6, yaw: 180, grid: 7, minElevation: 0, maxElevation: 19, tol: 12, twilight: true }),
+  lowQualityTwilightRidges(),
   sunAtHorizon({ id: 'oracle-sky-sea-level-sunset', altitude: 0, elevation: -0.5, size: 1, rows: [128], uniform: true }),
   sunGlowAtHorizon(),
   sunGlowAtHorizon(55),
