@@ -69,8 +69,12 @@ function variantBuiltAt(wasmDir, variant) {
  * binary is current (or when there is none to judge — that failure speaks for
  * itself downstream). `variant` is the build whose age is in question.
  */
-export function staleEngineBuild(root, wasmDir, variant = 'web') {
-  const builtAt = variantBuiltAt(wasmDir, variant);
+export function staleEngineBuild(root, wasmDir, variant = 'web', artifact = null) {
+  // An export knows the exact file it will copy. Its timestamp also works for
+  // builds produced with --no-sync, which do not update the manifest.
+  const builtAt = artifact
+    ? statSync(path.join(wasmDir, artifact), { throwIfNoEntry: false })?.mtimeMs
+    : variantBuiltAt(wasmDir, variant);
   if (builtAt == null) return null;
 
   const newest = newestSource(root);
@@ -78,8 +82,7 @@ export function staleEngineBuild(root, wasmDir, variant = 'web') {
   const hours = Math.round((newest.at - builtAt) / 36e5);
   const behind = hours >= 1 ? `${hours}h` : `${Math.round((newest.at - builtAt) / 6e4)}min`;
   return `the ${variant} engine binary in ${path.relative(root, wasmDir).split(path.sep).join('/')} was built `
-    + `${behind} before ${newest.file} was last changed — every pixel verdict below would be `
-    + `about an engine this checkout does not have.\nBuild it: node build-tools/cli.js build -t ${variant}`;
+    + `${behind} before ${newest.file} was last changed.\nBuild it: node build-tools/cli.js build -t ${variant}`;
 }
 
 /** Exit unless the binary is current. `--allow-stale-engine` says you meant it. */

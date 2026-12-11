@@ -514,6 +514,8 @@ export interface ExportGameOptions {
   sdkDistDir: string;
   /** The engine runtime to copy. */
   wasmDir: string;
+  /** Optional diagnostic for the mini-game WASM file selected for packaging. */
+  miniGameEngineWarning?: (engineBinary: string) => string | null;
   outDir: string;
   /** WeChat only. The directory that receives the remote/ tree, outside the game package. */
   cdnOutDir?: string;
@@ -870,6 +872,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       scriptsEntry: opts.scriptsEntry,
       sdkDir: opts.sdkDistDir,
       wasmDir: opts.wasmDir,
+      engineWarning: opts.miniGameEngineWarning,
       engineGlx: opts.miniGameGlx,
       ident: opts.splash?.ident !== false,
       outDir: opts.outDir,
@@ -915,6 +918,7 @@ async function produceExport(opts: ExportGameOptions): Promise<ExportGameResult>
       scriptsEntry: opts.scriptsEntry,
       sdkDir: opts.sdkDistDir,
       wasmDir: opts.wasmDir,
+      engineWarning: opts.miniGameEngineWarning,
       engineGlx: opts.miniGameGlx,
       ident: opts.splash?.ident !== false,
       outDir: opts.outDir,

@@ -39,6 +39,22 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 
 describe('staleEngineBuild, per variant', () => {
+    it('dates the packaged binary even when the sync manifest is out of step', () => {
+        const now = Date.now();
+        checkout(now - HOUR);
+        const artifact = 'esengine.wxgame.wasm';
+        const file = path.join(wasmDir, artifact);
+        const old = (now - 2 * HOUR) / 1000;
+        writeFileSync(file, 'wasm');
+        utimesSync(file, old, old);
+        manifest({ schema: 2, variants: { quickgame: { builtAt: new Date(now).toISOString() } } });
+        expect(staleEngineBuild(root, wasmDir, 'quickgame', artifact)).toContain('build -t quickgame');
+
+        manifest({ schema: 2, variants: { quickgame: { builtAt: new Date(old * 1000).toISOString() } } });
+        utimesSync(file, now / 1000, now / 1000);
+        expect(staleEngineBuild(root, wasmDir, 'quickgame', artifact)).toBeNull();
+    });
+
     it('dates a variant by its OWN build, not by when the manifest was written', () => {
         const now = Date.now();
         checkout(now - HOUR); // source changed an hour ago

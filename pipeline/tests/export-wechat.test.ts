@@ -887,11 +887,15 @@ describe('exportGame (wechat)', () => {
         root, entryScene: 'scenes/main.esscene', hostsDir: 'unused-for-wechat', packagesDir: OFFICIAL_PACKAGES,
         scriptsEntry: 'src/main.ts', sdkDistDir: path.join(root, '_sdk'), wasmDir: base, outDir: o,
         features,
+        miniGameEngineWarning: (binary) => `selected ${binary}`,
         platform: 'wechat', miniGameAppid: 'wxTEST0123456789',
         runtime: runtimeConfigOf({ designResolution: { width: 1280, height: 720 }, features }),
       });
       expect(res.ok).toBe(true);
-      return readFileSync(path.join(o, 'wasm', 'esengine.wasm'), 'utf8');
+      const bytes = readFileSync(path.join(o, 'wasm', 'esengine.wasm'), 'utf8');
+      const selected = bytes === 'litebytes' ? `${base}-lite` : base;
+      expect(res.warnings).toContain(`selected ${path.join(selected, 'esengine.wasm')}`);
+      return bytes;
     };
     try {
       expect(await shipped('dist-wx-lite-a')).toBe('litebytes');

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
 import { installedTemplateDir, iosTemplateSources } from '../../build-tools/utils/nativeTemplate.js';
+import { staleEngineBuild } from '../../tools/lib/engineBuild.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PIPELINE = path.join(HERE, '..');
@@ -1123,6 +1124,11 @@ try {
     packagesDir: path.join(REPO, 'plugins'),
     sdkDistDir: path.join(REPO, 'sdk', 'dist'),
     wasmDir: opts.wasm ? path.resolve(opts.wasm) : projectPlatform?.wasmDir ?? engineRuntimeDir(platform),
+    miniGameEngineWarning: opts.wasm || projectPlatform ? undefined : (engineBinary) => {
+      const dir = path.dirname(engineBinary);
+      if (path.dirname(dir) !== path.join(REPO, 'build', 'wasm')) return null;
+      return staleEngineBuild(REPO, dir, path.basename(dir), path.basename(engineBinary));
+    },
     miniGameProfile: projectPlatform?.profile,
     outDir,
     ...(opts['cdn-out'] ? { cdnOutDir: path.resolve(opts['cdn-out']) } : {}),

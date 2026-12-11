@@ -349,6 +349,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   scriptsEntry?: string;
   sdkDir: string;
   wasmDir: string;
+  engineWarning?: (engineBinary: string) => string | null;
   /** WeChat: ship the engine built with EmscriptenGLX, from the `-glx` runtime
    *  beside `wasmDir`; the side modules still come from `wasmDir`. */
   engineGlx?: boolean;
@@ -789,6 +790,8 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     scriptsMention: await scriptsMentionOmitted(opts.root, opts.scriptsEntry),
   }) && !isEsModule(await readFile(path.join(liteEngine.dir, liteEngine.glue), 'utf8'));
   const engine = useLite ? liteEngine : primaryEngine;
+  const engineWarning = opts.engineWarning?.(path.join(engine.dir, engine.binary));
+  if (engineWarning) warnings.push(engineWarning);
   if (useLite) progress({ phase: 'Choosing engine', detail: 'lite (no particles, post-processing or tilemaps in use)' });
 
   // 4b. Share context discovery and validation with Play, using the vendor's syntax floor.
