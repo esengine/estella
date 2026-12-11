@@ -40,7 +40,7 @@ import { PlanetPageJoins } from './planetPageJoins';
 import { buildPatchMesh } from './patch';
 import { dropGroundDrawRoot, groundDrawRoot } from './drawRoot';
 import { renderWorldPosition } from '../render/renderWorldPosition';
-import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch } from './layerArrays';
+import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type GroundLayerState } from './layerArrays';
 import { bindLayerRepeatPhases } from './groundPhases';
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases } from './atlases';
@@ -178,7 +178,7 @@ interface PlanetAtlas {
     joins?: PlanetPageJoins;
 }
 
-interface Built extends PlanetAtlas {
+interface Built extends PlanetAtlas, GroundLayerState {
     signature: string;
     data: PlanetData;
     provider: PlanetProvider | null;
@@ -213,12 +213,7 @@ interface Built extends PlanetAtlas {
     pageRequestsInFlight: number;
     pending: boolean;
     failure: string | null;
-    /** The layers' texture arrays, what they were packed from, and whether a packing is in hand. */
-    arrays: number[];
     layerTiles?: readonly number[];
-    packed: string;
-    layerSources?: LayerSourceWatch;
-    packing: boolean;
     /** The registry's revision when the provider was last looked for, so a late registration is noticed. */
     providers: number;
     /** The painters' revision the pages were last painted at. */

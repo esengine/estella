@@ -68,7 +68,7 @@ import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionG
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
 import {
-    ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type LayerSourceWatch,
+    ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type GroundLayerState,
 } from './layerArrays';
 import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases, bindStrataWarpPhase } from './groundPhases';
 import {
@@ -352,7 +352,7 @@ function surfaceTexelsOf(app: App): number {
 }
 
 /** What the plugin knows about one terrain it has built. */
-interface Built {
+interface Built extends GroundLayerState {
     signature: string;
     paintInputs?: { key: string; refs: Set<string> };
     paintTargets?: TerrainPaintTarget[];
@@ -438,16 +438,11 @@ interface Built {
     /** The draws that say the page programs are compiled, and the frame they were asked in; and that they have answered. */
     pageBakeProbe?: { tickets: number[]; done: boolean[]; asked: number };
     pageBakeReady?: boolean;
-    /** The layers packed (albedo, normal and mask arrays), what they were packed from, and whether a packing is in hand. */
-    arrays: number[];
     layerTiles?: readonly number[];
     layerRepeats?: {
         origin: Vec3; tiles: readonly number[]; farScale: number; strataSpan: number;
         frame?: TerrainPatchFrame; bakeBasis?: SurfaceBakeBasis;
     };
-    packed: string;
-    layerSources?: LayerSourceWatch;
-    packing: boolean;
     /** Whether the colour map is on the material: so taking it off is written once, and ground without one is written nothing. */
     washed: boolean;
     /** The same of the occlusion map. */

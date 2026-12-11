@@ -99,15 +99,19 @@ export interface LayerSourceWatch {
     current(): boolean;
 }
 
-interface LayeredGround {
-    data: { layers?: readonly string[] };
-    instance: number;
-    epoch: number;
+export interface GroundLayerState {
     arrays: number[];
     packed: string;
+    completeLayerPack?: string;
     layerSources?: LayerSourceWatch;
     refusedLayerGeneration?: number;
     packing: boolean;
+}
+
+interface LayeredGround extends GroundLayerState {
+    data: { layers?: readonly string[] };
+    instance: number;
+    epoch: number;
 }
 
 /** Refreshes the layer arrays while the previous ones remain bound. Resolves true when a new pack is bound. */
@@ -117,6 +121,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
     if (!ground.instance) return;
     if (refs.length === 0) {
         ground.packed = '';
+        ground.completeLayerPack = undefined;
         ground.layerSources = undefined;
         ground.refusedLayerGeneration = undefined;
         if (ground.arrays.length > 0) {
@@ -144,13 +149,14 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
         let attempted = false;
         let refused = false;
         try {
-            const got = await loadLayerArrays(app, refs, most, still, sources);
+            const got = await loadLayerArrays(app, refs, most, still, sources, ground.completeLayerPack === wanted);
             if (got === undefined) return false;
             if (!still()) {
                 if (got) releaseLayerArrays(got.arrays);
                 return false;
             }
             attempted = true;
+            if (got === false) return false;
             if (!got) {
                 refused = true;
                 log.warn(label, 'the engine refused the terrain layer texture arrays');
@@ -159,6 +165,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
             bindLayerArrays(instance, got);
             releaseLayerArrays(ground.arrays);
             ground.arrays = got.arrays;
+            ground.completeLayerPack = got.complete ? wanted : undefined;
             onBound?.(ground, got.tiles);
             app.pipeline?.demand.request();
             return true;
@@ -180,7 +187,16 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
 }
 
 /** Reads the layer files `refs` (at most `most`) and packs them, at half the size on a minigame, whose memory is smaller. */
-export async function readAndPackLayers(app: App, refs: readonly string[], most: number, watch?: LayerSourceWatch): Promise<PackedLayers> {
+export function readAndPackLayers(app: App, refs: readonly string[], most: number, watch?: LayerSourceWatch): Promise<PackedLayers> {
+    return readLayerSources(app, refs, most, packGroundLayers, watch);
+}
+
+function packGroundLayers(sources: readonly LayerSource[]): PackedLayers {
+    return packLayers(sources, isMiniGame() ? 512 : 1024);
+}
+
+async function readLayerSources<T>(app: App, refs: readonly string[], most: number,
+                                   use: (sources: readonly LayerSource[]) => T, watch?: LayerSourceWatch): Promise<T> {
     const assets = app.getResource(Assets);
     if (refs.length > most) log.warn('terrain', `a ground draws ${most} layers at most; it names ${refs.length}`);
     // Every layer's pictures are asked for at once: one that is a recipe is drawn on a worker, and twelve drawn one after another kept a ground
@@ -200,7 +216,7 @@ export async function readAndPackLayers(app: App, refs: readonly string[], most:
             const [albedo, normal, mask] = await Promise.all([image(def.albedo), image(def.normal), image(def.mask)]);
             return { def, albedo, normal, mask };
         }));
-        return packLayers(sources, isMiniGame() ? 512 : 1024);
+        return use(sources);
     } finally { AssetScope.closeAll([scope]); }
 }
 
@@ -247,16 +263,25 @@ interface LayerArrays {
     arrays: number[];
     tiles: number[];
     heightBlends: number[];
+    complete: boolean;
 }
 
 /** Prepares layer arrays without modifying the live material. A superseded pack can be released before it is bound. */
 async function loadLayerArrays(app: App, refs: readonly string[], most: number, still: () => boolean,
-                               watch: LayerSourceWatch): Promise<LayerArrays | null | undefined> {
-    const packed = await readAndPackLayers(app, refs, most, watch);
+                               watch: LayerSourceWatch, keepComplete: boolean): Promise<LayerArrays | null | false | undefined> {
+    const prepared = await readLayerSources(app, refs, most, sources => {
+        if (!still()) return undefined;
+        const complete = sources.every(({ def, albedo, normal, mask }) =>
+            (!def.albedo || albedo !== null) && (!def.normal || normal !== null) && (!def.mask || mask !== null));
+        // A live reload may read a texture while it is being replaced. Keep the working pack until every named map can be read.
+        if (keepComplete && !complete) return false;
+        return { packed: packGroundLayers(sources), complete };
+    }, watch);
     if (!still()) return undefined;
+    if (!prepared) return prepared;
+    const { packed, complete } = prepared;
     const arrays = createLayerArrays(app, packed, ['albedo', 'normal', 'mask'], () => readAndPackLayers(app, refs, most));
-    if (!arrays) return null;
-    return { arrays, tiles: packed.tiles, heightBlends: packed.heightBlends };
+    return arrays ? { arrays, tiles: packed.tiles, heightBlends: packed.heightBlends, complete } : null;
 }
 
 /** Publishes a prepared pack after its owning terrain has checked that the sources and material are still current. */

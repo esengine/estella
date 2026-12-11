@@ -108,6 +108,46 @@ it('reloads a terrain layer selected again after its earlier pack was superseded
     revisions.stop();
 });
 
+it('keeps the last complete layer pack while a named texture is unavailable during a reload', async () => {
+    const { rm } = engine();
+    const texture = 'albedo.png';
+    const bytes = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAADCAAAAAB3tjpeAAAADklEQVR4nGNgYGhg+A8AAoUBgC71XtkAAAAASUVORK5CYII=', 'base64'));
+    const fetchBinary = vi.fn(async () => bytes.buffer);
+    let sourceChanged!: (path: string) => void;
+    const assets = {
+        acquireTyped: async () => ownedAssetLease('ground.esterrainlayer', 1,
+            { tile: 4, tint: [1, 1, 1], albedo: texture }, () => {}),
+        sourceIdentity: (ref: string) => ref, resolveLoadPath: (ref: string) => ref, fetchBinary,
+        onSourceChanged: (listener: (path: string) => void) => { sourceChanged = listener; return () => {}; },
+    };
+    const app = { getResource: () => assets, hasResource: () => true, wasmModule: null,
+        pipeline: { demand: { request: vi.fn() } } } as unknown as App;
+    const ground = {
+        data: { layers: ['ground.esterrainlayer'] }, instance: 1, epoch: 1, arrays: [],
+        packed: '', packing: false,
+    };
+    const revisions = new ImageRevisions();
+    const bound = vi.fn();
+    const update = () => refreshGroundLayers(app, ground, revisions, 4, 'terrain', bound);
+
+    expect(await update()).toBe(true);
+    const good = ground.arrays;
+    fetchBinary.mockRejectedValueOnce(new Error('unavailable during reload'));
+    sourceChanged(texture);
+    expect(await update()).toBe(false);
+    expect(ground.arrays).toBe(good);
+    expect(bound).toHaveBeenCalledOnce();
+    expect(rm.createTextureArrayFromBytes).toHaveBeenCalledTimes(3);
+    expect(update()).toBeUndefined();
+
+    sourceChanged(texture);
+    expect(await update()).toBe(true);
+    expect(ground.arrays).not.toBe(good);
+    expect(rm.releaseTexture.mock.calls.flat()).toEqual(good);
+    expect(bound).toHaveBeenCalledTimes(2);
+    revisions.stop();
+});
+
 describe('terrain layer arrays after a device loss', () => {
     it('retries a refused layer pack once the rebuilt device is live', async () => {
         const { rm } = engine();
