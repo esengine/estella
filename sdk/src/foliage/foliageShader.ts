@@ -29,6 +29,7 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma domain Lit
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma feature SHADOW_ALBEDO_COVERAGE
+#pragma feature ES_DEPTH_USES_FRAME_STATE
 #pragma feature ES_VERTEX_COVERAGE
 #pragma param u_baseColor color default(0.14,0.30,0.08,1)
 #pragma param u_tipColor color default(0.55,0.72,0.25,1)

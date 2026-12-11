@@ -626,6 +626,7 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
     layout.highPrecision = parsed.highPrecision;
     layout.name = parsed.name;
     layout.vertexBounds = parsed.vertexBounds;
+    layout.depthUsesFrameState = std::ranges::find(parsed.features, "ES_DEPTH_USES_FRAME_STATE") != parsed.features.end();
     layout.vertexHook = !parsed.vertexHook.empty();
     for (const auto& p : parsed.properties) {
         if (!p.fromParam) continue;

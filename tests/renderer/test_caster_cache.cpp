@@ -259,6 +259,40 @@ void testCausticReceiverLists() {
     CHECK(profiler.lastJson().find("\"render.collect.mesh.depth.walks\":1.0000") != std::string::npos,
           "both caustic receiver maps are collected in one mesh walk");
 
+    constexpr const char* animatedReceiver = R"(#pragma shader "Animated receiver"
+#pragma version 300 es
+#pragma feature ES_DEPTH_USES_FRAME_STATE
+#pragma param u_height texture default(black)
+#pragma depthinput u_height
+#pragma vertexoffset
+void esMaterialVertex(inout vec3 local, inout vec3 normal, in vec2 uv) {
+    local.x += sin(u_time.x) + textureLod(u_height, uv, 0.0).r;
+}
+#pragma end
+#pragma fragment
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0); }
+#pragma end
+)";
+    auto& materials = context.materials();
+    const auto animatedShader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(animatedShader, animatedReceiver, "");
+    materials.registerLayout(animatedShader, MaterialStore::layoutOf(resource::ShaderParser::parse(animatedReceiver)));
+    MaterialRecord animated;
+    animated.shaderRef = animatedShader;
+    materials.define(1, animated);
+    const Entity blade = spawnMesh(registry, makeBox(resources, false, 18), {0.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    registry.patch<ecs::MeshRenderer>(blade).material = 1;
+    frameContext.materials = &materials;
+    fixedPool.beginFrame();
+    movingPool.beginFrame();
+    fixed.clear();
+    moving.clear();
+    plugin.collectCausticReceivers(fixedCollect, movingCollect);
+    CHECK(fixed.commandCount() == 1 && moving.commandCount() == 2,
+          "a time-dependent vertex hook goes into the moving receiver map even with a tracked texture");
+    registry.destroy(blade);
+
     const auto plants = spawnMesh(registry, makeBox(resources, true), {0, 0, -20}, glm::vec3(1));
     registry.emplace<ecs::MeshInstances>(plants);
     std::vector<glm::vec3> spots;

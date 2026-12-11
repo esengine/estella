@@ -1591,7 +1591,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             passes.customDepth = vertexHook || ctx.materials->castsCutoutShadow(materialId);
             if (ctx.causticReceivers) {
                 passes.refracts = ctx.materials->usesSceneColor(materialId);
-                passes.untrackedDepth = vertexHook && !ctx.materials->hasTextureDepthInput(materialId);
+                passes.untrackedDepth = vertexHook && ctx.materials->hasUntrackedDepthHook(materialId);
             }
         } else {
             if (collectDepthPrepass) {

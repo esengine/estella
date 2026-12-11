@@ -197,7 +197,7 @@ struct ParsedShader {
     std::string vertexHook;
     std::string wgslVertexHook;
     /// Each #pragma depthinput names a texture affecting a vertex hook's silhouette.
-    /// Such a hook may otherwise depend only on geometry, instance records and material constants.
+    /// A hook that also reads changing frame state declares the ES_DEPTH_USES_FRAME_STATE feature.
     std::vector<std::string> depthInputs;
     /// `#pragma vertexbounds <units>`: how far the hook can move a vertex from the mesh's own
     /// bounds, in the mesh's local units — what culling must grow its box by so a bent mesh is not
