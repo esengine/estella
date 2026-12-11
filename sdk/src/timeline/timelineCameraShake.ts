@@ -19,7 +19,10 @@ import {
     CameraImpulseListener, CameraImpulseSource, impulsedPOV,
     type CameraImpulseListenerData, type CameraImpulseSourceData,
 } from '../camera/CameraImpulse';
-import { Transform } from '../ecs/component';
+import { Transform, type TransformData } from '../ecs/component';
+import { renderWorldPosition } from '../render/renderWorldPosition';
+
+type Hierarchy = Parameters<typeof renderWorldPosition>[0];
 
 /**
  * The view shake a shake track gives at force 1 on an entity with no CameraImpulseSource: how far it throws the view,
@@ -32,7 +35,8 @@ export interface TimelineShakeDeps {
     world: {
         valid(e: Entity): boolean;
         tryGet(e: Entity, def: unknown): unknown;
-    };
+        ensureTransformsComposed?(): void;
+    } & Partial<Hierarchy>;
     root: Entity;
     resolveChild(root: Entity, childPath: string): Entity | null;
 }
@@ -47,13 +51,16 @@ const seedOf = (ti: number, i: number) => 977 + ti * 131 + i * 31;
 export function timelineShakenPOV(asset: TimelineAsset, time: number, pov: CameraPOV, camera: Entity, deps: TimelineShakeDeps): CameraPOV {
     let view = pov;
     const { world } = deps;
+    const hierarchy = world.get && world.has ? world as Hierarchy : null;
+    world.ensureTransformsComposed?.();
     let listener: CameraImpulseListenerData | null | undefined;
     asset.tracks.forEach((track, ti) => {
         if (track.type !== TrackType.CameraShake || track.muted) return;
         const from = track.childPath ? deps.resolveChild(deps.root, track.childPath) : deps.root;
         if (from == null || !world.valid(from)) return;
         const source = world.tryGet(from, CameraImpulseSource) as CameraImpulseSourceData | null;
-        const at = source ? (world.tryGet(from, Transform) as { worldPosition: { x: number; y: number; z: number } } | null) : null;
+        const transform = source ? world.tryGet(from, Transform) as TransformData | null : null;
+        const at = transform && (hierarchy ? renderWorldPosition(hierarchy, from, transform) : transform.worldPosition);
         track.shakes.forEach((s, i) => {
             if (s.time > time || !(s.force > 0)) return;
             const elapsed = time - s.time;
@@ -61,7 +68,7 @@ export function timelineShakenPOV(asset: TimelineAsset, time: number, pov: Camer
                 // As fired in play: felt only by a camera that listens.
                 if (listener === undefined) listener = world.valid(camera) ? world.tryGet(camera, CameraImpulseListener) as CameraImpulseListenerData | null : null;
                 if (!listener) return;
-                view = impulsedPOV(view, { origin: at.worldPosition, def: source, force: s.force, seed: seedOf(ti, i) }, listener, elapsed);
+                view = impulsedPOV(view, { origin: at, def: source, force: s.force, seed: seedOf(ti, i) }, listener, elapsed);
             } else {
                 const k = s.force;
                 view = shakenPOV(view, {

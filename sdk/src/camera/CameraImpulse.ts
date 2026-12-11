@@ -18,6 +18,7 @@
 import { defineComponent, Transform } from '../ecs/component';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 import type { CameraPOV } from './CameraPlugin';
 import { noisyPOV } from './CameraNoise';
 
@@ -115,8 +116,9 @@ let seq = 0;
  */
 export function fireImpulse(world: World, source: Entity, force = 1): boolean {
   if (!world.valid(source) || !world.has(source, CameraImpulseSource) || !world.has(source, Transform)) return false;
+  world.ensureTransformsComposed();
   const def = { ...world.get(source, CameraImpulseSource) };
-  const p = world.get(source, Transform).worldPosition;
+  const p = renderWorldPosition(world, source, world.get(source, Transform));
   let list = active.get(world);
   if (!list) active.set(world, (list = []));
   list.push({ origin: { x: p.x, y: p.y, z: p.z }, def, force, start: -1, seed: 977 + seq++ });

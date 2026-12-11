@@ -383,6 +383,7 @@ export {
     type CameraRenderParams,
 } from './render/renderPipeline';
 export { setRenderOriginStep, renderOrigin, type RenderOriginState } from './render/renderOrigin';
+export { renderWorldPosition } from './render/renderWorldPosition';
 
 // =============================================================================
 // Custom Draw Callbacks

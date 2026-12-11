@@ -14,6 +14,8 @@ import {
 import type { CameraPOV } from '../src/camera/CameraPlugin';
 import type { Entity } from '../src/types';
 import { createMockModule } from './mocks/wasm';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
 
 const pov = (entity: number, x: number): CameraPOV => ({
   entity, isActive: true, x, y: 0, z: 10, rotation: 0, projection: ProjectionType.Orthographic, orthoSize: 100, fov: 0,
@@ -21,6 +23,37 @@ const pov = (entity: number, x: number): CameraPOV => ({
   pixelPerfect: false, cullingMask: 0xFFFFFFFF, renderTarget: 0,
 });
 const moved = (a: CameraPOV, b: CameraPOV) => Math.hypot(a.x - b.x, a.y - b.y);
+
+it.skipIf(!HAS_WASM)('uses a distant source’s current position for distance and propagation', async () => {
+  const core = await loadWasmModule(), world = new World(), registry = new core.Registry();
+  world.connectCpp(registry, core);
+  try {
+    setRenderOriginStep(16);
+    const at = 2 ** 28;
+    const rig = world.spawn(), source = world.spawn(), near = world.spawn(), far = world.spawn();
+    world.insert(rig, Transform, { position: { x: at, y: 0, z: 0 } });
+    world.insert(source, Transform, { position: { x: 5, y: 0, z: 0 } });
+    world.setParent(source, rig);
+    world.insert(source, CameraImpulseSource, { amplitude: 5, rotation: 0, attack: 0, sustain: 1, radius: 3, dissipation: 0, propagationSpeed: 10 });
+    for (const camera of [near, far]) world.insert(camera, CameraImpulseListener, { use2DDistance: true });
+    world.ensureTransformsComposed();
+    world.update(source, Transform, t => { t.position.x = 9; });
+    const still = [pov(near, at + 10), pov(far, at)];
+    expect(fireImpulse(world, source)).toBe(true);
+    applyCameraImpulses(world, [...still], 0);
+    const early = [...still];
+    applyCameraImpulses(world, early, 0.05);
+    expect(early).toEqual(still);
+    const later = [...still];
+    applyCameraImpulses(world, later, 0.95);
+    expect.soft(moved(later[0]!, still[0]!)).toBeGreaterThan(0.1);
+    expect(later[1]).toBe(still[1]);
+  } finally {
+    setRenderOriginStep(0);
+    world.disconnectCpp();
+    registry.delete();
+  }
+});
 
 describe('impulse shape', () => {
   it('rises through the attack, holds, and dies away through the decay', () => {
