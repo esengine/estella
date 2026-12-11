@@ -221,8 +221,12 @@ export class SurfaceCache {
     }
 
     private slotForDraw(page: Page, fade: boolean): number {
+        if (!fade) {
+            page.readyAt = -Infinity;
+            return page.slot;
+        }
         const age = this.seconds_ - page.readyAt;
-        if (!fade || age >= SURFACE_FADE_SECONDS) return page.slot;
+        if (age >= SURFACE_FADE_SECONDS) return page.slot;
         const steps = Math.ceil((1 - age / SURFACE_FADE_SECONDS) * SURFACE_FADE_STEPS);
         this.fading_ = true;
         return page.slot + steps / SURFACE_FADE_ENCODING;

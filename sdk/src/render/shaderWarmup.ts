@@ -36,6 +36,12 @@ export interface ShaderWarmupOptions {
 }
 
 const holds = new WeakMap<App, Set<() => boolean | number>>();
+const warming = new WeakMap<App, number>();
+
+/** @internal Whether the app is drawing hidden startup frames. */
+export function isShaderWarming(app: App): boolean {
+    return warming.has(app);
+}
 
 /**
  * Tells {@link warmShaders} that part of the scene is still being made while `busy` answers true: a ground whose pages are being painted, a field
@@ -117,25 +123,32 @@ export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): 
     let pending = 0;
     // Scene holds also apply on hosts that compile shaders synchronously.
     if (!module?.renderer_getPendingShaders && !holds.get(app)?.size) return { frames, ms: 0, pending: 0, timedOut: false };
-    while (quiet < settle) {
-        const ms = now() - start;
-        if (ms > timeoutMs) {
+    warming.set(app, (warming.get(app) ?? 0) + 1);
+    try {
+        while (quiet < settle) {
+            const ms = now() - start;
+            if (ms > timeoutMs) {
+                pending = pendingShaders(module);
+                const left = pendingScenePreparation(app);
+                const labels = module?.renderer_getPendingProgramLabels?.().trim();
+                const work = `${pending} pending shader(s), ${left} units of scene preparation`;
+                const diagnostic = `Startup continued after ${Math.round(ms)} ms of shader warm-up with ${work} remaining.`;
+                return { frames, ms, pending, timedOut: true, diagnostic: labels ? `${diagnostic}\n${labels}` : diagnostic };
+            }
+            await app.stepFrames(1, 1e-4);
+            ++frames;
             pending = pendingShaders(module);
             const left = pendingScenePreparation(app);
-            const labels = module?.renderer_getPendingProgramLabels?.().trim();
-            const work = `${pending} pending shader(s), ${left} units of scene preparation`;
-            const diagnostic = `Startup continued after ${Math.round(ms)} ms of shader warm-up with ${work} remaining.`;
-            return { frames, ms, pending, timedOut: true, diagnostic: labels ? `${diagnostic}\n${labels}` : diagnostic };
+            options.onProgress?.(pending, left);
+            // Quiet is nothing compiling AND nothing still being made that will ask for more.
+            quiet = pending === 0 && left === 0 ? quiet + 1 : 0;
+            // The browser compiles between tasks: give it one.
+            await sleep(8);
         }
-        await app.stepFrames(1, 1e-4);
-        ++frames;
-        pending = pendingShaders(module);
-        const left = pendingScenePreparation(app);
-        options.onProgress?.(pending, left);
-        // Quiet is nothing compiling AND nothing still being made that will ask for more.
-        quiet = pending === 0 && left === 0 ? quiet + 1 : 0;
-        // The browser compiles between tasks: give it one.
-        await sleep(8);
+        return { frames, ms: now() - start, pending: 0, timedOut: false };
+    } finally {
+        const remaining = (warming.get(app) ?? 1) - 1;
+        if (remaining > 0) warming.set(app, remaining);
+        else warming.delete(app);
     }
-    return { frames, ms: now() - start, pending: 0, timedOut: false };
 }

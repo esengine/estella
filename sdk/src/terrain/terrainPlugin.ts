@@ -28,7 +28,7 @@ import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetL
 import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats } from '../render/material';
 import { DeviceStatus, Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, deviceGeneration, getDeviceStatus, type RenderTargetHandle } from '../render/renderer';
 import { BlendMode } from '../render/blend';
-import { holdShaderWarmup } from '../render/shaderWarmup';
+import { holdShaderWarmup, isShaderWarming } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
@@ -454,6 +454,7 @@ interface Built {
     /** The baked surface (virtualTexture) and whether the material reads it. Heights and paint versions live in the page table. */
     baked: SurfaceCache | null;
     surfaceOn: boolean;
+    surfacePreparing?: boolean;
     surfacePerspective?: boolean;
     surfaceReplacement?: SurfaceAtlasReplacement;
     surfacePlan?: {
@@ -1129,13 +1130,13 @@ export class Terrains {
     /** A ground is not drawn yet, or its layers are still being packed: what it draws with has not all been asked for. */
     get preparing(): boolean { return this.toPrepare > 0; }
 
-    /** How much of that is left: the pages still wanted, and one for each ground not yet drawn or still packing its layers. */
+    /** How much work is left to draw terrain in the first scene, including the surfaces requested during warm-up. */
     get toPrepare(): number {
         let n = 0;
         const world = this.app_?.world;
         for (const [entity, b] of this.built_) {
             if (b.failure || !world?.isEntityActive(entity)) continue;
-            n += b.wanted.size + (b.loading || !b.instance || b.packing ? 1 : 0);
+            n += b.wanted.size + (b.loading || !b.instance || b.packing ? 1 : 0) + Number(b.surfacePreparing ?? false);
         }
         return n;
     }
@@ -1261,8 +1262,7 @@ export class TerrainPlugin implements Plugin {
     private stock_ = 0;
     private stockLayers_ = 0;
     /** The Terrain Surface Bake shader (a virtual texture's pages are drawn through it), compiled once, and whether it is being loaded. */
-    private bakeShader_ = 0;
-    private bakeShaderAsked_ = false;
+    private bakeShader_: number | 'unasked' | 'loading' = 'unasked';
     /** The Terrain Page Bake shader (a heightfield's pages are drawn through it), read once for every ground. */
     private pageBakeShader_: MaterialShaderSource | null = null;
     private pageBakeShaderAsked_ = false;
@@ -1979,11 +1979,16 @@ export class TerrainPlugin implements Plugin {
 
     /** The Terrain Surface Bake shader's handle, once it is compiled; 0 until then. */
     private bakeShader(app: App): number {
-        if (this.bakeShader_ || this.bakeShaderAsked_) return this.bakeShader_;
-        this.bakeShaderAsked_ = true;
-        void app.getResource(Assets).load<MaterialShaderSource>('material-shader', 'builtin:terrain-surface-bake')
-            .then((source) => { this.bakeShader_ = source.compile([]); })
-            .catch((e) => log.warn('terrain', 'the Terrain Surface Bake shader could not be loaded; virtual textures are drawn from their layers', e));
+        if (typeof this.bakeShader_ === 'number') return this.bakeShader_;
+        if (this.bakeShader_ === 'unasked') {
+            this.bakeShader_ = 'loading';
+            void app.getResource(Assets).load<MaterialShaderSource>('material-shader', 'builtin:terrain-surface-bake')
+                .then((source) => { this.bakeShader_ = source.compile([]); })
+                .catch((e) => {
+                    this.bakeShader_ = 0;
+                    log.warn('terrain', 'the Terrain Surface Bake shader could not be loaded; virtual textures are drawn from their layers', e);
+                });
+        }
         return 0;
     }
 
@@ -1996,8 +2001,18 @@ export class TerrainPlugin implements Plugin {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '';
         const texels = on ? (built.drawQuality?.surfaceTexels ?? surfaceTexelsOf(app)) : 0;
-        const layout = on ? surfaceAtlasLayout(texels, tree, Math.max(0, Math.floor(d.virtualTextureFrom)), this.surfaceTextureLimit(app)) : null;
+        const from = Math.max(0, Math.floor(d.virtualTextureFrom));
+        const layout = on ? surfaceAtlasLayout(texels, tree, from, this.surfaceTextureLimit(app)) : null;
         const shader = layout ? this.bakeShader(app) : 0;
+        const preparing = !!layout && drawn.size > 0 && this.quality_.terrainSurfacesPerFrame > 0 && isShaderWarming(app);
+        built.surfacePreparing = false;
+        if (preparing && this.bakeShader_ === 'loading') {
+            for (const node of drawn.values()) {
+                if (node.level < from) continue;
+                built.surfacePreparing = true;
+                break;
+            }
+        }
         if (!layout || !shader) {
             if (!layout) {
                 this.clearSurfaceReplacement(app, built);
@@ -2017,6 +2032,7 @@ export class TerrainPlugin implements Plugin {
         const ready = this.updateSurfaceAtlas(app, built, texels, layout, requests, shader);
         const cache = built.baked!;
         const texture = cache.allocatedTexture;
+        built.surfacePreparing = preparing && !!texture && !cache.failed && pendingSurfacePages(cache, requests, ready);
         if (!texture) this.disableSurfaceAtlas(built);
         else if (!built.surfaceOn || oldTexture !== texture || prior !== cache || built.surfacePerspective !== perspective) {
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
@@ -2044,7 +2060,8 @@ export class TerrainPlugin implements Plugin {
         const matches = (cache: SurfaceCache): boolean => cache.texels === texels && cache.perRow === perRow && cache.rows === rows;
         const active = built.baked ??= new SurfaceCache(texels, perRow, rows);
         // A replacement can already show the previous baked surface while it waits.
-        const delta = built.previousDraw ? undefined : app.getResource(Time)?.unscaledDelta;
+        // Hidden warm-up frames can bind a finished page immediately.
+        const delta = built.previousDraw || isShaderWarming(app) ? undefined : app.getResource(Time)?.unscaledDelta;
         if (matches(active)) {
             this.clearSurfaceReplacement(app, built);
             return this.bakeSurfacePages(app, built, active, requests, shader, delta);

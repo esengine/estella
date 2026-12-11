@@ -136,6 +136,19 @@ describe('a terrain\'s baked surface pages', () => {
         expect(cache.fading).toBe(false);
     });
 
+    it('settles an in-progress fade if a hidden warm-up draws that page', () => {
+        const cache = new SurfaceCache(16, 1, 1);
+        const requests = [node('a')];
+        cache.update(requests, 1, 2, 1, undefined, 0.016);
+        engine.draw();
+        expect(cache.update(requests, 1, 2, 1, undefined, 0.016).get('a')).toBeGreaterThan(0);
+        expect(cache.fading).toBe(true);
+
+        expect(cache.update(requests, 1, 2, 1).get('a')).toBe(0);
+        expect(cache.update(requests, 1, 2, 1, undefined, 0.016).get('a')).toBe(0);
+        expect(cache.fading).toBe(false);
+    });
+
     it('draws no more pages a frame than its budget, nearest (first) first', () => {
         const cache = new SurfaceCache(16, 2, 2);
         cache.update([node('a'), node('b'), node('c')], 1, 2, 2);

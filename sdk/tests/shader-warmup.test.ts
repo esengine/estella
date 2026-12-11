@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { App } from '../src/app/app';
 import type { ESEngineModule } from '../src/wasm';
 import { parseQualityConfig } from '../src/render/quality';
-import { holdShaderWarmup, pendingShaders, shadersCompiled, warmShaders } from '../src/render/shaderWarmup';
+import { holdShaderWarmup, isShaderWarming, pendingShaders, shadersCompiled, warmShaders } from '../src/render/shaderWarmup';
 
 /** A module whose compile queue drains by one on every read after `drainAfter` reads. */
 function moduleWithQueue(initial: number, drainEvery = 1): ESEngineModule {
@@ -67,6 +67,18 @@ describe('shader warm-up', () => {
         await warmShaders(app, { settleFrames: 1, onProgress: (_pending, making) => left.push(making) });
         expect(left).toEqual([3, 1, 0]);
         off.forEach((f) => f());
+    });
+
+    it('marks hidden warm-up frames only while the app steps them', async () => {
+        const { app, stepFrames } = appOf(moduleWithQueue(0));
+        const fail = new Error('frame failed');
+        stepFrames.mockImplementation(async () => {
+            expect(isShaderWarming(app)).toBe(true);
+            throw fail;
+        });
+        expect(isShaderWarming(app)).toBe(false);
+        await expect(warmShaders(app)).rejects.toBe(fail);
+        expect(isShaderWarming(app)).toBe(false);
     });
 
     it('does nothing where there is nothing to wait for', async () => {
