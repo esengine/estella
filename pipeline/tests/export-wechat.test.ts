@@ -1021,6 +1021,33 @@ describe('exportGame (wechat)', () => {
     }
   }, 60_000);
 
+  it('removes retired engine subpackage files when rebuilding with different packaging', async () => {
+    const outDir = path.join(root, 'dist-wx-repack');
+    const options = {
+      root, outDir, entryScene: 'scenes/main.esscene',
+      hostsDir: 'unused-for-wechat', packagesDir: OFFICIAL_PACKAGES,
+      scriptsEntry: 'src/main.ts', sdkDistDir: path.join(root, '_sdk'), wasmDir: path.join(root, '_wxwasm'),
+      platform: 'wechat' as const,
+    };
+    const engine = path.join(outDir, 'subpackages', 'engine');
+    expect((await exportGame({ ...options, engineSubpackage: true })).ok).toBe(true);
+    expect(existsSync(path.join(engine, 'esengine.wasm'))).toBe(true);
+    writeFileSync(path.join(engine, 'keep.txt'), 'unrelated export file');
+
+    expect((await exportGame({ ...options, engineSubpackage: true, compressWasm: true })).ok).toBe(true);
+    expect(existsSync(path.join(engine, 'esengine.wasm'))).toBe(false);
+    expect(existsSync(path.join(engine, 'esengine.wasm.br'))).toBe(true);
+    expect(existsSync(path.join(engine, 'game-bundle.js'))).toBe(true);
+
+    expect((await exportGame(options)).ok).toBe(true);
+    expect(existsSync(path.join(outDir, 'wasm', 'esengine.wasm'))).toBe(true);
+    expect(existsSync(path.join(outDir, 'game-bundle.js'))).toBe(true);
+    for (const file of ['esengine.wasm', 'esengine.wasm.br', 'game-bundle.js', 'game.js']) {
+      expect(existsSync(path.join(engine, file))).toBe(false);
+    }
+    expect(readFileSync(path.join(engine, 'keep.txt'), 'utf8')).toBe('unrelated export file');
+  }, 60_000);
+
   it('leaves the engine in the main package when the project did not ask', async () => {
     const o = path.join(root, 'dist-wx-nosubpkg');
     const res = await exportGame({

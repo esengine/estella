@@ -40,7 +40,7 @@ import { normalizeScenePath } from '../project/sceneNames';
 import {
   DEFAULT_RUNTIME_CONFIG, packagedRuntimeFields, withAudioLoadTypes, type RuntimeProjectConfig,
 } from '../project/runtimeConfig';
-import { writeFile, mkdir, cp, readFile, rename, rm, lstat } from 'node:fs/promises';
+import { writeFile, mkdir, cp, readFile, rename, readdir, rm, rmdir, lstat } from 'node:fs/promises';
 import { brotliCompress as brotliCompressCb, constants as zlibConstants } from 'node:zlib';
 import { promisify } from 'node:util';
 import { existsSync, statSync } from 'node:fs';
@@ -57,6 +57,7 @@ import { glOnlyShadersPlugin } from '../bundle/glOnlyShaders';
 import { explainBundleErrors, type BundleMessage } from '../bundle/bundleDiagnostics';
 import { planSideModules, spineRefusalMessage, sideModuleFiles, textureDecoderBytes, type SpineRuntimePlan } from '../bundle/sideModuleScan';
 import { exportedAssetFiles, pruneExportedAssets } from './assetCleanup';
+import { isInsideRoot } from '../fs/pathSandbox';
 import { GAME_BUNDLE_GLOBAL, isEsModule } from './miniGameExportProfile';
 import { hasMiniGameFeature } from '../project/miniGameFeatures';
 import type { RpkSigningKey } from './rpk';
@@ -204,6 +205,51 @@ function planRuntimeLayout(
   }
   const bundlePath = engineSubpackage && opts.scripts ? `${engineDir}/${GAME_BUNDLE_FILE}` : GAME_BUNDLE_FILE;
   return { enginePath, runtimeDir: 'wasm', engineSubpackage, bundlePath, subpackages, sideModuleSuffix, sideModuleBinaries, files };
+}
+
+function subpackageEntryHeader(name: string): string {
+  return `// Entry for the "${name}" subpackage, which `;
+}
+
+/** Retire runtime files from an earlier split export, including roots the host no longer mounts. */
+async function pruneEngineSubpackages(output: string, profile: MiniGameExportProfile, layout: RuntimeLayout,
+                                     subpackages: RuntimeLayout['subpackages']): Promise<void> {
+  const { subpackageDir, subpackageEntry } = profile;
+  if (!subpackageDir || !subpackageEntry) return;
+  const base = path.join(output, subpackageDir);
+  if (!isInsideRoot(output, base) || !statSync(base, { throwIfNoEntry: false })?.isDirectory()) return;
+
+  const current = await exportedAssetFiles(output);
+  current.add(path.join(output, layout.bundlePath));
+  for (const { staged } of layout.files) current.add(path.join(output, staged));
+  for (const { root } of subpackages) current.add(path.join(output, root, subpackageEntry));
+  const binaries = profile.engineGlueCandidates.flatMap(glue => {
+    const wasm = glue.replace(/\.js$/, '.wasm');
+    return [wasm, `${wasm}.br`];
+  });
+
+  for (const folder of await readdir(base, { withFileTypes: true })) {
+    if (!folder.isDirectory() || !/^engine(?:-[0-9]+)?$/.test(folder.name)) continue;
+    const dir = path.join(base, folder.name);
+    const entry = path.join(dir, subpackageEntry);
+    if (!isInsideRoot(output, entry) || !statSync(entry, { throwIfNoEntry: false })?.isFile()) continue;
+    const source = await readFile(entry, 'utf8');
+    if (!source.startsWith(subpackageEntryHeader(folder.name))) continue;
+    const files = binaries.map(name => path.join(dir, name)).filter(file => !current.has(file) && existsSync(file));
+    const carriesBundle = source.includes(`.${GAME_BUNDLE_GLOBAL} = require('./${GAME_BUNDLE_FILE}')`);
+    if (!carriesBundle && files.length === 0) continue;
+    if (carriesBundle) files.push(path.join(dir, GAME_BUNDLE_FILE));
+    files.push(entry);
+    for (const file of files) {
+      if (!current.has(file) && isInsideRoot(output, file)) await rm(file, { force: true });
+    }
+    if (!current.has(entry)) {
+      try { await rmdir(dir); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error;
+      }
+    }
+  }
 }
 
 /**
@@ -726,10 +772,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
     errors.push(...explainBundleErrors(res.errors));
     gameMetafile = res.metafile;
     if (gameMetafile) bundleModules = breakdownOf(gameMetafile, GAME_BUNDLE_FILE, opts.sdkDir);
-    // An export into a folder that held the other layout leaves that layout's bundle behind, in a package with a limit.
-    for (const other of [GAME_BUNDLE_FILE, ...(runtimeLayout.engineSubpackage ? [`${profile.subpackageDir}/${runtimeLayout.engineSubpackage}/${GAME_BUNDLE_FILE}`] : [])]) {
-      if (other !== runtimeLayout.bundlePath) await rm(path.join(absOut, other), { force: true });
-    }
+    if (runtimeLayout.bundlePath !== GAME_BUNDLE_FILE) await rm(path.join(absOut, GAME_BUNDLE_FILE), { force: true });
   } catch (err) {
     const e = err as { errors?: BundleMessage[]; message?: string };
     errors.push(...(e.errors ? explainBundleErrors(e.errors) : [String(e.message ?? err)]));
@@ -763,6 +806,7 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
   // here: the root entry each vendor demands and the host config's declaration
   // are written once, for every subpackage, whatever put it there.
   const subPackages = [...cooked.subPackages, ...runtimeLayout.subpackages];
+  await pruneEngineSubpackages(absOut, profile, runtimeLayout, subPackages);
   // Rematerialize the owned runtime directory before writing entries for its binary subpackages.
   const wasmOut = path.join(absOut, 'wasm');
   await rm(wasmOut, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -779,10 +823,10 @@ export async function exportMiniGame(profile: MiniGameExportProfile, opts: {
       await writeFile(
         path.join(absOut, sp.root, profile.subpackageEntry),
         carriesBundle
-          ? `// Entry for the "${sp.name}" subpackage, which ${profile.id} runs once it has loaded it: the script bundle is\n`
+          ? `${subpackageEntryHeader(sp.name)}${profile.id} runs once it has loaded it: the script bundle is\n`
             + '// here, and this hands it to the game\'s entry, which boots it.\n'
             + `(typeof GameGlobal !== 'undefined' ? GameGlobal : globalThis).${GAME_BUNDLE_GLOBAL} = require('./${GAME_BUNDLE_FILE}');\n`
-          : `// Entry for the "${sp.name}" subpackage, which ${profile.id} requires in every\n`
+          : `${subpackageEntryHeader(sp.name)}${profile.id} requires in every\n`
             + '// subpackage root. This one carries assets the runtime loads by path, so it\n'
             + '// has nothing to run.\n',
       );
