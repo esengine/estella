@@ -4,15 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // The density map is read through this; a test holds the read to keep a field's new generation from being made.
 let held: Promise<void> | null = null;
-let recipePixel: ((path: string, onRead?: (ref: string) => void) => number) | null = null;
+let recipePixel: ((path: string, onRead?: (ref: string) => void) => number | null) | null = null;
 vi.mock('../src/terrain/layerArrays', async (original) => {
     const real = await original<typeof import('../src/terrain/layerArrays')>();
     return {
         ...real,
         imagePixelsAt: async (_app: unknown, path: string, onRead?: (ref: string) => void) => {
             if (held) await held;
-            const red = recipePixel?.(path, onRead) ?? 255;
-            return { width: 1, height: 1, pixels: new Uint8Array([red, red, red, 255]) };
+            const red = recipePixel ? recipePixel(path, onRead) : 255;
+            return red === null ? null : { width: 1, height: 1, pixels: new Uint8Array([red, red, red, 255]) };
         },
     };
 });
@@ -115,10 +115,11 @@ it('regrows standing cells when density and scale recipes read a changed source 
     let changed!: (path: string) => void;
     vi.spyOn(assets, 'onSourceChanged').mockImplementation(listener => { changed = listener; return () => {}; });
     let updated = false;
+    let missing = false;
     recipePixel = (path, onRead) => {
         onRead?.('placement.png');
         if (!updated) return 255;
-        return path === 'density.esimage' ? 128 : 64;
+        return path === 'density.esimage' ? missing ? null : 128 : 64;
     };
     const meshes: MeshData[] = [];
     vi.spyOn(assets, 'createMesh').mockImplementation(mesh => meshes.push(mesh));
@@ -136,13 +137,21 @@ it('regrows standing cells when density and scale recipes read a changed source 
     try {
         await frames(app, 20);
         const before = visibleMesh();
+        const meshCount = meshes.length;
         held = new Promise<void>(resolve => { finish = resolve; });
         updated = true;
+        missing = true;
         changed('placement.png');
         await frames(app, 6);
         expect(visibleMesh()).toBe(before);
         finish();
         held = null;
+        await frames(app, 20);
+        expect(meshes.length).toBe(meshCount);
+        expect(visibleMesh()).toBe(before);
+
+        missing = false;
+        changed('placement.png');
         await frames(app, 20);
         const after = visibleMesh();
         expect(after.vertexCount).toBeLessThan(before.vertexCount);

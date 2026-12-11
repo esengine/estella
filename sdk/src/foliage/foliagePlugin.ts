@@ -186,16 +186,22 @@ export const Foliage: ComponentDef<FoliageData> = defineComponent<FoliageData>('
     },
 });
 
-interface BuiltFoliage {
+interface PlacementMaps {
+    density: Pick<DensityMap, 'width' | 'height' | 'values'> | null;
+    scale: Pick<DensityMap, 'width' | 'height' | 'values'> | null;
+}
+
+function hasCompletePlacementMaps(data: FoliageData, maps: PlacementMaps): boolean {
+    return (!data.densityMap || maps.density !== null) && (!data.scaleMap || maps.scale !== null);
+}
+
+interface BuiltFoliage extends PlacementMaps {
     signature: string;
     mapSources?: LayerSourceWatch;
     data: FoliageData;
     source: MeshData | null;
     /** The field's own instance of its material (0 with none): what its cells are drawn with and where everything the field itself says is written, so two fields on one material do not write over each other. */
     instance: number;
-    /** The density map's red, read once; null where the field has none. */
-    density: { width: number; height: number; values: Uint8Array } | null;
-    scale: { width: number; height: number; values: Uint8Array } | null;
     loading: boolean;
     /**
      * Its plant is a mesh whose geometry could not be read (a handle let go while an asset was reloaded, or not loaded yet):
@@ -381,7 +387,9 @@ export class FoliagePlugin implements Plugin {
                 const { colorMap: _c, colorMapStrength: _s, colorMapFrom: _f, palette: _p, ...grown } = data;
                 const signature = JSON.stringify(grown);
                 let built = field.built_.get(entity);
-                if (!built || built.signature !== signature || built.mapSources?.current() === false) {
+                const mapsChanged = built?.mapSources?.current() === false;
+                const needsInitialMaps = mapsChanged && built && (built.loading || built.meshMissing || !hasCompletePlacementMaps(data, built));
+                if (!built || built.signature !== signature || needsInitialMaps) {
                     // The instance outlives a rebuild on the same material; one on a material no longer the field's is let go once its old cells are.
                     const kept = built && built.data.material === data.material ? built.instance : 0;
                     if (built && built.instance && !kept) field.retired_.push({ instance: built.instance, frames: 600 });
@@ -400,10 +408,12 @@ export class FoliagePlugin implements Plugin {
                             drawWith(field, cell, instance);
                         }
                     }
-                    const mapSources = data.densityMap || data.scaleMap ? this.images_.watch(app) : undefined;
+                    const mapSources = data.densityMap || data.scaleMap ? this.watchPlacementMaps(app, data) : undefined;
                     built = { signature, mapSources, data: { ...data }, source: null, instance, density: null, scale: null, loading: true, epoch: (built?.epoch ?? 0) + 1 };
                     field.built_.set(entity, built);
                     void this.start(app, entity, built);
+                } else if (mapsChanged) {
+                    void this.refreshPlacementMaps(app, entity, built);
                 }
                 if (built.meshMissing && !built.loading && this.frame_ >= built.meshMissing.retryAt && data.mesh
                     && app.getResource(Assets).pathForHandle('mesh', data.mesh)) {
@@ -446,8 +456,6 @@ export class FoliagePlugin implements Plugin {
         const field = app.getResource(FoliageRes);
         const sources = built.mapSources;
         const current = () => field.built_.get(entity) === built && sources?.current() !== false;
-        if (data.densityMap) sources?.record(data.densityMap);
-        if (data.scaleMap) sources?.record(data.scaleMap);
         try {
             if (data.mesh) {
                 built.source = await app.getResource(Assets).readMeshData(data.mesh);
@@ -458,21 +466,54 @@ export class FoliagePlugin implements Plugin {
                     log.warn('foliage', `the geometry of mesh ${data.mesh} cannot be read yet, so its plants wait for it`);
                 }
             }
-            const numbers = async (path: string, what: string, without: string): Promise<BuiltFoliage['density']> => {
-                const image = await imagePixelsAt(app, path, sources?.record);
-                if (!current()) return null;
-                if (!image) { log.warn('foliage', `the ${what} ${path} cannot be read, so its plants ${without}`); return null; }
-                const values = new Uint8Array(image.width * image.height);
-                for (let i = 0; i < values.length; i++) values[i] = image.pixels[i * 4]!;
-                return { width: image.width, height: image.height, values };
-            };
-            if (data.densityMap) built.density = await numbers(data.densityMap, 'density map', 'grow everywhere');
-            if (!current()) return;
-            if (data.scaleMap) built.scale = await numbers(data.scaleMap, 'scale map', 'keep their own size');
+            if (sources) {
+                const maps = await this.readPlacementMaps(app, data, sources, current);
+                if (maps && current()) Object.assign(built, maps);
+            }
         } catch (e) {
             if (current()) log.error('foliage', 'growing the foliage failed', e);
         } finally {
             built.loading = false;
+        }
+    }
+
+    private watchPlacementMaps(app: App, data: FoliageData): LayerSourceWatch {
+        const sources = this.images_.watch(app);
+        if (data.densityMap) sources.record(data.densityMap);
+        if (data.scaleMap) sources.record(data.scaleMap);
+        return sources;
+    }
+
+    private async readPlacementMaps(app: App, data: FoliageData, sources: LayerSourceWatch, current: () => boolean): Promise<PlacementMaps | undefined> {
+        const read = async (path: string): Promise<PlacementMaps['density']> => {
+            if (!path) return null;
+            const image = await imagePixelsAt(app, path, sources.record);
+            if (!current() || !image) return null;
+            const values = new Uint8Array(image.width * image.height);
+            for (let i = 0; i < values.length; i++) values[i] = image.pixels[i * 4]!;
+            return { width: image.width, height: image.height, values };
+        };
+        const density = await read(data.densityMap);
+        if (!current()) return;
+        const scale = await read(data.scaleMap);
+        if (!current()) return;
+        return { density, scale };
+    }
+
+    private async refreshPlacementMaps(app: App, entity: Entity, built: BuiltFoliage): Promise<void> {
+        const field = app.getResource(FoliageRes), data = built.data;
+        const sources = this.watchPlacementMaps(app, data);
+        built.mapSources = sources;
+        const current = () => field.built_.get(entity) === built && built.mapSources === sources && sources.current();
+        try {
+            const maps = await this.readPlacementMaps(app, data, sources, current);
+            // Keep both maps and the current mesh generation if only part of the replacement could be read.
+            if (!maps || !current() || !hasCompletePlacementMaps(data, maps)) return;
+            built.generation = undefined;
+            field.built_.set(entity, { ...built, ...maps, away: undefined, epoch: built.epoch + 1 });
+            app.pipeline?.demand.request();
+        } catch (e) {
+            if (current()) log.warn('foliage', 'updating the placement maps failed', e);
         }
     }
 
