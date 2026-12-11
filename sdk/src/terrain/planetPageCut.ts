@@ -41,6 +41,7 @@ export interface PlanetPageCutCache {
     selection?: {
         table: PageTable;
         revision: number;
+        allowFallback: boolean;
         view: PlanetPageSelection;
         fallbacks: Map<number, ReadonlyMap<string, SphereNode>>;
         cut: PlanetPageCut;
@@ -49,12 +50,12 @@ export interface PlanetPageCutCache {
 
 /** Use a complete distance cut so neighbouring patches morph with the same ranges. */
 export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection,
-                                     cache: PlanetPageCutCache): PlanetPageCut {
+                                     cache: PlanetPageCutCache, allowFallback = true): PlanetPageCut {
     const previous = cache.selection;
     const sameView = previous?.view === view;
     const revision = table.revision;
     const samePages = previous?.table === table && previous.revision === revision;
-    if (sameView && samePages) return previous.cut;
+    if (sameView && samePages && previous.allowFallback === allowFallback) return previous.cut;
 
     const sameTarget = previous && previous.view.levels === view.levels && sameSphereNodes(previous.view.nodes, view.nodes);
     const target = sameTarget ? previous.cut.target : stitchableSphereCut(view.levels, nodeMap(view.nodes));
@@ -64,7 +65,7 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
     const fallbacks = sameView ? previous.fallbacks : new Map<number, ReadonlyMap<string, SphereNode>>();
     if (sameTarget && samePages && previous.cut.ready === target && previous.cut.wanted.size === 0) {
         const cut = previous.cut.range0 === targetRange ? previous.cut : { ...previous.cut, range0: targetRange };
-        cache.selection = { table, revision, view, fallbacks, cut };
+        cache.selection = { table, revision, allowFallback, view, fallbacks, cut };
         return cut;
     }
 
@@ -84,27 +85,29 @@ export function resolvePlanetPageCut(table: PageTable, view: PlanetPageSelection
     let ready = target;
     if (!check(target)) {
         ready = haveRoots ? roots : new Map();
-        // Shrinking the range lets the far side fall back without hiding fine ground near the eye.
-        // When ancestors have no reserved slots, keep room for every page of the next cut.
-        const required = view.streamAncestors === false ? new Set([...roots.keys(), ...target.keys()]) : null;
-        for (const scale of FALLBACK_RANGES) {
-            if (target.size <= roots.size) break;
-            const nextRange = targetRange * scale;
-            let candidate = fallbacks.get(scale);
-            if (!candidate) {
-                const nodes = selectSphereNodes({ ...view.tree, range0: nextRange }, ...view.eye, view.levels, view.finest);
-                candidate = stitchableSphereCut(view.levels, nodeMap(nodes));
-                fallbacks.set(scale, candidate);
+        // A replacement atlas can wait for its target because another atlas is still drawn.
+        if (allowFallback && target.size > roots.size) {
+            // Shrinking the range lets the far side fall back without hiding fine ground near the eye.
+            // When ancestors have no reserved slots, keep room for every page of the next cut.
+            const required = view.streamAncestors === false ? new Set([...roots.keys(), ...target.keys()]) : null;
+            for (const scale of FALLBACK_RANGES) {
+                const nextRange = targetRange * scale;
+                let candidate = fallbacks.get(scale);
+                if (!candidate) {
+                    const nodes = selectSphereNodes({ ...view.tree, range0: nextRange }, ...view.eye, view.levels, view.finest);
+                    candidate = stitchableSphereCut(view.levels, nodeMap(nodes));
+                    fallbacks.set(scale, candidate);
+                }
+                if (!check(candidate, required === null)) continue;
+                if (required && new Set([...required, ...candidate.keys()]).size > table.capacity) continue;
+                ready = candidate;
+                range0 = nextRange;
+                break;
             }
-            if (!check(candidate, required === null)) continue;
-            if (required && new Set([...required, ...candidate.keys()]).size > table.capacity) continue;
-            ready = candidate;
-            range0 = nextRange;
-            break;
         }
     }
     const cut = { levels: view.levels, target, ready, range0, roots, wanted };
-    cache.selection = { table, revision, view, fallbacks, cut };
+    cache.selection = { table, revision, allowFallback, view, fallbacks, cut };
     return cut;
 }
 

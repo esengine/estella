@@ -121,6 +121,35 @@ describe('planet page cuts', () => {
         expect(settled.wanted.size).toBe(0);
     });
 
+    it('queues only the target and roots while an earlier atlas is still displayed', () => {
+        const table = new PageTable(PAGE_SIDE * 30);
+        const tree = { radius: 1024, minHeight: 0, maxHeight: 20, leafSize: 32, range0: 400 };
+        const eye = [1080, 26, 9] as const;
+        const levels = levelsFor(tree.radius, tree.leafSize);
+        const chosen = { tree, eye, levels, ...fitSphereRange(tree, eye, levels, 0, 765, 1) };
+        const cache: PlanetPageCutCache = {};
+        const initial = resolvePlanetPageCut(table, chosen, cache);
+        const needed = new Set([...initial.target.keys(), ...initial.roots.keys()]);
+        expect(initial.wanted.size).toBeGreaterThan(needed.size);
+
+        const hidden = resolvePlanetPageCut(table, chosen, cache, false);
+        expect(hidden.target).toBe(initial.target);
+        expect(new Set(hidden.wanted.keys())).toEqual(needed);
+        expect(resolvePlanetPageCut(table, chosen, cache, false)).toBe(hidden);
+        expect(new Set(resolvePlanetPageCut(table, chosen, cache).wanted.keys())).toEqual(new Set(initial.wanted.keys()));
+
+        const movedEye = [-1080, 26, 9] as const;
+        const moved = { tree, eye: movedEye, levels, ...fitSphereRange(tree, movedEye, levels, 0, 765, chosen.share) };
+        const next = resolvePlanetPageCut(table, moved, cache, false);
+        expect(new Set(next.target.keys())).not.toEqual(new Set(hidden.target.keys()));
+        expect(new Set(next.wanted.keys())).toEqual(new Set([...next.target.keys(), ...next.roots.keys()]));
+
+        load(table, [...next.wanted.values()]);
+        const ready = resolvePlanetPageCut(table, moved, cache, false);
+        expect(ready.ready).toBe(ready.target);
+        expect(ready.wanted.size).toBe(0);
+    });
+
     it('does not display a cached fallback that would block the next cut from loading', () => {
         const table = new PageTable(PAGE_SIDE * 4);
         const chosen: PlanetPageSelection = {

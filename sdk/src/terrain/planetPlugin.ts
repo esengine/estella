@@ -586,7 +586,7 @@ export class PlanetPlugin implements Plugin {
         const cut = this.cutOf(built, eye, table);
         table.tick();
 
-        const pageCut = resolvePlanetPageCut(table, cut, built.pageCut ??= {});
+        const pageCut = resolvePlanetPageCut(table, cut, built.pageCut ??= {}, !replacement);
         built.wanted.clear();
         for (const [key, node] of pageCut.wanted) built.wanted.set(key, node);
         if (replacement && pageCut.ready === pageCut.target && pageCut.wanted.size === 0) {
