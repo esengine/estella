@@ -63,6 +63,7 @@ const SPRITE_UNLIT = `#pragma shader "Sprite Unlit"
 #pragma param u_tint color default(1,1,1,1)
 #pragma param u_alphaCutoff float default(0) range(0,1) ui(slider)
 #pragma coverage u_alphaCutoff
+#pragma feature SHADOW_TINT_ALPHA
 
 #pragma fragment
 precision mediump float;
@@ -579,6 +580,7 @@ export const MODEL = `#pragma shader "Model"
 #pragma param u_occlusionStrength float default(1) range(0,1) ui(slider) group(Occlusion)
 #pragma param u_alphaCutoff float default(0) range(0,1) ui(slider) group(Base)
 #pragma coverage u_alphaCutoff
+#pragma feature SHADOW_TINT_ALPHA
 #pragma param u_metallic float default(0) range(0,1) ui(slider) group(Base)
 #pragma param u_roughness float default(1) range(0,1) ui(slider) group(Base)
 #pragma param u_metallicRoughnessMap texture default(white) texel(data) group(Base)
@@ -954,6 +956,7 @@ const TOON = `#pragma shader "Toon"
 #pragma param u_emissiveMap texture default(white)
 #pragma param u_alphaCutoff float default(0) range(0,1) ui(slider)
 #pragma coverage u_alphaCutoff
+#pragma feature SHADOW_TINT_ALPHA
 
 #pragma fragment
 precision highp float;
@@ -1121,6 +1124,7 @@ const MATCAP = `#pragma shader "Matcap"
 #pragma param u_baseBlend float default(0) range(0,1) ui(slider)
 #pragma param u_alphaCutoff float default(0) range(0,1) ui(slider)
 #pragma coverage u_alphaCutoff
+#pragma feature SHADOW_TINT_ALPHA
 
 #pragma fragment
 precision mediump float;

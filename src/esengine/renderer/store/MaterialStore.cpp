@@ -298,13 +298,14 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
     if (cutout) {
         features.emplace_back("SHADOW_ALPHA");
         if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
-        // Model multiplies coverage by its tint; other cutout shaders can use
-        // the same depth program without making tint part of their coverage.
-        const bool modelTint = material.name == "Model" && std::ranges::any_of(material.properties, [](const auto& param) {
+        // An authored feature declares that this shader multiplies coverage by its tint.
+        // Keep the implicit rule for older copies of Model.
+        const bool tintedCutout = material.name == "Model"
+            || std::ranges::find(material.features, "SHADOW_TINT_ALPHA") != material.features.end();
+        if (tintedCutout && std::ranges::any_of(material.properties, [](const auto& param) {
             using Type = resource::ShaderPropertyType;
             return param.fromParam && param.name == "u_tint" && (param.type == Type::Color || param.type == Type::Vec4);
-        });
-        if (modelTint) features.emplace_back("SHADOW_TINT_ALPHA");
+        })) features.emplace_back("SHADOW_TINT_ALPHA");
     }
     const auto target = resources.preferredShaderTarget();
     const std::string vert = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Vertex, "", features, target);
