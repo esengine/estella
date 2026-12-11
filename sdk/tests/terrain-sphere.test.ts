@@ -629,7 +629,7 @@ describe('a planet as a cube', () => {
         for (const root of roots) expect(table.get(sphereNodeKey(root))).toBeDefined();
     });
 
-    it('keeps drawing the current planet until the replacement atlas has the complete target cut', () => {
+    it('keeps drawing the current planet until the replacement atlas has the complete target cut and edge joins', () => {
         const plugin = new PlanetPlugin();
         const table = new PageTable(512);
         const eye: [number, number, number] = [0, 4410, 0];
@@ -644,7 +644,10 @@ describe('a planet as a cube', () => {
             table, heights: 1, paint: 2, instance: 3, rootImages, visibleCut, tree: planet, source: { levels: 3 },
             wanted: new Map(), data: Planet._default,
         } as Parameters<PlanetPlugin['draw']>[2];
-        const replacement = { table: new PageTable(1024), heights: 4, paint: 5 };
+        const nextTable = new PageTable(1024);
+        const joins = PlanetPageJoins.create(nextTable)!;
+        const sync = vi.spyOn(joins, 'sync').mockImplementation(() => {});
+        const replacement = { table: nextTable, heights: 4, paint: 5, joins };
         plugin['createAtlas'] = vi.fn(() => replacement);
         plugin['uploadPage'] = (_app, atlas, key, page) => !!atlas.table.claim(key, page.min, page.max);
         plugin['bindAtlas'] = vi.fn();
@@ -656,7 +659,8 @@ describe('a planet as a cube', () => {
         plugin['pack'] = () => {};
         plugin['makePages'] = vi.fn();
         plugin['place'] = vi.fn();
-        const app = {} as never;
+        const request = vi.fn();
+        const app = { pipeline: { demand: { request } } } as never;
         const draw = () => plugin['draw'](app, 1 as never, built, { x: 0, y: 0, z: 0 });
 
         plugin['resizeAtlas'](app, built, 1024);
@@ -679,6 +683,15 @@ describe('a planet as a cube', () => {
         plugin['resizeAtlas'](app, built, 1024);
         expect(plugin['createAtlas']).toHaveBeenCalledTimes(2);
         for (const node of children) replacement.table.claim(sphereNodeKey(node), 0, 1);
+        sync.mockImplementationOnce(() => { throw new Error('join upload refused'); });
+        expect(() => draw()).not.toThrow();
+        expect(built.table).toBe(table);
+        expect(built.replacementAtlas).toBe(replacement);
+        expect(plugin['bindAtlas']).not.toHaveBeenCalled();
+        expect(plugin['place']).toHaveBeenLastCalledWith(app, undefined, built, visibleCut.nodes);
+        expect(request).toHaveBeenCalledOnce();
+        expect(plugin['releaseAtlas']).toHaveBeenCalledTimes(1);
+
         draw();
         expect(built.table).toBe(replacement.table);
         expect(plugin['bindAtlas']).toHaveBeenCalledWith(built, replacement);

@@ -273,6 +273,7 @@ export class PlanetPlugin implements Plugin {
     private quality_: Readonly<QualityProfile> = defaultQualityProfile('high');
     private readonly pageBoxes_ = new WeakMap<Page, PlanetPageBox>();
     private readonly placementTracker_ = new NodePlacementTracker();
+    private readonly failedJoins_ = new WeakSet<PlanetPageJoins>();
     private readonly seaMeshes_ = new WeakMap<AssetsData, Map<boolean, SeaMesh>>();
 
     build(app: App): void {
@@ -300,6 +301,7 @@ export class PlanetPlugin implements Plugin {
                 if (built.failure || !app.world.isEntityActive(entity)) continue;
                 remaining += built.wanted.size + (!built.instance || built.packing ? 1 : 0);
                 if (built.data.sea && built.seaLoading) remaining++;
+                if (built.replacementAtlas && built.wanted.size === 0) remaining++;
             }
             return remaining;
         });
@@ -561,6 +563,24 @@ export class PlanetPlugin implements Plugin {
         }
     }
 
+    private syncAtlasJoins(app: App, atlas: PlanetAtlas, nodes: ReadonlyMap<string, SphereNode>, levels: number): boolean {
+        const joins = atlas.joins;
+        if (!joins) return true;
+        try {
+            joins.sync(nodes, levels, (y, rows, data) =>
+                updateTextureSubregion(app.wasmModule, atlas.heights, 0, y, atlas.table.atlasSize, rows, data));
+            this.failedJoins_.delete(joins);
+            return true;
+        } catch (error) {
+            if (!this.failedJoins_.has(joins)) {
+                this.failedJoins_.add(joins);
+                log.warn('planet', 'updating the terrain atlas edge joins failed', error);
+            }
+            app.pipeline?.demand.request();
+            return false;
+        }
+    }
+
     private resizeAtlas(app: App, built: Built, size: number): void {
         const replacement = built.replacementAtlas;
         if (replacement) {
@@ -667,7 +687,9 @@ export class PlanetPlugin implements Plugin {
         const pageCut = resolvePlanetPageCut(table, cut, built.pageCut ??= {}, !replacement);
         built.wanted.clear();
         for (const [key, node] of pageCut.wanted) built.wanted.set(key, node);
-        if (replacement && pageCut.ready === pageCut.target && pageCut.wanted.size === 0) {
+        // The old draw still names its atlas slots until the new pages and their joins are ready together.
+        if (replacement && pageCut.ready === pageCut.target && pageCut.wanted.size === 0
+            && this.syncAtlasJoins(app, replacement, pageCut.target, cut.levels)) {
             this.useAtlas(app, built, replacement);
         }
         const previous = built.visibleCut;
@@ -683,10 +705,12 @@ export class PlanetPlugin implements Plugin {
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
         this.makePages(app, entity, built, eye, pageCut.target.size, pageCut.roots, atlas);
         this.pack(app, built);
-        built.joins?.sync(view.nodes, cut.levels, (y, rows, data) =>
-            updateTextureSubregion(app.wasmModule, built.heights, 0, y, built.table.atlasSize, rows, data));
-
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
+        if (built.joins) {
+            const joined = this.syncAtlasJoins(app, built, view.nodes, cut.levels);
+            // A resident cut can draw its own paint and normals while its edge records retry.
+            set('u_planetPageJoins', joined ? built.joins.firstRow : 0);
+        }
         this.setGroundCentre(built, centre);
         set('u_lodRange0', view.range0);
         set('u_terrainLodRadius', view.lodRadius);
