@@ -63,7 +63,7 @@ import { TerrainSurface, TILE_CELLS, type SurfaceTile } from './surface';
 import { TiledTerrainSurface } from './tiledSurface';
 import { registerSurfaceResolver } from '../surface/surface';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
-import { groundHeightAt, groundNormalAt, groundPaintAt, groundSampleAt, type GroundData, type GroundSample } from './groundQuery';
+import { groundHeightAt, groundNormalAt, groundPaintAt, groundPaintInTerrain, groundSampleAt, type GroundData, type GroundSample } from './groundQuery';
 import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionGeometry';
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
@@ -806,7 +806,7 @@ export class Terrains {
         const world = this.app_?.world;
         if (!world || (hit !== null && !this.built_.has(hit))) return null;
         const byHeight = hit === null && y !== undefined && Number.isFinite(y);
-        let best: { entity: Entity; built: Built; source: TerrainSource; x: number; z: number; sample: GroundSample } | undefined;
+        let best: { entity: Entity; built: Built; source: TerrainSource; surface: TerrainSurface; x: number; z: number; sample: GroundSample } | undefined;
         let distance = Infinity;
         for (const [entity, built] of this.built_) {
             if (hit !== null && entity !== hit) continue;
@@ -819,15 +819,15 @@ export class Terrains {
             if (!sample) continue;
             const difference = byHeight ? Math.abs((y - at.y) - sample.height) : 0;
             if (difference >= distance) continue;
-            best = { entity, built, source, x: lx, z: lz, sample };
+            best = { entity, built, source, surface, x: lx, z: lz, sample };
             distance = difference;
             if (distance === 0) break;
         }
         // Choose the terrain before reading its paint. A surface without a material must not borrow the one beneath it.
         const targets = best?.built.paintTargets;
         if (!best || !targets) return null;
-        const { entity, built, source, sample } = best;
-        const slot = dominantTerrainLayer(source.paint(best.x, best.z, sample.height, sample.normal[1]));
+        const { entity, built, source, surface, x: lx, z: lz, sample } = best;
+        const slot = dominantTerrainLayer(groundPaintInTerrain(source, surface, lx, lz, sample));
         const ref = slot < 0 ? undefined : targets.find(row => row.materialIndex === slot)?.physicalMaterial;
         const material = ref ? built.physical?.get(ref) : null;
         return ref && material ? { ref, material, entity } : null;

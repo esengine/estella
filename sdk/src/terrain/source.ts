@@ -201,7 +201,13 @@ export class FieldSource implements TerrainSource {
         return this.weigh(x, z, h, ny, true);
     }
 
-    private weigh(x: number, z: number, h: number, ny: number, shared: boolean): LayerWeights {
+    /** @internal Read paint with the same height and slope as a page sample at this point. */
+    paintAt(x: number, z: number, ground: Pick<TerrainSource, 'height'>): LayerWeights {
+        return this.weigh(x, z, 0, 1, false, ground);
+    }
+
+    private weigh(x: number, z: number, h: number, ny: number, shared: boolean,
+                  ground?: Pick<TerrainSource, 'height'>): LayerWeights {
         const u = Math.min(Math.max(x / this.data.sizeX + 0.5, 0), 1), v = Math.min(Math.max(z / this.data.sizeZ + 0.5, 0), 1);
         let w: number[] | undefined;
         if (this.splat || this.splat2) {
@@ -215,6 +221,10 @@ export class FieldSource implements TerrainSource {
             if (this.paintLayout?.length || normalizeLegacyPaint(painted)) w = painted;
         }
         if (!w) {
+            if (ground) {
+                h = ground.height(x, z) ?? this.minHeight;
+                ny = this.pageNormal(x, z, ground)[1];
+            }
             const weights = paintWeights((h - this.minHeight) / this.span, ny, this.data);
             w = this.paintLayout?.length ? [...initialPaintWeights(weights, this.paintLayout)] : weights;
         }

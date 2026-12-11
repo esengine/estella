@@ -2,11 +2,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
 import { FieldBounds, PageDrawPace, TERRAIN_PAGE_BAKE_SHADER_TEMPLATE, packFieldTexels, pageBakeFits, pageBakeLayout, pageBox, pageOverride, writePageParams } from '../src/terrain/pageBake';
-import { PAGE_SIDE, PageTable, makePage, pageAxisRuns, pageHeightRange, pageSampleStep, type PageImage } from '../src/terrain/pages';
+import { PAGE_SIDE, PATCH_CELLS, PageTable, makePage, pageAxisRuns, pageHeightRange, pageSampleStep, type PageImage } from '../src/terrain/pages';
 import { FieldSource, ModifiedSource, flattenModifier, type TerrainModifier } from '../src/terrain/source';
 import { initialPaintWeights, materialPaintWeights, type TerrainPaintTarget } from '../src/terrain/paintLayers';
 import { withWgslTwin, wgslTwinProblem } from '../src/shaders/wgsl/twin';
 import type { Heightfield } from '../src/terrain/heightfield';
+import { GroundQuery, groundPaintAt } from '../src/terrain/groundQuery';
+import { TerrainSurface } from '../src/terrain/surface';
 
 function hills(n: number): Heightfield {
     const data = new Float32Array(n * n);
@@ -17,6 +19,25 @@ function hills(n: number): Heightfield {
 }
 
 const params = { sizeX: 256, sizeZ: 256, height: 80, rockSlope: 0.5, dirtHeight: 0.3, snowHeight: 0.8 };
+
+it('uses the page paint slope at a snowy crest for live and worker queries', () => {
+    const row = [0.7, 0.7, 1, 0.7, 0.7];
+    const field = { width: row.length, height: 3, data: Float32Array.from([...row, ...row, ...row]) };
+    const cell = 2;
+    const source = new FieldSource(field, { ...params, cellSize: cell, sizeX: 16, sizeZ: 32, rockSlope: 0.35 }, null, null);
+    const origin = { x: 5000, y: 80, z: -3000 };
+    const live = new ModifiedSource(source, () => [], origin, cell);
+    const surface = new TerrainSurface(live, cell);
+    const page = makePage(live, 0, 0, cell * PATCH_CELLS);
+    const paintAtCrest = Array.from(page.paint.subarray((PAGE_SIDE + 1) * 4, (PAGE_SIDE + 2) * 4));
+    expect(paintAtCrest).toEqual([0, 0, 255, 0]);
+    const hit = surface.sample(0, 0)!;
+    expect(hit.normal[1]).toBeLessThan(0.25);
+    expect(groundPaintAt(live, surface, origin, origin.x, origin.z)).toEqual([0, 0, 1, 0]);
+    const worker = new GroundQuery({ origin, cell, source: { kind: 'field', data: source.toData() } });
+    expect(worker.sampleAt(origin.x, origin.z)!.normal).toEqual(hit.normal);
+    expect(worker.paintAt(origin.x, origin.z)).toEqual([0, 0, 1, 0]);
+});
 
 describe('the shader that draws a heightfield ground\'s pages', () => {
     it('is one WebGPU can be given', () => {

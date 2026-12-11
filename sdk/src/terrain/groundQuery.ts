@@ -9,7 +9,7 @@
  *          alone, so a worker given the data (`GroundData`) answers as the terrain does, and what a world is laid out from does not depend on which of them
  *          was asked.
  */
-import { FieldSource, NoiseSource, type FieldSourceData, type LayerWeights, type NoiseParams, type TerrainSource } from './source';
+import { FieldSource, ModifiedSource, NoiseSource, type FieldSourceData, type LayerWeights, type NoiseParams, type TerrainSource } from './source';
 import { TerrainSurface } from './surface';
 
 /** Where a terrain stands, in the world. */
@@ -37,9 +37,16 @@ export function groundNormalAt(surface: TerrainSurface, origin: GroundOrigin, x:
 
 /** The weights of the ground's layers at (x, z), or null off the ground. */
 export function groundPaintAt(source: TerrainSource, surface: TerrainSurface, origin: GroundOrigin, x: number, z: number): readonly number[] | null {
-    const lx = x - origin.x, lz = z - origin.z;
-    const sample = surface.sample(lx, lz);
-    return sample ? source.paint(lx, lz, sample.height, sample.normal[1]) : null;
+    return groundPaintInTerrain(source, surface, x - origin.x, z - origin.z);
+}
+
+/** Read paint in terrain space, reusing a triangle sample when the caller already has one. */
+export function groundPaintInTerrain(source: TerrainSource, surface: TerrainSurface, x: number, z: number, sample?: GroundSample): LayerWeights | null {
+    const base = source instanceof ModifiedSource ? source.base : source;
+    // A resident heightfield's paint uses page slopes and can answer without sampling its collision triangles.
+    if (base instanceof FieldSource) return surface.covers(x, z) ? base.paintAt(x, z, source) : null;
+    const triangle = sample ?? surface.sample(x, z);
+    return triangle ? source.paint(x, z, triangle.height, triangle.normal[1]) : null;
 }
 
 /** A terrain's ground as data a worker can rebuild it from. */

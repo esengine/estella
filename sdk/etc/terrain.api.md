@@ -79,6 +79,7 @@ readonly { normal: readonly [number, number, number]; a: readonly [number, numbe
 
 ## FieldSource — class @experimental
 ```
+@internal paintAt: (x: number, z: number, ground: Pick<TerrainSource, "height">) => LayerWeights
 bounds: readonly [number, number, number, number]
 ensureSplats: (second: boolean) => { a: Splat; b: Splat | null; }
 field: Heightfield
