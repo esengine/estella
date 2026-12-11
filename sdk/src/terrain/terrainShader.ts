@@ -802,6 +802,9 @@ fn tnWetness(frameY : f32) -> f32 {
 }
 `;
 
+const LEGACY_RELIEF_STEEP_UP = 0.5;
+const LEGACY_RELIEF_FULL_UP = 0.6;
+
 const TERRAIN = `#pragma shader "Terrain"
 #pragma version 300 es
 #pragma domain Lit
@@ -1041,10 +1044,11 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec3 surfGrad = sign(det) * (dhx * r1 + dhy * r2);
     float footprint = pixelFootprintMajorAxis(dpx, dpy);
     float fine = 1.0 - smoothstep(0.02, 0.2, footprint / tile);
-    vec3 Nb = normalize(abs(det) * N - surfGrad * fine);
-    // Not on a face that stands upright: a bump drawn there from the ground's derivatives lights it as a bright streak.
-    bool upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
-    if (abs(det) > 1e-12 && u_relief > 0.0 && upright) N = Nb;
+    // Fade relief before the slope becomes a wall, where stretching would make a bright streak.
+    float slopeFade = smoothstep(${LEGACY_RELIEF_STEEP_UP}, ${LEGACY_RELIEF_FULL_UP}, abs(normalize(cross(dpx, dpy)).y));
+    if (abs(det) > 1e-12 && u_relief > 0.0 && slopeFade > 0.0) {
+        N = normalize(abs(det) * N - surfGrad * (fine * slopeFade));
+    }
 
     vec4 mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
     albedo = mapped.rgb;
@@ -1232,10 +1236,11 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     let surfGrad = sign(det) * (dhx * r1 + dhy * r2);
     let footprint = pixelFootprintMajorAxis(dpx, dpy);
     let fine = 1.0 - smoothstep(0.02, 0.2, footprint / tile);
-    let Nb = normalize(abs(det) * N - surfGrad * fine);
     var Ns = N;
-    let upright = abs(normalize(cross(dpx, dpy)).y) > 0.5;
-    if (abs(det) > 1e-12 && mc.u_relief > 0.0 && upright) { Ns = Nb; }
+    let slopeFade = smoothstep(${LEGACY_RELIEF_STEEP_UP}, ${LEGACY_RELIEF_FULL_UP}, abs(normalize(cross(dpx, dpy)).y));
+    if (abs(det) > 1e-12 && mc.u_relief > 0.0 && slopeFade > 0.0) {
+        Ns = normalize(abs(det) * N - surfGrad * (fine * slopeFade));
+    }
 
     let mapped = tnApplyAreaMaps(albedo, localXZ, dpx, dpy);
     albedo = mapped.rgb;

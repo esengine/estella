@@ -90,6 +90,33 @@ function terrainReliefFootprint() {
     about: 'Terrain relief responds to the ground footprint independently of the camera roll' };
 }
 
+function terrainReliefSlopeFade() {
+  const id = 'oracle-terrain-relief-slope-fade', material = `${id}.esmaterial`;
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 24, farPlane: 600 });
+    view.components[0].data.position = { x: 88, y: 300, z: 0 };
+    return [view, ambient(0.08), sun(sunAim(90, 0), 0.9), entity('Rounded slope with surface relief', [
+      transform([88, 0, 0]), { type: 'Terrain', data: {
+        sizeX: 128, sizeZ: 96, height: 128 * Math.sqrt(3), detail: 1, cellSize: 0.5, collision: false, rockSlope: 1,
+        heightmap: `/scenes/${id}.png`, material: `/scenes/${material}`,
+      } },
+    ])];
+  });
+  const texture = '/scenes/oracle-terrain-projected-normal-ramp.png';
+  const white = { r: 1, g: 1, b: 1, a: 1 };
+  // The ramp's slope rises through 60° at the middle of the view.
+  const pairs = [44, 128, 210].map(y => [124, y, 132, y].map(pixel => pixel / (SIZE - 1)));
+  const expect = [[4, 55, 12], [124, 116, 5], [132, 118, 5], [220, 134, 5]].map(([x, value, tol]) =>
+    ({ x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb: [value, value, value], tol }));
+  return { id, doc, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 38, msaa: 1,
+    files: { [material]: { version: '1.0', type: 'material', shader: 'builtin:terrain', depthTest: true, depthWrite: true,
+      blendMode: 0, cull: 0, properties: { u_relief: 160, u_macroVariation: 0, u_antiTile: 0, u_blendNoise: 0, u_heightBlend: 0,
+        ...Object.fromEntries([0, 1, 2, 3].flatMap(i => [[`u_layer${i}`, texture], [`u_tile${i}`, 128], [`u_tint${i}`, white]])),
+      } } },
+    expect, twins: { pairs, tol: 5 },
+    about: 'Relief fades before steep ground without imposing a hard lighting boundary across a continuous slope' };
+}
+
 // The splat map paints a different layer on each half. Changing the first
 // layer's tile size must give the same color probes on the second layer.
 export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, tile]) => {
@@ -119,7 +146,7 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
       .map(([x, rgb]) => ({ x: x / (SIZE - 1), y: 127 / (SIZE - 1), rgb, tol: 8 })),
   };
 });
-TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainReliefFootprint());
+TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainReliefFootprint(), terrainReliefSlopeFade());
 
 {
   const id = 'oracle-planet-sparse-weights';

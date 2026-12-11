@@ -1,0 +1,48 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain",
+  "depthTest": true,
+  "depthWrite": true,
+  "blendMode": 0,
+  "cull": 0,
+  "properties": {
+    "u_relief": 160,
+    "u_macroVariation": 0,
+    "u_antiTile": 0,
+    "u_blendNoise": 0,
+    "u_heightBlend": 0,
+    "u_layer0": "/scenes/oracle-terrain-projected-normal-ramp.png",
+    "u_tile0": 128,
+    "u_tint0": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_layer1": "/scenes/oracle-terrain-projected-normal-ramp.png",
+    "u_tile1": 128,
+    "u_tint1": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_layer2": "/scenes/oracle-terrain-projected-normal-ramp.png",
+    "u_tile2": 128,
+    "u_tint2": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    },
+    "u_layer3": "/scenes/oracle-terrain-projected-normal-ramp.png",
+    "u_tile3": 128,
+    "u_tint3": {
+      "r": 1,
+      "g": 1,
+      "b": 1,
+      "a": 1
+    }
+  }
+}
