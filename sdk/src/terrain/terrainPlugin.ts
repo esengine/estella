@@ -82,6 +82,7 @@ import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
 import { createPageAtlases } from './atlases';
+import { pagesOutlivedDevice } from './pageDevice';
 import { PageBaker, PageDrawPace, pageBakeFits, pageOverride, PAGE_BAKE_FIELD_LIMIT, type PageAsk, type PageDraws } from './pageBake';
 import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
 import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
@@ -427,6 +428,8 @@ interface Built extends GroundLayerState {
     /** The atlases' render targets (heights, paint, then paint2), where pages can be drawn into them, and the device they were last whole on. */
     targets: RenderTargetHandle[];
     atlasGeneration: number;
+    /** Whether its pages were made on a whole device (pagesOutlivedDevice). */
+    atlasWhole?: boolean;
     /** Who makes the pages now: the shader (pageBake.ts) or the CPU. A ground is made by one of them at a time. */
     pageMaker?: 'gpu' | 'cpu';
     pageBaker?: PageBaker;
@@ -1682,6 +1685,7 @@ export class TerrainPlugin implements Plugin {
             [built.heights = 0, built.paint = 0, built.paint2 = 0] = atlases.textures;
             built.targets = atlases.targets;
             built.atlasGeneration = deviceGeneration();
+            built.atlasWhole = getDeviceStatus() === DeviceStatus.Live;
             if (!built.mesh || !built.heights || !built.paint || !built.instance) {
                 built.failure = 'the engine refused the terrain\'s mesh, atlases or material';
                 log.warn('terrain', built.failure);
@@ -1905,11 +1909,9 @@ export class TerrainPlugin implements Plugin {
         }
         built.fit = fitted.share;
         const tree = fitted.tree;
-        // A lost device hands a render target back blank, and tells no one.
-        if (built.targets.length > 0 && built.atlasGeneration !== deviceGeneration()) {
-            built.atlasGeneration = deviceGeneration();
-            forgetPages(built);
-        }
+        // A lost device hands a render target back blank, and tells no one; and the pages made before it is whole are made from
+        // sources not yet back.
+        if (built.targets.length > 0 && pagesOutlivedDevice(built, deviceGeneration(), getDeviceStatus() === DeviceStatus.Live)) forgetPages(built);
         table.tick();
         const drawn = this.visiblePages(built, fitted.nodes, tree);
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
