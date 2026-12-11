@@ -309,6 +309,63 @@ describe('a planet as a cube', () => {
         for (const root of roots) expect(table.get(sphereNodeKey(root))).toBeDefined();
     });
 
+    it('keeps drawing the current planet until the replacement atlas has the complete target cut', () => {
+        const plugin = new PlanetPlugin();
+        const table = new PageTable(512);
+        const eye: [number, number, number] = [0, 4410, 0];
+        const roots = FACES.map((_, face) => ({ face, level: 2, ix: 0, iz: 0 }));
+        const children = [0, 1, 2, 3].map(i => ({ face: 2, level: 1, ix: i % 2, iz: i >> 1 }));
+        const target = [...roots.filter(node => node.face !== 2), ...children];
+        const image = { min: 0, max: 1, heights: new Uint8Array(4), paint: new Uint8Array(4) };
+        const rootImages = new Map(roots.map(node => [sphereNodeKey(node), image]));
+        for (const node of [...roots, ...children]) table.claim(sphereNodeKey(node), 0, 1);
+        const visibleCut = { nodes: new Map(target.map(node => [sphereNodeKey(node), node])), eye, range0: 180, lodRadius: 4200 };
+        const built = {
+            table, heights: 1, paint: 2, instance: 3, rootImages, visibleCut, tree: planet, source: { levels: 3 },
+            wanted: new Map(), data: Planet._default,
+        } as Parameters<PlanetPlugin['draw']>[2];
+        const replacement = { table: new PageTable(1024), heights: 4, paint: 5 };
+        plugin['createAtlas'] = vi.fn(() => replacement);
+        plugin['uploadPage'] = (_app, atlas, key, page) => !!atlas.table.claim(key, page.min, page.max);
+        plugin['bindAtlas'] = vi.fn();
+        plugin['releaseAtlas'] = vi.fn();
+        plugin['eye'] = () => eye;
+        plugin['cutOf'] = () => ({
+            tree: planet, eye, levels: 3, finest: 1, requestedFinest: 1, budget: 20, held: 1, nodes: target, share: 1,
+        });
+        plugin['pack'] = () => {};
+        plugin['makePages'] = vi.fn();
+        plugin['place'] = vi.fn();
+        const app = {} as never;
+        const draw = () => plugin['draw'](app, 1 as never, built, { x: 0, y: 0, z: 0 });
+
+        plugin['resizeAtlas'](app, built, 1024);
+        draw();
+        expect(built.table).toBe(table);
+        expect(plugin['bindAtlas']).not.toHaveBeenCalled();
+        expect(plugin['place']).toHaveBeenLastCalledWith(app, undefined, built, visibleCut.nodes);
+        expect(plugin['releaseAtlas']).not.toHaveBeenCalled();
+        expect(plugin['makePages']).toHaveBeenLastCalledWith(app, 1, built, eye, target.length, expect.any(Map), replacement);
+
+        // Changing the setting back before the upload completes releases the
+        // unused textures without rebinding or releasing the displayed atlas.
+        plugin['resizeAtlas'](app, built, 512);
+        expect(built.table).toBe(table);
+        expect(plugin['bindAtlas']).not.toHaveBeenCalled();
+        expect(plugin['releaseAtlas']).toHaveBeenCalledWith(replacement);
+        expect(plugin['releaseAtlas']).toHaveBeenCalledOnce();
+        expect(built.replacementAtlas).toBeUndefined();
+
+        plugin['resizeAtlas'](app, built, 1024);
+        expect(plugin['createAtlas']).toHaveBeenCalledTimes(2);
+        for (const node of children) replacement.table.claim(sphereNodeKey(node), 0, 1);
+        draw();
+        expect(built.table).toBe(replacement.table);
+        expect(plugin['bindAtlas']).toHaveBeenCalledWith(built, replacement);
+        expect(plugin['releaseAtlas']).toHaveBeenCalledWith({ table, heights: 1, paint: 2 });
+        expect([...built.visibleCut!.nodes.keys()]).toEqual(target.map(sphereNodeKey));
+    });
+
     it('fills all coarse pages before switching the planet to a smaller atlas', () => {
         const plugin = new PlanetPlugin();
         const previous = new PageTable(1024);

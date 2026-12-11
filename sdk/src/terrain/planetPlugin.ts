@@ -189,6 +189,7 @@ interface Built extends PlanetAtlas {
     draws: number;
     /** CPU copies of the six coarse pages, to populate a new or restored atlas before displaying it. */
     rootImages?: Map<string, PlanetPagePixels>;
+    replacementAtlas?: PlanetAtlas;
     refusedAtlas?: { size: number; generation: number };
     mesh: number;
     instance: number;
@@ -398,6 +399,7 @@ export class PlanetPlugin implements Plugin {
     private refreshPaint(built: Built, revision: number): void {
         if (built.painted === revision) return;
         built.painted = revision;
+        this.cancelAtlasReplacement(built);
         if (built.asked.size > 0) built.asked = new Set();
         built.pageWork = undefined;
         built.pageJobs?.clear();
@@ -482,6 +484,11 @@ export class PlanetPlugin implements Plugin {
     }
 
     private resizeAtlas(app: App, built: Built, size: number): void {
+        const replacement = built.replacementAtlas;
+        if (replacement) {
+            if (replacement.table.atlasSize === size && replacement.table.size && built.table.size) return;
+            this.cancelAtlasReplacement(built);
+        }
         if (built.table.atlasSize === size) {
             built.refusedAtlas = undefined;
             return;
@@ -510,15 +517,27 @@ export class PlanetPlugin implements Plugin {
             log.warn('planet', `replacing the atlas at ${size} texels failed`, e);
             return;
         }
+        built.refusedAtlas = undefined;
+        // Keep the current draw cut while the requested atlas streams its own cut.
+        // The requests describe the unchanged terrain source and can feed either atlas.
+        if (built.visibleCut?.nodes.size) built.replacementAtlas = atlas;
+        else this.useAtlas(app, built, atlas);
+    }
+
+    private useAtlas(app: App, built: Built, atlas: PlanetAtlas): void {
         const old = { table: built.table, heights: built.heights, paint: built.paint };
-        // Page requests and incremental encoding belong to the unchanged
-        // terrain source. Only the resident cut and placement used this atlas.
+        built.replacementAtlas = undefined;
         this.forgetAtlasView(built);
         this.bindAtlas(built, atlas);
         Object.assign(built, atlas);
-        built.refusedAtlas = undefined;
         this.releaseAtlas(old);
         app.pipeline?.demand.request();
+    }
+
+    private cancelAtlasReplacement(built: Built): void {
+        if (!built.replacementAtlas) return;
+        this.releaseAtlas(built.replacementAtlas);
+        built.replacementAtlas = undefined;
     }
 
     private eye(app: App, centre: Vec3, tree: SphereTreeParams): [number, number, number] {
@@ -533,11 +552,11 @@ export class PlanetPlugin implements Plugin {
         return [eye.x, eye.y, eye.z];
     }
 
-    private cutOf(built: Built, eye: readonly [number, number, number]): NonNullable<Built['cut']> {
+    private cutOf(built: Built, eye: readonly [number, number, number], table: PageTable): NonNullable<Built['cut']> {
         const tree = built.tree!;
         const levels = built.source!.levels;
         const requestedFinest = Math.max(0, levels - this.quality_.planetDrawLevels);
-        const budget = Math.floor(built.table.capacity * PAGE_SHARE);
+        const budget = Math.floor(table.capacity * PAGE_SHARE);
         const previous = built.cut;
         if (previous && previous.tree === tree && previous.budget === budget && previous.requestedFinest === requestedFinest && previous.held === built.fit
             && previous.eye[0] === eye[0] && previous.eye[1] === eye[1] && previous.eye[2] === eye[2]) return previous;
@@ -550,39 +569,44 @@ export class PlanetPlugin implements Plugin {
 
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
     private draw(app: App, entity: Entity, built: Built, centre: Vec3): void {
-        const table = built.table;
-        if (table.size === 0) {
+        if (getDeviceStatus() !== DeviceStatus.Live) return;
+        if (built.table.size === 0) {
             // A recovered atlas is blank. Restore the coarse cut that fits in
             // it before choosing visible pages or waiting for the provider.
-            if (getDeviceStatus() !== DeviceStatus.Live) return;
             for (const [key, image] of built.rootImages ?? []) {
                 if (!this.uploadPage(app, built, key, image)) break;
             }
-            if (table.size > 0) app.pipeline?.demand.request();
+            if (built.table.size > 0) app.pipeline?.demand.request();
         }
+        const replacement = built.replacementAtlas;
+        const atlas = replacement ?? built;
+        const table = atlas.table;
         const tree = built.tree!;
         const eye = this.eye(app, centre, tree);
-        const cut = this.cutOf(built, eye);
+        const cut = this.cutOf(built, eye, table);
         table.tick();
 
         const pageCut = resolvePlanetPageCut(table, cut, built.pageCut ??= {});
         built.wanted.clear();
         for (const [key, node] of pageCut.wanted) built.wanted.set(key, node);
+        if (replacement && pageCut.ready === pageCut.target && pageCut.wanted.size === 0) {
+            this.useAtlas(app, built, replacement);
+        }
         const previous = built.visibleCut;
-        const view = previous && canHoldPlanetPageCut(table, pageCut, previous, eye) ? previous : {
+        const view = previous && (built.replacementAtlas || canHoldPlanetPageCut(table, pageCut, previous, eye)) ? previous : {
             nodes: pageCut.ready, eye, range0: pageCut.range0,
             lodRadius: sphereLodRadius(tree, Math.hypot(...eye)),
         };
         built.visibleCut = view;
         // A distant jump can need the coarsest cut even when none of its pages were visible.
         for (const key of pageCut.roots.keys()) table.touch(key);
-        for (const key of view.nodes.keys()) table.touch(key);
+        if (!built.replacementAtlas) for (const key of view.nodes.keys()) table.touch(key);
         if (pageCut.ready !== pageCut.target) for (const key of pageCut.target.keys()) table.touch(key);
         if (view.nodes !== pageCut.ready) for (const key of pageCut.ready.keys()) table.touch(key);
-        this.makePages(app, entity, built, eye, pageCut.target.size, pageCut.roots);
+        this.makePages(app, entity, built, eye, pageCut.target.size, pageCut.roots, atlas);
         this.pack(app, built);
         built.joins?.sync(view.nodes, cut.levels, (y, rows, data) =>
-            updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, rows, data));
+            updateTextureSubregion(app.wasmModule, built.heights, 0, y, built.table.atlasSize, rows, data));
 
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         this.setGroundCentre(built, centre);
@@ -800,7 +824,7 @@ export class PlanetPlugin implements Plugin {
 
     /** Makes the wanted pages, coarse and near first, for as long as the frame can spare. */
     private makePages(app: App, entity: Entity, built: Built, eye: [number, number, number], chosen: number,
-                      roots?: ReadonlyMap<string, SphereNode>): void {
+                      roots?: ReadonlyMap<string, SphereNode>, atlas: PlanetAtlas = built): void {
         const bakes = bakesOf(app);
         const replies = built.pageReplies, asked = built.asked;
         discardUnwantedPageReplies(replies, asked, built.wanted);
@@ -814,7 +838,7 @@ export class PlanetPlugin implements Plugin {
         const src = built.source!;
         let made = 0;
         const store = (key: string, image: PageImage): boolean => {
-            if (!this.uploadPage(app, built, key, image)) return false;
+            if (!this.uploadPage(app, atlas, key, image)) return false;
             if (roots?.has(key)) {
                 const { heights, paint, min, max } = image;
                 (built.rootImages ??= new Map()).set(key, { heights, paint, min, max });
@@ -1031,6 +1055,7 @@ export class PlanetPlugin implements Plugin {
 
     private releaseDraw(app: App, built: Built): void {
         this.forgetAtlasWork(built);
+        this.cancelAtlasReplacement(built);
         built.rootImages?.clear();
         bakesOf(app).clear(built);
         const world = app.world;
