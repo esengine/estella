@@ -4,7 +4,21 @@ import { PAGE_SIDE, pageSampleStep, type PageTable } from './pages';
 import { nodeKey, PATCH_SIDES, terrainCornerKey, terrainMorphEdges, type TerrainNode } from './quadtree';
 
 const RECORDS = 8; // Four edges followed by four corners.
-const OVERVIEW_JOIN = 128; // The high bit of the level delta byte.
+export const PAGE_JOIN_LEVEL_MASK = 3;
+export const OVERVIEW_CONTINUE_START = 32;
+export const OVERVIEW_CONTINUE_END = 64;
+export const OVERVIEW_JOIN = 128;
+
+function continuesOverview(node: TerrainNode, owner: TerrainNode, side: number, step: -1 | 1,
+                           drawn: ReadonlyMap<string, TerrainNode>): boolean {
+    const x = side < 2 ? 0 : step, z = side < 2 ? step : 0;
+    if (!drawn.has(nodeKey(node.level, node.ix + x, node.iz + z))) return false;
+    const stride = 2 ** (owner.level - node.level);
+    const inside = side < 2
+        ? Math.floor((node.iz + z) / stride) === owner.iz
+        : Math.floor((node.ix + x) / stride) === owner.ix;
+    return inside || drawn.has(nodeKey(owner.level, owner.ix + x, owner.iz + z));
+}
 type Upload = (y: number, height: number, bytes: Uint8Array) => void;
 
 /** Join records go below the pages and above the last row reserved for height ranges. */
@@ -74,7 +88,13 @@ export class PageJoins {
                 this.next[offset] = other.slot & 255;
                 this.next[offset + 1] = other.slot >> 8;
                 const overview = i < 4 && pageSampleStep(node.size) < overviewSpacing && pageSampleStep(owner.size) >= overviewSpacing;
-                this.next[offset + 2] = delta | (overview ? OVERVIEW_JOIN : 0);
+                let flags = delta;
+                if (overview) {
+                    flags |= OVERVIEW_JOIN;
+                    if (continuesOverview(node, owner, i, -1, drawn)) flags |= OVERVIEW_CONTINUE_START;
+                    if (continuesOverview(node, owner, i, 1, drawn)) flags |= OVERVIEW_CONTINUE_END;
+                }
+                this.next[offset + 2] = flags;
                 this.next[offset + 3] = (x + 4) | ((z + 4) << 4);
                 min = Math.min(min, other.min);
                 max = Math.max(max, other.max);
