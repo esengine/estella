@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const entry = fileURLToPath(new URL('../../sdk/src/render/waterCaustics.ts', import.meta.url));
 const bundle = await build({ entryPoints: [entry], bundle: true, write: false, format: 'esm' });
-const { WATER_ZONE_LAYER_GLSL } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
+const { WATER_ZONE_LAYER_GLSL, WATER_ZONE_SHORE_GLSL } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage();
@@ -17,7 +17,7 @@ try {
     const canvas = document.createElement('canvas');
     canvas.width = 7;
     canvas.height = 5;
-    const gl = canvas.getContext('webgl2', { antialias: false });
+    const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false });
     if (!gl) throw new Error('WebGL 2 is required');
     function compile(type, body) {
       const shader = gl.createShader(type);
@@ -38,7 +38,9 @@ try {
       out vec4 color;
       void main() {
         vec2 uv = (gl_FragCoord.xy - 0.5) / vec2(6.0, 4.0);
-        color = vec4(waterZoneLayer(uv, 0.0).r, waterZoneLayer(uv, 1.0).r, waterZoneLayer(uv, 2.0).r, 1.0);
+        vec4 sample0 = waterZoneLayer(uv, 0.0);
+        float shore = waterZoneShore(uv, sample0.r, vec2(3.0, 2.0), 16.0);
+        color = vec4(sample0.g, waterZoneLayer(uv, 1.0).r, waterZoneLayer(uv, 2.0).r, shore * 0.125 + 0.5);
       }`));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
@@ -48,7 +50,13 @@ try {
     const data = new Uint8Array(width * height * 3 * 4);
     for (let layer = 0; layer < 3; layer++) {
       for (let j = 0; j < height; j++) {
-        for (let i = 0; i < width; i++) data[((layer * height + j) * width + i) * 4] = 64 * layer + 12 * i + 8 * j;
+        for (let i = 0; i < width; i++) {
+          const at = ((layer * height + j) * width + i) * 4;
+          const sample = 64 * layer + 12 * i + 8 * j;
+          const shore = 2.25 - i;
+          data[at] = layer === 0 ? Math.round(255 * (0.5 + 0.5 * Math.sign(shore) * Math.sqrt(Math.abs(shore) / 16))) : sample;
+          data[at + 1] = sample;
+        }
       }
     }
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -61,7 +69,7 @@ try {
     const bytes = new Uint8Array(canvas.width * canvas.height * 4);
     gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
     return Array.from(bytes);
-  }, WATER_ZONE_LAYER_GLSL);
+  }, WATER_ZONE_LAYER_GLSL + "\n" + WATER_ZONE_SHORE_GLSL);
   for (let j = 0; j < 5; j++) {
     for (let i = 0; i < 7; i++) {
       for (let layer = 0; layer < 3; layer++) {
@@ -70,7 +78,11 @@ try {
       }
     }
   }
-  console.log('Water layers match the bake grid at every node and midpoint.');
+  // The last cell straddles the shore asymmetrically (+0.25, -0.75). Its midpoint is dry.
+  const shore = (samples[(2 * 7 + 5) * 4 + 3] / 255 - 0.5) * 8;
+  assert.ok(Math.abs(shore - (-0.25)) < 0.06, `expected -0.25 at the shore cell midpoint, received ${shore}`);
+  console.log('Water layers and signed shoreline interpolation match the bake grid.');
+
 } finally {
   await browser.close();
 }

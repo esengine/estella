@@ -62,6 +62,48 @@ fn waterZoneLayer(uv : vec2f, layer : f32) -> vec4f {
     return textureSampleLevel(u_zoneSurfaceData, u_zoneSurfaceData_s, vec2f(at.x, (at.y + layer) / 3.0), 0.0);
 }`;
 
+// Decode the four signed distances before they blend near the shore, like WaterField.at.
+// Blend back to the hardware-filtered read outside the band that contains cells crossed by the shore.
+export const WATER_ZONE_SHORE_GLSL = `float waterZoneShore(vec2 uv, float encoded, vec2 zoneSize, float range) {
+    float e = (encoded - 0.5) * 2.0;
+    float distant = e * abs(e) * range;
+    ivec2 last = max(ivec2(0), textureSize(u_zoneSurfaceData, 0) / ivec2(1, 3) - 1);
+    vec2 stepSize = zoneSize / vec2(max(last, ivec2(1)));
+    float stepMax = max(stepSize.x, stepSize.y);
+    float farShare = smoothstep(3.0 * stepMax, 4.0 * stepMax, abs(distant));
+    if (farShare >= 1.0) return distant;
+    vec2 f = clamp(uv, 0.0, 1.0) * vec2(last);
+    ivec2 a = ivec2(floor(f)), b = min(a + 1, last);
+    vec2 t = f - vec2(a);
+    vec4 bytes = vec4(texelFetch(u_zoneSurfaceData, a, 0).r,
+        texelFetch(u_zoneSurfaceData, ivec2(b.x, a.y), 0).r,
+        texelFetch(u_zoneSurfaceData, ivec2(a.x, b.y), 0).r,
+        texelFetch(u_zoneSurfaceData, b, 0).r);
+    vec4 q = (bytes - 0.5) * 2.0;
+    vec4 d = q * abs(q);
+    return mix(mix(mix(d.x, d.y, t.x), mix(d.z, d.w, t.x), t.y) * range, distant, farShare);
+}`;
+export const WATER_ZONE_SHORE_WGSL = `fn waterZoneShore(uv : vec2f, encoded : f32, zoneSize : vec2f, range : f32) -> f32 {
+    let e = (encoded - 0.5) * 2.0;
+    let distant = e * abs(e) * range;
+    let last = max(vec2i(0), vec2i(textureDimensions(u_zoneSurfaceData, 0)) / vec2i(1, 3) - vec2i(1));
+    let stepSize = zoneSize / vec2f(max(last, vec2i(1)));
+    let stepMax = max(stepSize.x, stepSize.y);
+    let farShare = smoothstep(3.0 * stepMax, 4.0 * stepMax, abs(distant));
+    if (farShare >= 1.0) { return distant; }
+    let f = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(last);
+    let a = vec2i(floor(f));
+    let b = min(a + vec2i(1), last);
+    let t = f - vec2f(a);
+    let bytes = vec4f(textureLoad(u_zoneSurfaceData, a, 0).r,
+        textureLoad(u_zoneSurfaceData, vec2i(b.x, a.y), 0).r,
+        textureLoad(u_zoneSurfaceData, vec2i(a.x, b.y), 0).r,
+        textureLoad(u_zoneSurfaceData, b, 0).r);
+    let q = (bytes - vec4f(0.5)) * 2.0;
+    let d = q * abs(q);
+    return mix(mix(mix(d.x, d.y, t.x), mix(d.z, d.w, t.x), t.y) * range, distant, farShare);
+}`;
+
 export const CAUSTIC_ATLAS_SIDE = 4;
 export const CAUSTIC_SLICES = CAUSTIC_ATLAS_SIDE * CAUSTIC_ATLAS_SIDE;
 

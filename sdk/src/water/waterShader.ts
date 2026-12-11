@@ -7,7 +7,7 @@
  * The shader source lives with the module that installs it, not in the core's list of built-in shaders: a package that does not install the module carries none of it.
  */
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';
-import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL } from '../render/waterCaustics';
+import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_GLSL, WATER_ZONE_LAYER_WGSL, WATER_ZONE_SHORE_GLSL, WATER_ZONE_SHORE_WGSL } from '../render/waterCaustics';
 import { WATER_DETAIL_TILES, WATER_FOAM_NOISE_WIDTH, WATER_FOAM_TILE, WATER_GUST_WIDE_FACTOR, WATER_NOISE_PERIOD, WATER_RIPPLE_DEFAULTS } from '../render/waterTiling';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_REFLECTION_STEPS } from '../render/qualitySettings/water';
 
@@ -78,15 +78,16 @@ fn waterZoneAt(p : vec2f, reference : vec2f) -> vec4f {
     return vec4f(height, da.x * mc.u_zoneRange.w,
                  da.y * mc.u_zoneRange.y * mix(1.0, mc.u_waveHeight, e) / max(mc.u_waveHeight, 1e-3), e);
 }`;
-export const WATER_ZONE_FIELD_GLSL = `vec4 waterZoneField(vec2 p) {
+export const WATER_ZONE_FIELD_GLSL = `${WATER_ZONE_SHORE_GLSL}
+vec4 waterZoneField(vec2 p) {
     vec2 uv = p / max(u_zoneSize, vec2(1e-4));
     vec4 f = waterZoneLayer(uv, 0.0);
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
     if (!inside) return u_oceanOn > 0.5 ? vec4(1e6, 0.0, 0.0, 1.0) : vec4(-1.0, 0.0, 0.0, 0.0);
-    float e = (f.r - 0.5) * 2.0;
-    return vec4(e * abs(e) * u_zoneRange.x, (f.gb - 0.5) * 2.0 * u_zoneRange.z, f.a);
+    return vec4(waterZoneShore(uv, f.r, u_zoneSize, u_zoneRange.x), (f.gb - 0.5) * 2.0 * u_zoneRange.z, f.a);
 }`;
-export const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
+export const WATER_ZONE_FIELD_WGSL = `${WATER_ZONE_SHORE_WGSL}
+fn waterZoneField(p : vec2f) -> vec4f {
     let uv = p / max(mc.u_zoneSize, vec2f(1e-4));
     let f = waterZoneLayer(uv, 0.0);
     let inside = all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
@@ -94,8 +95,7 @@ export const WATER_ZONE_FIELD_WGSL = `fn waterZoneField(p : vec2f) -> vec4f {
         if (mc.u_oceanOn > 0.5) { return vec4f(1e6, 0.0, 0.0, 1.0); }
         return vec4f(-1.0, 0.0, 0.0, 0.0);
     }
-    let e = (f.r - 0.5) * 2.0;
-    return vec4f(e * abs(e) * mc.u_zoneRange.x, (f.gb - vec2f(0.5)) * 2.0 * mc.u_zoneRange.z, f.a);
+    return vec4f(waterZoneShore(uv, f.r, mc.u_zoneSize, mc.u_zoneRange.x), (f.gb - vec2f(0.5)) * 2.0 * mc.u_zoneRange.z, f.a);
 }`;
 export const WATER_ZONE_SURF_GLSL = `float waterZoneSurf(vec2 p) {
     vec2 uv = p / max(u_zoneSize, vec2(1e-4));
@@ -694,8 +694,7 @@ const waterZoneSample = (heightReference: string) => `    vec2 zoneUv = zonePoin
         zoneTex = waterZoneLayer(zoneUv, 0.0);
         zone = waterZoneAt(zonePoint, ${heightReference});
     }
-    float shoreE = (zoneTex.r - 0.5) * 2.0;
-    float shoreDist = !zoneOn ? 1e6 : zoneIn ? shoreE * abs(shoreE) * u_zoneRange.x : u_oceanOn > 0.5 ? 1e6 : -1.0;
+    float shoreDist = !zoneOn ? 1e6 : zoneIn ? waterZoneShore(zoneUv, zoneTex.r, u_zoneSize, u_zoneRange.x) : u_oceanOn > 0.5 ? 1e6 : -1.0;
     float shoreDepth = zoneOn ? zone.y : 1e6;
     // How high the waves stand (a multiple of u_waveHeight), and the share of them kept toward the shore, which calms the small ripples and the crests too.
     float calm = !zoneOn ? 1.0 : zoneIn ? zoneTex.a : 1.0;
@@ -2054,6 +2053,7 @@ const WATER_OPTICAL_FRAGMENT = `precision highp float;
 in vec2 v_texCoord;
 out vec4 fragColor;
 ${WATER_ZONE_LAYER_GLSL}
+${WATER_ZONE_SHORE_GLSL}
 ${WATER_BEND_GLSL}
 ${WAVE_FIELD_GLSL}
 ${WAVE_HEIGHT}

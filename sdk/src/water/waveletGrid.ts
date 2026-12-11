@@ -27,7 +27,7 @@ import { Renderer } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { captureTargetPixels, canCaptureTargetPixels } from '../render/framePixels';
 import { WAVE_SET, WAVE_SET_SIZE, waterGravity, waveBend, waveCount, waveFade, type WaveParams } from './waves';
-import { WATER_ZONE_LAYER_GLSL } from '../render/waterCaustics';
+import { WATER_ZONE_LAYER_GLSL, WATER_ZONE_SHORE_GLSL } from '../render/waterCaustics';
 
 /** Cells along the grid's side. */
 export const WAVELET_CELLS = 128;
@@ -129,16 +129,17 @@ vec2 waveletHeading(int b, int j) {
  * What the grid reads of the zone (the step shader, and the foam the swell leaves, foamGrid.ts): how far from the shore, how steep, how
  * deep, how high the waves stand, and a band's wave number and group velocity there. Needs WATER_ZONE_LAYER_GLSL and the zone's uniforms.
  */
-export const WAVELET_SHORE_GLSL = `// How far p is from the shore (the zone's shore distance, as the Water shader decodes it): 0 or less is land, whatever made it (ground,
+export const WAVELET_SHORE_GLSL = `${WATER_ZONE_SHORE_GLSL}
+// How far p is from the shore (the zone's shore distance, as the Water shader decodes it): 0 or less is land, whatever made it (ground,
 // an island, a volume that keeps the water out), and it climbs toward the water. Past the zone the open sea, or land where there is none.
 float waveletDepth(vec2 p) {
     if (u_zoneOn < 0.5) return 1e6;
     vec2 uv = (p - u_zoneOrigin) / max(u_zoneSize, vec2(1e-4));
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return u_oceanOn > 0.5 ? 1e6 : -1.0;
-    float e = (waterZoneLayer(uv, 0.0).r - 0.5) * 2.0;
+    float encoded = waterZoneLayer(uv, 0.0).r;
     // Within half a cell of the shore is land to the grid: what stands in the water takes at least a cell, however thin, or the cells
     // would step over it.
-    return e * abs(e) * u_zoneRange.x - 0.5 * u_waveletAt.z;
+    return waterZoneShore(uv, encoded, u_zoneSize, u_zoneRange.x) - 0.5 * u_waveletAt.z;
 }
 // How much a shore at p gives back: 1 a cliff, 0 a beach (the zone's steepness).
 float waveletShore(vec2 p) {
