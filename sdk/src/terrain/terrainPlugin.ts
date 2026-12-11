@@ -32,7 +32,7 @@ import { holdShaderWarmup, isShaderWarming } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
-import { renderViewpoint } from '../camera/RenderViewpoint';
+import { onPrepareRenderView, RenderViewpoint, renderViewpoint, type Viewpoint } from '../camera/RenderViewpoint';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { log } from '../util/logger';
 import { bakesOf } from '../runtime/bakes';
@@ -52,7 +52,7 @@ import { dominantTerrainLayer, terrainPaintTargets, parseTerrainLayerInfo, parse
 import { collisionMaterialGroups } from './collisionMaterials';
 import { FieldSource, ModifiedSource, NoiseSource, type NoiseParams, type TerrainModifier, type TerrainSource } from './source';
 import { PageJoins, pageJoinRows } from './pageJoins';
-import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
+import { balanceResidentTerrainCut, fitRange, heightRangeDistance, levelRange, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainLodEye, type TerrainNode } from './quadtree';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
@@ -353,6 +353,21 @@ function surfaceTexelsOf(app: App): number {
 }
 
 /** What the plugin knows about one terrain it has built. */
+interface TerrainViewEye {
+    camera?: Entity;
+    position: [number, number, number];
+    perspective: boolean;
+    orthoHalfHeight?: number;
+    orthoHalfDepth?: number;
+    orthoForward?: Vec3;
+}
+
+interface TerrainDrawEye {
+    camera?: Entity;
+    eye: TerrainLodEye;
+    viewEye: TerrainLodEye;
+}
+
 interface Built extends GroundLayerState {
     signature: string;
     fieldImages?: LayerSourceWatch;
@@ -403,10 +418,9 @@ interface Built extends GroundLayerState {
     fitSaid?: boolean;
     cut?: { input: readonly number[]; share: number; nodes: TerrainNode[]; tree: QuadtreeParams };
     /** Morph state of the cut that reached placement. */
-    drawLod?: {
+    drawLod?: TerrainDrawEye & {
         tree: QuadtreeParams;
-        eye: readonly [number, number, number];
-        viewEye: readonly [number, number, number];
+        others?: readonly TerrainDrawEye[];
     };
     pageCut?: PageCutCache<TerrainNode>;
     /** Pages owned by the current asynchronous requests, by key. */
@@ -1311,7 +1325,19 @@ export class TerrainPlugin implements Plugin {
             }
         });
         const stopPreparation = holdShaderWarmup(app, () => (app.hasResource(Assets) ? terrains.toPrepare : 0));
-        this.ownerWatches_.set(app, () => { stopDespawn(); stopRebase(); stopPreparation(); });
+        const stopView = onPrepareRenderView(app, view => {
+            if (view.camera === undefined) return;
+            for (const [entity, built] of terrains.built_) {
+                const active = built.previousDraw ?? built;
+                const lod = active.drawLod;
+                if (!lod?.others?.length || !active.instance || !app.world.isEntityActive(entity)) continue;
+                const at = terrainOrigin(app.world, entity);
+                if (!at) continue;
+                const eye = lod.others.find(other => other.camera === view.camera) ?? lod;
+                this.bindDrawEye(active, at, lod.tree, eye);
+            }
+        });
+        this.ownerWatches_.set(app, () => { stopDespawn(); stopRebase(); stopPreparation(); stopView(); });
         // What a footstep or a ray reads on the ground is the layer painted under it: the surface module asks the terrain, not the other way.
         // Only for a point nobody touched an entity at, or for the terrain itself: a crate standing on the ground is made of what the crate is.
         registerSurfaceResolver(app, (x, y, z, hit) => terrains.contactMaterialAt(x, y, z, hit));
@@ -1792,17 +1818,24 @@ export class TerrainPlugin implements Plugin {
         });
     }
 
-    private eye(app: App, at: Vec3): { position: [number, number, number]; perspective: boolean;
-        orthoHalfHeight?: number; orthoHalfDepth?: number; orthoForward?: Vec3 } | null {
-        const eye = renderViewpoint(app);
+    private eye(app: App, at: Vec3, eye: Viewpoint | null = renderViewpoint(app)): TerrainViewEye | null {
         if (!eye) return null;
         const { x, y, z } = eye.position;
-        return { position: [x - at.x, y - at.y, z - at.z],
+        return { camera: eye.camera, position: [x - at.x, y - at.y, z - at.z],
             perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight, orthoHalfDepth: eye.orthoHalfDepth, orthoForward: eye.perspective ? undefined : eye.forward };
     }
 
+    private lodForView(source: TerrainSource, view: TerrainViewEye | null): TerrainDrawEye {
+        const viewEye: TerrainLodEye = view?.position ?? [0, source.maxHeight, 0];
+        const distance = orthographicLodDistance(view?.orthoHalfHeight);
+        const eye = view?.orthoForward && distance !== undefined
+            ? orthographicGroundEye(viewEye, view.orthoForward, source.minHeight, source.maxHeight, distance, source.bounds, view.orthoHalfDepth)
+            : viewEye;
+        return { camera: view?.camera, eye, viewEye };
+    }
+
     /** Select and retain the quadtree cut. */
-    private cutOf(built: Built, source: TerrainSource, eye: readonly [number, number, number]) {
+    private cutOf(built: Built, source: TerrainSource, eye: TerrainLodEye, otherEyes?: readonly TerrainLodEye[]) {
         const d = built.data;
         const leafSize = PATCH_CELLS * Math.max(d.cellSize, 1e-3);
         const range = leafSize * 2.5 * Math.max(d.detail, 0.25) * (built.drawQuality?.detailScale ?? this.quality_.detailScale);
@@ -1811,13 +1844,14 @@ export class TerrainPlugin implements Plugin {
         const budget = Math.floor(built.table.capacity * PAGE_SHARE);
         // Keep the input share in the key. A fit can regain more range over subsequent frames at the same eye.
         const input = [...eye, leafSize, range, reach, budget, built.fit, minHeight, maxHeight, ...(bounds ?? [])];
+        if (otherEyes) for (const other of otherEyes) input.push(...other);
         const previous = built.cut;
         if (previous && previous.input.length === input.length && input.every((value, i) => Object.is(value, previous.input[i]))) return previous;
         // Detail pressure can shorten the split distances without changing the
         // coverage or the root grid of an unbounded terrain.
         const levels = terrainLevelCount(leafSize, reach);
         const tree = (share: number): QuadtreeParams => ({
-            leafSize, levels, range0: range * share, bounds, reach: bounds ? undefined : reach, minHeight, maxHeight,
+            leafSize, levels, range0: range * share, bounds, reach: bounds ? undefined : reach, minHeight, maxHeight, otherEyes,
         });
         const fit = fitRange(tree, eye[0], eye[1], eye[2], budget, built.fit);
         // Camera motion always updates LOD uniforms. A cut with the same patches can
@@ -1854,6 +1888,17 @@ export class TerrainPlugin implements Plugin {
             const frame = built.patchFrame;
             Material.setUniform(material, 'u_terrainLayerFrame', { x: x + (frame?.x ?? 0), y: z + (frame?.z ?? 0) });
         }
+    }
+
+    private bindDrawEye(built: Built, at: Vec3, tree: QuadtreeParams, { eye, viewEye }: TerrainDrawEye): void {
+        const material = built.instance;
+        Material.setUniform(material, 'u_terrainLodHeight', heightRangeDistance(tree.minHeight, tree.maxHeight, eye[1]));
+        this.setFrameOrigin(built, at, eye);
+        if (materialDeclaresUniform(material, 'u_terrainLocalEye')) {
+            Material.setUniform(material, 'u_terrainLocalEye', { x: eye[0], y: eye[2] });
+        }
+        // Keep the absolute eye available to existing custom terrain materials.
+        Material.setUniform(material, 'u_terrainEye', { x: viewEye[0] + at.x, y: viewEye[1] + at.y, z: viewEye[2] + at.z, w: 1 });
     }
 
     private setLayerRepeats(built: Built, centre: Vec3, frame?: TerrainPatchFrame): void {
@@ -1913,14 +1958,13 @@ export class TerrainPlugin implements Plugin {
     private draw(app: App, drawRoot: Entity, at: Vec3, built: Built): void {
         const source = built.source!;
         const eye = this.eye(app, at);
-        const eyeAt: [number, number, number] = eye?.position ?? [0, source.maxHeight, 0];
-        const orthoDistance = orthographicLodDistance(eye?.orthoHalfHeight);
-        const lodEye = eye?.orthoForward && orthoDistance !== undefined
-            ? orthographicGroundEye(eyeAt, eye.orthoForward, source.minHeight, source.maxHeight, orthoDistance, source.bounds, eye.orthoHalfDepth)
-            : eyeAt;
+        const primary = this.lodForView(source, eye);
+        const lodEye = primary.eye;
+        const otherViews = eye?.camera === undefined ? undefined : app.getResource(RenderViewpoint)?.otherViews;
+        const others = otherViews?.map(view => this.lodForView(source, this.eye(app, at, view)));
         const table = built.table;
-        // The pages are a budget (see fitRange): a `detail` that asks for more than the atlas holds is drawn at the share of it that fits.
-        const fitted = this.cutOf(built, source, lodEye);
+        // Every view uses the same atlas budget and coverage cut.
+        const fitted = this.cutOf(built, source, lodEye, others?.map(view => view.eye));
         if (fitted.share < 1 && !built.fitSaid) {
             built.fitSaid = true;
             log.warn('terrain', `detail ${built.data.detail} asks for more pages than the ${table.capacity} there are; the ground is drawn at ${(built.data.detail * fitted.share).toFixed(2)}`);
@@ -1937,7 +1981,7 @@ export class TerrainPlugin implements Plugin {
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
         // and a page chosen above and not yet marked was that one, gone by the time its node was placed.
         for (const key of drawn.keys()) table.touch(key);
-        this.makePages(app, built, source, lodEye, at);
+        this.makePages(app, built, source, lodEye, at, tree.otherEyes);
         if (built.previousDraw) {
             const layers = built.data.layers ?? [];
             const packing = layers.length > 0 && (built.packed !== JSON.stringify(layers) || !built.layerSources?.current());
@@ -1966,13 +2010,12 @@ export class TerrainPlugin implements Plugin {
         // A held cut keeps the range and eye that shaped its vertices. Moving
         // the morph while its new neighbours are still streaming pops the old mesh.
         const drawLod = cut?.retainedPrevious && built.drawLod
-            ? built.drawLod : { tree, eye: lodEye, viewEye: eyeAt };
-        const { tree: drawTree, eye: drawEye, viewEye } = drawLod;
+            ? built.drawLod : { ...primary, tree, others };
+        const { tree: drawTree, eye: drawEye } = drawLod;
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
         set('u_heightRange', { x: source.minHeight, y: Math.max(source.maxHeight - source.minHeight, 1e-6) });
         set('u_lodRange0', drawTree.range0);
         set('u_terrainLevels', drawTree.levels);
-        set('u_terrainLodHeight', heightRangeDistance(drawTree.minHeight, drawTree.maxHeight, drawEye[1]));
         set('u_terrainOrigin', { x: at.x, y: at.y, z: at.z, w: 0 });
         // Anchor nearby patches, their clipping bounds and material to the
         // same local coordinates. Clamp the eye to the area before snapping
@@ -1989,13 +2032,7 @@ export class TerrainPlugin implements Plugin {
         }
         built.patchFrame = frame;
         this.setLayerRepeats(built, at, materialDeclaresUniform(built.instance, 'u_terrainLayerFrame') ? frame : undefined);
-        // Shadow passes draw from the same selection as the colour pass.
-        this.setFrameOrigin(built, at, drawEye);
-        if (materialDeclaresUniform(built.instance, 'u_terrainLocalEye')) {
-            set('u_terrainLocalEye', { x: drawEye[0], y: drawEye[2] });
-        }
-        // Keep the absolute eye available to existing custom terrain materials.
-        set('u_terrainEye', { x: viewEye[0] + at.x, y: viewEye[1] + at.y, z: viewEye[2] + at.z, w: 1 });
+        this.bindDrawEye(built, at, drawTree, drawLod);
         const b = source.bounds;
         set('u_terrainBounds', b ? { x: b[0], y: b[1], z: b[2], w: b[3] } : { x: -1e9, y: -1e9, z: 1e9, w: 1e9 });
         if (b && materialDeclaresUniform(built.instance, 'u_terrainPatchBounds')) {
@@ -2089,7 +2126,7 @@ export class TerrainPlugin implements Plugin {
      * the slot of each whose page is ready. Ground without layers, or with the setting off, reads none.
      */
     private surfaces(app: App, built: Built, drawn: ReadonlyMap<string, TerrainNode>, tree: QuadtreeParams,
-                     eye: [number, number, number], perspective: boolean): ReadonlyMap<string, number> {
+                     eye: TerrainLodEye, perspective: boolean): ReadonlyMap<string, number> {
         const d = built.data;
         const on = d.virtualTexture && (d.layers?.length ?? 0) > 0 && built.packed !== '';
         const texels = on ? (built.drawQuality?.surfaceTexels ?? surfaceTexelsOf(app)) : 0;
@@ -2265,7 +2302,8 @@ export class TerrainPlugin implements Plugin {
     }
 
     /** Makes the wanted pages, coarse and near first: asked of the workers where a pager can make them, else made here for as long as the frame can spare. */
-    private makePages(app: App, built: Built, source: TerrainSource, eye: [number, number, number], at: { x: number; y: number; z: number }): void {
+    private makePages(app: App, built: Built, source: TerrainSource, eye: TerrainLodEye,
+                      at: { x: number; y: number; z: number }, otherEyes?: readonly TerrainLodEye[]): void {
         const terrains = app.getResource(TerrainsRes);
         const paint = terrains.paint_;
         const repaint: Repaint | undefined = paint ? (x, z, h, ny, w) => paint(x + at.x, z + at.z, h + at.y, ny, w) : undefined;
@@ -2293,8 +2331,10 @@ export class TerrainPlugin implements Plugin {
         const progress = (): number => built.table.size / (built.table.size + built.wanted.size);
         // The page under the eye is the ground the player is standing on drawn too coarse: the frame gives more until it is made.
         let urgent = false;
+        const underEye = (n: TerrainNode, view: TerrainLodEye): boolean =>
+            view[0] >= n.x0 && view[0] < n.x0 + n.size && view[2] >= n.z0 && view[2] < n.z0 + n.size;
         for (const n of built.wanted.values()) {
-            if (n.level === 0 && eye[0] >= n.x0 && eye[0] < n.x0 + n.size && eye[2] >= n.z0 && eye[2] < n.z0 + n.size) {
+            if (n.level === 0 && (underEye(n, eye) || otherEyes?.some(view => underEye(n, view)))) {
                 urgent = true;
                 break;
             }
@@ -2316,8 +2356,12 @@ export class TerrainPlugin implements Plugin {
             }
         }
         const epoch = built.epoch, edits = built.edits;
-        const orderedPages = orderPageRequests(built.wanted, asked,
-            node => Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]));
+        const orderedPages = orderPageRequests(built.wanted, asked, node => {
+            const x = node.x0 + node.size / 2, z = node.z0 + node.size / 2;
+            let distance = Math.hypot(x - eye[0], z - eye[2]);
+            if (otherEyes) for (const view of otherEyes) distance = Math.min(distance, Math.hypot(x - view[0], z - view[2]));
+            return distance;
+        });
         const request = (key: string, image: Promise<PageImage>, worker: boolean): void => {
             asked.add(key);
             built.pageRequestsInFlight++;

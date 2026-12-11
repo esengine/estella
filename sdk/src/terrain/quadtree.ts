@@ -38,6 +38,8 @@ export interface TerrainNode {
     size: number;
 }
 
+export type TerrainLodEye = readonly [number, number, number];
+
 /** What the tree is cut by. */
 export interface QuadtreeParams {
     /** The side of a level-0 node, in world units. */
@@ -50,6 +52,8 @@ export interface QuadtreeParams {
     bounds: readonly [number, number, number, number] | null;
     /** Streaming radius for an infinite source. Defaults to the top level's detail range. */
     reach?: number;
+    /** Other views that share the same ground cut. */
+    otherEyes?: readonly TerrainLodEye[];
     /** The least and most height the ground has: the vertical extent every node's box is measured with. */
     minHeight: number;
     maxHeight: number;
@@ -68,39 +72,54 @@ export function selectNodes(p: QuadtreeParams, ex: number, ey: number, ez: numbe
     return selectWithinBudget(p, ex, ey, ez, Infinity);
 }
 
+type TerrainBounds = NonNullable<QuadtreeParams['bounds']>;
+type TerrainSelection = QuadtreeParams & { regions?: readonly TerrainBounds[] };
+
 /** A candidate over budget only needs one extra node to prove it cannot fit. */
 function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: number, budget: number, finest = 0): TerrainNode[] {
     const out: TerrainNode[] = [];
     const top = p.levels - 1;
     const topSize = p.leafSize * 2 ** top;
-    let minX: number, minZ: number, maxX: number, maxZ: number;
-    if (p.bounds) {
-        [minX, minZ, maxX, maxZ] = p.bounds;
-    } else {
-        const reach = p.reach ?? levelRange(p, top);
-        minX = ex - reach; maxX = ex + reach; minZ = ez - reach; maxZ = ez + reach;
-    }
-    // Use the streaming bounds for cut selection only. Pages at the perimeter
-    // still draw their whole patch and keep their world-space addresses.
-    const selection = !p.bounds && p.reach !== undefined ? { ...p, bounds: [minX, minZ, maxX, maxZ] as const } : p;
-    const i0 = Math.floor(minX / topSize), i1 = Math.ceil(maxX / topSize) - 1;
-    const k0 = Math.floor(minZ / topSize), k1 = Math.ceil(maxZ / topSize) - 1;
-    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-        if (visit(selection, top, i, k, ex, ey, ez, out, budget, finest)) return out;
+    const reach = p.reach ?? levelRange(p, top);
+    const region = (x: number, z: number): TerrainBounds => [x - reach, z - reach, x + reach, z + reach];
+    const regions = p.bounds ? [p.bounds] : [region(ex, ez), ...(p.otherEyes?.map(other => region(other[0], other[2])) ?? [])];
+    // Enumerate each view's roots, not a bounding box over the gaps between views.
+    const visited = regions.length > 1 ? new Set<string>() : undefined;
+    const selection: TerrainSelection = !p.bounds && p.reach !== undefined
+        ? (visited ? { ...p, regions } : { ...p, bounds: regions[0]! })
+        : p;
+    for (const [minX, minZ, maxX, maxZ] of regions) {
+        const i0 = Math.floor(minX / topSize), i1 = Math.ceil(maxX / topSize) - 1;
+        const k0 = Math.floor(minZ / topSize), k1 = Math.ceil(maxZ / topSize) - 1;
+        for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+            if (visited) {
+                const key = nodeKey(top, i, k);
+                if (visited.has(key)) continue;
+                visited.add(key);
+            }
+            if (visit(selection, top, i, k, ex, ey, ez, out, budget, finest)) return out;
+        }
     }
     return balanceTerrainCut(selection, out, budget);
 }
 
-function withinTerrainBounds(p: QuadtreeParams, x0: number, z0: number, size: number): boolean {
-    return !p.bounds || (x0 < p.bounds[2] && z0 < p.bounds[3] && x0 + size > p.bounds[0] && z0 + size > p.bounds[1]);
+function overlapsTerrainBounds(bounds: TerrainBounds, x0: number, z0: number, size: number): boolean {
+    return x0 < bounds[2] && z0 < bounds[3] && x0 + size > bounds[0] && z0 + size > bounds[1];
 }
 
-function visit(p: QuadtreeParams, level: number, ix: number, iz: number, ex: number, ey: number, ez: number,
+function withinTerrainBounds(p: TerrainSelection, x0: number, z0: number, size: number): boolean {
+    if (p.regions) return p.regions.some(bounds => overlapsTerrainBounds(bounds, x0, z0, size));
+    return !p.bounds || overlapsTerrainBounds(p.bounds, x0, z0, size);
+}
+
+function visit(p: TerrainSelection, level: number, ix: number, iz: number, ex: number, ey: number, ez: number,
     out: TerrainNode[], budget: number, finest: number): boolean {
     const size = p.leafSize * 2 ** level;
     const x0 = ix * size, z0 = iz * size;
     if (!withinTerrainBounds(p, x0, z0, size)) return false;
-    if (level <= finest || boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) > levelRange(p, level - 1)) {
+    const range = level > finest ? levelRange(p, level - 1) : 0;
+    if (level <= finest || (boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) > range
+        && !p.otherEyes?.some(eye => boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ...eye) <= range))) {
         out.push({ level, ix, iz, x0, z0, size });
         return out.length > budget;
     }
@@ -165,7 +184,7 @@ function coarseTerrainNeighbour(node: TerrainNode, dx: number, dz: number, highe
 }
 
 /** Split coarse neighbours until every shared edge can use the two-to-one shader morph. */
-function balanceTerrainCut(p: QuadtreeParams, nodes: TerrainNode[], budget: number): TerrainNode[] {
+function balanceTerrainCut(p: TerrainSelection, nodes: TerrainNode[], budget: number): TerrainNode[] {
     // A fine node's parent was within range. Its box is at most two fine widths from a touching
     // coarse neighbour's box, so this range already forces that neighbour to split.
     if (p.levels < 3 || p.range0 > 2 * p.leafSize) return nodes;

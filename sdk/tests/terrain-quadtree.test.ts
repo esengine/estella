@@ -55,6 +55,27 @@ describe('the ground\'s quadtree', () => {
         expect(nodes.every((n) => n.size === 32 * 2 ** n.level)).toBe(true);
     });
 
+    it('fits and stitches the union of separate and overlapping camera regions', () => {
+        const tree = (share: number): QuadtreeParams => ({
+            ...area, bounds: null, reach: 260, range0: 64 * share,
+            otherEyes: [[-6960, 5, 32], [7000, 5, 12]],
+        });
+        const { nodes } = fitRange(tree, -7000, 5, 12, 160);
+        expect(nodes.length).toBeLessThanOrEqual(160);
+        expect(covers(nodes, 0, 12)).toBe(0);
+        const points = [-7000, -6960, 7000];
+        for (const x of points) {
+            expect(covers(nodes, x, 12)).toBe(1);
+            expect(covers(nodes, x + 250, 12)).toBe(1);
+            expect(nodes.some(node => node.level === 0 && covers([node], x, 12))).toBe(true);
+        }
+        for (const a of nodes) for (const b of nodes) {
+            const touchesX = a.x0 + a.size === b.x0 && a.z0 < b.z0 + b.size && b.z0 < a.z0 + a.size;
+            const touchesZ = a.z0 + a.size === b.z0 && a.x0 < b.x0 + b.size && b.x0 < a.x0 + a.size;
+            if (touchesX || touchesZ) expect(Math.abs(a.level - b.level)).toBeLessThanOrEqual(1);
+        }
+    });
+
     it('anchors orthographic LOD to the terrain seen along the center ray', () => {
         const forward = { x: 0, y: -0.8, z: -0.6 };
         expect(orthographicGroundEye([5, 40, 20], forward, 0, 16, 24, area.bounds)).toEqual([5, 40, -4]);

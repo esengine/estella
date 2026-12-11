@@ -10,6 +10,8 @@ import { cameraFarPlane } from './cameraAspect';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 
 export interface Viewpoint {
+    /** Absent for a synthetic editor or headset view. */
+    camera?: Entity;
     position: Vec3;
     perspective: boolean;
     /** Effective half-height of an orthographic view in world units. */
@@ -21,9 +23,8 @@ export interface Viewpoint {
 }
 
 interface ResolvedViewpoint extends Viewpoint {
-    /** Absent for the editor's synthetic view. */
-    camera?: Entity;
     onScreen: boolean;
+    otherViews?: readonly Viewpoint[];
 }
 
 /** The renderer's primary screen view, or its first view when rendering only to textures. @internal */

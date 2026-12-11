@@ -408,6 +408,32 @@ for (const infinite of [false, true]) {
 }
 
 {
+  const id = 'oracle-terrain-endless-split-coverage';
+  const grass = { r: 0.23, g: 0.49, b: 0.14, a: 1 };
+  const doc = scene(id, () => {
+    const views = [0, 1].map(i => {
+      const view = camera({ clearFlags: 3, orthoSize: 290, farPlane: 1800, priority: i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = i === 0 ? 'West camera' : 'East camera';
+      view.components[0] = transform([i === 0 ? -12000 : 12000, 680, 64], axisAngle([1, 0, 0], -59));
+      return view;
+    });
+    return [...views, ambient(0.52), sun(sunAim(32, 77), 0.8),
+      entity('Endless hills', [transform([0, 0, 0]), { type: 'Terrain', data: {
+        extent: 1, drawDistance: 2200, height: 230, sizeX: 1150, sizeZ: 1150,
+        frequency: 4.5, seed: 41, cellSize: 12, detail: 1, collision: false,
+        layerColor0: grass, layerColor1: { r: 0.48, g: 0.32, b: 0.18, a: 1 },
+        layerColor2: { r: 0.7, g: 0.73, b: 0.68, a: 1 }, layerColor3: { r: 0.38, g: 0.35, b: 0.3, a: 1 },
+      } }])];
+  });
+  TERRAIN_SCENES.push({ id, doc, width: SIZE * 2, height: SIZE, colorSpace: 'linear', msaa: 1,
+    originStep: 512, warm: true, steps: 90, stepWaitMs: 15,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    count: [{ rgb: [0, 0, 0], tol: 2, atMost: 0 }],
+    about: 'Distant split-screen views each retain coverage from the same endless terrain' });
+}
+
+{
   const id = 'oracle-terrain-endless-ortho-travel';
   const green = { r: 0.15, g: 0.8, b: 0.24, a: 1 };
   const doc = scene(id, () => {

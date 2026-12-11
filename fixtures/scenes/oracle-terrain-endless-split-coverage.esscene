@@ -1,0 +1,220 @@
+{
+ "version": 4,
+ "name": "oracle-terrain-endless-split-coverage",
+ "entities": [
+  {
+   "id": 0,
+   "name": "West camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -12000,
+       "y": 680,
+       "z": 64
+      },
+      "rotation": {
+       "x": -0.49242356010346705,
+       "y": 0,
+       "z": 0,
+       "w": 0.8703556959398997
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 290,
+      "nearPlane": 1,
+      "farPlane": 1800,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "viewport": {
+       "x": 0,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "East camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 12000,
+       "y": 680,
+       "z": 64
+      },
+      "rotation": {
+       "x": -0.49242356010346705,
+       "y": 0,
+       "z": 0,
+       "w": 0.8703556959398997
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 290,
+      "nearPlane": 1,
+      "farPlane": 1800,
+      "isActive": true,
+      "priority": 1,
+      "clearFlags": 3,
+      "viewport": {
+       "x": 0.5,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.52
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.7522912441111133,
+       "x": -0.2157160429956147,
+       "y": 0.5983994753607045,
+       "z": 0.17158828840017348
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.8
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Endless hills",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "extent": 1,
+      "drawDistance": 2200,
+      "height": 230,
+      "sizeX": 1150,
+      "sizeZ": 1150,
+      "frequency": 4.5,
+      "seed": 41,
+      "cellSize": 12,
+      "detail": 1,
+      "collision": false,
+      "layerColor0": {
+       "r": 0.23,
+       "g": 0.49,
+       "b": 0.14,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.48,
+       "g": 0.32,
+       "b": 0.18,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.7,
+       "g": 0.73,
+       "b": 0.68,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.38,
+       "g": 0.35,
+       "b": 0.3,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

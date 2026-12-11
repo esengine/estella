@@ -893,6 +893,7 @@ function cameraPassTarget(cam: CameraInfo, screenTarget = 0): number | null {
 
 function cameraViewpoint(camera: CameraInfo): Viewpoint {
     return {
+        camera: camera.entity >= 0 ? camera.entity as Entity : undefined,
         position: { x: camera.cameraX, y: camera.cameraY, z: camera.cameraZ },
         forward: camera.forward,
         perspective: camera.perspective,
@@ -915,8 +916,8 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
     const eye = cam ?? cameras.find(camera => cameraPassTarget(camera) !== null);
     app.insertResource(RenderViewpoint, eye ? {
         ...cameraViewpoint(eye),
-        camera: eye.entity >= 0 ? eye.entity as Entity : undefined,
         onScreen: cam !== null,
+        otherViews: cameras.length > 1 ? cameras.filter(other => other !== eye && cameraPassTarget(other) !== null).map(cameraViewpoint) : undefined,
     } : null);
     if (cam) {
         uiCam.viewProjection.set(cam.viewProjection);
