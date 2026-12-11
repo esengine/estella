@@ -13,6 +13,9 @@ import { FollowTarget, followUpdate } from '../src/camera/FollowTarget';
 import { LookAtTarget } from '../src/camera/LookAtTarget';
 import type { Entity } from '../src/types';
 import { createMockModule } from './mocks/wasm';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
+import { renderWorldPosition } from '../src/render/renderWorldPosition';
+import { setRenderOriginStep } from '../src/render/renderOrigin';
 
 const at = (x: number, y: number, z: number) => ({ position: { x, y, z }, worldPosition: { x, y, z } });
 
@@ -23,6 +26,38 @@ const wallAt = (z: number | null): CameraCollisionProbe => ({
     const share = (z - radius - o.z) / d.z;
     return share >= 0 && share <= 1 ? share : null;
   },
+});
+
+it.skipIf(!HAS_WASM)('returns along its rig after the wall goes away while the distant parent moves', async () => {
+  const core = await loadWasmModule(), world = new World(), registry = new core.Registry();
+  world.connectCpp(registry, core);
+  const far = 2 ** 28;
+  try {
+    setRenderOriginStep(16);
+    const rig = world.spawn(), camera = world.spawn(), target = world.spawn();
+    world.insert(rig, Transform, at(far, 0, 0));
+    world.insert(camera, Transform, at(10, 0, 40));
+    world.insert(target, Transform, at(2, 0, 0));
+    world.setParent(camera, rig);
+    world.setParent(target, rig);
+    world.insert(camera, CameraDeoccluder, { target, radius: 1, minimumDistance: 0, dampingWhenOccluded: 0, damping: 0 });
+    world.ensureTransformsComposed();
+    const seen: unknown[] = [];
+    deoccluderUpdate(world, 1 / 60, { sweep(origin, _radius, delta) { seen.push(origin, delta); return 0.5; } });
+    expect.soft(seen).toEqual([{ x: far + 2, y: 0, z: 0 }, { x: 8, y: 0, z: 40 }]);
+    expect.soft(world.get(camera, Transform).position).toEqual({ x: 6, y: 0, z: 20 });
+    world.update(rig, Transform, t => { t.position.z = 8; });
+    world.ensureTransformsComposed();
+    deoccluderRestore(world);
+    deoccluderUpdate(world, 1 / 60, wallAt(null));
+    world.ensureTransformsComposed();
+    expect.soft(world.get(camera, Transform).position).toEqual({ x: 10, y: 0, z: 40 });
+    expect(renderWorldPosition(world, camera, world.get(camera, Transform))).toEqual({ x: far + 10, y: 0, z: 48 });
+  } finally {
+    setRenderOriginStep(0);
+    world.disconnectCpp();
+    registry.delete();
+  }
 });
 
 describe('CameraDeoccluder', () => {

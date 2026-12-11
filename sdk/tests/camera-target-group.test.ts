@@ -14,8 +14,37 @@ import {
 import { FollowTarget, followUpdate } from '../src/camera/FollowTarget';
 import type { Entity } from '../src/types';
 import { createMockModule } from './mocks/wasm';
+import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 const at = (x: number, y: number, z: number) => ({ position: { x, y, z }, worldPosition: { x, y, z } });
+
+it.skipIf(!HAS_WASM)('restores a group dolly in the parent frame after the rig moves', async () => {
+  const core = await loadWasmModule(), world = new World(), registry = new core.Registry();
+  world.connectCpp(registry, core);
+  try {
+    const rig = world.spawn(), camera = world.spawn(), group = world.spawn(), member = world.spawn();
+    world.insert(rig, Transform, at(0, 0, 0));
+    world.insert(camera, Transform, at(0, 0, 20));
+    world.insert(camera, Camera, { projectionType: ProjectionType.Perspective, fov: 60 });
+    world.insert(group, Transform, at(0, 0, 0));
+    world.insert(member, Transform, at(0, 0, 0));
+    world.insert(group, CameraTargetGroup, { members: [member], radius: 4 });
+    world.insert(camera, GroupFraming, { group, adjustment: FramingAdjustment.DollyThenZoom, damping: 0, minDistance: 1 });
+    world.setParent(camera, rig);
+    world.ensureTransformsComposed();
+    groupFramingUpdate(world, 1 / 60, 1);
+    expect(world.get(camera, Transform).position.z).not.toBeCloseTo(20, 1);
+    world.update(rig, Transform, t => { t.position.z = 8; });
+    world.ensureTransformsComposed();
+    groupFramingRestore(world);
+    world.ensureTransformsComposed();
+    expect(world.get(camera, Transform).position.z).toBe(20);
+    expect(world.get(camera, Transform).worldPosition.z).toBe(28);
+  } finally {
+    world.disconnectCpp();
+    registry.delete();
+  }
+});
 
 describe('groupCenter', () => {
   const members = [{ at: { x: 0, y: 0, z: 0 }, weight: 1 }, { at: { x: 100, y: 0, z: 0 }, weight: 3 }, { at: { x: 40, y: 60, z: 0 }, weight: 0.5 }];

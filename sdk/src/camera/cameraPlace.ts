@@ -35,3 +35,26 @@ export function placeCamera(world: World, e: Entity, camT: TransformData, p: Vec
   if (same) return;
   world.set(e, Transform, { ...camT, position: { ...local }, worldPosition: { ...p } });
 }
+
+export interface CameraCorrection {
+  parent: Entity | undefined;
+  local: Vec3;
+  written: Vec3;
+  at: Vec3;
+}
+
+/** Remember the local pose a temporary camera stage replaces, since its parent can move before the next frame. */
+export function applyCameraCorrection(world: World, e: Entity, camera: TransformData, at: Vec3, corrected: Vec3): CameraCorrection {
+  const local = { ...camera.position };
+  placeCamera(world, e, camera, corrected);
+  return { parent: parentEntity(world, e), local, written: { ...world.get(e, Transform).position }, at: { ...at } };
+}
+
+/** Undo only a correction that still owns the camera's local translation. */
+export function restoreCameraCorrection(world: World, e: Entity, correction: CameraCorrection): void {
+  if (parentEntity(world, e) !== correction.parent) return;
+  const camera = world.get(e, Transform);
+  const same = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
+  if (!same(camera.position, correction.written) || same(correction.local, correction.written)) return;
+  world.set(e, Transform, { ...camera, position: { ...correction.local }, worldPosition: { ...correction.at } });
+}

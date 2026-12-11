@@ -17,7 +17,7 @@ import { defineComponent, Transform, Camera } from '../ecs/component';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
 import { cameraAspect, type CameraAspectInput } from './cameraAspect';
-import { placeCamera } from './cameraPlace';
+import { applyCameraCorrection, placeCamera, restoreCameraCorrection, type CameraCorrection } from './cameraPlace';
 import { FollowTarget } from './FollowTarget';
 import { LookAtTarget } from './LookAtTarget';
 import { PositionComposer } from './PositionComposer';
@@ -210,9 +210,7 @@ export function neededHalfHeight(halfW: number, halfH: number, aspect: number, m
 }
 
 /** Per dollying camera: where the rig wanted it, where the framing put it, and how far along it is held. */
-const held = new WeakMap<World, Map<Entity, { raw: Vec3; written: Vec3; offset: number }>>();
-
-const same = (a: Vec3, b: Vec3): boolean => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.z - b.z) < 1e-4;
+const held = new WeakMap<World, Map<Entity, CameraCorrection & { offset: number }>>();
 
 /**
  * Takes last frame's dolly back, before the position stages run: a camera the framing moved, and that nothing has moved
@@ -222,12 +220,12 @@ export function groupFramingRestore(world: World): void {
   const cams = held.get(world);
   if (!cams) return;
   for (const [e, h] of cams) {
-    if (!world.valid(e) || !world.has(e, GroupFraming) || !world.has(e, Transform)) {
+    if (!world.valid(e) || !world.has(e, Transform)) {
       cams.delete(e);
       continue;
     }
-    const t = world.get(e, Transform);
-    if (same(renderWorldPosition(world, e, t), h.written) && !same(h.raw, h.written)) placeCamera(world, e, t, h.raw);
+    restoreCameraCorrection(world, e, h);
+    if (!world.has(e, GroupFraming)) cams.delete(e);
   }
 }
 
@@ -275,15 +273,14 @@ export function groupFramingUpdate(world: World, dt: number, screen: CameraAspec
       // The move is held apart from where the rig put the camera, and eased, so a rig that places the camera afresh
       // each frame (a FollowTarget) is not walked along a step a frame.
       const want = clamp(need / tanHalf + nearOffset, framing.minDistance, framing.maxDistance);
-      const raw = { ...eye };
       const was = held.get(world)?.get(e)?.offset ?? 0;
       const offset = was + (box.centerDepth - want - was) * k;
       const f = rotate(normalize(camT.worldRotation), { x: 0, y: 0, z: -1 });
-      const p = { x: raw.x + f.x * offset, y: raw.y + f.y * offset, z: raw.z + f.z * offset };
-      placeCamera(world, e, camT, p);
+      const p = { x: eye.x + f.x * offset, y: eye.y + f.y * offset, z: eye.z + f.z * offset };
+      const correction = applyCameraCorrection(world, e, camT, eye, p);
       let cams = held.get(world);
       if (!cams) held.set(world, (cams = new Map()));
-      cams.set(e, { raw, written: p, offset });
+      cams.set(e, { ...correction, offset });
       nearFace = box.near - offset;
     }
     const wantFov = clamp((2 * Math.atan(need / Math.max(1e-3, nearFace)) * 180) / Math.PI, framing.minFov, framing.maxFov);

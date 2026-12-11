@@ -21,7 +21,8 @@ import { defineComponent, Transform } from '../ecs/component';
 import { defineResource } from '../ecs/resource';
 import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
-import { placeCamera } from './cameraPlace';
+import { renderWorldPosition } from '../render/renderWorldPosition';
+import { applyCameraCorrection, restoreCameraCorrection, type CameraCorrection } from './cameraPlace';
 import { FollowTarget } from './FollowTarget';
 import { LookAtTarget } from './LookAtTarget';
 
@@ -74,15 +75,11 @@ export interface CameraCollisionProbe {
 export const CameraCollision = defineResource<CameraCollisionProbe | null>(null, 'CameraCollision');
 
 /** Per camera: where the rig wanted it, where this stage put it, and how far from the target it is now held. */
-interface Held {
-  raw: Vec3;
-  written: Vec3;
+interface Held extends CameraCorrection {
   distance: number;
 }
 
 const held = new WeakMap<World, Map<Entity, Held>>();
-
-const same = (a: Vec3, b: Vec3): boolean => Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.z - b.z) < 1e-4;
 
 /**
  * Takes last frame's corrections back, before the position stages run: a camera this stage moved, and that nothing has
@@ -92,12 +89,12 @@ export function deoccluderRestore(world: World): void {
   const cams = held.get(world);
   if (!cams) return;
   for (const [e, h] of cams) {
-    if (!world.valid(e) || !world.has(e, CameraDeoccluder) || !world.has(e, Transform)) {
+    if (!world.valid(e) || !world.has(e, Transform)) {
       cams.delete(e);
       continue;
     }
-    const t = world.get(e, Transform);
-    if (same(t.worldPosition, h.written) && !same(h.raw, h.written)) placeCamera(world, e, t, h.raw);
+    restoreCameraCorrection(world, e, h);
+    if (!world.has(e, CameraDeoccluder)) cams.delete(e);
   }
 }
 
@@ -106,7 +103,7 @@ function sightOf(world: World, e: Entity, data: CameraDeoccluderData): Vec3 | nu
   const at = (target: number, off: Vec3): Vec3 | null => {
     const t = target as Entity;
     if (target <= 0 || !world.valid(t) || !world.has(t, Transform)) return null;
-    const p = world.get(t, Transform).worldPosition;
+    const p = renderWorldPosition(world, t, world.get(t, Transform));
     return { x: p.x + off.x, y: p.y + off.y, z: p.z + off.z };
   };
   if (data.target > 0) return at(data.target, { x: 0, y: 0, z: 0 });
@@ -123,12 +120,13 @@ function sightOf(world: World, e: Entity, data: CameraDeoccluderData): Vec3 | nu
 export function deoccluderUpdate(world: World, dt: number, probe: CameraCollisionProbe | null): void {
   const entities = world.getEntitiesWithComponents([CameraDeoccluder, Transform]);
   if (entities.length === 0) return;
+  world.ensureTransformsComposed();
   let cams = held.get(world);
   if (!cams) held.set(world, (cams = new Map()));
   for (const e of entities) {
     const data = world.get(e, CameraDeoccluder);
     const t = world.get(e, Transform);
-    const raw = { ...t.worldPosition };
+    const raw = renderWorldPosition(world, e, t);
     const sight = sightOf(world, e, data);
     if (!sight) {
       cams.delete(e);
@@ -145,7 +143,6 @@ export function deoccluderUpdate(world: World, dt: number, probe: CameraCollisio
     const distance = Math.min(full, was + (wanted - was) * k);
     const s = distance / full;
     const p = { x: sight.x + delta.x * s, y: sight.y + delta.y * s, z: sight.z + delta.z * s };
-    placeCamera(world, e, t, p);
-    cams.set(e, { raw, written: p, distance });
+    cams.set(e, { ...applyCameraCorrection(world, e, t, raw, p), distance });
   }
 }

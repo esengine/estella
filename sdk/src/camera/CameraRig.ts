@@ -180,6 +180,7 @@ export function cameraRigUpdate(
   // first, in the reverse of the order they were made, so the stages work from where the rig wants each camera.
   deoccluderRestore(world);
   groupFramingRestore(world);
+  world.ensureTransformsComposed();
   // Groups stand where their members are before anything frames them.
   targetGroupUpdate(world);
   followUpdate(world, dt);
