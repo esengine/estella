@@ -1,0 +1,218 @@
+{
+ "version": 4,
+ "name": "oracle-starfield-rolled-footprint",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Level camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "w": 1
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 22000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "fov": 150,
+      "viewport": {
+       "x": 0,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Rolled camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0.7071067811865475,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 22000,
+      "isActive": true,
+      "priority": 1,
+      "clearFlags": 3,
+      "fov": 150,
+      "viewport": {
+       "x": 0.5,
+       "y": 0,
+       "z": 0.5,
+       "w": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Far ridge",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 14100,
+       "y": -2500,
+       "z": -5500
+      },
+      "scale": {
+       "x": 90,
+       "y": 40,
+       "z": 1
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": -0.05233595624294383,
+       "w": 0.9986295347545738
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.018,
+       "g": 0.028,
+       "b": 0.045,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.5802201964834258,
+       "x": 0,
+       "y": 0.8144596512981688,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 0.65,
+       "b": 0.27,
+       "a": 1
+      },
+      "intensity": 0.03,
+      "meshShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "starfield",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0,
+         "u_sunSize": 1.9,
+         "u_sunGlow": 0
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -14,7 +14,8 @@
  *          first directional light, or straight up without one), `sunColor` that light's colour times intensity, and `env`
  *          1 while the panorama is drawn — when a sun disc should be left out, since the directional light is the sun's
  *          direct light there. It returns linear radiance, before exposure. The effect's own params are uniforms like any
- *          effect's: in GLSL by name, in WGSL as `mc.<name>`; the time is `u_time.x` / `tc.u_time.x`.
+ *          effect's: in GLSL by name, in WGSL as `mc.<name>`; the time is `u_time.x` / `tc.u_time.x`. In a perspective view
+ *          `esSkyPixel` is the square root of the solid angle covered by a scene pixel, in radians.
  *
  *          A sky with clouds can shade the ground under them, as Sky Atmosphere's do: with `groundShadow` the author writes a
  *          second function, `skyShadow(world, sun)`, how much of the sun's light is left at a world position (1 is all of it).
@@ -279,8 +280,15 @@ ${src.over ? `    // Add light to the sky alone. A following fog pass can still 
     float coverage = ${src.over ? 'u_hasSkySource > 0.5 ? surface.a : src.a' : 'src.a'};
     if (skySurface(ivec2(v_texCoord * vec2(size)), size, coverage, depth, true)) { fragColor = src; return; }
     vec3 dir = esViewRayDirection(v_texCoord);
-    vec2 beside = v_texCoord + vec2(1.0 / float(size.x), 0.0);
-    esSkyPixel = length(esViewRayDirection(beside) - dir);
+    esSkyPixel = 0.0;
+    if (u_camera.w > 0.5) {
+        vec2 stepUV = 1.0 / vec2(size);
+        vec3 ray = perspectiveRayPerViewDepth(v_texCoord);
+        vec3 dx = perspectiveRayPerViewDepth(v_texCoord + vec2(stepUV.x, 0.0)) - ray;
+        vec3 dy = perspectiveRayPerViewDepth(v_texCoord + vec2(0.0, stepUV.y)) - ray;
+        // Project the pixel onto the tangent plane of the unit view sphere.
+        esSkyPixel = sqrt(abs(dot(cross(dx, dy), dir)) / dot(ray, ray));
+    }
     vec3 col = ${src.still ? 'u_skyStillOn > 0.5 ? esStillRadiance(dir) * u_intensity : ' : ''}skyRadiance(dir, sun, sunColor, 0.0) * u_intensity;
     float room = 1.0 - src.a;
 ${src.over ? `    if (u_hasSkySource > 0.5) room = 1.0 - surface.a;
@@ -334,8 +342,14 @@ ${src.over ? `    var surface = vec4f(0.0);
     let coverage = ${src.over ? 'select(src.a, surface.a, mc.u_hasSkySource > 0.5)' : 'src.a'};
     if (skySurface(vec2i(v.v_texCoord * vec2f(size)), size, coverage, depth, true)) { return src; }
     let dir = esViewRayDirection(v.v_texCoord);
-    let beside = v.v_texCoord + vec2f(1.0 / f32(size.x), 0.0);
-    esSkyPixel = length(esViewRayDirection(beside) - dir);
+    esSkyPixel = 0.0;
+    if (frame.camera.w > 0.5) {
+        let stepUV = 1.0 / vec2f(size);
+        let ray = perspectiveRayPerViewDepth(v.v_texCoord);
+        let dx = perspectiveRayPerViewDepth(v.v_texCoord + vec2f(stepUV.x, 0.0)) - ray;
+        let dy = perspectiveRayPerViewDepth(v.v_texCoord + vec2f(0.0, stepUV.y)) - ray;
+        esSkyPixel = sqrt(abs(dot(cross(dx, dy), dir)) / dot(ray, ray));
+    }
     ${src.still ? `var col : vec3f;
     if (mc.u_skyStillOn > 0.5) { col = esStillRadiance(dir) * mc.u_intensity; } else { col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity; }` : 'let col = skyRadiance(dir, sun, sunColor, 0.0) * mc.u_intensity;'}
     var a = 1.0;

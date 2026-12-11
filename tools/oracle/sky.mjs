@@ -574,6 +574,44 @@ function moonlessStars() {
   return { id, doc, colorSpace: 'linear', expect, about: 'Disabling the atmospheric moon leaves nearby stars at their full brightness' };
 }
 
+function starfieldRolledFootprint() {
+  const id = 'oracle-starfield-rolled-footprint';
+  const size = 129, centre = (size - 1) / 2, sunX = 114;
+  const fov = 150, diameter = 1.9, intensity = 0.03, sunColour = [1, 0.65, 0.27];
+  const step = 2 * Math.tan(fov * Math.PI / 360) / size;
+  const azimuth = Math.atan((sunX - centre) * step) * 180 / Math.PI;
+  const aim = sunAim(0, 180 - azimuth);
+  const doc = scene(id, () => {
+    const views = [0, 90].map((roll, i) => {
+      const view = camera({ clearFlags: 3, projectionType: 0, fov, farPlane: 22000, priority: i,
+        viewport: { x: i * 0.5, y: 0, z: 0.5, w: 1 } });
+      view.name = roll ? 'Rolled camera' : 'Level camera';
+      view.components[0] = transform([0, 0, 0], axisAngle([0, 0, 1], roll));
+      return view;
+    });
+    const ridge = mesh('Far ridge', 'cube', [14100, -2500, -5500], [90, 40, 1], [0.018, 0.028, 0.045],
+      { lit: false, castShadows: false });
+    ridge.components[0].data.rotation = axisAngle([0, 0, 1], -6);
+    return [...views, ridge, sun(aim, intensity, sunColour, { meshShadows: false }),
+      volume([{ type: 'starfield', enabled: true, uniforms: { u_density: 0, u_sunSize: diameter, u_sunGlow: 0 } }])];
+  });
+  // The solid angle per perspective pixel is proportional to the cube of
+  // the cosine from the view axis. The disc edge uses its square root.
+  const points = [[112, 63], [114, 63], [114, 64], [117, 64], [118, 64]];
+  const expect = points.map(([x, y]) => {
+    const ray = [(x - centre) * step, (centre - y) * step, -1];
+    const off = Math.acos(clamp01(dot(norm(ray), aim.toLight)));
+    const span = step / Math.hypot(...ray) ** 1.5;
+    const radius = diameter * Math.PI / 360;
+    const disc = 1 - smoothstep(radius - span, radius + span, off);
+    return { x: x / (2 * size - 1), y: y / (size - 1), rgb: encodeLinear8(sunColour.map(c => srgbDecode(c) * disc * intensity * 24)), tol: 4 };
+  });
+  const pairs = points.map(([x, y]) => [x / (2 * size - 1), y / (size - 1),
+    (2 * size - 1 - y) / (2 * size - 1), x / (size - 1)]);
+  return { id, doc, width: 2 * size, height: size, colorSpace: 'linear', msaa: 1, warm: true, expect,
+    twins: { pairs, tol: 3 }, about: 'The starfield sun keeps its off-axis shape when the camera rolls' };
+}
+
 function starsAtAltitude(high) {
   const id = high ? 'oracle-sky-altitude-stars' : 'oracle-sky-sea-level-stars';
   const doc = scene(id, () => [
@@ -2478,6 +2516,7 @@ export const SKY_SCENES = [
   translatedSunHistory('taa'),
   translatedSunHistory('tsr'),
   moonlessStars(),
+  starfieldRolledFootprint(),
   starsAtAltitude(true),
   starsAtAltitude(false),
   overcastNightSky(),
