@@ -366,27 +366,50 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
     for (int i = 0; i < VOLUME_STEPS_MAX; ++i) {
         // The remaining samples together cannot scatter more than the light still transmitted.
         if (float(i) >= steps || transmit <= 1e-5) break;
+        // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
+        float start = u_startDistance + float(i) * ds;
+        float end = start + ds;
         float t = u_startDistance + (float(i) + jitter) * ds;
-        vec3 p = entry + dir * t;
+        float stepTransmit = 1.0;
+        float stepOpacity = 0.0;
+        if (flatTerrain) {
+            float tau = fogDensityAboveBase(firstLower + float(i) * stepRise) * flatSpan;
+            stepTransmit = exp(-tau);
+            stepOpacity = fogOpacity(tau, stepTransmit);
+        } else {
+            // At the planet's shadow boundary, integrate the lit intervals with
+            // their own density. Shadowed air still attenuates the far interval.
+            float first = max(start, planetShadow.x);
+            float last = min(end, planetShadow.y);
+            bool split = last > first;
+            int parts = split ? 3 : 1;
+            float begin = start;
+            float nearOpacity = 0.0;
+            float farOpacity = 0.0;
+            for (int part = 0; part < parts; ++part) {
+                float finish = !split || part == 2 ? end : (part == 0 ? first : last);
+                float segmentLength = split ? finish - begin : ds;
+                if (segmentLength <= 0.0) continue;
+                float tau = planetOpticalDepth(planetRay, begin, segmentLength);
+                float segmentTransmit = exp(-tau);
+                if (part == 0) nearOpacity = fogOpacity(tau, segmentTransmit);
+                else if (part == 2) farOpacity = stepTransmit * fogOpacity(tau, segmentTransmit);
+                stepTransmit *= segmentTransmit;
+                begin = finish;
+            }
+            stepOpacity = nearOpacity + farOpacity;
+            // Test local shadows only where this step's sunlight comes from.
+            if (split && stepOpacity > 0.0) {
+                float pick = jitter * stepOpacity;
+                if (pick < nearOpacity) t = mix(start, first, pick / nearOpacity);
+                else if (farOpacity > 0.0) t = mix(last, end, (pick - nearOpacity) / farOpacity);
+            }
+        }
         if (i % 3 == 0 && cloudShadowed) {
             cloudTransmission = fogCloudTransmission(cloudEntry + cloudDir * t, cloudSun, drift);
         }
-        // Integrate density over the step. Only shadow visibility is sampled at the jittered point.
-        float start = u_startDistance + float(i) * ds;
-        float tau = flatTerrain ? fogDensityAboveBase(firstLower + float(i) * stepRise) * flatSpan
-                         : planetOpticalDepth(planetRay, start, ds);
-        float stepTransmit = exp(-tau);
-        float stepOpacity = fogOpacity(tau, stepTransmit);
-        float first = max(start, planetShadow.x);
-        float last = min(start + ds, planetShadow.y);
-        if (last > first) {
-            // Sample local occluders at the march resolution. The composite integrates the full planet shadow separately.
-            float prefix = tau * ((first - start) / ds);
-            float shadowDepth = tau * ((last - first) / ds);
-            stepOpacity = max(0.0, stepOpacity - exp(-prefix) * fogOpacity(shadowDepth, exp(-shadowDepth)));
-        }
         float scattered = transmit * stepOpacity;
-        float visibility = surfaceShadowed ? sunVisibilityInMedium(p, tiles.x, tiles.y) : 1.0;
+        float visibility = surfaceShadowed ? sunVisibilityInMedium(entry + dir * t, tiles.x, tiles.y) : 1.0;
         float lit = scattered * mix(1.0, visibility, shadowStrength);
         largestStep = max(largestStep, scattered);
         unoccluded += scattered;

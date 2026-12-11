@@ -963,6 +963,49 @@ function planetFogSunShadowGrazing(volumetric) {
     about: 'The shadow of a grazing sun keeps its sub-radius shape in front of a far slope' };
 }
 
+function planetFogShadowStep() {
+  const id = 'oracle-volumetric-planet-shadow-step';
+  const radius = 2000, closest = 400, distance = 850, half = 8;
+  const density = 0.0017, falloff = 0.09, intensity = 0.9;
+  const aim = sunAim(0, 175);
+  const black = [0, 0, 0];
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: half, farPlane: 1600 });
+    eye.components[0] = transform([0, 0, 0]);
+    return [
+      eye,
+      mesh('Distant dark slope', 'cube', [0, 0, -distance - 1], [0.2, 0.2, 0.02], black,
+        { lit: false, castShadows: false }),
+      // Seen from the sun, the wall covers the part of each lower ray behind the
+      // planet shadow, but leaves the eye end and the upper rays uncovered.
+      mesh('Shadow wall', 'cube', [32, -25, -1000], [0.64, 0.5, 0.02], black, { lit: false }),
+      sun(aim, intensity, undefined, { meshShadows: true, shadowExtent: 1400 }),
+      volume([{ type: 'heightFog', enabled: true, uniforms: {
+        u_planetRadius: radius, u_planetY: -radius, u_planetZ: -closest,
+        u_density: density, u_heightFalloff: falloff, u_skyFog: 0,
+        u_inscatter: 1, u_volumetric: 1, u_volumeRange: distance, u_temporal: 0,
+      }, colors: { u_fogColor: { r: 0, g: 0, b: 0, a: 1 } } }]),
+    ];
+  });
+  const x = 127, litRow = 56;
+  const at = (pixel) => ((pixel + 0.5) / SIZE * 2 - 1) * half;
+  // The upper ray misses both shadows. Integrate its transmission independently.
+  let tau = 0;
+  const span = distance / 4096;
+  for (let i = 0; i < 4096; ++i) {
+    const height = Math.hypot(at(x), radius - at(litRow), closest - (i + 0.5) * span) - radius;
+    tau += density * Math.exp(-falloff * height) * span;
+  }
+  const light = -Math.expm1(-tau) * phaseHG(-aim.toLight[2]) * intensity * 0.5;
+  const expect = [{ x: x / (SIZE - 1), y: litRow / (SIZE - 1), rgb: encodeLinear8([light, light, light]), tol: 5 }];
+  for (const row of [176, 180, 184, 188, 192, 196, 200]) {
+    expect.push({ x: x / (SIZE - 1), y: row / (SIZE - 1), rgb: black, tol: 5 });
+  }
+  return { id, doc, colorSpace: 'linear', expect, warm: true,
+    quality: { mode: 'high', asyncShaderCompile: false, profiles: { high: { fogVolumeSteps: 1 } } },
+    about: 'A coarse fog step reads local shadows only in the part lit by the planet sun' };
+}
+
 function heightFogThinExtinction() {
   const id = 'oracle-height-fog-thin-extinction';
   const density = 2e-10, hdrWhite = 16, ev = 10;
@@ -1649,6 +1692,7 @@ export const VOLUMETRIC_SCENES = [
   planetFogSunShadow(true),
   planetFogSunShadowGrazing(false),
   planetFogSunShadowGrazing(true),
+  planetFogShadowStep(),
   volumetricFog({ id: 'oracle-volumetric-shadow-ortho', ortho: true, shadows: true }),
   volumetricFog({ id: 'oracle-volumetric-shadow-perspective', ortho: false, shadows: true }),
 ];
