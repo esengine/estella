@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { App } from '../src/app/app';
 import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
+import { setTextureRecipeDrawer } from '../src/asset/textureRecipe';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { Transform } from '../src/ecs/component';
@@ -710,6 +711,53 @@ describe('collision tiles', () => {
         expect(pieces(app).map(([, piece]) => onPiece(piece, -8, 0)).find(value => value !== null)).toBeCloseTo(raised, 5);
         app.quit();
         assets.releaseAll();
+    });
+
+    it('rebuilds height, paint and collision when a heightmap or splatmap recipe input changes', async () => {
+        const app = boot();
+        const input = 'ground-input.png';
+        let heightSample = 32;
+        setTextureRecipeDrawer({
+            revision: 'terrain-field-recipe-watch-test',
+            needs: () => [input],
+            draw: (source, files) => {
+                const value = new Uint8Array(files.get(input)!)[0]!;
+                const rgba = source === 'paint' ? value < 128 ? [255, 0, 0, 0] : [0, 255, 0, 0] : [value, 0, 0, 255];
+                return { width: 2, height: 2, pixels: Uint8Array.from([...rgba, ...rgba, ...rgba, ...rgba]) };
+            },
+        });
+        const assets = AssetRealm.create({ module: app.wasmModule!, backend: {
+            resolveUrl: path => path,
+            fetchBinary: async path => path === input ? Uint8Array.of(heightSample).buffer
+                : new TextEncoder().encode(path === 'paint.esimage' ? 'paint' : 'height').buffer,
+            fetchText: async () => { throw new Error('Unexpected text asset'); },
+        } });
+        vi.spyOn(assets, 'load').mockImplementation(() => new Promise(() => {}));
+        app.insertResource(Assets, assets);
+        try {
+            const entity = spawn(app, { extent: TerrainExtent.Area, sizeX: 32, sizeZ: 32,
+                height: 8, erosion: 0, cellSize: 1, heightmap: 'height.esimage', splatmap: 'paint.esimage' });
+            mover(app, 0, 0);
+            const terrains = app.getResource(TerrainsRes);
+            const expectGround = (sample: number, weight: readonly number[]) => {
+                const built = terrains.built_.get(entity)!;
+                const found = terrains.heightAt(0, 0);
+                expect(found).toBeCloseTo(8 * sample / 255, 5);
+                expect(pieces(app).map(([, piece]) => onPiece(piece, 0, 0)).find(value => value !== null)).toBeCloseTo(found!, 5);
+                expect(groundPaintAt(built.source!, built.surface!, { x: 0, y: 0, z: 0 }, 0, 0)).toEqual(weight);
+            };
+            await tick(app, 12);
+            expectGround(32, [1, 0, 0, 0]);
+
+            heightSample = 192;
+            assets.invalidate(input);
+            await tick(app, 12);
+            expectGround(192, [0, 1, 0, 0]);
+        } finally {
+            app.quit();
+            assets.releaseAll();
+            setTextureRecipeDrawer(null);
+        }
     });
 
     it.each(['document', 'overview', 'pending overview'] as const)('recovers tiled ground when its %s changes during initial load', async missing => {

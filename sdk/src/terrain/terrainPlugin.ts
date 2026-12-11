@@ -68,7 +68,7 @@ import { CollisionGeometryRes, collisionGeometryOf } from '../runtime/collisionG
 import { chunksOf, ProceduralChunksRes } from '../residency/chunks';
 import { movers } from './movers';
 import {
-    ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type GroundLayerState,
+    ImageRevisions, imagePixelsAt, refreshGroundLayers, releaseLayerArrays, type GroundLayerState, type LayerSourceWatch,
 } from './layerArrays';
 import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases, bindStrataWarpPhase } from './groundPhases';
 import {
@@ -354,6 +354,7 @@ function surfaceTexelsOf(app: App): number {
 /** What the plugin knows about one terrain it has built. */
 interface Built extends GroundLayerState {
     signature: string;
+    fieldImages?: LayerSourceWatch;
     paintInputs?: { key: string; refs: Set<string> };
     paintTargets?: TerrainPaintTarget[];
     physical?: Map<string, TerrainPhysicalMaterial>;
@@ -1183,7 +1184,7 @@ export function isGroundLoadingIn(app: App, area: readonly [number, number, numb
 }
 
 /** What changes the ground source, independently of its render material and page atlas. */
-function signatureOf(data: TerrainData, at: { x: number; z: number }, images: string): string {
+function signatureOf(data: TerrainData, at: { x: number; z: number }): string {
     const { paintLayers: _paint, landscapeSpline: _splines, layerColor0: _a, layerColor1: _b, layerColor2: _c, layerColor3: _d, detail: _e, drawDistance: _f, virtualTexture: _vt, virtualTextureFrom: _vtf,
         collision: _g, collisionDistance: _h, collisionLayer: _i, friction: _j, colorMap: _k, colorMapStrength: _l, occlusionMap: _m, occlusionStrength: _n, horizonShadow: _hs, horizonMap: _hm, material: _material, layers, ...rest } = data;
     // Which layers are only what the arrays are packed from; whether there are any is which shader the ground is drawn with.
@@ -1193,7 +1194,7 @@ function signatureOf(data: TerrainData, at: { x: number; z: number }, images: st
     const fromProvider = data.extent === TerrainExtent.Infinite || (!data.heightmap && !data.tiles);
     const where = fromProvider ? `@${at.x},${at.z}` : '';
     const late = fromProvider && data.provider !== NOISE_PROVIDER ? `#${terrainProvidersRevision()}` : '';
-    return `${JSON.stringify(shape)}${where}${late}${images}`;
+    return `${JSON.stringify(shape)}${where}${late}`;
 }
 
 function configuredPaint(app: App, data: TerrainData): TerrainPaintTarget[] {
@@ -1316,19 +1317,22 @@ export class TerrainPlugin implements Plugin {
             if (entities.length > 0) app.world.ensureTransformsComposed();
             for (const entity of entities) {
                 const data = app.world.get(entity, Terrain) as TerrainData;
-                const images = this.images_.of(app, [data.heightmap, data.splatmap, data.splatmap2]);
                 const at = renderWorldPosition(app.world, entity, app.world.get(entity, Transform));
-                const signature = signatureOf(data, at, images);
+                const signature = signatureOf(data, at);
                 const requestedAtlasSize = this.quality_.terrainAtlasSize;
                 let built = terrains.built_.get(entity);
+                const hasFieldImages = rendering && data.extent !== TerrainExtent.Infinite && !data.tiles
+                    && Boolean(data.heightmap || data.splatmap || data.splatmap2);
+                const imagesChanged = Boolean(built?.fieldImages) !== hasFieldImages || built?.fieldImages?.current() === false;
                 const shaderChanged = !!built?.data.layers?.length !== !!data.layers?.length;
                 const atlasChanged = rendering && built?.source && !built.loading && built.requestedAtlasSize !== requestedAtlasSize;
                 const materialChanged = rendering && built?.source && (built.data.material || 0) !== (data.material || 0);
-                if (!built || built.signature !== signature || shaderChanged || atlasChanged || materialChanged) {
+                if (!built || built.signature !== signature || imagesChanged || shaderChanged || atlasChanged || materialChanged) {
                     // A new atlas or material still draws the same editable ground.
-                    const keepSource = built?.signature === signature && !built.loading ? built.source : null;
+                    const keepSource = built?.signature === signature && !imagesChanged && !built.loading ? built.source : null;
                     const keepSurface = keepSource ? built!.surface : null;
                     const paintTargets = keepSource ? built!.paintTargets : undefined;
+                    const fieldImages = keepSource ? built!.fieldImages : hasFieldImages ? this.images_.watch(app) : undefined;
                     let previousDraw: Built | undefined;
                     let drawRoot: Entity | undefined;
                     const active = built?.active ?? true;
@@ -1346,7 +1350,7 @@ export class TerrainPlugin implements Plugin {
                         this.destroy(app, built);
                     }
                     built = {
-                        signature, data: { ...data }, source: null, surface: null, epoch: (built?.epoch ?? 0) + 1, loading: true, cancel: null,
+                        signature, fieldImages, data: { ...data }, source: null, surface: null, epoch: (built?.epoch ?? 0) + 1, loading: true, cancel: null,
                         requestedAtlasSize, table: new PageTable(requestedAtlasSize), heights: 0, paint: 0, mesh: 0, instance: 0,
                         active: drawRoot === undefined || active, drawRoot, previousDraw, drawQuality, paintTargets,
                         nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, edits: 0,
@@ -1427,6 +1431,8 @@ export class TerrainPlugin implements Plugin {
     private async load(app: App, entity: Entity, built: Built, at: Vec3): Promise<void> {
         const epoch = built.epoch;
         const data = built.data;
+        const images = built.fieldImages;
+        const current = () => built.epoch === epoch && app.world.valid(entity) && images?.current() !== false;
         try {
             if (data.extent === TerrainExtent.Infinite) {
                 const provider = providerOf(data);
@@ -1435,18 +1441,24 @@ export class TerrainPlugin implements Plugin {
             } else if (data.tiles) {
                 this.watchTileImages(app);
                 const doc = await readTileDocument(app, data.tiles);
-                if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                if (!current()) return;
                 built.tileOverviewRefs = [doc.overview, doc.overviewSplat, doc.overviewSplat2].filter(ref => ref !== undefined);
                 const source = await tiledSourceOf(app, data, doc);
-                if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                if (!current()) return;
                 built.source = source;
             } else {
                 // A heightmap named and not read is a failure: a world built on that ground must not quietly get other ground.
-                const height = await this.pixelsOf(app, data.heightmap);
+                const read = (path: string) => path ? imagePixelsAt(app, path, images?.record) : null;
+                if (images) for (const path of [data.heightmap, data.splatmap, data.splatmap2]) {
+                    if (path) images.record(path);
+                }
+                const height = await read(data.heightmap);
+                if (!current()) return;
                 if (data.heightmap && !height) throw new TerrainUnavailable(`the heightmap ${data.heightmap} could not be read: it is read as data, so it must ship as the PNG it is (not compressed)`);
-                const splat = await this.pixelsOf(app, data.splatmap);
-                const splat2 = await this.pixelsOf(app, data.splatmap2);
-                if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                const splat = await read(data.splatmap);
+                if (!current()) return;
+                const splat2 = await read(data.splatmap2);
+                if (!current()) return;
                 // Without a heightmap an area is a window on its provider's ground, read where it stands in the world: two areas side by
                 // side are one ground, and the area is the same ground the provider gives without end.
                 let range: [number, number] = [0, data.height];
@@ -1458,7 +1470,7 @@ export class TerrainPlugin implements Plugin {
                     const checked = new ProviderSource(provider, data.world, data.seed, data.generatorVersion, 0, 0, 1, paintBy(provider, data));
                     range = [checked.minHeight, checked.maxHeight];
                     made = await windowOf(provider, data, at.x, at.z, range);
-                    if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                    if (!current()) return;
                 }
                 let field = made, flow: Float32Array | null = null;
                 if (data.erosion > 0) {
@@ -1466,7 +1478,7 @@ export class TerrainPlugin implements Plugin {
                     let hardness: Float32Array | undefined;
                     if (data.paintLayers?.length) {
                         const rows = await resolvePaintInfo(app, configuredPaint(app, data));
-                        if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                        if (!current()) return;
                         const base = new FieldSource(made, data, splat, null, range, splat2, rows);
                         hardness = new Float32Array(made.width * made.height);
                         const dw = range[1] - range[0];
@@ -1481,7 +1493,7 @@ export class TerrainPlugin implements Plugin {
                     built.cancel = job.cancel;
                     const worn = await job.done;
                     built.cancel = null;
-                    if (built.epoch !== epoch || !app.world.valid(entity)) return;
+                    if (!current()) return;
                     field = worn.field;
                     flow = worn.flow;
                 }
@@ -1495,7 +1507,7 @@ export class TerrainPlugin implements Plugin {
             built.surface = terrainSurfaceOf(built.source, Math.max(data.cellSize, 1e-3));
             app.getResource(TerrainsRes).revision_++;
         } catch (e) {
-            if (built.epoch === epoch) {
+            if (current()) {
                 built.failure = e instanceof Error ? e.message : String(e);
                 log.error('terrain', 'building the terrain failed', e);
             }
@@ -1564,16 +1576,6 @@ export class TerrainPlugin implements Plugin {
             // Keep the last collision material until the replacement (or fallback) is resolved.
             if (current()) publishPhysical(physical);
         });
-    }
-
-    private async pixelsOf(app: App, path: string): Promise<{ width: number; height: number; pixels: Uint8Array; wide?: Uint16Array } | null> {
-        if (!path || !app.hasResource(Assets)) return null;
-        return this.pixelsAt(app, path);
-    }
-
-    /** An image file's pixels exactly as stored (no premultiply, no colour conversion), by its project path or reference. */
-    private pixelsAt(app: App, path: string): ReturnType<typeof imagePixelsAt> {
-        return imagePixelsAt(app, path);
     }
 
     /** The stock material: the Terrain shader, compiled once. */
