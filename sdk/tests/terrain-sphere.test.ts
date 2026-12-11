@@ -7,6 +7,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { RuntimeConfig } from '../src/defaults';
 import { MeshRenderer, Transform } from '../src/ecs/component';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
+import { defineSystem, Schedule } from '../src/ecs/system';
 import { DeviceStatus } from '../src/render/renderer';
 import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
@@ -15,7 +16,9 @@ import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
 import { planetPageJoin, PlanetPageJoins } from '../src/terrain/planetPageJoins';
 import { registerPlanetProvider } from '../src/terrain/planetProvider';
-import { PlanetRegistry } from '../src/terrain/planetQuery';
+import { PlanetRegistry, PlanetRegistryRes } from '../src/terrain/planetQuery';
+import { RigidBody3D } from '../src/physics3d/Physics3DComponents';
+import { CollisionGeometryRes } from '../src/runtime/collisionGeometry';
 import { createMockModule } from './mocks/wasm';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
@@ -173,6 +176,84 @@ describe('a planet as a cube', () => {
         expect(plugin['planets_']!.built_.get(entity)).not.toBe(built);
         expect(range).toHaveBeenCalledTimes(2);
         plugin.cleanup(app);
+    });
+
+    it('withdraws queries and collision with an inactive planet and reuses resident pages when it returns', async () => {
+        setDefaultContext(new AppContext());
+        const app = App.new();
+        const module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        app.insertResource(Assets, {} as never);
+        const plugin = new PlanetPlugin();
+        plugin['prepare'] = async (_app, built) => { built.pending = true; };
+        app.addPlugin(plugin);
+
+        const provider = 'planet-activity-test';
+        registerPlanetProvider({ id: provider, versions: [1], range: () => [0, 4],
+            sample: ({ count }) => ({ heights: new Float32Array(count).fill(4) }) });
+        const group = app.world.spawn(), entity = app.world.spawn(), mover = app.world.spawn();
+        app.world.insert(group, Transform, {});
+        app.world.insert(entity, Transform, {});
+        app.world.setParent(entity, group);
+        app.world.insert(entity, Planet, { provider, radius: 64, cellSize: 2, collision: true, collisionDistance: 12 });
+        const position = { x: 3, y: 70, z: 4 };
+        app.world.insert(mover, Transform, { position, worldPosition: position });
+        app.world.insert(mover, RigidBody3D, { bodyType: 2 });
+        const step = async (frames = 1) => {
+            for (let i = 0; i < frames; i++) {
+                await app.tick(1 / 60);
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+        };
+        await step(10);
+        const registry = app.getResource(PlanetRegistryRes);
+        const geometry = app.getResource(CollisionGeometryRes);
+        expect(registry.groundPoint(entity, 0, 70, 0)).toEqual([0, 68, 0]);
+        expect(geometry.size).toBeGreaterThan(0);
+        const built = plugin['planets_']!.built_.get(entity)!;
+        const key = sphereNodeKey({ face: 0, level: built.source!.levels - 1, ix: 0, iz: 0 });
+        const page = built.table.claim(key, 4, 4);
+        expect(page).toBeTruthy();
+
+        app.setPaused(true);
+        app.world.setEntitySelfActive(group, false);
+        await step();
+        expect(app.world.isEntityActive(built.drawRoot!)).toBe(false);
+        expect(registry.nearest(0, 70, 0)).toBeNull();
+        expect(registry.groundPoint(entity, 0, 70, 0)).toBeNull();
+        expect(geometry.size).toBe(0);
+        expect(built.table.get(key)).toBe(page);
+
+        app.world.setEntitySelfActive(group, true);
+        await step();
+        expect(app.world.isEntityActive(built.drawRoot!)).toBe(true);
+        expect(registry.groundPoint(entity, 0, 70, 0)).toEqual([0, 68, 0]);
+        app.setPaused(false);
+        await step(10);
+        expect(geometry.size).toBeGreaterThan(0);
+        expect(plugin['planets_']!.built_.get(entity)).toBe(built);
+        expect(built.table.get(key)).toBe(page);
+
+        const observePhysics = vi.fn(() => [registry.nearest(0, 70, 0), geometry.size]);
+        app.addSystemToSchedule(Schedule.FixedUpdate, defineSystem([], () => { observePhysics(); }));
+        app.world.setEntitySelfActive(group, false);
+        await step(2);
+        expect(observePhysics.mock.results[0]?.value).toEqual([null, 0]);
+        app.world.setEntitySelfActive(group, true);
+        await step(10);
+        expect(geometry.size).toBeGreaterThan(0);
+
+        app.world.update(entity, Planet, data => { data.provider = 'unavailable-planet-activity-test'; });
+        await step();
+        expect(registry.nearest(0, 70, 0)).toBeNull();
+        expect(geometry.size).toBe(0);
+        app.world.update(entity, Planet, data => { data.provider = provider; });
+        await step(10);
+        expect(registry.groundHeight(entity, 0, 70, 0)).toBe(4);
+        expect(geometry.size).toBeGreaterThan(0);
+        plugin.cleanup(app);
+        expect(registry.planets.size).toBe(0);
+        expect(geometry.size).toBe(0);
     });
 
     it('ranks waiting pages from the new eye while reusing their centres', () => {

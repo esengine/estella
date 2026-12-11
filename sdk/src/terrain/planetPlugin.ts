@@ -302,7 +302,7 @@ export class PlanetPlugin implements Plugin {
                 const signature = signatureOf(data);
                 let built = planets.built_.get(entity);
                 if (!built || built.signature !== signature || (built.failure && built.providers !== planetProvidersRevision())) {
-                    if (built) { this.destroy(app, built); removePlanetCollision(app, entity); }
+                    if (built) this.dropPlanet(app, planets, registry, entity);
                     built = this.make(signature, data, (built?.epoch ?? 0) + 1);
                     planets.built_.set(entity, built);
                 }
@@ -317,24 +317,11 @@ export class PlanetPlugin implements Plugin {
                 source.paint = () => registry.paintOf(entity);
                 this.refreshPaint(built, registry.paintRevisionOf(entity));
                 this.resizeAtlas(app, built, this.quality_.terrainAtlasSize);
-                registry.planets.set(entity, {
-                    centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
-                    height: (dx, dy, dz) => sampleAt(source, dx, dy, dz)?.heights[0] ?? null,
-                    paint: (dx, dy, dz) => { const got = sampleAt(source, dx, dy, dz); return got?.paint ? Array.from(got.paint.subarray(0, 4)) : null; },
-                    sampleMany: (directions, count) => {
-                        const got = source.provider.sample({ world: source.world, seed: source.seed, version: source.version, radius: source.radius, directions, count });
-                        return got instanceof Promise ? null : got;
-                    },
-                    worker: source.provider.workerSource ? { source: source.provider.workerSource, seed: source.seed, version: source.version, world: source.world } : null,
-                    fieldNames: source.provider.fields ?? [],
-                    fieldsAt: source.provider.fields ? (dx, dy, dz) => { const got = sampleAt(source, dx, dy, dz); return got?.fields ? Array.from(got.fields) : null; } : null,
-                    layers: built.data.layers.map((ref, i) => (ref.split('/').pop() ?? '').replace(/\.[^.]*$/, '') || `layer${i}`),
-                });
+                this.publishSurface(app, registry, entity, built, source, at);
                 const drawRoot = groundDrawRoot(app.world, built.drawRoot, 'PlanetDrawRoot', at);
                 built.drawRoot = drawRoot;
-                this.syncDrawRootActivity(app, entity, drawRoot);
+                this.syncDrawRootActivity(app, drawRoot, true);
                 this.keepSea(app, entity, drawRoot, built, at);
-                updatePlanetCollision(app, entity, built.source, built.epoch, built.data, at);
                 if (!built.instance) {
                     if (!built.pending) void this.prepare(app, built);
                     continue;
@@ -342,11 +329,9 @@ export class PlanetPlugin implements Plugin {
                 this.draw(app, entity, built, at);
             }
         }, { name: 'PlanetSystem' }));
-        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
-            for (const [entity, built] of planets.built_) {
-                if (built.drawRoot !== undefined) this.syncDrawRootActivity(app, entity, built.drawRoot);
-            }
-        }, { name: 'PlanetActivity', runWhenPaused: true }));
+        const syncActivity = () => this.syncActivity(app, planets, registry);
+        app.addSystemToSchedule(Schedule.FixedPreUpdate, defineSystem([], syncActivity, { name: 'PlanetPhysicsActivity' }));
+        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], syncActivity, { name: 'PlanetActivity', runWhenPaused: true }));
     }
 
     cleanup(app?: App): void {
@@ -355,8 +340,10 @@ export class PlanetPlugin implements Plugin {
         this.releaseHooks_?.();
         this.releaseHooks_ = undefined;
         const planets = this.planets_;
-        if (app && planets) for (const [entity, built] of planets.built_) { this.destroy(app, built); removePlanetCollision(app, entity); }
-        planets?.built_.clear();
+        if (app && planets) {
+            const registry = app.hasResource(PlanetRegistryRes) ? app.getResource(PlanetRegistryRes) : undefined;
+            for (const entity of planets.built_.keys()) this.dropPlanet(app, planets, registry, entity);
+        } else planets?.built_.clear();
         if (this.stock_) Material.release(this.stock_);
         this.stock_ = 0;
     }
@@ -1009,17 +996,49 @@ export class PlanetPlugin implements Plugin {
         built.placement = placement;
     }
 
-    private syncDrawRootActivity(app: App, entity: Entity, drawRoot: Entity): void {
+    private publishSurface(app: App, registry: PlanetRegistry, entity: Entity, built: Built, source: PlanetPageSource, at: Vec3): void {
+        registry.planets.set(entity, {
+            centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
+            height: (dx, dy, dz) => sampleAt(source, dx, dy, dz)?.heights[0] ?? null,
+            paint: (dx, dy, dz) => { const got = sampleAt(source, dx, dy, dz); return got?.paint ? Array.from(got.paint.subarray(0, 4)) : null; },
+            sampleMany: (directions, count) => {
+                const got = source.provider.sample({ world: source.world, seed: source.seed, version: source.version, radius: source.radius, directions, count });
+                return got instanceof Promise ? null : got;
+            },
+            worker: source.provider.workerSource ? { source: source.provider.workerSource, seed: source.seed, version: source.version, world: source.world } : null,
+            fieldNames: source.provider.fields ?? [],
+            fieldsAt: source.provider.fields ? (dx, dy, dz) => { const got = sampleAt(source, dx, dy, dz); return got?.fields ? Array.from(got.fields) : null; } : null,
+            layers: built.data.layers.map((ref, i) => (ref.split('/').pop() ?? '').replace(/\.[^.]*$/, '') || `layer${i}`),
+        });
+        updatePlanetCollision(app, entity, source, built.epoch, built.data, at);
+    }
+
+    /** Keep resident pages for a hidden planet, while withdrawing its world queries and colliders. */
+    private syncActivity(app: App, planets: Planets, registry: PlanetRegistry): void {
         const { world } = app;
-        const active = world.isEntityActive(entity);
+        for (const [entity, built] of planets.built_) {
+            if (built.drawRoot === undefined) continue;
+            const active = world.isEntityActive(entity) && world.has(entity, Planet) && world.has(entity, Transform);
+            if (!active) {
+                if (registry.planets.delete(entity)) removePlanetCollision(app, entity);
+            } else if (!registry.planets.has(entity) && built.source) {
+                const transform = world.tryGet(entity, Transform);
+                if (transform) this.publishSurface(app, registry, entity, built, built.source, renderWorldPosition(world, entity, transform));
+            }
+            this.syncDrawRootActivity(app, built.drawRoot, active && registry.planets.has(entity));
+        }
+    }
+
+    private syncDrawRootActivity(app: App, drawRoot: Entity, active: boolean): void {
+        const { world } = app;
         if (world.isEntityActive(drawRoot) !== active) world.setEntitySelfActive(drawRoot, active);
     }
 
-    private dropPlanet(app: App, planets: Planets, registry: PlanetRegistry, entity: Entity): void {
+    private dropPlanet(app: App, planets: Planets, registry: PlanetRegistry | undefined, entity: Entity): void {
         const built = planets.built_.get(entity);
         if (!built) return;
         planets.built_.delete(entity);
-        registry.planets.delete(entity);
+        registry?.planets.delete(entity);
         this.destroy(app, built);
         removePlanetCollision(app, entity);
     }
