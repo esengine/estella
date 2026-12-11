@@ -320,7 +320,7 @@ function scene() {
     { type: 'gtao', enabled: true, uniforms: { u_radius: 60, u_intensity: 1 } },
     { type: 'ssr', enabled: false, uniforms: { u_intensity: 0.7, u_maxDistance: 900, u_thickness: 10 } },
     { type: 'heightFog', enabled: true, colors: { u_fogColor: { r: 0.62, g: 0.72, b: 0.84, a: 1 }, u_sunColor: { r: 1, g: 0.86, b: 0.62, a: 1 } },
-      uniforms: { u_density: 0.000075, u_heightFalloff: 0.0014, u_baseHeight: waterY, u_inscatter: 0.6, u_skyFog: 0.5, u_volumetric: 0.5, u_volumeRange: 4000 } },
+      uniforms: { u_density: 0.000055, u_heightFalloff: 0.0014, u_baseHeight: waterY, u_inscatter: 0.6, u_skyFog: 0.5, u_volumetric: 0.5, u_volumeRange: 4000 } },
     { type: 'lightShafts', enabled: true, uniforms: { u_intensity: 0.35 } },
     { type: 'taa', enabled: true, uniforms: { u_blend: 0.1 } },
     { type: 'autoExposure', enabled: true, uniforms: { u_bias: -0.1, u_minEV: -2, u_maxEV: 2 } },

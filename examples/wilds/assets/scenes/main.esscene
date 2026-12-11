@@ -91,7 +91,7 @@
          }
         },
         "uniforms": {
-         "u_density": 0.000075,
+         "u_density": 0.000055,
          "u_heightFalloff": 0.0014,
          "u_baseHeight": 112,
          "u_inscatter": 0.6,
