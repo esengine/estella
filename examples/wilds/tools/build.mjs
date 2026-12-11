@@ -326,7 +326,7 @@ function scene() {
     { type: 'autoExposure', enabled: true, uniforms: { u_bias: -0.1, u_minEV: -2, u_maxEV: 2 } },
     { type: 'colorGrade', enabled: true, uniforms: { u_contrast: 1.08, u_saturation: 1.12 } },
     // Keep the glow around highlights from washing over the backlit hills.
-    { type: 'bloom', enabled: true, uniforms: { u_threshold: 1.1, u_intensity: 0.18, u_radius: 1.1 } },
+    { type: 'bloom', enabled: true, uniforms: { u_threshold: 1.1, u_intensity: 0.18, u_radius: 0.7 } },
     { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } },
   ];
   const entities = [
