@@ -1,0 +1,242 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-shadow-camera-distance",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 105,
+       "z": 105
+      },
+      "rotation": {
+       "x": -0.3826834323650898,
+       "y": 0,
+       "z": 0,
+       "w": 0.9238795325112867
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 500,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "fov": 42
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.16
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.9335804264972017,
+       "x": -0.35836794954530027,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1,
+      "meshShadows": true,
+      "shadowExtent": 270,
+      "shadowBias": 0.001
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Soil",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -0.7,
+       "z": 0
+      },
+      "scale": {
+       "x": 2.24,
+       "y": 0.014,
+       "z": 2.24
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.55,
+       "g": 0.47,
+       "b": 0.37,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Faded foliage",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -24,
+       "y": 12,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.16,
+       "y": 0.24,
+       "z": 0.12
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-foliage-shadow-camera-distance-fade.esmaterial",
+      "castShadows": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Shadow control",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 24,
+       "y": 12,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.16,
+       "y": 0.24,
+       "z": 0.12
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-foliage-shadow-camera-distance-control.esmaterial",
+      "castShadows": true
+     }
+    }
+   ]
+  }
+ ]
+}

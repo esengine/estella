@@ -63,6 +63,8 @@ struct FrameConstants {
     glm::vec4 perspectiveClipPlanes{0.0f};
     /// The residual on each axis. Combine it with local offsets before adding the high part.
     glm::vec4 renderOriginLow{0.0f};
+    /// The scene eye for view-dependent geometry in a shadow pass. Same convention as camera.
+    glm::vec4 sceneCamera{0.0f, 0.0f, 1.0f, 0.0f};
 };
 
 /**

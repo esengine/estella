@@ -239,18 +239,21 @@ static void setFrameRenderOrigin(FrameConstants& frame) {
     frame.renderOriginLow = glm::vec4(low, 0.0f);
 }
 
-void RenderContext::prepareFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection) {
+void RenderContext::prepareFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection,
+                                          std::optional<glm::vec4> sceneCamera) {
     if (ubo == BufferHandle::Invalid) return;
     FrameConstants frame{viewProjection, cameraFromViewProjection(viewProjection),
                          glm::inverse(viewProjection)};
+    frame.sceneCamera = sceneCamera.value_or(frame.camera);
     setFrameRenderOrigin(frame);
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     device_.updateBuffer(ubo, 0, &frame, sizeof(FrameConstants));
 }
 
-void RenderContext::useFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection) {
+void RenderContext::useFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection,
+                                      std::optional<glm::vec4> sceneCamera) {
     if (ubo == BufferHandle::Invalid) return;
-    prepareFrameConstants(ubo, viewProjection);
+    prepareFrameConstants(ubo, viewProjection, sceneCamera);
     bindFrameConstants(ubo);
 }
 
@@ -272,6 +275,7 @@ void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat
     // space a shader will hand back.
     FrameConstants frame{upload, cameraFromViewProjection(engine), glm::inverse(upload), {},
                          raster, distanceFog, perspectiveClipPlanes};
+    frame.sceneCamera = frame.camera;
     setFrameRenderOrigin(frame);
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
     device_.updateBuffer(frameUbo_, 0, &frame, sizeof(FrameConstants));

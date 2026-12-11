@@ -2645,6 +2645,42 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   }
 }
 
+function foliageShadowCameraDistance() {
+  const id = 'oracle-foliage-shadow-camera-distance';
+  const faded = id + '-fade.esmaterial';
+  const control = id + '-control.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, projectionType: 0, fov: 42, nearPlane: 0.1, farPlane: 500 });
+    view.components[0] = transform([0, 105, 105], axisAngle([1, 0, 0], -45));
+    return [view, ambient(0.16), sun(sunAim(42, 0), 1, [1, 1, 1], { meshShadows: true, shadowExtent: 270, shadowBias: 0.001 }),
+      mesh('Soil', 'cube', [0, -0.7, 0], [2.24, 0.014, 2.24], [0.55, 0.47, 0.37], { castShadows: false }),
+      mesh('Faded foliage', 'cube', [-24, 12, 0], [0.16, 0.24, 0.12], [1, 1, 1],
+        { material: `/scenes/${faded}`, castShadows: true }),
+      mesh('Shadow control', 'cube', [24, 12, 0], [0.16, 0.24, 0.12], [1, 1, 1],
+        { material: `/scenes/${control}`, castShadows: true }),
+    ];
+  });
+  const green = { r: 0.11, g: 0.42, b: 0.08, a: 1 };
+  const material = (fade) => ({
+    version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_baseColor: green, u_tipColor: green, u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0,
+      u_thinDistance: fade ? 240 : 0, u_thinEnd: fade ? 110 : 0,
+    },
+  });
+  const litSoil = [181, 169, 152];
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 72, msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    files: { [faded]: material(true), [control]: material(false) },
+    // Two positions under the vanished caster and one under the still-visible one.
+    expect: [
+      [80, 110, litSoil], [79, 124, litSoil], [162, 100, [84, 78, 70]], [184, 106, [75, 141, 64]],
+    ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
+    about: 'Foliage follows the perspective scene camera distance in both the colour pass and the directional shadow pass',
+  };
+}
+TERRAIN_SCENES.push(foliageShadowCameraDistance());
+
 function foliageWaterDepthEdge() {
   const id = 'oracle-foliage-water-depth-edge';
   const grass = id + '-grass.esmaterial';

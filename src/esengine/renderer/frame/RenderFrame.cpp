@@ -4399,7 +4399,8 @@ void RenderFrame::drawShadowView(usize vi) {
         shadow_pool_uploaded_ = true;
     }
     device_.setViewport(view.x, view.y, view.size, view.size);
-    context_.useFrameConstants(shadow_frame_ubos_[vi], view.view_projection);
+    context_.useFrameConstants(shadow_frame_ubos_[vi], view.view_projection,
+                               cameraFromViewProjection(shadowViewProjection()));
     context_.lights().uploadAndBind();
     if (anyHeld) {
         held.execute(device_, shadow_pool_, context_.materials(), context_.getWhiteTextureId(), nullptr, context_.perDrawBlocks());

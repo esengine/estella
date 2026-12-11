@@ -34,6 +34,7 @@
 
 // Third-party
 #include <glm/glm.hpp>
+#include <optional>
 
 namespace esengine {
 
@@ -185,9 +186,11 @@ public:
      *          open pass, so views sharing one UBO all read the last write. One
      *          buffer each makes the BINDING, an encoder command, what varies.
      */
-    void useFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection);
+    void useFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection,
+                           std::optional<glm::vec4> sceneCamera = std::nullopt);
     /// Stage a light view before the render passes and switch to it without a mid-pass upload.
-    void prepareFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection);
+    void prepareFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection,
+                               std::optional<glm::vec4> sceneCamera = std::nullopt);
     void bindFrameConstants(BufferHandle ubo);
 
     /** @brief The buffer the camera's FrameConstants live in, for a compute pass that reads them (it is bound at group 0). */
