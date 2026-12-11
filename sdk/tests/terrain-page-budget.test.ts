@@ -509,6 +509,7 @@ describe('incremental terrain pages', () => {
         expect(uploads).toEqual([]);
         pending[1]!.resolve(image);
         await Promise.resolve();
+        schedule();
         expect(uploads).toEqual([image.min]);
         expect(table.get(key)).toMatchObject({ min: image.min, stale: false });
         expect(built.pageRequestsInFlight).toBe(0);
@@ -580,6 +581,7 @@ describe('incremental terrain pages', () => {
         pending.at(-1)!();
         await Promise.resolve();
         await Promise.resolve();
+        look(2000);
         expect(table.get('0:2000:0')?.min).toBeCloseTo(5, 3);
     });
 
@@ -622,9 +624,45 @@ describe('incremental terrain pages', () => {
         pending[1]!({ ...image, min: 3 });
         pending[2]!(image);
         await Promise.resolve();
+        look(left);
         expect(uploads).toEqual([image.min]);
         expect(table.get('0:0:0')?.min).toBe(image.min);
         expect(built.pageRequestsInFlight).toBe(0);
+    });
+
+    it('uploads a burst of finished worker pages over the frames the budget allows', async () => {
+        const plugin = new TerrainPlugin();
+        const terrains = new Terrains();
+        const pending: ((image: PageImage) => void)[] = [];
+        terrains.setPager(() => new Promise(resolve => pending.push(resolve)));
+        const bakes = { mark: () => {}, urge: () => {}, hasTime: () => false };
+        const app = { hasResource: () => true, getResource: (resource: unknown) => resource === BakesRes ? bakes : terrains } as unknown as App;
+        const keys = ['0:0:0', '0:1:0', '0:2:0'];
+        const wanted = new Map(keys.map((key, ix) => [key, { level: 0, ix, iz: 0, x0: ix * 64, z0: 0, size: 64 }]));
+        const table = new PageTable(PAGE_SIDE * 2);
+        const built = { epoch: 1, edits: 0, heights: 1, asked: new Set<string>(), pageRequestsInFlight: 0, table, wanted };
+        const source: TerrainSource = { infinite: true, bounds: null, minHeight: 0, maxHeight: 10,
+            height: () => 5, normal: () => [0, 1, 0], paint: () => [1, 0, 0, 0] };
+        const image = makePage(source, 0, 0, 64) as PageImage;
+        const upload = vi.fn();
+        plugin['uploadPage'] = upload;
+        const make = () => plugin['makePages'](app, built as never, source, [0, 0, 0], { x: 0, y: 0, z: 0 });
+        make();
+        expect(pending).toHaveLength(3);
+        for (const reply of pending) reply(image);
+        await Promise.resolve();
+        expect(upload).not.toHaveBeenCalled();
+        expect(table.size).toBe(0);
+
+        make();
+        expect(upload).toHaveBeenCalledTimes(1);
+        wanted.delete(keys[1]!);
+        make();
+        expect(upload).toHaveBeenCalledTimes(2);
+        expect(table.get(keys[1]!)).toBeUndefined();
+        expect(table.get(keys[2]!)?.min).toBe(image.min);
+        expect(built.asked.size).toBe(0);
+        expect(pending).toHaveLength(3);
     });
 
     it('starts the refused page on the main thread and leaves the accepted page to the worker', () => {

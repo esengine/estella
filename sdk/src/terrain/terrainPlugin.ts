@@ -26,7 +26,7 @@ import {
 import { Assets } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats } from '../render/material';
-import { Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, deviceGeneration, type RenderTargetHandle } from '../render/renderer';
+import { DeviceStatus, Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, deviceGeneration, getDeviceStatus, type RenderTargetHandle } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
@@ -402,6 +402,7 @@ interface Built {
     asked: Set<string>;
     /** Includes obsolete requests until their promises settle, to bound requests sent to providers. */
     pageRequestsInFlight: number;
+    pageReplies?: Map<string, PageImage>;
     /** The workers failed one of this terrain's pages: it makes its own. */
     pagerFailed?: boolean;
     /** The terrain's own way to the workers, for the ground it is now (`key`), and how long that ground has gone unedited. */
@@ -521,6 +522,7 @@ function invalidatePageWork(built: Built): void {
     built.edits++;
     if (built.asked.size > 0) built.asked = new Set();
     built.pageWork = undefined;
+    built.pageReplies?.clear();
 }
 
 type GroundBounds = readonly [number, number, number, number];
@@ -1101,6 +1103,7 @@ export class Terrains {
         this.pager_ = pager;
         for (const built of this.built_.values()) {
             if (built.asked.size > 0) built.asked = new Set();
+            built.pageReplies?.clear();
             built.pagerFailed = false;
         }
     }
@@ -2156,6 +2159,13 @@ export class TerrainPlugin implements Plugin {
         built.pageDrawFrame++;
         const pageDrawLimit = baker ? this.pacePageDraws(built) : 0;
         this.settlePageDraws(built);
+        const replies = built.pageReplies;
+        const asked = built.asked;
+        if (replies) for (const key of replies.keys()) {
+            if (built.wanted.has(key)) continue;
+            replies.delete(key);
+            asked.delete(key);
+        }
         if (built.wanted.size === 0) { built.pageWork = undefined; bakes.mark(built, 'Building the terrain', 1); bakes.urge(built, false); return; }
         // How far along: the pages there are, of those and the ones still wanted. (It was the pages made THIS frame, which read 0% for half a minute.)
         const progress = (): number => built.table.size / (built.table.size + built.wanted.size);
@@ -2168,28 +2178,41 @@ export class TerrainPlugin implements Plugin {
             }
         }
         bakes.urge(built, urgent);
-        const epoch = built.epoch, edits = built.edits, asked = built.asked;
-        const orderedPages = orderPageRequests(built.wanted, asked,
-            node => Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]));
         const store = (key: string, image: PageImage): boolean => {
             const page = built.table.claim(key, image.min, image.max);
             if (!page) return false;
             this.uploadPage(app, built, page.slot, image);
             return true;
         };
+        if (replies?.size) {
+            if (getDeviceStatus() !== DeviceStatus.Live) return;
+            for (const [key, image] of replies) {
+                if (!store(key, image)) continue;
+                replies.delete(key);
+                asked.delete(key);
+                built.wanted.delete(key);
+                if (!bakes.hasTime(built)) {
+                    bakes.mark(built, 'Building the terrain', progress());
+                    return;
+                }
+            }
+        }
+        const epoch = built.epoch, edits = built.edits;
+        const orderedPages = orderPageRequests(built.wanted, asked,
+            node => Math.hypot(node.x0 + node.size / 2 - eye[0], node.z0 + node.size / 2 - eye[2]));
         const request = (key: string, image: Promise<PageImage>, worker: boolean): void => {
             asked.add(key);
             built.pageRequestsInFlight++;
             const settle = (): boolean => {
                 built.pageRequestsInFlight--;
-                // A newer request for the same page key belongs to a different set.
-                asked.delete(key);
                 return built.asked === asked && built.epoch === epoch && built.edits === edits && !!built.heights;
             };
             void image.then((page) => {
-                // A move may have replaced the cut while this worker was sampling. Only the current cut may take an atlas slot.
-                if (settle() && built.wanted.has(key)) store(key, page);
+                // Keep a finished reply in the queue until the frame can upload it.
+                if (settle() && built.wanted.has(key)) (built.pageReplies ??= new Map()).set(key, page);
+                else asked.delete(key);
             }, (error: unknown) => {
+                asked.delete(key);
                 if (!settle()) return;
                 if (worker) {
                     if (!built.pagerFailed) log.warn('terrain', 'the workers failed a page; the terrain makes its pages on the main thread from here', error);
@@ -2200,6 +2223,7 @@ export class TerrainPlugin implements Plugin {
             });
         };
         const limit = RuntimeConfig.terrainPagesInFlight;
+        const pending = () => built.pageRequestsInFlight + (replies?.size ?? 0);
         if (baker) {
             if (baker !== 'waiting' && !built.pageBakeFailed) this.drawPages(built, baker, source, orderedPages, at, pageDrawLimit, () => bakes.hasTime(built));
             built.pageWork = undefined;
@@ -2207,11 +2231,11 @@ export class TerrainPlugin implements Plugin {
             return;
         }
         const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 || !RuntimeConfig.terrainPagesOnWorkers ? null : this.ownPager(built, source));
-        const reserve = pageRequestReserve(built.pageRequestsInFlight, limit, asked, built.wanted);
+        const reserve = pageRequestReserve(pending(), limit, asked, built.wanted);
         let refused: { key: string; node: TerrainNode } | undefined;
         // A full worker queue can serve an older cut. Let the current cut start work locally.
         if (pager && reserve === 0) {
-            while (built.pageRequestsInFlight < limit) {
+            while (pending() < limit) {
                 const { value: next, done } = orderedPages.next();
                 if (done) break;
                 const { key, node } = next;
@@ -2263,9 +2287,9 @@ export class TerrainPlugin implements Plugin {
         }
         // Old reads may still be in flight. Reserve at most one more batch and keep the usual limit for the current cut.
         const regionLimit = limit + reserve;
-        if (built.pageRequestsInFlight < regionLimit) for (const { key, node } of remainingPages()) {
+        if (pending() < regionLimit) for (const { key, node } of remainingPages()) {
             if (asked.has(key)) continue;
-            if (built.pageRequestsInFlight >= regionLimit) break;
+            if (pending() >= regionLimit) break;
             const image = makePage(source, node.x0, node.z0, node.size, repaint);
             if (image instanceof Promise) {
                 request(key, image, false);
@@ -2628,6 +2652,7 @@ export class TerrainPlugin implements Plugin {
         built.spare.length = 0;
         built.wanted.clear();
         built.pageWork = undefined;
+        built.pageReplies?.clear();
         if (built.pageDraws?.size || built.pageBakeProbe) dropPageDraws(built);
         const rm = getResourceManager();
         for (const handle of [built.heights, built.paint, built.paint2]) {
