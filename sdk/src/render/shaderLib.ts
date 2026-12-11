@@ -103,6 +103,16 @@ float viewFilteredRoughness(float roughness, float kernel) {
     return sqrt(sqrt(min(alpha * alpha + kernel, 1.0)));
 }`;
 
+export const VIEW_SPECULAR_AA_WGSL = `fn viewSpecularKernel(viewDir : vec3f) -> f32 {
+    let dx = dpdx(viewDir);
+    let dy = dpdy(viewDir);
+    return min(0.125 * (dot(dx, dx) + dot(dy, dy)), 0.18);
+}
+fn viewFilteredRoughness(roughness : f32, kernel : f32) -> f32 {
+    let alpha = roughness * roughness;
+    return sqrt(sqrt(min(alpha * alpha + kernel, 1.0)));
+}`;
+
 /** Length along the longest axis of the surface spanned by one pixel. */
 export const PIXEL_FOOTPRINT_GLSL = `float pixelFootprintMajorAxis(vec3 dx, vec3 dy) {
     float xx = dot(dx, dx), yy = dot(dy, dy), xy = dot(dx, dy);

@@ -1816,6 +1816,51 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
       : 'A perspective view preserves the layer relief near the eye while virtual texture pages are available',
   };
 }
+/** A narrow sun highlight at two phases of a perspective pixel. */
+function terrainSurfaceGlint(betweenPixels, legacy = false) {
+  const id = legacy ? 'oracle-terrain-legacy-glint' : 'oracle-terrain-layer-glint-' + (betweenPixels ? 'between-pixels' : 'on-pixel');
+  const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
+  const size = 128, fov = 150, intensity = 0.06;
+  const roughness = legacy ? 0.1 : 26 / 255;
+  const step = 2 * Math.tan(fov * Math.PI / 360) / size;
+  const aim = sunAim(betweenPixels ? 90 : Math.atan2(1, Math.SQRT2 * step * 0.5) * 180 / Math.PI, 45);
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, clearFlags: 3, farPlane: 800 });
+    view.components[0].data.position.y = 30;
+    return [view, sun(aim, intensity), entity('Glossy ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
+      sizeX: 260, sizeZ: 260, height: 0, cellSize: 4, detail: 0.5, collision: false,
+      material: `/scenes/${material}`,
+      ...(!legacy ? { layers: [`/scenes/${soil}`] } : {}),
+    } }])];
+  });
+  const view = (x, y) => norm([-x * step, 1, -y * step]);
+  const L = aim.toLight;
+  const expect = [[0, 0], [0, -1], [-1, 0], [-1, -1], [2, 2]].map(([x, y]) => {
+    const V = view(x + 0.5, y + 0.5), H = norm(L.map((v, i) => v + V[i]));
+    const xPair = x - (x & 1) + 0.5, yPair = y - (y & 1) + 0.5;
+    const dx = sub(view(xPair + 1, y + 0.5), view(xPair, y + 0.5));
+    const dy = sub(view(x + 0.5, yPair + 1), view(x + 0.5, yPair));
+    const a2 = roughness ** 4 + 0.125 * (dot(dx, dx) + dot(dy, dy));
+    const d = H[1] ** 2 * (a2 - 1) + 1;
+    const visibility = 0.5 / (L[1] * Math.sqrt(V[1] ** 2 * (1 - a2) + a2) + V[1] * Math.sqrt(L[1] ** 2 * (1 - a2) + a2));
+    const reflectance = 0.5 * (0.04 + 0.96 * (1 - dot(V, H)) ** 5);
+    const value = intensity * L[1] * reflectance * visibility * a2 / d ** 2;
+    return { x: (size / 2 + x) / (size - 1), y: (size / 2 + y) / (size - 1), rgb: encodeLinear8([value, value, value]), tol: 8 };
+  });
+  const files = {
+    [material]: { version: '1.0', type: 'material', shader: legacy ? 'builtin:terrain' : 'builtin:terrain-layers', blendMode: 0,
+      depthTest: true, depthWrite: true, cull: 0,
+      properties: legacy ? { u_macroVariation: 0, u_relief: 0, u_roughness: roughness, u_tint0: black, u_tint1: black, u_tint2: black, u_tint3: black }
+        : { u_macroVariation: 0, u_antiTile: 0 } },
+    ...(!legacy ? { [soil]: { tile: 10, tint: [0, 0, 0], roughness: 0.1, normalStrength: 0 } } : {}),
+  };
+  return { id, doc, files, size, colorSpace: 'linear', msaa: 1, warm: true, steps: 48, expect,
+    about: 'A narrow terrain highlight remains visible while moving between perspective pixels' };
+}
+
+TERRAIN_SCENES.push(terrainSurfaceGlint(false), terrainSurfaceGlint(true), terrainSurfaceGlint(true, true));
+
 function terrainVirtualTextureMinification() {
   const source = terrainVirtualTextureRelief();
   const id = 'oracle-terrain-virtual-texture-minification';

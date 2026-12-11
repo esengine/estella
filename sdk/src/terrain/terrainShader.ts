@@ -27,6 +27,7 @@ import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
     PACK_NORMAL_GLSL, PACK_NORMAL_WGSL, PIXEL_FOOTPRINT_GLSL, PIXEL_FOOTPRINT_WGSL,
+    VIEW_SPECULAR_AA_GLSL, VIEW_SPECULAR_AA_WGSL,
     SCENE_LOG_DEPTH_GLSL, SCENE_LOG_DEPTH_WGSL, SCENE_SURFACE_OUT_WGSL,
 } from '../render/shaderLib';
 import { AREA_MAP_GLSL, AREA_MAP_WGSL } from '../render/areaMapShader';
@@ -889,6 +890,7 @@ ${BRUSH_GLSL}
 ${GROUND_NORMAL_DECODE_GLSL}
 ${TERRAIN_AREA_MAP_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
+${VIEW_SPECULAR_AA_GLSL}
 ${TERRAIN_WETNESS_GLSL}
 float tnHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1030));
@@ -1049,13 +1051,13 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Wet at the water: darker, and smooth enough to shine.
     float wet = tnWetness(P.y);
     albedo *= mix(1.0, 0.55, wet);
-    float roughness = mix(u_roughness, 0.3, wet);
 
     SurfaceExt ext = surfaceExtNone(N);
     TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
     ext.horizonStrength = u_horizonShadow;
     vec3 viewDir = viewDirection(P);
+    float roughness = viewFilteredRoughness(mix(u_roughness, 0.3, wet), viewSpecularKernel(viewDir));
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext);
     fragColor = vec4(tnBrush(lit, P.xz), 1.0);
 #ifdef ES_GBUFFER
@@ -1070,6 +1072,7 @@ ${GROUND_NORMAL_DECODE_WGSL}
 ${BRUSH_WGSL}
 ${TERRAIN_AREA_MAP_WGSL}
 ${PIXEL_FOOTPRINT_WGSL}
+${VIEW_SPECULAR_AA_WGSL}
 ${TERRAIN_WETNESS_WGSL}
 fn tnHash(p0 : vec2f) -> f32 {
     var p = fract(p0 * vec2f(0.1031, 0.1030));
@@ -1238,7 +1241,6 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     albedo = mapped.rgb;
     let wet = tnWetness(P.y);
     albedo = albedo * mix(1.0, 0.55, wet);
-    let roughness = mix(mc.u_roughness, 0.3, wet);
 
     var ext = surfaceExtNone(Ns);
     let horizon = tnHorizon(localXZ, dpx, dpy);
@@ -1246,6 +1248,7 @@ ${TERRAIN_JOIN_SAMPLE_WGSL}
     ext.horizonRest = horizon.rest;
     ext.horizonStrength = mc.u_horizonShadow;
     let viewDir = viewDirection(P);
+    let roughness = viewFilteredRoughness(mix(mc.u_roughness, 0.3, wet), viewSpecularKernel(viewDir));
     let lit = tnBrush(applyLightingSurface(albedo, Ns, P, viewDir, 0.0, roughness, 0.5, mapped.a, ext), P.xz);
 #if defined(ES_GBUFFER) || defined(ES_LOG_SCENE_DEPTH)
     var frag : FragOut;
@@ -1414,6 +1417,7 @@ ${TERRAIN_GROUND_GLSL}
 ${TERRAIN_AREA_MAP_GLSL}
 ${BRUSH_GLSL}
 ${PIXEL_FOOTPRINT_GLSL}
+${VIEW_SPECULAR_AA_GLSL}
 ${TERRAIN_WETNESS_GLSL}
 ${TERRAIN_JOIN_SAMPLE_GLSL}
 ${TERRAIN_LAYER_PAINT_GLSL}
@@ -1636,7 +1640,7 @@ ${SCENE_LOG_DEPTH_GLSL}
     // Apply it after choosing the surface so cached and live ground use the same height.
     float wet = tnWetness(P.y);
     g.colour *= mix(1.0, 0.55, wet);
-    g.roughness = mix(g.roughness, 0.3, wet);
+    g.roughness = viewFilteredRoughness(mix(g.roughness, 0.3, wet), viewSpecularKernel(viewDir));
     SurfaceExt ext = surfaceExtNone(g.N);
     TnHorizon horizon = tnHorizon(localXZ, dpx, dpy);
     ext.horizon = horizon.first; ext.horizonRest = horizon.rest;
