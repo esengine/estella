@@ -36,7 +36,7 @@ describe('the rows of an image over an area', () => {
         expect(source).toContain('#pragma param u_strataWarp float default(0)');
         // The warp is part of the side projection's local height, under both tiling scales.
         for (const read of ['tnLayers(paintA, paintB, localAt + bed', 'tnPlain(localRepeat.zy', 'tnPlain(localRepeat.xy',
-            'tnWide(wideRepeat.zy', 'tnWide(wideRepeat.xy']) {
+            'tnPlain(wideRepeat.zy', 'tnPlain(wideRepeat.xy']) {
             expect(source).toContain(read);
         }
         const wgsl = withWgslTwin(source).split('#pragma fragment wgsl')[1]!;

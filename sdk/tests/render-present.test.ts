@@ -185,7 +185,7 @@ describe('renderCamera — the render size and the present rect', () => {
 
         expect(pp.resize).toHaveBeenCalledWith(VP.w, VP.h);
         expect(pp.setPresentRequired).toHaveBeenCalledWith(false);
-        expect(pp._applyForCamera).toHaveBeenCalledWith(1);
+        expect(pp._applyForCamera).toHaveBeenCalledWith(1, undefined);
         expect(pp._resetAfterCamera).toHaveBeenCalled();
     });
 

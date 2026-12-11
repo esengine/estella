@@ -113,9 +113,9 @@ describe('the built-in templates take their defaults from their own source', () 
   // Five of the seven used to carry `defaults: {}` while their shader declared four
   // parameters: a material made from Dissolve came out empty, and the word `u_progress`
   // appeared nowhere a caller could find it. Deriving them is why that cannot recur.
-  it('names every non-texture param a template declares', () => {
+  it('names every non-texture param a template declares and a material may hold', () => {
     for (const tpl of BUILTIN_SHADER_TEMPLATES) {
-      const declared = reflectEsshader(tpl.source).params.filter((p) => p.type !== 'texture');
+      const declared = reflectEsshader(tpl.source).params.filter((p) => p.type !== 'texture' && p.ui !== 'hidden');
       expect([tpl.id, Object.keys(tpl.defaults).sort()])
         .toEqual([tpl.id, declared.map((p) => p.name).sort()]);
     }
