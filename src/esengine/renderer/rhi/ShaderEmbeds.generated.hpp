@@ -900,6 +900,7 @@ inline constexpr const char* MESH = R"esshader(#pragma shader "Mesh"
 
 #pragma feature SHADOW_ALPHA
 #pragma feature SHADOW_TINT_ALPHA
+#pragma feature SHADOW_STRAND_COVERAGE
 
 
 
@@ -1198,13 +1199,22 @@ highp vec2 coverageUv() {
 
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 highp float coverageAlpha() {
-#ifdef PREPASS_COVERAGE
-    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_coverageAlpha;
+    highp vec2 uv = coverageUv();
+#ifdef SHADOW_STRAND_COVERAGE
+    highp float bias = u_sharpen;
 #else
-    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_color.a;
+    highp float bias = cutoutMipBias(u_alphaCutoff);
+#endif
+#ifdef PREPASS_COVERAGE
+    highp float alpha = texture(u_texture, uv, bias).a * v_coverageAlpha;
+#else
+    highp float alpha = texture(u_texture, uv, bias).a * v_color.a;
 #endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= u_tint.a;
+#endif
+#ifdef SHADOW_STRAND_COVERAGE
+    alpha *= texture(u_coverageMap, uv, bias).r;
 #endif
     return alpha;
 }
@@ -1410,14 +1420,14 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 
 
     let pose = v.a_weights.x * skin.bones[v.a_joints.x]
-             + v.a_weights.y * skin.bones[v.a_joints.y]
+)esshader"
+    R"esshader(             + v.a_weights.y * skin.bones[v.a_joints.y]
              + v.a_weights.z * skin.bones[v.a_joints.z]
              + v.a_weights.w * skin.bones[v.a_joints.w];
     let world = pose * vec4f(local, 1.0);
 #else
 #ifdef ES_VERTEX_WORLD_POSITION
-)esshader"
-    R"esshader(    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);
+    let world = select(esInstanceModel() * vec4f(local, 1.0), es_vertexWorldPosition, es_vertexWorldPosition.w > 0.0);
 #else
     let world = esInstanceModel() * vec4f(local, 1.0);
 #endif
@@ -1581,7 +1591,11 @@ fn coverageUv(uv0 : vec2f) -> vec2f {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 fn coverageAlpha(v : VSOut) -> f32 {
     let uv = coverageUv(v.v_texCoord);
+#ifdef SHADOW_STRAND_COVERAGE
+    let sharpen = exp2(mc.u_sharpen);
+#else
     let sharpen = exp2(cutoutMipBias(mc.u_alphaCutoff));
+#endif
     let duvx = dpdx(uv) * sharpen;
     let duvy = dpdy(uv) * sharpen;
 #ifdef PREPASS_COVERAGE
@@ -1591,6 +1605,9 @@ fn coverageAlpha(v : VSOut) -> f32 {
 #endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= mc.u_tint.a;
+#endif
+#ifdef SHADOW_STRAND_COVERAGE
+    alpha *= textureSampleGrad(u_coverageMap, u_coverageMap_s, uv, duvx, duvy).r;
 #endif
     return alpha;
 }

@@ -306,6 +306,17 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
             using Type = resource::ShaderPropertyType;
             return param.fromParam && param.name == "u_tint" && (param.type == Type::Color || param.type == Type::Vec4);
         })) features.emplace_back("SHADOW_TINT_ALPHA");
+        if (std::ranges::find(material.features, "SHADOW_STRAND_COVERAGE") != material.features.end()) {
+            using Type = resource::ShaderPropertyType;
+            const auto declares = [&](const char* name, Type type) {
+                return std::ranges::any_of(material.properties, [&](const auto& param) {
+                    return param.fromParam && param.name == name && param.type == type;
+                });
+            };
+            if (declares("u_coverageMap", Type::Texture) && declares("u_sharpen", Type::Float)) {
+                features.emplace_back("SHADOW_STRAND_COVERAGE");
+            }
+        }
     }
     const auto target = resources.preferredShaderTarget();
     const std::string vert = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Vertex, "", features, target);

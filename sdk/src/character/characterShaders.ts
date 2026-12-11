@@ -51,6 +51,7 @@ const HAIR = `#pragma shader "Hair"
 #pragma param u_alphaCutoff float default(0) range(0,1) ui(slider)
 #pragma coverage u_alphaCutoff
 #pragma feature SHADOW_TINT_ALPHA
+#pragma feature SHADOW_STRAND_COVERAGE
 // The soft outer band of a card: where its alpha falls from the cutoff down by this much, a second, blended pass draws the strand's tip fading out
 // (the opaque pass keeps what is above the cutoff, feathered by coverage). Sorted with the other blended draws; 0 leaves it out.
 #pragma param u_tipSoftness float default(0) range(0,0.5) ui(slider)

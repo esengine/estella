@@ -200,17 +200,16 @@ function volumetricCascadeEnd() {
   return { ...test, expect, about: 'Volumetric fog returns to open light at the same cascade coverage as surfaces' };
 }
 
-function tintedCutoutShadow() {
-  const id = 'oracle-tinted-cutout-shadow';
+function cutoutShadow({ id, shader, properties, cutout, about }) {
   const aim = sunAim(45, 0);
   const files = {};
   const doc = scene(id, () => [
     camera(),
     mesh('Floor', 'cube', [0, 0, 0], [4, 0.1, 4], [ALBEDO, ALBEDO, ALBEDO], { castShadows: false }),
-    ...[[-43, 0.2], [43, 1]].map(([x, alpha], i) => {
+    ...[-43, 43].map((x, i) => {
       const material = `${id}_m${i}.esmaterial`;
-      files[material] = { version: '1.0', type: 'material', shader: 'builtin:toon', blendMode: 0, depthTest: true, depthWrite: true,
-        properties: { u_alphaCutoff: 0.5, u_tint: { r: 0.2, g: 0.7, b: 0.25, a: alpha }, u_specThreshold: 1 } };
+      files[material] = { version: '1.0', type: 'material', shader, blendMode: 0, depthTest: true, depthWrite: true,
+        properties: { u_alphaCutoff: 0.5, u_tint: { r: 0.2, g: 0.7, b: 0.25, a: 1 }, ...properties, ...(i === 0 ? cutout : {}) } };
       return mesh(i === 0 ? 'Cutout' : 'Opaque control', 'cube', [x, 55, 30], [0.47, 0.05, 0.38], [1, 1, 1],
         { material: `/scenes/${material}` });
     }),
@@ -221,12 +220,17 @@ function tintedCutoutShadow() {
   const shadow = ALBEDO * AMBIENT;
   const expect = [[-43, -20, lit], [43, -20, shadow], [-43, 30, lit], [0, -20, lit]]
     .map(([x, z, value]) => ({ ...probe(x, z), rgb: encodeLinear8([value, value, value]), tol: 7 }));
-  return { id, doc, files, expect, colorSpace: 'linear',
-    about: 'A Toon mesh below its tint alpha cutoff leaves the floor lit while its opaque twin still casts a shadow' };
+  return { id, doc, files, expect, colorSpace: 'linear', about };
 }
 
 export const SHADOW_SCENES = [
-  tintedCutoutShadow(),
+  cutoutShadow({ id: 'oracle-tinted-cutout-shadow', shader: 'builtin:toon',
+    properties: { u_specThreshold: 1 },
+    cutout: { u_tint: { r: 0.2, g: 0.7, b: 0.25, a: 0.2 } },
+    about: 'A Toon mesh below its tint alpha cutoff leaves the floor lit while its opaque twin still casts a shadow' }),
+  cutoutShadow({ id: 'oracle-hair-coverage-shadow', shader: 'builtin:hair',
+    cutout: { u_coverageMap: '/scenes/detail-black.png' },
+    about: 'A Hair mesh masked out by its strand coverage texture leaves the floor lit while its opaque twin still casts a shadow' }),
   cascadeShadowHandoff(),
   cascadeShadowEnd(),
   rebasedCascadeShadow(cascadeShadowHandoff(), [[244, 162, 212], [231, 204, 211], [223, 231, 212]]),

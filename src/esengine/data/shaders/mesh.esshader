@@ -49,6 +49,7 @@
 // the rectangle it is drawn on.
 #pragma feature SHADOW_ALPHA
 #pragma feature SHADOW_TINT_ALPHA
+#pragma feature SHADOW_STRAND_COVERAGE
 
 // The scene's depth prepass of a cut-out: the depth program writes the coverage the colour pass's fragment writes, by the same expression on the same
 // inputs, so under alpha-to-coverage both draw the same samples and the colour pass lands on the depth this one left. With ES_SCENE_DEPTH.
@@ -347,13 +348,22 @@ highp vec2 coverageUv() {
 
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 highp float coverageAlpha() {
-#ifdef PREPASS_COVERAGE
-    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_coverageAlpha;
+    highp vec2 uv = coverageUv();
+#ifdef SHADOW_STRAND_COVERAGE
+    highp float bias = u_sharpen;
 #else
-    highp float alpha = texture(u_texture, coverageUv(), cutoutMipBias(u_alphaCutoff)).a * v_color.a;
+    highp float bias = cutoutMipBias(u_alphaCutoff);
+#endif
+#ifdef PREPASS_COVERAGE
+    highp float alpha = texture(u_texture, uv, bias).a * v_coverageAlpha;
+#else
+    highp float alpha = texture(u_texture, uv, bias).a * v_color.a;
 #endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= u_tint.a;
+#endif
+#ifdef SHADOW_STRAND_COVERAGE
+    alpha *= texture(u_coverageMap, uv, bias).r;
 #endif
     return alpha;
 }
@@ -729,7 +739,11 @@ fn coverageUv(uv0 : vec2f) -> vec2f {
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_ALPHA)
 fn coverageAlpha(v : VSOut) -> f32 {
     let uv = coverageUv(v.v_texCoord);
+#ifdef SHADOW_STRAND_COVERAGE
+    let sharpen = exp2(mc.u_sharpen);
+#else
     let sharpen = exp2(cutoutMipBias(mc.u_alphaCutoff));
+#endif
     let duvx = dpdx(uv) * sharpen;
     let duvy = dpdy(uv) * sharpen;
 #ifdef PREPASS_COVERAGE
@@ -739,6 +753,9 @@ fn coverageAlpha(v : VSOut) -> f32 {
 #endif
 #if defined(PREPASS_COVERAGE) || defined(SHADOW_TINT_ALPHA)
     alpha *= mc.u_tint.a;
+#endif
+#ifdef SHADOW_STRAND_COVERAGE
+    alpha *= textureSampleGrad(u_coverageMap, u_coverageMap_s, uv, duvx, duvy).r;
 #endif
     return alpha;
 }
