@@ -17,7 +17,7 @@
 
 import type { Vec3 } from '../types';
 import { v3 } from '../math/vec3';
-import { fitPageRange } from './pageFit';
+import { fitPageFloor, fitPageRange } from './pageFit';
 
 // The provider receives float32 directions, so keep the finest page samples
 // from becoming much smaller than their angular precision.
@@ -347,20 +347,9 @@ export function fitSphereRange(p: SphereTreeParams, eye: readonly [number, numbe
     // Intermediate ancestors can still be drawn if they are already resident.
     const pageCount = (nodes: readonly SphereNode[]): number =>
         nodes.length + FACES.length - nodes.filter(node => node.level === levels - 1).length;
-    let tooFine = finest - 1;
-    let finestFit = levels - 1;
-    let nodes = select(fit.share, finestFit, pages);
-    while (finestFit - tooFine > 1) {
-        const floor = Math.floor((tooFine + finestFit) / 2);
-        const candidate = select(fit.share, floor, pages);
-        if (pageCount(candidate) > pages) {
-            tooFine = floor;
-        } else {
-            finestFit = floor;
-            nodes = candidate;
-        }
-    }
-    return { share: fit.share, nodes, finest: finestFit, streamAncestors: false };
+    const coarser = fitPageFloor(floor => select(fit.share, floor, pages), finest, levels - 1,
+        nodes => pageCount(nodes) <= pages);
+    return { share: fit.share, ...coarser, streamAncestors: false };
 }
 
 /** The node of `level` on `face` that holds (u, v). */

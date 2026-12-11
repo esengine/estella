@@ -14,7 +14,7 @@
 import { orthographicGroundPoint } from '../camera/orthographic';
 import type { Vec3 } from '../types';
 
-import { fitPageRange } from './pageFit';
+import { fitPageFloor, fitPageRange } from './pageFit';
 
 /** Patch tint stores (level + 1) / this value, including the coarsest level. */
 export const TERRAIN_LEVEL_ENCODING = 64;
@@ -67,7 +67,7 @@ export function selectNodes(p: QuadtreeParams, ex: number, ey: number, ez: numbe
 }
 
 /** A candidate over budget only needs one extra node to prove it cannot fit. */
-function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: number, budget: number): TerrainNode[] {
+function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: number, budget: number, finest = 0): TerrainNode[] {
     const out: TerrainNode[] = [];
     const top = p.levels - 1;
     const topSize = p.leafSize * 2 ** top;
@@ -81,7 +81,7 @@ function selectWithinBudget(p: QuadtreeParams, ex: number, ey: number, ez: numbe
     const i0 = Math.floor(minX / topSize), i1 = Math.ceil(maxX / topSize) - 1;
     const k0 = Math.floor(minZ / topSize), k1 = Math.ceil(maxZ / topSize) - 1;
     for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-        if (visit(p, top, i, k, ex, ey, ez, out, budget)) return out;
+        if (visit(p, top, i, k, ex, ey, ez, out, budget, finest)) return out;
     }
     return balanceTerrainCut(p, out, budget);
 }
@@ -91,16 +91,16 @@ function withinTerrainBounds(p: QuadtreeParams, x0: number, z0: number, size: nu
 }
 
 function visit(p: QuadtreeParams, level: number, ix: number, iz: number, ex: number, ey: number, ez: number,
-    out: TerrainNode[], budget: number): boolean {
+    out: TerrainNode[], budget: number, finest: number): boolean {
     const size = p.leafSize * 2 ** level;
     const x0 = ix * size, z0 = iz * size;
     if (!withinTerrainBounds(p, x0, z0, size)) return false;
-    if (level === 0 || boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) > levelRange(p, level - 1)) {
+    if (level <= finest || boxDistance(x0, z0, size, p.minHeight, p.maxHeight, ex, ey, ez) > levelRange(p, level - 1)) {
         out.push({ level, ix, iz, x0, z0, size });
         return out.length > budget;
     }
     for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) {
-        if (visit(p, level - 1, ix * 2 + dx, iz * 2 + dz, ex, ey, ez, out, budget)) return true;
+        if (visit(p, level - 1, ix * 2 + dx, iz * 2 + dz, ex, ey, ez, out, budget, finest)) return true;
     }
     return false;
 }
@@ -297,5 +297,16 @@ export function terrainDisplacementData(drawn: ReadonlyMap<string, TerrainNode>)
  * room to spare, so an eye moving along the edge of the budget does not change the ground every frame.
  */
 export function fitRange(tree: (share: number) => QuadtreeParams, ex: number, ey: number, ez: number, most: number, held = 1): { share: number; nodes: TerrainNode[] } {
-    return fitPageRange((share, limit) => selectWithinBudget(tree(share), ex, ey, ez, limit), most, held);
+    const fit = fitPageRange((share, limit) => selectWithinBudget(tree(share), ex, ey, ez, limit), most, held);
+    if (fit.nodes.length <= most) return fit;
+
+    // Reducing range can still leave too many levels near the eye. Coarsen
+    // those patches on the same lattice so existing atlas keys stay valid.
+    const params = tree(fit.share);
+    const top = params.levels - 1;
+    const { nodes } = fitPageFloor(
+        floor => selectWithinBudget(params, ex, ey, ez, floor === top ? Infinity : most, floor),
+        1, top, candidates => candidates.length <= most,
+    );
+    return { share: fit.share, nodes };
 }

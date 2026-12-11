@@ -320,13 +320,40 @@ describe('a tree fitted to the pages there are', () => {
         expect(fitted.nodes).toEqual(selectNodes(island(fitted.share), -300, 119, -640));
     });
 
-    it('returns the complete minimum-range selection when even that exceeds the budget', () => {
+    it('coarsens the endless terrain on its original atlas lattice when reducing detail range is insufficient', () => {
+        const leafSize = 768;
+        const tree = (share: number): QuadtreeParams => {
+            const range0 = 12000 * share;
+            return { leafSize, range0, levels: terrainLevelCount(range0, 22000), bounds: null, minHeight: 0, maxHeight: 100 };
+        };
+        const eye = [920, 116, -5800] as const;
+        const budget = 41;
+        const fitted = fitRange(tree, ...eye, budget);
+        expect(selectNodes(tree(fitted.share), ...eye).length).toBeGreaterThan(budget);
+        expect(fitted.nodes.length).toBeLessThanOrEqual(budget);
+        expect(fitted.nodes.some(node => node.level < tree(fitted.share).levels - 1)).toBe(true);
+        expect(fitRange(tree, ...eye, budget, fitted.share).nodes).toEqual(fitted.nodes);
+        for (const node of fitted.nodes) {
+            expect(node.size).toBe(leafSize * 2 ** node.level);
+            expect([node.x0, node.z0]).toEqual([node.ix * node.size, node.iz * node.size]);
+        }
+        const params = tree(fitted.share);
+        const reach = levelRange(params, params.levels - 1);
+        for (const dx of [-0.999, -0.5, 0, 0.5, 0.999]) {
+            for (const dz of [-0.999, -0.5, 0, 0.5, 0.999]) {
+                const x = eye[0] + dx * reach, z = eye[2] + dz * reach;
+                expect(fitted.nodes.filter(node => x >= node.x0 && x < node.x0 + node.size &&
+                    z >= node.z0 && z < node.z0 + node.size)).toHaveLength(1);
+            }
+        }
+    });
+
+    it('keeps complete root coverage when the atlas could not even hold the roots', () => {
         const fitted = fitRange(island, -300, 119, -640, 1);
         expect(fitted.share).toBeLessThanOrEqual(0.01);
-        expect(fitted.nodes.length).toBeGreaterThan(1);
-        expect(fitted.nodes).toEqual(selectNodes(island(fitted.share), -300, 119, -640));
-        const atFloor = fitRange(island, -300, 119, -640, 1, fitted.share);
-        expect(atFloor.nodes).toEqual(selectNodes(island(atFloor.share), -300, 119, -640));
+        expect(fitted.nodes).toHaveLength(4);
+        expect(fitted.nodes.every(node => node.level === island(fitted.share).levels - 1)).toBe(true);
+        expect(fitRange(island, -300, 119, -640, 1, fitted.share).nodes).toEqual(fitted.nodes);
     });
 
     it('holds what it settled on, and takes range back only with room to spare', () => {

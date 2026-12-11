@@ -11,12 +11,11 @@ const MIN_SHARE = 0.01;
 export function fitPageRange<T>(
     select: (share: number, limit: number) => T[], most: number, held: number,
 ): { share: number; nodes: T[] } {
-    const tryShare = (share: number) => select(share, share > MIN_SHARE ? most : Infinity);
     let share = Math.min(Math.max(held, MIN_SHARE), 1);
-    let nodes = tryShare(share);
+    let nodes = select(share, most);
     while (nodes.length > most && share > MIN_SHARE) {
         share *= FIT_STEP;
-        nodes = tryShare(share);
+        nodes = select(share, most);
     }
     if (share < 1 && nodes.length <= most) {
         const up = Math.min(share / FIT_STEP, 1);
@@ -25,4 +24,22 @@ export function fitPageRange<T>(
         if (more.length <= room) return { share: up, nodes: more };
     }
     return { share, nodes };
+}
+
+/** Find the finest permitted level whose complete cut fits, or keep the roots if the budget is smaller. */
+export function fitPageFloor<T>(select: (floor: number) => T[], finest: number, coarsest: number,
+                               fits: (nodes: readonly T[]) => boolean): { finest: number; nodes: T[] } {
+    let tooFine = finest - 1;
+    let nodes = select(coarsest);
+    while (coarsest - tooFine > 1) {
+        const floor = Math.floor((tooFine + coarsest) / 2);
+        const candidate = select(floor);
+        if (fits(candidate)) {
+            coarsest = floor;
+            nodes = candidate;
+        } else {
+            tooFine = floor;
+        }
+    }
+    return { finest: coarsest, nodes };
 }
