@@ -177,6 +177,7 @@ struct MaterialUniformLayout {
     float vertexBounds = 0.0f;
     bool vertexHook = false;
     i32 depthInputUnit = -1;  ///< The tracked sampler of a deterministic vertex hook.
+    i32 shadowCoverageUnit = -1;  ///< An extra coverage texture read by the shadow program.
     bool depthReadsRainCover = false;  ///< The mesh's silhouette depends on the overhead cover capture.
     /// Neither lit nor reading the light block (an Unlit shader without `#pragma lights`): no light reaches what it draws, so no shadow does.
     bool unlit = false;

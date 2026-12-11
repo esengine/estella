@@ -3631,13 +3631,17 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     u64 inputs = 0, heldInputs = 0;
     bool heldVouched = false;
     const bool vouched = shadowInputs(registry, inputs, heldInputs, heldVouched);
-    const bool inputsMatch = vouched && shadow_drawn_valid_ && shadow_drawn_inputs_valid_ && inputs == shadow_drawn_inputs_;
+    const bool texturesCurrent = std::ranges::all_of(shadow_texture_revisions_, [&](const auto& entry) {
+        return device_.trackedTextureRevision(TextureHandle{entry.first}) == entry.second;
+    });
+    const bool inputsMatch = vouched && shadow_drawn_valid_ && shadow_drawn_inputs_valid_ && inputs == shadow_drawn_inputs_
+        && texturesCurrent;
     const bool skipped = inputsMatch && !registry.changeAuditEnabled();
     if (skipped) {
         shadow_reused_ = true;
     } else {
         u64 key = 0;
-        const bool trusted = collectShadowViews(registry, inputs, vouched, heldInputs, heldVouched, key);
+        const bool trusted = collectShadowViews(registry, inputs, vouched, heldInputs, heldVouched, texturesCurrent, key);
         shadow_reused_ = trusted && shadow_drawn_valid_ && key == shadow_drawn_key_;
         if (inputsMatch && !shadow_reused_) {
             ++shadow_inputs_stale_;
@@ -4225,7 +4229,7 @@ u32 RenderFrame::shadowViewDraws(usize vi) const {
 }
 
 bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool vouched, u64 heldInputs, bool heldVouched,
-                                     u64& key) {
+                                     bool texturesCurrent, u64& key) {
     const usize viewCount = shadow_views_.size();
     ensureShadowFrameUbos(static_cast<u32>(viewCount));
     u64 h = hash::kFnv64Offset;
@@ -4245,13 +4249,13 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
     const bool audit = registry.changeAuditEnabled();
     const bool sized = shadow_view_lists_.size() >= viewCount && shadow_mover_lists_.size() >= viewCount
                     && shadow_held_hash_.size() == viewCount;
-    if (!audit && vouched && sized && shadow_lists_valid_ && inputs == shadow_lists_inputs_) {
+    if (!audit && vouched && sized && shadow_lists_valid_ && inputs == shadow_lists_inputs_ && texturesCurrent) {
         ++shadow_lists_kept_;
         ES_PROFILE_COUNTER("render.shadow.collectMode", 1u);
         key = shadow_lists_key_;
         return shadow_lists_trusted_;
     }
-    const bool heldStands = heldVouched && sized && shadow_held_valid_ && heldInputs == shadow_held_inputs_;
+    const bool heldStands = heldVouched && sized && shadow_held_valid_ && heldInputs == shadow_held_inputs_ && texturesCurrent;
     u32 moverCulled = 0;
     if (heldStands && !audit) {
         ES_PROFILE_COUNTER("render.shadow.collectMode", 2u);
@@ -4302,6 +4306,7 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
         if (shadow_mover_pool_.indicesUsed(static_cast<LayoutId>(layout)) > 0) moverPoolTrusted = false;
     }
     bool trusted = true;
+    shadow_texture_revisions_.clear();
     shadow_view_keys_.assign(viewCount, 0);
     shadow_view_trusted_.assign(viewCount, 0);
     const MaterialStore& materials = context_.materials();
@@ -4315,6 +4320,12 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
         vmix(view.size);
         vmix(shadow_held_hash_[vi]);
         bool viewTrusted = shadow_held_trusted_[vi] != 0 && moverPoolTrusted;
+        const auto trackTexture = [&](TextureHandle texture) {
+            const auto [revision, inserted] = shadow_texture_revisions_.try_emplace(static_cast<u32>(texture), 0);
+            if (inserted) revision->second = device_.trackedTextureRevision(texture);
+            viewTrusted &= revision->second != 0;
+            vmix(revision->second);
+        };
         const DrawList& movers = shadow_mover_lists_[vi];
         v = movers.contentHashOfRecords(v, shadow_mover_pool_, viewTrusted);
         for (const DrawList* list : {static_cast<const DrawList*>(&shadow_view_lists_[vi]), &movers}) {
@@ -4324,7 +4335,17 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
                 if (materials.hasVertexHook(cmd.material_id)) { viewTrusted = false; continue; }
                 if (const MaterialRecord* m = materials.find(cmd.material_id)) {
                     vwords(m->uboBytes.data(), m->uboBytes.size());
-                    for (const auto& binding : m->textures) vmix(binding.texture.id());
+                    const bool cutout = materials.castsCutoutShadow(cmd.material_id);
+                    if (cutout && cmd.texture_count) trackTexture(TextureHandle{cmd.texture_ids[0]});
+                    const auto* layout = cutout ? materials.layoutFor(m->shaderRef) : nullptr;
+                    for (const auto& binding : m->textures) {
+                        vmix(binding.texture.id());
+                        if (layout && static_cast<i32>(binding.unit) == layout->shadowCoverageUnit) {
+                            if (const auto* texture = resource_manager_.getTexture(binding.texture)) {
+                                trackTexture(texture->handle());
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1194,7 +1194,8 @@ private:
     /// (shadow_drawn_key_): the squares, their views, the draws, their records and their materials. False when
     /// something in them can change without the number changing (a material that moves its vertices, records a
     /// compute pass wrote), and the atlas must be drawn whatever the number says.
-    bool collectShadowViews(ecs::Registry& registry, u64 inputs, bool vouched, u64 heldInputs, bool heldVouched, u64& key);
+    bool collectShadowViews(ecs::Registry& registry, u64 inputs, bool vouched, u64 heldInputs, bool heldVouched,
+                            bool texturesCurrent, u64& key);
     void collectShadowLists(ecs::Registry& registry, CasterSplit split, TransientBufferPool& pool, std::vector<DrawList>& lists,
                             u32& culled);
     u32 shadowViewDraws(usize vi) const;
@@ -1826,6 +1827,7 @@ private:
     bool shadow_lists_valid_ = false;
     u64 shadow_lists_key_ = 0;
     bool shadow_lists_trusted_ = false;
+    std::unordered_map<u32, u64> shadow_texture_revisions_;
     u32 shadow_held_builds_ = 0;
     u32 shadow_mover_collects_ = 0;
     u32 shadow_lists_kept_ = 0;

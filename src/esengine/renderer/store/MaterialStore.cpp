@@ -134,6 +134,17 @@ bool declaresUvTransform(const resource::ParsedShader& material) {
     for (const auto& p : material.properties) if (p.name == "u_uvTiling") return true;
     return false;
 }
+
+bool usesStrandShadowCoverage(const resource::ParsedShader& material) {
+    if (std::ranges::find(material.features, "SHADOW_STRAND_COVERAGE") == material.features.end()) return false;
+    using Type = resource::ShaderPropertyType;
+    const auto declares = [&](const char* name, Type type) {
+        return std::ranges::any_of(material.properties, [&](const auto& param) {
+            return param.fromParam && param.name == name && param.type == type;
+        });
+    };
+    return declares("u_coverageMap", Type::Texture) && declares("u_sharpen", Type::Float);
+}
 }  // namespace
 
 bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const {
@@ -306,17 +317,7 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
             using Type = resource::ShaderPropertyType;
             return param.fromParam && param.name == "u_tint" && (param.type == Type::Color || param.type == Type::Vec4);
         })) features.emplace_back("SHADOW_TINT_ALPHA");
-        if (std::ranges::find(material.features, "SHADOW_STRAND_COVERAGE") != material.features.end()) {
-            using Type = resource::ShaderPropertyType;
-            const auto declares = [&](const char* name, Type type) {
-                return std::ranges::any_of(material.properties, [&](const auto& param) {
-                    return param.fromParam && param.name == name && param.type == type;
-                });
-            };
-            if (declares("u_coverageMap", Type::Texture) && declares("u_sharpen", Type::Float)) {
-                features.emplace_back("SHADOW_STRAND_COVERAGE");
-            }
-        }
+        if (usesStrandShadowCoverage(material)) features.emplace_back("SHADOW_STRAND_COVERAGE");
     }
     const auto target = resources.preferredShaderTarget();
     const std::string vert = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Vertex, "", features, target);
@@ -644,6 +645,11 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
     if (const auto* input = layout.findTexture(parsed.depthInput)) {
         layout.depthInputUnit = static_cast<i32>(input->unit);
         layout.depthReadsRainCover = layout.vertexHook && input->name == "u_rainCover";
+    }
+    if (usesStrandShadowCoverage(parsed)) {
+        if (const auto* coverage = layout.findTexture("u_coverageMap")) {
+            layout.shadowCoverageUnit = static_cast<i32>(coverage->unit);
+        }
     }
     return layout;
 }

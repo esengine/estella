@@ -353,6 +353,74 @@ void testPlainShadowTextureInputs() {
           "plain caster depth batches ignore color and normal textures");
 }
 
+void testShadowTextureWrites() {
+    MockGfxDevice device;
+    RenderContext context(device);
+    resource::ResourceManager resources;
+    resources.init(device);
+    RenderFrame frame(device, context, resources);
+    frame.addPlugin(std::make_unique<MeshPlugin>());
+    frame.init(kW, kH);
+    FrameProfiler::get().setEnabled(true);
+
+    constexpr const char* source = R"(#pragma shader "Strand caster"
+#pragma version 300 es
+#pragma coverage u_alphaCutoff
+#pragma feature SHADOW_STRAND_COVERAGE
+#pragma param u_alphaCutoff float default(0.5)
+#pragma param u_sharpen float default(-0.8)
+#pragma param u_coverageMap texture default(white)
+#pragma fragment
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0); }
+#pragma end
+)";
+    const u8 pixels[4]{255, 255, 255, 255};
+    const auto makeTexture = [&] { return resources.createTexture(resource::ResourceContent::Retained, 1, 1, pixels, TextureFormat::RGBA8); };
+    const auto base = makeTexture();
+    const auto coverage = makeTexture();
+    const auto unrelated = makeTexture();
+    auto& materials = context.materials();
+    const auto shader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(shader, source, "");
+    materials.registerLayout(shader, MaterialStore::layoutOf(resource::ShaderParser::parse(source)));
+    MaterialRecord material;
+    material.shaderRef = shader;
+    materials.define(1, material);
+    materials.setTexture(1, "u_coverageMap", coverage);
+
+    ecs::Registry registry;
+    const Entity caster = spawnMesh(registry, makeBox(resources, true), {0.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
+    auto& renderer = registry.patch<ecs::MeshRenderer>(caster);
+    renderer.material = 1;
+    renderer.texture = base;
+    const Entity sun = registry.create();
+    ecs::Transform aim;
+    aim.rotation = aim.worldRotation = glm::angleAxis(glm::radians(-60.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    registry.emplace<ecs::Transform>(sun, aim);
+    ecs::Light light;
+    light.type = static_cast<i32>(ecs::LightType::Directional);
+    light.meshShadows = true;
+    registry.emplace<ecs::Light>(sun, light);
+
+    const auto vp = cameraAt({0.0f, 8.0f, 0.0f});
+    for (int i = 0; i < 4; ++i) drawFrame(frame, registry, vp);
+    CHECK(counter("render.shadow.reused") == 1.0, "an unchanged cutout reuses its shadow");
+    const u8 transparent[4]{0, 0, 0, 0};
+    const auto write = [&](resource::TextureHandle texture) {
+        device.updateTexture(resources.getTexture(texture)->handle(), 0, 0, 1, 1, transparent, false);
+        drawFrame(frame, registry, vp);
+    };
+    write(unrelated);
+    CHECK(counter("render.shadow.reused") == 1.0, "an unrelated texture write keeps the shadow");
+    for (const auto texture : {coverage, base}) {
+        write(texture);
+        CHECK(counter("render.shadow.draws") > 0.0, "a write to a cutout texture redraws its shadow");
+        drawFrame(frame, registry, vp);
+        CHECK(counter("render.shadow.reused") == 1.0, "the shadow can be reused after the texture write");
+    }
+}
+
 void testMaterialProgramSelection() {
     MockGfxDevice device;
     RenderContext context(device);
@@ -873,6 +941,7 @@ int main() {
     testCausticReceiverLists();
     testMaterialProgramSelection();
     testPlainShadowTextureInputs();
+    testShadowTextureWrites();
     testDepthPrepassCaptureEntries();
     testMeshTextureWants();
     testPlacementHandoff();
