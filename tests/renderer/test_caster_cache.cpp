@@ -452,6 +452,34 @@ void main() { fragColor = vec4(1.0); }
     CHECK(bake(), "a strand mask pixel write redraws the fixed receiver map");
     CHECK(!bake(), "the fixed receiver map is reusable again");
 
+    constexpr const char* albedoSource = R"(#pragma shader "Named albedo caster"
+#pragma version 300 es
+#pragma coverage u_alphaCutoff
+#pragma feature SHADOW_ALBEDO_COVERAGE
+#pragma param u_alphaCutoff float default(0.5)
+#pragma param u_useTexture float default(1)
+#pragma param u_albedo texture default(white)
+#pragma fragment
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0); }
+#pragma end
+)";
+    const auto albedoShader = resources.createShader("vertex", "fragment", false);
+    materials.rememberSource(albedoShader, albedoSource, "");
+    materials.registerLayout(albedoShader, MaterialStore::layoutOf(resource::ShaderParser::parse(albedoSource)));
+    material.shaderRef = albedoShader;
+    materials.define(1, material);
+    materials.setTexture(1, "u_albedo", coverage);
+    for (int i = 0; i < 4; ++i) drawFrame(frame, registry, vp);
+    CHECK(counter("render.shadow.reused") == 1.0, "unchanged named albedo reuses the shadow");
+    write(coverage);
+    CHECK(counter("render.shadow.draws") > 0.0, "changing named albedo redraws its shadow");
+    CHECK(bake(), "the named albedo receiver draws a fixed map");
+    CHECK(!bake(), "unchanged named albedo reuses the fixed map");
+    device.updateTexture(resources.getTexture(coverage)->handle(), 0, 0, 1, 1, pixels, false);
+    CHECK(bake(), "changing named albedo redraws the fixed receiver map");
+    CHECK(!bake(), "the fixed receiver map is reusable after the albedo write");
+
     constexpr const char* layeredSource = R"(#pragma shader "Layered height"
 #pragma version 300 es
 #pragma param u_height texture default(black)

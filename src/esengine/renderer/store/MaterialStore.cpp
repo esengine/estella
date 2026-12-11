@@ -145,6 +145,10 @@ bool usesStrandShadowCoverage(const resource::ParsedShader& material) {
     };
     return declares("u_coverageMap", Type::Texture) && declares("u_sharpen", Type::Float);
 }
+
+bool usesAlbedoShadowCoverage(const resource::ParsedShader& material) {
+    return std::ranges::find(material.features, "SHADOW_ALBEDO_COVERAGE") != material.features.end();
+}
 }  // namespace
 
 bool MaterialStore::hasStandardModelInputs(const MaterialRecord& material) const {
@@ -310,7 +314,7 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
     }
     if (cutout) {
         features.emplace_back("SHADOW_ALPHA");
-        if (std::ranges::find(material.features, "SHADOW_ALBEDO_COVERAGE") != material.features.end()) {
+        if (usesAlbedoShadowCoverage(material)) {
             features.emplace_back("SHADOW_ALBEDO_COVERAGE");
         }
         if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
@@ -656,8 +660,11 @@ MaterialUniformLayout MaterialStore::layoutOf(const resource::ParsedShader& pars
         layout.depthInputUnits.push_back(input->unit);
         layout.depthReadsRainCover |= layout.vertexHook && input->name == "u_rainCover";
     }
-    if (usesStrandShadowCoverage(parsed)) {
-        if (const auto* coverage = layout.findTexture("u_coverageMap")) {
+    // Match the fragment's sampler precedence when tracking cached depth.
+    const char* name = usesAlbedoShadowCoverage(parsed) ? "u_albedo"
+        : usesStrandShadowCoverage(parsed) ? "u_coverageMap" : nullptr;
+    if (name) {
+        if (const auto* coverage = layout.findTexture(name)) {
             layout.shadowCoverageUnit = static_cast<i32>(coverage->unit);
         }
     }
