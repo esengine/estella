@@ -1681,8 +1681,9 @@ void main() {
      * how much of the way is open sky; a pixel behind a branch or a building sees little of it
      * and one in the open sees all of it.
      */
-    createLightShafts(): ShaderHandle {
-        const source = `#pragma shader "PP Light Shafts"
+    createLightShafts(pass: 'standalone' | 'source' | 'apply' = 'standalone'): ShaderHandle {
+        const sourceOnly = pass === 'source';
+        const source = `#pragma shader "PP Light Shafts${sourceOnly ? ' Source' : ''}"
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma feature ES_LOG_SCENE_DEPTH
@@ -1698,7 +1699,7 @@ void main() {
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_shaftSunRadius float default(${SKY_SUN_RADIUS_DEGREES}) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
-${qualityUniformParam('lightShaftSamples')}
+${sourceOnly ? '#pragma highprecision' : qualityUniformParam('lightShaftSamples')}
 #pragma lights
 
 #pragma fragment
@@ -1706,6 +1707,7 @@ precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
+${pass === 'apply' ? 'uniform sampler2D u_sceneTexture;' : ''}
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
@@ -1716,8 +1718,8 @@ ${FIT_HDR_TARGET_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
 ${RAY_START_GLSL}
 
-float shaftSkyOpen(vec2 uv, ivec2 size, bool hasCoverage) {
-    ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
+float shaftSkyOpenAt(ivec2 pixel, ivec2 size, bool hasCoverage) {
+    ivec2 t = clamp(pixel, ivec2(0), size - ivec2(1));
     if (hasCoverage) {
         // The sky fills alpha later in the chain. Read the original resolved opacity here.
         float covered = texelFetch(u_sceneCoverageSource, t, 0).a;
@@ -1726,11 +1728,33 @@ float shaftSkyOpen(vec2 uv, ivec2 size, bool hasCoverage) {
     return texelFetch(u_sceneDepth, t, 0).r >= 1.0 ? 1.0 : 0.0;
 }
 
+float shaftSkyOpen(vec2 uv, ivec2 size, bool hasCoverage) {
+    return shaftSkyOpenAt(ivec2(floor(uv * vec2(size))), size, hasCoverage);
+}
+
+vec3 shaftSunDirection(vec4 lightDir, bool follow) {
+    float az = radians(u_sunAzimuth);
+    float el = radians(u_sunElevation);
+    return follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+}
+
+${pass !== 'apply' ? `
 // The fraction of a disc before a straight edge at x, in units of its radius.
 float shaftDiscBefore(float x) {
     x = clamp(x, -1.0, 1.0);
     return 0.5 + (asin(x) + x * sqrt(max(1.0 - x * x, 0.0))) * 0.3183098862;
 }
+
+${sourceOnly ? `float shaftCoverageAt(vec2 point, ivec2 size, bool hasCoverage) {
+    vec2 texel = point - 0.5;
+    ivec2 base = ivec2(floor(texel));
+    vec2 f = fract(texel);
+    float a = shaftSkyOpenAt(base, size, hasCoverage);
+    float b = shaftSkyOpenAt(base + ivec2(1, 0), size, hasCoverage);
+    float c = shaftSkyOpenAt(base + ivec2(0, 1), size, hasCoverage);
+    float d = shaftSkyOpenAt(base + ivec2(1, 1), size, hasCoverage);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}` : ''}
 
 float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCoverage, float sunRadius) {
     // The projection's derivatives in the tangent plane of the sun direction.
@@ -1766,35 +1790,67 @@ float shaftSunOpen(vec2 sunUv, vec3 sun, float clipW, ivec2 size, bool hasCovera
         float edge = horizontal ? hi.x - centre.x : hi.y - centre.y;
         float width = horizontal ? radiusPixels.x : radiusPixels.y;
         float before = shaftDiscBefore(edge / max(width, 1e-6));
-        float first = shaftSkyOpen((lo + 0.5) / dimensions, size, hasCoverage);
-        float second = shaftSkyOpen((hi + 0.5) / dimensions, size, hasCoverage);
+        float first = shaftSkyOpenAt(ivec2(lo), size, hasCoverage);
+        float second = shaftSkyOpenAt(ivec2(hi), size, hasCoverage);
         open = mix(second, first, before);
     } else {
-        // Take taps along the tangent directions of greatest screen-x and screen-y motion.
-        // With an oblique projection their cross-axis offsets keep the taps inside the disc.
+        ${sourceOnly ? `
+        // Project equally weighted samples of the disc through both tangent axes.
+        // The projected axes can be skewed away from the camera's centre.
+        float shear = dot(acrossX, acrossY) / max(extent.x, 1e-6);
+        vec2 axisX = vec2(extent.x, shear) * scale * dimensions;
+        vec2 axisY = vec2(0.0, sqrt(max(extent.y * extent.y - shear * shear, 0.0))) * scale * dimensions;
+        open = 0.0;
+        for (int ring = 0; ring < 4; ++ring) {
+            float r = sqrt((float(ring) + 0.5) * 0.25);
+            for (int sector = 0; sector < 16; ++sector) {
+                float angle = (float(sector) + 0.25 + 0.5 * float(ring & 1)) * 0.3926990817;
+                vec2 point = centre + r * (axisX * cos(angle) + axisY * sin(angle));
+                open += shaftCoverageAt(point, size, hasCoverage);
+            }
+        }
+        open *= 1.0 / 64.0;` : `
+        // The standalone shader keeps the bounded per-pixel cost for callers assembling their own chain.
         float crossAxis = dot(acrossX, acrossY);
         vec2 tapX = vec2(extent.x, crossAxis / max(extent.x, 1e-6)) * (0.7 * scale);
         vec2 tapY = vec2(crossAxis / max(extent.y, 1e-6), extent.y) * (0.7 * scale);
-        open = shaftSkyOpen(sunUv, size, hasCoverage);
-        open += shaftSkyOpen(sunUv + tapX, size, hasCoverage);
-        open += shaftSkyOpen(sunUv - tapX, size, hasCoverage);
-        open += shaftSkyOpen(sunUv + tapY, size, hasCoverage);
-        open += shaftSkyOpen(sunUv - tapY, size, hasCoverage);
-        open *= 0.2;
+        open = (shaftSkyOpen(sunUv, size, hasCoverage)
+            + shaftSkyOpen(sunUv + tapX, size, hasCoverage) + shaftSkyOpen(sunUv - tapX, size, hasCoverage)
+            + shaftSkyOpen(sunUv + tapY, size, hasCoverage) + shaftSkyOpen(sunUv - tapY, size, hasCoverage)) * 0.2;`}
     }
     return mix(open, 1.0, smoothstep(0.0, 1.0, departure));
 }
+` : ''}
 
+${sourceOnly ? `
 void main() {
-    vec4 src = texture(u_texture, v_texCoord);
+    fragColor = vec4(1.0);
+    bool hasCoverage = u_hasResolvedCoverage > 0.5;
+    bool hasDepth = u_hasSceneDepth > 0.5;
+    if (u_camera.w <= 0.5 || (!hasCoverage && !hasDepth)) return;
+    vec4 lightDir, lightColor;
+    ivec2 tiles;
+    findSun(lightDir, lightColor, tiles);
+    bool follow = u_followSun > 0.5;
+    if (follow && (lightDir.w <= 0.5 || lightColor.a <= 0.0)) return;
+    vec3 sun = shaftSunDirection(lightDir, follow);
+    vec4 clip = u_projection * vec4(sun, 0.0);
+    if (clip.w <= 1e-4) return;
+    float horizonWeight = skySunHorizonWeight(lightDir);
+    float radius = horizonWeight > 0.0 ? u_shaftSunRadius : ${SKY_SUN_RADIUS_DEGREES};
+    ivec2 size = hasCoverage ? textureSize(u_sceneCoverageSource, 0) : textureSize(u_sceneDepth, 0);
+    float open = shaftSunOpen(clip.xy / clip.w * 0.5 + 0.5, sun, clip.w, size, hasCoverage, radius);
+    fragColor = vec4(open, 0.0, 0.0, 1.0);
+}
+` : `
+void main() {
+    vec4 src = texture(${pass === 'apply' ? 'u_sceneTexture' : 'u_texture'}, v_texCoord);
     vec4 lightDir, lightColor;
     ivec2 tiles;
     findSun(lightDir, lightColor, tiles);
     bool follow = u_followSun > 0.5;
     if (follow && (lightDir.w <= 0.5 || lightColor.a <= 0.0)) { fragColor = src; return; }
-    float az = radians(u_sunAzimuth);
-    float el = radians(u_sunElevation);
-    vec3 sun = follow ? lightDir.xyz : vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az));
+    vec3 sun = shaftSunDirection(lightDir, follow);
     float horizonWeight = skySunHorizonWeight(lightDir);
     float sunVisibility = skySunVisibility(sun, horizonWeight);
     if (follow && sunVisibility > 0.0 && u_shadowParams.x > 0.5) {
@@ -1818,8 +1874,8 @@ void main() {
         vec2 sunUv = clip.xy / clip.w * 0.5 + 0.5;
         // A short ray may end before its light source, so test the disc separately.
         if (hasCoverage || hasDepth) {
-            float sunRadius = horizonWeight > 0.0 ? u_shaftSunRadius : ${SKY_SUN_RADIUS_DEGREES};
-            sunVisibility *= shaftSunOpen(sunUv, sun, clip.w, size, hasCoverage, sunRadius);
+            ${pass === 'apply' ? 'sunVisibility *= texelFetch(u_texture, ivec2(0), 0).r;' : `float sunRadius = horizonWeight > 0.0 ? u_shaftSunRadius : ${SKY_SUN_RADIUS_DEGREES};
+            sunVisibility *= shaftSunOpen(sunUv, sun, clip.w, size, hasCoverage, sunRadius);`}
             if (sunVisibility <= 0.0) { fragColor = src; return; }
         }
         toSun = (sunUv - v_texCoord) * u_reach;
@@ -1875,6 +1931,7 @@ void main() {
     if (follow) tint = lightColor.rgb * lightColor.a;
     fragColor = vec4(esFitHDRTarget(src.rgb + tint * light * falloff * u_intensity * sunVisibility), src.a);
 }
+`}
 #pragma end
 
 `;

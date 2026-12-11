@@ -902,6 +902,42 @@ function lightShaftSourceAtFrameEdge(outside = false) {
     about: 'A ridge at the viewport edge still attenuates the shafts from the visible part of the sun' };
 }
 
+function lightShaftDiscAtRidge(above) {
+  const id = `oracle-shafts-disc-ridge-${above ? 'above' : 'below'}`;
+  const depth = 300, fov = 45, intensity = 0.8, sunSize = 5;
+  const pixel = 2 * Math.tan(fov * Math.PI / 360) / SIZE;
+  const ridgeY = 22 * pixel;
+  const delta = above ? 0.22 : -0.22;
+  const elevation = Math.atan(ridgeY + delta * pixel);
+  const top = ridgeY * (depth - 1);
+  const aim = { u_sunAzimuth: 180, u_sunElevation: elevation * 180 / Math.PI, u_followSun: 0 };
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov, nearPlane: 1, farPlane: 1000 });
+    view.components[0] = transform([0, 0, 0]);
+    return [view,
+      mesh('Ridge at the solar disc', 'cube', [0, top - 60, -depth], [9, 1.2, 0.02], [0.04, 0.05, 0.06], { lit: false }),
+      volume([
+        fx('skyAtmosphere', { ...aim, u_altitude: 0, u_sunSize: sunSize, u_intensity: 0, u_sunBrightness: 4,
+          u_clouds: 0, u_stars: 0, u_moon: 0 }),
+        fx('lightShafts', { ...aim, u_intensity: intensity, u_decay: 1, u_reach: 0.6 },
+          { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } }),
+      ]),
+    ];
+  });
+  const radius = Math.tan(0.265 * sunSize * Math.PI / 180) / (pixel * Math.cos(elevation) ** 2);
+  const edge = delta / radius;
+  const transmission = 0.5 + (Math.asin(edge) + edge * Math.sqrt(1 - edge * edge)) / Math.PI;
+  const sunY = 0.5 - (22 + delta) / SIZE;
+  const expect = [0.25, 0.5, 0.75].map(x => {
+    const y = 0.26;
+    const distance = Math.hypot(x - 0.5, y - sunY);
+    const light = transmission * intensity * (1 - smoothstep(0, 1.2, distance));
+    return { x, y, rgb: encodeLinear8([light, light, light]), tol: 7 };
+  });
+  return { id, doc, colorSpace: 'linear', expect,
+    about: 'A disc spanning several pixels stays near half visible on both sides of a ridge edge' };
+}
+
 function lightShaftSilhouette(mode = 'surface') {
   const translucent = mode === 'translucent';
   const design = mode === 'design';
@@ -1242,6 +1278,8 @@ export const LENS_SCENES = [
   lightShaftSubpixelSource('blocked'),
   lightShaftSubpixelSource('open'),
   lightShaftSubpixelSource('partial'),
+  lightShaftDiscAtRidge(true),
+  lightShaftDiscAtRidge(false),
   lightShaftSourceAtFrameEdge(),
   lightShaftSourceAtFrameEdge(true),
   lightShafts({ id: 'oracle-shafts-low-quality-brightness', ortho: false, sunElevation: 20, decay: 0.8, intensity: 3,

@@ -923,6 +923,12 @@ registerEffect({
     type: 'lightShafts',
     label: 'Light Shafts',
     factory: () => postProcessEffects.createLightShafts(),
+    multiPass: [
+        // All screen rays see the same solar disc. Measure its visible fraction once per view.
+        { name: 'shafts_source', factory: () => postProcessEffects.createLightShafts('source'), scale: 0.01,
+            uniforms: { u_targetWidth: 1, u_targetHeight: 1 } },
+        { name: 'lightShafts', factory: () => postProcessEffects.createLightShafts('apply') },
+    ],
     uniforms: [
         { name: 'u_intensity', label: 'Intensity', min: 0, max: 3, step: 0.01, defaultValue: 0.6, neutralValue: 0 },
         { name: 'u_followSun', label: 'Follow Scene Sun', min: 0, max: 1, step: 1, defaultValue: 1, volumeBlend: 'setting' },
