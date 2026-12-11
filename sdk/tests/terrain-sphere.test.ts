@@ -922,6 +922,41 @@ describe('a planet node\'s page', () => {
         expect(claim).toHaveBeenCalledTimes(2);
     });
 
+    it('encodes asynchronous samples within the frame budget instead of in their reply callback', async () => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => false;
+        const node = { face: 2, level: 3, ix: 3, iz: 4 };
+        const key = sphereNodeKey(node);
+        let resolveSamples!: (value: { heights: Float32Array }) => void;
+        const samples = new Promise<{ heights: Float32Array }>(resolve => { resolveSamples = resolve; });
+        const source = src(() => 40);
+        source.provider.sample = () => samples;
+        const painter = vi.fn(() => [0, 1, 0, 0]);
+        const table = new PageTable(PAGE_SIDE);
+        const built = {
+            table, source: { ...source, paint: () => painter }, wanted: new Map([[key, node]]),
+            asked: new Set(), heights: 1, pageRequestsInFlight: 0,
+        };
+        const upload = vi.fn(() => true);
+        plugin['uploadPage'] = upload;
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }) };
+        const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 1);
+        make();
+        resolveSamples({ heights: new Float32Array(PAGE_SIDE ** 2).fill(40) });
+        await samples;
+        await Promise.resolve();
+
+        expect(painter).not.toHaveBeenCalled();
+        expect(upload).not.toHaveBeenCalled();
+        make();
+        expect(painter).toHaveBeenCalled();
+        expect(upload).not.toHaveBeenCalled();
+        for (let step = 0; step < PAGE_SIDE && upload.mock.calls.length === 0; step++) make();
+        expect(upload).toHaveBeenCalledOnce();
+        expect(built.wanted.size).toBe(0);
+        expect(built.pageRequestsInFlight).toBe(0);
+    });
+
     it.each([false, true])('starts local pages on a new face while the old face fills the queue (worker=%s)', async worker => {
         const plugin = new PlanetPlugin();
         plugin['pagesAway'] = () => worker;
@@ -963,8 +998,10 @@ describe('a planet node\'s page', () => {
         pending.at(-1)!();
         await Promise.resolve();
         await Promise.resolve();
+        expect(uploaded).toEqual([]);
+        for (let step = 0; step < PAGE_SIDE && uploaded.length === 0; step++) look(4);
         expect(uploaded).toHaveLength(1);
-        expect(built.wanted.has(uploaded[0]!)).toBe(true);
+        expect(uploaded[0]).toMatch(/^4:/);
         expect(askWorker).toHaveBeenCalledTimes(worker ? limit : 0);
     });
 

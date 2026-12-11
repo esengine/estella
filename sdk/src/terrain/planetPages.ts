@@ -13,7 +13,7 @@
 import { PAGE_SIDE, PAGE_TEXELS, decodedPageHeightBounds, encodePageHeight, pageHeightRange, type PageImage } from './pages';
 import { encodeGroundNormalAxis } from './groundNormal';
 import { FACES, nodeDirections, type SphereNode } from './sphere';
-import type { PlanetProvider } from './planetProvider';
+import type { PlanetProvider, PlanetSamples } from './planetProvider';
 import { finish, type WorkJob } from '../runtime/bakes';
 
 /** What a planet page is made against. */
@@ -74,19 +74,19 @@ function projectTangent(axis: readonly [number, number, number], d: readonly [nu
 /** Samples a node's page: the grid's directions go to the provider, and what comes back is encoded. May answer later, as the provider may. */
 export function makePlanetPage(src: PlanetPageSource, node: SphereNode): PageImage | Promise<PageImage> {
     const job = preparePlanetPage(src, node, false);
-    return job instanceof Promise ? job : finish(job);
+    return job instanceof Promise ? job.then(finish) : finish(job);
 }
 
 /** Providers receive a complete grid as before. The engine can encode their answer in batches. */
-export function preparePlanetPage(src: PlanetPageSource, node: SphereNode, incremental = true): WorkJob<PageImage> | Promise<PageImage> {
+export function preparePlanetPage(src: PlanetPageSource, node: SphereNode, incremental = true): WorkJob<PageImage> | Promise<WorkJob<PageImage>> {
     const n = PAGE_SIDE;
     const dirs = nodeDirections(src.levels, node, PAGE_TEXELS, 1);
     const got = src.provider.sample({ world: src.world, seed: src.seed, version: src.version, radius: src.radius, directions: dirs, count: n * n });
-    if (got instanceof Promise) return got.then(r => finish(encodePlanetPage(src, node, dirs, r.heights, r.paint)));
-    // A provider may reuse its output buffers for another query before the next frame.
-    const heights = incremental ? got.heights.slice() : got.heights;
-    const paint = incremental ? got.paint?.slice() : got.paint;
-    return encodePlanetPage(src, node, dirs, heights, paint);
+    const prepare = ({ heights, paint }: PlanetSamples): WorkJob<PageImage> => {
+        // A provider may reuse its output buffers for another query before the next frame.
+        return encodePlanetPage(src, node, dirs, incremental ? heights.slice() : heights, incremental ? paint?.slice() : paint);
+    };
+    return got instanceof Promise ? got.then(prepare) : prepare(got);
 }
 
 function* encodePlanetPage(src: PlanetPageSource, node: SphereNode, dirs: Float32Array, h: Float32Array, given?: Float32Array): WorkJob<PageImage> {

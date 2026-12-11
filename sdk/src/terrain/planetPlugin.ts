@@ -199,6 +199,7 @@ interface Built extends PlanetAtlas {
     wanted: Map<string, SphereNode>;
     requestCentres?: { radius: number; levels: number; points: Map<string, [number, number, number]> };
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
+    pageJobs?: Map<string, WorkJob<PageImage>>;
     fit: number;
     cut?: PlanetPageSelection & { budget: number; held: number; requestedFinest: number };
     pageCut?: PlanetPageCutCache;
@@ -397,6 +398,7 @@ export class PlanetPlugin implements Plugin {
         built.painted = revision;
         if (built.asked.size > 0) built.asked = new Set();
         built.pageWork = undefined;
+        built.pageJobs?.clear();
         built.rootImages?.clear();
         built.table.markStale(() => true);
     }
@@ -799,6 +801,7 @@ export class PlanetPlugin implements Plugin {
         const bakes = bakesOf(app);
         if (built.wanted.size === 0) {
             built.pageWork = undefined;
+            built.pageJobs?.clear();
             built.requestCentres?.points.clear();
             bakes.mark(built, 'Building the planet', 1);
             return;
@@ -819,9 +822,12 @@ export class PlanetPlugin implements Plugin {
         const limit = RuntimeConfig.terrainPagesInFlight;
         const reserve = pageRequestReserve(built.pageRequestsInFlight, limit, asked, built.wanted);
         if (built.pageWork && !built.wanted.has(built.pageWork.key)) built.pageWork = undefined;
+        for (const key of built.pageJobs?.keys() ?? []) {
+            if (!built.wanted.has(key)) built.pageJobs!.delete(key);
+        }
         const away = !built.pageWork && reserve === 0 && this.pagesAway(app, entity, src);
         const requestLimit = limit + reserve;
-        const request = (key: string, image: Promise<PageImage>): void => {
+        const request = (key: string, result: Promise<PageImage | WorkJob<PageImage>>): void => {
             asked.add(key);
             built.pageRequestsInFlight++;
             const settle = (): boolean => {
@@ -830,9 +836,11 @@ export class PlanetPlugin implements Plugin {
                 return built.asked === asked && built.epoch === epoch && built.draws === draws && built.painted === painted
                     && !!built.heights && built.wanted.has(key);
             };
-            void image.then((img) => {
+            void result.then((page) => {
                 // A completed page for an old cut must not displace the current cut's resident pages.
-                if (settle()) store(key, img);
+                if (!settle()) return;
+                if ('next' in page) (built.pageJobs ??= new Map()).set(key, page);
+                else store(key, page);
             }, (e) => {
                 if (settle()) log.warn('planet', `the provider failed a page (${key})`, e);
             });
@@ -840,18 +848,31 @@ export class PlanetPlugin implements Plugin {
         let order: ReturnType<PlanetPlugin['orderPageWork']> | undefined;
         for (;;) {
             if (!built.pageWork) {
-                if (built.pageRequestsInFlight >= requestLimit) break;
-                const { value: next, done } = (order ??= this.orderPageWork(built, eye)).next();
-                if (done) break;
-                if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }
-                const job = preparePlanetPage(src, next.node);
-                if (job instanceof Promise) { request(next.key, job); continue; }
-                built.pageWork = { key: next.key, job };
+                const ready = built.pageJobs?.entries().next();
+                if (ready && !ready.done) {
+                    const [key, job] = ready.value;
+                    built.pageJobs!.delete(key);
+                    built.pageWork = { key, job };
+                } else {
+                    if (built.pageRequestsInFlight >= requestLimit) break;
+                    const { value: next, done } = (order ??= this.orderPageWork(built, eye)).next();
+                    if (done) break;
+                    if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }
+                    const job = preparePlanetPage(src, next.node);
+                    if (job instanceof Promise) { request(next.key, job); continue; }
+                    built.pageWork = { key: next.key, job };
+                }
             }
             const work = built.pageWork;
             if (!work.image) {
-                const progress = work.job.next();
-                if (progress.done) work.image = progress.value;
+                try {
+                    const progress = work.job.next();
+                    if (progress.done) work.image = progress.value;
+                } catch (e) {
+                    built.pageWork = undefined;
+                    log.warn('planet', `encoding a page (${work.key}) failed`, e);
+                    break;
+                }
             }
             if (work.image) {
                 if (!store(work.key, work.image)) break;
@@ -977,6 +998,7 @@ export class PlanetPlugin implements Plugin {
         built.asked = new Set();
         built.wanted.clear();
         built.pageWork = undefined;
+        built.pageJobs?.clear();
         this.forgetAtlasView(built);
     }
 
