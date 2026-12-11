@@ -162,6 +162,47 @@ describe('the camera a frame was drawn with', () => {
         expect(app.getResource(PresentedCameraView).screenToWorld(400, 300)?.x).toBeCloseTo(120);
     });
 
+    it('presents and picks a new letterbox when only the idle split-screen display policy changes', async () => {
+        const { app, cam, registry } = bootWithCamera({ width: 801, height: 601 });
+        const pipeline = app.pipeline!;
+        // Keep a second camera alongside the primary pane at an odd-sized split.
+        app.world.update(cam, Camera, camera => {
+            camera.orthoSize = 200;
+            camera.viewport = { x: 0, y: 0, z: 0.5, w: 1 };
+        });
+        const right = app.world.spawn('right camera');
+        app.world.insert(right, Transform);
+        app.world.insert(right, Camera, {
+            isActive: true, orthoSize: 200, viewport: { x: 0.5, y: 0, z: 0.5, w: 1 },
+        });
+        registry.getCameraEntities = () => [cam, right];
+        const pp = new PostProcessAPI();
+        vi.spyOn(pp, 'isInitialized').mockReturnValue(true);
+        vi.spyOn(pp, 'getStack').mockReturnValue(null);
+        vi.spyOn(pp, 'resize').mockImplementation(() => {});
+        const put = vi.spyOn(pp, 'setOutputViewport').mockImplementation(() => {});
+        vi.spyOn(pp, 'setPresentRequired').mockImplementation(() => {});
+        vi.spyOn(pp, 'setPresentPixelArt').mockImplementation(() => {});
+        vi.spyOn(pp, 'begin').mockImplementation(() => {});
+        vi.spyOn(pp, 'end').mockImplementation(() => {});
+        pipeline.setPostProcess(pp);
+        app.insertResource(ScreenScaling, { ...DEFAULT_SCREEN_SCALING, renderPolicy: RenderResolution.Design });
+        pipeline.demand.enable({ tailFrames: 1 });
+        for (let i = 0; i < 5; i++) await app.tick(1 / 60);
+        const before = pipeline.completedScreenFrames;
+        const screen = app.getResource(PresentedCameraView);
+        expect(screen.worldToScreen(0, 160)?.y).toBeCloseTo(540.9, 3);
+        put.mockClear();
+
+        app.getResource(ScreenScaling).renderPolicy = RenderResolution.IntegerMultiple;
+        await app.tick(1 / 60);
+        expect(pipeline.completedScreenFrames).toBe(before + 1);
+        expect(put.mock.calls).toEqual([[67, 100, 267, 400], [468, 100, 266, 400]]);
+        expect(app.getResource(CameraCommit)).toMatchObject({ vpX: 67, vpY: 100, vpW: 267, vpH: 400 });
+        expect(screen.worldToScreen(0, 160)?.y).toBeCloseTo(460, 4);
+        expect(screen.screenToWorld(200.5, 460)?.y).toBeCloseTo(160, 4);
+    });
+
     it.each(['missing', 'unavailable', 'ready'] as const)('maps the picture under integer scaling with post-processing %s', async support => {
         const { app, cam } = bootWithCamera();
         app.world.update(cam, Camera, data => { data.orthoSize = 200; });

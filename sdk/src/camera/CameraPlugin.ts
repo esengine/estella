@@ -1132,6 +1132,7 @@ export function cameraPlugin(
             // The early UI peek must never overwrite the last submitted views.
             let nextDemandPool: CameraInfo[] = [], drawnDemandPool: CameraInfo[] = [];
             let drawnDemandViews: readonly CameraInfo[] = [];
+            let drawnDemandPolicy: RenderResolution | undefined;
             // Last size pushed to the renderer — resize only when it actually
             // changes (the C++ viewport state persists across frames), so a stable
             // viewport pays no per-frame WASM crossing. Mirrors RenderPipeline.render.
@@ -1204,6 +1205,7 @@ export function cameraPlugin(
                     const activeScenes = runningScenes(app);
                     const frameCanvas = resolveFrameCanvas(app, module, cppRegistry, app.world, activeScenes);
                     const editorView = app.hasResource(EditorView) && app.getResource(EditorView).active;
+                    const renderPolicy = presentPolicy(app);
                     const resolveFrameCameras = (pool: CameraInfo[]) => {
                         app.measureFrameScope('render.updateTransforms', () =>
                             Renderer.updateTransforms({ _cpp: cppRegistry }));
@@ -1219,7 +1221,11 @@ export function cameraPlugin(
                             pipeline.demand.request();
                         }
                         demandViews = resolveFrameCameras(nextDemandPool);
-                        if (!sameCameraViews(drawnDemandViews, demandViews)) pipeline.demand.request();
+                        // Design and integer scaling can have the same camera matrix
+                        // and render size but put the picture in different rectangles.
+                        if (drawnDemandPolicy !== renderPolicy || !sameCameraViews(drawnDemandViews, demandViews)) {
+                            pipeline.demand.request();
+                        }
                         if (!pipeline.shouldRender({
                             width, height,
                             worldVersion: app.world.getWorldVersion(),
@@ -1289,12 +1295,6 @@ export function cameraPlugin(
                                 frameAlreadyBegun: true,
                             });
                         } else {
-                            // One project-level choice, read once: a per-camera answer
-                            // would let two cameras present the same surface at two
-                            // resolutions, which is a picture nobody asked for.
-                            const renderPolicy = app.hasResource(ScreenScaling)
-                                ? app.getResource(ScreenScaling).renderPolicy
-                                : undefined;
                             const xrRig = xr ? primaryScreenCamera(cameras) : null;
                             const independentScreenDepth = !xr && screenCamerasClearDepth(cameras);
                             pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras));
@@ -1360,6 +1360,7 @@ export function cameraPlugin(
                         drawnDemandPool = nextDemandPool;
                         nextDemandPool = available;
                         drawnDemandViews = demandViews;
+                        drawnDemandPolicy = renderPolicy;
                     }
                     commitCamera(app, primaryScreenCamera(cameras), app.getResource(UICameraInfo), anchor ?? undefined);
                 },
