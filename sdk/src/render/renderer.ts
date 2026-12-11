@@ -562,7 +562,7 @@ export function recoverDevice(): boolean {
  * 0 where the core cannot answer.
  */
 export function deviceGeneration(): number {
-    return module?.renderer_deviceGeneration?.() ?? 0;
+    return engine()?.renderer_deviceGeneration?.() ?? 0;
 }
 
 /** Told that the device came back, with the generation it came back as. */

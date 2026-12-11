@@ -1997,8 +1997,7 @@ export class TerrainPlugin implements Plugin {
                 if (built.baked) { bakesOf(app).clear(built.baked); built.baked.release(); built.baked = null; }
                 built.surfacePlan = undefined;
             }
-            if (built.surfaceOn) Material.setUniform(built.instance, 'u_surfaceOn', 0);
-            built.surfaceOn = false;
+            this.disableSurfaceAtlas(built);
             return NO_SURFACES;
         }
         if (!drawn.size) return NO_SURFACES;
@@ -2007,10 +2006,12 @@ export class TerrainPlugin implements Plugin {
         const common = `${built.surfaceGen}:${materialRevision(d.material)}:${perspective ? tree.range0 : 'ortho'}`;
         const requests = this.surfaceRequests(built, drawn, eye[0], eye[2], common, perspective);
         const prior = built.baked;
+        const oldTexture = prior?.allocatedTexture;
         const ready = this.updateSurfaceAtlas(app, built, texels, layout, requests, shader);
         const cache = built.baked!;
         const texture = cache.allocatedTexture;
-        if (texture && (!built.surfaceOn || prior !== cache || built.surfacePerspective !== perspective)) {
+        if (!texture) this.disableSurfaceAtlas(built);
+        else if (!built.surfaceOn || oldTexture !== texture || prior !== cache || built.surfacePerspective !== perspective) {
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
             set('u_surfacePages', Material.tex(texture));
             set('u_surfaceTexels', cache.texels);
@@ -2021,6 +2022,13 @@ export class TerrainPlugin implements Plugin {
             built.surfaceOn = true;
         }
         return ready;
+    }
+
+    private disableSurfaceAtlas(built: Built): void {
+        if (!built.surfaceOn) return;
+        Material.setUniform(built.instance, 'u_surfaceOn', 0);
+        clearMaterialUniforms(built.instance, ['u_surfacePages']);
+        built.surfaceOn = false;
     }
 
     private updateSurfaceAtlas(app: App, built: Built, texels: number, layout: { perRow: number; rows: number },
@@ -2057,9 +2065,11 @@ export class TerrainPlugin implements Plugin {
                     return ready;
                 }
             }
-            bakesOf(app).clear(incoming);
-            incoming.release();
-            replacement.refused = true;
+            if (incoming.failed) {
+                bakesOf(app).clear(incoming);
+                incoming.release();
+                replacement.refused = true;
+            }
         }
         return this.bakeSurfacePages(app, built, active, requests, shader);
     }
@@ -2491,6 +2501,7 @@ export class TerrainPlugin implements Plugin {
                   surfaces: ReadonlyMap<string, number>, offset?: { x: number; z: number }): void {
         const world = app.world;
         const table = built.table;
+        let changed = false;
         const anchorX = offset?.x ?? 0, anchorZ = offset?.z ?? 0;
         let parent = drawRoot;
         let anchor = built.nodeAnchor;
@@ -2511,6 +2522,7 @@ export class TerrainPlugin implements Plugin {
                 anchor.x = anchorX;
                 anchor.z = anchorZ;
                 built.placement = undefined;
+                changed = true;
             }
             parent = anchor.entity;
         }
@@ -2526,7 +2538,10 @@ export class TerrainPlugin implements Plugin {
             built.nodes.delete(key);
             if (!world.valid(e)) continue;
             const mr = world.get(e, MeshRenderer) as MeshRendererData;
-            if (mr.enabled) world.insert(e, MeshRenderer, { ...mr, enabled: false });
+            if (mr.enabled) {
+                world.insert(e, MeshRenderer, { ...mr, enabled: false });
+                changed = true;
+            }
             built.spare.push(e);
         }
         // Native can copy a row into a reusable buffer without building a new Transform.
@@ -2572,15 +2587,19 @@ export class TerrainPlugin implements Plugin {
                     position: { x, y, z },
                     scale: { x: size, y: height, z: size },
                 });
+                changed = true;
             }
             const mr = world.tryGet(e, MeshRenderer);
             if (!mr || !mr.enabled || mr.color.r !== r || mr.color.g !== g || mr.color.b !== b || mr.color.a !== a || mr.material !== built.instance) {
                 world.insert(e, MeshRenderer, {
                     ...(mr ?? {}), mesh: built.mesh, material: built.instance, lit: true, opaque: true, cullBackfaces: true, color: { r, g, b, a }, enabled: true,
                 } as Partial<MeshRendererData>);
+                changed = true;
             }
         }
         built.placement = placement;
+        // Reusing a node changes its drawn contents without adding an entity or component.
+        if (changed) app.pipeline?.demand.request();
     }
 
     private releasePreviousDraw(app: App, built: Built): void {

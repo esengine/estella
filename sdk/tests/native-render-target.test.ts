@@ -21,6 +21,7 @@ describe('render targets on a native core', () => {
             renderer_getTargetTexture: vi.fn(() => 9),
             renderer_getTargetDepthTexture: vi.fn(() => 10),
             renderer_releaseTarget: vi.fn(),
+            renderer_deviceGeneration: vi.fn(() => 2),
         };
         setNativeEngineApi(api as unknown as EngineApi);
         const wrap = vi.fn(() => 42);
@@ -31,6 +32,11 @@ describe('render targets on a native core', () => {
         expect(api.renderer_createTarget).toHaveBeenCalledWith(256, 128, 3);
         expect(rt).toMatchObject({ target: 5, _handle: 5, textureId: 9, texture: 42 });
         expect(wrap).toHaveBeenCalledWith(9, 256, 128);
+        expect(RenderTexture.contentLost(rt)).toBe(false);
+        api.renderer_deviceGeneration.mockReturnValue(3);
+        expect(RenderTexture.contentLost(rt)).toBe(true);
+        RenderTexture.contentDrawn(rt);
+        expect(RenderTexture.contentLost(rt)).toBe(false);
         expect(RenderTexture.getDepthTexture(rt)).toBe(10);
 
         RenderTexture.release(rt);

@@ -5,8 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The renderer as the cache sees it: targets, bakes by ticket, and a device generation. A bake is drawn when `draw` says so.
 const engine = vi.hoisted(() => ({
     generation: 1,
+    status: 0,
     tickets: new Map<number, number>(),
     next: 1,
+    targetAttempts: 0,
+    allowTarget: true,
+    allowTexture: true,
     bakes: [] as { material: number; target: number; x: number; y: number; w: number; h: number; a: readonly number[]; b: readonly number[]; ticket: number }[],
     released: [] as number[],
     nextMaterial: 100,
@@ -15,10 +19,17 @@ const engine = vi.hoisted(() => ({
 }));
 vi.mock('../src/render/renderer', () => ({
     deviceGeneration: () => engine.generation,
+    getDeviceStatus: () => engine.status,
+    DeviceStatus: { Live: 0, Recovering: 2 },
     Renderer: {
-        createRenderTarget: () => 7,
+        createRenderTarget: () => { engine.targetAttempts++; return engine.allowTarget ? 7 : 0; },
         getTargetTexture: () => 70,
-        releaseRenderTarget: (h: number) => { engine.released.push(h); },
+        releaseRenderTarget: (h: number) => {
+            engine.released.push(h);
+            for (const bake of engine.bakes) {
+                if (bake.target === h && engine.tickets.get(bake.ticket) === 0) engine.tickets.delete(bake.ticket);
+            }
+        },
         bakeMaterial: (material: number, _s: number, target: number, x: number, y: number, w: number, h: number, a: readonly number[], b: readonly number[]) => {
             const ticket = engine.next++;
             engine.tickets.set(ticket, 0);
@@ -39,7 +50,7 @@ vi.mock('../src/render/material', () => ({
     },
 }));
 vi.mock('../src/wasm/resourceManager', () => ({
-    getResourceManager: () => ({ wrapDeviceTexture: () => 700, releaseTexture: () => {} }),
+    getResourceManager: () => ({ wrapDeviceTexture: () => engine.allowTexture ? 700 : 0, releaseTexture: () => {} }),
 }));
 
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceRequest } from '../src/terrain/surfaceCache';
@@ -72,8 +83,12 @@ describe('terrain surface atlas layout', () => {
 describe('a terrain\'s baked surface pages', () => {
     beforeEach(() => {
         engine.generation = 1;
+        engine.status = 0;
         engine.tickets.clear();
         engine.next = 1;
+        engine.targetAttempts = 0;
+        engine.allowTarget = true;
+        engine.allowTexture = true;
         engine.bakes.length = 0;
         engine.released.length = 0;
         engine.nextMaterial = 100;
@@ -203,6 +218,43 @@ describe('a terrain\'s baked surface pages', () => {
         expect(engine.bakes).toHaveLength(6);
     });
 
+    it.each(['target', 'texture'] as const)('releases a refused atlas %s and retries only on a new device', kind => {
+        engine.allowTarget = kind !== 'target';
+        engine.allowTexture = kind !== 'texture';
+        const cache = new SurfaceCache(16, 1, 1);
+        expect(cache.update([node('a')], 1, 2, 1).size).toBe(0);
+        expect(cache.failed).toBe(true);
+        expect(cache.allocatedTexture).toBe(0);
+        expect(engine.released).toEqual(kind === 'texture' ? [7] : []);
+        expect(cache.update([node('a')], 1, 2, 1).size).toBe(0);
+        expect(engine.targetAttempts).toBe(1);
+        engine.allowTarget = engine.allowTexture = true;
+        engine.generation++;
+        engine.status = 2;
+        expect(cache.update([node('a')], 1, 2, 1).size).toBe(0);
+        expect(cache.failed).toBe(false);
+        expect(engine.targetAttempts).toBe(1);
+        engine.status = 0;
+        expect(cache.update([node('a')], 1, 2, 1).size).toBe(0);
+        expect(cache.failed).toBe(false);
+        expect(engine.targetAttempts).toBe(2);
+        engine.draw();
+        expect(cache.update([node('a')], 1, 2, 1).get('a')).toBe(0);
+    });
+
+    it('retires both halves of a page when either bake fails', () => {
+        const cache = new SurfaceCache(16, 1, 2);
+        const frame = { x: 0, z: 0, bind: vi.fn() };
+        cache.update([node('a'), node('b')], 1, 2, 2, frame);
+        engine.tickets.set(engine.bakes[0]!.ticket, -1);
+        engine.tickets.set(engine.bakes[2]!.ticket, 1);
+        expect(cache.update([node('a'), node('b')], 1, 2, 2, frame).size).toBe(0);
+        expect(engine.tickets.size).toBe(0);
+        expect(cache.allocatedTexture).toBe(0);
+        expect(cache.failed).toBe(true);
+        expect(engine.releasedMaterials).toEqual([100]);
+    });
+
     it('draws every page again after the device is lost, and gives up on a bake the engine cannot draw', () => {
         const cache = new SurfaceCache(16, 2, 2);
         cache.update([node('a')], 1, 2, 4);
@@ -220,6 +272,6 @@ describe('a terrain\'s baked surface pages', () => {
         engine.draw();
         expect(cache.update([node('a')], 1, 2, 4).get('a')).toBe(0);
         cache.release();
-        expect(engine.released).toEqual([7]);
+        expect(engine.released).toEqual([7, 7, 7]);
     });
 });

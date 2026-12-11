@@ -13,7 +13,7 @@
  * Pages are kept by node and by what they were made from (`source`): a node whose page of heights and paint was made again, or a ground
  * whose layers were packed again, gets a new source and its surface is drawn again. The least recently drawn page gives up its slot.
  */
-import { Renderer, deviceGeneration } from '../render/renderer';
+import { DeviceStatus, Renderer, deviceGeneration, getDeviceStatus } from '../render/renderer';
 import { Material } from '../render/material';
 import { getResourceManager } from '../wasm/resourceManager';
 import { log } from '../util/logger';
@@ -120,13 +120,29 @@ export class SurfaceCache {
 
     /** The atlas's texture (a resource handle a material reads), made on first use; 0 when the renderer has no targets. */
     texture(): number {
-        if (!this.target_) {
-            this.target_ = Renderer.createRenderTarget(this.width, this.height, TARGET_FLAGS);
-            const id = this.target_ ? Renderer.getTargetTexture(this.target_) : 0;
-            this.texture_ = id ? getResourceManager()?.wrapDeviceTexture?.(id, this.width, this.height) ?? 0 : 0;
-            this.generation_ = deviceGeneration();
+        const generation = deviceGeneration();
+        if (this.generation_ !== generation) {
+            // Retire old writes before allowing their slots to be used again.
+            if (this.target_) this.release();
+            this.generation_ = generation;
+            this.failed_ = false;
         }
-        return this.texture_;
+        if (this.failed_ || this.texture_) return this.texture_;
+        // Surface pages sample the restored layer textures, which can still be
+        // placeholders while the new device is receiving their pixels.
+        if (getDeviceStatus() !== DeviceStatus.Live) return 0;
+
+        const target = Renderer.createRenderTarget(this.width, this.height, TARGET_FLAGS);
+        const id = target ? Renderer.getTargetTexture(target) : 0;
+        const texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, this.width, this.height) ?? 0 : 0;
+        if (!texture) {
+            if (target) Renderer.releaseRenderTarget(target);
+            this.failed_ = true;
+            return 0;
+        }
+        this.target_ = target;
+        this.texture_ = texture;
+        return texture;
     }
 
     get allocatedTexture(): number { return this.texture_; }
@@ -147,18 +163,13 @@ export class SurfaceCache {
         const ready = new Map<string, number>();
         if (!this.texture()) return ready;
         const tick = ++this.tick_;
-        // A lost device kept the target and zeroed it: every page is drawn again.
-        if (this.generation_ !== deviceGeneration()) {
-            this.generation_ = deviceGeneration();
-            this.failed_ = false;
-            for (const page of this.pages_.values()) {
-                page.source = ''; page.ready = false; page.tickets = null;
-                this.releasePageFrame(page);
-            }
+        for (const page of this.pages_.values()) {
+            if (this.poll(page)) continue;
+            log.warn('terrain', 'the engine could not bake the ground\'s surface; it is drawn from its layers');
+            this.release();
+            this.failed_ = true;
+            return ready;
         }
-        if (this.failed_) return ready;
-        for (const page of this.pages_.values()) this.poll(page);
-        if (this.failed_) return ready;
         const capacity = this.perRow * this.rows;
         const admitted = Math.min(requests.length, capacity);
         // Pin the nearest pages before a new request takes a slot. A resident page can
@@ -209,6 +220,8 @@ export class SurfaceCache {
         this.target_ = 0;
         this.texture_ = 0;
         this.pages_.clear();
+        this.free_.length = 0;
+        for (let i = this.perRow * this.rows - 1; i >= 0; i--) this.free_.push(i);
     }
 
     /** A free slot, or the least recently drawn page's (not one drawn this frame); -1 when every page is in use. */
@@ -265,22 +278,19 @@ export class SurfaceCache {
         if (--frame.pending === 0 && frame !== this.bakeFrame_) Material.release(frame.material);
     }
 
-    private poll(page: Page): void {
-        if (!page.tickets) return;
+    private poll(page: Page): boolean {
+        if (!page.tickets) return true;
         for (const i of [0, 1] as const) {
             if (page.done[i]) continue;
             const state = Renderer.bakeState(page.tickets[i]);
-            if (state === 1) page.done[i] = true;
-            else if (state < 0) {
-                if (!this.failed_) log.warn('terrain', 'the engine could not bake the ground\'s surface; it is drawn from its layers');
-                this.failed_ = true;
-                return;
-            }
+            if (state !== 0) page.done[i] = true;
+            if (state < 0) return false;
         }
         if (page.done[0] && page.done[1]) {
             page.tickets = null;
             page.ready = true;
             this.releasePageFrame(page);
         }
+        return true;
     }
 }

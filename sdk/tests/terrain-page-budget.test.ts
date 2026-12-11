@@ -117,12 +117,15 @@ describe('incremental terrain pages', () => {
         const bakes = { mark: vi.fn(), clear: vi.fn() };
         const app = { hasResource: () => true, getResource: () => bakes } as unknown as App;
         const requests: SurfaceRequest[] = [{ key: 'ground', source: 'stable', level: 0, x0: 0, z0: 0, size: 32, pageX: 0, pageY: 0 }];
-        let ready = false, refuse = false;
+        let ready = false, refuse = false, restoring = false;
         const released: number[] = [];
         const calls: [number, number][] = [];
         const mocks = [
             vi.spyOn(SurfaceCache.prototype, 'texture').mockImplementation(function (this: SurfaceCache) {
-                return this.texels === 64 && refuse ? 0 : this.texels;
+                return this.texels === 64 && (refuse || restoring) ? 0 : this.texels;
+            }),
+            vi.spyOn(SurfaceCache.prototype, 'failed', 'get').mockImplementation(function (this: SurfaceCache) {
+                return this.texels === 64 && refuse;
             }),
             vi.spyOn(SurfaceCache.prototype, 'update').mockImplementation(function (this: SurfaceCache, _requests, _material, _shader, budget) {
                 calls.push([this.texels, budget]);
@@ -148,6 +151,10 @@ describe('incremental terrain pages', () => {
             expect(released).toEqual([64, 64]);
 
             refuse = false;
+            restoring = true;
+            expect(update(64).get('ground')).toBe(0);
+            expect(released).toEqual([64, 64]);
+            restoring = false;
             ready = true;
             expect(update(64).get('ground')).toBe(1);
             expect(built.baked.texels).toBe(64);
@@ -214,8 +221,10 @@ describe('incremental terrain pages', () => {
         const built = { table, nodes: new Map([[key, 2]]), spare: [] as number[], instance: 1, mesh: 3 };
         let surfaces = new Map<string, number>();
         const wasmModule = wasm ? { registry_componentMutationRevision: () => revision } : undefined;
+        const request = vi.fn();
+        const app = { world, wasmModule, pipeline: { demand: { request } } } as unknown as App;
         table.claim(key, 4.1, 9);
-        const place = (nodes = drawn) => terrain['place']({ world, wasmModule } as never, 1 as never, built as never, nodes, surfaces);
+        const place = (nodes = drawn) => terrain['place'](app, 1 as never, built as never, nodes, surfaces);
 
         place();
         expect(writes.splice(0)).toEqual([MeshRenderer]);
@@ -223,6 +232,7 @@ describe('incremental terrain pages', () => {
         place();
         expect(writes).toEqual([]);
         expect(meshReads).toBe(wasm ? 2 : 3);
+        expect(request).toHaveBeenCalledTimes(1);
 
         table.claim(key, 6, 12);
         surfaces = new Map([[key, 7]]);
@@ -244,9 +254,12 @@ describe('incremental terrain pages', () => {
         place(new Map());
         expect(built.spare).toEqual([2]);
         expect(components.get(MeshRenderer)).toMatchObject({ enabled: false });
+        request.mockClear();
         place();
         expect(built.nodes.get(key)).toBe(2);
         expect(components.get(MeshRenderer)).toMatchObject({ enabled: true });
+        place();
+        expect(request).toHaveBeenCalledTimes(1);
     });
 
     it('keeps stale pages drawable and suppresses resident children under a fallback page', () => {
