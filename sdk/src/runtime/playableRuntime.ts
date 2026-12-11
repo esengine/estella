@@ -14,7 +14,7 @@ import type { App } from '../app/app';
 import { setAppHostPaused } from '../app/hostPause';
 import type { ESEngineModule } from '../wasm';
 import { initRuntime } from './runtimeLoader';
-import { catalogForModel } from './packagedRuntime';
+import { applyPackagedRenderDemand, catalogForModel, type PackagedGameConfig } from './packagedRuntime';
 import { runtimeProjectSettings, type RuntimeProjectSettings } from './projectSettings';
 import { warmShaders } from '../render/shaderWarmup';
 import { log } from '../util/logger';
@@ -52,6 +52,8 @@ export interface PlayableRuntimeConfig extends RuntimeProjectSettings {
     manifest?: AddressableManifest | null;
     /** Where each atlas-packed frame sits on its page: what makes a packed sprite draw its own frame and not the page. */
     catalog?: CatalogData;
+    /** The packaged project's frame policy, applied after startup warm-up. */
+    quality?: PackagedGameConfig['quality'];
     /**
      * Draw the first scene out of sight (the canvas hidden) until its shaders have compiled, and show it complete: `quality.prewarmShaders` of a
      * project that also compiles them in the background. The wait is at most `timeoutMs`.
@@ -194,6 +196,7 @@ export async function initPlayableRuntime(config: PlayableRuntimeConfig): Promis
             style.visibility = shown;
         }
     }
+    applyPackagedRenderDemand(app, config);
     // A start screen that a throwing callback left up would cover the game for good.
     try { config.onBeforeRun?.(); } catch (e) { log.warn('playable', 'onBeforeRun failed', e); }
     await app.run();

@@ -236,6 +236,7 @@ async function boot(startup: GameStartup): Promise<void> {
     catalog: typeof __GAME_CATALOG__ !== 'undefined' ? __GAME_CATALOG__ : undefined,
     scenes: JSON.parse(unpackText(__GAME_SCENES__)) as Array<{ name: string; data: SceneData }>,
     firstScene: __GAME_FIRST__,
+    quality: runtimeConfig.quality,
     // The same condition the web host warms on: shaders compiled in the background, and the project asked to open on a complete picture.
     ...(runtimeConfig.quality?.asyncShaderCompile && runtimeConfig.quality.prewarmShaders
       ? { prewarmShaders: { timeoutMs: runtimeConfig.quality.prewarmTimeoutMs, onProgress: warming } } : {}),

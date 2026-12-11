@@ -523,7 +523,7 @@ PropertyTrack | SpineTrack | SpriteAnimTrack | ParticleTrack | AudioTrack | Acti
 
 ## sampleTimeline — function @experimental
 ```
-(asset: TimelineAsset, time: number, rootEntity: Entity, deps: SampleDeps, opts?: SampleOptions): void
+(asset: TimelineAsset, time: number, rootEntity: Entity, deps: SampleDeps, opts?: SampleOptions): boolean
 ```
 
 ## sampleTimelineInWorld — function @experimental

@@ -300,6 +300,7 @@ getTextureGLId: (handle: number) => number
 getTextureNativeId: ((handle: number) => number) | undefined
 getTextureRefCount: (handle: number) => number
 getTextureRevision: ((handle: number) => number) | undefined
+getTextureWrap: ((handle: number) => number) | undefined
 invalidateTexturePath: (path: string) => boolean
 loadBitmapFont: (fntContent: string, textureHandle: number, texWidth: number, texHeight: number) => number
 measureBitmapText: (fontHandle: number, text: string, fontSize: number, spacing: number) => { width: number; height: number; }
@@ -319,8 +320,8 @@ setTextureOutlinePoint: ((handle: number, index: number, count: number, u: numbe
 supportsCompressedFormat: ((format: number) => boolean) | undefined
 texturesAwaitingReupload: (() => string) | undefined
 trimTextureCache: () => number
-updateTextureSubregion: (handle: number, x: number, y: number, width: number, height: number, pixels: number, pixelsLen: number) => void
-updateTextureSubregionFromBytes: ((handle: number, x: number, y: number, width: number, height: number, pixels: Uint8Array) => void) | undefined
+updateTextureSubregion: (handle: number, x: number, y: number, width: number, height: number, pixels: number, pixelsLen: number) => boolean | void
+updateTextureSubregionFromBytes: ((handle: number, x: number, y: number, width: number, height: number, pixels: Uint8Array) => boolean | void) | undefined
 wrapDeviceTexture: ((textureId: number, width: number, height: number) => number) | undefined
 ```
 
@@ -467,7 +468,7 @@ particle_set_color_lut: ((entity: number, ptr: number, count: number) => void) |
 particle_set_size_lut: ((entity: number, ptr: number, count: number) => void) | undefined
 particle_set_speed_lut: ((entity: number, ptr: number, count: number) => void) | undefined
 particle_stop: ((registry: CppRegistry, entity: number) => void) | undefined
-particle_update: ((registry: CppRegistry, dt: number) => void) | undefined
+particle_update: ((registry: CppRegistry, dt: number) => boolean) | undefined
 postprocess_addComputePass: ((name: string, wgsl: string, params: string, workgroupX: number, workgroupY: number) => number) | undefined
 postprocess_addNativePass: ((name: string, kind: string) => number) | undefined
 postprocess_addPass: (name: string, shaderHandle: number) => number
@@ -609,6 +610,7 @@ renderer_getTextureBytes: (() => number) | undefined
 renderer_getTriangles: () => number
 renderer_getWidePerspectiveDepthRatio: (() => number) | undefined
 renderer_hasCapturedData: () => boolean
+renderer_hasQueuedMaterialBakes: (() => boolean) | undefined
 renderer_init: (width: number, height: number) => void
 renderer_keepScreenOverlay: ((registry: CppRegistry, hostStill: boolean) => boolean) | undefined
 renderer_lightStatus: ((entity: number, outPtr: number) => number) | undefined

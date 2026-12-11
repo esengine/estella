@@ -352,16 +352,20 @@ clear: () => void
 forget: (test: (key: string) => boolean) => void
 get: (key: string) => Page | undefined
 has: (key: string) => boolean
+heldSlot: (key: string) => number | undefined
 hold: (key: string) => number | null
+holdReplacement: (key: string) => number | null
 isStale: (key: string) => boolean
 markStale: (test: (key: string) => boolean) => void
 origin: (slot: number) => [number, number]
 perRow: number
+publishDrawn: (drawn: ReadonlyMap<string, unknown>) => void
 release: (key: string) => void
 revision: number
 size: number
 tick: () => void
 touch: (key: string) => void
+upload: (key: string, min: number, max: number, write: (slot: number) => void) => Page | null
 static new (atlasSize: number): PageTable
 static prototype: PageTable
 ```
@@ -428,6 +432,7 @@ centre: [number, number, number]
 fieldNames: readonly string[]
 fieldsAt: ((dx: number, dy: number, dz: number) => readonly number[] | null) | null
 gravity: number
+groundGeneration: number | undefined
 height: ((dx: number, dy: number, dz: number) => number | null) | null
 layers: readonly string[]
 paint: ((dx: number, dy: number, dz: number) => readonly number[] | null) | null
@@ -558,7 +563,9 @@ leafSize: number
 levels: number
 maxHeight: number
 minHeight: number
+otherEyes: readonly TerrainLodEye[] | undefined
 range0: number
+reach: number | undefined
 ```
 
 ## ReachGround — interface @experimental
@@ -1203,7 +1210,7 @@ PlanetPlugin
 
 ## readTerrainImage — function @experimental
 ```
-(app: App, path: string): Promise<{ width: number; height: number; pixels: Uint8Array; wide?: Uint16Array; } | null>
+(app: App, path: string, onRead?: (ref: string) => void): Promise<{ width: number; height: number; pixels: Uint8Array; wide?: Uint16Array; } | null>
 ```
 
 ## registerPlanetProvider — function @experimental

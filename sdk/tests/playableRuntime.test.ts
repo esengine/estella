@@ -109,6 +109,26 @@ describe('initPlayableRuntime', () => {
         expect((plain.app as any).stepFrames).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])('applies the playable frame policy after shader warm-up when renderOnDemand is %s', async (enabled) => {
+        const events: string[] = [];
+        const canvas = { width: 320, height: 480, style: { visibility: '' } } as unknown as HTMLCanvasElement;
+        const config = createMockConfig({
+            canvas, quality: { renderOnDemand: enabled, renderOnDemandTail: 4 }, prewarmShaders: { timeoutMs: 5000 },
+            onBeforeRun: () => events.push('before-run'),
+        });
+        const enable = vi.fn(() => events.push('demand'));
+        Object.assign(config.app, {
+            pipeline: { demand: { enable } }, wasmModule: { renderer_getPendingShaders: () => 0 },
+            stepFrames: vi.fn(async () => { events.push('warm'); }),
+            run: vi.fn(async () => { events.push('run'); }),
+        });
+        await initPlayableRuntime(config);
+        expect(events[0]).toBe('warm');
+        expect(events.slice(enabled ? -3 : -2)).toEqual(enabled ? ['demand', 'before-run', 'run'] : ['before-run', 'run']);
+        expect(enable).toHaveBeenCalledTimes(enabled ? 1 : 0);
+        if (enabled) expect(enable).toHaveBeenCalledWith({ tailFrames: 4 });
+    });
+
     it('loads embedded audio once through logical paths, Windows paths and UUID aliases', async () => {
         const id = 'cccc1111-1111-4111-8111-111111111111';
         const path = 'assets/music/level.wav';
