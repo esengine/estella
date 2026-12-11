@@ -681,6 +681,36 @@ function waterSnellWindow() {
   ], about: 'A tilted wave transmits a ray that a flat surface would totally reflect' };
 }
 
+function waterCausticShelfEdge() {
+  const id = 'oracle-water-caustic-shelf-edge';
+  const material = `${id}.esmaterial`;
+  const rock = [0.12, 0.12, 0.12];
+  const litRock = [202, 202, 202];
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3, orthoSize: 128 }),
+    mesh('Lower bed', 'cube', [0, -5, 0], [3, 0.1, 3], rock, { lit: false, castShadows: false }),
+    mesh('Raised shelf', 'cube', [-4, 20, 0], [1.06, 0.04, 1.60], rock, { lit: false, castShadows: false }),
+    sun(sunAim(90, 180), 2, undefined, { meshShadows: false }),
+    mesh('Water', 'cube', [0, 38, 0], [3, 0.02, 3], [1, 1, 1],
+      { material: `/scenes/${material}`, opaque: false, castShadows: false }),
+  ]);
+  const files = { [material]: {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_refractionStrength: 0,
+      u_density: 0, u_foamWidth: 0, u_foamCrest: 0, u_mirror: 0, u_reflectance: 0, u_edgeSoftness: 0,
+      u_causticScale: 200000, u_causticSpeed: 0, u_causticStrength: 4, u_crestScatter: 0,
+    },
+  } };
+  return { id, doc, files, colorSpace: 'linear', msaa: 1, warm: true, steps: 72,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    uniform: true, count: [{ rgb: litRock, tol: 4, atLeast: SIZE * SIZE }],
+    expect: [67, 70, 71, 74, 174, 176, 177, 180].map(x => ({
+      x: x / (SIZE - 1), y: 0.5, rgb: litRock, tol: 4,
+    })),
+    about: 'Procedural caustics use the normal of the surface on each side of a depth step on the bed' };
+}
+
 function waterRefractionShadowStrength() {
   const id = 'oracle-water-refraction-shadow-strength';
   const materialName = `${id}_m0.esmaterial`;
@@ -1903,6 +1933,7 @@ export const WATER_SCENES = [
   waterRefractionBank(true),
   waterRefractionShelfEdge(),
   waterSnellWindow(),
+  waterCausticShelfEdge(),
   waterRefractionShadowStrength(),
   waterRefractionCascadeEnd(),
   waterCrestScene(),

@@ -1311,6 +1311,33 @@ vec3 waterReceiverAt(vec2 uv, float distance_) {
     return point - viewDirection(point) * (distance_ - distanceToEye(point));
 }
 
+vec3 waterReceiverTangent(ivec2 pixel, ivec2 size, ivec2 axis, vec3 centre, float distance_) {
+    ivec2 before = max(pixel - axis, ivec2(0));
+    ivec2 after = min(pixel + axis, size - ivec2(1));
+    vec4 a = texelFetch(u_sceneDepthMap, before, 0);
+    vec4 b = texelFetch(u_sceneDepthMap, after, 0);
+    bool validA = any(notEqual(before, pixel)) && a.g < 0.5 && a.a < 0.75;
+    bool validB = any(notEqual(after, pixel)) && b.g < 0.5 && b.a < 0.75;
+    if (!validA && !validB) return vec3(0.0);
+    float da = sceneDistance(a), db = sceneDistance(b);
+    // Use the nearer depth on each axis so the tangent does not bridge a silhouette.
+    bool forward = validB && (!validA || abs(db - distance_) <= abs(da - distance_));
+    vec2 uv = (vec2(forward ? after : before) + 0.5) / vec2(size);
+    vec3 point = waterReceiverAt(uv, forward ? db : da);
+    return forward ? point - centre : centre - point;
+}
+
+vec3 waterReceiverNormal(vec2 uv, float distance_, vec3 fallback) {
+    ivec2 size = textureSize(u_sceneDepthMap, 0);
+    ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));
+    vec3 centre = waterReceiverAt((vec2(pixel) + 0.5) / vec2(size), distance_);
+    vec3 dx = waterReceiverTangent(pixel, size, ivec2(1, 0), centre, distance_);
+    vec3 dy = waterReceiverTangent(pixel, size, ivec2(0, 1), centre, distance_);
+    vec3 face = cross(dx, dy);
+    if (dot(face, face) <= 1e-12) return fallback;
+    return normalize(dot(face, viewDirection(centre)) < 0.0 ? -face : face);
+}
+
 struct WaterColorFootprint { ivec2 lo; ivec2 hi; vec4 weights; };
 
 WaterColorFootprint waterColorFootprint(vec2 uv, ivec2 size) {
@@ -1834,14 +1861,12 @@ ${SCENE_LOG_DEPTH_GLSL}
         receiverDepth = haveDepth && depthSample.g < 0.5 ? max(dot(P - receiver, Ngeo), 0.0) : column * incidence;
         // The material refracts a scene-colour texel. Its depth belongs to its own view ray:
         // the same point that the underwater pass reconstructs when the lens crosses the surface.
-        if (!below && haveDepth && u_causticOn > 0.5 && u_causticRect.z == 0.0) {
-            vec3 face = cross(dFdx(receiver), dFdy(receiver));
-            if (dot(face, viewDirection(receiver)) < 0.0) face = -face;
-            vec3 receiverN = dot(face, face) > 1e-12 ? normalize(face) : Ngeo;
+        if (!below && haveDepth && depthSample.g < 0.5 && u_causticOn > 0.5 && u_causticRect.z == 0.0) {
             vec4 sun, sunColor;
             ivec2 tiles;
             waterSun(sun, sunColor, tiles);
-            if (sun.w > 0.5 && depthSample.g < 0.5) {
+            if (sun.w > 0.5) {
+                vec3 receiverN = waterReceiverNormal(uv1, dist1, Ngeo);
                 float depth = zoneOn ? waterZoneAt(receiver.xz + zoneFrame, heightReference).x - receiver.y : dot(P - receiver, Ngeo);
                 vec3 extinction = u_absorption.rgb * u_density;
                 vec3 light = waterReceiverLight(receiver, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction, u_causticStrength, time);
