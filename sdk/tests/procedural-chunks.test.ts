@@ -10,8 +10,9 @@ import { Camera, Transform } from '../src/ecs/component';
 import { setRenderOriginStep } from '../src/render/renderOrigin';
 import { WorldStreamingSource } from '../src/residency/components';
 import { chunksOf, ChunkWork, ProceduralChunks, type ChunkLayer, type ChunkSource } from '../src/residency/chunks';
-import { Bakes } from '../src/runtime/bakes';
+import { Bakes, bakesOf } from '../src/runtime/bakes';
 import { reservePromise } from '../src/util/reservePromise';
+import { createMockModule } from './mocks/wasm';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 /** A layer that records what it was asked, and what is in the world because of it. */
@@ -42,6 +43,75 @@ function recording(over: Partial<ChunkLayer<string>> = {}) {
 const always = () => true;
 
 describe('procedural chunks', () => {
+    it('releases published chunks and abandons pending answers when the app quits', async () => {
+        const app = App.new();
+        const module = createMockModule();
+        app.connectCpp(module.getRegistry(), module);
+        const chunks = chunksOf(app);
+        const bakes = bakesOf(app);
+        chunks.sources_ = () => [{ x: 5, z: 5 }];
+        const detached: string[] = [];
+        const live = recording({ loadRadius: 0, unloadRadius: 0, detached: () => { detached.push('live'); } });
+        const pending = reservePromise<string>();
+        const discarded: string[] = [];
+        let signal: AbortSignal | undefined;
+        const waiting = recording({
+            label: 'Waiting for terrain', async: true, loadRadius: 0, unloadRadius: 0,
+            make: (_cx, _cz, abort) => { signal = abort; return pending.promise; },
+            discard: value => { discarded.push(value); },
+            detached: () => { detached.push('pending'); },
+        });
+        chunks.set('live', live.layer);
+        chunks.set('pending', waiting.layer);
+        await app.tick(1 / 60);
+        expect(live.log.published).toEqual(['0,0@1']);
+        expect(bakes.active.map(job => job.label)).toContain('Waiting for terrain');
+
+        app.quit({ keepRenderer: true });
+        expect(detached).toEqual(['live', 'pending']);
+        expect(live.log.released).toEqual(['0,0@1']);
+        expect(signal?.aborted).toBe(true);
+        expect(bakes.active).toEqual([]);
+        expect(() => chunks.set('late-layer', live.layer)).toThrow(/disposed/);
+
+        pending.resolve('late');
+        await pending.promise;
+        expect(waiting.log.published).toEqual([]);
+        expect(discarded).toEqual(['late']);
+
+        const nextModule = createMockModule();
+        app.connectCpp(nextModule.getRegistry(), nextModule);
+        const next = chunksOf(app);
+        expect(next).not.toBe(chunks);
+        expect(bakesOf(app)).not.toBe(bakes);
+        next.sources_ = () => [{ x: 5, z: 5 }];
+        const reopened = recording({ loadRadius: 20, unloadRadius: 20 });
+        next.set('reopened', reopened.layer);
+        await app.tick(1 / 60);
+        expect(reopened.log.published).toContain('0,0@1');
+        expect(reopened.log.published.length).toBeGreaterThan(1);
+        app.quit({ keepRenderer: true });
+        expect(reopened.live.size).toBe(0);
+    });
+
+    it('drains the other chunks and layers when one release fails', () => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 5, z: 5 }];
+        const released: string[] = [];
+        const bad = recording({ release: (_cx, _cz, value) => {
+            released.push(value);
+            if (value === '0,0@1' || value === '1,0@1') throw new Error('release failed');
+        } });
+        const good = recording();
+        chunks.set('bad', bad.layer);
+        chunks.set('good', good.layer);
+        chunks.step(always);
+        expect(() => chunks.clear()).toThrow('Failed to release procedural layer "bad"');
+        expect(released).toHaveLength(bad.log.published.length);
+        expect(good.live.size).toBe(0);
+        expect(chunks.has('good')).toBe(false);
+    });
+
     it.skipIf(!HAS_WASM).each(['streaming source', 'camera'] as const)('loads the chunk under a distant parented %s', async kind => {
         const core = await loadWasmModule(), app = App.new();
         app.connectCpp(new core.Registry(), core, { ownedRegistry: true });

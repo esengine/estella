@@ -166,17 +166,29 @@ const keyOf = (cx: number, cz: number): string => `${cx},${cz}`;
 /** What a published chunk's generation is set to when it is made out of date by hand: no layer's generation. */
 const OUTDATED = Symbol('outdated');
 
+function throwReleaseFailures(failures: unknown[], message: string): void {
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw Object.assign(new Error(message), { errors: failures });
+}
+
 /** The procedural chunks of every layer. Read {@link ProceduralChunks.status} for where they stand. */
 export class ProceduralChunks {
     private readonly layers_ = new Map<string, Layer<unknown>>();
     private deferredForBudget_ = false;
+    private disposed_ = false;
     /** @internal Set by the plugin: the world's own sources, sampled once a frame. */
     sources_: () => WorldChunkSource[] = () => [];
     /** True while something else is showing this world (the editor's play realm has its own): no place is wanted, so every chunk is let go. */
     suspended = false;
 
+    constructor(private readonly lifetime_?: AbortSignal) {}
+
+    /** @internal An App can install a new scheduler once the previous run has ended. */
+    get ownerEnded(): boolean { return this.lifetime_?.aborted ?? false; }
+
     /** Adds a layer under `id`, or takes the new definition of one already there (its chunks stay and follow the new generation). */
     set<T>(id: string, def: ChunkLayer<T>): void {
+        if (this.disposed_) throw new Error('Cannot register a layer on a disposed chunk scheduler');
         const had = this.layers_.get(id);
         if (had) {
             const previous = had.def;
@@ -192,11 +204,19 @@ export class ProceduralChunks {
         const layer = this.layers_.get(id);
         if (!layer) return;
         this.layers_.delete(id);
+        const failures: unknown[] = [];
         try {
             layer.def.detached?.();
-        } finally {
-            for (const c of layer.chunks.values()) this.drop(c);
+        } catch (error) {
+            failures.push(error);
         }
+        for (const c of layer.chunks.values()) {
+            try { this.drop(c); } catch (error) { failures.push(error); }
+        }
+        layer.chunks.clear();
+        layer.wanted.clear();
+        layer.walk = undefined;
+        throwReleaseFailures(failures, `Failed to release procedural layer "${id}"`);
     }
 
     has(id: string): boolean {
@@ -274,7 +294,19 @@ export class ProceduralChunks {
 
     /** Lets go of every chunk of every layer. */
     clear(): void {
-        for (const id of [...this.layers_.keys()]) this.remove(id);
+        const failures: unknown[] = [];
+        for (const id of [...this.layers_.keys()]) {
+            try { this.remove(id); } catch (error) { failures.push(error); }
+        }
+        throwReleaseFailures(failures, 'Failed to release procedural layers');
+    }
+
+    /** Ends the scheduler and releases all its layers. */
+    dispose(): void {
+        if (this.disposed_) return;
+        this.disposed_ = true;
+        this.sources_ = () => [];
+        this.clear();
     }
 
     /**
@@ -475,9 +507,9 @@ export class ProceduralChunks {
 
     /** Releases what a chunk published and stops what it is making. */
     private drop(c: Chunk<unknown>): void {
-        c.making?.abort.abort();
+        const making = c.making;
         c.making = null;
-        this.unpublish(c);
+        try { making?.abort.abort(); } finally { this.unpublish(c); }
     }
 
     private unpublish(c: Chunk<unknown>): void {
@@ -585,26 +617,37 @@ function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
 
 /** The App's procedural chunks, installed (with the system that steps them, after Update) on first use. */
 export function chunksOf(app: App): ProceduralChunks {
-    if (!app.hasResource(ProceduralChunksRes)) {
-        const chunks = new ProceduralChunks();
-        chunks.sources_ = () => worldChunkSources(app, true);
-        const bakes = bakesOf(app);
-        const shown = new Set<object>();
-        const releaseWarmup = holdShaderWarmup(app, () => chunks.warmingUp);
-        // A plugin of its own, so the stepping system is the App's: added inside another plugin's build it would take that
-        // plugin's activeWhen gate and stop with it, whoever else had chunks to build (issue #246).
-        app.addPlugin({ name: 'proceduralChunks', build: () => {
-            app.insertResource(ProceduralChunksRes, chunks);
-            app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
-                // Chunks beside a source that are still to be made here are a hole the player is standing next to: the frame gives more.
-                app.measureFrameScope('chunks.step', () => bakes.urge(chunks, chunks.step(() => bakes.hasTime(chunks))));
-                const now = new Set<object>();
-                for (const p of chunks.progress_()) { bakes.mark(p.owner, p.label, p.progress); now.add(p.owner); }
-                for (const owner of shown) if (!now.has(owner)) bakes.clear(owner);
-                shown.clear();
-                for (const owner of now) shown.add(owner);
-            }, { name: 'ProceduralChunkSystem' }));
-        }, cleanup: releaseWarmup });
+    if (app.hasResource(ProceduralChunksRes)) {
+        const current = app.getResource(ProceduralChunksRes);
+        if (!current.ownerEnded) return current;
     }
+    const chunks = new ProceduralChunks(app.signal);
+    chunks.sources_ = () => worldChunkSources(app, true);
+    const bakes = bakesOf(app);
+    const shown = new Set<object>();
+    const releaseWarmup = holdShaderWarmup(app, () => chunks.warmingUp);
+    // A plugin of its own, so the stepping system is the App's: added inside another plugin's build it would take that
+    // plugin's activeWhen gate and stop with it, whoever else had chunks to build (issue #246).
+    app.addPlugin({ name: 'proceduralChunks', build: () => {
+        app.insertResource(ProceduralChunksRes, chunks);
+        app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
+            // Chunks beside a source that are still to be made here are a hole the player is standing next to: the frame gives more.
+            app.measureFrameScope('chunks.step', () => bakes.urge(chunks, chunks.step(() => bakes.hasTime(chunks))));
+            const now = new Set<object>();
+            for (const p of chunks.progress_()) { bakes.mark(p.owner, p.label, p.progress); now.add(p.owner); }
+            for (const owner of shown) if (!now.has(owner)) bakes.clear(owner);
+            shown.clear();
+            for (const owner of now) shown.add(owner);
+        }, { name: 'ProceduralChunkSystem' }));
+    }, cleanup: () => {
+        try {
+            chunks.dispose();
+        } finally {
+            for (const owner of shown) bakes.clear(owner);
+            shown.clear();
+            bakes.clear(chunks);
+            releaseWarmup();
+        }
+    } });
     return app.getResource(ProceduralChunksRes);
 }

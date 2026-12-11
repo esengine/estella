@@ -87,6 +87,11 @@ export class Bakes implements MainThreadGate {
     /** When the frames were last stepped, on the clock they were stepped by. */
     private steppedAt_ = -Infinity;
 
+    constructor(private readonly lifetime_?: AbortSignal) {}
+
+    /** @internal An App can replace the frame budget once the previous run has ended. */
+    get ownerEnded(): boolean { return this.lifetime_?.aborted ?? false; }
+
     /**
      * Waits for a turn inside a frame's budget. For work that is not a job but runs whenever something it waited on answers
      * (a cell's preparation resuming from a fetch): without it every such answer ran in full the moment it came, and four
@@ -113,7 +118,7 @@ export class Bakes implements MainThreadGate {
      * has quit steps none, and a turn asked for there would not come.
      */
     stepping(): boolean {
-        return this.clock_() - this.steppedAt_ < 250;
+        return !this.ownerEnded && this.clock_() - this.steppedAt_ < 250;
     }
 
     /** Lets every turn `owner` is waiting for through, now. */
@@ -324,20 +329,23 @@ export const BakesRes = defineResource<Bakes>(new Bakes(), 'Bakes');
 
 /** The App's jobs, installed (with the system that steps them, before Update) on first use, so a plugin that bakes needs nothing else. */
 export function bakesOf(app: App): Bakes {
-    if (!app.hasResource(BakesRes)) {
-        const bakes = new Bakes();
-        // A plugin of its own, for the reason chunksOf has one: a gated plugin's build must not gate the App's jobs.
-        app.addPlugin({ name: 'bakes', build: () => {
-            app.insertResource(BakesRes, bakes);
-            // Jobs done on the main thread (no workers on this host, or they failed) wait their turn in this App's budget.
-            setMainThreadGate(bakes);
-            // Through a pause only while something holds the game for its work: a game paused at its menu bakes nothing, as before.
-            app.addSystemToSchedule(Schedule.PreUpdate, defineSystem([], () => {
-                if (app.isPaused() && !bakes.holding) return;
-                bakes.step();
-            }, { name: 'BakeSystem', runWhenPaused: true }));
-        } });
+    if (app.hasResource(BakesRes)) {
+        const current = app.getResource(BakesRes);
+        if (!current.ownerEnded) return current;
     }
+    const bakes = new Bakes(app.signal);
+    let restoreGate: (() => void) | undefined;
+    // A plugin of its own, for the reason chunksOf has one: a gated plugin's build must not gate the App's jobs.
+    app.addPlugin({ name: 'bakes', build: () => {
+        app.insertResource(BakesRes, bakes);
+        // Jobs done on the main thread (no workers on this host, or they failed) wait their turn in this App's budget.
+        restoreGate = setMainThreadGate(bakes);
+        // Through a pause only while something holds the game for its work: a game paused at its menu bakes nothing, as before.
+        app.addSystemToSchedule(Schedule.PreUpdate, defineSystem([], () => {
+            if (app.isPaused() && !bakes.holding) return;
+            bakes.step();
+        }, { name: 'BakeSystem', runWhenPaused: true }));
+    }, cleanup: () => restoreGate?.() });
     return app.getResource(BakesRes);
 }
 
