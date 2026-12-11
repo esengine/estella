@@ -54,6 +54,7 @@ import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/
 import { isSpriteLibraryPath, mapSpriteLibraryTextureRefs } from '../../../sdk/src/spritelib/spriteLibraryRefs';
 import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
 import { parseTerrainTiles, terrainTileImageRefs, terrainTileSizeError } from '../../../sdk/src/terrain/tileDocument';
+import { mapTerrainLayerTextureRefs } from '../../../sdk/src/terrain/layerRefs';
 import { parseSceneJson, requireSupportedSceneDocument, requireUnambiguousSceneHierarchy } from '../../../sdk/src/scene/sceneFormat';
 import type { SceneData } from '../../../sdk/src/scene/scene';
 import { sceneUsesPhysics, sceneUses3DPhysics, type AuthoredPhysicsDocument } from '../../../sdk/src/runtime/scenePhysicsUsage';
@@ -736,14 +737,18 @@ export async function cookAssets(
   // fixed grids or read individual tile images before building their own atlas.
   const included = [...reachable.keys()];
   const terrainImages = new Set<string>();
+  const terrainLayerImages = new Set<string>();
   for (const uuid of included) {
-    if (byUuid.get(uuid)?.type === 'terrain-tiles') {
+    const type = byUuid.get(uuid)?.type;
+    if (type === 'terrain-tiles') {
       for (const dep of index.deps[uuid] ?? []) terrainImages.add(dep);
+    } else if (type === 'terrain-layer') {
+      for (const dep of index.deps[uuid] ?? []) terrainLayerImages.add(dep);
     }
   }
   const externalTilesets = new Set(Object.values(index.tiledExternalTilesetsByMap ?? {}).flat());
   const wholeTileImages = wholeTileImageIds(byUuid, index.deps, included, externalTilesets);
-  const preservesImage = (uuid: string) => terrainImages.has(uuid) || wholeTileImages.has(uuid);
+  const preservesImage = (uuid: string) => terrainImages.has(uuid) || terrainLayerImages.has(uuid) || wholeTileImages.has(uuid);
 
   const absOut = path.isAbsolute(opts.outDir) ? opts.outDir : path.join(root, opts.outDir);
   await mkdir(absOut, { recursive: true });
@@ -1151,6 +1156,20 @@ export async function cookAssets(
           data = rewriteGroomRefs(data, entry.path, byPath);
         } catch (err) {
           warnings.push(`${entry.path}: groom ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (entry.type === 'terrain-layer') {
+        try {
+          const layer: unknown = JSON.parse(Buffer.from(data).toString('utf8').replace(/^\uFEFF/, ''));
+          let changed = false;
+          mapTerrainLayerTextureRefs(layer, ref => {
+            const resolved = logicalRef(ref, entry.path, byPath, 'project');
+            changed ||= resolved !== ref;
+            return resolved;
+          });
+          if (changed) data = new TextEncoder().encode(JSON.stringify(layer, null, 2) + '\n');
+        } catch (err) {
+          warnings.push(`${entry.path}: terrain layer ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (entry.type === 'world-rules') {

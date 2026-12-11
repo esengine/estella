@@ -51,6 +51,7 @@ import { someRichTextImageRef } from './sceneRichTextRefs';
 import { getEditorType } from '../../../sdk/src/assetTypes';
 import { isTextureRecipePath } from '../../../sdk/src/asset/textureRecipePath';
 import { parseTerrainTiles, terrainTileImageRefs } from '../../../sdk/src/terrain/tileDocument';
+import { mapTerrainLayerTextureRefs } from '../../../sdk/src/terrain/layerRefs';
 import { mapGroomAssetRefs } from '../../../sdk/src/groom/groomFormat';
 import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/soundEventRefs';
 import { isSpriteLibraryPath, mapSpriteLibraryTextureRefs } from '../../../sdk/src/spritelib/spriteLibraryRefs';
@@ -362,7 +363,7 @@ function collectCandidates(value: unknown, into: Set<string>, documentType: stri
 }
 
 /** Reuse candidates while the file stamp matches, including edits that preserve mtime. */
-const CANDIDATE_CACHE_VERSION = 16;
+const CANDIDATE_CACHE_VERSION = 17;
 interface CandidateCache { version: number; files: Record<string, { size: number; mtimeMs: number; ctimeMs: number; type: string; c: RefCandidate[] }> }
 const CANDIDATE_CACHE_FILE = path.join('.esengine', 'cache', 'ref-candidates.json');
 
@@ -512,6 +513,8 @@ async function computeDeps(
     });
     if (type === 'terrain-tiles') {
       for (const ref of terrainTileImageRefs(parseTerrainTiles(json, rel))) found.add(ref);
+    } else if (type === 'terrain-layer') {
+      mapTerrainLayerTextureRefs(json, ref => { found.add(ref); return ref; });
     } else if (type === 'material') {
       mapMaterialRefs(json, ref => {
         if (assetRefId(ref) || !/^[a-z][a-z0-9+.-]*:/i.test(ref)) found.add(ref);

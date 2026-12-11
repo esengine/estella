@@ -15,12 +15,14 @@
  *          but its tile.
  */
 import type { AssetLoader, LoadContext } from '../asset/AssetLoader';
+import { resolveIndexedProjectRef } from '../asset/documentRef';
 import { worldUnitScale } from '../ecs/worldUnits';
 import { decodeGroundNormalAxis, encodeGroundNormalAxis } from './groundNormal';
+import { mapTerrainLayerTextureRefs } from './layerRefs';
 
 /** One kind of ground, as a `.esterrainlayer` file holds it. @experimental */
 export interface TerrainLayerDef {
-    /** Project paths of the textures (see the file's notes); an empty or missing one is made up. */
+    /** Texture references, including paths relative to the layer document. An empty or missing slot uses a default. */
     albedo?: string;
     normal?: string;
     mask?: string;
@@ -87,7 +89,11 @@ export class TerrainLayerAssetLoader implements AssetLoader<TerrainLayerDef> {
 
     async load(path: string, ctx: LoadContext): Promise<TerrainLayerDef> {
         const text = await ctx.loadText(ctx.catalog.getBuildPath(path));
-        return parseTerrainLayer(JSON.parse(text), path);
+        const layer = parseTerrainLayer(JSON.parse(text), path);
+        const document = ctx.sourceAddressOf?.(path) ?? path;
+        mapTerrainLayerTextureRefs(layer, ref =>
+            resolveIndexedProjectRef(document, ref, candidate => ctx.assetTypeOf?.(candidate) !== undefined));
+        return layer;
     }
 
     unload(): void {

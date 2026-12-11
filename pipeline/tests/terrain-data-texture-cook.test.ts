@@ -11,7 +11,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { cookAssets } from '../src/assets/cookAssets';
+import { cookAssets, type CookManifest } from '../src/assets/cookAssets';
 import { buildAddressableManifest } from '../src/assets/addressableManifest';
 import { encodeRgbaPng } from '../src/assets/png';
 
@@ -61,4 +61,46 @@ describe('a texture a component reads as numbers', () => {
             rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
         }
     });
+});
+
+it('stages relative terrain-layer maps as logical refs and preserves the image bytes read by the layer packer', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'estella-terrain-layer-'));
+    const layer = 'assets/ground/grass.esterrainlayer';
+    const albedo = 'assets/ground/color.png';
+    const mask = 'masks/grass.png';
+    const scene = 'assets/main.esscene';
+    const png = halfClear();
+    const write = (name: string, type: string, uuid: string, body: Uint8Array | string) => {
+        const file = path.join(root, name);
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, body);
+        writeFileSync(file + '.meta', JSON.stringify({ uuid, version: '2.0', type, importer: { compress: 'on' } }));
+    };
+    try {
+        write(albedo, 'texture', SPLAT, png);
+        write(mask, 'texture', PICTURE, png);
+        write('assets/ground/' + mask, 'texture', '74747474-7474-4474-8474-747474747474', png);
+        write(layer, 'terrain-layer', '75757575-7575-4575-8575-757575757575', JSON.stringify({ albedo: './color.png', mask }));
+        write(scene, 'scene', SCENE, JSON.stringify({
+            version: '1.0', name: 'main', entities: [
+                { id: 1, name: 'Ground', parent: null, children: [], components: [{ type: 'Terrain', data: { layers: [layer] } }] },
+            ],
+        }));
+        const result = await cookAssets(root, {
+            entryScenes: [scene], outDir: 'out', platform: 'wechat', contentAddressed: true,
+            compressTextures: true, atlasTextures: true,
+        });
+        expect(result.failed).toEqual([]);
+        const manifest = JSON.parse(readFileSync(result.manifestPath!, 'utf8')) as CookManifest;
+        const file = (sourcePath: string) => manifest.entries.find(entry => entry.sourcePath === sourcePath);
+        const definition = JSON.parse(readFileSync(path.join(result.outDir, file(layer)!.path), 'utf8'));
+        expect(definition).toEqual({ albedo, mask: '/' + mask });
+        expect(file('assets/ground/' + mask)).toBeUndefined();
+        for (const map of [albedo, mask]) {
+            expect(path.extname(file(map)!.path)).toBe('.png');
+            expect(readFileSync(path.join(result.outDir, file(map)!.path))).toEqual(Buffer.from(png));
+        }
+    } finally {
+        rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
 });

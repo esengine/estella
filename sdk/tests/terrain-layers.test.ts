@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { afterEach, describe, expect, it } from 'vitest';
 import { setWorldUnitsPerMeter, REFERENCE_UNITS_PER_METER } from '../src/ecs/worldUnits';
-import { packLayers, parseTerrainLayer, type LayerImage } from '../src/terrain/layers';
+import { packLayers, parseTerrainLayer, TerrainLayerAssetLoader, type LayerImage } from '../src/terrain/layers';
+import type { LoadContext } from '../src/asset/AssetLoader';
 import { FieldSource } from '../src/terrain/source';
 import { makePage, PAGE_SIDE } from '../src/terrain/pages';
 
@@ -15,6 +16,16 @@ const solid = (size: number, rgba: [number, number, number, number]): LayerImage
 afterEach(() => setWorldUnitsPerMeter(REFERENCE_UNITS_PER_METER));
 
 describe('a terrain layer file', () => {
+    it('resolves maps against the source document and prefers legacy project paths for unqualified refs', async () => {
+        const ctx = {
+            catalog: { getBuildPath: (path: string) => path },
+            sourceAddressOf: () => 'assets/ground/detail/grass.esterrainlayer',
+            loadText: async () => JSON.stringify({ albedo: '../color.png', normal: 'maps/normal.png', mask: '@uuid:mask' }),
+            assetTypeOf: () => 'texture',
+        } as unknown as LoadContext;
+        const layer = await new TerrainLayerAssetLoader().load('packed/grass.bin', ctx);
+        expect(layer).toMatchObject({ albedo: 'assets/ground/color.png', normal: 'maps/normal.png', mask: '@uuid:mask' });
+    });
     it('takes what it names and puts the rest at their defaults', () => {
         const l = parseTerrainLayer({ albedo: 'assets/grass.png', tile: 3 });
         expect(l).toMatchObject({ albedo: 'assets/grass.png', normal: undefined, mask: undefined, tile: 3, tint: [1, 1, 1], roughness: 0.9, normalStrength: 1 });
