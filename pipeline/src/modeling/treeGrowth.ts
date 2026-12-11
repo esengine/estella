@@ -60,10 +60,14 @@ export interface BranchingParams {
     /** How much wider the trunk stands at its foot. */
     flare?: number;
     leafShape?: TreeLeaf;
+    /** Times the species' own girth (1 its own). */
     trunk?: number;
+    /** How far the top stands off the foot, as a share of the height (default 0.03). */
     lean?: number;
     limbs?: number;
+    /** Times the species' own reach of the first level (1 its own). */
     spread?: number;
+    /** Times the species' own leaf card (1 its own). */
     crown?: number;
     detail?: number;
     leaves?: 'cards' | 'solid' | 'none';
