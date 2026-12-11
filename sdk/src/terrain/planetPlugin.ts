@@ -25,7 +25,7 @@ import { BlendMode } from '../render/blend';
 import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
-import { renderViewpoint } from '../camera/RenderViewpoint';
+import { onPrepareRenderView, renderViewpoint } from '../camera/RenderViewpoint';
 import { v3 } from '../math/vec3';
 import { log } from '../util/logger';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
@@ -226,7 +226,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     /** The painters' revision the pages were last painted at. */
     painted: number;
     /** The sea's entity, mesh and material instance, when the planet has one. */
-    sea: { entity: Entity; mesh: number; material: number; base: number; cap: boolean; frame?: { centre: Vec3; waveLength: number } } | null;
+    sea: { entity: Entity; mesh: number; material: number; base: number; cap: boolean; centre: Vec3; rotation?: Quat; frame?: { centre: Vec3; waveLength: number } } | null;
 }
 
 interface PlanetPageBox {
@@ -293,7 +293,22 @@ export class PlanetPlugin implements Plugin {
             }
             return remaining;
         });
-        this.releaseHooks_ = () => { stopOrigin(); stopDespawn(); stopPreparation(); };
+        const stopView = onPrepareRenderView(app, view => {
+            for (const [entity, built] of planets.built_) {
+                const sea = built.sea;
+                const radius = built.data.radius + built.data.seaLevel;
+                if (!sea?.cap || radius <= 0 || !app.world.isEntityActive(entity)) continue;
+                const eye = v3.sub(view.position, sea.centre);
+                const target = view.perspective ? perspectiveSphereTarget(eye, view.forward, radius)
+                    : orthographicSphereEye(eye, view.forward, radius, 0, view.orthoHalfDepth);
+                const rotation = seaCapRotation(target);
+                const last = sea.rotation;
+                if (last && last.x === rotation.x && last.y === rotation.y && last.z === rotation.z && last.w === rotation.w) continue;
+                Material.setUniform(sea.material, 'u_seaCapRotation', rotation);
+                sea.rotation = rotation;
+            }
+        });
+        this.releaseHooks_ = () => { stopOrigin(); stopDespawn(); stopPreparation(); stopView(); };
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
             this.quality_ = qualityProfileOf(app);
@@ -722,6 +737,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     private setSeaCentre(sea: NonNullable<Built['sea']>, centre: Vec3, waveLength: number): void {
+        sea.centre = centre;
         // Use the same origin as the nodes' boxes, subtracting before the uniform is narrowed to float.
         const o = renderOrigin();
         const relative = { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z };
@@ -767,17 +783,7 @@ export class PlanetPlugin implements Plugin {
             }
         }
         const t = world.get(sea.entity, Transform) as TransformData;
-        const view = sea.cap ? renderViewpoint(app) : null;
-        let rotation = t.rotation;
-        if (view && r > 0) {
-            const eye = v3.sub(view.position, centre);
-            const target = view.perspective ? perspectiveSphereTarget(eye, view.forward, r)
-                : orthographicSphereEye(eye, view.forward, r, 0, view.orthoHalfDepth);
-            rotation = seaCapRotation(target);
-        }
-        if (t.scale.x !== r || rotation.x !== t.rotation.x || rotation.y !== t.rotation.y || rotation.z !== t.rotation.z || rotation.w !== t.rotation.w) {
-            world.insert(sea.entity, Transform, { ...t, rotation, scale: { x: r, y: r, z: r } });
-        }
+        if (t.scale.x !== r) world.insert(sea.entity, Transform, { ...t, scale: { x: r, y: r, z: r } });
         const c = d.seaColor;
         Material.setUniform(sea.material, 'u_seaColor', { x: c.r, y: c.g, z: c.b, w: 1 });
         Material.setUniform(sea.material, 'u_seaOpacity', d.seaOpacity);
@@ -815,8 +821,9 @@ export class PlanetPlugin implements Plugin {
         world.insert(e, Transform, {});
         world.insert(e, MeshRenderer, { mesh, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
         world.setParent(e, drawRoot);
-        built.sea = { entity: e, mesh, material, base, cap };
-        this.updateSea(app, built.sea, built.data, renderWorldPosition(world, entity, transform));
+        const centre = renderWorldPosition(world, entity, transform);
+        built.sea = { entity: e, mesh, material, base, cap, centre };
+        this.updateSea(app, built.sea, built.data, centre);
     }
 
     private dropSea(app: App, built: Built): void {

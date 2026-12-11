@@ -27,7 +27,8 @@ import type { Entity, Vec3 } from '../types';
 import { UICameraInfo, type UICameraData } from '../ui/core/ui-camera-info';
 import { CameraCommit, cameraCommitChanged, type CameraCommitData } from './CameraCommit';
 import { CameraView, CameraViewAPI, PresentedCameraView, presentedCameraView } from './Camera';
-import { OrthographicViewSpans, RenderViewpoint } from './RenderViewpoint';
+import { q } from '../math/quat';
+import { OrthographicViewSpans, prepareRenderView, RenderViewpoint, type Viewpoint } from './RenderViewpoint';
 import { ScreenLayout, screenLayoutRect, screenProjection } from '../ui/core/screen-layout';
 import { ScreenOverlay } from '../ui/core/screen-overlay';
 import { Camera, ProjectionType, SceneOwner, ClearFlags, Transform } from '../ecs/component';
@@ -873,6 +874,15 @@ function cameraPassTarget(cam: CameraInfo, screenTarget = 0): number | null {
     return renderTargetSize(cam.renderTarget) ? cam.renderTarget : null;
 }
 
+function cameraViewpoint(camera: CameraInfo): Viewpoint {
+    return {
+        position: { x: camera.cameraX, y: camera.cameraY, z: camera.cameraZ },
+        forward: camera.forward,
+        perspective: camera.perspective,
+        ...(camera.perspective ? {} : { orthoHalfHeight: camera.halfH, orthoHalfDepth: camera.clipFar }),
+    };
+}
+
 function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, height: number, cameras: CameraInfo[]): void {
     publishScreenLayout(app, frameCanvas.fit, width, height);
     let spans: Map<number, number> | null = null;
@@ -887,10 +897,7 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
     const cam = primaryScreenCamera(cameras);
     const eye = cam ?? cameras.find(camera => cameraPassTarget(camera) !== null);
     app.insertResource(RenderViewpoint, eye ? {
-        position: { x: eye.cameraX, y: eye.cameraY, z: eye.cameraZ },
-        perspective: eye.perspective,
-        forward: eye.forward,
-        ...(eye.perspective ? {} : { orthoHalfHeight: eye.halfH, orthoHalfDepth: eye.clipFar }),
+        ...cameraViewpoint(eye),
         camera: eye.entity >= 0 ? eye.entity as Entity : undefined,
         onScreen: cam !== null,
     } : null);
@@ -1018,6 +1025,8 @@ function drawEyes(app: App, pipeline: RenderPipeline, xr: XRPresentationState, r
         // Each eye its own history: one shared, a temporal pass blends the left eye's picture into the right's.
         Renderer.setTemporalView(i + 1);
         const placed = placeEye({ position, heading }, eye, unitsPerMeter, origin);
+        prepareRenderView(app, { position: placed.position, perspective: true,
+            forward: q.rotate(placed.orientation, { x: 0, y: 0, z: -1 }) });
         pipeline.renderCamera({
             registry: { _cpp: registry },
             viewProjection: placed.viewProjection,
@@ -1256,6 +1265,7 @@ export function cameraPlugin(
                                 }
                                 const target = cameraPassTarget(cam);
                                 if (target === null) continue;
+                                prepareRenderView(app, cameraViewpoint(cam));
                                 pipeline.renderCamera({
                                     registry: { _cpp: cppRegistry },
                                     viewProjection: cam.viewProjection,
@@ -1405,6 +1415,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
         for (const cam of cameras) {
             const passTarget = cameraPassTarget(cam, target);
             if (passTarget === null) continue;
+            prepareRenderView(app, cameraViewpoint(cam));
             pipeline.renderCamera({ registry: { _cpp: registry }, viewProjection: cam.viewProjection, renderViewProjection: cam.renderViewProjection,
                 perspectiveClip: cam.perspective ? cam : undefined,
                 independentScreenDepth,

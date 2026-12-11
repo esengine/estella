@@ -9,7 +9,7 @@ import { EditorView, editorViewBasis, editorViewClipFar, editorViewpoint } from 
 import { cameraFarPlane } from './cameraAspect';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 
-interface Viewpoint {
+export interface Viewpoint {
     position: Vec3;
     perspective: boolean;
     /** Effective half-height of an orthographic view in world units. */
@@ -31,6 +31,24 @@ export const RenderViewpoint = defineResource<ResolvedViewpoint | null>(null, 'R
 
 /** World-Y half span of each resolved orthographic camera plane, including the editor view. @internal */
 export const OrthographicViewSpans = defineResource<ReadonlyMap<number, number> | null>(null, 'OrthographicViewSpans');
+
+const viewPreparers = new WeakMap<App, Set<(view: Viewpoint) => void>>();
+
+/** Prepare camera-dependent draw data before an individual view is submitted. @internal */
+export function onPrepareRenderView(app: App, prepare: (view: Viewpoint) => void): () => void {
+    let listeners = viewPreparers.get(app);
+    if (!listeners) {
+        listeners = new Set();
+        viewPreparers.set(app, listeners);
+    }
+    listeners.add(prepare);
+    return () => { listeners.delete(prepare); };
+}
+
+/** @internal */
+export function prepareRenderView(app: App, view: Viewpoint): void {
+    viewPreparers.get(app)?.forEach(prepare => prepare(view));
+}
 
 /** An authored camera selected for the screen. Undefined lets authoring and stand-alone UI use a scene camera. */
 export function renderScreenCamera(app: App): Entity | null | undefined {

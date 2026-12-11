@@ -108,6 +108,7 @@ function planetSeaSource(): string {
 #pragma param u_seaRadius float default(4000) range(1,10000000)
 // Render-relative centre, with w set for the sphere drawn by the Planet component.
 #pragma param u_planetCenter vec4 default(0,0,0,0) ui(hidden)
+#pragma param u_seaCapRotation vec4 default(0,0,0,1) ui(hidden)
 #pragma param u_seaWarpFoamPhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaWavePhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaWavePhaseFifth float default(0) ui(hidden)
@@ -122,6 +123,20 @@ function planetSeaSource(): string {
 // Request the depth copy even in a view without post-processing effects.
 #pragma param u_requiresSceneDepth float default(1) ui(hidden)
 #pragma param u_surfaceDepth float default(0) ui(hidden)
+
+#pragma vertexoffset
+vec3 seaCapTurn(vec3 p, vec4 rotation) {
+    vec3 t = 2.0 * cross(rotation.xyz, p);
+    return p + rotation.w * t + cross(rotation.xyz, t);
+}
+void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
+    vec4 rotation = u_seaCapRotation;
+    if (dot(rotation.xyz, rotation.xyz) > 0.0) {
+        local = seaCapTurn(local, rotation);
+        localNormal = seaCapTurn(localNormal, rotation);
+    }
+}
+#pragma end
 
 #pragma fragment
 precision highp float;
