@@ -11,6 +11,7 @@ import { setRenderOriginStep } from '../src/render/renderOrigin';
 import { WorldStreamingSource } from '../src/residency/components';
 import { chunksOf, ChunkWork, ProceduralChunks, type ChunkLayer, type ChunkSource } from '../src/residency/chunks';
 import { Bakes } from '../src/runtime/bakes';
+import { reservePromise } from '../src/util/reservePromise';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 /** A layer that records what it was asked, and what is in the world because of it. */
@@ -295,6 +296,43 @@ describe('procedural chunks', () => {
         await Promise.resolve();
         expect([...live.values()]).toEqual(['new']);
         expect(chunks.stateAt('l', 1005, 5)).toBe('ready');
+    });
+
+    it.each(['promise', 'sliced'] as const)('restarts an obsolete %s request without waiting or moving its source', async kind => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 5, z: 5 }];
+        const discarded: string[] = [];
+        const { layer, live, log } = recording({
+            async: true, loadRadius: 0, unloadRadius: 0, discard: value => { discarded.push(value); },
+        });
+        chunks.set('l', layer);
+        chunks.step(always);
+        const old = reservePromise<string>();
+        const replacement = reservePromise<string>();
+        let oldSignal: AbortSignal | undefined;
+        chunks.set('l', { ...layer, generation: 2, make: (_cx, _cz, signal) => {
+            oldSignal = signal;
+            return kind === 'promise' ? old.promise : new ChunkWork((function* () {
+                yield;
+                return old.promise;
+            })());
+        } });
+        chunks.step(always);
+        expect(oldSignal?.aborted).toBe(false);
+        chunks.set('l', { ...layer, generation: 3, make: () => replacement.promise });
+        chunks.step(always);
+        expect(oldSignal?.aborted).toBe(true);
+        expect(live.get('0,0')).toBe('0,0@1');
+
+        replacement.resolve('current');
+        await replacement.promise;
+        expect(live.get('0,0')).toBe('current');
+        old.resolve('discarded');
+        await old.promise;
+        expect(live.get('0,0')).toBe('current');
+        expect(log.released).toEqual(['0,0@1']);
+        expect(discarded).toEqual(['discarded']);
+        expect(chunks.status('l')).toMatchObject({ ready: 1, pending: 0, failed: 0 });
     });
 
     it('say why a chunk failed, and try it again once the inputs change', () => {

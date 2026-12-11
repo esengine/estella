@@ -310,9 +310,11 @@ export class ProceduralChunks {
                 }
             }
             for (const [key, c] of layer.chunks) {
-                if (c.making?.work && (c.making.generation !== d.generation || !near.has(key))) {
-                    c.making.abort.abort();
+                const making = c.making;
+                // An old request must free its slot even if its producer cannot cancel immediately.
+                if (making && (making.generation !== d.generation || (making.work && !near.has(key)))) {
                     c.making = null;
+                    making.abort.abort();
                     if (c.value === null) { layer.chunks.delete(key); continue; }
                 }
                 if (near.has(key) || keep.has(key)) continue;
