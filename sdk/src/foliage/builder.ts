@@ -326,6 +326,28 @@ export function buildInstancedMesh(source: MeshData, plants: readonly Plant[], p
     return pack(b);
 }
 
+/** A plant at the origin, upright, unturned, at its own size, with the number and shade that leave a colour as it is. */
+const UNIT_PLANT: Plant = { x: 0, y: 0, z: 0, yaw: 0, scale: 1, phase: 1, shade: 1 };
+
+/**
+ * The one mesh every plant of a field draws, placed by its own matrix (buildPlacements): buildInstancedMesh's copy of the source for a
+ * plant at the origin. What a copy carried of its plant is the instance's tint instead (plantTint): its shade, and its own number
+ * in green where the colour is the wind's data (a field with a material), the mesh's green being 1.
+ */
+export function buildPlantMesh(source: MeshData, paint?: BladeParams['paint'], band?: number, seats = false): MeshData {
+    return buildInstancedMesh(source, [UNIT_PLANT], paint, band, seats);
+}
+
+/** The crossed cards of buildBillboardMesh for one plant at the origin, drawn for every plant of a far version by its matrix. */
+export function buildPlantCards(width: number, height: number, rect: CardRect, paint?: BladeParams['paint'], triangle = false): MeshData {
+    return buildBillboardMesh([UNIT_PLANT], width, height, rect, paint, triangle);
+}
+
+/** The tint an instance of buildPlantMesh is drawn with: its plant's shade, and with no paint (the wind's data) its number in green. */
+export function plantTint(plant: Plant, painted: boolean): readonly [number, number, number, number] {
+    return painted ? [plant.shade, plant.shade, plant.shade, 1] : [1, plant.phase, plant.shade, 1];
+}
+
 /**
  * Copies of an authored mesh, one per plant, as one mesh, with every channel of the source kept: the colour, the second uv and the tangent that a
  * normal map reads are what the artist made, and the wind's painted weights do not replace them (see buildInstancedMesh for a mesh that is painted).
@@ -392,7 +414,7 @@ export const PLACEMENT_FLOATS = 16;
  * buildPlacedMesh bakes into vertices, left as a matrix for the engine to apply to the one mesh every plant of the kind shares. `tint` is
  * multiplied into the renderer's colour per plant.
  */
-export function buildPlacements(plants: readonly Plant[]): Float32Array {
+export function buildPlacements(plants: readonly Plant[], tintOf?: (plant: Plant) => readonly [number, number, number, number]): Float32Array {
     const out = new Float32Array(plants.length * PLACEMENT_FLOATS);
     const column = [0, 0, 0];
     plants.forEach((plant, n) => {
@@ -405,7 +427,9 @@ export function buildPlacements(plants: readonly Plant[]): Float32Array {
             column[1] = c === 1 ? 1 : 0;
             column[2] = c === 0 ? -sin : c === 2 ? cos : 0;
             if (lean) lean(column);
-            for (let row = 0; row < 3; row++) out[at + row * 4 + c] = column[row]! * scale;
+            // A far version's plant is wider across the ground than its scale, as buildInstancedMesh makes it.
+            const across = c === 1 ? scale : scale * (plant.spread ?? 1);
+            for (let row = 0; row < 3; row++) out[at + row * 4 + c] = column[row]! * across;
         }
         if (plant.shear) {
             out[at + 1] = out[at + 1]! + plant.shear[0] * scale;
@@ -414,7 +438,12 @@ export function buildPlacements(plants: readonly Plant[]): Float32Array {
         out[at + 3] = plant.x;
         out[at + 7] = plant.y;
         out[at + 11] = plant.z;
-        out[at + 12] = out[at + 13] = out[at + 14] = out[at + 15] = 1;
+        if (tintOf) {
+            const tint = tintOf(plant);
+            out[at + 12] = tint[0]; out[at + 13] = tint[1]; out[at + 14] = tint[2]; out[at + 15] = tint[3];
+        } else {
+            out[at + 12] = out[at + 13] = out[at + 14] = out[at + 15] = 1;
+        }
     });
     return out;
 }

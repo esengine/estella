@@ -166,6 +166,21 @@ export function releaseKinds(ready: ReadyKinds): void {
     ready.lease.release();
 }
 
+/** Tells the engine where the plants of a `MeshInstances` entity stand (buildPlacements' records). An empty list clears it. */
+export function writeMeshInstances(app: App, entity: Entity, data: Float32Array): void {
+    const api = engineApi(app);
+    const set = api?.meshInstances_set;
+    if (!set || !api._malloc || !api._free || !api.HEAPU8) return;
+    const registry = app.world.getCppRegistry() as CppRegistry;
+    if (data.length === 0) { set(registry, entity, 0, 0); return; }
+    withScratch({ _malloc: api._malloc, _free: api._free }, (alloc) => {
+        const ptr = alloc(data.byteLength);
+        // Read after the allocation: it may have grown the memory, which replaces the buffer.
+        new Float32Array(api.HEAPU8!.buffer, ptr, data.length).set(data);
+        set(registry, entity, ptr, data.length / PLACEMENT_FLOATS);
+    });
+}
+
 /** The growth of every plant in an app: the pieces waiting. */
 export class PlantGrowth {
     /** The pieces not yet made, in the order they were asked. */
@@ -218,26 +233,11 @@ export class PlantGrowth {
         return e;
     }
 
-    /** Tells the engine where a set's plants stand. An empty list clears it. */
-    private writePlacements(app: App, entity: Entity, data: Float32Array): void {
-        const api = engineApi(app);
-        const set = api?.meshInstances_set;
-        if (!set || !api._malloc || !api._free || !api.HEAPU8) return;
-        const registry = app.world.getCppRegistry() as CppRegistry;
-        if (data.length === 0) { set(registry, entity, 0, 0); return; }
-        withScratch({ _malloc: api._malloc, _free: api._free }, (alloc) => {
-            const ptr = alloc(data.byteLength);
-            // Read after the allocation: it may have grown the memory, which replaces the buffer.
-            new Float32Array(api.HEAPU8!.buffer, ptr, data.length).set(data);
-            set(registry, entity, ptr, data.length / PLACEMENT_FLOATS);
-        });
-    }
-
     /** @internal Writes a set as its observer says it should be now. */
     writeSet(app: App, cell: GrownCell, set: PlacementSet): void {
         if (!app.world.valid(set.entity)) return;
         const plants = this.observer_ ? this.observer_.placementsOf(cell, set) : set.plants;
-        this.writePlacements(app, set.entity, buildPlacements(plants));
+        writeMeshInstances(app, set.entity, buildPlacements(plants));
     }
 
     /** Places a set, remembering it where the cell's plants can change, and shows it as it should be now. */
@@ -250,7 +250,7 @@ export class PlantGrowth {
                 return;
             }
         }
-        if (plants.length > 0) this.writePlacements(app, entity, records ? records() : buildPlacements(plants));
+        if (plants.length > 0) writeMeshInstances(app, entity, records ? records() : buildPlacements(plants));
     }
 
     /** @internal The sets that show plants that have turned into `kindIndex`, made at once: there are few, and a stump must stand when its tree starts down. */

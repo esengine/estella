@@ -142,24 +142,8 @@ export function plantsSized(plants: readonly Plant[], map: DensityMap, centerX: 
  * cell of copies, and not read for grass.
  */
 export function buildFoliageCell(spec: FoliageCellSpec, around: CellSurroundings, source: MeshData | null): MeshData[] {
-    const sample = cellGround(spec, around);
-    const axes = spec.gridAxes;
-    // A turned cell scatters relative to its own centre; terrain, water and exclusion queries still use world XZ.
-    const ground: Ground = axes ? (x, z) => sample(...fieldPoint(spec.centerX, spec.centerZ, x, z, axes)) : sample;
-    const plants = scatterCell({
-        centerX: axes ? 0 : spec.centerX, centerZ: axes ? 0 : spec.centerZ, size: spec.size, sizeZ: spec.sizeZ, count: spec.count, seed: spec.seed, cellKey: spec.cellKey,
-        minScale: spec.minScale, maxScale: spec.maxScale, minUp: spec.minUp, heightMin: spec.heightMin, heightMax: spec.heightMax,
-    }, ground);
-    if (plants.length === 0) return [];
-    const sized = around.scale ? plantsSized(plants, around.scale, spec.centerX, spec.centerZ, axes) : plants;
+    const sized = cellPlants(spec, around);
     if (sized.length === 0) return [];
-    // Sample the ground and maps in world space, then put the plant anchors in the parented mesh's space.
-    const sx = spec.parentScale?.x ?? 1, sy = spec.parentScale?.y ?? 1, sz = spec.parentScale?.z ?? 1;
-    for (const p of sized) {
-        p.x /= axes ? Math.abs(sx) : sx;
-        p.y = (p.y - spec.baseY) / sy;
-        p.z /= axes ? Math.abs(sz) : sz;
-    }
     const levels = Math.min(Math.max(Math.floor(spec.far.levels), 1), 3);
     const share = (level: number): number => Math.pow(Math.min(Math.max(spec.far.keep, 0.01), 1), level);
     // Where each version is a layer of its own the shader widens every blade as its neighbours thin, at any distance; here a far blade is made wider once.
@@ -167,7 +151,7 @@ export function buildFoliageCell(spec: FoliageCellSpec, around: CellSurroundings
     const only = spec.far.only ?? null;
     const band = only === null ? undefined : only;
     const copies = (level: number): MeshData | null => {
-        const kept = level === 0 ? sized : rankedPlants(sized, share(level), spec.far.grow, undefined, spec.far.up ?? 0, spec.far.tilt ?? 0);
+        const kept = keptAt(spec, sized, level);
         return kept.length === 0 ? null : buildInstancedMesh(source!, kept, spec.paint, band, !!spec.seats);
     };
     // A far blade is one quad, a little taller and as much wider as covers the ground of the ones left out: grass grows broader, not higher.
@@ -194,6 +178,66 @@ export function buildFoliageCell(spec: FoliageCellSpec, around: CellSurroundings
         const mesh = version(level);
         if (!mesh) break;
         out.push(mesh);
+    }
+    return out;
+}
+
+/** A cell's plants, where they stand relative to its centre (in the parented mesh's space), at their sizes: none where nothing grows. */
+export function cellPlants(spec: FoliageCellSpec, around: CellSurroundings): Plant[] {
+    const sample = cellGround(spec, around);
+    const axes = spec.gridAxes;
+    // A turned cell scatters relative to its own centre; terrain, water and exclusion queries still use world XZ.
+    const ground: Ground = axes ? (x, z) => sample(...fieldPoint(spec.centerX, spec.centerZ, x, z, axes)) : sample;
+    const plants = scatterCell({
+        centerX: axes ? 0 : spec.centerX, centerZ: axes ? 0 : spec.centerZ, size: spec.size, sizeZ: spec.sizeZ, count: spec.count, seed: spec.seed, cellKey: spec.cellKey,
+        minScale: spec.minScale, maxScale: spec.maxScale, minUp: spec.minUp, heightMin: spec.heightMin, heightMax: spec.heightMax,
+    }, ground);
+    if (plants.length === 0) return [];
+    const sized = around.scale ? plantsSized(plants, around.scale, spec.centerX, spec.centerZ, axes) : plants;
+    // Sample the ground and maps in world space, then put the plant anchors in the parented mesh's space.
+    const sx = spec.parentScale?.x ?? 1, sy = spec.parentScale?.y ?? 1, sz = spec.parentScale?.z ?? 1;
+    for (const p of sized) {
+        p.x /= axes ? Math.abs(sx) : sx;
+        p.y = (p.y - spec.baseY) / sy;
+        p.z /= axes ? Math.abs(sz) : sz;
+    }
+    return sized;
+}
+
+/** The plants a mesh field's version `level` keeps of a cell's (0 all of them): fewer, and larger to cover the ground of those left out. */
+function keptAt(spec: FoliageCellSpec, sized: readonly Plant[], level: number): readonly Plant[] {
+    if (level === 0) return sized;
+    const share = Math.pow(Math.min(Math.max(spec.far.keep, 0.01), 1), level);
+    return rankedPlants(sized, share, spec.far.grow, undefined, spec.far.up ?? 0, spec.far.tilt ?? 0);
+}
+
+/** One version of a mesh field's cell, as plants each drawn by its own instance of the field's shared mesh. */
+export interface CellVersion {
+    /** 0 the near version, 1 to 3 a far one; the cards are a far version of their own. */
+    level: number;
+    cards: boolean;
+    plants: readonly Plant[];
+}
+
+/**
+ * The versions of a mesh field's cell, as buildFoliageCell makes them but as plants rather than copies: the plants are drawn as instances
+ * of one mesh the field shares, so a cell costs its placements and not its plants' vertices. The same plants as the copies would be.
+ */
+export function foliageCellVersions(spec: FoliageCellSpec, around: CellSurroundings): CellVersion[] {
+    const sized = cellPlants(spec, around);
+    if (sized.length === 0) return [];
+    const levels = Math.min(Math.max(Math.floor(spec.far.levels), 1), 3);
+    if (spec.far.only != null) {
+        const level = Math.min(Math.max(Math.floor(spec.far.only), 0), levels);
+        const plants = keptAt(spec, sized, level);
+        return plants.length === 0 ? [] : [{ level, cards: false, plants }];
+    }
+    if (spec.far.cards) return [{ level: 0, cards: false, plants: sized }, { level: 1, cards: true, plants: sized }];
+    const out: CellVersion[] = [];
+    for (let level = 0; level <= levels; level++) {
+        const plants = keptAt(spec, sized, level);
+        if (plants.length === 0) break;
+        out.push({ level, cards: false, plants });
     }
     return out;
 }

@@ -94,6 +94,9 @@ ${VEGETATION_WIND_PARAMS}
 // A mesh plant's head turns to face the eye (the Foliage component writes these): by u_faceEyeNear close to and u_faceEye from
 // u_faceEyeBy away, 0 not at all and 1 square on. A head is the vertices whose second uv says where they sit from the plant's axis.
 #pragma param u_faceEyeNear float default(0) range(0,1) ui(slider)
+// 1 where each plant is drawn as an instance of one shared mesh (the Foliage component writes it): a plant's own number, which the
+// copies of a merged cell carry in their vertex colour's green, is then its instance's tint green, and the mesh's green is 1.
+#pragma param u_plantNumberFromInstance float default(0) range(0,1) ui(hidden)
 #pragma param u_faceEye float default(0) range(0,1) ui(slider)
 #pragma param u_faceEyeBy float default(1) range(0.001,1000000) ui(slider)
 // Grass: a blade's width at its root (0 for a mesh) and the most it widens. As its neighbours are left out a blade widens by as much as
@@ -196,7 +199,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
         }
     }
     float weight = es_vertexColor.r;
-    float phase = es_vertexColor.g * 6.2831853;
+    float plantNumber = u_plantNumberFromInstance > 0.5 ? es_vertexColor.g * esInstanceTint().g : es_vertexColor.g;
+    float phase = plantNumber * 6.2831853;
     // The wind is in the world, so its phase is by the world's own position, not the render origin's.
     vec3 frameAnchor = (esInstanceModel() * vec4(local, 1.0)).xyz;
     vec3 anchor = frameAnchor + u_renderOrigin.xyz;
@@ -255,7 +259,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
             local.xz += side * ((uv.x * 2.0 - 1.0) * u_bladeWidth * 0.5 * (1.0 - uv.y * 0.85) * wider);
         }
         foliageStrandWiden(local, localNormal, uv, wider);
-        if (es_vertexColor.g > keep) local = vec3(0.0);
+        if (plantNumber > keep) local = vec3(0.0);
     } else {
         foliageStrandWiden(local, localNormal, uv, 0.0);
     }
@@ -333,7 +337,9 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
         }
     }
     let weight = es_vertexColor.r;
-    let phase = es_vertexColor.g * 6.2831853;
+    var plantNumber = es_vertexColor.g;
+    if (mc.u_plantNumberFromInstance > 0.5) { plantNumber = plantNumber * esInstanceTint().g; }
+    let phase = plantNumber * 6.2831853;
     let frameAnchor = (esInstanceModel() * vec4f(*local, 1.0)).xyz;
     let anchor = frameAnchor + frame.renderOrigin.xyz;
     let contactAt = select(anchor, frameAnchor, mc.u_foliageContactFrame > 0.5);
@@ -394,7 +400,7 @@ fn esMaterialVertex(local : ptr<function, vec3f>, localNormal : ptr<function, ve
             (*local).z = (*local).z + wide.y;
         }
         foliageStrandWiden(local, *localNormal, uv, wider);
-        if (es_vertexColor.g > keep) { *local = vec3f(0.0); }
+        if (plantNumber > keep) { *local = vec3f(0.0); }
     } else {
         foliageStrandWiden(local, *localNormal, uv, 0.0);
     }

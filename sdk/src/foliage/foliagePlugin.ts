@@ -35,7 +35,10 @@ import type { Zones } from '../worldgen/zones';
 import { installFoliageContacts } from './foliageContacts';
 import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render/lodDistance';
 import { qualityProfileOf } from '../render/qualityRuntime';
-import { buildFoliageCell, type CellSurroundings, type DensityMap, type FoliageCellSpec } from './cellBuild';
+import { buildFoliageCell, foliageCellVersions, type CellSurroundings, type CellVersion, type DensityMap, type FoliageCellSpec } from './cellBuild';
+import { buildPlacements, buildPlantCards, buildPlantMesh, plantTint } from './builder';
+import { writeMeshInstances } from './plantGrowth';
+import { MeshInstanceRange } from '../wasm/wasm.generated';
 import { fieldArea, fieldPoint, type FieldArea } from './fieldArea';
 import { ImageRevisions, imagePixelsAt, type LayerSourceWatch } from '../terrain/layerArrays';
 import { bakesOf } from '../runtime/bakes';
@@ -211,6 +214,11 @@ interface BuiltFoliage extends PlacementMaps {
     epoch: number;
     /** What its cells are being grown for now: a cell that lands for an earlier one is not put in the world. */
     generation?: string;
+    /**
+     * The meshes its plants are drawn as, where its plant is a mesh: one a version (a band, the cards), a plant's worth each, which every
+     * cell draws once a plant by `MeshInstances`. Made on first use; each cell drawing one holds it (holdShared).
+     */
+    shared?: Map<string, number>;
     /** Its cells' geometry made on the workers, for the surroundings `key` names; null where they cannot be given those. */
     away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null };
 }
@@ -231,8 +239,11 @@ function applyLegacyWind(instance: number, wind: number): void {
     setRuntimeMaterialUniform(instance, 'u_windStrength', undefined);
 }
 
-/** One grown cell: its entity (none where nothing grew) and the meshes it owns. */
-interface GrownCell { entity: Entity | null; handles: number[] }
+/**
+ * One grown cell: its entity (none where nothing grew), the meshes it owns, the shared meshes it holds, and the entities under it that
+ * draw with the field's instance (where it is not the cell itself).
+ */
+interface GrownCell { entity: Entity | null; handles: number[]; shared?: number[]; drawn?: Entity[] }
 
 /** The water, as foliage asks it (the water module is optional: read by name, not imported). */
 interface WaterQuery {
@@ -287,6 +298,32 @@ function drawWith(field: FoliageField, cell: Entity, instance: number): void {
     } else {
         field.cellInstance_.delete(cell);
     }
+}
+
+/** How many hold each shared plant mesh, a field's: its field while it is current, and every cell that draws it. */
+const sharedHolds = new WeakMap<FoliageField, Map<number, number>>();
+
+function holdShared(field: FoliageField, handle: number): void {
+    let holds = sharedHolds.get(field);
+    if (!holds) sharedHolds.set(field, holds = new Map());
+    holds.set(handle, (holds.get(handle) ?? 0) + 1);
+}
+
+/** Lets a shared plant mesh go once nothing holds it: a cell of an old generation draws it until its replacement stands. */
+function dropShared(field: FoliageField, handle: number): void {
+    const holds = sharedHolds.get(field);
+    const left = (holds?.get(handle) ?? 1) - 1;
+    if (left > 0) { holds!.set(handle, left); return; }
+    holds?.delete(handle);
+    const app = field.app_;
+    if (app?.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(handle);
+}
+
+/** A field's own holds on its shared meshes, given up when it is grown anew or goes. */
+function retireShared(field: FoliageField, built: BuiltFoliage): void {
+    const shared = built.shared;
+    built.shared = undefined;
+    if (shared) for (const handle of shared.values()) dropShared(field, handle);
 }
 
 /** Run-time facts about the foliage the plugin has grown. */
@@ -408,6 +445,7 @@ export class FoliagePlugin implements Plugin {
                             drawWith(field, cell, instance);
                         }
                     }
+                    if (built) retireShared(field, built);
                     const mapSources = data.densityMap || data.scaleMap ? this.watchPlacementMaps(app, data) : undefined;
                     built = { signature, mapSources, data: { ...data }, source: null, instance, density: null, scale: null, loading: true, epoch: (built?.epoch ?? 0) + 1 };
                     field.built_.set(entity, built);
@@ -418,7 +456,8 @@ export class FoliagePlugin implements Plugin {
                 if (built.meshMissing && !built.loading && this.frame_ >= built.meshMissing.retryAt && data.mesh
                     && app.getResource(Assets).pathForHandle('mesh', data.mesh)) {
                     // The mesh can be read again (its asset came back under the same handle): grow it as it was meant.
-                    built = { ...built, source: null, density: null, scale: null, loading: true, meshMissing: undefined, epoch: built.epoch + 1 };
+                    retireShared(field, built);
+                    built = { ...built, source: null, density: null, scale: null, loading: true, meshMissing: undefined, shared: undefined, epoch: built.epoch + 1 };
                     field.built_.set(entity, built);
                     void this.start(app, entity, built);
                 }
@@ -440,7 +479,10 @@ export class FoliagePlugin implements Plugin {
         for (const entity of field.built_.keys()) {
             if (app.hasResource(ProceduralChunksRes)) for (let level = 0; level <= FAR_LEVELS; level++) app.getResource(ProceduralChunksRes).remove(layerOf(entity, level));
         }
-        for (const built of field.built_.values()) if (built.instance) Material.release(built.instance);
+        for (const built of field.built_.values()) {
+            if (built.instance) Material.release(built.instance);
+            retireShared(field, built);
+        }
         for (const r of field.retired_) Material.release(r.instance);
         field.retired_.length = 0;
         field.cellInstance_.clear();
@@ -555,9 +597,12 @@ export class FoliagePlugin implements Plugin {
                 make: (cx, cz, signal) => (waiting || built.loading || built.meshMissing ? null : this.grow(app, entity, built, cx, cz, away, generation, signal, only)),
                 publish: (_cx, _cz, cell) => { if (cell.entity !== null) app.world.setParent(cell.entity, entity); },
                 release: (_cx, _cz, cell) => {
-                    if (cell.entity !== null && app.hasResource(FoliageRes)) drawWith(app.getResource(FoliageRes), cell.entity, 0);
+                    const field = app.hasResource(FoliageRes) ? app.getResource(FoliageRes) : null;
+                    if (cell.entity !== null && field) drawWith(field, cell.entity, 0);
+                    if (field) for (const drawn of cell.drawn ?? []) drawWith(field, drawn, 0);
                     if (cell.entity !== null && app.world.valid(cell.entity)) app.world.despawn(cell.entity);
                     for (const handle of cell.handles) assets.releaseBuiltMesh(handle);
+                    if (field) for (const handle of cell.shared ?? []) dropShared(field, handle);
                 },
             });
         }
@@ -668,6 +713,10 @@ export class FoliagePlugin implements Plugin {
         const groundY = (hasTerrain ? terrains!.heightAt(worldX, worldZ) : null) ?? centre.y;
         const lift = (groundY - centre.y) / parentScale.y;
         // Plants thin, each by its own number, to what the next far version keeps before it takes over, and to none at the draw distance.
+        // A mesh plant is drawn as instances of one mesh the field shares, where its material can read a plant's number from its instance
+        // (a Foliage shader older than that takes the copies, each carrying its own).
+        const instanced = !!built.source && !!getComponent('MeshInstances')
+            && (!built.instance || materialDeclaresUniform(built.instance, 'u_plantNumberFromInstance'));
         if (built.instance) {
             const thins = !built.source || !data.farCards;
             Material.setUniform(built.instance, 'u_thinLevels', only === null ? 0 : farLevelsOf(data, !!built.source));
@@ -681,6 +730,7 @@ export class FoliagePlugin implements Plugin {
             Material.setUniform(built.instance, 'u_faceEyeNear', Math.min(Math.max(data.faceEyeNear ?? 0, 0), 1));
             Material.setUniform(built.instance, 'u_faceEye', Math.min(Math.max(data.faceEye ?? 0, 0), 1));
             Material.setUniform(built.instance, 'u_faceEyeBy', Math.max(data.drawDistance * 0.5, 1e-3));
+            if (materialDeclaresUniform(built.instance, 'u_plantNumberFromInstance')) Material.setUniform(built.instance, 'u_plantNumberFromInstance', instanced ? 1 : 0);
         }
         const spec: FoliageCellSpec = {
             centerX: worldX, centerZ: worldZ, size: sizeX, sizeZ, gridAxes: area.gridAxes, parentScale, count: Math.floor(data.count), seed: data.seed,
@@ -696,13 +746,13 @@ export class FoliagePlugin implements Plugin {
                 ? { kind: 'mesh', card: { u0: data.cardU0, v0: data.cardV0, u1: data.cardU1, v1: data.cardV1 }, tent: data.cardTent === 1 }
                 : { kind: 'grass', bladeHeight: data.bladeHeight, bladeWidth: data.bladeWidth, bladeLean: data.bladeLean ?? 0.12 },
         };
-        const here = (): MeshData[] => {
-            const around: CellSurroundings = {
-                ground: hasTerrain ? terrains! : null, flatY: centre.y, water: waterOf(app), zones: zonesOf(app, data.zoneWorld),
-                density: mapOf(built.density, area), scale: mapOf(built.scale, area),
-            };
-            return buildFoliageCell(spec, around, built.source);
-        };
+        const surroundings = (): CellSurroundings => ({
+            ground: hasTerrain ? terrains! : null, flatY: centre.y, water: waterOf(app), zones: zonesOf(app, data.zoneWorld),
+            density: mapOf(built.density, area), scale: mapOf(built.scale, area),
+        });
+        // Where they stand is a few hundred questions of the ground, made here: no worker is needed for what is not geometry.
+        if (instanced) return this.landPlants(app, built, cx, cz, localX, lift, localZ, foliageCellVersions(spec, surroundings()), spec, only);
+        const here = (): MeshData[] => buildFoliageCell(spec, surroundings(), built.source);
         if (away) {
             const field = app.getResource(FoliageRes);
             // A worker that fails a cell does not leave a hole in the field: that cell is made here, and so are the ones after it.
@@ -720,6 +770,70 @@ export class FoliagePlugin implements Plugin {
             }));
         }
         return this.land(app, built, cx, cz, localX, lift, localZ, here(), only !== null);
+    }
+
+    /**
+     * Puts a mesh field's cell in the world as placements: under the cell, an entity a version that draws the field's shared mesh for it once a
+     * plant, from where the version takes over to where the next does. A cell costs its plants' matrices; the geometry is the field's, once.
+     */
+    private landPlants(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number,
+                       versions: readonly CellVersion[], spec: FoliageCellSpec, only: number | null): GrownCell {
+        if (versions.length === 0) return { entity: null, handles: [] };
+        const world = app.world, data = built.data, field = app.getResource(FoliageRes);
+        const placements = getComponent('MeshInstances')!;
+        const painted = !!spec.paint;
+        const cell = world.spawn(`FoliageCell ${cx},${cz}`);
+        world.insert(cell, RuntimeOnly);
+        world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
+        const shared: number[] = [], drawn: Entity[] = [];
+        const last = versions[versions.length - 1]!.level;
+        const far = only === null ? 0 : farLevelsOf(data, true);
+        for (const version of versions) {
+            const mesh = this.sharedMesh(app, field, built, spec, version, only);
+            if (!mesh) continue;
+            holdShared(field, mesh);
+            shared.push(mesh);
+            // A band (its own layer) ends where the next takes over and the last at the draw distance; so does a version of a cell that holds them all.
+            const level = version.level, end = only === null ? last : far;
+            const from = level === 0 ? 0 : takesOverAt(data, level);
+            const to = level >= end ? data.drawDistance : Math.min(takesOverAt(data, level + 1), data.drawDistance);
+            const e = world.spawn(version.cards ? 'cards' : `plants ${level}`);
+            world.insert(e, RuntimeOnly);
+            world.insert(e, Transform, {});
+            world.insert(e, MeshRenderer, {
+                mesh, material: built.instance || data.material, lit: true, opaque: true, cullBackfaces: false,
+                castShadows: data.castShadows !== false, color: { r: 1, g: 1, b: 1, a: 1 },
+            } as Partial<MeshRendererData>);
+            world.insert(e, placements, {
+                lod1Mesh: 0, lodDistance: 0, lod2Mesh: 0, lod2Distance: 0,
+                minDistance: from, drawDistance: to, shadowDistance: 0, distanceRange: MeshInstanceRange.MeshBounds,
+            });
+            world.setParent(e, cell);
+            writeMeshInstances(app, e, buildPlacements(version.plants, (plant) => plantTint(plant, painted)));
+            if (built.instance) { drawWith(field, e, built.instance); drawn.push(e); }
+        }
+        return { entity: cell, handles: [], shared, drawn };
+    }
+
+    /** The field's mesh for one version of its plants, made the first time a cell asks for it. */
+    private sharedMesh(app: App, field: FoliageField, built: BuiltFoliage, spec: FoliageCellSpec, version: CellVersion, only: number | null): number {
+        const source = built.source;
+        if (!source) return 0;
+        // A band's mesh carries its band; versions a cell holds together are told apart by distance alone, and share the near one's.
+        const key = version.cards ? 'cards' : only === null ? 'mesh' : `band:${version.level}`;
+        built.shared ??= new Map();
+        const known = built.shared.get(key);
+        if (known) return known;
+        const look = spec.look;
+        const made = version.cards && look.kind === 'mesh'
+            ? buildPlantCards(Math.max(source.aabbMax[0] - source.aabbMin[0], source.aabbMax[2] - source.aabbMin[2]),
+                source.aabbMax[1] - source.aabbMin[1], look.card, spec.paint, look.tent)
+            : buildPlantMesh(source, spec.paint, only === null ? undefined : version.level, !!spec.seats);
+        const handle = app.getResource(Assets).createMesh(made);
+        if (handle === 0) { log.warn('foliage', 'the engine refused the geometry of a plant'); return 0; }
+        built.shared.set(key, handle);
+        holdShared(field, handle);
+        return handle;
     }
 
     /** Puts a cell's geometry in the world: its meshes on the GPU and the entity that draws them (its parent is set on publishing). */
@@ -774,6 +888,7 @@ export class FoliagePlugin implements Plugin {
             if (app.world.valid(entity) && app.world.has(entity, Foliage)) continue;
             if (app.hasResource(ProceduralChunksRes)) for (let level = 0; level <= FAR_LEVELS; level++) app.getResource(ProceduralChunksRes).remove(layerOf(entity, level));
             if (built.instance) field.retired_.push({ instance: built.instance, frames: 2 });
+            retireShared(field, built);
             field.built_.delete(entity);
         }
         for (let i = field.retired_.length - 1; i >= 0; i--) {
