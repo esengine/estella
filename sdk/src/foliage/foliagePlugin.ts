@@ -61,6 +61,8 @@ export function foliageCellsAcross(sizeX: number, sizeZ: number, cellSize: numbe
 export interface FoliageData {
     /** The plant to scatter. Empty grows grass, blades made here. */
     mesh: number;
+    /** A cheaper mesh of the same plant (the same size and the same foot), drawn for it in its far versions. Empty draws the plant itself there. */
+    farMesh: number;
     /** A material on the Foliage shader, which makes the wind. Empty draws the plants in their own colours, still. */
     material: number;
     densityMap: string;
@@ -137,7 +139,7 @@ export interface FoliageData {
  * @experimental
  */
 export const Foliage: ComponentDef<FoliageData> = defineComponent<FoliageData>('Foliage', {
-    mesh: 0, material: 0, densityMap: '', scaleMap: '', colorMap: 0, colorMapStrength: 1, colorMapFrom: 0, palette: 0,
+    mesh: 0, farMesh: 0, material: 0, densityMap: '', scaleMap: '', colorMap: 0, colorMapStrength: 1, colorMapFrom: 0, palette: 0,
     farLevels: 1, farKeep: 0.34, farStep: 2, farGrow: 2, farGrowUp: 0, farTilt: 0, faceEyeNear: 0, faceEye: 0, farCards: true,
     sizeX: 400, sizeZ: 400, cellSize: 40, count: 500, seed: 1,
     minScale: 0.8, maxScale: 1.25, minUp: 0.7, heightMin: -100000, heightMax: 100000, waterDepth: 0,
@@ -145,9 +147,10 @@ export const Foliage: ComponentDef<FoliageData> = defineComponent<FoliageData>('
     zoneWorld: '', zoneTags: '', zonePadding: 0,
     cardU0: 0, cardV0: 0, cardU1: 1, cardV1: 1, cardTent: 0,
 }, {
-    assetFields: [{ field: 'mesh', type: 'mesh' }, { field: 'material', type: 'material' }, { field: 'densityMap', type: 'image' }, { field: 'scaleMap', type: 'image' }, { field: 'colorMap', type: 'texture' }, { field: 'palette', type: 'texture' }],
+    assetFields: [{ field: 'mesh', type: 'mesh' }, { field: 'farMesh', type: 'mesh' }, { field: 'material', type: 'material' }, { field: 'densityMap', type: 'image' }, { field: 'scaleMap', type: 'image' }, { field: 'colorMap', type: 'texture' }, { field: 'palette', type: 'texture' }],
     fields: {
         mesh: { tooltip: 'The plant to scatter. Empty grows grass.', category: 'Plant' },
+        farMesh: { label: 'Far Mesh', category: 'Far version', tooltip: 'A cheaper mesh of the same plant, the same size and standing on the same foot, drawn in its far versions: most plants are far away, so this is where most of a field’s triangles go. Empty draws the plant itself there.' },
         material: { tooltip: 'A material on the Foliage shader, which makes the wind. Empty draws the plants still, in their own colours.', category: 'Plant' },
         densityMap: { tooltip: 'An image over the area whose red says how many of the plants stand where: none at black, all of them at white. Its Use is Data. Empty grows them everywhere.', category: 'Placement' },
         scaleMap: { tooltip: 'An image over the area whose red says how large the plants stand where: full size at white, smaller toward black, none at black. A sward that shrinks to nothing has a soft edge where one that only thins has a ragged one. Its Use is Data. Empty leaves every plant its own size.', category: 'Placement' },
@@ -206,6 +209,8 @@ interface BuiltFoliage extends PlacementMaps {
     mapSources?: LayerSourceWatch;
     data: FoliageData;
     source: MeshData | null;
+    /** The geometry of its far mesh, where it has one. */
+    farSource?: MeshData | null;
     /** The field's own instance of its material (0 with none): what its cells are drawn with and where everything the field itself says is written, so two fields on one material do not write over each other. */
     instance: number;
     loading: boolean;
@@ -524,6 +529,10 @@ export class FoliagePlugin implements Plugin {
             if (data.mesh) {
                 built.source = await app.getResource(Assets).readMeshData(data.mesh);
                 if (!current()) return;
+                if (data.farMesh) {
+                    built.farSource = await app.getResource(Assets).readMeshData(data.farMesh);
+                    if (!current()) return;
+                }
                 if (!built.source) {
                     // Grown as grass with the plant's material it drew a square of pale blades where the plants were meant to stand.
                     built.meshMissing = { retryAt: this.frame_ + MESH_RETRY_FRAMES };
@@ -911,7 +920,8 @@ export class FoliagePlugin implements Plugin {
         const source = built.source;
         if (!source) return 0;
         // A band's mesh carries its band; versions a cell holds together are told apart by distance alone, and share the near one's.
-        const key = version.cards ? 'cards' : only === null ? 'mesh' : `band:${version.level}`;
+        const far = version.level > 0 && !!built.farSource;
+        const key = version.cards ? 'cards' : only === null ? (far ? 'far' : 'mesh') : `band:${version.level}`;
         built.shared ??= new Map();
         const known = built.shared.get(key);
         if (known) return known;
@@ -919,7 +929,7 @@ export class FoliagePlugin implements Plugin {
         const made = version.cards && look.kind === 'mesh'
             ? buildPlantCards(Math.max(source.aabbMax[0] - source.aabbMin[0], source.aabbMax[2] - source.aabbMin[2]),
                 source.aabbMax[1] - source.aabbMin[1], look.card, spec.paint, look.tent)
-            : buildPlantMesh(source, spec.paint, only === null ? undefined : version.level, !!spec.seats);
+            : buildPlantMesh(far ? built.farSource! : source, spec.paint, only === null ? undefined : version.level, !!spec.seats);
         const handle = app.getResource(Assets).createMesh(made);
         if (handle === 0) { log.warn('foliage', 'the engine refused the geometry of a plant'); return 0; }
         built.shared.set(key, handle);

@@ -88,6 +88,38 @@ describe('the versions of a mesh field\'s cell', () => {
     });
 });
 
+describe('a Foliage whose plant has a far mesh', () => {
+    it('draws its far versions from the far mesh, and its near one from the plant', async () => {
+        // Most of a field's plants are far off: a flower of five hundred triangles drawn there as it is drawn at the eye was a
+        // third of a meadow scene's triangles.
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        const FAR: MeshData = { ...PLANT, vertexCount: 3 };
+        const NEAR: MeshData = {
+            ...PLANT, vertexCount: 6, vertices: new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer),
+            indices: new Uint32Array([0, 1, 2, 3, 4, 5]),
+        };
+        let next = 1;
+        const made: MeshData[] = [];
+        app.insertResource(Assets, {
+            createMesh: (mesh: MeshData) => { made.push(mesh); return next++; }, releaseBuiltMesh: () => {},
+            onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+            readMeshData: async (h: number) => (h === 6 ? FAR : NEAR), pathForHandle: () => 'x.esmesh',
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        const source = app.world.spawn();
+        app.world.insert(source, Transform); app.world.insert(source, WorldStreamingSource, { ...WorldStreamingSource._default });
+        const entity = app.world.spawn(); app.world.insert(entity, Transform);
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 80, sizeZ: 80, cellSize: 20, count: 12, drawDistance: 200,
+            lodDistance: 50, farLevels: 1, farCards: false, castShadows: false, mesh: 5, farMesh: 6 });
+        try {
+            await frames(app, 60);
+            expect(made.map((m) => m.vertexCount).sort()).toEqual([3, 6]);
+        } finally { app.quit(); }
+    });
+});
+
 describe('a plant drawn as an instance', () => {
     it('carries its number and shade in its tint where the colour is the wind\'s data, and only its shade where it is painted', () => {
         const plant: Plant = { x: 1, y: 2, z: 3, yaw: 0, scale: 2, spread: 1.5, phase: 0.25, shade: 0.8 };

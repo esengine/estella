@@ -5293,6 +5293,7 @@ farGrow: number
 farGrowUp: number
 farKeep: number
 farLevels: number
+farMesh: number
 farStep: number
 farTilt: number
 heightMax: number
