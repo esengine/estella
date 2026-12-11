@@ -6,7 +6,8 @@
 // this way once, lazily compiled and never exercised), and every material
 // source must carry its `#pragma fragment wgsl` twin so it compiles on the
 // WebGPU backend.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import ts from 'typescript';
 
 import { BUILTIN_SHADER_TEMPLATES } from '../src/render/builtinShaders';
 import { withWgslTwin } from '../src/shaders/wgsl/twin';
@@ -36,8 +37,19 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
 function embeddedEsshaders(file: string): string[] {
     const text = readFileSync(join(SRC, file), 'utf-8');
-    // Template literals that start with a #pragma shader header.
-    return [...text.matchAll(/`(#pragma shader[\s\S]*?)`/g)].map((m) => m[1]);
+    const root = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+    const sources: string[] = [];
+    const collect = (node: ts.Node): void => {
+        if (ts.isNoSubstitutionTemplateLiteral(node) && node.text.startsWith('#pragma shader ')) {
+            sources.push(node.text);
+        } else if (ts.isTemplateExpression(node) && node.head.text.startsWith('#pragma shader ')) {
+            // Keep the outer template's static text; factories are checked again after interpolation.
+            sources.push([node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join('${…}'));
+        }
+        ts.forEachChild(node, collect);
+    };
+    collect(root);
+    return sources;
 }
 
 function sectionsBalance(source: string): boolean {
@@ -136,11 +148,25 @@ describe('the fullscreen passes the effect groups compile', () => {
     });
     for (const [name, source] of sources) {
         it(`${name}: transpiles${name.startsWith('Sky ') ? '' : ', and carries no WGSL of its own'}`, () => {
+            expect(sectionsBalance(source), name).toBe(true);
             // A sky made with defineSkyEffect carries the WGSL its author wrote (Starfield is one): that is its API.
             if (!name.startsWith('Sky ')) expect(source).not.toMatch(/^#pragma fragment wgsl/m);
             const bare = source.replace(/^#pragma fragment wgsl[^\n]*\n[\s\S]*?^#pragma end[^\n]*\n?/gm, '');
             expect(transpileFragment(bare, ENGINE_SHADER_API)).toContain('fn fs_main(');
         });
+    }
+});
+
+it.each(['standalone', 'source', 'apply'] as const)('checks the assembled light shafts %s shader', (pass) => {
+    const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(1);
+    try {
+        lightingEffects.createLightShafts(pass);
+        expect(compile).toHaveBeenCalledOnce();
+        const source = compile.mock.calls[0]![0];
+        expect(sectionsBalance(source)).toBe(true);
+        expect(transpileFragment(source, ENGINE_SHADER_API)).toContain('fn fs_main(');
+    } finally {
+        compile.mockRestore();
     }
 });
 
