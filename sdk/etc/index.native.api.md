@@ -16271,6 +16271,7 @@ z: number
 @internal influences_: Map<number, { islands: number[]; exclusions: number[]; }>
 @internal instance_: number
 @internal isExcludedAt: (x: number, y: number, z: number, body: number) => boolean
+@internal opticalFieldPending_: boolean
 @internal opticalField_: OpticalField | null
 @internal qualityOverrides_: Partial<WaterQuality>
 @internal rainRipples_: GpuRipples | null

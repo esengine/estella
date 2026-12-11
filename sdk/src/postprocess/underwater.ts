@@ -50,6 +50,7 @@ export interface UnderwaterState {
     /** Stable rest level for sunlight; the local tangent plane is only for the waterline. */
     level?: number;
     opticalField?: OpticalField | null;
+    /** An optical bake is pending. Suppresses procedural caustics until it answers. */
     waveCaustics?: boolean;
     material?: number;
     causticBodies?: CausticBodies | null;

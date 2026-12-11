@@ -472,7 +472,7 @@ function sampleUnderwater(app: App, eye: Vec3, near: number, orthographicHalfSpa
         level: waters.depthAt(eye.x, eye.z, 0) ?? sample.surface[1],
         material: layers[layers.length - 1]!.material,
         opticalField: waters.opticalField_,
-        waveCaustics: !!waters.quality.causticFieldSize,
+        waveCaustics: waters.opticalFieldPending_,
         light: waters.quality.caustics,
     };
 }

@@ -51,6 +51,8 @@ export class WaterOpticalField {
     /** The waves are summed in the bake, not read from the wave field: a device that cannot bake one (WaterPlugin). Takes effect at the next compile. */
     analyticWaves = false;
 
+    get pending(): boolean { return this.ticket !== 0; }
+
     update(surface: number, size: number, eyeX: number, eyeZ: number, span: number,
            heightOrigin: number, low: number, heightRange: number, level: number, depthStep: number, time: number, bodies?: CausticBodies | null, farContrast = 1.24): OpticalField | null {
         size = size > 0 ? Math.min(512, Math.max(CAUSTIC_ATLAS_SIDE, Math.round(size / CAUSTIC_ATLAS_SIDE) * CAUSTIC_ATLAS_SIDE)) : 0;
@@ -68,14 +70,16 @@ export class WaterOpticalField {
             this.target = Renderer.createRenderTarget(size * 3, size, 2 | 8);
             const id = this.target && Renderer.getTargetTexture(this.target);
             this.texture = id ? getResourceManager()?.wrapDeviceTexture?.(id, size * 3, size) ?? 0 : 0;
-            if (!this.bake || !this.projection || !this.source.texture || !this.texture) { this.failed = true; return null; }
+            if (!this.bake || !this.projection || !this.source.texture || !this.texture) return this.refuse();
             this.material = Material.create({ shader: this.projection });
+            if (!this.material) return this.refuse();
             Material.setUniform(this.material, 'u_surface', Material.tex(this.source.texture));
         }
         if (this.ticket) {
             const state = Renderer.bakeState(this.ticket);
-            if (state < 0) { this.failed = true; return null; }
             if (!state) return null;
+            this.ticket = 0;
+            if (state < 0) return this.refuse();
             this.ready = true;
         }
         const step = span / size;
@@ -110,11 +114,14 @@ export class WaterOpticalField {
         const instances = size * size + volumeSize * volumeSize * CAUSTIC_SLICES + 1;
         this.ticket = Renderer.bakeMaterial(surface, this.bake, this.source.target, 0, 0, size, size,
             [rect.x, rect.y, span, time], [elevation.x, elevation.y, elevation.z, depthStep * (CAUSTIC_SLICES - 1)]);
-        if (!this.ticket || !Renderer.projectMaterialBake(this.ticket, this.material, this.target, instances)) {
-            this.failed = true;
-            return null;
-        }
+        if (!this.ticket || !Renderer.projectMaterialBake(this.ticket, this.material, this.target, instances)) return this.refuse();
         return this.ready ? { texture: this.texture, surfaceTexture: this.source.texture, rect, rectLow, heightOrigin, elevation } : null;
+    }
+
+    private refuse(): null {
+        this.release();
+        this.failed = true;
+        return null;
     }
 
     release(): void {

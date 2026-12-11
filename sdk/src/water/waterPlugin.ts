@@ -33,7 +33,7 @@ import {
 import { Assets } from '../asset/AssetPlugin';
 import type { Assets as AssetStore } from '../asset/Assets';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
-import { Material, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../render/material';
+import { Material, clearMaterialUniforms, materialDeclaresUniform, MATERIAL_FORMAT_VERSION } from '../render/material';
 import { holdShaderWarmup, pendingShaders } from '../render/shaderWarmup';
 import { RenderTexture } from '../render/renderTexture';
 import { renderOrigin } from '../render/renderOrigin';
@@ -435,6 +435,8 @@ export class Waters {
     meshStats = { tiles: 0, triangles: 0 };
     /** The finished wave field both views read. @internal */
     opticalField_: OpticalField | null = null;
+    /** An optical bake is in flight, with no field to show yet. @internal */
+    opticalFieldPending_ = false;
     /** Per-body optical overrides at receiver positions. @internal */
     causticBodies_: CausticBodies | null = null;
     /** Bumped each time a new bake lands, so what is placed by the water (plants kept out of it) knows to place again. @internal */
@@ -1697,15 +1699,21 @@ export class WaterPlugin implements Plugin {
             span, heightOrigin, lowY, Math.max(highY - lowY, 1e-3),
             this.waters_.depthAt(eye[0], eye[2], 0) ?? ocean?.level ?? this.waters_.zoneLevel_, Math.max(waves.length * 0.125, 1e-3), app.getResource(Time).elapsed, this.waters_.causticBodies_,
             farCausticContrast(Math.max(range.amp, ocean?.waveHeight ?? 0) * Math.max(waves.height, 0) / Math.max(waves.length, 1e-3))));
+        const previousOptics = this.waters_.opticalField_;
+        const pending = !optics && this.opticalField.pending;
+        if (previousOptics?.texture !== optics?.texture || this.waters_.opticalFieldPending_ !== pending) app.pipeline?.demand.request();
         this.waters_.opticalField_ = optics;
+        this.waters_.opticalFieldPending_ = pending;
         for (const i of materials) {
-            if (optics) Material.setUniform(i, 'u_causticField', Material.tex(optics.texture));
             if (optics) {
+                Material.setUniform(i, 'u_causticField', Material.tex(optics.texture));
                 Material.setUniform(i, 'u_causticElevation', optics.elevation);
                 Material.setUniform(i, 'u_causticRectLow', optics.rectLow ?? { x: 0, y: 0 });
                 Material.setUniform(i, 'u_causticHeightOrigin', optics.heightOrigin ?? 0);
+            } else if (previousOptics) {
+                clearMaterialUniforms(i, ['u_causticField']);
             }
-            Material.setUniform(i, 'u_causticRect', optics?.rect ?? { x: 0, y: 0, z: q.caustics && q.causticFieldSize ? -1 : 0, w: 0 });
+            Material.setUniform(i, 'u_causticRect', optics?.rect ?? { x: 0, y: 0, z: pending ? -1 : 0, w: 0 });
         }
     }
 
@@ -1973,12 +1981,20 @@ export class WaterPlugin implements Plugin {
         if (this.analyticWaves_) return;
         this.analyticWaves_ = true;
         log.warn('water', 'no float target for the wave field: the Water shader sums its waves itself');
-        for (const i of drawnWith(s)) Material.recompile(i, { WATER_ANALYTIC_WAVES: true });
+        for (const i of drawnWith(s)) {
+            clearMaterialUniforms(i, ['u_causticField']);
+            Material.recompile(i, { WATER_ANALYTIC_WAVES: true });
+        }
         for (const twin of s.distant.values()) Material.recompile(twin.instance, { WATER_ANALYTIC_WAVES: true });
         this.opticalField.analyticWaves = true;
         // Made again at its next update, with the switch.
+        this.dropOpticalField();
+    }
+
+    private dropOpticalField(): void {
         this.opticalField.release();
         this.waters_.opticalField_ = null;
+        this.waters_.opticalFieldPending_ = false;
     }
 
     /** A Water instance made after the device was found unable to bake a wave field sums its waves too. */
@@ -2127,8 +2143,7 @@ export class WaterPlugin implements Plugin {
             s.spray = null;
         }
         if (s.mesh && app.hasResource(Assets)) app.getResource(Assets).releaseBuiltMesh(s.mesh);
-        this.opticalField.release();
-        this.waters_.opticalField_ = null;
+        this.dropOpticalField();
         this.waters_.instance_ = 0;
         this.waters_.meshStats = { tiles: 0, triangles: 0 };
     }
