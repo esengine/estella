@@ -122,6 +122,29 @@ export const TERRAIN_SCENES = [['fine', 0.4], ['coarse', 16]].map(([variant, til
 TERRAIN_SCENES.push(finiteTerrainShadow(), proceduralTerrainLodLighting(), terrainReliefFootprint());
 
 {
+  const id = 'oracle-planet-sparse-weights';
+  const soil = `${id}-soil.esterrainlayer`, moss = `${id}-moss.esterrainlayer`;
+  const colour = (r, g, b) => ({ r, g, b, a: 1 });
+  const doc = scene(id, () => {
+    const planet = (name, x, layers) => entity(name, [transform([x, 0, 0]), { type: 'Planet', data: {
+      radius: 42, cellSize: 1.5, detail: 0.5, provider: 'verify-planet-sparse-weights', collision: false, macroVariation: 0,
+      layerColor0: colour(0.66, 0.27, 0.07), layerColor1: colour(0.12, 0.46, 0.20),
+      layers, tintLayers: layers.length > 0,
+    } }]);
+    return [camera({ clearFlags: 3 }), ambient(1),
+      planet('Layer colours', -49, []),
+      planet('Tinted layer materials', 49, [`/scenes/${soil}`, `/scenes/${moss}`])];
+  });
+  const soilColour = [213, 143, 79], mossColour = [101, 182, 126];
+  const points = [-49, 49].flatMap(x => [[x - 18, 7, soilColour], [x + 18, 7, soilColour], [x - 18, -24, mossColour]]);
+  TERRAIN_SCENES.push({ id, doc, width: SIZE, height: SIZE, colorSpace: 'linear', msaa: 1,
+    quality: { mode: 'off', asyncShaderCompile: false }, warm: true, steps: 48,
+    files: { [soil]: { ...layer(15), roughness: 0.92 }, [moss]: { ...layer(15), roughness: 0.92 } },
+    expect: points.map(([x, z, rgb]) => ({ ...probe(x, z), rgb, tol: 6 })),
+    about: 'Unpainted planet ground uses the first layer colour with and without tinted layer textures' });
+}
+
+{
   const id = 'oracle-terrain-brush-selection';
   const variants = [[-50, 'inside', 1], [50, 'outside', 2]];
   const doc = scene(id, () => [camera({ clearFlags: 3 }), ambient(1), ...variants.map(([x, name]) => entity(`Paint ${name}`, [

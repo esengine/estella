@@ -298,9 +298,11 @@ float pnNoise(vec3 p, vec3 hashPhase) {
 
 vec3 pnPaintTint(vec4 paint, float softness) {
     vec4 w = max(paint, vec4(0.0));
-    w /= max(dot(w, vec4(1.0)), 1e-4);
-    w = pow(w, vec4(mix(u_sharpness, 1.0, softness)));
-    w /= max(dot(w, vec4(1.0)), 1e-4);
+    float peak = max(max(w.x, w.y), max(w.z, w.w));
+    // Match the layer sampler's first-layer fallback when no paint reaches this point.
+    if (peak <= 0.0) return u_tint0.rgb;
+    w = pow(w / peak, vec4(mix(u_sharpness, 1.0, softness)));
+    w /= dot(w, vec4(1.0));
     return u_tint0.rgb * w.x + u_tint1.rgb * w.y + u_tint2.rgb * w.z + u_tint3.rgb * w.w;
 }
 

@@ -1,0 +1,10 @@
+{
+  "tile": 15,
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "normalStrength": 0,
+  "roughness": 0.92
+}

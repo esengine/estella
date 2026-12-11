@@ -125,6 +125,18 @@ registerPlanetProvider({
     },
 });
 registerPlanetProvider({
+    id: 'verify-planet-sparse-weights', versions: [1],
+    range: () => [0, 1],
+    sample: ({ count, directions }) => {
+        const paint = new Float32Array(count * 4);
+        for (let i = 0; i < count; i++) {
+            if (directions[i * 3 + 2]! < -0.3) paint[i * 4 + 1] = 1;
+            else if (directions[i * 3]! >= 0.1) paint[i * 4] = 1;
+        }
+        return { heights: new Float32Array(count), paint };
+    },
+});
+registerPlanetProvider({
     id: 'verify-planet-horizon-slope', versions: [1],
     range: () => [0, 160],
     sample: ({ count, directions, radius }) => ({

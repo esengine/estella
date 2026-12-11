@@ -1,0 +1,166 @@
+{
+ "version": 4,
+ "name": "oracle-planet-sparse-weights",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 400,
+       "z": 0
+      },
+      "rotation": {
+       "x": -0.7071067811865476,
+       "y": 0,
+       "z": 0,
+       "w": 0.7071067811865476
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 2000,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Layer colours",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -49,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 42,
+      "cellSize": 1.5,
+      "detail": 0.5,
+      "provider": "verify-planet-sparse-weights",
+      "collision": false,
+      "macroVariation": 0,
+      "layerColor0": {
+       "r": 0.66,
+       "g": 0.27,
+       "b": 0.07,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.12,
+       "g": 0.46,
+       "b": 0.2,
+       "a": 1
+      },
+      "layers": [],
+      "tintLayers": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Tinted layer materials",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 49,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 42,
+      "cellSize": 1.5,
+      "detail": 0.5,
+      "provider": "verify-planet-sparse-weights",
+      "collision": false,
+      "macroVariation": 0,
+      "layerColor0": {
+       "r": 0.66,
+       "g": 0.27,
+       "b": 0.07,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.12,
+       "g": 0.46,
+       "b": 0.2,
+       "a": 1
+      },
+      "layers": [
+       "/scenes/oracle-planet-sparse-weights-soil.esterrainlayer",
+       "/scenes/oracle-planet-sparse-weights-moss.esterrainlayer"
+      ],
+      "tintLayers": true
+     }
+    }
+   ]
+  }
+ ]
+}
