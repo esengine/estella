@@ -17,6 +17,35 @@ const GREYS = [0.01, 0.05, 0.18, 0.5, 1, 2, 4, 8].map((v) => [v, v, v]);
 /** Saturated and mixed colours, where a per-channel curve and a luma-based grade differ. */
 const COLOURS = [[0.8, 0.1, 0.05], [0.05, 0.6, 0.1], [0.05, 0.1, 0.9], [0.9, 0.7, 0.1], [0.5, 0.5, 0.5], [0.2, 0.3, 0.4], [0.02, 0.4, 0.35], [1.5, 0.6, 0.2]];
 
+function pixelPerfectSplitQualityScale() {
+  const id = 'oracle-pixel-perfect-split-quality-scale';
+  const width = 241, height = 120, colour = [0.16, 0.82, 0.9];
+  const stripes = [-9, -7, -5, -3, -1, 1, 3, 5, 7, 9];
+  const doc = scene(id, () => {
+    const views = [0, 0.5].map((x, priority) => {
+      const cam = camera({ orthoSize: 20, pixelPerfect: true, clearFlags: 3, priority,
+        viewport: { x, y: 0, z: 0.5, w: 1 } });
+      cam.components[0] = transform([0.2, 0, 0]);
+      return cam;
+    });
+    return [...views, ...stripes.map(x => mesh(`Stripe ${x}`, 'cube', [x + 0.5, 0, -10], [0.01, 0.2, 0.01],
+      colour, { lit: false, castShadows: false }))];
+  });
+  // Each view has three screen pixels per unit. Their odd/even widths cause
+  // the snapped world origin to land at different offsets within the panes.
+  const expect = [60, 180].flatMap(origin => {
+    const row = [];
+    for (let dx = -30; dx < 32; dx++) {
+      const rgb = stripes.includes(Math.floor(dx / 3)) ? encodeGamma8(colour) : [0, 0, 0];
+      row.push({ x: (origin + dx) / (width - 1), y: 60 / (height - 1), rgb, tol: 3 });
+    }
+    return row;
+  });
+  return { id, doc, width, height, colorSpace: 'gamma', msaa: 1, expect,
+    quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: { renderScale: 0.5 } } },
+    about: 'Both pixel-perfect panes keep every one-unit stripe three pixels wide under the low quality profile' };
+}
+
 function sharpenAfterUpscaling() {
   const id = 'oracle-sharpen-after-upscaling';
   const red = [0.65, 0.1, 0], green = [0.05, 0.75, 0.1];
@@ -749,6 +778,7 @@ export const POST_SCENES = [
   }),
   underwater('oracle-underwater', 0),
   underwater('oracle-underwater-ambient', 0.75),
+  pixelPerfectSplitQualityScale(),
   sharpenAfterUpscaling(),
   sharpenHDRSilhouette(),
   patches({

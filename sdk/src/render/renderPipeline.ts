@@ -441,7 +441,9 @@ export class RenderPipeline {
         let plan = this.cameraPresentPlan(vp, params.worldHeight ?? 0, policy);
         const quality = this.quality_;
         const scale = quality?.renderScale ?? 1;
-        const fixedResolution = policy !== RenderResolution.Surface;
+        // Pixel-perfect cameras snap against the viewport or the explicit
+        // presentation policy's grid. A quality-scaled target has a different grid.
+        const fixedResolution = policy !== RenderResolution.Surface || (presentsFrame && params.pixelArt === true);
         const scaling = scale < 1 && !fixedResolution && presentsFrame && target === 0;
         if (scale < 1 && fixedResolution) quality?.setLimitation('fixed-render-resolution', true);
         if (scaling) {

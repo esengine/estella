@@ -58,6 +58,20 @@ describe('quality present', () => {
         expect(Renderer.setViewport).toHaveBeenCalledWith(200, 50, 800, 600);
     });
 
+    it('keeps a pixel-perfect pane on its grid while the other pane can still scale', () => {
+        const { pipeline, pp, q } = setup();
+        pipeline.renderCamera({ ...params(), pixelArt: true });
+        expect(Renderer.setViewport).toHaveBeenCalledWith(200, 50, 800, 600);
+        expect(pp.begin).not.toHaveBeenCalled();
+        expect(q.report().limitations).toContain('fixed-render-resolution');
+
+        const otherPane = { x: 1000, y: 50, w: 800, h: 600 };
+        pipeline.renderCamera({ ...params(), viewportPixels: otherPane });
+        expect(pp.resize).toHaveBeenLastCalledWith(600, 450);
+        expect(pp.setOutputViewport).toHaveBeenLastCalledWith(1000, 50, 800, 600);
+        expect(pp.begin).toHaveBeenCalledOnce();
+    });
+
     it('falls back to full surface size when the presentation module is absent', () => {
         const { pipeline, q } = setup(false);
         pipeline.renderCamera(params());
