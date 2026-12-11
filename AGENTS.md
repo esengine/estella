@@ -16,6 +16,14 @@
   with a regression check, then profile the workflow that feels slow. Prioritize
   work by measured cost. Compare the same scene, workload and host before and
   after a performance change, and rerun the behavior check alongside it.
+- When a change affects the rendered scene or visible editor UI, include
+  labeled before-and-after captures in the verification report. Keep the scene,
+  camera, capture timing and rendering settings fixed except where the change
+  requires a difference. For editor UI, match the panel, viewport and state.
+  Include the full view and a crop when the difference is small. Capture each
+  affected target that can be verified and identify simulator captures as such.
+  Review visual correctness and quality first. Use performance measurements to
+  check that the result stays within the applicable budget.
 - Review actual PR merge status and verification evidence before updating
   roadmap completion. A merged PR alone does not prove device acceptance.
 - Do not add generated-by attribution or assistant co-author trailers to
