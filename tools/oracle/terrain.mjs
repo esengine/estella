@@ -2221,8 +2221,9 @@ for (const originStep of [37, 251]) {
     about: 'The same distant ground keeps its randomized tile colours across different render origins' });
 }
 
-for (const far of [false, true]) {
-  const id = `oracle-terrain-mesh-area-map-${far ? 'rebased' : 'near'}`;
+for (const mode of ['near', 'rebased', 'component-rebased']) {
+  const id = `oracle-terrain-mesh-area-map-${mode}`;
+  const far = mode !== 'near';
   const base = far ? 2 ** 28 : 0;
   const rows = [
     { z: -2, origin: base, corner: -2.75 },
@@ -2245,6 +2246,12 @@ for (const far of [false, true]) {
       u_terrainOrigin: { x: origin, y: 0, z: 0, w: 0 },
       u_colorMap: '/scenes/oracle-planet-perspective-layer-distance.png', u_colorMapStrength: 1,
       u_colorMapArea: { x: corner, y: z - 1, z: 5.5, w: 2 },
+      ...(mode === 'component-rebased' && i === 1 ? {
+        u_terrainOrigin: { x: 0, y: 0, z: 0, w: 0 },
+        u_terrainBounds: { x: base - 2.75, y: z - 1, z: base + 2.75, w: z + 1 },
+        u_componentAreaMaps: { x: 1, y: 0 },
+        u_colorMapArea: { x: 30, y: 30, z: 1, w: 1 },
+      } : {}),
     },
   }]));
   TERRAIN_SCENES.push({ id, doc, files, colorSpace: 'linear', originStep: 8, msaa: 1, warm: true,
@@ -2253,7 +2260,8 @@ for (const far of [false, true]) {
       [102, [43, 103, 171, 255]],
       [158, [234, 157, 61, 255]],
     ].map(([x, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 4 }))),
-    about: 'A modelled bank keeps its area map coverage and texture detail under a large render-origin shift' });
+    about: mode === 'component-rebased' ? 'Component bounds and authored map bounds preserve their texture detail at the same rebased location'
+      : 'A modelled bank keeps its area map coverage and texture detail under a large render-origin shift' });
 }
 
 for (const mode of ['live', 'baked', 'legacy']) {

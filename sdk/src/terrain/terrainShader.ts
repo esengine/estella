@@ -48,6 +48,7 @@ const TERRAIN_AREA_MAP_PARAMS = `// A picture laid over the whole ground and mix
 #pragma param u_colorMapArea vec4 default(0,0,1,1)
 #pragma param u_colorMapPatchCorner vec2 default(0,0) ui(hidden)
 #pragma param u_colorMapRenderCorner vec3 default(0,0,0) ui(hidden)
+#pragma param u_componentMapRenderArea vec4 default(0,0,0,0) ui(hidden)
 ${TERRAIN_COMPONENT_MAP_PARAMS}// The red channel controls ambient occlusion. Direct sunlight uses the horizon data.
 #pragma param u_occlusionMap texture default(white) texel(data)
 #pragma param u_occlusionStrength float default(0) range(0,1) ui(slider)
@@ -61,8 +62,10 @@ AreaMapProjection tnAreaMap(vec2 localXZ, vec3 dpx, vec3 dpy, float componentMap
         bounds = vec4(terrain.xy, terrain.zw - terrain.xy);
     } else if (paged) {
         bounds = vec4(u_colorMapPatchCorner, bounds.zw);
-    } else if (u_colorMapRenderCorner.z > 0.5) {
-        return projectAreaMap(localXZ, dpx.xz, dpy.xz, vec4(u_colorMapRenderCorner.xy, bounds.zw));
+    }
+    if (!paged && u_colorMapRenderCorner.z > 0.5) {
+        vec4 area = componentMap > 0.5 ? u_componentMapRenderArea : vec4(u_colorMapRenderCorner.xy, bounds.zw);
+        return projectAreaMap(localXZ, dpx.xz, dpy.xz, area);
     }
     if (!paged) localXZ = (localXZ + u_renderOrigin.xz) - u_terrainOrigin.xz;
     return projectAreaMap(localXZ, dpx.xz, dpy.xz, bounds);
@@ -104,8 +107,10 @@ fn tnAreaMap(localXZ : vec2f, dpx : vec3f, dpy : vec3f, componentMap : f32) -> A
         bounds = vec4f(terrain.xy, terrain.zw - terrain.xy);
     } else if (paged) {
         bounds = vec4f(mc.u_colorMapPatchCorner, bounds.zw);
-    } else if (mc.u_colorMapRenderCorner.z > 0.5) {
-        return projectAreaMap(localXZ, dpx.xz, dpy.xz, vec4f(mc.u_colorMapRenderCorner.xy, bounds.zw));
+    }
+    if (!paged && mc.u_colorMapRenderCorner.z > 0.5) {
+        let area = select(vec4f(mc.u_colorMapRenderCorner.xy, bounds.zw), mc.u_componentMapRenderArea, componentMap > 0.5);
+        return projectAreaMap(localXZ, dpx.xz, dpy.xz, area);
     }
     let position = select((localXZ + frame.renderOrigin.xz) - mc.u_terrainOrigin.xz, localXZ, paged);
     return projectAreaMap(position, dpx.xz, dpy.xz, bounds);
