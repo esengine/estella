@@ -541,6 +541,30 @@ function retainUncoveredPages<T extends { level: number }>(table: PageTable, dra
     }
 }
 
+/** Drop queued replies that the current cut has abandoned. */
+export function discardUnwantedPageReplies(replies: Map<string, PageImage> | undefined, asked: Set<string>,
+                                           wanted: ReadonlyMap<string, unknown>): void {
+    if (!replies) return;
+    for (const key of replies.keys()) {
+        if (wanted.has(key)) continue;
+        replies.delete(key);
+        asked.delete(key);
+    }
+}
+
+/** Upload replies until the caller's frame budget is spent. Failed slot claims stay queued. */
+export function uploadPageReplies(replies: Map<string, PageImage>, asked: Set<string>, wanted: Map<string, unknown>,
+                                  store: (key: string, reply: PageImage) => boolean, hasTime: () => boolean): boolean {
+    for (const [key, image] of replies) {
+        if (!store(key, image)) continue;
+        replies.delete(key);
+        asked.delete(key);
+        wanted.delete(key);
+        if (!hasTime()) return false;
+    }
+    return true;
+}
+
 /** A full queue can borrow at most one extra batch to work around requests the current cut no longer needs. */
 export function pageRequestReserve(
     inFlight: number, limit: number, asked: ReadonlySet<string>, wanted: ReadonlyMap<string, unknown>,

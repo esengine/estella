@@ -55,7 +55,7 @@ import { PageJoins, pageJoinRows } from './pageJoins';
 import { balanceResidentTerrainCut, fitRange, heightRangeDistance, nodeKey, orthographicGroundEye, parentOf, TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING, terrainDisplacementData, terrainLevelCount, terrainMorphEdges, type QuadtreeParams, type TerrainNode } from './quadtree';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
-import { pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
+import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, fieldPageSlopeRadius, makePage, makePageJob, orderPageRequests, pageContentVersion, pageHeightRange, pageRangesFit, pageSampleStep, PageRangeRow, PageTable, resolvePageCut,
     PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageCutCache, type PageImage, type Repaint } from './pages';
 import { noiseProvider, ProviderSource, terrainProvider, terrainProvidersRevision, TerrainUnavailable, type TerrainProvider } from './provider';
 import { buildPatchMesh } from './patch';
@@ -2161,11 +2161,7 @@ export class TerrainPlugin implements Plugin {
         this.settlePageDraws(built);
         const replies = built.pageReplies;
         const asked = built.asked;
-        if (replies) for (const key of replies.keys()) {
-            if (built.wanted.has(key)) continue;
-            replies.delete(key);
-            asked.delete(key);
-        }
+        discardUnwantedPageReplies(replies, asked, built.wanted);
         if (built.wanted.size === 0) { built.pageWork = undefined; bakes.mark(built, 'Building the terrain', 1); bakes.urge(built, false); return; }
         // How far along: the pages there are, of those and the ones still wanted. (It was the pages made THIS frame, which read 0% for half a minute.)
         const progress = (): number => built.table.size / (built.table.size + built.wanted.size);
@@ -2186,15 +2182,9 @@ export class TerrainPlugin implements Plugin {
         };
         if (replies?.size) {
             if (getDeviceStatus() !== DeviceStatus.Live) return;
-            for (const [key, image] of replies) {
-                if (!store(key, image)) continue;
-                replies.delete(key);
-                asked.delete(key);
-                built.wanted.delete(key);
-                if (!bakes.hasTime(built)) {
-                    bakes.mark(built, 'Building the terrain', progress());
-                    return;
-                }
+            if (!uploadPageReplies(replies, asked, built.wanted, store, () => bakes.hasTime(built))) {
+                bakes.mark(built, 'Building the terrain', progress());
+                return;
             }
         }
         const epoch = built.epoch, edits = built.edits;

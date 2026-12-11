@@ -32,7 +32,8 @@ import { bakesOf, type WorkJob } from '../runtime/bakes';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { workerLane } from '../runtime/jobs';
 import type { Color, Entity, Quat, Vec3 } from '../types';
-import { pageRequestReserve, orderPageRequests, PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
+import { discardUnwantedPageReplies, uploadPageReplies, pageRequestReserve, orderPageRequests, PageTable,
+    PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type Page, type PageImage } from './pages';
 import { canHoldPlanetPageCut, resolvePlanetPageCut, type PlanetPageCutCache, type PlanetPageSelection, type PlanetVisibleCut } from './planetPageCut';
 import { sphereEdgeMorph } from './planetEdgeStitch';
 import { PlanetPageJoins } from './planetPageJoins';
@@ -200,6 +201,7 @@ interface Built extends PlanetAtlas {
     requestCentres?: { radius: number; levels: number; points: Map<string, [number, number, number]> };
     pageWork?: { key: string; job: WorkJob<PageImage>; image?: PageImage };
     pageJobs?: Map<string, WorkJob<PageImage>>;
+    pageReplies?: Map<string, PageImage>;
     fit: number;
     cut?: PlanetPageSelection & { budget: number; held: number; requestedFinest: number };
     pageCut?: PlanetPageCutCache;
@@ -399,6 +401,7 @@ export class PlanetPlugin implements Plugin {
         if (built.asked.size > 0) built.asked = new Set();
         built.pageWork = undefined;
         built.pageJobs?.clear();
+        built.pageReplies?.clear();
         built.rootImages?.clear();
         built.table.markStale(() => true);
     }
@@ -799,6 +802,8 @@ export class PlanetPlugin implements Plugin {
     private makePages(app: App, entity: Entity, built: Built, eye: [number, number, number], chosen: number,
                       roots?: ReadonlyMap<string, SphereNode>): void {
         const bakes = bakesOf(app);
+        const replies = built.pageReplies, asked = built.asked;
+        discardUnwantedPageReplies(replies, asked, built.wanted);
         if (built.wanted.size === 0) {
             built.pageWork = undefined;
             built.pageJobs?.clear();
@@ -818,9 +823,17 @@ export class PlanetPlugin implements Plugin {
             app.pipeline?.demand.request();
             return true;
         };
-        const epoch = built.epoch, draws = built.draws, painted = built.painted, asked = built.asked;
+        if (replies?.size) {
+            if (getDeviceStatus() !== DeviceStatus.Live) return;
+            if (!uploadPageReplies(replies, asked, built.wanted, store, () => bakes.hasTime(built))) {
+                bakes.mark(built, 'Building the planet', chosen / (chosen + built.wanted.size || 1));
+                return;
+            }
+        }
+        const epoch = built.epoch, draws = built.draws, painted = built.painted;
         const limit = RuntimeConfig.terrainPagesInFlight;
-        const reserve = pageRequestReserve(built.pageRequestsInFlight, limit, asked, built.wanted);
+        const pending = () => built.pageRequestsInFlight + (replies?.size ?? 0);
+        const reserve = pageRequestReserve(pending(), limit, asked, built.wanted);
         if (built.pageWork && !built.wanted.has(built.pageWork.key)) built.pageWork = undefined;
         for (const key of built.pageJobs?.keys() ?? []) {
             if (!built.wanted.has(key)) built.pageJobs!.delete(key);
@@ -832,16 +845,23 @@ export class PlanetPlugin implements Plugin {
             built.pageRequestsInFlight++;
             const settle = (): boolean => {
                 built.pageRequestsInFlight--;
-                asked.delete(key);
                 return built.asked === asked && built.epoch === epoch && built.draws === draws && built.painted === painted
                     && !!built.heights && built.wanted.has(key);
             };
             void result.then((page) => {
                 // A completed page for an old cut must not displace the current cut's resident pages.
-                if (!settle()) return;
-                if ('next' in page) (built.pageJobs ??= new Map()).set(key, page);
-                else store(key, page);
+                if (!settle()) {
+                    asked.delete(key);
+                    return;
+                }
+                if ('next' in page) {
+                    asked.delete(key);
+                    (built.pageJobs ??= new Map()).set(key, page);
+                } else {
+                    (built.pageReplies ??= new Map()).set(key, page);
+                }
             }, (e) => {
+                asked.delete(key);
                 if (settle()) log.warn('planet', `the provider failed a page (${key})`, e);
             });
         };
@@ -854,7 +874,7 @@ export class PlanetPlugin implements Plugin {
                     built.pageJobs!.delete(key);
                     built.pageWork = { key, job };
                 } else {
-                    if (built.pageRequestsInFlight >= requestLimit) break;
+                    if (pending() >= requestLimit) break;
                     const { value: next, done } = (order ??= this.orderPageWork(built, eye)).next();
                     if (done) break;
                     if (away) { request(next.key, this.pageOf(app, entity, src, next.node)); continue; }
@@ -999,6 +1019,7 @@ export class PlanetPlugin implements Plugin {
         built.wanted.clear();
         built.pageWork = undefined;
         built.pageJobs?.clear();
+        built.pageReplies?.clear();
         this.forgetAtlasView(built);
     }
 

@@ -362,7 +362,7 @@ describe('a planet as a cube', () => {
         plugin['releaseAtlas'] = vi.fn();
         const request = vi.fn();
         const app = {
-            hasResource: () => true, getResource: () => ({ mark: () => {} }), pipeline: { demand: { request } },
+            hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }), pipeline: { demand: { request } },
         } as never;
         const make = () => plugin['makePages'](app, 1 as never, built, [0, 4410, 0], 2);
         make();
@@ -375,6 +375,7 @@ describe('a planet as a cube', () => {
         pending.get(obsoleteKey)!(image);
         pending.get(currentKey)!(image);
         await Promise.resolve();
+        make();
 
         expect(table.get(currentKey)).toBeUndefined();
         expect(built.table.get(obsoleteKey)).toBeUndefined();
@@ -497,7 +498,7 @@ describe('a planet as a cube', () => {
         table.tick();
         const built = { tree: planet, source: { levels }, table, heights: 1, epoch: 1, draws: 1, painted: 0,
             asked: new Set<string>(), pageRequestsInFlight: 0, wanted: new Map([[sphereNodeKey(old), old]]) };
-        const app = { hasResource: () => true, getResource: () => ({ mark: () => {} }) };
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }) };
         const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], built.wanted.size);
         const image = { min: 2, max: 2, heights: new Uint8Array(), paint: new Uint8Array(), paint2: new Uint8Array() };
 
@@ -512,6 +513,7 @@ describe('a planet as a cube', () => {
 
         pending.get(sphereNodeKey(current))!(image);
         await Promise.resolve();
+        make();
         expect(table.get(sphereNodeKey(current))?.min).toBe(2);
         expect(built.asked.size).toBe(0);
     });
@@ -1003,6 +1005,41 @@ describe('a planet node\'s page', () => {
         expect(uploaded).toHaveLength(1);
         expect(uploaded[0]).toMatch(/^4:/);
         expect(askWorker).toHaveBeenCalledTimes(worker ? limit : 0);
+    });
+
+    it('uploads finished planet worker pages within the frame budget', async () => {
+        const plugin = new PlanetPlugin();
+        plugin['pagesAway'] = () => true;
+        const nodes = [0, 1, 2].map(ix => ({ face: 2, level: 3, ix, iz: 4 }));
+        const keys = nodes.map(sphereNodeKey);
+        const pending: ((page: PageImage) => void)[] = [];
+        const image = { min: 1, max: 2, heights: new Uint8Array(4), paint: new Uint8Array(4), paint2: new Uint8Array(4) };
+        const table = new PageTable(PAGE_SIDE * 2);
+        const wanted = new Map(nodes.map((node, i) => [keys[i]!, node]));
+        const built = { tree: planet, source: src(() => 40), table, wanted, asked: new Set<string>(), heights: 1, pageRequestsInFlight: 0 };
+        plugin['pageOf'] = () => new Promise(resolve => pending.push(resolve));
+        const upload = vi.fn((_app, atlas, key, page) => !!atlas.table.claim(key, page.min, page.max));
+        plugin['uploadPage'] = upload;
+        const app = { hasResource: () => true, getResource: () => ({ mark: () => {}, hasTime: () => false }) };
+        const make = () => plugin['makePages'](app as never, 1 as never, built as never, [0, 4410, 0], 3);
+
+        make();
+        expect(pending).toHaveLength(3);
+        for (const reply of pending) reply(image);
+        await Promise.resolve();
+        expect(upload).not.toHaveBeenCalled();
+        expect(table.size).toBe(0);
+
+        make();
+        expect(upload).toHaveBeenCalledOnce();
+        const remaining = [...wanted.keys()];
+        wanted.delete(remaining[0]!);
+        make();
+        expect(upload).toHaveBeenCalledTimes(2);
+        expect(table.get(remaining[0]!)).toBeUndefined();
+        expect(table.get(remaining[1]!)?.min).toBe(image.min);
+        expect(pending).toHaveLength(3);
+        expect(built.asked.size).toBe(0);
     });
 
     it('keeps the resident page and drops an in-flight worker result when the planet is repainted', async () => {
