@@ -14,6 +14,188 @@ published separately; it ships inside the editor.
 
 ## [Unreleased]
 
+## [0.131.0] - 2026-12-11
+
+### Added
+
+- **Land erosion that leaves its marks for materials.** A `.esland` step `erode` with `fine: true` rains on the land's own grid, so gullies a few samples wide survive at 1025 and 2049. A new `crumble` step lets rock fall off ground steeper than an angle and pile up as scree at the foot, and the ground it moves is kept. Layers, maps and tints can be laid by `where: { eroded }` and `where: { deposited }`, which paint bare rock in the scars and scree or silt where the debris lies. `terrain_probe` reads both values.
+
+### Changed
+
+- **Lit sprites, tilemaps and other flat lit surfaces compile about twice as fast on the web.** Their shader no longer carries the light-probe lookup that only 3D meshes use. Under WebGL on Windows a lit sprite material's program now takes about 0.8 s to compile instead of 1.7 s, so a game that opens on lit 2D art shows it sooner. Nothing they draw changes.
+- **Large scenes spend less CPU time looking up shader parameters on resident materials.** The renderer reuses declaration queries until the live materials or their shaders change, and terrain checks a single material directly when preparing a patch or sculpt preview.
+- **Planet terrain spreads page encoding across frames when an asynchronous provider delivers several pages together.** The page budget now covers the encoding work after those replies arrive.
+- **Changing planet terrain quality keeps page work that is still useful.** Pages already being sampled or encoded can finish into the new atlas when its current view needs them.
+- **Planet terrain quality switches skip pages that would never be drawn.** The replacement atlas can use its streaming budget to reach the requested detail while the existing atlas stays visible.
+- **Planet terrain reuses resident patches during camera movement.** When the view selects the same terrain patches, the renderer keeps their stitched layout and updates the detail range for the new view.
+- **Planet graphics uploads from terrain workers now follow the same frame budget as flat terrain.** Pages continue to arrive over subsequent frames when a worker delivers a batch together.
+- **Moving cameras reuse unchanged terrain patches.** Terrain detail still follows the camera while the renderer reuses resident pages and mesh placement when the selected patches stay the same.
+- **Distant terrain meshes reuse their texture projection parameters between frames.** The renderer refreshes the parameters when the render origin, material or sampler changes, keeping the same texture placement while reducing CPU work in large worlds.
+- **Terrain uploads finished pages within the frame budget.** When a worker or asynchronous provider delivers several pages together, their atlas uploads can be spread across frames while existing ground stays visible.
+- **Turning the view over a large water no longer rebuilds its mesh every frame.** The water's tiles are built a little past the edge of the view and with a little more of them near, so the mesh drawn is kept while the view turns or the eye moves a little, and built again only when it needs a tile it does not hold. Splitting the mesh by material and distance, which a rebuild does, is several times quicker. On the terrain and water example, orbiting the editor's view spent 2 to 2.5 ms a frame on the water where it spent 6.5 to 8, and a quarter as many frames ran past 25 ms. The profiler names the water's parts: `water.gather`, `water.ripples`, `water.tiles` (with its select, build, split and upload) and `water.optics`.
+- **Wilds shows clearer distant ridges at dusk.** A lighter layer of height fog preserves more detail in the rocks and tree line around the lake.
+
+### Fixed
+
+- **Sunset haze respects the sky horizon without a directional light.** Height fog and light shafts use the procedural sky's horizon when they share its authored sun direction. Independently aimed effects keep their own directions.
+- **Manually aimed light shafts and height fog respect the sky horizon.** When the sky and an effect use the same authored sun direction, the light shafts and sunlit haze fade as that sun sets.
+- **Distant geometry stays visible with auto exposure enabled.** Cameras with a wide clipping range can keep their high-precision depth path while metering and applying exposure.
+- **Camera transitions update a still scene with Render on Demand enabled.** View target commands, camera shakes and timeline shots request the frames they need, and the view can return to idle when the motion ends.
+- **Parented cameras retain small local movements far from the world origin.** When a floating render origin is enabled, the camera and its post-process volumes use the composed rig position before it is rounded to the entity’s single-precision world position.
+- **Screen effects preserve the sky behind cut-out geometry in refracting views.** A material scheduled after refraction no longer triggers the layered restore when it is the only blended draw, which keeps the original multisample colour available to the sky.
+- **Depth of field can autofocus on distant objects.** The focus history now represents distances beyond the half-float colour limit, keeping the selected plane sharp while other depths still blur.
+- **Wave caustics follow narrow shorelines far from the world origin.** The surface bake, receiver map, and water lighting keep the same optical window, retaining the shape of submerged shadows near the bank.
+- **Terrain layers keep smooth colour variation far from the world origin.** Each layer retains its own world-space pattern as it blends with its neighbours, and baked terrain pages match live shading.
+- **Fine wind ripples stay visible far from the world origin.** Water surfaces and the caustics they cast keep their ripple texture detail as the renderer moves its origin.
+- **Viewport dropdowns fit narrow windows with scrollbars.** The terrain brush menu opens clear of its toolbar button, scrolls within the available space, and moves keyboard focus into its settings. Escape returns focus to the toolbar.
+- **A bright sky can stay out of the exposure meter after grading.** Color Grade and Highlight Compression preserve the separate sky and surface at antialiased edges and partially covered pixels, so the selected Sky Weight still controls how much of the sky the meter reads.
+- **Height fog respects sunset when it uses an authored sun direction.** When the procedural sky supplies a horizon and the scene has no directional light, the fallback light fades below that horizon while the ambient fog remains.
+- **Grass still parts around nearby objects far from the world origin.** Contact centres and trails retain their precision when the renderer moves its origin.
+- **Grass keeps its wind patterns far from the world origin.** Gusts travel across the field and blades keep fluttering as the camera moves through large worlds.
+- **Four-layer terrain keeps its texture detail far from the world origin.** Its fine and wide repeats, randomized hex tiles and rock side projections use the same world-space phase as the renderer moves its origin.
+- **Ground Blend seams and tiled overlays stay in place when the render origin moves.** The seam uses the same deterministic noise on different rendering backends. Existing materials keep their authored fade distance, noise scale and texture settings, with a new noise pattern.
+- **Terrain material layers update while the camera is still.** Removing the last texture layer shows the planet's base colours immediately, and newly loaded terrain layers request a frame when they are ready.
+- **Height fog keeps the authored altitude in rebased worlds.** Analytic and volumetric fog retain fine altitude offsets above the fog base, so distant silhouettes keep their intended contrast.
+- **Underwater light keeps its intended falloff at high elevations.** Water bodies retain the fractional part of their rest level when the underwater pass shades submerged geometry.
+- **Lakes and oceans retain their surface elevations in high-altitude zones.** Water keeps its height through the baked zone and the mesh draw, so nearby water bodies stay at their authored levels relative to banks and sandbars.
+- **Wave caustics still reach shallow receivers at high elevations.** The baked wave surface and its receiver maps share a local height reference, preserving the light patterns cast on the bed.
+- **River and valley walls no longer pockmark whole hillsides.** The roughness on a river's or valley's walls used to grow with distance from the floor. Several hundred metres out it became bumps tens of metres high across the whole hillside. The grain now stays the same size everywhere, and the cut reaches far enough that its edge never shows as a straight rim.
+- **2D mist keeps its banks and fine detail in large worlds.** Fog noise follows world coordinates through render-origin shifts instead of collapsing to a flat tint.
+- **Rain, snow and splashes stay visible far from the world origin.** Moving the render origin preserves the position of the splashes on the ground and the fine shape of falling weather particles.
+- **Wet ground follows the terrain in large worlds.** Puddles can gather in hollows and drain off raised surfaces far from the world origin, and the simulation carries its history forward as the camera moves.
+- **Local exposure keeps distant geometry visible.** Cameras with a wide clipping range can use local contrast adjustment and high-precision depth together, including when local exposure follows auto exposure.
+- **Terrain surface bakes finish when the camera is still.** With render-on-demand enabled, queued GPU material bakes now trigger the frames needed to finish and display their results. Rendering returns to idle once the work and the configured tail frames are complete.
+- **Mini-games honour render on demand.** When enabled in project settings, the game loop keeps updating while a still scene stops submitting frames after its configured settling period. The first scene's optional shader warm-up runs before render on demand starts.
+- **Mini-games honour the shader prewarm setting.** When background compilation and prewarming are enabled, WeChat and Douyin builds prepare the first scene's shaders before dismissing the host's loading indicator. The project's timeout still bounds the warm-up.
+- **Model surfaces keep their repeating detail far from the world origin.** Triplanar detail retains the scale and alignment of its texture, including when either sampler axis mirrors across tiles.
+- **Damp patches and puddles stay on the right part of a model in large worlds.** Wetness masks keep their placement and edges as the camera moves across render origin boundaries.
+- **Native exports can run GPU particle emitters.** Emitters with GPU Simulation enabled now use a compatible native GPU backend and fall back to CPU simulation when needed. Screen-space UI emitters continue to run on the CPU so they draw in the overlay.
+- **Native exports honour the project's Render on Demand setting.** The native player skips idle draws and presents again when the scene needs a new frame. Native OpenGL ES keeps the previous screen image between draws, and the command-line screenshot requests a fresh frame.
+- **Native WebGPU on-demand rendering can rest between draws without swapchain validation errors.** The host keeps the last presented image on idle ticks and presents again when rendering acquires a new surface image.
+- **Visible mesh textures keep their detail when an on-demand view stops drawing.** The streamer preserves the last submitted view's texture requests and wakes the renderer when one of its textures changes size.
+- **Lights at the same position keep their own projection textures.** The renderer assigns a cookie to the light’s accepted draw slot, so a second light at the same position cannot overwrite it, even when the light limit drops that second light.
+- **Parented foliage remains planted at large world coordinates.** Plant placement, colour maps and cell streaming use the field's precise world centre, so a narrow field on terrain samples the ground beneath it.
+- **Planets and their seas keep their placement in large worlds.** Rendering, the planet registry and collision placement use the same parent-relative centre when render-origin rebasing is enabled.
+- **Parented terrain retains small local offsets in large worlds.** Visible terrain, height queries, raycasts and terrain collision placement use the same world origin when render-origin rebasing is enabled.
+- **Particle bursts animate and clear after expiry with Render on Demand enabled.** The particle simulation requests frames for births and motion, including the frame where the last particle disappears.
+- **Planet terrain can adopt the selected quality after graphics recovery.** A refused atlas resize keeps the current ground visible and is retried on the rebuilt device without changing the quality setting again.
+- **Planet terrain keeps colour and normal blends continuous where a fine edge crosses between neighbouring coarse pages at the same detail level.** The coarse page corners no longer interrupt the blend there.
+- **Planet terrain blends material colour and normals across adjacent fine patches that share a coarse edge.** The blend no longer fades out at each fine patch corner along that edge.
+- **Planetary fog keeps its intended brightness on oblique horizons.** The camera supplies the planet anchor's radius at high precision, so graphics drivers agree on fog density and scattered sunlight in large worlds.
+- **Height fog keeps its density and sunlight boundary on large planets.** The fog uses the fractional parts of the planet radius and centre, so distant terrain keeps the intended visibility when either value sits between GPU float steps.
+- **Haze keeps its sunlit and shadowed regions at sunrise and sunset.** Height fog calculates the edge of a large planet's shadow without rounding away the small angle of the sunlight.
+- **Fog stays consistent around a large planet’s horizon.** Height fog and volumetric fog retain the precision of oblique distances to the planet centre, so distant terrain keeps its intended visibility when viewed away from the principal axes.
+- **Moving the render origin preserves fog on every side of a planet.** The renderer passes the remaining precision of all three origin coordinates to the fog shaders, so distant terrain retains the expected haze as the camera moves across a large world.
+- **Planetary fog transitions smoothly across distant skylines.** Fog and sunlight at the horizon preserve small differences in height even when the planet's radius is very large.
+- **Planet textures use each perspective camera's distance.** In split-screen and secondary views, distant ground now blends into the wider texture repeat even when the main camera is close to the surface.
+- **Each orthographic view keeps its own planet texture detail.** The blend between nearby and distant texture repeats follows that view's zoom when another camera becomes responsible for selecting the terrain mesh.
+- **Fine textures stay sharp on large planets.** Ground materials keep their short repeats and stay anchored to the surface as the render origin moves.
+- **Fine ground colour varies smoothly on large planets.** The planet shader keeps sub-cell precision when sampling its procedural colour variation, so close views keep the authored detail when the renderer shifts its origin.
+- **Planet ground paint blends more smoothly between detail levels.** Both textured layers and layer colors ease across page boundaries, reducing visible bands where nearby ground meets the coarser terrain.
+- **Planet terrain retains its original colour detail where biome paint leaves the surface unchanged.** This includes slope-based rock colours when the planet provider supplies only heights.
+- **Planet terrain keeps its current detail while a quality change streams the replacement atlas.** It switches once the new set of visible pages is ready.
+- **Planet terrain refreshes while the camera is still.** The renderer draws while new planet pages are prepared and displays the finished repaint or atlas without waiting for input.
+- **Planets reappear as soon as the graphics device can draw again.** Recovery restores cached coarse height and paint pages while finer terrain streams in, even when the terrain provider takes time to respond.
+- **Short waves on large planets keep their detail.** Wave highlights and shoreline foam use render-relative coordinates so they stay continuous where world-scale shader coordinates would round them into blocks.
+- **Disabling biome paint on a generated planet restores the provider's terrain colours.** Removing or replacing a WorldGen also clears its paint while preserving any painter that has already replaced it.
+- **Planetary cloud shadows keep their shape far from the world origin.** Surfaces use the same local altitude as the cloud shadow map, preserving the transition from cloud shade to direct sunlight.
+- **Changing the output transform or multisampling refreshes the current view with Render on Demand enabled.** The new display settings show up while the camera is still.
+- **Selecting a model in the editor no longer stops it while the model's shaders compile.** The Details panel draws a thumbnail of what is selected, and a thumbnail used to wait for every shader it draws with: on a model of many materials whose shaders the driver was still linking, each selection held the whole editor for up to a third of a second. A preview now leaves out what is still compiling, says how much it left out (`renderer_getPreviewWaitingForPrograms`), and is drawn again a frame later until it is whole, while the shaders compile in the background. Selecting back and forth in the Bistro example kept the editor's main thread busy for 1.2 s of 3.3 s where it was busy for 10.8 s of 12.4 s, 9.3 s of them waiting on shader links.
+- **Dynamic resolution keeps its scale while a scene is idle.** Render on Demand skips timing samples along with the draws, so the last GPU time cannot repeatedly lower the resolution of a still scene.
+- **Quality changes appear in a still scene with Render on Demand enabled.** Switching quality levels, changing graphics preferences or adjusting the render scale requests a new frame.
+- **Rain puddles and wet spots stay in place when the renderer moves its origin.** Rain shading and screen-space reflections share the same wet-surface pattern and use the wet-ground map in the current frame. Existing scenes keep their wetness and puddle size settings, with new puddle and wet-spot patterns.
+- **Rain ripples stay where their drops land when the render origin moves.** Large worlds keep the same ripple pattern on wet ground as the camera crosses an origin boundary.
+- **Camera dollies stay on distant spline rails and keep tracked subjects in frame.** Fixed and tracked cameras retain their small local offsets when the rail and subject sit beneath a distant parent.
+- **Cameras in large worlds keep their subjects in frame.** Follow and Look At use the same rebased positions as the rendered view, including when the camera is mounted under an offset parent.
+- **Sprite and shape selection follows the visible artwork at large coordinates.** Picking keeps small parent-relative offsets while respecting sprite pivots, transformed bounds and Y-sorted layers.
+- **Meshes and sprites retain small parent movements far from the world origin.** Hierarchy composition keeps the translation lost to float rounding, so rebased draws, masks, and mesh bounds stay in the right place even when the rounded world matrix appears unchanged.
+- **Small lake shorelines stay visible far from the world origin.** Water tiles retain their local placement, and water shading samples the baked shore field before small offsets can round away.
+- **Baked lighting and reflections stay on the intended geometry in large worlds.** Parented light and reflection probes retain their authored offsets when the render origin moves.
+- **Local-space particles stay aligned with parented emitters in large worlds.** CPU simulation, WebGPU compute, and WebGL transform feedback use the same rebased emitter position for drawing. Local GPU particle trails follow the emitter along with their particles.
+- **Local post-process effects follow their volumes at large world coordinates.** The game camera and editor viewport use the volume's precise parent-relative placement, so effects such as colour grading apply where the volume was placed.
+- **Mesh selection follows the visible model in large worlds.** Ray picks, marquee selection and mesh bounds retain the small local offsets of parented models when render-origin rebasing is enabled.
+- **Motion trails follow their objects at large world coordinates.** The trail retains small movements while recording its world-space history, and its live tip uses the same local offset as the moving object.
+- **Cached planar reflections stay aligned when the camera crosses a render-origin boundary.** On-demand and fixed-rate reflections continue sampling the original capture in the correct world coordinates until their next update.
+- **A distant planet's sky keeps the sun on the correct side of the horizon.** The sky, visible clouds and fog cloud shadows retain the small offsets between the camera and planet centre.
+- **Point and spot lights retain small parent-relative offsets far from the world origin.** Direct lighting, projected light textures, and mesh shadow maps use the same rebased position, so a light and its shadow footprint follow the authored placement.
+- **Live lighting and reflection probes capture the room around them in large worlds.** Parented probes keep their local offset so nearby colors are sampled from the same place where the probe applies. Live probes also use the same capture path in native builds.
+- **2D bounced lighting stays stable when the camera crosses a render-origin boundary.** Walls sample the previous frame's light at the correct position through the change of origin.
+- **2D indirect light stays aligned with emitters and walls far from the world origin.** Parented emitters, emissive sprites, and walls retain their local offsets in the indirect lighting pass.
+- **Spatial audio keeps its placement in rebased worlds.** Parented listeners, audio sources, and sound events retain their local offsets far from the world origin.
+- **Static batches preserve mesh positions and shadows at large world coordinates.** Merged vertices are stored near their batch's transform, preserving small offsets during batching and when a batch shrinks.
+- **Tilemaps and their shadows stay aligned in large 2D worlds.** Parented layers retain their local offsets when the renderer moves its origin, including the painted cells used to block indirect light.
+- **Underwater fog follows the authored waterline far from the world origin.** A tilted surface keeps its position and narrow transition at large coordinates, preserving which parts of the picture are above water.
+- **Waterfalls in large worlds reach the terrain directly beneath them.** A waterfall and its foot effects follow the same position when small local offsets place the waterfall under a distant parent.
+- **World-space text stays visible and aligned at large coordinates.** Glyphs keep their local offsets when the camera shifts the render origin, so labels line up with their parents and clipping masks.
+- **World-space controls respond where they are drawn, even far from the world origin.** Pointer hits and editor picks keep the position of small controls and their masks when a large scene rebases the camera.
+- **World-space UI stays aligned with its parent objects at large coordinates.** Visuals retain small local offsets, keeping the drawn content aligned with its clipping bounds and stencil masks.
+- **Road decals stay on terrain when moved, turned or scaled.** Ground sampling uses the road mesh's rendered transform, including small offsets under distant parents, and keeps the lift in world units.
+- **Terrain can finish updating with a still camera.** Render on demand draws while terrain and other registered scene producers have work outstanding. A terrain page uploaded by the CPU also requests a draw when it finishes in the same update.
+- **Screen canvases keep their shared draw order after batching.** When draws from two canvases interleave, the renderer sorts them together so translucent controls stack in the authored order.
+- **Depth-aware screen effects distinguish near and distant surfaces.** Materials that read both the screen colour and the opaque scene depth now receive both inputs, including after layered refraction.
+- **Screen effects can read the colour from before and after refraction.** Materials that declare both `u_sceneColor` and `u_screenColor` receive both images, including in scenes with other translucent draws.
+- **Script-bound height fog matches scene volumes at large coordinates.** Camera passes preserve the authored fog base and planet coordinates when the engine uploads them, keeping fog and the sky horizon in place.
+- **Light shafts stay dimmed when terrain blocks the visible part of an edge-clipped sun.** A partially off-screen sun no longer causes a sudden bright veil over the scene as the camera turns.
+- **Mountains and other silhouettes can now block screen-space light shafts at the sun.** A short ray could previously brighten the sky even when foreground geometry covered the sun. When the sun is on screen, the effect uses its visible coverage to fade the glow as it passes behind a silhouette.
+- **Shared textures stop repeating failed full-size restores.** A fresh texture acquisition can try again, and a rejected streaming size no longer prevents a later full-size restore for 2D surfaces.
+- **Sky overlays keep distant silhouettes intact.** Stars and additive skies respect the visible sky at antialiased edges, and fog still treats the surface and sky at each edge separately.
+- **Snow drifts stay in place when the renderer moves its origin.** Partial cover uses deterministic noise across rendering backends. Existing scenes keep their drift size and snow settings, with a new drift pattern.
+- **Snow Cover respects the world snow line after the renderer moves its origin.** Surfaces at closely spaced heights retain the correct coverage at large elevations.
+- **Sprite animations display their new frames with Render on Demand enabled.** The visible sprite refreshes on a frame change, a paused seek or a return to its original pose.
+- **Sprite masks update immediately when their draw order changes.** Cached sprites use the current view's clipping, so moving a mask above or below them no longer leaves part of the image incorrectly visible.
+- **Terrain texture scale stays consistent while surface pages bake.** Queued pages keep their original level-of-detail distance if the active terrain range changes before they are drawn.
+- **Terrain colour and occlusion maps keep the same edges with virtual textures enabled.** The maps are sampled at the frame's resolution, so changing their texture pixels or component settings updates the ground without rebaking its material layers.
+- **Terrain paint previews respect the selection and inverse selection.** The viewport shows the part of the brush that can change the ground, and hides the brush when a required selection is missing.
+- **Unpainted ground now uses its visible material layer for height displacement.** Terrain with opacity layers can meet an unpainted area without dropping to its original mesh height along the boundary. Exported terrain also keeps its authored paint bindings when the cook renames layer files.
+- **Terrain brush previews stay aligned in large worlds.** The outline and mask keep their shape and position when the camera shifts the render origin.
+- **Four-layer terrain keeps smooth colour variation far from the origin.** Painted materials blend without straight bands caused by loss of world-coordinate precision.
+- **Displaced detail stays under its texture on endless terrain.** Layer heights use the same world-anchored coordinates as the visible material when the camera travels far from the terrain origin.
+- **Endless terrain keeps its texture detail far from its starting point.** Live layers, four-layer materials and baked surface pages retain their world-space pattern as the camera travels.
+- **Fine terrain patches stay in place far from the origin.** Endless terrain keeps nearby patch offsets and detail transitions precise after rebasing, preventing overlapping tiles and missing ground.
+- **Large terrain areas keep precise edges and surface detail.** Patches and baked textures use the same nearby coordinate frame, so the fractional boundary clips where it was authored even far from the terrain centre.
+- **Local colour and occlusion maps stay in place on large terrain.** Small authored map rectangles keep their precise edges, alongside component maps that cover the entire area.
+- **Painted terrain layers blend smoothly far from the world origin.** Live and baked terrain now retain the fine detail of the noise that shapes transitions between materials.
+- **Terrain and planets retry their layer textures after graphics device recovery.** If the old device refused the pack, the rebuilt device can load it, and the result appears even with a stationary camera in on-demand mode.
+- **Legacy terrain shading follows the layers painted on the ground.** Broad colour variation and the fade of fine bump detail follow the blended layers' tile sizes.
+- **Legacy terrain layers now transition to distant textures at their own scale.** Changing the first layer's tile size no longer changes the distance blending of the other layers.
+- **Regular terrain displacement stays aligned with its painted texture far from the world origin.** The vertex shader uses the same repeat phase as the surface shader, preserving raised details on both live and baked terrain.
+- **Repeating textures retain their detail on flat terrain placed far from the world origin.** Live shading and virtual texture bakes share the same near and wide repeat phases, so regular tiles keep their world-space alignment at large coordinates.
+- **Terrain area maps keep their boundaries and texture detail on distant meshes.** Authored colour and occlusion maps stay aligned to their rectangle when the camera rebases a large world.
+- **Hex-tiled terrain keeps the same pattern as the camera moves through large worlds.** The colour, relief and displacement passes use stable cell identities when the renderer changes its origin.
+- **Terrain materials keep their procedural colour variation on distant meshes.** The broad colour patches and irregular layer transitions retain their detail when the camera rebases a large world.
+- **Terrain materials retain texture detail on meshes far from the world origin.** Near and wide tile patterns follow the texture's repeat, mirror or clamp sampler as the camera rebases the world.
+- **Terrain materials keep their wetness bands at the authored height on meshes.** Modelled shorelines at high world coordinates now share the terrain renderer's waterline precision when the camera shifts the render origin.
+- **Low-opacity terrain strokes fade in smoothly.** Terrain with only opacity-blended layers keeps the first layer underneath transparent paint, including when its material displaces the ground.
+- **Tiled terrain reads overview paint and normals at the correct positions when the map edge cuts through an LOD page.** The material blend uses the same clipped sample intervals as the geometry. The surface cache fades into live shading at clipped map boundaries to keep narrow edge detail visible.
+- **Tiled terrain keeps the transition into overview colours, normals and relief continuous along a shared edge.** The transition extends across adjoining fine pages when their coarse coverage continues.
+- **Randomized terrain textures retain their detail far from the world origin.** The terrain's colour, relief and geometric displacement now use the same precise hexagonal sampling coordinates in both live and baked materials.
+- **Terrain textures recover after a source image changes size.** Device recovery uploads each layer array at its repacked dimensions and refreshes the dimensions reported for the existing texture handles.
+- **High terrain layer sharpness no longer darkens even paint blends.** The fix covers live layers, baked terrain pages and the legacy four-layer material.
+- **Terrain brushes preserve height and paint at the edge of a missing tile.** Height smoothing, clay and paint smoothing read the surrounding overview where no detailed tile exists, avoiding trenches and colour bands along the boundary.
+- **Warped cliff strata stay continuous far from the world origin.** The live terrain and baked material pages keep the same rock bands, including after edits to the strata scale.
+- **Terrain surface atlases recover after a GPU reset.** If a terrain atlas cannot be allocated or baked, the engine releases the atlas and its queued writes and draws the terrain from its layers. Reused terrain patches redraw on stationary views as pages return. The next device can bake a fresh atlas once its inputs are restored. Native render textures now detect device generation changes too.
+- **New ground material pages fade in as the camera moves.** The ground gradually switches from live shading to its newly baked surface when both parts of the page are ready.
+- **Distant terrain textures transition more consistently in perspective views.** Runtime surface pages blend into the live material where their baked tiling differs from what the camera should see.
+- **Prewarmed scenes open with their terrain materials ready.** The loading screen waits for the visible baked surface pages, so their textures settle before the first visible frame.
+- **Texture budgets follow the resident size after streaming and device recovery.** When a texture takes new GPU content behind its existing handle, the resource pool charges the replacement size and uses it for cache eviction.
+- **Texture streaming stays within the budget during camera transitions.** Pending texture moves reserve their space, so a texture that needs more detail waits until the textures being reduced have freed enough room.
+- **Timeline property tracks refresh the picture with Render on Demand enabled.** Playback, nested property clips and paused seeks show the sampled pose without waiting for input.
+- **Trees keep their wind motion when the camera crosses a render origin boundary.** Trees and grass sample gusts in the same coordinate frame, and neighboring trees retain their individual sway in large scenes.
+- **A lakebed seen from under the water is lit through the water above it.** Seen from above, the Water material already dimmed the bed by the depth of water its light came down through, red first; seen from under the surface, the bed and anything on it were as bright as dry ground. The underwater view now dims them by the same rule and the same `Bed Shade` setting, so a bed looks the same from the shore and from beside it.
+- **Procedural caustics keep their detail far from the world origin.** The water surface and underwater view keep their caustic pattern in world space when the renderer rebases, including when the baked field is disabled.
+- **Water zones and bodies retain their placement at large world coordinates.** Parent-relative offsets survive when building the water field, so narrow lakes, underwater effects and terrain modifiers use the intended coordinates.
+- **Rain stays on the same parts of exposed walls when the render origin moves.** Rivulets keep flowing down the wall across origin changes, including on diagonal walls and at large elevations.
+- **Temporary CMake options take effect on Web and minigame builds.** The build cache tracks the options of the engine it published, including when a build is forced. The standard build uses its own CMake configuration when you switch back from an experiment.
+- **Shallow water keeps its light patterns if wave-caustic baking fails.** Both the surface and underwater views fall back to procedural caustics, and the failed bake releases its textures.
+- **Water reflections retain their fine detail far from the world origin.** Repeating water normal layers keep their texture patterns and movement as the camera's render origin shifts.
+- **Local water ripples stay visible in large worlds.** The surface, its optical data and river currents sample the same local grids, keeping disturbances and rain rings in place when the render origin moves.
+- **Shore foam retains its irregular pattern far from the world origin.** The stock Water material keeps fine variation along the shore when the render origin moves, including on materials without a foam texture.
+- **Water foam keeps its texture pattern far from the world origin.** Repeating and mirrored foam textures retain their detail as the camera moves through large worlds.
+- **Wind ripples and gusts stay visible far from the world origin.** Water meshes and water zones share the same wind pattern, including where gusts ruffle the surface and where the water stays calm.
+- **Web builds with Spine disabled publish the current engine.** The optional Spine setting no longer sends the web core to a different filename, where a previous build's engine could be picked up for testing or export.
+- **Terrain lighting follows the wider texture repeat in the distance.** Layer materials now blend normal maps together with their colour and mask on both ground and cliff projections.
+- **Far caustics stay in place when the render origin moves.** The light pattern beyond the baked caustic window now keeps its world-space phase in both WebGL and WebGPU.
+
 ## [0.130.0] - 2026-12-10
 
 ### Added
@@ -18613,7 +18795,8 @@ not kept before this file was introduced — see the Git history at
 `github.com/esengine/estella` for the full commit-level record since the first
 commit on 2026-01-25.
 
-[Unreleased]: https://github.com/esengine/estella/compare/v0.130.0...HEAD
+[Unreleased]: https://github.com/esengine/estella/compare/v0.131.0...HEAD
+[0.131.0]: https://github.com/esengine/estella/compare/v0.130.0...v0.131.0
 [0.130.0]: https://github.com/esengine/estella/compare/v0.129.0...v0.130.0
 [0.129.0]: https://github.com/esengine/estella/compare/v0.128.0...v0.129.0
 [0.128.0]: https://github.com/esengine/estella/compare/v0.127.0...v0.128.0

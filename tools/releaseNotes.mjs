@@ -11966,4 +11966,350 @@ export const NOTED = {
     { note: "Editor grids and color-only guides preserve distant scenery." },
   "fix(render): retain far silhouettes before perspective depth rounds away":
     { note: "Distant geometry stays visible across wider perspective camera ranges." },
+  "fix(render): share the sky horizon when fog uses fallback sunlight":
+    { note: "Sunset haze respects the sky horizon without a directional light." },
+  "fix(render): share the horizon for matching authored sun directions":
+    { note: "Manually aimed light shafts and height fog respect the sky horizon." },
+  "fix(render): preserve precise scene depth with auto exposure":
+    { note: "Distant geometry stays visible with auto exposure enabled." },
+  "fix(camera): draw view transitions on demand":
+    { note: "Camera transitions update a still scene with Render on Demand enabled." },
+  "fix(camera): preserve local rig offsets in large worlds":
+    { note: "Parented cameras retain small local movements far from the world origin." },
+  "fix(render): keep deferred screen materials out of refraction replay":
+    { note: "Screen effects preserve the sky behind cut-out geometry in refracting views." },
+  "fix(render): keep depth of field focused at long distances":
+    { note: "Depth of field can autofocus on distant objects." },
+  "fix(water): align caustic shoreline and receiver windows far from origin":
+    { note: "Wave caustics follow narrow shorelines far from the world origin." },
+  "fix(terrain): preserve large-world layer colour variation":
+    { note: "Terrain layers keep smooth colour variation far from the world origin." },
+  "fix(water): preserve wind ripple detail far from the origin":
+    { note: "Fine wind ripples stay visible far from the world origin." },
+  "fix(editor): fit viewport dropdowns beside scrollbars":
+    { note: "Viewport dropdowns fit narrow windows with scrollbars." },
+  "fix(render): preserve sky coverage through color grading":
+    { note: "A bright sky can stay out of the exposure meter after grading." },
+  "fix(render): honor the sky horizon for fallback fog sunlight":
+    { note: "Height fog respects sunset when it uses an authored sun direction." },
+  "perf(render): a flat lit surface takes the environment as its indirect light without indexing the probe run - only resident 3D geometry is given one, and a lit sprite's program links in about 0.8 s instead of 1.7 s under ANGLE D3D11":
+    { note: "Lit sprites, tilemaps and other flat lit surfaces compile about twice as fast on the web." },
+  "fix(foliage): keep grass contacts aligned after rebasing":
+    { note: "Grass still parts around nearby objects far from the world origin." },
+  "fix(foliage): preserve wind patterns across render origin shifts":
+    { note: "Grass keeps its wind patterns far from the world origin." },
+  "fix(terrain): preserve four-layer texture repeats far from the origin":
+    { note: "Four-layer terrain keeps its texture detail far from the world origin." },
+  "fix(render): anchor ground blend seams and textures in world space":
+    { note: "Ground Blend seams and tiled overlays stay in place when the render origin moves." },
+  "fix(terrain): redraw after terrain material layer changes":
+    { note: "Terrain material layers update while the camera is still." },
+  "fix(export): the headless hook says when the boot is done and how many programs still compile - a driver that measured as soon as the hook appeared read a scene not yet loaded":
+    { internal: "The headless hook a verifier drives says when the boot is done and how many programs still compile; no game behaves differently." },
+  "fix(render): keep height fog anchored at large world altitudes":
+    { note: "Height fog keeps the authored altitude in rebased worlds." },
+  "fix(water): retain fractional rest levels in underwater lighting":
+    { note: "Underwater light keeps its intended falloff at high elevations." },
+  "fix(water): preserve surface elevations in high-altitude zones":
+    { note: "Lakes and oceans retain their surface elevations in high-altitude zones." },
+  "fix(water): preserve wave caustics at high elevations":
+    { note: "Wave caustics still reach shallow receivers at high elevations." },
+  "feat(land): erosion that reads as made - `erode` rains on a land's own grid when `fine`, `crumble` lets loose rock fall from steep ground and gather as scree cones, and `where` lays layers, maps and tints on what erosion cut (`eroded`) and laid down (`deposited`)":
+    { note: "Land erosion that leaves its marks for materials." },
+  "fix(land): a river's or valley's walls keep their grain the same size far from the floor - bumps no longer grow with the distance into tens of metres of pockmarks over whole hillsides, and the cut reaches far enough that its box never shows as a rim":
+    { note: "River and valley walls no longer pockmark whole hillsides." },
+  "fix(render): keep 2D mist detailed far from the world origin":
+    { note: "2D mist keeps its banks and fine detail in large worlds." },
+  "fix(render): draw rain and snow near the camera in large worlds":
+    { note: "Rain, snow and splashes stay visible far from the world origin." },
+  "fix(render): preserve wet ground simulation in large worlds":
+    { note: "Wet ground follows the terrain in large worlds." },
+  "fix(render): keep precise scene depth through local exposure":
+    { note: "Local exposure keeps distant geometry visible." },
+  "fix(render): wake on-demand frames for queued material bakes":
+    { note: "Terrain surface bakes finish when the camera is still." },
+  "perf(render): reuse material declaration lookups between frames":
+    { note: "Large scenes spend less CPU time looking up shader parameters on resident materials." },
+  "fix(minigame): enable packaged render on demand":
+    { note: "Mini-games honour render on demand." },
+  "fix(minigame): honour the packaged shader prewarm option":
+    { note: "Mini-games honour the shader prewarm setting." },
+  "fix(render): preserve tiled model detail in large worlds":
+    { note: "Model surfaces keep their repeating detail far from the world origin." },
+  "fix(render): keep model wet masks aligned in large worlds":
+    { note: "Damp patches and puddles stay on the right part of a model in large worlds." },
+  "fix(render): enable GPU particles in native builds":
+    { note: "Native exports can run GPU particle emitters." },
+  "fix(render): honour on-demand rendering in native packages":
+    { note: "Native exports honour the project's Render on Demand setting." },
+  "fix(render): skip native WebGPU presentation on idle ticks":
+    { note: "Native WebGPU on-demand rendering can rest between draws without swapchain validation errors." },
+  "fix(render): keep visible textures sharp with on-demand rendering":
+    { note: "Visible mesh textures keep their detail when an on-demand view stops drawing." },
+  "fix(render): keep light cookies with their own lights":
+    { note: "Lights at the same position keep their own projection textures." },
+  "fix(foliage): sample ground at the rebased field placement":
+    { note: "Parented foliage remains planted at large world coordinates." },
+  "fix(terrain): preserve parented planet centres after rebasing":
+    { note: "Planets and their seas keep their placement in large worlds." },
+  "fix(terrain): preserve parent-relative placement in rebased worlds":
+    { note: "Parented terrain retains small local offsets in large worlds." },
+  "fix(render): draw particle bursts on demand":
+    { note: "Particle bursts animate and clear after expiry with Render on Demand enabled." },
+  "perf(terrain): budget asynchronous planet page encoding":
+    { note: "Planet terrain spreads page encoding across frames when an asynchronous provider delivers several pages together." },
+  "fix(terrain): retry planet atlas resizing after device recovery":
+    { note: "Planet terrain can adopt the selected quality after graphics recovery." },
+  "perf(terrain): keep planet page work through atlas resizing":
+    { note: "Changing planet terrain quality keeps page work that is still useful." },
+  "perf(terrain): build only the target cut for a replacement planet atlas":
+    { note: "Planet terrain quality switches skip pages that would never be drawn." },
+  "fix(terrain): extend planet material blends across matching coarse pages":
+    { note: "Planet terrain keeps colour and normal blends continuous where a fine edge crosses between neighbouring coarse pages at the same detail level." },
+  "fix(terrain): keep planet material transitions continuous along coarse edges":
+    { note: "Planet terrain blends material colour and normals across adjacent fine patches that share a coarse edge." },
+  "fix(render): stabilize planetary fog precision across graphics backends":
+    { note: "Planetary fog keeps its intended brightness on oblique horizons." },
+  "fix(render): preserve authored planetary fog coordinates":
+    { note: "Height fog keeps its density and sunlight boundary on large planets." },
+  "fix(render): preserve grazing planetary shadows in height fog":
+    { note: "Haze keeps its sunlit and shadowed regions at sunrise and sunset." },
+  "fix(render): preserve oblique planetary fog at the horizon":
+    { note: "Fog stays consistent around a large planet’s horizon." },
+  "fix(render): keep planetary fog stable across render origins":
+    { note: "Moving the render origin preserves fog on every side of a planet." },
+  "fix(render): keep planetary fog smooth at the horizon":
+    { note: "Planetary fog transitions smoothly across distant skylines." },
+  "fix(terrain): use each perspective camera for planet texture detail":
+    { note: "Planet textures use each perspective camera's distance." },
+  "fix(terrain): keep planet texture detail tied to each orthographic view":
+    { note: "Each orthographic view keeps its own planet texture detail." },
+  "fix(terrain): keep large-planet texture repeats precise":
+    { note: "Fine textures stay sharp on large planets." },
+  "fix(terrain): preserve fine colour variation on large planets":
+    { note: "Fine ground colour varies smoothly on large planets." },
+  "fix(terrain): soften planet paint at detail transitions":
+    { note: "Planet ground paint blends more smoothly between detail levels." },
+  "fix(terrain): preserve base colours outside planetary biome paint":
+    { note: "Planet terrain retains its original colour detail where biome paint leaves the surface unchanged." },
+  "fix(terrain): keep planet detail while changing atlas quality":
+    { note: "Planet terrain keeps its current detail while a quality change streams the replacement atlas." },
+  "fix(terrain): refresh planet pages during on-demand rendering":
+    { note: "Planet terrain refreshes while the camera is still." },
+  "perf(planet): reuse resident page cuts as the camera moves":
+    { note: "Planet terrain reuses resident patches during camera movement." },
+  "fix(terrain): restore planet root pages from cached pixels":
+    { note: "Planets reappear as soon as the graphics device can draw again." },
+  "fix(terrain): keep short planet sea waves continuous":
+    { note: "Short waves on large planets keep their detail." },
+  "perf(terrain): share the frame budget for terrain and planet page uploads":
+    { note: "Planet graphics uploads from terrain workers now follow the same frame budget as flat terrain." },
+  "fix(worldgen): retire a planet's biome paint when the world changes":
+    { note: "Disabling biome paint on a generated planet restores the provider's terrain colours." },
+  "fix(render): align planetary cloud shadow receiver altitudes":
+    { note: "Planetary cloud shadows keep their shape far from the world origin." },
+  "fix(render): redraw after live display settings change":
+    { note: "Changing the output transform or multisampling refreshes the current view with Render on Demand enabled." },
+  "perf(render): an asset preview no longer waits for a shader still compiling - a draw whose program the driver is still linking is left out and counted, the program goes on compiling in the background, and the picture is taken again on a later frame until nothing is left out":
+    { note: "Selecting a model in the editor no longer stops it while the model's shaders compile." },
+  "fix(render): sample dynamic resolution only on drawn frames":
+    { note: "Dynamic resolution keeps its scale while a scene is idle." },
+  "fix(render): refresh idle views when render quality changes":
+    { note: "Quality changes appear in a still scene with Render on Demand enabled." },
+  "fix(render): anchor rain puddles and wet spots to world coordinates":
+    { note: "Rain puddles and wet spots stay in place when the renderer moves its origin." },
+  "fix(render): keep rain ripples anchored when the render origin moves":
+    { note: "Rain ripples stay where their drops land when the render origin moves." },
+  "fix(camera): preserve rail and target offsets in large worlds":
+    { note: "Camera dollies stay on distant spline rails and keep tracked subjects in frame." },
+  "fix(camera): preserve follow and aim offsets in large worlds":
+    { note: "Cameras in large worlds keep their subjects in frame." },
+  "fix(render): align flat drawing picks after rebasing":
+    { note: "Sprite and shape selection follows the visible artwork at large coordinates." },
+  "fix(render): preserve hierarchical geometry offsets after rebasing":
+    { note: "Meshes and sprites retain small parent movements far from the world origin." },
+  "fix(water): preserve lake shorelines in distant scenes":
+    { note: "Small lake shorelines stay visible far from the world origin." },
+  "fix(render): keep probe volumes aligned after rebasing":
+    { note: "Baked lighting and reflections stay on the intended geometry in large worlds." },
+  "fix(render): preserve local particle offsets after rebasing":
+    { note: "Local-space particles stay aligned with parented emitters in large worlds." },
+  "fix(render): keep local post-process volumes aligned after rebasing":
+    { note: "Local post-process effects follow their volumes at large world coordinates." },
+  "fix(render): align mesh picking with rebased positions":
+    { note: "Mesh selection follows the visible model in large worlds." },
+  "fix(render): preserve motion trails at large world coordinates":
+    { note: "Motion trails follow their objects at large world coordinates." },
+  "fix(render): preserve cached planar reflections after rebasing":
+    { note: "Cached planar reflections stay aligned when the camera crosses a render-origin boundary." },
+  "fix(render): preserve the planet sky horizon after rebasing":
+    { note: "A distant planet's sky keeps the sun on the correct side of the horizon." },
+  "fix(render): keep positional lights aligned after rebasing":
+    { note: "Point and spot lights retain small parent-relative offsets far from the world origin." },
+  "fix(render): capture lighting probes at their rebased centres":
+    { note: "Live lighting and reflection probes capture the room around them in large worlds." },
+  "fix(render): keep bounced 2D light stable across rebases":
+    { note: "2D bounced lighting stays stable when the camera crosses a render-origin boundary." },
+  "fix(render): align 2D indirect lighting after rebasing":
+    { note: "2D indirect light stays aligned with emitters and walls far from the world origin." },
+  "fix(audio): keep spatial voices aligned in rebased worlds":
+    { note: "Spatial audio keeps its placement in rebased worlds." },
+  "fix(render): keep static batches local in rebased worlds":
+    { note: "Static batches preserve mesh positions and shadows at large world coordinates." },
+  "fix(render): align tilemaps and their shadows after rebasing":
+    { note: "Tilemaps and their shadows stay aligned in large 2D worlds." },
+  "fix(render): preserve tilted underwater boundaries in large worlds":
+    { note: "Underwater fog follows the authored waterline far from the world origin." },
+  "fix(water): land parented waterfalls on rebased terrain":
+    { note: "Waterfalls in large worlds reach the terrain directly beneath them." },
+  "fix(render): rebase retained world text before drawing":
+    { note: "World-space text stays visible and aligned at large coordinates." },
+  "fix(ui): align world-space hit tests after rebasing":
+    { note: "World-space controls respond where they are drawn, even far from the world origin." },
+  "fix(render): align world-space UI after rebasing":
+    { note: "World-space UI stays aligned with its parent objects at large coordinates." },
+  "fix(terrain): sample roads at their drawn ground positions":
+    { note: "Road decals stay on terrain when moved, turned or scaled." },
+  "fix(render): draw pending scene preparation on demand":
+    { note: "Terrain can finish updating with a still camera." },
+  "fix(render): preserve draw order across batched screen canvases":
+    { note: "Screen canvases keep their shared draw order after batching." },
+  "fix(render): bind opaque depth for screen colour materials":
+    { note: "Depth-aware screen effects distinguish near and distant surfaces." },
+  "fix(render): retain pre-refraction colour for screen materials":
+    { note: "Screen effects can read the colour from before and after refraction." },
+  "fix(render): preserve atmosphere precision in script-bound camera passes":
+    { note: "Script-bound height fog matches scene volumes at large coordinates." },
+  "fix(render): respect light shaft occlusion at the frame edge":
+    { note: "Light shafts stay dimmed when terrain blocks the visible part of an edge-clipped sun." },
+  "fix(render): respect solar disc occlusion in perspective light shafts":
+    { note: "Mountains and other silhouettes can now block screen-space light shafts at the sun." },
+  "fix(render): isolate full-size texture restore failures":
+    { note: "Shared textures stop repeating failed full-size restores." },
+  "fix(render): preserve landscape silhouettes under fogged sky overlays":
+    { note: "Sky overlays keep distant silhouettes intact." },
+  "fix(render): anchor snow drifts to world coordinates":
+    { note: "Snow drifts stay in place when the renderer moves its origin." },
+  "fix(render): keep snow cover on the authored world snow line":
+    { note: "Snow Cover respects the world snow line after the renderer moves its origin." },
+  "fix(animation): redraw sprite frames during on-demand rendering":
+    { note: "Sprite animations display their new frames with Render on Demand enabled." },
+  "fix(render): refresh retained sprites as their masks change":
+    { note: "Sprite masks update immediately when their draw order changes." },
+  "fix(terrain): keep the scheduled distance for surface bakes":
+    { note: "Terrain texture scale stays consistent while surface pages bake." },
+  "fix(terrain): preserve area map edges on baked ground":
+    { note: "Terrain colour and occlusion maps keep the same edges with virtual textures enabled." },
+  "fix(terrain): clip brush previews to paint selections":
+    { note: "Terrain paint previews respect the selection and inverse selection." },
+  "fix(editor): match terrain brush previews to paint selections":
+    { note: "Terrain paint previews respect the selection and inverse selection." },
+  "fix(terrain): displace unpainted ground with its fallback layer":
+    { note: "Unpainted ground now uses its visible material layer for height displacement." },
+  "fix(terrain): keep brush previews precise far from the origin":
+    { note: "Terrain brush previews stay aligned in large worlds." },
+  "fix(terrain): stabilize four-layer paint and colour far from the origin":
+    { note: "Four-layer terrain keeps smooth colour variation far from the origin." },
+  "fix(terrain): align endless ground displacement with its material":
+    { note: "Displaced detail stays under its texture on endless terrain." },
+  "fix(terrain): keep endless ground patterns precise far from its origin":
+    { note: "Endless terrain keeps its texture detail far from its starting point." },
+  "fix(terrain): preserve endless patch placement and detail transitions in large worlds":
+    { note: "Fine terrain patches stay in place far from the origin." },
+  "fix(terrain): preserve large bounded terrain edges and surface detail":
+    { note: "Large terrain areas keep precise edges and surface detail." },
+  "fix(terrain): align local colour and occlusion maps on large terrain":
+    { note: "Local colour and occlusion maps stay in place on large terrain." },
+  "fix(terrain): preserve smooth layer blends far from the origin":
+    { note: "Painted terrain layers blend smoothly far from the world origin." },
+  "fix(terrain): retry refused layer textures after device recovery":
+    { note: "Terrain and planets retry their layer textures after graphics device recovery." },
+  "fix(terrain): use painted layer scales for ground shading":
+    { note: "Legacy terrain shading follows the layers painted on the ground." },
+  "fix(terrain): use each layer's scale for distance blending":
+    { note: "Legacy terrain layers now transition to distant textures at their own scale." },
+  "fix(terrain): align regular layer displacement at large coordinates":
+    { note: "Regular terrain displacement stays aligned with its painted texture far from the world origin." },
+  "fix(terrain): preserve flat terrain texture repeats far from the origin":
+    { note: "Repeating textures retain their detail on flat terrain placed far from the world origin." },
+  "fix(terrain): retain area map detail on distant meshes":
+    { note: "Terrain area maps keep their boundaries and texture detail on distant meshes." },
+  "fix(terrain): keep distant hex tiling stable across origin shifts":
+    { note: "Hex-tiled terrain keeps the same pattern as the camera moves through large worlds." },
+  "fix(terrain): preserve procedural ground colour on distant meshes":
+    { note: "Terrain materials keep their procedural colour variation on distant meshes." },
+  "fix(terrain): preserve tiled textures on distant meshes":
+    { note: "Terrain materials retain texture detail on meshes far from the world origin." },
+  "fix(terrain): preserve mesh wetness bands at high altitudes":
+    { note: "Terrain materials keep their wetness bands at the authored height on meshes." },
+  "perf(terrain): keep resident patches across small camera moves":
+    { note: "Moving cameras reuse unchanged terrain patches." },
+  "fix(terrain): preserve the base under opacity-only paint layers":
+    { note: "Low-opacity terrain strokes fade in smoothly." },
+  "fix(terrain): match overview sampling at clipped terrain edges":
+    { note: "Tiled terrain reads overview paint and normals at the correct positions when the map edge cuts through an LOD page." },
+  "fix(terrain): keep overview material blends continuous across page joins":
+    { note: "Tiled terrain keeps the transition into overview colours, normals and relief continuous along a shared edge." },
+  "perf(render): reuse world-projected terrain material parameters":
+    { note: "Distant terrain meshes reuse their texture projection parameters between frames." },
+  "fix(terrain): keep randomized layer detail at large coordinates":
+    { note: "Randomized terrain textures retain their detail far from the world origin." },
+  "fix(terrain): restore resized layer textures after device loss":
+    { note: "Terrain textures recover after a source image changes size." },
+  "fix(terrain): preserve brightness in sharp paint blends":
+    { note: "High terrain layer sharpness no longer darkens even paint blends." },
+  "fix(terrain): use overview samples across sparse brush boundaries":
+    { note: "Terrain brushes preserve height and paint at the edge of a missing tile." },
+  "fix(terrain): keep warped cliff strata continuous at large coordinates":
+    { note: "Warped cliff strata stay continuous far from the world origin." },
+  "fix(terrain): recover refused surface atlases after device loss":
+    { note: "Terrain surface atlases recover after a GPU reset." },
+  "fix(terrain): fade newly baked surface pages into view":
+    { note: "New ground material pages fade in as the camera moves." },
+  "fix(terrain): retain live tiling where surface bakes disagree":
+    { note: "Distant terrain textures transition more consistently in perspective views." },
+  "fix(terrain): finish visible surface bakes during shader warm-up":
+    { note: "Prewarmed scenes open with their terrain materials ready." },
+  "perf(terrain): budget uploads for asynchronous terrain pages":
+    { note: "Terrain uploads finished pages within the frame budget." },
+  "fix(render): update texture budgets when GPU content is replaced":
+    { note: "Texture budgets follow the resident size after streaming and device recovery." },
+  "fix(render): reserve texture streaming budget during LOD changes":
+    { note: "Texture streaming stays within the budget during camera transitions." },
+  "fix(animation): redraw timeline property tracks on demand":
+    { note: "Timeline property tracks refresh the picture with Render on Demand enabled." },
+  "fix(render): keep tree wind stable when rebasing large worlds":
+    { note: "Trees keep their wind motion when the camera crosses a render origin boundary." },
+  "fix(render): what lies under the water is dimmed by the water above it when seen from under the surface - the light that reached a lakebed or a plant crossed its depth colour by colour, as the Water material already draws a bed seen from above (u_bedShade), so a bed no longer looks as bright as dry ground from beside it":
+    { note: "A lakebed seen from under the water is lit through the water above it." },
+  "fix(water): preserve procedural caustics in large worlds":
+    { note: "Procedural caustics keep their detail far from the world origin." },
+  "fix(water): preserve local water body placement after rebasing":
+    { note: "Water zones and bodies retain their placement at large world coordinates." },
+  "fix(render): keep wall rain runoff in place when the render origin moves":
+    { note: "Rain stays on the same parts of exposed walls when the render origin moves." },
+  "fix(build): isolate temporary wasm build configuration":
+    { note: "Temporary CMake options take effect on Web and minigame builds." },
+  "fix(water): keep caustics when the optical bake fails":
+    { note: "Shallow water keeps its light patterns if wave-caustic baking fails." },
+  "fix(water): preserve detail reflections in large worlds":
+    { note: "Water reflections retain their fine detail far from the world origin." },
+  "fix(water): keep local ripple windows precise in large worlds":
+    { note: "Local water ripples stay visible in large worlds." },
+  "perf(water): turning the view keeps the water's mesh - it is built a little wider than the view and with a little more of it near, and is built again only when the view needs a tile it does not hold; splitting it by material is several times quicker":
+    { note: "Turning the view over a large water no longer rebuilds its mesh every frame." },
+  "fix(water): preserve procedural shore foam in large worlds":
+    { note: "Shore foam retains its irregular pattern far from the world origin." },
+  "fix(water): retain foam texture patterns after rebasing":
+    { note: "Water foam keeps its texture pattern far from the world origin." },
+  "fix(water): preserve wind ripples and gusts in large worlds":
+    { note: "Wind ripples and gusts stay visible far from the world origin." },
+  "fix(build): publish the current web core when Spine is disabled":
+    { note: "Web builds with Spine disabled publish the current engine." },
+  "fix(terrain): blend normals with distant layer textures":
+    { note: "Terrain lighting follows the wider texture repeat in the distance." },
+  "fix(examples): clear the backlit ridges in Wilds":
+    { note: "Wilds shows clearer distant ridges at dusk." },
+  "fix(water): anchor far caustics to the world":
+    { note: "Far caustics stay in place when the render origin moves." },
 };

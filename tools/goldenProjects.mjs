@@ -1914,6 +1914,8 @@ export const SHIPPED = {
     { notCertifiable: "How water looks is a look, not a game act. sdk/tests/water2d.test.ts holds the material and the water2d-top scene of the render verification draws it on both backends." },
   "Side-on 2D water.":
     { notCertifiable: "How water looks is a look, not a game act. sdk/tests/water2d.test.ts holds the material and the water2d scene of the render verification draws it on both backends." },
+  "Land erosion that leaves its marks for materials.":
+    { notCertifiable: "Shaping a land is authoring, not a game act. pipeline/tests/land.test.ts holds fine erosion on the land's own grid, crumbling that keeps the rock it moves at the foot, and layers laid by `eroded` and `deposited`; no check draws an eroded land." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
