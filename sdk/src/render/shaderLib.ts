@@ -14,6 +14,30 @@ export const SCENE_SUBSURFACE_ALPHA = 0.996;
 /** Fully covered depth-writing pixels include the subsurface marker, after target quantization. */
 export const SCENE_FULL_COVERAGE_ALPHA = 0.995;
 
+/** Keep finite linear HDR results representable when the pass writes a half-float target. */
+const hdrTargetScale = (declarePeak: string) => `
+    // One scale for all signed channels keeps their ratios for later grading and tone mapping.
+    ${declarePeak} = max(abs(colour.r), max(abs(colour.g), abs(colour.b)));
+    if (peak > 65504.0) { return 65504.0 / peak; }
+    return 1.0;
+`;
+
+export const FIT_HDR_TARGET_GLSL = `float esHDRTargetScale(vec3 colour) {
+#ifdef ES_LINEAR
+${hdrTargetScale('float peak')}
+#else
+    return 1.0;
+#endif
+}
+vec3 esFitHDRTarget(vec3 colour) {
+    return colour * esHDRTargetScale(colour);
+}`;
+
+export const FIT_HDR_TARGET_WGSL = `fn esHDRTargetScale(colour : vec3f) -> f32 {${hdrTargetScale('let peak')}}
+fn esFitHDRTarget(colour : vec3f) -> vec3f {
+    return colour * esHDRTargetScale(colour);
+}`;
+
 /** Height above a split world altitude, in a frame drawn relative to the camera's render origin. */
 export const WORLD_HEIGHT_GLSL = `float heightAboveWorldLevel(float localY, float level, float levelLow) {
     // Subtract the large terms before adding local height. The clamp prevents a compiler from reassociating the sum.

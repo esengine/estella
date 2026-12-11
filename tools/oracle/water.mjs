@@ -12,7 +12,7 @@
  * near plane 1 (an orthographic one draws what is behind it, the water's surface above it); the ocean stands at 450.
  */
 import { scene, camera, mesh, entity, transform, volume, ambient, probeFrom, sun, SIZE } from './scene.mjs';
-import { axisAngle, dot, encodeLinear8, norm, srgbDecode, sunAim } from './formulas.mjs';
+import { axisAngle, dot, encodeLinear8, highlightCompression, norm, srgbDecode, sunAim } from './formulas.mjs';
 
 /** The Water shader's own default density per world unit (sdk/src/water/waterShader.ts WATER_DENSITY): 0.6 a metre at 100 units a metre. */
 const WATER_DENSITY = 0.006;
@@ -1022,6 +1022,35 @@ function waterOrthographicReflection(shift = 0) {
     about: 'An orthographic shore reflection keeps the bed visible through the water, even when the scene translates along the view ray' };
 }
 
+function waterHDRGlint() {
+  const id = 'oracle-water-hdr-glint';
+  const tint = [1, 0.5, 0.25], compression = 4, threshold = 0.8;
+  const doc = scene(id, () => [
+    camera({ clearFlags: 3 }),
+    sun(sunAim(90, 0), 2400, tint),
+    mesh('Dark bed', 'cube', [0, -35, 0], [2.2, 0.04, 2.2], [0.01, 0.035, 0.07], { lit: false }),
+    ...['Detail water', 'Ocean apron'].map((name, i) =>
+      mesh(name, 'cube', [i ? 50 : -50, -1, 0], [0.9, 0.02, 1.4], [1, 1, 1],
+        { material: `/scenes/${id}-${i}.esmaterial`, opaque: false, castShadows: false })),
+    volume([{ type: 'highlightCompression', enabled: true,
+      uniforms: { u_threshold: threshold, u_intensity: compression } }]),
+  ]);
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const files = Object.fromEntries([0, 1].map(i => [`${id}-${i}.esmaterial`, {
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: { u_shallowColor: black, u_deepColor: black, u_farSurface: i, u_oceanWaves: 0,
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0,
+      u_density: 0, u_refractionStrength: 0, u_foamWidth: 0, u_foamCrest: 0,
+      u_mirror: 0, u_reflectance: 0.18, u_roughness: 0.115, u_edgeSoftness: 0, u_causticStrength: 0 },
+  }]));
+  const rgb = encodeLinear8(highlightCompression(tint.map(channel => srgbDecode(channel) * 65504), compression, threshold));
+  return { id, doc, files, colorSpace: 'linear', warm: true, expect: [
+    { x: 0.25, y: 0.5, rgb, tol: 4 },
+    { x: 0.75, y: 0.5, rgb, tol: 4 },
+    { x: 0.5, y: 0.5, rgb: encodeLinear8([0.01, 0.035, 0.07]), tol: 4 },
+  ], about: 'A bright sun glint keeps its colour on both detail water and the ocean apron' };
+}
+
 function planetSeaDepth(offset = 0) {
   const id = offset ? 'oracle-planet-sea-offset-depth' : 'oracle-planet-sea-depth';
   const materialName = `${id}_m0.esmaterial`;
@@ -1817,6 +1846,7 @@ export const WATER_SCENES = [
   underwaterReflectionFallback('snell-window'),
   waterOrthographicReflection(),
   waterOrthographicReflection(100),
+  waterHDRGlint(),
   planetSeaDepth(),
   planetSeaSphericalBed(false),
   planetSeaSphericalBed(true),

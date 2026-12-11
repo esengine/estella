@@ -5,8 +5,10 @@
  * @brief   The GLSL/WGSL fragments more than one post-process effect's shader is built from.
  */
 
-import { PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
+import { FIT_HDR_TARGET_GLSL, PERIODIC_NOISE2D_GLSL, SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { PUDDLE_NOISE, WET_SPOT_NOISE, surfaceNoiseGlsl, surfaceNoiseParams } from '../surfaceNoise';
+
+export { FIT_HDR_TARGET_GLSL, FIT_HDR_TARGET_WGSL } from '../../render/shaderLib';
 
 export const SKY_SUN_HORIZON_PARAMS = `#pragma param u_skyHorizonWeight float default(0) ui(hidden)
 #pragma param u_skyHorizonFallbackWeight float default(0) ui(hidden)
@@ -48,30 +50,6 @@ export const EXPOSURE_GAIN_GLSL = `vec3 applyExposureGain(vec3 colour, float cov
 #else
     return linearToSrgb(srgbToLinear(colour / coverage) * gain) * coverage;
 #endif
-}`;
-
-/** Keep finite linear HDR results representable when the pass writes a half-float target. */
-const hdrTargetScale = (declarePeak: string) => `
-    // One scale for all signed channels keeps their ratios for later grading and tone mapping.
-    ${declarePeak} = max(abs(colour.r), max(abs(colour.g), abs(colour.b)));
-    if (peak > 65504.0) { return 65504.0 / peak; }
-    return 1.0;
-`;
-
-export const FIT_HDR_TARGET_GLSL = `float esHDRTargetScale(vec3 colour) {
-#ifdef ES_LINEAR
-${hdrTargetScale('float peak')}
-#else
-    return 1.0;
-#endif
-}
-vec3 esFitHDRTarget(vec3 colour) {
-    return colour * esHDRTargetScale(colour);
-}`;
-
-export const FIT_HDR_TARGET_WGSL = `fn esHDRTargetScale(colour : vec3f) -> f32 {${hdrTargetScale('let peak')}}
-fn esFitHDRTarget(colour : vec3f) -> vec3f {
-    return colour * esHDRTargetScale(colour);
 }`;
 
 /**

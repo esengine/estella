@@ -27,7 +27,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // These lookups take XZ relative to the baked zone corner, in world units.
@@ -1294,6 +1294,7 @@ out vec4 fragColor;
 ${WATER_ZONE_LAYER_GLSL}
 ${WATER_BEND_GLSL}
 ${SCENE_COPY_GLSL}
+${FIT_HDR_TARGET_GLSL}
 vec3 waterReceiverAt(vec2 uv, float distance_) {
     vec3 point = worldFromDepth(uv, 0.5);
     return point - viewDirection(point) * (distance_ - distanceToEye(point));
@@ -1633,7 +1634,7 @@ ${SCENE_LOG_DEPTH_GLSL}
                 color += through * (1.0 - fresnel);
             }
         }
-        fragColor = vec4(color, 1.0);
+        fragColor = vec4(esFitHDRTarget(color), 1.0);
 #endif
 #ifdef ES_GBUFFER
         fragSurface = packWaterSurface(oceanNormal, roughness);
@@ -2023,7 +2024,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         }
         color = mix(ground, color, thin);
     }
-    fragColor = vec4(color, haveColor ? 1.0 : 0.85);
+    fragColor = vec4(esFitHDRTarget(color), haveColor ? 1.0 : 0.85);
 #ifdef ES_GBUFFER
     fragSurface = packWaterSurface(normalize(N), roughness);
     fragAlbedo = vec4(0.0);
