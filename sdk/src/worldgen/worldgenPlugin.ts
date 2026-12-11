@@ -23,7 +23,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { defineResource } from '../ecs/resource';
 import {
     defineComponent, getComponent, MeshRenderer, RuntimeOnly, SceneOwner, Transform,
-    type ComponentDef, type MeshRendererData, type TransformData,
+    type ComponentDef, type MeshRendererData,
 } from '../ecs/component';
 import { Assets } from '../asset/AssetPlugin';
 import { AssetScope, ownedAssetLease, type AssetLease } from '../asset/AssetLease';
@@ -187,6 +187,8 @@ interface BuiltWorld {
     failure: string | null;
     /** The terrain's and the water's revisions the plan was read from. */
     ground: string;
+    /** The plane's fallback height while it has no terrain. */
+    flatY: number;
     /** Subscriptions and terrain effects owned by this generation, not by its retained chunks. */
     listeners: (() => void)[];
     levelled: Set<string>;
@@ -420,7 +422,7 @@ export class WorldGenPlugin implements Plugin {
         });
         const built: BuiltWorld = { assets, retired: false, meshData, signature: `${JSON.stringify(data)}#${worldRulesRevision()}`,
             planId: ++nextPlanId, inputs: new Set(), data: { ...data }, rules: null, plan: null, farPlan: null, failure: null,
-            ground: '', listeners: [], levelled: new Set(), paint: null, levelling: new Set(), plants: null, plantsReady: null, faces: null, waitingForPlanet: false };
+            ground: '', flatY: 0, listeners: [], levelled: new Set(), paint: null, levelling: new Set(), plants: null, plantsReady: null, faces: null, waitingForPlanet: false };
         // Rules in a project file are read first, then made like rules registered by code.
         if (isRulesFile(data.rules)) {
             if (!app.hasResource(Assets)) {
@@ -551,18 +553,16 @@ export class WorldGenPlugin implements Plugin {
         if (data.surface === WorldSurface.Planet) { this.planPlanet(app, entity, built, rules); return; }
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
         const zones = gens.zones(data.world);
-        const t0 = app.world.tryGet(entity, Transform) as TransformData | null;
-        const flatY = t0?.worldPosition.y ?? 0;
         const made = makePlanePlan({
             rules, farRules: farRulesOf(rules), seed: data.seed, world: data.world, zones,
             // A terrain can finish loading after the plan was created. Read its current
             // availability rather than capturing a flat fallback for the plan's lifetime.
-            ground: terrains ? {
-                sampleAt: (x, z) => terrains.sampleAt(x, z)
-                    ?? (terrains.hasActiveTerrain ? null : { height: flatY, normal: [0, 1, 0] }),
-                paintAt: (x, z) => terrains.paintAt(x, z),
-            } : null,
-            flatY,
+            ground: {
+                sampleAt: (x, z) => terrains?.sampleAt(x, z)
+                    ?? (terrains?.hasActiveTerrain ? null : { height: built.flatY, normal: [0, 1, 0] }),
+                paintAt: (x, z) => terrains?.paintAt(x, z) ?? null,
+            },
+            flatY: built.flatY,
             water: { depthAt: (x, z, y) => waterOf(app)?.depthAt(x, z, y) ?? null, shoreAt: (x, z) => waterOf(app)?.shoreAt?.(x, z) ?? null },
             layers: terrains ? terrains.layerNames() : [],
         });
@@ -759,8 +759,14 @@ export class WorldGenPlugin implements Plugin {
             }
             return;
         }
-        // What the plan read the ground and the water from: when either changes everything is read again.
-        const ground = `${terrains?.revision_ ?? 0}:${water?.revision_ ?? 0}`;
+        const hasTerrain = terrains?.hasActiveTerrain ?? false;
+        if (!hasTerrain) {
+            const world = app.world;
+            world.ensureTransformsComposed();
+            built.flatY = renderWorldPosition(world, entity, world.get(entity, Transform)).y;
+        }
+        // The fallback plane's height also changes what both the main-thread and worker plans place.
+        const ground = `${terrains?.revision_ ?? 0}:${water?.revision_ ?? 0}:${hasTerrain ? '' : built.flatY}`;
         if (ground !== built.ground) { plan.invalidate(); built.farPlan?.invalidate(); built.ground = ground; }
         const waitingForWater = !!water?.baking;
         if (terrains) {
@@ -774,7 +780,7 @@ export class WorldGenPlugin implements Plugin {
             key: '', plan, farPlan: built.farPlan, face: null, bounds: terrains?.areaBounds() ?? null,
             known: (x, z) => !terrains || terrains.groundKnownAt(x, z),
             loadingIn: terrains ? (area) => isGroundLoadingIn(app, area) : undefined,
-            away: this.awayOnPlane(app, gens, entity, built, terrains, water, waitingForWater || !!terrains?.loading),
+            away: this.awayOnPlane(gens, built, terrains, water, waitingForWater || !!terrains?.loading),
         }, ground, waitingForWater);
     }
 
@@ -783,7 +789,7 @@ export class WorldGenPlugin implements Plugin {
      * water that is baked): the chunks are spread over the workers, and a worker is sent the plan the first time it is asked a square of it. Null when they cannot, and
      * the world is laid out here.
      */
-    private awayOnPlane(app: App, gens: WorldGens, entity: Entity, built: BuiltWorld, terrains: Terrains | null, water: WaterQuery | null, waiting: boolean): Unit['away'] | undefined {
+    private awayOnPlane(gens: WorldGens, built: BuiltWorld, terrains: Terrains | null, water: WaterQuery | null, waiting: boolean): Unit['away'] | undefined {
         const pool = planPool();
         // The ground's pages go where the plan is: a world that paints the ground has its biomes read on the workers, or here when they cannot have the plan.
         const mine = built.paint !== null && terrains?.paint_ === built.paint;
@@ -795,8 +801,8 @@ export class WorldGenPlugin implements Plugin {
         // Water that cannot be handed over keeps the plan here; water there is none of is handed over as none.
         if (water && !waterData && water.queryData && !water.empty) return none();
         const zones = gens.zones(built.data.world);
-        const key = `${built.planId}:plane:t${terrains?.revision_ ?? 0}:w${water?.revision_ ?? 0}:z${zones.revision}`;
-        const flatY = (app.world.tryGet(entity, Transform) as TransformData | null)?.worldPosition.y ?? 0;
+        const key = `${built.planId}:plane:${built.ground}:z${zones.revision}`;
+        const flatY = built.flatY;
         const spec = (): PlaneSpec => ({
             plane: true, rules: { ...built.rules!, fields: undefined, plants: undefined } as WorldRules, seed: built.data.seed, world: built.data.world,
             ground, flatY, water: waterData, layers: terrains ? terrains.layerNames() : [], zones: [...zones.all()], limits: { ...worldgenLimits() },
@@ -976,8 +982,9 @@ export class WorldGenPlugin implements Plugin {
             const c = diffs.changeOf(p.id);
             placements.push(c ? { ...p, ...c } : p);
         }
-        // Where the chunk stands: the middle of its square, on the plane's zero height (a planet: that point of the ground's sphere).
-        const centre: [number, number, number] = face ? face.world(x0 + size / 2, 0, z0 + size / 2) : [x0 + size / 2, 0, z0 + size / 2];
+        // Use an altitude near the placements for planar chunks so mesh vertices and instance offsets stay small.
+        const centre: [number, number, number] = face ? face.world(x0 + size / 2, 0, z0 + size / 2)
+            : [x0 + size / 2, placements[0]?.y ?? 0, z0 + size / 2];
         const objects = far ? [] : placements.filter((p) => p.interactive !== null);
         const decor = rendering && !far ? placements.filter((p) => p.interactive === null && p.mesh) : [];
         const meshes = [...new Set(decor.map((p) => p.mesh))];
@@ -1046,8 +1053,8 @@ export class WorldGenPlugin implements Plugin {
         const world = app.world;
         if (!world.valid(parent)) return;
         // Its places are put in the parent's space: on a planet from where the planet stood when they were worked out, which is not where it stands now if it is moved.
-        const stands = (world.get(parent, Transform) as TransformData).worldPosition;
-        const base = chunk.about ? { x: chunk.about[0], y: chunk.about[1], z: chunk.about[2] } : stands;
+        const base = chunk.about ? { x: chunk.about[0], y: chunk.about[1], z: chunk.about[2] }
+            : renderWorldPosition(world, parent, world.get(parent, Transform));
         const assets = app.hasResource(Assets) ? app.getResource(Assets) : null;
         const built = gens.built_.get(parent);
         if (chunk.planted && built?.plants && built.plantsReady) {

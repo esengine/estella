@@ -12,6 +12,8 @@ import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { MeshRenderer, Parent, SceneOwner, Transform, type TransformData } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
+import { builtinMeshTemplate } from '../src/asset/builtinMeshes';
+import type { MeshData } from '../src/asset/meshFormat';
 import { createMockModule } from './mocks/wasm';
 import { WorldStreamingSource } from '../src/residency/components';
 import { chunksOf } from '../src/residency/chunks';
@@ -29,6 +31,7 @@ import { PlanetRegistry, PlanetRegistryRes } from '../src/terrain/planetQuery';
 import { reservePromise } from '../src/util/reservePromise';
 import { warmShaders } from '../src/render/shaderWarmup';
 import { setRenderOriginStep } from '../src/render/renderOrigin';
+import { renderWorldPosition } from '../src/render/renderWorldPosition';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 // These worlds are written in metres: a project of one unit a metre, so the Terrain's own defaults are metres beside them.
@@ -69,6 +72,70 @@ const world = (app: App, data: Record<string, unknown> = {}): { gen: Entity; sou
 };
 
 describe('a generated world with no renderer', () => {
+    it.skipIf(!HAS_WASM)('keeps planar placements at their precise planned coordinates as the parented generator moves', async () => {
+        const core = await loadWasmModule();
+        const app = App.new().connectCpp(new core.Registry(), core, { ownedRegistry: true });
+        const far = 2 ** 28;
+        const recipe = rules.recipes[0]!;
+        const withDecor: WorldRules = {
+            ...rules, id: 'test:rebased-placements', recipes: [{ ...recipe, members: [
+                { id: 'decor', mesh: 1, footprint: 0.25, ring: [2, 2], scale: [0.03, 0.03] },
+            ] }],
+        };
+        registerWorldRules(withDecor);
+        const geometry = new Map<number, MeshData>();
+        const cube = builtinMeshTemplate('cube')!.build();
+        let nextMesh = 2;
+        app.insertResource(Assets, {
+            readMeshData: async () => cube,
+            createMesh: (mesh: MeshData) => { const handle = nextMesh++; geometry.set(handle, mesh); return handle; },
+            releaseBuiltMesh: (handle: number) => { geometry.delete(handle); },
+        } as unknown as AssetRealm);
+        try {
+            setRenderOriginStep(16);
+            app.addPlugin(new WorldGenPlugin());
+            const { gen, source } = world(app, { rules: withDecor.id });
+            const { world: ecs } = app;
+            const rig = ecs.spawn();
+            ecs.insert(rig, Transform, { position: { x: far, y: far, z: 0 } });
+            ecs.setParent(gen, rig);
+            ecs.setParent(source, rig);
+            ecs.update(gen, Transform, t => { t.position = { x: 10, y: 6, z: 0 }; });
+            const gens = app.getResource(WorldGenRes);
+            const check = (y: number) => {
+                const placed = new Map(gens.plan(gen)!.placementsIn(far - 128, -128, far + 128, 128).map(p => [p.id, p]));
+                const entities = ecs.getEntitiesWithComponents([PlacedObject, Transform]);
+                expect(entities.length).toBeGreaterThan(0);
+                ecs.ensureTransformsComposed();
+                for (const e of entities) {
+                    const planned = placed.get(ecs.get(e, PlacedObject).id)!;
+                    const at = renderWorldPosition(ecs, e, ecs.get(e, Transform));
+                    expect(planned.y).toBe(y);
+                    expect(at.x - far).toBeCloseTo(planned.x - far, 4);
+                    expect(at.y).toBe(y);
+                    expect(at.z).toBeCloseTo(planned.z, 4);
+                }
+                const decor = ecs.getEntitiesWithComponents([MeshRenderer, Transform]);
+                expect(decor.length).toBeGreaterThan(0);
+                for (const e of decor) {
+                    const at = renderWorldPosition(ecs, e, ecs.get(e, Transform));
+                    expect(at.y).toBe(y);
+                    const mesh = geometry.get(ecs.get(e, MeshRenderer).mesh)!;
+                    expect(mesh.aabbMin[1]).toBeCloseTo(-1.5, 4);
+                    expect(mesh.aabbMax[1]).toBeCloseTo(1.5, 4);
+                }
+            };
+            for (let i = 0; i < 18; i++) await app.tick(1 / 60);
+            check(far + 6);
+            ecs.update(gen, Transform, t => { t.position.y = 9; });
+            for (let i = 0; i < 18; i++) await app.tick(1 / 60);
+            check(far + 9);
+        } finally {
+            setRenderOriginStep(0);
+            app.quit({ keepRenderer: true });
+        }
+    });
+
     it('keeps shader warm-up open while the world rules are still loading', async () => {
         const app = boot();
         app.wasmModule!.renderer_getPendingShaders = () => 0;
