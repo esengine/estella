@@ -236,13 +236,18 @@ function readWeights(a: Splat, b: Splat | null, at: number, out: Float32Array): 
     }
 }
 
+/** @internal Check before materializing paint maps or requesting tiles for a stroke. */
+export function validPaintDab(layer: number, strength: number): boolean {
+    return Number.isInteger(layer) && layer >= 0 && layer <= 7 && Number.isFinite(strength) && strength > 0;
+}
+
 /**
  * Paints one dab into the splatmaps (`b` null paints layers 1 to 4 only) and says which texels it touched. The two maps must be the
  * same size. The weights of a texel always add to one: laying a layer takes from the others in proportion to what they had, and
  * erasing one gives its share back to them (to layer 1 where there is nothing else).
  */
 export function paintSplat(a: Splat, b: Splat | null, sizeX: number, sizeZ: number, dab: PaintDab): Dirty | null {
-    if (dab.strength <= 0 || dab.layer < 0 || dab.layer > 7 || (dab.layer > 3 && !b)) return null;
+    if (!validPaintDab(dab.layer, dab.strength) || (dab.layer > 3 && !b)) return null;
     const span = reach(a.width, a.height, sizeX, sizeZ, dab.brush);
     if (!span) return null;
     const bb = dab.brush;

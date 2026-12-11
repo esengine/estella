@@ -14,7 +14,7 @@ import { paintKernel, type TerrainPaintSettings } from './weightBrush';
 import type { Heightfield } from './heightfield';
 import type { FieldSource, Splat } from './source';
 import type { ModifiedSource } from './source';
-import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, type BrushProfile, type Dirty, type PaintDab } from './sculpt';
+import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, validPaintDab, type BrushProfile, type Dirty, type PaintDab } from './sculpt';
 import { sampleSplat } from './paint';
 import { gridFootprint, projectPaintChange } from './paintProjection';
 
@@ -160,6 +160,7 @@ export class GroundEdit {
 
     /** One dab of paint at the world position (x, z). Layers 5 to 8 make the second splatmap if there is none. */
     paint(layer: number, x: number, z: number, radius: number, falloff: number, strength: number, erase = false, profile?: BrushProfile, settings?: TerrainPaintSettings): void {
+        if (!validPaintDab(layer, strength)) return;
         const o = this.modified.origin;
         const { a, b } = this.source.ensureSplats(layer > 3 || (settings?.weighted ?? 0) > 15);
         const brush = { ...profile, x: x - o.x, z: z - o.z, radius, falloff };

@@ -10,7 +10,7 @@
  *          seam two tiles share stays one height. Where a tile under the brush is not in memory yet, it is read and that dab is skipped,
  *          as only loaded ground can be edited.
  */
-import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, type Brush, type BrushProfile, type Dirty } from './sculpt';
+import { encodeHeightmap, paintSplat, reach, sculptField, SculptMode, unionDirty, validPaintDab, type Brush, type BrushProfile, type Dirty } from './sculpt';
 import { BeforeTiles, clearChannel, groundGridBounds, usedChannels, put, type Piece } from './groundEdit';
 import type { ModifiedSource, Splat } from './source';
 import { paintKernel, type TerrainPaintSettings } from './weightBrush';
@@ -117,6 +117,7 @@ export class TiledGroundEdit {
     }
 
     paint(layer: number, x: number, z: number, radius: number, falloff: number, strength: number, erase = false, profile?: BrushProfile, settings?: TerrainPaintSettings): void {
+        if (!validPaintDab(layer, strength)) return;
         this.dab({ ...profile, x, z, radius, falloff }, 'paint', (win, sx, sz, brush) => {
             const second = layer > 3 || (settings?.weighted ?? 0) > 15 || win.tiles.some(({ tile }) => this.source.tileUsesSecondPaintBank(tile));
             for (const { tile, tx, tz } of win.tiles) this.source.ensureTileSplats(tile, tx, tz, second);

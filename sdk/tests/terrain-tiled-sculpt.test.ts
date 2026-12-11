@@ -74,6 +74,19 @@ function stitched(source: TiledSource): Float32Array {
 const seam = -SIZE / 2 + (T - 1) * SIZE / (N - 1);
 
 describe('brushes on ground kept as tiles', () => {
+    it('leaves a resident tile unpainted and does not request neighbors for a zero-strength dab', async () => {
+        const { source, edit, reads, remade } = tiled();
+        const tile = await source.readTile(0, 0);
+        const center = -SIZE / 2 + SIZE / TILES / 2;
+        edit.begin();
+        edit.paint(4, center, center, 18, 0.5, 0);
+        edit.paint(0, seam + 5, center, 18, 0.5, 0);
+        expect(edit.end()).toBeNull();
+        expect(tile).toMatchObject({ splat: null, splat2: null });
+        expect(reads).toEqual(['t0_0.png']);
+        expect(remade).toEqual([]);
+    });
+
     it('keeps smoothing and clay level next to an overview-only tile', async () => {
         const { source, edit } = tiled(undefined, 'entry');
         await loadAll(source);

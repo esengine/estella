@@ -314,6 +314,18 @@ describe('Terrains.load', () => {
 });
 
 describe('GroundEdit', () => {
+    it('leaves procedural terrain paint in place when a dab has zero strength', () => {
+        const source = new FieldSource(flat(65), data, null, null);
+        const modified = new ModifiedSource(source, () => [], { x: 10, y: 0, z: 10 }, 1);
+        const remade: unknown[] = [];
+        const edit = new GroundEdit({ remake: bounds => remade.push(bounds) }, source, modified, 100, 100);
+        edit.begin();
+        edit.paint(4, 10, 10, 5, 0.5, 0);
+        expect(edit.end()).toBeNull();
+        expect(edit.splatmapPixels()).toEqual({ a: null, b: null });
+        expect(remade).toEqual([]);
+    });
+
     it('preserves secondary-only paint when adding the first weight map', () => {
         const b: Splat = { width: 65, height: 65, pixels: Uint8Array.from({ length: 65 * 65 * 4 }, (_, i) => i % 4 === 0 ? 64 : 0) };
         const source = new FieldSource(flat(65), data, null, null, undefined, b);
@@ -462,11 +474,8 @@ describe('GroundEdit', () => {
 
     it('takes a first paint back to the ground it was laid over', () => {
         const { edit } = make();
-        const ground = (() => {
-            const { edit: untouched } = make();
-            untouched.paint(0, 0, 0, 0.001, 0, 0);
-            return Uint8Array.from(untouched.splatmapPixels().a!.pixels);
-        })();
+        const untouched = new FieldSource(flat(65), data, null, null);
+        const ground = untouched.ensureSplats(false).a.pixels;
         edit.begin();
         edit.paint(2, 0, 0, 10, 0.5, 1);
         const patch = edit.end()!;
