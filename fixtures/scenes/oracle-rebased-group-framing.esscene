@@ -1,0 +1,227 @@
+{
+ "version": 4,
+ "name": "oracle-rebased-group-framing",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Distant origin",
+   "parent": null,
+   "children": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 100000000,
+       "y": 100000000,
+       "z": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Camera",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 1,
+       "y": 0,
+       "z": 8
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 8,
+      "nearPlane": 0.1,
+      "farPlane": 40,
+      "isActive": true,
+      "priority": 0,
+      "fov": 60,
+      "clearFlags": 3
+     }
+    },
+    {
+     "type": "GroupFraming",
+     "data": {
+      "group": 5,
+      "framingSize": 0.8,
+      "damping": 0
+     }
+    },
+    {
+     "type": "PositionComposer",
+     "data": {
+      "target": 5,
+      "damping": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Red subject",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -2.5,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.012,
+       "y": 0.012,
+       "z": 0.012
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 0,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Green reference",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -0.6,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.008,
+       "y": 0.008,
+       "z": 0.008
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 1,
+       "b": 0,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Cyan subject",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 3,
+       "y": 0,
+       "z": 0
+      },
+      "scale": {
+       "x": 0.012,
+       "y": 0.012,
+       "z": 0.012
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Camera target group",
+   "parent": 0,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "CameraTargetGroup",
+     "data": {
+      "members": [
+       2,
+       4
+      ],
+      "radius": 0.6
+     }
+    }
+   ]
+  }
+ ]
+}

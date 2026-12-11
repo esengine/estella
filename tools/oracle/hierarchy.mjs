@@ -317,10 +317,43 @@ function rebasedScreenMarker() {
   ], about: 'A screen marker preserves the local camera and model offsets inside a distant hierarchy' };
 }
 
+function rebasedCameraFraming(groupShot) {
+  const id = groupShot ? 'oracle-rebased-group-framing' : 'oracle-rebased-position-composer';
+  const doc = scene(id, () => {
+    const root = entity('Distant origin', [transform([100_000_000, 100_000_000, 0])]);
+    const eye = camera({ projectionType: groupShot ? 1 : 0, orthoSize: 8, fov: 60, nearPlane: 0.1, farPlane: 40, clearFlags: 3 });
+    eye.components[0] = transform([1, 0, 8]);
+    const red = mesh('Red subject', 'cube', groupShot ? [-2.5, 0, 0] : [4, 1.5, 0], [0.012, 0.012, 0.012],
+      [1, 0, 0], { lit: false });
+    const reference = mesh('Green reference', 'cube', [0, groupShot ? -0.6 : 0, 0], [0.008, 0.008, 0.008], [0, 1, 0], { lit: false });
+    const children = [eye, red, reference];
+    let target = red;
+    if (groupShot) {
+      const cyan = mesh('Cyan subject', 'cube', [3, 0, 0], [0.012, 0.012, 0.012], [0, 1, 1], { lit: false });
+      target = entity('Camera target group', [transform([0, 0, 0]), {
+        type: 'CameraTargetGroup', data: { members: [red.id, cyan.id], radius: 0.6 },
+      }]);
+      children.push(cyan, target);
+      eye.components.push({ type: 'GroupFraming', data: { group: target.id, framingSize: 0.8, damping: 0 } });
+    }
+    eye.components.push({ type: 'PositionComposer', data: { target: target.id, damping: 0 } });
+    root.children = children.map(child => child.id);
+    for (const child of children) child.parent = root.id;
+    return [root, ...children];
+  });
+  return { id, doc, originStep: 128, colorSpace: 'linear', play: true, warm: true, msaa: 1, steps: 8,
+    expect: (groupShot ? [[44, 128, [255, 0, 0]], [212, 128, [0, 255, 255]], [120, 146, [0, 255, 0]]]
+      : [[128, 128, [255, 0, 0]], [211, 84, [0, 0, 0]]])
+      .map(([x, y, rgb]) => ({ x: x / 255, y: y / 255, rgb, tol: 4 })),
+    about: groupShot ? 'A distant target group frames both subjects at their rendered separation'
+      : 'The perspective composer centres a target at its rendered location inside a distant hierarchy' };
+}
+
 export const HIERARCHY_SCENES = [
   rebasedHierarchyDraws(false), rebasedHierarchyDraws(true), rebasedMotionTrail(),
   rebasedLocalParticles(), rebasedLocalParticles(true),
   rebasedCameraDolly(false), rebasedCameraDolly(true),
   rebasedCameraRig(false), rebasedCameraRig(true),
+  rebasedCameraFraming(false), rebasedCameraFraming(true),
   rebasedWorldUI(), rebasedWorldText(), rebasedScreenMarker(), rebasedStaticBatch(), rebasedFlatDraws(),
 ];

@@ -21,6 +21,7 @@ import { placeCamera } from './cameraPlace';
 import { FollowTarget } from './FollowTarget';
 import { LookAtTarget } from './LookAtTarget';
 import { PositionComposer } from './PositionComposer';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 
 type Vec3 = { x: number; y: number; z: number };
 type Quat = { x: number; y: number; z: number; w: number };
@@ -147,7 +148,7 @@ export function groupMembers(world: World, group: CameraTargetGroupData): { at: 
     const weight = group.weights[i] ?? 1;
     const e = m as Entity;
     if (!(weight > 0) || m <= 0 || !world.valid(e) || !world.has(e, Transform)) return;
-    out.push({ at: { ...world.get(e, Transform).worldPosition }, weight });
+    out.push({ at: { ...renderWorldPosition(world, e, world.get(e, Transform)) }, weight });
   });
   return out;
 }
@@ -226,7 +227,7 @@ export function groupFramingRestore(world: World): void {
       continue;
     }
     const t = world.get(e, Transform);
-    if (same(t.worldPosition, h.written) && !same(h.raw, h.written)) placeCamera(world, e, t, h.raw);
+    if (same(renderWorldPosition(world, e, t), h.written) && !same(h.raw, h.written)) placeCamera(world, e, t, h.raw);
   }
 }
 
@@ -253,7 +254,8 @@ export function groupFramingUpdate(world: World, dt: number, screen: CameraAspec
     const camera = world.get(e, Camera);
     const camT = world.get(e, Transform);
     const aspect = cameraAspect(camera, screen);
-    const box = groupBoxInView(camT.worldPosition, camT.worldRotation, center, members, Math.max(0, groupData.radius));
+    const eye = renderWorldPosition(world, e, camT);
+    const box = groupBoxInView(eye, camT.worldRotation, center, members, Math.max(0, groupData.radius));
     const need = neededHalfHeight(box.halfW, box.halfH, aspect, framing.mode, framing.framingSize);
     const k = framing.damping > 0 ? 1 - Math.exp(-dt / framing.damping) : 1;
 
@@ -273,7 +275,7 @@ export function groupFramingUpdate(world: World, dt: number, screen: CameraAspec
       // The move is held apart from where the rig put the camera, and eased, so a rig that places the camera afresh
       // each frame (a FollowTarget) is not walked along a step a frame.
       const want = clamp(need / tanHalf + nearOffset, framing.minDistance, framing.maxDistance);
-      const raw = { ...camT.worldPosition };
+      const raw = { ...eye };
       const was = held.get(world)?.get(e)?.offset ?? 0;
       const offset = was + (box.centerDepth - want - was) * k;
       const f = rotate(normalize(camT.worldRotation), { x: 0, y: 0, z: -1 });

@@ -21,6 +21,7 @@ import type { World } from '../ecs/world';
 import { INVALID_ENTITY, type Entity } from '../types';
 import { cameraAspect, type CameraAspectInput } from './cameraAspect';
 import { placeCamera } from './cameraPlace';
+import { renderWorldPosition } from '../render/renderWorldPosition';
 
 type Vec3 = { x: number; y: number; z: number };
 type Quat = { x: number; y: number; z: number; w: number };
@@ -156,9 +157,10 @@ export function positionComposerUpdate(world: World, dt: number, screen: CameraA
     if (data.target <= 0 || !world.valid(target) || !world.has(target, Transform)) continue;
     const camera = world.get(e, Camera);
     const camT = world.get(e, Transform);
-    const tp = world.get(target, Transform).worldPosition;
+    const tp = renderWorldPosition(world, target, world.get(target, Transform));
     const point = { x: tp.x + data.offsetX, y: tp.y + data.offsetY, z: tp.z + data.offsetZ };
-    const next = composeStep(camT.worldPosition, camT.worldRotation, point, camera, cameraAspect(camera, screen), data, dt);
-    if (next !== camT.worldPosition) placeCamera(world, e, camT, next);
+    const eye = renderWorldPosition(world, e, camT);
+    const next = composeStep(eye, camT.worldRotation, point, camera, cameraAspect(camera, screen), data, dt);
+    if (next !== eye) placeCamera(world, e, camT, next);
   }
 }
