@@ -109,6 +109,47 @@ describe('incremental terrain pages', () => {
         expect(next.previousDraw).toBeUndefined();
     });
 
+    it('keeps the displayed atlas when its covered replacement is missing an edge page', () => {
+        const plugin = new TerrainPlugin();
+        const node = (level: number, ix: number, iz: number): TerrainNode => {
+            const size = 32 * 2 ** level;
+            return { level, ix, iz, x0: ix * size, z0: iz * size, size };
+        };
+        const tree = { leafSize: 32, levels: 3, range0: 20, bounds: null, minHeight: 0, maxHeight: 50 };
+        const chosen = [node(1, -1, 0), node(1, -1, 1), node(0, 0, 0), node(0, 0, 1)];
+        const build = (instance: number) => ({
+            instance, data: Terrain._default, source: tree, table: new PageTable(PAGE_SIDE * 4),
+            targets: [], wanted: new Map<string, TerrainNode>(), pageCut: {} as PageCutCache<TerrainNode>,
+        });
+        const old = build(1);
+        const next = { ...build(2), previousDraw: old };
+        const app = { pipeline: { demand: { request: vi.fn() } } } as unknown as App;
+        const place = vi.fn();
+        const retire = vi.fn();
+        plugin['eye'] = () => null;
+        plugin['makePages'] = () => {};
+        plugin['cutOf'] = () => ({ nodes: chosen, share: 1, tree, input: [] });
+        plugin['surfaces'] = () => new Map();
+        plugin['place'] = (_app, _root, built) => place(built.instance);
+        plugin['destroy'] = (_app, built) => retire(built.instance);
+
+        for (const n of chosen) old.table.claim(`${n.level}:${n.ix}:${n.iz}`, 0, 50);
+        for (const key of ['2:-1:0', '0:0:0', '0:0:1']) next.table.claim(key, 0, 50);
+        const draw = () => plugin['draw'](app, 1 as never, { x: 0, y: 0, z: 0 }, next as never);
+        draw();
+        expect(next.pageCut.hasUncovered).toBe(false);
+        expect(next.wanted.has('1:0:0')).toBe(true);
+        expect(next.pageCut.lastDrawn).toBeUndefined();
+        expect(place.mock.calls).toEqual([[1]]);
+        expect(retire).not.toHaveBeenCalled();
+
+        next.table.claim('1:0:0', 0, 50);
+        draw();
+        expect(next.pageCut.lastDrawn?.stitchable).toBe(true);
+        expect(place.mock.calls).toEqual([[1], [2]]);
+        expect(retire.mock.calls).toEqual([[1]]);
+    });
+
     it('measures requests only when their level is needed and preserves priority', () => {
         const wanted = new Map([
             ['far', { level: 0, distance: 30 }],

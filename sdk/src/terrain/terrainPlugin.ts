@@ -1896,6 +1896,16 @@ export class TerrainPlugin implements Plugin {
         if (!sameSettings || !frame) built.surfaceGen++;
     }
 
+    /** A candidate that never reached placement must not become draw history. */
+    private retainDraw(app: App, drawRoot: Entity, at: Vec3, built: Built, previousCut: PageCutCache<TerrainNode>['lastDrawn']): void {
+        const cut = built.pageCut;
+        if (cut && cut.lastDrawn !== previousCut) {
+            cut.lastDrawn = previousCut;
+            cut.resident = undefined;
+        }
+        if (built.previousDraw) this.draw(app, drawRoot, at, built.previousDraw);
+    }
+
     private draw(app: App, drawRoot: Entity, at: Vec3, built: Built): void {
         const source = built.source!;
         const eye = this.eye(app, at);
@@ -1927,8 +1937,8 @@ export class TerrainPlugin implements Plugin {
         if (built.previousDraw) {
             const layers = built.data.layers ?? [];
             const packing = layers.length > 0 && (built.packed !== JSON.stringify(layers) || !built.layerSources?.current());
-            if (built.pageCut?.hasUncovered || packing) {
-                this.draw(app, drawRoot, at, built.previousDraw);
+            if (cut?.hasUncovered || cut?.lastDrawn?.stitchable === false || packing) {
+                this.retainDraw(app, drawRoot, at, built, previousCut);
                 return;
             }
         }
@@ -1944,11 +1954,7 @@ export class TerrainPlugin implements Plugin {
                 if (!built.pageJoinsPending) log.warn('terrain', 'updating the terrain atlas edge joins failed', error);
                 built.pageJoinsPending = true;
                 app.pipeline?.demand.request();
-                if (cut) {
-                    cut.lastDrawn = previousCut;
-                    cut.resident = undefined;
-                }
-                if (built.previousDraw) this.draw(app, drawRoot, at, built.previousDraw);
+                this.retainDraw(app, drawRoot, at, built, previousCut);
                 return;
             }
         }
@@ -2044,7 +2050,7 @@ export class TerrainPlugin implements Plugin {
                 && built.surfacePlan && pendingSurfacePages(cache, built.surfacePlan.requests, surfaces)) {
                 built.surfaceHandoffStarted ??= built.pageDrawFrame;
                 if (built.pageDrawFrame - built.surfaceHandoffStarted < PAGE_DRAW_PATIENCE) {
-                    this.draw(app, drawRoot, at, built.previousDraw);
+                    this.retainDraw(app, drawRoot, at, built, previousCut);
                     return;
                 }
             }
