@@ -19,7 +19,8 @@ import {
 import { GROUND_NORMAL_DECODE_GLSL, GROUND_NORMAL_DECODE_WGSL, GROUND_NORMAL_ENCODE_GLSL } from './groundNormal';
 import { PAGE_HEIGHT_GLSL, PAGE_HEIGHT_WGSL } from './pageHeightShader';
 import { GROUND_EDGE_BAND_GLSL, GROUND_EDGE_BAND_WGSL } from './groundEdgeBand';
-import { PAGE_JOIN_LEVEL_MASK, OVERVIEW_CONTINUE_START, OVERVIEW_CONTINUE_END, OVERVIEW_JOIN } from './pageJoins';
+import { PAGE_JOIN_LEVEL_MASK, OVERVIEW_CONTINUE_START, OVERVIEW_CONTINUE_END, OVERVIEW_JOIN,
+    TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from './pageJoins';
 import { LOD_MORPH_GLSL, LOD_MORPH_WGSL } from './lodMorphShader';
 import { TERRAIN_CORNER_ENCODING, TERRAIN_EDGE_ENCODING, TERRAIN_LEVEL_ENCODING } from './quadtree';
 import {
@@ -137,11 +138,21 @@ fn tnHorizon(localXZ : vec2f, dpx : vec3f, dpy : vec3f) -> TnHorizon {
 `;
 
 const TERRAIN_JOIN_GLSL = `
+// The page's samples outside the terrain already hold the edge's value.
+// In an interval cut by the edge, filter over the shorter world-space span.
+vec2 tnPageSampleOffset(vec2 at, vec2 low, vec2 high, float samples) {
+    vec2 grid = at * samples;
+    vec2 start = floor(grid);
+    vec2 cellLow = max(start, low * samples);
+    vec2 cellHigh = min(start + 1.0, high * samples);
+    return start + (grid - cellLow) / max(cellHigh - cellLow, vec2(1e-6));
+}
+
 ivec4 tnJoinRecord(vec2 page, int record) {
     float side = u_pageTexels + 3.0;
     int perRow = int(floor(u_atlasTexels / side)), width = int(u_atlasTexels);
     ivec2 own = ivec2(floor(page / side));
-    int index = (own.y * perRow + own.x) * 8 + record;
+    int index = (own.y * perRow + own.x) * ${TERRAIN_JOIN_RECORDS} + record;
     ivec2 pos = ivec2(index % width, int(u_terrainPageJoins) + index / width);
     return ivec4(round(texelFetch(u_heightPages, pos, 0) * 255.0));
 }
@@ -182,12 +193,20 @@ vec2 tnOverviewBand(vec2 page, vec2 grid, out ivec4 info) {
 `;
 
 const TERRAIN_JOIN_WGSL = `
+fn tnPageSampleOffset(at : vec2f, low : vec2f, high : vec2f, samples : f32) -> vec2f {
+    let grid = at * samples;
+    let start = floor(grid);
+    let cellLow = max(start, low * samples);
+    let cellHigh = min(start + vec2f(1.0), high * samples);
+    return start + (grid - cellLow) / max(cellHigh - cellLow, vec2f(1e-6));
+}
+
 fn tnJoinRecord(page : vec2f, record : i32) -> vec4i {
     let side = mc.u_pageTexels + 3.0;
     let perRow = i32(floor(mc.u_atlasTexels / side));
     let width = i32(mc.u_atlasTexels);
     let own = vec2i(floor(page / side));
-    let index = (own.y * perRow + own.x) * 8 + record;
+    let index = (own.y * perRow + own.x) * ${TERRAIN_JOIN_RECORDS} + record;
     let pos = vec2i(index % width, i32(mc.u_terrainPageJoins) + index / width);
     return vec4i(round(textureLoad(u_heightPages, pos, 0) * 255.0));
 }
@@ -229,19 +248,35 @@ fn tnOverviewBand(page : vec2f, grid : vec2f, info : ptr<function, vec4i>) -> ve
 // Reuse one lookup for the filtered normal and both banks of paint in the transition band.
 const TERRAIN_JOIN_SAMPLE_GLSL = `
 ${TERRAIN_JOIN_GLSL}
+vec4 tnPageClip(vec2 page) {
+    ivec4 high = tnJoinRecord(page, ${TERRAIN_JOIN_CLIP_HIGH});
+    // Unclipped pages leave both records blank.
+    if (all(equal(high, ivec4(0)))) return vec4(0.0, 0.0, 1.0, 1.0);
+    ivec4 low = tnJoinRecord(page, ${TERRAIN_JOIN_CLIP_LOW});
+    return vec4(low.x + 256 * low.y, low.z + 256 * low.w, high.x + 256 * high.y, high.z + 256 * high.w) / 65535.0;
+}
 vec3 tnOverviewSample(vec2 uv) {
     if (u_terrainPageJoins < 0.5) return vec3(0.0);
     float side = u_pageTexels + 3.0;
     vec2 texel = uv * u_atlasTexels;
     vec2 page = floor(texel / side) * side + 1.0;
-    vec2 at = clamp((texel - page - 0.5) / u_pageTexels, vec2(0.0), vec2(1.0));
+    vec2 sampleOffset = texel - page - 0.5;
+    vec2 grid = sampleOffset * (u_patchCells / u_pageTexels);
+    vec2 inset = min(grid, vec2(u_patchCells) - grid);
+    // Cropping can shift a sample by up to one texel near a page edge.
+    if (min(inset.x, inset.y) >= 4.0 + u_patchCells / u_pageTexels) return vec3(0.0);
+    vec4 clip = tnPageClip(page);
+    vec2 cell = floor(sampleOffset) / u_pageTexels;
+    vec2 at = clamp(mix(max(cell, clip.xy), min(cell + 1.0 / u_pageTexels, clip.zw), fract(sampleOffset)), clip.xy, clip.zw);
     ivec4 info;
     vec2 band = tnOverviewBand(page, at * u_patchCells, info);
     if (band.y <= 0.0) return vec3(0.0);
     int edge = int(band.x);
     vec2 otherAt = (tnJoinEdge(at, edge) + tnJoinOffset(info)) / exp2(float(info.z & ${PAGE_JOIN_LEVEL_MASK}));
-    vec2 other = tnJoinPage(info) + clamp(otherAt, vec2(0.0), vec2(1.0)) * u_pageTexels + 0.5;
-    return vec3(other / u_atlasTexels, band.y);
+    vec2 other = tnJoinPage(info);
+    vec4 otherClip = tnPageClip(other);
+    vec2 offset = tnPageSampleOffset(clamp(otherAt, otherClip.xy, otherClip.zw), otherClip.xy, otherClip.zw, u_pageTexels);
+    return vec3((other + offset + 0.5) / u_atlasTexels, band.y);
 }
 vec2 tnOverviewNormal(vec3 overview, vec2 nxz) {
     if (overview.z <= 0.0) return nxz;
@@ -252,19 +287,35 @@ vec2 tnOverviewNormal(vec3 overview, vec2 nxz) {
 
 const TERRAIN_JOIN_SAMPLE_WGSL = `
 ${TERRAIN_JOIN_WGSL}
+fn tnPageClip(page : vec2f) -> vec4f {
+    let high = tnJoinRecord(page, ${TERRAIN_JOIN_CLIP_HIGH});
+    // Unclipped pages leave both records blank.
+    if (all(high == vec4i(0))) { return vec4f(0.0, 0.0, 1.0, 1.0); }
+    let low = tnJoinRecord(page, ${TERRAIN_JOIN_CLIP_LOW});
+    return vec4f(f32(low.x + 256 * low.y), f32(low.z + 256 * low.w), f32(high.x + 256 * high.y), f32(high.z + 256 * high.w)) / 65535.0;
+}
 fn tnOverviewSample(uv : vec2f) -> vec3f {
     if (mc.u_terrainPageJoins < 0.5) { return vec3f(0.0); }
     let side = mc.u_pageTexels + 3.0;
     let texel = uv * mc.u_atlasTexels;
     let page = floor(texel / side) * side + vec2f(1.0);
-    let at = clamp((texel - page - vec2f(0.5)) / mc.u_pageTexels, vec2f(0.0), vec2f(1.0));
+    let sampleOffset = texel - page - vec2f(0.5);
+    let grid = sampleOffset * (mc.u_patchCells / mc.u_pageTexels);
+    let inset = min(grid, vec2f(mc.u_patchCells) - grid);
+    // Cropping can shift a sample by up to one texel near a page edge.
+    if (min(inset.x, inset.y) >= 4.0 + mc.u_patchCells / mc.u_pageTexels) { return vec3f(0.0); }
+    let clip = tnPageClip(page);
+    let cell = floor(sampleOffset) / mc.u_pageTexels;
+    let at = clamp(mix(max(cell, clip.xy), min(cell + vec2f(1.0 / mc.u_pageTexels), clip.zw), fract(sampleOffset)), clip.xy, clip.zw);
     var info : vec4i;
     let band = tnOverviewBand(page, at * mc.u_patchCells, &info);
     if (band.y <= 0.0) { return vec3f(0.0); }
     let edge = i32(band.x);
     let otherAt = (tnJoinEdge(at, edge) + tnJoinOffset(info)) / exp2(f32(info.z & ${PAGE_JOIN_LEVEL_MASK}));
-    let other = tnJoinPage(info) + clamp(otherAt, vec2f(0.0), vec2f(1.0)) * mc.u_pageTexels + vec2f(0.5);
-    return vec3f(other / mc.u_atlasTexels, band.y);
+    let other = tnJoinPage(info);
+    let otherClip = tnPageClip(other);
+    let offset = tnPageSampleOffset(clamp(otherAt, otherClip.xy, otherClip.zw), otherClip.xy, otherClip.zw, mc.u_pageTexels);
+    return vec3f((other + offset + vec2f(0.5)) / mc.u_atlasTexels, band.y);
 }
 fn tnOverviewNormal(overview : vec3f, nxz : vec2f) -> vec2f {
     if (overview.z <= 0.0) { return nxz; }
@@ -295,15 +346,6 @@ vec2 tnPageRange(vec2 page) {
 ${PAGE_HEIGHT_GLSL}
 float tnPageHeight(vec2 texel, vec2 heights) {
     return heights.x + samplePageHeight(texel) * heights.y;
-}
-// The page's samples outside the terrain already hold the edge's value.
-// In an interval cut by the edge, filter over the shorter world-space span.
-vec2 tnPageSampleOffset(vec2 at, vec2 low, vec2 high, float samples) {
-    vec2 grid = at * samples;
-    vec2 start = floor(grid);
-    vec2 cellLow = max(start, low * samples);
-    vec2 cellHigh = min(start + 1.0, high * samples);
-    return start + (grid - cellLow) / max(cellHigh - cellLow, vec2(1e-6));
 }
 // A streamed page can use different height data from its coarser neighbor.
 ${TERRAIN_JOIN_GLSL}
@@ -608,13 +650,6 @@ ${GROUND_NORMAL_DECODE_WGSL}
 ${PAGE_HEIGHT_WGSL}
 fn tnPageHeight(texel : vec2f, heights : vec2f) -> f32 {
     return heights.x + samplePageHeight(texel) * heights.y;
-}
-fn tnPageSampleOffset(at : vec2f, low : vec2f, high : vec2f, samples : f32) -> vec2f {
-    let grid = at * samples;
-    let start = floor(grid);
-    let cellLow = max(start, low * samples);
-    let cellHigh = min(start + vec2f(1.0), high * samples);
-    return start + (grid - cellLow) / max(cellHigh - cellLow, vec2f(1e-6));
 }
 ${TERRAIN_JOIN_WGSL}
 fn tnReadJoin(info : vec4i, at : vec2f, corner : vec2f, size : f32) -> vec4f {
@@ -1407,6 +1442,23 @@ ${SCENE_LOG_DEPTH_GLSL}
         && perspective == (u_surfaceAtlas.w > 0.5);
     // Baked normals follow the original slope. Fade to live shading as the mesh eases into the overview.
     float cacheBlend = 1.0 - overview.z;
+    if (baked && u_terrainPageJoins > 0.5) {
+        float surfaceSide = u_surfaceTexels + 2.0;
+        vec2 surfaceAt = mod(pageTexel, vec2(surfaceSide)) - 1.0;
+        vec2 surfaceFar = u_surfaceTexels - surfaceAt;
+        vec2 edge = min(surfaceAt, surfaceFar);
+        if (min(edge.x, edge.y) < 2.0) {
+            float pageSide = u_pageTexels + 3.0;
+            vec2 page = floor(v_color.xy * u_atlasTexels / pageSide) * pageSide + 1.0;
+            vec4 clip = tnPageClip(page);
+            // A baked texel can cover the whole last, shortened source interval.
+            // Use live samples at that boundary and fade back into the cache.
+            vec4 distance = mix(vec4(2.0), vec4(surfaceAt, surfaceFar),
+                                bvec4(greaterThan(clip.xy, vec2(0.0)), lessThan(clip.zw, vec2(1.0))));
+            cacheBlend *= smoothstep(1.0, 2.0, min(min(distance.x, distance.z), min(distance.y, distance.w)));
+            baked = cacheBlend > 0.0;
+        }
+    }
     if (baked && u_surfaceUp > 0.0 && u_surfaceUp < 1.0) {
         cacheBlend *= smoothstep(u_surfaceUp, min(1.0, u_surfaceUp + 0.1), N.y);
         baked = cacheBlend > 0.0;

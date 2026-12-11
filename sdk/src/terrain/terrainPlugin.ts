@@ -1968,7 +1968,7 @@ export class TerrainPlugin implements Plugin {
         }
         if (tiled instanceof TiledSource) {
             built.pageJoins?.sync(drawn, tiled.overviewPageSpacing, (y, height, bytes) =>
-                updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes));
+                updateTextureSubregion(app.wasmModule, built.heights, 0, y, table.atlasSize, height, bytes), source.bounds);
         }
         this.place(app, drawRoot, built, drawn, surfaces, frame);
     }

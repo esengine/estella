@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it, vi } from 'vitest';
-import { PageJoins, pageJoinRows } from '../src/terrain/pageJoins';
+import { PageJoins, pageJoinRows, TERRAIN_JOIN_CLIP_HIGH, TERRAIN_JOIN_CLIP_LOW, TERRAIN_JOIN_RECORDS } from '../src/terrain/pageJoins';
 import { PAGE_SIDE, PageTable } from '../src/terrain/pages';
 import { nodeKey, type TerrainNode } from '../src/terrain/quadtree';
 
@@ -25,7 +25,7 @@ describe('streamed terrain page joins', () => {
         expect(y + rows).toBeLessThan(table.atlasSize);
         expect(joins.bounds.get(key(lower))).toEqual([-4, 60]);
 
-        const entry = (slot: number, record: number) => [...bytes.slice((8 * slot + record) * 4, (8 * slot + record + 1) * 4)];
+        const entry = (slot: number, record: number) => [...bytes.slice((TERRAIN_JOIN_RECORDS * slot + record) * 4, (TERRAIN_JOIN_RECORDS * slot + record + 1) * 4)];
         // Red/green name the slot, blue is the level delta and alpha packs the offsets (-1, 0) and (-1, 1).
         expect(entry(a.slot, 1)).toEqual([owner.slot, 0, 1, 3 + 4 * 16]);
         expect(entry(a.slot, 7)).toEqual(entry(a.slot, 1));
@@ -43,8 +43,8 @@ describe('streamed terrain page joins', () => {
         expect(upload).toHaveBeenCalledTimes(2);
         joins.sync(drawn, 0.75, upload);
         const transition = upload.mock.calls[2]![2];
-        expect(transition[(a.slot * 8 + 1) * 4 + 2]).toBe(128 + 64 + 1);
-        expect(transition[(a.slot * 8 + 7) * 4 + 2]).toBe(1);
+        expect(transition[(a.slot * TERRAIN_JOIN_RECORDS + 1) * 4 + 2]).toBe(128 + 64 + 1);
+        expect(transition[(a.slot * TERRAIN_JOIN_RECORDS + 7) * 4 + 2]).toBe(1);
     });
 
     it('continues overview blending across matching coarse pages only while both sides are drawn', () => {
@@ -60,7 +60,7 @@ describe('streamed terrain page joins', () => {
         const drawn = new Map([near, beside, coarse, coarseBeside].map(p => [key(p), p]));
         for (const page of drawn.keys()) table.claim(page, 0, 1);
         const upload = vi.fn<(y: number, height: number, bytes: Uint8Array) => void>();
-        const flags = (p: TerrainNode) => upload.mock.lastCall![2][(table.get(key(p))!.slot * 8 + 1) * 4 + 2];
+        const flags = (p: TerrainNode) => upload.mock.lastCall![2][(table.get(key(p))!.slot * TERRAIN_JOIN_RECORDS + 1) * 4 + 2];
 
         joins.sync(drawn, 0.75, upload);
         expect(flags(near)).toBe(128 + 64 + 1);
@@ -72,10 +72,35 @@ describe('streamed terrain page joins', () => {
         expect(flags(near)).toBe(128 + 1);
     });
 
+    it('packs the clipped sample limits of both pages in a fine-to-overview join', () => {
+        const table = new PageTable(512);
+        const fine = { level: 0, ix: -1, iz: -2, x0: -32, z0: -64, size: 32 };
+        const coarse = { level: 1, ix: 0, iz: -1, x0: 0, z0: -64, size: 64 };
+        const full = { level: 0, ix: -1, iz: -1, x0: -32, z0: -32, size: 32 };
+        const nodeId = (node: TerrainNode) => nodeKey(node.level, node.ix, node.iz);
+        const drawn = new Map([fine, coarse, full].map(node => [nodeId(node), node]));
+        for (const key of drawn.keys()) table.claim(key, 0, 1);
+        const joins = new PageJoins(table);
+        const upload = vi.fn<(y: number, rows: number, bytes: Uint8Array) => void>();
+        joins.sync(drawn, 0.75, upload, [-64, -61.3, 64, 64]);
+        const bytes = upload.mock.calls[0]![2];
+        const read = (node: TerrainNode, record: number): number[] => {
+            const slot = table.get(nodeId(node))!.slot;
+            const at = (TERRAIN_JOIN_RECORDS * slot + record) * 4;
+            return [(bytes[at]! + 256 * bytes[at + 1]!) / 65535, (bytes[at + 2]! + 256 * bytes[at + 3]!) / 65535];
+        };
+
+        expect(read(fine, TERRAIN_JOIN_CLIP_LOW)[1]).toBeCloseTo(2.7 / 32, 4);
+        expect(read(coarse, TERRAIN_JOIN_CLIP_LOW)[1]).toBeCloseTo(2.7 / 64, 4);
+        expect(read(fine, TERRAIN_JOIN_CLIP_HIGH)).toEqual([1, 1]);
+        expect(read(coarse, TERRAIN_JOIN_CLIP_HIGH)).toEqual([1, 1]);
+        expect(read(full, TERRAIN_JOIN_CLIP_HIGH)).toEqual([0, 0]);
+    });
+
     it('fits below the page atlas at every terrain quality size', () => {
         for (const size of [512, 1024, 2048]) {
             const table = new PageTable(size), rows = pageJoinRows(table);
-            expect(rows * size).toBeGreaterThanOrEqual(8 * table.capacity);
+            expect(rows * size).toBeGreaterThanOrEqual(TERRAIN_JOIN_RECORDS * table.capacity);
             expect(table.perRow * PAGE_SIDE + rows).toBeLessThan(size);
         }
     });
