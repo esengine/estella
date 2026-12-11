@@ -415,8 +415,12 @@ void main() { fragColor = vec4(1.0); }
     write(unrelated);
     CHECK(counter("render.shadow.reused") == 1.0, "an unrelated texture write keeps the shadow");
     for (const auto texture : {coverage, base}) {
+        const auto before = frame.casterCacheStats();
         write(texture);
+        const auto after = frame.casterCacheStats();
         CHECK(counter("render.shadow.draws") > 0.0, "a write to a cutout texture redraws its shadow");
+        CHECK(before.shadowHeldBuilds == after.shadowHeldBuilds && before.shadowMoverCollects == after.shadowMoverCollects,
+              "the redraw reuses both caster lists after an in-place texture write");
         drawFrame(frame, registry, vp);
         CHECK(counter("render.shadow.reused") == 1.0, "the shadow can be reused after the texture write");
     }
@@ -478,6 +482,16 @@ void main() { fragColor = vec4(1.0); }
         CHECK(bake(), "changing either vertex texture redraws the fixed receiver map");
         CHECK(!bake(), "the layered receiver is reusable after the write");
     }
+
+    material.shaderRef = shader;
+    materials.define(1, material);
+    materials.setTexture(1, "u_coverageMap", coverage);
+    for (int i = 0; i < 3; ++i) drawFrame(frame, registry, vp);
+    const auto beforeRelease = frame.casterCacheStats();
+    resources.releaseTexture(coverage);
+    drawFrame(frame, registry, vp);
+    CHECK(frame.casterCacheStats().shadowHeldBuilds > beforeRelease.shadowHeldBuilds,
+          "a retired coverage texture resolves its shadow bindings again");
 }
 
 void testMaterialProgramSelection() {

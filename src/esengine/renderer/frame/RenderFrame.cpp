@@ -3631,17 +3631,25 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     u64 inputs = 0, heldInputs = 0;
     bool heldVouched = false;
     const bool vouched = shadowInputs(registry, inputs, heldInputs, heldVouched);
-    const bool texturesCurrent = std::ranges::all_of(shadow_texture_revisions_, [&](const auto& entry) {
-        return device_.trackedTextureRevision(TextureHandle{entry.first}) == entry.second;
-    });
+    auto textureChange = ShadowTextureChange::None;
+    for (const auto& [handle, previous] : shadow_texture_revisions_) {
+        const u64 revision = device_.trackedTextureRevision(TextureHandle{handle});
+        if (revision == previous) continue;
+        // Updated pixels keep the draw's binding. A handle that can no longer be tracked needs to be resolved again.
+        if (revision == 0) {
+            textureChange = ShadowTextureChange::Binding;
+            break;
+        }
+        textureChange = ShadowTextureChange::Contents;
+    }
     const bool inputsMatch = vouched && shadow_drawn_valid_ && shadow_drawn_inputs_valid_ && inputs == shadow_drawn_inputs_
-        && texturesCurrent;
+        && textureChange == ShadowTextureChange::None;
     const bool skipped = inputsMatch && !registry.changeAuditEnabled();
     if (skipped) {
         shadow_reused_ = true;
     } else {
         u64 key = 0;
-        const bool trusted = collectShadowViews(registry, inputs, vouched, heldInputs, heldVouched, texturesCurrent, key);
+        const bool trusted = collectShadowViews(registry, inputs, vouched, heldInputs, heldVouched, textureChange, key);
         shadow_reused_ = trusted && shadow_drawn_valid_ && key == shadow_drawn_key_;
         if (inputsMatch && !shadow_reused_) {
             ++shadow_inputs_stale_;
@@ -3664,9 +3672,10 @@ void RenderFrame::declareShadowPass(ecs::Registry& registry) {
     }
     ES_PROFILE_COUNTER("render.shadow.collectSkipped", skipped ? 1u : 0u);
     // Why a frame could not skip it: 1 a caster could not vouch, 2 the atlas cannot be trusted to stand (a compute-written record, a
-    // material that moves its vertices), 4 the inputs moved (the plugin says which of its own did: render.mesh.castChanged).
+    // material that moves its vertices), 4 the caster inputs moved, 8 a sampled texture changed.
     ES_PROFILE_COUNTER("render.shadow.collectWhy", skipped ? 0u : (!vouched ? 1u : 0u) | (!shadow_drawn_valid_ ? 2u : 0u)
-                                                    | (vouched && shadow_drawn_inputs_valid_ && inputs != shadow_drawn_inputs_ ? 4u : 0u));
+                                                    | (vouched && shadow_drawn_inputs_valid_ && inputs != shadow_drawn_inputs_ ? 4u : 0u)
+                                                    | (textureChange != ShadowTextureChange::None ? 8u : 0u));
     ES_PROFILE_COUNTER("render.shadow.inputsStale", shadow_inputs_stale_);
     ES_PROFILE_COUNTER("render.shadow.reused", shadow_reused_ ? 1u : 0u);
     if (shadow_reused_) {
@@ -4229,7 +4238,7 @@ u32 RenderFrame::shadowViewDraws(usize vi) const {
 }
 
 bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool vouched, u64 heldInputs, bool heldVouched,
-                                     bool texturesCurrent, u64& key) {
+                                     ShadowTextureChange textureChange, u64& key) {
     const usize viewCount = shadow_views_.size();
     ensureShadowFrameUbos(static_cast<u32>(viewCount));
     u64 h = hash::kFnv64Offset;
@@ -4249,17 +4258,21 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
     const bool audit = registry.changeAuditEnabled();
     const bool sized = shadow_view_lists_.size() >= viewCount && shadow_mover_lists_.size() >= viewCount
                     && shadow_held_hash_.size() == viewCount;
-    if (!audit && vouched && sized && shadow_lists_valid_ && inputs == shadow_lists_inputs_ && texturesCurrent) {
+    const bool sameBindings = textureChange != ShadowTextureChange::Binding;
+    const bool listsStand = !audit && vouched && sized && shadow_lists_valid_ && inputs == shadow_lists_inputs_ && sameBindings;
+    if (listsStand) {
         ++shadow_lists_kept_;
         ES_PROFILE_COUNTER("render.shadow.collectMode", 1u);
-        key = shadow_lists_key_;
-        return shadow_lists_trusted_;
+        if (textureChange == ShadowTextureChange::None) {
+            key = shadow_lists_key_;
+            return shadow_lists_trusted_;
+        }
+        // Keep the records and buffers. The atlas keys below still hash the current texture revisions.
     }
-    const bool heldStands = heldVouched && sized && shadow_held_valid_ && heldInputs == shadow_held_inputs_ && texturesCurrent;
-    u32 moverCulled = 0;
-    if (heldStands && !audit) {
+    const bool heldStands = heldVouched && sized && shadow_held_valid_ && heldInputs == shadow_held_inputs_ && sameBindings;
+    if (!listsStand && heldStands && !audit) {
         ES_PROFILE_COUNTER("render.shadow.collectMode", 2u);
-    } else {
+    } else if (!listsStand) {
         const std::vector<u64> wasHashes = heldStands ? shadow_held_hash_ : std::vector<u64>{};
         collectShadowLists(registry, heldVouched ? CasterSplit::Held : CasterSplit::All, shadow_pool_, shadow_view_lists_,
                            shadow_held_culled_);
@@ -4288,16 +4301,19 @@ bool RenderFrame::collectShadowViews(ecs::Registry& registry, u64 inputs, bool v
         shadow_held_inputs_ = heldInputs;
         shadow_held_valid_ = heldVouched;
     }
-    if (shadow_mover_lists_.size() < viewCount) shadow_mover_lists_.resize(viewCount);
-    if (shadow_held_valid_) {
-        collectShadowLists(registry, CasterSplit::Movers, shadow_mover_pool_, shadow_mover_lists_, moverCulled);
-        ++shadow_mover_collects_;
-    } else {
-        shadow_mover_pool_.beginFrame();
-        for (usize vi = 0; vi < viewCount; ++vi) shadow_mover_lists_[vi].clear();
+    if (!listsStand) {
+        u32 moverCulled = 0;
+        if (shadow_mover_lists_.size() < viewCount) shadow_mover_lists_.resize(viewCount);
+        if (shadow_held_valid_) {
+            collectShadowLists(registry, CasterSplit::Movers, shadow_mover_pool_, shadow_mover_lists_, moverCulled);
+            ++shadow_mover_collects_;
+        } else {
+            shadow_mover_pool_.beginFrame();
+            for (usize vi = 0; vi < viewCount; ++vi) shadow_mover_lists_[vi].clear();
+        }
+        shadow_pool_uploaded_ = false;
+        shadow_casters_culled_ = shadow_held_culled_ + moverCulled;
     }
-    shadow_pool_uploaded_ = false;
-    shadow_casters_culled_ = shadow_held_culled_ + moverCulled;
     ES_PROFILE_COUNTER("render.shadow.heldBuilds", shadow_held_builds_);
     ES_PROFILE_COUNTER("render.shadow.heldStale", shadow_held_stale_);
 
