@@ -16,7 +16,8 @@ interface Viewpoint {
     orthoHalfHeight?: number;
     /** Orthographic clipping is symmetric around the camera plane. */
     orthoHalfDepth?: number;
-    orthoForward?: Vec3;
+    /** The world-space direction of the centre ray for either projection. */
+    forward: Vec3;
 }
 
 interface ResolvedViewpoint extends Viewpoint {
@@ -43,9 +44,11 @@ export function renderViewpoint(app: App): Viewpoint | null {
     if (app.hasResource(EditorView)) {
         const view = app.getResource(EditorView);
         const position = editorViewpoint(view);
-        if (position) return view.perspective ? { position, perspective: true }
-            : { position, perspective: false, orthoHalfHeight: view.orthoSize, orthoHalfDepth: editorViewClipFar(view),
-                orthoForward: editorViewBasis(view).forward };
+        if (position) {
+            const forward = editorViewBasis(view).forward;
+            return view.perspective ? { position, forward, perspective: true }
+                : { position, forward, perspective: false, orthoHalfHeight: view.orthoSize, orthoHalfDepth: editorViewClipFar(view) };
+        }
     }
     if (app.hasResource(RenderViewpoint)) return app.getResource(RenderViewpoint);
 
@@ -55,10 +58,10 @@ export function renderViewpoint(app: App): Viewpoint | null {
         if (!camera.isActive) continue;
         const transform = app.world.get(entity, Transform);
         const position = renderWorldPosition(app.world, entity, transform);
-        return camera.projectionType === ProjectionType.Perspective ? { position, perspective: true }
-            : { position, perspective: false, orthoHalfHeight: camera.orthoSize,
-                orthoHalfDepth: cameraFarPlane(camera.farPlane),
-                orthoForward: q.rotate(transform.worldRotation, { x: 0, y: 0, z: -1 }) };
+        const forward = q.rotate(transform.worldRotation, { x: 0, y: 0, z: -1 });
+        return camera.projectionType === ProjectionType.Perspective ? { position, forward, perspective: true }
+            : { position, forward, perspective: false, orthoHalfHeight: camera.orthoSize,
+                orthoHalfDepth: cameraFarPlane(camera.farPlane) };
     }
     return null;
 }

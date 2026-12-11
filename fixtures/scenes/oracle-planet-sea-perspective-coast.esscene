@@ -1,0 +1,141 @@
+{
+ "version": 4,
+ "name": "oracle-planet-sea-perspective-coast",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -5,
+       "y": 10127.403233187979,
+       "z": 6529.793545925759
+      },
+      "rotation": {
+       "x": 0.9434760150579697,
+       "y": 0,
+       "z": 0,
+       "w": -0.33144080770227063
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 1,
+      "farPlane": 1600,
+      "isActive": true,
+      "priority": 0,
+      "fov": 1.3,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.82
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Ocean and sloping coast",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Planet",
+     "data": {
+      "radius": 12000,
+      "cellSize": 2,
+      "detail": 1,
+      "provider": "verify-planet-shallow-coast",
+      "collision": false,
+      "macroVariation": 0,
+      "layerColor0": {
+       "r": 0.62,
+       "g": 0.24,
+       "b": 0.05,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.62,
+       "g": 0.24,
+       "b": 0.05,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.62,
+       "g": 0.24,
+       "b": 0.05,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.62,
+       "g": 0.24,
+       "b": 0.05,
+       "a": 1
+      },
+      "sea": true,
+      "seaLevel": 8,
+      "seaOpacity": 1,
+      "seaWaveSteepness": 0,
+      "seaShallowDepth": 2,
+      "seaColor": {
+       "r": 0.03,
+       "g": 0.32,
+       "b": 0.54,
+       "a": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

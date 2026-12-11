@@ -1241,15 +1241,17 @@ function planetSeaNearShore() {
     about: 'A large planet keeps water above submerged terrain between the original sphere rings' };
 }
 
-function planetSeaShallowCoast() {
-  const id = 'oracle-planet-sea-shallow-coast';
+function planetSeaShallowCoast(perspective = false) {
+  const id = perspective ? 'oracle-planet-sea-perspective-coast' : 'oracle-planet-sea-shallow-coast';
   const radius = 12_000, angle = 17.5 * Math.PI / 96;
   const ground = { r: 0.62, g: 0.24, b: 0.05, a: 1 };
   const doc = scene(id, () => {
-    const eye = camera({ orthoSize: 45, farPlane: 300, clearFlags: 3 });
+    const eye = camera(perspective ? { projectionType: 0, fov: 1.3, farPlane: 1600, clearFlags: 3 }
+      : { orthoSize: 45, farPlane: 300, clearFlags: 3 });
+    const altitude = perspective ? 50 : 55;
     Object.assign(eye.components[0].data, {
-      position: { x: -5, y: (radius + 55) * Math.cos(angle), z: (radius + 55) * Math.sin(angle) },
-      rotation: axisAngle([1, 0, 0], angle * 180 / Math.PI - 90),
+      position: { x: -5, y: (radius + altitude) * Math.cos(angle), z: (radius + altitude) * Math.sin(angle) },
+      rotation: axisAngle([1, 0, 0], angle * 180 / Math.PI + (perspective ? 185.9 : -90)),
     });
     return [eye, ambient(0.82), entity('Ocean and sloping coast', [transform([0, 0, 0]), { type: 'Planet', data: {
       radius, cellSize: 2, detail: 1, provider: 'verify-planet-shallow-coast', collision: false, macroVariation: 0,
@@ -1258,12 +1260,17 @@ function planetSeaShallowCoast() {
       seaColor: { r: 0.03, g: 0.32, b: 0.54, a: 1 },
     } }])];
   });
-  const expect = [
+  const pixels = perspective ? [
+    [35, 55, [159, 187, 197], 14], [40, 182, [161, 190, 201], 14],
+    [190, 25, [191, 128, 73], 8],
+  ] : [
     [32, 127, [85, 147, 176], 8], [86, 115, [113, 152, 169], 14],
     [192, 127, [189, 124, 62], 5],
-  ].map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
+  ];
+  const expect = pixels.map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
   return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect,
-    about: 'A shallow coast retains water over the submerged slope even on a smaller planet' };
+    about: perspective ? 'The denser sea surface follows an oblique perspective view over shallow terrain'
+      : 'A shallow coast retains water over the submerged slope even on a smaller planet' };
 }
 
 function planetSeaShortWaves() {
@@ -2000,6 +2007,7 @@ export const WATER_SCENES = [
   planetSeaDepth(4096),
   planetSeaNearShore(),
   planetSeaShallowCoast(),
+  planetSeaShallowCoast(true),
   planetSeaShortWaves(),
   planetSeaGlint(false),
   planetSeaGlint(true),

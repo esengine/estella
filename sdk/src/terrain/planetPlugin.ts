@@ -26,6 +26,7 @@ import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/rende
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { renderViewpoint } from '../camera/RenderViewpoint';
+import { v3 } from '../math/vec3';
 import { log } from '../util/logger';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { bakesOf, type WorkJob } from '../runtime/bakes';
@@ -55,7 +56,7 @@ import { samplePlanetPoint } from './planetPointSamples';
 import { qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
-import { FACES, MAX_PLANET_TREE_LEVELS, facePlace, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
+import { FACES, MAX_PLANET_TREE_LEVELS, facePlace, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, perspectiveSphereTarget, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
 import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
@@ -73,9 +74,7 @@ function needsSeaCap(radius: number, shallowDepth: number): boolean {
     return radius >= SEA_CAP_MIN_PLANET_RADIUS || radius * SEA_CELL_SAGITTA > Math.max(shallowDepth * SEA_FOAM_DEPTH_FRACTION, 1e-3);
 }
 
-function seaCapRotation(position: Vec3, centre: Vec3, radius: number, forward?: Vec3, clipHalfDepth?: number): Quat {
-    const eye = { x: position.x - centre.x, y: position.y - centre.y, z: position.z - centre.z };
-    const target = forward ? orthographicSphereEye(eye, forward, radius, 0, clipHalfDepth) : eye;
+function seaCapRotation(target: Vec3): Quat {
     // Turn local +Y toward the camera's part of the sphere, including at the south pole.
     const across = Math.hypot(target.x, target.z);
     if (across === 0) return target.y < 0 ? { x: 1, y: 0, z: 0, w: 0 } : { x: 0, y: 0, z: 0, w: 1 };
@@ -601,8 +600,8 @@ export class PlanetPlugin implements Plugin {
         const local = { x: x - centre.x, y: y - centre.y, z: z - centre.z };
         const radius = tree.radius + tree.maxHeight;
         const distance = orthographicLodDistance(view.orthoHalfHeight);
-        const eye = view.orthoForward && distance !== undefined && radius > 0
-            ? orthographicSphereEye(local, view.orthoForward, radius, distance, view.orthoHalfDepth) : local;
+        const eye = !view.perspective && distance !== undefined && radius > 0
+            ? orthographicSphereEye(local, view.forward, radius, distance, view.orthoHalfDepth) : local;
         return [eye.x, eye.y, eye.z];
     }
 
@@ -769,8 +768,13 @@ export class PlanetPlugin implements Plugin {
         }
         const t = world.get(sea.entity, Transform) as TransformData;
         const view = sea.cap ? renderViewpoint(app) : null;
-        const rotation = view && r > 0
-            ? seaCapRotation(view.position, centre, r, view.orthoForward, view.orthoHalfDepth) : t.rotation;
+        let rotation = t.rotation;
+        if (view && r > 0) {
+            const eye = v3.sub(view.position, centre);
+            const target = view.perspective ? perspectiveSphereTarget(eye, view.forward, r)
+                : orthographicSphereEye(eye, view.forward, r, 0, view.orthoHalfDepth);
+            rotation = seaCapRotation(target);
+        }
         if (t.scale.x !== r || rotation.x !== t.rotation.x || rotation.y !== t.rotation.y || rotation.z !== t.rotation.z || rotation.w !== t.rotation.w) {
             world.insert(sea.entity, Transform, { ...t, rotation, scale: { x: r, y: r, z: r } });
         }

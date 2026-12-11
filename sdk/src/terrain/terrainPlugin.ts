@@ -1791,7 +1791,7 @@ export class TerrainPlugin implements Plugin {
         if (!eye) return null;
         const { x, y, z } = eye.position;
         return { position: [x - at.x, y - at.y, z - at.z],
-            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight, orthoHalfDepth: eye.orthoHalfDepth, orthoForward: eye.orthoForward };
+            perspective: eye.perspective, orthoHalfHeight: eye.orthoHalfHeight, orthoHalfDepth: eye.orthoHalfDepth, orthoForward: eye.perspective ? undefined : eye.forward };
     }
 
     /** Select and retain the quadtree cut. */

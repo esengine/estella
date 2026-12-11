@@ -24,7 +24,7 @@ import { CollisionGeometryRes } from '../src/runtime/collisionGeometry';
 import { createMockModule } from './mocks/wasm';
 import { makePlanetPage, preparePlanetPage, type PlanetPageSource } from '../src/terrain/planetPages';
 import {
-    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
+    FACES, direction, faceOf, fitSphereRange, levelsFor, nodeAt, nodeBound, nodeDirections, nodeDistance, nodeHeightBox, nodePoint, nodeRect, orthographicSphereEye, perspectiveSphereTarget, selectSphereNodes, sphereNodeKey, type SphereNode, type SphereTreeParams,
 } from '../src/terrain/sphere';
 
 const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
@@ -123,6 +123,20 @@ describe('a planet as a cube', () => {
         expect(edge(parents[5]!, 0)).toBe(1);
         expect(edge({ ...fine, ix: 2 }, 0)).toBe(2); // one level coarser, on the same face
         expect(edge(left, 1)).toBe(1);
+    });
+
+    it('aims perspective sea detail at the near hit and follows the centre ray past the limb', () => {
+        const eye = { x: 0, y: 0, z: 10 };
+        const ray = (x: number) => ({ x, y: 0, z: -Math.sqrt(1 - x * x) });
+        const hit = perspectiveSphereTarget(eye, ray(0.3), 5);
+        expect(Math.hypot(hit.x, hit.y, hit.z)).toBeCloseTo(5, 12);
+        expect(hit.z).toBeGreaterThan(5 * 0.6);
+        expect(hit.x / (eye.z - hit.z)).toBeCloseTo(0.3 / Math.sqrt(1 - 0.3 ** 2), 12);
+        const tangent = perspectiveSphereTarget(eye, ray(0.5), 5);
+        const justPast = perspectiveSphereTarget(eye, ray(0.50001), 5);
+        expect(justPast.x).toBeCloseTo(tangent.x, 3);
+        expect(justPast.z).toBeCloseTo(tangent.z, 3);
+        expect(perspectiveSphereTarget(eye, { x: 0, y: 0, z: 1 }, 5)).toEqual(eye);
     });
 
     it('selects orthographic detail on the facing shell even when the centre ray is offset', () => {

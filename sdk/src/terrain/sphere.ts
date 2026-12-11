@@ -221,6 +221,17 @@ export function orthographicSphereEye(eye: Vec3, forward: Vec3, radius: number, 
     return pointRadius > 0 ? v3.scale(point, (radius + distance) / pointRadius) : v3.scale(ray, -(radius + distance));
 }
 
+/** The first sea-sphere hit along a perspective centre ray, or its closest approach at the limb. */
+export function perspectiveSphereTarget(eye: Vec3, forward: Vec3, radius: number): Vec3 {
+    const ray = v3.normalize(forward);
+    const along = -v3.dot(eye, ray);
+    if (along <= 0 || v3.len(eye) <= radius) return eye;
+    const closest = v3.add(eye, v3.scale(ray, along));
+    const offset = v3.len(closest);
+    const halfChord = Math.sqrt(Math.max(radius - offset, 0) * (radius + offset));
+    return v3.sub(closest, v3.scale(ray, halfChord));
+}
+
 type SphereEye = ReturnType<typeof sphereEye>;
 
 function projectEye({ ex, ey, ez, rho }: SphereEye, f: typeof FACES[number]) {

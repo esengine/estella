@@ -88,7 +88,7 @@ interface CameraInfo {
     cameraY: number;
     cameraZ: number;
     perspective: boolean;
-    orthoForward?: Vec3;
+    forward: Vec3;
     orthoVerticalSpan: number;
     clipNear: number;
     clipFar: number;
@@ -117,6 +117,7 @@ function acquireCameraInfo(pool: CameraInfo[], index: number): CameraInfo {
         cameraY: 0,
         cameraZ: 0,
         perspective: false,
+        forward: { x: 0, y: 0, z: -1 },
         orthoVerticalSpan: 0,
         clipNear: 0,
         clipFar: 0,
@@ -433,7 +434,7 @@ export function buildCameraInfo(
     cam.cameraY = camY;
     cam.cameraZ = pov.z;
     cam.perspective = pov.projection === ProjectionType.Perspective;
-    cam.orthoForward = cam.perspective ? undefined : { x: -view[2], y: -view[6], z: -view[10] };
+    cam.forward = { x: -view[2], y: -view[6], z: -view[10] };
     cam.orthoVerticalSpan = Math.abs(view[4]) * halfW + Math.abs(view[5]) * halfH;
     cam.clipNear = clipNear;
     cam.clipFar = clipFar;
@@ -888,7 +889,8 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
     app.insertResource(RenderViewpoint, eye ? {
         position: { x: eye.cameraX, y: eye.cameraY, z: eye.cameraZ },
         perspective: eye.perspective,
-        ...(eye.perspective ? {} : { orthoHalfHeight: eye.halfH, orthoHalfDepth: eye.clipFar, orthoForward: eye.orthoForward }),
+        forward: eye.forward,
+        ...(eye.perspective ? {} : { orthoHalfHeight: eye.halfH, orthoHalfDepth: eye.clipFar }),
         camera: eye.entity >= 0 ? eye.entity as Entity : undefined,
         onScreen: cam !== null,
     } : null);
