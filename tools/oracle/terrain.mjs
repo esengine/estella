@@ -1940,6 +1940,43 @@ function terrainSurfaceGlint(betweenPixels, surface = 'layer') {
 TERRAIN_SCENES.push(terrainSurfaceGlint(false), terrainSurfaceGlint(true), terrainSurfaceGlint(true, 'legacy'),
   terrainSurfaceGlint(false, 'planet'), terrainSurfaceGlint(true, 'planet'));
 
+function planetOrthographicGlint(betweenPixels) {
+  const id = 'oracle-planet-orthographic-glint-' + (betweenPixels ? 'between-pixels' : 'on-pixel');
+  const soil = `${id}.esterrainlayer`;
+  const size = 128, orthoSize = 48, radius = 34, intensity = 0.06;
+  const step = 2 * orthoSize / size / radius;
+  const normal = (x, y) => [x * step, Math.sqrt(1 - (x * x + y * y) * step * step), y * step];
+  const target = betweenPixels ? 0 : 0.5;
+  const pitch = 90 - 2 * Math.asin(Math.SQRT2 * step * target) * 180 / Math.PI;
+  const aim = sunAim(pitch, 45);
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize, farPlane: 180 });
+    view.components[0].data.position.y = 84;
+    return [view, sun(aim, intensity), entity('Glossy planet in a parallel view', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius, cellSize: 0.75, detail: 1, provider: 'verify-flat-planet', collision: false, macroVariation: 0, layers: [`/scenes/${soil}`],
+    } }])];
+  });
+  const L = aim.toLight, H = norm([L[0], L[1] + 1, L[2]]);
+  const expect = [[0, 0], [0, -1], [-1, 0], [-1, -1], [2, 2]].map(([x, y]) => {
+    const N = normal(x + 0.5, y + 0.5);
+    const light = dot(N, L), view = N[1], half = dot(N, H);
+    const xPair = x - (x & 1) + 0.5, yPair = y - (y & 1) + 0.5;
+    const dx = sub(normal(xPair + 1, y + 0.5), normal(xPair, y + 0.5));
+    const dy = sub(normal(x + 0.5, yPair + 1), normal(x + 0.5, yPair));
+    const a2 = (26 / 255) ** 4 + 0.5 * (dot(dx, dx) + dot(dy, dy));
+    const d = half * half * (a2 - 1) + 1;
+    const visibility = 0.5 / (light * Math.sqrt(view ** 2 * (1 - a2) + a2) + view * Math.sqrt(light ** 2 * (1 - a2) + a2));
+    const reflectance = 0.5 * (0.04 + 0.96 * (1 - H[1]) ** 5);
+    const value = intensity * light * reflectance * visibility * a2 / d ** 2;
+    return { x: (size / 2 + x) / (size - 1), y: (size / 2 + y) / (size - 1), rgb: encodeLinear8([value, value, value]), tol: 8 };
+  });
+  return { id, doc, files: { [soil]: { ...layer(10), tint: [0, 0, 0], roughness: 0.1 } },
+    size, colorSpace: 'linear', runtimeTextures: true, warm: true, steps: 38, stepWaitMs: 10, msaa: 1, expect,
+    about: 'Planet curvature widens a narrow highlight even when the view direction is constant' };
+}
+
+TERRAIN_SCENES.push(planetOrthographicGlint(false), planetOrthographicGlint(true));
+
 function terrainVirtualTextureMinification() {
   const source = terrainVirtualTextureRelief();
   const id = 'oracle-terrain-virtual-texture-minification';

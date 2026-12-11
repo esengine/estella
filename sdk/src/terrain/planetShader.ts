@@ -18,7 +18,7 @@ import { LOD_MORPH_GLSL } from './lodMorphShader';
 import { GROUND_EDGE_BAND_GLSL } from './groundEdgeBand';
 import { PLANET_JOIN_CONTINUE_END, PLANET_JOIN_CONTINUE_START } from './planetPageJoins';
 import { FACES, MAX_PLANET_TREE_LEVELS } from './sphere';
-import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
+import { NORMAL_SPECULAR_AA_GLSL, PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 
 export const PLANET_MACRO_HASH_SCALE = [0.1031, 0.1030, 0.0973] as const;
 export const PLANET_MACRO_FINE_SCALE = 4.1;
@@ -216,6 +216,7 @@ precision highp float;
 precision highp sampler2DArray;
 
 ${VIEW_SPECULAR_AA_GLSL}
+${NORMAL_SPECULAR_AA_GLSL}
 
 in vec4 v_color;
 in vec2 v_texCoord;
@@ -325,6 +326,8 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 nxz = decodeGroundNormalAxes(texture(u_heightPages, v_color.xy).ba);
     vec3 N = pnSurfaceNormal(pnA(f), up, nxz);
     float softness = pnBlendPageEdge(v_color.xy, up, faceEdges >> 3u, paint, N);
+    // A parallel camera has a constant view direction, but a curved surface still turns across the pixel.
+    specularKernel = min(specularKernel + normalSpecularKernel(dFdx(N), dFdy(N)), 0.18);
 
     vec3 albedo;
     vec3 rel = P - u_planetCenter.xyz;

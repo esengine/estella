@@ -17,7 +17,7 @@ import { DISTORTION, PARTICLE } from './vfxShaders';
 import { WATER_2D, WATER_2D_TOP } from './water2dShader';
 import { paramDefaultValue, reflectEsshader } from './shaderReflect';
 import { WIND_FIELD_GLSL, WIND_FIELD_PARAMS } from './windFieldShader';
-import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
+import { PACK_NORMAL_GLSL, NOISE2D_GLSL, NOISE2D_WGSL, NORMAL_SPECULAR_AA_GLSL, SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, SCENE_SUBSURFACE_ALPHA } from './shaderLib';
 import { qualitySetting, type QualityNumberSetting } from './qualitySettings/index';
 
 export interface BuiltinShaderTemplate {
@@ -673,6 +673,7 @@ ${PACK_NORMAL_GLSL}
 out vec4 fragColor;
 #endif
 
+${NORMAL_SPECULAR_AA_GLSL}
 // Geometric specular anti-aliasing (Tokuyoshi & Kaplanyan 2019, as Filament spells it).
 // Where the vertex normal turns quickly across a pixel — a bevel, a curved rail, a
 // bolt-head — the highlight is the sum of many normals the pixel cannot resolve, and
@@ -681,8 +682,7 @@ out vec4 fragColor;
 // sparkle becomes a steady, slightly rougher highlight. Taken from the vertex normal, not
 // the perturbed one: a normal map's detail is the texture filter's to average.
 float specularAA(highp vec3 dndx, highp vec3 dndy, float roughness) {
-    float variance = 0.25 * (dot(dndx, dndx) + dot(dndy, dndy));
-    float kernel = min(2.0 * variance, 0.18);
+    float kernel = normalSpecularKernel(dndx, dndy);
     float alpha = roughness * roughness;
     return sqrt(sqrt(clamp(alpha * alpha + kernel, 0.0, 1.0)));
 }
