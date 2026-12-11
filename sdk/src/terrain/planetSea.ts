@@ -11,7 +11,7 @@
  *          rise and fall: the sphere's mesh is far too coarse to carry a wave, and the flat water's displacement, ripples and caustics are not here.
  */
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
-import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_DETAIL_VISIBILITY_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import type { Vec3, Vec4 } from '../types';
 
 const TAU = 2 * Math.PI;
@@ -160,10 +160,10 @@ out vec4 fragColor;
 ${SCENE_COPY_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
 ${WATER_SURFACE_GLSL}
+${WATER_DETAIL_VISIBILITY_GLSL}
 // A footprint along a crest stays in phase. Fade only what the pixel crosses.
 float seaCrestVisibility(vec3 way, float period, vec3 dx, vec3 dy) {
-    float cycles = length(vec2(dot(way, dx), dot(way, dy))) / period;
-    return 1.0 - smoothstep(0.12, 0.45, cycles);
+    return waterDetailVisibility(length(vec2(dot(way, dx), dot(way, dy))) / period);
 }
 
 vec3 seaWave(highp vec3 p, vec3 way, float crest, float speed, float phase, vec3 dx, vec3 dy) {

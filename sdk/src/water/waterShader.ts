@@ -28,7 +28,7 @@ export function waterReflectionGrowth(steps: number): number {
     return hi;
 }
 import { WAVE_SET, WAVE_SET_SIZE } from './waves';
-import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_FULL_COVERAGE_ALPHA, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
+import { FIT_HDR_TARGET_GLSL, SCENE_COPY_GLSL, SCENE_FULL_COVERAGE_ALPHA, SCENE_LOG_DEPTH_GLSL, SURFACE_SUN_VISIBILITY_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_DETAIL_VISIBILITY_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import { WAVELET_DIRECTIONS, WAVELET_READ_GLSL } from './waveletGrid';
 
 // These lookups take XZ relative to the baked zone corner, in world units.
@@ -1468,6 +1468,11 @@ float waterFoamLace(vec2 p, float time, float size, float pixel, float c) {
     return smoothstep(edge - 0.05, edge + 0.3, density) * shows;
 }
 ${SURFACE_WAVES}
+${WATER_DETAIL_VISIBILITY_GLSL}
+float waterFoamBreakupNoise(vec2 p, float cellsPerPixel) {
+    float keep = waterDetailVisibility(cellsPerPixel);
+    return keep > 0.0 ? mix(0.5, waterNoise(p), keep) : 0.5;
+}
 ${CAUSTICS_GLSL}
 // The zone's water at p: its surface's height, its depth and how high its waves stand, each texel decoded before the four about p are blended
 // (bytes blended are no number). Past the region: the ocean's, where there is one.
@@ -1907,8 +1912,9 @@ ${SCENE_LOG_DEPTH_GLSL}
         || waveFoam > 0.004) {
         float foamScale = 1.0 / (u_rippleLength * ${WATER_FOAM_NOISE_WIDTH});
         vec2 breakupPoint = waterPoint * foamScale + u_foamBreakupPhase;
-        float breakup = waterNoise(breakupPoint + vec2(time * 0.07, time * 0.05)) * 0.6
-                      + waterNoise(breakupPoint * 3.0 - vec2(time * 0.13, 0.0)) * 0.4;
+        float foamFootprint = footprint * foamScale;
+        float breakup = waterFoamBreakupNoise(breakupPoint + vec2(time * 0.07, time * 0.05), foamFootprint) * 0.6
+                      + waterFoamBreakupNoise(breakupPoint * 3.0 - vec2(time * 0.13, 0.0), foamFootprint * 3.0) * 0.4;
         float pulse = 0.65 + 0.35 * sin(time * 0.9 + breakup * 6.0);
         float shore = haveDepth && u_foamWidth > 0.0 ? clamp((1.0 - vertical / (u_foamWidth * pulse)) * 1.25 - breakup * 1.15, 0.0, 1.0) : 0.0;
         // The baked shore foams too, where the depth buffer cannot say (no chain, no float targets) and along the outline the zone traced.

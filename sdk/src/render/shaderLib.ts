@@ -140,6 +140,11 @@ export const PACK_NORMAL_GLSL = `vec2 packNormal(vec3 n) {
     return e * 0.5 + 0.5;
 }`;
 
+/** Weight of a water pattern whose cells or crests are crossed by the pixel. */
+export const WATER_DETAIL_VISIBILITY_GLSL = `float waterDetailVisibility(float repeatsPerPixel) {
+    return 1.0 - smoothstep(0.12, 0.45, repeatsPerPixel);
+}`;
+
 /** Surface record written by water when the frame asks for a G-buffer. */
 export const WATER_SURFACE_GLSL = `${PACK_NORMAL_GLSL}
 vec4 packWaterSurface(vec3 normal, float roughness) {

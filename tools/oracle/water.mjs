@@ -1937,6 +1937,36 @@ function waterShoreFoam(far, procedural = false) {
   };
 }
 
+function waterShoreFoamMinified() {
+  const id = 'oracle-water-shore-foam-minified';
+  const source = waterShoreFoam(false, true);
+  const doc = structuredClone(source.doc);
+  doc.name = id;
+  const material = `${id}.esmaterial`, magnification = 80;
+  const water = doc.entities.find(e => e.name === 'Water');
+  water.components[1].data.material = `/scenes/${material}`;
+  doc.entities[0].components[1].data.orthoSize *= magnification;
+  for (const e of doc.entities.filter(entity => entity.components.some(c => c.type === 'MeshRenderer'))) {
+    const tr = e.components[0].data;
+    tr.position.x *= magnification;
+    tr.position.z *= magnification;
+    tr.scale.x *= magnification;
+    tr.scale.z *= magnification;
+  }
+  const properties = Object.values(source.files)[0].properties;
+  // The camera sees several small foam breakup cells in every pixel.
+  const pairs = [[39, 57, 40, 57], [51, 119, 52, 119], [65, 171, 66, 171], [83, 221, 84, 221]]
+    .map(pair => pair.map(pixel => pixel / (SIZE - 1)));
+  return { ...source, id, doc, originStep: undefined,
+    files: { [material]: { ...Object.values(source.files)[0], properties: { ...properties, u_rippleLength: 10 } } },
+    expect: [
+      { x: 51 / (SIZE - 1), y: 119 / (SIZE - 1), rgb: [178, 179, 168], tol: 9 },
+      { x: 173 / (SIZE - 1), y: 159 / (SIZE - 1), rgb: [50, 113, 132], tol: 8 },
+    ],
+    twins: { pairs, tol: 4 },
+    about: 'Unresolved breakup noise on a shallow lake keeps the foam coverage stable from pixel to pixel' };
+}
+
 function waterWindGusts(far) {
   const id = `oracle-water-wind-gusts-${far ? 'rebased' : 'near'}`;
   const material = 'oracle-water-wind-gusts.esmaterial';
@@ -1968,6 +1998,7 @@ export const WATER_SCENES = [
   waterGrazingShelf(), waterGrazingShelf(true),
   waterShoreFoam(false), waterShoreFoam(true),
   waterShoreFoam(false, true), waterShoreFoam(true, true),
+  waterShoreFoamMinified(),
   waterDetailReflection(false), waterDetailReflection(true),
   localRippleWindow(false), localRippleWindow(true),
   distantCausticShore(),
