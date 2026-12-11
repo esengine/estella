@@ -45,7 +45,7 @@ import { bindLayerRepeatPhases } from './groundPhases';
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
 import { createPageAtlases } from './atlases';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
-import { buildSphereMesh, planetSeaWavePhases } from './planetSea';
+import { buildSphereMesh, planetSeaWavePhases, SEA_FOAM_DEPTH_FRACTION } from './planetSea';
 import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
 import { planetProvider, type PlanetProvider } from './planetProvider';
 import { preparePlanetPage, type PlanetPageSource } from './planetPages';
@@ -62,7 +62,16 @@ import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
 
 // At this scale, the chords of a uniform sea sphere can lie metres below sea level.
 const SEA_CAP_MIN_PLANET_RADIUS = 65_536;
+const SEA_RINGS = 96;
+const SEA_SEGMENTS = SEA_RINGS * 2;
 const SEA_CAP_RINGS = 24;
+const SEA_CELL_SAGITTA = Math.sin(Math.PI / (2 * SEA_RINGS)) ** 2;
+
+function needsSeaCap(radius: number, shallowDepth: number): boolean {
+    // At the equator, the middle of a uniform mesh cell can sit this far below
+    // the sphere. Add rings near the camera when that error approaches the foam band.
+    return radius >= SEA_CAP_MIN_PLANET_RADIUS || radius * SEA_CELL_SAGITTA > Math.max(shallowDepth * SEA_FOAM_DEPTH_FRACTION, 1e-3);
+}
 
 function seaCapRotation(position: Vec3, centre: Vec3, radius: number, forward?: Vec3, clipHalfDepth?: number): Quat {
     const eye = { x: position.x - centre.x, y: position.y - centre.y, z: position.z - centre.z };
@@ -218,7 +227,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     /** The painters' revision the pages were last painted at. */
     painted: number;
     /** The sea's entity, mesh and material instance, when the planet has one. */
-    sea: { entity: Entity; mesh: number; material: number; base: number; frame?: { centre: Vec3; waveLength: number } } | null;
+    sea: { entity: Entity; mesh: number; material: number; base: number; cap: boolean; frame?: { centre: Vec3; waveLength: number } } | null;
 }
 
 interface PlanetPageBox {
@@ -746,8 +755,20 @@ export class PlanetPlugin implements Plugin {
         const world = app.world;
         this.setSeaCentre(sea, centre, d.seaWaveLength);
         const r = d.radius + d.seaLevel;
+        // A live waterline or shallow-depth edit can make the uniform mesh too coarse.
+        // Keep the denser mesh for the rest of this sea's lifetime.
+        if (!sea.cap && needsSeaCap(r, d.seaShallowDepth)) {
+            const assets = app.getResource(Assets);
+            const mesh = assets.createMesh(buildSphereMesh(SEA_RINGS, SEA_SEGMENTS, SEA_CAP_RINGS));
+            if (mesh) {
+                world.update(sea.entity, MeshRenderer, renderer => { renderer.mesh = mesh; });
+                assets.releaseBuiltMesh(sea.mesh);
+                sea.mesh = mesh;
+                sea.cap = true;
+            }
+        }
         const t = world.get(sea.entity, Transform) as TransformData;
-        const view = d.radius >= SEA_CAP_MIN_PLANET_RADIUS ? renderViewpoint(app) : null;
+        const view = sea.cap ? renderViewpoint(app) : null;
         const rotation = view && r > 0
             ? seaCapRotation(view.position, centre, r, view.orthoForward, view.orthoHalfDepth) : t.rotation;
         if (t.scale.x !== r || rotation.x !== t.rotation.x || rotation.y !== t.rotation.y || rotation.z !== t.rotation.z || rotation.w !== t.rotation.w) {
@@ -777,7 +798,8 @@ export class PlanetPlugin implements Plugin {
             depthTest: true, depthWrite: false, cull: CullMode.Back, properties: { u_surfaceDepth: 1 },
         }, shader);
         const material = Material.createInstance(base);
-        const mesh = assets.createMesh(buildSphereMesh(96, 192, built.data.radius >= SEA_CAP_MIN_PLANET_RADIUS ? SEA_CAP_RINGS : 1));
+        const cap = needsSeaCap(built.data.radius + built.data.seaLevel, built.data.seaShallowDepth);
+        const mesh = assets.createMesh(buildSphereMesh(SEA_RINGS, SEA_SEGMENTS, cap ? SEA_CAP_RINGS : 1));
         if (!material || !mesh || !world.valid(entity) || !built.data.sea || built.sea) {
             if (material) Material.release(material);
             Material.release(base);
@@ -789,7 +811,7 @@ export class PlanetPlugin implements Plugin {
         world.insert(e, Transform, {});
         world.insert(e, MeshRenderer, { mesh, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
         world.setParent(e, drawRoot);
-        built.sea = { entity: e, mesh, material, base };
+        built.sea = { entity: e, mesh, material, base, cap };
         this.updateSea(app, built.sea, built.data, renderWorldPosition(world, entity, transform));
     }
 

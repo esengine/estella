@@ -17,6 +17,7 @@ import type { Vec3, Vec4 } from '../types';
 const TAU = 2 * Math.PI;
 const SEA_WARP_LENGTHS = [2.7, 3.1, 2.3] as const;
 const SEA_FOAM_LENGTH = 0.45;
+export const SEA_FOAM_DEPTH_FRACTION = 0.22;
 const SEA_FOAM_DIRECTION = [0.37, 0.29, 0.41] as const;
 const SEA_WAVES = [
     { direction: [0.82, 0.21, 0.53], length: 1.0, strength: 1.0, speed: 0.9, phase: 0.0 },
@@ -204,7 +205,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         // At a multisampled silhouette, the resolved receiver can be in front of the visible water samples.
         float depth = through >= 0.0 ? seaReceiverDepth(P, up, V, through) : -1.0;
         if (depth >= 0.0) {
-            float band = max(u_shallowDepth * 0.22, 1e-3);
+            float band = max(u_shallowDepth * ${SEA_FOAM_DEPTH_FRACTION}, 1e-3);
             shallow = exp(-depth / max(u_shallowDepth, 1e-3) * 2.2);
             float edge = 1.0 - smoothstep(0.0, band, depth);
             // The line of foam comes and goes along the shore with the waves that run into it.

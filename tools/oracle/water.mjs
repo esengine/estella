@@ -1241,6 +1241,31 @@ function planetSeaNearShore() {
     about: 'A large planet keeps water above submerged terrain between the original sphere rings' };
 }
 
+function planetSeaShallowCoast() {
+  const id = 'oracle-planet-sea-shallow-coast';
+  const radius = 12_000, angle = 17.5 * Math.PI / 96;
+  const ground = { r: 0.62, g: 0.24, b: 0.05, a: 1 };
+  const doc = scene(id, () => {
+    const eye = camera({ orthoSize: 45, farPlane: 300, clearFlags: 3 });
+    Object.assign(eye.components[0].data, {
+      position: { x: -5, y: (radius + 55) * Math.cos(angle), z: (radius + 55) * Math.sin(angle) },
+      rotation: axisAngle([1, 0, 0], angle * 180 / Math.PI - 90),
+    });
+    return [eye, ambient(0.82), entity('Ocean and sloping coast', [transform([0, 0, 0]), { type: 'Planet', data: {
+      radius, cellSize: 2, detail: 1, provider: 'verify-planet-shallow-coast', collision: false, macroVariation: 0,
+      layerColor0: ground, layerColor1: ground, layerColor2: ground, layerColor3: ground,
+      sea: true, seaLevel: 8, seaOpacity: 1, seaWaveSteepness: 0, seaShallowDepth: 2,
+      seaColor: { r: 0.03, g: 0.32, b: 0.54, a: 1 },
+    } }])];
+  });
+  const expect = [
+    [32, 127, [85, 147, 176], 8], [86, 115, [113, 152, 169], 14],
+    [192, 127, [189, 124, 62], 5],
+  ].map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect,
+    about: 'A shallow coast retains water over the submerged slope even on a smaller planet' };
+}
+
 function planetSeaShortWaves() {
   const id = 'oracle-planet-sea-short-waves';
   const radius = 2 ** 22, seaLevel = 192, angle = Math.PI / 5;
@@ -1974,6 +1999,7 @@ export const WATER_SCENES = [
   parentedPlanetSea(),
   planetSeaDepth(4096),
   planetSeaNearShore(),
+  planetSeaShallowCoast(),
   planetSeaShortWaves(),
   planetSeaGlint(false),
   planetSeaGlint(true),

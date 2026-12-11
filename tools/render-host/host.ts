@@ -145,6 +145,18 @@ registerPlanetProvider({
     }),
 });
 registerPlanetProvider({
+    id: 'verify-planet-shallow-coast', versions: [1],
+    range: () => [0, 160],
+    sample: ({ count, directions, radius }) => ({
+        heights: Float32Array.from({ length: count }, (_, i) => {
+            const x = directions[i * 3]! * radius;
+            const y = directions[i * 3 + 1]! * radius;
+            const z = directions[i * 3 + 2]! * radius;
+            return Math.min(160, Math.max(0, 8.1 + 0.05 * x + 0.3 * Math.sin(y * 0.07) + 0.36 * Math.sin(z * 0.11)));
+        }),
+    }),
+});
+registerPlanetProvider({
     id: 'verify-wide-height-range', versions: [1],
     range: () => [0, 128],
     sample: ({ count }) => ({ heights: new Float32Array(count) }),
