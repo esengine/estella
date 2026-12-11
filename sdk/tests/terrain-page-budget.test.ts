@@ -412,11 +412,13 @@ describe('incremental terrain pages', () => {
         const right = [node(0, 0, 0), node(0, 0, 1), node(0, 1, 0), node(0, 1, 1)];
         const chosen = [...left, ...right];
         const key = ({ level, ix, iz }: TerrainNode) => `${level}:${ix}:${iz}`;
-        const draw = () => terrain['visiblePages']({ table, wanted, pageCut } as never, chosen, tree);
-        for (const patch of right) table.claim(key(patch), 0, 10);
+        const draw = (nodes = chosen) => terrain['visiblePages']({ table, wanted, pageCut } as never, nodes, tree);
+        for (const patch of [left[0]!, ...right]) table.claim(key(patch), 0, 10);
         table.claim('2:-1:0', 0, 10);
 
-        draw();
+        const previous = draw([left[0]!, ...right]);
+        expect(draw()).toBe(previous);
+        expect(wanted.has(key(left[1]!))).toBe(true);
         expect(wanted.has('1:0:0')).toBe(true);
         table.claim('1:0:0', 0, 10);
         expect([...draw().keys()]).toEqual(['2:-1:0', '1:0:0']);

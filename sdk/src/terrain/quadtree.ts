@@ -195,12 +195,14 @@ function balanceTerrainCut(p: QuadtreeParams, nodes: TerrainNode[], budget: numb
     return [...leaves.values()];
 }
 
-/** While a coarse fallback is visible, use resident ancestors to join the fine side to it. */
+/** Join the fine side to a coarse fallback when the necessary ancestors are resident. */
 export function balanceResidentTerrainCut(drawn: Map<string, TerrainNode>, wanted: Map<string, TerrainNode>,
-                                         leafSize: number, highest: number, resident: (key: string) => boolean): void {
+                                         leafSize: number, highest: number, resident: (key: string) => boolean): boolean {
     let changed: boolean;
+    let stitchable: boolean;
     do {
         changed = false;
+        stitchable = true;
         for (const fine of drawn.values()) {
             for (const [dx, dz] of PATCH_SIDES) {
                 const coarse = coarseTerrainNeighbour(fine, dx, dz, highest, drawn);
@@ -215,6 +217,7 @@ export function balanceResidentTerrainCut(drawn: Map<string, TerrainNode>, wante
                 }
                 if (!resident(key)) {
                     wanted.set(nodeKey(requested.level, requested.ix, requested.iz), requested);
+                    stitchable = false;
                     continue;
                 }
                 // A dyadic ancestor contains whole patches. Retire them together to avoid overlapping ground.
@@ -230,6 +233,7 @@ export function balanceResidentTerrainCut(drawn: Map<string, TerrainNode>, wante
         }
     // A coarsened patch can touch finer ground that this iteration already visited.
     } while (changed);
+    return stitchable;
 }
 
 /** Two bits per edge, in -X, +X, -Z, +Z order. A shared edge uses the coarser patch's grid. */

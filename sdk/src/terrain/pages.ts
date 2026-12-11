@@ -469,7 +469,7 @@ export class PageTable {
 /** Draw history shared across selections of the same terrain. */
 export interface PageCutCache<T> {
     resident?: { table: PageTable; revision: number; chosen: readonly T[]; levels: number; drawn: ReadonlyMap<string, T> };
-    lastDrawn?: { table: PageTable; drawn: ReadonlyMap<string, T>; maxLevel: number };
+    lastDrawn?: { table: PageTable; drawn: ReadonlyMap<string, T>; maxLevel: number; stitchable: boolean };
     /** Some selected nodes have no resident page or ancestor. */
     hasUncovered?: boolean;
 }
@@ -478,7 +478,7 @@ export interface PageCutCache<T> {
 export function resolvePageCut<T extends { level: number }>(
     table: PageTable, wanted: Map<string, T>, chosen: readonly T[], levels: number,
     keyOf: (node: T) => string, parentOf: (node: T) => T, cache?: PageCutCache<T>,
-    balance?: (drawn: Map<string, T>, highest: number) => void,
+    balance?: (drawn: Map<string, T>, highest: number) => boolean,
 ): ReadonlyMap<string, T> {
     wanted.clear();
     const revision = table.revision;
@@ -568,11 +568,15 @@ export function resolvePageCut<T extends { level: number }>(
         for (const [key, node] of missing) if (underFallback(node)) missing.delete(key);
         if (missing.size) retainUncoveredPages(table, drawn, previous, missing, keyOf, parentOf);
     }
-    // Keep the cut the renderer actually uses, including any adjustments made for temporary neighbours.
-    if (fallbacks || missing?.size) balance?.(drawn, maxLevel);
+    const stitchable = (!fallbacks && !missing?.size) || (balance?.(drawn, maxLevel) ?? true);
+    // Keep the previous stitchable cut while its replacement waits for edge
+    // pages. The requests still come from the new view.
     if (cache) {
         cache.hasUncovered = hasUncovered;
-        cache.lastDrawn = { table, drawn, maxLevel };
+        if (!stitchable && history?.stitchable && previous?.size && previous.size < table.capacity
+            && [...drawn.keys()].some(key => previous.has(key))
+            && [...previous.keys()].every(key => table.get(key))) return previous;
+        cache.lastDrawn = { table, drawn, maxLevel, stitchable };
         if (wanted.size === 0) cache.resident = { table, revision, chosen, levels, drawn };
     }
     return drawn;
