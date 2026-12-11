@@ -18,7 +18,7 @@ import { LOD_MORPH_GLSL } from './lodMorphShader';
 import { GROUND_EDGE_BAND_GLSL } from './groundEdgeBand';
 import { PLANET_JOIN_CONTINUE_END, PLANET_JOIN_CONTINUE_START } from './planetPageJoins';
 import { FACES, MAX_PLANET_TREE_LEVELS } from './sphere';
-import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL } from '../render/shaderLib';
+import { PACK_NORMAL_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL } from '../render/shaderLib';
 
 export const PLANET_MACRO_HASH_SCALE = [0.1031, 0.1030, 0.0973] as const;
 export const PLANET_MACRO_FINE_SCALE = 4.1;
@@ -215,6 +215,8 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
 precision highp float;
 precision highp sampler2DArray;
 
+${VIEW_SPECULAR_AA_GLSL}
+
 in vec4 v_color;
 in vec2 v_texCoord;
 in highp vec2 v_worldPos;
@@ -307,12 +309,14 @@ vec3 pnPaintTint(vec4 paint, float softness) {
 }
 
 void main() {
-${SCENE_LOG_DEPTH_GLSL}
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
 #else
     highp vec3 P = vec3(v_worldPos.x, 0.0, v_worldPos.y);
 #endif
+    vec3 viewDir = viewDirection(P);
+    float specularKernel = viewSpecularKernel(viewDir);
+${SCENE_LOG_DEPTH_GLSL}
     vec3 up = normalize(P - u_planetCenter.xyz);
     uint faceEdges = uint(round(v_color.z));
     int f = int(faceEdges & 7u);
@@ -356,7 +360,7 @@ ${SCENE_LOG_DEPTH_GLSL}
         float ratio = height / (groundRadius + height);
         ext.sphereHorizon = vec4(up, -sqrt(ratio * (2.0 - ratio)));
     }
-    vec3 viewDir = viewDirection(P);
+    roughness = viewFilteredRoughness(roughness, specularKernel);
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, 0.5, open, ext);
     fragColor = vec4(lit, 1.0);
 #ifdef ES_GBUFFER

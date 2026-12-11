@@ -1817,8 +1817,11 @@ function terrainVirtualTextureRelief(viewMode = 'perspective') {
   };
 }
 /** A narrow sun highlight at two phases of a perspective pixel. */
-function terrainSurfaceGlint(betweenPixels, legacy = false) {
-  const id = legacy ? 'oracle-terrain-legacy-glint' : 'oracle-terrain-layer-glint-' + (betweenPixels ? 'between-pixels' : 'on-pixel');
+function terrainSurfaceGlint(betweenPixels, surface = 'layer') {
+  const legacy = surface === 'legacy', planet = surface === 'planet';
+  const phase = betweenPixels ? 'between-pixels' : 'on-pixel';
+  const id = planet ? 'oracle-planet-layer-glint-' + phase
+    : legacy ? 'oracle-terrain-legacy-glint' : 'oracle-terrain-layer-glint-' + phase;
   const material = `${id}.esmaterial`, soil = `${id}.esterrainlayer`;
   const size = 128, fov = 150, intensity = 0.06;
   const roughness = legacy ? 0.1 : 26 / 255;
@@ -1827,6 +1830,14 @@ function terrainSurfaceGlint(betweenPixels, legacy = false) {
   const black = { r: 0, g: 0, b: 0, a: 1 };
   const doc = scene(id, () => {
     const view = camera({ projectionType: 0, fov, clearFlags: 3, farPlane: 800 });
+    if (planet) {
+      const radius = 10000;
+      view.components[0].data.position.y = radius + 30;
+      return [view, sun(aim, intensity), entity('Glossy planet', [transform([0, 0, 0]), { type: 'Planet', data: {
+        radius, cellSize: 4, detail: 1, provider: 'verify-flat-planet',
+        collision: false, macroVariation: 0, layers: [`/scenes/${soil}`],
+      } }])];
+    }
     view.components[0].data.position.y = 30;
     return [view, sun(aim, intensity), entity('Glossy ground', [transform([0, 0, 0]), { type: 'Terrain', data: {
       sizeX: 260, sizeZ: 260, height: 0, cellSize: 4, detail: 0.5, collision: false,
@@ -1848,7 +1859,7 @@ function terrainSurfaceGlint(betweenPixels, legacy = false) {
     const value = intensity * L[1] * reflectance * visibility * a2 / d ** 2;
     return { x: (size / 2 + x) / (size - 1), y: (size / 2 + y) / (size - 1), rgb: encodeLinear8([value, value, value]), tol: 8 };
   });
-  const files = {
+  const files = planet ? { [soil]: { tile: 10, tint: [0, 0, 0], roughness: 0.1, normalStrength: 0 } } : {
     [material]: { version: '1.0', type: 'material', shader: legacy ? 'builtin:terrain' : 'builtin:terrain-layers', blendMode: 0,
       depthTest: true, depthWrite: true, cull: 0,
       properties: legacy ? { u_macroVariation: 0, u_relief: 0, u_roughness: roughness, u_tint0: black, u_tint1: black, u_tint2: black, u_tint3: black }
@@ -1856,10 +1867,13 @@ function terrainSurfaceGlint(betweenPixels, legacy = false) {
     ...(!legacy ? { [soil]: { tile: 10, tint: [0, 0, 0], roughness: 0.1, normalStrength: 0 } } : {}),
   };
   return { id, doc, files, size, colorSpace: 'linear', msaa: 1, warm: true, steps: 48, expect,
-    about: 'A narrow terrain highlight remains visible while moving between perspective pixels' };
+    ...(planet ? { runtimeTextures: true, stepWaitMs: 10 } : {}),
+    about: planet ? 'A narrow planet highlight uses the same perspective pixel footprint as flat ground'
+      : 'A narrow terrain highlight remains visible while moving between perspective pixels' };
 }
 
-TERRAIN_SCENES.push(terrainSurfaceGlint(false), terrainSurfaceGlint(true), terrainSurfaceGlint(true, true));
+TERRAIN_SCENES.push(terrainSurfaceGlint(false), terrainSurfaceGlint(true), terrainSurfaceGlint(true, 'legacy'),
+  terrainSurfaceGlint(false, 'planet'), terrainSurfaceGlint(true, 'planet'));
 
 function terrainVirtualTextureMinification() {
   const source = terrainVirtualTextureRelief();
