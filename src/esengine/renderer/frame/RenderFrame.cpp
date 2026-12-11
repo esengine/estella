@@ -713,6 +713,9 @@ void RenderFrame::openPass(const PassClear& clear, RenderTargetManager::Handle t
     // output transform. The capture starts transparent and the present lays it over the camera beneath by coverage, rather
     // than replacing that camera's picture with black around a held gun.
     if (usePostProcess && !clear.color) {
+        // The SDK may have already opened the capture with its default
+        // clear. Clear the private colour target here before the overlay draws.
+        pass.clearColor = true;
         for (f32& channel : pass.clearColorValue) channel = 0.0f;
         post_process_->setPresentOver(true);
     }
@@ -1083,7 +1086,7 @@ void RenderFrame::end() {
         // intact. Restoring a resolved image for layered refraction loses the
         // association between its original colour and depth samples.
         if (usePostProcess && scene_clears_depth_
-            && post_process_->sceneCoverageWanted(scene_clear_ == glm::vec4(0.0f))) {
+            && post_process_->sceneCoverageWanted(post_process_->presentsOver() || scene_clear_ == glm::vec4(0.0f))) {
             const bool useColorCheckpoint = layered && opaqueSamples == rg::kNoResource &&
                 device_.colorCheckpointComplete(scene_fbo_);
             sceneAlphaIsCoverage = post_process_->sceneSamples() == 1

@@ -498,6 +498,7 @@ public:
      *          capture is then cleared to transparent); cleared when the camera's chain is done.
      */
     void setPresentOver(bool over) { present_over_ = over; }
+    bool presentsOver() const { return present_over_; }
 
     void setBackgroundSky(bool drawn) { background_sky_ = drawn; }
 

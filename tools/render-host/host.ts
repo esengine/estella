@@ -609,19 +609,26 @@ async function loadScene(
     const cameraPass = params.get('cameraPass');
     if (cameraPass) {
         const { camera, effect, pass, uniforms, colors } = JSON.parse(cameraPass) as {
-            camera: number; effect: string; pass: string; uniforms: Record<string, number>;
+            camera: number; effect: string; pass?: string; uniforms: Record<string, number>;
             colors?: Record<string, { r: number; g: number; b: number; a: number }>;
         };
         const cameraEntity = map.get(camera);
-        const shader = getEffectDef(effect)?.multiPass?.find(p => p.name === pass)?.factory?.();
-        if (cameraEntity === undefined || !app.world.has(cameraEntity, Camera) || !shader) {
-            throw new Error(`Cannot bind camera ${camera} to ${effect}/${pass}`);
+        const effectPasses = getEffectDef(effect)?.multiPass ?? [];
+        const passes = pass === undefined ? effectPasses : effectPasses.filter(p => p.name === pass);
+        if (cameraEntity === undefined || !app.world.has(cameraEntity, Camera) || passes.length === 0) {
+            throw new Error(`Cannot bind camera ${camera} to ${effect}${pass ? `/${pass}` : ''}`);
         }
         const post = app.getResource(PostProcess);
-        const stack = post.createStack().addPass(pass, shader);
-        for (const [name, value] of Object.entries(uniforms)) stack.setUniform(pass, name, value);
-        for (const [name, { r, g, b, a }] of Object.entries(colors ?? {})) {
-            stack.setUniformVec4(pass, name, { x: r, y: g, z: b, w: a });
+        const stack = post.createStack();
+        for (const [index, stage] of passes.entries()) {
+            const shader = stage.factory();
+            if (!shader) throw new Error(`Cannot compile camera effect ${effect}/${stage.name}`);
+            stack.addPass(stage.name, shader, pass === undefined ? stage.scale ?? 1 : 1, index > 0, stage.minScale);
+            const values = pass === undefined ? { ...stage.uniforms, ...uniforms } : uniforms;
+            for (const [name, value] of Object.entries(values)) stack.setUniform(stage.name, name, value);
+            for (const [name, { r, g, b, a }] of Object.entries(colors ?? {})) {
+                stack.setUniformVec4(stage.name, name, { x: r, y: g, z: b, w: a });
+            }
         }
         post.bind(cameraEntity, stack);
     }

@@ -1025,6 +1025,38 @@ function lightShaftTransparentCamera(transparent) {
       : 'An opaque clear preserves depth-only shaft occlusion without a sky effect' };
 }
 
+function lightShaftDepthOnlyOverlay() {
+  const id = 'oracle-shafts-depth-only-camera-overlay';
+  const intensity = 0.4;
+  const doc = scene(id, () => {
+    const sceneView = camera({ clearFlags: 3, cullingMask: 1 });
+    sceneView.components[0] = transform([0, 0, 900]);
+    const overlay = camera({ clearFlags: 2, cullingMask: 2, priority: 1 });
+    overlay.name = 'Depth-only foreground camera';
+    overlay.components[0] = transform([0, 0, 400]);
+    return [
+      sceneView, overlay,
+      mesh('Blue reference behind the overlay', 'cube', [0, -88, 0], [2, 0.14, 0.1], [0, 0, 1], { lit: false }),
+      mesh('Opaque foreground', 'cube', [-55, 0, 0], [0.34, 1.6, 0.1], [0, 0, 0], { layer: 1, lit: false }),
+      entity('Translucent foreground sprite', [transform([34, 0, 8]), { type: 'Sprite', data: {
+        layer: 1, size: { x: 58, y: 160 }, pivot: { x: 0.5, y: 0.5 }, color: { r: 0, g: 0, b: 0, a: 0.5 },
+      } }]),
+    ];
+  });
+  const expect = [[0.225, 0], [0.44, 1], [0.67, 0.5], [0.92, 1]].map(([x, openness]) => {
+    const value = intensity * openness;
+    return { x, y: 0.5, rgb: encodeLinear8([value, value, value]), tol: 4 };
+  });
+  expect.push({ x: 0.5, y: 0.94, rgb: [170, 170, 255], tol: 4 });
+  const cameraPass = {
+    camera: doc.entities[1].id, effect: 'lightShafts',
+    uniforms: { u_sunAzimuth: 180, u_sunElevation: 0, u_followSun: 0, u_intensity: intensity, u_decay: 1 },
+    colors: { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } },
+  };
+  return { id, doc, cameraPass, colorSpace: 'linear', msaa: 1, expect,
+    about: 'A depth-only foreground camera keeps the earlier camera’s colour and attenuates its own shafts through a translucent sprite' };
+}
+
 function flareEdge() {
   const id = 'oracle-lens-flare-edge';
   const doc = scene(id, () => [
@@ -1354,6 +1386,7 @@ export const LENS_SCENES = [
   lightShaftSilhouette('design'),
   lightShaftTransparentCamera(true),
   lightShaftTransparentCamera(false),
+  lightShaftDepthOnlyOverlay(),
   lightShafts({ id: 'oracle-shafts-no-depth', ortho: false, sunElevation: 20, wall: false }),
   lightShafts({ id: 'oracle-shafts-no-depth-wide', ortho: false, sunElevation: 20, wall: false, width: 512 }),
   // Keep the wall beyond the near plane and the sun at the same screen position.
