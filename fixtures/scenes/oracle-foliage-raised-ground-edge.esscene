@@ -1,0 +1,247 @@
+{
+ "version": 4,
+ "name": "oracle-foliage-raised-ground-edge",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -14,
+       "y": 41,
+       "z": 35
+      },
+      "rotation": {
+       "x": -0.224951054343865,
+       "y": 0,
+       "z": 0,
+       "w": 0.9743700647852352
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 100,
+      "nearPlane": 0.1,
+      "farPlane": 320,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3,
+      "fov": 36
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.95
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sun",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      },
+      "rotation": {
+       "w": 0.6241639651811594,
+       "x": -0.25853717952260447,
+       "y": 0.681155441263304,
+       "z": 0.28214382185549064
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 1,
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "intensity": 0.34
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Lower ground",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -14,
+       "y": -1,
+       "z": -43
+      },
+      "scale": {
+       "x": 2,
+       "y": 0.02,
+       "z": 2
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.1,
+       "g": 0.158,
+       "b": 0.22,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Raised plateau",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -38.4,
+       "y": 13,
+       "z": -37
+      }
+     }
+    },
+    {
+     "type": "Terrain",
+     "data": {
+      "sizeX": 64,
+      "sizeZ": 48,
+      "cellSize": 1,
+      "collision": false,
+      "height": 0,
+      "baseY": 0,
+      "layerColor0": {
+       "r": 0.245,
+       "g": 0.125,
+       "b": 0.074,
+       "a": 1
+      },
+      "layerColor1": {
+       "r": 0.245,
+       "g": 0.125,
+       "b": 0.074,
+       "a": 1
+      },
+      "layerColor2": {
+       "r": 0.245,
+       "g": 0.125,
+       "b": 0.074,
+       "a": 1
+      },
+      "layerColor3": {
+       "r": 0.245,
+       "g": 0.125,
+       "b": 0.074,
+       "a": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Grass",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": -39
+      }
+     }
+    },
+    {
+     "type": "Foliage",
+     "data": {
+      "material": "/scenes/oracle-foliage-raised-ground-edge.esmaterial",
+      "sizeX": 96,
+      "sizeZ": 52,
+      "cellSize": 96,
+      "count": 4200,
+      "seed": 49,
+      "minScale": 0.94,
+      "maxScale": 1.06,
+      "bladeHeight": 2.1,
+      "bladeWidth": 1.22,
+      "bladeLean": 0.1,
+      "drawDistance": 245,
+      "lodDistance": 170,
+      "castShadows": false,
+      "farLevels": 1
+     }
+    }
+   ]
+  }
+ ]
+}

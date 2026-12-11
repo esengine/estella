@@ -35,7 +35,7 @@ import type { Zones } from '../worldgen/zones';
 import { installFoliageContacts } from './foliageContacts';
 import { lodCullSizeWithin, lodSizeAtDistance, lodSphereRadius } from '../render/lodDistance';
 import { qualityProfileOf } from '../render/qualityRuntime';
-import { buildFoliageCell, buildGrassTemplate, foliageCellVersions, grassCellGrid, type CellSurroundings, type CellVersion, type DensityMap, type FoliageCellSpec } from './cellBuild';
+import { buildFoliageCell, buildGrassTemplate, foliageCellVersions, grassCellGrid, type CellSurroundings, type CellVersion, type DensityMap, type FoliageCellSpec, type GrassGrid } from './cellBuild';
 import { createTextureFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
@@ -786,7 +786,10 @@ export class FoliagePlugin implements Plugin {
         if (instanced) return this.landPlants(app, built, cx, cz, localX, lift, localZ, foliageCellVersions(spec, surroundings()), spec, only);
         // Grass the GPU grows: a field whose versions are layers of their own, on a material that can stand blades by a grid.
         if (!built.source && only !== null && built.instance && materialDeclaresUniform(built.instance, 'u_grassGridOn')) {
-            return this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, surroundings(), only);
+            const grid = grassCellGrid(spec, surroundings());
+            if (!grid) return { entity: null, handles: [] };
+            // Boundary cells use the regular per-blade ground query, on the worker when available.
+            if (grid !== 'edge') return this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, grid, only);
         }
         const here = (): MeshData[] => buildFoliageCell(spec, surroundings(), built.source);
         if (away) {
@@ -814,9 +817,7 @@ export class FoliagePlugin implements Plugin {
      * no geometry is made for it, on a worker or here, and none is kept to bring back after a lost device; its grid is sent again.
      */
     private landGrass(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number,
-                      spec: FoliageCellSpec, around: CellSurroundings, only: number): GrownCell {
-        const grid = grassCellGrid(spec, around);
-        if (!grid) return { entity: null, handles: [] };
+                      spec: FoliageCellSpec, grid: GrassGrid, only: number): GrownCell {
         const world = app.world, data = built.data, field = app.getResource(FoliageRes);
         const key = `grass:${only}`;
         built.shared ??= new Map();

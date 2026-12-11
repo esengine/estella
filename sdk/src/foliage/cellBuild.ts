@@ -268,13 +268,14 @@ function localSides(spec: FoliageCellSpec): { x: number; z: number; sx: number; 
 /**
  * What a cell of grass is, for the GPU to grow it from: the ground under it at GRASS_GRID_SIDE by GRASS_GRID_SIDE places, how many of
  * the blades stand at each (the density map, and none in a zone, in water too deep, on a slope too steep or out of the band of heights)
- * and how tall they are (the scale map). Null where no blade stands anywhere in it.
+ * and how tall they are (the scale map). A mixed ground footprint needs exact per-blade placement: interpolating across
+ * an absent sample puts blades below the ground or outside its edge. Null when there is no grass to place.
  */
-export function grassCellGrid(spec: FoliageCellSpec, around: CellSurroundings): GrassGrid | null {
+export function grassCellGrid(spec: FoliageCellSpec, around: CellSurroundings): GrassGrid | 'edge' | null {
     const n = GRASS_GRID_SIDE, sides = localSides(spec);
     const sy = spec.parentScale?.y ?? 1;
     const heights = new Float32Array(n * n), stand = new Float32Array(n * n), size = new Float32Array(n * n);
-    let any = false, min = Infinity, max = -Infinity;
+    let any = false, hasGround = false, missingGround = false, min = Infinity, max = -Infinity;
     for (let j = 0; j < n; j++) {
         for (let i = 0; i < n; i++) {
             const k = j * n + i;
@@ -282,8 +283,14 @@ export function grassCellGrid(spec: FoliageCellSpec, around: CellSurroundings): 
             const fx = (i / (n - 1) - 0.5) * sides.x * sides.sx, fz = (j / (n - 1) - 0.5) * sides.z * sides.sz;
             const [x, z] = spec.gridAxes ? fieldPoint(spec.centerX, spec.centerZ, fx, fz, spec.gridAxes) : [spec.centerX + fx, spec.centerZ + fz];
             const y = around.ground ? around.ground.heightAt(x, z) : around.flatY;
-            heights[k] = ((y ?? spec.baseY) - spec.baseY) / sy;
-            if (y === null) continue;
+            if (y === null) {
+                if (hasGround) return 'edge';
+                missingGround = true;
+                continue;
+            }
+            if (missingGround) return 'edge';
+            hasGround = true;
+            heights[k] = (y - spec.baseY) / sy;
             let share = around.density ? densityAt(around.density, x, z) : 1;
             if (share > 0 && around.zones?.excluding(x, z, Math.max(0, spec.zonePadding), spec.tags, spec.seed)) share = 0;
             const depth = share > 0 ? around.water?.depthAt(x, z, y) : null;

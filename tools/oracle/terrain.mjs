@@ -2645,6 +2645,44 @@ TERRAIN_SCENES.push(foliageGlint(false), foliageGlint(true));
   }
 }
 
+function foliageRaisedGroundEdge() {
+  const id = 'oracle-foliage-raised-ground-edge';
+  const material = id + '.esmaterial';
+  const doc = scene(id, () => {
+    const eye = camera({ clearFlags: 3, projectionType: 0, fov: 36, nearPlane: 0.1, farPlane: 320 });
+    eye.components[0] = transform([-14, 41, 35], axisAngle([1, 0, 0], -26));
+    const clay = { r: 0.245, g: 0.125, b: 0.074, a: 1 };
+    return [eye, ambient(0.95), sun(sunAim(45, 95), 0.34),
+      mesh('Lower ground', 'cube', [-14, -1, -43], [2, 0.02, 2], [0.10, 0.158, 0.22], { lit: false }),
+      entity('Raised plateau', [transform([-38.4, 13, -37]), { type: 'Terrain', data: {
+        sizeX: 64, sizeZ: 48, cellSize: 1, collision: false, height: 0, baseY: 0,
+        layerColor0: clay, layerColor1: clay, layerColor2: clay, layerColor3: clay,
+      } }]),
+      entity('Grass', [transform([0, 0, -39]), { type: 'Foliage', data: {
+        material: `/scenes/${material}`, sizeX: 96, sizeZ: 52, cellSize: 96, count: 4200, seed: 49,
+        minScale: 0.94, maxScale: 1.06, bladeHeight: 2.1, bladeWidth: 1.22, bladeLean: 0.10,
+        drawDistance: 245, lodDistance: 170, castShadows: false, farLevels: 1,
+      } }]),
+    ];
+  });
+  const lower = [89, 111, 129];
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 72, msaa: 1,
+    files: { [material]: {
+      version: '1.0', type: 'material', shader: 'builtin:foliage', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+      properties: {
+        u_baseColor: { r: 0.079, g: 0.35, b: 0.048, a: 1 }, u_tipColor: { r: 0.44, g: 0.68, b: 0.19, a: 1 }, u_tipFrom: 0.06,
+        u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0, u_strandMinPx: 0,
+      },
+    } },
+    // The first three rays pass below the plateau lip; the fourth sees grass immediately inside the edge.
+    expect: [
+      [166, 163, lower, 5], [168, 176, lower, 5], [170, 181, lower, 5], [160, 145, [108, 154, 75], 18],
+    ].map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol })),
+    about: 'Grass roots stay on raised terrain where its edge cuts through a streamed foliage cell',
+  };
+}
+TERRAIN_SCENES.push(foliageRaisedGroundEdge());
+
 function foliageScaledGrassFade() {
   const id = 'oracle-foliage-scaled-grass-fade';
   const material = id + '.esmaterial';

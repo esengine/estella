@@ -27,7 +27,7 @@ import { Assets } from '../src/asset/AssetPlugin';
 import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { Material } from '../src/render/material';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
-import { buildGrassTemplate, grassCellGrid, GRASS_GRID_SIDE, type FoliageCellSpec } from '../src/foliage/cellBuild';
+import { buildGrassTemplate, grassCellGrid, GRASS_GRID_SIDE, type FoliageCellSpec, type GrassGrid } from '../src/foliage/cellBuild';
 import { WorldStreamingSource } from '../src/residency/components';
 import { createMockModule } from './mocks/wasm';
 
@@ -71,14 +71,15 @@ describe('the patch of blades a grass field shares', () => {
 });
 
 describe('a cell\'s grass grid', () => {
-    const decode = (grid: NonNullable<ReturnType<typeof grassCellGrid>>, i: number, j: number) => {
+    const decode = (grid: GrassGrid, i: number, j: number) => {
         const k = (j * grid.side + i) * 4;
         return { height: grid.min + ((grid.bytes[k]! * 256 + grid.bytes[k + 1]!) / 65535) * grid.range, stand: grid.bytes[k + 2]! / 255, size: grid.bytes[k + 3]! / 255 };
     };
     const slope = { heightAt: (x: number) => 2 + x * 0.25, normalAt: () => [0, 0.97, 0] as const };
 
     it('holds the ground under the cell from its least z, row by row, as heights from the field\'s own', () => {
-        const grid = grassCellGrid(spec({ centerX: 100, baseY: 1 }), { ground: slope, flatY: 0, water: null, zones: null })!;
+        const grid = grassCellGrid(spec({ centerX: 100, baseY: 1 }), { ground: slope, flatY: 0, water: null, zones: null });
+        if (!grid || grid === 'edge') throw new Error('Expected a grass grid');
         expect(grid.side).toBe(GRASS_GRID_SIDE);
         expect(decode(grid, 0, 0).height).toBeCloseTo(2 + (100 - 8) * 0.25 - 1, 2);
         expect(decode(grid, GRASS_GRID_SIDE - 1, 5).height).toBeCloseTo(2 + (100 + 8) * 0.25 - 1, 2);
@@ -87,11 +88,19 @@ describe('a cell\'s grass grid', () => {
 
     it('stands no blade under deep water or where the density map is black, and is nothing where none stands at all', () => {
         const water = { depthAt: (x: number) => (x < 0 ? 1 : null) };
-        const grid = grassCellGrid(spec(), { ground: slope, flatY: 0, water, zones: null })!;
+        const grid = grassCellGrid(spec(), { ground: slope, flatY: 0, water, zones: null });
+        if (!grid || grid === 'edge') throw new Error('Expected a grass grid');
         expect(decode(grid, 2, 16).stand).toBe(0);
         expect(decode(grid, 30, 16).stand).toBe(1);
         const black = { originX: -50, originZ: -50, sizeX: 100, sizeZ: 100, width: 1, height: 1, values: new Uint8Array([0]) };
         expect(grassCellGrid(spec(), { ground: slope, flatY: 0, water: null, zones: null, density: black })).toBeNull();
+    });
+
+    it('uses exact placement at the edge of raised ground and skips a cell with no ground at all', () => {
+        const ground = { ...slope, heightAt: (x: number) => x < -1 ? 13 : null };
+        const around = { ground, flatY: 0, water: null, zones: null };
+        expect(grassCellGrid(spec(), around)).toBe('edge');
+        expect(grassCellGrid(spec({ centerX: 12 }), around)).toBeNull();
     });
 });
 
