@@ -1,0 +1,241 @@
+{
+ "version": 4,
+ "name": "oracle-water-grazing-shelf",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 34,
+       "z": 251
+      },
+      "rotation": {
+       "x": -0.03053851320982266,
+       "y": 0,
+       "z": 0,
+       "w": 0.9995335908367129
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 1,
+      "orthoSize": 33,
+      "nearPlane": 0.1,
+      "farPlane": 1900,
+      "isActive": true,
+      "priority": 0,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Ambient",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "Light",
+     "data": {
+      "type": 2,
+      "color": {
+       "r": 0.36,
+       "g": 0.56,
+       "b": 0.87,
+       "a": 1
+      },
+      "intensity": 0.24
+     }
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Sand bottom",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": -4.2,
+       "z": -150
+      },
+      "scale": {
+       "x": 1.54,
+       "y": 0.014,
+       "z": 22
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.48,
+       "g": 0.27,
+       "b": 0.105,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Shelf marker",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 16,
+       "y": -3.1,
+       "z": -84
+      },
+      "scale": {
+       "x": 0.3,
+       "y": 0.008,
+       "z": 2.4
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 0.76,
+       "g": 0.4,
+       "b": 0.105,
+       "a": 1
+      },
+      "lit": false,
+      "opaque": true,
+      "cullBackfaces": true,
+      "enabled": true,
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Shore foam",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": -40,
+       "y": 0,
+       "z": -150
+      },
+      "scale": {
+       "x": 0.8,
+       "y": 0.001,
+       "z": 22
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": false,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-water-grazing-shelf-foam.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Edge fade",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 40,
+       "y": 0,
+       "z": -150
+      },
+      "scale": {
+       "x": 0.8,
+       "y": 0.001,
+       "z": 22
+      }
+     }
+    },
+    {
+     "type": "MeshRenderer",
+     "data": {
+      "mesh": "builtin:cube",
+      "color": {
+       "r": 1,
+       "g": 1,
+       "b": 1,
+       "a": 1
+      },
+      "lit": true,
+      "opaque": false,
+      "cullBackfaces": true,
+      "enabled": true,
+      "material": "/scenes/oracle-water-grazing-shelf-edge.esmaterial",
+      "castShadows": false
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1865,7 +1865,11 @@ ${SCENE_LOG_DEPTH_GLSL}
 
     // Foam: along the shore, where the water is shallow, broken by noise that moves; and on the crests of the waves.
     // Foam and edge softness belong to this surface point, before refraction.
-    float vertical = column0 * max(incidence, 0.15);
+    // An opaque receiver gives the depth under this pixel even at a grazing angle.
+    // Keep the incidence floor only for the estimated depth where the scene copy has no receiver.
+    float vertical = haveDepth && straightDepth.g < 0.5
+        ? max(dot(P - farPoint, Ngeo), 0.0)
+        : column0 * max(incidence, 0.15);
     // On the ground the surf runs up, the surface drawn is the sheet at its highest and the water may stand lower: what is under this
     // pixel is the ground, as far under it as the picture's depth says, and the sheet covers it only if it stands that high now. bare is
     // how far the water has fallen below this ground as a share of how high it ever comes: nothing while it is covered.

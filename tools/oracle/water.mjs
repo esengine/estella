@@ -1752,6 +1752,43 @@ function waterDetailReflection(far) {
   };
 }
 
+function waterGrazingShelf(steep = false) {
+  const base = 'oracle-water-grazing-shelf';
+  const id = steep ? base + '-steep' : base;
+  const foamMaterial = base + '-foam.esmaterial';
+  const edgeMaterial = base + '-edge.esmaterial';
+  const doc = scene(id, () => {
+    const view = camera({ clearFlags: 3, orthoSize: 33, nearPlane: 0.1, farPlane: 1900 });
+    view.components[0] = transform([0, 34, 251], axisAngle([1, 0, 0], steep ? -12 : -3.5));
+    return [view, ambient(0.24, [0.36, 0.56, 0.87]),
+      mesh('Sand bottom', 'cube', [0, -4.2, -150], [1.54, 0.014, 22], [0.48, 0.27, 0.105], { lit: false, castShadows: false }),
+      mesh('Shelf marker', 'cube', [16, -3.1, -84], [0.30, 0.008, 2.4], [0.76, 0.40, 0.105], { lit: false, castShadows: false }),
+      ...[-1, 1].map((side, i) => mesh(i ? 'Edge fade' : 'Shore foam', 'cube', [side * 40, 0, -150], [0.8, 0.001, 22], [1, 1, 1],
+        { material: `/scenes/${i ? edgeMaterial : foamMaterial}`, opaque: false, castShadows: false })),
+    ];
+  });
+  const deep = { r: 0.012, g: 0.09, b: 0.25, a: 1 };
+  const material = foam => ({
+    version: '1.0', type: 'material', shader: 'builtin:water', blendMode: 0, depthTest: true, depthWrite: true, cull: 0,
+    properties: {
+      u_shallowColor: deep, u_deepColor: deep, u_foamColor: { r: 0.95, g: 0.98, b: 1, a: 1 },
+      u_waveHeight: 0, u_rippleStrength: 0, u_detailStrength0: 0, u_detailStrength1: 0, u_density: 0,
+      u_mirror: 0, u_foamCrest: 0, u_crestScatter: 0, u_causticStrength: 0, u_refractionStrength: 0, u_reflectance: 0.02,
+      u_foamWidth: foam ? 16 : 0, u_edgeSoftness: foam ? 0 : 11, u_rippleLength: 160, u_foamRelief: 0,
+    },
+  });
+  const probes = steep
+    ? [[165, 80, [221, 166, 93]], [170, 147, [178, 138, 94]], [60, 192, [156, 125, 100]]]
+    : [[60, 199, [54, 73, 111]], [80, 204, [61, 74, 108]], [170, 147, [169, 133, 96]], [172, 198, [214, 162, 94]]];
+  return { id, doc, colorSpace: 'linear', warm: true, msaa: 1, steps: 72,
+    quality: { mode: 'off', asyncShaderCompile: false },
+    files: { [foamMaterial]: material(true), [edgeMaterial]: material(false) },
+    expect: probes.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 10 })),
+    about: steep ? 'A steeper view of the shallow shelf keeps its ordinary foam and shore fade'
+      : 'Foam and shore fade at a grazing view use the physical depth to the visible shelf',
+  };
+}
+
 function waterShoreFoam(far, procedural = false) {
   const mode = procedural ? 'breakup' : 'texture';
   const id = `oracle-water-shore-foam-${mode}-${far ? 'rebased' : 'near'}`;
@@ -1819,6 +1856,7 @@ function waterWindGusts(far) {
 
 export const WATER_SCENES = [
   waterWindGusts(false), waterWindGusts(true),
+  waterGrazingShelf(), waterGrazingShelf(true),
   waterShoreFoam(false), waterShoreFoam(true),
   waterShoreFoam(false, true), waterShoreFoam(true, true),
   waterDetailReflection(false), waterDetailReflection(true),
