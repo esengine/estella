@@ -1114,6 +1114,20 @@ export const SCENES = [
   // leaves it 200 to the left of centre. Read as 0 it would be pinned to the
   // camera and sit in the middle, which is what the second probe refuses.
   { id: "parallax-control", tier: "pr", webgpu: true, env: { ESTELLA_VERIFY_SCENE: "/scenes/parallax-control.esscene", ESTELLA_VERIFY_MANIFEST: "/scenes/parallax-control.textures.json", ESTELLA_VERIFY_W: "256", ESTELLA_VERIFY_H: "256", ESTELLA_VERIFY_STEPS: "2", ESTELLA_VERIFY_EXPECT: "[{\"x\":0.1667,\"y\":0.5,\"rgb\":[0,255,0],\"tol\":30},{\"x\":0.5,\"y\":0.5,\"rgb\":[0,0,0],\"tol\":20}]" } },
+  // At parallax zero the same sprite stays centred, including after the camera crosses it.
+  {
+    id: 'parallax-locked', tier: 'pr', webgpu: true,
+    env: {
+      ESTELLA_VERIFY_SCENE: '/scenes/parallax.esscene',
+      ESTELLA_VERIFY_W: '256', ESTELLA_VERIFY_H: '256', ESTELLA_VERIFY_STEPS: '2',
+      ESTELLA_VERIFY_MOVE: JSON.stringify({ component: 'Camera', to: [-200, 0], steps: 3 }),
+      ESTELLA_VERIFY_EXPECT: JSON.stringify([
+        { x: 0.5, y: 0.5, rgb: [0, 255, 0], tol: 30 },
+        { x: 0.1667, y: 0.5, rgb: [0, 0, 0], tol: 20 },
+        { x: 0.8333, y: 0.5, rgb: [0, 0, 0], tol: 20 },
+      ]),
+    },
+  },
   // Three absolutely-positioned boxes inside one flex panel, each a different
   // colour in a different corner: an inset read off the wrong edge moves one of
   // them onto the panel's grey, which no single-corner probe would notice.

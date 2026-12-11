@@ -15,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { listTrackedSources } from './lib/sourceRoots.mjs';
 import { ROOT } from './lib/repo.mjs';
+import { SCENES as RENDER_GATES, sceneFileOf } from './renderScenes.mjs';
 
 const SCENES = 'fixtures/scenes';
 
@@ -40,7 +41,7 @@ const UNDRIVEN = {
     'sprite-outline-cost-plain.esscene': 'what the same 32 layers cost drawn as whole quads',
 };
 
-const drivers = [];
+const drivers = new Set();
 const { files, missing } = listTrackedSources(['tools', 'desktop/scripts', 'bench']);
 if (missing.length) {
     console.log(`check-fixture-scenes: no editor checkout — ${missing.join(', ')} not scanned for drivers.`);
@@ -50,18 +51,16 @@ for (const f of files) {
     if (!/\.(mjs|js|ts)$/.test(f)) continue;
     // Not this file: it names every undriven scene below, so counting itself
     // would make each of them look driven the moment it entered the index.
-    if (f === SELF) continue;
-    drivers.push(readFileSync(path.join(ROOT, f), 'utf8'));
+    if (f === SELF || f === 'tools/renderScenes.mjs') continue;
+    const source = readFileSync(path.join(ROOT, f), 'utf8');
+    for (const name of source.match(/[\w.-]+\.esscene(?![\w.-])/g) ?? []) drivers.add(name);
 }
 
-// The oracle scenes are generated from tools/oracle/ and registered by id, so no source names their file: the generator is the driver.
-{
-    const { ORACLE } = await import('./oracle/index.mjs');
-    for (const o of ORACLE) drivers.push(`${o.id}.esscene`);
-}
-
+// Read resolved paths from the registry, including oracle entries and entries
+// assembled from a scene name, instead of relying on literals in its source.
+const renderScenes = new Set(RENDER_GATES.map(sceneFileOf));
 const scenes = readdirSync(path.join(ROOT, SCENES)).filter((f) => f.endsWith('.esscene'));
-const undriven = scenes.filter((s) => !drivers.some((t) => t.includes(s)));
+const undriven = scenes.filter((s) => !renderScenes.has(`scenes/${s}`) && !drivers.has(s));
 const problems = [];
 for (const s of undriven) {
     if (!UNDRIVEN[s]) problems.push(`  ${SCENES}/${s} — nothing drives it`);
