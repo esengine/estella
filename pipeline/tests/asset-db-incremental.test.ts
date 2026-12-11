@@ -395,6 +395,25 @@ describe('updateAssetIndex — fallbacks (never silent)', () => {
     expect(inc.reason).toContain('directory');
   });
 
+  it('folds in a write named with its folder, as Windows reports one, without walking the project', async () => {
+    const { index: prev } = await scanAssetDatabase(root, { write: false });
+    writeFileSync(path.join(root, 'assets/textures/player.png'), 'NEWPIXELS');
+    writeAsset('assets/textures/extra.png', 'texture', TEX2, 'PNG2');
+    const inc = await updateAssetIndex(root, prev,
+      ['assets', 'assets/textures', 'assets/textures/player.png', 'assets/textures/extra.png', 'assets/textures/extra.png.meta'], { write: false });
+    expect(inc.fullRescan).toBe(false);
+    expect(inc.index).toEqual((await scanAssetDatabase(root, { write: false })).index);
+  });
+
+  it('still walks a folder the index has never seen, even named with a file in it', async () => {
+    const { index: prev } = await scanAssetDatabase(root, { write: false });
+    writeAsset('assets/newdir/inside.png', 'texture', TEX2, 'PNG2');
+    writeAsset('assets/newdir/unnamed.png', 'texture', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'PNG3');
+    const inc = await updateAssetIndex(root, prev, ['assets/newdir', 'assets/newdir/inside.png'], { write: false });
+    expect(inc.fullRescan).toBe(true);
+    expect(inc.index.entries.map(e => e.path)).toContain('assets/newdir/unnamed.png');
+  });
+
   it('reports an orphan adoption when a later event in the same batch requires a full scan', async () => {
     const { index: initial } = await scanAssetDatabase(root, { write: false });
     const orphan = 'assets/textures/orphan.png';

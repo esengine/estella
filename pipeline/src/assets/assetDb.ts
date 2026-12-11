@@ -912,7 +912,15 @@ export async function updateAssetIndex(
   const folderChecks = new Map<string, Promise<boolean>>();
   type EntryRead = Awaited<ReturnType<typeof readIndexEntry>>;
   type Change = { content: string; state: EntryRead | 'missing' | 'orphan' };
-  const probes = await mapLimit([...contentPaths], SCAN_IO_CONCURRENCY, async (content): Promise<Change | string> => {
+  // A folder that was indexed already and is named beside files changed in it is the folder of those files (Windows names
+  // the directory of every write): they are folded in by name, and the folder is no reason to walk the whole project. A
+  // folder named with nothing under it, or one the index has never seen, is still a move, a rename or a copy and walks.
+  const knownFolder = (folder: string): boolean => prev.entries.some(entry => entry.path.startsWith(`${folder}/`));
+  const namesChildOf = (folder: string): boolean => {
+    for (const other of contentPaths) if (other !== folder && other.startsWith(`${folder}/`)) return true;
+    return false;
+  };
+  const probes = await mapLimit([...contentPaths], SCAN_IO_CONCURRENCY, async (content): Promise<Change | string | null> => {
     const abs = path.join(root, content);
     const sidecar = content + META_EXT;
     const folder = path.dirname(content);
@@ -929,6 +937,7 @@ export async function updateAssetIndex(
       lstat(abs + META_EXT).catch(() => null),
     ]);
     if (file?.isSymbolicLink() || meta?.isSymbolicLink()) return `linked asset path (${content})`;
+    if (file?.isDirectory() && !meta && namesChildOf(content) && knownFolder(content)) return null;
     if (file?.isDirectory() || meta?.isDirectory()) return `directory changed (${content})`;
     // A vanished directory can still have indexed descendants outside this batch.
     if (!file && prev.entries.some(entry => entry.path.startsWith(`${content}/`))) {
@@ -950,7 +959,7 @@ export async function updateAssetIndex(
   if (fallback) return full(fallback);
 
   for (const probe of probes) {
-    if (typeof probe === 'string') continue;
+    if (probe === null || typeof probe === 'string') continue;
     const { content } = probe;
     let { state } = probe;
     const before = byPath.get(content);
