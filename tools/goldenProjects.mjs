@@ -1916,6 +1916,12 @@ export const SHIPPED = {
     { notCertifiable: "How water looks is a look, not a game act. sdk/tests/water2d.test.ts holds the material and the water2d scene of the render verification draws it on both backends." },
   "Land erosion that leaves its marks for materials.":
     { notCertifiable: "Shaping a land is authoring, not a game act. pipeline/tests/land.test.ts holds fine erosion on the land's own grid, crumbling that keeps the rock it moves at the foot, and layers laid by `eroded` and `deposited`; no check draws an eroded land." },
+  "A Foliage of mesh plants can draw a cheaper mesh far off.":
+    { notCertifiable: "How far plants are drawn is a look and a cost, not a game act. sdk/tests/foliage-shared-plants.test.ts holds the far versions taking the Far Mesh while the near ones keep the plant; no check draws a field with one." },
+  "A Sky Atmosphere's air has a colour and a density.":
+    { notCertifiable: "A sky's colour is a look, not a game act. The oracle-sky-alien-air and oracle-sky-alien-air-low-sun scenes of the render verification draw another world's air, and sdk/tests/sky-environment.test.ts holds the sky lighting following the same air." },
+  "Sky Atmosphere has a Sun Glow.":
+    { notCertifiable: "A sun's glow is a look, not a game act. The oracle-sky-sun-glow and oracle-sky-sun-glow-low scenes of the render verification draw it high and near the horizon, and sdk/tests/sky-sun-glow.test.ts holds its properties and the default that draws the sky as before." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

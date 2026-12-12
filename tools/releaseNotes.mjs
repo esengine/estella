@@ -12312,4 +12312,428 @@ export const NOTED = {
     { note: "Wilds shows clearer distant ridges at dusk." },
   "fix(water): anchor far caustics to the world":
     { note: "Far caustics stay in place when the render origin moves." },
+  "fix(render): preserve ridge silhouettes through AgX":
+    { note: "AgX preserves shaded silhouettes against bright skies." },
+  "fix(render): share the sky horizon when sun directions match":
+    { note: "Height fog and light shafts respect the sky's horizon when their suns line up." },
+  "fix(render): a blended mesh that writes depth is drawn in a scene with water - the blended draws go under the water for its refraction and again over it, and one that wrote its depth the first time failed its own depth test the second, so a non-opaque mesh with an unblended material vanished":
+    { note: "A mesh that is not Opaque no longer disappears from a scene with water." },
+  "fix(render): keep blob shadows under their owners in large worlds":
+    { note: "Blob shadows stay under their owners in large worlds." },
+  "fix(render): preserve sky coverage through bloom":
+    { note: "Bloom keeps sky and surface coverage separate for later colour effects." },
+  "fix(render): keep small bloom radii close to highlights":
+    { note: "Small bloom radii keep more detail around bright silhouettes." },
+  "perf(render): skip bloom passes at zero volume strength":
+    { note: "Bloom at zero intensity skips its rendering work." },
+  "fix(render): clip world masks in the camera capture viewport":
+    { note: "Scissor masks stay aligned in inset and split-screen cameras." },
+  "fix(camera): refresh idle views when display scaling changes":
+    { note: "Display scaling changes refresh idle viewports." },
+  "fix(camera): measure local impulses from precise world positions":
+    { note: "Local camera shakes reach the right cameras in large worlds." },
+  "fix(timeline): preview local camera impulses at the drawn camera position":
+    { note: "Local camera shakes reach the right cameras in large worlds." },
+  "fix(camera): restore camera corrections in the moving parent frame":
+    { note: "A moving camera rig returns to its framing after an obstruction clears." },
+  "feat(residency): a place the editor previews the world from grows chunks round it - previewViewpoint names a camera the editor draws besides its own view, so plants, rules and voxels stand round it too, and it lapses when no longer named":
+    { note: "A camera preview shows the grass round the camera." },
+  "fix(editor): a camera preview shows the plants round the camera - the grass was grown only round the editor's own view, so a camera standing elsewhere drew bare ground; a previewed camera is now a place plants grow round, and a capture waits for them":
+    { note: "A camera preview shows the grass round the camera." },
+  "fix(camera): redraw changed views on demand":
+    { note: "On-demand rendering updates when the camera view changes." },
+  "fix(water): refresh caustic receivers after strand mask changes":
+    { note: "Water caustics follow changes to strand coverage masks." },
+  "fix(water): clip caustic receivers before depth capture":
+    { note: "Objects above the optical window no longer punch holes in water caustics." },
+  "fix(render): keep distant caustics stable through camera roll":
+    { note: "Distant caustics stay stable as the camera rolls." },
+  "fix(render): encode custom sky radiance in gamma projects":
+    { note: "Custom skies retain their intended brightness and hue in gamma projects." },
+  "fix(render): keep light shaft coverage on depth-only camera overlays":
+    { note: "Light shafts respect translucent foregrounds in a camera that clears only depth." },
+  "fix(editor): a post effect's colour written as hex is a colour - `effects.heightFog.u_fogColor` set to \"#c48cb8\" went into the effect as text and drew the whole frame black; it is now stored as the colour, and a word where a number goes is refused":
+    { note: "A post effect's colour set as hex through automation is stored as a colour." },
+  "fix(render): exclude clear sky between silhouettes from exposure metering":
+    { note: "Sky Meter Weight applies to the sky showing through thin silhouettes." },
+  "fix(ui): keep the pick range as precise as the ray it bounds":
+    { note: "An object exactly on the camera's far plane can be picked again." },
+  "fix(foliage): keep fallen plant visuals at their original foot":
+    { note: "Felled plants keep their footing in large worlds." },
+  "perf(water): specialize shaders for fixed water meshes":
+    { note: "Fixed water meshes can use a lighter shader." },
+  "perf(render): specialize height fog shaders for flat worlds":
+    { note: "Flat worlds with height fog load faster on the first render." },
+  "fix(terrain): keep flat ground visible while edge uploads retry":
+    { note: "Flat terrain stays visible while new atlas edge data retries." },
+  "perf(assets): a write named with its folder is folded into the asset index without walking the project - Windows names the folder of every write, and an indexed folder in a batch made each one a full rescan; a folder named beside files changed in it is now passed over, and only one named alone or never indexed walks":
+    { note: "Writing a file no longer rescans the whole project." },
+  "fix(editor): a folder named beside the files changed in it does not reload everything it holds - Windows names the folder of every write, so a write into assets/land reloaded each mesh, texture and material under it (and under assets/ when that was named), and a plant read its mesh between the old handle being let go and the new one reaching it":
+    { note: "Writing a file no longer reloads every asset in its folder." },
+  "feat(foliage): Far Mesh - a field of mesh plants draws a cheaper mesh of the plant in its far versions, where most of its plants and most of its triangles are":
+    { note: "A Foliage of mesh plants can draw a cheaper mesh far off." },
+  "perf(foliage): grass is grown by the GPU from one patch of blades a field shares and a grid of the ground under each cell - every cell built and kept its own blades, so a dense meadow held hundreds of megabytes of geometry in the JS heap and made its cells on workers before they could stand":
+    { note: "Grass is grown by the GPU and costs a fraction of the memory." },
+  "perf(foliage): a blade of GPU-grown grass that does not stand, or that its distance thins away, is done with first in the vertex shader - over half a meadow's blades are, and each still ran the wind, the parting and the widening before going to a point":
+    { note: "Grass is grown by the GPU" },
+  "perf(foliage): a cell of GPU-grown grass draws only the blades that stand in it, through a mesh that borrows the field's patch of blades and holds indices of its own - every cell drew the whole patch and folded the blades its grid had none of, over half a meadow's triangles":
+    { note: "Grass is grown by the GPU" },
+  "fix(foliage): preserve grass placement and coverage in shadows":
+    { note: "Generated grass casts shadows from its actual blades." },
+  "fix(foliage): keep live placement when a map reload fails":
+    { note: "Foliage keeps its density and scale while its maps reload." },
+  "fix(foliage): a field of mesh plants draws one shared mesh per version and places each plant as an instance - each cell held a copy of the plant for every plant in it, and a field of an 800-vertex flower round a camera standing in it took gigabytes of video memory until the browser took the WebGL context away":
+    { note: "A Foliage of mesh plants no longer runs the GPU out of memory." },
+  "fix(foliage): regrow fields when a placement recipe input changes":
+    { note: "Foliage refreshes when a density or scale recipe input changes." },
+  "fix(foliage): fade shadows from the scene camera distance":
+    { note: "Foliage shadows fade with their plants." },
+  "fix(foliage): share strand widening coverage with the fragment shader":
+    { note: "Thin grass keeps the same coverage across the view." },
+  "fix(foliage): a field whose plant mesh cannot be read grows nothing until it can - it grew grass drawn with the plant's material instead, a square of pale blades where flowers were meant to stand, and stayed so after the mesh came back":
+    { note: "A Foliage whose mesh cannot be read waits for it instead of growing grass." },
+  "perf(assets): load a flipbook's frame textures several at a time":
+    { note: "Sprite animations and timelines made of separate images load much sooner." },
+  "fix(render): preserve sky coverage through FXAA":
+    { note: "FXAA preserves shaded silhouettes through the final tone map." },
+  "perf(foliage): write grass directly into packed mesh buffers":
+    { note: "Grass meshes build with less temporary memory." },
+  "fix(foliage): fade GPU grass by its scaled blade height":
+    { note: "Short grass now fades gradually into the distance." },
+  "fix(foliage): keep grass roots on finite terrain edges":
+    { note: "Grass stays rooted at the edge of raised terrain." },
+  "fix(foliage): respect grass water depth limits at shorelines":
+    { note: "Grass respects its water depth limit at the shoreline." },
+  "fix(render): preserve sky coverage through grayscale":
+    { note: "Grayscale keeps fogged silhouettes clear." },
+  "fix(camera): release group framing zoom when tracking ends":
+    { note: "Group framing gives the lens back when tracking ends." },
+  "fix(render): honor strand coverage maps in hair shadows":
+    { note: "Hair cards cast shadows through their strand coverage texture." },
+  "fix(render): refresh height fog shadows after a sun turn":
+    { note: "Height fog refreshes its shadows when the sun turns." },
+  "feat(land): grass grows shorter as well as sparser where its map fades - thinned alone, a dense meadow still looked full at half its plants and ended in a line against the ground beside it":
+    { note: "A land's grass fades out at the edge of its map." },
+  "fix(land): grass a land grows has a Foliage material of its own - without one it stood still and green and never took the land's wash, so a plant's `wash` did nothing to grass":
+    { note: "Grass grown by a land takes the land's colour and sways." },
+  "fix(land): a step reads where it goes from the ground as it stood before it - read sample by sample while the step raised the ground, a where by slope or height followed the order the samples were made in: dunes under gentler came out hatched diagonally across every crest, rows of stripes under a low sun, and a hill under it lost its flanks":
+    { note: "A land step's `where` reads the ground as it was before the step." },
+  "fix(editor): align landscape spline dropdowns with inspector fields":
+    { note: "Landscape spline dropdowns line up with the other properties." },
+  "fix(terrain): keep spline roads during incomplete asset reloads":
+    { note: "Spline roads stay visible when a mesh or material reload fails." },
+  "fix(render): filter lens flare at the camera border":
+    { note: "Lens flare fades smoothly where a bright source meets the camera border." },
+  "fix(render): preserve sky coverage through lens flare":
+    { note: "Lens flare preserves terrain silhouettes through highlight compression and exposure." },
+  "fix(render): stabilize light shafts when a ridge crosses the sun":
+    { note: "Light shafts fade smoothly as a ridge crosses the sun." },
+  "fix(render): retain ridge occlusion while the sun leaves the frame":
+    { note: "Light shafts keep the ridge's shade as the sun moves offscreen." },
+  "fix(render): preserve sky coverage through light shafts":
+    { note: "Light shafts preserve fogged silhouettes through later color grading." },
+  "fix(render): stop subpixel sun shafts leaking through ridge edges":
+    { note: "Sun shafts stay dim when a small solar disc barely peeks over a ridge." },
+  "fix(render): composite overlapping depth-only cameras in linear light":
+    { note: "Translucent camera overlays preserve the colour of the scene beneath them." },
+  "fix(render): refresh cached mesh shadows after texture writes":
+    { note: "Live changes to a mesh cutout texture refresh its shadow." },
+  "fix(render): preserve thin silhouettes in local exposure":
+    { note: "Local exposure preserves detail on thin silhouettes against a bright sky." },
+  "fix(render): preserve shader variants in standalone material exports":
+    { note: "Standalone material instances retain their shader variant when reloaded." },
+  "fix(material): match live preview uniforms to saved materials":
+    { note: "Material previews match saved colors and shader defaults." },
+  "fix(render): redraw on-demand frames after material changes":
+    { note: "Material edits refresh a still scene in render-on-demand mode." },
+  "fix(render): keep identical material state writes idle":
+    { note: "Repeated material state writes leave still scenes idle." },
+  "fix(render): keep the previous material when a runtime shader variant fails":
+    { note: "A failed runtime shader compile keeps the previous material." },
+  "fix(render): preserve shader features when recompiling material switches":
+    { note: "Changing a material switch keeps the shader's active features." },
+  "fix(render): carry material vertex switches into depth passes":
+    { note: "Mesh shadows and depth follow material vertex switches." },
+  "fix(render): preserve authored material values when world units change":
+    { note: "Changing world units preserves authored material values." },
+  "perf(render): share mesh program lookups across material instances":
+    { note: "3D scenes with many material instances spend less time selecting shader programs." },
+  "fix(export): remove retired mini-game engine subpackage files":
+    { note: "Re-exporting a mini-game removes retired engine files." },
+  "fix(export): report stale mini-game runtime builds":
+    { note: "Mini-game exports warn when a locally built runtime predates the engine source." },
+  "fix(render): align the moon halo with the atmosphere horizon":
+    { note: "Moon glow follows the visible horizon." },
+  "fix(water): refresh caustic receivers for animated foliage":
+    { note: "Water caustics follow foliage as it moves in the wind." },
+  "fix(render): refresh cached depth after albedo mask edits":
+    { note: "Shadows and water caustics follow edits to albedo cutouts." },
+  "fix(native): honour shader warm-up before showing the first scene":
+    { note: "Native exports honour the shader warm-up setting." },
+  "fix(render): separate mesh outline and blend program variants":
+    { note: "Outlined meshes and Multiply materials can share a shader." },
+  "fix(render): keep ridge silhouettes in the final output transform":
+    { note: "Neutral and ACES project output preserve shaded silhouettes against bright skies." },
+  "fix(render): keep pixel-perfect cameras on their pixel grid":
+    { note: "Pixel-perfect cameras keep sharp, evenly sized pixels at every quality level." },
+  "fix(foliage): align placed plant contacts with rebased rendering":
+    { note: "Placed plants respond where they are drawn in large worlds." },
+  "fix(terrain): suspend queries and collision for inactive planets":
+    { note: "Inactive planets stop colliding and pulling bodies." },
+  "fix(terrain): return completed asynchronous planet point samples":
+    { note: "Ground queries can read asynchronously generated planets." },
+  "fix(terrain): publish planet atlases after their edge joins":
+    { note: "Planet terrain stays visible while a replacement atlas retries edge uploads." },
+  "fix(render): keep planetary fog samples on the sunlit side of shadows":
+    { note: "Planetary fog no longer leaks light across shadow boundaries at low fog step counts." },
+  "fix(render): filter narrow highlights on planet terrain":
+    { note: "Glossy planet terrain keeps its highlights as the camera moves." },
+  "fix(terrain): retry the initial planet draw after graphics recovery":
+    { note: "A planet recovers when its first terrain atlas cannot be allocated." },
+  "fix(render): filter highlights over planet curvature":
+    { note: "Glossy planet terrain keeps stable highlights in orthographic views." },
+  "fix(terrain): keep shallow water visible in oblique planet views":
+    { note: "Shallow planet seas follow the camera's view." },
+  "fix(render): fade weak material projections on planet terrain":
+    { note: "Planet materials blend smoothly across slopes." },
+  "fix(terrain): publish reloaded planet generators when their ground is ready":
+    { note: "Planets pick up a replacement generator without clearing the visible ground." },
+  "fix(terrain): retain the planet surface while edge uploads retry":
+    { note: "Planet terrain keeps its previous surface while new edge data uploads." },
+  "fix(terrain): retry retained planet pages after graphics recovery":
+    { note: "Planets retry their coarse terrain after graphics recovery." },
+  "fix(render): filter distant foam crests on planet seas":
+    { note: "Planet shore foam stays stable in distant views." },
+  "fix(terrain): aim shallow-water detail for each camera":
+    { note: "Shallow planet seas retain their shoreline in split-screen views." },
+  "fix(terrain): prepare planetary seas independently":
+    { note: "Planetary seas load independently." },
+  "fix(terrain): keep planet seas above shallow coasts":
+    { note: "Shallow coasts keep their water coverage." },
+  "fix(terrain): preserve the base colour on unpainted planets":
+    { note: "Unpainted areas of a planet keep the first layer's colour." },
+  "fix(playable): honor packaged render-on-demand settings":
+    { note: "Playable exports honor Render On Demand." },
+  "fix(render): redraw on-demand frames after post-process edits":
+    { note: "Post-process edits redraw an idle view." },
+  "fix(render): filter procedural caustics on distant receivers":
+    { note: "Distant procedural caustics keep their light without speckling." },
+  "fix(streaming): restart chunks without waiting for obsolete requests":
+    { note: "Updated procedural chunks can appear while an older request is still pending." },
+  "fix(streaming): release chunks through the layer that published them":
+    { note: "Procedural layers release the resources they published." },
+  "fix(streaming): release procedural layers when an app quits":
+    { note: "Procedural chunks are cleaned up when an app closes." },
+  "fix(terrain): blend lighting across procedural terrain LOD boundaries":
+    { note: "Procedural terrain blends its shading across detail levels." },
+  "fix(camera): preserve framing offsets in large worlds":
+    { note: "Position Composer and Group Framing keep their subjects in frame far from the origin." },
+  "fix(foliage): preserve wind sources across origin shifts":
+    { note: "Wind wakes and bursts bend foliage at the right place in large worlds." },
+  "fix(ui): keep world markers aligned in rebased hierarchies":
+    { note: "Screen markers stay aligned with their models far from the world origin." },
+  "fix(assets): a texture let go of while a lost device was being recovered is forgone without a warning - a meadow made its grass grids again when its ground came back, and every old grid, released after the recovery had read what it owed, was reported as content nobody could refill, hundreds of lines a loss":
+    { note: "No more floods of \"has no provider to refill it\" after a lost GPU device." },
+  "fix(render): preserve sky coverage through scene LUT grading":
+    { note: "Scene LUT grading preserves fogged silhouettes." },
+  "fix(render): respect cutout tint alpha in mesh shadows":
+    { note: "Cutout shadows respect material tint opacity." },
+  "perf(render): reuse caster lists when shadow texture pixels change":
+    { note: "Editing a cutout texture avoids rebuilding the shadow draw lists." },
+  "fix(render): respect subpixel sun occlusion in light shafts":
+    { note: "A ridge can fully block light shafts from a small sun." },
+  "feat(render): a sky's air has a colour and a density - Air Colour is the light it scatters most (blue on the Earth), Air Density how much air there is, so another world's sky can be green, red or pale, its low sun reddened by what that air takes, and the scene is lit by the same sky":
+    { note: "A Sky Atmosphere's air has a colour and a density." },
+  "fix(render): keep starfield detail stable through camera roll":
+    { note: "Starfield detail stays stable near the edge of a wide view." },
+  "fix(render): preserve HDR sky color at terrain silhouettes":
+    { note: "Very bright skies keep their colour through fog and grading." },
+  "fix(render): keep sky-aware grades ahead of merged-image effects":
+    { note: "Post-processing keeps fogged silhouettes clear when adjacent effects are combined." },
+  "fix(render): preserve direct sunlight just above the horizon":
+    { note: "The sun stays visible down to the true horizon near sea level." },
+  "fix(render): keep ambient occlusion outside layered skies":
+    { note: "Fog keeps terrain silhouettes under layered skies." },
+  "fix(render): preserve small moon coverage across pixels":
+    { note: "Small moons keep their brightness as the camera moves." },
+  "fix(render): fade the direct sun halo as the sun sets":
+    { note: "The sun's optional halo fades as the disc sinks below the horizon." },
+  "fix(sky): stabilize sun glow at subpixel sizes":
+    { note: "Small suns keep a steady glow as the camera moves." },
+  "feat(sky): Sun Glow on the Sky Atmosphere - the light the air scatters just off the sun, in the disc's own radii and reddened with it at the horizon; the disc alone read as a point, and a sun meant to blind looked small":
+    { note: "Sky Atmosphere has a Sun Glow." },
+  "fix(render): reproject sky history by view direction":
+    { note: "The sky stays in place when a perspective camera moves sideways." },
+  "fix(render): sample solar disc visibility without ridge leaks":
+    { note: "Light shafts stop leaking beside a covered sun." },
+  "fix(render): preserve resolved state in material exports":
+    { note: "Standalone material exports retain inherited render state." },
+  "fix(streaming): select chunks at rebased source positions":
+    { note: "Large worlds stream the cells under their cameras and streaming sources." },
+  "fix(render): reject cross-silhouette history in TAA and TSR":
+    { note: "Newly revealed sky keeps its colour through TAA and TSR." },
+  "fix(terrain): fit flat terrain to the atlas at minimum detail range":
+    { note: "Flat terrain settles on a complete set of pages on small atlases." },
+  "fix(terrain): wait for stitchable edges before switching atlases":
+    { note: "Terrain keeps the current surface during a quality or material change until the replacement patches can share their edges." },
+  "fix(terrain): keep fine texture edges sharp in surface bakes":
+    { note: "Terrain surface bakes keep fine colour boundaries on software and hardware renderers." },
+  "fix(terrain): filter baked albedo in linear light":
+    { note: "Baked terrain preserves brightness across contrasting layers." },
+  "fix(terrain): refresh the brush preview when its shader reloads":
+    { note: "The terrain brush preview follows material shader reloads." },
+  "fix(terrain): track paint displacement in caustic receivers":
+    { note: "Painted terrain updates underwater caustics when its relief changes." },
+  "fix(terrain): publish only complete atlas allocations":
+    { note: "Terrain keeps its previous draw and collision when an atlas cannot be allocated." },
+  "fix(terrain): use page slopes for heightfield paint queries":
+    { note: "Snowy heightfield ridges report the same terrain layer that the renderer paints." },
+  "fix(render): filter highlights across terrain slopes":
+    { note: "Glossy hillside highlights stay steadier as the camera moves." },
+  "fix(terrain): retain atlas slots used by the visible cut":
+    { note: "Terrain keeps its displayed pages during an in-place atlas retry." },
+  "fix(terrain): keep procedural paint after empty brush dabs":
+    { note: "Zero-strength landscape brush dabs leave procedural paint in place." },
+  "fix(terrain): rebuild ground when height or paint recipe inputs change":
+    { note: "Terrain height and paint follow changes to the images used by their recipes." },
+  "fix(terrain): keep published ground during map reloads":
+    { note: "Terrain stays visible and usable during image reloads." },
+  "fix(terrain): filter narrow highlights across perspective pixels":
+    { note: "Glossy terrain highlights stay steadier as the camera moves." },
+  "fix(terrain): publish GPU pages after all atlas writes complete":
+    { note: "Terrain stays on its existing page while the GPU bakes a replacement." },
+  "fix(terrain): retry flat terrain draw preparation after graphics recovery":
+    { note: "Streamed terrain can appear after its first draw allocation fails." },
+  "fix(terrain): retry and limit atlas join uploads":
+    { note: "Terrain and planet LOD seams recover from interrupted atlas uploads." },
+  "fix(terrain): retain culling bounds when seam uploads fail":
+    { note: "Terrain keeps its culling bounds when a seam upload fails." },
+  "fix(terrain): keep complete layer textures during a partial reload":
+    { note: "Terrain and planet layers keep drawing while their textures are replaced." },
+  "fix(terrain): keep layer map paths and pixels valid in exported games":
+    { note: "Exported terrain layers find their maps and keep their source pixels." },
+  "fix(editor): keep terrain layer creation tied to its scene":
+    { note: "New terrain layer info stays tied to its original scene." },
+  "fix(terrain): publish paint maps only when a brush changes weights":
+    { note: "Masked and ineffective terrain paint dabs preserve automatic layers." },
+  "fix(editor): keep terrain material edits made during a save":
+    { note: "Terrain material edits made during a save stay pending." },
+  "fix(terrain): preserve component map detail on rebased terrain meshes":
+    { note: "Terrain mesh maps keep their detail in large worlds." },
+  "fix(terrain): stream shared ground for every active camera":
+    { note: "Distant split-screen cameras can see the same endless terrain." },
+  "fix(terrain): publish CPU pages after their atlas uploads":
+    { note: "Terrain and planet streaming keep drawing the previous page when a CPU atlas upload is interrupted." },
+  "fix(terrain): a ground's pages are made again once a recovered GPU device is whole - pages made while the device was still owed its content were baked from a blank height field, so after a lost context the ground stayed flat and unpainted, its far hills and the grass coloured from it gone":
+    { note: "The ground looks as it did after the GPU context is lost and comes back." },
+  "fix(terrain): restore mesh bindings on reused ground patches":
+    { note: "Reused terrain patches recover their mesh and bounds." },
+  "fix(terrain): retain ground materials until replacement layers are ready":
+    { note: "Terrain keeps its previous material while replacement layers are unavailable." },
+  "fix(terrain): refresh layers when a texture recipe input changes":
+    { note: "Terrain and planet layers refresh when a texture recipe input changes." },
+  "fix(render): fade terrain relief on steep slopes":
+    { note: "Terrain relief fades smoothly into steep slopes." },
+  "fix(terrain): decode layer images using their packaged file format":
+    { note: "Terrain can use texture recipes and their baked images in exported games." },
+  "fix(terrain): keep morph settings with the displayed cut":
+    { note: "Terrain holds its shape while replacement detail streams." },
+  "fix(terrain): keep height ranges with their displayed pages":
+    { note: "Terrain height edits preserve the visible relief while pages rebuild." },
+  "fix(terrain): keep unbounded terrain coverage independent of detail range":
+    { note: "Unbounded terrain keeps more detail near the camera on small atlases." },
+  "fix(terrain): keep stitchable ground while edge pages stream":
+    { note: "Terrain keeps the previous connected surface while it loads patches needed for a level-of-detail seam." },
+  "fix(terrain): preserve equivalent surface bakes when detail changes":
+    { note: "Terrain keeps its baked textures through more LOD changes." },
+  "fix(terrain): filter distant surfaces when baked pages are too fine":
+    { note: "Baked terrain no longer produces bands of false colour at grazing angles." },
+  "fix(terrain): share baked surfaces across camera projections":
+    { note: "Perspective and orthographic cameras can share one terrain surface atlas." },
+  "fix(terrain): budget rejected page uploads":
+    { note: "Terrain streaming respects its frame budget when page uploads are rejected." },
+  "fix(render): fade in the distant terrain texture repeat":
+    { note: "Distant terrain textures blend in without a hard ring." },
+  "fix(render): report rejected texture subregion uploads":
+    { note: "Terrain atlas retries can detect rejected texture writes." },
+  "fix(app): a tick runs one frame at a time - started while the loop's frame was between two of its schedules, it ran its own among them, two renderer frames were open at once and the editor driven by tools died with every system out of bounds; it now runs after the frame in flight, the loop waits for a tick in flight, and ticks asked for meanwhile are one frame":
+    { note: "A frame asked for with `app.tick()` no longer runs inside another." },
+  "fix(tilemap): a click of a painting tool that cannot change the layer says why - a locked layer, a palette still loading, an empty brush or a fill onto the brush's own tile did nothing at all, and read as a prefab's tilemap that cannot be painted":
+    { note: "A tile tool that cannot paint says why." },
+  "fix(tilemap): a selection that is not a layer is moved and turned in tilemap mode - with the mode pinned and a paint tool still chosen, the tool took every click, so a prop's gizmo showed and could not be dragged":
+    { note: "Props over a tilemap can be moved and rotated in tilemap mode." },
+  "fix(render): preserve ridge silhouettes through ACES tone mapping":
+    { note: "Manual ACES tone mapping preserves silhouettes against bright skies." },
+  "fix(render): read light shaft coverage from transparent cameras":
+    { note: "Light shafts respect translucent sprites when the camera clears to transparent black." },
+  "fix(modeling): the tree guide says what a species tree's trunk, spread, crown and lean are - the first three times the species' own, lean a share of the height - where it called them all shares of the height":
+    { note: "The tree guide gives a species tree's `trunk`, `spread`, `crown` and `lean` in the units the tree step reads." },
+  "fix(water): preserve caustics at underwater depth edges":
+    { note: "Underwater caustics stay lit along submerged ledges." },
+  "fix(render): preserve sky coverage through vignette":
+    { note: "Vignette preserves antialiased sky silhouettes." },
+  "fix(voxel): align the drawn terrain with its query and collision origin":
+    { note: "Voxel terrain stays aligned with its queries and collision geometry." },
+  "fix(voxel): keep terrain textures fixed across render origin shifts":
+    { note: "Voxel terrain textures stay in place when the render origin moves." },
+  "fix(water): keep procedural caustics continuous at depth edges":
+    { note: "Shallow-water caustics stay lit along submerged ledges." },
+  "fix(water): preserve opaque backdrops through underwater refraction":
+    { note: "Opaque backdrops remain visible from underwater." },
+  "fix(water): keep custom shorelines through mesh reloads":
+    { note: "Custom water keeps its shoreline if a mesh reload fails." },
+  "fix(water): use receiver depth for foam and shore fade":
+    { note: "Shallow water keeps its foam and shore transparency from low viewing angles." },
+  "fix(water): align filtered textures with the baked grid":
+    { note: "Water shading follows the baked shoreline more closely." },
+  "fix(water): preserve HDR glint colour on water surfaces":
+    { note: "Intense water glints keep their colour through tone mapping." },
+  "fix(water): bake expanded shorelines in implicit regions":
+    { note: "Expanded shorelines now render fully without a Water Zone." },
+  "fix(water): read ripple heights on native renderers":
+    { note: "Water ripple height queries now work on native builds." },
+  "fix(water): sample settled swell on native renderers":
+    { note: "Floating bodies can follow sheltered waves on native builds." },
+  "fix(render): keep water detail filtering stable through camera roll":
+    { note: "Water detail stays steadier when the camera rolls." },
+  "fix(water): preserve underwater detail beneath reflections":
+    { note: "Shore reflections preserve the light coming through the water." },
+  "fix(water): refresh shoreline consumers when the last body is removed":
+    { note: "Plants return when a lake is removed." },
+  "fix(render): filter distant shore foam breakup":
+    { note: "Distant river and lake foam stays stable." },
+  "fix(water): interpolate decoded distances across shorelines":
+    { note: "Shoreline shading follows the baked water boundary more closely." },
+  "fix(water): keep zero-offset refraction on its original pixel":
+    { note: "Water with zero refraction offset keeps its original scene sample." },
+  "fix(shaders): the GLSL a WebGPU build translates knows the scene camera and the water pattern's phase - the engine's frame and light blocks gained them and the table the translation reads was not made again, so Foliage and every shader naming either failed to translate and drew nothing under WebGPU":
+    { note: "Grass and water draw again under WebGPU." },
+  "fix(examples): balance the bright sky and distant terrain in Wilds":
+    { note: "Wilds keeps distant terrain more readable against the sunset sky." },
+  "fix(examples): retain shaded terrain detail in Wilds":
+    { note: "Wilds keeps the lake's shaded slopes visible against the bright sky." },
+  "fix(examples): soften Wilds bloom over backlit hills":
+    { note: "Wilds keeps distant hills readable against the sunset." },
+  "fix(examples): narrow the sunset bloom around Wilds ridgelines":
+    { note: "The Wilds example keeps more detail in backlit slopes." },
+  "fix(examples): retain distant silhouettes in Wilds fog":
+    { note: "Wilds keeps more detail in the distant ridges and treeline." },
+  "fix(examples): preserve Wilds materials when rebuilding assets":
+    { note: "Regenerating Wilds keeps its lake and snow materials." },
+  "fix(examples): soften bright snow ridges in Wilds":
+    { note: "Wilds has softer snow highlights at sunset." },
+  "fix(examples): fit Wilds in the WeChat main-package budget":
+    { note: "Wilds fits the WeChat main-package budget." },
+  "fix(worldgen): keep parented zones aligned with rebased terrain":
+    { note: "World zones affect the ground where they are placed in large worlds." },
+  "fix(worldgen): rebuild and isolate same-name 2D world replacements":
+    { note: "A replacement 2D world uses its new settings even when the seed stays the same." },
+  "fix(worldgen): keep generated placements aligned to the ground frame":
+    { note: "Generated objects and decorations stay aligned to the sampled ground." },
+  "fix(worldgen): preserve planar placement coordinates at distant origins":
+    { note: "Generated objects stay on their planned ground in large worlds." },
+  "fix(worldgen): keep planar placements at their sampled world positions":
+    { note: "Planar placements stay on the sampled ground when the generator moves." },
+  "fix(worldgen): release old chunks across unfinished rules changes":
+    { note: "Generated scenery clears when its generator is removed during a rules load." },
 };
