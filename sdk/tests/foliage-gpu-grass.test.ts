@@ -36,6 +36,7 @@ import { textureRefill } from '../src/wasm/textureRefill';
 import { log } from '../src/util/logger';
 import { bakesOf } from '../src/runtime/bakes';
 import * as planning from '../src/runtime/planPool';
+import { grassGrid, type GrassGridRequest } from '../src/worldgen/planWorker';
 import { createMockModule } from './mocks/wasm';
 
 const frames = async (app: App, n: number) => { for (let i = 0; i < n; i++) { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); } };
@@ -184,8 +185,8 @@ describe('a grass field the GPU grows', () => {
         setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
         let next = 100;
         const instances: number[] = [], released: number[] = [];
-        const run = vi.fn();
-        vi.spyOn(planning, 'planPool').mockReturnValue({ size: 1, run } as never);
+        // No workers: the grids are sampled here (the workers' turn is the next test).
+        vi.spyOn(planning, 'planPool').mockReturnValue(null);
         vi.spyOn(Material, 'createInstance').mockImplementation(() => { const h = next++; instances.push(h); return h; });
         vi.spyOn(Material, 'release').mockImplementation((h: number) => { released.push(h); });
         const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
@@ -204,7 +205,6 @@ describe('a grass field the GPU grows', () => {
         app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 80, sizeZ: 80, cellSize: 20, count: 300, drawDistance: 200,
             lodDistance: 60, farLevels: 1, castShadows: false, material: 7 });
         try {
-            // A worker can take boundary meshes, but this flat field samples its grids on the main thread.
             // With no budget only the four cells touching the origin in each of the two bands can start.
             const clock = vi.spyOn(bakesOf(app), 'hasTime').mockReturnValue(false);
             await frames(app, 4);
@@ -213,7 +213,6 @@ describe('a grass field the GPU grows', () => {
             expect(textures.made).toHaveLength(4);
             clock.mockRestore();
             await frames(app, 60);
-            expect(run).not.toHaveBeenCalled();
             const cells = app.world.getEntitiesWithComponents([MeshRenderer]);
             expect(cells).toHaveLength(32);
             // One patch a version (the near one and the far one), whatever the number of cells.
@@ -242,6 +241,83 @@ describe('a grass field the GPU grows', () => {
             for (const m of materials) expect(released).toContain(m);
             expect(textures.released.sort()).toEqual([...textures.made].sort());
             for (const handle of textures.made) expect(textureRefill(handle)).toBeUndefined();
+        } finally { app.quit(); }
+    });
+
+    it('asks the workers for each cell\'s grid once for all its bands, and lands the cells within the frame\'s budget', async () => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        let next = 100;
+        // The pool answers as the worker does, a turn of the event loop later.
+        const run = vi.fn(async (_worker: number, request: Record<string, unknown>) => {
+            if (request.type !== 'grassGrid') throw new Error(`unexpected ${String(request.type)}`);
+            return grassGrid(request as unknown as GrassGridRequest).result;
+        });
+        vi.spyOn(planning, 'planPool').mockReturnValue({ size: 2, run } as never);
+        vi.spyOn(Material, 'createInstance').mockImplementation(() => next++);
+        vi.spyOn(Material, 'release').mockImplementation(() => {});
+        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        vi.spyOn(Material, 'get').mockImplementation(() => undefined);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        let mesh = 1;
+        app.insertResource(Assets, {
+            createMesh: () => mesh++, releaseBuiltMesh: () => {}, onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        const eye = app.world.spawn();
+        app.world.insert(eye, Transform); app.world.insert(eye, WorldStreamingSource, { ...WorldStreamingSource._default });
+        const entity = app.world.spawn(); app.world.insert(entity, Transform);
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 80, sizeZ: 80, cellSize: 20, count: 300, drawDistance: 200,
+            lodDistance: 60, farLevels: 1, castShadows: false, material: 7 });
+        try {
+            // With no budget a frame lands one cell, whatever the workers have answered.
+            const clock = vi.spyOn(bakesOf(app), 'hasTime').mockReturnValue(false);
+            await frames(app, 4);
+            const early = app.world.getEntitiesWithComponents([MeshRenderer]).length;
+            expect(early).toBeGreaterThan(0);
+            expect(early).toBeLessThanOrEqual(4);
+            clock.mockRestore();
+            await frames(app, 60);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(32);
+            // Sixteen cells, two bands each: one grid asked of the workers a cell, one texture a cell.
+            expect(run.mock.calls.filter(([, r]) => r.type === 'grassGrid')).toHaveLength(16);
+            expect(textures.made).toHaveLength(16);
+        } finally { app.quit(); }
+    });
+
+    it('makes a grid a worker failed as its cell lands, one landing a frame with no budget, and keeps asking the workers', async () => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        let next = 100, fails = 0;
+        // A worker that has lost what the field grows against: every ask fails.
+        const run = vi.fn(async () => { fails++; throw new Error('what the foliage grows against is not known to this worker'); });
+        vi.spyOn(planning, 'planPool').mockReturnValue({ size: 1, run } as never);
+        vi.spyOn(log, 'warn').mockImplementation(() => {});
+        vi.spyOn(Material, 'createInstance').mockImplementation(() => next++);
+        vi.spyOn(Material, 'release').mockImplementation(() => {});
+        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        vi.spyOn(Material, 'get').mockImplementation(() => undefined);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        let mesh = 1;
+        app.insertResource(Assets, {
+            createMesh: () => mesh++, releaseBuiltMesh: () => {}, onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        const eye = app.world.spawn();
+        app.world.insert(eye, Transform); app.world.insert(eye, WorldStreamingSource, { ...WorldStreamingSource._default });
+        const entity = app.world.spawn(); app.world.insert(entity, Transform);
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 80, sizeZ: 80, cellSize: 20, count: 300, drawDistance: 200,
+            lodDistance: 60, farLevels: 1, castShadows: false, material: 7 });
+        try {
+            const clock = vi.spyOn(bakesOf(app), 'hasTime').mockReturnValue(false);
+            await frames(app, 4);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer]).length).toBeLessThanOrEqual(4);
+            clock.mockRestore();
+            await frames(app, 60);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(32);
+            // Every cell was asked of the workers: a failure does not take the field off them.
+            expect(fails).toBe(16);
+            expect(log.warn).toHaveBeenCalledTimes(1);
         } finally { app.quit(); }
     });
 

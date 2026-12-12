@@ -46,7 +46,7 @@ import { fieldArea, fieldPoint, type FieldArea } from './fieldArea';
 import { ImageRevisions, imagePixelsAt, type LayerSourceWatch } from '../terrain/layerArrays';
 import { bakesOf } from '../runtime/bakes';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
-import type { FoliageCellRequest, FoliageSurroundingsSpec } from '../worldgen/planWorker';
+import type { FoliageCellRequest, FoliageSurroundingsSpec, GrassGridRequest } from '../worldgen/planWorker';
 
 /**
  * How many cells an area is cut into along x and z: as many as it takes for none to be wider than `cellSize`, however large the area.
@@ -237,7 +237,11 @@ interface BuiltFoliage extends PlacementMaps {
     /** Ground is independent of the blade mesh. Only bands of the current generation can acquire these surfaces. */
     surfaces?: Map<string, GrassSurface>;
     /** Its cells' geometry made on the workers, for the surroundings `key` names; null where they cannot be given those. */
-    away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null };
+    away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null; grid?: ((cell: FoliageCellSpec) => Promise<GrassGrid | 'edge' | null>) | null };
+    /** The grass grids asked of the workers and not answered yet, by cell: every band of a cell waits on the one ask. */
+    gridAsks?: Map<string, Promise<GrassGrid | 'edge' | null | 'here'>>;
+    /** A worker has failed one of its grass grids (said once). */
+    gridFailed?: boolean;
 }
 
 const COLOUR_MAP_UNIFORMS = ['u_colorMap', 'u_colorMapArea', 'u_colorMapFrameCorner', 'u_colorMapAxes', 'u_colorMapFrom', 'u_colorMapStrength'] as const;
@@ -681,8 +685,8 @@ export class FoliagePlugin implements Plugin {
             chunksOf(app).set<GrownCell>(layerOf(entity, level), {
                 label: 'Growing the plants',
                 budgetGroup,
-                // A grid can still send boundary cells to a worker after the local ground query.
-                async: mode === 'mesh' && away !== null,
+                // Made on the workers where they can be (a grass grid too): the layer then takes none of the frame's budget to make, only to land.
+                async: (mode === 'mesh' || mode === 'grid') && away !== null,
                 waiting: waiting || built.loading || !!built.meshMissing,
                 ...area,
                 cameraGround: centre,
@@ -756,7 +760,7 @@ export class FoliagePlugin implements Plugin {
         const mapArea = built.density || built.scale ? `:${area.originX}:${area.originZ}:${area.sizeX}:${area.sizeZ}:${area.gridAxes?.join() ?? ""}` : '';
         const key = `foliage:${entity}:${built.epoch}:${revision}:${flatY}${mapArea}`;
         if (built.away?.key === key) return built.away.grow;
-        const none = (): null => { built.away = { key, grow: null }; return null; };
+        const none = (): null => { built.away = { key, grow: null, grid: null }; return null; };
         const pool = planPool();
         if (!pool) return none();
         const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
@@ -771,21 +775,29 @@ export class FoliagePlugin implements Plugin {
         const around = (): FoliageSurroundingsSpec => ({ ground, flatY, water: waterData, zones: zones ? [...zones.all()] : [], density, scale });
         const source = built.source;
         const sourceKey = source ? `${key}:mesh` : undefined;
+        // Cells are spread over the workers by where they are, as the world's squares are.
+        const workerOf = (cell: FoliageCellSpec): number =>
+            Math.abs((Math.floor(cell.centerX / 256) * 73856093) ^ (Math.floor(cell.centerZ / 256) * 19349663)) % pool.size;
+        const send = <R>(worker: number, request: Record<string, unknown>): Promise<R> =>
+            pool.run<R>(worker, request).catch((e: unknown) => {
+                forgetSent(worker, key);
+                throw e;
+            });
         const grow = (cell: FoliageCellSpec): Promise<MeshData[]> => {
-            // Cells are spread over the workers by where they are, as the world's squares are.
-            const worker = Math.abs((Math.floor(cell.centerX / 256) * 73856093) ^ (Math.floor(cell.centerZ / 256) * 19349663)) % pool.size;
-            const first = firstSend(worker, key);
+            const worker = workerOf(cell), first = firstSend(worker, key);
             const request: FoliageCellRequest = {
                 id: 0, type: 'foliageCell', key, cell,
                 ...(first ? { around: around() } : {}),
                 ...(sourceKey ? { sourceKey, ...(first ? { source: source! } : {}) } : {}),
             };
-            return pool.run<MeshData[]>(worker, request as unknown as Record<string, unknown>).catch((e: unknown) => {
-                forgetSent(worker, key);
-                throw e;
-            });
+            return send<MeshData[]>(worker, request as unknown as Record<string, unknown>);
         };
-        built.away = { key, grow };
+        const grid = (cell: FoliageCellSpec): Promise<GrassGrid | 'edge' | null> => {
+            const worker = workerOf(cell), first = firstSend(worker, key);
+            const request: GrassGridRequest = { id: 0, type: 'grassGrid', key, cell, ...(first ? { around: around() } : {}) };
+            return send<GrassGrid | 'edge' | null>(worker, request as unknown as Record<string, unknown>);
+        };
+        built.away = { key, grow, grid: source ? null : grid };
         return grow;
     }
 
@@ -861,6 +873,49 @@ export class FoliagePlugin implements Plugin {
             const surfaces = built.surfaces ??= new Map<string, GrassSurface>();
             const key = `${cx},${cz}`, band = 1 << only;
             let surface = surfaces.get(key);
+            if (away) {
+                // The grid is made on a worker, one ask for every band of the cell, and the cell lands on a later frame within the field's
+                // budget: made here, a turn of the view over a meadow stopped the frame for each cell it brought into reach. The layer is
+                // asked for every cell at once, so nothing here may be made outside the landing queue: a grid a worker could not make is
+                // made here as the cell lands, and the next ask sends the surroundings again.
+                const fresh = !surface || (surface.bands & band) !== 0;
+                const asks = built.gridAsks ??= new Map();
+                let ask = fresh ? asks.get(key) : undefined;
+                if (fresh && !ask) {
+                    const gridAway = built.away?.grid;
+                    const made: Promise<GrassGrid | 'edge' | null | 'here'> = gridAway ? gridAway(spec).catch((e: unknown) => {
+                        if (!built.gridFailed) log.warn('foliage', 'a worker failed a grass grid; it is made on the main thread as the cell lands', e);
+                        built.gridFailed = true;
+                        return 'here' as const;
+                    }) : Promise.resolve('here' as const);
+                    asks.set(key, made);
+                    void made.finally(() => { if (asks.get(key) === made) asks.delete(key); });
+                    ask = made;
+                }
+                const field = app.getResource(FoliageRes);
+                const current = (): boolean => !signal?.aborted && built.generation === generation && app.world.valid(parent);
+                return Promise.resolve(fresh ? ask! : surface!.grid).then(async (answer) => {
+                    // Boundary cells take the per-blade ground query, on a worker as a field of mesh cells does.
+                    const meshes = answer === 'edge' && current()
+                        ? await (built.away?.grow?.(spec).catch(() => null) ?? Promise.resolve(null)) : null;
+                    return new Promise<GrownCell | null>((resolve, reject) => field.landed_.push(() => {
+                        if (!current()) { resolve(null); return; }
+                        try {
+                            const grid = answer === 'here' ? app.measureFrameScope('foliage.grassGrid', () => grassCellGrid(spec, surroundings())) : answer;
+                            if (grid === 'edge') {
+                                resolve(this.land(app, built, cx, cz, localX, lift, localZ, meshes ?? buildFoliageCell(spec, surroundings(), built.source), true));
+                                return;
+                            }
+                            if (!grid) { resolve({ entity: null, handles: [] }); return; }
+                            // The bands of a cell that land together share its surface: whichever lands first makes it.
+                            const here = surfaces.get(key);
+                            const held = here && !(here.bands & band) ? here : { grid, texture: 0, bands: 0 };
+                            const cell = app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, held, only));
+                            resolve(holdGrassSurface(surfaces, key, held, band, cell));
+                        } catch (e) { reject(e); }
+                    }));
+                });
+            }
             // A second request for a resident band is an explicit chunk invalidation within this generation.
             if (!surface || (surface.bands & band)) {
                 const grid = app.measureFrameScope('foliage.grassGrid', () => grassCellGrid(spec, surroundings()));
@@ -881,7 +936,7 @@ export class FoliagePlugin implements Plugin {
             // A worker that fails a cell does not leave a hole in the field: that cell is made here, and so are the ones after it.
             const made = away(spec).catch((e: unknown) => {
                 if (built.away?.grow) log.warn('foliage', 'the workers failed a cell; this field grows its cells on the main thread from here', e);
-                if (built.away) built.away = { key: built.away.key, grow: null };
+                if (built.away) built.away = { ...built.away, grow: null };
                 return null;
             });
             return made.then((meshes) => new Promise<GrownCell | null>((resolve, reject) => {

@@ -31,7 +31,7 @@ import { faceOf, type SphereNode } from '../terrain/sphere';
 import { makePlanetPage, type PlanetPageSource } from '../terrain/planetPages';
 import { makePage, type PageImage } from '../terrain/pages';
 import type { MeshData } from '../asset/meshFormat';
-import { buildFoliageCell, cellTransfers, type CellSurroundings, type DensityMap, type FoliageCellSpec } from '../foliage/cellBuild';
+import { buildFoliageCell, cellTransfers, grassCellGrid, type CellSurroundings, type DensityMap, type FoliageCellSpec, type GrassGrid } from '../foliage/cellBuild';
 
 /** What a plan is made from: everything the main thread knew when it made its own. */
 export interface PlanSpec {
@@ -296,8 +296,16 @@ const surroundings = new Map<string, CellSurroundings>();
 const plantSources = new Map<string, MeshData>();
 const SURROUNDINGS_KEPT = 8;
 
-/** The geometry of a Foliage's cell, as the main thread would build it: the same function, given the same ground as data. @internal */
-export function foliageCell(r: FoliageCellRequest): { result: MeshData[]; transfer: ArrayBuffer[] } {
+/** The grid of the ground under a cell of GPU-grown grass ({@link grassCellGrid}), grown against what `key` names. */
+export interface GrassGridRequest {
+    id: number;
+    type: 'grassGrid';
+    key: string;
+    around?: FoliageSurroundingsSpec;
+    cell: FoliageCellSpec;
+}
+
+function surroundingsOf(r: { key: string; around?: FoliageSurroundingsSpec }): CellSurroundings {
     let around = surroundings.get(r.key);
     if (!around) {
         if (!r.around) throw new Error(`what the foliage ${r.key} grows against is not known to this worker`);
@@ -310,6 +318,21 @@ export function foliageCell(r: FoliageCellRequest): { result: MeshData[]; transf
         surroundings.set(r.key, around);
         if (surroundings.size > SURROUNDINGS_KEPT) surroundings.delete(surroundings.keys().next().value!);
     }
+    return around;
+}
+
+/**
+ * A grass cell's grid, as the main thread would make it: a thousand questions of the ground per cell, each a bicubic read and a normal,
+ * which made turning the view over a meadow stall the frame its cells were wanted in. @internal
+ */
+export function grassGrid(r: GrassGridRequest): { result: GrassGrid | 'edge' | null; transfer: ArrayBuffer[] } {
+    const grid = grassCellGrid(r.cell, surroundingsOf(r));
+    return { result: grid, transfer: grid && grid !== 'edge' ? [grid.bytes.buffer as ArrayBuffer] : [] };
+}
+
+/** The geometry of a Foliage's cell, as the main thread would build it: the same function, given the same ground as data. @internal */
+export function foliageCell(r: FoliageCellRequest): { result: MeshData[]; transfer: ArrayBuffer[] } {
+    const around = surroundingsOf(r);
     let source: MeshData | null = null;
     if (r.sourceKey !== undefined) {
         if (r.source) {
@@ -324,7 +347,7 @@ export function foliageCell(r: FoliageCellRequest): { result: MeshData[]; transf
 }
 
 // The worker's loop. Absent where this file is imported as a module (a test), where `self` is not a worker's scope.
-declare const self: { onmessage: ((e: { data: PlacementsRequest | PageRequest | GroundPageRequest | TerrainPageRequest | FoliageCellRequest }) => void) | null; postMessage(m: unknown, transfer?: ArrayBuffer[]): void } | undefined;
+declare const self: { onmessage: ((e: { data: PlacementsRequest | PageRequest | GroundPageRequest | TerrainPageRequest | FoliageCellRequest | GrassGridRequest }) => void) | null; postMessage(m: unknown, transfer?: ArrayBuffer[]): void } | undefined;
 if (typeof self !== 'undefined' && typeof (self as { importScripts?: unknown }).importScripts === 'function') {
     self.onmessage = (e) => {
         const m = e.data;
@@ -334,6 +357,9 @@ if (typeof self !== 'undefined' && typeof (self as { importScripts?: unknown }).
         else if ((m as { type?: string }).type === 'terrainPage') terrainPage(m as TerrainPageRequest).then((r) => self!.postMessage({ id: m.id, result: r.result }, r.transfer), fail);
         else if ((m as { type?: string }).type === 'foliageCell') {
             try { const r = foliageCell(m as FoliageCellRequest); self!.postMessage({ id: m.id, result: r.result }, r.transfer); } catch (err) { fail(err); }
+        }
+        else if ((m as { type?: string }).type === 'grassGrid') {
+            try { const r = grassGrid(m as GrassGridRequest); self!.postMessage({ id: m.id, result: r.result }, r.transfer); } catch (err) { fail(err); }
         }
         else placements(m as PlacementsRequest).then((result) => self!.postMessage({ id: m.id, result }), fail);
     };
