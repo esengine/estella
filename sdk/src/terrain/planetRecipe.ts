@@ -15,7 +15,7 @@
  *          its text and the recipe to the worker pool, and a planet is made off the main thread wherever it is opened.
  */
 
-import type { PlanetProvider, PlanetRegion, PlanetSamples } from './planetProvider';
+import { lakeTangents, type PlanetLake, type PlanetProvider, type PlanetRegion, type PlanetSamples } from './planetProvider';
 
 /** Where a step acts or a layer lies: between heights (world units above the radius), on slopes (degrees), under a noise. */
 export interface PlanetRecipeWhere {
@@ -46,6 +46,11 @@ export interface PlanetRecipe {
     unit?: number;
     shape: PlanetRecipeStep[];
     paint?: PlanetRecipePaint[];
+    /**
+     * Water in some of the craters: `chance` of a crater holding a lake (0 to 1), filled `fill` of the way from its floor to where it would spill over
+     * its lowest rim (default 0.85). A crater shallower than `least` (recipe lengths, default 1) holds none.
+     */
+    lakes?: { chance: number; fill?: number; least?: number; seed?: number };
 }
 
 /**
@@ -215,6 +220,108 @@ export function samplePlanetRecipe(recipe: PlanetRecipe, region: PlanetRegion): 
     return { heights, paint };
 }
 
+/** How many ways round a lake its shore is found along, and how many steps out along each. */
+const LAKE_WAYS = 24;
+const LAKE_STEPS = 12;
+/** How far out from a crater's middle its shore is looked for, in crater radii. */
+const LAKE_REACH = 1.7;
+/** How many craters' shores are looked for between two frames. */
+const LAKES_A_SLICE = 4;
+
+/**
+ * The lakes a recipe's `lakes` puts in its craters: each crater that holds one is filled from its floor toward its lowest rim, the height water would
+ * spill over, and its shore is where the ground rises over that level along each way out. Craters lie in the same cells as the sampler lays them,
+ * so a lake is in the crater it is drawn in.
+ */
+export function planetRecipeLakes(recipe: PlanetRecipe, seed: number, radius: number): PlanetLake[] {
+    return planetRecipeLakesIn(recipe, seed, radius, planetRecipeCraterLakes(recipe, seed, radius));
+}
+
+/** The craters of a recipe that its `lakes` fill: the direction of each middle and its radius, before their shores are looked for. */
+export function planetRecipeCraterLakes(recipe: PlanetRecipe, seed: number, radius: number): { d: [number, number, number]; cr: number }[] {
+    const spec = recipe.lakes;
+    if (!spec || !(spec.chance > 0)) return [];
+    const unit = recipe.unit && recipe.unit > 0 ? recipe.unit : 1;
+    // The sampler's hash: the same cells, the same craters.
+    const hash = (x: number, y: number, z: number, s: number): number => {
+        let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(z, 0x1b873593) ^ Math.imul(s, 0x9e3779b1);
+        h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    };
+    const baseSeed = seed | 0, r = radius;
+    const found: { d: [number, number, number]; cr: number }[] = [];
+    for (const step of recipe.shape ?? []) {
+        if (step.op !== 'craters') continue;
+        const s = baseSeed + (step.seed ?? 0) * 7919;
+        const sp = step.spacing * unit, chance = step.chance ?? 0.6;
+        const rmin = step.radius[0] * unit, rmax = step.radius[1] * unit;
+        const n = Math.ceil((r + sp) / sp) + 1;
+        for (let gx = -n; gx <= n; gx++) for (let gy = -n; gy <= n; gy++) for (let gz = -n; gz <= n; gz++) {
+            if (hash(gx, gy, gz, s + 1) > chance) continue;
+            const px = (gx + hash(gx, gy, gz, s + 2)) * sp, py = (gy + hash(gx, gy, gz, s + 3)) * sp, pz = (gz + hash(gx, gy, gz, s + 4)) * sp;
+            const len = Math.hypot(px, py, pz);
+            if (!(len > 0) || Math.abs(len - r) > sp) continue;
+            if (hash(gx, gy, gz, s + 6 + (spec.seed ?? 0) * 31) >= spec.chance) continue;
+            found.push({ d: [px / len, py / len, pz / len], cr: rmin + (rmax - rmin) * hash(gx, gy, gz, s + 5) });
+        }
+    }
+    return found;
+}
+
+/** The lakes in `found` (some of {@link planetRecipeCraterLakes}): each filled toward its lowest rim, its shore where the ground rises over it. */
+export function planetRecipeLakesIn(recipe: PlanetRecipe, seed: number, radius: number, found: readonly { d: [number, number, number]; cr: number }[]): PlanetLake[] {
+    const spec = recipe.lakes;
+    if (!spec || !found.length) return [];
+    const unit = recipe.unit && recipe.unit > 0 ? recipe.unit : 1;
+    const r = radius;
+    // Every crater's middle and its ways out, read in one go.
+    const per = 1 + LAKE_WAYS * LAKE_STEPS;
+    const dirs = new Float32Array(found.length * per * 3);
+    const at = (i: number, k: number, x: number, y: number, z: number): void => {
+        const len = Math.hypot(x, y, z);
+        dirs.set([x / len, y / len, z / len], (i * per + k) * 3);
+    };
+    found.forEach(({ d, cr }, i) => {
+        const [a, b] = lakeTangents(d);
+        at(i, 0, d[0], d[1], d[2]);
+        for (let w = 0; w < LAKE_WAYS; w++) {
+            const t = (w / LAKE_WAYS) * Math.PI * 2, c = Math.cos(t), sn = Math.sin(t);
+            for (let j = 0; j < LAKE_STEPS; j++) {
+                const angle = (cr * LAKE_REACH * (j + 1) / LAKE_STEPS) / r;
+                const along = Math.sin(angle), up = Math.cos(angle);
+                at(i, 1 + w * LAKE_STEPS + j, d[0] * up + (a[0] * c + b[0] * sn) * along, d[1] * up + (a[1] * c + b[1] * sn) * along, d[2] * up + (a[2] * c + b[2] * sn) * along);
+            }
+        }
+    });
+    const heights = samplePlanetRecipe(recipe, { world: '', seed, version: 1, radius, directions: dirs, count: found.length * per }).heights;
+    const fill = Math.min(Math.max(spec.fill ?? 0.85, 0), 1), least = (spec.least ?? 1) * unit;
+    const lakes: PlanetLake[] = [];
+    found.forEach(({ d, cr }, i) => {
+        const h = (k: number): number => heights[i * per + k]!;
+        const floor = h(0);
+        // The rim water would spill over: along each way the highest ground before the reach ends; the lowest of those.
+        let spill = Infinity;
+        for (let w = 0; w < LAKE_WAYS; w++) {
+            let top = -Infinity;
+            for (let j = 0; j < LAKE_STEPS; j++) top = Math.max(top, h(1 + w * LAKE_STEPS + j));
+            spill = Math.min(spill, top);
+        }
+        if (!(spill - floor >= least)) return;
+        const level = floor + (spill - floor) * fill;
+        const shore: number[] = [];
+        for (let w = 0; w < LAKE_WAYS; w++) {
+            // Out to the first step whose ground is over the water: the edge is under the ground.
+            let j = 0;
+            while (j < LAKE_STEPS - 1 && h(1 + w * LAKE_STEPS + j) <= level) j++;
+            // Read along the radius; measured on the water's own sphere, as it is drawn.
+            shore.push((cr * LAKE_REACH * (j + 1) / LAKE_STEPS) * (r + level) / r);
+        }
+        lakes.push({ direction: d, level, shore });
+    });
+    return lakes;
+}
+
 /** The least and most height a recipe can make: every step at its furthest, so the GPU's encoding never clips the ground. */
 export function planetRecipeRange(recipe: PlanetRecipe): [number, number] {
     const unit = recipe.unit && recipe.unit > 0 ? recipe.unit : 1;
@@ -253,6 +360,12 @@ export function checkPlanetRecipe(value: unknown): string | null {
     for (const [i, rule] of (recipe.paint ?? []).entries()) {
         if (![1, 2, 3].includes(rule?.layer)) return `paint[${i}]: layer is 1, 2 or 3 (layer 0 is what no rule covers)`;
     }
+    if (recipe.lakes !== undefined) {
+        const l = recipe.lakes;
+        if (!l || typeof l !== 'object' || !(l.chance >= 0 && l.chance <= 1)) return 'lakes: chance, from 0 to 1, of a crater holding one';
+        if (l.fill !== undefined && !(l.fill >= 0 && l.fill <= 1)) return 'lakes.fill: from 0 (the floor) to 1 (the lowest rim)';
+        if (!recipe.shape.some((step) => step?.op === 'craters')) return 'lakes: they stand in craters, and the shape has no craters step';
+    }
     return null;
 }
 
@@ -261,11 +374,28 @@ export function planetRecipeProvider(path: string, recipe: PlanetRecipe): Planet
     const text = JSON.stringify(recipe);
     const id = `estella:recipe:${path}#${fingerprint(text)}`;
     const range = planetRecipeRange(recipe);
+    let lakesKey = '', lakes: Promise<PlanetLake[]> = Promise.resolve([]);
     return {
         id,
         versions: [1],
         range: () => range,
         sample: (region) => samplePlanetRecipe(recipe, region),
+        // A few craters at a time, between frames: a small world holds a thousand craters, and each lake's shore is a few hundred samples.
+        lakes: (seed, _version, radius) => {
+            const key = `${seed}:${radius}`;
+            if (lakesKey !== key) {
+                lakesKey = key;
+                lakes = (async () => {
+                    const found = planetRecipeCraterLakes(recipe, seed, radius), out: PlanetLake[] = [];
+                    for (let i = 0; i < found.length; i += LAKES_A_SLICE) {
+                        if (i) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+                        out.push(...planetRecipeLakesIn(recipe, seed, radius, found.slice(i, i + LAKES_A_SLICE)));
+                    }
+                    return out;
+                })();
+            }
+            return lakes;
+        },
         workerSource: `const recipe = ${text};\nconst evaluate = ${samplePlanetRecipe.toString()};\n`
             + `export default { id: ${JSON.stringify(id)}, versions: [1], fields: [], sample: (region) => evaluate(recipe, region) };\n`,
     };

@@ -12,6 +12,7 @@
  *          of it. The planet's provider is the game's own generator, handed over as the text of a self-contained module and loaded here, which is what lets
  *          the ground be read in the worker with no help from the main thread.
  */
+import type { PlanetLake } from '../terrain/planetProvider';
 import { setWorldgenLimits, worldgenLimits, type WorldgenLimits } from '../worldgenLimits';
 import type { Placement } from './plan';
 import type { WorldPlan } from './plan';
@@ -44,6 +45,8 @@ export interface PlanSpec {
     face: number;
     radius: number;
     centre: [number, number, number];
+    /** The planet's lakes over its sea. */
+    lakes?: PlanetLake[];
     layers: string[];
     fieldNames: string[];
     /** The zones over the face, in its plane. */
@@ -134,7 +137,7 @@ async function makeFor(spec: PlanSpec, load: ProviderLoader): Promise<Made> {
     for (const z of spec.zones) zones.set(z);
     return { face, ...makeFacePlan(face, {
         rules: spec.rules, farRules: farRulesOf(spec.rules), seed: spec.seed, world: spec.world, seaLevel: spec.seaLevel,
-        layers: spec.layers, fieldNames: spec.fieldNames, zones,
+        lakes: spec.lakes, radius: spec.radius, layers: spec.layers, fieldNames: spec.fieldNames, zones,
     }) };
 }
 

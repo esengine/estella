@@ -17,6 +17,7 @@
  *
  *          A server without a renderer makes the plan and the interactive entities, and nothing that is only drawn.
  */
+import type { PlanetLake } from '../terrain/planetProvider';
 import { REFERENCE_UNITS_PER_METER, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { worldgenLimits } from '../worldgenLimits';
 import type { App, Plugin } from '../app/app';
@@ -216,6 +217,8 @@ interface BuiltWorld {
     planetPaint?: PlanetPainter;
     /** A world on a planet whose plan waits for the planet to say what it is (its ground and layers), which it does a frame after it is made. */
     waitingForPlanet: boolean;
+    /** The planet's lakes the faces were planned with. */
+    planetLakes?: readonly PlanetLake[];
 }
 
 /** One face of a planet's world: its plane, its plan (and the sparser one for far versions) and the zones over it. */
@@ -449,7 +452,9 @@ export class WorldGenPlugin implements Plugin {
                     || (built.faces && planet?.groundGeneration !== undefined && built.planetGroundGeneration !== planet.groundGeneration)
                     // A planet taken down (to be built again, its ground's source arrived) takes its world with it: the world waits for it again
                     // rather than making chunks on a planet that is not there.
-                    || (built.faces && data.surface === WorldSurface.Planet && !planet)) {
+                    || (built.faces && data.surface === WorldSurface.Planet && !planet)
+                    // Its lakes arrived (or changed): what stands in them is laid out again.
+                    || (built.faces && planet && built.planetLakes !== planet.lakes)) {
                     built = this.make(app, gens, entity, data, built);
                     gens.built_.set(entity, built);
                 }
@@ -672,11 +677,12 @@ export class WorldGenPlugin implements Plugin {
         const ground = facts();
         if (!ground) { built.waitingForPlanet = true; return; }
         built.planetGroundGeneration = ground.groundGeneration;
+        built.planetLakes = ground.lakes;
         const farRules = farRulesOf(rules);
         built.faces = planetFaces(facts, Math.max(data.groundStep || GROUND_STEP * worldUnitsPerMeter(), 0.1)).map((face) => {
             const zones = new FaceZones(face);
             const { plan, farPlan } = makeFacePlan(face, {
-                rules, farRules, seed: data.seed, world: data.world, seaLevel: data.seaLevel,
+                rules, farRules, seed: data.seed, world: data.world, seaLevel: data.seaLevel, lakes: ground.lakes, radius: ground.radius,
                 layers: ground.layers, fieldNames: ground.fieldNames, zones: zones.zones,
             });
             // A zone that changes makes again only the chunks of this face it reaches, and paints the ground under it again.
@@ -929,6 +935,7 @@ export class WorldGenPlugin implements Plugin {
         return {
             rules: { ...built.rules!, fields: undefined, plants: undefined } as WorldRules, seed: data.seed, world: data.world, seaLevel: data.seaLevel, groundStep: unit.face.step,
             face: unit.face.face, radius: facts.radius, centre: facts.centre, layers: [...facts.layers], fieldNames: [...facts.fieldNames],
+            ...(facts.lakes?.length ? { lakes: facts.lakes.map((l) => ({ direction: l.direction, level: l.level, shore: [...l.shore] })) } : {}),
             zones: [...unit.zones.zones.all()], provider: facts.worker!, limits: { ...worldgenLimits() },
         };
     }

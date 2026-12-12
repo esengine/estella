@@ -13,6 +13,7 @@
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { SCENE_COPY_GLSL, SCENE_LOG_DEPTH_GLSL, VIEW_SPECULAR_AA_GLSL, WATER_DETAIL_VISIBILITY_GLSL, WATER_SURFACE_GLSL } from '../render/shaderLib';
 import type { Vec3, Vec4 } from '../types';
+import { lakeTangents, type PlanetLake } from './planetProvider';
 
 const TAU = 2 * Math.PI;
 const SEA_WARP_LENGTHS = [2.7, 3.1, 2.3] as const;
@@ -87,6 +88,61 @@ export function buildSphereMesh(rings: number, segments: number, capRings = 1): 
         at += 6;
     }
     return { channels, vertexStride, vertexCount: count, vertices, indices, aabbMin: [-1, -1, -1], aabbMax: [1, 1, 1] };
+}
+
+/** How many rings a lake's surface has from its middle to its shore. */
+const LAKE_RINGS = 8;
+
+/**
+ * A lake's surface: a disc on the sphere at `radius` (the planet's radius plus the lake's level), out to the lake's shore along each of its ways, its
+ * places relative to its middle (where the lake's entity stands) so they keep their precision on a large planet, its normals out of the sphere.
+ */
+export function buildLakeMesh(lake: PlanetLake, radius: number): MeshData {
+    const ways = lake.shore.length;
+    const { channels, vertexStride } = packChannels([
+        { semantic: MeshChannel.Position, components: 3, type: MeshChannelType.Float32 },
+        { semantic: MeshChannel.TexCoord0, components: 2, type: MeshChannelType.Float32 },
+        { semantic: MeshChannel.Color, components: 4, type: MeshChannelType.UNorm8 },
+        { semantic: MeshChannel.Normal, components: 3, type: MeshChannelType.Float32 },
+    ]);
+    const d = lake.direction, [a, b] = lakeTangents(d);
+    const count = 1 + ways * LAKE_RINGS;
+    const vertices = new Uint8Array(count * vertexStride);
+    const view = new DataView(vertices.buffer);
+    const [pos, uv, color, normal] = channels.map((c) => c.offset) as [number, number, number, number];
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    const put = (k: number, n: readonly number[], u: number, v: number): void => {
+        const base = k * vertexStride;
+        for (let c = 0; c < 3; c++) {
+            // Relative to the middle, taken before narrowing to float.
+            const p = (n[c]! - d[c]!) * radius;
+            view.setFloat32(base + pos + c * 4, p, true);
+            view.setFloat32(base + normal + c * 4, n[c]!, true);
+            min[c] = Math.min(min[c]!, p); max[c] = Math.max(max[c]!, p);
+        }
+        view.setFloat32(base + uv, u, true); view.setFloat32(base + uv + 4, v, true);
+        for (let c = 0; c < 4; c++) view.setUint8(base + color + c, 255);
+    };
+    put(0, d, 0.5, 0);
+    for (let w = 0; w < ways; w++) {
+        const t = (w / ways) * Math.PI * 2, c = Math.cos(t), sn = Math.sin(t);
+        const way = [a[0] * c + b[0] * sn, a[1] * c + b[1] * sn, a[2] * c + b[2] * sn];
+        for (let j = 1; j <= LAKE_RINGS; j++) {
+            const angle = (lake.shore[w]! * j / LAKE_RINGS) / radius, along = Math.sin(angle), up = Math.cos(angle);
+            put(1 + w * LAKE_RINGS + (j - 1), [d[0] * up + way[0]! * along, d[1] * up + way[1]! * along, d[2] * up + way[2]! * along], w / ways, j / LAKE_RINGS);
+        }
+    }
+    const indices = new Uint32Array(ways * (2 * LAKE_RINGS - 1) * 3);
+    let at = 0;
+    const ring = (w: number, j: number): number => 1 + (w % ways) * LAKE_RINGS + (j - 1);
+    for (let w = 0; w < ways; w++) {
+        // Counter-clockwise seen from above the water: the ways turn clockwise about the outward normal.
+        indices.set([0, ring(w + 1, 1), ring(w, 1)], at); at += 3;
+        for (let j = 1; j < LAKE_RINGS; j++) {
+            indices.set([ring(w, j), ring(w + 1, j), ring(w, j + 1), ring(w + 1, j), ring(w + 1, j + 1), ring(w, j + 1)], at); at += 6;
+        }
+    }
+    return { channels, vertexStride, vertexCount: count, vertices, indices, aabbMin: min as [number, number, number], aabbMax: max as [number, number, number] };
 }
 
 import { makeBuiltinShaderTemplate } from '../render/builtinShaders';

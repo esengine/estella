@@ -46,9 +46,9 @@ import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SC
 import { createPageAtlases, releasePageAtlases } from './atlases';
 import { currentPageDrawFailure, type PageDrawFailure } from './pageDevice';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
-import { buildSphereMesh, planetSeaWavePhases, SEA_FOAM_DEPTH_FRACTION } from './planetSea';
+import { buildLakeMesh, buildSphereMesh, planetSeaWavePhases, SEA_FOAM_DEPTH_FRACTION } from './planetSea';
 import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
-import { planetProvider, type PlanetProvider } from './planetProvider';
+import { planetProvider, type PlanetLake, type PlanetProvider } from './planetProvider';
 import { checkPlanetRecipe, planetRecipeProvider, type PlanetRecipe } from './planetRecipe';
 import { preparePlanetPage, type PlanetPageSource } from './planetPages';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
@@ -246,6 +246,20 @@ interface Built extends PlanetAtlas, GroundLayerState {
     sea: { entity: Entity; mesh: SeaMesh; material: number; base: number; cap: boolean; centre: Vec3; rotation?: Quat; frame?: { centre: Vec3; waveLength: number } } | null;
     seaLoading?: Promise<void>;
     seaFailedOn?: number;
+    /** The lakes the provider's ground holds above the sea, drawn with the sea's shader: one entity, mesh and material instance a lake. */
+    lakes: Lakes | null;
+    lakesLoading?: Promise<void>;
+    lakesFailedOn?: number;
+}
+
+interface Lakes {
+    /** What they were made for: the provider, seed, radius and sea level. */
+    key: string;
+    /** The lakes drawn, as the provider gave them. */
+    found: readonly PlanetLake[];
+    assets: AssetsData;
+    base: number;
+    each: { entity: Entity; mesh: number; material: number; radius: number; frame?: { centre: Vec3; waveLength: number } }[];
 }
 
 interface PlanetPageBox {
@@ -417,6 +431,7 @@ export class PlanetPlugin implements Plugin {
                 built.drawRoot = drawRoot;
                 this.syncDrawRootActivity(app, drawRoot, true);
                 this.keepSea(app, entity, drawRoot, built, at);
+                this.keepLakes(app, entity, drawRoot, built, at);
                 if (!built.instance) {
                     if (!built.pending) void this.prepare(app, built);
                     continue;
@@ -454,7 +469,7 @@ export class PlanetPlugin implements Plugin {
         const built: Built = {
             signature, data: { ...data }, provider, source: null, tree: null, epoch, draws: 0, table: new PageTable(this.quality_.terrainAtlasSize),
             heights: 0, paint: 0, mesh: 0, instance: 0, nodes: new Map(), spare: [], wanted: new Map(), fit: 1, asked: new Set(), pageRequestsInFlight: 0, pending: false, failure: null, arrays: [], packed: '', packing: false,
-            painted: 0, sea: null,
+            painted: 0, sea: null, lakes: null,
         };
         if (!provider) {
             built.failure = data.recipe ? this.recipes_.why(data.recipe)
@@ -524,6 +539,11 @@ export class PlanetPlugin implements Plugin {
             app.world.setParent(built.sea.entity, root);
             next.sea = built.sea;
             built.sea = null;
+        }
+        if (built.lakes) {
+            for (const lake of built.lakes.each) app.world.setParent(lake.entity, root);
+            next.lakes = built.lakes;
+            built.lakes = null;
         }
         built.replacementGround = undefined;
         this.destroy(app, built);
@@ -1000,6 +1020,110 @@ export class PlanetPlugin implements Plugin {
         app.pipeline?.demand.request();
     }
 
+    /** The lakes: made when the planet's provider has some over its sea, made again when what they stand on changes, let go with the planet. */
+    private keepLakes(app: App, entity: Entity, drawRoot: Entity, built: Built, centre: Vec3): void {
+        const d = built.data, provider = built.provider;
+        const key = provider?.lakes && app.hasResource(Assets) ? `${provider.id}|${d.seed}|${d.generatorVersion}|${d.radius}|${d.sea ? d.seaLevel : -Infinity}` : '';
+        if (built.lakes && built.lakes.key !== key) this.dropLakes(app, built);
+        if (!key) { built.lakesFailedOn = undefined; return; }
+        if (!built.lakes) {
+            const device = deviceGeneration();
+            if (built.lakesLoading || built.lakesFailedOn === device || getDeviceStatus() !== DeviceStatus.Live) return;
+            const current = (): boolean => built.lakesLoading === loading && this.planets_?.built_.get(entity) === built;
+            const loading: Promise<void> = this.makeLakes(app, entity, drawRoot, built, key, current).catch((error: unknown) => {
+                if (!current()) return;
+                built.lakesFailedOn = device;
+                log.warn('planet', 'Could not make the lakes', error);
+            }).finally(() => {
+                if (current()) built.lakesLoading = undefined;
+            });
+            built.lakesLoading = loading;
+            return;
+        }
+        this.updateLakes(built.lakes, d, centre);
+    }
+
+    private updateLakes(lakes: Lakes, d: PlanetData, centre: Vec3): void {
+        const c = d.seaColor;
+        for (const lake of lakes.each) {
+            const o = renderOrigin();
+            const relative = { x: centre.x - o.x, y: centre.y - o.y, z: centre.z - o.z };
+            const last = lake.frame;
+            if (!last || last.waveLength !== d.seaWaveLength || last.centre.x !== relative.x || last.centre.y !== relative.y || last.centre.z !== relative.z) {
+                lake.frame = { centre: relative, waveLength: d.seaWaveLength };
+                const { warpFoam, waves, fifthWave } = planetSeaWavePhases(relative, d.seaWaveLength);
+                Material.setUniform(lake.material, 'u_planetCenter', { ...relative, w: 1 });
+                Material.setUniform(lake.material, 'u_seaWarpFoamPhase', warpFoam);
+                Material.setUniform(lake.material, 'u_seaWavePhase', waves);
+                Material.setUniform(lake.material, 'u_seaWavePhaseFifth', fifthWave);
+            }
+            Material.setUniform(lake.material, 'u_seaColor', { x: c.r, y: c.g, z: c.b, w: 1 });
+            Material.setUniform(lake.material, 'u_seaOpacity', d.seaOpacity);
+            Material.setUniform(lake.material, 'u_seaRadius', lake.radius);
+            Material.setUniform(lake.material, 'u_waveLength', d.seaWaveLength);
+            Material.setUniform(lake.material, 'u_waveSteepness', d.seaWaveSteepness);
+            Material.setUniform(lake.material, 'u_shallowDepth', d.seaShallowDepth);
+        }
+    }
+
+    /** Makes the lakes: a disc of the sea's shader in each hollow the provider fills, standing at its middle under the planet's draw root. */
+    private async makeLakes(app: App, entity: Entity, drawRoot: Entity, built: Built, key: string, current: () => boolean): Promise<void> {
+        const world = app.world, assets = app.getResource(Assets), d = built.data;
+        const all = await built.provider!.lakes!(d.seed, d.generatorVersion, d.radius);
+        const source = await assets.load<MaterialShaderSource>('material-shader', 'builtin:planet-sea');
+        if (!current() || !world.valid(drawRoot)
+            || !app.hasResource(Assets) || app.getResource(Assets) !== assets || getDeviceStatus() !== DeviceStatus.Live) return;
+        // Water below the sea is the sea's.
+        const found = all.filter((lake) => !d.sea || lake.level > d.seaLevel);
+        const lakes: Lakes = { key, found, assets, base: 0, each: [] };
+        try {
+            if (found.length) {
+                lakes.base = Material.createFromAsset({
+                    version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:planet-sea', blendMode: BlendMode.Normal,
+                    depthTest: true, depthWrite: false, cull: CullMode.None, properties: { u_surfaceDepth: 1 },
+                }, source.compile([]));
+                if (!lakes.base) throw new Error('The graphics device refused the lake material');
+            }
+            for (const lake of found) {
+                const radius = d.radius + lake.level;
+                const mesh = assets.createMesh(buildLakeMesh(lake, radius));
+                if (!mesh) throw new Error('The graphics device refused a lake mesh');
+                const material = Material.createInstance(lakes.base);
+                if (!material) { assets.releaseBuiltMesh(mesh); throw new Error('The graphics device refused a lake material'); }
+                const e = world.spawn('PlanetLake');
+                world.insert(e, RuntimeOnly);
+                const [x, y, z] = lake.direction;
+                world.insert(e, Transform, { position: { x: x * radius, y: y * radius, z: z * radius } });
+                world.insert(e, MeshRenderer, { mesh, material, lit: true, opaque: false, cullBackfaces: false, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
+                world.setParent(e, drawRoot);
+                lakes.each.push({ entity: e, mesh, material, radius });
+            }
+        } catch (error) {
+            this.releaseLakes(app, lakes);
+            throw error;
+        }
+        built.lakes = lakes;
+        this.updateLakes(lakes, d, renderWorldPosition(world, entity, world.get(entity, Transform)));
+        app.pipeline?.demand.request();
+    }
+
+    private releaseLakes(app: App, lakes: Lakes): void {
+        for (const lake of lakes.each) {
+            if (app.world.valid(lake.entity)) app.world.despawn(lake.entity);
+            lakes.assets.releaseBuiltMesh(lake.mesh);
+            Material.release(lake.material);
+        }
+        if (lakes.base) Material.release(lakes.base);
+        lakes.each = [];
+    }
+
+    private dropLakes(app: App, built: Built): void {
+        built.lakesLoading = undefined;
+        if (!built.lakes) return;
+        this.releaseLakes(app, built.lakes);
+        built.lakes = null;
+    }
+
     private dropSea(app: App, built: Built): void {
         if (!built.sea) return;
         if (app.world.valid(built.sea.entity)) app.world.despawn(built.sea.entity);
@@ -1264,6 +1388,7 @@ export class PlanetPlugin implements Plugin {
     private publishSurface(app: App, registry: PlanetRegistry, entity: Entity, built: Built, source: PlanetPageSource, at: Vec3): void {
         registry.planets.set(entity, {
             groundGeneration: built.epoch,
+            ...(built.lakes ? { lakes: built.lakes.found } : {}),
             centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
             height: (dx, dy, dz) => samplePlanetPoint(source, dx, dy, dz)?.heights[0] ?? null,
             paint: (dx, dy, dz) => { const got = samplePlanetPoint(source, dx, dy, dz); return got?.paint ? Array.from(got.paint.subarray(0, 4)) : null; },
@@ -1313,6 +1438,7 @@ export class PlanetPlugin implements Plugin {
         built.epoch++;
         this.cancelGroundReplacement(app, built);
         this.dropSea(app, built);
+        this.dropLakes(app, built);
         this.releaseDraw(app, built);
         dropWorldTranslation(app.world, built.drawRoot);
         built.drawRoot = undefined;

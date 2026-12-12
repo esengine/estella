@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect } from 'vitest';
-import { checkPlanetRecipe, planetRecipeProvider, planetRecipeRange, samplePlanetRecipe, type PlanetRecipe } from '../src/terrain/planetRecipe';
-import type { PlanetRegion } from '../src/terrain/planetProvider';
+import { checkPlanetRecipe, planetRecipeLakes, planetRecipeProvider, planetRecipeRange, samplePlanetRecipe, type PlanetRecipe } from '../src/terrain/planetRecipe';
+import { lakeDepthAt, lakeTangents, type PlanetRegion } from '../src/terrain/planetProvider';
+import { buildLakeMesh } from '../src/terrain/planetSea';
 
 const recipe: PlanetRecipe = {
     unit: 100,
@@ -81,5 +82,59 @@ describe('planet recipes', () => {
         expect(checkPlanetRecipe({ shape: [{ op: 'mountains' }] })).toMatch(/op is one of/);
         expect(checkPlanetRecipe({ shape: [{ op: 'noise', amplitude: 1, scale: 0 }] })).toMatch(/scale must be above 0/);
         expect(checkPlanetRecipe({ shape: [], paint: [{ layer: 0, where: {} }] })).toMatch(/layer is 1, 2 or 3/);
+    });
+});
+
+describe('planet recipe lakes', () => {
+    const wet: PlanetRecipe = { ...recipe, lakes: { chance: 0.5, fill: 0.8, least: 2 } };
+    const R = 1_000_000;
+    const heightAt = (d: readonly number[]): number => samplePlanetRecipe(wet, { world: '', seed: 3, version: 1, radius: R, directions: new Float32Array(d), count: 1 }).heights[0]!;
+    const along = (lake: { direction: readonly number[]; level: number }, way: number, ways: number, distance: number): [number, number, number] => {
+        const d = lake.direction as [number, number, number], [a, b] = lakeTangents(d);
+        const t = (way / ways) * Math.PI * 2, angle = distance / (R + lake.level);
+        const w = [0, 1, 2].map((k) => a[k]! * Math.cos(t) + b[k]! * Math.sin(t));
+        return [0, 1, 2].map((k) => d[k]! * Math.cos(angle) + w[k]! * Math.sin(angle)) as [number, number, number];
+    };
+
+    it('fill craters short of their lowest rim, and close their shores where the ground rises over the water', () => {
+        const lakes = planetRecipeLakes(wet, 3, R);
+        expect(lakes.length).toBeGreaterThan(10);
+        for (const lake of lakes.slice(0, 12)) {
+            expect(heightAt(lake.direction)).toBeLessThan(lake.level);
+            const ways = lake.shore.length;
+            for (let w = 0; w < ways; w++) expect(heightAt(along(lake, w, ways, lake.shore[w]!))).toBeGreaterThan(lake.level);
+        }
+        // The same seed, the same lakes; none without the recipe saying so.
+        expect(planetRecipeLakes(wet, 3, R)).toEqual(lakes);
+        expect(planetRecipeLakes(recipe, 3, R)).toEqual([]);
+    });
+
+    it('say how deep the water is inside a shore, how far over it an island stands, and that there is none outside it', () => {
+        const lake = planetRecipeLakes(wet, 3, R)[0]!;
+        const ways = lake.shore.length;
+        expect(lakeDepthAt([lake], R, lake.direction, lake.level - 300)).toBeCloseTo(300, 6);
+        expect(lakeDepthAt([lake], R, along(lake, 0, ways, lake.shore[0]! * 0.5), lake.level - 10)).toBeCloseTo(10, 6);
+        expect(lakeDepthAt([lake], R, along(lake, 0, ways, lake.shore[0]! * 1.2), lake.level - 10)).toBe(-Infinity);
+        // Ground over the water inside the shore is so far over it: an island is not a lake, and a rule can keep its trees off the waterline.
+        expect(lakeDepthAt([lake], R, lake.direction, lake.level + 5)).toBeCloseTo(-5, 6);
+    });
+
+    it('draw a lake as a disc on its sphere, held relative to its middle', () => {
+        const lake = planetRecipeLakes(wet, 3, R)[0]!;
+        const mesh = buildLakeMesh(lake, R + lake.level);
+        expect(mesh.vertexCount).toBe(1 + lake.shore.length * 8);
+        const reach = Math.max(...lake.shore);
+        for (let c = 0; c < 3; c++) {
+            expect(Math.abs(mesh.aabbMin[c]!)).toBeLessThanOrEqual(reach * 1.01);
+            expect(Math.abs(mesh.aabbMax[c]!)).toBeLessThanOrEqual(reach * 1.01);
+        }
+        expect(mesh.indices.length % 3).toBe(0);
+        expect(Math.max(...mesh.indices)).toBeLessThan(mesh.vertexCount);
+    });
+
+    it('are refused where the recipe cannot hold them', () => {
+        expect(checkPlanetRecipe({ ...wet, lakes: { chance: 2 } })).toMatch(/chance/);
+        expect(checkPlanetRecipe({ shape: [{ op: 'noise', amplitude: 1, scale: 10 }], lakes: { chance: 0.5 } })).toMatch(/craters/);
+        expect(checkPlanetRecipe(wet)).toBeNull();
     });
 });

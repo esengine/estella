@@ -50,7 +50,58 @@ export interface PlanetProvider {
      */
     readonly workerSource?: string;
     /** The ground in the directions asked: heights in metres above the radius, the layer weights if it paints, and its fields if it has any. May answer later. */
-    sample(region: PlanetRegion): PlanetSamples | Promise<PlanetSamples>;
+    sample(region: PlanetRegion): PlanetSamples | Promise<PlanetSamples>;    /**
+     * The lakes its ground holds for this seed, version and radius: water standing in hollows above the sea, which the planet draws as it draws its sea.
+     * Absent, or none, the planet has only its sea.
+     */
+    lakes?(seed: number, version: number, radius: number): readonly PlanetLake[] | Promise<readonly PlanetLake[]>;
+}
+
+/**
+ * Water standing in a hollow of a planet's ground: the direction of its middle from the centre, the height of its surface above the radius, and how
+ * far it reaches from its middle along each of `shore.length` ways round it (the first along the middle's first tangent, then turning about the
+ * middle), in world units over the ground. The ground stands above the surface at the end of each way, so the water is closed in by it.
+ */
+export interface PlanetLake {
+    direction: readonly [number, number, number];
+    level: number;
+    shore: readonly number[];
+}
+
+/**
+ * How deep a lake stands over ground `height` above the radius in unit direction `d`, for the lakes whose shores close round that place: the most of
+ * their levels less the height, below zero on ground over the water (an island, the shore) by how far over it. -Infinity where no lake reaches.
+ * `radius` is the planet's.
+ */
+export function lakeDepthAt(lakes: readonly PlanetLake[], radius: number, d: readonly [number, number, number], height: number): number {
+    let deepest = -Infinity;
+    for (const lake of lakes) {
+        if (lake.level - height <= deepest) continue;
+        const c = lake.direction;
+        const cos = d[0] * c[0] + d[1] * c[1] + d[2] * c[2];
+        const r = radius + lake.level;
+        let reach = 0;
+        for (const s of lake.shore) reach = Math.max(reach, s);
+        if (cos < Math.cos(Math.min(reach / r, Math.PI))) continue;
+        const [a, b] = lakeTangents(c);
+        const u = d[0] * a[0] + d[1] * a[1] + d[2] * a[2], v = d[0] * b[0] + d[1] * b[1] + d[2] * b[2];
+        const ways = lake.shore.length;
+        const turn = ((Math.atan2(v, u) / (Math.PI * 2)) * ways + ways) % ways;
+        const w = Math.floor(turn), f = turn - w;
+        const shore = lake.shore[w % ways]! * (1 - f) + lake.shore[(w + 1) % ways]! * f;
+        if (Math.acos(Math.min(cos, 1)) * r <= shore) deepest = lake.level - height;
+    }
+    return deepest;
+}
+
+/** The two tangents at a unit direction that a lake's `shore` turns from: the same for the lake's maker and its drawer. */
+export function lakeTangents(d: readonly [number, number, number]): [[number, number, number], [number, number, number]] {
+    let ax = Math.abs(d[0]) < 0.9 ? 1 : 0, ay = ax ? 0 : 1, az = 0;
+    const dot = ax * d[0] + ay * d[1] + az * d[2];
+    ax -= d[0] * dot; ay -= d[1] * dot; az -= d[2] * dot;
+    const al = Math.hypot(ax, ay, az) || 1;
+    ax /= al; ay /= al; az /= al;
+    return [[ax, ay, az], [d[1] * az - d[2] * ay, d[2] * ax - d[0] * az, d[0] * ay - d[1] * ax]];
 }
 
 const providers_ = /* @__PURE__ */ new Map<string, PlanetProvider>();

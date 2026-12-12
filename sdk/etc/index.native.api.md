@@ -8909,6 +8909,7 @@ static prototype: PlanetPlugin
 ```
 fields: readonly string[] | undefined
 id: string
+lakes: ((seed: number, version: number, radius: number) => readonly PlanetLake[] | Promise<readonly PlanetLake[]>) | undefined
 range: (seed: number, version: number, radius: number) => [number, number]
 sample: (region: PlanetRegion) => PlanetSamples | Promise<PlanetSamples>
 versions: readonly number[]
