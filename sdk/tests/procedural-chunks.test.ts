@@ -184,6 +184,71 @@ describe('procedural chunks', () => {
         expect(live.has('1,0')).toBe(true);
     });
 
+    it('rechecks both sides of the inner radius when the ground moves under a stationary eye', () => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 5, y: 0, z: 5, eye: true }];
+        let height = 0, samples = 0;
+        const { layer, live } = recording({
+            extent: [0, 0, 1, 1], innerRadius: 30, centreY: () => { samples++; return height; },
+        });
+        chunks.set('far', layer);
+        chunks.step(always);
+        expect(live.size).toBe(0);
+        height = -40;
+        layer.generation = 2;
+        chunks.step(always);
+        expect(live.get('0,0')).toBe('0,0@2');
+        chunks.step(always);
+        expect(samples).toBe(2);
+        height = 0;
+        chunks.invalidate('far', 1, 1, 2, 2);
+        chunks.step(always);
+        expect(live.size).toBe(0);
+        height = 40;
+        chunks.invalidate('far', 1, 1, 2, 2);
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(true);
+    });
+
+    it('checks the actual height when the ground becomes ready without changing generation', () => {
+        const chunks = new ProceduralChunks();
+        chunks.sources_ = () => [{ x: 5, y: 0, z: 5, eye: true }];
+        let height: number | null = null;
+        const { layer, live } = recording({ extent: [0, 0, 1, 1], innerRadius: 30, centreY: () => height, waiting: true });
+        chunks.set('far', layer);
+        chunks.step(always);
+        expect(live.size).toBe(0);
+        height = 40;
+        layer.waiting = false;
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(true);
+        // Keep the published cell while its replacement ground has no height yet.
+        layer.waiting = true;
+        height = null;
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(true);
+        height = 0;
+        layer.waiting = false;
+        chunks.step(always);
+        expect(live.size).toBe(0);
+    });
+
+    it('rechecks the inner radius when a camera and a streaming source switch at the same point', () => {
+        const chunks = new ProceduralChunks();
+        const at: ChunkSource = { x: 5, y: 0, z: 5, eye: true };
+        chunks.sources_ = () => [at];
+        const { layer, live } = recording({ extent: [0, 0, 1, 1], innerRadius: 30 });
+        chunks.set('far', layer);
+        chunks.step(always);
+        expect(live.size).toBe(0);
+        at.eye = false;
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(true);
+        at.eye = true;
+        chunks.step(always);
+        expect(live.size).toBe(0);
+    });
+
     it('wants every chunk out to the load radius round a source the world is not drawn from', () => {
         const chunks = new ProceduralChunks();
         // A streaming source on a player: the eye may stand anywhere round it, so nothing inside the inner radius is left out.

@@ -172,7 +172,10 @@ interface Layer<T> {
     /** The chunks within the load radius of a source, as of the last frame. */
     wanted: Set<string>;
     /** The last walk of the cells round the sources, kept while they stand where they stood: see {@link WALK_SLACK}. */
-    walk?: { from: string; at: readonly ChunkSource[]; near: Map<string, number>; keep: Set<string>; settledFor?: ChunkGeneration };
+    walk?: {
+        from: string; at: readonly ChunkSource[]; near: Map<string, number>; keep: Set<string>;
+        heightGeneration?: ChunkGeneration; settledFor?: ChunkGeneration;
+    };
 }
 
 interface WantedChunk {
@@ -345,8 +348,9 @@ export class ProceduralChunks {
         }
         const cx0 = Math.floor((x0 - d.originX) / d.sizeX), cx1 = Math.floor((x1 - d.originX) / d.sizeX);
         const cz0 = Math.floor((z0 - d.originZ) / d.sizeZ), cz1 = Math.floor((z1 - d.originZ) / d.sizeZ);
-        // What was settled is not any more: the layer is asked again from the next step.
-        if (layer.walk) layer.walk.settledFor = undefined;
+        // A height edit can bring a previously excluded cell into the band, even if no chunk exists there yet.
+        if (d.innerRadius && d.centreY) layer.walk = undefined;
+        else if (layer.walk) layer.walk.settledFor = undefined;
         for (const c of layer.chunks.values()) {
             if (c.cx < cx0 || c.cx > cx1 || c.cz < cz0 || c.cz > cz1) continue;
             if (c.value !== null) c.publishedFor = OUTDATED;
@@ -392,22 +396,26 @@ export class ProceduralChunks {
                 : world;
             const sources = d.gridAxes ? worldSources.map(s => gridPoint(d, s)) : worldSources;
             // What decides the walk beside the sources: a layer that changes its reach or its cells is walked again.
-            const inner = d.innerRadius && d.innerRadius > 0 ? d.innerRadius : 0;
+            // While the ground is being replaced, a provisional height must not evict an already visible cell.
+            const inner = d.innerRadius && d.innerRadius > 0 && !(d.waiting && d.centreY) ? d.innerRadius : 0;
             const from = `${d.loadRadius},${d.unloadRadius},${inner},${d.sizeX},${d.sizeZ},${d.originX},${d.originZ},${d.extent ? d.extent.join(',') : ''}|${d.gridAxes?.join(',') ?? ''}`;
             const slack = Math.min(d.sizeX, d.sizeZ) * WALK_SLACK;
             const was = layer.walk;
-            const stood = was !== undefined && was.from === from && was.at.length === sources.length && sources.every((s, i) => {
+            // A stationary eye can cross the inner edge when the ground moves.
+            const heightGeneration = inner && d.centreY ? d.generation : undefined;
+            const sameGrid = was !== undefined && was.from === from && was.heightGeneration === heightGeneration;
+            const stood = sameGrid && was.at.length === sources.length && sources.every((s, i) => {
                 const o = was.at[i]!;
                 return Math.abs(s.x - o.x) <= slack && Math.abs(s.z - o.z) <= slack
                     // Where the near edge is measured in three dimensions, rising or sinking moves it as walking does.
-                    && (!inner || Math.abs((s.y ?? 0) - (o.y ?? 0)) <= slack)
+                    && (!inner || (!!s.eye === !!o.eye && (!s.eye || Math.abs((s.y ?? 0) - (o.y ?? 0)) <= slack)))
                     && Math.floor((s.x - d.originX) / d.sizeX) === Math.floor((o.x - d.originX) / d.sizeX)
                     && Math.floor((s.z - d.originZ) / d.sizeZ) === Math.floor((o.z - d.originZ) / d.sizeZ);
             });
             const near = stood ? was.near : new Map<string, number>();
             const keep = stood ? was.keep : new Set<string>();
             if (stood && was.settledFor === d.generation) continue;
-            if (!stood) layer.walk = { from, at: sources.map((s) => ({ x: s.x, z: s.z, y: s.y })), near, keep };
+            if (!stood) layer.walk = { from, heightGeneration, at: sources.map(({ x, z, y, eye }) => ({ x, z, y, eye })), near, keep };
             // Inside the near edge a chunk is wanted from a chunk's width before it (made before it shows) and kept to the band's
             // width past that, as the outer edge is.
             const side = Math.max(d.sizeX, d.sizeZ);
