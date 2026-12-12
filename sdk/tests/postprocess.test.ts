@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 vi.mock('../src/render/material', () => ({
+    shaderDeclaresUniform: () => false,
     Material: {
         createShader: vi.fn().mockReturnValue(42),
         compileShader: vi.fn().mockReturnValue(42),

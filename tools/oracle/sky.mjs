@@ -1409,6 +1409,26 @@ function grayscaleBeforeSkyGrade() {
   return { ...reference, id, expect, about: 'Grayscale keeps the fogged ridge separate for highlight compression' };
 }
 
+function sharpenAfterSkyGrade() {
+  const id = 'oracle-sharpen-after-sky-grade-ridge';
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  doc.entities[3].components[1].data.effects.push(
+    { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: 4 } },
+    { type: 'sharpen', enabled: true, uniforms: { u_intensity: 0.5, u_limit: 0 } },
+  );
+  const sky = highlightCompression([0.9, 0.5, 0.95], 4, 0);
+  const ridge = highlightCompression([0.18, 0.43, 0.32].map(tint => srgbDecode(tint) * 0.75), 4, 0);
+  // The three middle columns form a linear ramp after separate grading.
+  // Sharpening leaves the midpoint in place and clamps the two endpoints.
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => ({
+    x: x / (SIZE - 1), y: 0.6,
+    rgb: encodeLinear8(sky.map((channel, i) => channel * (1 - coverage) + ridge[i] * coverage)), tol: 3,
+  }));
+  return { ...reference, id, expect, about: 'Sharpen reads its neighbours after sky and terrain highlights are graded separately' };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2690,6 +2710,7 @@ export const SKY_SCENES = [
   lensEffectBeforeSkyGrade('lensFlare'),
   vignetteBeforeSkyGrade(),
   grayscaleBeforeSkyGrade(),
+  sharpenAfterSkyGrade(),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),

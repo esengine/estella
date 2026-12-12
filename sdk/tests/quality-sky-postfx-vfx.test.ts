@@ -3,6 +3,7 @@
 vi.mock('../src/render/material', () => {
     let next = 100;
     return {
+        shaderDeclaresUniform: () => false,
         Material: {
             createShader: vi.fn(() => ++next),
             compileShader: vi.fn(() => ++next),

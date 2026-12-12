@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { ShaderHandle } from '../render/material';
-import { Material } from '../render/material';
+import { Material, shaderDeclaresUniform } from '../render/material';
 import { getEffectDef } from './effects';
 import { fusedParamName, fusedShaderSource, type EffectStage } from './effectStage';
 import type { PassConfig } from './PostProcessStack';
@@ -37,6 +37,8 @@ export class PassFusion {
         let fullInput = true;
         let neighbours = false;
         let lastScale = 1;
+        let skyLayersPossible = false;
+        let runSeparatesSky = false;
         const flush = (): void => {
             const fused = run.length > 1 ? this.fuse(run) : null;
             if (fused) out.push(fused);
@@ -46,14 +48,23 @@ export class PassFusion {
         };
         for (const pass of passes) {
             const stage = this.stageOf(pass);
-            if (!stage) {
+            const producesSkyLayers = shaderDeclaresUniform(pass.shader, 'u_skyLayers');
+            if (!stage || producesSkyLayers) {
                 flush();
                 out.push(pass);
                 lastScale = pass.scale;
+                skyLayersPossible ||= producesSkyLayers;
                 continue;
             }
+            const separatesSky = !stage.neighbours && stage.separatesSky === true;
+            // A fused shader loses layer separation as soon as it includes a merged-image stage.
+            // Draw any preceding sky-aware stages first so that stage reads the composited result.
+            if (skyLayersPossible && run.length > 0 && runSeparatesSky && !separatesSky) flush();
             if (stage.neighbours && (neighbours || (run.length > 0 && !fullInput))) flush();
-            if (run.length === 0) fullInput = lastScale === 1;
+            if (run.length === 0) {
+                fullInput = lastScale === 1;
+                runSeparatesSky = separatesSky;
+            }
             run.push(pass);
             neighbours ||= !!stage.neighbours;
             lastScale = pass.scale;

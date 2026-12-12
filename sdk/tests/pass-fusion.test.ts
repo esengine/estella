@@ -3,6 +3,7 @@
 vi.mock('../src/render/material', () => {
     let next = 100;
     return {
+        shaderDeclaresUniform: (shader: number, uniform: string) => shader === 99 && uniform === 'u_skyLayers',
         Material: {
             createShader: vi.fn(() => ++next),
             compileShader: vi.fn(() => ++next),
@@ -142,6 +143,20 @@ describe('adjacent effects drawn as one pass', () => {
         }
         const names = fusion.plan(stack.passes).map((p) => p.name);
         expect(names).toEqual(['half', 'colorGrade', 'sharpen_fs+vignette']);
+    });
+
+    it('keeps sky-aware grading ahead of sharpening when a preceding shader supplies sky layers', async () => {
+        const { PassFusion } = await import('../src/postprocess/passFusion');
+        const fusion = new PassFusion(new Map(), () => 0);
+        const stack = new PostProcessStack(api.state);
+        stack.addPass('authored sky', 99 as never);
+        stack.addPass('fog composite', 1 as never);
+        for (const [name, effect] of [['colorGrade', 'colorGrade'], ['highlightCompression', 'highlightCompression'],
+            ['sharpen_fs', 'sharpen'], ['filmGrain', 'filmGrain']]) {
+            stack.addPass(name!, 2 as never).setEffect(name!, effect!);
+        }
+        expect(fusion.plan(stack.passes).map((p) => p.name))
+            .toEqual(['authored sky', 'fog composite', 'colorGrade+highlightCompression', 'sharpen_fs+filmGrain']);
     });
 
     it('reads each of sharpen\'s neighbours through the colour grade before it, and grades nothing twice', async () => {
