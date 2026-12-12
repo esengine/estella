@@ -615,15 +615,23 @@ export function discardUnwantedPageReplies(replies: Map<string, PageImage> | und
     }
 }
 
-/** Upload replies until the caller's frame budget is spent. Failed slot claims stay queued. */
+/** Upload replies within the frame budget. Retry rejected uploads behind untried pages. */
 export function uploadPageReplies(replies: Map<string, PageImage>, asked: Set<string>, wanted: Map<string, unknown>,
                                   store: (key: string, reply: PageImage) => boolean, hasTime: () => boolean): boolean {
+    // A failed reply moves to the tail. Only visit the replies that were
+    // already queued at the start, so no upload is retried in this frame.
+    let remaining = replies.size;
     for (const [key, image] of replies) {
-        if (!store(key, image)) continue;
+        const stored = store(key, image);
         replies.delete(key);
-        asked.delete(key);
-        wanted.delete(key);
+        if (stored) {
+            asked.delete(key);
+            wanted.delete(key);
+        } else {
+            replies.set(key, image);
+        }
         if (!hasTime()) return false;
+        if (--remaining === 0) break;
     }
     return true;
 }

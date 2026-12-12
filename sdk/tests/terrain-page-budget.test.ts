@@ -8,7 +8,7 @@ import { BakesRes } from '../src/runtime/bakes';
 import { RuntimeConfig } from '../src/defaults';
 import { Renderer } from '../src/render/renderer';
 import { PageJoins } from '../src/terrain/pageJoins';
-import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolvePageCut, type PageCutCache, type PageImage } from '../src/terrain/pages';
+import { makePage, makePageJob, orderPageRequests, PageTable, PAGE_SIDE, resolvePageCut, uploadPageReplies, type PageCutCache, type PageImage } from '../src/terrain/pages';
 import { noiseProvider, ProviderSource } from '../src/terrain/provider';
 import { parentOf, type TerrainNode } from '../src/terrain/quadtree';
 import { SurfaceCache, type SurfaceRequest } from '../src/terrain/surfaceCache';
@@ -17,6 +17,28 @@ import { Terrain, TerrainPlugin, Terrains } from '../src/terrain/terrainPlugin';
 import { NodePlacementTracker, type NodePlacement } from '../src/terrain/nodePlacement';
 
 describe('incremental terrain pages', () => {
+    it('budgets rejected uploads and retries them behind pages that have not had a turn', () => {
+        const pixels = new Uint8Array(4);
+        const image: PageImage = { min: 0, max: 1, heights: pixels, paint: pixels };
+        const replies = new Map([['blocked', image], ['ready', image]]);
+        const asked = new Set(replies.keys());
+        const wanted = new Map(replies);
+        const upload = vi.fn((key: string) => key === 'ready');
+
+        expect(uploadPageReplies(replies, asked, wanted, upload, () => false)).toBe(false);
+        expect(upload.mock.calls.map(([key]) => key)).toEqual(['blocked']);
+        expect([...replies.keys()]).toEqual(['ready', 'blocked']);
+        expect(asked.size).toBe(2);
+        expect(wanted.size).toBe(2);
+
+        upload.mockClear();
+        expect(uploadPageReplies(replies, asked, wanted, upload, () => true)).toBe(true);
+        expect(upload.mock.calls.map(([key]) => key)).toEqual(['ready', 'blocked']);
+        expect([...replies.keys()]).toEqual(['blocked']);
+        expect([...asked]).toEqual(['blocked']);
+        expect([...wanted.keys()]).toEqual(['blocked']);
+    });
+
     it('reuses a stable cut across unrelated writes and refreshes it on node writes or a missing journal window', () => {
         const tracker = new NodePlacementTracker();
         const app = { world: { onCoreDisconnect: () => () => {} }, wasmModule: { registry_readEntityChanges() {} } } as unknown as App;
