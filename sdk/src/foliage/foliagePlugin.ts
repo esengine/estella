@@ -124,12 +124,12 @@ export interface FoliageData {
     zoneTags: string;
     /** Additional world-space clearance from a zone's boundary. */
     zonePadding: number;
-    /** A tree's far version is two crossed cards showing this rectangle of its texture, as uv: left, bottom, right, top. */
+    /** The texture region for far cards or a conifer's crown, in UV coordinates: left, bottom, right, top. */
     cardU0: number;
     cardV0: number;
     cardU1: number;
     cardV1: number;
-    /** 1 draws a far tree's cards as tents (a conifer's outline) rather than rectangles. */
+    /** 1 selects a conifer. A tiered mesh with a vertical colour strip keeps its trunk and skirts where possible. */
     cardTent: number;
 }
 
@@ -191,7 +191,7 @@ export const Foliage: ComponentDef<FoliageData> = defineComponent<FoliageData>('
         cardV0: { label: 'Card bottom', category: 'Far version' },
         cardU1: { label: 'Card right', category: 'Far version' },
         cardV1: { label: 'Card top', category: 'Far version' },
-        cardTent: { label: 'Card shape', category: 'Far version', enum: [{ label: 'Rectangle', value: 0 }, { label: 'Tent (conifer)', value: 1 }], tooltip: 'The outline of the cards a far tree is drawn as.' },
+        cardTent: { label: 'Card shape', category: 'Far version', enum: [{ label: 'Rectangle', value: 0 }, { label: 'Tent (conifer)', value: 1 }], tooltip: 'Tent preserves the trunk and tiers of a conifer painted with a vertical colour strip when the mesh can be simplified. Other trees use crossed triangles.' },
     },
 });
 
@@ -1038,8 +1038,7 @@ export class FoliagePlugin implements Plugin {
         if (known) return known;
         const look = spec.look;
         const made = version.cards && look.kind === 'mesh'
-            ? buildPlantCards(Math.max(source.aabbMax[0] - source.aabbMin[0], source.aabbMax[2] - source.aabbMin[2]),
-                source.aabbMax[1] - source.aabbMin[1], look.card, spec.paint, look.tent)
+            ? buildPlantCards(source, look.card, spec.paint, look.tent)
             : buildPlantMesh(far ? built.farSource! : source, spec.paint, only === null ? undefined : version.level, !!spec.seats);
         const handle = app.getResource(Assets).createMesh(made);
         if (handle === 0) { log.warn('foliage', 'the engine refused the geometry of a plant'); return 0; }

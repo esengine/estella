@@ -34,7 +34,7 @@ import { log } from '../util/logger';
 import type { Entity, Vec3 } from '../types';
 import { isGroundLoadingIn, Terrains, TerrainsRes } from '../terrain/terrainPlugin';
 import { flattenModifier } from '../terrain/source';
-import { buildBillboardMesh, buildInstancedMesh, type Plant } from '../foliage/builder';
+import { buildPlantCards, buildInstancedMesh, type Plant } from '../foliage/builder';
 import { ChunkWork, chunksOf, ProceduralChunksRes, streamingSourcesOf, type ChunkLayerStatus, type ChunkSource } from '../residency/chunks';
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { renderWorldPosition } from '../render/renderWorldPosition';
@@ -1088,7 +1088,9 @@ export class WorldGenPlugin implements Plugin {
             }
             const byKind = new Map<string, Placement[]>();
             for (const p of decor) {
-                const k = `${p.mesh}:${p.material}`;
+                // A merged draw has one LODGroup. Only recipes using the same far representation can share it.
+                const f = p.far;
+                const k = f ? `${p.mesh}:${p.material}:${f.u0}:${f.v0}:${f.u1}:${f.v1}:${f.tent === true}` : `${p.mesh}:${p.material}`;
                 let list = byKind.get(k);
                 if (!list) byKind.set(k, list = []);
                 list.push(p);
@@ -1102,10 +1104,9 @@ export class WorldGenPlugin implements Plugin {
                     ...(leanOf(p) ? { up: leanOf(p)! } : {}),
                 }));
                 const far = list[0]!.far;
-                const width = Math.max(source.aabbMax[0] - source.aabbMin[0], source.aabbMax[2] - source.aabbMin[2]);
                 out.decor.push({
                     mesh: list[0]!.mesh, material: list[0]!.material, data: buildInstancedMesh(source, plants), origin,
-                    far: far ? buildBillboardMesh(plants, width, source.aabbMax[1] - source.aabbMin[1], far, undefined, far.tent === true) : null,
+                    far: far ? buildPlantCards(source, far, undefined, far.tent, plants) : null,
                     lodDistance: layer.lodDistance ?? layer.drawDistance, drawDistance: layer.drawDistance,
                 });
             }

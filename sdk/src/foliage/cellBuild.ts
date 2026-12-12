@@ -14,7 +14,7 @@
  */
 import { MeshChannel, type MeshData } from '../asset/meshFormat';
 import { fieldPoint, type FieldArea, type FieldAxes } from './fieldArea';
-import { buildBillboardMesh, buildGrassMesh, rankedPlants, buildInstancedMesh, scatterCell, type Ground, type Plant } from './builder';
+import { buildPlantCards, buildGrassMesh, rankedPlants, buildInstancedMesh, scatterCell, type Ground, type Plant } from './builder';
 
 /** The ground a cell's plants stand on, as the terrain answers it. */
 export interface CellGround {
@@ -174,8 +174,7 @@ export function buildFoliageCell(spec: FoliageCellSpec, around: CellSurroundings
         return mesh ? [mesh] : [];
     }
     if (spec.look.kind === 'mesh' && spec.far.cards) {
-        const width = Math.max(source!.aabbMax[0] - source!.aabbMin[0], source!.aabbMax[2] - source!.aabbMin[2]);
-        return [copies(0)!, buildBillboardMesh(sized, width, source!.aabbMax[1] - source!.aabbMin[1], spec.look.card, spec.paint, spec.look.tent)];
+        return [copies(0)!, buildPlantCards(source!, spec.look.card, spec.paint, spec.look.tent, sized)];
     }
     // A far version with no plant left is the end of them: past the last, the cell draws nothing.
     const out: MeshData[] = [];

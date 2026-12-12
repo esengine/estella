@@ -7,7 +7,7 @@
  * @details A field of grass is tens of thousands of blades and a forest is thousands of trees, which no engine draws one entity at a time. The
  *          ground is cut into cells and every cell is ONE mesh with all its plants in it, so a field is a few hundred draws that
  *          culling can drop whole. Each cell is built at the detail its distance deserves — fewer, broader blades; a tree
- *          reduced to two crossed cards — and the engine's own level-of-detail picks among them.
+ *          reduced to a few rings or two crossed cards — and the engine's own level-of-detail picks among them.
  *
  *          What the wind needs is painted into the vertices, because a plant is not a thing the vertex stage can see once it is
  *          merged: the colour's red is how far up the plant the vertex is (the tip moves and the root does not), green is a
@@ -18,6 +18,7 @@
 import { MeshChannel, MeshChannelType, packChannels, type MeshData } from '../asset/meshFormat';
 import { composeTRS } from '../math/mat4';
 import { q } from '../math/quat';
+import { coniferSections } from './conifer';
 
 /** One plant, in the space of the cell that holds it. */
 export interface Plant {
@@ -370,11 +371,6 @@ export function buildPlantMesh(source: MeshData, paint?: BladeParams['paint'], b
     return buildInstancedMesh(source, [UNIT_PLANT], paint, band, seats);
 }
 
-/** The crossed cards of buildBillboardMesh for one plant at the origin, drawn for every plant of a far version by its matrix. */
-export function buildPlantCards(width: number, height: number, rect: CardRect, paint?: BladeParams['paint'], triangle = false): MeshData {
-    return buildBillboardMesh([UNIT_PLANT], width, height, rect, paint, triangle);
-}
-
 /** The tint an instance of buildPlantMesh is drawn with: its plant's shade, and with no paint (the wind's data) its number in green. */
 export function plantTint(plant: Plant, painted: boolean): readonly [number, number, number, number] {
     return painted ? [plant.shade, plant.shade, plant.shade, 1] : [1, plant.phase, plant.shade, 1];
@@ -549,6 +545,51 @@ export interface CardRect {
     v0: number;
     u1: number;
     v1: number;
+}
+
+/** A strip-painted conifer can keep its silhouette even from above. One ring per tier, one tapered
+ * trunk and no underside caps (the field draws both faces). Keep the cheaper card for small meshes. */
+function reducedConifer(source: MeshData, rect: CardRect): MeshData | null {
+    const sides = 8;
+    // Two triangles per trunk side, one per tier side. At least two tiers and at most half the source triangles.
+    const maxTiers = Math.floor(source.indices.length / (2 * 3 * sides)) - 2;
+    if (maxTiers < 2) return null;
+    const tree = coniferSections(source, reader(source, MeshChannel.Position, 3), reader(source, MeshChannel.TexCoord0, 2));
+    if (!tree || tree.tiers.length > maxTiers) return null;
+    const { u, stem, tiers } = tree;
+    if (u < rect.u0 || u > rect.u1 || rect.v1 <= rect.v0 || tiers.some(t => t.base.v > rect.v1 || t.top.v < rect.v0)) return null;
+    const b = newBuilder();
+    const add = (r: number, y: number, v: number, x: number, z: number, slope: number) => {
+        const length = Math.hypot(x, slope, z);
+        return vertex(b, x * r, y, z * r, u, v, 1, 1, 1, x / length, slope / length, z / length);
+    };
+    // The rectangle is the foliage strip. Keep the trunk's own bark coordinates below it.
+    const crop = (v: number) => Math.min(rect.v1, Math.max(rect.v0, v));
+    for (const section of [stem, ...tiers]) {
+        const { base, top } = section;
+        const trunk = section === stem;
+        const slope = (base.radius - top.radius) / (top.y - base.y);
+        const tip = trunk ? -1 : add(0, top.y, crop(top.v), 0, 0, 1);
+        const first = b.pos.length / 3;
+        for (let i = 0; i < sides; i++) {
+            const angle = 2 * Math.PI * i / sides, x = Math.sin(angle), z = Math.cos(angle);
+            const a = add(base.radius, base.y, trunk ? base.v : crop(base.v), x, z, slope);
+            const next = i + 1 === sides ? first : a + (trunk ? 2 : 1);
+            if (trunk) {
+                const high = add(top.radius, top.y, top.v, x, z, slope);
+                b.idx.push(a, high, next, next, high, next + 1);
+            } else b.idx.push(a, tip, next);
+        }
+    }
+    return pack(b);
+}
+
+/** A field shares one distant tree at the origin. Merged cells and world decoration place the same tree per plant. */
+export function buildPlantCards(source: MeshData, rect: CardRect, paint?: BladeParams['paint'], tent = false, plants: readonly Plant[] = [UNIT_PLANT]): MeshData {
+    const reduced = tent && reducedConifer(source, rect);
+    if (reduced) return buildInstancedMesh(reduced, plants, paint);
+    const width = Math.max(source.aabbMax[0] - source.aabbMin[0], source.aabbMax[2] - source.aabbMin[2]);
+    return buildBillboardMesh(plants, width, source.aabbMax[1] - source.aabbMin[1], rect, paint, tent);
 }
 
 /**

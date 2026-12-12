@@ -79,8 +79,9 @@ export interface RecipeMember {
     /** Tags a zone may keep it out by, beside its recipe's. */
     tags?: readonly string[];
     /**
-     * Decoration's far version past its layer's `lodDistance`: two crossed cards (or a tent, for a conifer) showing this rectangle of its
-     * texture. Absent, it is drawn whole out to `drawDistance`.
+     * Decoration past its layer's `lodDistance` uses this texture rectangle on crossed cards. A tent keeps
+     * the trunk and tiers of a strip-painted conifer where possible, using the rectangle for the crown.
+     * Absent, the mesh is drawn whole out to `drawDistance`.
      */
     far?: { u0: number; v0: number; u1: number; v1: number; tent?: boolean };
 }

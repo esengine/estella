@@ -13,7 +13,7 @@ import { MeshRenderer, Parent, SceneOwner, Transform, type TransformData } from 
 import { Assets } from '../src/asset/AssetPlugin';
 import { Assets as AssetRealm } from '../src/asset/Assets';
 import { builtinMeshTemplate } from '../src/asset/builtinMeshes';
-import type { MeshData } from '../src/asset/meshFormat';
+import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { createMockModule } from './mocks/wasm';
 import { WorldStreamingSource } from '../src/residency/components';
 import { chunksOf } from '../src/residency/chunks';
@@ -72,6 +72,40 @@ const world = (app: App, data: Record<string, unknown> = {}): { gen: Entity; sou
 };
 
 describe('a generated world with no renderer', () => {
+    it('keeps different far shapes and atlas regions separate when decorations share a mesh and material', async () => {
+        const app = boot();
+        const cube = builtinMeshTemplate('cube')!.build();
+        const left = { u0: 0, u1: 0.5, v0: 0, v1: 1 };
+        const right = { ...left, u0: 0.5, u1: 1 };
+        const id = 'test:decor-far-cards';
+        registerWorldRules({
+            ...rules, id, layers: [{ ...rules.layers[0]!, lodDistance: 20 }],
+            recipes: [{ ...rules.recipes[0]!, anchor: { id: 'tree', mesh: 1, footprint: 0.2, far: left },
+                members: [right, { ...right, tent: true }, undefined].map((far, i) => ({
+                    id: 'tree' + i, mesh: 1, footprint: 0.1, ring: [i + 1, i + 1] as const, far,
+                })),
+            }],
+        });
+        const made: MeshData[] = [];
+        app.insertResource(Assets, {
+            readMeshData: async () => cube,
+            createMesh: (m: MeshData) => made.push(m), releaseBuiltMesh: () => {},
+        } as unknown as AssetRealm);
+        try {
+            world(app, { rules: id });
+            await tick(app, 12);
+            const cards = new Set<string>();
+            for (const mesh of made) {
+                const uv = mesh.channels.find(c => c.semantic === MeshChannel.TexCoord0)!;
+                const data = new DataView(mesh.vertices.buffer, mesh.vertices.byteOffset);
+                const u = Array.from({ length: mesh.vertexCount }, (_, i) => data.getFloat32(i * mesh.vertexStride + uv.offset, true));
+                const min = Math.min(...u);
+                if (Math.max(...u) - min === 0.5) cards.add(min + (mesh.vertexCount === mesh.indices.length ? ':tent' : ':rect'));
+            }
+            expect(cards).toEqual(new Set(['0:rect', '0.5:rect', '0.5:tent']));
+        } finally { app.quit(); }
+    });
+
     it.skipIf(!HAS_WASM)('keeps planar placements in the ground frame as a distant generator moves and turns', async () => {
         const core = await loadWasmModule();
         const app = App.new().connectCpp(new core.Registry(), core, { ownedRegistry: true });
