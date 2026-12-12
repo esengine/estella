@@ -82,10 +82,25 @@ fn scenePerspectiveDepthToView(depth : f32, planes : vec3f) -> f32 {
 inline constexpr char kSceneDepthWGSL[] = R"WGSL(
 fn sceneClipNearZ() -> f32 { return 0.0; }
 
-// Keep the authored near plane in the rasterizer and leave the far plane to the fragment depth writer.
+// Cancel the instance translation against the eye before adding small local
+// offsets. Project as a direction. sceneDepthRasterClip restores the Z offset.
+fn sceneMeshClip(model : mat4x4f, local : vec3f, world : vec4f) -> vec4f {
+    if (frame.perspectiveClipPlanes.w <= 0.0) { return frame.projection * world; }
+    let origin = model[3].xyz - frame.camera.xyz;
+    let offset = origin + (model * vec4f(local, 0.0)).xyz;
+    return frame.projection * vec4f(offset, 0.0);
+}
+
 fn sceneDepthRasterClip(clip : vec4f) -> vec4f {
-    if (frame.perspectiveClipPlanes.z <= 0.5) { return clip; }
-    return vec4f(clip.xy, 0.5 * (clip.w - frame.perspectiveClipPlanes.x), clip.w);
+    let planes = frame.perspectiveClipPlanes;
+    if (planes.z > 0.5) {
+        // Logarithmic depth clips the far plane in the fragment stage.
+        return vec4f(clip.xy, 0.5 * (clip.w - planes.x), clip.w);
+    }
+    if (planes.w > 0.0) {
+        return vec4f(clip.xy, clip.w - (planes.y - clip.w) * planes.w, clip.w);
+    }
+    return clip;
 }
 
 fn sceneDepthFromClip(clip : vec4f) -> f32 { return clip.z / clip.w; }

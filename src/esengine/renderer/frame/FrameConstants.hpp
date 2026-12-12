@@ -60,6 +60,7 @@ struct FrameConstants {
     glm::vec4 raster{0.0f}; // w is the device's near clip Z, assigned when uploading the frame.
     SceneDistanceFog distanceFog;
     // xy = near/far for a standard scene camera. z selects logarithmic scene depth.
+    // w = scale for reconstructing clip Z from W in distant views, zero for ordinary projection.
     glm::vec4 perspectiveClipPlanes{0.0f};
     /// The residual on each axis. Combine it with local offsets before adding the high part.
     glm::vec4 renderOriginLow{0.0f};

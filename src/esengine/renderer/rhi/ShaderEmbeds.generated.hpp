@@ -61,9 +61,7 @@ void main() {
     v_color = a_color;
 #endif
     gl_Position = u_projection * vec4(position, 1.0);
-#ifdef ES_LOG_SCENE_DEPTH
     gl_Position = sceneDepthRasterClip(gl_Position);
-#endif
     v_texCoord = a_texCoord;
     v_texIndex = int(a_texIndex);
 #ifdef LIT
@@ -238,9 +236,7 @@ struct VSOut {
     out.v_color = v.a_color;
 #endif
     out.pos = frame.projection * vec4f(position, 1.0);
-#ifdef ES_LOG_SCENE_DEPTH
     out.pos = sceneDepthRasterClip(out.pos);
-#endif
     out.v_texCoord = v.a_texCoord;
     out.v_texIndex = v.a_texIndex;
 #ifdef LIT
@@ -386,10 +382,10 @@ struct BatchFragmentOut {
 #else
     var result = shown;
 #endif
-)esshader"
-    R"esshader(#ifdef PREMULTIPLY_OUTPUT
+#ifdef PREMULTIPLY_OUTPUT
     result = vec4f(result.rgb * result.a, result.a);
-#endif
+)esshader"
+    R"esshader(#endif
 #ifdef ES_LOG_SCENE_DEPTH
     var depth = v.pos.z;
     if (frame.perspectiveClipPlanes.z > 0.5) {
@@ -737,13 +733,13 @@ fn mapOutput(inputColour : vec3f) -> vec3f {
     }
     if (!ring) { discard; }
     let strength = select(0.4, 1.0, seen);
-)esshader"
-    R"esshader(    return vec4f(vec3f(0.961, 0.533, 0.122) * strength, strength);
+    return vec4f(vec3f(0.961, 0.533, 0.122) * strength, strength);
 #endif
 #ifdef ES_SELECTION_SCENE_DEPTH
     let sceneSize = vec2i(textureDimensions(t7, 0));
     let sceneZ = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(sceneSize)), vec2i(0), sceneSize - vec2i(1)), 0);
-    let scenePoint = worldFromDepth(v.v_texCoord, sceneZ);
+)esshader"
+    R"esshader(    let scenePoint = worldFromDepth(v.v_texCoord, sceneZ);
     var sceneDistance = -dot(scenePoint, frame.camera.xyz);
     if (frame.camera.w > 0.5) { sceneDistance = length(scenePoint - frame.camera.xyz); }
     return vec4f(0.0, select(sceneDistance, 1e30, sceneZ >= 1.0), 0.0, 0.0);
@@ -1113,8 +1109,12 @@ void main() {
     vec4 world = model * vec4(local, 1.0);
 #endif
 #endif
+#if !defined(SKINNED) && !defined(ES_VERTEX_WORLD_POSITION) && !defined(SHADOW_DEPTH)
+    gl_Position = sceneMeshClip(model, local, world);
+#else
     gl_Position = u_projection * world;
-#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+#endif
+#ifndef SHADOW_DEPTH
     gl_Position = sceneDepthRasterClip(gl_Position);
 #endif
     v_texCoord = a_texCoord;
@@ -1462,14 +1462,14 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #ifdef MESH_NORMALS
     var localNormal = v.a_normal;
 #else
-    var localNormal = vec3f(0.0, 0.0, 1.0);
+)esshader"
+    R"esshader(    var localNormal = vec3f(0.0, 0.0, 1.0);
 #endif
 
 
     esApplyMorph(&local, &localNormal, v.vertexIndex);
 #ifdef ES_MATERIAL_VERTEX
-)esshader"
-    R"esshader(    es_vertexColor = v.a_color;
+    es_vertexColor = v.a_color;
 #if defined(MESH_LIGHTMAP) || defined(MESH_UV1)
     es_vertexUv1 = v.a_texCoord1;
 #else
@@ -1494,8 +1494,12 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 
     var out : VSOut;
+#if !defined(SKINNED) && !defined(ES_VERTEX_WORLD_POSITION) && !defined(SHADOW_DEPTH)
+    out.pos = sceneMeshClip(esInstanceModel(), local, world);
+#else
     out.pos = frame.projection * world;
-#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+#endif
+#ifndef SHADOW_DEPTH
     out.pos = sceneDepthRasterClip(out.pos);
 #endif
     out.v_texCoord = v.a_texCoord;

@@ -210,8 +210,12 @@ void main() {
     vec4 world = model * vec4(local, 1.0);
 #endif
 #endif
+#if !defined(SKINNED) && !defined(ES_VERTEX_WORLD_POSITION) && !defined(SHADOW_DEPTH)
+    gl_Position = sceneMeshClip(model, local, world);
+#else
     gl_Position = u_projection * world;
-#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+#endif
+#ifndef SHADOW_DEPTH
     gl_Position = sceneDepthRasterClip(gl_Position);
 #endif
     v_texCoord = a_texCoord;
@@ -590,8 +594,12 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #endif
 
     var out : VSOut;
+#if !defined(SKINNED) && !defined(ES_VERTEX_WORLD_POSITION) && !defined(SHADOW_DEPTH)
+    out.pos = sceneMeshClip(esInstanceModel(), local, world);
+#else
     out.pos = frame.projection * world;
-#if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
+#endif
+#ifndef SHADOW_DEPTH
     out.pos = sceneDepthRasterClip(out.pos);
 #endif
     out.v_texCoord = v.a_texCoord;

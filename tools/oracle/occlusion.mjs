@@ -375,8 +375,37 @@ function distantFarPlaneCull() {
     about: 'Perspective mesh collection culls against the authored far plane' };
 }
 
+// At this altitude the tilted camera's depth translation is over 40 million.
+// Baking the near-plane offset into that translation can put both faces beyond the far plane.
+function tiltedDistantEye() {
+  const id = 'oracle-perspective-tilted-distant-eye';
+  const y = 2 ** 29;
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: 0, fov: 38, nearPlane: 1, farPlane: 1600, clearFlags: 3 });
+    view.components[0] = transform([0, y, 0], { x: Math.sin(0.039), y: 0, z: 0, w: Math.cos(0.039) });
+    return [
+      view,
+      // The near face is thinner than one float step in Y. Project its local
+      // extent before the instance translation can round it to zero.
+      mesh('Near', 'cube', [0, y, -150], [0.32, 0.16, 0.02], [1, 0, 0], { lit: false }),
+      mesh('Behind', 'cube', [0, y, -350], [1.8, 2.56, 0.02], [0, 0, 1], { lit: false }),
+    ];
+  });
+  return { id, doc, colorSpace: 'linear', warm: true, counters: { 'render.meshes': 2 },
+    expect: [
+      { x: 0.04, y: 0.5, rgb: [0, 0, 0], tol: 2 },
+      { x: 0.25, y: 0.5, rgb: [0, 0, 255], tol: 2 },
+      { x: 0.5, y: 0.45, rgb: [0, 0, 255], tol: 2 },
+      { x: 0.5, y: 0.61, rgb: [255, 0, 0], tol: 2 },
+      { x: 0.5, y: 0.76, rgb: [0, 0, 255], tol: 2 },
+      { x: 0.75, y: 0.5, rgb: [0, 0, 255], tol: 2 },
+    ],
+    about: 'A tilted perspective camera far from zero retains the near face and the visible parts of the surface behind it' };
+}
+
 export const OCCLUSION_SCENES = [
   distantFarPlaneCull(),
+  tiltedDistantEye(),
   depthOcclusionSlit(),
   sunlitFoot('gtao'),
   flatFloor({ id: 'oracle-ssao-flat', effect: 'ssao' }),

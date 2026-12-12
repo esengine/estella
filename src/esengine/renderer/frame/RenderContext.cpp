@@ -24,7 +24,9 @@
 #include "../store/ProbeConstants.hpp"
 #include "../../core/Log.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include <glm/gtc/type_ptr.hpp>
@@ -278,6 +280,17 @@ void RenderContext::uploadFrameConstants(const glm::mat4& upload, const glm::mat
     frame.sceneCamera = frame.camera;
     setFrameRenderOrigin(frame);
     frame.raster.w = clipDepthNearZ(device_.clipDepthRange());
+    // Once a float step can consume the near distance, the translated Z row
+    // cannot reliably separate it from W. Keep normal and rebased views on
+    // their exact matrix path. The multiplier accounts for both clip ranges.
+    auto& planes = frame.perspectiveClipPlanes;
+    if (planes.x > 0.0f && planes.y > planes.x && frame.camera.w > 0.5f) {
+        const auto eye = glm::abs(frame.camera);
+        const f32 magnitude = std::max({eye.x, eye.y, eye.z, std::abs(upload[3].w)});
+        if (magnitude * std::numeric_limits<f32>::epsilon() >= planes.x) {
+            planes.w = (1.0f - frame.raster.w) * (planes.x / (planes.y - planes.x));
+        }
+    }
     device_.updateBuffer(frameUbo_, 0, &frame, sizeof(FrameConstants));
     // Take the binding back. A pass that draws several views points this slot at
     // one buffer per view; without this the scene would keep reading whichever
