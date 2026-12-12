@@ -121,6 +121,16 @@ describe('applyTimeToEffects', () => {
         expect(effects.get('autoExposure')!.uniforms.get('u_bias')).toBeGreaterThan(0.5);
     });
 
+    it('leaves the colour of a fog lit by the sky to the sky, which already darkens it at night', () => {
+        const fog = effect({ u_skyLit: 1 }, { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } });
+        applyTimeToEffects(new Map([['heightFog', fog]]), timeOfDayAt(1), TimeDrive.Fog, false);
+        expect(fog.colors.get('u_fogColor')).toEqual({ r: 0.6, g: 0.7, b: 0.8, a: 1 });
+        const half = effect({ u_skyLit: 0.5 }, { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } });
+        applyTimeToEffects(new Map([['heightFog', half]]), timeOfDayAt(1), TimeDrive.Fog, false);
+        expect(half.colors.get('u_fogColor')!.g).toBeGreaterThan(0.3);
+        expect(half.colors.get('u_fogColor')!.g).toBeLessThan(0.7);
+    });
+
     it('requires a submitted scene sun for fog following a clock-driven light', () => {
         const effects = new Map<string, BlendedEffect>([['heightFog', effect({}, { u_fogColor: { r: 0.6, g: 0.7, b: 0.8, a: 1 } })]]);
         expect(applyTimeToEffects(effects, timeOfDayAt(12), TimeDrive.All, true)).toBe(false);

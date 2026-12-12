@@ -1662,6 +1662,7 @@ ${FOG_SKY_DISTANCE_PARAM}
 #pragma param u_inscatter float default(0.6) range(0,2)
 #pragma param u_sunExponent float default(8) range(1,64)
 #pragma param u_skyFog float default(0.8) range(0,1)
+#pragma param u_skyLit float default(0) range(0,1)
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_requireSceneSun float default(0) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
@@ -1812,6 +1813,10 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     fog = srgbToLinear(fog);
     sunTint = srgbToLinear(sunTint);
 #endif
+    // Lit by the sky, the colour is what the fog does to the light the sky sends it (its mean, the irradiance's first term), so the
+    // haze darkens with the sky at dusk and at night. Unlit it is the light the fog itself gives: as bright at midnight as at noon, a
+    // glowing veil over a dark land with every shape in it flattened to the same pale cut-out.
+    if (u_skyLit > 0.0) fog = mix(fog, fog * max(u_ambient.rgb + 0.282095 * u_envIrradiance[0].rgb * u_envTint.rgb, vec3(0.0)), u_skyLit);
     // The light's colour is already in the pipeline's space. Keep its magnitude as well as its hue.
     float strength = clamp(lightColor.a, 0.0, 8.0) * 0.5;
     vec3 sunlight = lightColor.rgb * strength;

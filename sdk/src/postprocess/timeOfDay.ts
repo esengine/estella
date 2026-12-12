@@ -227,7 +227,13 @@ export function applyTimeToEffects(effects: Map<string, BlendedEffect>, state: T
                 // The haze at night is a little blue as well as dark: the sky it is lit by is.
                 const night = 1 - state.daylight;
                 const blue = { r: toward.r * (1 - 0.3 * night), g: toward.g * (1 - 0.15 * night), b: toward.b, a: toward.a };
-                fog.colors.set('u_fogColor', scaled(blue, state.fogBrightness));
+                const clocked = scaled(blue, state.fogBrightness);
+                // A fog lit by the sky (u_skyLit) already darkens and turns with the sky's own light: the clock's dimming laid on top
+                // put it out twice over.
+                const lit = Math.min(Math.max(value(fog, 'heightFog', 'u_skyLit'), 0), 1);
+                fog.colors.set('u_fogColor', {
+                    r: clocked.r + (colour.r - clocked.r) * lit, g: clocked.g + (colour.g - clocked.g) * lit, b: clocked.b + (colour.b - clocked.b) * lit, a: colour.a,
+                });
             }
         }
     }

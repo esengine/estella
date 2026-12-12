@@ -828,6 +828,9 @@ registerEffect({
         { name: 'u_sunExponent', label: 'Glow Sharpness', min: 1, max: 64, step: 1, defaultValue: 8, volumeBlend: 'setting' },
         // How much of the sky takes the horizon haze; 0 leaves the sky untouched.
         { name: 'u_skyFog', label: 'Sky Haze', min: 0, max: 1, step: 0.01, defaultValue: 0.8, volumeBlend: 'setting' },
+        // 1: the colour is what the fog does to the sky's light, and the haze darkens with the sky at dusk and at night. 0: the colour is
+        // the light the fog gives, the same at every hour (a scene with no sky to light it, or one that never changes its time of day).
+        { name: 'u_skyLit', label: 'Lit by Sky', min: 0, max: 1, step: 0.01, defaultValue: 0, volumeBlend: 'setting' },
         // How much of the sun's light through the haze comes from walking the air against the shadow map, so a
         // building's shadow is dark fog and the gap between two of them a beam. 0 is the glow alone; it needs a
         // directional light that casts a shadow, and costs 24 taps a pixel.
