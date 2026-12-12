@@ -27,7 +27,7 @@ import { rockGrainOf, type RockGrain } from './rockGrain';
 import type { TreeLeaf } from './treeGrowth';
 import {
     boundsOf, collectEdges, cross, dot, faceArea, faceNormal, length, normalize, sub,
-    type PolyMesh, type Vec3, compact,
+    type PolyMesh, type Vec3, compact, paintAtVertices,
 } from './polyMesh';
 
 const DEFAULT_SMOOTH_ANGLE = 30;
@@ -183,6 +183,7 @@ function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number]
         ] : []),
     ]);
     const normals = cornerNormals(mesh, source.smoothAngle ?? DEFAULT_SMOOTH_ANGLE);
+    const paint = paintAtVertices(mesh);
     const uvScale = source.uvScale ?? 1;
     const seen = new Map<string, number>();
     const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], rides: number[] = [], source_: number[] = [], cornerOf: [number, number][] = [];
@@ -195,7 +196,8 @@ function toMeshData(mesh: PolyMesh, triangles: readonly [number, number, number]
         let corners = uvs.get(f);
         if (!corners) { corners = faceUvs(mesh, face, uvScale); uvs.set(f, corners); }
         const [tu, tv] = corners.get(v)!;
-        const color = (face.color ?? [1, 1, 1, 1]).map((c) => Math.round(c * 255));
+        const tint = face.smoothColor ? paint.get(v) ?? face.color : face.color;
+        const color = (tint ?? [1, 1, 1, 1]).map((c) => Math.round(c * 255));
         const held = (sway && face.cornerSway?.[face.v.indexOf(v)]) || NO_SWAY;
         const key = `${v}|${n.map((x) => x.toFixed(4))}|${tu.toFixed(5)},${tv.toFixed(5)}|${color}${sway ? `|${held[0].toFixed(4)},${held[1].toFixed(4)}` : ''}`;
         let at = seen.get(key);

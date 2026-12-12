@@ -17,7 +17,7 @@
 import type { BakedModel } from './modelBake';
 import { treeLeafPicture } from './tree';
 import { boneLines, jointColor, morphedPositions, posedPositions, shapeWeightsAt, type AnimationSource, type PoseSolve, type PreviewGround } from './rig';
-import { add, boundsOf, collectEdges, cross, dot, faceNormal, normalize, selectFaces, sub, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
+import { add, boundsOf, collectEdges, cross, dot, faceNormal, normalize, paintAtVertices, selectFaces, sub, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
 
 export const MODEL_VIEWS = {
     front: { right: [1, 0, 0], up: [0, 1, 0], toward: [0, 0, 1] },
@@ -95,6 +95,7 @@ export function renderModelSheet(model: BakedModel, views: readonly ModelViewNam
         rgba[at] = c[0]!; rgba[at + 1] = c[1]!; rgba[at + 2] = c[2]!; rgba[at + 3] = 255;
     };
     const normals = poly.faces.map((f) => faceNormal(poly, f));
+    const paint = paintAtVertices(poly);
     // A skin is shaded by its vertices, or a fine grid reads as gravel and hides the form being judged.
     const vertexNormals: (Vec3 | undefined)[] = [];
     poly.faces.forEach((f, i) => {
@@ -139,6 +140,7 @@ export function renderModelSheet(model: BakedModel, views: readonly ModelViewNam
                                       basis.toward[1] + basis.up[1] * 0.5 + basis.right[1] * 0.4,
                                       basis.toward[2] + basis.up[2] * 0.5 + basis.right[2] * 0.4]);
             const tint = poly.faces[face]!.color ?? [0.82, 0.82, 0.82, 1];
+            const corners = poly.faces[face]!.smoothColor ? v.map(i => paint.get(i) ?? tint) : undefined;
             const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])));
             const x1 = Math.min(panel - 1, Math.ceil(Math.max(a[0], b[0], c[0])));
             const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])));
@@ -163,7 +165,10 @@ export function renderModelSheet(model: BakedModel, views: readonly ModelViewNam
                     const key = (nx * keyDir[0] + ny * keyDir[1] + nz * keyDir[2]) / len;
                     // A face seen from behind reads dark; a leaf card has no behind, and is lit as its crown is.
                     const light = lit ? 0.35 + 0.65 * Math.max(0, key) : facing > 0 ? 0.3 + 0.7 * Math.max(0, key) : 0.12;
-                    put(ox + x, y, [tint[0]! * light * 255, tint[1]! * light * 255, tint[2]! * light * 255]);
+                    if (corners) {
+                        const shade = (k: number) => (corners[0]![k]! * w0 + corners[1]![k]! * w1 + corners[2]![k]! * w2) * light * 255;
+                        put(ox + x, y, [shade(0), shade(1), shade(2)]);
+                    } else put(ox + x, y, [tint[0]! * light * 255, tint[1]! * light * 255, tint[2]! * light * 255]);
                 }
             }
         }

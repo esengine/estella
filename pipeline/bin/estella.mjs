@@ -30,6 +30,8 @@ const USAGE = `usage: node pipeline/bin/estella.mjs create <template> <dir> [--n
        node pipeline/bin/estella.mjs import-hdr <file.hdr|file.exr|file.escube> [outDir] [--face-size <n>] [--sky-width <n>]
        node pipeline/bin/estella.mjs bake-scene <scene.esscene> [--check]
        node pipeline/bin/estella.mjs bake-model <file.esmodel> [--sheet <file.png>] [--jobs <n>] [--no-cache]
+       node pipeline/bin/estella.mjs compare-model <file.esmodel> --reference <drawing.png> --out <overlay.png>
+                                     --origin <frontX,floorY,sideX,backX> --units-per-pixel <n>
        node pipeline/bin/estella.mjs draw-image <file.esimage> <out.png> [--project <dir>]
                                      [--on <#colour>] [--zoom <x,y,w,h>]
        node pipeline/bin/estella.mjs package-openpaas <exportDir> --config <local.json> --out <game.sp>
@@ -80,6 +82,13 @@ blend shapes, place the reported .esprefab in a scene to keep the bindings. The
 prefab plays the first clip unless the source supplies an animation controller.
 For these models --sheet shows the front, right-facing profile, back and
 three-quarter views at one scale, with silhouettes below them.
+
+compare-model draws the rest mesh over a turnaround in a separate PNG. Give
+the three horizontal origins and their common floor in pixels from the top
+left, in the order frontX,floorY,sideX,backX. The side faces right (+Z).
+For a front and back pair, omit the profile with --origin 335,1233,-,918.
+All three views use one scale. The JSON gives projected bounds before clipping
+and visible pixel counts. Reference pixels never determine the geometry.
 
 import-source uses the editor's converters and the source's saved import settings.
 It writes an Aseprite sheet and animation clips, a layered PSD's sprites and prefab,
@@ -171,6 +180,26 @@ function parseArgs(argv) {
     return {
       command, source: path.resolve(projectDir), sheet: sheet >= 0 && rest[sheet + 1] ? path.resolve(rest[sheet + 1]) : null,
       jobs: jobs >= 0 ? asked : availableParallelism(), cache: !rest.includes('--no-cache'),
+    };
+  }
+  if (command === 'compare-model') {
+    const flags = ['--reference', '--out', '--origin', '--units-per-pixel'];
+    const args = new Map();
+    for (let i = 0; i < rest.length; i += 2) {
+      if (!flags.includes(rest[i]) || !rest[i + 1] || rest[i + 1].startsWith('--')) break;
+      args.set(rest[i], rest[i + 1]);
+    }
+    const origin = args.get('--origin')?.split(',').map((v, i) =>
+      i === 2 && v.trim() === '-' ? null : v.trim() ? Number(v) : NaN);
+    const unitsPerPixel = Number(args.get('--units-per-pixel'));
+    if (!projectDir || projectDir.startsWith('--') || args.size !== flags.length || rest.length !== flags.length * 2 ||
+        origin?.length !== 4 || !origin.every(v => v === null || Number.isFinite(v)) || !Number.isFinite(unitsPerPixel) || unitsPerPixel <= 0) {
+      console.error('usage: compare-model <file.esmodel> --reference <drawing.png> --out <overlay.png> --origin <frontX,floorY,sideX,backX> --units-per-pixel <positive number>');
+      process.exit(2);
+    }
+    return {
+      command, source: path.resolve(projectDir), reference: path.resolve(args.get('--reference')),
+      out: path.resolve(args.get('--out')), origin, unitsPerPixel,
     };
   }
   if (command === 'adopt') {
@@ -924,6 +953,35 @@ if (opts.command === 'draw-image') {
     ok = true;
   } catch (err) {
     console.error(`draw-image: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    cleanup();
+  }
+  process.exit(ok ? 0 : 1);
+}
+
+if (opts.command === 'compare-model') {
+  const { mod: compare, cleanup } = await loadPipeline(
+    path.join(PIPELINE, 'src', 'modeling', 'compareViews.ts'), 'compareViews.mjs');
+  let ok = false;
+  try {
+    if (existsSync(opts.out)) {
+      const dest = statSync(opts.out, { bigint: true });
+      for (const input of [opts.source, opts.reference]) {
+        const src = statSync(input, { bigint: true });
+        if (src.dev === dest.dev && src.ino === dest.ino) throw new Error('--out must be separate from the model and reference');
+      }
+    }
+    const require = createRequire(import.meta.url);
+    const { PNG } = require('pngjs');
+    const { width, height, data } = PNG.sync.read(readFileSync(opts.reference));
+    const { rgba, ...report } = await compare.compareModelSource(
+      JSON.parse(readFileSync(opts.source, 'utf8')), { width, height, rgba: data },
+      { origin: opts.origin, unitsPerPixel: opts.unitsPerPixel }, require.resolve('manifold-3d/manifold.wasm'));
+    writeFileSync(opts.out, PNG.sync.write({ width, height, data: Buffer.from(rgba) }));
+    console.log(JSON.stringify({ out: path.relative(process.cwd(), opts.out), ...report }, null, 2));
+    ok = true;
+  } catch (err) {
+    console.error(`compare-model: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     cleanup();
   }

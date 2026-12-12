@@ -18,6 +18,8 @@ export interface Face {
     tag: string;
     /** Linear RGBA, as MeshRenderer.color is; absent draws white. */
     color?: readonly [number, number, number, number];
+    /** Share colour across the painted surface, even when UVs split a vertex at bake time. */
+    smoothColor?: boolean;
     /** How rough, 0..1. Absent takes the source's `material`. */
     roughness?: number;
     /** How much metal, 0..1. Absent takes the source's `material`. */
@@ -43,6 +45,33 @@ export interface Face {
     smooth?: boolean;
     /** How this face takes its texture, from a `uv` step; absent, a box projection at the source's uvScale. */
     uv?: FaceUv;
+}
+
+/** Only opt-in faces contribute. Sharp painted details can keep their own palette. */
+export function paintAtVertices(mesh: PolyMesh): Map<number, NonNullable<Face['color']>> {
+    const sums = new Map<number, [number, number, number, number]>();
+    const counts = new Map<number, number>();
+    for (const face of mesh.faces) {
+        if (!face.smoothColor || !face.color) continue;
+        for (const v of face.v) {
+            const acc = sums.get(v);
+            if (acc) {
+                acc[0] += face.color[0];
+                acc[1] += face.color[1];
+                acc[2] += face.color[2];
+                acc[3] += face.color[3];
+            } else sums.set(v, [...face.color]);
+            counts.set(v, (counts.get(v) ?? 0) + 1);
+        }
+    }
+    for (const [v, acc] of sums) {
+        const n = counts.get(v)!;
+        acc[0] /= n;
+        acc[1] /= n;
+        acc[2] /= n;
+        acc[3] /= n;
+    }
+    return sums;
 }
 
 export interface FaceUv {
