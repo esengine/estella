@@ -59,8 +59,25 @@ function noseSection(mesh: PolyMesh, y: number, width: number) {
     return depth(0) - depth(width);
 }
 
-/** Project detail vertices onto the triangles underneath. A missing hit means the detail crossed the rim. */
-function clearance(mesh: PolyMesh, detail: string, surface: string) {
+function lipProfile(mesh: PolyMesh) {
+    const lips = [...points(mesh, 'lips'), ...points(mesh, 'lipLight')];
+    const centre = lips.filter(([x]) => Math.abs(x) < 1e-6);
+    const peak = lips.filter(([x]) => x > 0.01 && x < 0.04);
+    const line = points(mesh, 'mouth').filter(([x]) => Math.abs(x) < 1e-6);
+    expect(centre.length).toBeGreaterThan(1);
+    expect(peak.length).toBeGreaterThan(0);
+    expect(line.length).toBeGreaterThan(1);
+    const top = Math.max(...centre.map(p => p[1]));
+    return {
+        top, bottom: Math.min(...centre.map(p => p[1])),
+        bow: Math.max(...peak.map(p => p[1])) - top,
+        depth: Math.max(...centre.map(p => p[2])),
+        part: span(line, 1),
+    };
+}
+
+/** A vertex outside the projected surface has infinite separation. */
+function projectedGaps(mesh: PolyMesh, detail: string, surface: string) {
     const samples = points(mesh, detail), depths = samples.map(() => -Infinity);
     for (const f of mesh.faces) {
         if (f.tag !== surface) continue;
@@ -78,8 +95,13 @@ function clearance(mesh: PolyMesh, detail: string, surface: string) {
             });
         }
     }
-    expect(depths.filter(z => !Number.isFinite(z)).length, detail + ' outside ' + surface).toBe(0);
-    return Math.min(...samples.map((p, i) => p[2] - depths[i]!));
+    return samples.map((p, i) => p[2] - depths[i]!);
+}
+
+function clearance(mesh: PolyMesh, detail: string, surface: string) {
+    const gaps = projectedGaps(mesh, detail, surface);
+    expect(gaps.filter(z => !Number.isFinite(z)).length, detail + ' outside ' + surface).toBe(0);
+    return Math.min(...gaps);
 }
 
 describe('a portrait fitted to a character', () => {
@@ -311,6 +333,112 @@ describe('a portrait fitted to a character', () => {
         const lips = points(base, 'mouth'), smile = points(sculpted, 'mouth');
         expect(span(smile, 0)).toBeGreaterThan(span(lips, 0));
         expect(outerY(smile)).toBeGreaterThan(outerY(lips));
+    });
+
+    it('accepts the lip controls on a portrait step with neutral defaults', () => {
+        const keys = [
+            'mouthY', 'upperLip', 'lowerLip', 'cupidBow', 'lipDepth',
+            'lipPart', 'smileBias', 'lipEdge', 'lipGloss', 'lipLine',
+        ] as const;
+        const controls = Object.fromEntries(keys.map(k => [k, 0.5]));
+        expect(validateModelSource(source(controls)).steps[0]).toMatchObject(controls);
+        for (const key of keys) expect(portraitDefaults[key], key).toBe(0);
+    });
+
+    it('raises the whole mouth and biases the smile to the right in the front view', () => {
+        const base = head(), raised = head({ mouthY: 1 });
+        for (const tag of ['mouth', 'lips', 'lipLight']) {
+            expect(outerY(points(raised, tag))).toBeGreaterThan(outerY(points(base, tag)));
+        }
+        const corners = (smileBias: number) => {
+            const mouth = points(head({ smileBias }), 'mouth');
+            const left = outerY(mouth.map(([x, y, z]) => [-x, y, z]));
+            return outerY(mouth) - left;
+        };
+        expect(corners(0)).toBeCloseTo(0, 5);
+        expect(corners(1)).toBeGreaterThan(0);
+        expect(corners(-1)).toBeLessThan(0);
+    });
+
+    it("thickens each lip independently and sharpens the cupid's bow", () => {
+        const base = lipProfile(head()), upper = lipProfile(head({ upperLip: 1 })), lower = lipProfile(head({ lowerLip: 1 }));
+        expect(upper.top).toBeGreaterThan(base.top);
+        expect(upper.bottom).toBeCloseTo(base.bottom, 5);
+        expect(lower.bottom).toBeLessThan(base.bottom);
+        expect(lower.top).toBeCloseTo(base.top, 5);
+        expect(lipProfile(head({ cupidBow: 1 })).bow).toBeGreaterThan(base.bow);
+    });
+
+    it('projects the lip surface forwards separately from opening the mouth', () => {
+        const base = lipProfile(head()), projected = lipProfile(head({ lipDepth: 1 }));
+        expect(projected.depth).toBeGreaterThan(base.depth);
+        expect(projected.part).toBeCloseTo(base.part, 5);
+        expect(lipProfile(head({ lipPart: 1 })).part).toBeGreaterThan(base.part);
+        expect(lipProfile(head({ lipPart: -1 })).part).toBeLessThan(base.part);
+    });
+
+    it('fades the lip edge towards the skin, brightens the glints and darkens the mouth line', () => {
+        const base = head();
+        expect(channel(head({ lipEdge: 1 }), 'lips', 1)).toBeGreaterThan(channel(base, 'lips', 1));
+        expect(channel(head({ lipGloss: 1 }), 'lipLight', 1)).toBeGreaterThan(channel(base, 'lipLight', 1));
+        expect(channel(head({ lipLine: 1 }), 'mouth', 1)).toBeLessThan(channel(base, 'mouth', 1));
+    });
+
+    it('joins the mouth, both lips and the highlight into a single surface without holes', () => {
+        const { positions, faces: all } = head({ lipPart: 1, lipGloss: 1 });
+        const faces = all.filter(f => ['lips', 'lipLight', 'mouth'].includes(f.tag));
+        const edges = collectEdges({ positions, faces });
+        const neighbours = faces.map(() => [] as number[]);
+        const joined = new Set<string>();
+        for (const edge of edges.values()) {
+            const [a, b] = edge.faces;
+            if (b === undefined) continue;
+            neighbours[a!]!.push(b);
+            neighbours[b]!.push(a!);
+            joined.add([faces[a!]!.tag, faces[b]!.tag].sort().join('/'));
+        }
+        expect(joined.has('lipLight/lips')).toBe(true);
+        expect(joined.has('lips/mouth')).toBe(true);
+        const reached = new Set([0]);
+        for (const id of reached) for (const next of neighbours[id]!) reached.add(next);
+        expect(reached.size).toBe(faces.length);
+        // One connected grid, one outer rim and no internal gaps.
+        const vertices = new Set(faces.flatMap(f => f.v));
+        expect(vertices.size - edges.size + faces.length).toBe(1);
+        const shine = faces.filter(f => f.tag === 'lipLight').map(f => f.color![1]);
+        expect(faces.every(f => f.tag === 'mouth' || f.smoothColor)).toBe(true);
+        expect(Math.max(...shine)).toBeGreaterThan(Math.min(...shine));
+    });
+
+    it('keeps the mouth, lip edges and highlight above the skin in a lopsided smile', () => {
+        const mesh = head({
+            mouthWidth: 1, mouthY: -1, smile: 1, smileBias: 1, cupidBow: 1, lipDepth: -1,
+            upperLip: 1, lowerLip: -1, lipPart: 1, lipGloss: 1, chin: -1, jaw: 1,
+        });
+        for (const tag of ['mouth', 'lips', 'lipLight']) {
+            expect(clearance(mesh, tag, 'face'), tag).toBeGreaterThan(0);
+        }
+    });
+
+    it('keeps the nostrils clear of a raised, full upper lip on a long nose', () => {
+        const mesh = head({
+            noseLength: 1, noseWidth: -1, nostril: 1, mouthY: 1, mouthWidth: 1,
+            upperLip: 1, lipPart: 1, cupidBow: 1, smile: 1, smileBias: -1,
+        });
+        expect(projectedGaps(mesh, 'nostril', 'lips').every(gap => gap === Infinity)).toBe(true);
+    });
+
+    it('keeps both centre rims close to the skin in profile even when the lips project', () => {
+        // Use the portrait guide scale so that the clearance is in drawing units.
+        const mesh = head({ height: 119.6, lipDepth: 1, lipPart: 1, upperLip: 1, lowerLip: 1 });
+        const lips = points(mesh, 'lips'), depths = projectedGaps(mesh, 'lips', 'face');
+        const axis = lips.map(([x, y], i) => ({ x, y, gap: depths[i]! }))
+            .filter(p => Math.abs(p.x) < 1e-6).sort((a, b) => a.y - b.y);
+        expect(axis.length).toBeGreaterThan(1);
+        for (const rim of [axis[0]!, axis.at(-1)!]) {
+            expect(rim.gap).toBeGreaterThan(0);
+            expect(rim.gap).toBeLessThan(0.08);
+        }
     });
 
     it.each([-1, 0, 1])('keeps facial details facing out and colours finite with all sliders at %i', value => {
