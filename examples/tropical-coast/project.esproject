@@ -1,0 +1,26 @@
+{
+  "formatVersion": "1",
+  "name": "Tropical Coast",
+  "description": "A sunlit limestone headland. Fly over the ridge, follow breakers around the cape and walk down to the strand.",
+  "tag": "3D",
+  "version": "1.0.0",
+  "defaultScene": "assets/scenes/main.esscene",
+  "scripts": { "main": "src/main.ts" },
+  "assetExclude": ["tools", "acceptance"],
+  "designResolution": { "width": 1600, "height": 1000 },
+  "features": {
+    "rendering": {
+      "backend": "webgpu",
+      "colorSpace": "linear",
+      "outputTransform": "neutral",
+      "quality": {
+        "mode": "high", "asyncShaderCompile": true, "prewarmShaders": true, "prewarmTimeoutMs": 150000,
+        "profiles": {
+          "high": { "msaaSamples": 1, "waterWaves": 5, "waterNearDistance": 0, "waterReflectionSteps": 8 },
+          "medium": { "msaaSamples": 1, "waterNearDistance": 0, "waterReflectionSteps": 6 },
+          "low": { "waterNearDistance": 0 }
+        }
+      }
+    }
+  }
+}

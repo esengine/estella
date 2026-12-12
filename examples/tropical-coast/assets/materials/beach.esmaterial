@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:terrain-layers",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_macroVariation": 0.16,
+    "u_antiTile": 0.55,
+    "u_wetLevel": 0,
+    "u_wetBand": 42,
+    "u_sharpness": 1
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "albedo": "assets/textures/coral-sand.png",
+  "tint": [
+    1,
+    1,
+    1
+  ],
+  "tile": 660,
+  "roughness": 0.84,
+  "normalStrength": 0.6,
+  "heightBlend": 0
+}

@@ -38,6 +38,7 @@ for your own game.
 | **postprocess-effects** | Effects | Full-screen post-processing: bloom, vignette, color grading. |
 | **lighting-2d** | Rendering | Dynamic 2D lights and soft shadow casters over `Sprite.lit` surfaces. |
 | **[rose-abbey](./rose-abbey/)** | 3D | A ruined Gothic abbey with a stained-glass rose, flickering braziers and four camera views. Press 1–4 or click to change views. |
+| **[tropical-coast](./tropical-coast/)** | 3D | A limestone headland, planted slopes and breaking waves on a crescent beach. Press C to cycle through three views, Space to fly and 1–3 to change quality. |
 | **effects-gallery** | Rendering | The built-in material effect templates — hit flash, outline, dissolve, pixelate, UV scroll — with params driven from code. |
 | **render-texture** | Rendering | Render-to-texture — a live minimap painted with the `Draw` API into a `RenderTexture`, resolution cycling on R. |
 | **texture-canvas** | Rendering | Compose a picture at run time — a blank `TextureCanvas`, textures pasted in at pixel positions, the result shown on a `Sprite`. |

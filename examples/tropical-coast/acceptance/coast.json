@@ -1,0 +1,15 @@
+{
+  "frames": 100,
+  "inputs": [
+    { "frame": 4, "kind": "key_down", "code": "KeyC" },
+    { "frame": 6, "kind": "key_up", "code": "KeyC" }
+  ],
+  "expect": [
+    { "entity": "Limestone escarpment", "component": "MeshRenderer", "op": "exists" },
+    { "entity": "Beach and submarine shelf", "component": "Terrain", "op": "exists" },
+    { "entity": "Coastal scrub", "component": "PlacedFoliage", "op": "exists" },
+    { "entity": "Open ocean", "component": "WaterBody", "op": "exists" },
+    { "entity": "Reef and breakers", "component": "WaterZone", "op": "exists" },
+    { "entity": "Camera", "component": "Camera", "op": "exists" }
+  ]
+}

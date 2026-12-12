@@ -1,0 +1,57 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:water",
+  "blendMode": 0,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_density": 0.007,
+    "u_absorption": {
+      "r": 0.51,
+      "g": 0.16,
+      "b": 0.121,
+      "a": 1
+    },
+    "u_shallowColor": {
+      "r": 0.03,
+      "g": 0.39,
+      "b": 0.405,
+      "a": 1
+    },
+    "u_deepColor": {
+      "r": 0.004,
+      "g": 0.052,
+      "b": 0.082,
+      "a": 1
+    },
+    "u_deepening": 0.31,
+    "u_bedShade": 0.98,
+    "u_causticStrength": 0.135,
+    "u_causticScale": 160,
+    "u_rippleLength": 92,
+    "u_rippleStrength": 0.37,
+    "u_rippleGusts": 0.44,
+    "u_roughness": 0.098,
+    "u_foamWidth": 235,
+    "u_foamCrest": 0.09,
+    "u_foamMap": "assets/textures/spindrift.png",
+    "u_foamTile": 640,
+    "u_foamRelief": 0.45,
+    "u_breakerCurl": 0.29,
+    "u_surfTrail": 1,
+    "u_foamColor": {
+      "r": 0.76,
+      "g": 0.86,
+      "b": 0.89,
+      "a": 1
+    },
+    "u_edgeSoftness": 14,
+    "u_whitecaps": 0.105,
+    "u_whitecapSqueeze": 0.27,
+    "u_wetSand": 0.95,
+    "u_refractionStrength": 0.72,
+    "u_distortionRange": 360
+  }
+}
