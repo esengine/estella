@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Mesh, TAU, cos, sin, rgb, tint, vary, rand } from './masonry.mjs';
-import { group, lamp, part } from './scene.mjs';
+import { falloff, group, lamp, part } from './scene.mjs';
 
 export const ash = rgb(0x92867f), pale = rgb(0xd7c6aa), stone = rgb(0xb6a79a);
 export const iron = rgb(0x423538), gold = rgb(0xe9ab54), velvet = rgb(0xa31729);
@@ -18,10 +18,11 @@ export function courses(m, x,y,z,w,h, c, columns, rows) {
 }
 
 // A sunburst of twelve lobes. Each medallion has a cast lead surround and faceted panes.
-function rose(parent) {
+function rose(sanctuary) {
+    const parent = group('Rose window',sanctuary);
     const ribs = new Mesh(), glass = new Mesh();
-    const navy = rgb(0x182438), blue = rgb(0x4579b3), garnet = rgb(0xf74a48);
-    const amber = rgb(0xffc889), ivory = rgb(0xffeacc), rim = rgb(0xcabda9);
+    const navy = rgb(0x514f52), blue = rgb(0x8ba5bd), garnet = rgb(0xff615c);
+    const amber = rgb(0xffd386), ivory = rgb(0xffedd4), rim = rgb(0xcabda9);
     const point = (r,t) => [r*cos(t), r*sin(t)];
     const disc = (m,x,y,z,r,c,n=20) => m.slab(Array.from({length:n}, (_,j) => {
         const a = j*TAU/n;
@@ -32,37 +33,28 @@ function rose(parent) {
     for (let j=0; j<12; j++) {
         const t = (j+.5)*TAU/12, d = TAU/24;
         const [x,y] = point(1.98,t), [u,v] = point(2.8,t-d);
+        // Two upper panes have lost their glass. The dark reveals interrupt the ring.
+        const missing = j===4 || j===5;
         // The long lancets under the roundels are built from four tapered strips.
         for (let k=0; k<4; k++) {
             const a = t + d*(k/2-1), b = a+d*.5;
             glass.slab([point(.72,a+.009),point(2.56,a+.009),point(2.56,b-.009),point(.72,b-.009)],.037,0,
-                vary(k===0 || k===3 ? rgb(0x3265ae) : blue,.35));
+                missing ? rgb(0x373437) : vary(k===0 || k===3 ? rgb(0x6993c3) : blue,.113));
         }
         for (const s of sides) {
             const a = t + s*.022, b = t + s*(d-.066);
             glass.slab([point(2.64,a),point(3.05,a),point(3.05,b),point(2.64,b)],.04,0,
-                j%2 ? rgb(0xd39856) : rgb(0xb07b42));
+                missing ? rgb(0x312c29) : j%2 ? rgb(0xdab680) : rgb(0xc7ac81));
         }
-        ribs.beam(...point(.77,t-d),...point(2.56,t-d),.075,.131,.135,rim);
+        ribs.beam(...point(.77,t-d),...point(2.56,t-d),.094,.131,.135,rim);
         ribs.beam(...point(2.6,t),...point(3.04,t),.039,.124,.07,rim);
-        ribs.ring(x,y,.17,.409,.094,.105,rim,24);
-        ribs.ring(x,y,.196,.38,.031,0,iron,24);
+        ribs.ring(x,y,.17,.386,.127,.105,rim,24);
+        ribs.ring(x,y,.196,.363,.026,0,ash,24);
         ribs.ring(u,v,.161,.138,.052,.09,pale,12);
-        disc(glass,u,v,.139,.15,j%2 ? amber : ivory,12);
-        const color = j%2 ? garnet : amber;
-        for (let k=0; k<12; k++) {
-            const corner = a => [x+.39*cos(a),y+.39*sin(a)];
-            glass.slab([[x,y],corner(TAU*k/12),corner(TAU*(k+1)/12)],.12,0,vary(color,.31));
-        }
-        for (let k=0;k<8;k++) {
-            const petal = (r,a) => [x + r*cos(a),y + r*sin(a)];
-            const a = k*TAU/8;
-            glass.slab([petal(.055,a),petal(.217,a-.283),petal(.335,a),petal(.217,a+.283)],.134,0,
-                k%2 ? tint(color,.58) : tint(color,1.52));
-        }
-        disc(glass,x,y,.139,.075,ivory,8);
-        glass.slab([point(1.06,t),point(1.28,t-.075),point(1.52,t),point(1.28,t+.075)],.082,0,ivory);
-        ribs.beam(0,0,...point(.73,t),.022,.16,0,gold);
+        disc(glass,u,v,.139,.15,missing ? navy : amber,12);
+        const color = missing ? rgb(0x454241) : j%2 ? amber : garnet;
+        disc(glass,x,y,.12,.39,color,24);
+        ribs.beam(0,0,...point(.73,t),.025,.16,0,ash);
     }
     for (const [r,w,z,d,c] of [
         [.69,.034,.145,.035,gold],[.725,.085,.18,.12,rim],[2.51,.10,.15,.14,rim],
@@ -70,16 +62,14 @@ function rose(parent) {
         [3.24,.22,.11,.22,stone],[3.46,.056,.14,.25,rim],
     ]) ribs.ring(0,0,z,r,w,d,c,60,0,TAU,r>3.2?.013:0);
     disc(glass,0,0,.123,.716,ivory,36);
-    for (let i=0; i<12; i++) {
-        const t = i*TAU/12;
-        glass.slab([point(.23,t-.24),point(.675,t),point(.23,t+.24)],.134,0,amber);
-    }
-    ribs.ring(0,0,.18,.145,.025,.04,gold,16);
-    const at = [0,7.78,.115], size = [.953,.953,1];
+    ribs.ring(0,0,.18,.062,.018,.04,pale,12);
+    const at = [0,7.836,.115], size = [.953,.953,1];
     part('rose-tracery',ribs)('Carved tracery',parent,at,0,size);
-    part('rose-glass',glass,{glow:3.14})('Rose glass',parent,at,0,size);
-    lamp('Light through the rose',parent,[1.16,7.88,1.92],[1,.967,.96],6.2,6.23,false);
-    lamp('Reflected sky',parent,[-2.09,9.37,2.05],[.85,.908,1],1.94,4.29,false);
+    part('rose-glass',glass,{glow:1.876})('Rose glass',parent,at,0,size);
+    const mist = falloff('rose-haze',[1,.953,.938],.339);
+    mist('Light in the dust',parent,[2.58,7.68,1.13],0,[6.47,5.14,1]);
+    lamp('Light through the rose',parent,[2.312,7.674,2.08],[1,.964,.978],6.59,7.08,false);
+    lamp('Reflected sky',parent,[-1.07,10.447,2.13],[.879,.916,1],3.014,6.416,false);
 }
 
 // Narrow paired lancets with a quatrefoil above them.
@@ -109,8 +99,8 @@ function apse(parent) {
     for (const s of sides) {
         a.beam(0,16.15,s*5.34,11.75,.36,-.03,.94,ash);
         a.beam(0,15.82,s*5.26,11.5,.105,.24,.36,pale);
-        const x = s*4.72;
-        a.lathe(x,0,[[0,.73],[.36,.73],[.52,.55],[12.15,.55],[12.44,.78],[13.74,.78],[14,.9],[14.3,.85],[16.94,.035]],8,ash);
+        const x = s*4.58;
+        a.lathe(x,0,[[0,.73],[.36,.73],[.52,.55],[12.15,.55],[12.44,.846],[12.79,.846],[12.91,.922],[13.09,.87],[15.39,.035]],8,ash);
         a.lathe(x,0,[[12.12,.69],[12.24,.8],[12.34,.8]],8,stone);
         a.box(x,6.42,.57,.29,11.34,.29,stone);
         a.box(x,6.42,.725,.175,11.34,.06,pale);
@@ -120,12 +110,12 @@ function apse(parent) {
         for (const offset of [1.8,2.69]) niche(a,s*offset,1,.025,.724,2.14,pale);
         a.box(s*2.49,.84,.13,1.99,.22,.54,stone);
     }
-    a.arch(0,5.98,.135,7.16,7.45,.58,.59,stone,18,[1,1],.015);
-    a.arch(0,5.98,.36,7.2,7.45,.10,.29,pale,22);
-    a.arch(0,5.98,.12,8.12,7.94,.092,.49,pale,22);
+    a.arch(0,5.98,.135,7.16,7.58,.609,.59,pale,18,[1,1],.015);
+    a.arch(0,5.98,.36,7.2,7.58,.13,.29,stone,22);
+    a.arch(0,5.98,.12,8.12,8.1,.092,.49,pale,22);
     part('apse',a,{stone:true})('High gable',parent);
     const chapel = new Mesh();
-    courses(chapel,0,0,0,5.9,9.85,ash,6,22);
+    courses(chapel,0,0,0,5.9,9.85,tint(ash,.749),6,22);
     for (const s of sides) {
         chapel.box(2.43*s,5.04,.09,.49,10.08,.65,stone);
         chapel.box(2.43*s,5.04,.43,.21,10.05,.2,pale);
@@ -136,9 +126,18 @@ function apse(parent) {
     chapel.box(0,3.04,.08,5.92,.22,.31,stone);
     chapel.box(0,9.12,.08,5.92,.31,.56,stone);
     for (let i=0;i<6;i++) chapel.box(i-.5*5,10.14,-.19,.69,.66,.49,ash);
-    niche(chapel,0,3.12,.023,2.45,3.51,stone);
+    niche(chapel,0,3.12,.023,2.17,3.77,ash);
+    // Buttresses and low offsets shade the side chapels at the break in the roof.
+    for (const s of sides) {
+        const x = 1.925*s;
+        chapel.box(x,4.47,.128,.354,8.94,.83,ash);
+        chapel.box(x,.39,.137,.52,.78,1.026,stone);
+        chapel.box(x,8.74,.134,.416,.217,.89,stone);
+        chapel.box(x,9.12,.219,.591,.22,.991,stone);
+    }
     const chapelPiece = part('chapel',chapel,{stone:true});
-    for (const s of sides) chapelPiece(s===1?'South chapel':'North chapel',parent,[s*7.63,0,-1.14],s*.41);
+    chapelPiece('South chapel',parent,[7.17,0,-2.105],.77);
+    chapelPiece('North chapel',parent,[-8.18,0,-1.895],-.54,[1.307,1,1]);
 }
 
 function altar(parent) {
@@ -183,7 +182,7 @@ function altar(parent) {
     }
     part('steps',steps,{stone:true})('Four steps',parent);
     part('altar',table)('Altar and cross',parent);
-    part('gold-leaf',inlay,{glow:4})('Gold leaf',parent);
+    part('gold-leaf',inlay,{glow:2.78})('Gold leaf',parent);
     part('frontal',cloth)('Crimson frontal',parent);
     const wax = new Mesh(), glow = new Mesh();
     for (let i=0; i<11; i++) {
@@ -193,18 +192,18 @@ function altar(parent) {
         wax.box(x,h+.026,z,.009,.044,.009,iron);
         glow.lathe(x,z,[[h+.026,.012],[h+.046,.029],[h+.071,.023],[h+.144,.002]],5,[1,.65,.18]);
     }
-    const candles = part('candles',wax), flames = part('wicks',glow,{glow:12});
+    const candles = part('candles',wax), flames = part('wicks',glow,{glow:7.5});
     for (const s of sides) {
         for (const [i,[x,y,z]] of [[1.21,1.83,1.56],[2.34,1.84,1.23],[3.25,.68,2.11],[3.26,.68,2.73],[3.8,.17,3.86]].entries()) {
             const set = group(`Votives ${s} · ${i+1}`,parent,[x*s,y,z],rand()*.7);
             candles('Wax',set);
             flames('Wicks',set);
         }
-        lamp(s===1?'Votive light':'Gospel light',parent,[2.44*s,2.38,1.98],[1,.68,.4],6.45,3.98);
-        lamp('Step light '+s,parent,[3.36*s,1.25,3.23],[1,.69,.41],4.1,2.95);
+        lamp(s===1?'Votive light':'Gospel light',parent,[2.44*s,2.38,1.98],[1,.66,.365],4.86,3.94);
+        lamp('Step light '+s,parent,[3.36*s,1.52,3.18],[1,.655,.33],3.15,4.18);
     }
-    lamp('Gilt halo',parent,[0,3.85,2.47],[1,.84,.59],5,5.2,false);
-    lamp('Candle bounce',parent,[0,1.54,3.19],[1,.73,.45],2.78,3.26,false);
+    lamp('Gilt halo',parent,[0,3.82,2.23],[1,.801,.588],2.49,5.05,false);
+    lamp('Candle bounce',parent,[0,2.11,4.639],[1,.749,.516],5.32,6.685,false);
 }
 
 export function sanctuary() {

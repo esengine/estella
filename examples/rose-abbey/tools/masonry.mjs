@@ -142,7 +142,7 @@ export class Mesh {
                 lo[k] = Math.min(lo[k], v);
                 hi[k] = Math.max(hi[k], v);
             }
-            vertices[at + channels[3].offset + 3] = 255;
+            vertices[at + channels[3].offset + 3] = Math.round(255 * (c[3] ?? 1));
             // Box projection gives constant grain size across a block, its returns and its neighbours.
             const [a,b,d] = n.map(Math.abs);
             const u = a > Math.max(b,d) ? p[2] : p[0];

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { Mesh, sin, cos, sub, rand } from './masonry.mjs';
+import { Mesh, TAU, sin, cos, sub, rand } from './masonry.mjs';
 
 const { PNG } = createRequire(new URL('../../../pipeline/package.json', import.meta.url))('pngjs');
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -83,16 +83,37 @@ const limestone = asset('materials/limestone.esmaterial', 'material', json({
 }));
 
 // One saved mesh per distinct part. The returned function instances it in the scene.
-export function part(file, mesh, {glow = 0, stone = false, shadows = true} = {}) {
+export function part(file, mesh, {glow = 0, stone = false, shadows = true, translucent = false} = {}) {
     if (!(mesh instanceof Mesh) || !mesh.count) throw new Error(`Empty mesh ${file}`);
     const ref = asset(`meshes/${file}.esmesh`, 'mesh', mesh.encode());
     const data = {
-        mesh:ref, enabled:true, lit:!glow, opaque:true, castShadows:!glow && shadows,
+        mesh:ref, enabled:true, lit:!glow, opaque:!translucent, castShadows:!glow && shadows && !translucent,
         color:rgba(glow ? [glow,glow,glow] : [1,1,1]),
         ...(stone ? {texture:patina, material:limestone} : {}),
     };
     return (name, parent, p = [0,0,0], yaw = 0, scale = [1,1,1]) =>
         node(name, parent, {position:cm(p),rotation:rotation(yaw),scale:vec(scale)}, {type:'MeshRenderer', data});
+}
+
+// Soft, depth-tested falloff for light caught in dust, or for contact under a base.
+export function falloff(name, color, alpha, floor = false) {
+    const m = new Mesh();
+    const point = (i,r) => {
+        const u = r*cos(i*TAU/24), v = r*sin(i*TAU/24);
+        return floor ? [u,0,-v] : [u,v,0];
+    };
+    const shade = r => [...color, alpha*(1-r*r)**3];
+    for (let i=0;i<24;i++) for (let j=0;j<8;j++) {
+        const r = j/8, t = (j+1)/8;
+        const pts = [point(i,r),point(i,t),point(i+1,t)];
+        const colors = [shade(r),shade(t),shade(t)];
+        if (j) {
+            pts.push(point(i+1,r));
+            colors.push(shade(r));
+        }
+        m.face(pts,colors);
+    }
+    return part(name,m,{glow:1,translucent:true});
 }
 
 export function lamp(name, parent, position, color, intensity, radius, flicker = true) {
@@ -116,7 +137,7 @@ export function particles(name, parent, p, fire = false) {
 export function lighting() {
     const cameras = group('Views');
     const views = [
-        ['Gallery', [-6.65,5.7,25.4], [-1.5,.18,0], 60.5],
+        ['Gallery', [-6.54,5.57,23.36], [-1.193,-.168,0], 67.975],
         ['Choir', [0,1.62,15.6], [0,4.6,0], 52],
         ['Transept', [7.45,2.75,11.45], [-1.25,4.68,1], 64],
         ['Vespers', [-2.45,1.85,6.7], [.15,2.71,.7], 47],
@@ -128,20 +149,21 @@ export function lighting() {
     }
     node('Camera brain', cameras, {}, {type:'CameraBrain', data:{defaultBlend:1.05,blendCurve:3}});
     const daylight = group('Daybreak');
-    node('Morning sun', daylight, {position:cm([0,10,10]),rotation:aim([-1,-.84,.35])}, {type:'Light',data:{
-        type:1, enabled:true, color:rgba([1,.82,.66]), intensity:1.26,
+    node('Morning sun', daylight, {position:cm([0,10,10]),rotation:aim([-1,-.401,.197])}, {type:'Light',data:{
+        type:1, enabled:true, color:rgba([1,.814,.656]), intensity:.568,
         meshShadows:true, shadowExtent:2500, shadowStrength:.977, shadowSoftness:.94,
     }});
-    node('Open sky',daylight,{}, {type:'Light',data:{type:2,enabled:true,color:rgba([.85,.82,.91]),intensity:.268,
-        hemisphere:true,groundColor:rgba([.68,.44,.31])}});
+    node('Open sky',daylight,{}, {type:'Light',data:{type:2,enabled:true,color:rgba([.815,.789,.873]),intensity:.251,
+        hemisphere:true,groundColor:rgba([.634,.432,.334])}});
+    lamp('Skylight on the crossing',daylight,[1.39,4.85,19.97],[.956,.898,.875],2.19,7.82,false);
     const effect = (type, uniforms, colors = {}) => ({type,enabled:true,uniforms,colors});
     node('Air and lens',daylight,{}, {type:'PostProcessVolume', data:{isGlobal:true, weight:1,priority:0,effects:[
         effect('ssao',{u_radius:75,u_intensity:1.32,u_bias:.05,u_power:1.6}),
-        effect('heightFog',{u_density:.000095,u_baseHeight:0,u_heightFalloff:.00025,u_startDistance:490,
-            u_maxOpacity:.62,u_inscatter:.66,u_skyFog:.1,u_volumetric:.88,u_volumeRange:4000,u_sunExponent:3},
-            {u_fogColor:rgba([.47,.398,.348])}),
-        effect('bloom',{u_threshold:1.03,u_intensity:.62,u_radius:1.36}),
-        effect('colorGrade',{u_exposure:-.06,u_contrast:1.057,u_saturation:.88}),
+        effect('heightFog',{u_density:.000163,u_baseHeight:0,u_heightFalloff:.00025,u_startDistance:490,
+            u_maxOpacity:.62,u_inscatter:.65,u_skyFog:.1,u_volumetric:.88,u_volumeRange:4000,u_sunExponent:3},
+            {u_fogColor:rgba([.531,.448,.392])}),
+        effect('bloom',{u_threshold:1.03,u_intensity:.738,u_radius:1.58}),
+        effect('colorGrade',{u_exposure:-.06,u_contrast:1.057,u_saturation:.84}),
         effect('vignette',{u_intensity:.27,u_softness:.76}),
         effect('fxaa',{u_intensity:1}),
     ]}});

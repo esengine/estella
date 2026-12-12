@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Mesh, rgb, tint, vary, rand, TAU, sin, cos } from './masonry.mjs';
 import { group, part } from './scene.mjs';
-import { sides, gold } from './sanctuary.mjs';
+import { sides } from './sanctuary.mjs';
 
-const slate = rgb(0x655c59), pearl = rgb(0xb9af97), ochre = rgb(0xc89659);
-const center = 12.55;
+const slate = rgb(0x746e70), pearl = rgb(0xb2ada7), ochre = rgb(0xc6b59d);
+const center = 12.65;
 function dial(parent) {
     const m = new Mesh();
     // A two-tone wind rose with a broken border, laid into the same courses as the aisle.
@@ -15,67 +15,64 @@ function dial(parent) {
             m.inlay([at(r,a),at(r+w,a),at(r+w,b),at(r,b)],.013,vary(c));
         }
     }
-    border(5.59,.034,ochre);
-    border(5.35,.2,slate);
-    border(5.28,.056,pearl);
-    border(4.98,.28,rgb(0x524a4b));
-    border(4.89,.064,pearl);
-    border(3.32,.096,pearl);
-    border(3.19,.052,slate);
-    border(2,.034,ochre);
-    for (let j=0;j<24;j++) {
-        const t = j*TAU/24;
-        const long = j%3===0;
-        const tip = long ? 4.845 : 4.27;
+    border(5.36,.052,ochre);
+    border(5.05,.266,slate);
+    border(4.97,.077,pearl);
+    border(3.53,.072,pearl);
+    border(3.43,.044,slate);
+    for (let j=0;j<16;j++) {
+        const t = (j+.5)*TAU/16;
+        const inner = j%2 ? 2.17 : 1.78;
         for (const s of sides) {
-            m.inlay([at(long ? 1.96 : 2.79,t),at(3.48,t+.082*s),at(tip,t)],.016,s<0?pearl:slate);
-            m.inlay([at(3.78,t+.13),at(4.23,t+.13+s*.038),at(4.55,t+.13)],.016,s<0?ochre:slate);
+            m.inlay([at(inner,t),at(3.39,t+.077*s),at(4.946,t)],.016,s<0?pearl:rgb(0x98928e));
         }
-        for (let i=0;i<3;i++) {
-            const u = t+TAU*i/72;
-            m.inlay([at(5.01,u),at(5.12,u+.009),at(5.22,u),at(5.12,u-.009)],.018,ochre);
-        }
+    }
+    for (const s of sides) for (const [x,w,y,c] of [
+        [1.79,.055,.018,pearl],[1.93,.09,.019,slate],[2.04,.033,.02,pearl],
+    ]) {
+        const a = s*x, b = s*(x+w);
+        m.inlay([[a,-8.54],[b,-8.54],[b,13.16],[a,13.16]],y,c);
     }
     part('wind-rose',m,{stone:true,shadows:false})('Wind rose',parent,[0,0,center]);
 }
 
 function runner(parent) {
     const m = new Mesh();
-    const red = rgb(0x971c28), trim = rgb(0xe8b064);
+    const red = rgb(0xa5262d), trim = rgb(0xf0bc68);
     function strip(x,z,w,l,c,y=.033) {
         m.inlay([[x-w/2,z],[x+w/2,z],[x+w/2,z+l],[x-w/2,z+l]],y,c);
     }
     // Ragged warp ends and missing lengths show the paving between pieces.
-    for (const [first,last] of [[4.16,7.34],[9.82,14.24],[14.64,16.31],[18.14,25.28]]) {
-        const n = 30, width = 2.62/n;
+    for (const [first,last,shift] of [[4.32,7.68,.087],[10.36,14.06,.472],[14.61,16.24,.407],[18.321,25.28,.508]]) {
+        const begin = m.count;
+        const wool = first>18 ? tint(red,1.229) : red;
+        const n = 16, width = 2.53/n;
         for (let i=0; i<n; i++) {
             const x = (i+.5-n/2)*width;
-            const start = first - rand()*.16 - (i>n*.69 ? .079 : 0) - (rand()<.16 ? .28 : 0);
-            const end = last + rand()*.13 + (i<6 ? .18 : 0) + (rand()<.22 ? .17 : 0);
-            strip(x,start,width,end-start,vary(red,.052),.026);
-            if (rand()<.51) strip(x,end,.011+rand()*.032,rand()*.149,red,.027);
+            const start = first - (i%7===3 || i%7===4 ? .21 : 0) - (rand()<.26 ? .11 : 0);
+            const end = last + (i<5 ? .185 : 0) + (rand()<.24 ? .212 : 0);
+            strip(x,start,width,end-start,vary(wool,.039),.026);
+            if (rand()<.28) strip(x,end+.04,width,.122,wool,.027);
         }
         for (const s of sides) {
-            strip(s*1.157,first-.019,.037,last-first+.064,trim);
-            strip(s*1.044,first-.014,.016,last-first+.029,trim);
+            strip(s*1.113,first-.019,.037,last-first+.064,trim);
+            strip(s*1.011,first-.014,.016,last-first+.029,trim);
             for (let z=first+.18; z<last-.04; z+=.34) {
                 const x = s*.94;
                 m.inlay([[x,z-.063],[x+.04,z],[x,z+.063],[x-.04,z]],.032,trim);
             }
         }
-        for (let z=first+.83; z<last-.21; z+=1.95) {
+        for (let z=first+(first>18 ? .575 : .815); z<last-.24; z+=1.83) {
             for (const s of sides) for (const d of sides) {
                 const a = (x,r) => [s*x,z+r*d];
-                m.inlay([a(0,.46),a(.422,0),a(.328,0),a(0,.388)],.033,trim);
-                m.inlay([a(0,.316),a(.12,.096),a(0,0)],.033,s===d ? trim : ochre);
-                m.inlay([a(0,0),a(.12,.096),a(.255,0)],.033,s===d ? ochre : trim);
+                m.inlay([a(0,.442),a(.348,0),a(.282,0),a(0,.374)],.033,trim);
+                m.inlay([a(0,.067),a(.303,0),a(0,0)],.034,trim);
             }
         }
+        m.move(begin,shift,0,0);
     }
-    for (let i=0;i<22;i++) {
-        const x = (rand()-.5)*2.6, z = rand()<.55 ? 7.73 : 17.82;
-        strip(x,z+rand()*.25,.044+rand()*.22,.033+rand()*.106,rand()<.1?gold:red);
-    }
+    for (const [x,z,w,l] of [[-.12,7.93,.29,.13],[.42,8,.36,.09],[1.54,14.39,.32,.12],
+        [.65,16.65,.43,.18],[1.66,16.52,.266,.125],[1.12,17.61,.29,.14]]) strip(x,z,w,l,red);
     part('runner',m,{shadows:false})('Broken runner',parent);
 }
 
@@ -87,7 +84,10 @@ export function pavement() {
         const z = row*.925-2.43;
         for (let i=-15; i<15; i++) {
             const x = i+.5*(row%2);
-            const color = vary(Math.hypot(x,z-center)<5.48 ? rgb(0x817a77) : rgb(0xa2907f),.165);
+            const tone = Math.hypot(x,z-center)<5.48 ? rgb(0x807e80) : rgb(0xa39687);
+            // A sooty patch spreads out from the scorched stone at the near brazier.
+            const soot = Math.exp(-(((x+9.1)/3.13)**2 + ((z-16.5)/4.94)**2));
+            const color = tint(vary(tone,.123),1-.573*soot);
             const cut = .012+rand()*.034, a = x-.495,b = x+.495,d = z-.457,f = z+.457;
             const outline = [[a+cut,d],[b,d],[b,f-cut],[b-cut,f],[a,f],[a,d+cut]];
             m.inlay(outline,0,color);
