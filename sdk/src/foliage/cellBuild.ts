@@ -326,7 +326,7 @@ export function grassCellGrid(spec: FoliageCellSpec, around: CellSurroundings): 
  * the field's own count of blades over one cell's square at the field's sizes, on flat ground, the shader standing them where the cell's
  * grid says. A far version holds the blades the near one ranks first, so a blade does not jump from one to the next.
  */
-export function buildGrassTemplate(spec: FoliageCellSpec, level: number): MeshData | null {
+export function buildGrassTemplate(spec: FoliageCellSpec, level: number, straight = false): MeshData | null {
     if (spec.look.kind !== 'grass') return null;
     const sides = localSides(spec);
     const plants = scatterCell({
@@ -337,7 +337,9 @@ export function buildGrassTemplate(spec: FoliageCellSpec, level: number): MeshDa
     const kept = level === 0 ? plants : rankedPlants(plants, share, 1);
     if (kept.length === 0) return null;
     const blade = { height: spec.look.bladeHeight, width: spec.look.bladeWidth, lean: spec.look.bladeLean, paint: spec.paint, band: level, roots: true };
-    return level === 0 ? buildGrassMesh(kept, { ...blade, segments: 3, thin: 1 }) : buildGrassMesh(kept, { ...blade, height: blade.height * 1.1, segments: 1, thin: 1 });
+    // The near version's straight blades (past its curved ones) are its own blades, as tall, in one triangle each.
+    if (level === 0) return buildGrassMesh(kept, { ...blade, segments: straight ? 1 : 3, thin: 1 });
+    return buildGrassMesh(kept, { ...blade, height: blade.height * 1.1, segments: 1, thin: 1 });
 }
 
 /** The blades of a grass patch ({@link buildGrassTemplate}): each one's root, and the run of the patch's indices that draws it. */

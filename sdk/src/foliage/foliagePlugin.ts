@@ -113,6 +113,11 @@ export interface FoliageData {
     bladeWidth: number;
     /** How far a blade's tip is thrown over, as a share of its height. */
     bladeLean: number;
+    /**
+     * Grass the GPU grows: how far from the eye, in blade heights, the near version's blades are drawn curved. Past it they are drawn
+     * straight, one triangle where a curved blade is five, as the far versions' are. 0 draws every near blade curved.
+     */
+    bladeDetail: number;
     /** Distance past which a cell is drawn as its far version, and past which it is not drawn. */
     lodDistance: number;
     drawDistance: number;
@@ -143,7 +148,7 @@ export const Foliage: ComponentDef<FoliageData> = defineComponent<FoliageData>('
     farLevels: 1, farKeep: 0.34, farStep: 2, farGrow: 2, farGrowUp: 0, farTilt: 0, faceEyeNear: 0, faceEye: 0, farCards: true,
     sizeX: 400, sizeZ: 400, cellSize: 40, count: 500, seed: 1,
     minScale: 0.8, maxScale: 1.25, minUp: 0.7, heightMin: -100000, heightMax: 100000, waterDepth: 0,
-    bladeHeight: 14, bladeWidth: 1.6, bladeLean: 0.12, lodDistance: 140, drawDistance: 420, castShadows: true,
+    bladeHeight: 14, bladeWidth: 1.6, bladeLean: 0.12, bladeDetail: 0, lodDistance: 140, drawDistance: 420, castShadows: true,
     zoneWorld: '', zoneTags: '', zonePadding: 0,
     cardU0: 0, cardV0: 0, cardU1: 1, cardV1: 1, cardTent: 0,
 }, {
@@ -172,6 +177,7 @@ export const Foliage: ComponentDef<FoliageData> = defineComponent<FoliageData>('
         bladeHeight: { min: 0.1, category: 'Grass', tooltip: 'Height of a blade at scale 1.' },
         bladeWidth: { min: 0.01, category: 'Grass', tooltip: 'Width of a blade at its base, at scale 1.' },
         bladeLean: { min: 0, max: 2, step: 0.01, slider: true, category: 'Grass', tooltip: 'How far a blade’s tip is thrown over, as a share of its height, each blade its own way. Upright blades are needles with the ground between them; blades that lie over cover it.' },
+        bladeDetail: { label: 'Curved Blades To', min: 0, max: 400, step: 1, category: 'Grass', tooltip: 'How far from the eye, in blade heights, near blades are drawn curved. Past it they are drawn straight, one triangle where a curved blade is five: a blade a few pixels tall shows no curve, and most of the near blades in view are that far. 0, the default, draws them all curved; 30 is a start. Needs grass the GPU grows (a material on the Foliage shader).' },
         farLevels: { min: 1, max: 3, step: 1, category: 'Distance', tooltip: 'How many far versions a cell has: each is the same plants, fewer and larger, and takes over further out than the last.' },
         farKeep: { min: 0.1, max: 1, step: 0.01, slider: true, category: 'Distance', tooltip: 'The share of its plants each far version keeps of the one before. They thin to it plant by plant before it takes over.' },
         farStep: { min: 1.2, max: 4, step: 0.05, category: 'Distance', tooltip: 'How many times further out each far version takes over than the one before. The first takes over at the LOD distance.' },
@@ -310,6 +316,8 @@ function zonesOf(app: App, world: string | undefined): Zones | null {
 /** The chunk layer a Foliage's cells are. */
 /** The most far versions a cell has. */
 const FAR_LEVELS = 3;
+/** The layer of a GPU-grown grass field's near version past its curved blades (Foliage.bladeDetail): its own layer, after the far ones. */
+const STRAIGHT = FAR_LEVELS + 1;
 
 function mapOf(map: BuiltFoliage['density'], area: FieldArea): DensityMap | null {
     return map ? { ...map, ...area } : null;
@@ -401,7 +409,7 @@ export class FoliageField {
     get pending(): number {
         let n = 0;
         for (const [entity, b] of this.built_) {
-            for (let level = 0; level <= FAR_LEVELS; level++) n += this.statusOf_(entity, level)?.pending ?? 0;
+            for (let level = 0; level <= STRAIGHT; level++) n += this.statusOf_(entity, level)?.pending ?? 0;
             if (b.loading) n++;
         }
         return n;
@@ -411,7 +419,7 @@ export class FoliageField {
     get cellCount(): number {
         let n = 0;
         for (const entity of this.built_.keys()) {
-            for (let level = 0; level <= FAR_LEVELS; level++) {
+            for (let level = 0; level <= STRAIGHT; level++) {
                 const s = this.statusOf_(entity, level);
                 if (s) n += s.ready + s.stale;
             }
@@ -549,7 +557,7 @@ export class FoliagePlugin implements Plugin {
         if (!app?.hasResource(FoliageRes)) return;
         const field = app.getResource(FoliageRes);
         for (const entity of field.built_.keys()) {
-            if (app.hasResource(ProceduralChunksRes)) for (let level = 0; level <= FAR_LEVELS; level++) app.getResource(ProceduralChunksRes).remove(layerOf(entity, level));
+            if (app.hasResource(ProceduralChunksRes)) for (let level = 0; level <= STRAIGHT; level++) app.getResource(ProceduralChunksRes).remove(layerOf(entity, level));
         }
         for (const built of field.built_.values()) {
             if (built.instance) Material.release(built.instance);
@@ -674,14 +682,23 @@ export class FoliagePlugin implements Plugin {
             }
             return y;
         };
-        for (let level = 0; level <= FAR_LEVELS; level++) {
+        // The near version of GPU-grown grass is drawn curved to `curved` and straight past it, each a layer of cells that the shader shows
+        // in its own span of distance, as it does the versions.
+        const nearEnd = far === 0 ? data.drawDistance : Math.min(takesOverAt(data, 1), data.drawDistance);
+        const curved = data.bladeDetail > 0 ? data.bladeDetail * data.bladeHeight : 0;
+        const split = mode === 'grid' && curved > 0 && curved < nearEnd && materialDeclaresUniform(built.instance, 'u_grassSpan');
+        for (let level = 0; level <= STRAIGHT; level++) {
+            const straight = level === STRAIGHT;
+            const version = straight ? 0 : level;
             // A far version is drawn from where it takes over (a cell's centre that far from the eye) to where the next does, and the field
             // melts into the ground by the draw distance: one that takes over past it is never seen, and is not grown.
-            const from = level === 0 ? 0 : takesOverAt(data, level);
-            if (level > far || from >= data.drawDistance) { chunksOf(app).remove(layerOf(entity, level)); continue; }
+            const from = straight ? curved : level === 0 ? 0 : takesOverAt(data, level);
+            if ((straight && !split) || version > far || from >= data.drawDistance) { chunksOf(app).remove(layerOf(entity, level)); continue; }
             // A version is grown as far out as it is drawn: to where the next takes over, and the last to the draw distance.
-            const reach = far === 0 || level === far ? data.drawDistance : Math.min(takesOverAt(data, level + 1) + side, data.drawDistance);
-            const only = far === 0 ? null : level;
+            const versionReach = far === 0 || version === far ? data.drawDistance : Math.min(takesOverAt(data, version + 1) + side, data.drawDistance);
+            const reach = split && level === 0 ? Math.min(curved + side, versionReach) : versionReach;
+            const only = far === 0 ? null : version;
+            const span: readonly [number, number] | null = !split || version !== 0 ? null : straight ? [curved, 1e30] : [0, curved];
             chunksOf(app).set<GrownCell>(layerOf(entity, level), {
                 label: 'Growing the plants',
                 budgetGroup,
@@ -697,9 +714,11 @@ export class FoliagePlugin implements Plugin {
                 // Inside where it takes over a version's cells draw nothing: over half of a far version's cells, made and drawn for none.
                 innerRadius: from,
                 centreY,
+                // Nothing stands on a plant: a cell of an older field past where it is grown goes, rather than drawing beside its replacement.
+                dropStale: true,
                 generation,
                 // Plants stand on the ground and keep out of the water: while either is still being made, they wait.
-                make: (cx, cz, signal) => (waiting || built.loading || built.meshMissing ? null : this.grow(app, entity, built, cx, cz, mode, away, generation, signal, only)),
+                make: (cx, cz, signal) => (waiting || built.loading || built.meshMissing ? null : this.grow(app, entity, built, cx, cz, mode, away, generation, signal, only, span)),
                 publish: (_cx, _cz, cell) => { if (cell.entity !== null) app.world.setParent(cell.entity, entity); },
                 release: (_cx, _cz, cell) => {
                     const field = app.hasResource(FoliageRes) ? app.getResource(FoliageRes) : null;
@@ -807,7 +826,8 @@ export class FoliagePlugin implements Plugin {
      */
     private grow(app: App, parent: Entity, built: BuiltFoliage, cx: number, cz: number,
                  mode: 'instances' | 'grid' | 'mesh', away: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null,
-                 generation: string, signal: AbortSignal, only: number | null): GrownCell | Promise<GrownCell | null> | null {
+                 generation: string, signal: AbortSignal, only: number | null,
+                 span: readonly [number, number] | null = null): GrownCell | Promise<GrownCell | null> | null {
         const world = app.world;
         if (!world.valid(parent)) return null;
         const data = built.data;
@@ -871,7 +891,9 @@ export class FoliagePlugin implements Plugin {
         // Grass the GPU grows: a field whose versions are layers of their own, on a material that can stand blades by a grid.
         if (mode === 'grid' && only !== null) {
             const surfaces = built.surfaces ??= new Map<string, GrassSurface>();
-            const key = `${cx},${cz}`, band = 1 << only;
+            // The straight near blades are a band of their own on the cell's surface, beside the curved ones.
+            const straight = !!span && span[0] > 0;
+            const key = `${cx},${cz}`, band = 1 << (straight ? STRAIGHT : only);
             let surface = surfaces.get(key);
             if (away) {
                 // The grid is made on a worker, one ask for every band of the cell, and the cell lands on a later frame within the field's
@@ -903,14 +925,14 @@ export class FoliagePlugin implements Plugin {
                         try {
                             const grid = answer === 'here' ? app.measureFrameScope('foliage.grassGrid', () => grassCellGrid(spec, surroundings())) : answer;
                             if (grid === 'edge') {
-                                resolve(this.land(app, built, cx, cz, localX, lift, localZ, meshes ?? buildFoliageCell(spec, surroundings(), built.source), true));
+                                resolve(this.land(app, built, cx, cz, localX, lift, localZ, meshes ?? buildFoliageCell(spec, surroundings(), built.source), true, span));
                                 return;
                             }
                             if (!grid) { resolve({ entity: null, handles: [] }); return; }
                             // The bands of a cell that land together share its surface: whichever lands first makes it.
                             const here = surfaces.get(key);
                             const held = here && !(here.bands & band) ? here : { grid, texture: 0, bands: 0 };
-                            const cell = app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, held, only));
+                            const cell = app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, held, only, span));
                             resolve(holdGrassSurface(surfaces, key, held, band, cell));
                         } catch (e) { reject(e); }
                     }));
@@ -925,7 +947,7 @@ export class FoliagePlugin implements Plugin {
                 } else surface = { grid, texture: 0, bands: 0 };
             }
             if (surface) {
-                const cell = app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, surface, only));
+                const cell = app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, surface, only, span));
                 return holdGrassSurface(surfaces, key, surface, band, cell);
             }
             // Boundary cells use the regular per-blade ground query, on the worker when available.
@@ -943,11 +965,11 @@ export class FoliagePlugin implements Plugin {
                 // Put in the world on a later frame, within its budget; not at all if the field has moved on while it was being made.
                 field.landed_.push(() => {
                     if (signal?.aborted || built.generation !== generation || !app.world.valid(parent)) { resolve(null); return; }
-                    try { resolve(this.land(app, built, cx, cz, localX, lift, localZ, meshes ?? here(), only !== null)); } catch (e) { reject(e); }
+                    try { resolve(this.land(app, built, cx, cz, localX, lift, localZ, meshes ?? here(), only !== null, span)); } catch (e) { reject(e); }
                 });
             }));
         }
-        return this.land(app, built, cx, cz, localX, lift, localZ, here(), only !== null);
+        return this.land(app, built, cx, cz, localX, lift, localZ, here(), only !== null, span);
     }
 
     /**
@@ -956,15 +978,16 @@ export class FoliagePlugin implements Plugin {
      * no geometry is made for it, on a worker or here, and none is kept to bring back after a lost device; its grid is sent again.
      */
     private landGrass(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number,
-                      spec: FoliageCellSpec, surface: GrassSurface, only: number): GrownCell {
+                      spec: FoliageCellSpec, surface: GrassSurface, only: number, span: readonly [number, number] | null = null): GrownCell {
         const grid = surface.grid;
         if (!grid) return { entity: null, handles: [] };
         const world = app.world, data = built.data, field = app.getResource(FoliageRes);
-        const key = `grass:${only}`;
+        const straight = !!span && span[0] > 0;
+        const key = `grass:${only}${straight ? ':straight' : ''}`;
         built.shared ??= new Map();
         let patch = built.shared.get(key) ?? 0;
         if (!patch) {
-            const made = buildGrassTemplate(spec, only);
+            const made = buildGrassTemplate(spec, only, straight);
             patch = made ? app.getResource(Assets).createMesh(made) : 0;
             if (!patch) return { entity: null, handles: [] };
             patchBlades.set(patch, grassPatchBlades(made!));
@@ -1004,6 +1027,7 @@ export class FoliagePlugin implements Plugin {
             Material.setUniform(instance, 'u_grassCell', { x: grid.sizeX, y: grid.sizeZ, z: grid.min, w: grid.range });
             Material.setUniform(instance, 'u_grassTurn', { x: a, y: b, z: c, w: d });
             Material.setUniform(instance, 'u_grassShift', { x: shift[0], y: shift[1], z: 0, w: 0 });
+            if (span) Material.setUniform(instance, 'u_grassSpan', { x: span[0], y: span[1], z: 0, w: 0 });
             // Grow the flat patch's box by the blade height and the ground displacement.
             const reach = Math.max(Math.abs(grid.min), Math.abs(grid.min + grid.range)) + data.bladeHeight * Math.max(data.maxScale, 1) * 2;
             Material.setUniform(instance, 'u_vertexReach', reach);
@@ -1103,8 +1127,24 @@ export class FoliagePlugin implements Plugin {
     }
 
     /** Puts a cell's geometry in the world: its meshes on the GPU and the entity that draws them (its parent is set on publishing). */
-    private land(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number, meshes: MeshData[], banded = false): GrownCell {
+    private land(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number, meshes: MeshData[], banded = false,
+                 span: readonly [number, number] | null = null): GrownCell {
         if (meshes.length === 0) return { entity: null, handles: [] };
+        // A boundary cell of a near version split in two is grown by both its layers: each draws in its own span only, as a grid cell does.
+        if (span && built.instance) {
+            const instance = Material.createInstance(built.instance);
+            Material.setUniform(instance, 'u_grassSpan', { x: span[0], y: span[1], z: 0, w: 0 });
+            try {
+                const grown = this.landWith(app, built, cx, cz, localX, lift, localZ, meshes, banded, instance);
+                if (grown.entity === null) { Material.release(instance); return grown; }
+                return { ...grown, dispose: () => Material.release(instance) };
+            } catch (e) { Material.release(instance); throw e; }
+        }
+        return this.landWith(app, built, cx, cz, localX, lift, localZ, meshes, banded, built.instance || built.data.material);
+    }
+
+    private landWith(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number, meshes: MeshData[],
+                     banded: boolean, material: number): GrownCell {
         const world = app.world, data = built.data;
         const assets = app.getResource(Assets);
         const handles: number[] = [];
@@ -1122,7 +1162,7 @@ export class FoliagePlugin implements Plugin {
         world.insert(cell, RuntimeOnly);
         world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
         world.insert(cell, MeshRenderer, {
-            mesh: handles[0]!, material: built.instance || data.material, lit: true, opaque: true, cullBackfaces: false,
+            mesh: handles[0]!, material, lit: true, opaque: true, cullBackfaces: false,
             castShadows: data.castShadows !== false,
             color: { r: 1, g: 1, b: 1, a: 1 },
         } as Partial<MeshRendererData>);
@@ -1152,7 +1192,7 @@ export class FoliagePlugin implements Plugin {
     private sweep(app: App, field: FoliageField): void {
         for (const [entity, built] of field.built_) {
             if (app.world.valid(entity) && app.world.has(entity, Foliage)) continue;
-            if (app.hasResource(ProceduralChunksRes)) for (let level = 0; level <= FAR_LEVELS; level++) app.getResource(ProceduralChunksRes).remove(layerOf(entity, level));
+            if (app.hasResource(ProceduralChunksRes)) for (let level = 0; level <= STRAIGHT; level++) app.getResource(ProceduralChunksRes).remove(layerOf(entity, level));
             if (built.instance) field.retired_.push({ instance: built.instance, frames: 2 });
             retireShared(field, built);
             field.built_.delete(entity);

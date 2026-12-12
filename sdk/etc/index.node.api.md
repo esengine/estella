@@ -3063,6 +3063,7 @@ cameraGround: Vec3 | undefined
 centreY: ((cx: number, cz: number) => number | null) | undefined
 detached: (() => void) | undefined
 discard: ((value: T) => void) | undefined
+dropStale: boolean | undefined
 extent: readonly [number, number, number, number] | null
 generation: ChunkGeneration
 gridAxes: readonly [number, number, number, number] | undefined
@@ -5270,6 +5271,7 @@ ComponentDef<FoliageData>
 
 ## FoliageData — interface @experimental
 ```
+bladeDetail: number
 bladeHeight: number
 bladeLean: number
 bladeWidth: number

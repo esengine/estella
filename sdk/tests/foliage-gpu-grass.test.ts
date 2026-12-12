@@ -14,15 +14,17 @@ vi.mock('../src/wasm/resourceManager', async (original) => ({
     getResourceManager: () => ({ releaseTexture: (h: number) => { textures.released.push(h); } }),
 }));
 // The Foliage shader that can stand blades by a grid.
+// A shader older than the near version's split declares no u_grassSpan: the tests that do not set `declares.span` draw every near blade curved.
+const declares = vi.hoisted(() => ({ span: false }));
 vi.mock('../src/render/material', async (original) => {
     const real = await original<typeof import('../src/render/material')>();
-    return { ...real, materialDeclaresUniform: (_m: number, name: string) => name === 'u_grassGridOn' };
+    return { ...real, materialDeclaresUniform: (_m: number, name: string) => name === 'u_grassGridOn' || (declares.span && name === 'u_grassSpan') };
 });
 
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { Transform, MeshRenderer, ensureBuiltinComponentsRegistered, type MeshRendererData } from '../src/ecs/component';
+import { Transform, MeshRenderer, Camera, ProjectionType, ensureBuiltinComponentsRegistered, type MeshRendererData, type TransformData } from '../src/ecs/component';
 import { Assets } from '../src/asset/AssetPlugin';
 import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { Material } from '../src/render/material';
@@ -242,6 +244,76 @@ describe('a grass field the GPU grows', () => {
             expect(textures.released.sort()).toEqual([...textures.made].sort());
             for (const handle of textures.made) expect(textureRefill(handle)).toBeUndefined();
         } finally { app.quit(); }
+    });
+
+    it('draws the near version curved to Curved Blades To and straight past it, each cell in its own span, on one grid', async () => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        declares.span = true;
+        let next = 100;
+        vi.spyOn(planning, 'planPool').mockReturnValue(null);
+        vi.spyOn(Material, 'createInstance').mockImplementation(() => next++);
+        vi.spyOn(Material, 'release').mockImplementation(() => {});
+        const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        vi.spyOn(Material, 'get').mockImplementation(() => undefined);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        let mesh = 1;
+        const made: MeshData[] = [];
+        app.insertResource(Assets, {
+            createMesh: (m: MeshData) => { made.push(m); return mesh++; }, releaseBuiltMesh: () => {}, onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        const eye = app.world.spawn();
+        app.world.insert(eye, Transform); app.world.insert(eye, Camera, { projectionType: ProjectionType.Perspective, isActive: true });
+        const entity = app.world.spawn(); app.world.insert(entity, Transform);
+        // Blades 14 tall, curved to 2 blade heights (28): inside the near version, which the far one takes over from at 60.
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 160, sizeZ: 160, cellSize: 20, count: 300, drawDistance: 200,
+            lodDistance: 60, farLevels: 1, bladeDetail: 2, castShadows: false, material: 7 });
+        try {
+            await frames(app, 80);
+            // Three patches: the near version's curved blades, its straight ones, and the far version.
+            expect(made).toHaveLength(3);
+            const [curved, straight] = [made[0]!, made[1]!].sort((a, b) => b.indices.length - a.indices.length);
+            // The same blades: five triangles each curved, one straight.
+            expect(curved!.indices.length).toBe(straight!.indices.length * 5);
+            const spans = set.mock.calls.filter(([, name]) => name === 'u_grassSpan').map(([, , v]) => v as { x: number; y: number });
+            expect(spans.some((s) => s.x === 0 && s.y === 28)).toBe(true);
+            expect(spans.some((s) => s.x === 28 && s.y >= 1e29)).toBe(true);
+            // Every cell's bands stand on one grid of the ground, whichever of its layers asked first.
+            expect(textures.made.length).toBe(new Set(app.world.getEntitiesWithComponents([MeshRenderer])
+                .map((e) => (app.world.get(e, Transform) as TransformData).position).map((p) => `${p.x},${p.z}`)).size);
+        } finally { declares.span = false; app.quit(); }
+    });
+
+    it('draws every near blade curved by default, on a shader that could split them', async () => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        declares.span = true;
+        let next = 100;
+        vi.spyOn(planning, 'planPool').mockReturnValue(null);
+        vi.spyOn(Material, 'createInstance').mockImplementation(() => next++);
+        vi.spyOn(Material, 'release').mockImplementation(() => {});
+        const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        vi.spyOn(Material, 'get').mockImplementation(() => undefined);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        let mesh = 1;
+        const made: MeshData[] = [];
+        app.insertResource(Assets, {
+            createMesh: (m: MeshData) => { made.push(m); return mesh++; }, releaseBuiltMesh: () => {}, onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        const eye = app.world.spawn();
+        app.world.insert(eye, Transform); app.world.insert(eye, Camera, { projectionType: ProjectionType.Perspective, isActive: true });
+        const entity = app.world.spawn(); app.world.insert(entity, Transform);
+        expect(Foliage._default.bladeDetail).toBe(0);
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 160, sizeZ: 160, cellSize: 20, count: 300, drawDistance: 200,
+            lodDistance: 60, farLevels: 1, castShadows: false, material: 7 });
+        try {
+            await frames(app, 80);
+            // The near version's curved blades and the far version, as before the split existed.
+            expect(made).toHaveLength(2);
+            expect(set.mock.calls.filter(([, name]) => name === 'u_grassSpan')).toHaveLength(0);
+        } finally { declares.span = false; app.quit(); }
     });
 
     it('asks the workers for each cell\'s grid once for all its bands, and lands the cells within the frame\'s budget', async () => {

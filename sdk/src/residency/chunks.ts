@@ -101,6 +101,11 @@ export interface ChunkLayer<T> {
     innerRadius?: number;
     /** How high chunk (cx, cz)'s centre stands, for `innerRadius`; null where it is not known (the source's own height is used). */
     centreY?(cx: number, cz: number): number | null;
+    /**
+     * Past the load radius a chunk of an older generation is let go, where by default it is kept until it leaves the unload radius (so
+     * nothing standing on it falls). It is never made again there: plants drawn in spans that moved stood beside what replaced them.
+     */
+    dropStale?: boolean;
     /** Names the layer's inputs: when it changes every chunk is made again, and answers for an older one are thrown away. */
     generation: ChunkGeneration;
     /** Where the layer is wanted round; absent, the world's streaming sources (or the eye, where there are none). */
@@ -449,7 +454,7 @@ export class ProceduralChunks {
                     making.abort.abort();
                     if (c.value === null) { layer.chunks.delete(key); continue; }
                 }
-                if (near.has(key) || keep.has(key)) continue;
+                if (near.has(key) || (keep.has(key) && (!d.dropStale || c.publishedFor === d.generation || c.making))) continue;
                 this.drop(c);
                 layer.chunks.delete(key);
             }

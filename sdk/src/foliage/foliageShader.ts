@@ -109,6 +109,9 @@ ${VEGETATION_WIND_PARAMS}
 #pragma param u_grassCell vec4 default(1,1,0,0) ui(hidden)
 #pragma param u_grassTurn vec4 default(1,0,0,1) ui(hidden)
 #pragma param u_grassShift vec4 default(0,0,0,0) ui(hidden)
+// The span of distances from the eye (to the cell's centre) a cell of the near version draws in, where the version is split into curved
+// blades near the eye and straight ones past them: [x, y), none set while y is 0.
+#pragma param u_grassSpan vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_faceEye float default(0) range(0,1) ui(slider)
 #pragma param u_faceEyeBy float default(1) range(0.001,1000000) ui(slider)
 // Grass: a blade's width at its root (0 for a mesh) and the most it widens. As its neighbours are left out a blade widens by as much as
@@ -222,6 +225,7 @@ vec2 foliageLod() {
         float farEdge = level > u_thinLevels - 0.5 ? 1e30 : u_thinDistance * pow(u_thinStep, level);
         if (away < nearEdge || away >= farEdge) keep = -1.0;
     }
+    if (u_grassSpan.y > 0.0 && (away < u_grassSpan.x || away >= u_grassSpan.y)) keep = -1.0;
     return vec2(keep, melt);
 }
 void foliageVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv, float heightAboveRoot, vec2 lod) {
@@ -423,6 +427,7 @@ fn foliageLod() -> vec2f {
         if (level < mc.u_thinLevels - 0.5) { farEdge = mc.u_thinDistance * pow(mc.u_thinStep, level); }
         if (away < nearEdge || away >= farEdge) { keep = -1.0; }
     }
+    if (mc.u_grassSpan.y > 0.0 && (away < mc.u_grassSpan.x || away >= mc.u_grassSpan.y)) { keep = -1.0; }
     return vec2f(keep, melt);
 }
 fn foliageVertex(local : ptr<function, vec3f>, localNormal : ptr<function, vec3f>, uv : vec2f, heightAboveRoot : f32, lod : vec2f) {

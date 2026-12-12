@@ -438,6 +438,25 @@ describe('procedural chunks', () => {
         expect(live.has('0,0')).toBe(false);
     });
 
+    it('lets go of an older generation past the load radius where the layer drops stale chunks, and keeps it where it does not', () => {
+        for (const dropStale of [true, false]) {
+            const chunks = new ProceduralChunks();
+            let x = 5;
+            chunks.sources_ = () => [{ x, z: 5 }];
+            const { layer, live } = recording({ loadRadius: 0, unloadRadius: 20, dropStale });
+            chunks.set('l', layer);
+            chunks.step(always);
+            expect(live.get('0,0')).toBe('0,0@1');
+            // Walked out of the load radius but not the unload radius, and the layer's inputs change.
+            x = 15;
+            chunks.step(always);
+            layer.generation = 2;
+            chunks.step(always);
+            expect(live.has('0,0')).toBe(!dropStale);
+            expect(live.get('1,0')).toBe('1,0@2');
+        }
+    });
+
     it('disposes a late answer when a budgeted maker has handed its result to an async step', async () => {
         const chunks = new ProceduralChunks();
         chunks.sources_ = () => [{ x: 5, z: 5 }];

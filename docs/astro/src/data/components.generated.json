@@ -3008,6 +3008,12 @@
           "doc": "The plant to scatter. Empty grows grass."
         },
         {
+          "key": "farMesh",
+          "type": "Asset<mesh>",
+          "default": "none",
+          "doc": "A cheaper mesh of the same plant, the same size and standing on the same foot, drawn in its far versions: most plants are far away, so this is where most of a field’s triangles go. Empty draws the plant itself there."
+        },
+        {
           "key": "material",
           "type": "Asset<material>",
           "default": "none",
@@ -3208,6 +3214,13 @@
           "range": "0–2, step 0.01"
         },
         {
+          "key": "bladeDetail",
+          "type": "number",
+          "default": "0",
+          "doc": "How far from the eye, in blade heights, near blades are drawn curved. Past it they are drawn straight, one triangle where a curved blade is five: a blade a few pixels tall shows no curve, and most of the near blades in view are that far. 0, the default, draws them all curved; 30 is a start. Needs grass the GPU grows (a material on the Foliage shader).",
+          "range": "0–400, step 1"
+        },
+        {
           "key": "lodDistance",
           "type": "number",
           "default": "140",
@@ -3271,7 +3284,7 @@
           "key": "cardTent",
           "type": "enum",
           "default": "Rectangle",
-          "doc": "The outline of the cards a far tree is drawn as.",
+          "doc": "Tent preserves the trunk and tiers of a conifer painted with a vertical colour strip when the mesh can be simplified. Other trees use crossed triangles.",
           "values": [
             "Rectangle",
             "Tent (conifer)"
@@ -3280,6 +3293,7 @@
       ],
       "animatable": [
         "mesh",
+        "farMesh",
         "material",
         "colorMap",
         "colorMapStrength",
@@ -3307,6 +3321,7 @@
         "bladeHeight",
         "bladeWidth",
         "bladeLean",
+        "bladeDetail",
         "lodDistance",
         "drawDistance",
         "zonePadding",
@@ -5184,11 +5199,12 @@
           "key": "distanceRange",
           "type": "enum",
           "default": "MeshBounds",
-          "doc": "Near Band ends at Draw Distance. Far Band starts at Min Distance. The shared boundary is measured from the placement origin.",
+          "doc": "Measure a shared LOD boundary from the placement origin. Near Band ends at Draw Distance, Far Band starts at Min Distance, and Middle Band uses both.",
           "values": [
             "MeshBounds",
             "NearBand",
-            "FarBand"
+            "FarBand",
+            "MiddleBand"
           ]
         }
       ]

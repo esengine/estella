@@ -43,6 +43,7 @@ strength: number
 
 ## FoliageData — interface @experimental
 ```
+bladeDetail: number
 bladeHeight: number
 bladeLean: number
 bladeWidth: number
