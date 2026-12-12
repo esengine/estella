@@ -28,6 +28,7 @@ export type { PaintTool, PaintDirection, TerrainPaintSettings } from './weightBr
 export { PlanetRegistry, PlanetRegistryRes, type PlanetFacts } from './planetQuery';
 export { Planet, Planets, PlanetPlugin, planetPlugin, type PlanetData, type PlanetStatus } from './planetPlugin';
 export { registerPlanetProvider, planetProvider, type PlanetProvider, type PlanetRegion, type PlanetSamples } from './planetProvider';
+export { samplePlanetRecipe, planetRecipeRange, planetRecipeProvider, checkPlanetRecipe, type PlanetRecipe, type PlanetRecipeStep, type PlanetRecipePaint, type PlanetRecipeWhere } from './planetRecipe';
 export { makePlanetPage, tangentFrame, type PlanetPageSource } from './planetPages';
 export {
     FACES, direction, faceOf, levelsFor, nodeAt, nodeBound, nodeDistance, nodePoint, nodeRect, nodeSpan, selectSphereNodes, sphereNodeKey, sphereRange,

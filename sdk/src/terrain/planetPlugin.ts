@@ -49,6 +49,7 @@ import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh, planetSeaWavePhases, SEA_FOAM_DEPTH_FRACTION } from './planetSea';
 import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
 import { planetProvider, type PlanetProvider } from './planetProvider';
+import { checkPlanetRecipe, planetRecipeProvider, type PlanetRecipe } from './planetRecipe';
 import { preparePlanetPage, type PlanetPageSource } from './planetPages';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
 import type { PageRequest } from '../worldgen/planWorker';
@@ -89,6 +90,8 @@ export interface PlanetData {
     radius: number;
     /** The generator the ground is made by (registerPlanetProvider), the world it belongs to as the game names it, its version and its seed. */
     provider: string;
+    /** A recipe the engine's own generator makes the ground from (a `.planet.json`, planetRecipe.ts): set, it takes the place of `provider`. */
+    recipe: string;
     world: string;
     generatorVersion: number;
     seed: number;
@@ -140,16 +143,18 @@ const rgb = (r: number, g: number, b: number): Color => ({ r, g, b, a: 1 });
  */
 export const Planet: ComponentDef<PlanetData> = /* @__PURE__ */ defineComponent<PlanetData>('Planet', {
     // Lengths at the reference 100 units a metre (ecs/worldUnits.ts), scaled to the project's: a 4 km planet with 1.5 m cells in either kind of project.
-    radius: 400000, provider: '', world: '', generatorVersion: 1, seed: 1, cellSize: 150, detail: 1.5,
+    radius: 400000, provider: '', recipe: '', world: '', generatorVersion: 1, seed: 1, cellSize: 150, detail: 1.5,
     layerColor0: /* @__PURE__ */ rgb(0.28, 0.46, 0.2), layerColor1: /* @__PURE__ */ rgb(0.45, 0.36, 0.24), layerColor2: /* @__PURE__ */ rgb(0.93, 0.95, 0.98), layerColor3: /* @__PURE__ */ rgb(0.4, 0.38, 0.36),
     macroScale: 9000, macroVariation: 0.35, collision: true, collisionDistance: 6400, collisionLayer: 0, friction: 0.6, gravity: 0, sea: false, seaLevel: 0, seaColor: /* @__PURE__ */ rgb(0.06, 0.28, 0.42), seaOpacity: 0.82, seaWaveLength: 3000, seaWaveSteepness: 0.5, seaShallowDepth: 800, layers: [] as string[], tintLayers: false,
 }, {
     // A planet's lengths are world units: its defaults were written in metres for a project of a unit a metre, and in a project of a hundred
     // a metre (the default) a new planet was forty metres across with centimetre cells.
     worldUnitFields: ['radius', 'cellSize', 'macroScale', 'collisionDistance', 'seaLevel', 'seaWaveLength', 'seaShallowDepth'],
+    assetFields: [{ field: 'recipe', type: 'json' }],
     fields: {
         radius: { min: 1, category: 'Shape', tooltip: 'The planet\'s radius, in world units. The planet stands at its entity, unrotated and unscaled.' },
         provider: { category: 'Shape', tooltip: 'The generator the ground is made by, registered with registerPlanetProvider. The same provider, world, seed and version are the same ground everywhere.' },
+        recipe: { category: 'Shape', tooltip: 'A planet recipe (.planet.json): the ground written as steps of shape and rules of paint, made by the generator the engine carries, in the editor as in the game. Set, it takes the place of the provider.' },
         world: { category: 'Shape', tooltip: 'The world (a planet) the ground belongs to, as the game names it; handed to the provider.' },
         generatorVersion: { min: 1, step: 1, category: 'Shape', tooltip: 'The generator version the planet was made with. A version the provider no longer has fails the planet rather than growing other ground under what was built on it.' },
         seed: { step: 1, category: 'Shape', tooltip: 'Another seed is another planet.' },
@@ -272,6 +277,54 @@ export class Planets {
     }
 }
 
+/**
+ * The recipes planets name, each read once and made into its provider. A recipe's file changing on disk is read again: the provider it makes is
+ * another, and the planet makes its ground again while the old one stands.
+ */
+class PlanetRecipes {
+    private readonly entries_ = new Map<string, { provider: PlanetProvider | null; failure: string; loading: boolean }>();
+    private stopWatching_: (() => void) | null = null;
+
+    provider(app: App, path: string): PlanetProvider | null {
+        const assets = app.getResource(Assets);
+        if (!this.stopWatching_) {
+            this.stopWatching_ = assets.onSourceChanged((changed) => {
+                for (const key of this.entries_.keys()) if (assets.sourceIdentity(key) === changed) this.entries_.delete(key);
+            });
+        }
+        let entry = this.entries_.get(path);
+        if (!entry) {
+            entry = { provider: null, failure: '', loading: true };
+            this.entries_.set(path, entry);
+            const mine = entry;
+            void assets.load<{ data: unknown }>('json', path).then((result) => {
+                if (this.entries_.get(path) !== mine) return;
+                const wrong = checkPlanetRecipe(result.data);
+                if (wrong) mine.failure = `the planet recipe ${path}: ${wrong}`;
+                else mine.provider = planetRecipeProvider(path, result.data as PlanetRecipe);
+                mine.loading = false;
+            }, (e: unknown) => {
+                if (this.entries_.get(path) !== mine) return;
+                mine.failure = `the planet recipe ${path} could not be read: ${e instanceof Error ? e.message : String(e)}`;
+                mine.loading = false;
+            });
+        }
+        return entry.provider;
+    }
+
+    /** Why a recipe has no provider yet: still being read, or what was wrong with it. */
+    why(path: string): string {
+        const entry = this.entries_.get(path);
+        return !entry || entry.loading ? `the planet recipe ${path} is being read` : entry.failure;
+    }
+
+    dispose(): void {
+        this.stopWatching_?.();
+        this.stopWatching_ = null;
+        this.entries_.clear();
+    }
+}
+
 export class PlanetPlugin implements Plugin {
     name = 'planet';
     /** No planet, no work; the frame after the last one goes still lets it go. */
@@ -286,6 +339,7 @@ export class PlanetPlugin implements Plugin {
     private readonly placementTracker_ = new NodePlacementTracker();
     private readonly failedJoins_ = new WeakSet<PlanetPageJoins>();
     private readonly seaMeshes_ = new WeakMap<AssetsData, Map<boolean, SeaMesh>>();
+    private readonly recipes_ = new PlanetRecipes();
 
     build(app: App): void {
         const planets = new Planets();
@@ -346,7 +400,7 @@ export class PlanetPlugin implements Plugin {
             for (const entity of entities) {
                 const data = app.world.get(entity, Planet) as PlanetData;
                 const signature = signatureOf(data);
-                const provider = planetProvider(data.provider) ?? null;
+                const provider = (data.recipe ? this.recipes_.provider(app, data.recipe) : planetProvider(data.provider)) ?? null;
                 let built = planets.built_.get(entity);
                 if (!built || built.signature !== signature
                     || (built.provider !== provider && !built.replacementGround && !built.visibleCut?.nodes.size)) {
@@ -382,6 +436,7 @@ export class PlanetPlugin implements Plugin {
 
     cleanup(app?: App): void {
         if (app) this.placementTracker_.dispose(app);
+        this.recipes_.dispose();
         this.layerRevisions_.stop();
         this.releaseHooks_?.();
         this.releaseHooks_ = undefined;
@@ -402,7 +457,8 @@ export class PlanetPlugin implements Plugin {
             painted: 0, sea: null,
         };
         if (!provider) {
-            built.failure = data.provider ? `the planet provider "${data.provider}" is not registered` : 'the planet names no provider';
+            built.failure = data.recipe ? this.recipes_.why(data.recipe)
+                : data.provider ? `the planet provider "${data.provider}" is not registered` : 'the planet names no provider';
             return built;
         }
         if (!provider.versions.includes(data.generatorVersion)) {

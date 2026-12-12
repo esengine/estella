@@ -8673,6 +8673,7 @@ macroScale: number
 macroVariation: number
 provider: string
 radius: number
+recipe: string
 sea: boolean
 seaColor: Color
 seaLevel: number

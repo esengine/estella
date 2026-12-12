@@ -6815,6 +6815,12 @@
           "doc": "The generator the ground is made by, registered with registerPlanetProvider. The same provider, world, seed and version are the same ground everywhere."
         },
         {
+          "key": "recipe",
+          "type": "Asset<json>",
+          "default": "none",
+          "doc": "A planet recipe (.planet.json): the ground written as steps of shape and rules of paint, made by the generator the engine carries, in the editor as in the game. Set, it takes the place of the provider."
+        },
+        {
           "key": "world",
           "type": "string",
           "default": "empty",
