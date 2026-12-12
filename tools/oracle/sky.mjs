@@ -1275,7 +1275,7 @@ function heightFogAuthoredSkyDistance() {
     })), about: 'The authored height fog distance controls sky transmittance independently of the ridge depth' };
 }
 
-function heightFogSkyOverlayEdge(translucent = false) {
+export function heightFogSkyOverlayEdge(translucent = false) {
   const id = translucent ? 'oracle-height-fog-sky-overlay-pane' : 'oracle-height-fog-sky-overlay-edge';
   const { doc, msaa, warm, steps } = heightFogOnSkyEdge(1);
   doc.name = id;

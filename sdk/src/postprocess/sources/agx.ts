@@ -9,6 +9,7 @@
  */
 import type { ShaderHandle } from '../../render/material';
 import { Material } from '../../render/material';
+import { viewTransformShaderSource } from '../effectStage';
 import { registerEffectSources } from '../effectSources';
 import { agxBaseTexture, agxLookHighTexture, agxLookLowTexture, agxAtlasColumns, AGX_BASE_SIZE, AGX_LOOK_SIZE } from '../agxTables';
 
@@ -28,21 +29,12 @@ export const agxEffects = {
         // The contrast looks ("Medium High Contrast" is 1.2) are Blender's too: the colour first goes through the luminance-compensation
         // table, into the inset Rec.2020 gamut AgX's log is taken in, takes its contrast about 0.4 there, and comes back. 1 is AgX Base and
         // skips all of that. It writes display-linear, so it goes last and the project's output transform stays "none".
-        const source = `#pragma shader "PP AgX"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_contrast float default(1) range(0.5,2)
-#pragma param u_lut texture default(white)
-#pragma param u_lookHigh texture default(white)
-#pragma param u_lookLow texture default(white)
-
-#pragma fragment
-precision highp float;
-
-in vec2 v_texCoord;
-uniform sampler2D u_texture;
-out vec4 fragColor;
-
+        return Material.compileShader(viewTransformShaderSource('PP AgX', [
+            '#pragma param u_contrast float default(1) range(0.5,2)',
+            '#pragma param u_lut texture default(white)',
+            '#pragma param u_lookHigh texture default(white)',
+            '#pragma param u_lookLow texture default(white)',
+        ], `
 // Scene-linear Rec.709 to FilmLight E-Gamut (Rec.709 to XYZ D65, then XYZ to E-Gamut).
 const mat3 TO_EGAMUT = mat3(0.5593711, 0.0762207, 0.0655267, 0.3047833, 0.7879718, 0.1645467, 0.1358455, 0.1358075, 0.7699265);
 // E-Gamut linear to the inset Rec.2020 gamut AgX Log is taken in, and back (the inset and rotation Blender's config gives, over E-Gamut to Rec.2020).
@@ -94,30 +86,15 @@ vec3 sampleLook(vec3 t) {
     return c0 + (c1 - c0) * f.x + (c2 - c1) * f.y + (c3 - c2) * f.z;
 }
 
-void main() {
-    vec4 color = texture(u_texture, v_texCoord);
-    vec3 sceneLight = max(color.rgb, vec3(0.0));
-#ifndef ES_LINEAR
-    sceneLight = srgbToLinear(sceneLight);
-#endif
-    vec3 e = TO_EGAMUT * sceneLight;
+vec3 esViewTransform(vec3 sceneLight) {
+    vec3 e = TO_EGAMUT * max(sceneLight, vec3(0.0));
     if (u_contrast != 1.0) {
         // AgX Log: through the luminance compensation, into the inset gamut, log-encoded, and the contrast about 0.4 (the log of 18% grey).
         vec3 t = (encodeLog(TO_LOOK * decodeLog(sampleLook(encodeLog(e)))) - 0.4) * u_contrast + 0.4;
         e = FROM_LOOK * decodeLog(t);
     }
-    vec3 encoded = sampleBase(encodeLog(e));
-    vec3 displayLight = pow(encoded, vec3(2.4));
-#ifndef ES_LINEAR
-    // A gamma chain stores sRGB codes. A linear chain lets its final blit encode the display.
-    displayLight = linearToSrgb(displayLight);
-#endif
-    fragColor = vec4(displayLight, color.a);
-}
-#pragma end
-
-`;
-        return Material.compileShader(source);
+    return pow(sampleBase(encodeLog(e)), vec3(2.4));
+}`));
     },
 };
 

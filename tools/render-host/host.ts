@@ -240,6 +240,13 @@ defineSkyEffect({
     wgsl: 'fn skyRadiance(dir: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f { return vec3f(0.8, 0.3, 0.05); }',
 });
 
+defineSkyEffect({
+    type: 'oracleFlatSky', label: 'Oracle Flat Sky',
+    uniforms: ['u_r', 'u_g', 'u_b'].map(name => ({ name, label: name, min: 0, max: 16, step: 0.01, defaultValue: 1 })),
+    glsl: 'vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) { return vec3(u_r, u_g, u_b); }',
+    wgsl: 'fn skyRadiance(dir: vec3f, sun: vec3f, sunColor: vec3f, env: f32) -> vec3f { return vec3f(mc.u_r, mc.u_g, mc.u_b); }',
+});
+
 // Deliberately exceed a half-float target in only one channel before grading.
 for (const { type, over, radiance } of [
     { type: 'verifyHdrSky', over: false, radiance: '100000.0, 35000.0, 16000.0' },

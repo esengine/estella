@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
+import { SCENE_FULL_COVERAGE_ALPHA } from '../render/shaderLib';
 import { EXPOSURE_SKY_LAYER_GLSL, EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './sources/shared';
 
 export interface EffectStage {
@@ -100,6 +101,30 @@ export function stageShaderSource(name: string, stage: EffectStage): string {
     const params = [...rendererParams, ...stage.params];
     if (stage.neighbours) return shaderSource(name, params, `${TAP}\n\n${stage.glsl}\n\n${NEIGHBOUR_MAIN(stage.fn, '')}`);
     return shaderSource(name, params, `${stage.glsl}\n\n${pointStageMain(`    c = ${stage.fn}(c, v_texCoord);\n`, separatesSky)}`);
+}
+
+/** Apply a scene-linear view transform to straight sky and surface colours. */
+export function viewTransformShaderSource(name: string, params: readonly string[], glsl: string): string {
+    return stageShaderSource(name, {
+        params,
+        fn: 'esMapView',
+        separatesSky: true,
+        glsl: `${glsl}
+
+vec4 esMapView(vec4 src, vec2 at) {
+    float coverage = u_sceneAlphaIsCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
+    if (coverage <= 0.0) return src;
+    vec3 c = src.rgb / coverage;
+#ifndef ES_LINEAR
+    c = srgbToLinear(c);
+#endif
+    c = esViewTransform(c);
+#ifndef ES_LINEAR
+    c = linearToSrgb(c);
+#endif
+    return vec4(c * coverage, src.a);
+}`,
+    });
 }
 
 const PARAM = /^#pragma\s+param\s+(\w+)/;

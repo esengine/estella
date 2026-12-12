@@ -12,8 +12,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scene, camera, mesh, volume, probe } from './scene.mjs';
-import { srgbEncode } from './formulas.mjs';
+import { scene, camera, mesh, volume, probe, SIZE } from './scene.mjs';
+import { encodeLinear8, srgbDecode, srgbEncode } from './formulas.mjs';
+import { heightFogSkyOverlayEdge } from './sky.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const load = (name) => JSON.parse(readFileSync(path.join(here, 'agx', name), 'utf8'));
@@ -43,6 +44,31 @@ function agxGammaPatches(reference, contrast) {
     reference: { ...reference, patches: indices.map(i => reference.patches[i]), codes: indices.map(i => reference.codes[i]) },
     from: 0, contrast, colorSpace: 'gamma', tol: 3 });
 }
+
+function agxSkyRidge(gamma) {
+  const id = `oracle-agx-sky-ridge${gamma ? '-gamma' : ''}`;
+  const { doc, msaa, warm, steps } = heightFogSkyOverlayEdge();
+  doc.name = id;
+  const reference = gamma ? MEDIUM_HIGH : BASE;
+  const sky = gamma ? 7 : 12, ridge = 28;
+  const [r, g, b] = reference.patches[sky];
+  const [rr, gg, bb] = gamma ? reference.patches[ridge].map(srgbEncode) : reference.patches[ridge];
+  doc.entities[1].components[1].data.color = { r: rr, g: gg, b: bb, a: 1 };
+  doc.entities[3].components[1].data.effects = [
+    { type: 'oracleFlatSky', enabled: true, uniforms: { u_r: r, u_g: g, u_b: b } },
+    { type: 'agx', enabled: true, uniforms: { u_contrast: gamma ? 1.2 : 1 } },
+  ];
+  // Use the independently measured Blender controls. Mix their display light
+  // in a linear chain and their display codes in a gamma chain.
+  const skyCodes = reference.codes[sky], ridgeCodes = reference.codes[ridge];
+  const mixed = gamma ? skyCodes.map((value, i) => Math.round((value + ridgeCodes[i]) / 2))
+    : encodeLinear8(skyCodes.map((value, i) => (srgbDecode(value / 255) + srgbDecode(ridgeCodes[i] / 255)) / 2));
+  const expect = [[63, skyCodes], [64, mixed], [65, ridgeCodes]].map(([x, rgb]) => ({
+    x: x / (SIZE - 1), y: 0.6, rgb, tol: 4,
+  }));
+  return { id, doc, colorSpace: gamma ? 'gamma' : 'linear', msaa, warm, steps, expect,
+    about: 'AgX preserves a shaded ridge against a bright sky, using the projected coverage and Blender reference colours' };
+}
 /**
  * The engine's AgX is Blender's: its two tables (the 57^3 view transform and the 37^3 luminance compensation of the contrast looks), its
  * matrices, its log encode, its tetrahedral interpolation. What is left between them is the 8-bit tables and Blender writing 8-bit: every
@@ -61,4 +87,6 @@ export const AGX_SCENES = [
   agxPatches({ id: 'oracle-agx-contrast-colour', reference: MEDIUM_HIGH, from: 16, contrast: 1.2, tol: LOOK_SATURATED }),
   agxGammaPatches(BASE, 1),
   agxGammaPatches(MEDIUM_HIGH, 1.2),
+  agxSkyRidge(false),
+  agxSkyRidge(true),
 ];

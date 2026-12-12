@@ -9,7 +9,7 @@ import { Material } from '../../render/material';
 import { SCENE_FULL_COVERAGE_ALPHA } from '../../render/shaderLib';
 import { linearColorSpace } from '../../ecs/env';
 import { registerEffectSources, registerComputeSource } from '../effectSources';
-import { stageShaderSource, type EffectStage } from '../effectStage';
+import { stageShaderSource, viewTransformShaderSource, type EffectStage } from '../effectStage';
 import { SHARPEN_TAP_COLOR, SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
 import { ADDITIVE_SKY_LAYER_GLSL, ADDITIVE_SKY_LAYER_PARAMS, SSAO_GLSL, GBUFFER_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
@@ -508,15 +508,10 @@ void main() {
     createTonemap(): ShaderHandle {
         // The manual tonemap: acesFilmic(), as every fragment stage has it, with an exposure. Carry this OR setOutputTransform: the
         // curve is not idempotent. u_curve 1 is Hill's fit of the RRT and ODT (three.js's ACES Filmic): channels mixed first, a deeper toe.
-        return Material.compileShader(stageShaderSource('PP Tonemap', {
-            params: [
-                '#pragma param u_exposure float default(0) range(-3,3)',
-                '#pragma param u_curve float default(0) range(0,1)',
-            ],
-            rendererParams: [SCENE_ALPHA_COVERAGE_PARAM],
-            fn: 'esTonemap',
-            separatesSky: true,
-            glsl: `vec3 acesFitted(vec3 x) {
+        return Material.compileShader(viewTransformShaderSource('PP Tonemap', [
+            '#pragma param u_exposure float default(0) range(-3,3)',
+            '#pragma param u_curve float default(0) range(0,1)',
+        ], `vec3 acesFitted(vec3 x) {
     const mat3 toCurve = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
     const mat3 fromCurve = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
     vec3 v = toCurve * max(x, vec3(0.0));
@@ -524,21 +519,10 @@ void main() {
     return clamp(fromCurve * v, 0.0, 1.0);
 }
 
-vec4 esTonemap(vec4 src, vec2 at) {
-    float coverage = u_sceneAlphaIsCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
-    if (coverage <= 0.0) return src;
-    vec3 c = src.rgb / coverage;
-#ifndef ES_LINEAR
-    c = srgbToLinear(c);
-#endif
+vec3 esViewTransform(vec3 c) {
     c *= exp2(u_exposure);
-    c = u_curve > 0.5 ? acesFitted(c) : acesFilmic(c);
-#ifndef ES_LINEAR
-    c = linearToSrgb(c);
-#endif
-    return vec4(c * coverage, src.a);
-}`,
-        }));
+    return u_curve > 0.5 ? acesFitted(c) : acesFilmic(c);
+}`));
     },
     createFxaa(): ShaderHandle {
         // Luma-based FXAA (Lottes' classic edge-directed blur). Reads only the
