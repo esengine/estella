@@ -1382,6 +1382,26 @@ function tonemapSkyRidge(gamma) {
     about: 'Manual ACES maps the bright sky and shaded ridge independently at their partially covered edge' };
 }
 
+function outputSkyRidge(outputTransform, graded = false) {
+  const id = `oracle-output-${outputTransform}-sky-ridge`;
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  const sky = [8, 8, 8], ridge = [0.01, 0.02, 0.05];
+  doc.entities[1].components[1].data.color = { r: ridge[0], g: ridge[1], b: ridge[2], a: 1 };
+  const effects = [{ type: 'oracleFlatSky', enabled: true, uniforms: { u_r: sky[0], u_g: sky[1], u_b: sky[2] } }];
+  if (graded) effects.push({ type: 'colorGrade', enabled: true, uniforms: { u_exposure: -1 } });
+  doc.entities[3].components[1].data.effects = effects;
+  const curve = outputTransform === 'neutral' ? pbrNeutral : rgb => rgb.map(acesNarkowicz);
+  const skyLight = curve(scale(sky, graded ? 0.5 : 1)), ridgeLight = curve(scale(ridge, graded ? 0.5 : 1));
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => ({
+    x: x / (SIZE - 1), y: 0.6, tol: 4,
+    rgb: encodeLinear8(skyLight.map((channel, i) => channel * (1 - coverage) + ridgeLight[i] * coverage)),
+  }));
+  return { ...reference, id, outputTransform, expect,
+    about: 'The project output curve combines the sky and shaded ridge in display light, after any scene grade' };
+}
+
 function vignetteBeforeSkyGrade() {
   const id = 'oracle-vignette-before-sky-grade-ridge';
   const reference = heightFogSkyOverlayEdge();
@@ -2778,6 +2798,8 @@ export const SKY_SCENES = [
   grayscaleBeforeSkyGrade(),
   tonemapSkyRidge(false),
   tonemapSkyRidge(true),
+  outputSkyRidge('neutral'),
+  outputSkyRidge('aces', true),
   sharpenAfterSkyGrade(),
   sceneLutBeforeSkyGrade(),
   shaftsBeforeSkyGrade(),

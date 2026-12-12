@@ -416,6 +416,9 @@ precision highp float;
 
 in vec2 v_texCoord;
 uniform sampler2D u_texture;
+#ifdef ES_OUTPUT_SKY
+uniform sampler2D u_sceneTexture;
+#endif
 #if defined(ES_COPY_DEPTH) || defined(ES_SELECTION_SCENE_DEPTH) || defined(ES_OCCLUSION_DEPTH)
 uniform highp sampler2D u_sceneDepth;
 #endif
@@ -429,20 +432,20 @@ out vec4 fragColor;
 #ifdef ES_UPSCALE_PIXEL
 
 
-vec4 upscale(vec2 uv) {
-    vec2 size = vec2(textureSize(u_texture, 0));
+vec4 upscale(sampler2D source, vec2 uv) {
+    vec2 size = vec2(textureSize(source, 0));
     vec2 pos = uv * size;
     vec2 box = clamp(vec2(abs(dFdx(pos.x)), abs(dFdy(pos.y))), vec2(1e-5), vec2(1.0));
     vec2 start = pos - 0.5 * box;
     vec2 into = clamp((fract(start) - (1.0 - box)) / box, 0.0, 1.0);
-    return textureLod(u_texture, (floor(start) + 0.5 + into) / size, 0.0);
+    return textureLod(source, (floor(start) + 0.5 + into) / size, 0.0);
 }
 #elif defined(ES_UPSCALE)
 
 
 
-vec4 upscale(vec2 uv) {
-    vec2 size = vec2(textureSize(u_texture, 0));
+vec4 upscale(sampler2D source, vec2 uv) {
+    vec2 size = vec2(textureSize(source, 0));
     vec2 pos = uv * size;
     vec2 centre = floor(pos - 0.5) + 0.5;
     vec2 f = pos - centre;
@@ -456,18 +459,18 @@ vec4 upscale(vec2 uv) {
     vec2 t0 = (centre - 1.0) / size;
     vec2 t3 = (centre + 2.0) / size;
     vec2 t12 = (centre + w2 / w12) / size;
-    vec4 sum = texture(u_texture, vec2(t12.x, t0.y)) * (w12.x * w0.y)
-             + texture(u_texture, vec2(t0.x, t12.y)) * (w0.x * w12.y)
-             + texture(u_texture, t12) * (w12.x * w12.y)
-             + texture(u_texture, vec2(t3.x, t12.y)) * (w3.x * w12.y)
-             + texture(u_texture, vec2(t12.x, t3.y)) * (w12.x * w3.y);
+    vec4 sum = texture(source, vec2(t12.x, t0.y)) * (w12.x * w0.y)
+             + texture(source, vec2(t0.x, t12.y)) * (w0.x * w12.y)
+             + texture(source, t12) * (w12.x * w12.y)
+             + texture(source, vec2(t3.x, t12.y)) * (w3.x * w12.y)
+             + texture(source, vec2(t12.x, t3.y)) * (w12.x * w3.y);
     sum /= (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
     ivec2 base = ivec2(centre - 0.5);
     ivec2 hi = ivec2(size) - 1;
-    vec4 a = texelFetch(u_texture, clamp(base, ivec2(0), hi), 0);
-    vec4 b = texelFetch(u_texture, clamp(base + ivec2(1, 0), ivec2(0), hi), 0);
-    vec4 d = texelFetch(u_texture, clamp(base + ivec2(0, 1), ivec2(0), hi), 0);
-    vec4 e = texelFetch(u_texture, clamp(base + ivec2(1, 1), ivec2(0), hi), 0);
+    vec4 a = texelFetch(source, clamp(base, ivec2(0), hi), 0);
+    vec4 b = texelFetch(source, clamp(base + ivec2(1, 0), ivec2(0), hi), 0);
+    vec4 d = texelFetch(source, clamp(base + ivec2(0, 1), ivec2(0), hi), 0);
+    vec4 e = texelFetch(source, clamp(base + ivec2(1, 1), ivec2(0), hi), 0);
     return clamp(sum, min(min(a, b), min(d, e)), max(max(a, b), max(d, e)));
 }
 #endif
@@ -485,6 +488,20 @@ vec3 displayLookup(vec3 c) {
     return mix(a, d, b - slice0);
 }
 #endif
+
+vec3 mapOutput(vec3 colour) {
+#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
+    colour = srgbToLinear(colour);
+#endif
+    colour *= exp2(u_time.z);
+#ifdef ES_TONEMAP
+    return acesFilmic(colour);
+#elif defined(ES_TONEMAP_NEUTRAL)
+    return pbrNeutral(colour);
+#else
+    return colour;
+#endif
+}
 
 void main() {
 #ifdef ES_SELECTION_OUTLINE
@@ -566,7 +583,7 @@ void main() {
     return;
 #endif
 #ifdef ES_UPSCALE
-    vec4 c = upscale(v_texCoord);
+    vec4 c = upscale(u_texture, v_texCoord);
 #else
     vec4 c = texture(u_texture, v_texCoord);
 #endif
@@ -593,25 +610,28 @@ void main() {
     fragColor = vec4(h / (m * 8.0), m);
     return;
 #endif
-#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
-
-    c.rgb = srgbToLinear(c.rgb);
+    vec3 displayLight;
+#ifdef ES_OUTPUT_SKY
+#ifdef ES_UPSCALE
+    vec4 surface = upscale(u_sceneTexture, v_texCoord);
+#else
+    vec4 surface = texture(u_sceneTexture, v_texCoord);
 #endif
-    c = vec4(c.rgb * exp2(u_time.z), c.a);
-#ifdef ES_TONEMAP
 
-
-
-    c = vec4(acesFilmic(c.rgb), c.a);
+    if (c.a >= 0.995 && surface.a > 0.0 && surface.a < 0.995) {
+        float skyCoverage = 1.0 - surface.a;
+        vec3 sky = max(c.rgb - surface.rgb, vec3(0.0));
+        displayLight = mapOutput(surface.rgb / surface.a) * surface.a + mapOutput(sky / skyCoverage) * skyCoverage;
+    } else
 #endif
-#ifdef ES_TONEMAP_NEUTRAL
-    c = vec4(pbrNeutral(c.rgb), c.a);
-#endif
+    {
+        displayLight = mapOutput(c.rgb);
+    }
 #if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
 
-    vec3 shown = linearToSrgb(c.rgb);
+    vec3 shown = linearToSrgb(displayLight);
 #else
-    vec3 shown = c.rgb;
+    vec3 shown = displayLight;
 #endif
 #ifdef ES_DISPLAY_LUT
 
@@ -624,17 +644,17 @@ void main() {
 #pragma fragment wgsl
 #ifdef ES_UPSCALE_PIXEL
 
-fn upscale(uv : vec2f) -> vec4f {
-    let size = vec2f(textureDimensions(t0, 0));
+fn upscale(source : texture_2d<f32>, sourceSampler : sampler, uv : vec2f) -> vec4f {
+    let size = vec2f(textureDimensions(source, 0));
     let pos = uv * size;
     let box = clamp(vec2f(abs(dpdx(pos.x)), abs(dpdy(pos.y))), vec2f(1e-5), vec2f(1.0));
     let start = pos - 0.5 * box;
     let into = clamp((fract(start) - (vec2f(1.0) - box)) / box, vec2f(0.0), vec2f(1.0));
-    return textureSampleLevel(t0, s0, (floor(start) + vec2f(0.5) + into) / size, 0.0);
+    return textureSampleLevel(source, sourceSampler, (floor(start) + vec2f(0.5) + into) / size, 0.0);
 }
 #elif defined(ES_UPSCALE)
-fn upscale(uv : vec2f) -> vec4f {
-    let size = vec2f(textureDimensions(t0, 0));
+fn upscale(source : texture_2d<f32>, sourceSampler : sampler, uv : vec2f) -> vec4f {
+    let size = vec2f(textureDimensions(source, 0));
     let pos = uv * size;
     let centre = floor(pos - vec2f(0.5)) + vec2f(0.5);
     let f = pos - centre;
@@ -648,18 +668,18 @@ fn upscale(uv : vec2f) -> vec4f {
     let tapLo = (centre - vec2f(1.0)) / size;
     let tapHi = (centre + vec2f(2.0)) / size;
     let tapMid = (centre + w2 / w12) / size;
-    var sum = textureSampleLevel(t0, s0, vec2f(tapMid.x, tapLo.y), 0.0) * (w12.x * w0.y)
-            + textureSampleLevel(t0, s0, vec2f(tapLo.x, tapMid.y), 0.0) * (w0.x * w12.y)
-            + textureSampleLevel(t0, s0, tapMid, 0.0) * (w12.x * w12.y)
-            + textureSampleLevel(t0, s0, vec2f(tapHi.x, tapMid.y), 0.0) * (w3.x * w12.y)
-            + textureSampleLevel(t0, s0, vec2f(tapMid.x, tapHi.y), 0.0) * (w12.x * w3.y);
+    var sum = textureSampleLevel(source, sourceSampler, vec2f(tapMid.x, tapLo.y), 0.0) * (w12.x * w0.y)
+            + textureSampleLevel(source, sourceSampler, vec2f(tapLo.x, tapMid.y), 0.0) * (w0.x * w12.y)
+            + textureSampleLevel(source, sourceSampler, tapMid, 0.0) * (w12.x * w12.y)
+            + textureSampleLevel(source, sourceSampler, vec2f(tapHi.x, tapMid.y), 0.0) * (w3.x * w12.y)
+            + textureSampleLevel(source, sourceSampler, vec2f(tapMid.x, tapHi.y), 0.0) * (w12.x * w3.y);
     sum = sum / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
     let base = vec2i(centre - vec2f(0.5));
     let hi = vec2i(size) - vec2i(1);
-    let a = textureLoad(t0, clamp(base, vec2i(0), hi), 0);
-    let b = textureLoad(t0, clamp(base + vec2i(1, 0), vec2i(0), hi), 0);
-    let d = textureLoad(t0, clamp(base + vec2i(0, 1), vec2i(0), hi), 0);
-    let e = textureLoad(t0, clamp(base + vec2i(1, 1), vec2i(0), hi), 0);
+    let a = textureLoad(source, clamp(base, vec2i(0), hi), 0);
+    let b = textureLoad(source, clamp(base + vec2i(1, 0), vec2i(0), hi), 0);
+    let d = textureLoad(source, clamp(base + vec2i(0, 1), vec2i(0), hi), 0);
+    let e = textureLoad(source, clamp(base + vec2i(1, 1), vec2i(0), hi), 0);
     return clamp(sum, min(min(a, b), min(d, e)), max(max(a, b), max(d, e)));
 }
 #endif
@@ -677,6 +697,21 @@ fn displayLookup(c : vec3f) -> vec3f {
     return mix(a, d, b - slice0);
 }
 #endif
+
+fn mapOutput(inputColour : vec3f) -> vec3f {
+    var colour = inputColour;
+#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
+    colour = srgbToLinear(colour);
+#endif
+    colour *= exp2(tc.u_time.z);
+#ifdef ES_TONEMAP
+    return acesFilmic(colour);
+#elif defined(ES_TONEMAP_NEUTRAL)
+    return pbrNeutral(colour);
+#else
+    return colour;
+#endif
+}
 
 @fragment fn fs_main(v : VSOut) -> @location(0) vec4f {
 #ifdef ES_SELECTION_OUTLINE
@@ -702,7 +737,8 @@ fn displayLookup(c : vec3f) -> vec3f {
     }
     if (!ring) { discard; }
     let strength = select(0.4, 1.0, seen);
-    return vec4f(vec3f(0.961, 0.533, 0.122) * strength, strength);
+)esshader"
+    R"esshader(    return vec4f(vec3f(0.961, 0.533, 0.122) * strength, strength);
 #endif
 #ifdef ES_SELECTION_SCENE_DEPTH
     let sceneSize = vec2i(textureDimensions(t7, 0));
@@ -733,8 +769,7 @@ fn displayLookup(c : vec3f) -> vec3f {
     let rawDepth = textureLoad(t7, clamp(vec2i(v.v_texCoord * vec2f(depthSize)), vec2i(0), depthSize - vec2i(1)), 0);
     if (rawDepth >= 1.0) {
 #ifdef ES_DEPTH_COLOUR_COVERAGE
-)esshader"
-    R"esshader(        return vec4f(65504.0, 1.0, 65504.0, 0.25);
+        return vec4f(65504.0, 1.0, 65504.0, 0.25);
 #else
         return vec4f(65504.0, 1.0, 65504.0, 0.5);
 #endif
@@ -742,7 +777,7 @@ fn displayLookup(c : vec3f) -> vec3f {
     return packSceneDistance(distanceToEye(worldFromDepth(v.v_texCoord, rawDepth)));
 #endif
 #ifdef ES_UPSCALE
-    var c = upscale(v.v_texCoord);
+    var c = upscale(t0, s0, v.v_texCoord);
 #else
     var c = textureSampleLevel(t0, s0, v.v_texCoord, 0.0);
 #endif
@@ -759,20 +794,26 @@ fn displayLookup(c : vec3f) -> vec3f {
     m = ceil(m * 255.0) / 255.0;
     return vec4f(h / (m * 8.0), m);
 #endif
-#if !defined(ES_LINEAR) && (defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL))
-    c = vec4f(srgbToLinear(c.rgb), c.a);
-#endif
-    c = vec4f(c.rgb * exp2(tc.u_time.z), c.a);
-#ifdef ES_TONEMAP
-    c = vec4f(acesFilmic(c.rgb), c.a);
-#endif
-#ifdef ES_TONEMAP_NEUTRAL
-    c = vec4f(pbrNeutral(c.rgb), c.a);
-#endif
-#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
-    var shown = linearToSrgb(c.rgb);
+    var displayLight : vec3f;
+#ifdef ES_OUTPUT_SKY
+#ifdef ES_UPSCALE
+    let surface = upscale(t1, s1, v.v_texCoord);
 #else
-    var shown = c.rgb;
+    let surface = textureSampleLevel(t1, s1, v.v_texCoord, 0.0);
+#endif
+    if (c.a >= 0.995 && surface.a > 0.0 && surface.a < 0.995) {
+        let skyCoverage = 1.0 - surface.a;
+        let sky = max(c.rgb - surface.rgb, vec3f(0.0));
+        displayLight = mapOutput(surface.rgb / surface.a) * surface.a + mapOutput(sky / skyCoverage) * skyCoverage;
+    } else
+#endif
+    {
+        displayLight = mapOutput(c.rgb);
+    }
+#if defined(ES_LINEAR) || defined(ES_TONEMAP) || defined(ES_TONEMAP_NEUTRAL)
+    var shown = linearToSrgb(displayLight);
+#else
+    var shown = displayLight;
 #endif
 #ifdef ES_DISPLAY_LUT
     shown = mix(shown, displayLookup(shown), clamp(mc.u_displayLutAmount, 0.0, 1.0));

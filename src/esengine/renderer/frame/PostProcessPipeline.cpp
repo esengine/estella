@@ -115,10 +115,11 @@ void PostProcessPipeline::setViewExposure(f32 ev) {
  * The blit the current output transform needs. Compiled on first use rather
  * than at init: a project that never asks for a curve never pays for one.
  */
-resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, bool pixelArt, OutputTransform transform, bool lut, bool intermediate) {
+resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, bool pixelArt, OutputTransform transform, bool lut,
+                                                        bool intermediate, bool sky) {
     pixelArt = pixelArt && upscale;
     const u32 key = (upscale ? 1u : 0u) | (static_cast<u32>(transform) << 1) | (lut ? 8u : 0u) | (intermediate ? 16u : 0u)
-        | (pixelArt ? 32u : 0u);
+        | (pixelArt ? 32u : 0u) | (sky ? 64u : 0u);
     if (key == 0) return blitShader_;
     if (const auto it = blitVariants_.find(key); it != blitVariants_.end()) return it->second;
     std::vector<std::string> features;
@@ -127,6 +128,7 @@ resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, bool pixel
     if (pixelArt) features.push_back("ES_UPSCALE_PIXEL");
     if (transform == OutputTransform::Neutral) features.push_back("ES_TONEMAP_NEUTRAL");
     if (transform == OutputTransform::ACES) features.push_back("ES_TONEMAP");
+    if (sky) features.push_back("ES_OUTPUT_SKY");
     if (lut) features.push_back("ES_DISPLAY_LUT");
     const resource::ShaderHandle handle = compileBlit(features);
     if (!handle.isValid()) {
@@ -137,7 +139,7 @@ resource::ShaderHandle PostProcessPipeline::blitVariant(bool upscale, bool pixel
     return handle;
 }
 
-resource::ShaderHandle PostProcessPipeline::outputShader() {
+resource::ShaderHandle PostProcessPipeline::outputShader(bool sky) {
     // What the last pass is asked for, and then, where a variant would not compile, less of it: the look first (it is the part a flat frame
     // can do without), then the resampling, then the curve. Never a black frame.
     const bool upscale = presentUpscales();
@@ -158,6 +160,10 @@ resource::ShaderHandle PostProcessPipeline::outputShader() {
         {false, false, OutputTransform::None, false},
     };
     for (const auto& w : wants) {
+        if (sky && w.transform != OutputTransform::None) {
+            const auto handle = blitVariant(w.upscale, w.pixelArt, w.transform, w.lut, false, true);
+            if (handle.isValid()) return handle;
+        }
         const resource::ShaderHandle handle = blitVariant(w.upscale, w.pixelArt, w.transform, w.lut);
         if (handle.isValid()) return handle;
     }
@@ -1771,8 +1777,8 @@ void PostProcessPipeline::reduceOcclusionDepth(TextureHandle sceneDepth) {
     device_.bindTexture(kSceneDepthUnit, TextureHandle::Invalid);
 }
 
-void PostProcessPipeline::blitPass() {
-    const resource::ShaderHandle outputHandle = outputShader();
+void PostProcessPipeline::blitPass(bool sky) {
+    const resource::ShaderHandle outputHandle = outputShader(sky);
     Shader* shader = resourceManager_.getShader(outputHandle);
     if (!shader) return;
 
@@ -1785,6 +1791,7 @@ void PostProcessPipeline::blitPass() {
 
     applyPassPipeline(*shader, present_over_);
     if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
+    if (shader->hasUniform("u_sceneTexture")) shader->setUniform("u_sceneTexture", 1);
     shader->commitParams();
     bindBlitInputs(outputHandle);
 
@@ -1867,6 +1874,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     for (usize i = passes.size(); i-- > 0;) {
         if (live[i]) { lastEnabled = i; break; }
     }
+    const bool outputReadsSky = sceneAlphaIsCoverage && !compositesToScreen() && output_transform_ != OutputTransform::None;
     const auto followedBySkyLayerReader = [&](usize first) {
         for (usize end = first; end < passes.size();) {
             const usize begin = end++;
@@ -1879,7 +1887,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             }
             if (runs) return false;
         }
-        return false;
+        return outputReadsSky;
     };
 
     rg::ResourceId input = scene;
@@ -2155,8 +2163,10 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
     rg::PassDesc blit;
     blit.name = "blit";
     blit.reads = {input};
+    const bool blitReadsSky = outputReadsSky && skyLayers.geometry != rg::kNoResource;
+    if (blitReadsSky) blit.reads.push_back(skyLayers.geometry);
     blit.write = out;
-    blit.execute = [this](const rg::PassContext&) { blitPass(); };
+    blit.execute = [this, blitReadsSky](const rg::PassContext&) { blitPass(blitReadsSky); };
     graph_->addPass(std::move(blit));
 
     // The editor's selection, ringed over the finished picture: after the look, so the outline keeps its colour.

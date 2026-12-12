@@ -761,11 +761,12 @@ private:
     void runChain(std::vector<PostProcessPass>& passes, rg::ResourceId scene, bool sceneAlphaIsCoverage = false);
     /// The chain's last pass: the output transform, then the copy into the
     /// output target's viewport.
-    void blitPass();
+    void blitPass(bool sky);
     /// The blit variant the current output transform, present and display LUT need, compiled on demand.
-    resource::ShaderHandle outputShader();
+    resource::ShaderHandle outputShader(bool sky);
     /// The variant of the blit with these features, or an invalid handle when it does not compile.
-    resource::ShaderHandle blitVariant(bool upscale, bool pixelArt, OutputTransform transform, bool lut, bool intermediate = false);
+    resource::ShaderHandle blitVariant(bool upscale, bool pixelArt, OutputTransform transform, bool lut,
+                                       bool intermediate = false, bool sky = false);
     bool compositesToScreen() const { return screenCaptureActive_ && output_target_fbo_ == FramebufferHandle::Default; }
     /// Binds what every variant of the blit declares: its parameter block (the display LUT's amount) and the table's texture.
     void bindBlitInputs(const resource::ShaderHandle& shader);
