@@ -43,19 +43,19 @@ describe('incremental terrain pages', () => {
         const tracker = new NodePlacementTracker();
         const app = { world: { onCoreDisconnect: () => () => {} }, wasmModule: { registry_readEntityChanges() {} } } as unknown as App;
         const nodes = new Map([['node', 2]]) as Parameters<NodePlacementTracker['canReuse']>[1];
-        const initial = { drawn: new Map(), registry: {}, revision: 10 } as unknown as NodePlacement;
+        const initial = { drawn: new Map(), registry: {}, revision: 10, worldRevision: 1 } as unknown as NodePlacement;
         const batch = (entities: number[], full = false) => ({ entities: new Set(entities), full } as unknown as ComponentMutationBatch);
         const read = vi.spyOn(ComponentMutationReader.prototype, 'read')
             .mockReturnValueOnce(batch([], true)).mockReturnValueOnce(batch([90]))
             .mockReturnValueOnce(batch([2])).mockReturnValueOnce(null);
         const commit = vi.spyOn(ComponentMutationReader.prototype, 'commit').mockImplementation(() => {});
-        const at = (revision: number) => ({ ...initial, revision });
+        const at = (revision: number, worldRevision = 1) => ({ ...initial, revision, worldRevision });
         try {
             expect(tracker.canReuse(app, nodes, at(10), at(11))).toBe(false);
             expect(tracker.canReuse(app, nodes, at(11), at(12))).toBe(true);
             expect(tracker.canReuse(app, nodes, at(10), at(12))).toBe(false);
-            expect(tracker.canReuse(app, nodes, at(12), at(13))).toBe(false);
-            expect(tracker.canReuse(app, nodes, at(13), at(14))).toBe(false);
+            expect(tracker.canReuse(app, nodes, at(12), at(12, 2))).toBe(false);
+            expect(tracker.canReuse(app, nodes, at(12, 2), at(14, 2))).toBe(false);
             expect(read).toHaveBeenCalledTimes(4);
             expect(read).toHaveBeenLastCalledWith({ refreshWorld: false });
         } finally {
@@ -357,10 +357,10 @@ describe('incremental terrain pages', () => {
         const mesh = { ...MeshRenderer._default, enabled: true, material: 1, color: { r: 0, g: 0, b: 0, a: 1 } };
         const components = new Map<unknown, typeof pose | typeof mesh>([[Transform, pose], [MeshRenderer, mesh]]);
         const writes: unknown[] = [];
-        let revision = 0, meshReads = 0;
+        let revision = 0, worldRevision = 0, meshReads = 0;
         const registry = { componentTypeId: () => 1 };
         const world = {
-            getCppRegistry: () => registry, flushEngineStamps: () => {},
+            getCppRegistry: () => registry, flushEngineStamps: () => {}, mutationRevision: () => worldRevision,
             valid: () => true,
             get: (_entity: number, component: unknown) => components.get(component),
             tryGet: (_entity: number, component: unknown) => { meshReads++; return components.get(component) ?? null; },
@@ -404,6 +404,21 @@ describe('incremental terrain pages', () => {
         place();
         expect(writes.splice(0)).toEqual([MeshRenderer]);
         expect(components.get(MeshRenderer)).toMatchObject({ color: { a: 10 } });
+
+        const currentPose = components.get(Transform) as typeof pose;
+        const currentMesh = components.get(MeshRenderer) as typeof mesh;
+        components.set(Transform, { ...currentPose, scale: { ...currentPose.scale, z: 1 } });
+        components.set(MeshRenderer, { ...currentMesh, mesh: 0 });
+        worldRevision++;
+        place();
+        expect(writes.splice(0)).toEqual([Transform, MeshRenderer]);
+        expect(components.get(Transform)).toMatchObject({ scale: { z: Math.fround(node.size) } });
+        expect(components.get(MeshRenderer)).toMatchObject({ mesh: 3 });
+
+        built.mesh = 4;
+        place();
+        expect(writes.splice(0)).toEqual([MeshRenderer]);
+        expect(components.get(MeshRenderer)).toMatchObject({ mesh: 4 });
 
         place(new Map());
         expect(built.spare).toEqual([2]);

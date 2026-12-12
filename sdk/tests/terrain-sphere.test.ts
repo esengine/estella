@@ -1173,7 +1173,7 @@ describe('a planet as a cube', () => {
         const key = sphereNodeKey(node);
         table.claim(key, -30, 30);
         const plugin = new PlanetPlugin();
-        const built = { table, tree: planet, source: { levels }, nodes: new Map([[key, 2]]), instance: 1 };
+        const built = { table, tree: planet, source: { levels }, nodes: new Map([[key, 2]]), mesh: 3, instance: 1 };
         const drawn = new Map([[key, node]]);
         let pose = Transform._default;
         let mesh = MeshRenderer._default;
@@ -1183,7 +1183,7 @@ describe('a planet as a cube', () => {
         const registry = { componentTypeId: (name: string) => name === Transform._cppName ? 1 : 2 };
         const toStored = ({ x, y, z }: typeof pose.position) => ({ x: Math.fround(x), y: Math.fround(y), z: Math.fround(z) });
         const world = {
-            getCppRegistry: () => registry, flushEngineStamps: () => {},
+            getCppRegistry: () => registry, flushEngineStamps: () => {}, mutationRevision: () => 0,
             valid: () => true, get: () => { transformReads++; return pose; }, tryGet: () => mesh,
             insert: (_entity: number, component: unknown, value: unknown) => {
                 revision++;
@@ -1214,6 +1214,14 @@ describe('a planet as a cube', () => {
         revision++;
         place();
         expect(mesh.enabled).toBe(true);
+
+        mesh = { ...mesh, mesh: 0 };
+        revision++;
+        place();
+        expect(mesh.mesh).toBe(3);
+        built.mesh = 4;
+        place();
+        expect(mesh.mesh).toBe(4);
     });
 
     it('has right-handed faces whose normals point out', () => {

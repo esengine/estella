@@ -59,7 +59,7 @@ import { RuntimeConfig } from '../defaults';
 import { FACES, MAX_PLANET_TREE_LEVELS, facePlace, fitSphereRange, levelsFor, nodeHeightBox, nodePoint, orthographicSphereEye, perspectiveSphereTarget, sphereLodRadius, type SphereNode, type SphereTreeParams } from './sphere';
 import { orthographicLodDistance } from '../render/lodDistance';
 import { PAGE_SHARE } from './pageFit';
-import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
+import { NodePlacementTracker, syncPageMesh, type NodePlacement } from './nodePlacement';
 
 // At this scale, the chords of a uniform sea sphere can lie metres below sea level.
 const SEA_CAP_MIN_PLANET_RADIUS = 65_536;
@@ -1149,7 +1149,7 @@ export class PlanetPlugin implements Plugin {
     /** Puts a node entity on each node drawn (reusing the ones it had), and takes the rest away. */
     private place(app: App, drawRoot: Entity, built: Built, drawn: ReadonlyMap<string, SphereNode>): void {
         const world = app.world, tree = built.tree!, levels = built.source!.levels;
-        const placement = this.placementTracker_.capture(app, drawn, built.table, drawRoot, built.instance);
+        const placement = this.placementTracker_.capture(app, drawn, built.table, drawRoot, built.mesh, built.instance);
         if (this.placementTracker_.canReuse(app, built.nodes, built.placement, placement)) {
             built.placement = placement;
             return;
@@ -1161,8 +1161,8 @@ export class PlanetPlugin implements Plugin {
             if (drawn.has(key)) continue;
             built.nodes.delete(key);
             if (!world.valid(e)) continue;
-            const mr = world.get(e, MeshRenderer) as MeshRendererData;
-            if (mr.enabled) world.insert(e, MeshRenderer, { ...mr, enabled: false });
+            const mr = world.tryGet(e, MeshRenderer);
+            if (mr?.enabled) world.insert(e, MeshRenderer, { ...mr, enabled: false });
             built.spare.push(e);
         }
         for (const [key, n] of drawn) {
@@ -1196,12 +1196,7 @@ export class PlanetPlugin implements Plugin {
             if (t.position.x !== position.x || t.position.y !== position.y || t.position.z !== position.z || t.scale.x !== scale.x || t.scale.y !== scale.y || t.scale.z !== scale.z) {
                 world.insert(e, Transform, { ...t, position: { ...position }, scale: { ...scale } });
             }
-            const mr = world.tryGet(e, MeshRenderer) as MeshRendererData | null;
-            if (!mr || !mr.enabled || mr.color.r !== r || mr.color.g !== g || mr.color.b !== b || mr.color.a !== a || mr.material !== built.instance) {
-                world.insert(e, MeshRenderer, {
-                    ...(mr ?? {}), mesh: built.mesh, material: built.instance, lit: true, opaque: true, cullBackfaces: true, color: { r, g, b, a }, enabled: true,
-                } as Partial<MeshRendererData>);
-            }
+            syncPageMesh(world, e, built.mesh, built.instance, r, g, b, a);
         }
         built.placement = placement;
     }

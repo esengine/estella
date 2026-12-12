@@ -21,7 +21,7 @@ import { defineResource, Time } from '../ecs/resource';
 import { readProjection } from '../ecs/componentProjection';
 import {
     defineComponent, MeshRenderer, RuntimeOnly, Transform,
-    type ComponentDef, type MeshRendererData, type TransformData,
+    type ComponentDef, type TransformData,
 } from '../ecs/component';
 import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
@@ -76,7 +76,7 @@ import {
     LEGACY_TERRAIN_TILES, SURFACE_VIEW_DISTANCE_FRACTION,
 } from './layerSurfaceShader';
 import { SurfaceCache, surfaceAtlasLayout, type SurfaceBakeBasis, type SurfaceRequest } from './surfaceCache';
-import { NodePlacementTracker, type NodePlacement } from './nodePlacement';
+import { NodePlacementTracker, syncPageMesh, type NodePlacement } from './nodePlacement';
 import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
@@ -2770,7 +2770,7 @@ export class TerrainPlugin implements Plugin {
             parent = anchor.entity;
         }
         const padding = drawn.size ? layerDisplacementPadding(built.instance) : 0;
-        const placement = this.placementTracker_.capture(app, drawn, table, parent, built.instance, padding, surfaces);
+        const placement = this.placementTracker_.capture(app, drawn, table, parent, built.mesh, built.instance, padding, surfaces);
         if (this.placementTracker_.canReuse(app, built.nodes, built.placement, placement)) {
             built.placement = placement;
             return;
@@ -2780,8 +2780,8 @@ export class TerrainPlugin implements Plugin {
             if (drawn.has(key)) continue;
             built.nodes.delete(key);
             if (!world.valid(e)) continue;
-            const mr = world.get(e, MeshRenderer) as MeshRendererData;
-            if (mr.enabled) {
+            const mr = world.tryGet(e, MeshRenderer);
+            if (mr?.enabled) {
                 world.insert(e, MeshRenderer, { ...mr, enabled: false });
                 changed = true;
             }
@@ -2825,7 +2825,8 @@ export class TerrainPlugin implements Plugin {
             const size = Math.fround(n.size), height = Math.fround(Math.max(max - min + padding * 2, 1e-3));
             if (pose) readProjection(world, e, Transform, pose);
             const t = pose ? pose as TransformData : world.get(e, Transform);
-            if (t.position.x !== x || t.position.y !== y || t.position.z !== z || t.scale.x !== size || t.scale.y !== height) {
+            if (t.position.x !== x || t.position.y !== y || t.position.z !== z
+                || t.scale.x !== size || t.scale.y !== height || t.scale.z !== size) {
                 world.insert(e, Transform, {
                     ...(pose ? world.get(e, Transform) : t),
                     position: { x, y, z },
@@ -2833,13 +2834,7 @@ export class TerrainPlugin implements Plugin {
                 });
                 changed = true;
             }
-            const mr = world.tryGet(e, MeshRenderer);
-            if (!mr || !mr.enabled || mr.color.r !== r || mr.color.g !== g || mr.color.b !== b || mr.color.a !== a || mr.material !== built.instance) {
-                world.insert(e, MeshRenderer, {
-                    ...(mr ?? {}), mesh: built.mesh, material: built.instance, lit: true, opaque: true, cullBackfaces: true, color: { r, g, b, a }, enabled: true,
-                } as Partial<MeshRendererData>);
-                changed = true;
-            }
+            if (syncPageMesh(world, e, built.mesh, built.instance, r, g, b, a)) changed = true;
         }
         built.placement = placement;
         // Reusing a node changes its drawn contents without adding an entity or component.
