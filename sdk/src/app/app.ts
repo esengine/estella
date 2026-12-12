@@ -199,6 +199,17 @@ const CAP_JITTER_MS = 1;
  * finished frame late; one skip keeps it at half the display's rate at worst, a fence that never answers included.
  */
 const GPU_WAIT_MAX_SKIPS = 1;
+/** One turn of the task queue: what workers and timers queued meanwhile runs before it resolves. Not a timer, which a hidden page
+ *  throttles to a second. */
+function yieldToTasks(): Promise<void> {
+    return new Promise((resolve) => {
+        if (typeof MessageChannel !== 'function') { setTimeout(resolve, 0); return; }
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+        channel.port2.postMessage(0);
+    });
+}
+
 export class App {
     private readonly world_: World;
     private readonly resources_: ResourceStorage;
@@ -1447,6 +1458,10 @@ export class App {
             for (let i = 0; i < frames; i++) {
                 if (this.isExecutionHeld() || executionEpoch !== this.executionEpoch_) break;
                 this.step_pending_ = true; await this.tick(dt);
+                // A frame a tool steps is a frame of a game running: what it handed to a worker answers between frames, as it does
+                // in one. Awaited on microtasks alone, a stepped run never let a worker's reply in, so the water's bake stood still
+                // and every plant waiting on it with it, however many frames were stepped.
+                if (i + 1 < frames) await yieldToTasks();
             }
         } finally {
             if (quitEpoch === this.quitEpoch_) {

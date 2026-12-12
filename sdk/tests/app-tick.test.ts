@@ -129,6 +129,20 @@ describe('App.tick()', () => {
 });
 
 describe('App.stepFrames()', () => {
+    it('lets work handed off between frames answer, as a running game does', async () => {
+        const app = App.new();
+        let answered = false;
+        let seenAtFrame = -1;
+        let frame = 0;
+        app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
+            frame++;
+            // A worker's reply arrives as a task, not a microtask.
+            if (frame === 1) { const channel = new MessageChannel(); channel.port1.onmessage = () => { answered = true; channel.port1.close(); }; channel.port2.postMessage(0); }
+            if (frame === 3 && seenAtFrame < 0) seenAtFrame = answered ? 3 : 0;
+        }));
+        await app.stepFrames(4);
+        expect(seenAtFrame).toBe(3);
+    });
     it('counts explicitly stepped frames separately from the normal clock', async () => {
         const app = App.new();
         await app.tick(1 / 60);
