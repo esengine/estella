@@ -172,6 +172,47 @@ describe('incremental terrain pages', () => {
         expect(retire.mock.calls).toEqual([[1]]);
     });
 
+    it.each([
+        { decoder: 'shared', range: [0, 180] },
+        { decoder: 'per-page', range: undefined },
+    ])('keeps a shared-range draw frozen until a $decoder replacement has its selected pages', ({ range }) => {
+        const plugin = new TerrainPlugin();
+        const node: TerrainNode = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 32 };
+        const other = { ...node, ix: 1, x0: 32 };
+        const source = { leafSize: 32, levels: 2, range0: 20, bounds: null, minHeight: 0, maxHeight: 180 };
+        const build = (instance: number, sharedHeightRange?: number[]) => ({
+            instance, data: Terrain._default, source, sharedHeightRange,
+            table: new PageTable(PAGE_SIDE * 2), targets: [], wanted: new Map<string, TerrainNode>(),
+        });
+        const old = build(1, [0, 100]);
+        old.table.claim('0:0:0', 0, 100);
+        old.table.claim('0:1:0', 0, 100);
+        const next = { ...build(2, range), previousDraw: old };
+        next.table.claim('1:0:0', 0, 180);
+        const makePages = vi.fn(), place = vi.fn(), retire = vi.fn();
+        plugin['eye'] = () => null;
+        plugin['cutOf'] = () => ({ nodes: [node, other], share: 1, tree: source, input: [] });
+        plugin['surfaces'] = () => new Map();
+        plugin['makePages'] = (_app, built) => makePages(built.instance);
+        plugin['place'] = (_app, _root, built) => place(built.instance);
+        plugin['destroy'] = (_app, built) => retire(built.instance);
+        const app = {} as App;
+        const draw = () => plugin['draw'](app, 1 as never, { x: 0, y: 0, z: 0 }, next as never);
+
+        draw();
+        expect(makePages.mock.calls).toEqual([[2]]);
+        expect(place).not.toHaveBeenCalled();
+        expect(retire).not.toHaveBeenCalled();
+        expect(next.previousDraw).toBe(old);
+
+        next.table.claim('0:0:0', 0, 180);
+        next.table.claim('0:1:0', 0, 180);
+        draw();
+        expect(place.mock.calls).toEqual([[2]]);
+        expect(retire.mock.calls).toEqual([[1]]);
+        expect(next.previousDraw).toBeUndefined();
+    });
+
     it('measures requests only when their level is needed and preserves priority', () => {
         const wanted = new Map([
             ['far', { level: 0, distance: 30 }],

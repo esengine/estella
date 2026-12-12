@@ -445,6 +445,8 @@ interface Built extends GroundLayerState {
     paint2: number;
     pairedPaint: boolean;
     pageRanges?: PageRangeRow;
+    /** The height encoding of this atlas when the material has no per-page ranges. */
+    sharedHeightRange?: readonly [min: number, span: number];
     pageJoins?: PageJoins;
     pageJoinsPending?: boolean;
     /** The atlases' render targets (heights, paint, then paint2), where pages can be drawn into them, and the device they were last whole on. */
@@ -563,6 +565,13 @@ interface TerrainPatchFrame {
 function relativePatchBounds(bounds: GroundBounds, frame?: TerrainPatchFrame): Vec4 {
     const x = frame?.x ?? 0, z = frame?.z ?? 0;
     return { x: bounds[0] - x, y: bounds[1] - z, z: bounds[2] - x, w: bounds[3] - z };
+}
+
+function sharedHeightRangeChanged(built: Built, source: TerrainSource): boolean {
+    const range = built.sharedHeightRange;
+    if (!range) return false;
+    const [min, span] = pageHeightRange(source);
+    return range[0] !== min || range[1] !== span;
 }
 
 /** Refreshes the pages sampled from the changed world regions. Null means the whole ground. */
@@ -1373,9 +1382,10 @@ export class TerrainPlugin implements Plugin {
                 const shaderChanged = !!built?.data.layers?.length !== !!data.layers?.length;
                 const atlasChanged = rendering && built?.source && !built.loading && built.requestedAtlasSize !== requestedAtlasSize;
                 const materialChanged = rendering && built?.source && (built.data.material || 0) !== (data.material || 0);
+                const heightEncodingChanged = rendering && built?.source && sharedHeightRangeChanged(built, built.source);
                 const reloadField = hasFieldImages && built?.signature === signature && built.source instanceof ModifiedSource
                     && built.source.base instanceof FieldSource;
-                if (!built || built.signature !== signature || (imagesChanged && !reloadField) || shaderChanged || atlasChanged || materialChanged) {
+                if (!built || built.signature !== signature || (imagesChanged && !reloadField) || shaderChanged || atlasChanged || materialChanged || heightEncodingChanged) {
                     // A new atlas or material still draws the same editable ground.
                     const keepSource = built?.signature === signature && (!imagesChanged || reloadField) && !built.loading ? built.source : null;
                     const keepSurface = keepSource ? built!.surface : null;
@@ -1389,6 +1399,10 @@ export class TerrainPlugin implements Plugin {
                         built.drawRoot = undefined;
                         previousDraw = built.previousDraw ?? (built.nodes.size > 0 ? built : undefined);
                         built.previousDraw = undefined;
+                        if (heightEncodingChanged && previousDraw === built) {
+                            invalidatePageWork(built);
+                            if (built.pageDraws?.size || built.pageBakeProbe) dropPageDraws(built);
+                        }
                         // The old renderer cannot publish a pending reload into the shared source.
                         built.paintInputs = undefined;
                         built.tileRefresh = undefined;
@@ -1771,7 +1785,8 @@ export class TerrainPlugin implements Plugin {
             set('u_atlasTexels', table.atlasSize);
             set('u_pageTexels', PAGE_TEXELS);
             set('u_patchCells', PATCH_CELLS);
-            Object.assign(built, { mesh, instance, table, heights, paint, paint2, pageRanges, pageJoins, pairedPaint,
+            const sharedHeightRange = pageRanges ? undefined : pageHeightRange(built.source!);
+            Object.assign(built, { mesh, instance, table, heights, paint, paint2, pageRanges, sharedHeightRange, pageJoins, pairedPaint,
                 arrays, targets: atlases.targets, atlasGeneration: generation, atlasWhole: true, drawFailure: undefined });
         } catch (e) {
             if (built.epoch === epoch) {
@@ -1983,6 +1998,9 @@ export class TerrainPlugin implements Plugin {
 
     private draw(app: App, drawRoot: Entity, at: Vec3, built: Built): void {
         const source = built.source!;
+        // A retained atlas must keep the decoder that matches its pages. Its
+        // replacement builds a complete cut before it takes over the draw.
+        if (sharedHeightRangeChanged(built, source)) return;
         const eye = this.eye(app, at);
         const primary = this.lodForView(source, eye);
         const lodEye = primary.eye;
@@ -2004,6 +2022,10 @@ export class TerrainPlugin implements Plugin {
         const previousCut = built.pageCut?.lastDrawn;
         const drawn = this.visiblePages(built, fitted.nodes, tree);
         const cut = built.pageCut;
+        // A coarse cut of a new encoding covers the ground, but can flatten
+        // its existing relief while the selected pages are still streaming.
+        const waitingForEncodingCut = built.previousDraw && built.wanted.size > 0
+            && sharedHeightRangeChanged(built.previousDraw, source);
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
         // and a page chosen above and not yet marked was that one, gone by the time its node was placed.
         for (const key of drawn.keys()) table.touch(key);
@@ -2011,7 +2033,7 @@ export class TerrainPlugin implements Plugin {
         if (built.previousDraw) {
             const layers = built.data.layers ?? [];
             const packing = layers.length > 0 && (built.packed !== JSON.stringify(layers) || !built.layerSources?.current());
-            if (cut?.hasUncovered || cut?.lastDrawn?.stitchable === false || packing) {
+            if (waitingForEncodingCut || cut?.hasUncovered || cut?.lastDrawn?.stitchable === false || packing) {
                 this.retainDraw(app, drawRoot, at, built, previousCut);
                 return;
             }
@@ -2039,7 +2061,8 @@ export class TerrainPlugin implements Plugin {
             ? built.drawLod : { ...primary, tree, others };
         const { tree: drawTree, eye: drawEye } = drawLod;
         const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-        set('u_heightRange', { x: source.minHeight, y: Math.max(source.maxHeight - source.minHeight, 1e-6) });
+        const [heightMin, heightSpan] = built.sharedHeightRange ?? pageHeightRange(source);
+        set('u_heightRange', { x: heightMin, y: heightSpan });
         set('u_lodRange0', drawTree.range0);
         set('u_terrainLevels', drawTree.levels);
         set('u_terrainOrigin', { x: at.x, y: at.y, z: at.z, w: 0 });
@@ -2879,6 +2902,7 @@ export class TerrainPlugin implements Plugin {
         built.pageDraws = undefined;
         built.pageMaker = undefined;
         built.pageRanges = undefined;
+        built.sharedHeightRange = undefined;
         built.pageJoins = undefined;
         releaseLayerArrays(built.arrays);
         built.layerTiles = undefined;
