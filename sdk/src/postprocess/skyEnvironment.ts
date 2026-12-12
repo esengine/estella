@@ -60,6 +60,11 @@ export const SKY_SUN_RADIUS_DEGREES = 0.265;
 let R_E = SKY_GROUND_RADIUS_KM;
 let R_A = SKY_ATMOSPHERE_RADIUS_KM;
 const groundOf = (km: number): number => (km > 0 ? km : SKY_GROUND_RADIUS_KM);
+/**
+ * How thick the air is against the Earth's (`u_airScale`, 1 the Earth's): the sky is worked out over a ground and from a height that many times
+ * larger, so the air over a ten-kilometre world is a thin shell round it as the Earth's is round the Earth, and from the ground the dome is the same.
+ */
+const airScaleOf = (P: SkyEnvironmentInput['params']): number => { const s = P('u_airScale'); return s > 0 ? s : 1; };
 
 function skyHorizonY(altitude: number, ground = R_E): number {
     const radius = ground + altitude;
@@ -74,7 +79,7 @@ let BETA_R: readonly [number, number, number] = EARTH_AIR;
 function withAir<T>(input: SkyEnvironmentInput, run: () => T): T {
     const before = BETA_R, groundBefore = R_E, topBefore = R_A;
     BETA_R = input.air ?? EARTH_AIR;
-    R_E = groundOf(input.params('u_skyGroundKm'));
+    R_E = groundOf(input.params('u_skyGroundKm')) / airScaleOf(input.params);
     R_A = R_E + (SKY_ATMOSPHERE_RADIUS_KM - SKY_GROUND_RADIUS_KM);
     try { return run(); } finally { BETA_R = before; R_E = groundBefore; R_A = topBefore; }
 }
@@ -452,7 +457,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
     const lin = toLinear;
 
     const dome = new Float64Array(3);
-    const altitude = P('u_altitude');
+    const altitude = P('u_altitude') / airScaleOf(P);
     const horizon = skyHorizonY(altitude);
     const belowHorizon = dir[1]! < horizon;
     const orbit = forceOrbital ? 1 : orbitalScatterWeight(R_E + altitude);
@@ -515,7 +520,7 @@ function skyRadianceAndClouds(dir: readonly number[], input: SkyEnvironmentInput
  * elevation and through the clouds as much as they let through on average — and the dome above, `skyAbove`.
  */
 function groundIrradiance(input: SkyEnvironmentInput, skyAbove: readonly number[], cloudsThrough: number, out: Float64Array,
-                         solarAltitude = input.params('u_altitude')): void {
+                         solarAltitude = input.params('u_altitude') / airScaleOf(input.params)): void {
     const P = input.params;
     const sun = input.sun;
     const sunTrans = directSunTransmission(sun, solarAltitude, P('u_haze') * (1 + clamp01(P('u_overcast')) * 2));
@@ -592,7 +597,7 @@ function airSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
 
 function localSkyPanorama(input: SkyEnvironmentInput, width: number): Panorama {
     const height = Math.max(2, width >> 1);
-    const altitude = input.params('u_altitude');
+    const altitude = input.params('u_altitude') / airScaleOf(input.params);
     const orbit = orbitalScatterWeight(R_E + altitude);
     if (orbit === 1) return orbitalSkyPanorama(input, width, height, altitude);
     const rgb = new Float32Array(width * height * 3);
@@ -849,7 +854,7 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
     const r = (v: number, step: number): number => Math.round(v / step);
     const parts = [
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
-        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(P('u_groundAlbedo'), 0.01), r(P('u_groundShade'), 0.01),
+        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(airScaleOf(P), 0.0001), r(P('u_skyGroundKm'), 0.01), r(P('u_groundAlbedo'), 0.01), r(P('u_groundShade'), 0.01),
         Number(input.linear), Number(lowerVisible), Number(upperVisible),
         ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)),
     ];

@@ -1177,6 +1177,7 @@ export const atmosphereEffects = {
 #pragma param u_haze float default(1) range(0,8)
 #pragma param u_altitude float default(${CLOUD_VERTICAL_DEFAULTS.altitude}) range(0,20)
 #pragma param u_skyGroundKm float default(0) ui(hidden)
+#pragma param u_airScale float default(1) range(0.001,1)
 #pragma param u_sunSize float default(1) range(0.2,8)
 #pragma param u_sunBrightness float default(40) range(0,400)
 #pragma param u_sunGlow float default(0) range(0,4)
@@ -1237,6 +1238,8 @@ out vec4 fragColor;
 // Set first thing in main(): a const cannot be read from a uniform.
 float R_E = ${SKY_GROUND_RADIUS_KM.toFixed(1)};
 float R_A = ${SKY_ATMOSPHERE_RADIUS_KM.toFixed(1)};
+// The eye's height for the dome, in the air's own scale (u_altitude over u_airScale); the clouds keep the height as it is.
+float SKY_ALT = 0.0;
 ${AIR_BETA_GLSL}
 const float BETA_M = 0.021;
 const float H_R = 8.0;
@@ -1413,7 +1416,9 @@ void integrateSkyDiscPixel(vec3 worldDirection, vec3 localDirection, mat3 skyFra
 }
 
 void main() {
-    R_E = u_skyGroundKm > 0.0 ? u_skyGroundKm : ${SKY_GROUND_RADIUS_KM.toFixed(1)};
+    float airScale = max(u_airScale, 1e-4);
+    R_E = (u_skyGroundKm > 0.0 ? u_skyGroundKm : ${SKY_GROUND_RADIUS_KM.toFixed(1)}) / airScale;
+    SKY_ALT = u_altitude / airScale;
     R_A = R_E + ${(SKY_ATMOSPHERE_RADIUS_KM - SKY_GROUND_RADIUS_KM).toFixed(1)};
     if (u_cloudShadowPass > 0.5) {
         // The atlas pass has no scene colour or depth. Reconstruct only the point on the sun's ray through this texel.
@@ -1474,8 +1479,8 @@ void main() {
 
     // Keep the tangent backdrop at terrestrial heights, fading to the near-side
     // atmospheric path as the eye rises through the thin upper atmosphere.
-    float radius = R_E + u_altitude;
-    float horizon = -sqrt(u_altitude * (R_E + radius)) / radius;
+    float radius = R_E + SKY_ALT;
+    float horizon = -sqrt(SKY_ALT * (R_E + radius)) / radius;
     bool belowHorizon = dir.y < horizon;
     float orbit = orbitalScatterWeight(radius);
     vec3 col;
@@ -1485,10 +1490,10 @@ void main() {
         vec3 sdir = vec3(heading.x, 0.0, heading.y) * sqrt(1.0 - horizon * horizon);
         sdir.y = horizon;
         float shade = 1.0 - 0.75 * smoothstep(0.0, 0.3, horizon - dir.y);
-        col = scatter(sdir, sun, u_altitude, haze, false) * shade;
-        if (orbit > 0.0) col = mix(col, scatter(dir, sun, u_altitude, haze, true), orbit);
+        col = scatter(sdir, sun, SKY_ALT, haze, false) * shade;
+        if (orbit > 0.0) col = mix(col, scatter(dir, sun, SKY_ALT, haze, true), orbit);
     } else {
-        col = scatter(dir, sun, u_altitude, haze, belowHorizon);
+        col = scatter(dir, sun, SKY_ALT, haze, belowHorizon);
     }
     col *= 0.55 * u_intensity;
     // What the air keeps of the night: a faint glow so the dome is not black where there is no moon.
@@ -1507,7 +1512,7 @@ void main() {
         vec3 lightRay = dir;
         integrateSkyDiscPixel(worldSun, sun, frame, sunChord, horizon, disc, lightRay);
         if (disc > 0.0) {
-            vec3 discTrans = directSunTransmission(u_altitude, lightRay, haze);
+            vec3 discTrans = directSunTransmission(SKY_ALT, lightRay, haze);
             col += discTrans * (disc * u_sunBrightness * celestialVisibility);
         }
     }
@@ -1520,11 +1525,15 @@ void main() {
         float sunClearance = asin(clamp(sun.y, -1.0, 1.0)) - asin(horizon);
         float discEdge = 2.0 * asin(sunChord.y * 0.5);
         float visibleSun = smoothstep(-discEdge, discEdge, sunClearance);
+        // The glow is the air's: a ray that never comes down into the air (from space, past the limb) has none.
+        float eyeRadius = R_E + SKY_ALT;
+        float nearest = dir.y < 0.0 ? eyeRadius * sqrt(max(1.0 - dir.y * dir.y, 0.0)) : eyeRadius;
+        visibleSun *= 1.0 - smoothstep(R_A - 2.0 * H_R, R_A, nearest);
         if (visibleSun > 0.0) {
             float radii = 2.0 * asin(min(length(sunDelta) * 0.5, 1.0)) / max(sunR, 1e-5);
             vec3 glowPixel = sunGlowProjection(worldSun, sunR);
             float aureole = sunGlowAureole(radii, glowPixel.xy, glowPixel.z);
-            col += directSunTransmission(u_altitude, dir, haze) *
+            col += directSunTransmission(SKY_ALT, dir, haze) *
                 (aureole * (1.0 - disc) * u_sunGlow * u_sunBrightness * celestialVisibility * visibleSun);
         }
     }
@@ -1572,15 +1581,18 @@ void main() {
     }
 
     // Clouds: read from the half-size pass, worked out here only where it has nothing for this pixel (a gap in a skyline).
-    if (cloudsOnRay(dir, cloudOrigin.y, overcast)) {
+    // The clouds are a flat deck in the air: an eye that has left the air (a small planet's, seen from over it) is past them.
+    if (orbit < 1.0 && cloudsOnRay(dir, cloudOrigin.y, overcast)) {
         vec2 D;
         float T;
         if (!upsampledClouds(D, T)) cloudLayer(cloudOrigin, dir, sun, overcast, vec3(u_cloudDriftX, 0.0, u_cloudDriftZ), D, T);
+        D *= 1.0 - orbit;
+        T = mix(T, 1.0, orbit);
         // Light the filtered integral with the current atmosphere and this pixel's view direction.
         const float G = 0.86;
         float phase = 0.42 + 0.018 * u_cloudSilver * (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * cosd, 1.5);
         vec3 ambient = dome * 0.7 + lin(vec3(0.55, 0.65, 0.9)) * (0.015 * night);
-        vec3 sunTrans = directSunTransmission(u_altitude, sun, haze);
+        vec3 sunTrans = directSunTransmission(SKY_ALT, sun, haze);
         vec3 direct = vec3(0.0);
         if (se >= ${CLOUD_SUN_TWILIGHT_END}) {
             direct = sunTrans * (D.x + D.y);

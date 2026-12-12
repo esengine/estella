@@ -611,6 +611,9 @@ registerEffect({
         { name: 'u_altitude', label: 'Altitude', min: 0, max: 20, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.altitude },
         // A planet's ground radius, kilometres, set from its Planet Radius each view (applyPlanetSky); 0 is the Earth's.
         { name: 'u_skyGroundKm', label: 'Sky Ground Radius', min: 0, max: 100000000, step: 1, defaultValue: 0, internal: true },
+        // How thick the air is against the Earth's: 1 is the Earth's sixty kilometres of it; a small planet wants a thin shell (its radius
+        // over the Earth's, or some times that), which from its ground is the same sky.
+        { name: 'u_airScale', label: 'Air Scale', min: 0.001, max: 1, step: 0.001, defaultValue: 1 },
         { name: 'u_sunSize', label: 'Sun Size', min: 0.2, max: 8, step: 0.1, defaultValue: 1 },
         { name: 'u_sunBrightness', label: 'Sun Brightness', min: 0, max: 400, step: 1, defaultValue: 40 },
         // The glow round the sun, which the air scatters just off it: 0 is the disc alone, 1 a hazy noon, 3 the blinding sun of a

@@ -405,3 +405,19 @@ describe('sky environment', () => {
         expect(codes.rgb[301]).toBeGreaterThan(light.rgb[301]!);
     });
 });
+
+describe('air scale', () => {
+    it('draws the same sky from the ground of a small planet with thin air as from the Earth, and a thin shell from over it', () => {
+        const dirs: [number, number, number][] = [[0, 1, 0], [0.3, 0.2, 0.9], [0, 0.02, 1], [0.5, -0.1, 0.8]];
+        const earth = clear(25, { u_altitude: 0.5 });
+        const small = clear(25, { u_altitude: 0.005, u_skyGroundKm: 63.6, u_airScale: 0.01 });
+        for (const d of dirs) {
+            const a = at(earth, d), b = at(small, d);
+            for (let i = 0; i < 3; i++) expect(b[i]).toBeCloseTo(a[i]!, 6);
+        }
+        // Six hundred metres over that planet is past its air: the zenith is dark where the Earth's at the same height is blue.
+        const over = at(clear(25, { u_altitude: 0.6, u_skyGroundKm: 63.6, u_airScale: 0.01 }), [0, 1, 0]);
+        expect(over[2]!).toBeLessThan(at(clear(25, { u_altitude: 0.6 }), [0, 1, 0])[2]! * 0.05);
+        expect(skyEnvironmentKey(small)).not.toBe(skyEnvironmentKey(clear(25, { u_altitude: 0.005, u_skyGroundKm: 63.6 })));
+    });
+});
