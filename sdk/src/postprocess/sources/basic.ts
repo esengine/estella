@@ -508,20 +508,15 @@ void main() {
     createTonemap(): ShaderHandle {
         // The manual tonemap: acesFilmic(), as every fragment stage has it, with an exposure. Carry this OR setOutputTransform: the
         // curve is not idempotent. u_curve 1 is Hill's fit of the RRT and ODT (three.js's ACES Filmic): channels mixed first, a deeper toe.
-        const source = `#pragma shader "PP Tonemap"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_exposure float default(0) range(-3,3)
-#pragma param u_curve float default(0) range(0,1)
-
-#pragma fragment
-precision highp float;
-
-in vec2 v_texCoord;
-uniform sampler2D u_texture;
-out vec4 fragColor;
-
-vec3 acesFitted(vec3 x) {
+        return Material.compileShader(stageShaderSource('PP Tonemap', {
+            params: [
+                '#pragma param u_exposure float default(0) range(-3,3)',
+                '#pragma param u_curve float default(0) range(0,1)',
+            ],
+            rendererParams: [SCENE_ALPHA_COVERAGE_PARAM],
+            fn: 'esTonemap',
+            separatesSky: true,
+            glsl: `vec3 acesFitted(vec3 x) {
     const mat3 toCurve = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
     const mat3 fromCurve = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
     vec3 v = toCurve * max(x, vec3(0.0));
@@ -529,9 +524,10 @@ vec3 acesFitted(vec3 x) {
     return clamp(fromCurve * v, 0.0, 1.0);
 }
 
-void main() {
-    vec4 src = texture(u_texture, v_texCoord);
-    vec3 c = src.rgb;
+vec4 esTonemap(vec4 src, vec2 at) {
+    float coverage = u_sceneAlphaIsCoverage > 0.5 && src.a < ${SCENE_FULL_COVERAGE_ALPHA} ? src.a : 1.0;
+    if (coverage <= 0.0) return src;
+    vec3 c = src.rgb / coverage;
 #ifndef ES_LINEAR
     c = srgbToLinear(c);
 #endif
@@ -540,12 +536,9 @@ void main() {
 #ifndef ES_LINEAR
     c = linearToSrgb(c);
 #endif
-    fragColor = vec4(c, src.a);
-}
-#pragma end
-
-`;
-        return Material.compileShader(source);
+    return vec4(c * coverage, src.a);
+}`,
+        }));
     },
     createFxaa(): ShaderHandle {
         // Luma-based FXAA (Lottes' classic edge-directed blur). Reads only the

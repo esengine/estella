@@ -13,7 +13,7 @@
  */
 import { scene, camera, mesh, sun, ambient, lamp, probe, probeFrom, turnPlanetScene, HALF, SIZE } from './scene.mjs';
 import { entity, transform, volume } from './scene.mjs';
-import { axisAngle, mulQ, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, srgbEncode, sunAim, scale, pbrNeutral, highlightCompression } from './formulas.mjs';
+import { axisAngle, mulQ, rotate, norm, dot, encodeLinear8, clamp01, smoothstep, srgbDecode, srgbEncode, sunAim, scale, pbrNeutral, acesNarkowicz, highlightCompression } from './formulas.mjs';
 
 const R_E = 6360, R_A = 6420;
 const BETA_R = [0.0058, 0.0135, 0.0331], BETA_M = 0.021, H_R = 8, H_M = 1.2, SUN_I = 22, G = 0.76, SKY_GLOW = 0.03;
@@ -1362,6 +1362,24 @@ function lensEffectBeforeSkyGrade(type = 'bloom') {
   return { ...reference, id, expect: [[63, sky], [64, edge], [65, ridge]].map(([x, rgb]) => ({
     x: x / (SIZE - 1), y: 0.6, rgb: encodeLinear8(rgb), tol: 3,
   })), about: 'The lens effect keeps the sky and ridge separate for the highlight shoulder even with no glow' };
+}
+
+function tonemapSkyRidge(gamma) {
+  const id = `oracle-tonemap-sky-ridge${gamma ? '-gamma' : ''}`;
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  doc.entities[3].components[1].data.effects.push({ type: 'tonemap', enabled: true, uniforms: { u_exposure: 2 } });
+  const sky = [0.9, 0.5, 0.95].map(value => acesNarkowicz(4 * value));
+  const ridge = [0.18, 0.43, 0.32].map(tint => acesNarkowicz(4 * (gamma ? srgbDecode(tint * 0.75) : srgbDecode(tint) * 0.75)));
+  const displaySky = gamma ? sky.map(srgbEncode) : sky;
+  const displayRidge = gamma ? ridge.map(srgbEncode) : ridge;
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => {
+    const rgb = displaySky.map((value, i) => value * (1 - coverage) + displayRidge[i] * coverage);
+    return { x: x / (SIZE - 1), y: 0.6, rgb: gamma ? rgb.map(value => Math.round(255 * value)) : encodeLinear8(rgb), tol: 4 };
+  });
+  return { ...reference, id, colorSpace: gamma ? 'gamma' : 'linear', expect,
+    about: 'Manual ACES maps the bright sky and shaded ridge independently at their partially covered edge' };
 }
 
 function vignetteBeforeSkyGrade() {
@@ -2758,6 +2776,8 @@ export const SKY_SCENES = [
   lensEffectBeforeSkyGrade('lensFlare'),
   vignetteBeforeSkyGrade(),
   grayscaleBeforeSkyGrade(),
+  tonemapSkyRidge(false),
+  tonemapSkyRidge(true),
   sharpenAfterSkyGrade(),
   sceneLutBeforeSkyGrade(),
   shaftsBeforeSkyGrade(),
