@@ -33,6 +33,9 @@ import { Stamina, regenerateStamina, type StaminaData } from './Stamina';
 import { COMBAT_ATTACK_ACTIVE, COMBAT_INVULNERABLE, TPC_STAGGER, LOCK_KEY } from './vocabulary';
 import { PlatformerController2D, type PlatformerController2DData } from '../physics/PlatformerController2D';
 import { q } from '../math/quat';
+import { moveModeOf, restingMemory, stepMovement, type MoveEnvironment, type MoveMemory, type MoveTuning } from './movement';
+import { waterAt, type WaterAtPoint } from '../physics3d/waterAt';
+import { worldUnitScale } from '../ecs/worldUnits';
 import { look as lookFirstPerson, move as moveFirstPerson, installViewModels, TouchLook } from './firstPersonSystems';
 import type { World } from '../ecs/world';
 import type { Entity } from '../types';
@@ -68,10 +71,6 @@ const SPRINT_HOLD = 0.22;
 
 /** What a controller remembers between fixed steps: the forgiveness of its jump and what its dodge key is doing. */
 interface ControllerFeel {
-    /** Seconds a jump still counts as from the ground. */
-    coyote: number;
-    /** Seconds a jump pressed too early has left. */
-    buffered: number;
     jumpWasDown: boolean;
     dodgeWasDown: boolean;
     /** Seconds the dodge key has been down. */
@@ -80,6 +79,8 @@ interface ControllerFeel {
     exhausted: boolean;
     /** Sprinting this step, for the camera that widens with it. */
     sprinting: boolean;
+    /** How it moves and what it remembers of it (movement.ts). */
+    move: MoveMemory;
 }
 
 const feels = new WeakMap<World, Map<Entity, ControllerFeel>>();
@@ -89,7 +90,7 @@ function feelOf(world: World, entity: Entity): ControllerFeel {
     if (!byEntity) { byEntity = new Map(); feels.set(world, byEntity); }
     let feel = byEntity.get(entity);
     if (!feel) {
-        feel = { coyote: 0, buffered: 0, jumpWasDown: false, dodgeWasDown: false, dodgeHeld: 0, exhausted: false, sprinting: false };
+        feel = { jumpWasDown: false, dodgeWasDown: false, dodgeHeld: 0, exhausted: false, sprinting: false, move: restingMemory() };
         byEntity.set(entity, feel);
     }
     return feel;
@@ -154,6 +155,15 @@ function readStick(input: InputState): { x: number; y: number } {
     return length > 1 ? { x: x / length, y: y / length } : { x, y };
 }
 
+/** A third-person character's movement tuning, from its fields. Its own gravity is the world's. */
+function thirdPersonTuning(data: ThirdPersonControllerData): MoveTuning {
+    return {
+        acceleration: data.acceleration, deceleration: data.deceleration, airControl: data.airControl, jumpSpeed: data.jumpSpeed,
+        coyoteTime: data.coyoteTime ?? 0, jumpBuffer: data.jumpBuffer ?? 0, gravityScale: 1,
+        swimSpeed: data.swimSpeed ?? 0, swimChest: data.swimChest ?? 30 * worldUnitScale(),
+    };
+}
+
 /** The camera a controller reads forward from: the one it names, else any. */
 function basisFor(world: World, data: ThirdPersonControllerData): MoveBasis {
     if (!data.cameraRelative) return WORLD_BASIS;
@@ -215,6 +225,18 @@ export function requestMotion(
         if (sprintSpeed > 0 && animator && world.has(entity, Animator)) animator.setBool(entity, TPC_SPRINT, sprinting);
 
         const character = world.get(entity, CharacterController3D) as CharacterController3DData;
+        // Where it is and how it moves (movement.ts): in water to the chest it swims, whatever its animation says.
+        const tuning = thirdPersonTuning(data);
+        let water: WaterAtPoint | null = null;
+        if (tuning.swimSpeed > 0 && world.has(entity, Transform)) {
+            const at = (world.get(entity, Transform) as TransformData).worldPosition;
+            water = waterAt(world, at.x, at.y + tuning.swimChest, at.z);
+        }
+        const env: MoveEnvironment = {
+            onFloor: character.isOnFloor, velocity: { x: character.velocity.x, z: character.velocity.z }, realVerticalSpeed: character.realVelocity.y,
+            gravity: 0, water,
+        };
+        const swimming = moveModeOf(feel.move, env, tuning) === 'swim';
         // Which of the two states the character's movement: the stick, or the
         // animation that declared itself in charge. Chosen HERE and not by the
         // animator, which states a request and never a position.
@@ -246,8 +268,11 @@ export function requestMotion(
         } else {
             wishes.delete(entity);
         }
-        let next: { x: number; z: number };
-        if (driven && byAnimation && character.isOnFloor && wishes.get(entity)!.back) {
+        // What drives the ground velocity in place of the stick, if anything: the animation, or a character walking by it.
+        let drive: { x: number; z: number } | null = null;
+        if (swimming) {
+            // In the water the push is the stick: no gait walks a swimmer.
+        } else if (driven && byAnimation && character.isOnFloor && wishes.get(entity)!.back) {
             // Turned back the way it came, the gait says how fast and the stick which way. Travelling along its facing,
             // a character turned round at a run would carry on the way it was going while it came round and end up a
             // stride or two off to the side. Its velocity is brought round to the stick at the controller's rates
@@ -258,48 +283,40 @@ export function requestMotion(
             const rate = Math.hypot(pace.x, pace.z);
             const wish = wishes.get(entity)!;
             const way = wish.amount > 0 ? { x: wish.x, z: wish.z } : rate > 1e-6 ? { x: pace.x / rate, z: pace.z / rate } : { x: 0, z: 0 };
-            next = approachVelocity(
+            drive = approachVelocity(
                 { x: character.velocity.x, z: character.velocity.z }, { x: way.x * rate, z: way.z * rate },
                 data.acceleration, data.deceleration, dt,
             );
         } else if (driven) {
-            next = rootMotionVelocity(driven.deltaPosition, driven.deltaTime);
+            drive = rootMotionVelocity(driven.deltaPosition, driven.deltaTime);
         } else if (byAnimation && character.isOnFloor) {
             // Standing, or between two gaits: no state is asking to move, and the
             // stick does not get to push a character whose feet are not walking.
-            next = approachVelocity(
+            drive = approachVelocity(
                 { x: character.velocity.x, z: character.velocity.z }, { x: 0, z: 0 },
                 data.acceleration, data.deceleration, dt,
-            );
-        } else {
-            const target = {
-                x: direction.x * topSpeed,
-                z: direction.z * topSpeed,
-            };
-            // Off the ground the player has only as much say as airControl allows.
-            const authority = character.isOnFloor ? 1 : Math.max(0, Math.min(1, data.airControl));
-            next = approachVelocity(
-                { x: character.velocity.x, z: character.velocity.z }, target,
-                data.acceleration * authority, data.deceleration * authority, dt,
             );
         }
 
         // The vertical is ours only for a jump (0 is "walk"), and never while an animation drives.
-        // A jump forgives both ways: pressed just before landing, or just after walking off an edge.
         const jumpDown = input.isKeyDown('Space');
         const jumpPressed = input.isKeyPressed('Space') || (jumpDown && !feel.jumpWasDown);
         feel.jumpWasDown = jumpDown;
-        feel.coyote = character.isOnFloor ? (data.coyoteTime ?? 0) : Math.max(0, feel.coyote - dt);
-        feel.buffered = jumpPressed ? Math.max(data.jumpBuffer ?? 0, dt) : Math.max(0, feel.buffered - dt);
-        const wantsJump = feel.buffered > 0 || (jumpDown && character.isOnFloor);
-        const jumping = !driven && data.jumpSpeed > 0 && (character.isOnFloor || feel.coyote > 0) && wantsJump
-            && spendStamina(world, entity, data.jumpCost ?? 0);
-        if (jumping) { feel.coyote = 0; feel.buffered = 0; }
+        const amount = Math.min(1, Math.hypot(stick.x, stick.y));
+        const result = stepMovement(feel.move, {
+            move: direction, speed: swimming ? tuning.swimSpeed : topSpeed,
+            swim: { x: direction.x * amount, y: 0, z: direction.z * amount },
+            rise: (jumpDown ? 1 : 0) - (input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC') ? 1 : 0),
+            jumpPressed, jumpHeld: jumpDown, canJump: !driven, drive,
+            affordJump: () => spendStamina(world, entity, data.jumpCost ?? 0),
+        }, env, tuning, dt);
+        feel.move = result.memory;
+        const jumping = result.jumped;
 
         world.update(entity, CharacterController3D, (c: CharacterController3DData) => {
-            c.velocity.x = next.x;
-            c.velocity.z = next.z;
-            c.velocity.y = jumping ? data.jumpSpeed : 0;
+            c.velocity.x = result.velocity.x;
+            c.velocity.z = result.velocity.z;
+            c.velocity.y = result.velocity.y;
         });
 
         // The jump that was APPLIED, not the key that asked for one. An edge

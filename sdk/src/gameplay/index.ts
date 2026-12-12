@@ -24,6 +24,11 @@ export {
     type ThirdPersonControllerData,
     type MoveBasis,
 } from './ThirdPersonController';
+export {
+    stepMovement, moveModeOf, restingMemory, swimTarget,
+    type MoveMode, type MoveIntent, type MoveEnvironment, type MoveTuning, type MoveMemory, type MoveResult,
+} from './movement';
+export { setWaterQuery, waterAt, type WaterAtPoint, type WaterQuery } from '../physics3d/waterAt';
 
 export {
     FirstPersonController, FirstPersonViewModel, lookAfter, walkDirection, crouchAfter, yawRotation, pitchRotation,

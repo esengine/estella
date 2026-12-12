@@ -72,6 +72,10 @@ export interface ThirdPersonControllerData {
     attackCost?: number;
     /** What a jump costs. An empty bar refuses it. */
     jumpCost?: number;
+    /** Top speed swimming; 0 never swims (it walks along the bottom). In water to the chest it swims along the stick, Space rising and Ctrl or C diving. */
+    swimSpeed?: number;
+    /** How far above the character's centre its chest is: under the water there, it swims. */
+    swimChest?: number;
     enabled: boolean;
 }
 
@@ -100,10 +104,12 @@ export const ThirdPersonController: ComponentDef<ThirdPersonControllerData> =
         dodgeCost: 22,
         attackCost: 9,
         jumpCost: 6,
+        swimSpeed: 0,
+        swimChest: 30,
         enabled: true,
     }, {
     // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
-    worldUnitFields: ['moveSpeed', 'acceleration', 'deceleration', 'jumpSpeed', 'idleThreshold', 'sprintSpeed'],
+    worldUnitFields: ['moveSpeed', 'acceleration', 'deceleration', 'jumpSpeed', 'idleThreshold', 'sprintSpeed', 'swimSpeed', 'swimChest'],
         entityFields: ['camera'],
         fields: {
             camera: { tooltip: 'Whose forward the stick is read against.' },
@@ -118,6 +124,8 @@ export const ThirdPersonController: ComponentDef<ThirdPersonControllerData> =
             dodgeCost: { min: 0, advanced: true, tooltip: 'Stamina a dodge takes. Needs a Stamina on this entity.' },
             attackCost: { min: 0, advanced: true, tooltip: 'Stamina an attack takes. Needs a Stamina on this entity.' },
             jumpCost: { min: 0, advanced: true, tooltip: 'Stamina a jump takes. Needs a Stamina on this entity.' },
+            swimSpeed: { min: 0, category: 'Water', tooltip: 'Top speed swimming. 0 never swims: it walks along the bottom. In water to the chest it swims along the stick; Space rises, Ctrl or C dives, and with neither it floats up to the surface.' },
+            swimChest: { category: 'Water', advanced: true, tooltip: "How far above the character's centre its chest is. Under the water there, it swims." },
             rootMotion: { tooltip: 'Cover ground by the travel the animation itself states: the stick chooses the heading and the speed it asks the animator for, and the gait that answers moves the character. Needs an AnimatorRootMotion on this entity and states with Root Motion on.' },
         },
     });
@@ -156,25 +164,7 @@ export function desiredDirection(
     return { x: x / length, y: 0, z: z / length };
 }
 
-/**
- * Move a horizontal velocity toward what was asked for. Accelerating and
- * stopping are separate rates because a character that coasts to a halt as
- * slowly as it gets going feels like it is on ice.
- */
-export function approachVelocity(
-    current: { x: number; z: number }, target: { x: number; z: number },
-    acceleration: number, deceleration: number, dt: number,
-): { x: number; z: number } {
-    const dx = target.x - current.x;
-    const dz = target.z - current.z;
-    const gap = Math.hypot(dx, dz);
-    if (gap < 1e-6) return { x: target.x, z: target.z };
-
-    const slowing = Math.hypot(target.x, target.z) < Math.hypot(current.x, current.z);
-    const step = (slowing ? deceleration : acceleration) * dt;
-    if (step >= gap) return { x: target.x, z: target.z };
-    return { x: current.x + (dx / gap) * step, z: current.z + (dz / gap) * step };
-}
+export { approachVelocity } from './movement';
 
 /** The heading, in degrees about world up, that a ground direction points at. */
 export function facingYaw(direction: Vec3): number {

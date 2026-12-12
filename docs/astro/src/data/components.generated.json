@@ -10973,6 +10973,20 @@
           "advanced": true
         },
         {
+          "key": "swimSpeed",
+          "type": "number",
+          "default": "0",
+          "doc": "Top speed swimming. 0 never swims: it walks along the bottom. In water to the chest it swims along the stick; Space rises, Ctrl or C dives, and with neither it floats up to the surface.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "swimChest",
+          "type": "number",
+          "default": "30",
+          "doc": "How far above the character's centre its chest is. Under the water there, it swims.",
+          "advanced": true
+        },
+        {
           "key": "enabled",
           "type": "boolean",
           "default": "true"
@@ -10993,7 +11007,9 @@
         "sprintCost",
         "dodgeCost",
         "attackCost",
-        "jumpCost"
+        "jumpCost",
+        "swimSpeed",
+        "swimChest"
       ]
     },
     {

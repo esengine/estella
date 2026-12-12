@@ -15,7 +15,7 @@ import type { InputState } from '../input/input';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
-import { approachVelocity } from './ThirdPersonController';
+import { moveModeOf, stepMovement, swimTarget, type MoveEnvironment, type MoveIntent, type MoveMemory, type MoveTuning } from './movement';
 import { waterAt } from '../physics3d/waterAt';
 import {
     FirstPersonController, FirstPersonViewModel, lookAfter, pitchRotation, walkDirection, yawRotation, crouchAfter,
@@ -34,21 +34,28 @@ const wantsCrouch = (input: InputState): boolean => input.isKeyDown('ControlLeft
 /** Up (Space) less down (the crouch keys), for a swimmer: 1, 0 or -1. */
 const upDown = (input: InputState): number => (input.isKeyDown('Space') ? 1 : 0) - (wantsCrouch(input) ? 1 : 0);
 
-/**
- * How a swimmer wants to move: along where it looks (`yaw`, `pitch` in degrees) for the stick, up or down for `rise` (1, 0, -1), and with neither
- * floating up toward the surface it is `under` (world units below it) at no more than half its speed, slowing as it comes up.
- */
-export function swimVelocity(stick: { x: number; y: number }, yaw: number, pitch: number, rise: number, under: number, speed: number): { x: number; y: number; z: number } {
+/** Where a swimmer pushes: the stick along where it looks (`yaw`, `pitch` in degrees), in all three axes. */
+export function swimWay(stick: { x: number; y: number }, yaw: number, pitch: number): { x: number; y: number; z: number } {
     const forward = walkDirection({ x: 0, y: 1 }, yaw), right = walkDirection({ x: 1, y: 0 }, yaw);
     const p = pitch * Math.PI / 180, flat = Math.cos(p);
-    let x = forward.x * stick.y * flat + right.x * stick.x;
-    let z = forward.z * stick.y * flat + right.z * stick.x;
-    let y = stick.y * Math.sin(p) + rise;
-    const length = Math.hypot(x, y, z);
-    if (length > 1) { x /= length; y /= length; z /= length; }
-    // Left alone under the surface, it rises toward it: quickly from deep, gently the last stretch.
-    const float = rise === 0 && under > 0 ? Math.min(under * 2, speed * 0.5) : -Infinity;
-    return { x: x * speed, y: Math.max(y * speed, float), z: z * speed };
+    return { x: forward.x * stick.y * flat + right.x * stick.x, y: stick.y * Math.sin(p), z: forward.z * stick.y * flat + right.z * stick.x };
+}
+
+/**
+ * How a swimmer wants to move: along where it looks for the stick, up or down for `rise` (1, 0, -1), and with neither floating up toward the
+ * surface it is `under` (world units below it).
+ */
+export function swimVelocity(stick: { x: number; y: number }, yaw: number, pitch: number, rise: number, under: number, speed: number): { x: number; y: number; z: number } {
+    return swimTarget(swimWay(stick, yaw, pitch), rise, under, speed);
+}
+
+/** A first-person player's movement tuning, from its fields. */
+function tuningOf(data: FirstPersonControllerData): MoveTuning {
+    return {
+        acceleration: data.acceleration, deceleration: data.deceleration, airControl: data.airControl, jumpSpeed: data.jumpSpeed,
+        coyoteTime: data.coyoteTime ?? 0, jumpBuffer: data.jumpBuffer ?? 0, gravityScale: data.gravityScale ?? 1,
+        swimSpeed: data.swimSpeed, swimChest: data.swimChest,
+    };
 }
 
 /** The camera a controller looks through: the one it names, or the first child that carries one. */
@@ -136,77 +143,59 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         }
 
         const body = world.get(entity, Transform) as TransformData;
-        // In water to the chest: swim where it looks, up and down on the keys, floating up to the surface on neither. No gravity, no jump, no crouch.
+        // What it wants, where it is, how it moves: the movement mechanism (movement.ts) decides the rest.
         const chest = body.worldPosition;
-        const water = data.swimSpeed > 0 ? waterAt(world, chest.x, chest.y + data.swimChest, chest.z) : null;
-        // Floated up, the chest rides at the surface: it keeps swimming until it is half a chest clear of the water or stands on the bottom.
-        const swimming = water !== null && (water.depth < 0 || (data.swimming && !character.isOnFloor && water.depth < data.swimChest * 0.5));
-        if (swimming !== data.swimming) world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.swimming = swimming; });
-        if (swimming) {
-            const v = swimVelocity(stickOf(input), data.yaw, data.pitch, upDown(input), -water.depth, data.swimSpeed * (input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1));
-            const rate = data.acceleration * dt;
-            const toward = (from: number, to: number): number => from + Math.max(-rate, Math.min(rate, to - from));
-            world.update(entity, CharacterController3D, (c: CharacterController3DData) => {
-                c.velocity.x = toward(c.velocity.x, v.x); c.velocity.z = toward(c.velocity.z, v.z);
-                // A vertical speed of exactly 0 is "walk" to the solver, which then lets the character fall.
-                const vy = toward(character.realVelocity.y, v.y);
-                c.velocity.y = vy !== 0 ? vy : 1e-4;
-            });
-            world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.airTime = 0; c.jumpHeld = 0; c.jumped = false; });
-            continue;
-        }
-
-        const roomToStand = (): boolean => {
-            if (!queries) return true;
-            // From the top of the crouched capsule, up as far as standing would take it, and a little more.
-            const top = { x: body.worldPosition.x, y: body.worldPosition.y + data.crouchHalfHeight + character.radius, z: body.worldPosition.z };
-            return queries.raycast(top, { x: 0, y: (standHalf - data.crouchHalfHeight) + 2, z: 0 }) === null;
+        const env: MoveEnvironment = {
+            onFloor: character.isOnFloor, velocity: { x: character.velocity.x, z: character.velocity.z }, realVerticalSpeed: character.realVelocity.y,
+            gravity, water: data.swimSpeed > 0 ? waterAt(world, chest.x, chest.y + data.swimChest, chest.z) : null,
         };
-        const crouching = crouchAfter(data.crouching, wantsCrouch(input), data.crouching ? roomToStand() : true);
+        const memory: MoveMemory = {
+            mode: data.swimming ? 'swim' : character.isOnFloor ? 'ground' : 'air', airTime: data.airTime ?? 0, jumpBuffered: data.jumpHeld ?? 0, jumped: !!data.jumped,
+        };
+        const tuning = tuningOf(data);
+        const swimming = moveModeOf(memory, env, tuning) === 'swim';
 
-        if (crouching !== data.crouching) {
-            // Feet stay where they are: the centre moves by the change in half height, and the character is made again at the new height.
-            const half = crouching ? data.crouchHalfHeight : standHalf;
-            const shift = half - character.halfHeight;
-            world.update(entity, CharacterController3D, (c: CharacterController3DData) => { c.halfHeight = half; c.enabled = false; });
-            const t = world.get(entity, Transform) as TransformData;
-            t.position.y += shift;
-            world.set(entity, Transform, t);
-            world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => {
-                c.crouching = crouching; c.rebuild = 1; if (c.standHalfHeight <= 0) c.standHalfHeight = standHalf;
-            });
-            continue;
+        // Swimming, the crouch keys dive: no crouch in the water.
+        if (!swimming) {
+            const roomToStand = (): boolean => {
+                if (!queries) return true;
+                // From the top of the crouched capsule, up as far as standing would take it, and a little more.
+                const top = { x: body.worldPosition.x, y: body.worldPosition.y + data.crouchHalfHeight + character.radius, z: body.worldPosition.z };
+                return queries.raycast(top, { x: 0, y: (standHalf - data.crouchHalfHeight) + 2, z: 0 }) === null;
+            };
+            const crouching = crouchAfter(data.crouching, wantsCrouch(input), data.crouching ? roomToStand() : true);
+            if (crouching !== data.crouching) {
+                // Feet stay where they are: the centre moves by the change in half height, and the character is made again at the new height.
+                const half = crouching ? data.crouchHalfHeight : standHalf;
+                const shift = half - character.halfHeight;
+                world.update(entity, CharacterController3D, (c: CharacterController3DData) => { c.halfHeight = half; c.enabled = false; });
+                const t = world.get(entity, Transform) as TransformData;
+                t.position.y += shift;
+                world.set(entity, Transform, t);
+                world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => {
+                    c.crouching = crouching; c.rebuild = 1; if (c.standHalfHeight <= 0) c.standHalfHeight = standHalf;
+                });
+                continue;
+            }
         }
         if (data.standHalfHeight <= 0) world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.standHalfHeight = standHalf; });
 
-        const direction = walkDirection(stickOf(input), data.yaw);
-        const speed = data.moveSpeed * (data.crouching ? data.crouchMultiplier : input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1);
-        const authority = character.isOnFloor ? 1 : Math.max(0, Math.min(1, data.airControl));
-        const next = approachVelocity({ x: character.velocity.x, z: character.velocity.z }, { x: direction.x * speed, z: direction.z * speed },
-            data.acceleration * authority, data.deceleration * authority, dt);
-        // Coyote time and a jump buffer: a jump just after walking off an edge, or pressed just before landing, still
-        // takes off. Holding the key on the floor jumps as it always did.
-        const airTime = character.isOnFloor ? 0 : (data.airTime ?? 0) + dt;
-        const pressed = input.isKeyPressed('Space');
-        const jumpHeld = pressed ? (data.jumpBuffer ?? 0) : Math.max(0, (data.jumpHeld ?? 0) - dt);
-        const grounded = character.isOnFloor || (!data.jumped && airTime <= (data.coyoteTime ?? 0));
-        const wants = (character.isOnFloor && input.isKeyDown('Space')) || pressed || jumpHeld > 0;
-        const jumping = data.jumpSpeed > 0 && grounded && !data.crouching && wants;
-        // The player's own gravity: in the air at a scale other than 1, the vertical speed is carried here (the solver
-        // takes a non-zero one as given), from what the character really moved at the last step.
-        const scale = data.gravityScale ?? 1;
-        let vy = jumping ? data.jumpSpeed : 0;
-        if (!jumping && !character.isOnFloor && scale !== 1 && gravity !== 0) {
-            vy = character.realVelocity.y + gravity * scale * dt;
-            if (vy === 0) vy = gravity * scale * dt;
-        }
+        const stick = stickOf(input);
+        const sprint = input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1;
+        const direction = walkDirection(stick, data.yaw);
+        const intent: MoveIntent = {
+            move: direction,
+            speed: swimming ? data.swimSpeed * sprint : data.moveSpeed * (data.crouching ? data.crouchMultiplier : sprint),
+            swim: swimWay(stick, data.yaw, data.pitch), rise: upDown(input),
+            jumpPressed: input.isKeyPressed('Space'), jumpHeld: input.isKeyDown('Space'), canJump: !data.crouching,
+        };
+        const result = stepMovement(memory, intent, env, tuning, dt);
         world.update(entity, CharacterController3D, (c: CharacterController3DData) => {
-            c.velocity.x = next.x; c.velocity.z = next.z; c.velocity.y = vy;
+            c.velocity.x = result.velocity.x; c.velocity.y = result.velocity.y; c.velocity.z = result.velocity.z;
         });
         world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => {
-            c.airTime = airTime;
-            c.jumpHeld = jumping ? 0 : jumpHeld;
-            c.jumped = jumping ? true : character.isOnFloor ? false : c.jumped;
+            c.airTime = result.memory.airTime; c.jumpHeld = result.memory.jumpBuffered; c.jumped = result.memory.jumped;
+            c.swimming = result.mode === 'swim';
         });
     }
 }
