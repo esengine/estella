@@ -82,7 +82,8 @@ describe('embedded .esshader structure', () => {
     it('found the filter, effect and grid sources', () => {
         expect(CASES.filter((c) => c.name.startsWith('filters.ts')).length).toBe(1);
         expect(CASES.filter((c) => c.name.startsWith('spriteFilter.ts')).length).toBe(2);
-        expect(CASES.filter((c) => c.name.startsWith('postProcessEffects.ts')).length).toBe(49);
+        // Grayscale and scene LUT grading use the shared stage template and are checked as assembled shaders below.
+        expect(CASES.filter((c) => c.name.startsWith('postProcessEffects.ts')).length).toBe(47);
         expect(CASES.filter((c) => c.name.startsWith('editorGridRenderer.ts')).length).toBe(1);
     });
 

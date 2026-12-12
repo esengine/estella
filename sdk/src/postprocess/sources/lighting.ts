@@ -14,7 +14,7 @@ import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
-import { AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
+import { ADDITIVE_SKY_LAYER_GLSL, ADDITIVE_SKY_LAYER_PARAMS, AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
     EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
     SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
     SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
@@ -1715,6 +1715,7 @@ void main() {
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_shaftSunRadius float default(${SKY_SUN_RADIUS_DEGREES}) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
+${sourceOnly ? '' : ADDITIVE_SKY_LAYER_PARAMS}
 ${sourceOnly ? '#pragma highprecision' : qualityUniformParam('lightShaftSamples')}
 #pragma lights
 
@@ -1730,7 +1731,7 @@ out vec4 fragColor;
 const int SAMPLES_MAX = ${qualityUniformMax('lightShaftSamples')};
 
 ${IGN_GLSL}
-${FIT_HDR_TARGET_GLSL}
+${sourceOnly ? '' : ADDITIVE_SKY_LAYER_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
 ${RAY_START_GLSL}
 
@@ -1929,12 +1930,15 @@ void main() {
 }
 ` : `
 void main() {
+    vec4 surface;
+    if (skipAdditiveSkySurface(v_texCoord, surface)) { fragColor = surface; return; }
     vec4 src = texture(${pass === 'apply' ? 'u_sceneTexture' : 'u_texture'}, v_texCoord);
+    vec4 unlit = u_skyGeometryOnly > 0.5 ? surface : src;
     vec4 lightDir, lightColor;
     ivec2 tiles;
     findSun(lightDir, lightColor, tiles);
     bool follow = u_followSun > 0.5;
-    if (follow && (lightDir.w <= 0.5 || lightColor.a <= 0.0)) { fragColor = src; return; }
+    if (follow && (lightDir.w <= 0.5 || lightColor.a <= 0.0)) { fragColor = unlit; return; }
     vec3 sun = shaftSunDirection(lightDir, follow);
     float horizonWeight = skySunHorizonWeight(lightDir);
     float sunVisibility = skySunVisibility(sun, horizonWeight);
@@ -1944,7 +1948,7 @@ void main() {
         int cloudTile = int(u_lights[slot].spot.x) - 1;
         if (cloudTile >= 0) sunVisibility *= cloudShadow3D(viewRayOrigin(vec2(0.5)), cloudTile);
     }
-    if (sunVisibility <= 0.0) { fragColor = src; return; }
+    if (sunVisibility <= 0.0) { fragColor = unlit; return; }
     bool hasDepth = u_hasSceneDepth > 0.5;
     bool hasCoverage = u_hasResolvedCoverage > 0.5;
     ivec2 size = hasCoverage ? textureSize(u_sceneCoverageSource, 0) : (hasDepth ? textureSize(u_sceneDepth, 0) : ivec2(1));
@@ -1955,13 +1959,13 @@ void main() {
         // The directional sun projects at infinity, independent of the eye and near clip.
         vec4 clip = u_projection * vec4(sun, 0.0);
         // Behind the camera there is no screen position to march toward.
-        if (clip.w <= 1e-4) { fragColor = src; return; }
+        if (clip.w <= 1e-4) { fragColor = unlit; return; }
         vec2 sunUv = clip.xy / clip.w * 0.5 + 0.5;
         // A short ray may end before its light source, so test the disc separately.
         if (hasCoverage || hasDepth) {
             ${pass === 'apply' ? 'sunVisibility *= texelFetch(u_texture, ivec2(0), 0).r;' : `float sunRadius = horizonWeight > 0.0 ? u_shaftSunRadius : ${SKY_SUN_RADIUS_DEGREES};
             sunVisibility *= shaftSunOpen(sunUv, sun, clip.w, size, hasCoverage, sunRadius);`}
-            if (sunVisibility <= 0.0) { fragColor = src; return; }
+            if (sunVisibility <= 0.0) { fragColor = unlit; return; }
         }
         toSun = (sunUv - v_texCoord) * u_reach;
         dist = length(vec2((sunUv.x - v_texCoord.x) * aspect, sunUv.y - v_texCoord.y));
@@ -1974,7 +1978,7 @@ void main() {
         // The depth row of an orthographic projection is negative (it maps the view's -z onto +z), so its direction is where the camera looks.
         vec3 forward = normalize(vec3(u_projection[0][2], u_projection[1][2], u_projection[2][2]));
         float front = dot(sun, forward);
-        if (front <= 0.05) { fragColor = src; return; }
+        if (front <= 0.05) { fragColor = unlit; return; }
         vec2 across = vec2(dot(sun, right), dot(sun, upAxis));
         float projectedHalfHeight = front * 0.57735;
         float offset = length(across);
@@ -2014,7 +2018,7 @@ void main() {
     tint = srgbToLinear(tint);
 #endif
     if (follow) tint = lightColor.rgb * lightColor.a;
-    fragColor = vec4(esFitHDRTarget(src.rgb + tint * light * falloff * u_intensity * sunVisibility), src.a);
+    fragColor = compositeAdditiveSky(src, surface, tint * light * falloff * u_intensity * sunVisibility);
 }
 `}
 #pragma end

@@ -1451,6 +1451,32 @@ function sceneLutBeforeSkyGrade() {
     about: 'A scene LUT preserves the separate sky and fogged terrain colors for subsequent highlight compression' };
 }
 
+function shaftsBeforeSkyGrade(unlit = false) {
+  const id = unlit ? 'oracle-unlit-shafts-before-sky-grade-ridge' : 'oracle-shafts-before-sky-grade-ridge';
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  doc.entities[3].components[1].data.effects.push(
+    { type: 'lightShafts', enabled: true,
+      // With no scene sun the effect is unlit. With the authored direction aligned to the
+      // orthographic camera, each ray samples only the openness of its own pixel.
+      uniforms: { u_followSun: unlit ? 1 : 0, u_sunAzimuth: 180, u_sunElevation: 12, u_decay: 1, u_intensity: 0.45 },
+      colors: { u_sunColor: { r: 1, g: 1, b: 1, a: 1 } } },
+    { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: 4 } },
+  );
+  const sky = [0.9, 0.5, 0.95];
+  const ridge = [0.18, 0.43, 0.32].map(tint => srgbDecode(tint) * 0.75);
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => {
+    const glow = unlit ? 0 : 0.45 * (1 - coverage);
+    const shoulder = rgb => highlightCompression(rgb.map(channel => channel + glow), 4, 0);
+    const surface = shoulder(ridge);
+    return { x: x / (SIZE - 1), y: 0.6,
+      rgb: encodeLinear8(shoulder(sky).map((channel, i) => channel * (1 - coverage) + surface[i] * coverage)), tol: 3 };
+  });
+  return { ...reference, id, expect, about: unlit ? 'Light shafts with no sun leave the ridge coverage available for grading'
+    : 'Shaft light is added to each covered sample before the sky and ridge are graded separately' };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2734,6 +2760,8 @@ export const SKY_SCENES = [
   grayscaleBeforeSkyGrade(),
   sharpenAfterSkyGrade(),
   sceneLutBeforeSkyGrade(),
+  shaftsBeforeSkyGrade(),
+  shaftsBeforeSkyGrade(true),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),
