@@ -82,8 +82,8 @@ describe('embedded .esshader structure', () => {
     it('found the filter, effect and grid sources', () => {
         expect(CASES.filter((c) => c.name.startsWith('filters.ts')).length).toBe(1);
         expect(CASES.filter((c) => c.name.startsWith('spriteFilter.ts')).length).toBe(2);
-        // Grayscale and scene LUT grading use the shared stage template and are checked as assembled shaders below.
-        expect(CASES.filter((c) => c.name.startsWith('postProcessEffects.ts')).length).toBe(47);
+        // The stage template is counted once. AgX and tonemapping also build on it.
+        expect(CASES.filter((c) => c.name.startsWith('postProcessEffects.ts')).length).toBe(45);
         expect(CASES.filter((c) => c.name.startsWith('editorGridRenderer.ts')).length).toBe(1);
     });
 
@@ -138,6 +138,9 @@ describe('the fullscreen passes the effect groups compile', () => {
     }
 
     it('found them', () => expect(sources.size).toBeGreaterThan(60));
+    it.each(['PP AgX', 'PP Tonemap'])('checks the assembled %s view transform', (name) => {
+        expect(sources.has(name)).toBe(true);
+    });
     it('uses ascending GLSL smoothstep edges in the sky and fog shaders', () => {
         for (const name of ['PP Sky Atmosphere', 'PP Sky Clouds', 'PP Sky Clouds Bake', 'PP Height Fog', 'PP Height Fog Volume']) {
             const source = sources.get(name);
