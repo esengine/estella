@@ -82,20 +82,20 @@ const foam = texture('spindrift', 512, (u, v) => {
 const sea = material('lagoon', 'water', {
   u_density: .015, u_absorption: { r: .9, g: .29, b: .235, a: 1 },
   u_shallowColor: { r: .003, g: .142, b: .178, a: 1 }, u_deepColor: { r: .001, g: .037, b: .053, a: 1 },
-  u_deepening: .158, u_bedShade: 1, u_causticStrength: .15, u_causticScale: 160,
-  u_rippleLength: 40, u_rippleStrength: .665, u_rippleGusts: .19, u_roughness: .1,
+  u_deepening: .133, u_bedShade: 1, u_causticStrength: .15, u_causticScale: 160,
+  u_rippleLength: 40, u_rippleStrength: .665, u_rippleGusts: .32, u_roughness: .1,
   u_rippleTile: 6.8, u_rippleWeight: 1.35, u_rippleFineWeight: 1.15, u_rippleWideWeight: .72,
-  u_rippleFineSize: .52, u_rippleWideSize: 2.12, u_rippleTurn: 67, u_rippleVariance: .041,
+  u_rippleFineSize: .52, u_rippleWideSize: 2.12, u_rippleTurn: 67, u_rippleVariance: .032,
   u_foamWidth: 130, u_foamCrest: .09, u_foamMap: foam, u_foamTile: 1350, u_foamRelief: 1.28,
   u_foamHalfLife: 1.24, u_bubbleScatter: .13, u_foamPorosity: .87, u_foamFlow: { x: 8, y: 4 },
-  u_breakerCurl: .46, u_surfTrail: .58, u_surfTransport: 1.18, u_foamColor: { r: .17, g: .235, b: .28, a: 1 },
+  u_breakerCurl: .46, u_surfTrail: .58, u_surfTransport: 1.18, u_foamColor: { r: .125, g: .175, b: .208, a: 1 },
   u_edgeSoftness: 8, u_whitecaps: .115, u_whitecapSqueeze: .27, u_wetSand: 1, u_refractionStrength: .72, u_distortionRange: 360,
 });
 add('Reef and breakers', {}, { WaterZone: { sizeX: 40000, sizeZ: 40000, resolution: 1024, material: sea,
-  waveLength: 1870, waveSpeed: 1, waveDirection: 259, waveChop: .68, surf: 1.56, surfLength: 1320,
+  waveLength: 1600, waveSpeed: 1, waveDirection: 250, waveChop: .68, surf: 1.77, surfLength: 1320,
   surfSpread: 1, spray: .86, tileSize: 1250, tessellationFactor: 5, extentInTiles: { x: 44, y: 44 },
   lodScale: 1.45, farDistance: true, farDistanceExtent: 250000, forceCollapseDensityLevel: -1 } });
-add('Open ocean', {}, { WaterBody: { form: 0, waveHeight: 51, shoreWidth: 380, waveAttenuationDepth: 310 } });
+add('Open ocean', {}, { WaterBody: { form: 0, waveHeight: 45, shoreWidth: 380, waveAttenuationDepth: 310 } });
 const scene = JSON.stringify({ version: 4, name: 'Tropical Coast', entities }, null, 1)
   .replace(/"records": \[[^\]]*\]/, () => '"records": ' + JSON.stringify(records));
 asset('scenes/main.esscene', 'scene', scene + '\n');

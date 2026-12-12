@@ -13,7 +13,7 @@
 ## 如何调整画面
 
 - **构图和光线**　初始相机保存在场景的 `Camera` 中。要改变切换后的机位，修改 [src/main.ts](./src/main.ts) 的 `views`，每一行是相机和观察点的坐标，单位为米。`Late morning` 的时间和北向同时改变悬崖的投影和海面反光的位置。
-- **崖壁和滩面**　`Limestone escarpment` 是带退凹崖脚的网格，`Beach and submarine shelf` 是连续的地形。水区从地形读取水深和岸线。改动海岬轮廓时，请在 [coast.mjs](./tools/coast.mjs) 中调整断面和海床后一起重新生成。单独移动崖壁网格会使浪线与崖脚错位。
+- **崖壁和滩面**　`Limestone escarpment` 是带退凹崖脚的网格，`Beach and submarine shelf` 是连续的地形。水区从地形读取水深和岸线。水下岩台取到两侧崖线最近的距离，沟槽和外侧陡坎会改变浪峰位置。改动海岬轮廓时，请在 [coast.mjs](./tools/coast.mjs) 中调整断面和海床后一起重新生成。单独移动崖壁网格会使浪线与崖脚错位。
 - **岩石和植被**　`Fallen blocks` 收纳崖底碎石，`Sea stacks` 和海床共享礁石轮廓。`Coastal scrub` 用 `PlacedFoliage` 保存三种两级精度的灌木和带卷叶的露兜树。叶面图的 RGB 编码切线空间法线，透明度控制透光。可在 [scrub.mjs](./tools/scrub.mjs) 修改叶形和密度，在 [coast.mjs](./tools/coast.mjs) 修改分布。
 - **水面**　`Open ocean` 控制浪高和衰减深度，`Reef and breakers` 控制浪向、碎浪和飞沫。在 [lagoon.esmaterial](./assets/materials/lagoon.esmaterial) 调整吸收、粗糙度和泡沫。`u_surfTrail` 从 0 调到 1，可观察碎浪间的白水如何填充浅滩。开启 `surfSpread` 后，海床浅脊会延迟其背后的波峰。`u_surfTransport` 控制破碎浪、沿岸流和退水对泡沫的输运，`u_foamHalfLife` 以秒计。`spindrift` 的红通道控制泡沫细节，绿通道记录开孔，`u_foamPorosity` 控制开孔的影响。高档下，局部波浪和飞沫的计算范围随视线落点移动。
 - **海面和光照**　`u_rippleVariance` 将小于像素的波纹坡度变化计入反射粗糙度。相机的后处理栈包含环境遮蔽、屏幕空间间接光、接触阴影、雾、辉光、色彩分级、抗锯齿和受限锐化。
@@ -26,6 +26,7 @@
 
 ```powershell
 node examples/tropical-coast/tools/build.mjs
+node examples/tropical-coast/tools/verify-shelf.mjs
 node tools/asset-meta.js examples/tropical-coast --check
 node pipeline/bin/estella.mjs export examples/tropical-coast --out output/coast --platform web --no-aot
 node examples/tropical-coast/tools/verify.mjs output/coast output/coast-webgpu webgpu full

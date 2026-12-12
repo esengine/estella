@@ -21,7 +21,7 @@ function foliageMap(name, narrow) {
         const u = ((i - x) * s - (j - y) * c) / width;
         if (t <= 0 || t >= 1 || Math.abs(u) > 4 * t * (1 - t)) continue;
         const vein = twig || Math.abs(u) < .055;
-        const gain = colour * (u > 0 ? 1.07 : .9) * (.87 + .25 * t) * (vein ? .8 : 1);
+        const gain = colour * (u > 0 ? 1.23 : .73) * (.87 + .25 * t) * (vein ? .8 : 1);
         pixels[j * size + i] = [152 * gain, 171 * gain, 65 * gain, 255];
         const curl = u * .77 + .22 * Math.sign(u), arch = .84 * (t - .5);
         const scale = 127 / Math.hypot(curl, arch, 1);
@@ -39,7 +39,7 @@ function foliageMap(name, narrow) {
       const r = extent * n * .095;
       const turn = a + (n % 2 ? .92 : -.92) * (.68 + .43 * hash(k, n, 41));
       leaf(x + r * Math.cos(a), y + r * Math.sin(a), turn,
-        15 + 16 * hash(n, k, 4), 4 + 6 * hash(k, n, 8), .58 + .64 * hash(k, n, 12));
+        15 + 16 * hash(n, k, 4), 4 + 6 * hash(k, n, 8), .35 + 1.04 * hash(k, n, 12));
     }
   }
   return { albedo: texture(name, size, (_, __, i, j) => pixels[j * size + i]),
@@ -124,11 +124,11 @@ export function scrub(records) {
     const far = crown(name + '-far', farCount, breadth, height, lean);
     const color = scale => ({ r: tint[0] * scale, g: tint[1] * scale, b: tint[2] * scale, a: 1 });
     const leaf = material(name, 'foliage', {
-      u_albedo: map.albedo, u_leafSurface: map.surface, u_leafRelief: .96, u_useTexture: 1,
+      u_albedo: map.albedo, u_leafSurface: map.surface, u_leafRelief: 1.24, u_useTexture: 1,
       u_baseColor: color(.35), u_tipColor: color(1), u_groundNormal: .13,
       u_roughness: .68, u_specular: .26, u_alphaCutoff: .35, u_translucency: .53,
       u_translucencyColor: { r: .96, g: .91, b: .44, a: 1 }, u_rootOcclusion: .79,
-      u_windStrength: 3.4, u_windDirection: 259, u_flutter: 1.25, u_thickness: .28,
+      u_windStrength: 3.4, u_windDirection: 259, u_flutter: 1.25, u_thickness: .35,
     });
     return { parts: [{ mesh: near, lod1Mesh: far, material: leaf, texture: map.albedo,
       tint: [1, 1, 1, 1], soft: .15, opaque: true }],

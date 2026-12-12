@@ -488,11 +488,11 @@
       "sizeZ": 40000,
       "resolution": 1024,
       "material": "assets/materials/lagoon.esmaterial",
-      "waveLength": 1870,
+      "waveLength": 1600,
       "waveSpeed": 1,
-      "waveDirection": 259,
+      "waveDirection": 250,
       "waveChop": 0.68,
-      "surf": 1.56,
+      "surf": 1.77,
       "surfLength": 1320,
       "surfSpread": 1,
       "spray": 0.86,
@@ -525,7 +525,7 @@
      "type": "WaterBody",
      "data": {
       "form": 0,
-      "waveHeight": 51,
+      "waveHeight": 45,
       "shoreWidth": 380,
       "waveAttenuationDepth": 310
      }

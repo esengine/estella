@@ -45,7 +45,39 @@ const stacks = [[-137, -34, 27, 20, 32], [-2.8, -.7, 2.1, 1.4, .58],
   [-1, -3.7, 1.3, 2.6, .45], [-5, -5.5, 1.35, 1.1, .77], [1., -.6, 1.1, .83, .33]];
 const waterline = z => -22.5 + .0068 * (z - 12) ** 2 + 1.6 * noise(z / 9, 6)
   + .35 * noise(z / 2.8, 7) + 1.8 * Math.sin(z * .167);
-function bed(x, z, s) {
+// Project the submarine ledge from the nearest point of either cliff.
+// Distances taken along x alone leave the shoulders dry wherever the
+// coast turns back on itself. Store only segments within reach of a row.
+function terrace(z) {
+  const edges = [];
+  let p = section(z - 23);
+  for (let j = -22; j <= 23; j++) {
+    const q = section(z + j);
+    for (const side of ['east', 'west']) {
+      const x0 = p[side], dx = q[side] - x0;
+      edges.push({ x0, dx, dz: 1 - j, inv: 1 / (1 + dx * dx) });
+    }
+    p = q;
+  }
+  return x => {
+    let nearest = 23 ** 2;
+    for (const edge of edges) {
+      const dx = x - edge.x0;
+      if (Math.abs(dx) > 23 + Math.abs(edge.dx)) continue;
+      const t = clamp((dx * edge.dx + edge.dz) * edge.inv);
+      nearest = Math.min(nearest, (dx - t * edge.dx) ** 2 + (edge.dz - t) ** 2);
+    }
+    const d = Math.sqrt(nearest);
+    if (d >= 23) return -40;
+    const ridge = noise(x / 8, z / 11, 98);
+    const channel = smooth(.06, .72, noise(x / 3, z / 8, 57) + .33 * noise(x / 2, z / 2, 32));
+    const lip = 12.4 + 4 * ridge - 4.6 * channel;
+    const h = -.38 - .063 * d + .22 * ridge - .57 * channel + .14 * noise(x / 3, z / 3, 52);
+    return mix(Math.max(-40, h - Math.max(0, d - lip) ** 1.65 * .62), -40, smooth(18, 23, d));
+  };
+}
+
+function bed(x, z, s, ledge = terrace(z)) {
   // The same toe as the rendered wall. Only its foot is in the height map, so the visual
   // overhang has room to reach over the tide without filling the undercut with terrain.
   const toe = Math.max(s.west - x, x - s.east);
@@ -68,15 +100,18 @@ function bed(x, z, s) {
   const bar = smooth(0, 6, -bay) * (.15 * noise(x / 4, z / 7, 5) + .1 * noise(x / 6, z / 2, 17)
     + (.72 - .55 * channel) * Math.exp(-(((bay + 17 + 2.3 * noise(z / 7, x / 6, 28)) / 4.5) ** 2)));
   const sand = Math.min(2.9, bay * (.049 + smooth(17, 56, -bay) * .36 * relief) + bar);
-  const bottom = Math.max(reef, sand) + .035 * noise(x, z) + .024 * noise(x / 3, z / 4, 18);
+  const bottom = Math.max(reef, sand, ledge(x)) + .035 * noise(x, z) + .024 * noise(x / 3, z / 4, 18);
   return mix(Math.max(-39, bottom), -40, smooth(150, 190, Math.max(Math.abs(x), Math.abs(z))));
 }
 
 export function seabed() {
   const size = 400, n = 1025;
-  const rows = Array.from({ length: n }, (_, j) => section((j / (n - 1) - .5) * size));
+  const rows = Array.from({ length: n }, (_, j) => {
+    const z = (j / (n - 1) - .5) * size;
+    return { coast: section(z), ledge: terrace(z) };
+  });
   const heightmap = texture('shelf', n, (_, __, i, j) => {
-    const h = bed((i / (n - 1) - .5) * size, (j / (n - 1) - .5) * size, rows[j]);
+    const h = bed((i / (n - 1) - .5) * size, (j / (n - 1) - .5) * size, rows[j].coast, rows[j].ledge);
     const code = Math.round(clamp((h + 40) / 44) * 65535);
     return [code >> 8, code & 255, 0];
   }, 'field');
@@ -88,7 +123,7 @@ export function seabed() {
     const shell = hash(x, y, 3) > .996 ? .42 : 1;
     const ripple = Math.sin((u * 36 + v * 11 + drift * .43) * Math.PI * 2);
     grains[y * 1024 + x] = .003 * hash(x, y) + .004 * (1 - shell) + .0011 * ripple;
-    return [161, 137, 101].map(c => c * (light - .076 + ripple * .014) * shell);
+    return [149, 124, 88].map(c => c * (light - .076 + ripple * .014) * shell);
   });
   const normal = normalMap('sand-ripples', 1024, grains, 7.8);
   const layer = asset('terrain/coral-sand.esterrainlayer', 'terrain-layer', JSON.stringify({
@@ -109,7 +144,7 @@ export function limestone() {
     const vein = beds(6, 72, 7) + .25 * chip;
     const pits = smooth(.85, 1.48, chip + .51 * n(36, 32, 4));
     const t = .8 + .084 * beds(5, 21, 2) + .055 * vein + .078 * beds(26, 203, 5)
-      + .115 * n(23, 14, 2) + .119 * chip + .08 * grit - .43 * pits
+      + .135 * n(23, 14, 2) + .157 * chip + .14 * grit - .43 * pits
       - .135 * (1 - smooth(0, .14, Math.abs(vein)));
     const fissure = smooth(.06, .006, Math.abs(beds(18, 3, 56) + .12 * vein)) * smooth(.2, .58, n(6, 9, 2));
     relief[y * 1024 + x] = .011 * chip + .015 * vein - .03 * pits - .054 * fissure + .006 * grit;
@@ -178,12 +213,15 @@ export function cape(records) {
       const pocket = .19 * noise(x, y / 3) + .27 * noise(z / 4, y / 9)
         + face * (.23 * cut + .135 * noise(x / 2, y / 5, 6));
       const green = smooth(wall - .17, wall + .17, w + pocket) * smooth(2, 8, y);
-      const shadow = (.09 + .91 * smooth(.6, 6, y)) * (1 - .53 * joint) * (1 - face * .62 * cut);
-      const mineral = shadow * (.84 + .32 * ribs + .19 * ledges + .14 * tooth + .19 * noise(z / 14, y / 16, 31)
+      const shadow = (.065 + .935 * smooth(.5, 6.8, y)) * (1 - .53 * joint) * (1 - face * .62 * cut);
+      // Rain streaks carry organic matter below the vegetation line.
+      const drainage = smooth(.2, .78, .68 * noise(x / 1.3, depth / 2.9, 35) + .53 * noise(ledges, depth / 4, 21));
+      const mineral = shadow * (1 - .47 * drainage * smooth(.06, .68, w))
+        * (.87 + .37 * ribs + .19 * ledges + .14 * tooth + .19 * noise(z / 14, y / 16, 31)
         + .21 * noise(z / 1.2, y / 8, 67) + .17 * noise(z * 3, y * 2, 55)
         + face * (.29 * flutes + .21 * ledge));
       const colour = [.95, .985, 1].map((c, k) =>
-        mix(c * mineral, [.28, .36, .126][k] * (.85 + .58 * noise(z / 4, y / 4)), green));
+        mix(c * mineral, [.33, .4, .145][k] * (.88 + .65 * noise(z / 4, y / 4)), green));
       const arc = i < 0 ? westArc : eastArc;
       const index = m.add(x, y, depth, (arc + .31 * ribs) / 13, (y + .25 * ledges + .035 * x) / 12, colour);
       if (i > -across && j > 0) {

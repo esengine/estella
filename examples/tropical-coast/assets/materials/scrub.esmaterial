@@ -9,7 +9,7 @@
   "properties": {
     "u_albedo": "assets/textures/leaves.png",
     "u_leafSurface": "assets/textures/leaves-surface.png",
-    "u_leafRelief": 0.96,
+    "u_leafRelief": 1.24,
     "u_useTexture": 1,
     "u_baseColor": {
       "r": 0.16799999999999998,
@@ -38,6 +38,6 @@
     "u_windStrength": 3.4,
     "u_windDirection": 259,
     "u_flutter": 1.25,
-    "u_thickness": 0.28
+    "u_thickness": 0.35
   }
 }
