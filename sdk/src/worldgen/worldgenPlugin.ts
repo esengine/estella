@@ -446,7 +446,10 @@ export class WorldGenPlugin implements Plugin {
                 let built = gens.built_.get(entity);
                 const planet = data.surface === WorldSurface.Planet ? planets?.planets.get(entity) : undefined;
                 if (!built || built.signature !== signature
-                    || (built.faces && planet?.groundGeneration !== undefined && built.planetGroundGeneration !== planet.groundGeneration)) {
+                    || (built.faces && planet?.groundGeneration !== undefined && built.planetGroundGeneration !== planet.groundGeneration)
+                    // A planet taken down (to be built again, its ground's source arrived) takes its world with it: the world waits for it again
+                    // rather than making chunks on a planet that is not there.
+                    || (built.faces && data.surface === WorldSurface.Planet && !planet)) {
                     built = this.make(app, gens, entity, data, built);
                     gens.built_.set(entity, built);
                 }

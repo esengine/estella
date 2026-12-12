@@ -342,6 +342,31 @@ describe('a generated world with no renderer', () => {
         } finally { app.quit(); }
     });
 
+    it('waits again for a planet that is taken down and built again, rather than failing its chunks', async () => {
+        const app = boot();
+        const radius = 1e9;
+        const registry = new PlanetRegistry();
+        app.insertResource(PlanetRegistryRes, registry);
+        const { gen, source } = world(app, { surface: WorldSurface.Planet, paintGround: false });
+        const facts = {
+            radius, centre: [0, 0, 0] as [number, number, number], gravity: 0, height: () => 0, paint: null, layers: [], fieldNames: [], fieldsAt: null,
+            sampleMany: (_directions: Float32Array, count: number) => ({ heights: new Float32Array(count) }),
+        };
+        registry.planets.set(gen, facts);
+        app.world.insert(source, Transform, placed(0, -radius, 0));
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await tick(app, 5);
+            registry.planets.delete(gen);
+            await tick(app, 10);
+            expect(app.getResource(WorldGenRes).built_.get(gen)!.faces).toBeNull();
+            registry.planets.set(gen, facts);
+            await tick(app, 30);
+            expect(app.world.getEntitiesWithComponents([PlacedObject, Transform]).length).toBeGreaterThan(5);
+            expect(errors.mock.calls.filter((c) => String(c.join(' ')).includes('failed'))).toEqual([]);
+        } finally { errors.mockRestore(); app.quit(); }
+    });
+
     it('retires biome paint when disabling planetary WorldGen paint and keeps a newer painter', async () => {
         const app = boot();
         const registry = new PlanetRegistry();
