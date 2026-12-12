@@ -205,6 +205,17 @@ describe('the head of a mesh plant that turns to the eye', () => {
 });
 
 describe('what a blade of grass and a leaf are given to be shaped and lit by', () => {
+    it('keeps flat leaves by default and filters leaf normals and transmission before cutting the silhouette', async () => {
+        const { FOLIAGE_SHADER_TEMPLATE } = await import('../src/foliage/foliageShader');
+        const { source, defaults } = FOLIAGE_SHADER_TEMPLATE;
+        expect(defaults).toHaveProperty('u_leafRelief', 0);
+        expect(source).toContain('u_leafSurface texture default(flatnormal) texel(data)');
+        const read = source.indexOf('texture(u_leafSurface,');
+        expect(read).toBeGreaterThan(0);
+        expect(read).toBeLessThan(source.indexOf('cutoutCoverage('));
+        expect(source).toContain('u_translucency * leafTransmission');
+    });
+
     it('throws a blade over by the lean asked, and by 0.12 of its height when none is', () => {
         const plant = [{ x: 0, y: 0, z: 0, yaw: 0, scale: 1, phase: 0, shade: 1 }];
         const tipZ = (lean?: number): number => {

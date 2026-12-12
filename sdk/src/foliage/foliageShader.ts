@@ -65,6 +65,11 @@ const FOLIAGE = `#pragma shader "Foliage"
 // material's ambient occlusion does. Only the environment's light: the sun and other lights are not dimmed. 1 dims nothing.
 #pragma param u_rootOcclusion float default(1) range(0,1) ui(slider)
 #pragma param u_thickness float default(0.3) range(0,1) ui(slider)
+// Tangent-space leaflet normals (RGB), transmission through veins and stems (A).
+// The same UVs and filter as the cutout. Zero keeps untextured blades on their
+// geometric normal, without a lookup.
+#pragma param u_leafSurface texture default(flatnormal) texel(data)
+#pragma param u_leafRelief float default(0) range(0,2) ui(slider)
 // How far a plant is lit as the ground it stands on and not as itself: its normal turned toward straight up. Blades lit each by its own
 // flat are a thousand facets, half of them turned from the sun and dark over a bright ground; at 1 a meadow takes the light as one
 // surface, which is how a painted or stylised field reads. 0 leaves each plant its own shape, as a tree or a bush wants.
@@ -566,9 +571,15 @@ ${AREA_MAP_GLSL}
 ${VIEW_SPECULAR_AA_GLSL}
 
 void main() {
+    float leafTransmission = 1.0;
 #ifdef MESH_NORMALS
     highp vec3 P = v_worldXYZ;
     highp vec3 N = normalize(v_worldNormal);
+    if (u_leafRelief > 0.0 && u_useTexture > 0.5) {
+        vec4 leaf = texture(u_leafSurface, v_texCoord, cutoutMipBias(u_alphaCutoff));
+        N = perturbNormal(N, P, v_texCoord, scaleNormal(leaf.xyz * 2.0 - 1.0, u_leafRelief));
+        leafTransmission = leaf.a;
+    }
     if (!gl_FrontFacing) N = -N;
     N = normalize(mix(N, vec3(0.0, 1.0, 0.0), u_groundNormal));
     // Take derivatives before a cutout discards parts of the quad.
@@ -629,8 +640,9 @@ void main() {
     albedo *= light;
     SurfaceExt ext = surfaceExtNone(N);
     if (u_translucency > 0.0) {
-        ext.scatter = vec4(albedo * 1.3 * u_translucencyColor.rgb, u_translucency * 0.5);
-        ext.trans = vec4(u_translucency, u_thickness, 0.0, 0.0);
+        float through = u_translucency * leafTransmission;
+        ext.scatter = vec4(albedo * 1.3 * u_translucencyColor.rgb, through * 0.5);
+        ext.trans = vec4(through, u_thickness, 0.0, 0.0);
     }
     vec3 lit = applyLightingSurface(albedo, N, P, viewDir, 0.0, roughness, u_specular, mix(u_rootOcclusion, 1.0, height), ext);
 ${SCENE_LOG_DEPTH_GLSL}

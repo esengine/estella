@@ -1132,6 +1132,10 @@ bool contactSetup(ivec2 c, float d, ivec2 size, out vec4 lightDir, out vec4 ligh
     if (near <= 0.0) return false;
     // What the buffer can resolve grows with distance, so the test for being in front of a surface does too.
     slack = viewDepth * 0.002;
+    // Every tested blocker, including the interval refinement, must be
+    // deeper than slack + 0.08 * thickness + t * 0.01 and shallower than
+    // thickness. An empty interval cannot cast a contact shadow.
+    if (slack + u_thickness * 0.08 >= u_thickness) return false;
     // A surface that faces away from the sun is already dark, and a shadow on it is a second one: the term fades out before
     // the terminator instead of speckling the dark side. The normal is the depth buffer's own, from the nearer neighbour on
     // each axis (the same pick the occlusion passes make, so a silhouette does not average into a normal facing neither).
@@ -1588,7 +1592,7 @@ void main() {
             float surfaceDepth = depthAt(tx, size);
             if (surfaceDepth >= 1.0) continue;
             float behind = u_camera.w > 0.5
-                ? q.w - (u_projection * vec4(worldAt(tx, size), 1.0)).w
+                ? q.w - sceneViewDepth(uvOfTexel(tx, size), surfaceDepth)
                 : (sceneDepthFromClip(q) - surfaceDepth) * orthoDepthScale;
             if (behind > u_thickness * 0.05 && behind < u_thickness) {
                 // What that surface gives out, less as it is further: the light of a far wall is spread thin.
@@ -1644,8 +1648,13 @@ void main() {
     if (d >= 1.0 || !sf.known || u_intensity <= 0.0) { fragColor = src; return; }
 
     vec3 P = worldFromDepth(uvOfTexel(c, size), d);
-    float reach = max(length(worldAt(c + ivec2(2, 0), size) - P), 1e-3);
-    vec2 texel = 1.0 / vec2(textureSize(u_texture, 0));
+    // Size the kernel on the receiver's plane. The depth two pixels to
+    // the right could be open sky or behind a cliff, expanding a filter
+    // meant for the foreground over the entire background.
+    ivec2 gatherSize = textureSize(u_texture, 0);
+    ivec2 centre = screenTexel(v_texCoord, gatherSize);
+    vec2 one = vec2(1.0 / float(gatherSize.x), 0.0);
+    float reach = max(length(worldFromDepth(uvOfTexel(c, size) + one, d) - P), 1e-3);
     vec3 sum = vec3(0.0);
     float wsum = 0.0;
     int kernelHalf = u_ssgiKernel < 4.0 ? 1 : 2;
@@ -1653,16 +1662,23 @@ void main() {
         if (abs(j) > kernelHalf) continue;
         for (int i = -2; i <= 2; ++i) {
             if (abs(i) > kernelHalf) continue;
-            vec2 uv = v_texCoord + vec2(float(i), float(j)) * texel;
+            // Use the geometry that actually launched this ray bundle.
+            // A linear colour sample here mixes the neighbours before
+            // their depth and normals have been tested.
+            ivec2 tap = centre + ivec2(i, j);
+            if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, gatherSize))) continue;
+            vec2 uv = uvOfTexel(tap, gatherSize);
             ivec2 t = screenTexel(uv, size);
             float dt = depthAt(t, size);
             if (dt >= 1.0) continue;
             Surface st = readSurface(t);
-            if (!st.known) continue;
+            if (!st.known || st.water != sf.water) continue;
             // The same surface: nearby in the world and facing the same way.
-            float apart = length(worldAt(t, size) - P) / (reach * 8.0);
-            float w = exp(-apart * apart * 4.0) * pow(max(dot(sf.normal, st.normal), 0.0), 8.0);
-            sum += texture(u_texture, uv).rgb * w;
+            vec3 delta = worldFromDepth(uvOfTexel(t, size), dt) - P;
+            float apart2 = dot(delta, delta) / (reach * reach);
+            float plane = dot(delta, sf.normal) / reach;
+            float w = exp(-apart2 * 0.0625 - plane * plane * 0.5) * pow(max(dot(sf.normal, st.normal), 0.0), 8.0);
+            sum += texelFetch(u_texture, tap, 0).rgb * w;
             wsum += w;
         }
     }

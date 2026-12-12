@@ -55,6 +55,24 @@ const setting = (key: string) => qualitySetting(key) as QualitySetting;
 const number = (key: string) => qualitySetting(key) as QualityNumberSetting;
 
 describe('the loop counts a level sets in the GI and reflection shaders', () => {
+    it('rejects only an empty blocker interval before starting a contact march', () => {
+        const source = shaderOf(() => lightingEffects.createContactShadows());
+        expect(source).toContain('slack + u_thickness * 0.08 >= u_thickness');
+        expect(source).toContain('u_thickness * 0.08 + t * 0.01 + slack');
+        expect(source).toContain('bool deep = behind >= u_thickness');
+    });
+
+    it('filters bounce light at the gather texel that provided it, across neither water nor silhouette gaps', () => {
+        const gather = shaderOf(() => lightingEffects.createSsgiGather());
+        const apply = shaderOf(() => lightingEffects.createSsgiApply());
+        expect(gather).toContain('sceneViewDepth(uvOfTexel(tx, size), surfaceDepth)');
+        expect(apply).not.toContain('worldAt(c + ivec2(2, 0)');
+        for (const source of [apply, transpileFragment(apply, ENGINE_SHADER_API)]) {
+            expect(source).toContain('st.water != sf.water');
+            expect(source).toContain('uvOfTexel(tap, gatherSize)');
+        }
+    });
+
     it('stop at the shader\'s compile-time bound, which is the setting\'s most, and default to it where no level is sent', () => {
         for (const loop of LOOPS) {
             const src = shaderOf(loop.make);
