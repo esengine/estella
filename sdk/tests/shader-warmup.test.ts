@@ -25,6 +25,33 @@ function appOf(module: ESEngineModule | null): { app: App; stepFrames: ReturnTyp
 }
 
 describe('shader warm-up', () => {
+    it('polls an unchanged compile queue without continuously rendering full scenes', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            const end = performance.now() + 550;
+            const module = { renderer_getPendingShaders: () => performance.now() < end ? 4 : 0 } as unknown as ESEngineModule;
+            const { app, stepFrames } = appOf(module);
+            const waiting = warmShaders(app, { settleFrames: 2, timeoutMs: 1500 });
+            await vi.advanceTimersByTimeAsync(1600);
+            const stats = await waiting;
+            expect(stats.timedOut).toBe(false);
+            expect(stats.ms).toBeLessThan(650);
+            expect(stepFrames.mock.calls.length).toBeLessThan(14);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('stops feeding the renderer when the host is closed during compilation', async () => {
+        const controller = new AbortController();
+        const { app, stepFrames } = appOf(moduleWithQueue(2, 50));
+        Object.defineProperty(app, 'signal', { value: controller.signal });
+        stepFrames.mockImplementation(async () => controller.abort());
+        await expect(warmShaders(app, { timeoutMs: 100 })).rejects.toMatchObject({ name: 'AbortError' });
+        expect(stepFrames).toHaveBeenCalledTimes(1);
+        expect(isShaderWarming(app)).toBe(false);
+    });
+
     it('reports 0 where the core does not compile in the background', () => {
         expect(pendingShaders(null)).toBe(0);
         expect(pendingShaders({} as ESEngineModule)).toBe(0);

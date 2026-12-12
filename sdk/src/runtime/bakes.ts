@@ -297,7 +297,23 @@ export class Bakes implements MainThreadGate {
             this.openGates_(now, budget / (this.starvedBefore_ ? 2 : 1));
             return;
         }
-        const end = start + (this.starvedBefore_ ? budget / 2 : budget);
+        this.advanceUntil_(start + (this.starvedBefore_ ? budget / 2 : budget), now);
+        this.left_ = budget - (now() - start);
+        this.openGates_(now, Math.max(0, this.left_));
+    }
+
+    /**
+     * Advance queued jobs between draws on a loading screen, for at most the
+     * requested milliseconds plus the last indivisible job step. Leaves the
+     * frame's gates, priority and render budget intact. Call from a separate
+     * host task while waiting for a driver or a frame, never from a job.
+     */
+    advanceJobs(budgetMs: number, now: () => number = () => performance.now()): void {
+        if (!(budgetMs > 0) || !Number.isFinite(budgetMs) || this.ownerEnded || !this.running_.size) return;
+        this.advanceUntil_(now() + budgetMs, now);
+    }
+
+    private advanceUntil_(end: number, now: () => number): void {
         for (const r of [...this.running_]) {
             // Every job advances at least once a frame, so a long one cannot starve those behind it.
             do {
@@ -319,8 +335,6 @@ export class Bakes implements MainThreadGate {
             } while (now() < end);
             if (now() >= end) break;
         }
-        this.left_ = budget - (now() - start);
-        this.openGates_(now, Math.max(0, this.left_));
     }
 }
 

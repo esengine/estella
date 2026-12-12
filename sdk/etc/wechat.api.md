@@ -1771,6 +1771,7 @@ texelsPerUnit: number
 ```
 @internal ownerEnded: boolean
 active: BakeProgress[]
+advanceJobs: (budgetMs: number, now?: () => number) => void
 budgetMs: number
 clear: (owner: object) => void
 frameBudgetMs: number

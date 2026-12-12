@@ -122,11 +122,13 @@ export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): 
     let frames = 0;
     let quiet = 0;
     let pending = 0;
+    let unchanged = 0;
     // Scene holds also apply on hosts that compile shaders synchronously.
     if (!api?.renderer_getPendingShaders && !holds.get(app)?.size) return { frames, ms: 0, pending: 0, timedOut: false };
     warming.set(app, (warming.get(app) ?? 0) + 1);
     try {
         while (quiet < settle) {
+            if (app.signal?.aborted) throw app.signal.reason ?? new Error('Shader warm-up cancelled');
             const ms = now() - start;
             if (ms > timeoutMs) {
                 pending = pendingShaders(app);
@@ -138,13 +140,25 @@ export async function warmShaders(app: App, options: ShaderWarmupOptions = {}): 
             }
             await app.stepFrames(1, 1e-4);
             ++frames;
+            if (app.signal?.aborted) throw app.signal.reason ?? new Error('Shader warm-up cancelled');
+            const previous = pending;
             pending = pendingShaders(app);
             const left = pendingScenePreparation(app);
             options.onProgress?.(pending, left);
             // Quiet is nothing compiling AND nothing still being made that will ask for more.
             quiet = pending === 0 && left === 0 ? quiet + 1 : 0;
-            // The browser compiles between tasks: give it one.
+            // The browser compiles between tasks. If nothing is being made
+            // and the driver has made no progress, polling the queue is enough:
+            // drawing the same incomplete scene at 125 Hz competes with it.
+            // Probe with another real frame at least every 96 ms, including on
+            // backends that advance their queue only at frame boundaries.
+            unchanged = left === 0 && pending > 0 && pending === previous ? unchanged + 1 : 0;
             await sleep(8);
+            const polls = unchanged > 1 ? 11 : 0;
+            for (let i = 0; i < polls && now() - start < timeoutMs && !app.signal?.aborted; i++) {
+                if (pendingShaders(app) !== pending || pendingScenePreparation(app) > 0) break;
+                await sleep(8);
+            }
         }
         return { frames, ms: now() - start, pending: 0, timedOut: false };
     } finally {

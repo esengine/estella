@@ -12,6 +12,26 @@ function* counting(steps: number): WorkJob<string> {
 const ticking = (): (() => number) => { let t = 0; return () => t++; };
 
 describe('jobs spread over frames', () => {
+    it('can spend idle loading time without starting a frame, releasing gates or borrowing its urgent budget', async () => {
+        const life = new AbortController();
+        const bakes = new Bakes(life.signal);
+        const job = bakes.run('Coast', counting(10));
+        const clock = ticking();
+        const budget = bakes.frameBudgetMs;
+        bakes.advanceJobs(0, clock);
+        expect(bakes.active[0]?.progress).toBe(0);
+        bakes.advanceJobs(3, clock);
+        expect(bakes.active[0]?.progress).toBeCloseTo(.2);
+        expect(bakes.frameBudgetMs).toBe(budget);
+        bakes.advanceJobs(20, clock);
+        await expect(job.done).resolves.toBe('done');
+        const next = bakes.run('Stopped', counting(10));
+        life.abort();
+        bakes.advanceJobs(30, clock);
+        expect(bakes.active[0]?.progress).toBe(0);
+        next.cancel();
+    });
+
     it('step for the budget of a frame, show their progress, and settle with what they made', async () => {
         const bakes = new Bakes();
         bakes.budgetMs = 3;
