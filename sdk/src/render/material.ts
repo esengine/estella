@@ -560,7 +560,7 @@ function parseAssetProperties(properties: Record<string, unknown>, shader: Shade
     const uniforms: Record<string, UniformValue> = {};
     const params = shader === undefined ? undefined : declaredParams.get(shader);
     for (const [key, value] of Object.entries(properties)) {
-        const uniform = readMaterialProperty(value);
+        const uniform = readMaterialProperty(value, params?.get(key));
         if (uniform !== undefined && typeof uniform !== 'string') {
             uniforms[key] = uniform === 0 && params?.get(key) === 'texture' ? Material.tex(0) : uniform;
         }

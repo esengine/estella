@@ -14,10 +14,8 @@ import { readMaterialProperty } from './materialProperty';
 export function assetPropertyProblems(properties: Record<string, unknown>): string[] {
     const problems: string[] = [];
     for (const [key, value] of Object.entries(properties)) {
-        if (Array.isArray(value)) {
-            const names = ['x', 'y', 'z', 'w'].slice(0, Math.min(Math.max(value.length, 2), 4));
-            const colour = value.length === 3 || value.length === 4;
-            problems.push(`${key} is an array and no material reads one: write ${colour ? '{ "r": .., "g": .., "b": .., "a": .. } for a colour or ' : ''}{ ${names.map((n) => `"${n}": ..`).join(', ')} } for a vector`);
+        if (Array.isArray(value) && readMaterialProperty(value) === undefined) {
+            problems.push(`${key} is a list that is not two to four numbers: write [x, y], [x, y, z] or [x, y, z, w] for a vector, or { "r": .., "g": .., "b": .., "a": .. } for a colour`);
         } else if (readMaterialProperty(value) !== undefined) {
             continue;
         } else if (typeof value === 'object' && value !== null) {
