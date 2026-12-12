@@ -289,6 +289,12 @@ async function boot(startup: GameStartup): Promise<void> {
   let markBooted: (() => void) | null = null;
   if (headless) {
     let statsOn = false;
+    // A paused game still draws menus and runs the Last schedule. A driver
+    // measuring queue completion needs exclusive control of those draws too.
+    // StepFrames drives ticks directly, including the renderer, and cancels
+    // the automatic frame before returning control to this parked source.
+    const parked = { request: () => 0, cancel: () => {} };
+    let manualFrames = false;
     const PREWARM_WORDS = 15;
     const PREPARE_WORDS = 11;
 
@@ -684,10 +690,17 @@ async function boot(startup: GameStartup): Promise<void> {
        * Hand the clock to the driver. `step` alone is not enough: it pauses the
        * loop only while it runs, so between two calls the world still advances by
        * whatever wall time the round trip took — which is the runner's load, not
-       * the game's. Paused, the only frames are the ones a driver asks for.
+       * the game's. For a capture or benchmark pass manualFrames to take
+       * over the browser's frame source until unpaused. Otherwise paused UI
+       * continues to redraw as it does for a player.
        */
-      setPaused(paused: boolean): void {
+      setPaused(paused: boolean, options?: { manualFrames?: boolean }): void {
         app.setPaused(paused);
+        const manual = paused && options?.manualFrames === true;
+        if (manualFrames !== manual) {
+          manualFrames = manual;
+          app.setFrameSource(manual ? parked : null);
+        }
       },
       /**
        * What the GAME says about its own run. The rest of this seam reports the

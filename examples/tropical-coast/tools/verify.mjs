@@ -42,6 +42,20 @@ try {
     '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-unsafe-webgpu'] });
   await mkdir(out, { recursive: true });
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  // Pausing simulation alone can still draw the UI on every animation
+  // frame. Count submissions while the driver waits at a frame boundary.
+  if (reference) await page.addInitScript(() => {
+    window.coastSubmits = 0;
+    const count = (prototype, name) => {
+      const original = prototype[name];
+      prototype[name] = function(...args) {
+        window.coastSubmits++;
+        return original.apply(this, args);
+      };
+    };
+    if (window.GPUQueue) count(GPUQueue.prototype, 'submit');
+    count(WebGL2RenderingContext.prototype, 'clear');
+  });
   if (reference && backend === 'webgl2') {
     // Time the actual asynchronous links, including the time spent in the
     // driver's queue. Never query LINK_STATUS early (that would block).
@@ -105,7 +119,7 @@ try {
   const bootMs = performance.now() - started;
   const facts = await page.evaluate(() => {
     const c = window.__estellaCooked;
-    c.setPaused(true);
+    c.setPaused(true, { manualFrames: true });
     const { backend, hdr } = c.renderFacts();
     const canvas = document.querySelector('canvas');
     const gl = backend === 'webgl2' ? canvas.getContext('webgl2') : null;
@@ -232,6 +246,17 @@ try {
   await step(5);
   await settle();
   report.settledMs = performance.now() - started;
+  // Loading a texture can submit a mip generator outside a frame.
+  // Probe only once the resource jobs, preview meshes and links are done.
+  if (reference) {
+    const idleSubmissions = await page.evaluate(async () => {
+      const before = window.coastSubmits;
+      await new Promise(resolve => setTimeout(resolve, 240));
+      return window.coastSubmits - before;
+    });
+    assert.equal(idleSubmissions, 0, 'The paused host submitted extra work between steps');
+    report.idleSubmissions = idleSubmissions;
+  }
   if (reference) report.programs = await page.evaluate(() => window.coastPrograms ?? []);
   console.log('Cold boot and first settled render (ms)', bootMs, report.settledMs);
   const advance = async count => {

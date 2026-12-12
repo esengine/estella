@@ -46,7 +46,7 @@ node examples/tropical-coast/tools/verify.mjs output/coast output/air-gpu webgpu
 node examples/tropical-coast/tools/measure.mjs output/air-gl/air.png output/air-gpu/air.png
 ```
 
-`reference` 固定 1440 × 900 高画质，分别记录启动、海面就绪、航拍和近滩帧耗。近滩每隔 0.4 秒采样一次，共 10 张图，检查水线前进和回撤。可把本地参考照片的路径作为 `measure.mjs` 的额外参数，比较相同取景区域的亮度、细节和过曝比例。照片不会进入工程或导出包。可选环境变量 `COAST_BATCH_PAUSE_MS` 可让非计时批次间隔指定毫秒，便于在共用显卡时给其他应用留出时间。请在改动前后保持一致。
+`reference` 固定 1440 × 900 高画质，分别记录启动、海面就绪、航拍和近滩帧耗。无头测试通过 `setPaused(true, { manualFrames: true })` 接管帧时钟，确认场景就绪后等待 240 毫秒期间没有额外绘制。每次计时包含 6 帧，并等待 GPU 完成，取 5 组平均帧耗的中位数。近滩每隔 0.4 秒采样一次，共 10 张图，检查水线前进和回撤。可把本地参考照片的路径作为 `measure.mjs` 的额外参数，比较相同取景区域的亮度、细节和过曝比例。照片不会进入工程或导出包。可选环境变量 `COAST_BATCH_PAUSE_MS` 可让非计时批次间隔指定毫秒，便于在共用显卡时给其他应用留出时间。请在改动前后保持一致。
 
 ## 手动启动的离线预览
 
