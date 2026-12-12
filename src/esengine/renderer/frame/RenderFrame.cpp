@@ -2715,12 +2715,19 @@ void RenderFrame::collectLights(ecs::Registry& registry) {
             const glm::vec3 aim = light.aimFollowedSun ? clockLightForward(registry, entity)
                 : followsSun ? light_cap_.environmentSunAim : lightForward(registry.tryGet<ecs::Transform>(entity));
             gpu.posDir = glm::vec4(aim.x, aim.y, 1.0f, aim.z);
+            // Under the horizon of a sky that lights the scene a sun is behind the ground, as that sky draws it: it lit two-sided
+            // grass and leaves from beneath a night sky, through the land.
+            if (sky_horizon_.w > 0.0f) {
+                const f32 height = glm::dot(-aim, glm::vec3(sky_horizon_));
+                const f32 risen = glm::smoothstep(sky_horizon_range_.x, sky_horizon_range_.y, height);
+                gpu.color.a *= glm::mix(1.0f, risen, sky_horizon_.w);
+            }
             // A source infinitely far away has no half-extent a map can divide by a
             // distance, so what it carries is the angle it subtends — as its tangent,
             // which is what the penumbra is made of either way.
             gpu.shadowMap.z = std::tan(glm::radians(
                 std::clamp(light.sourceAngle, 0.0f, 179.0f) * 0.5f));
-            if (light.meshShadows && intensity > 0.0f) {
+            if (light.meshShadows && gpu.color.a > 0.0f) {
                 castsMeshShadow = true;
                 caster.shape = ShadowShape::Box;
                 caster.dir = aim;

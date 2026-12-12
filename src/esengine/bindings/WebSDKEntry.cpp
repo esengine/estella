@@ -1006,6 +1006,7 @@ EMSCRIPTEN_BINDINGS(esengine_renderer) {
     emscripten::function("renderer_setShadow2DSoftSamples", ES_RENDER_BIND(renderer_setShadow2DSoftSamples));
     emscripten::function("renderer_setQualityValue", ES_RENDER_BIND(renderer_setQualityValue));
     emscripten::function("renderer_setDepthPrepass", ES_RENDER_BIND(renderer_setDepthPrepass));
+    emscripten::function("renderer_setSkyHorizon", ES_RENDER_BIND(renderer_setSkyHorizon));
     emscripten::function("renderer_setProbesPerPixel", ES_RENDER_BIND(renderer_setProbesPerPixel));
     emscripten::function("renderer_getProbeAtlasBytes", ES_RENDER_BIND(renderer_getProbeAtlasBytes));
     emscripten::function("renderer_getProbeDraws", ES_RENDER_BIND(renderer_getProbeDraws));

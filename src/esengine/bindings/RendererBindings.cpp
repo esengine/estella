@@ -1798,6 +1798,10 @@ void renderer_setDepthPrepass(bool on) {
     if (g_renderFrame) g_renderFrame->setDepthPrepass(on);
 }
 
+void renderer_setSkyHorizon(f32 upX, f32 upY, f32 upZ, f32 setsBelow, f32 risenAbove, f32 weight) {
+    if (g_renderFrame) g_renderFrame->setSkyHorizon(glm::vec3(upX, upY, upZ), setsBelow, risenAbove, weight);
+}
+
 void renderer_setProbesPerPixel(bool on) {
     if (g_renderFrame) g_renderFrame->setProbesPerPixel(on);
 }

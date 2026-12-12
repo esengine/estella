@@ -716,6 +716,19 @@ function effectParamsOf(type: string, effect: BlendedEffect): (name: string) => 
     };
 }
 
+/**
+ * The horizon a Sky Atmosphere sets its sun behind: its up, the heights toward a light (dot with up) between which the disc goes down,
+ * and how much the procedural sky is of what is drawn (Keep Background blends in a picture, which has no horizon of its own).
+ */
+export function skySunSetting(effect: BlendedEffect, eye: NonNullable<SkyEnvironmentInput['eye']>):
+    { up: [number, number, number]; below: number; above: number; weight: number } {
+    const P = skyParamsOf(effect);
+    const up = planetSkyUp(eye, P) ?? [0, 1, 0];
+    const horizon = Math.asin(skyHorizonY(P('u_altitude')));
+    const radius = SKY_SUN_RADIUS_DEGREES * P('u_sunSize') * 1.15 * Math.PI / 180;
+    return { up: [up[0]!, up[1]!, up[2]!], below: Math.sin(horizon - radius), above: Math.sin(horizon + radius), weight: 1 - clamp01(P('u_panorama')) };
+}
+
 /** Give effects lit by the sky's sun the same apparent horizon as the procedural sky. */
 export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>,
                                    clockSharesSceneSun: boolean, clockAimsPreviewFog: boolean): void {
@@ -739,13 +752,11 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const skyFollowsSceneSun = skyReadsSceneSun || clockSharesSceneSun;
     const authoredSkySun = skySunOf(P, null);
     // Keep Background blends the two skies. Only the procedural sky has a known horizon.
-    const weight = 1 - clamp01(P('u_panorama'));
+    const setting = skySunSetting(sky, eye);
+    const weight = setting.weight;
     if (weight <= 0) return;
-
-    const up = planetSkyUp(eye, P) ?? [0, 1, 0];
-    const horizon = Math.asin(skyHorizonY(P('u_altitude')));
+    const up = setting.up;
     const radiusDegrees = SKY_SUN_RADIUS_DEGREES * P('u_sunSize');
-    const radius = radiusDegrees * 1.15 * Math.PI / 180;
     for (const [type, effect] of lit) {
         if (!effect?.enabled) continue;
         const followsSceneSun = (effect.uniforms.get('u_followSun') ?? 1) > 0.5;
@@ -776,8 +787,8 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
         effect.uniforms.set('u_skyUpX', up[0]);
         effect.uniforms.set('u_skyUpY', up[1]);
         effect.uniforms.set('u_skyUpZ', up[2]);
-        effect.uniforms.set('u_skyHorizonMin', Math.sin(horizon - radius));
-        effect.uniforms.set('u_skyHorizonMax', Math.sin(horizon + radius));
+        effect.uniforms.set('u_skyHorizonMin', setting.below);
+        effect.uniforms.set('u_skyHorizonMax', setting.above);
     }
 }
 

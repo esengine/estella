@@ -16,7 +16,8 @@ import { EditorView } from '../camera/EditorView';
 import { linearColorSpace } from '../ecs/env';
 import type { Entity } from '../types';
 import { resolvedLightingSky } from './volumeSystem';
-import { SkyEnvironment, skyAirOf, skyParamsOf, skySunOf } from './skyEnvironment';
+import { SkyEnvironment, skyAirOf, skyParamsOf, skySunOf, skySunSetting } from './skyEnvironment';
+import { engineApi } from '../ecs/bridge/engineApi';
 import { noteCloudBakeFrame } from './cloudBake';
 import { noteSkyStillFrame, stillSkyKey } from './skyStill';
 import { probeCaptureSystem } from './probeCapture';
@@ -61,6 +62,10 @@ function skyEnvironmentSystem(app: App, sky: SkyEnvironment) {
             const view = app.hasResource(EditorView) ? app.getResource(EditorView) : null;
             const pp = app.getResource(PostProcess);
             const lighting = resolvedLightingSky(pp, !!view?.active);
+            // A procedural sky that lights the scene sets its sun behind the ground: the directional lights go out below its horizon
+            // as its own sun does, rather than light the land from beneath a night sky.
+            const setting = lighting && lighting.type === 'skyAtmosphere' && lighting.effect.enabled ? skySunSetting(lighting.effect, lighting.eye) : null;
+            engineApi(app)?.renderer_setSkyHorizon?.(setting?.up[0] ?? 0, setting?.up[1] ?? 1, setting?.up[2] ?? 0, setting?.below ?? 0, setting?.above ?? 1, setting?.weight ?? 0);
             if (!lighting) { sky.update(app.wasmModule, null, 0); return; }
             if (lighting.type !== 'skyAtmosphere') {
                 sky.updateCaptured(app.wasmModule, lighting.type, performance.now() / 1000, stillSkyKey(lighting.type, lighting.effect, sunsOf(lights)));

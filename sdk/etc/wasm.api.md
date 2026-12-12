@@ -682,6 +682,7 @@ renderer_setShadowDistance: ((distance: number) => void) | undefined
 renderer_setShadowView: ((matrixPtr: number) => void) | undefined
 renderer_setSkinCache: ((enabled: number, behavior: number, maxMegabytes: number) => void) | undefined
 renderer_setSkyEnvironment: ((environmentHandle: number) => void) | undefined
+renderer_setSkyHorizon: ((upX: number, upY: number, upZ: number, setsBelow: number, risenAbove: number, weight: number) => void) | undefined
 renderer_setStage: (stage: number) => void
 renderer_setTargetPoolIdleBudget: ((megabytes: number) => void) | undefined
 renderer_setTemporalView: ((view: number) => void) | undefined

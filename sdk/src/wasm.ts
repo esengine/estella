@@ -848,6 +848,7 @@ export interface ESEngineModule extends TilemapBindings {
     renderer_setQualityValue?(name: string, value: number): boolean;
     /** Draw the opaque scene twice, depth alone first, so a pixel is shaded for the surface in front of it. */
     renderer_setDepthPrepass?(on: boolean): void;
+    renderer_setSkyHorizon?(upX: number, upY: number, upZ: number, setsBelow: number, risenAbove: number, weight: number): void;
     renderer_setProbesPerPixel?(on: boolean): void;
     renderer_getProbeAtlasBytes?(): number;
     renderer_getProbeDraws?(perPixel: boolean): number;

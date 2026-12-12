@@ -327,6 +327,7 @@ export interface NativeEngineApi {
     renderer_setShadowView?(matrixPtr: number): void;
     renderer_setSkinCache?(enabled: number, behavior: number, maxMegabytes: number): void;
     renderer_setSkyEnvironment?(environmentHandle: number): void;
+    renderer_setSkyHorizon?(upX: number, upY: number, upZ: number, setsBelow: number, risenAbove: number, weight: number): void;
     renderer_setStage?(stage: number): void;
     renderer_setTargetPoolIdleBudget?(megabytes: number): void;
     renderer_setTemporalView?(view: number): void;
@@ -821,6 +822,7 @@ export function createNativeEngineApi(
     bind('renderer_setShadowView', 'es_renderer_setShadowView', false);
     bind('renderer_setSkinCache', 'es_renderer_setSkinCache', false);
     bind('renderer_setSkyEnvironment', 'es_renderer_setSkyEnvironment', false);
+    bind('renderer_setSkyHorizon', 'es_renderer_setSkyHorizon', false);
     bind('renderer_setStage', 'es_renderer_setStage', false);
     bind('renderer_setTargetPoolIdleBudget', 'es_renderer_setTargetPoolIdleBudget', false);
     bind('renderer_setTemporalView', 'es_renderer_setTemporalView', false);

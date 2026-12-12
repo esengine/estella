@@ -130,6 +130,12 @@ public:
     bool setQualityValue(const std::string& name, f32 value);
     /// Draws the opaque scene twice, depth alone first (see DrawList::DrawPass). Off unless asked: where a GPU already shades each pixel once
     /// (a tiled one), the second pass is geometry paid for twice. Enabling takes effect at the next scene collect.
+    /// The horizon a sky that lights the scene draws (its up, and the heights toward a light between which the sun's disc sets), and how
+    /// much it counts: a directional light below it is behind the ground, as the sky's own sun is, and goes out with it. Weight 0 off.
+    void setSkyHorizon(const glm::vec3& up, f32 setsBelow, f32 risenAbove, f32 weight) {
+        sky_horizon_ = glm::vec4(up, std::clamp(weight, 0.0f, 1.0f));
+        sky_horizon_range_ = glm::vec2(setsBelow, std::max(risenAbove, setsBelow + 1e-6f));
+    }
     void setDepthPrepass(bool on) {
         if (on && !depth_prepass_) replay_ready_ = false;
         depth_prepass_ = on;
@@ -1785,6 +1791,9 @@ private:
     u32 scene_open_depth_tested_draws_ = 0;
     /// Whether the opaque scene is drawn twice, depth alone first. See DrawList::DrawPass.
     bool depth_prepass_ = false;
+    /// setSkyHorizon: up in xyz, weight in w (0 leaves the lights as authored), and the heights the sun sets between.
+    glm::vec4 sky_horizon_{0.0f, 1.0f, 0.0f, 0.0f};
+    glm::vec2 sky_horizon_range_{0.0f, 1.0f};
     /// Set while a preview is drawn: its collect takes no stand-in program (RenderFrameContext::exact_programs).
     bool exact_programs_ = false;
     bool probes_per_pixel_ = true;

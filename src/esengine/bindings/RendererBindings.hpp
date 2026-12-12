@@ -43,6 +43,8 @@ void renderer_submitReplay(ecs::Registry& registry, i32 vpX, i32 vpY, i32 vpW, i
 void renderer_setShadow2DSoftSamples(u32 samples);
 bool renderer_setQualityValue(const std::string& name, f32 value);
 void renderer_setDepthPrepass(bool on);
+/// A sky that lights the scene puts out a directional light below its horizon (RenderFrame::setSkyHorizon); weight 0 is off.
+void renderer_setSkyHorizon(f32 upX, f32 upY, f32 upZ, f32 setsBelow, f32 risenAbove, f32 weight);
 /** @brief Whether meshes read their probe volume per pixel (true, the default) or per object, holding no probe atlas. */
 void renderer_setProbesPerPixel(bool on);
 /** @brief What the frame's probe atlas takes on the GPU, in bytes (0 while nothing reads per pixel). */
