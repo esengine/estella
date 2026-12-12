@@ -885,19 +885,8 @@ export class Terrains {
         const at = terrainOrigin(world, entity);
         if (!at) return null;
         const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
-        const origin = { ...at };
-        if (base instanceof FieldSource) return { origin, cell: built.surface.cell, source: { kind: 'field', data: base.toData() } };
-        if (base instanceof NoiseSource) return { origin, cell: built.surface.cell, source: { kind: 'noise', data: base.toData() } };
-        // The engine's noise as a provider: the same function, read at the world's position and not the terrain's own.
-        if (base instanceof ProviderSource && base.provider.id === NOISE_PROVIDER) {
-            const d = built.data;
-            const params: NoiseParams = {
-                seed: d.seed, frequency: d.frequency, octaves: d.octaves, persistence: d.persistence, ridged: d.ridged, warp: d.warp, erosion: d.erosion,
-                sizeX: d.sizeX, height: d.height, rockSlope: d.rockSlope, dirtHeight: d.dirtHeight, snowHeight: d.snowHeight,
-            };
-            return { origin, cell: built.surface.cell, source: { kind: 'noise', data: params }, shift: { x: origin.x, z: origin.z } };
-        }
-        return null;
+        const ground = workerGround(base, built.data, at);
+        return ground && { origin: { ...at }, cell: built.surface.cell, ...ground };
     }
 
     /** The names of the terrain's layers, in the order `paintAt` weighs them: the layer files' names, or grass, dirt, snow and rock without any. */
@@ -1274,6 +1263,16 @@ function terrainSurfaceOf(source: TerrainSource, cell: number): TerrainSurface {
     const base = source instanceof ModifiedSource ? source.base : source;
     return base instanceof TiledSource && base.doc.tiles.length < base.doc.tilesX * base.doc.tilesZ
         ? new TiledTerrainSurface(source, cell, base) : new TerrainSurface(source, cell);
+}
+
+/** Planning queries and terrain pages must sample each provider at the same world coordinates. */
+function workerGround(base: TerrainSource, data: TerrainData, at: { x: number; z: number }): Pick<GroundData, 'source' | 'shift'> | null {
+    if (base instanceof FieldSource) return { source: { kind: 'field', data: base.toData() } };
+    if (base instanceof NoiseSource) return { source: { kind: 'noise', data: base.toData() } };
+    if (!(base instanceof ProviderSource) || base.provider.id !== NOISE_PROVIDER) return null;
+    const { seed, frequency, octaves, persistence, ridged, warp, erosion, sizeX, height, rockSlope, dirtHeight, snowHeight } = data;
+    const params: NoiseParams = { seed, frequency, octaves, persistence, ridged, warp, erosion, sizeX, height, rockSlope, dirtHeight, snowHeight };
+    return { source: { kind: 'noise', data: params }, shift: { x: at.x, z: at.z } };
 }
 
 /** The provider a terrain names, or why it cannot have it. */
@@ -2020,7 +2019,7 @@ export class TerrainPlugin implements Plugin {
         if (built.targets.length > 0 && pagesOutlivedDevice(built, deviceGeneration(), getDeviceStatus() === DeviceStatus.Live)) forgetPages(built);
         table.tick();
         const previousCut = built.pageCut?.lastDrawn;
-        const drawn = this.visiblePages(built, fitted.nodes, tree);
+        let drawn = this.visiblePages(built, fitted.nodes, tree);
         const cut = built.pageCut;
         // A coarse cut of a new encoding covers the ground, but can flatten
         // its existing relief while the selected pages are still streaming.
@@ -2029,7 +2028,22 @@ export class TerrainPlugin implements Plugin {
         // What is drawn this frame is in use before any page is made: a page made now takes the slot of the least recently drawn,
         // and a page chosen above and not yet marked was that one, gone by the time its node was placed.
         for (const key of drawn.keys()) table.touch(key);
+        const revision = table.revision;
         this.makePages(app, built, source, lodEye, at, tree.otherEyes);
+        // A partial draw can leave the background visible even though its neighbours just arrived.
+        // Resolve against the last placed cut, since this frame's first selection never reached the screen.
+        if (!built.previousDraw && cut?.hasUncovered && table.revision !== revision) {
+            const initial = cut.lastDrawn;
+            cut.lastDrawn = previousCut;
+            const ready = this.visiblePages(built, fitted.nodes, tree);
+            if (!drawn.size && cut.hasUncovered) {
+                // Keep an empty first frame from flashing a single isolated page.
+                cut.lastDrawn = initial;
+            } else {
+                drawn = ready;
+                for (const key of drawn.keys()) table.touch(key);
+            }
+        }
         if (built.previousDraw) {
             const layers = built.data.layers ?? [];
             const packing = layers.length > 0 && (built.packed !== JSON.stringify(layers) || !built.layerSources?.current());
@@ -2459,7 +2473,7 @@ export class TerrainPlugin implements Plugin {
             bakes.mark(built, 'Building the terrain', progress());
             return;
         }
-        const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 || !RuntimeConfig.terrainPagesOnWorkers ? null : this.ownPager(built, source));
+        const pager = built.pagerFailed ? null : terrains.pager_ ?? (repaint || terrains.modifiers_.size > 0 || !RuntimeConfig.terrainPagesOnWorkers ? null : this.ownPager(built, source, at));
         const reserve = pageRequestReserve(pending(), limit, asked, built.wanted);
         let refused: { key: string; node: TerrainNode } | undefined;
         // A full worker queue can serve an older cut. Let the current cut start work locally.
@@ -2712,9 +2726,11 @@ export class TerrainPlugin implements Plugin {
      * no workers, where the project turned it off (`terrainPagesOnWorkers`), and while the ground is being edited, when the pages are
      * made here a piece a frame as before.
      */
-    private ownPager(built: Built, modified: TerrainSource): TerrainPager | null {
+    private ownPager(built: Built, modified: TerrainSource, at: { x: number; z: number }): TerrainPager | null {
         // Asked only while nothing is laid over the ground: what the terrain reads is then its base alone.
         const source = modified instanceof ModifiedSource ? modified.base : modified;
+        // Cover the view with coarse ground locally before waiting on a cold worker for finer pages.
+        if (source instanceof ProviderSource && !built.ownPager && built.pageCut?.hasUncovered) return null;
         const own = built.ownPager ??= { id: ++pagerIds, key: '', pager: null, edits: built.edits, quiet: PAGER_QUIET_FRAMES };
         if (own.edits !== built.edits) { own.edits = built.edits; own.quiet = 0; }
         if (own.quiet < PAGER_QUIET_FRAMES) { own.quiet++; return null; }
@@ -2723,18 +2739,20 @@ export class TerrainPlugin implements Plugin {
         own.key = key;
         own.pager = null;
         const samples = source instanceof FieldSource ? source.field.width * source.field.height : 0;
-        const ground: GroundData['source'] | null = source instanceof FieldSource
-            ? (samples <= PAGER_FIELD_SAMPLES ? { kind: 'field', data: source.toData() } : null)
-            : source instanceof NoiseSource ? { kind: 'noise', data: source.toData() } : null;
-        const pool = ground ? planPool() : null;
-        if (!ground || !pool) return null;
+        if (samples > PAGER_FIELD_SAMPLES) return null;
+        const ground = workerGround(source, built.data, at);
+        if (!ground) return null;
+        const pool = planPool();
+        if (!pool) return null;
         // As many workers as may each hold the field; neighbouring pages go to one of them by where they lie.
         const share = Math.max(1, Math.min(pool.size, samples > 0 ? Math.floor(PAGER_FIELD_SAMPLES / samples) : pool.size));
         own.pager = (x0, z0, size) => {
             if (own.key !== key) return null;
             const worker = (own.id + Math.abs((Math.floor(x0 / (size * 4)) * 73856093) ^ (Math.floor(z0 / (size * 4)) * 19349663))) % share;
-            const first = firstSend(worker, key);
-            return pool.run<PageImage>(worker, { id: 0, type: 'terrainPage', key, x0, z0, size, ...(first ? { ground } : {}) }, [], true).catch((e: unknown) => {
+            // A few noise parameters travel with every page so procedural terrains never compete for cached fields.
+            const send = ground.source.kind === 'noise' || firstSend(worker, key);
+            const request = { type: 'terrainPage', key, x0, z0, size, ...(send ? { ground: ground.source, shift: ground.shift } : {}) };
+            return pool.run<PageImage>(worker, request, [], true).catch((e: unknown) => {
                 forgetSent(worker, key);
                 throw e;
             });

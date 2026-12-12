@@ -236,9 +236,11 @@ export async function groundPage(r: GroundPageRequest, load: ProviderLoader = bl
 export interface TerrainPageRequest {
     id: number;
     type: 'terrainPage';
-    /** Names the ground as it is now (which terrain, and which of its states); a worker that has not seen it is sent `ground` with it. */
+    /** Names a terrain and its revision. Each worker gets a field once, or the noise parameters on every page. */
     key: string;
     ground?: GroundData['source'];
+    /** World offset of a provider's samples, sent with its noise parameters. */
+    shift?: GroundData['shift'];
     x0: number;
     z0: number;
     size: number;
@@ -257,9 +259,11 @@ export async function terrainPage(r: TerrainPageRequest): Promise<{ result: Page
     let source = grounds.get(r.key);
     if (!source) {
         if (!r.ground) throw new Error(`the ground ${r.key} was not sent to this worker`);
-        source = groundSourceOf({ origin: { x: 0, y: 0, z: 0 }, cell: 1, source: r.ground });
-        grounds.set(r.key, source);
-        for (const key of grounds.keys()) { if (grounds.size <= GROUNDS_KEPT) break; grounds.delete(key); }
+        source = groundSourceOf({ source: r.ground, shift: r.shift });
+        if (r.ground.kind === 'field') {
+            grounds.set(r.key, source);
+            for (const key of grounds.keys()) { if (grounds.size <= GROUNDS_KEPT) break; grounds.delete(key); }
+        }
     }
     const image = await makePage(source, r.x0, r.z0, r.size);
     return { result: image, transfer: [image.heights.buffer as ArrayBuffer, image.paint.buffer as ArrayBuffer, image.paint2.buffer as ArrayBuffer] };

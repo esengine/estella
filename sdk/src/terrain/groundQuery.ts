@@ -82,7 +82,7 @@ class ShiftedSource implements TerrainSource {
 }
 
 /** The source `data` describes, in the terrain's own space: what a terrain made of the same data reads its pages and its points from. */
-export function groundSourceOf(data: GroundData): TerrainSource {
+export function groundSourceOf(data: Pick<GroundData, 'source' | 'shift'>): TerrainSource {
     const base = data.source.kind === 'field' ? FieldSource.fromData(data.source.data) : NoiseSource.fromData(data.source.data);
     return data.shift ? new ShiftedSource(base, data.shift.x, data.shift.z) : base;
 }

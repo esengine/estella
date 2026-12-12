@@ -165,6 +165,19 @@ describe('ground without end', () => {
         expect(a).toBeLessThanOrEqual(200);
     });
 
+    it.each([
+        { warp: 0, erosion: 0, ridged: 0, height: 66.2799973006219 },
+        { warp: 0.3, erosion: 0, ridged: 0.3, height: 74.27881659146016 },
+        { warp: 0.3, erosion: 1, ridged: 0.3, height: 70.74069597860378 },
+        { warp: 0, erosion: 4, ridged: 1, height: 65.05441845559717 },
+    ])('keeps version 1 heights with warp=$warp, erosion=$erosion, ridged=$ridged', ({ warp, erosion, ridged, height }) => {
+        const source = new NoiseSource({ ...ground.toData(), warp, erosion, ridged });
+        expect(source.height(123456.5, -98765.25)).toBe(height);
+        for (const [x, z] of [[123456.5, -98765.25], [0, 0], [-1000, 4000], [-0.25, 1.75]] as const) {
+            expect(source.height(x, z)).toBe(source.sample(x, z)[0] * source.maxHeight);
+        }
+    });
+
     it('has a slope that is the derivative of its noise', () => {
         const e = 1e-4;
         for (const [x, y] of [[0.3, 0.7], [5.5, -3.2], [-12.1, 9.9]] as const) {

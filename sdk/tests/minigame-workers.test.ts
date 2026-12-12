@@ -13,9 +13,12 @@ import {
 } from '../src/platform/minigame/workers';
 import { SOUND_WORKER_SOURCE } from '../src/sound/soundWorkerBundle.generated';
 import { PLAN_WORKER_SOURCE } from '../src/runtime/planWorkerBundle.generated';
+import { disposePlanPool } from '../src/runtime/planPool';
 import { makeSound, type SoundJob } from '../src/sound/soundWorker';
-import { makePage, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
-import { FieldSource } from '../src/terrain/source';
+import { makePage, makePageJob, PAGE_SIDE, type PageImage } from '../src/terrain/pages';
+import { FieldSource, ModifiedSource } from '../src/terrain/source';
+import { noiseProvider, ProviderSource } from '../src/terrain/provider';
+import { paintWeights, Terrain, TerrainExtent, TerrainPlugin } from '../src/terrain/terrainPlugin';
 
 const DOUBLE = 'self.onmessage = (e) => self.postMessage({ id: e.data.id, result: e.data.n * 2 });';
 /** Keeps a count in the worker: two pools of it must not share one. */
@@ -137,6 +140,44 @@ describe('the packaged worker file', () => {
         // A question it cannot answer is answered with an error, not with silence: its onmessage was installed.
         await expect(pool.run(0, { type: 'no-such-question' })).rejects.toThrow();
         pool.dispose();
+    });
+
+    it('sends infinite terrain pages to the packaged worker at their world coordinates', async () => {
+        const { h, state } = host({ [MINIGAME_WORKER_ENTRY]: miniGameWorkerFile({ plan: PLAN_WORKER_SOURCE }) });
+        setJobWorkerFactory(miniGameWorkerFactory(h, ['plan']));
+        const data = { ...Terrain._default, extent: TerrainExtent.Infinite, seed: 41, sizeX: 520, height: 100, warp: 0.3, erosion: 1 };
+        const at = { x: -80000.125, y: 12, z: 500.25 };
+        const provider = new ProviderSource(noiseProvider(() => data), '', data.seed, 1, at.x, at.z, 4,
+            (height, up) => paintWeights(height / data.height, up, data));
+        const source = new ModifiedSource(provider, () => [], at, 4);
+        try {
+            const plugin = new TerrainPlugin();
+            const built = { data, epoch: 1, edits: 0, pageCut: { hasUncovered: true } };
+            // Keep generating coarse coverage locally while a cold worker would leave the ground blank.
+            expect(plugin['ownPager'](built as never, source, at)).toBeNull();
+            built.pageCut.hasUncovered = false;
+            const pager = plugin['ownPager'](built as never, source, at);
+            expect(pager).toBeTypeOf('function');
+            built.pageCut.hasUncovered = true;
+            expect(plugin['ownPager'](built as never, source, at)).toBe(pager);
+            // Other terrains share the same worker and can exhaust its heightfield cache.
+            await pager!(0, 0, 128);
+            for (const epoch of [2, 3]) {
+                const other = { data, epoch, edits: 0, pageCut: { hasUncovered: false } };
+                const otherPager = plugin['ownPager'](other as never, source, at);
+                await otherPager!(0, 0, 128);
+            }
+            for (const [x0, z0, size] of [[0, 0, 128], [-128, 0, 128], [512, -256, 256]] as const) {
+                const away = await pager!(x0, z0, size);
+                const job = makePageJob(source, x0, z0, size);
+                let here = job.next();
+                while (!here.done) here = job.next();
+                expect(away).toEqual(here.value);
+            }
+            expect(state.made).toBe(1);
+        } finally {
+            disposePlanPool();
+        }
     });
 
     it('encodes a shallow terrain slope the same way in the packaged worker and on the main thread', async () => {

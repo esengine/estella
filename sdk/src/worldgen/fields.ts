@@ -10,7 +10,7 @@
  *          adds fields of its own. A zone may set a field over its area, blended in by its weight, so a designer can make a wet hollow
  *          or a dry clearing by hand. Nothing here depends on what is loaded or in what order it was asked.
  */
-import { noised } from '../terrain/source';
+import { noiseValue } from '../terrain/noise';
 
 /** The fields at one place, by name. `height` is NaN where there is no ground. */
 export type FieldValues = Record<string, number>;
@@ -110,7 +110,7 @@ function noise3(x: number, y: number, z: number, seed: number): number {
 export function fbm(x: number, z: number, seed: number, octaves: number): number {
     let sum = 0, norm = 0, amp = 1, freq = 1;
     for (let o = 0; o < octaves; o++) {
-        sum += noised(x * freq, z * freq, seed + o * 131)[0] * amp;
+        sum += noiseValue(x * freq, z * freq, seed + o * 131) * amp;
         norm += amp;
         amp *= 0.5;
         freq *= 2;

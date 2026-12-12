@@ -65,6 +65,39 @@ describe('incremental terrain pages', () => {
         }
     });
 
+    it.each([
+        { resident: 1, uploaded: 1, drawn: 2 },
+        { resident: 0, uploaded: 2, drawn: 2 },
+        { resident: 0, uploaded: 1, drawn: 0 },
+    ])('uses complete coverage as soon as it arrives with $resident resident and $uploaded new pages', ({ resident, uploaded, drawn }) => {
+        const plugin = new TerrainPlugin();
+        const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
+        const right = { ...left, ix: 1, x0: 64 };
+        const tree = { leafSize: 64, levels: 1, range0: 64, bounds: null, minHeight: 0, maxHeight: 40 };
+        const built = {
+            instance: 1, data: Terrain._default, source: tree, table: new PageTable(PAGE_SIDE * 2),
+            targets: [], wanted: new Map<string, TerrainNode>(), pageCut: {} as PageCutCache<TerrainNode>,
+        };
+        const keys = ['0:0:0', '0:1:0'];
+        for (const key of keys.slice(0, resident)) built.table.claim(key, 0, 40);
+        plugin['eye'] = () => null;
+        plugin['cutOf'] = () => ({ nodes: [left, right], share: 1, tree, input: [] });
+        plugin['makePages'] = () => {
+            expect([...built.wanted.keys()]).toEqual(keys.slice(resident));
+            for (const key of keys.slice(resident, resident + uploaded)) {
+                built.table.claim(key, 0, 40);
+                built.wanted.delete(key);
+            }
+        };
+        plugin['surfaces'] = () => new Map();
+        const place = vi.fn();
+        plugin['place'] = (_app, _root, _built, pages) => place([...pages.keys()]);
+        plugin['draw']({} as App, 1 as never, { x: 0, y: 0, z: 0 }, built as never);
+        expect(place).toHaveBeenCalledWith(keys.slice(0, drawn));
+        expect(built.pageCut.hasUncovered).toBe(drawn < keys.length);
+        expect(built.pageCut.lastDrawn?.drawn.size).toBe(drawn);
+    });
+
     it.each(['ready', 'unavailable', 'stalled', 'waiting for edge records'])('hands off covered terrain as the replacement draw becomes %s', (surfaceState) => {
         const plugin = new TerrainPlugin();
         const left = { level: 0, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };

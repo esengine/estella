@@ -9,6 +9,8 @@
  *          pure and has no engine in it, which is what lets the mesh builder and the tests stand on it.
  */
 
+import { hash2 } from './noise';
+
 /** A rectangular grid of heights, 0 to 1, row-major with z as the row. */
 export interface Heightfield {
     readonly width: number;
@@ -54,14 +56,7 @@ export function heightfieldWithCells(field: Heightfield): Heightfield {
     return { width, height, data };
 }
 
-/** A 32-bit integer hash, stable across hosts, so a seed makes the same ground everywhere. */
-function hash2(x: number, y: number, seed: number): number {
-    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed | 0, 2147483647)) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    h = (h ^ (h >>> 16)) >>> 0;
-    return h / 4294967295;
-}
-
+// Preserve the interpolation order of existing finite heightfields.
 function valueNoise(x: number, y: number, seed: number): number {
     const ix = Math.floor(x), iy = Math.floor(y);
     const fx = x - ix, fy = y - iy;

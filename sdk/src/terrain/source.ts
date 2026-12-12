@@ -14,6 +14,7 @@
  *              already steep, which leaves smooth valleys between sharp ridges and gullies down the slopes.
  */
 import { normalizeLegacyPaint, paintWeights, sampleSplatBanks } from './paint';
+import { noiseValue, type NoiseSlope } from './noise';
 import { initialPaintWeights, materialPaintWeights, writeMaterialPaintWeights, writeWeightBytes, type TerrainPaintTarget } from './paintLayers';
 import type { TerrainData } from './terrainPlugin';
 import { sampleHeight, sampleHeightSmooth, terrainNormal, terrainNormalSmooth, type Heightfield } from './heightfield';
@@ -280,7 +281,7 @@ export class NoiseSource implements TerrainSource {
     }
 
     height(x: number, z: number): number {
-        return this.sample(x, z)[0] * this.p.height;
+        return this.sampleHeight(x, z) * this.p.height;
     }
 
     /** The normal at (x, z), from the noise's own slope. */
@@ -297,41 +298,62 @@ export class NoiseSource implements TerrainSource {
 
     /** The height (0 to 1) at (x, z) and its slope along x and z, per world unit. */
     sample(x: number, z: number): [number, number, number] {
+        const slope = { x: 0, y: 0 };
+        const height = this.sampleHeight(x, z, slope);
+        return [height, slope.x, slope.y];
+    }
+
+    private sampleHeight(x: number, z: number, out?: NoiseSlope): number {
         const p = this.p;
         const scale = Math.max(p.frequency, 1e-6) / Math.max(p.sizeX, 1e-6);
         let u = x * scale, v = z * scale;
         const warp = Math.min(Math.max(p.warp, 0), 1);
         if (warp > 0) {
             // Pushed about by noise of its own, up to half a hill: valleys wind and ridges bend.
-            u += (noised(u + 5.2, v + 1.3, p.seed + 7001)[0] * 2 - 1) * warp * 0.5;
-            v += (noised(u + 8.3, v + 2.8, p.seed + 7003)[0] * 2 - 1) * warp * 0.5;
+            u += (noiseValue(u + 5.2, v + 1.3, p.seed + 7001) * 2 - 1) * warp * 0.5;
+            v += (noiseValue(u + 8.3, v + 2.8, p.seed + 7003) * 2 - 1) * warp * 0.5;
         }
         const octaves = Math.max(1, Math.min(8, Math.floor(p.octaves)));
         const wear = Math.min(Math.max(p.erosion, 0), 4);
+        // An eroded height depends on the slope even when the caller only needs height.
+        const slope = out ?? (wear > 0 ? { x: 0, y: 0 } : undefined);
         let amp = 1, freq = 1, sum = 0, norm = 0, dx = 0, dz = 0;
         // The slope the octaves so far have built up, which damps the ones that follow.
         let gx = 0, gz = 0;
         for (let o = 0; o < octaves; o++) {
-            const [n, nx, nz] = noised(u * freq, v * freq, p.seed + o * 101);
-            let value = n, ddx = nx * freq, ddz = nz * freq;
+            const n = noiseValue(u * freq, v * freq, p.seed + o * 101, slope);
+            let value = n;
+            let ddx = slope ? slope.x * freq : 0, ddz = slope ? slope.y * freq : 0;
             if (p.ridged > 0) {
                 // Folded about its middle into a crest, rounded over its last few hundredths: a slope that turned there at once would
                 // jump the wear the octaves after it take from it, and with it the ground.
                 const s = n * 2 - 1, root = Math.sqrt(s * s + RIDGE_ROUND * RIDGE_ROUND);
-                const fold = (root - RIDGE_ROUND) / RIDGE_SPAN, turn = (s / root / RIDGE_SPAN) * 2;
+                const fold = (root - RIDGE_ROUND) / RIDGE_SPAN;
                 value = n * (1 - p.ridged) + (1 - fold) * p.ridged;
-                ddx = ddx * (1 - p.ridged) - turn * ddx * p.ridged;
-                ddz = ddz * (1 - p.ridged) - turn * ddz * p.ridged;
+                if (slope) {
+                    const turn = (s / root / RIDGE_SPAN) * 2;
+                    ddx = ddx * (1 - p.ridged) - turn * ddx * p.ridged;
+                    ddz = ddz * (1 - p.ridged) - turn * ddz * p.ridged;
+                }
             }
-            gx += ddx * amp; gz += ddz * amp;
-            const damp = wear > 0 ? 1 / (1 + wear * (gx * gx + gz * gz) * 0.25) : 1;
+            let damp = 1;
+            if (wear > 0) {
+                gx += ddx * amp; gz += ddz * amp;
+                damp = 1 / (1 + wear * (gx * gx + gz * gz) * 0.25);
+            }
             sum += value * amp * damp;
-            dx += ddx * amp * damp; dz += ddz * amp * damp;
+            if (out) {
+                dx += ddx * amp * damp; dz += ddz * amp * damp;
+            }
             norm += amp;
             amp *= p.persistence;
             freq *= 2;
         }
-        return [sum / norm, (dx / norm) * scale, (dz / norm) * scale];
+        if (out) {
+            out.x = (dx / norm) * scale;
+            out.y = (dz / norm) * scale;
+        }
+        return sum / norm;
     }
 }
 
@@ -339,24 +361,11 @@ export class NoiseSource implements TerrainSource {
 const RIDGE_ROUND = 0.06;
 const RIDGE_SPAN = Math.sqrt(1 + RIDGE_ROUND * RIDGE_ROUND) - RIDGE_ROUND;
 
-/** A 32-bit integer hash, stable across hosts, so a seed makes the same ground everywhere. */
-function hash2(x: number, y: number, seed: number): number {
-    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed | 0, 2147483647)) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    h = (h ^ (h >>> 16)) >>> 0;
-    return h / 4294967295;
-}
-
 /** Value noise at (x, y), 0 to 1, and its derivatives along x and y. */
 export function noised(x: number, y: number, seed: number): [number, number, number] {
-    const ix = Math.floor(x), iy = Math.floor(y);
-    const fx = x - ix, fy = y - iy;
-    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    const dsx = 6 * fx * (1 - fx), dsy = 6 * fy * (1 - fy);
-    const a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed);
-    const c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
-    const k1 = b - a, k2 = c - a, k3 = a - b - c + d;
-    return [a + k1 * sx + k2 * sy + k3 * sx * sy, (k1 + k3 * sy) * dsx, (k2 + k3 * sx) * dsy];
+    const slope = { x: 0, y: 0 };
+    const value = noiseValue(x, y, seed, slope);
+    return [value, slope.x, slope.y];
 }
 
 function smooth(a: number, b: number, x: number): number {
