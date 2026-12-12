@@ -265,27 +265,15 @@ void main() {
         return Material.compileShader(stageShaderSource('PP Vignette', basicEffects.vignetteStage()));
     },
     createGrayscale(): ShaderHandle {
-        const source = `#pragma shader "PP Grayscale"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_intensity float default(1) range(0,1)
-
-#pragma fragment
-precision highp float;
-
-in vec2 v_texCoord;
-uniform sampler2D u_texture;
-out vec4 fragColor;
-
-void main() {
-    vec4 color = texture(u_texture, v_texCoord);
+        return Material.compileShader(stageShaderSource('PP Grayscale', {
+            params: ['#pragma param u_intensity float default(1) range(0,1)'],
+            fn: 'esGrayscale',
+            separatesSky: true,
+            glsl: `vec4 esGrayscale(vec4 color, vec2 at) {
     float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));
-    fragColor = vec4(mix(color.rgb, vec3(gray), u_intensity), color.a);
-}
-#pragma end
-
-`;
-        return Material.compileShader(source);
+    return vec4(mix(color.rgb, vec3(gray), u_intensity), color.a);
+}`,
+        }));
     },
     createBloomExtract(): ShaderHandle {
         const source = `#pragma shader "PP Bloom Extract"
