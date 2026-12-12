@@ -13,6 +13,11 @@ const plugin = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 
 const written = new Set([...plugin.matchAll(/(?:set|Material\.setUniform\([^,]+,)\s*\(?'(u_\w+)'/g)].map((m) => m[1]!));
 
 describe('the Water material, as Details shows it', () => {
+    it('leaves foam trails opt-in for existing beaches', () => {
+        expect(WATER_SHADER_TEMPLATE.defaults).toHaveProperty('u_surfTrail', 0);
+        expect(params.find(p => p.name === 'u_surfTrail')).toMatchObject({ group: 'Foam', ui: 'slider' });
+    });
+
     it('hides every parameter the water writes each frame: an edit to one would be overwritten', () => {
         expect(written.size).toBeGreaterThan(20);
         const shown = params.filter((p) => written.has(p.name) && p.ui !== 'hidden').map((p) => p.name);

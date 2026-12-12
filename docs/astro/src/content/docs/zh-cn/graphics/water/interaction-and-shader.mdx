@@ -185,6 +185,7 @@ if (s && s.depth < 0) {
 | Foam | `u_whitecaps`、`u_whitecapSqueeze` | 区域 `waveChop` 把水面挤向折叠处的白浪：显示多少（0–1，默认 1），以及水面先要失去多少面积（默认 0.2：保留 80 % 时开始，60 % 时全白）。 |
 | Foam | `u_whitecapTrail` | 破碎的波峰在身后留下多少泡沫，按它全白的每一秒计（0–20，默认 1）。视点周围的泡沫会保留它，随水流漂走，每 2.5 秒减半；0 不留。需要开启 `waterWavelets`（High）。 |
 | Foam | `u_foamWidth`、`u_foamCrest` | 水柱浅于 `u_foamWidth` 处（岸边、岩石、栈桥桩）以及波峰上的泡沫，由移动噪声打散。在区域水面上，烘焙的岸线也在距岸线或浅水 `u_foamWidth` 内起泡，覆盖无法测量深度的地方。 |
+| Foam | `u_surfTrail` | 控制两道碎浪之间残留的成片泡沫（0–1，默认 0）。水区需要有水底地形并开启拍岸浪。泡沫随海水往返，在湿沙边缘渐隐。热带海岸示例使用 1。 |
 | Caustics | `u_causticStrength`、`u_causticScale`、`u_causticSpeed` | 两侧受光强度。`waterCausticFieldSize` 为正时，纹样随波形、时间和阳光变化；尺度、速度和噪声层只作用于程序近似（场大小为 0）。 |
 
 **细节高光。** 细节贴图在小坡面上产生阳光闪烁。闪烁是这些坡面的镜面受光响应，而非白色纹理，因此只在太阳、视线与坡面对齐处

@@ -237,6 +237,7 @@ which each place's field height multiplies).
 | Foam | `u_whitecaps`, `u_whitecapSqueeze` | White water where the zone's `waveChop` squeezes the surface toward a fold: how much shows (0–1, default 1), and how much of its area the surface must have lost first (default 0.2: from 80 % kept, wholly white at 60 %). |
 | Foam | `u_whitecapTrail` | How much foam a breaking crest leaves behind it, per second it stays wholly white (0–20, default 1). The foam about the eye keeps it, carried by the current and fading by half every 2.5 s; 0 leaves none. Needs `waterWavelets` (High). |
 | Foam | `u_foamWidth`, `u_foamCrest` | Foam where the water column is shallower than `u_foamWidth` (shores, rocks, pier legs), and on wave crests, broken up by moving noise. On a zone surface the baked shore also foams within `u_foamWidth` of the shore or of shallow water, where depth cannot be measured. |
+| Foam | `u_surfTrail` | Larger patches of foam between broken waves (0–1, default 0). Give the zone a bed and turn on surf. The patches move with the wash and taper away at the edge of the wet sand. The Tropical Coast example uses 1. |
 | Caustics | `u_causticStrength`, `u_causticScale`, `u_causticSpeed` | Receiver light strength from either side. With a positive `waterCausticFieldSize`, wave shape, time and sunlight move the pattern; scale, speed and noise layers apply to the procedural approximation (field size 0). |
 
 **Detail glints.** The detail maps produce the sun's glints on small slopes. Glints are the lit specular response of

@@ -944,6 +944,8 @@ const WATER = `#pragma shader "Water"
 #pragma param u_surfSpeed float default(1) range(0,4) ui(hidden)
 // How far a breaker's lip turns over as it breaks: 0 a wave that only leans and whitens, 1 one that throws its crest ahead of its face.
 #pragma param u_breakerCurl float default(1) range(0,1.5) ui(slider) group(Foam)
+// Extra patches of aerated water between broken crests, confined to the surf zone.
+#pragma param u_surfTrail float default(0) range(0,1) ui(slider) group(Foam)
 // How long, in seconds, each of the two copies of the surface the shader carries down a current lives before the other takes over.
 #pragma param u_flowCycle float default(2) range(0.2,20) ui(slider) group(Ripples)
 // How much of the waves lifts the geometry: 0 draws the surface flat and moves it only in the shading (the lite water).
@@ -1953,8 +1955,20 @@ ${SCENE_LOG_DEPTH_GLSL}
                 // only over the last breaker and a half, past which the way to the shore is too rough a guess to move a pattern by
                 // (it drew rings round every kink in it).
                 vec2 laceAt = wp - toSea * (min(shoreDist, u_surfLength * 1.5) * 0.4);
-                surfFoam = mix(surfFoam, waterFoamLace(laceAt, time, min(u_rippleLength * 0.8, u_surfLength * 0.05), footprint,
-                    surf.y * (0.75 + 0.25 * breakup)), surf.z);
+                float cell = min(u_rippleLength * 0.8, u_surfLength * 0.05);
+                float cover = surf.y * (0.75 + 0.25 * breakup);
+                // A train of breaking waves leaves larger clumps between crests. Carry them
+                // with the swash, taper them out before the thin film on the sand and use the
+                // same filtered lace sample. surf.z only admits water churned by a real break.
+                if (u_surfTrail > 0.0) {
+                    float trail = min(u_surfTrail, 1.0) * smoothstep(0.0, 0.08, surf.y)
+                        * smoothstep(0.0, 0.18 * u_surfLength, shoreDist)
+                        * (1.0 - smoothstep(u_surfLength, 3.0 * u_surfLength, shoreDist));
+                    cover = max(cover, trail * (0.43 + 0.39 * breakup + 0.22 * surf.y));
+                    cell = mix(cell, u_surfLength * 0.18, trail);
+                    laceAt += swashOffset * trail;
+                }
+                surfFoam = mix(surfFoam, waterFoamLace(laceAt, time, cell, footprint, cover), surf.z);
             }
             // On the beach the moving front is where a real layer of water meets the ground.
             if (haveDepth && shoreDist < 0.0 && u_foamWidth > 0.0) {
