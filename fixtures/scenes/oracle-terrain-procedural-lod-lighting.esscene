@@ -145,25 +145,25 @@
       "rockSlope": 0.52,
       "dirtHeight": 0.28,
       "snowHeight": 0.83,
-      "color0": {
+      "layerColor0": {
        "r": 0.22,
        "g": 0.33,
        "b": 0.1,
        "a": 1
       },
-      "color1": {
+      "layerColor1": {
        "r": 0.46,
        "g": 0.23,
        "b": 0.08,
        "a": 1
       },
-      "color2": {
+      "layerColor2": {
        "r": 0.69,
        "g": 0.62,
        "b": 0.5,
        "a": 1
       },
-      "color3": {
+      "layerColor3": {
        "r": 0.31,
        "g": 0.25,
        "b": 0.18,
