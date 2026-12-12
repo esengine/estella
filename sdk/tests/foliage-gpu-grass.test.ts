@@ -28,7 +28,12 @@ import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { Material } from '../src/render/material';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
 import { buildGrassTemplate, cellGround, grassCellGrid, grassPatchBlades, grassStandingIndices, GRASS_GRID_SIDE, type FoliageCellSpec, type GrassGrid } from '../src/foliage/cellBuild';
+import * as cellBuild from '../src/foliage/cellBuild';
 import { WorldStreamingSource } from '../src/residency/components';
+import { chunksOf } from '../src/residency/chunks';
+import { TerrainsRes } from '../src/terrain/terrainPlugin';
+import { textureRefill } from '../src/wasm/textureRefill';
+import { log } from '../src/util/logger';
 import { bakesOf } from '../src/runtime/bakes';
 import * as planning from '../src/runtime/planPool';
 import { createMockModule } from './mocks/wasm';
@@ -168,9 +173,13 @@ describe('a cell\'s grass grid', () => {
 });
 
 describe('a grass field the GPU grows', () => {
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+        vi.restoreAllMocks();
+        textures.made.length = textures.released.length = 0;
+    });
 
-    it('draws every cell of a version from one patch, each with a grid of its own, and lets all of it go with the field', async () => {
+    it('draws from one patch per distance band and shares one sampled grid per cell', async () => {
+        const sample = vi.spyOn(cellBuild, 'grassCellGrid');
         ensureBuiltinComponentsRegistered();
         setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
         let next = 100;
@@ -200,27 +209,134 @@ describe('a grass field the GPU grows', () => {
             const clock = vi.spyOn(bakesOf(app), 'hasTime').mockReturnValue(false);
             await frames(app, 4);
             expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(8);
+            expect(sample).toHaveBeenCalledTimes(4);
+            expect(textures.made).toHaveLength(4);
             clock.mockRestore();
             await frames(app, 60);
             expect(run).not.toHaveBeenCalled();
             const cells = app.world.getEntitiesWithComponents([MeshRenderer]);
-            expect(cells.length).toBeGreaterThan(16);
+            expect(cells).toHaveLength(32);
             // One patch a version (the near one and the far one), whatever the number of cells.
             expect(made).toHaveLength(2);
             const patches = new Set(cells.map((e) => (app.world.get(e, MeshRenderer) as MeshRendererData).mesh));
             expect([...patches].sort()).toEqual([1, 2]);
-            // Each cell its own instance, holding its own grid.
+            // The materials and geometry stay independent. Each pair binds the same ground.
             const materials = new Set(cells.map((e) => (app.world.get(e, MeshRenderer) as MeshRendererData).material));
             expect(materials.size).toBe(cells.length);
-            expect(textures.made.length).toBe(cells.length);
+            expect(sample).toHaveBeenCalledTimes(16);
+            expect(textures.made).toHaveLength(16);
+            const bindings = set.mock.calls.filter(([, name]) => name === 'u_grassGrid')
+                .map(([, , value]) => (value as ReturnType<typeof Material.tex>).textureId);
+            expect(bindings.sort()).toEqual([...textures.made, ...textures.made].sort());
             expect(set.mock.calls.filter(([, name, value]) => name === 'u_grassGridOn' && value === 1)).toHaveLength(cells.length);
+            chunksOf(app).remove('foliage:' + entity);
+            expect(textures.released).toHaveLength(0);
+            for (const handle of textures.made) expect(textureRefill(handle)?.()).toBe(true);
+            await frames(app, 30);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(32);
+            expect(sample).toHaveBeenCalledTimes(16);
             app.world.remove(entity, Foliage);
             await frames(app, 4);
             expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(0);
             expect(dropped.sort()).toEqual([1, 2]);
             for (const m of materials) expect(released).toContain(m);
             expect(textures.released.sort()).toEqual([...textures.made].sort());
+            for (const handle of textures.made) expect(textureRefill(handle)).toBeUndefined();
         } finally { app.quit(); }
+    });
+
+    it('keeps old grids through a partial terrain rebuild and resamples invalidated and empty cells', async () => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        let next = 1, budget = 4, height = 1;
+        vi.spyOn(Material, 'createInstance').mockImplementation(() => next++);
+        vi.spyOn(Material, 'release').mockImplementation(() => {});
+        vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        vi.spyOn(Material, 'get').mockImplementation(() => undefined);
+        vi.spyOn(planning, 'planPool').mockReturnValue(null);
+        const sample = vi.spyOn(cellBuild, 'grassCellGrid');
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        const terrain = { revision_: 1, hasActiveTerrain: true, heightAt: () => height, normalAt: () => [0, 1, 0] };
+        app.insertResource(TerrainsRes, terrain as never);
+        app.insertResource(Assets, { createMesh: () => next++, releaseBuiltMesh: () => {} } as never);
+        app.addPlugin(new FoliagePlugin());
+        vi.spyOn(bakesOf(app), 'hasTime').mockImplementation(() => budget-- > 0);
+        const eye = app.world.spawn(), entity = app.world.spawn();
+        app.world.insert(eye, Transform); app.world.insert(eye, WorldStreamingSource, { ...WorldStreamingSource._default });
+        const position = { x: 30, y: 0, z: 0 };
+        app.world.insert(entity, Transform, { position, worldPosition: position });
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 20, sizeZ: 20, cellSize: 20,
+            count: 300, drawDistance: 300, lodDistance: 60, farLevels: 3, heightMax: 20, material: 7 });
+        const draw = async (count: number) => { budget = count; await frames(app, 1); };
+        try {
+            await frames(app, 4);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(4);
+            expect(textures.made).toHaveLength(1);
+            const old = textures.made[0]!;
+            terrain.revision_++;
+            height = 8;
+            await draw(1);
+            expect(textures.made).toHaveLength(2);
+            expect(textures.released).toEqual([]);
+            expect(textureRefill(old)?.()).toBe(true);
+            await draw(3);
+            expect(textures.released).toEqual([old]);
+            expect(textureRefill(old)).toBeUndefined();
+            expect(sample).toHaveBeenCalledTimes(2);
+            const id = 'foliage:' + entity;
+            for (const suffix of ['', ':1', ':2', ':3']) chunksOf(app).invalidate(id + suffix, 30, 0, 30, 0);
+            await draw(4);
+            expect(sample).toHaveBeenCalledTimes(3);
+            expect(textures.released).toEqual(textures.made.slice(0, 2));
+            terrain.revision_++;
+            height = 25;
+            await draw(4);
+            expect(sample).toHaveBeenCalledTimes(4);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(0);
+            expect(textures.released).toEqual(textures.made);
+            terrain.revision_++;
+            height = 2;
+            await draw(4);
+            expect(sample).toHaveBeenCalledTimes(5);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(4);
+        } finally { app.quit(); }
+        expect(textures.released).toEqual(textures.made);
+    });
+
+    it.each([0, 1])('rolls back an interrupted grass binding in band %i without losing another band’s texture', async failedBand => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        let next = 1, band = 0, failedMaterial = 0;
+        const dropped: number[] = [], borrowed: number[] = [];
+        vi.spyOn(log, 'error').mockImplementation(() => {});
+        vi.spyOn(Material, 'createInstance').mockImplementation(() => next++);
+        const released = vi.spyOn(Material, 'release').mockImplementation(() => {});
+        vi.spyOn(Material, 'setUniform').mockImplementation((h, name) => {
+            if (name === 'u_grassGrid' && band++ === failedBand) {
+                failedMaterial = h;
+                throw new Error('grid binding interrupted');
+            }
+        });
+        vi.spyOn(Material, 'get').mockImplementation(() => undefined);
+        app.insertResource(Assets, { createMesh: () => next++, borrowMesh: () => { borrowed.push(next); return next++; },
+            releaseBuiltMesh: (handle: number) => dropped.push(handle) } as never);
+        app.addPlugin(new FoliagePlugin());
+        const eye = app.world.spawn(), entity = app.world.spawn();
+        app.world.insert(eye, Transform); app.world.insert(eye, WorldStreamingSource, { ...WorldStreamingSource._default });
+        app.world.insert(entity, Transform);
+        app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 20, sizeZ: 20, cellSize: 20, count: 100, material: 7 });
+        try {
+            await frames(app, 4);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(1);
+            expect(dropped).toEqual([borrowed[failedBand]]);
+            expect(released).toHaveBeenCalledWith(failedMaterial);
+            expect(textures.made).toHaveLength(failedBand === 0 ? 2 : 1);
+            expect(textures.released).toEqual(failedBand === 0 ? [textures.made[0]] : []);
+            expect(textureRefill(textures.made.at(-1)!)?.()).toBe(true);
+        } finally { app.quit(); }
+        expect(textures.released).toEqual(textures.made);
+        expect(new Set(dropped).size).toBe(4);
     });
 
     it('draws in each cell only the blades that stand there, through a mesh of the patch\'s vertices, given back with the cell', async () => {

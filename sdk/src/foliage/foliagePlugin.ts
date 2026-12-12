@@ -200,6 +200,13 @@ interface PlacementMaps {
     scale: Pick<DensityMap, 'width' | 'height' | 'values'> | null;
 }
 
+/** The ground under one grass cell. Each resident distance band holds one bit, including on empty ground. */
+interface GrassSurface {
+    grid: GrassGrid | null;
+    texture: number;
+    bands: number;
+}
+
 function hasCompletePlacementMaps(data: FoliageData, maps: PlacementMaps): boolean {
     return (!data.densityMap || maps.density !== null) && (!data.scaleMap || maps.scale !== null);
 }
@@ -227,6 +234,8 @@ interface BuiltFoliage extends PlacementMaps {
      * cell draws once a plant by `MeshInstances`. Made on first use; each cell drawing one holds it (holdShared).
      */
     shared?: Map<string, number>;
+    /** Ground is independent of the blade mesh. Only bands of the current generation can acquire these surfaces. */
+    surfaces?: Map<string, GrassSurface>;
     /** Its cells' geometry made on the workers, for the surroundings `key` names; null where they cannot be given those. */
     away?: { key: string; grow: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null };
 }
@@ -252,6 +261,29 @@ function applyLegacyWind(instance: number, wind: number): void {
  * draw with the field's instance (where it is not the cell itself).
  */
 interface GrownCell { entity: Entity | null; handles: number[]; shared?: number[]; drawn?: Entity[]; dispose?: () => void }
+
+function releaseGrassTexture(surface: GrassSurface): void {
+    if (!surface.texture) return;
+    withdrawTextureContent(surface.texture);
+    getResourceManager()?.releaseTexture(surface.texture);
+    surface.texture = 0;
+}
+
+function holdGrassSurface(surfaces: Map<string, GrassSurface>, key: string, surface: GrassSurface, band: number, cell: GrownCell): GrownCell {
+    surfaces.set(key, surface);
+    surface.bands |= band;
+    const dispose = cell.dispose;
+    cell.dispose = () => {
+        try { dispose?.(); } finally {
+            surface.bands &= ~band;
+            if (!surface.bands) {
+                if (surfaces.get(key) === surface) surfaces.delete(key);
+                releaseGrassTexture(surface);
+            }
+        }
+    };
+    return cell;
+}
 
 /** The water, as foliage asks it (the water module is optional: read by name, not imported). */
 interface WaterQuery {
@@ -608,6 +640,8 @@ export class FoliagePlugin implements Plugin {
         // Perspective fields can stream each distance band on its own.
         const far = orthographic ? 0 : farLevelsOf(data, !!built.source);
         const generation = `${built.epoch}:${revision}:${centre.x}:${centre.y}:${centre.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${area.gridAxes?.join() ?? ""}:${far}`;
+        // Published cells keep their previous surface until the replacement for each band is ready.
+        if (built.generation !== generation) built.surfaces = undefined;
         built.generation = generation;
         // Instance placement and the grass height grid both sample the ground here, even when workers can build meshes.
         const instanced = !!built.source && !!getComponent('MeshInstances')
@@ -817,10 +851,22 @@ export class FoliagePlugin implements Plugin {
         }
         // Grass the GPU grows: a field whose versions are layers of their own, on a material that can stand blades by a grid.
         if (mode === 'grid' && only !== null) {
-            const grid = app.measureFrameScope('foliage.grassGrid', () => grassCellGrid(spec, surroundings()));
-            if (!grid) return { entity: null, handles: [] };
+            const surfaces = built.surfaces ??= new Map<string, GrassSurface>();
+            const key = `${cx},${cz}`, band = 1 << only;
+            let surface = surfaces.get(key);
+            // A second request for a resident band is an explicit chunk invalidation within this generation.
+            if (!surface || (surface.bands & band)) {
+                const grid = app.measureFrameScope('foliage.grassGrid', () => grassCellGrid(spec, surroundings()));
+                if (grid === 'edge') {
+                    surfaces.delete(key);
+                    surface = undefined;
+                } else surface = { grid, texture: 0, bands: 0 };
+            }
+            if (surface) {
+                const cell = app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, surface, only));
+                return holdGrassSurface(surfaces, key, surface, band, cell);
+            }
             // Boundary cells use the regular per-blade ground query, on the worker when available.
-            if (grid !== 'edge') return app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, grid, only));
         }
         const here = (): MeshData[] => buildFoliageCell(spec, surroundings(), built.source);
         if (away) {
@@ -848,7 +894,9 @@ export class FoliagePlugin implements Plugin {
      * no geometry is made for it, on a worker or here, and none is kept to bring back after a lost device; its grid is sent again.
      */
     private landGrass(app: App, built: BuiltFoliage, cx: number, cz: number, localX: number, lift: number, localZ: number,
-                      spec: FoliageCellSpec, grid: GrassGrid, only: number): GrownCell {
+                      spec: FoliageCellSpec, surface: GrassSurface, only: number): GrownCell {
+        const grid = surface.grid;
+        if (!grid) return { entity: null, handles: [] };
         const world = app.world, data = built.data, field = app.getResource(FoliageRes);
         const key = `grass:${only}`;
         built.shared ??= new Map();
@@ -861,12 +909,6 @@ export class FoliagePlugin implements Plugin {
             built.shared.set(key, patch);
             holdShared(field, patch);
         }
-        const texture = createTextureFromPixels(app.wasmModule, { width: grid.side, height: grid.side, pixels: grid.bytes }, TextureContent.Composed, false,
-            { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
-        if (!texture) return { entity: null, handles: [] };
-        // After a loss the grid comes back blank: its four kilobytes are sent again.
-        provideTextureContent(texture, () => { updateTextureSubregion(app.wasmModule, texture, 0, 0, grid.side, grid.side, grid.bytes); return true; });
-        holdShared(field, patch);
         // Turned and slid round the cell by a number of its own, so the one patch never shows as a pattern across cells. Never mirrored:
         // a mirrored blade shows its back where its front was, and is lit as its back, so a mirrored cell stood darker than its neighbours.
         const pick = Math.abs(Math.imul(cx + 7919, 73856093) ^ Math.imul(cz + 104729, 19349663) ^ Math.imul(spec.seed | 0, 83492791));
@@ -880,30 +922,45 @@ export class FoliagePlugin implements Plugin {
         // blades stand nowhere in their cell, and were drawn, every vertex of them, to be folded to a point.
         const blades = patchBlades.get(patch);
         const standing = blades ? app.measureFrameScope('foliage.grassStanding', () => grassStandingIndices(blades, grid, [a, b, c, d], shift)) : null;
-        if (standing && standing.length === 0) {
-            withdrawTextureContent(texture);
-            getResourceManager()?.releaseTexture(texture);
-            dropShared(field, patch);
-            return { entity: null, handles: [] };
+        if (standing && standing.length === 0) return { entity: null, handles: [] };
+        const needsTexture = !surface.texture;
+        if (needsTexture) {
+            const texture = createTextureFromPixels(app.wasmModule, { width: grid.side, height: grid.side, pixels: grid.bytes }, TextureContent.Composed, false,
+                { filterMode: 'nearest', wrapMode: 'clamp', srgb: false });
+            if (!texture) return { entity: null, handles: [] };
+            surface.texture = texture;
+            // One upload and one recovery callback for all bands standing on this grid.
+            provideTextureContent(texture, () => { updateTextureSubregion(app.wasmModule, texture, 0, 0, grid.side, grid.side, grid.bytes); return true; });
         }
         const assets = app.getResource(Assets);
-        const own = standing && typeof assets.borrowMesh === 'function' ? app.measureFrameScope('foliage.borrowMesh', () => assets.borrowMesh(patch, standing)) : 0;
-        const instance = Material.createInstance(built.instance);
-        Material.setUniform(instance, 'u_grassGridOn', 1);
-        Material.setUniform(instance, 'u_grassGrid', Material.tex(texture));
-        Material.setUniform(instance, 'u_grassCell', { x: grid.sizeX, y: grid.sizeZ, z: grid.min, w: grid.range });
-        Material.setUniform(instance, 'u_grassTurn', { x: a, y: b, z: c, w: d });
-        Material.setUniform(instance, 'u_grassShift', { x: shift[0], y: shift[1], z: 0, w: 0 });
-        // The patch is a flat square: its blades are stood up to the ground's height here, which the cell's box grows by.
-        const reach = Math.max(Math.abs(grid.min), Math.abs(grid.min + grid.range)) + data.bladeHeight * Math.max(data.maxScale, 1) * 2;
-        Material.setUniform(instance, 'u_vertexReach', reach);
-        const cell = world.spawn(`FoliageCell ${cx},${cz}`);
-        world.insert(cell, RuntimeOnly);
-        world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
-        world.insert(cell, MeshRenderer, {
-            mesh: own || patch, material: instance, lit: true, opaque: true, cullBackfaces: false,
-            castShadows: data.castShadows !== false, color: { r: 1, g: 1, b: 1, a: 1 },
-        } as Partial<MeshRendererData>);
+        let own = 0, instance = 0, cell: Entity | undefined;
+        try {
+            if (standing && typeof assets.borrowMesh === 'function') own = app.measureFrameScope('foliage.borrowMesh', () => assets.borrowMesh(patch, standing));
+            instance = Material.createInstance(built.instance);
+            Material.setUniform(instance, 'u_grassGridOn', 1);
+            Material.setUniform(instance, 'u_grassGrid', Material.tex(surface.texture));
+            Material.setUniform(instance, 'u_grassCell', { x: grid.sizeX, y: grid.sizeZ, z: grid.min, w: grid.range });
+            Material.setUniform(instance, 'u_grassTurn', { x: a, y: b, z: c, w: d });
+            Material.setUniform(instance, 'u_grassShift', { x: shift[0], y: shift[1], z: 0, w: 0 });
+            // Grow the flat patch's box by the blade height and the ground displacement.
+            const reach = Math.max(Math.abs(grid.min), Math.abs(grid.min + grid.range)) + data.bladeHeight * Math.max(data.maxScale, 1) * 2;
+            Material.setUniform(instance, 'u_vertexReach', reach);
+            cell = world.spawn(`FoliageCell ${cx},${cz}`);
+            world.insert(cell, RuntimeOnly);
+            world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
+            world.insert(cell, MeshRenderer, {
+                mesh: own || patch, material: instance, lit: true, opaque: true, cullBackfaces: false,
+                castShadows: data.castShadows !== false, color: { r: 1, g: 1, b: 1, a: 1 },
+            } as Partial<MeshRendererData>);
+        } catch (error) {
+            // An unpublished band gets no release callback. Other bands still own any existing texture.
+            if (cell !== undefined && world.valid(cell)) world.despawn(cell);
+            if (instance) Material.release(instance);
+            if (own) assets.releaseBuiltMesh(own);
+            if (needsTexture) releaseGrassTexture(surface);
+            throw error;
+        }
+        holdShared(field, patch);
         drawWith(field, cell, built.instance);
         const grids = gridInstancesOf(field);
         grids.set(cell, instance);
@@ -912,8 +969,6 @@ export class FoliagePlugin implements Plugin {
             dispose: () => {
                 Material.release(grids.get(cell) ?? instance);
                 grids.delete(cell);
-                withdrawTextureContent(texture);
-                getResourceManager()?.releaseTexture(texture);
             },
         };
     }
