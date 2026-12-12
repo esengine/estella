@@ -163,20 +163,14 @@ export const basicEffects = {
         // True LUT color grading: a 2D-packed 32^3 LUT (1024x32 — 32 slices of
         // 32x32 laid out along X; slice index = blue). Sampled twice around the
         // blue coordinate and mixed, giving trilinear grading from a 2D texture.
-        const source = `#pragma shader "PP LUT Grade"
-#pragma version 300 es
-#pragma domain PostProcess
-#pragma param u_intensity float default(1) range(0,1)
-#pragma param u_lut texture default(white) texel(data)
-
-#pragma fragment
-precision highp float;
-
-in vec2 v_texCoord;
-uniform sampler2D u_texture;
-out vec4 fragColor;
-
-vec3 sampleLut(vec3 c) {
+        return Material.compileShader(stageShaderSource('PP LUT Grade', {
+            params: [
+                '#pragma param u_intensity float default(1) range(0,1)',
+                '#pragma param u_lut texture default(white) texel(data)',
+            ],
+            fn: 'esLutGrade',
+            separatesSky: true,
+            glsl: `vec3 sampleLut(vec3 c) {
     const float size = 32.0;
     float b = clamp(c.b, 0.0, 1.0) * (size - 1.0);
     float slice0 = floor(b);
@@ -190,22 +184,18 @@ vec3 sampleLut(vec3 c) {
     return mix(a, d, b - slice0);
 }
 
-void main() {
-    vec4 color = texture(u_texture, v_texCoord);
+vec4 esLutGrade(vec4 color, vec2 at) {
     // The fallback texture is not a LUT. Leave the picture alone until the table is ready.
-    if (textureSize(u_lut, 0) != ivec2(1024, 32)) { fragColor = color; return; }
+    if (textureSize(u_lut, 0) != ivec2(1024, 32)) return color;
     float headroom = 1.0;
 #ifdef ES_LINEAR
     // Fit HDR colours into the cube for the lookup, then restore their exposure.
     headroom = max(1.0, max(color.r, max(color.g, color.b)));
 #endif
     vec3 graded = sampleLut(color.rgb / headroom) * headroom;
-    fragColor = vec4(mix(color.rgb, graded, u_intensity), color.a);
-}
-#pragma end
-
-`;
-        return Material.compileShader(source);
+    return vec4(mix(color.rgb, graded, u_intensity), color.a);
+}`,
+        }));
     },
     createBlur(): ShaderHandle {
         const source = `#pragma shader "PP Blur"

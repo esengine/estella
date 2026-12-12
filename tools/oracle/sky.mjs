@@ -1429,6 +1429,28 @@ function sharpenAfterSkyGrade() {
   return { ...reference, id, expect, about: 'Sharpen reads its neighbours after sky and terrain highlights are graded separately' };
 }
 
+function sceneLutBeforeSkyGrade() {
+  const id = 'oracle-scene-lut-before-sky-grade-ridge';
+  const reference = heightFogSkyOverlayEdge();
+  const { doc } = reference;
+  doc.name = id;
+  doc.entities[3].components[1].data.effects.push(
+    { type: 'lutGrade', enabled: true, uniforms: { u_intensity: 1 },
+      textures: { u_lut: '/scenes/lut-grade/lut.png' } },
+    { type: 'highlightCompression', enabled: true, uniforms: { u_threshold: 0, u_intensity: 4 } },
+  );
+  // The fixture LUT exchanges red and blue. Grade each layer before resolving the edge.
+  const grade = ([r, g, b]) => highlightCompression([b, g, r], 4, 0);
+  const sky = grade([0.9, 0.5, 0.95]);
+  const ridge = grade([0.18, 0.43, 0.32].map(tint => srgbDecode(tint) * 0.75));
+  const expect = [[63, 0], [64, 0.5], [65, 1]].map(([x, coverage]) => ({
+    x: x / (SIZE - 1), y: 0.6,
+    rgb: encodeLinear8(sky.map((channel, i) => channel * (1 - coverage) + ridge[i] * coverage)), tol: 4,
+  }));
+  return { ...reference, id, expect, play: true, steps: 16,
+    about: 'A scene LUT preserves the separate sky and fogged terrain colors for subsequent highlight compression' };
+}
+
 function heightFogThinRidge(stacked = false, graded = false) {
   const id = graded ? 'oracle-stacked-fog-graded-ridge-depth'
     : stacked ? 'oracle-stacked-fog-thin-ridge-depth' : 'oracle-height-fog-thin-ridge-depth';
@@ -2711,6 +2733,7 @@ export const SKY_SCENES = [
   vignetteBeforeSkyGrade(),
   grayscaleBeforeSkyGrade(),
   sharpenAfterSkyGrade(),
+  sceneLutBeforeSkyGrade(),
   heightFogThinRidge(),
   heightFogDiagonalSilhouette(),
   heightFogDiagonalSilhouette(true),
