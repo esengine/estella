@@ -24,6 +24,7 @@ import { RigidBody3D } from '../physics3d/Physics3DComponents';
 import { log } from '../util/logger';
 import type { Entity } from '../types';
 import { WatersRes, type WaterSample } from './waterPlugin';
+import { PlanetRegistryRes, type PlanetRegistry } from '../terrain/planetQuery';
 
 /** A point in space. */
 export interface Vec3Like { x: number; y: number; z: number }
@@ -140,6 +141,15 @@ function rotate(q: { x: number; y: number; z: number; w: number }, v: Vec3Like):
 
 let warned = false;
 
+/** The pull of the planet nearest a position (world units), in metres a second squared toward its centre, or null where no planet pulls. */
+export function planetGravityAt(planets: PlanetRegistry | null, x: number, y: number, z: number): [number, number, number] | null {
+    const planet = planets?.nearest(x, y, z) ?? null;
+    if (planet === null) return null;
+    const pull = planets!.planets.get(planet)!.gravity;
+    const up = planets!.up(planet, x, y, z);
+    return pull > 0 && up ? [-up[0] * pull, -up[1] * pull, -up[2] * pull] : null;
+}
+
 /** Installs the system that floats bodies: every fixed step, before the world steps, one force at each sample point of each `Floating` body. */
 export function installFloating(app: App): void {
     app.addSystemToSchedule(Schedule.FixedUpdate, defineSystem([], () => {
@@ -153,7 +163,8 @@ export function installFloating(app: App): void {
         }
         const waters = app.getResource(WatersRes);
         const ppu = config.pixelsPerUnit;
-        const gravity: [number, number, number] = [config.gravity.x, config.gravity.y, config.gravity.z];
+        const worldGravity: [number, number, number] = [config.gravity.x, config.gravity.y, config.gravity.z];
+        const planets = app.hasResource(PlanetRegistryRes) ? app.getResource(PlanetRegistryRes) : null;
         for (const entity of app.world.getEntitiesWithComponents([Floating, RigidBody3D, Transform])) {
             const id = runtime.bodies.get(entity as Entity);
             if (!id) continue;
@@ -172,6 +183,8 @@ export function installFloating(app: App): void {
                 position: state.position, velocity: state.velocity, mass: f[dynamics]!,
                 angularVelocity: [f[dynamics + 1]!, f[dynamics + 2]!, f[dynamics + 3]!],
             };
+            // On a planet that pulls, the water holds the body up against the planet's pull (planetGravity.ts puts that on instead of the world's).
+            const gravity = planetGravityAt(planets, state.position[0] * ppu, state.position[1] * ppu, state.position[2] * ppu) ?? worldGravity;
             const offsets = floating.points.length > 0 ? floating.points : [{ x: 0, y: 0, z: 0 }];
             for (const offset of offsets) {
                 // The point in the world (world units), then the water's answer for it, then the force in metres and newtons.

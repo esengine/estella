@@ -9,7 +9,8 @@ import {
     FirstPersonController, FirstPersonViewModel, lookAfter, walkDirection, crouchAfter, yawRotation, pitchRotation,
     type FirstPersonControllerData,
 } from '../src/gameplay/FirstPersonController';
-import { look, move, installViewModels, TouchLook } from '../src/gameplay/firstPersonSystems';
+import { look, move, installViewModels, TouchLook, swimVelocity } from '../src/gameplay/firstPersonSystems';
+import { setWaterQuery } from '../src/physics3d/waterAt';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 describe('looking', () => {
@@ -57,6 +58,20 @@ describe('walking', () => {
         expect(walkDirection({ x: 0, y: 0 }, 33)).toEqual({ x: 0, z: 0 });
         const d = walkDirection({ x: 1, y: 1 }, 40);
         expect(Math.hypot(d.x, d.z)).toBeCloseTo(1);
+    });
+});
+
+describe('swimming', () => {
+    it('goes where it looks, rises and dives on the keys, and floats up to the surface when let be', () => {
+        // Looking 30 degrees up and pushing forward: forward (-z) and up, at the swimming speed.
+        const v = swimVelocity({ x: 0, y: 1 }, 0, 30, 0, 0, 200);
+        expect(v.z).toBeCloseTo(-200 * Math.cos(Math.PI / 6));
+        expect(v.y).toBeCloseTo(100);
+        expect(swimVelocity({ x: 0, y: 0 }, 0, 0, -1, 500, 200).y).toBeCloseTo(-200);
+        // Let be two metres down, it rises at half its speed; nearly at the surface, slowly; at it, not at all.
+        expect(swimVelocity({ x: 0, y: 0 }, 0, 0, 0, 200, 200).y).toBeCloseTo(100);
+        expect(swimVelocity({ x: 0, y: 0 }, 0, 0, 0, 10, 200).y).toBeCloseTo(20);
+        expect(swimVelocity({ x: 0, y: 0 }, 0, 0, 0, 0, 200).y).toBeCloseTo(0);
     });
 });
 
@@ -172,6 +187,31 @@ describe.skipIf(!HAS_WASM)('a first-person player in the engine world', () => {
         world.update(body, FirstPersonController, (c: FirstPersonControllerData) => Object.assign(c, over));
     };
     const vy = (body: number) => (world.get(body, CharacterController3D) as { velocity: { y: number } }).velocity.y;
+
+    it('swims in water to the chest: no gravity, up on Space, down on the crouch key without crouching, and walks where it is shallow', () => {
+        // Still water whose surface is at y = 0.
+        setWaterQuery(world, (_x, y) => ({ depth: y, normal: [0, 1, 0] }));
+        try {
+            const { body } = player();
+            const at = (y: number): void => { world.update(body, Transform, (t: { position: { y: number }; worldPosition: { y: number } }) => { t.position.y = y; t.worldPosition.y = y; }); };
+            at(-300);
+            move(world, fakeInput(), null, 1);
+            const d = world.get(body, FirstPersonController) as FirstPersonControllerData;
+            expect(d.swimming).toBe(true);
+            expect(vy(body)).toBeGreaterThan(0);   // floats up
+            move(world, fakeInput(['ControlLeft']), null, 1);
+            expect(vy(body)).toBeLessThan(0);      // dives
+            expect((world.get(body, FirstPersonController) as FirstPersonControllerData).crouching).toBe(false);
+            move(world, fakeInput(['Space']), null, 1);
+            expect(vy(body)).toBeGreaterThan(0);
+            // Chest well above the water: it walks, and the solver has its vertical speed again.
+            at(100);
+            world.update(body, CharacterController3D, (c: { isOnFloor: boolean }) => { c.isOnFloor = true; });
+            move(world, fakeInput(), null, 1);
+            expect((world.get(body, FirstPersonController) as FirstPersonControllerData).swimming).toBe(false);
+            expect(vy(body)).toBe(0);
+        } finally { setWaterQuery(world, null); }
+    });
 
     it('still jumps just after walking off an edge, and not once the coyote time is gone', () => {
         const { body } = player({ coyoteTime: 0.1 });

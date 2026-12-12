@@ -263,6 +263,19 @@ ${SCENE_LOG_DEPTH_GLSL}
     slope -= up * dot(slope, up);
     highp vec3 N = normalize(up - slope * (0.22 * u_waveSteepness));
     highp vec3 V = viewDirection(P);
+    // Seen from under the water: the sky comes through a window overhead (within the critical angle, some 49 degrees from straight up) and
+    // past it the surface mirrors the water below, dark. The underwater effect fogs it with the rest of what is seen down there.
+    if (dot(V, up) < 0.0) {
+        float facing = -dot(V, up);
+        float window = smoothstep(0.62, 0.8, facing);
+        vec3 under = u_seaColor.rgb * mix(0.2, 2.4, window);
+        fragColor = vec4(under, 1.0);
+#ifdef ES_GBUFFER
+        fragSurface = packWaterSurface(-up, 0.2);
+        fragAlbedo = vec4(0.0);
+#endif
+        return;
+    }
     // The reflected direction changes across a pixel as both the view angle and the sea's normal turn.
     float reflectionKernel = viewSpecularKernel(reflect(-V, N));
     float facing = max(dot(N, V), 0.0);

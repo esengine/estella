@@ -441,6 +441,7 @@ layers: readonly string[]
 paint: ((dx: number, dy: number, dz: number) => readonly number[] | null) | null
 radius: number
 sampleMany: ((directions: Float32Array, count: number) => PlanetSamples | null) | null
+sea: { level: number; color: readonly [number, number, number]; } | undefined
 worker: { source: string; seed: number; version: number; world: string; } | null | undefined
 ```
 
@@ -541,6 +542,7 @@ paintRevision: number
 paintRevisionOf: (entity: Entity) => number
 planets: Map<number, PlanetFacts>
 remotePaintOf: (entity: Entity) => RemotePaint | null
+seaAt: (x: number, y: number, z: number) => { entity: Entity; depth: number; normal: [number, number, number]; surface: [number, number, number]; waterDepth: number; } | null
 setPaint: (entity: Entity, painter: PlanetPainter | null, remote?: RemotePaint | null) => void
 up: (entity: Entity, x: number, y: number, z: number) => [number, number, number] | null
 static new (): PlanetRegistry

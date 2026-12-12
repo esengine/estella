@@ -2582,6 +2582,26 @@
           "default": "true"
         },
         {
+          "key": "swimSpeed",
+          "type": "number",
+          "default": "220",
+          "doc": "Top speed swimming. Deep enough that the chest is under the surface, the player swims where it looks: Space rises, Ctrl or C dives, and with neither it floats up to the surface. 0 never swims: it walks along the bottom.",
+          "range": "≥ 0"
+        },
+        {
+          "key": "swimChest",
+          "type": "number",
+          "default": "30",
+          "doc": "How far above the character's centre its chest is. Under the water there, the player swims.",
+          "advanced": true
+        },
+        {
+          "key": "swimming",
+          "type": "boolean",
+          "default": "false",
+          "readonly": true
+        },
+        {
           "key": "yaw",
           "type": "number",
           "default": "0",
@@ -2657,6 +2677,8 @@
         "eyeSpeed",
         "camera",
         "touchLookFrom",
+        "swimSpeed",
+        "swimChest",
         "yaw",
         "pitch",
         "standHalfHeight",

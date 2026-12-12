@@ -33,6 +33,8 @@ export interface PlanetFacts {
     fieldsAt: ((dx: number, dy: number, dz: number) => readonly number[] | null) | null;
     /** The provider's answer for many directions at once (heights, paint, fields), or null while it answers later: a world is laid out from tiles of it, not a call a point. */
     sampleMany: ((directions: Float32Array, count: number) => PlanetSamples | null) | null;
+    /** Its sea, when it has one: the height of its surface above the radius, and its colour (linear RGB). */
+    sea?: { level: number; color: readonly [number, number, number] };
     /** The lakes over its sea, once they are made: what is laid out on the planet keeps out of them as it keeps out of the sea. */
     lakes?: readonly PlanetLake[];
     /** What a worker needs to read this planet's ground itself: its provider's module text, and what it is asked with. Null where the provider has none. */
@@ -115,6 +117,28 @@ export class PlanetRegistry {
         const dx = x - p.centre[0], dy = y - p.centre[1], dz = z - p.centre[2];
         const len = Math.hypot(dx, dy, dz);
         return len > 1e-9 ? p.height(dx / len, dy / len, dz / len) : null;
+    }
+
+    /**
+     * The sea of the planet nearest the position, over or under it: how far above its surface the position is (negative under it), the surface's
+     * normal (out of the planet) and the point on it straight above or below, and how deep the sea stands over the ground there. Null with no planet
+     * or no sea, or over dry land (ground above the sea; ground not read yet counts as sea).
+     */
+    seaAt(x: number, y: number, z: number): { entity: Entity; depth: number; normal: [number, number, number]; surface: [number, number, number]; waterDepth: number } | null {
+        const entity = this.nearest(x, y, z);
+        const p = entity === null ? undefined : this.planets.get(entity);
+        if (entity === null || !p?.sea) return null;
+        const up = this.up(entity, x, y, z);
+        if (!up) return null;
+        const ground = this.groundHeight(entity, x, y, z);
+        if (ground !== null && ground >= p.sea.level) return null;
+        const r = p.radius + p.sea.level;
+        const distance = Math.hypot(x - p.centre[0], y - p.centre[1], z - p.centre[2]);
+        return {
+            entity, depth: distance - r, normal: up,
+            surface: [p.centre[0] + up[0] * r, p.centre[1] + up[1] * r, p.centre[2] + up[2] * r],
+            waterDepth: ground === null ? Infinity : p.sea.level - ground,
+        };
     }
 
     /** The point on the ground under the position, in world units, or null where the ground cannot be said yet. */

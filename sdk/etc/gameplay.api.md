@@ -99,6 +99,9 @@ pointerLock: boolean
 rebuild: number
 sprintMultiplier: number
 standHalfHeight: number
+swimChest: number
+swimSpeed: number
+swimming: boolean
 touchLook: boolean
 touchLookFrom: number
 touchSensitivity: number

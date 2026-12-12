@@ -997,7 +997,7 @@ export class PlanetPlugin implements Plugin {
         try {
             base = Material.createFromAsset({
                 version: MATERIAL_FORMAT_VERSION, type: 'material', shader: 'builtin:planet-sea', blendMode: BlendMode.Normal,
-                depthTest: true, depthWrite: false, cull: CullMode.Back, properties: { u_surfaceDepth: 1 },
+                depthTest: true, depthWrite: false, cull: CullMode.None, properties: { u_surfaceDepth: 1 },
             }, source.compile([]));
             material = base ? Material.createInstance(base) : 0;
             if (!material) throw new Error('The graphics device refused the sea material');
@@ -1005,7 +1005,8 @@ export class PlanetPlugin implements Plugin {
             const e = world.spawn('PlanetSea');
             world.insert(e, RuntimeOnly);
             world.insert(e, Transform, {});
-            world.insert(e, MeshRenderer, { mesh: mesh.handle, material, lit: true, opaque: false, cullBackfaces: true, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
+            // Both sides: from under the water its surface is seen from inside the sphere.
+            world.insert(e, MeshRenderer, { mesh: mesh.handle, material, lit: true, opaque: false, cullBackfaces: false, castShadows: false, color: { r: 1, g: 1, b: 1, a: 1 } } as Partial<MeshRendererData>);
             world.setParent(e, drawRoot);
             const centre = renderWorldPosition(world, entity, transform);
             built.sea = { entity: e, mesh, material, base, cap, centre };
@@ -1389,6 +1390,7 @@ export class PlanetPlugin implements Plugin {
         registry.planets.set(entity, {
             groundGeneration: built.epoch,
             ...(built.lakes ? { lakes: built.lakes.found } : {}),
+            ...(built.data.sea ? { sea: { level: built.data.seaLevel, color: [built.data.seaColor.r, built.data.seaColor.g, built.data.seaColor.b] as const } } : {}),
             centre: [at.x, at.y, at.z], radius: built.data.radius, gravity: built.data.gravity,
             height: (dx, dy, dz) => samplePlanetPoint(source, dx, dy, dz)?.heights[0] ?? null,
             paint: (dx, dy, dz) => { const got = samplePlanetPoint(source, dx, dy, dz); return got?.paint ? Array.from(got.paint.subarray(0, 4)) : null; },

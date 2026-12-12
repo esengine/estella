@@ -44,6 +44,8 @@ import { createTextureFromPixels } from '../runtime/runtimeAssets';
 import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
 import { isGroundLoadingIn, TerrainsRes } from '../terrain/terrainPlugin';
+import { PlanetRegistryRes } from '../terrain/planetQuery';
+import { setWaterQuery } from '../physics3d/waterAt';
 import { BlendMode } from '../render/blend';
 import { log } from '../util/logger';
 import { bakesOf, elsewhere, finish, type WorkJob } from '../runtime/bakes';
@@ -474,9 +476,26 @@ export class Waters {
 
     /**
      * The surface over or under `(x, y, z)`: how far above it the point is (negative under), the surface's normal, the current, and the point
-     * on it straight above or below. Null where there is no water. The waves are read at the instant of the frame.
+     * on it straight above or below. Null where there is no water. The waves are read at the instant of the frame. Past the water bodies, a planet's
+     * sea answers: its surface is the sphere at its sea level, its normal out of the planet.
      */
     sample(x: number, y: number, z: number): WaterSample | null {
+        return this.sampleBodies(x, y, z) ?? this.samplePlanetSea(x, y, z);
+    }
+
+    /** The sea of the nearest planet at `(x, y, z)`, as a sample: still water on the sphere at its sea level, over the ground under it. */
+    private samplePlanetSea(x: number, y: number, z: number): WaterSample | null {
+        const app = this.app_;
+        if (!app?.hasResource(PlanetRegistryRes)) return null;
+        const sea = app.getResource(PlanetRegistryRes).seaAt(x, y, z);
+        if (!sea) return null;
+        return {
+            entity: sea.entity, bodyId: '', depth: sea.depth, normal: sea.normal, flow: [0, 0, 0], surface: sea.surface,
+            waterDepth: Number.isFinite(sea.waterDepth) ? sea.waterDepth : 1e6, audioIntensity: 1, inside: true,
+        };
+    }
+
+    private sampleBodies(x: number, y: number, z: number): WaterSample | null {
         const field = this.field_;
         if (!field || !this.app_) return null;
         // Inside a place kept out of the water nothing is under it, though the sea's surface stands above.
@@ -1022,6 +1041,7 @@ export class WaterPlugin implements Plugin {
         this.waters_ = waters;
         waters.app_ = app;
         app.insertResource(WatersRes, waters);
+        setWaterQuery(app.world, (x, y, z) => waters.sample(x, y, z));
         this.releaseWarmup_ = holdShaderWarmup(app, () => waters.baking || Boolean(this.surface_?.pending)
             || [...this.footprints_.values()].some(source => [...source.reads.values()].some(read => !read.shape && read.state !== 'ready')));
         installWaterfalls(app);
@@ -1132,6 +1152,7 @@ export class WaterPlugin implements Plugin {
     cleanup(app?: App): void {
         this.releaseWarmup_?.();
         this.releaseWarmup_ = undefined;
+        if (app) setWaterQuery(app.world, null);
         this.clearFootprints();
         if (app) this.carve(app, []);
         if (!app?.hasResource(WatersRes)) return;

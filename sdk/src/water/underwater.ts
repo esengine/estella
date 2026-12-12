@@ -25,7 +25,8 @@ import { CAUSTICS_GLSL, CAUSTIC_PARAMS, CAUSTIC_FIELD_PARAMS, WATER_ZONE_LAYER_G
     waterReceiverNormalGlsl } from '../render/waterCaustics';
 import { registerEffect } from '../postprocess/effects';
 import { setUnderwaterResolver, lensReach, type UnderwaterState } from '../postprocess/underwater';
-import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData } from './waterPlugin';
+import { UnderwaterLook, WaterBody, WatersRes, type WaterBodyData, type WaterSample, type Waters } from './waterPlugin';
+import { PlanetRegistryRes } from '../terrain/planetQuery';
 import { IGN_GLSL, PHASE_HG_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderLib';
 import { FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS,
     VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
@@ -436,6 +437,8 @@ function sampleUnderwater(app: App, eye: Vec3, near: number, orthographicHalfSpa
     if (!sample || !(sample.depth < reach)) return null;
     const instance = waters.instance_;
     const depth = Math.max(-sample.depth, 0);
+    const planetSea = !app.world.has(sample.entity, WaterBody) && app.hasResource(PlanetRegistryRes) ? app.getResource(PlanetRegistryRes).planets.get(sample.entity)?.sea : undefined;
+    if (planetSea) return planetUnderwater(waters, instance, sample, planetSea.color, depth, near);
     const bodyOf = (e: Entity): WaterBodyData | null =>
         app.world.valid(e) && app.world.has(e, WaterBody) ? app.world.get(e, WaterBody) as WaterBodyData : null;
     // Every body the camera is under (within its blend radius of its outline), lowest priority first, each laid over the ones
@@ -479,6 +482,33 @@ function sampleUnderwater(app: App, eye: Vec3, near: number, orthographicHalfSpa
         material: layers[layers.length - 1]!.material,
         opticalField: waters.opticalField_,
         waveCaustics: waters.opticalFieldPending_,
+        light: waters.quality.caustics,
+    };
+}
+
+/**
+ * Under a planet's sea: the water of the zone material (or the default water) coloured by the sea's own colour, shallow as it is drawn and deep as
+ * a tenth of it, with its surface the plane that touches the sphere over the camera. A sea of a few kilometres' radius curves away from that plane
+ * by a metre in a hundred, far less than the water lets the camera see.
+ */
+function planetUnderwater(waters: Waters, instance: number, sample: WaterSample, color: readonly [number, number, number], depth: number, near: number): UnderwaterState {
+    const base = lookOf(null, instance);
+    const shallow: [number, number, number] = [color[0], color[1], color[2]];
+    const deep: [number, number, number] = [color[0] * 0.12, color[1] * 0.25, color[2] * 0.35];
+    const toDeep = 1 - Math.exp(-depth * base.density * 0.5);
+    const n = sample.normal;
+    return {
+        amount: 1,
+        depth,
+        absorption: base.absorption,
+        density: base.density,
+        bedShade: base.bedShade,
+        scatter: [shallow[0] + (deep[0] - shallow[0]) * toDeep, shallow[1] + (deep[1] - shallow[1]) * toDeep, shallow[2] + (deep[2] - shallow[2]) * toDeep],
+        plane: [n[0], n[1], n[2], n[0] * sample.surface[0] + n[1] * sample.surface[1] + n[2] * sample.surface[2]],
+        band: Math.max(near * 0.08, 0.05),
+        causticStrength: base.caustics,
+        causticScale: single(instance, 'u_causticScale', WATER_CAUSTICS.scale.value * worldUnitScale()),
+        causticSpeed: single(instance, 'u_causticSpeed', WATER_CAUSTICS.speed.value),
         light: waters.quality.caustics,
     };
 }

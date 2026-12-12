@@ -16,6 +16,7 @@ import { CharacterController3D, type CharacterController3DData } from '../physic
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
 import { approachVelocity } from './ThirdPersonController';
+import { waterAt } from '../physics3d/waterAt';
 import {
     FirstPersonController, FirstPersonViewModel, lookAfter, pitchRotation, walkDirection, yawRotation, crouchAfter,
     type FirstPersonControllerData, type FirstPersonViewModelData,
@@ -30,6 +31,25 @@ function stickOf(input: InputState): { x: number; y: number } {
 }
 
 const wantsCrouch = (input: InputState): boolean => input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC');
+/** Up (Space) less down (the crouch keys), for a swimmer: 1, 0 or -1. */
+const upDown = (input: InputState): number => (input.isKeyDown('Space') ? 1 : 0) - (wantsCrouch(input) ? 1 : 0);
+
+/**
+ * How a swimmer wants to move: along where it looks (`yaw`, `pitch` in degrees) for the stick, up or down for `rise` (1, 0, -1), and with neither
+ * floating up toward the surface it is `under` (world units below it) at no more than half its speed, slowing as it comes up.
+ */
+export function swimVelocity(stick: { x: number; y: number }, yaw: number, pitch: number, rise: number, under: number, speed: number): { x: number; y: number; z: number } {
+    const forward = walkDirection({ x: 0, y: 1 }, yaw), right = walkDirection({ x: 1, y: 0 }, yaw);
+    const p = pitch * Math.PI / 180, flat = Math.cos(p);
+    let x = forward.x * stick.y * flat + right.x * stick.x;
+    let z = forward.z * stick.y * flat + right.z * stick.x;
+    let y = stick.y * Math.sin(p) + rise;
+    const length = Math.hypot(x, y, z);
+    if (length > 1) { x /= length; y /= length; z /= length; }
+    // Left alone under the surface, it rises toward it: quickly from deep, gently the last stretch.
+    const float = rise === 0 && under > 0 ? Math.min(under * 2, speed * 0.5) : -Infinity;
+    return { x: x * speed, y: Math.max(y * speed, float), z: z * speed };
+}
 
 /** The camera a controller looks through: the one it names, or the first child that carries one. */
 function cameraOf(world: World, entity: Entity, data: FirstPersonControllerData): Entity | null {
@@ -116,6 +136,26 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         }
 
         const body = world.get(entity, Transform) as TransformData;
+        // In water to the chest: swim where it looks, up and down on the keys, floating up to the surface on neither. No gravity, no jump, no crouch.
+        const chest = body.worldPosition;
+        const water = data.swimSpeed > 0 ? waterAt(world, chest.x, chest.y + data.swimChest, chest.z) : null;
+        // Floated up, the chest rides at the surface: it keeps swimming until it is half a chest clear of the water or stands on the bottom.
+        const swimming = water !== null && (water.depth < 0 || (data.swimming && !character.isOnFloor && water.depth < data.swimChest * 0.5));
+        if (swimming !== data.swimming) world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.swimming = swimming; });
+        if (swimming) {
+            const v = swimVelocity(stickOf(input), data.yaw, data.pitch, upDown(input), -water.depth, data.swimSpeed * (input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1));
+            const rate = data.acceleration * dt;
+            const toward = (from: number, to: number): number => from + Math.max(-rate, Math.min(rate, to - from));
+            world.update(entity, CharacterController3D, (c: CharacterController3DData) => {
+                c.velocity.x = toward(c.velocity.x, v.x); c.velocity.z = toward(c.velocity.z, v.z);
+                // A vertical speed of exactly 0 is "walk" to the solver, which then lets the character fall.
+                const vy = toward(character.realVelocity.y, v.y);
+                c.velocity.y = vy !== 0 ? vy : 1e-4;
+            });
+            world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.airTime = 0; c.jumpHeld = 0; c.jumped = false; });
+            continue;
+        }
+
         const roomToStand = (): boolean => {
             if (!queries) return true;
             // From the top of the crouched capsule, up as far as standing would take it, and a little more.

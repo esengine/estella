@@ -77,6 +77,12 @@ export interface FirstPersonControllerData {
     eye: number;
     /** A rebuild of the capsule in progress: 0 none, 1 the old one is let go and the new one made on the next step. */
     rebuild: number;
+    /** Top speed swimming, world units per second; 0 never swims (the player walks along the bottom). */
+    swimSpeed: number;
+    /** How far above the character's centre its chest is: under the water's surface there, it swims. */
+    swimChest: number;
+    /** Whether it is swimming now; set by the controller. */
+    swimming: boolean;
     /** Seconds since the character last stood on the floor; set by the controller. */
     airTime: number;
     /** Seconds the last jump press has left to take off in; set by the controller. */
@@ -96,12 +102,13 @@ export const FirstPersonController: ComponentDef<FirstPersonControllerData> = de
     lookSensitivity: 0.12, touchSensitivity: 0.2, pitchMin: -85, pitchMax: 85,
     eyeHeight: 70, crouchEyeHeight: 28, crouchHalfHeight: 45, eyeSpeed: 400,
     camera: 0 as Entity, pointerLock: true, touchLook: true, touchLookFrom: 480, enabled: true,
+    swimSpeed: 220, swimChest: 30, swimming: false,
     yaw: 0, pitch: 0, crouching: false, standHalfHeight: 0, eye: -1, rebuild: 0, airTime: 0, jumpHeld: 0, jumped: false,
 }, {
     // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
-    worldUnitFields: ['moveSpeed', 'acceleration', 'deceleration', 'jumpSpeed', 'eyeHeight', 'crouchEyeHeight', 'crouchHalfHeight', 'eyeSpeed'],
+    worldUnitFields: ['moveSpeed', 'acceleration', 'deceleration', 'jumpSpeed', 'eyeHeight', 'crouchEyeHeight', 'crouchHalfHeight', 'eyeSpeed', 'swimSpeed', 'swimChest'],
     entityFields: ['camera'],
-    readonlyFields: ['crouching', 'standHalfHeight', 'eye', 'rebuild', 'airTime', 'jumpHeld', 'jumped'],
+    readonlyFields: ['crouching', 'standHalfHeight', 'eye', 'rebuild', 'airTime', 'jumpHeld', 'jumped', 'swimming'],
     fields: {
         moveSpeed: { min: 0, category: 'Movement' },
         sprintMultiplier: { min: 1, step: 0.05, category: 'Movement' },
@@ -121,6 +128,8 @@ export const FirstPersonController: ComponentDef<FirstPersonControllerData> = de
         crouchEyeHeight: { category: 'Body' },
         crouchHalfHeight: { min: 1, category: 'Body', tooltip: 'The capsule\'s half height when crouched. The standing one is the character controller\'s own.' },
         eyeSpeed: { min: 0, category: 'Body', advanced: true },
+        swimSpeed: { min: 0, category: 'Water', tooltip: 'Top speed swimming. Deep enough that the chest is under the surface, the player swims where it looks: Space rises, Ctrl or C dives, and with neither it floats up to the surface. 0 never swims: it walks along the bottom.' },
+        swimChest: { category: 'Water', advanced: true, tooltip: 'How far above the character\'s centre its chest is. Under the water there, the player swims.' },
         camera: { category: 'Look', tooltip: 'The camera that looks, under this entity. Empty is the first child that carries one.' },
         pointerLock: { category: 'Look', tooltip: 'Take the pointer for looking once the player clicks, instead of looking while a button is held.' },
         touchLook: { category: 'Look', tooltip: 'Look by dragging a finger on the right of the screen.' },
