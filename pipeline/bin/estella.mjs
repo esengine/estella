@@ -75,6 +75,12 @@ against the limits in force. The size report rides the result rather than being 
 second file — \`result.size\` carries the verdicts the build dialog draws, so CI
 and the editor cannot disagree about whether a build fits.
 
+bake-model writes the mesh and supporting assets beside its source. For a rig or
+blend shapes, place the reported .esprefab in a scene to keep the bindings. The
+prefab plays the first clip unless the source supplies an animation controller.
+For these models --sheet shows the front, right-facing profile, back and
+three-quarter views at one scale, with silhouettes below them.
+
 import-source uses the editor's converters and the source's saved import settings.
 It writes an Aseprite sheet and animation clips, a layered PSD's sprites and prefab,
 a packed sprite sheet's sprites and clips (TexturePacker's JSON, cocos2d .plist or
@@ -959,7 +965,7 @@ if (opts.command === 'bake-model') {
     }
     const { report } = baked;
     for (const w of report.warnings) console.warn(`  ! ${w}`);
-    console.log(JSON.stringify({ seconds: (Date.now() - started) / 1000, vertices: report.vertices, triangles: report.triangles, bounds: report.bounds.size, normalBake: report.normalBake, probes: baked.probes, renderer: baked.renderer }, null, 2));
+    console.log(JSON.stringify({ seconds: (Date.now() - started) / 1000, vertices: report.vertices, triangles: report.triangles, bounds: report.bounds.size, normalBake: report.normalBake, probes: baked.probes, renderer: baked.renderer, prefab: baked.prefab }, null, 2));
     ok = true;
   } catch (err) {
     console.error(`bake-model: ${err instanceof Error ? err.message : String(err)}`);

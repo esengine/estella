@@ -3,8 +3,9 @@
 import { createRequire } from 'node:module';
 import { encodeMesh } from 'esengine';
 import { encodeRgbaPng } from '../assets/png';
-import { bakeModel, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_IMPORT, ROCK_GRAIN_SIZE, TREE_PICTURE_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, treeNormalPicture, validateModelSource, type ModelReport } from './index';
+import { bakeModel, HAIR_CUTOFF, modelMaterialDoc, needsPreparing, prepareModeling, renderModelSheet, rockGrainPicture, rockMaterialSource, ROCK_GRAIN_IMPORT, ROCK_GRAIN_SIZE, TREE_PICTURE_SIZE, treeFarMaterialDoc, treeLeafPicture, treeMaterialSource, treeNormalPicture, validateModelSource, type ModelReport } from './index';
 import { piecesPrefabOf } from './fracture';
+import { controllerOf, prefabOf, timelineOf } from './rig';
 import { startNormalBake, type NormalMap } from './normalBake';
 import { openProbeCache } from './probeCache';
 import { probeCount, runBakeAcross, shadeAcross } from './probeWorkers';
@@ -19,6 +20,8 @@ export interface ModelFiles {
     report: ModelReport;
     files: ModelFile[];
     renderer: Record<string, unknown>;
+    /** Project-relative entry point for the mesh, skeleton and playback components of a moving model. */
+    prefab?: string;
     /** A tree as it is drawn past a plant's reach: the names of its cards' mesh, of the picture they show and of the material that draws them. */
     far?: { mesh: string; texture: string; material: string };
     sheet?: Uint8Array;
@@ -29,7 +32,7 @@ export interface ModelFileOptions {
     sheet?: boolean;
     jobs?: number;
     cacheDir?: string;
-    /** Where in the project the files will lie (`assets/models`): a fractured model's prefab names its pieces' meshes from there. */
+    /** Where in the project the files will lie (`assets/models`), used by prefabs that reference them. */
     assetDir?: string;
 }
 
@@ -39,9 +42,6 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     const source = validateModelSource(raw);
     if (needsPreparing(source.steps)) await prepareModeling(createRequire(import.meta.url).resolve('manifold-3d/manifold.wasm'));
     const baked = bakeModel(source);
-    for (const [what, has] of [['a rig', baked.rig], ['shapes', baked.shapes], ['hair cards', baked.hair]] as const) {
-        if (has) throw new Error(`bake-model writes a still model's mesh, maps and material; this one has ${what}, which the editor writes`);
-    }
     let normal: NormalMap | null = null;
     let probes: ModelFiles['probes'];
     if (baked.detail) {
@@ -67,6 +67,7 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
         occlusion: normal?.occlusion ? `${stem}_occlusion.png` : null,
         emissive: normal?.emissiveRgba ? `${stem}_emissive.png` : null,
         material: `${stem}.esmaterial`,
+        hair: baked.hair ? { strands: `${stem}_strands.png`, flow: `${stem}_flow.png`, shift: `${stem}_shift.png` } : null,
         packed: normal?.packed ?? null,
         sway: baked.sway ?? null,
     };
@@ -80,6 +81,16 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     const relief = treed && baked.relief ? `${stem}_leaves_normal.png` : null;
     const material = modelMaterialDoc(dressed, closed, relief ? { ...names, normal: relief } : names);
     const files: ModelFile[] = [{ name: names.mesh, bytes: encodeMesh(baked.data) }];
+    const addDocument = (name: string, doc: unknown): void => {
+        files.push({ name, bytes: new TextEncoder().encode(`${JSON.stringify(doc, null, 2)}\n`) });
+    };
+    if (baked.hair && names.hair) {
+        for (const key of ['strands', 'flow', 'shift'] as const) {
+            const map = baked.hair.maps[key];
+            const importer = { sRGB: false, ...(key === 'strands' ? { mipCoverage: HAIR_CUTOFF } : {}) };
+            files.push({ name: names.hair[key], bytes: encodeRgbaPng(map.size, map.size, map.rgba), importer });
+        }
+    }
     if (normal && names.normal) files.push({ name: names.normal, bytes: encodeRgbaPng(normal.size, normal.size, normal.rgba), importer: dataMap(normal.size) });
     if (normal?.colorRgba && names.color) files.push({ name: names.color, bytes: encodeRgbaPng(normal.size, normal.size, normal.colorRgba), importer: dataMap(normal.size) });
     if (normal?.surfaceRgba && names.surface) files.push({ name: names.surface, bytes: encodeRgbaPng(normal.size, normal.size, normal.surfaceRgba), importer: dataMap(normal.size) });
@@ -95,14 +106,22 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
         // Colours as the material multiplies them, linear: read as numbers.
         files.push({ name: far.texture, bytes: encodeRgbaPng(baked.far!.width, baked.far!.height, baked.far!.rgba), importer: { sRGB: false } });
         files.push({ name: `${stem}_far_normal.png`, bytes: encodeRgbaPng(baked.far!.width, baked.far!.height, baked.far!.normal), importer: { sRGB: false } });
-        files.push({ name: far.material, bytes: new TextEncoder().encode(`${JSON.stringify(treeFarMaterialDoc(source, baked, `${stem}_far_normal.png`), null, 2)}\n`) });
+        addDocument(far.material, treeFarMaterialDoc(source, baked, `${stem}_far_normal.png`));
     }
-    if (material) files.push({ name: names.material, bytes: new TextEncoder().encode(`${JSON.stringify(material, null, 2)}\n`) });
+    if (material) addDocument(names.material, material);
     const blended = dressed.material?.alpha === 'blend';
+    // Generated files are siblings on disk. A prefab addresses them from the project
+    // root. A texture supplied by the source already has a project path.
+    const dir = options.assetDir?.replace(/\\/g, '/').replace(/\/+$/, '');
+    const placed = (name: string): string => dir ? `${dir}/${name}` : name;
+    const texture = names.color ?? names.hair?.strands ?? (treed ? leaves : null);
+    const surface = (ref: (name: string) => string) => ({
+        ...(material ? { material: ref(names.material) } : names.normal ? { normalMap: ref(names.normal) } : {}),
+        ...(texture ? { texture: ref(texture) } : source.material?.texture ? { texture: source.material.texture } : {}),
+    });
     const renderer = {
         mesh: names.mesh,
-        ...(material ? { material: names.material } : names.normal ? { normalMap: names.normal } : {}),
-        ...(names.color ? { texture: names.color } : source.material?.texture ? { texture: source.material.texture } : treed ? { texture: leaves } : {}),
+        ...surface((name) => name),
         lit: true,
         opaque: !blended,
         cullBackfaces: closed && !dressed.material?.alpha,
@@ -110,16 +129,34 @@ export async function bakeModelFiles(raw: unknown, stem: string, options: ModelF
     // A fractured model's pieces, as the editor writes them: a mesh each and the prefab a `Breakable` lets go, which
     // names its files as it is told they will lie (`assetDir`), since a prefab finds a mesh by its place in the project.
     const shards = baked.shards ?? [];
-    const placed = (name: string): string => `${options.assetDir ? `${options.assetDir.replace(/\/+$/, '')}/` : ''}${name}`;
     shards.forEach((shard, k) => files.push({ name: `${stem}_piece_${k + 1}.esmesh`, bytes: encodeMesh(shard.data) }));
     if (shards.length) {
-        const prefab = piecesPrefabOf(stem, shards.map((shard, k) => ({ mesh: placed(`${stem}_piece_${k + 1}.esmesh`), center: shard.center })), {
-            material: material ? placed(names.material) : null, normalMap: !material && names.normal ? placed(names.normal) : null,
-            texture: names.color ? placed(names.color) : source.material?.texture ?? null,
-        });
-        files.push({ name: `${stem}_pieces.esprefab`, bytes: new TextEncoder().encode(`${JSON.stringify(prefab, null, 2)}\n`) });
+        const prefab = piecesPrefabOf(stem, shards.map((shard, k) => ({ mesh: placed(`${stem}_piece_${k + 1}.esmesh`), center: shard.center })), surface(placed));
+        addDocument(`${stem}_pieces.esprefab`, prefab);
     }
-    if (!options.sheet) return { report: baked.report, files, renderer, ...(far ? { far } : {}), ...(probes ? { probes } : {}) };
-    const sheet = renderModelSheet(baked, ['front', 'right', 'top', 'iso'], 512);
-    return { report: baked.report, files, renderer, ...(far ? { far } : {}), sheet: encodeRgbaPng(sheet.width, sheet.height, sheet.rgba), ...(probes ? { probes } : {}) };
+    const result: ModelFiles = { report: baked.report, files, renderer, ...(far ? { far } : {}), ...(probes ? { probes } : {}) };
+    if (baked.rig || baked.shapes) {
+        const joints = baked.rig?.joints ?? [];
+        const shapes = baked.shapes?.names ?? [];
+        const clips = source.animations ?? [];
+        const clipName = (name: string): string => `${stem}_${name}.estimeline`;
+        for (const clip of clips) addDocument(clipName(clip.name), timelineOf(clip, joints, shapes));
+        // An animator resolves timelines from its own folder.
+        const controller = `${stem}.esanimator`;
+        if (source.controller) addDocument(controller, controllerOf(source.controller, clips, clipName, source.rig));
+        const prefab = `${stem}.esprefab`;
+        addDocument(prefab, prefabOf(stem, placed(names.mesh), joints, renderer.cullBackfaces,
+            clips[0] ? placed(clipName(clips[0].name)) : null, source.controller ? placed(controller) : null, {
+                ...surface(placed), opaque: renderer.opaque, shapes: shapes.length, goals: source.rig?.goals,
+                attach: source.attach, springs: baked.rig?.springs, colliders: source.rig?.colliders,
+                ...(baked.hair?.chainRoots ? { sway: { ...source.hairSway, chainRoots: baked.hair.chainRoots } } : {}),
+            }));
+        result.prefab = placed(prefab);
+    }
+    if (!options.sheet) return result;
+    // The left camera gives a right-facing profile, aligned with turnaround rows.
+    const sheet = renderModelSheet(baked, baked.rig || baked.shapes
+        ? ['front', 'left', 'back', 'iso']
+        : ['front', 'right', 'top', 'iso'], 512);
+    return { ...result, sheet: encodeRgbaPng(sheet.width, sheet.height, sheet.rgba) };
 }

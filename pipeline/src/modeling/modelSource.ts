@@ -18,6 +18,8 @@ import { booleanOp } from './booleans';
 import { fractureOp } from './fracture';
 import { uvStep } from './modelUv';
 import { lathe, loft } from './surfaces';
+import { checkRows, checkTurnaround, turnaround } from './turnaround';
+import { cage, checkColors, checkLoops } from './cage';
 import { subdivide } from './subdivide';
 import { decimate, triangleCount } from './decimate';
 import { displace, DISPLACE_PATTERNS } from './displace';
@@ -147,7 +149,7 @@ export interface NormalBakeSource {
     occlusion?: boolean | NormalBakeOcclusion;
 }
 
-type Kind = 'number' | 'integer' | 'boolean' | 'string' | 'vec3' | 'number|vec3' | 'number|vec2' | 'number|numbers'
+type Kind = 'rows' | 'loops' | 'colors' | 'number' | 'integer' | 'boolean' | 'string' | 'vec3' | 'number|vec3' | 'number|vec2' | 'number|numbers'
     | 'color' | 'points' | 'faces' | 'edges' | 'axis' | 'pivot' | 'parts' | 'noise' | 'sections' | 'section' | 'vec3s' | 'numbers' | 'operation' | 'uvmode' | 'number|vec2only' | 'vec2' | 'pattern' | 'near' | 'where' | 'guides' | 'line' | 'view' | 'strokes' | 'loose' | 'cuts' | 'build' | 'angles' | 'reaches' | 'levels' | 'sliders' | 'clothPanels' | 'clothSeams' | 'clothTacks' | 'clothTies' | 'offsets';
 
 interface OpSpec {
@@ -173,6 +175,8 @@ const PLACED = { at: 'vec3', tag: 'string', color: 'color' } as const;
 /** Every op a step may name. Add one here and validation, the docs line and the build all know it. */
 export const MODEL_OPS: Record<string, OpSpec> = {
     box: { params: { size: 'number|vec3', ...PLACED }, required: ['size'], run: ops.box as OpSpec['run'], says: 'adds a box centred on `at`' },
+    turnaround: { params: { origin: 'vec3', unitsPerPixel: 'number', rows: 'rows', sides: 'integer', cap: 'boolean', ...PLACED }, required: ['origin', 'unitsPerPixel', 'rows'], run: turnaround as OpSpec['run'], says: 'traces level rings from front and right-facing profile drawings using pixel origin [front centre, floor, side centre] and top-down rows [y, left, right, back, front], sides a multiple of four, cap false for cloth' },
+    cage: { params: { vertices: 'vec3s', loops: 'loops', colors: 'colors', smooth: 'boolean', ...PLACED }, required: ['vertices', 'loops'], run: cage as OpSpec['run'], says: 'adds a control mesh of [x, y, z] vertices and outward counterclockwise index loops, optionally one linear RGB or RGBA per face' },
     plane: { params: { size: 'number|vec2', ...PLACED }, required: ['size'], run: ops.plane as OpSpec['run'], says: 'adds a flat XZ rectangle facing up' },
     cylinder: { params: { radius: 'number', height: 'number', radiusTop: 'number', sides: 'integer', ...PLACED }, required: ['radius', 'height'], run: ops.cylinder as OpSpec['run'], says: 'adds an upright cylinder; `radiusTop` tapers it' },
     cone: { params: { radius: 'number', height: 'number', sides: 'integer', ...PLACED }, required: ['radius', 'height'], run: ops.cone as OpSpec['run'], says: 'adds an upright cone' },
@@ -388,6 +392,9 @@ function checkLevels(v: unknown): string | null {
 }
 
 const KIND_CHECK: Record<Kind, (v: unknown) => string | null> = {
+    rows: checkRows,
+    loops: checkLoops,
+    colors: checkColors,
     number: (v) => (isNum(v) ? null : 'must be a number'),
     integer: (v) => (Number.isInteger(v) ? null : 'must be a whole number'),
     boolean: (v) => (typeof v === 'boolean' ? null : 'must be true or false'),
@@ -663,6 +670,10 @@ function validatePlain(raw: unknown): ModelSource {
             if (bad) refuse(`${key} ${bad}`);
         }
         for (const need of spec.required) if (step[need] === undefined) refuse(`${need} is required`);
+        if (step.op === 'turnaround') {
+            const issue = checkTurnaround(step as unknown as Parameters<typeof checkTurnaround>[0]);
+            if (issue) refuse(issue);
+        }
         if (step.op === 'decimate' && step.from !== undefined && !(source.steps as Partial<ModelStep>[]).slice(0, index).some((s) => s?.id === step.from)) refuse(`from "${String(step.from)}" is no earlier step's id`);
         return undefined;
     });

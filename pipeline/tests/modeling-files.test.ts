@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, expect, it } from 'vitest';
-import { bakeModelFiles } from '../src/modeling/modelFiles';
-import { validateModelSource, type ModelStep } from '../src/modeling';
+import { decodeMesh, MeshChannel, validatePrefab, type PrefabData } from 'esengine';
+import { bakeModelFiles, type ModelFile } from '../src/modeling/modelFiles';
+import { bakeModel, HAIR_CUTOFF, renderModelSheet, validateModelSource, type ModelStep } from '../src/modeling';
+import { encodeRgbaPng } from '../src/assets/png';
 
 const slab: ModelStep = { id: 'dense', op: 'box', size: [2, 0.4, 2], color: [0.5, 0.5, 0.5], tag: 'slab' };
 const thin: ModelStep = { op: 'decimate', from: 'dense', ratio: 1 };
@@ -101,11 +103,108 @@ describe('the files a still model bakes to', () => {
         expect(material.properties.u_detailSize).toBeGreaterThan(0.6);
         expect(renderer).toMatchObject({ mesh: 'crag.esmesh', material: 'crag.esmaterial' });
     });
+});
 
-    it('leaves a model with a rig to the editor, and says so', async () => {
-        await expect(bakeModelFiles({
-            version: 1, rig: { joints: [{ name: 'root', at: [0, 0, 0] }, { name: 'tip', at: [0, 1, 0], parent: 'root' }] },
-            steps: [{ op: 'cylinder', radius: 0.2, height: 1, at: [0, 0.5, 0] }],
-        }, 'arm')).rejects.toThrow(/has a rig/);
+describe('the files a moving model bakes to', () => {
+    const arm = {
+        version: 1, rig: { joints: [{ name: 'base', at: [0, 0, 0] }, { name: 'tip', at: [0, 1, 0], parent: 'base' }] },
+        steps: [{ op: 'cylinder', radius: 0.2, height: 1, at: [0, 0.5, 0] }],
+    };
+    const bend = { name: 'bend', duration: 1, loop: false, tracks: [{ joint: 'tip', rotate: [[0, 0, 0, 0], [1, 0, 0, 30]] }] };
+    const read = <T = Record<string, unknown>>(files: ModelFile[], name: string): T =>
+        JSON.parse(new TextDecoder().decode(files.find((f) => f.name === name)!.bytes));
+    const entities = (files: ModelFile[]) => {
+        const prefab = read<PrefabData>(files, 'arm.esprefab');
+        expect(validatePrefab(prefab)).toEqual([]);
+        return prefab.entities;
+    };
+
+    it('places a right-facing profile and the back beside the measured front in a character sheet', async () => {
+        const source = { ...arm, steps: [{
+            op: 'turnaround', origin: [10, 100, 150], unitsPerPixel: 0.01,
+            rows: [[0, 4, 16, 143, 157], [80, 2, 18, 142, 158], [100, 0, 20, 142, 180]],
+        }] };
+        const { sheet } = await bakeModelFiles(source, 'boot', { sheet: true });
+        const expected = renderModelSheet(bakeModel(source), ['front', 'left', 'back', 'iso'], 512);
+        expect(sheet).toEqual(encodeRgbaPng(expected.width, expected.height, expected.rgba));
+    });
+
+    it('keeps a rest pose without inventing a player and places accessories on their joints', async () => {
+        const { files } = await bakeModelFiles({ ...arm, attach: [{ joint: 'tip', prefab: 'assets/bracelet.esprefab' }] }, 'arm');
+        const [root, , tip, band] = entities(files);
+        expect(root.components.map((c) => c.type)).toEqual(['Transform', 'MeshRenderer', 'MeshSkin']);
+        expect(band.parent).toBe(tip.prefabEntityId);
+        expect(band.nestedPrefab?.prefabPath).toBe('assets/bracelet.esprefab');
+    });
+
+    it('writes a bound mesh and a prefab whose hierarchy the first clip plays', async () => {
+        const { files, prefab } = await bakeModelFiles({
+            ...arm, material: { alpha: 'blend', texture: 'assets/art/fabric.png' }, animations: [bend],
+        }, 'arm', { assetDir: 'assets/people/' });
+        expect(prefab).toBe('assets/people/arm.esprefab');
+        const mesh = decodeMesh(files.find((f) => f.name === 'arm.esmesh')!.bytes);
+        expect(mesh.channels.map((c) => c.semantic)).toEqual(expect.arrayContaining([MeshChannel.Joints, MeshChannel.Weights]));
+        expect(mesh.inverseBindMatrices).toHaveLength(32);
+        expect(mesh.inverseBindMatrices![16 + 13]).toBeCloseTo(-1);
+        const [root, base, tip] = entities(files);
+        expect(files.map((f) => f.name)).toContain('arm.esmaterial');
+        expect(root.components).toEqual(expect.arrayContaining([
+            { type: 'MeshRenderer', data: expect.objectContaining({
+                mesh: 'assets/people/arm.esmesh', material: 'assets/people/arm.esmaterial', texture: 'assets/art/fabric.png', opaque: false,
+            }) },
+            { type: 'MeshSkin', data: { joints: [base.prefabEntityId, tip.prefabEntityId] } },
+            { type: 'TimelinePlayer', data: { timeline: 'assets/people/arm_bend.estimeline', playing: true } },
+        ]));
+        expect(tip.parent).toBe(base.prefabEntityId);
+        expect(tip.components[0].data.position).toEqual({ x: 0, y: 1, z: 0 });
+        expect(read(files, 'arm_bend.estimeline')).toMatchObject({
+            wrapMode: 'once', tracks: [{ childPath: `${base.name}/${tip.name}`, component: 'Transform' }],
+        });
+    });
+
+    it('plays all clips through a controller when supplied, using local filenames inside it', async () => {
+        const { files } = await bakeModelFiles({
+            ...arm, animations: [bend, { ...bend, name: 'idle', loop: true }],
+            controller: { initial: 'Idle', states: [{ name: 'Idle', clip: 'idle' }, { name: 'Bend', clip: 'bend' }] },
+        }, 'arm', { assetDir: 'assets/people' });
+        expect(files.map((f) => f.name)).toEqual(expect.arrayContaining(['arm_bend.estimeline', 'arm_idle.estimeline']));
+        expect(read(files, 'arm.esanimator')).toMatchObject({
+            initialState: 'Idle', states: [{ motion: { clip: 'arm_idle.estimeline', loop: true } }, { motion: { clip: 'arm_bend.estimeline', loop: false } }],
+        });
+        const root = entities(files)[0];
+        expect(root.components.find((c) => c.type === 'Animator')?.data.controller).toBe('assets/people/arm.esanimator');
+        expect(root.components.some((c) => c.type === 'TimelinePlayer')).toBe(false);
+    });
+
+    it('plays expression tracks even on a mesh without a skeleton', async () => {
+        const { files } = await bakeModelFiles({
+            version: 1, steps: [slab], shapes: [{ name: 'lift', moves: [{ faces: '+y', translate: [0, 0.1, 0] }] }],
+            animations: [{ name: 'rise', duration: 1, shapes: [{ name: 'lift', value: [[0, 0], [1, 1]] }] }],
+        }, 'arm');
+        const root = entities(files)[0];
+        expect(root.components.some((c) => c.type === 'MeshSkin')).toBe(false);
+        expect(root.components.find((c) => c.type === 'MeshMorph')?.data.weights).toEqual([0]);
+        expect(read(files, 'arm_rise.estimeline')).toMatchObject({
+            tracks: [{ childPath: '', component: 'MeshMorph', channels: [{ property: 'weights.0' }] }],
+        });
+    });
+
+    it('keeps the spring chains and the data maps of a hair rig together', async () => {
+        const { files, renderer } = await bakeModelFiles({
+            version: 1, steps: [{ op: 'sphere', radius: 1 }, { op: 'hair', faces: 'all', count: 10, length: 0.5 }],
+            hairSway: { chains: 2, bones: 3, stiffness: 0.25 },
+        }, 'arm', { assetDir: 'assets/hair' });
+        expect(renderer).toMatchObject({ texture: 'arm_strands.png', material: 'arm.esmaterial', cullBackfaces: false });
+        expect(files.filter((f) => f.name.endsWith('.png')).map((f) => f.importer)).toEqual([
+            { sRGB: false, mipCoverage: HAIR_CUTOFF }, { sRGB: false }, { sRGB: false },
+        ]);
+        expect(read(files, 'arm.esmaterial')).toMatchObject({
+            shader: 'builtin:hair', properties: { u_flowMap: 'arm_flow.png', u_shiftMap: 'arm_shift.png' },
+        });
+        const rows = entities(files);
+        expect(rows[0].components.find((c) => c.type === 'MeshRenderer')?.data.texture).toBe('assets/hair/arm_strands.png');
+        const springs = rows.flatMap((e) => e.components).filter((c) => c.type === 'SpringBone');
+        expect(springs).toHaveLength(2);
+        expect(springs[0].data.stiffness).toEqual(0.25);
     });
 });
