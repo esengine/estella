@@ -554,6 +554,30 @@ function translatedSunHistory(effect) {
     about: 'A sideways camera move reuses the same sky directions while the ridge moves in perspective' };
 }
 
+function revealedSkyHistory(effect) {
+  const id = `oracle-sky-disocclusion-during-${effect}`;
+  const radiance = [0.9, 0.55, 0.3];
+  const doc = scene(id, () => [
+    camera({ projectionType: 0, fov: 60, nearPlane: 0.1, farPlane: 240 }),
+    mesh('Shaded ridge', 'cube', [-6, 0, -12], [0.12, 0.14, 0.0001], [0.004, 0.008, 0.015], { lit: false }),
+    volume([
+      { type: 'oracleFlatSky', enabled: true, uniforms: { u_r: radiance[0], u_g: radiance[1], u_b: radiance[2] } },
+      { type: effect, enabled: true, uniforms: { u_blend: 0.05 } },
+    ]),
+  ]);
+  doc.entities[0].components[0] = transform([0, 0, 0]);
+  const move = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x' };
+  const setField = [{ ...move, value: 0, steps: 24 }, { ...move, value: 0.45, steps: 1 }];
+  // TAA's bilinear sample and TSR's spatial resolve have different edge
+  // footprints. Probe the first clear sample for each, then the sky beyond it.
+  const edge = effect === 'taa' ? 120 : 119;
+  const expect = [edge, 122, 124, 128].map(x => ({
+    x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb: encodeLinear8(radiance), tol: x === edge ? 12 : 6,
+  }));
+  return { id, doc, colorSpace: 'linear', msaa: 1, setField, expect,
+    about: 'Newly revealed sky beside a shaded ridge rejects history from the previously covering surface' };
+}
+
 function moonlessStars() {
   const id = 'oracle-sky-moonless-stars';
   const doc = scene(id, () => [
@@ -2741,6 +2765,8 @@ export const SKY_SCENES = [
   smallMoon(true),
   translatedSunHistory('taa'),
   translatedSunHistory('tsr'),
+  revealedSkyHistory('taa'),
+  revealedSkyHistory('tsr'),
   moonlessStars(),
   starfieldRolledFootprint(),
   starsAtAltitude(true),

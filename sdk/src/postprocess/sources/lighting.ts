@@ -34,7 +34,17 @@ const DOF_FOCUS_DEPTH_GLSL = `float dofFocusDepth(ivec2 texel, ivec2 size, float
 const TEMPORAL_COVERAGE_PARAMS = `#pragma param u_hasResolvedCoverage float default(0) ui(hidden)
 #pragma param u_sceneCoverageSource texture default(black)`;
 
-const TEMPORAL_REPROJECT_GLSL = `vec4 temporalPreviousClip(vec2 uv, float depth) {
+const TEMPORAL_REPROJECT_GLSL = `float temporalCoverage(vec2 uv) {
+    return u_hasResolvedCoverage > 0.5 ? textureLod(u_sceneCoverageSource, uv, 0.0).a : 1.0;
+}
+
+float temporalCoverageWeight(vec2 uv, float center) {
+    // Keep the clip range on the visible layer. Across a silhouette, a quarter
+    // change in coverage is already an entire sample of a four-sample resolve.
+    return max(1.0 - 4.0 * abs(temporalCoverage(uv) - center), 0.0);
+}
+
+vec4 temporalPreviousClip(vec2 uv, float depth) {
     mat4 previous = mat4(u_prevViewProjection0, u_prevViewProjection1, u_prevViewProjection2, u_prevViewProjection3);
     if (u_camera.w > 0.5 && depth >= 1.0) {
         ivec2 size = textureSize(u_sceneCoverageSource, 0);
@@ -1269,21 +1279,6 @@ void main() {
     vec2 uvNow = v_texCoord + u_jitter.xy * 0.5;
     vec4 cur = texture(u_texture, uvNow);
 
-    // The neighbourhood the history has to look like: its mean and spread, in a
-    // space where colour and brightness are apart.
-    vec3 m1 = vec3(0.0);
-    vec3 m2 = vec3(0.0);
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            vec3 s = toYCoCg(compress(texture(u_texture, uvNow + vec2(float(x), float(y)) * texel).rgb));
-            m1 += s;
-            m2 += s * s;
-        }
-    }
-    vec3 mean = m1 / 9.0;
-    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
-    vec3 curY = toYCoCg(compress(cur.rgb));
-
     // The surface this output pixel shows is the one drawn at uvNow: its depth and its point are read there too, so a
     // still point projects back to v_texCoord and the history is read where the unshifted picture has it.
     ivec2 dsize = textureSize(u_sceneDepth, 0);
@@ -1304,6 +1299,23 @@ void main() {
              && puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0;
     if (!seen) { fragColor = cur; return; }
 
+    // Neighbours that see a different share of sky cannot vouch for old colour
+    // on this pixel. Fully covered and fully open interiors keep the same filter.
+    float coverage = temporalCoverage(uvNow);
+    vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+    float total = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 uv = uvNow + vec2(float(x), float(y)) * texel;
+            float weight = temporalCoverageWeight(uv, coverage);
+            vec3 s = toYCoCg(compress(textureLod(u_texture, uv, 0.0).rgb));
+            m1 += s * weight;
+            m2 += s * s * weight;
+            total += weight;
+        }
+    }
+    vec3 mean = m1 / total;
+    vec3 sigma = sqrt(max(m2 / total - mean * mean, vec3(0.0)));
     vec3 hist = toYCoCg(compress(historyBicubic(puv)));
     // Pulled toward the neighbourhood's mean until it sits inside the box the
     // current frame spans: what it clips is what no longer matches.
@@ -1316,7 +1328,7 @@ void main() {
     // A fast-moving pixel trusts the new frame more: its history is thin.
     float speed = length((puv - v_texCoord) / texel);
     float blend = mix(u_blend, min(u_blend * 4.0, 1.0), clamp(speed, 0.0, 1.0));
-    vec3 outY = mix(hist, curY, blend);
+    vec3 outY = mix(hist, toYCoCg(compress(cur.rgb)), blend);
     fragColor = vec4(expand(fromYCoCg(outY)), cur.a);
 }
 #pragma end
@@ -1405,6 +1417,8 @@ void main() {
     vec2 uvNow = v_texCoord + u_jitter.xy * 0.5;
     vec2 pos = uvNow * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(pos + 0.5));
+    vec2 uvC = (vec2(base) + 0.5) * texel;
+    float coverage = temporalCoverage(uvC);
 
     // The frame's pixels around this output pixel, weighed by how near their centres are (in the frame's own pixels): the picture
     // the frame alone says, and the neighbourhood the history has to look like.
@@ -1412,6 +1426,7 @@ void main() {
     float wsum = 0.0;
     vec3 m1 = vec3(0.0);
     vec3 m2 = vec3(0.0);
+    float total = 0.0;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 at = base + ivec2(x, y);
@@ -1421,19 +1436,21 @@ void main() {
             acc += c * w;
             wsum += w;
             vec3 y3 = toYCoCg(c);
-            m1 += y3;
-            m2 += y3 * y3;
+            vec2 uv = (vec2(at) + 0.5) * texel;
+            float weight = temporalCoverageWeight(uv, coverage);
+            m1 += y3 * weight;
+            m2 += y3 * y3 * weight;
+            total += weight;
         }
     }
-    vec3 mean = m1 / 9.0;
-    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
+    vec3 mean = m1 / total;
+    vec3 sigma = sqrt(max(m2 / total - mean * mean, vec3(0.0)));
     vec3 curC = acc / max(wsum, 1e-5);
     float alpha = texelFetch(u_texture, clamp(base, ivec2(0), size - 1), 0).a;
     vec3 curY = toYCoCg(curC);
 
     // The nearest pixel of the frame: the surface it shows, and where that surface was a frame ago. The output pixel sits a little off
     // its centre, and the history is read the same little off where that surface was.
-    vec2 uvC = (vec2(base) + 0.5) * texel;
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     float d = depthAt(screenTexel(uvC, dsize), dsize);
     vec4 prev = temporalPreviousClip(uvC, d);
