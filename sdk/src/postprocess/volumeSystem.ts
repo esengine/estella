@@ -24,7 +24,7 @@ import { applyCloudsToFog } from './cloudShafts';
 import { CLOUD_MASKS, CLOUD_MIN_COVERAGE, cloudAnchorCut, cloudAnchorOf, cloudWeatherCut, cloudGeometryKey, emptyCloudCoverage, skyCloudCoverage, skyCloudOvercast, type CloudAnchor, type CloudCoverage, type CloudWeather } from './cloudShadowParams';
 import { setSkyClockWind, skyClockRevision, writeSkyClock } from './skyClock';
 import { applyCloudBake } from './cloudBake';
-import { applySkySunHorizon, planetSkyFrame, skyParamsOf } from './skyEnvironment';
+import { applyPlanetSky, applySkySunHorizon, planetSkyFrame, skyParamsOf } from './skyEnvironment';
 import { applyRainSheltersToRain } from '../render/rainShelter';
 import { applyWetGroundToEffects, hasWetGround } from './wetGroundState';
 import { applyFogOfWarToFog } from '../render/fogOfWar';
@@ -618,6 +618,8 @@ export function effectsAt(volumes: { data: PostProcessVolumeData; tx: VolumeTran
             }
         }
     }
+    // On a planet the sky is that planet's, seen from the eye's height over it: before the clouds are baked from it.
+    applyPlanetSky(blended, { x, y, z });
     applyCloudBake(blended, { x, z }, masks, sun, perspective);
     applySkyStill(blended);
     applyCloudsToFog(blended);

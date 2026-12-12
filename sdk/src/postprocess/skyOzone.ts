@@ -47,7 +47,7 @@ float ozoneBand(float closestSquared, float start, float end) {
 }
 float ozoneDepth(float radiusSquared, float along) {
     float closestSquared = radiusSquared - along * along;
-    const vec3 radii = vec3(R_E + ${LOWER_HEIGHT}.0, R_E + ${PEAK_HEIGHT}.0, R_E + ${UPPER_HEIGHT}.0);
+    vec3 radii = vec3(R_E + ${LOWER_HEIGHT}.0, R_E + ${PEAK_HEIGHT}.0, R_E + ${UPPER_HEIGHT}.0);
     vec3 cuts = sqrt(max(radii * radii - closestSquared, vec3(0.0)));
     float depth = ozoneBand(closestSquared, max(along, cuts.x), cuts.y)
                 + ozoneBand(closestSquared, max(along, cuts.y), cuts.z);

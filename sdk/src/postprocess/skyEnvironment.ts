@@ -53,13 +53,18 @@ export interface SkyEnvironmentInput {
 export const SKY_GROUND_RADIUS_KM = 6360;
 export const SKY_ATMOSPHERE_RADIUS_KM = 6420;
 export const SKY_SUN_RADIUS_DEGREES = 0.265;
-const R_E = SKY_GROUND_RADIUS_KM;
+/**
+ * The ground and the top of the air of the sky being worked out, kilometres from its centre: the Earth's, or a planet's (`u_skyGroundKm`, which
+ * applyPlanetSky sets from the planet's radius) with the same air over it. Set with the air by {@link withAir}, as BETA_R is.
+ */
+let R_E = SKY_GROUND_RADIUS_KM;
+let R_A = SKY_ATMOSPHERE_RADIUS_KM;
+const groundOf = (km: number): number => (km > 0 ? km : SKY_GROUND_RADIUS_KM);
 
-function skyHorizonY(altitude: number): number {
-    const radius = R_E + altitude;
-    return -Math.sqrt(altitude * (R_E + radius)) / radius;
+function skyHorizonY(altitude: number, ground = R_E): number {
+    const radius = ground + altitude;
+    return -Math.sqrt(altitude * (ground + radius)) / radius;
 }
-const R_A = SKY_ATMOSPHERE_RADIUS_KM;
 const EARTH_AIR = airBetaOf(undefined, 1);
 /**
  * The Rayleigh coefficients of the sky being worked out: set from its input by the two ways in ({@link skyRadianceAt},
@@ -67,9 +72,11 @@ const EARTH_AIR = airBetaOf(undefined, 1);
  */
 let BETA_R: readonly [number, number, number] = EARTH_AIR;
 function withAir<T>(input: SkyEnvironmentInput, run: () => T): T {
-    const before = BETA_R;
+    const before = BETA_R, groundBefore = R_E, topBefore = R_A;
     BETA_R = input.air ?? EARTH_AIR;
-    try { return run(); } finally { BETA_R = before; }
+    R_E = groundOf(input.params('u_skyGroundKm'));
+    R_A = R_E + (SKY_ATMOSPHERE_RADIUS_KM - SKY_GROUND_RADIUS_KM);
+    try { return run(); } finally { BETA_R = before; R_E = groundBefore; R_A = topBefore; }
 }
 const BETA_M = 0.021;
 const H_R = 8;
@@ -724,9 +731,26 @@ export function skySunSetting(effect: BlendedEffect, eye: NonNullable<SkyEnviron
     { up: [number, number, number]; below: number; above: number; weight: number } {
     const P = skyParamsOf(effect);
     const up = planetSkyUp(eye, P) ?? [0, 1, 0];
-    const horizon = Math.asin(skyHorizonY(P('u_altitude')));
+    const horizon = Math.asin(skyHorizonY(P('u_altitude'), groundOf(P('u_skyGroundKm'))));
     const radius = SKY_SUN_RADIUS_DEGREES * P('u_sunSize') * 1.15 * Math.PI / 180;
     return { up: [up[0]!, up[1]!, up[2]!], below: Math.sin(horizon - radius), above: Math.sin(horizon + radius), weight: 1 - clamp01(P('u_panorama')) };
+}
+
+/**
+ * On a planet (`u_planetRadius` above 0) the sky is that planet's: its ground is the planet's sphere, and it is seen from as high over it as the
+ * eye is. With the Earth's ground under a small planet the sky drew its own ground just below eye level, over the real one falling away some
+ * tens of degrees under it, and a camera that rose stayed at the height the effect was given, so space never came.
+ */
+export function applyPlanetSky(effects: Map<string, BlendedEffect>, eye: NonNullable<SkyEnvironmentInput['eye']>): void {
+    const sky = effects.get('skyAtmosphere');
+    if (!sky?.enabled) return;
+    const P = skyParamsOf(sky);
+    const radius = P('u_planetRadius');
+    if (!(radius > 0)) return;
+    const perKm = Math.max(P('u_unitsPerKm'), 1e-3);
+    const distance = Math.hypot(eye.x - P('u_planetX'), eye.y - P('u_planetY'), eye.z - P('u_planetZ'));
+    sky.uniforms.set('u_skyGroundKm', radius / perKm);
+    sky.uniforms.set('u_altitude', Math.max(distance - radius, 0) / perKm);
 }
 
 /** Give effects lit by the sky's sun the same apparent horizon as the procedural sky. */

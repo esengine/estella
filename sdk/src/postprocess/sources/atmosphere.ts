@@ -1176,6 +1176,7 @@ export const atmosphereEffects = {
 #pragma param u_overcast float default(0) range(0,1)
 #pragma param u_haze float default(1) range(0,8)
 #pragma param u_altitude float default(${CLOUD_VERTICAL_DEFAULTS.altitude}) range(0,20)
+#pragma param u_skyGroundKm float default(0) ui(hidden)
 #pragma param u_sunSize float default(1) range(0.2,8)
 #pragma param u_sunBrightness float default(40) range(0,400)
 #pragma param u_sunGlow float default(0) range(0,4)
@@ -1232,8 +1233,10 @@ uniform sampler2D u_sceneTexture;
 uniform highp sampler2D u_sceneDepth;
 out vec4 fragColor;
 
-const float R_E = ${SKY_GROUND_RADIUS_KM.toFixed(1)};
-const float R_A = ${SKY_ATMOSPHERE_RADIUS_KM.toFixed(1)};
+// The ground and the top of the air: the Earth's, or a planet's (u_skyGroundKm, set from its radius) with the same air over it.
+// Set first thing in main(): a const cannot be read from a uniform.
+float R_E = ${SKY_GROUND_RADIUS_KM.toFixed(1)};
+float R_A = ${SKY_ATMOSPHERE_RADIUS_KM.toFixed(1)};
 ${AIR_BETA_GLSL}
 const float BETA_M = 0.021;
 const float H_R = 8.0;
@@ -1410,6 +1413,8 @@ void integrateSkyDiscPixel(vec3 worldDirection, vec3 localDirection, mat3 skyFra
 }
 
 void main() {
+    R_E = u_skyGroundKm > 0.0 ? u_skyGroundKm : ${SKY_GROUND_RADIUS_KM.toFixed(1)};
+    R_A = R_E + ${(SKY_ATMOSPHERE_RADIUS_KM - SKY_GROUND_RADIUS_KM).toFixed(1)};
     if (u_cloudShadowPass > 0.5) {
         // The atlas pass has no scene colour or depth. Reconstruct only the point on the sun's ray through this texel.
         vec2 inTile = (v_texCoord - u_cloudShadowRect.xy) / u_cloudShadowRect.z;

@@ -609,6 +609,8 @@ registerEffect({
         { name: 'u_haze', label: 'Haze', min: 0, max: 8, step: 0.05, defaultValue: 1 },
         // The camera's height above the ground the sky is seen from, in kilometres.
         { name: 'u_altitude', label: 'Altitude', min: 0, max: 20, step: 0.1, defaultValue: CLOUD_VERTICAL_DEFAULTS.altitude },
+        // A planet's ground radius, kilometres, set from its Planet Radius each view (applyPlanetSky); 0 is the Earth's.
+        { name: 'u_skyGroundKm', label: 'Sky Ground Radius', min: 0, max: 100000000, step: 1, defaultValue: 0, internal: true },
         { name: 'u_sunSize', label: 'Sun Size', min: 0.2, max: 8, step: 0.1, defaultValue: 1 },
         { name: 'u_sunBrightness', label: 'Sun Brightness', min: 0, max: 400, step: 1, defaultValue: 40 },
         // The glow round the sun, which the air scatters just off it: 0 is the disc alone, 1 a hazy noon, 3 the blinding sun of a
