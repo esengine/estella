@@ -9,6 +9,7 @@ import type { App } from '../src/app/app';
 import { TextureContent, type CppResourceManager } from '../src/wasm';
 import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import { createPageAtlases } from '../src/terrain/atlases';
+import { Renderer, type RenderTargetHandle } from '../src/render/renderer';
 
 function engine() {
     let next = 20;
@@ -20,6 +21,7 @@ function engine() {
             return handle;
         }),
         restoreTextureContent: vi.fn((_handle: number) => {}),
+        releaseTexture: vi.fn((_handle: number) => {}),
     };
     initResourceManager(rm as unknown as CppResourceManager);
     return { rm, content, app: { wasmModule: null } as unknown as App };
@@ -67,5 +69,38 @@ describe('terrain page atlases after a device loss', () => {
         const atlases = createPageAtlases(app, 2, 4, () => {}, false, true);
         expect(atlases.targets).toEqual([]);
         expect(atlases.textures.map((h) => content.get(h))).toEqual([TextureContent.Composed, TextureContent.Composed]);
+    });
+
+    it.each([1, 2, 3])('releases the entire incomplete atlas set when allocation %i is refused', (attempt) => {
+        const { rm, app } = engine();
+        let next = 0;
+        rm.createTextureFromBytes.mockImplementation(() => ++next === attempt ? 0 : 19 + next);
+        expect(createPageAtlases(app, 3, 512, () => {})).toEqual({ textures: [], targets: [] });
+        expect(rm.createTextureFromBytes).toHaveBeenCalledTimes(attempt);
+        for (let handle = 20; handle < 19 + attempt; handle++) {
+            expect(rm.releaseTexture).toHaveBeenCalledWith(handle);
+            expect(textureRefill(handle)).toBeUndefined();
+        }
+        expect(rm.releaseTexture).toHaveBeenCalledTimes(attempt - 1);
+    });
+
+    it('releases every partial target before using CPU-produced pages', () => {
+        const { rm, app } = engine();
+        const wrapDeviceTexture = vi.fn().mockReturnValueOnce(90).mockReturnValueOnce(0);
+        initResourceManager({ ...rm, wrapDeviceTexture } as unknown as CppResourceManager);
+        const heightTarget = 1 as RenderTargetHandle, paintTarget = 2 as RenderTargetHandle;
+        const createTarget = vi.spyOn(Renderer, 'createRenderTarget').mockReturnValueOnce(heightTarget).mockReturnValueOnce(paintTarget);
+        const targetTexture = vi.spyOn(Renderer, 'getTargetTexture').mockReturnValue(80);
+        const releaseTarget = vi.spyOn(Renderer, 'releaseRenderTarget').mockImplementation(() => {});
+        try {
+            expect(createPageAtlases(app, 2, 512, () => {}, false, true)).toEqual({ textures: [20, 21], targets: [] });
+            expect(releaseTarget.mock.calls).toEqual([[heightTarget], [paintTarget]]);
+            expect(rm.releaseTexture.mock.calls).toEqual([[90]]);
+            expect(textureRefill(90)).toBeUndefined();
+        } finally {
+            createTarget.mockRestore();
+            targetTexture.mockRestore();
+            releaseTarget.mockRestore();
+        }
     });
 });

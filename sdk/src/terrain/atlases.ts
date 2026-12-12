@@ -21,7 +21,7 @@ export interface PageAtlases {
 const TARGET_FLAGS = 2;
 
 /**
- * `count` blank `size`-square atlases (heights, paint, then paint2 for a ground of more than four layers); 0 for one the engine refused.
+ * A complete set of blank atlases (heights, paint, and optionally paint2). A refused allocation releases the incomplete set.
  * The device keeps no copy: a page is made from the source whenever it is wanted, so after a loss `forget` drops them all and they are
  * made again. That leaves the atlases the blank storage they come back with, which is their content, and pays the device for them.
  *
@@ -30,29 +30,41 @@ const TARGET_FLAGS = 2;
  */
 export function createPageAtlases(app: App, count: number, size: number, forget: () => void, pairedPaint = false, drawn = false): PageAtlases {
     const heightOf = (i: number): number => pairedPaint && i === 1 ? 2 * size : size;
+    const rm = getResourceManager();
     if (drawn) {
-        const rm = getResourceManager();
         const targets: RenderTargetHandle[] = [], textures: number[] = [];
-        for (let i = 0; i < count && rm?.wrapDeviceTexture; i++) {
-            const target = Renderer.createRenderTarget(size, heightOf(i), TARGET_FLAGS);
-            const id = target ? Renderer.getTargetTexture(target) : 0;
-            const texture = id ? rm.wrapDeviceTexture(id, size, heightOf(i)) : 0;
-            if (target) targets.push(target);
-            if (!texture) break;
-            textures.push(texture);
+        try {
+            for (let i = 0; i < count && rm?.wrapDeviceTexture; i++) {
+                const target = Renderer.createRenderTarget(size, heightOf(i), TARGET_FLAGS);
+                if (target) targets.push(target);
+                const id = target ? Renderer.getTargetTexture(target) : 0;
+                const texture = id ? rm.wrapDeviceTexture(id, size, heightOf(i)) : 0;
+                if (!texture) break;
+                textures.push(texture);
+            }
+            if (textures.length === count) return { textures, targets };
+        } finally {
+            if (textures.length !== count) {
+                for (const texture of textures) rm?.releaseTexture(texture);
+                for (const target of targets) Renderer.releaseRenderTarget(target);
+            }
         }
-        if (textures.length === count) return { textures, targets };
-        // A renderer without targets: plain atlases, and pages made on the CPU.
-        for (const texture of textures) rm?.releaseTexture(texture);
-        for (const target of targets) Renderer.releaseRenderTarget(target);
     }
+    // With no render target set, allocate plain atlases for CPU-produced pages.
     const params = { filterMode: 'linear', wrapMode: 'clamp', srgb: false } as const;
-    const atlases: number[] = [];
-    for (let i = 0; i < count; i++) {
-        // Stock layered ground keeps both four-channel weight maps in one sampler.
-        const handle = createTextureFromPixels(app.wasmModule, { width: size, height: heightOf(i), pixels: null }, TextureContent.Composed, false, params);
-        if (handle) provideTextureContent(handle, () => { forget(); getResourceManager()?.restoreTextureContent?.(handle); return true; });
-        atlases.push(handle);
+    const textures: number[] = [];
+    try {
+        for (let i = 0; i < count; i++) {
+            // Stock layered ground keeps both four-channel weight maps in one sampler.
+            const handle = createTextureFromPixels(app.wasmModule, { width: size, height: heightOf(i), pixels: null }, TextureContent.Composed, false, params);
+            if (!handle) return { textures: [], targets: [] };
+            textures.push(handle);
+        }
+    } finally {
+        if (textures.length !== count) for (const texture of textures) rm?.releaseTexture(texture);
     }
-    return { textures: atlases, targets: [] };
+    for (const handle of textures) {
+        provideTextureContent(handle, () => { forget(); getResourceManager()?.restoreTextureContent?.(handle); return true; });
+    }
+    return { textures, targets: [] };
 }

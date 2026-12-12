@@ -438,6 +438,7 @@ interface Built extends GroundLayerState {
     pending: boolean;
     /** Why the ground could not be made, once it could not: nothing is drawn or answered for it. */
     failure: string | null;
+    drawFailure?: string;
     /** Bumped whenever modifiers change the ground under it: a page asked for before is thrown away when it lands. */
     edits: number;
     /** The atlas of layers 5 to 8's paint, with layers. */
@@ -1016,11 +1017,12 @@ export class Terrains {
         return false;
     }
 
-    /** Where a terrain's ground stands. A failed one draws and answers nothing, and says why. */
+    /** Where a terrain stands, including errors preparing its draw. */
     status(entity: Entity): TerrainStatus | null {
         const built = this.built_.get(entity);
         if (!built) return null;
-        if (built.failure) return { state: 'failed', reason: built.failure };
+        const failure = built.failure ?? built.drawFailure;
+        if (failure) return { state: 'failed', reason: failure };
         return { state: built.loading || !built.source ? 'loading' : 'ready' };
     }
 
@@ -1174,7 +1176,7 @@ export class Terrains {
         let n = 0;
         const world = this.app_?.world;
         for (const [entity, b] of this.built_) {
-            if (b.failure || !world?.isEntityActive(entity)) continue;
+            if (b.failure || b.drawFailure || !world?.isEntityActive(entity)) continue;
             n += b.wanted.size + (b.loading || !b.instance || b.packing ? 1 : 0)
                 + Number(b.surfacePreparing ?? false) + Number(b.pageJoinsPending ?? false);
         }
@@ -1436,16 +1438,17 @@ export class TerrainPlugin implements Plugin {
                 }
                 this.updatePaintLayers(app, built);
                 this.collide(app, entity, built, at);
-                if (built.loading || !built.source || !rendering || (built.failure && !built.previousDraw)) continue;
+                const drawFailure = built.failure ?? built.drawFailure;
+                if (built.loading || !built.source || !rendering || (drawFailure && !built.previousDraw)) continue;
                 const drawRoot = placeWorldTranslation(app.world, built.drawRoot, 'TerrainDrawRoot', at);
                 built.drawRoot = drawRoot;
                 this.splineMeshes.update(app, entity, drawRoot, data.landscapeSpline,
                     data.landscapeSpline?.segments.length ? this.eye(app, at) : null,
                     tiled instanceof TiledSource ? tiled : null,
                     at, data.collisionLayer, data.friction);
-                if (!built.instance || built.failure) {
+                if (!built.instance || drawFailure) {
                     if (built.previousDraw) this.draw(app, drawRoot, at, built.previousDraw);
-                    if (!built.pending && !built.failure) void this.prepare(app, built);
+                    if (!built.pending && !drawFailure) void this.prepare(app, built);
                     continue;
                 }
                 this.pack(app, built);
@@ -1722,8 +1725,8 @@ export class TerrainPlugin implements Plugin {
             built.atlasGeneration = deviceGeneration();
             built.atlasWhole = getDeviceStatus() === DeviceStatus.Live;
             if (!built.mesh || !built.heights || !built.paint || !built.instance) {
-                built.failure = 'the engine refused the terrain\'s mesh, atlases or material';
-                log.warn('terrain', built.failure);
+                built.drawFailure = 'the engine refused the terrain\'s mesh, atlases or material';
+                log.warn('terrain', built.drawFailure);
                 return;
             }
             const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
@@ -1760,7 +1763,7 @@ export class TerrainPlugin implements Plugin {
         } catch (e) {
             // What it is drawn with could not be made (a shader that does not compile, a material that does not load): the same
             // ground asks again only when it changes, and says why until then.
-            if (built.epoch === epoch) built.failure = e instanceof Error ? e.message : String(e);
+            if (built.epoch === epoch) built.drawFailure = e instanceof Error ? e.message : String(e);
             log.error('terrain', 'preparing the terrain failed', e);
         } finally {
             built.pending = false;

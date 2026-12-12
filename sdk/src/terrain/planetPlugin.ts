@@ -542,10 +542,7 @@ export class PlanetPlugin implements Plugin {
                 built.refillRoots = Boolean(built.rootImages?.size);
             }
         }).textures;
-        const atlas = { table, heights, paint, joins };
-        if (heights && paint) return atlas;
-        this.releaseAtlas(atlas);
-        return undefined;
+        return heights && paint ? { table, heights, paint, joins } : undefined;
     }
 
     private bindAtlas(built: Built, atlas: PlanetAtlas): void {

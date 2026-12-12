@@ -57,6 +57,26 @@ describe('a terrain whose material cannot be made', () => {
         await tick(app, 20);
         expect(load).toHaveBeenCalledTimes(2);
     });
+
+    it('keeps the surface and its collision ready when preparing the draw fails', async () => {
+        const app = boot(async () => { throw new Error('no shader'); });
+        try {
+            const terrain = spawn(app, { collision: true, collisionDistance: 1 });
+            const body = app.world.spawn();
+            const position = { x: 8, y: 10, z: 8 };
+            app.world.insert(body, Transform, { position, worldPosition: position });
+            app.world.insert(body, RigidBody3D, { bodyType: 2 });
+            await tick(app, 16);
+            const ground = app.getResource(TerrainsRes);
+            expect(ground.status(terrain)).toEqual({ state: 'failed', reason: 'no shader' });
+            expect(ground.toPrepare).toBe(0);
+            expect(ground.heightAt(8, 8)).not.toBeNull();
+            expect(ground.collisionReadyAt(8, 8)).toBe(true);
+            expect(app.getResource(CollisionGeometryRes).size).toBeGreaterThan(0);
+        } finally {
+            app.quit();
+        }
+    });
 });
 
 describe('a published terrain whose maps change', () => {
