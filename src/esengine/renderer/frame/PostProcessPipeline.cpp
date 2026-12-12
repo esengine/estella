@@ -89,18 +89,27 @@ resource::ShaderHandle PostProcessPipeline::compileBlit(const std::vector<std::s
         resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Vertex, "", features, target),
         resource::ShaderParser::assembleStage(parsed, resource::ShaderStage::Fragment, "", features, target),
         /*rewriteLoose=*/false,
-        resourceManager_.preferredShaderLanguage());
+        resourceManager_.preferredShaderLanguage(),
+        // Linked in the background where the device does (the editor): its first user waits for it or, a draw that can, skips a frame.
+        resourceManager_.deferLinks());
     // Its parameters are read as a material's are, off the reflected layout: the block and the texture slot every variant declares.
     if (handle.isValid()) {
         context_.materials().registerLayout(handle, MaterialStore::layoutOf(parsed));
         // The table's sampler is in the program only where the look is (the others do not read it, and the compiler drops it).
+        // Seeded once the program has linked: asked here, a variant first needed mid-frame (the depth copy water takes the first
+        // time a lake comes into view) held the frame for its link, 20 to 50 ms in the editor, where programs link in the background.
+        i32 lutUnit = -1;
+        for (const auto& p : parsed.properties) {
+            if (p.fromParam && p.name == "u_displayLut" && p.textureUnit >= 0) lutUnit = p.textureUnit;
+        }
         if (Shader* compiled = resourceManager_.getShader(handle);
-            compiled && compiled->language() == GfxShaderLanguage::GLSL_ES300 && compiled->hasUniform("u_displayLut")) {
-            compiled->bind();
-            for (const auto& p : parsed.properties) {
-                if (p.fromParam && p.name == "u_displayLut" && p.textureUnit >= 0) compiled->setUniform(p.name, static_cast<i32>(p.textureUnit));
-            }
-            compiled->unbind();
+            compiled && compiled->language() == GfxShaderLanguage::GLSL_ES300 && lutUnit >= 0) {
+            compiled->whenLinked([lutUnit](Shader& linked) {
+                if (!linked.hasUniform("u_displayLut")) return;
+                linked.bind();
+                linked.setUniform("u_displayLut", lutUnit);
+                linked.unbind();
+            });
         }
     }
     return handle;
@@ -1682,6 +1691,8 @@ void PostProcessPipeline::grabScene(bool marked) {
     }
     Shader* shader = resourceManager_.getShader(handle);
     if (!shader) return;
+    // As the depth copy: a refractive surface sees nothing behind it for the frames its program takes to link in the background.
+    if (device_.skipPendingPrograms() && !device_.programReady(shader->handle())) return;
     applyPassPipeline(*shader);
     if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
     shader->commitParams();
@@ -1707,6 +1718,8 @@ void PostProcessPipeline::drawSelectionOutline(TextureHandle mask) {
     }
     Shader* shader = resourceManager_.getShader(outlineShader_);
     if (!shader) return;
+    // The first selection's outline is drawn once its program has linked, as every other draw of a background-linking editor is.
+    if (device_.skipPendingPrograms() && !device_.programReady(shader->handle())) return;
     applyPassPipeline(*shader, /*over=*/true);
     if (shader->hasUniform("u_selectionMask")) shader->setUniform("u_selectionMask", static_cast<i32>(kSelectionMaskUnit));
     shader->commitParams();
@@ -1725,6 +1738,7 @@ void PostProcessPipeline::drawSelectionGround(TextureHandle depth) {
     }
     Shader* shader = resourceManager_.getShader(outlineGroundShader_);
     if (!shader) return;
+    if (device_.skipPendingPrograms() && !device_.programReady(shader->handle())) return;
     applyPassPipeline(*shader);
     if (shader->hasUniform("u_sceneDepth")) shader->setUniform("u_sceneDepth", static_cast<i32>(kSceneDepthUnit));
     shader->commitParams();
@@ -1746,6 +1760,9 @@ void PostProcessPipeline::grabDepth(bool colourHasCoverage) {
     }
     Shader* shader = resourceManager_.getShader(handle);
     if (!shader) return;
+    // Where programs link in the background (the editor), the copy waits for its own: the water reads no depth behind it for the
+    // frames it takes, where asking for the program now held the frame for its link.
+    if (device_.skipPendingPrograms() && !device_.programReady(shader->handle())) return;
     applyPassPipeline(*shader);
     if (shader->hasUniform("u_texture")) shader->setUniform("u_texture", 0);
     if (shader->hasUniform("u_sceneDepth")) shader->setUniform("u_sceneDepth", static_cast<i32>(kSceneDepthUnit));
