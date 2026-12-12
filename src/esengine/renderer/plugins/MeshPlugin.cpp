@@ -518,10 +518,7 @@ u32 MeshPlugin::meshProgram(RenderFrameContext& ctx, u32 variant, bool logarithm
         if (mesh_compiled_[variant]) return mesh_programs_[variant];
         mesh_compiled_[variant] = true;
     }
-    // Counted because the cost of this function is entirely the times it does
-    // NOT return above: every frame asks once per mesh, and only the first frame
-    // that needs a variant pays for it. WHICH one is the other half — a readiness
-    // that missed a requirement is named by the key that had to be built late.
+    // Record which variant needed a late compile so a missed prewarm can be traced to its key.
     ++compiled_this_frame_;
     ++programs_built_;
     last_compiled_variant_ = variant;
@@ -612,29 +609,26 @@ RenderPrewarmResult MeshPlugin::prewarmFacts(RenderFrameContext& ctx,
     const u32 materialsBefore = ctx.materials ? ctx.materials->builtVariantCount() : 0;
     const bool envMapped = ctx.environment_texture_id != 0;
     for (u32 i = 0; i < count; ++i) {
-        // Both purposes when the scene draws depth too: the same renderable is
-        // asked for twice with different keys, and readying only the camera's
-        // leaves the first shadow map to pay for the other.
-        for (u32 pass = 0; pass < 2; ++pass) {
-            const bool shadowDepth = pass == 1;
-            if (shadowDepth && (!shadowPasses || !residentGeometry)) continue;
-            const u32 variant = meshVariantFrom(facts[i], envMapped, shadowDepth, ctx.lighting_direct);
-            ++out.asks;
-            if (out.addKey(variant)) ++out.uniqueKeys;
-            if (!mesh_compiled_[variant]) ++out.compiles;
-            meshProgram(ctx, variant);
-        }
-        // The second lazily-compiled path. A fixture without materials would let
-        // readiness look complete while a material-shaded world still hitched.
+        // Match collection. A material can supply the colour program, but a shadow
+        // map still needs its own depth variant.
+        u32 materialProgram = 0;
         if (facts[i].materialId != 0 && ctx.materials) {
             ++out.materialAsks;
             out.addMaterialKey(RenderPrewarmResult::materialKey(
                 facts[i].materialId, facts[i].hasNormals, facts[i].skinned, envMapped,
                 facts[i].lightmapped, facts[i].tangents));
-            ctx.materials->meshProgram(facts[i].materialId, ctx.resources, facts[i].hasNormals,
-                                       facts[i].skinned, envMapped, facts[i].lightmapped, false, facts[i].tangents,
-                                       false, facts[i].opaque);
+            materialProgram = ctx.materials->meshProgram(facts[i].materialId, ctx.resources, facts[i].hasNormals,
+                facts[i].skinned, envMapped, facts[i].lightmapped, false, facts[i].tangents, false, facts[i].opaque);
         }
+        const auto readyStock = [&](bool shadowDepth) {
+            const u32 variant = meshVariantFrom(facts[i], envMapped, shadowDepth, ctx.lighting_direct);
+            ++out.asks;
+            if (out.addKey(variant)) ++out.uniqueKeys;
+            if (!mesh_compiled_[variant]) ++out.compiles;
+            meshProgram(ctx, variant);
+        };
+        if (!materialProgram) readyStock(false);
+        if (shadowPasses && residentGeometry) readyStock(true);
     }
     if (ctx.materials) {
         out.materialCompiles = ctx.materials->builtVariantCount() - materialsBefore;
@@ -2127,6 +2121,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         // vertices are local-space and untouched, so the CPU loop below — which
         // exists to bake world space into every vertex — is skipped entirely.
         if (resident && mesh_programs_[0] != 0) {
+            if (!resident->isDrawable()) continue;
             // The pose, when this entity says what moves it. The bones are
             // world-space, so the entity's own transform is not read — which is
             // what glTF requires of a skinned mesh.
@@ -2145,15 +2140,27 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
             const bool skinned = poseSize > 0 && !cached;
             const u32 drawVariant = cached ? (keys.variant & ~8u) : keys.variant;
 
-            // `lit` is the draw's own word and is honoured either way: geometry
-            // with normals can be drawn unlit, and geometry without them takes
-            // light off the constant normal a 2D surface has.
             tick(4);
             ++programAsks;
-            // The colour program has one output: the surface record (256) is written by the surface pass's program after it.
-            const u32 residentShader = meshProgram(ctx, drawVariant & ~256u);
+            // The batch program uses a different vertex layout. A material with a mesh
+            // program of its own can draw without linking the stock colour program.
+            const u32 materialProgram = key.materialId != 0 && ctx.materials
+                ? resolveShadingProgram(*material, key.materialId, *resident, skinned,
+                                        key.envTextureId != 0, key.blend == BlendMode::None, false)
+                : 0;
+            // The surface record (256) has its own pass after the colour draw.
+            const u32 program = materialProgram != 0 ? materialProgram : meshProgram(ctx, drawVariant & ~256u);
             tick(3);
-            if (resident->isDrawable() && residentShader != 0) {
+            if (program != 0) {
+                if (key.materialId != 0 && materialProgram == 0) {
+                    if (!warned_material_) {
+                        warned_material_ = true;
+                        ES_LOG_WARN("MeshRenderer: material {} has no mesh variant; using the mesh shader",
+                                    key.materialId);
+                    }
+                    key.materialId = 0;
+                }
+                key.shaderId = program;
                 // The shape the mesh was REALIZED in, not a second derivation:
                 // the record is read through that layout, so the fact that built
                 // it must pack it. (It already excludes a skinned mesh.)
@@ -2288,23 +2295,6 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     if (volume || slot != 0) key.probeIndex = draw_list.addProbe(probe);
                 }
 
-                // A material's default program is built for the BATCH vertex
-                // source and would draw this at its local origin, so ask for the
-                // one compiled for THIS source; a failed variant falls back.
-                u32 materialProgram = 0;
-                if (key.materialId != 0 && ctx.materials) {
-                    materialProgram = resolveShadingProgram(*material, key.materialId, *resident, skinned,
-                        key.envTextureId != 0, key.blend == BlendMode::None, false);
-                    if (materialProgram == 0) {
-                        if (!warned_material_) {
-                            warned_material_ = true;
-                            ES_LOG_WARN("MeshRenderer: material {} has no mesh variant; using the mesh shader",
-                                        key.materialId);
-                        }
-                        key.materialId = 0;
-                    }
-                }
-                key.shaderId = materialProgram != 0 ? materialProgram : residentShader;
                 // A program still compiling in the background, the material's or the mesh's own: the draw takes the preview
                 // program meanwhile (texture, colour and bake, compiled in place), rather than being left out until the compile
                 // ends. A scene opens with every shape there, lit by its bake, and each surface takes its own shading the frame its
@@ -2338,7 +2328,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     if (key.materialId != 0 && ctx.materials) {
                         key.surfaceShaderId = resolveShadingProgram(*material, key.materialId, *resident, skinned,
                             key.envTextureId != 0, key.blend == BlendMode::None, true);
-                    } else if ((drawVariant & 256u) != 0 && key.shaderId == residentShader) {
+                    } else if ((drawVariant & 256u) != 0 && key.shaderId == program) {
                         key.surfaceShaderId = meshProgram(ctx, drawVariant | MESH_VARIANT_SURFACE);
                     }
                 }

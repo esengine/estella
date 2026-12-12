@@ -67,11 +67,13 @@ function project(dir, { shadows, material }) {
           data: { loadRadius: 0, prefetchRadius: 0, unloadRadius: 0, enabled: false } },
         { type: 'WorldPersistent', data: {} }]);
 
+    // Leave one plain rock in the mixed cell so its stock requirements still
+    // match the plain cell. A material on all three would replace that program.
     for (let n = 0; n < 3; n++) {
         push(100 + n, `Rock${n}`, [transform(700 + n * 60, 30, 300),
             { type: 'MeshRenderer', data: {
                 mesh: 'assets/models/rock-lod0.esmesh', lit: true, opaque: true,
-                ...(material ? { material: 'assets/materials/stone.esmaterial' } : {}),
+                ...(material && n > 0 ? { material: 'assets/materials/stone.esmaterial' } : {}),
                 color: { r: 0.5, g: 0.5, b: 0.45, a: 1 } } }]);
     }
 
@@ -228,7 +230,7 @@ function main() {
                 'shadow: the depth-pass variant is a requirement, not a possibility',
                 `keys {${liveKeys.join(', ')}} — bit 16 is depthOnly`);
         } else {
-            check(doc.materialAsks > 0 && doc.materialAsks === live.materialAsks,
+            check(doc.materialAsks === 2 && doc.materialAsks === live.materialAsks,
                 'material: the material-owned path is enumerated, and the same both ways',
                 `${doc.materialAsks} against ${live.materialAsks} ask(s)`);
             check(live.materialCompiles === 0,
@@ -244,7 +246,7 @@ function main() {
     const plain = runs.get('plain').get('entities');
     const shaded = runs.get('material').get('entities');
     console.log('');
-    check(sameKeys(plain, shaded),
+    check(keySet(plain).length > 0 && sameKeys(plain, shaded),
         'the plain and material worlds need the SAME stock variants',
         `{${keySet(plain).join(', ')}} against {${keySet(shaded).join(', ')}}`);
     check(plain.materialAsks === 0 && shaded.materialAsks > 0,

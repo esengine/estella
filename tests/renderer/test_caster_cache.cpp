@@ -21,6 +21,7 @@
 #include <cstring>
 #include <string>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -285,6 +286,9 @@ void main() { fragColor = vec4(1.0); }
     const Entity blade = spawnMesh(registry, makeBox(resources, false, 18), {0.0f, 0.0f, -20.0f}, glm::vec3(1.0f));
     registry.patch<ecs::MeshRenderer>(blade).material = 1;
     frameContext.materials = &materials;
+    const auto caster = plugin.prewarm(frameContext, registry, &blade, 1, true);
+    CHECK(caster.materialAsks == 1 && caster.uniqueKeys == 1 && caster.compiles == 0,
+          "a material caster still needs the stock depth variant used by the other receivers");
     fixedPool.beginFrame();
     movingPool.beginFrame();
     fixed.clear();
@@ -613,8 +617,9 @@ void main() { fragColor = vec4(1.0); }
     const auto add = [&](resource::MeshHandle geometry, u32 material, f32 x) {
         const Entity e = spawnMesh(registry, geometry, {x, 0.0f, -20.0f}, glm::vec3(1.0f));
         registry.patch<ecs::MeshRenderer>(e).material = material;
+        return e;
     };
-    add(box, 1, -4.0f);
+    const Entity first = add(box, 1, -4.0f);
     add(withoutNormals, 1, -2.0f);
     add(box, 129, 2.0f);
     add(box, 1, 4.0f);
@@ -628,15 +633,39 @@ void main() { fragColor = vec4(1.0); }
         }
         return false;
     };
+    const MeshDocumentRecord row{box.id(), 1, 0, 0, 1};
+    const auto ready = frame.prewarmDocument(&row, 1);
+    CHECK(ready.materialAsks == 1 && ready.materialCompiles == 1 && ready.uniqueKeys == 0 && ready.compiles == 0,
+          "preparing a material mesh builds only its material colour program");
+    const auto live = frame.prewarmPrograms(registry, &first, 1);
+    CHECK(live.requirementDigest() == ready.requirementDigest() && live.compiles == 0 && live.materialCompiles == 0,
+          "the live mesh reuses the program prepared from its document");
     const u32 normal = materials.meshProgram(1, resources, true);
     const u32 plain = materials.meshProgram(1, resources);
     const u32 other = materials.meshProgram(129, resources, true);
     const u32 otherPlain = materials.meshProgram(129, resources);
+    FrameProfiler::get().setEnabled(true);
     capture.requestCapture();
     drawFrame(frame, registry, vp);
     CHECK(normal && plain && other && normal != plain && normal != other
           && saw(1, normal) && saw(1, plain) && saw(129, other),
           "geometry shape and material identity select the submitted program");
+    CHECK(counter("render.mesh.programCompiles") == 0.0,
+          "drawing the two material shapes leaves both stock colour programs cold");
+
+    materials.define(1, {});
+    const auto fallback = frame.prewarmDocument(&row, 1);
+    CHECK(fallback.uniqueKeys == 1 && fallback.compiles == 1 && fallback.requirementDigest() != ready.requirementDigest(),
+          "a missing material program makes the stock variant a preparation requirement");
+    capture.requestCapture();
+    drawFrame(frame, registry, vp);
+    std::set<u32> fallbackPrograms;
+    for (u32 i = 0; i < capture.getRecordCount(); ++i) {
+        const auto& draw = capture.getRecords()[i];
+        if (draw.material_id == 0 && draw.shader_id != 0) fallbackPrograms.insert(draw.shader_id);
+    }
+    CHECK(counter("render.mesh.programCompiles") == 1.0 && fallbackPrograms.size() == 2 && saw(129, other),
+          "both fallback shapes draw alongside a working material and only the unprepared one compiles");
 
     materials.define(1, record);
     capture.requestCapture();
@@ -649,7 +678,6 @@ void main() { fragColor = vec4(1.0); }
     layout.coverageParam = "u_coverage";
     layout.params.push_back(MaterialParamSlot{"u_coverage", 0, 1});
     materials.registerLayout(b, layout);
-    FrameProfiler::get().setEnabled(true);
     f32 coverage = 1.0f;
     materials.setUniform(1, "u_coverage", &coverage, 1);
     drawFrame(frame, registry, vp);
