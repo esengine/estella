@@ -41,7 +41,7 @@ function gridPoint(grid: Pick<ChunkLayer<unknown>, 'originX' | 'originZ' | 'grid
     if (!grid.gridAxes) return point;
     const [xx, xz, zx, zz] = grid.gridAxes;
     const dx = point.x - grid.originX, dz = point.z - grid.originZ;
-    return { x: grid.originX + dx * xx + dz * xz, z: grid.originZ + dx * zx + dz * zz, y: point.y };
+    return { x: grid.originX + dx * xx + dz * xz, z: grid.originZ + dx * zx + dz * zz, y: point.y, eye: point.eye };
 }
 
 type ChunkAnswer<T> = T | null | Promise<T | null>;
@@ -52,7 +52,16 @@ export class ChunkWork<T> {
 }
 
 /** A place a layer is wanted round, on the layer's plane (the ground by default), in world units. */
-export interface ChunkSource { x: number; z: number; /** Its height, where a layer is not on a plane (a planet's collision reads the whole position). */ y?: number }
+export interface ChunkSource {
+    x: number; z: number;
+    /** Its height, where a layer is not on a plane (a planet's collision reads the whole position). */
+    y?: number;
+    /**
+     * True where the world is drawn from here (the editor's eye, a camera): a layer's `innerRadius` is measured from it. From any other
+     * source (a streaming source on a player) every chunk out to the load radius is wanted, as the eye may stand anywhere round it.
+     */
+    eye?: boolean;
+}
 
 interface WorldChunkSource extends ChunkSource { orthoForward?: Vec3; orthoHalfDepth?: number }
 
@@ -83,6 +92,15 @@ export interface ChunkLayer<T> {
     /** Chunks within this of a source are wanted; one is let go once past `unloadRadius` of every source. */
     loadRadius: number;
     unloadRadius: number;
+    /**
+     * Chunks whose centre is nearer than this to every source are not wanted, measured in three dimensions where `centreY` says how high
+     * a chunk's centre stands (else across the plane): a far version of plants is drawn only beyond where it takes over, and the chunks
+     * inside that were made, kept and drawn to show nothing. One is let go once it is `unloadRadius - loadRadius` further in than this.
+     * 0 or absent: every chunk out to `loadRadius` is wanted.
+     */
+    innerRadius?: number;
+    /** How high chunk (cx, cz)'s centre stands, for `innerRadius`; null where it is not known (the source's own height is used). */
+    centreY?(cx: number, cz: number): number | null;
     /** Names the layer's inputs: when it changes every chunk is made again, and answers for an older one are thrown away. */
     generation: ChunkGeneration;
     /** Where the layer is wanted round; absent, the world's streaming sources (or the eye, where there are none). */
@@ -221,6 +239,11 @@ export class ProceduralChunks {
     sources_: () => WorldChunkSource[] = () => [];
     /** True while something else is showing this world (the editor's play realm has its own): no place is wanted, so every chunk is let go. */
     suspended = false;
+    /**
+     * @internal Set by the plugin: times a piece of a step under a name of the frame's profile. Making, stepping, publishing and releasing
+     * are each timed per layer (`chunks.make:<label>` and so on), so a frame the chunks took is laid to the layer that took it.
+     */
+    measure_: <R>(name: string, fn: () => R) => R = (_name, fn) => fn();
 
     constructor(private readonly lifetime_?: AbortSignal) {}
 
@@ -362,26 +385,33 @@ export class ProceduralChunks {
         for (const layer of this.layers_.values()) {
             const d = layer.def;
             const ground = d.cameraGround;
-            const worldSources = d.sources ? [...d.sources()]
+            const worldSources: ChunkSource[] = d.sources ? [...d.sources()]
                 : d.plane === 'xy' ? world.map(s => ({ x: s.x, z: s.y ?? 0 }))
                 : ground ? world.map(s => s.orthoForward
                     ? orthographicGroundPoint({ x: s.x, y: s.y ?? ground.y, z: s.z }, s.orthoForward, ground, s.orthoHalfDepth) : s)
                 : world;
             const sources = d.gridAxes ? worldSources.map(s => gridPoint(d, s)) : worldSources;
             // What decides the walk beside the sources: a layer that changes its reach or its cells is walked again.
-            const from = `${d.loadRadius},${d.unloadRadius},${d.sizeX},${d.sizeZ},${d.originX},${d.originZ},${d.extent ? d.extent.join(',') : ''}|${d.gridAxes?.join(',') ?? ''}`;
+            const inner = d.innerRadius && d.innerRadius > 0 ? d.innerRadius : 0;
+            const from = `${d.loadRadius},${d.unloadRadius},${inner},${d.sizeX},${d.sizeZ},${d.originX},${d.originZ},${d.extent ? d.extent.join(',') : ''}|${d.gridAxes?.join(',') ?? ''}`;
             const slack = Math.min(d.sizeX, d.sizeZ) * WALK_SLACK;
             const was = layer.walk;
             const stood = was !== undefined && was.from === from && was.at.length === sources.length && sources.every((s, i) => {
                 const o = was.at[i]!;
                 return Math.abs(s.x - o.x) <= slack && Math.abs(s.z - o.z) <= slack
+                    // Where the near edge is measured in three dimensions, rising or sinking moves it as walking does.
+                    && (!inner || Math.abs((s.y ?? 0) - (o.y ?? 0)) <= slack)
                     && Math.floor((s.x - d.originX) / d.sizeX) === Math.floor((o.x - d.originX) / d.sizeX)
                     && Math.floor((s.z - d.originZ) / d.sizeZ) === Math.floor((o.z - d.originZ) / d.sizeZ);
             });
             const near = stood ? was.near : new Map<string, number>();
             const keep = stood ? was.keep : new Set<string>();
             if (stood && was.settledFor === d.generation) continue;
-            if (!stood) layer.walk = { from, at: sources.map((s) => ({ x: s.x, z: s.z })), near, keep };
+            if (!stood) layer.walk = { from, at: sources.map((s) => ({ x: s.x, z: s.z, y: s.y })), near, keep };
+            // Inside the near edge a chunk is wanted from a chunk's width before it (made before it shows) and kept to the band's
+            // width past that, as the outer edge is.
+            const side = Math.max(d.sizeX, d.sizeZ);
+            const wantInner = inner - side, keepInner = wantInner - Math.max(0, d.unloadRadius - d.loadRadius);
             for (const s of stood ? [] : sources) {
                 const reach = Math.max(d.loadRadius, d.unloadRadius);
                 const x0 = Math.floor((s.x - reach - d.originX) / d.sizeX), x1 = Math.floor((s.x + reach - d.originX) / d.sizeX);
@@ -394,8 +424,13 @@ export class ProceduralChunks {
                     const mx = d.originX + cx * d.sizeX, mz = d.originZ + cz * d.sizeZ;
                     const dist = Math.hypot(Math.max(mx - s.x, 0, s.x - mx - d.sizeX), Math.max(mz - s.z, 0, s.z - mz - d.sizeZ));
                     const key = keyOf(cx, cz);
-                    if (dist <= d.unloadRadius) keep.add(key);
-                    if (dist <= d.loadRadius && dist < (near.get(key) ?? Infinity)) near.set(key, dist);
+                    let centre = Infinity;
+                    if (inner > 0 && s.eye && dist <= reach) {
+                        const dy = (s.y ?? 0) - (d.centreY?.(cx, cz) ?? s.y ?? 0);
+                        centre = Math.hypot(mx + d.sizeX / 2 - s.x, mz + d.sizeZ / 2 - s.z, dy);
+                    }
+                    if (dist <= d.unloadRadius && centre >= keepInner) keep.add(key);
+                    if (dist <= d.loadRadius && centre >= wantInner && dist < (near.get(key) ?? Infinity)) near.set(key, dist);
                 }
             }
             for (const [key, c] of layer.chunks) {
@@ -477,7 +512,7 @@ export class ProceduralChunks {
         const making: Making<unknown> = { generation: layer.def.generation, abort: createAbort() };
         let made: unknown;
         try {
-            made = layer.def.make(cx, cz, making.abort.signal);
+            made = this.measure_(`chunks.make:${layer.def.label}`, () => layer.def.make(cx, cz, making.abort.signal));
         } catch (e) {
             this.fail(layer, c, making.generation, e);
             return null;
@@ -496,7 +531,7 @@ export class ProceduralChunks {
     private advance(layer: Layer<unknown>, chunk: Chunk<unknown>, making: Making<unknown>, takeTime: () => boolean): boolean {
         try {
             while (takeTime()) {
-                const next = making.work!.steps.next();
+                const next = this.measure_(`chunks.work:${layer.def.label}`, () => making.work!.steps.next());
                 if (!next.done) continue;
                 making.work = undefined;
                 this.answer(layer, chunk, making, next.value);
@@ -545,7 +580,7 @@ export class ProceduralChunks {
         c.release = release;
         c.failedFor = null;
         c.reason = undefined;
-        def.publish(c.cx, c.cz, value);
+        this.measure_(`chunks.publish:${def.label}`, () => def.publish(c.cx, c.cz, value));
     }
 
     private fail(layer: Layer<unknown>, c: Chunk<unknown>, generation: ChunkGeneration, e: unknown): void {
@@ -568,7 +603,7 @@ export class ProceduralChunks {
         c.publishedFor = null;
         c.publishedBy = undefined;
         c.release = undefined;
-        release?.call(publishedBy, c.cx, c.cz, value);
+        if (release) this.measure_(`chunks.release:${publishedBy?.label ?? ''}`, () => release.call(publishedBy, c.cx, c.cz, value));
     }
 
     /** @internal The labels and progress of the layers still making chunks, for the bakes list. */
@@ -631,7 +666,7 @@ function previewSourcesOf(app: App): WorldChunkSource[] {
     const now = performance.now(), out: WorldChunkSource[] = [];
     for (const [key, point] of points) {
         if (point.until < now) points.delete(key);
-        else out.push({ ...point.at });
+        else out.push({ ...point.at, eye: true });
     }
     return out;
 }
@@ -641,8 +676,9 @@ function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
     if (app.hasResource(EditorView)) {
         const view = app.getResource(EditorView);
         const at = editorViewpoint(view);
+        // A perspective view's point is its eye; a parallel one's is what it looks at.
         if (at) return [cameraRays && !view.perspective
-            ? { ...at, orthoForward: editorViewBasis(view).forward, orthoHalfDepth: editorViewClipFar(view) } : at, ...previewSourcesOf(app)];
+            ? { ...at, orthoForward: editorViewBasis(view).forward, orthoHalfDepth: editorViewClipFar(view) } : { ...at, eye: view.perspective }, ...previewSourcesOf(app)];
     }
     world.ensureTransformsComposed();
     const out: WorldChunkSource[] = [];
@@ -659,7 +695,8 @@ function worldChunkSources(app: App, cameraRays: boolean): WorldChunkSource[] {
         const t = world.get(e, Transform) as TransformData;
         const at = renderWorldPosition(world, e, t);
         const ortho = cameraRays && camera.projectionType === ProjectionType.Orthographic;
-        out.push(ortho ? { ...at, orthoForward: q.rotate(t.worldRotation, { x: 0, y: 0, z: -1 }), orthoHalfDepth: cameraFarPlane(camera.farPlane) } : { ...at });
+        out.push(ortho ? { ...at, orthoForward: q.rotate(t.worldRotation, { x: 0, y: 0, z: -1 }), orthoHalfDepth: cameraFarPlane(camera.farPlane) }
+            : { ...at, eye: camera.projectionType !== ProjectionType.Orthographic });
     }
     return out;
 }
@@ -672,6 +709,7 @@ export function chunksOf(app: App): ProceduralChunks {
     }
     const chunks = new ProceduralChunks(app.signal);
     chunks.sources_ = () => worldChunkSources(app, true);
+    chunks.measure_ = (name, fn) => app.measureFrameScope(name, fn);
     const bakes = bakesOf(app);
     const shown = new Set<object>();
     const releaseWarmup = holdShaderWarmup(app, () => chunks.warmingUp);

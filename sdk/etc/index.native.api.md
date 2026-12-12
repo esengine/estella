@@ -3065,11 +3065,13 @@ entities: number[]
 async: boolean | undefined
 budgetGroup: string | undefined
 cameraGround: Vec3 | undefined
+centreY: ((cx: number, cz: number) => number | null) | undefined
 detached: (() => void) | undefined
 discard: ((value: T) => void) | undefined
 extent: readonly [number, number, number, number] | null
 generation: ChunkGeneration
 gridAxes: readonly [number, number, number, number] | undefined
+innerRadius: number | undefined
 label: string
 loadRadius: number
 make: (cx: number, cz: number, signal: AbortSignal) => ChunkAnswer<T> | ChunkWork<T>
@@ -3097,6 +3099,7 @@ stale: number
 
 ## ChunkSource — interface @experimental
 ```
+eye: boolean | undefined
 x: number
 y: number | undefined
 z: number
@@ -9750,6 +9753,7 @@ pending: PendingSystemEntry[]
 
 ## ProceduralChunks — class @experimental
 ```
+@internal measure_: <R>(name: string, fn: () => R) => R
 @internal ownerEnded: boolean
 @internal progress_: () => { label: string; progress: number; owner: object; }[]
 @internal sources_: () => WorldChunkSource[]

@@ -617,8 +617,25 @@ export class FoliagePlugin implements Plugin {
         const away = waiting || built.loading || instanced ? null : this.awayFor(app, entity, built, revision, centre.y, area);
         const budgetGroup = layerOf(entity);
         const side = Math.max(1, data.cellSize);
+        const sizeX = area.sizeX / cells.x, sizeZ = area.sizeZ / cells.z;
+        // How high a cell's centre stands, which is where the shader measures a cell's distance from: asked once a cell for every version.
+        const terrains = app.hasResource(TerrainsRes) ? app.getResource(TerrainsRes) : null;
+        const heights = new Map<number, number>();
+        const centreY = (cx: number, cz: number): number => {
+            const key = cz * 65536 + cx;
+            let y = heights.get(key);
+            if (y === undefined) {
+                const [x, z] = fieldPoint(area.originX, area.originZ, (cx + 0.5) * sizeX, (cz + 0.5) * sizeZ, area.gridAxes);
+                y = (terrains?.hasActiveTerrain ? terrains.heightAt(x, z) : null) ?? centre.y;
+                heights.set(key, y);
+            }
+            return y;
+        };
         for (let level = 0; level <= FAR_LEVELS; level++) {
-            if (level > far) { chunksOf(app).remove(layerOf(entity, level)); continue; }
+            // A far version is drawn from where it takes over (a cell's centre that far from the eye) to where the next does, and the field
+            // melts into the ground by the draw distance: one that takes over past it is never seen, and is not grown.
+            const from = level === 0 ? 0 : takesOverAt(data, level);
+            if (level > far || from >= data.drawDistance) { chunksOf(app).remove(layerOf(entity, level)); continue; }
             // A version is grown as far out as it is drawn: to where the next takes over, and the last to the draw distance.
             const reach = far === 0 || level === far ? data.drawDistance : Math.min(takesOverAt(data, level + 1) + side, data.drawDistance);
             const only = far === 0 ? null : level;
@@ -630,10 +647,13 @@ export class FoliagePlugin implements Plugin {
                 waiting: waiting || built.loading || !!built.meshMissing,
                 ...area,
                 cameraGround: centre,
-                sizeX: area.sizeX / cells.x, sizeZ: area.sizeZ / cells.z,
+                sizeX, sizeZ,
                 extent: [0, 0, cells.x, cells.z],
                 loadRadius: reach,
                 unloadRadius: reach + side * 1.5,
+                // Inside where it takes over a version's cells draw nothing: over half of a far version's cells, made and drawn for none.
+                innerRadius: from,
+                centreY,
                 generation,
                 // Plants stand on the ground and keep out of the water: while either is still being made, they wait.
                 make: (cx, cz, signal) => (waiting || built.loading || built.meshMissing ? null : this.grow(app, entity, built, cx, cz, mode, away, generation, signal, only)),
@@ -791,13 +811,16 @@ export class FoliagePlugin implements Plugin {
             density: mapOf(built.density, area), scale: mapOf(built.scale, area),
         });
         // Where they stand is a few hundred questions of the ground, made here: no worker is needed for what is not geometry.
-        if (instanced) return this.landPlants(app, built, cx, cz, localX, lift, localZ, foliageCellVersions(spec, surroundings()), spec, only);
+        if (instanced) {
+            const versions = app.measureFrameScope('foliage.place', () => foliageCellVersions(spec, surroundings()));
+            return app.measureFrameScope('foliage.landPlants', () => this.landPlants(app, built, cx, cz, localX, lift, localZ, versions, spec, only));
+        }
         // Grass the GPU grows: a field whose versions are layers of their own, on a material that can stand blades by a grid.
         if (mode === 'grid' && only !== null) {
-            const grid = grassCellGrid(spec, surroundings());
+            const grid = app.measureFrameScope('foliage.grassGrid', () => grassCellGrid(spec, surroundings()));
             if (!grid) return { entity: null, handles: [] };
             // Boundary cells use the regular per-blade ground query, on the worker when available.
-            if (grid !== 'edge') return this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, grid, only);
+            if (grid !== 'edge') return app.measureFrameScope('foliage.landGrass', () => this.landGrass(app, built, cx, cz, localX, lift, localZ, spec, grid, only));
         }
         const here = (): MeshData[] => buildFoliageCell(spec, surroundings(), built.source);
         if (away) {
@@ -856,7 +879,7 @@ export class FoliagePlugin implements Plugin {
         // Only the blades that stand here are drawn: a mesh of the patch's vertices and the indices of those blades. Over half a meadow's
         // blades stand nowhere in their cell, and were drawn, every vertex of them, to be folded to a point.
         const blades = patchBlades.get(patch);
-        const standing = blades ? grassStandingIndices(blades, grid, [a, b, c, d], shift) : null;
+        const standing = blades ? app.measureFrameScope('foliage.grassStanding', () => grassStandingIndices(blades, grid, [a, b, c, d], shift)) : null;
         if (standing && standing.length === 0) {
             withdrawTextureContent(texture);
             getResourceManager()?.releaseTexture(texture);
@@ -864,7 +887,7 @@ export class FoliagePlugin implements Plugin {
             return { entity: null, handles: [] };
         }
         const assets = app.getResource(Assets);
-        const own = standing && typeof assets.borrowMesh === 'function' ? assets.borrowMesh(patch, standing) : 0;
+        const own = standing && typeof assets.borrowMesh === 'function' ? app.measureFrameScope('foliage.borrowMesh', () => assets.borrowMesh(patch, standing)) : 0;
         const instance = Material.createInstance(built.instance);
         Material.setUniform(instance, 'u_grassGridOn', 1);
         Material.setUniform(instance, 'u_grassGrid', Material.tex(texture));

@@ -41,7 +41,8 @@ function boot() {
     const source = app.world.spawn();
     app.world.insert(source, Transform); app.world.insert(source, WorldStreamingSource, { ...WorldStreamingSource._default });
     const entity = app.world.spawn(); app.world.insert(entity, Transform);
-    app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 40, sizeZ: 40, cellSize: 20, count: 12, drawDistance: 100,
+    // The far version takes over at 50, inside the draw distance: one that takes over past it is never seen and never grown.
+    app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 40, sizeZ: 40, cellSize: 20, count: 12, drawDistance: 100, lodDistance: 50,
         castShadows: false, material: 7, densityMap: 'density.png' });
     return { app, entity };
 }

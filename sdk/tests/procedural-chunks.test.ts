@@ -158,6 +158,43 @@ describe('procedural chunks', () => {
         expect(log.made.length).toBe(before);
     });
 
+    it('wants no chunk whose centre is inside the inner radius, measured from the source in three dimensions', () => {
+        const chunks = new ProceduralChunks();
+        let at: ChunkSource = { x: 5, y: 0, z: 5, eye: true };
+        chunks.sources_ = () => [at];
+        // Cells of 10 standing on the ground at 0; wanted from 30 out to 60 (and a cell ahead of 30, so from 20).
+        const { layer, live } = recording({ loadRadius: 60, unloadRadius: 75, innerRadius: 30, centreY: () => 0 });
+        chunks.set('far', layer);
+        chunks.step(always);
+        const centreOf = (key: string) => { const [cx, cz] = key.split(',').map(Number) as [number, number]; return Math.hypot(cx * 10 + 5 - at.x, cz * 10 + 5 - at.z, at.y ?? 0); };
+        expect(live.has('0,0')).toBe(false);
+        expect(live.has('1,0')).toBe(false);
+        expect(live.has('3,0')).toBe(true);
+        expect(Math.min(...[...live.keys()].map(centreOf))).toBeGreaterThanOrEqual(20);
+        // Risen above the ground, the cells below are far enough and are wanted.
+        at = { x: 5, y: 45, z: 5, eye: true };
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(true);
+        // Back down: the cell under the source is let go once past the band (its centre 0 from the source is under 20 - 15).
+        at = { x: 5, y: 0, z: 5, eye: true };
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(false);
+        // A cell inside the want edge (its centre 14 away, under 20) made while risen is kept while within the band (over 5).
+        expect(live.has('1,1')).toBe(true);
+        expect(live.has('1,0')).toBe(true);
+    });
+
+    it('wants every chunk out to the load radius round a source the world is not drawn from', () => {
+        const chunks = new ProceduralChunks();
+        // A streaming source on a player: the eye may stand anywhere round it, so nothing inside the inner radius is left out.
+        chunks.sources_ = () => [{ x: 5, y: 0, z: 5 }];
+        const { layer, live } = recording({ loadRadius: 60, unloadRadius: 75, innerRadius: 30, centreY: () => 0 });
+        chunks.set('far', layer);
+        chunks.step(always);
+        expect(live.has('0,0')).toBe(true);
+        expect(live.has('1,0')).toBe(true);
+    });
+
     it('holds the same ground cells when an orthographic fallback camera moves along its view ray', () => {
         const chunks = new ProceduralChunks();
         const orthoForward = { x: 0, y: -0.8, z: -0.6 };
