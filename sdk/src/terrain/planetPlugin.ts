@@ -229,6 +229,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     pageRequestsInFlight: number;
     pending: boolean;
     failure: string | null;
+    prepareFailure?: { generation: number; size: number; reason: string };
     layerTiles?: readonly number[];
     /** The painters' revision the pages were last painted at. */
     painted: number;
@@ -250,6 +251,12 @@ interface PlanetPageBox {
 /** Where a planet stands: still being made, ready, or failed (with why). */
 export interface PlanetStatus { state: 'loading' | 'ready' | 'failed'; reason?: string }
 
+function currentPrepareFailure(built: Built): string | undefined {
+    const failure = built.prepareFailure;
+    return failure && failure.generation === deviceGeneration() && failure.size === built.table.atlasSize
+        ? failure.reason : undefined;
+}
+
 /** The planets of an app, for what asks about them. @experimental */
 export class Planets {
     readonly built_ = new Map<Entity, Built>();
@@ -258,7 +265,8 @@ export class Planets {
     status(entity: Entity): PlanetStatus | null {
         const b = this.built_.get(entity);
         if (!b) return null;
-        return b.failure ? { state: 'failed', reason: b.failure } : { state: b.instance && b.source ? 'ready' : 'loading' };
+        const reason = b.failure ?? currentPrepareFailure(b);
+        return reason ? { state: 'failed', reason } : { state: b.instance && b.source ? 'ready' : 'loading' };
     }
 }
 
@@ -299,7 +307,7 @@ export class PlanetPlugin implements Plugin {
             if (!app.hasResource(Assets)) return 0;
             let remaining = 0;
             for (const [entity, built] of planets.built_) {
-                if (built.failure || !app.world.isEntityActive(entity)) continue;
+                if (built.failure || currentPrepareFailure(built) || !app.world.isEntityActive(entity)) continue;
                 remaining += built.wanted.size + (!built.instance || built.packing ? 1 : 0);
                 if (built.refillRoots) remaining++;
                 if (built.data.sea && built.seaLoading) remaining++;
@@ -490,6 +498,7 @@ export class PlanetPlugin implements Plugin {
     private async stock(app: App): Promise<number> {
         if (this.stock_) return this.stock_;
         const source = await app.getResource(Assets).load<MaterialShaderSource>('material-shader', 'builtin:planet');
+        if (getDeviceStatus() !== DeviceStatus.Live) return 0;
         const shader = source.compile([]);
         if (this.stock_) return this.stock_;
         this.stock_ = Material.createFromAsset({
@@ -500,23 +509,26 @@ export class PlanetPlugin implements Plugin {
     }
 
     private async prepare(app: App, built: Built): Promise<void> {
+        if (built.pending || getDeviceStatus() !== DeviceStatus.Live || currentPrepareFailure(built)) return;
         built.pending = true;
-        const epoch = built.epoch, draws = built.draws;
+        const epoch = built.epoch, draws = built.draws, generation = deviceGeneration();
+        let mesh = 0, instance = 0;
+        let atlas: PlanetAtlas | undefined;
+        let assets: AssetsData | undefined;
         try {
             const material = await this.stock(app);
-            if (built.epoch !== epoch || built.draws !== draws) return;
-            const assets = app.getResource(Assets);
-            built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS, true));
-            const atlas = this.createAtlas(app, built.table, built);
-            if (atlas) Object.assign(built, atlas);
-            built.instance = Material.createInstance(material);
-            if (!built.mesh || !atlas || !built.instance) {
-                built.failure = 'the engine refused the planet\'s mesh, atlases or material';
-                log.warn('planet', built.failure);
-                return;
-            }
-            const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-            this.bindAtlas(built, atlas);
+            if (built.epoch !== epoch || built.draws !== draws || deviceGeneration() !== generation
+                || getDeviceStatus() !== DeviceStatus.Live) return;
+            if (!material) throw new Error('the engine refused the planet material');
+            assets = app.getResource(Assets);
+            mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS, true));
+            if (!mesh) throw new Error('the engine refused the planet mesh');
+            atlas = this.createAtlas(app, built.table, built);
+            if (!atlas) throw new Error('the engine refused the planet atlases');
+            instance = Material.createInstance(material);
+            if (!instance) throw new Error('the engine refused the planet material instance');
+            const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(instance, name, value); };
+            this.bindAtlas({ instance }, atlas);
             set('u_planetPages', 1);
             set('u_pageTexels', PAGE_TEXELS);
             set('u_patchCells', PATCH_CELLS);
@@ -524,12 +536,22 @@ export class PlanetPlugin implements Plugin {
             set('u_planetLevels', built.source!.levels);
             set('u_heightRange', { x: built.tree!.minHeight, y: Math.max(built.tree!.maxHeight - built.tree!.minHeight, 1e-6) });
             set('u_lodRange0', built.tree!.range0);
+            Object.assign(built, atlas, { mesh, instance });
+            built.prepareFailure = undefined;
         } catch (e) {
-            built.failure = e instanceof Error ? e.message : String(e);
-            log.error('planet', 'preparing the planet failed', e);
+            if (built.epoch === epoch && built.draws === draws) {
+                built.prepareFailure = { generation, size: built.table.atlasSize, reason: e instanceof Error ? e.message : String(e) };
+                log.warn('planet', 'preparing the planet draw failed', e);
+            }
         } finally {
             built.pending = false;
+            if (!built.instance) {
+                if (instance) Material.release(instance);
+                if (atlas) this.releaseAtlas(atlas);
+                if (mesh) assets?.releaseBuiltMesh(mesh);
+            }
         }
+        if (built.instance) app.pipeline?.demand.request();
     }
 
     private createAtlas(app: App, table: PageTable, built: Built): PlanetAtlas | undefined {
@@ -545,7 +567,7 @@ export class PlanetPlugin implements Plugin {
         return heights && paint ? { table, heights, paint, joins } : undefined;
     }
 
-    private bindAtlas(built: Built, atlas: PlanetAtlas): void {
+    private bindAtlas(built: Pick<Built, 'instance'>, atlas: PlanetAtlas): void {
         Material.setUniform(built.instance, 'u_heightPages', Material.tex(atlas.heights));
         Material.setUniform(built.instance, 'u_paintPages', Material.tex(atlas.paint));
         Material.setUniform(built.instance, 'u_atlasTexels', atlas.table.atlasSize);

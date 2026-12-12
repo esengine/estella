@@ -10,12 +10,13 @@ import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { defineSystem, Schedule } from '../src/ecs/system';
 import { DeviceStatus } from '../src/render/renderer';
 import { pendingScenePreparation } from '../src/render/shaderWarmup';
+import { Material } from '../src/render/material';
 import type { Entity } from '../src/types';
 import { initResourceManager, shutdownResourceManager, textureRefill } from '../src/wasm/resourceManager';
 import type { CppResourceManager } from '../src/wasm';
 import { PageTable, PAGE_SIDE, PAGE_TEXELS, PATCH_CELLS, type PageImage } from '../src/terrain/pages';
 import { resolvePlanetPageCut } from '../src/terrain/planetPageCut';
-import { Planet, PlanetPlugin } from '../src/terrain/planetPlugin';
+import { Planet, PlanetPlugin, Planets } from '../src/terrain/planetPlugin';
 import { sphereEdgeMorph } from '../src/terrain/planetEdgeStitch';
 import { planetPageJoin, PlanetPageJoins } from '../src/terrain/planetPageJoins';
 import { registerPlanetProvider, type PlanetSamples } from '../src/terrain/planetProvider';
@@ -814,6 +815,56 @@ describe('a planet as a cube', () => {
         expect(allocate).toHaveBeenCalledOnce();
         expect(built.table).toBe(table);
         expect(plugin['releaseAtlas']).not.toHaveBeenCalled();
+    });
+
+    it.each(['device recovery', 'atlas resize'])('releases an incomplete initial draw and retries after %s', async (retry) => {
+        const plugin = new PlanetPlugin();
+        const planets = new Planets();
+        const entity = 1 as Entity;
+        const table = new PageTable(512);
+        const built = { table, epoch: 0, draws: 0, source: { levels }, tree: planet, data: Planet._default, pending: false,
+            failure: null, heights: 0, paint: 0, mesh: 0, instance: 0 } as Parameters<PlanetPlugin['prepare']>[1];
+        planets.built_.set(entity, built);
+        const assets = { createMesh: vi.fn().mockReturnValueOnce(21).mockReturnValue(22), releaseBuiltMesh: vi.fn() };
+        const request = vi.fn();
+        const app = { getResource: () => assets, pipeline: { demand: { request } } } as unknown as App;
+        plugin['stock'] = async () => 10;
+        const allocate = vi.fn<PlanetPlugin['createAtlas']>((_app, requestedTable) => ({ table: requestedTable, heights: 31, paint: 32 }))
+            .mockReturnValueOnce(undefined);
+        plugin['createAtlas'] = allocate;
+        plugin['bindAtlas'] = vi.fn();
+        const instance = vi.spyOn(Material, 'createInstance').mockReturnValue(40);
+        const uniforms = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        try {
+            await plugin['prepare'](app, built);
+            expect(planets.status(entity)).toMatchObject({ state: 'failed' });
+            expect(built.mesh).toBe(0);
+            expect(built.instance).toBe(0);
+            expect(assets.releaseBuiltMesh).toHaveBeenCalledWith(21);
+            expect(instance).not.toHaveBeenCalled();
+            await plugin['prepare'](app, built);
+            expect(allocate).toHaveBeenCalledOnce();
+
+            if (retry === 'device recovery') device.generation++;
+            else plugin['resizeAtlas'](app, built, 1024);
+            device.status = DeviceStatus.Recovering;
+            await plugin['prepare'](app, built);
+            expect(allocate).toHaveBeenCalledOnce();
+            expect(planets.status(entity)).toEqual({ state: 'loading' });
+
+            device.status = DeviceStatus.Live;
+            await plugin['prepare'](app, built);
+            expect(built).toMatchObject({ mesh: 22, instance: 40, heights: 31, paint: 32 });
+            expect(built.table.atlasSize).toBe(retry === 'device recovery' ? 512 : 1024);
+            expect(planets.status(entity)).toEqual({ state: 'ready' });
+            expect(assets.releaseBuiltMesh).toHaveBeenCalledOnce();
+            expect(request).toHaveBeenCalledOnce();
+        } finally {
+            device.generation = 0;
+            device.status = DeviceStatus.Live;
+            instance.mockRestore();
+            uniforms.mockRestore();
+        }
     });
 
     it('retries the requested atlas once the next graphics device is live', () => {
