@@ -451,7 +451,7 @@ export class PlanetPlugin implements Plugin {
         const cut = next.pageCut?.selection?.cut;
         const layerKey = JSON.stringify(next.data.layers);
         const layersReady = !next.data.layers.length || (!next.packing && next.packed === layerKey
-            && (built.completeLayerPack !== layerKey || next.completeLayerPack === layerKey));
+            && (!built.completeLayerPack || next.completeLayerPack === layerKey));
         if (!cut || cut.ready !== cut.target || cut.wanted.size || next.replacementAtlas || !next.nodes.size || !layersReady) return;
 
         if (built.sea) {
@@ -1277,6 +1277,8 @@ export class PlanetPlugin implements Plugin {
         built.layerTiles = undefined;
         built.renderCentre = undefined;
         built.packed = '';
+        built.attemptedLayerPack = undefined;
+        built.completeLayerPack = undefined;
         built.layerSources = undefined;
         built.instance = built.mesh = built.heights = built.paint = 0;
         built.joins = undefined;

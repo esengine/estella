@@ -1689,7 +1689,7 @@ export class TerrainPlugin implements Plugin {
      * ground keeps the arrays it has until the new ones are made.
      */
     private pack(app: App, built: Built): void {
-        void refreshGroundLayers(app, built, this.images_, MAX_LAYERS, 'terrain', TerrainPlugin.layersBound);
+        void refreshGroundLayers(app, built, this.images_, MAX_LAYERS, 'terrain', TerrainPlugin.layersBound, Boolean(built.previousDraw));
     }
 
     private static layersBound(built: Built, tiles: readonly number[]): void {

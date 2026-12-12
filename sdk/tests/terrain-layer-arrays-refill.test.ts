@@ -148,6 +148,27 @@ it('keeps the last complete layer pack while a named texture is unavailable duri
     expect(ground.arrays).not.toBe(good);
     expect(rm.releaseTexture.mock.calls.flat()).toEqual(good);
     expect(bound).toHaveBeenCalledTimes(2);
+
+    const lastGood = ground.arrays;
+    ground.data.layers = ['replacement.esterrainlayer'];
+    fetchBinary.mockRejectedValueOnce(new Error('replacement texture is not ready'));
+    expect(await update()).toBe(false);
+    expect(ground.arrays).toBe(lastGood);
+    expect(ground.packed).toBe('["ground.esterrainlayer"]');
+    expect(update()).toBeUndefined();
+
+    sourceChanged(texture);
+    expect(await update()).toBe(true);
+    expect(ground.packed).toBe('["replacement.esterrainlayer"]');
+
+    const replacement = {
+        ...ground, arrays: [], packed: '', completeLayerPack: undefined,
+        attemptedLayerPack: undefined, layerSources: undefined,
+    };
+    fetchBinary.mockRejectedValueOnce(new Error('replacement texture is not ready'));
+    expect(await refreshGroundLayers(app, replacement, revisions, 4, 'terrain', bound, true)).toBe(false);
+    expect(replacement.packed).toBe('');
+    expect(replacement.arrays).toEqual([]);
     revisions.stop();
 });
 
@@ -217,6 +238,7 @@ describe('terrain layer arrays after a device loss', () => {
         rm.createTextureArrayFromBytes.mockReturnValueOnce(0);
 
         expect(await update()).toBe(false);
+        expect(ground.packed).toBe('');
         expect(ground.arrays).toEqual([4, 5, 6]);
         expect(rm.releaseTexture.mock.calls.flat()).toEqual([10, 11]);
         expect(update()).toBeUndefined();

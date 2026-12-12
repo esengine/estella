@@ -98,7 +98,10 @@ export interface LayerSourceWatch {
 
 export interface GroundLayerState {
     arrays: number[];
+    /** The layer selection bound to the material. */
     packed: string;
+    /** The last selection read, including a failed attempt at the current source revision. */
+    attemptedLayerPack?: string;
     completeLayerPack?: string;
     layerSources?: LayerSourceWatch;
     refusedLayerGeneration?: number;
@@ -113,11 +116,12 @@ interface LayeredGround extends GroundLayerState {
 
 /** Refreshes the layer arrays while the previous ones remain bound. Resolves true when a new pack is bound. */
 export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T, revisions: ImageRevisions,
-    most: number, label: string, onBound?: (ground: T, tiles: readonly number[]) => void): Promise<boolean> | undefined {
+    most: number, label: string, onBound?: (ground: T, tiles: readonly number[]) => void, requireComplete = false): Promise<boolean> | undefined {
     const refs = ground.data.layers ?? [];
     if (!ground.instance) return;
     if (refs.length === 0) {
         ground.packed = '';
+        ground.attemptedLayerPack = undefined;
         ground.completeLayerPack = undefined;
         ground.layerSources = undefined;
         ground.refusedLayerGeneration = undefined;
@@ -132,7 +136,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
     }
     if (ground.packing) return;
     const wanted = JSON.stringify(refs);
-    if (wanted === ground.packed && ground.layerSources?.current()
+    if (wanted === ground.attemptedLayerPack && ground.layerSources?.current()
         && (ground.refusedLayerGeneration === undefined || ground.refusedLayerGeneration === deviceGeneration())) return;
     if (getDeviceStatus() !== DeviceStatus.Live) return;
     const generation = deviceGeneration();
@@ -146,7 +150,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
         let attempted = false;
         let refused = false;
         try {
-            const got = await loadLayerArrays(app, refs, most, still, sources, ground.completeLayerPack === wanted);
+            const got = await loadLayerArrays(app, refs, most, still, sources, requireComplete || ground.completeLayerPack !== undefined);
             if (got === undefined) return false;
             if (!still()) {
                 if (got) releaseLayerArrays(got.arrays);
@@ -162,6 +166,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
             bindLayerArrays(instance, got);
             releaseLayerArrays(ground.arrays);
             ground.arrays = got.arrays;
+            ground.packed = wanted;
             ground.completeLayerPack = got.complete ? wanted : undefined;
             onBound?.(ground, got.tiles);
             app.pipeline?.demand.request();
@@ -173,7 +178,7 @@ export function refreshGroundLayers<T extends LayeredGround>(app: App, ground: T
         } finally {
             // A superseded request made no change. If selected again, it must be allowed to run.
             if (attempted && still()) {
-                ground.packed = wanted;
+                ground.attemptedLayerPack = wanted;
                 ground.layerSources = sources;
                 // A device can refuse a pack that a later device generation can use.
                 ground.refusedLayerGeneration = refused ? generation : undefined;
