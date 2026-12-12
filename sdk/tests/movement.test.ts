@@ -80,4 +80,21 @@ describe('the movement mechanism', () => {
         expect(swimTarget({ x: 0, y: 0, z: 0 }, 0, 10, 200).y).toBeCloseTo(20);
         expect(swimTarget({ x: 0, y: 0, z: 0 }, -1, 200, 200).y).toBeCloseTo(-200);
     });
+
+    it('on a planet moves across its up and jumps along it: the same answer turned with the ground', () => {
+        const up = [Math.SQRT1_2, Math.SQRT1_2, 0] as const;
+        // Pushed along a direction that lies across that up.
+        const across = { x: -Math.SQRT1_2, y: Math.SQRT1_2, z: 0 };
+        const walk = stepMovement(restingMemory(), { ...still, move: across }, env({ up }), tuning, 0.05);
+        const v = walk.velocity;
+        expect(v.x * up[0] + v.y * up[1] + v.z * up[2]).toBeCloseTo(0, 9);
+        expect(Math.hypot(v.x, v.y, v.z)).toBeCloseTo(120, 6);
+        const jump = stepMovement(restingMemory(), { ...still, jumpPressed: true, jumpHeld: true }, env({ up }), tuning, 0.05);
+        expect(jump.velocity.x).toBeCloseTo(420 * up[0], 6);
+        expect(jump.velocity.y).toBeCloseTo(420 * up[1], 6);
+        // A push given with some of it along up keeps only what lies across.
+        const lifted = stepMovement(restingMemory(), { ...still, move: { x: 0, y: 1, z: 0 } }, env({ up }), tuning, 1);
+        const l = lifted.velocity;
+        expect(l.x * up[0] + l.y * up[1] + l.z * up[2]).toBeCloseTo(0, 9);
+    });
 });

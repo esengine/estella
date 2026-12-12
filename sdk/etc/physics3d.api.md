@@ -443,6 +443,7 @@ _physics3d_sensorExitsBytes: () => number
 _physics3d_setAdvancedJointMotor: (entity: number, enable: number, vx: number, vy: number, vz: number, wx: number, wy: number, wz: number, maxForce: number, maxTorque: number) => void
 _physics3d_setAngularVelocity: ((bodyId: number, wx: number, wy: number, wz: number) => void) | undefined
 _physics3d_setAwake: ((bodyId: number, awake: number) => void) | undefined
+_physics3d_setCharacterFrame: ((characterId: number, ux: number, uy: number, uz: number, gx: number, gy: number, gz: number) => void) | undefined
 _physics3d_setCharacterPosition: (characterId: number, px: number, py: number, pz: number) => void
 _physics3d_setDistanceJoint: ((entity: number, minLength: number, maxLength: number, frequency: number, damping: number) => void) | undefined
 _physics3d_setGravity: ((gx: number, gy: number, gz: number) => void) | undefined

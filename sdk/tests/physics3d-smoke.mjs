@@ -1040,6 +1040,49 @@ check('the world\'s gravity can be changed', near(fall, -1, 0.02), `vy=${fall.to
     m._physics3d_removeCharacter(runner);
 }
 
+// A character on a planet: given its own up (+X here, beside a ball 50 m across) and the ball's pull, it falls to the ball along -X,
+// stands on it, and walks round it on its surface.
+{
+    const PLANET = 9830, WALKER = 9831;
+    const cx = 0, cy = 0, cz = 9000, R = 50;
+    m._physics3d_addSphere(PLANET, R, cx, cy, cz, ...IDENTITY, ...FREE(STATIC), 0.5, 0, 0, 0, 0, 0);
+    m._physics3d_optimize();
+    const walker = m._physics3d_addCharacter(WALKER, 0.3, 0.5, cx + R + 6, cy, cz, 0.87, 70, 0, 0);
+    const read = () => {
+        const base = m._physics3d_queryResult() >> 2;
+        const f = (i) => m.HEAPF32[base + i];
+        return { x: f(0), y: f(1), z: f(2), state: f(3), nx: f(4), ny: f(5), nz: f(6) };
+    };
+    let at = null;
+    for (let i = 0; i < 180; i++) {
+        const u = at ? [at.x - cx, at.y - cy, at.z - cz] : [1, 0, 0];
+        const l = Math.hypot(...u);
+        m._physics3d_setCharacterFrame(walker, u[0] / l, u[1] / l, u[2] / l, -9.81 * u[0] / l, -9.81 * u[1] / l, -9.81 * u[2] / l);
+        m._physics3d_moveCharacter(walker, 0, 0, 0, 1 / 60, 0.3, 0.3);
+        at = read();
+        step(1);
+    }
+    const stand = R + 0.3 + 0.5;
+    check("a character given a planet's up falls to it along that up and stands on it",
+          at.state === 0 && near(at.x - cx, stand, 0.05) && near(at.nx, 1, 0.02), JSON.stringify(at));
+    // Walking along +Y, across its up: round the ball, on its surface, its up turned with it.
+    for (let i = 0; i < 120; i++) {
+        const u = [at.x - cx, at.y - cy, at.z - cz], l = Math.hypot(...u), n = u.map((v) => v / l);
+        // The way +Y lies across this up.
+        const t = [-n[1] * n[0], 1 - n[1] * n[1], -n[1] * n[2]], tl = Math.hypot(...t);
+        m._physics3d_setCharacterFrame(walker, n[0], n[1], n[2], -9.81 * n[0], -9.81 * n[1], -9.81 * n[2]);
+        m._physics3d_moveCharacter(walker, 3 * t[0] / tl, 3 * t[1] / tl, 3 * t[2] / tl, 1 / 60, 0.3, 0.3);
+        at = read();
+        step(1);
+    }
+    const r = Math.hypot(at.x - cx, at.y - cy, at.z - cz);
+    const angle = Math.atan2(at.y - cy, at.x - cx);
+    // 6 m of walking at 50.8 m from the middle is 0.118 rad round it.
+    check('and walks round it on its surface, standing the whole way', at.state === 0 && near(r, stand, 0.08) && near(angle, 6 / stand, 0.02),
+          JSON.stringify({ r: r.toFixed(3), angle: angle.toFixed(4), state: at.state }));
+    m._physics3d_removeCharacter(walker);
+}
+
 m._physics3d_shutdown();
 check('the world reports itself gone', m._physics3d_isReady() === 0);
 

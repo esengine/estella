@@ -72,6 +72,10 @@ struct Character {
     float verticalSpeed = 0.0f;
     bool grounded = false;
     physx::PxVec3 groundNormal{0.0f, 1.0f, 0.0f};
+    /// Its own up and gravity (a planet's), set by physics3d_setCharacterFrame; until then +Y and the scene's.
+    physx::PxVec3 up{0.0f, 1.0f, 0.0f};
+    physx::PxVec3 gravity{0.0f, 0.0f, 0.0f};
+    bool ownGravity = false;
     float pushForce = 0.0f;
     float mass = 70.0f;
     /** The actors it touched after its last move, so a meeting is told once, not every move it lasts. */

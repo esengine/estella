@@ -11,6 +11,9 @@ import {
 } from '../src/gameplay/FirstPersonController';
 import { look, move, installViewModels, TouchLook, swimVelocity } from '../src/gameplay/firstPersonSystems';
 import { setWaterQuery } from '../src/physics3d/waterAt';
+import { setGravityField } from '../src/physics3d/gravityField';
+import { standingOn } from '../src/gameplay/firstPersonSystems';
+import { q } from '../src/math/quat';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
 
 describe('looking', () => {
@@ -58,6 +61,15 @@ describe('walking', () => {
         expect(walkDirection({ x: 0, y: 0 }, 33)).toEqual({ x: 0, z: 0 });
         const d = walkDirection({ x: 1, y: 1 }, 40);
         expect(Math.hypot(d.x, d.z)).toBeCloseTo(1);
+    });
+});
+
+describe('standing on a planet', () => {
+    it("turns +Y to the planet's up by the least turn, and straight down by half a turn", () => {
+        for (const up of [[0, 1, 0], [1, 0, 0], [0, 0.6, 0.8], [0, -1, 0]] as [number, number, number][]) {
+            const v = q.rotate(standingOn(up) as never, { x: 0, y: 1, z: 0 });
+            expect(v.x).toBeCloseTo(up[0], 9); expect(v.y).toBeCloseTo(up[1], 9); expect(v.z).toBeCloseTo(up[2], 9);
+        }
     });
 });
 
@@ -211,6 +223,22 @@ describe.skipIf(!HAS_WASM)('a first-person player in the engine world', () => {
             expect((world.get(body, FirstPersonController) as FirstPersonControllerData).swimming).toBe(false);
             expect(vy(body)).toBe(0);
         } finally { setWaterQuery(world, null); }
+    });
+
+    it("stands along a planet's up and walks across it", () => {
+        // Beside a planet, where up is +X.
+        setGravityField(world, () => ({ up: [1, 0, 0], strength: 981 }));
+        try {
+            const { body } = player();
+            look(world, fakeInput(), 1 / 60, new TouchLook());
+            const turn = world.get(body, Transform).rotation;
+            const bodyUp = q.rotate(turn as never, { x: 0, y: 1, z: 0 });
+            expect(bodyUp.x).toBeCloseTo(1, 6);
+            move(world, fakeInput(['KeyW']), null, 1);
+            const v = world.get(body, CharacterController3D).velocity;
+            expect(Math.abs(v.x)).toBeLessThan(1e-6);
+            expect(Math.hypot(v.y, v.z)).toBeCloseTo(320, 4);
+        } finally { setGravityField(world, null); }
     });
 
     it('still jumps just after walking off an edge, and not once the coyote time is gone', () => {

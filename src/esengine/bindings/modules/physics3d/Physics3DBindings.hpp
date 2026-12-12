@@ -128,6 +128,7 @@ void physics3d_removeCharacter(uint32_t characterId);
 void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
                              float dt, float stepUp, float stepDown);
 void physics3d_setCharacterPosition(uint32_t characterId, float px, float py, float pz);
+void physics3d_setCharacterFrame(uint32_t characterId, float ux, float uy, float uz, float gx, float gy, float gz);
 
 // Joints
 uint32_t physics3d_addSwingTwistJoint(uint32_t entity, uint32_t bodyA, uint32_t bodyB,

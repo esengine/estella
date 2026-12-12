@@ -86,6 +86,8 @@ export interface Physics3DWasmModule {
                              dt: number, stepUp: number, stepDown: number): void;
     _physics3d_setCharacterPosition(characterId: number, px: number, py: number,
                                     pz: number): void;
+    /** A character's own up and gravity (metres a second squared); a zero up gives back +Y and the world's. Absent in builds before it. */
+    _physics3d_setCharacterFrame?(characterId: number, ux: number, uy: number, uz: number, gx: number, gy: number, gz: number): void;
 
     /** `_physics3d_raycast` with flags: bit 0 also meets characters. */
     _physics3d_raycastWith(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,

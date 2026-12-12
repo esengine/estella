@@ -97,6 +97,8 @@ public:
     float dt = 0.0f;
     float bestUp = -2.0f;
     PxVec3 bestNormal{0.0f};
+    /// The moving character's up, which "facing up" is measured along.
+    PxVec3 upAxis{0.0f, 1.0f, 0.0f};
 
     /** What this move ran into, the first touch of each: the actor, where, and its normal toward the character. */
     struct Met { const PxRigidActor* actor; PxVec3 at; PxVec3 normal; };
@@ -106,7 +108,7 @@ public:
         if (hit.actor != nullptr && std::none_of(met.begin(), met.end(), [&](const Met& m) { return m.actor == hit.actor; })) {
             met.push_back({hit.actor, PxVec3(static_cast<float>(hit.worldPos.x), static_cast<float>(hit.worldPos.y), static_cast<float>(hit.worldPos.z)), hit.worldNormal});
         }
-        const float up = hit.worldNormal.y;
+        const float up = hit.worldNormal.dot(upAxis);
         if (up > bestUp) { bestUp = up; bestNormal = hit.worldNormal; }
         if (moving == nullptr || !(moving->pushForce > 0.0f) || hit.actor == nullptr) return;
         PxRigidDynamic* dynamic = hit.actor->is<PxRigidDynamic>();
@@ -126,7 +128,8 @@ public:
         PxRigidBodyExt::addForceAtPos(*dynamic, push * (dv * mass), at, PxForceMode::eIMPULSE, true);
     }
     void onControllerHit(const PxControllersHit& hit) override {
-        if (hit.worldNormal.y > bestUp) { bestUp = hit.worldNormal.y; bestNormal = hit.worldNormal; }
+        const float up = hit.worldNormal.dot(upAxis);
+        if (up > bestUp) { bestUp = up; bestNormal = hit.worldNormal; }
     }
     void onObstacleHit(const PxControllerObstacleHit&) override {}
 };
@@ -321,13 +324,19 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     Character& c = *found->second;
     PxController& controller = *c.controller;
 
-    // The vertical speed is the caller's, carried between moves: `vy = 0` walks.
+    // The vertical speed is the caller's, carried between moves: a vertical of 0 walks. Vertical is along the character's up.
+    const PxVec3 up = c.up;
+    const PxVec3 gravity = c.ownGravity ? c.gravity : g().scene->getGravity();
+    const PxVec3 asked(vx, vy, vz);
+    const float along = asked.dot(up);
+    const PxVec3 planar = asked - up * along;
     float vertical = c.verticalSpeed;
-    if (vy != 0.0f) vertical = vy;
+    // A velocity laid across a turned up comes back with a few float roundings along it: under this it is "walk".
+    if (std::abs(along) > 1.0e-5f) vertical = along;
     else if (c.grounded) vertical = 0.0f;
-    else vertical += g().scene->getGravity().y * dt;
+    else vertical += gravity.dot(up) * dt;
 
-    const bool pushing = movableAhead(controller, c.layer, PxVec3(vx, 0.0f, vz) * dt);
+    const bool pushing = movableAhead(controller, c.layer, planar * dt);
     controller.setStepOffset(pushing ? 0.0f : std::max(stepUp, 0.0f));
     CharacterFilter filter(c.layer, controller.getActor());
     const PxControllerFilters filters(nullptr, &filter, nullptr);
@@ -336,24 +345,25 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     report.dt = dt;
     report.bestUp = -2.0f;
     report.bestNormal = PxVec3(0.0f);
+    report.upAxis = up;
     report.met.clear();
 
     const PxVec3 startedAt = toVec(controller.getPosition());
-    PxControllerCollisionFlags flags = controller.move(PxVec3(vx, vertical, vz) * dt, 1.0e-4f, dt, filters);
+    PxControllerCollisionFlags flags = controller.move((planar + up * vertical) * dt, 1.0e-4f, dt, filters);
     bool grounded = flags & PxControllerCollisionFlag::eCOLLISION_DOWN;
     // Stick to the floor walking down a slope or off a step, as Jolt's
     // ExtendedUpdate does; give the probe back if there is no floor in reach.
     if (!grounded && c.grounded && vertical <= 0.0f && stepDown > 0.0f) {
         const PxExtendedVec3 before = controller.getPosition();
         const PxControllerCollisionFlags probe =
-            controller.move(PxVec3(0.0f, -stepDown, 0.0f), 1.0e-4f, dt, filters);
+            controller.move(up * -stepDown, 1.0e-4f, dt, filters);
         if (probe & PxControllerCollisionFlag::eCOLLISION_DOWN) grounded = true;
         else controller.setPosition(before);
     }
     // A ceiling ends a jump.
     if ((flags & PxControllerCollisionFlag::eCOLLISION_UP) && vertical > 0.0f) vertical = 0.0f;
     report.moving = nullptr;
-    noteCharacterMeetings(c, report.met, PxVec3(vx, vertical, vz));
+    noteCharacterMeetings(c, report.met, planar + up * vertical);
 
     c.grounded = grounded;
     c.verticalSpeed = vertical;
@@ -364,7 +374,7 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     PxVec3 normal(0.0f);
     if (grounded) {
         state = 0.0f;
-        normal = report.bestUp > 0.0f ? report.bestNormal : PxVec3(0.0f, 1.0f, 0.0f);
+        normal = report.bestUp > 0.0f ? report.bestNormal : up;
     } else if (report.bestUp > 0.0f && report.bestUp < slopeLimit) {
         state = 1.0f;
         normal = report.bestNormal;
@@ -373,6 +383,24 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     const PxVec3 velocity = dt > 0.0f ? (position - startedAt) / dt : PxVec3(0.0f);
     g().queryBuffer = {position.x, position.y, position.z, state, normal.x, normal.y, normal.z,
                        velocity.x, velocity.y, velocity.z};
+}
+
+/** A character's own up and gravity (a planet's): the controller stands and steps along up, and falls by `gravity`. A zero up gives back +Y and the scene's. */
+EMSCRIPTEN_KEEPALIVE
+void physics3d_setCharacterFrame(uint32_t characterId, float ux, float uy, float uz, float gx, float gy, float gz) {
+    auto found = g().characters.find(characterId);
+    if (found == g().characters.end()) return;
+    Character& c = *found->second;
+    PxVec3 up(ux, uy, uz);
+    if (up.normalizeSafe() <= 0.0f) {
+        c.up = PxVec3(0.0f, 1.0f, 0.0f);
+        c.ownGravity = false;
+    } else {
+        c.up = up;
+        c.gravity = PxVec3(gx, gy, gz);
+        c.ownGravity = true;
+    }
+    c.controller->setUpDirection(c.up);
 }
 
 EMSCRIPTEN_KEEPALIVE

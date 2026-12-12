@@ -785,6 +785,7 @@ void physics3d_removeCharacter(uint32_t characterId) {
     g().characters.erase(characterId);
     g().characterLayers.erase(characterId);
     g().characterTouching.erase(characterId);
+    g().characterFrames.erase(characterId);
     g().entityOf.erase(characterId | CHARACTER_ID_TAG);
 }
 
@@ -829,6 +830,9 @@ static void noteCharacterMeetings(uint32_t characterId, const CharacterVirtual& 
     touching.swap(now);
 }
 
+/// How fast along its up a character must be asked to move for it to be a jump or a dive, not "walk" (metres a second).
+static constexpr float WALK_ALONG_UP = 1.0e-5f;
+
 EMSCRIPTEN_KEEPALIVE
 void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
                              float dt, float stepUp, float stepDown) {
@@ -836,34 +840,42 @@ void physics3d_moveCharacter(uint32_t characterId, float vx, float vy, float vz,
     auto found = g().characters.find(characterId);
     if (!g().isValid() || found == g().characters.end()) return;
     CharacterVirtual& character = *found->second;
+    // Its up and its gravity: a planet's where one was set, else +Y and the world's. "Vertical" below is along that up.
+    const auto frame = g().characterFrames.find(characterId);
+    const Vec3 up = frame == g().characterFrames.end() ? Vec3::sAxisY() : frame->second.up;
+    const Vec3 gravity = frame == g().characterFrames.end() ? g().system->GetGravity() : frame->second.gravity;
 
     // A CharacterVirtual does not fall on its own — its gravity parameter only
     // pushes down on what it stands on, and the vertical speed is the caller's.
-    // Carried here so `vy = 0` means "walk", not "hang in the air".
-    float vertical = character.GetLinearVelocity().GetY();
-    if (vy != 0.0f) {
-        vertical = vy;  // a jump, or a deliberate dive
+    // Carried here so a vertical of 0 means "walk", not "hang in the air".
+    const Vec3 asked(vx, vy, vz);
+    const float along = asked.Dot(up);
+    const Vec3 planar = asked - up * along;
+    float vertical = character.GetLinearVelocity().Dot(up);
+    // A velocity laid across a turned up comes back with a few float roundings along it: under this it is "walk".
+    if (std::abs(along) > WALK_ALONG_UP) {
+        vertical = along;  // a jump, or a deliberate dive
     } else if (character.GetGroundState() == CharacterVirtual::EGroundState::OnGround) {
         vertical = 0.0f;
     } else {
-        vertical += g().system->GetGravity().GetY() * dt;
+        vertical += gravity.Dot(up) * dt;
     }
-    character.SetLinearVelocity(Vec3(vx, vertical, vz));
+    character.SetLinearVelocity(planar + up * vertical);
     // Where it stood before the sweep. GetLinearVelocity afterwards returns what
     // we PUT there — ExtendedUpdate moves the character without rewriting it — so
     // the only honest answer is the ground it covered over the time it had.
     const RVec3 startedAt = character.GetPosition();
     CharacterVirtual::ExtendedUpdateSettings settings;
-    settings.mWalkStairsStepUp = Vec3(0, stepUp, 0);
-    settings.mStickToFloorStepDown = Vec3(0, -stepDown, 0);
+    settings.mWalkStairsStepUp = up * stepUp;
+    settings.mStickToFloorStepDown = up * -stepDown;
     const ObjectLayer objectLayer = esengine::physics3d::Layers::of(
         g().characterLayers.count(characterId) ? g().characterLayers[characterId] : 0, true);
-    character.ExtendedUpdate(dt, g().system->GetGravity(), settings,
+    character.ExtendedUpdate(dt, gravity, settings,
                              g().system->GetDefaultBroadPhaseLayerFilter(objectLayer),
                              g().system->GetDefaultLayerFilter(objectLayer),
                              {}, {}, *g().temp);
 
-    noteCharacterMeetings(characterId, character, Vec3(vx, vertical, vz));
+    noteCharacterMeetings(characterId, character, planar + up * vertical);
 
     const RVec3 position = character.GetPosition();
     const Vec3 normal = character.GetGroundNormal();
@@ -895,6 +907,31 @@ void physics3d_setCharacterPosition(uint32_t characterId, float px, float py, fl
     if (found == g().characters.end()) return;
     found->second->SetPosition(RVec3(px, py, pz));
     found->second->SetLinearVelocity(Vec3::sZero());
+}
+
+/**
+ * @brief Gives a character its own up and gravity: a planet's, where it stands.
+ * @details The capsule turns to stand along `up`, its slopes and its ground are measured against it, it steps up and is held to the floor
+ *          along it, and it falls by `gravity` (metres a second squared) rather than the world's. A zero `up` gives the character back to
+ *          +Y and the world's gravity.
+ */
+EMSCRIPTEN_KEEPALIVE
+void physics3d_setCharacterFrame(uint32_t characterId, float ux, float uy, float uz, float gx, float gy, float gz) {
+    auto found = g().characters.find(characterId);
+    if (found == g().characters.end()) return;
+    CharacterVirtual& character = *found->second;
+    const Vec3 raw(ux, uy, uz);
+    if (raw.LengthSq() < 1.0e-12f) {
+        g().characterFrames.erase(characterId);
+        character.SetUp(Vec3::sAxisY());
+        character.SetRotation(Quat::sIdentity());
+        return;
+    }
+    const Vec3 up = raw.Normalized();
+    g().characterFrames[characterId] = {up, Vec3(gx, gy, gz)};
+    character.SetUp(up);
+    // The capsule stands along up: the shape's own axis is Y, turned by the least rotation that takes Y to up.
+    character.SetRotation(Quat::sFromTo(Vec3::sAxisY(), up));
 }
 
 // Queries

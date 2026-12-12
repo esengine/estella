@@ -17,6 +17,8 @@ import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
 import { moveModeOf, stepMovement, swimTarget, type MoveEnvironment, type MoveIntent, type MoveMemory, type MoveTuning } from './movement';
 import { waterAt } from '../physics3d/waterAt';
+import { gravityAt } from '../physics3d/gravityField';
+import { q } from '../math/quat';
 import {
     FirstPersonController, FirstPersonViewModel, lookAfter, pitchRotation, walkDirection, yawRotation, crouchAfter,
     type FirstPersonControllerData, type FirstPersonViewModelData,
@@ -47,6 +49,18 @@ export function swimWay(stick: { x: number; y: number }, yaw: number, pitch: num
  */
 export function swimVelocity(stick: { x: number; y: number }, yaw: number, pitch: number, rise: number, under: number, speed: number): { x: number; y: number; z: number } {
     return swimTarget(swimWay(stick, yaw, pitch), rise, under, speed);
+}
+
+const Y_UP = [0, 1, 0] as const;
+
+/** The turn that stands a body along `up` (the least one that takes +Y to it); none for no up, or +Y itself. */
+export function standingOn(up: readonly [number, number, number] | null): { w: number; x: number; y: number; z: number } {
+    if (!up) return { w: 1, x: 0, y: 0, z: 0 };
+    const [x, y, z] = up;
+    // Straight down: half a turn about x.
+    if (y < -1 + 1e-9) return { w: 0, x: 1, y: 0, z: 0 };
+    // Y x up is the axis, (1 + Y.up) the cosine part: normalised, that is the half-angle quaternion.
+    return q.normalize({ w: 1 + y, x: z, y: 0, z: -x });
 }
 
 /** A first-person player's movement tuning, from its fields. */
@@ -112,7 +126,9 @@ export function look(world: World, input: InputState, dt: number, touch: TouchLo
 
         world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.yaw = next.yaw; c.pitch = next.pitch; c.eye = eye; });
         const body = world.get(entity, Transform) as TransformData;
-        const turn = yawRotation(next.yaw);
+        // On a planet the body stands along the planet's up, and the yaw turns it about that.
+        const at = body.worldPosition;
+        const turn = q.mul(standingOn(gravityAt(world, at.x, at.y, at.z)?.up ?? null), yawRotation(next.yaw));
         body.rotation.x = turn.x; body.rotation.y = turn.y; body.rotation.z = turn.z; body.rotation.w = turn.w;
         world.set(entity, Transform, body);
 
@@ -143,11 +159,19 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         }
 
         const body = world.get(entity, Transform) as TransformData;
-        // What it wants, where it is, how it moves: the movement mechanism (movement.ts) decides the rest.
-        const chest = body.worldPosition;
+        // What it wants, where it is, how it moves: the movement mechanism (movement.ts) decides the rest. On a planet up is the planet's, and the
+        // push, the dive and the headroom are all in the frame that stands on it.
+        const centre = body.worldPosition;
+        const field = gravityAt(world, centre.x, centre.y, centre.z);
+        const up = field?.up ?? Y_UP;
+        const frame = standingOn(field?.up ?? null);
+        const turned = (v: { x: number; y: number; z: number }) => q.rotate(frame, v);
+        const chest = { x: centre.x + up[0] * data.swimChest, y: centre.y + up[1] * data.swimChest, z: centre.z + up[2] * data.swimChest };
+        const real = character.realVelocity;
         const env: MoveEnvironment = {
-            onFloor: character.isOnFloor, velocity: { x: character.velocity.x, z: character.velocity.z }, realVerticalSpeed: character.realVelocity.y,
-            gravity, water: data.swimSpeed > 0 ? waterAt(world, chest.x, chest.y + data.swimChest, chest.z) : null,
+            onFloor: character.isOnFloor, up, velocity: { x: character.velocity.x, y: character.velocity.y, z: character.velocity.z },
+            realVerticalSpeed: real.x * up[0] + real.y * up[1] + real.z * up[2],
+            gravity: field ? -field.strength : gravity, water: data.swimSpeed > 0 ? waterAt(world, chest.x, chest.y, chest.z) : null,
         };
         const memory: MoveMemory = {
             mode: data.swimming ? 'swim' : character.isOnFloor ? 'ground' : 'air', airTime: data.airTime ?? 0, jumpBuffered: data.jumpHeld ?? 0, jumped: !!data.jumped,
@@ -160,8 +184,9 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
             const roomToStand = (): boolean => {
                 if (!queries) return true;
                 // From the top of the crouched capsule, up as far as standing would take it, and a little more.
-                const top = { x: body.worldPosition.x, y: body.worldPosition.y + data.crouchHalfHeight + character.radius, z: body.worldPosition.z };
-                return queries.raycast(top, { x: 0, y: (standHalf - data.crouchHalfHeight) + 2, z: 0 }) === null;
+                const lift = data.crouchHalfHeight + character.radius, reach = (standHalf - data.crouchHalfHeight) + 2;
+                const top = { x: centre.x + up[0] * lift, y: centre.y + up[1] * lift, z: centre.z + up[2] * lift };
+                return queries.raycast(top, { x: up[0] * reach, y: up[1] * reach, z: up[2] * reach }) === null;
             };
             const crouching = crouchAfter(data.crouching, wantsCrouch(input), data.crouching ? roomToStand() : true);
             if (crouching !== data.crouching) {
@@ -170,7 +195,7 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
                 const shift = half - character.halfHeight;
                 world.update(entity, CharacterController3D, (c: CharacterController3DData) => { c.halfHeight = half; c.enabled = false; });
                 const t = world.get(entity, Transform) as TransformData;
-                t.position.y += shift;
+                t.position.x += up[0] * shift; t.position.y += up[1] * shift; t.position.z += up[2] * shift;
                 world.set(entity, Transform, t);
                 world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => {
                     c.crouching = crouching; c.rebuild = 1; if (c.standHalfHeight <= 0) c.standHalfHeight = standHalf;
@@ -182,11 +207,11 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
 
         const stick = stickOf(input);
         const sprint = input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1;
-        const direction = walkDirection(stick, data.yaw);
+        const walk = walkDirection(stick, data.yaw);
         const intent: MoveIntent = {
-            move: direction,
+            move: turned({ x: walk.x, y: 0, z: walk.z }),
             speed: swimming ? data.swimSpeed * sprint : data.moveSpeed * (data.crouching ? data.crouchMultiplier : sprint),
-            swim: swimWay(stick, data.yaw, data.pitch), rise: upDown(input),
+            swim: turned(swimWay(stick, data.yaw, data.pitch)), rise: upDown(input),
             jumpPressed: input.isKeyPressed('Space'), jumpHeld: input.isKeyDown('Space'), canJump: !data.crouching,
         };
         const result = stepMovement(memory, intent, env, tuning, dt);

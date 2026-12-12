@@ -169,6 +169,9 @@ struct Context {
     std::unordered_map<uint32_t, uint32_t> characterLayers;
     /** The bodies each character touched after its last move, so a meeting is told once, not every move it lasts. */
     std::unordered_map<uint32_t, std::vector<uint32_t>> characterTouching;
+    /// A character's own up and gravity (a planet's, where it stands), set by physics3d_setCharacterFrame. Absent: +Y and the world's.
+    struct CharacterFrame { JPH::Vec3 up; JPH::Vec3 gravity; };
+    std::unordered_map<uint32_t, CharacterFrame> characterFrames;
     uint32_t nextCharacterId = 1;
     /// Characters are swept against the WORLD, and the world does not contain
     /// them: without this they walk through each other, which is the one pair of

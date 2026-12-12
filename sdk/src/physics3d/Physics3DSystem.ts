@@ -11,6 +11,7 @@
  *          pixels-per-unit contract the 2D world uses: a solver tuned for metres
  *          behaves nothing like itself when a character is 180 units tall.
  */
+import { gravityAt } from './gravityField';
 import type { App } from '../app/app';
 import { Parent, Transform, type AnyComponentDef } from '../ecs/component';
 import type { ParentData, TransformData } from '../ecs/component.generated';
@@ -85,6 +86,14 @@ const ON_GROUND = 0;
  * stands and the bodies then react to where it went, which is the order that keeps
  * a character from being pushed by the very body it just displaced.
  */
+/** The characters standing in a gravity field of their own (a planet's), so the one that leaves it is given back the world's. */
+const framedCharacters = new WeakMap<App, Set<Entity>>();
+function framedOf(app: App): Set<Entity> {
+    let set = framedCharacters.get(app);
+    if (!set) framedCharacters.set(app, set = new Set());
+    return set;
+}
+
 function moveCharacters(app: App, module: Physics3DWasmModule, characters: BodyMap,
                         config: Physics3DConfig, geometry: CollisionGeometry | null = null): void {
     const ppu = config.pixelsPerUnit;
@@ -111,6 +120,20 @@ function moveCharacters(app: App, module: Physics3DWasmModule, characters: BodyM
         if (geometry?.owing) {
             const p = (app.world.get(entity, Transform) as TransformData | undefined)?.worldPosition;
             if (p && geometry.owedAt(p.x, p.y, p.z)) continue;
+        }
+
+        // On a planet the character stands along the planet's up and falls toward it; back on a flat world, along +Y by the world's gravity.
+        if (module._physics3d_setCharacterFrame) {
+            const at = (app.world.get(entity, Transform) as TransformData | undefined)?.worldPosition;
+            const field = at ? gravityAt(app.world, at.x, at.y, at.z) : null;
+            const framed = framedOf(app);
+            if (field) {
+                const [ux, uy, uz] = field.up, g = field.strength / ppu;
+                module._physics3d_setCharacterFrame(id, ux, uy, uz, -ux * g, -uy * g, -uz * g);
+                framed.add(entity);
+            } else if (framed.delete(entity)) {
+                module._physics3d_setCharacterFrame(id, 0, 0, 0, 0, 0, 0);
+            }
         }
 
         module._physics3d_moveCharacter(

@@ -16,6 +16,8 @@ import { Transform } from '../ecs/component';
 import type { Entity } from '../types';
 import { PlanetRegistryRes } from '../terrain/planetQuery';
 import { Physics3DRuntime } from './physics3dRuntime';
+import { setGravityField } from './gravityField';
+import { worldUnitsPerMeter } from '../ecs/worldUnits';
 import { RigidBody3D, type RigidBody3DData } from './Physics3DComponents';
 
 /** The force on a body of `mass` that the planet's pull is, over the world's gravity: all in metres, kilograms and seconds. */
@@ -31,6 +33,17 @@ export function planetPullForce(
 
 /** Installs the system that pulls bodies toward the planets: every fixed step, before the world steps. */
 export function installPlanetGravity(app: App): void {
+    // Up, and the pull, where a character stands: the nearest planet that pulls.
+    setGravityField(app.world, (x, y, z) => {
+        if (!app.hasResource(PlanetRegistryRes)) return null;
+        const registry = app.getResource(PlanetRegistryRes);
+        const planet = registry.nearest(x, y, z);
+        const facts = planet === null ? undefined : registry.planets.get(planet);
+        const up = planet === null ? null : registry.up(planet, x, y, z);
+        if (!facts || !(facts.gravity > 0) || !up) return null;
+        const ppu = app.hasResource(Physics3DRuntime) ? app.getResource(Physics3DRuntime).config?.pixelsPerUnit ?? worldUnitsPerMeter() : worldUnitsPerMeter();
+        return { up, strength: facts.gravity * ppu };
+    });
     app.addSystemToSchedule(Schedule.FixedUpdate, defineSystem([], () => {
         if (!app.hasResource(PlanetRegistryRes) || !app.hasResource(Physics3DRuntime)) return;
         const registry = app.getResource(PlanetRegistryRes);

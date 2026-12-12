@@ -25,8 +25,8 @@ export type MoveMode = 'ground' | 'air' | 'swim';
 
 /** What a character wants this step: the one thing every controller produces. */
 export interface MoveIntent {
-    /** Where it asks to go along the ground, in world x and z, its length how hard (0 to 1). */
-    move: { x: number; z: number };
+    /** Where it asks to go along the ground (across its up), in the world, its length how hard (0 to 1). `y` is 0 on a flat world. */
+    move: { x: number; y?: number; z: number };
     /** The speed a full push asks for now: the controller has chosen walk, run, sprint or crouch. */
     speed: number;
     /** Where it asks to go when swimming, in all three axes, its length how hard (0 to 1). Absent: along the ground, as `move`. */
@@ -41,16 +41,18 @@ export interface MoveIntent {
     /** Asked once a jump would go, for what it costs (a Stamina): false refuses the jump. */
     affordJump?: () => boolean;
     /** The ground velocity something else drives it at (an animation's root motion): it takes the place of the push. */
-    drive?: { x: number; z: number } | null;
+    drive?: { x: number; y?: number; z: number } | null;
 }
 
 /** Where the character is, as far as moving goes. */
 export interface MoveEnvironment {
     onFloor: boolean;
-    /** The velocity it was asked for last step, along the ground, and the vertical speed it really moved at. */
-    velocity: { x: number; z: number };
+    /** Which way is up where it stands (a planet's, from the gravity field): +Y when absent. Vertical below is along it. */
+    up?: readonly [number, number, number];
+    /** The velocity it was asked for last step (what of it lies along up is ignored), and the vertical speed it really moved at. */
+    velocity: { x: number; y?: number; z: number };
     realVerticalSpeed: number;
-    /** The world's gravity along y, world units a second squared (negative is down). */
+    /** Gravity along up, world units a second squared (negative is down). */
     gravity: number;
     /** The water at its chest, or null where there is none. */
     water: WaterAtPoint | null;
@@ -92,6 +94,7 @@ export function restingMemory(): MoveMemory {
 
 /** What a step of movement comes to: the velocity asked of the character controller, the mode, and whether a jump went. */
 export interface MoveResult {
+    /** The velocity in the world: across up as asked, along up 0 for "walk" (the solver holds it to the ground or lets it fall) or as given. */
     velocity: { x: number; y: number; z: number };
     mode: MoveMode;
     jumped: boolean;
@@ -138,26 +141,60 @@ export function moveModeOf(memory: MoveMemory, env: MoveEnvironment, tuning: Mov
     return env.onFloor ? 'ground' : 'air';
 }
 
+type V3 = { x: number; y: number; z: number };
+const Y_UP = [0, 1, 0] as const;
+const v3 = (v: { x: number; y?: number; z: number }): V3 => ({ x: v.x, y: v.y ?? 0, z: v.z });
+const dot = (a: V3, u: readonly number[]): number => a.x * u[0]! + a.y * u[1]! + a.z * u[2]!;
+/** What of `v` lies across `up`. */
+const across = (v: V3, up: readonly number[]): V3 => { const d = dot(v, up); return { x: v.x - up[0]! * d, y: v.y - up[1]! * d, z: v.z - up[2]! * d }; };
+const along = (planar: V3, up: readonly number[], vertical: number): V3 => ({ x: planar.x + up[0]! * vertical, y: planar.y + up[1]! * vertical, z: planar.z + up[2]! * vertical });
+
+/** {@link approachVelocity} for a velocity in three axes (one across up). */
+function approach(current: V3, target: V3, acceleration: number, deceleration: number, dt: number): V3 {
+    const dx = target.x - current.x, dy = target.y - current.y, dz = target.z - current.z;
+    const gap = Math.hypot(dx, dy, dz);
+    if (gap < 1e-6) return { ...target };
+    const slowing = Math.hypot(target.x, target.y, target.z) < Math.hypot(current.x, current.y, current.z);
+    const step = (slowing ? deceleration : acceleration) * dt;
+    if (step >= gap) return { ...target };
+    return { x: current.x + (dx / gap) * step, y: current.y + (dy / gap) * step, z: current.z + (dz / gap) * step };
+}
+
 /** One step of movement: the mode, the velocity to ask for, and what to remember. */
 export function stepMovement(memory: MoveMemory, intent: MoveIntent, env: MoveEnvironment, tuning: MoveTuning, dt: number): MoveResult {
     const mode = moveModeOf(memory, env, tuning);
+    const up = env.up ?? Y_UP;
+    const current = across(v3(env.velocity), up);
     if (mode === 'swim') {
         // No gravity, no jump: where it pushes, up and down on the keys, floating up when let be.
-        const way = intent.swim ?? { x: intent.move.x, y: 0, z: intent.move.z };
-        const target = swimTarget(way, intent.rise ?? 0, -(env.water?.depth ?? 0), intent.speed);
+        const way = v3(intent.swim ?? intent.move);
+        const rise = intent.rise ?? 0;
+        const wayUp = dot(way, up), wayAcross = across(way, up);
+        // In the swimmer's own frame: across up, and along it with the rise.
+        let vertical = wayUp + rise;
+        let push = wayAcross;
+        const length = Math.hypot(push.x, push.y, push.z, vertical);
+        if (length > 1) { push = { x: push.x / length, y: push.y / length, z: push.z / length }; vertical /= length; }
+        const under = -(env.water?.depth ?? 0);
+        const float = rise === 0 && under > 0 ? Math.min(under * 2, intent.speed * 0.5) : -Infinity;
+        const target = { x: push.x * intent.speed, y: push.y * intent.speed, z: push.z * intent.speed };
+        const targetUp = Math.max(vertical * intent.speed, float);
         const rate = tuning.acceleration * dt;
         const toward = (from: number, to: number): number => from + Math.max(-rate, Math.min(rate, to - from));
-        const vy = toward(env.realVerticalSpeed, target.y);
+        const planar = { x: toward(current.x, target.x), y: toward(current.y, target.y), z: toward(current.z, target.z) };
+        const vy = toward(env.realVerticalSpeed, targetUp);
         return {
-            // A vertical speed of exactly 0 is "walk" to the solver, which would let the swimmer fall.
-            velocity: { x: toward(env.velocity.x, target.x), y: vy !== 0 ? vy : 1e-4, z: toward(env.velocity.z, target.z) },
+            // A vertical speed of (nearly) 0 is "walk" to the solver, which would let the swimmer fall: never less than a hundredth of a unit a second.
+            velocity: along(planar, up, Math.abs(vy) > 1e-2 ? vy : vy < 0 ? -1e-2 : 1e-2),
             mode, jumped: false, memory: { mode, airTime: 0, jumpBuffered: 0, jumped: false },
         };
     }
 
     const authority = env.onFloor ? 1 : Math.max(0, Math.min(1, tuning.airControl));
-    const planar = intent.drive ?? approachVelocity(env.velocity, { x: intent.move.x * intent.speed, z: intent.move.z * intent.speed },
-        tuning.acceleration * authority, tuning.deceleration * authority, dt);
+    const push = across(v3(intent.move), up);
+    const planar = intent.drive ? across(v3(intent.drive), up)
+        : approach(current, { x: push.x * intent.speed, y: push.y * intent.speed, z: push.z * intent.speed },
+            tuning.acceleration * authority, tuning.deceleration * authority, dt);
 
     // A jump forgives both ways: pressed just before landing (the buffer), or just after walking off an edge (coyote time), once.
     const airTime = env.onFloor ? 0 : memory.airTime + dt;
@@ -174,7 +211,7 @@ export function stepMovement(memory: MoveMemory, intent: MoveIntent, env: MoveEn
         if (vy === 0) vy = env.gravity * tuning.gravityScale * dt;
     }
     return {
-        velocity: { x: planar.x, y: vy, z: planar.z }, mode, jumped: jumping,
+        velocity: along(planar, up, vy), mode, jumped: jumping,
         memory: { mode, airTime, jumpBuffered: jumping ? 0 : buffered, jumped: jumping ? true : env.onFloor ? false : memory.jumped },
     };
 }
