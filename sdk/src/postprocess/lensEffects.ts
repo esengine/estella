@@ -10,7 +10,7 @@
 import type { ShaderHandle } from '../render/material';
 import { Material } from '../render/material';
 import { stageShaderSource, type EffectStage } from './effectStage';
-import { ADDITIVE_SKY_LAYER_GLSL, ADDITIVE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, OBJECT_MOTION_DEPTH_GLSL, SSAO_GLSL } from './sources/shared';
+import { ADDITIVE_SKY_LAYER_GLSL, SKY_GEOMETRY_PASS_PARAMS, FIT_HDR_TARGET_GLSL, OBJECT_MOTION_DEPTH_GLSL, SSAO_GLSL } from './sources/shared';
 import { IGN_GLSL } from '../render/shaderLib';
 import { qualityUniformMax, qualityUniformParam } from './qualityParams';
 
@@ -291,7 +291,7 @@ void main() {
         const source = `#pragma shader "PP LensFlare Composite"
 #pragma version 300 es
 #pragma domain PostProcess
-${ADDITIVE_SKY_LAYER_PARAMS}
+${SKY_GEOMETRY_PASS_PARAMS}
 
 #pragma fragment
 precision highp float;

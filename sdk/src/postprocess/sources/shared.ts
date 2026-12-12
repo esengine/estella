@@ -366,7 +366,7 @@ fn skySurface(pixel : vec2i, size : vec2i, alpha : f32, depth : f32, covered : b
 export const EXPOSURE_SKY_LAYER_PARAMS = `#pragma param u_skySource texture default(black)
 #pragma param u_hasSkySource float default(0) ui(hidden)`;
 
-export const ADDITIVE_SKY_LAYER_PARAMS = `${EXPOSURE_SKY_LAYER_PARAMS}
+export const SKY_GEOMETRY_PASS_PARAMS = `${EXPOSURE_SKY_LAYER_PARAMS}
 #pragma param u_skyGeometryOnly float default(0) ui(hidden)`;
 
 /** Preserve the surface share when a lens effect adds light equally to each covered sample. */

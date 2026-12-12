@@ -1880,12 +1880,16 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             const usize begin = end++;
             while (end < passes.size() && passes[end].continuesEffect) ++end;
             bool runs = false;
+            bool forwardsSky = false;
             for (usize k = begin; k < end; ++k) {
                 if (!live[k]) continue;
                 runs = true;
-                if (passHasTexture(passes[k], "u_skySource")) return true;
+                if (!passHasTexture(passes[k], "u_skySource")) continue;
+                const auto* layout = context_.materials().layoutFor(passes[k].shader);
+                if (!layout->find("u_skyInputOnlyForGeometry")) return true;
+                forwardsSky = true;
             }
-            if (runs) return false;
+            if (runs && !forwardsSky) return false;
         }
         return outputReadsSky;
     };
@@ -1937,12 +1941,13 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
             setFlag("u_aoOnly", false);
             carrySkyGeometry = skyLayersForEffect.geometry != rg::kNoResource
                 && layout->find("u_skyGeometryOnly") && followedBySkyLayerReader(i + 1);
+            const bool usesSkyInput = !layout->find("u_skyInputOnlyForGeometry") || carrySkyGeometry;
             if (layout->find("u_skyLayers")) {
                 const auto panorama = pass.floatUniforms.find("u_panorama");
                 if (panorama == pass.floatUniforms.end() || panorama->second <= 0.001f) skyLayers = {effectInput, effectInput};
             }
             for (const auto& slot : layout->textures) {
-                if (slot.name == "u_skySource" && skyLayersForEffect.geometry != rg::kNoResource) {
+                if (slot.name == "u_skySource" && usesSkyInput && skyLayersForEffect.geometry != rg::kNoResource) {
                     pass.earlierInputs.emplace_back(slot.name, skyLayersForEffect.geometry);
                     node.dependencies.push_back(skyLayersForEffect.geometry);
                     continue;

@@ -1151,11 +1151,14 @@ function distanceFogPerspectiveFragmentRange() {
     webglExpect, about: 'Distance fog applied before MSAA resolve retains the range of a distant perspective surface' };
 }
 
-function fxaaSkyCoverage() {
-  const id = 'oracle-fxaa-sky-coverage';
+function fxaaSkyCoverage(outputTransform) {
+  const id = outputTransform ? 'oracle-fxaa-before-neutral-output' : 'oracle-fxaa-sky-coverage';
   const rotation = cameraQuat(12, 0), angle = 24;
   const silhouette = axisAngle([0, 0, 1], angle);
   const panels = [[-56, [0, 0, 0]], [56, [1, 0.35, 0.06]]];
+  const fxaa = { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } };
+  const sky = outputTransform ? { type: 'oracleFlatSky', enabled: true, uniforms: { u_r: 8, u_g: 8, u_b: 8 } }
+    : { type: 'verifySky', enabled: true, uniforms: {} };
   const doc = scene(id, () => {
     const eye = camera({ orthoSize: SIZE / 2, clearFlags: 3 });
     Object.assign(eye.components[0].data, { position: { x: 0, y: 0, z: 0 }, rotation });
@@ -1164,18 +1167,18 @@ function fxaaSkyCoverage() {
         [0.36, 1.22, 0.002], rgb, { lit: false });
       panel.components[0].data.rotation = mulQ(rotation, silhouette);
       return panel;
-    }), volume([
-      { type: 'fxaa', enabled: true, uniforms: { u_intensity: 1 } },
-      { type: 'verifySky', enabled: true, uniforms: {} },
-    ])];
+    }), volume(outputTransform ? [sky, fxaa] : [fxaa, sky])];
   });
   const cos = Math.cos(angle * Math.PI / 180), sin = Math.sin(angle * Math.PI / 180);
   const mask = (x, y) => {
     const u = x + 0.5 - SIZE / 2 + 56, v = SIZE / 2 - 0.5 - y;
     return Math.abs(u * cos + v * sin) < 18 && Math.abs(v * cos - u * sin) < 61 ? 1 : 0;
   };
-  const filtered = (x, y) => {
-    const a = mask(x - 1, y - 1), b = mask(x + 1, y - 1), c = mask(x - 1, y + 1), d = mask(x + 1, y + 1);
+  const filtered = (x, y, surfaceLuma) => {
+    // After the sky the original FXAA decision reads combined luminance.
+    // Before the sky it reads the coverage boundary directly.
+    const guide = outputTransform ? (x, y) => mask(x, y) ? surfaceLuma : 8 : mask;
+    const a = guide(x - 1, y - 1), b = guide(x + 1, y - 1), c = guide(x - 1, y + 1), d = guide(x + 1, y + 1);
     const dx = c + d - a - b, dy = a + c - b - d;
     const divisor = Math.min(Math.abs(dx), Math.abs(dy)) + Math.max((a + b + c + d) / 32, 1 / 128);
     const sample = t => {
@@ -1187,14 +1190,16 @@ function fxaaSkyCoverage() {
     };
     return (sample(-1 / 6) + sample(1 / 6) + sample(-0.5) + sample(0.5)) / 4;
   };
-  const background = [0.1, 0.2, 0.9];
+  const background = outputTransform ? pbrNeutral([8, 8, 8]) : [0.1, 0.2, 0.9];
   const expect = panels.flatMap(([, rgb], i) => [[52, 128], [53, 128], [54, 128], [72, 128], [44, 128]].map(([x, y]) => {
-    const coverage = filtered(x, y);
+    const coverage = filtered(x, y, dot(rgb, [0.299, 0.587, 0.114]));
+    const surface = outputTransform ? pbrNeutral(rgb) : rgb;
     return { x: (x + i * 112) / (SIZE - 1), y: y / (SIZE - 1), tol: 4,
-      rgb: encodeLinear8(background.map((b, channel) => b * (1 - coverage) + rgb[channel] * coverage)) };
+      rgb: encodeLinear8(background.map((b, channel) => b * (1 - coverage) + surface[channel] * coverage)) };
   }));
-  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 8, expect,
-    about: 'FXAA filters silhouette coverage before underlaying the sky, including radiance-free black surfaces' };
+  return { id, doc, colorSpace: 'linear', outputTransform, msaa: 1, warm: true, steps: 8, expect,
+    about: outputTransform ? 'FXAA keeps dark and lit silhouettes separate from the bright sky for Neutral output'
+      : 'FXAA filters silhouette coverage before underlaying the sky, including radiance-free black surfaces' };
 }
 
 function sharpenSkyCoverage() {
@@ -2778,6 +2783,7 @@ export const SKY_SCENES = [
   distanceFogSkyEdge(false),
   distanceFogPerspectiveFragmentRange(),
   fxaaSkyCoverage(),
+  fxaaSkyCoverage('neutral'),
   sharpenSkyCoverage(),
   distanceFogOnPartialDepth(),
   distanceFogOnPartialDepth(true),

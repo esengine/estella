@@ -14,7 +14,7 @@ import { localExposurePasses } from '../localExposure';
 import { voxelGIFallback } from '../voxelGIFallback';
 import { froxelFogPasses } from '../froxelFog';
 import { SSR_DEPTH_LEVELS } from '../ssrPyramid';
-import { ADDITIVE_SKY_LAYER_GLSL, ADDITIVE_SKY_LAYER_PARAMS, AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
+import { ADDITIVE_SKY_LAYER_GLSL, SKY_GEOMETRY_PASS_PARAMS, AO_GRID_GLSL, EXPOSURE_COVERAGE_GLSL, EXPOSURE_GAIN_GLSL, EXPOSURE_LUMINANCE_GLSL, EXPOSURE_SKY_LAYER_GLSL,
     EXPOSURE_SKY_LAYER_PARAMS, FIT_HDR_TARGET_GLSL, SCENE_ALPHA_COVERAGE_PARAM,
     SSAO_GLSL, BASIN_GLSL, WET_SURFACE_GLSL, WET_SURFACE_PHASE_PARAMS, GBUFFER_GLSL, ENV_GLSL, OBJECT_MOTION_DEPTH_GLSL,
     SKY_SUN_HORIZON_PARAMS, SKY_SUN_HORIZON_GLSL, RAY_START_GLSL } from './shared';
@@ -1715,7 +1715,7 @@ void main() {
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_shaftSunRadius float default(${SKY_SUN_RADIUS_DEGREES}) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
-${sourceOnly ? '' : ADDITIVE_SKY_LAYER_PARAMS}
+${sourceOnly ? '' : SKY_GEOMETRY_PASS_PARAMS}
 ${sourceOnly ? '#pragma highprecision' : qualityUniformParam('lightShaftSamples')}
 #pragma lights
 

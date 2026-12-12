@@ -12,7 +12,7 @@ import { registerEffectSources, registerComputeSource } from '../effectSources';
 import { stageShaderSource, viewTransformShaderSource, type EffectStage } from '../effectStage';
 import { SHARPEN_TAP_COLOR, SHARPEN_WGSL } from '../computeEffects';
 import { lensEffects } from '../lensEffects';
-import { ADDITIVE_SKY_LAYER_GLSL, ADDITIVE_SKY_LAYER_PARAMS, SSAO_GLSL, GBUFFER_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
+import { ADDITIVE_SKY_LAYER_GLSL, SKY_GEOMETRY_PASS_PARAMS, SSAO_GLSL, GBUFFER_GLSL, SCENE_ALPHA_COVERAGE_PARAM } from './shared';
 
 /** Extract light before filtering it into the half-size bloom target. */
 function bloomPrefilterSource(): string {
@@ -343,7 +343,7 @@ void main() {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_intensity float default(1.5) range(0,5)
-${ADDITIVE_SKY_LAYER_PARAMS}
+${SKY_GEOMETRY_PASS_PARAMS}
 
 #pragma fragment
 precision highp float;
@@ -532,6 +532,8 @@ vec3 esViewTransform(vec3 c) {
 #pragma version 300 es
 #pragma domain PostProcess
 #pragma param u_intensity float default(1) range(0,1)
+${SKY_GEOMETRY_PASS_PARAMS}
+#pragma param u_skyInputOnlyForGeometry float default(1) ui(hidden)
 
 #pragma fragment
 precision highp float;
@@ -543,6 +545,10 @@ out vec4 fragColor;
 const float REDUCE_MIN = 1.0 / 128.0;
 const float REDUCE_MUL = 1.0 / 8.0;
 const float SPAN_MAX = 8.0;
+
+vec4 fxaaPair(sampler2D source, vec2 at, vec2 dir, vec2 offsets) {
+    return 0.5 * (texture(source, at + dir * offsets.x) + texture(source, at + dir * offsets.y));
+}
 
 void main() {
     vec2 inv = u_viewport.zw;
@@ -568,17 +574,21 @@ void main() {
     float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
     dir = clamp(dir * rcpMin, vec2(-SPAN_MAX), vec2(SPAN_MAX)) * inv;
 
-    vec4 nearTaps = 0.5 * (
-        texture(u_texture, v_texCoord + dir * (1.0 / 3.0 - 0.5)) +
-        texture(u_texture, v_texCoord + dir * (2.0 / 3.0 - 0.5)));
-    vec4 wideTaps = nearTaps * 0.5 + 0.25 * (
-        texture(u_texture, v_texCoord + dir * -0.5) +
-        texture(u_texture, v_texCoord + dir *  0.5));
-
+    vec2 nearOffsets = vec2(1.0 / 3.0 - 0.5, 2.0 / 3.0 - 0.5), endOffsets = vec2(-0.5, 0.5);
+    vec4 nearTaps = fxaaPair(u_texture, v_texCoord, dir, nearOffsets);
+    vec4 wideTaps = 0.5 * (nearTaps + fxaaPair(u_texture, v_texCoord, dir, endOffsets));
     float wideGuide = dot(wideTaps, guide);
-    vec4 aa = (wideGuide < lMin || wideGuide > lMax) ? nearTaps : wideTaps;
-    // Colour is premultiplied by coverage. Filter both with identical weights.
-    fragColor = mix(srcM, aa, clamp(u_intensity, 0.0, 1.0));
+    bool useNear = wideGuide < lMin || wideGuide > lMax;
+    float strength = clamp(u_intensity, 0.0, 1.0);
+    if (u_skyGeometryOnly > 0.5) {
+        // Use the combined image's edge decision for both premultiplied layers.
+        vec4 surface = texture(u_skySource, v_texCoord);
+        vec4 nearSurface = fxaaPair(u_skySource, v_texCoord, dir, nearOffsets);
+        vec4 wideSurface = 0.5 * (nearSurface + fxaaPair(u_skySource, v_texCoord, dir, endOffsets));
+        fragColor = mix(surface, useNear ? nearSurface : wideSurface, strength);
+    } else {
+        fragColor = mix(srcM, useNear ? nearTaps : wideTaps, strength);
+    }
 }
 #pragma end
 
