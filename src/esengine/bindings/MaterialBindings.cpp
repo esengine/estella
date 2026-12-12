@@ -49,8 +49,12 @@ u32 material_compileEsshader(const std::string& source, const std::string& featu
     // params in MaterialConstants; only sampler uniforms remain loose.
     // A material shader the package ships, and a post-process effect: both known to compile, so with the async policy on they are queued
     // and waited for by whoever draws with them, not one by one here.
+    // A mesh-first material still has a batch program for sprites and previews.
+    // Loading its layout need not run that program through the driver. The
+    // renderer queues the actual mesh permutations as soon as it knows them.
+    const bool meshFirst = std::ranges::find(parsed.features, "ES_MESH_FIRST") != parsed.features.end();
     resource::ShaderHandle handle = rm->createShader(vert, frag, /*rewriteLoose=*/false,
-                                                     rm->preferredShaderLanguage(), rm->deferLinks());
+                                                     rm->preferredShaderLanguage(), rm->deferLinks(), meshFirst);
     if (!handle.isValid()) return 0;
     if (auto* rc = g_renderContext) {
         if (Shader* s = rm->getShader(handle)) {

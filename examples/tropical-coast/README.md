@@ -20,7 +20,7 @@
 
 ## 重建和检查
 
-以下命令从 Estella 仓库根目录运行，需要仓库依赖、已构建的 SDK、Web 运行时和 Playwright Chromium。直接打开工程无需运行生成器。
+以下命令从 Estella 仓库根目录运行，需要仓库依赖、已构建的 SDK、Web 运行时和 Playwright Chromium。直接打开工程无需运行生成器。修改引擎后请使用相同版本的 Web 内核与 SDK。水材质声明了 `ES_MESH_FIRST`，异步编译时只在首次需要批处理绘制时才编译对应程序。运行 `node tools/verify-mesh-first.mjs` 可独立检查这条路径。
 
 **重建会覆盖场景、网格、材质和纹理。** 生成器保留已有的资源 UUID。若要保留手动调整，请先备份工程或把改动同步到生成脚本。
 
@@ -46,7 +46,7 @@ node examples/tropical-coast/tools/verify.mjs output/coast output/air-gpu webgpu
 node examples/tropical-coast/tools/measure.mjs output/air-gl/air.png output/air-gpu/air.png
 ```
 
-`reference` 固定 1440 × 900 高画质，分别记录启动、海面就绪、航拍和近滩帧耗。无头测试通过 `setPaused(true, { manualFrames: true })` 接管帧时钟，确认场景就绪后等待 240 毫秒期间没有额外绘制。每次计时包含 6 帧，并等待 GPU 完成，取 5 组平均帧耗的中位数。近滩每隔 0.4 秒采样一次，共 10 张图，检查水线前进和回撤。可把本地参考照片的路径作为 `measure.mjs` 的额外参数，比较相同取景区域的亮度、细节和过曝比例。照片不会进入工程或导出包。可选环境变量 `COAST_BATCH_PAUSE_MS` 可让非计时批次间隔指定毫秒，便于在共用显卡时给其他应用留出时间。请在改动前后保持一致。
+`reference` 固定 1440 × 900 高画质，分别记录启动、海面就绪、航拍和近滩帧耗。无头测试通过 `setPaused(true, { manualFrames: true })` 接管帧时钟，在场景就绪后等待 240 毫秒，检查有无额外绘制。WebGL2 还会检查该场景是否只编译实际需要的网格水面程序。每次计时包含 6 帧，并等待 GPU 完成，取 5 组平均帧耗的中位数。近滩每隔 0.4 秒采样一次，共 10 张图，检查水线前进和回撤。可把本地参考照片的路径作为 `measure.mjs` 的额外参数，比较相同取景区域的亮度、细节和过曝比例。照片不会进入工程或导出包。可选环境变量 `COAST_BATCH_PAUSE_MS` 可让非计时批次间隔指定毫秒，便于在共用显卡时给其他应用留出时间。请在改动前后保持一致。
 
 ## 手动启动的离线预览
 

@@ -258,6 +258,11 @@ try {
     report.idleSubmissions = idleSubmissions;
   }
   if (reference) report.programs = await page.evaluate(() => window.coastPrograms ?? []);
+  if (reference && backend === 'webgl2') {
+    const water = report.programs.flatMap(p => p.stages).filter(s => s.label === 'waterWaveFoam');
+    assert.ok(water.some(s => s.defines?.includes('#define ES_SURFACE_3D 1')), 'Missing the 3D water program');
+    assert.ok(water.every(s => s.defines?.includes('#define MESH 1')), 'Compiled an unused batch water program');
+  }
   console.log('Cold boot and first settled render (ms)', bootMs, report.settledMs);
   const advance = async count => {
     // Bound the number of outstanding frames even on hosts without GPU timestamps.

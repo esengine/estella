@@ -190,7 +190,7 @@ public:
     ShaderHandle createShader(const std::string& vertSrc, const std::string& fragSrc,
                               bool rewriteLoose = true,
                               GfxShaderLanguage language = GfxShaderLanguage::GLSL_ES300,
-                              bool deferLink = false);
+                              bool deferLink = false, bool linkOnDemand = false);
     ShaderHandle createShaderWithBindings(const std::string& vertSrc, const std::string& fragSrc,
                                            std::initializer_list<AttribBinding> bindings,
                                            GfxShaderLanguage language = GfxShaderLanguage::GLSL_ES300,

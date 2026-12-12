@@ -180,7 +180,7 @@ bool Shader::compile(const std::string& vertexSrc, const std::string& fragmentSr
                      std::string* outLog,
                      ShaderStageFailure* outFailedStage,
                      GfxShaderLanguage language,
-                     bool deferLink) {
+                     bool deferLink, bool linkOnDemand) {
     language_ = language;
     linked_ = false;
 
@@ -202,6 +202,7 @@ bool Shader::compile(const std::string& vertexSrc, const std::string& fragmentSr
     GfxShaderStage stage = GfxShaderStage::None;
     GfxShaderSource source{language, vertexSrc.c_str(), fragmentSrc.c_str()};
     source.deferLink = deferLink && device_->supportsDeferredLink();
+    source.linkOnDemand = source.deferLink && linkOnDemand;
     program_ = device_->createProgram(source,
                                       binds.data(), static_cast<u32>(binds.size()),
                                       outLog, &stage);
@@ -324,12 +325,12 @@ ShaderCompileOutcome Shader::createEx(GfxDevice& device,
                                       const std::string& fragmentSrc,
                                       std::initializer_list<AttribBinding> bindings,
                                       GfxShaderLanguage language,
-                                      bool deferLink) {
+                                      bool deferLink, bool linkOnDemand) {
     ShaderCompileOutcome outcome;
     auto shader = makeUnique<Shader>();
     shader->device_ = &device;
     if (!shader->compile(vertexSrc, fragmentSrc, bindings, &outcome.log, &outcome.failedStage,
-                         language, deferLink)) {
+                         language, deferLink, linkOnDemand)) {
         return outcome;
     }
     outcome.shader = std::move(shader);

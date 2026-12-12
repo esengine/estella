@@ -834,6 +834,7 @@ export const WATER_DENSITY = 0.006;
 const WATER = `#pragma shader "Water"
 #pragma version 300 es
 #pragma domain Lit
+#pragma feature ES_MESH_FIRST
 #pragma feature ES_LOG_SCENE_DEPTH
 #pragma lighting direct
 // The distant tiles' program: the plugin turns it on for its own instance of the material, never an author (see WaterPlugin's tiers).

@@ -583,6 +583,7 @@ bool GLDevice::recreateDevice() {
     volume_names_.clear();
     program_names_.clear();
     pending_programs_.clear();
+    unrequested_programs_.clear();
     failed_programs_.clear();
     checkpoint_programs_.clear();
     checkpoint_program_bound_ = false;
@@ -905,6 +906,11 @@ std::string describeProgram(const char* fragmentSrc, usize vertexBytes, usize fr
 bool GLDevice::backendCreateProgram(u32 id, const GfxShaderSource& source,
                                     const GfxAttribBinding* bindings, u32 bindingCount,
                                     std::string* outLog, GfxShaderStage* outFailedStage) {
+    if (source.deferLink && source.linkOnDemand && source.language == GfxShaderLanguage::GLSL_ES300) {
+        unrequested_programs_.insert(id);
+        if (outFailedStage) *outFailedStage = GfxShaderStage::None;
+        return true;
+    }
     if (color_checkpoints_supported_ && source.language == GfxShaderLanguage::GLSL_ES300 && source.fragmentSrc) {
         const std::string mirrored = resource::ShaderParser::mirrorFragmentColor(source.fragmentSrc);
         if (!mirrored.empty()) {
@@ -1010,12 +1016,25 @@ bool GLDevice::compileProgram(u32 id, const GfxShaderSource& source, const GfxAt
     return true;
 }
 
+bool GLDevice::requestProgram(u32 id) {
+    if (unrequested_programs_.empty() || !unrequested_programs_.erase(id)) return true;
+    const auto* original = resourceRecords().programs.find(id);
+    if (!original) return false;
+    std::vector<GfxAttribBinding> bindings;
+    for (const auto& [location, name] : original->attribBindings) bindings.push_back({location, name.c_str()});
+    GfxShaderSource source{original->language, original->vertex.c_str(), original->fragment.c_str(), /*deferLink=*/true};
+    if (backendCreateProgram(id, source, bindings.data(), static_cast<u32>(bindings.size()), nullptr, nullptr)) return true;
+    failed_programs_.insert(id);
+    return false;
+}
+
 u32 GLDevice::programName(u32 id) {
-    if (!pending_programs_.empty() && pending_programs_.count(id)) backendFinishProgram(id);
+    if (backendProgramPending(id)) backendFinishProgram(id);
     return nameOf(program_names_, id);
 }
 
 bool GLDevice::backendFinishProgram(u32 id) {
+    if (!requestProgram(id)) return false;
     auto it = pending_programs_.find(id);
     if (it == pending_programs_.end()) return nameOf(program_names_, id) != 0;
     const PendingProgram shaders = it->second;
@@ -1095,7 +1114,7 @@ std::string GLDevice::backendPendingProgramLabels() {
 }
 
 bool GLDevice::backendProgramReady(u32 id) {
-    if (failed_programs_.count(id)) return false;
+    if (failed_programs_.count(id) || !requestProgram(id)) return false;
     if (!pending_programs_.count(id)) return true;
 #ifdef __EMSCRIPTEN__
     if (completion_status_ == 0) {
@@ -1115,6 +1134,7 @@ bool GLDevice::backendProgramReady(u32 id) {
 }
 
 void GLDevice::backendDeleteProgram(u32 id) {
+    unrequested_programs_.erase(id);
     checkpoint_programs_.erase(id);
     const u32 name = nameOf(program_names_, id);
     if (!name) return;

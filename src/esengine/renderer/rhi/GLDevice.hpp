@@ -174,7 +174,10 @@ protected:
     void backendInvalidatePipelineCache() override;
 
     bool supportsDeferredLink() const override { return true; }
-    bool backendProgramPending(u32 id) const override { return pending_programs_.count(id) != 0; }
+    bool backendProgramPending(u32 id) const override {
+        return (!pending_programs_.empty() && pending_programs_.count(id))
+            || (!unrequested_programs_.empty() && unrequested_programs_.count(id));
+    }
     bool backendFinishProgram(u32 id) override;
     void endFrame() override;
     bool framePending() override;
@@ -286,6 +289,10 @@ private:
     /// A program made with deferLink, until something waits for it: the shader objects to delete once it has linked.
     struct PendingProgram { u32 vertex = 0; u32 fragment = 0; std::string label; };
     std::unordered_map<u32, PendingProgram> pending_programs_;
+    /// The registry owns the sources. Keep these out of the loading screen's
+    /// pending count until someone requests a link, even on a readiness poll.
+    std::unordered_set<u32> unrequested_programs_;
+    bool requestProgram(u32 id);
     /// The program's GL name, waiting for it first if it was deferred: every use of a program goes through here.
     u32 programName(u32 id);
     /// What the pass now running said of its attachments (RenderPassDesc::discard*), acted on when it is left.

@@ -146,7 +146,7 @@ public:
                                          const std::string& fragmentSrc,
                                          std::initializer_list<AttribBinding> bindings = {},
                                          GfxShaderLanguage language = GfxShaderLanguage::GLSL_ES300,
-                                         bool deferLink = false);
+                                         bool deferLink = false, bool linkOnDemand = false);
 
     /**
      * @brief Runs @p fn on this shader once it has linked: at once for one that has.
@@ -268,7 +268,7 @@ private:
                  std::string* outLog = nullptr,
                  ShaderStageFailure* outFailedStage = nullptr,
                  GfxShaderLanguage language = GfxShaderLanguage::GLSL_ES300,
-                 bool deferLink = false);
+                 bool deferLink = false, bool linkOnDemand = false);
 
     void reflectActiveUniforms();
 

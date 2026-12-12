@@ -682,6 +682,9 @@ struct GfxShaderSource {
      * side instead of one by one. A program that fails to link is only found out then; use it for source that is known to compile.
      */
     bool deferLink = false;
+    /// With deferred linking, keep an optional program's sources until it is first queried or bound.
+    /// Its mesh variants may be the only programs a scene needs.
+    bool linkOnDemand = false;
 };
 
 /** @brief A compute program's source. Compute is WGSL only: GLSL ES 3.00 has no compute stage. */
