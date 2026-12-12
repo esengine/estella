@@ -15,7 +15,7 @@ import type { InputState } from '../input/input';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
-import { moveModeOf, stepMovement, swimTarget, type MoveEnvironment, type MoveIntent, type MoveMemory, type MoveTuning } from './movement';
+import { moveModeOf, standingOn, stepMovement, swimTarget, type MoveEnvironment, type MoveIntent, type MoveMemory, type MoveTuning } from './movement';
 import { waterAt } from '../physics3d/waterAt';
 import { gravityAt } from '../physics3d/gravityField';
 import { q } from '../math/quat';
@@ -36,6 +36,8 @@ const wantsCrouch = (input: InputState): boolean => input.isKeyDown('ControlLeft
 /** Up (Space) less down (the crouch keys), for a swimmer: 1, 0 or -1. */
 const upDown = (input: InputState): number => (input.isKeyDown('Space') ? 1 : 0) - (wantsCrouch(input) ? 1 : 0);
 
+export { standingOn };
+
 /** Where a swimmer pushes: the stick along where it looks (`yaw`, `pitch` in degrees), in all three axes. */
 export function swimWay(stick: { x: number; y: number }, yaw: number, pitch: number): { x: number; y: number; z: number } {
     const forward = walkDirection({ x: 0, y: 1 }, yaw), right = walkDirection({ x: 1, y: 0 }, yaw);
@@ -52,16 +54,6 @@ export function swimVelocity(stick: { x: number; y: number }, yaw: number, pitch
 }
 
 const Y_UP = [0, 1, 0] as const;
-
-/** The turn that stands a body along `up` (the least one that takes +Y to it); none for no up, or +Y itself. */
-export function standingOn(up: readonly [number, number, number] | null): { w: number; x: number; y: number; z: number } {
-    if (!up) return { w: 1, x: 0, y: 0, z: 0 };
-    const [x, y, z] = up;
-    // Straight down: half a turn about x.
-    if (y < -1 + 1e-9) return { w: 0, x: 1, y: 0, z: 0 };
-    // Y x up is the axis, (1 + Y.up) the cosine part: normalised, that is the half-angle quaternion.
-    return q.normalize({ w: 1 + y, x: z, y: 0, z: -x });
-}
 
 /** A first-person player's movement tuning, from its fields. */
 function tuningOf(data: FirstPersonControllerData): MoveTuning {

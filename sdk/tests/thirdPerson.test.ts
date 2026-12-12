@@ -18,6 +18,7 @@ import {
 } from '../src/animation';
 import { Transform, type TransformData } from '../src/ecs/component';
 import { q } from '../src/math/quat';
+import { setGravityField } from '../src/physics3d/gravityField';
 
 const PLAYER = 1;
 const CAMERA = 2;
@@ -538,5 +539,32 @@ describe('a character running by its animation, turned round', () => {
 describe('a third-person camera as it comes', () => {
     it('holds rigidly on its character: nothing trails a character moved on the fixed step', () => {
         expect(ThirdPersonCamera._default.followDamping).toBe(0);
+    });
+});
+
+describe('on a planet', () => {
+    it('walks across the up where it stands, faces the way it went standing along that up, and its camera orbits in that frame', () => {
+        const world = scene(0);
+        // Beside the planet, where up is +X.
+        (world.get(PLAYER, Transform) as TransformData).worldPosition = { x: 0, y: 0, z: 0 };
+        setGravityField(world, () => ({ up: [1, 0, 0], strength: 981 }));
+        // Right on the stick is the camera's right, stood along +X: -Y in the world.
+        requestMotion(world, stubInput(['KeyD']), 1 / 60);
+        const v = askedVelocity(world);
+        expect(v.y).toBeCloseTo(-4, 5);
+        expect(Math.abs(v.x)).toBeLessThan(1e-6);
+        // It went that way: it turns to face it, standing along +X.
+        world.update(PLAYER, CharacterController3D, (c: CharacterController3DData) => { c.realVelocity = { x: 0, y: -3, z: 0 }; });
+        observeMotion(world, null, 10);
+        const turn = (world.get(PLAYER, Transform) as TransformData).rotation;
+        const up = q.rotate(turn as never, { x: 0, y: 1, z: 0 }), ahead = q.rotate(turn as never, { x: 0, y: 0, z: -1 });
+        expect(up.x).toBeCloseTo(1, 6);
+        expect(ahead.y).toBeCloseTo(-1, 6);
+        // The camera stands the same way, behind the player at its distance.
+        updateCameras(world, stubInput(), null, 1 / 60);
+        const eye = world.get(CAMERA, Transform) as TransformData;
+        expect(q.rotate(eye.rotation as never, { x: 0, y: 1, z: 0 }).x).toBeCloseTo(1, 6);
+        expect(Math.hypot(eye.position.x, eye.position.y, eye.position.z)).toBeCloseTo(6, 5);
+        expect(eye.position.x).toBeCloseTo(0, 6);
     });
 });

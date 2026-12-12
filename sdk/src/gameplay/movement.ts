@@ -19,6 +19,7 @@
  * @experimental
  */
 import type { WaterAtPoint } from '../physics3d/waterAt';
+import { q } from '../math/quat';
 
 /** How a character is moving: on the ground, in the air, or swimming. */
 export type MoveMode = 'ground' | 'air' | 'swim';
@@ -215,3 +216,14 @@ export function stepMovement(memory: MoveMemory, intent: MoveIntent, env: MoveEn
         memory: { mode, airTime, jumpBuffered: jumping ? 0 : buffered, jumped: jumping ? true : env.onFloor ? false : memory.jumped },
     };
 }
+
+/** The turn that stands a body along `up` (the least one that takes +Y to it); none for no up, or +Y itself. */
+export function standingOn(up: readonly [number, number, number] | null): { w: number; x: number; y: number; z: number } {
+    if (!up) return { w: 1, x: 0, y: 0, z: 0 };
+    const [x, y, z] = up;
+    // Straight down: half a turn about x.
+    if (y < -1 + 1e-9) return { w: 0, x: 1, y: 0, z: 0 };
+    // Y x up is the axis, (1 + Y.up) the cosine part: normalised, that is the half-angle quaternion.
+    return q.normalize({ w: 1 + y, x: z, y: 0, z: -x });
+}
+

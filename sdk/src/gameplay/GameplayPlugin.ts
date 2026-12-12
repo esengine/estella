@@ -33,12 +33,13 @@ import { Stamina, regenerateStamina, type StaminaData } from './Stamina';
 import { COMBAT_ATTACK_ACTIVE, COMBAT_INVULNERABLE, TPC_STAGGER, LOCK_KEY } from './vocabulary';
 import { PlatformerController2D, type PlatformerController2DData } from '../physics/PlatformerController2D';
 import { q } from '../math/quat';
-import { moveModeOf, restingMemory, stepMovement, type MoveEnvironment, type MoveMemory, type MoveTuning } from './movement';
+import { moveModeOf, restingMemory, standingOn, stepMovement, type MoveEnvironment, type MoveMemory, type MoveTuning } from './movement';
 import { waterAt, type WaterAtPoint } from '../physics3d/waterAt';
 import { worldUnitScale } from '../ecs/worldUnits';
 import { look as lookFirstPerson, move as moveFirstPerson, installViewModels, TouchLook } from './firstPersonSystems';
 import type { World } from '../ecs/world';
-import type { Entity } from '../types';
+import type { Entity, Quat, Vec3 } from '../types';
+import { gravityAt } from '../physics3d/gravityField';
 import { Playthrough } from '../runtime/playthrough';
 import {
     ThirdPersonController, type ThirdPersonControllerData,
@@ -155,6 +156,34 @@ function readStick(input: InputState): { x: number; y: number } {
     return length > 1 ? { x: x / length, y: y / length } : { x, y };
 }
 
+/**
+ * The frame a character stands in: the turn that stands +Y along the up where it is (a planet's, from the gravity field) and its inverse. On a flat
+ * world it is no turn at all, and everything below reads as it always did; on a planet the stick, the heading, the camera's orbit and the lock are
+ * worked out in this frame and turned out into the world.
+ */
+interface StandFrame { flat: boolean; turn: Quat; back: Quat; up: readonly [number, number, number]; strength: number }
+const FLAT_FRAME: StandFrame = { flat: true, turn: { w: 1, x: 0, y: 0, z: 0 }, back: { w: 1, x: 0, y: 0, z: 0 }, up: [0, 1, 0], strength: 0 };
+function standFrameOf(world: World, entity: Entity): StandFrame {
+    if (!world.has(entity, Transform)) return FLAT_FRAME;
+    const at = (world.get(entity, Transform) as TransformData).worldPosition;
+    const field = at ? gravityAt(world, at.x, at.y, at.z) : null;
+    if (!field) return FLAT_FRAME;
+    const turn = standingOn(field.up);
+    return { flat: false, turn, back: q.conjugate(turn), up: field.up, strength: field.strength };
+}
+const outOf = (f: StandFrame, v: { x: number; y: number; z: number }): Vec3 => (f.flat ? { x: v.x, y: v.y, z: v.z } : q.rotate(f.turn, v));
+const into = (f: StandFrame, v: { x: number; y: number; z: number }): Vec3 => (f.flat ? { x: v.x, y: v.y, z: v.z } : q.rotate(f.back, v));
+/** The heading of a rotation about the frame's up, degrees. */
+const headingIn = (f: StandFrame, rotation: Quat): number => yawOfQuaternion(f.flat ? rotation : q.mul(f.back, rotation));
+/** The rotation that faces `yaw` degrees about the frame's up. */
+const facingIn = (f: StandFrame, yaw: number): Quat => (f.flat ? yawQuaternion(yaw) : q.mul(f.turn, yawQuaternion(yaw)));
+/** A root-motion request as a velocity in the world, in all three axes (the movement keeps what lies across up). */
+function rootMotionWorld(driven: AnimatorRootMotionData): Vec3 {
+    if (driven.deltaTime <= 0) return { x: 0, y: 0, z: 0 };
+    const d = driven.deltaPosition as { x: number; y?: number; z: number };
+    return { x: d.x / driven.deltaTime, y: (d.y ?? 0) / driven.deltaTime, z: d.z / driven.deltaTime };
+}
+
 /** A third-person character's movement tuning, from its fields. Its own gravity is the world's. */
 function thirdPersonTuning(data: ThirdPersonControllerData): MoveTuning {
     return {
@@ -227,15 +256,21 @@ export function requestMotion(
         const character = world.get(entity, CharacterController3D) as CharacterController3DData;
         // Where it is and how it moves (movement.ts): in water to the chest it swims, whatever its animation says.
         const tuning = thirdPersonTuning(data);
+        const frame = standFrameOf(world, entity);
+        const up = frame.up;
         let water: WaterAtPoint | null = null;
         if (tuning.swimSpeed > 0 && world.has(entity, Transform)) {
             const at = (world.get(entity, Transform) as TransformData).worldPosition;
-            water = waterAt(world, at.x, at.y + tuning.swimChest, at.z);
+            water = waterAt(world, at.x + up[0] * tuning.swimChest, at.y + up[1] * tuning.swimChest, at.z + up[2] * tuning.swimChest);
         }
+        const real = character.realVelocity;
         const env: MoveEnvironment = {
-            onFloor: character.isOnFloor, velocity: { x: character.velocity.x, z: character.velocity.z }, realVerticalSpeed: character.realVelocity.y,
-            gravity: 0, water,
+            onFloor: character.isOnFloor, up, velocity: { x: character.velocity.x, y: character.velocity.y, z: character.velocity.z },
+            realVerticalSpeed: real.x * up[0] + real.y * up[1] + real.z * up[2],
+            gravity: frame.flat ? 0 : -frame.strength, water,
         };
+        // The velocity asked for last step, in the frame it stands in: what the turns below are worked out from.
+        const current = into(frame, character.velocity);
         const swimming = moveModeOf(feel.move, env, tuning) === 'swim';
         // Which of the two states the character's movement: the stick, or the
         // animation that declared itself in charge. Chosen HERE and not by the
@@ -255,7 +290,7 @@ export function requestMotion(
             let along = 1;
             let back = false;
             if (amount > 0 && world.has(entity, Transform)) {
-                const facing = yawOfQuaternion((world.get(entity, Transform) as TransformData).rotation);
+                const facing = headingIn(frame, (world.get(entity, Transform) as TransformData).rotation);
                 const error = shortestAngleDelta(facing, facingYaw(direction)) * Math.PI / 180;
                 back = Math.cos(error) < 0;
                 along = back ? 1 + Math.cos(error) : 1;
@@ -269,7 +304,7 @@ export function requestMotion(
             wishes.delete(entity);
         }
         // What drives the ground velocity in place of the stick, if anything: the animation, or a character walking by it.
-        let drive: { x: number; z: number } | null = null;
+        let drive: { x: number; y?: number; z: number } | null = null;
         if (swimming) {
             // In the water the push is the stick: no gait walks a swimmer.
         } else if (driven && byAnimation && character.isOnFloor && wishes.get(entity)!.back) {
@@ -279,23 +314,25 @@ export function requestMotion(
             // instead: it slows along the line it was on, turns, and goes off the other way from where it stood.
             // Anything short of that it runs through along its facing, which turns with the stick: the speed stays
             // the gait's and the feet stay where the clip put them.
-            const pace = rootMotionVelocity(driven.deltaPosition, driven.deltaTime);
+            const pace = into(frame, rootMotionWorld(driven));
             const rate = Math.hypot(pace.x, pace.z);
             const wish = wishes.get(entity)!;
             const way = wish.amount > 0 ? { x: wish.x, z: wish.z } : rate > 1e-6 ? { x: pace.x / rate, z: pace.z / rate } : { x: 0, z: 0 };
-            drive = approachVelocity(
-                { x: character.velocity.x, z: character.velocity.z }, { x: way.x * rate, z: way.z * rate },
+            const turned = approachVelocity(
+                { x: current.x, z: current.z }, { x: way.x * rate, z: way.z * rate },
                 data.acceleration, data.deceleration, dt,
             );
+            drive = outOf(frame, { x: turned.x, y: 0, z: turned.z });
         } else if (driven) {
-            drive = rootMotionVelocity(driven.deltaPosition, driven.deltaTime);
+            drive = frame.flat ? rootMotionVelocity(driven.deltaPosition, driven.deltaTime) : rootMotionWorld(driven);
         } else if (byAnimation && character.isOnFloor) {
             // Standing, or between two gaits: no state is asking to move, and the
             // stick does not get to push a character whose feet are not walking.
-            drive = approachVelocity(
-                { x: character.velocity.x, z: character.velocity.z }, { x: 0, z: 0 },
+            const slowed = approachVelocity(
+                { x: current.x, z: current.z }, { x: 0, z: 0 },
                 data.acceleration, data.deceleration, dt,
             );
+            drive = outOf(frame, { x: slowed.x, y: 0, z: slowed.z });
         }
 
         // The vertical is ours only for a jump (0 is "walk"), and never while an animation drives.
@@ -303,9 +340,10 @@ export function requestMotion(
         const jumpPressed = input.isKeyPressed('Space') || (jumpDown && !feel.jumpWasDown);
         feel.jumpWasDown = jumpDown;
         const amount = Math.min(1, Math.hypot(stick.x, stick.y));
+        const way = outOf(frame, direction);
         const result = stepMovement(feel.move, {
-            move: direction, speed: swimming ? tuning.swimSpeed : topSpeed,
-            swim: { x: direction.x * amount, y: 0, z: direction.z * amount },
+            move: way, speed: swimming ? tuning.swimSpeed : topSpeed,
+            swim: { x: way.x * amount, y: way.y * amount, z: way.z * amount },
             rise: (jumpDown ? 1 : 0) - (input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC') ? 1 : 0),
             jumpPressed, jumpHeld: jumpDown, canJump: !driven, drive,
             affordJump: () => spendStamina(world, entity, data.jumpCost ?? 0),
@@ -339,7 +377,9 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
         if (!data.enabled) continue;
 
         const character = world.get(entity, CharacterController3D) as CharacterController3DData;
-        const moved = character.realVelocity;
+        const frame = standFrameOf(world, entity);
+        // What it really moved at, in the frame it stands in: across its up is "along the ground".
+        const moved = into(frame, character.realVelocity);
         const speed = Math.hypot(moved.x, moved.z);
         const wish = wishes.get(entity);
 
@@ -360,8 +400,8 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
             if (wish.amount <= 0) continue;
             const wanted = facingYaw({ x: wish.x, y: 0, z: wish.z });
             world.update(entity, Transform, (t: TransformData) => {
-                const turned = turnToward(yawOfQuaternion(t.rotation), wanted, data.rotationSpeed, dt);
-                const yaw = yawQuaternion(turned);
+                const turned = turnToward(headingIn(frame, t.rotation), wanted, data.rotationSpeed, dt);
+                const yaw = facingIn(frame, turned);
                 t.rotation.w = yaw.w; t.rotation.x = yaw.x; t.rotation.y = yaw.y; t.rotation.z = yaw.z;
             });
             continue;
@@ -389,10 +429,11 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
         if (foe !== null) {
             const at = (world.get(foe, Transform) as TransformData).position;
             const from = (world.get(entity, Transform) as TransformData).position;
-            if (Math.hypot(at.x - from.x, at.z - from.z) > 1e-6) {
-                const toward = facingYaw({ x: at.x - from.x, y: 0, z: at.z - from.z });
+            const gap = into(frame, { x: at.x - from.x, y: at.y - from.y, z: at.z - from.z });
+            if (Math.hypot(gap.x, gap.z) > 1e-6) {
+                const toward = facingYaw({ x: gap.x, y: 0, z: gap.z });
                 world.update(entity, Transform, (t: TransformData) => {
-                    const yaw = yawQuaternion(turnToward(yawOfQuaternion(t.rotation), toward, data.rotationSpeed, dt));
+                    const yaw = facingIn(frame, turnToward(headingIn(frame, t.rotation), toward, data.rotationSpeed, dt));
                     t.rotation.w = yaw.w; t.rotation.x = yaw.x; t.rotation.y = yaw.y; t.rotation.z = yaw.z;
                 });
             }
@@ -404,8 +445,8 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
         if (speed < data.idleThreshold) continue;
         const wanted = facingYaw({ x: moved.x, y: 0, z: moved.z });
         world.update(entity, Transform, (t: TransformData) => {
-            const turned = turnToward(yawOfQuaternion(t.rotation), wanted, data.rotationSpeed, dt);
-            const yaw = yawQuaternion(turned);
+            const turned = turnToward(headingIn(frame, t.rotation), wanted, data.rotationSpeed, dt);
+            const yaw = facingIn(frame, turned);
             t.rotation.w = yaw.w; t.rotation.x = yaw.x; t.rotation.y = yaw.y; t.rotation.z = yaw.z;
         });
     }
@@ -465,12 +506,15 @@ export function pickLockTarget(
 ): Entity | null {
     const from = (world.get(target, Transform) as TransformData).position;
     const ahead = cameraGroundBasis(yawDeg).forward;
+    // Along the ground where the target stands: on a planet, across its up.
+    const frame = standFrameOf(world, target);
     let best: Entity | null = null;
     let bestScore = Infinity;
     for (const candidate of world.getEntitiesWithComponents([Health, Transform])) {
         if (candidate === target || !lockable(world, candidate)) continue;
         const at = (world.get(candidate, Transform) as TransformData).position;
-        const dx = at.x - from.x, dz = at.z - from.z;
+        const gap = into(frame, { x: at.x - from.x, y: at.y - from.y, z: at.z - from.z });
+        const dx = gap.x, dz = gap.z;
         const distance = Math.hypot(dx, dz);
         if (distance > range || distance < 1e-6) continue;
         const facing = (dx * ahead.x + dz * ahead.z) / distance;
@@ -497,13 +541,15 @@ export function updateCameras(
         const feel = cameraFeelOf(world, entity);
         const targetTransform = world.get(data.target, Transform) as TransformData;
         const here = targetTransform.position;
+        // The frame the target stands in: the orbit, the shoulder and the lock are worked out in it and turned out into the world.
+        const frame = standFrameOf(world, data.target);
+        const along = (at: { x: number; y: number; z: number }): Vec3 => into(frame, { x: at.x - here.x, y: at.y - here.y, z: at.z - here.z });
 
         // A lock lasts while the foe is there, alive and within reach; the lock key takes one or lets it go.
         let lockTarget = (data.lockTarget ?? 0) as Entity;
         const range = data.lockRange ?? 0;
-        if (lockTarget && (!lockable(world, lockTarget) || (range > 0 && Math.hypot(
-            (world.get(lockTarget, Transform) as TransformData).position.x - here.x,
-            (world.get(lockTarget, Transform) as TransformData).position.z - here.z) > range * 1.5))) {
+        if (lockTarget && (!lockable(world, lockTarget) || (range > 0 && ((gap) => Math.hypot(gap.x, gap.z))(
+            along((world.get(lockTarget, Transform) as TransformData).position)) > range * 1.5))) {
             lockTarget = 0 as Entity;
         }
         if (range > 0 && input.isKeyPressed(LOCK_KEY)) {
@@ -527,12 +573,12 @@ export function updateCameras(
         feel.idle = turned ? 0 : feel.idle + dt;
 
         if (lockTarget) {
-            const wanted = yawLookingAt(here, (world.get(lockTarget, Transform) as TransformData).position);
+            const wanted = yawLookingAt({ x: 0, z: 0 }, along((world.get(lockTarget, Transform) as TransformData).position));
             if (wanted !== null) yaw += shortestAngleDelta(yaw, wanted) * dampFactor(data.lockTurnRate ?? 0, dt);
         } else if ((data.recenterDelay ?? 0) > 0 && feel.idle >= (data.recenterDelay ?? 0)
                    && world.has(data.target, CharacterController3D)) {
             // Left alone, the view swings round behind a target that is going somewhere.
-            const moved = (world.get(data.target, CharacterController3D) as CharacterController3DData).realVelocity;
+            const moved = into(frame, (world.get(data.target, CharacterController3D) as CharacterController3DData).realVelocity);
             const going = Math.hypot(moved.x, moved.z);
             const idle = world.has(data.target, ThirdPersonController)
                 ? (world.get(data.target, ThirdPersonController) as ThirdPersonControllerData).idleThreshold : 0;
@@ -547,23 +593,24 @@ export function updateCameras(
             });
         }
 
+        const lift = outOf(frame, data.targetOffset);
         let pivot = {
-            x: here.x + data.targetOffset.x,
-            y: here.y + data.targetOffset.y,
-            z: here.z + data.targetOffset.z,
+            x: here.x + lift.x,
+            y: here.y + lift.y,
+            z: here.z + lift.z,
         };
         // Over the shoulder: the pivot stands aside, and no further than a wall beside it allows.
         let side = data.shoulder ?? 0;
         if (side !== 0) {
-            const right = cameraGroundBasis(yaw).right;
+            const right = outOf(frame, cameraGroundBasis(yaw).right);
             if (data.obstruction && queries) {
                 const hit = queries.sphereCast(pivot, data.obstructionRadius,
-                    { x: right.x * side, y: 0, z: right.z * side }, data.obstructionLayers);
+                    { x: right.x * side, y: right.y * side, z: right.z * side }, data.obstructionLayers);
                 if (hit) side *= Math.max(0, Math.min(1, hit.fraction));
             }
-            pivot = { x: pivot.x + right.x * side, y: pivot.y, z: pivot.z + right.z * side };
+            pivot = { x: pivot.x + right.x * side, y: pivot.y + right.y * side, z: pivot.z + right.z * side };
         }
-        const offset = orbitOffset(yaw, pitch);
+        const offset = outOf(frame, orbitOffset(yaw, pitch));
         // In at once, so nothing stands between; back out eased, so a pillar passed does not snap the view.
         const clear = clearDistance(queries, data, pivot, offset);
         const distance = feel.distance === null || clear < feel.distance
@@ -586,10 +633,13 @@ export function updateCameras(
             const half = { p: -pitch * Math.PI / 360, y: yaw * Math.PI / 360 };
             const cp = Math.cos(half.p), sp = Math.sin(half.p);
             const cy = Math.cos(half.y), sy = Math.sin(half.y);
-            t.rotation.w = cp * cy;
-            t.rotation.x = sp * cy;
-            t.rotation.y = cp * sy;
-            t.rotation.z = -sp * sy;
+            // The same look, stood in the target's frame (no turn on a flat world).
+            const look = { w: cp * cy, x: sp * cy, y: cp * sy, z: -sp * sy };
+            const r = frame.flat ? look : q.mul(frame.turn, look);
+            t.rotation.w = r.w;
+            t.rotation.x = r.x;
+            t.rotation.y = r.y;
+            t.rotation.z = r.z;
         });
 
         // A sprint widens the view. The widening is this camera's own, so a field of view the game sets is kept under it.
