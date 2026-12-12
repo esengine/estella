@@ -387,6 +387,7 @@ engine_setCpuProfiling: ((on: boolean) => void) | undefined
 engine_setRandomSeed: ((seed: number) => void) | undefined
 environment_create: ((shPtr: number, specularHandle: number, faceSize: number, mipCount: number, maxRange: number, columns: number) => number) | undefined
 environment_release: ((environmentHandle: number) => void) | undefined
+environment_setGroundShade: ((environmentHandle: number, shade: number) => void) | undefined
 environment_setSky: ((environmentHandle: number, skyHandle: number) => void) | undefined
 environment_setSun: ((environmentHandle: number, skyShPtr: number, dx: number, dy: number, dz: number, r: number, g: number, b: number) => void) | undefined
 es_getMallocBytes: (() => number) | undefined

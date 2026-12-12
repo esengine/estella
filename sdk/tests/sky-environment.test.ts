@@ -351,6 +351,30 @@ describe('sky environment', () => {
         expect(params).not.toHaveBeenCalledWith('u_cloud2Scale');
     });
 
+    it('tells the environment how much of the ground’s bounce a face turned from the sun loses, and only when asked', () => {
+        // A backlit rock was lit as much by the sunlit ground below as by the sky: its shaded faces read alike.
+        const heap = new ArrayBuffer(256);
+        const shade = vi.fn();
+        setNativeEngineApi({
+            HEAPU8: new Uint8Array(heap), HEAPF32: new Float32Array(heap), _malloc: () => 16, _free: () => {},
+            environment_create: () => 5, environment_release: () => {}, renderer_setSkyEnvironment: () => {}, environment_setGroundShade: shade,
+        });
+        initResourceManager({ createTextureFromBytes: () => 9, releaseTexture: () => {} } as unknown as CppResourceManager);
+        try {
+            const sky = new SkyEnvironment(() => ({ faceSize: 16, cloudSteps: 4, interval: 0 }));
+            sky.update(null, clear(), 0);
+            expect(shade).not.toHaveBeenCalled();
+            const shaded = clear(35, { u_groundShade: 0.7 });
+            expect(skyEnvironmentKey(shaded)).not.toBe(skyEnvironmentKey(clear()));
+            sky.update(null, shaded, 1);
+            expect(shade).toHaveBeenCalledWith(5, 0.7);
+            sky.release(null);
+        } finally {
+            shutdownResourceManager();
+            setNativeEngineApi(null);
+        }
+    });
+
     it('keeps its key while nothing visible changes, and changes it when the sun moves', () => {
         const a = clear(35);
         expect(skyEnvironmentKey(a)).toBe(skyEnvironmentKey({ ...a, sun: sunAt(35.01) }));

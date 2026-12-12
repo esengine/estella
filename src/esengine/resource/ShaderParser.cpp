@@ -2538,7 +2538,20 @@ fn envIrradiance(Nw : vec3f) -> vec3f {
         + lc.u_envIrradiance[6].rgb * (0.315392 * (3.0 * N.z * N.z - 1.0))
         + lc.u_envIrradiance[7].rgb * (1.092548 * N.x * N.z)
         + lc.u_envIrradiance[8].rgb * (0.546274 * (N.x * N.x - N.y * N.y));
-    return ambientFacing(Nw) + max(sh, vec3f(0.0)) * lc.u_envTint.rgb;
+    var lit = max(sh, vec3f(0.0)) * lc.u_envTint.rgb;
+    // The ground before a face turned from the sun is in that face's own shadow: its bounce, which the nine hold as one lit
+    // floor, is taken off it by u_envIrradiance[0].w (Environment::groundShade). The ground's light is what faces straight down.
+    let sunSlot = i32(lc.u_shadowParams.z) - 1;
+    if (lc.u_envIrradiance[0].w > 0.0 && sunSlot >= 0) {
+        let aim = lc.u_lights[sunSlot].posDir;
+        let towardSun = -vec2f(aim.x, aim.w);
+        var away = 0.0;
+        if (length(towardSun) > 1e-4) { away = smoothstep(0.0, 0.5, -dot(Nw.xz, normalize(towardSun))); }
+        let below = lc.u_envIrradiance[0].rgb * 0.282095 - lc.u_envIrradiance[1].rgb * 0.488603
+            - lc.u_envIrradiance[6].rgb * 0.315392 - lc.u_envIrradiance[8].rgb * 0.546274;
+        lit = max(lit - max(below, vec3f(0.0)) * lc.u_envTint.rgb * ((0.5 - 0.5 * Nw.y) * away * lc.u_envIrradiance[0].w), vec3f(0.0));
+    }
+    return ambientFacing(Nw) + lit;
 }
 // The GLSL twin's indirectIrradiance: a volume replaces the environment, because a
 // surface has one indirect term and a volume already holds every light and bounce
@@ -4549,7 +4562,19 @@ ShaderParser::AssembledStage ShaderParser::assembleStageEx(const ParsedShader& p
             "        + u_envIrradiance[6].rgb * (0.315392 * (3.0 * N.z * N.z - 1.0))\n"
             "        + u_envIrradiance[7].rgb * (1.092548 * N.x * N.z)\n"
             "        + u_envIrradiance[8].rgb * (0.546274 * (N.x * N.x - N.y * N.y));\n"
-            "    return ambientFacing(Nw) + max(sh, vec3(0.0)) * u_envTint.rgb;\n"
+            // The ground before a face turned from the sun is in that face's own shadow: its bounce comes off by
+            // u_envIrradiance[0].w (Environment::groundShade), the ground's light being what faces straight down.
+            "    highp vec3 lit = max(sh, vec3(0.0)) * u_envTint.rgb;\n"
+            "    int sunSlot = int(u_shadowParams.z) - 1;\n"
+            "    if (u_envIrradiance[0].w > 0.0 && sunSlot >= 0) {\n"
+            "        highp vec4 aim = u_lights[sunSlot].posDir;\n"
+            "        highp vec2 towardSun = -vec2(aim.x, aim.w);\n"
+            "        highp float away = length(towardSun) > 1e-4 ? smoothstep(0.0, 0.5, -dot(Nw.xz, normalize(towardSun))) : 0.0;\n"
+            "        highp vec3 below = u_envIrradiance[0].rgb * 0.282095 - u_envIrradiance[1].rgb * 0.488603\n"
+            "            - u_envIrradiance[6].rgb * 0.315392 - u_envIrradiance[8].rgb * 0.546274;\n"
+            "        lit = max(lit - max(below, vec3(0.0)) * u_envTint.rgb * ((0.5 - 0.5 * Nw.y) * away * u_envIrradiance[0].w), vec3(0.0));\n"
+            "    }\n"
+            "    return ambientFacing(Nw) + lit;\n"
             "}\n"
             // The indirect term every lit surface starts from. A volume REPLACES the
             // environment rather than adding to it — a surface has one indirect term

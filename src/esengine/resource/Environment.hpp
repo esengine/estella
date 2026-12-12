@@ -57,6 +57,14 @@ public:
     /** The same nine coefficients with the sun's texels replaced by the sky around it. */
     std::array<glm::vec3, 9> skyIrradiance{};
 
+    /**
+     * @brief How much of the light the ground gives back a face turned from the sun loses, 0 to 1 (0: all of it reaches it).
+     * @details The nine coefficients hold the ground as one lit floor round every point. The ground before a face turned from
+     *          the sun is in that face's own shadow, so its bounce is much less: given at full, a backlit rock's every face
+     *          was lit alike from below as from the sky, and stood flat. Rides in the first coefficient's w (LightStore).
+     */
+    f32 groundShade = 0.0f;
+
     bool hasSpecular() const { return specular.isValid() && mipCount > 0 && faceSize > 0.0f; }
 };
 

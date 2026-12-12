@@ -602,6 +602,9 @@ registerEffect({
         // a wall in shadow takes the sunlit ground's bounce as well as the sky's. Lighting only:
         // the sky drawn below the horizon is behind the ground anyway.
         { name: 'u_groundAlbedo', label: 'Ground Albedo', min: 0, max: 1, step: 0.01, defaultValue: 0.2 },
+        // How much of that bounce a face turned from the sun loses: the ground before it is in its own shadow. 0 gives it all, and
+        // a backlit rock is lit as much from below as from the sky, its faces alike; toward 1 its shaded side reads by the sky.
+        { name: 'u_groundShade', label: 'Shaded Side Bounce Loss', min: 0, max: 1, step: 0.01, defaultValue: 0, neutralValue: 0 },
         // How much haze (Mie scattering) the air holds: more is a whiter, glarier sky and a redder sunset.
         { name: 'u_haze', label: 'Haze', min: 0, max: 8, step: 0.05, defaultValue: 1 },
         // The camera's height above the ground the sky is seen from, in kilometres.

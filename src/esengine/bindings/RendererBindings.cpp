@@ -760,6 +760,15 @@ void environment_setSun(u32 environmentHandle, uintptr_t skyShPtr, f32 dx, f32 d
 }
 
 /** @brief Releases an environment. Its atlas is an ordinary texture and outlives it. */
+// How much of the ground's bounce a face turned from the sun loses under this environment (Environment::groundShade).
+void environment_setGroundShade(u32 environmentHandle, f32 shade) {
+    auto* rm = ctx().tryGet<resource::ResourceManager>();
+    if (!rm) return;
+    if (auto* environment = rm->getEnvironment(resource::EnvironmentHandle(environmentHandle))) {
+        environment->groundShade = std::clamp(shade, 0.0f, 1.0f);
+    }
+}
+
 void environment_release(u32 environmentHandle) {
     if (auto* rm = ctx().tryGet<resource::ResourceManager>()) {
         rm->releaseEnvironment(resource::EnvironmentHandle(environmentHandle));

@@ -250,6 +250,14 @@ public:
 
     bool hasEnvironment() const { return hasEnvironment_; }
 
+    /// How much of the ground's bounce a face turned from the sun loses (Environment::groundShade), in the first coefficient's
+    /// w, which std140 pads in whether read or not. Zero leaves every face lit by the nine as they are.
+    void setEnvironmentGroundShade(f32 shade) {
+        if (data_.envIrradiance[0].w == shade) return;
+        data_.envIrradiance[0].w = shade;
+        dirty_ = true;
+    }
+
     /**
      * @brief Points the frame at a BAKED atlas: its format, and a box per column.
      *

@@ -90,6 +90,19 @@ int main() {
               "a light whose map is taken away keeps its range");
     }
 
+    // --- how much ground bounce a face turned from the sun loses rides with the environment, and goes with the frame
+    {
+        LightStore store;
+        const glm::vec3 sh[9] = {glm::vec3(1.0f)};
+        store.setEnvironment(sh, glm::vec4(0.0f), glm::vec3(1.0f), 0.0f);
+        CHECK(store.data().envIrradiance[0].w == 0.0f, "an environment loses none of the ground's bounce unless told to");
+        store.setEnvironmentGroundShade(0.8f);
+        CHECK(store.data().envIrradiance[0].w == 0.8f && store.data().envIrradiance[0].x == 1.0f,
+              "told, it rides in the first coefficient's padding and leaves the coefficient as it was");
+        store.clear();
+        CHECK(store.data().envIrradiance[0].w == 0.0f, "and the next frame starts without it");
+    }
+
     // --- which of the loop's lights can reach a lit quad (lightReachMask2D)
     {
         GpuLight lamp;

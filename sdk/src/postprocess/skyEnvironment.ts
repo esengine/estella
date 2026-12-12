@@ -814,7 +814,7 @@ export function skyEnvironmentKey(input: SkyEnvironmentInput): string {
     const r = (v: number, step: number): number => Math.round(v / step);
     const parts = [
         r(input.sun[0], 0.004), r(input.sun[1], 0.004), r(input.sun[2], 0.004),
-        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(P('u_groundAlbedo'), 0.01),
+        r(P('u_intensity'), 0.01), r(P('u_haze'), 0.02), r(overcast, 0.01), r(altitude, 0.05), r(P('u_groundAlbedo'), 0.01), r(P('u_groundShade'), 0.01),
         Number(input.linear), Number(lowerVisible), Number(upperVisible),
         ...(input.air ?? EARTH_AIR).map((beta) => r(beta, 0.0002)),
     ];
@@ -890,7 +890,7 @@ export class SkyEnvironment {
         if (key === this.key_) return;
         if (this.baked_ && now - this.lastBake_ < level.interval) return;
         const panorama = skyForFrame(skyPanorama({ ...input, cloudSteps: level.cloudSteps }, level.faceSize * 2), input.linear);
-        const made = bakePanorama(module, core, panorama, level.faceSize);
+        const made = bakePanorama(module, core, panorama, level.faceSize, input.params('u_groundShade'));
         if (!made) return;
         this.panorama_ = panorama;
         this.adopt(core, made, key, now);
@@ -971,7 +971,7 @@ export class SkyEnvironment {
 }
 
 /** A panorama of radiance made into an environment: its nine irradiance coefficients and its prefiltered reflection. */
-function bakePanorama(module: ESEngineModule | null, core: MarshallingCore, panorama: Panorama, faceSize: number): BakedSky | null {
+function bakePanorama(module: ESEngineModule | null, core: MarshallingCore, panorama: Panorama, faceSize: number, groundShade = 0): BakedSky | null {
     const irradiance = projectIrradianceSH(panorama);
     const atlas = prefilterOctahedral(panorama, faceSize, SKY_MIP_COUNT, SKY_MAX_RANGE);
     // flipY false: the atlas' rows are a layout (row 0 is mip 0), as the environment loader takes it.
@@ -987,5 +987,7 @@ function bakePanorama(module: ESEngineModule | null, core: MarshallingCore, pano
         getResourceManager()?.releaseTexture(texture);
         return null;
     }
+    // A face turned from the sun takes less of the ground's bounce: the ground before it is in its shadow (effects.ts u_groundShade).
+    if (groundShade > 0) core.environment_setGroundShade?.(environment, Math.min(Math.max(groundShade, 0), 1));
     return { environment, texture };
 }

@@ -398,6 +398,8 @@ export interface ESEngineModule extends TilemapBindings {
                         mipCount: number, maxRange: number, columns: number): number;
     /** Release an environment; its atlas is an ordinary texture and outlives it. */
     environment_release?(environmentHandle: number): void;
+    /** How much of the ground's bounce a face turned from the sun loses under this environment, 0..1. Optional: an older build has none. */
+    environment_setGroundShade?(environmentHandle: number, shade: number): void;
     environment_setSky?(environmentHandle: number, skyHandle: number): void;
     /** The environment the sky lights the scene with, 0 for none (postprocess/skyEnvironment). */
     renderer_setSkyEnvironment?(environmentHandle: number): void;
