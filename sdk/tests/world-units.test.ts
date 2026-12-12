@@ -11,6 +11,8 @@ import { CharacterController3D, BoxCollider3D } from '../src/physics3d/Physics3D
 import { FirstPersonController, FirstPersonViewModel } from '../src/gameplay/FirstPersonController';
 import { NavVolume } from '../src/ai/nav/NavVolume';
 import { Terrain } from '../src/terrain/terrainPlugin';
+import { Planet } from '../src/terrain/planetPlugin';
+import { WorldGen } from '../src/worldgen/worldgenPlugin';
 import { getComponent } from '../src/ecs/component';
 
 afterEach(() => setWorldUnitsPerMeter(REFERENCE_UNITS_PER_METER));
@@ -45,6 +47,16 @@ describe('world-unit defaults', () => {
         // And the colour map: none, and all of one when it is set.
         expect([t.colorMap, t.colorMapStrength]).toEqual([0, 1]);
         expect([t.occlusionMap, t.occlusionStrength]).toEqual([0, 1]);
+    });
+
+    it('make a new Planet a 4 km world on 1.5 m cells whatever a unit is in the project', () => {
+        expect(Planet._default).toMatchObject({ radius: 400000, cellSize: 150, macroScale: 9000, collisionDistance: 6400, seaWaveLength: 3000, seaShallowDepth: 800 });
+        expect(WorldGen._default.groundStep).toBe(150);
+        setWorldUnitsPerMeter(1);
+        const p = Planet._default;
+        expect([p.radius, p.cellSize, p.macroScale, p.collisionDistance, p.seaWaveLength, p.seaShallowDepth].map((v) => Math.round(v * 1000) / 1000)).toEqual([4000, 1.5, 90, 64, 30, 8]);
+        expect(p.detail).toBe(1.5);
+        expect(WorldGen._default.groundStep).toBeCloseTo(1.5);
     });
 
     it('never touch a value the scene states, nor a field that is not a length', () => {

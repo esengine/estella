@@ -6804,8 +6804,8 @@
         {
           "key": "radius",
           "type": "number",
-          "default": "4000",
-          "doc": "The planet's radius in metres. The planet stands at its entity, unrotated and unscaled.",
+          "default": "400000",
+          "doc": "The planet's radius, in world units. The planet stands at its entity, unrotated and unscaled.",
           "range": "≥ 1"
         },
         {
@@ -6837,8 +6837,8 @@
         {
           "key": "cellSize",
           "type": "number",
-          "default": "1.5",
-          "doc": "The finest cell of the ground's mesh, in metres: what it is drawn at near the eye. Further off the cells double, level by level.",
+          "default": "150",
+          "doc": "The finest cell of the ground's mesh, in world units: what it is drawn at near the eye. Further off the cells double, level by level.",
           "range": "≥ 0.01"
         },
         {
@@ -6871,8 +6871,8 @@
         {
           "key": "macroScale",
           "type": "number",
-          "default": "90",
-          "doc": "The size, in metres, of the ground's own wander in brightness.",
+          "default": "9000",
+          "doc": "The size, in world units, of the ground's own wander in brightness.",
           "range": "≥ 1"
         },
         {
@@ -6891,8 +6891,8 @@
         {
           "key": "collisionDistance",
           "type": "number",
-          "default": "64",
-          "doc": "How far round each moving body and character the ground is built for collision, in metres.",
+          "default": "6400",
+          "doc": "How far round each moving body and character the ground is built for collision, in world units.",
           "range": "≥ 1"
         },
         {
@@ -6928,7 +6928,7 @@
           "key": "seaLevel",
           "type": "number",
           "default": "0",
-          "doc": "The height of the sea above the planet's radius, in metres."
+          "doc": "The height of the sea above the planet's radius, in world units."
         },
         {
           "key": "seaColor",
@@ -6945,8 +6945,8 @@
         {
           "key": "seaWaveLength",
           "type": "number",
-          "default": "30",
-          "doc": "The longest of the waves, crest to crest, in metres. Shorter trains ride on it.",
+          "default": "3000",
+          "doc": "The longest of the waves, crest to crest, in world units. Shorter trains ride on it.",
           "range": "≥ 0.1"
         },
         {
@@ -6959,8 +6959,8 @@
         {
           "key": "seaShallowDepth",
           "type": "number",
-          "default": "8",
-          "doc": "How deep the water is before its bottom is lost to its colour, in metres. Shallower, it is clearer and paler, and it breaks white along the shore.",
+          "default": "800",
+          "doc": "How deep the water is before its bottom is lost to its colour, in world units. Shallower, it is clearer and paler, and it breaks white along the shore.",
           "range": "≥ 0.01"
         },
         {
@@ -13821,8 +13821,8 @@
         {
           "key": "groundStep",
           "type": "number",
-          "default": "1.5",
-          "doc": "How far apart the ground is read under what is placed, in the units of the planet. Larger is quicker to lay out and follows the ground less closely: several units for trees seen from the air, 1.5 for a world walked on foot.",
+          "default": "150",
+          "doc": "How far apart the ground is read under what is placed, in world units. Larger is quicker to lay out and follows the ground less closely: several metres for trees seen from the air, a metre and a half for a world walked on foot.",
           "range": "≥ 0.1"
         }
       ],

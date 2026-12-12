@@ -45,6 +45,7 @@ function surfaceTangent(axis: readonly [number, number, number], up: readonly [n
 
 /** Metres between the points of a tile, the cells along its side, and so its side; how many tiles a face keeps. */
 /** How far apart the ground is read for a world laid out on a planet, unless the world says (`WorldGen.groundStep`): metres, for a world a person walks. */
+/** How far apart the ground under a planet's placements is read, in metres (a world's WorldGen.groundStep says it in world units). */
 export const GROUND_STEP = 1.5;
 const TILE_CELLS = 32;
 

@@ -17,6 +17,7 @@
  *
  *          A server without a renderer makes the plan and the interactive entities, and nothing that is only drawn.
  */
+import { REFERENCE_UNITS_PER_METER, worldUnitsPerMeter } from '../ecs/worldUnits';
 import { worldgenLimits } from '../worldgenLimits';
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -91,8 +92,10 @@ export const WorldSurface = { Plane: 0, Planet: 1 } as const;
  * @experimental
  */
 export const WorldGen: ComponentDef<WorldGenData> = defineComponent<WorldGenData>('WorldGen', {
-    rules: '', version: 1, world: '', seed: 1, paintGround: true, surface: WorldSurface.Plane, seaLevel: 0, groundStep: GROUND_STEP,
+    rules: '', version: 1, world: '', seed: 1, paintGround: true, surface: WorldSurface.Plane, seaLevel: 0, groundStep: GROUND_STEP * REFERENCE_UNITS_PER_METER,
 }, {
+    // As the Planet's: world lengths, written at the reference 100 units a metre.
+    worldUnitFields: ['seaLevel', 'groundStep'],
     discoverAssets({ rules }) {
         return typeof rules === 'string' && isRulesFile(rules) ? [{ type: 'world-rules', path: rules }] : [];
     },
@@ -104,7 +107,7 @@ export const WorldGen: ComponentDef<WorldGenData> = defineComponent<WorldGenData
         paintGround: { tooltip: 'Whether the biomes paint the terrain.' },
         surface: { enum: [{ label: 'Plane', value: WorldSurface.Plane }, { label: 'Planet', value: WorldSurface.Planet }], tooltip: 'Plane: laid out over a Terrain. Planet: this entity is also a Planet, and the world is laid out over its six faces.' },
         seaLevel: { shownWhen: { field: 'surface', values: [WorldSurface.Planet] }, tooltip: 'The height of the sea above the planet\'s radius: ground lower than this is under water.' },
-        groundStep: { min: 0.1, shownWhen: { field: 'surface', values: [WorldSurface.Planet] }, tooltip: 'How far apart the ground is read under what is placed, in the units of the planet. Larger is quicker to lay out and follows the ground less closely: several units for trees seen from the air, 1.5 for a world walked on foot.' },
+        groundStep: { min: 0.1, shownWhen: { field: 'surface', values: [WorldSurface.Planet] }, tooltip: 'How far apart the ground is read under what is placed, in world units. Larger is quicker to lay out and follows the ground less closely: several metres for trees seen from the air, a metre and a half for a world walked on foot.' },
     },
 });
 
@@ -667,7 +670,7 @@ export class WorldGenPlugin implements Plugin {
         if (!ground) { built.waitingForPlanet = true; return; }
         built.planetGroundGeneration = ground.groundGeneration;
         const farRules = farRulesOf(rules);
-        built.faces = planetFaces(facts, Math.max(data.groundStep || GROUND_STEP, 0.1)).map((face) => {
+        built.faces = planetFaces(facts, Math.max(data.groundStep || GROUND_STEP * worldUnitsPerMeter(), 0.1)).map((face) => {
             const zones = new FaceZones(face);
             const { plan, farPlan } = makeFacePlan(face, {
                 rules, farRules, seed: data.seed, world: data.world, seaLevel: data.seaLevel,
