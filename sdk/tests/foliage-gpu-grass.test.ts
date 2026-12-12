@@ -29,6 +29,8 @@ import { Material } from '../src/render/material';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
 import { buildGrassTemplate, cellGround, grassCellGrid, grassPatchBlades, grassStandingIndices, GRASS_GRID_SIDE, type FoliageCellSpec, type GrassGrid } from '../src/foliage/cellBuild';
 import { WorldStreamingSource } from '../src/residency/components';
+import { bakesOf } from '../src/runtime/bakes';
+import * as planning from '../src/runtime/planPool';
 import { createMockModule } from './mocks/wasm';
 
 const frames = async (app: App, n: number) => { for (let i = 0; i < n; i++) { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); } };
@@ -173,6 +175,8 @@ describe('a grass field the GPU grows', () => {
         setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
         let next = 100;
         const instances: number[] = [], released: number[] = [];
+        const run = vi.fn();
+        vi.spyOn(planning, 'planPool').mockReturnValue({ size: 1, run } as never);
         vi.spyOn(Material, 'createInstance').mockImplementation(() => { const h = next++; instances.push(h); return h; });
         vi.spyOn(Material, 'release').mockImplementation((h: number) => { released.push(h); });
         const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
@@ -191,7 +195,14 @@ describe('a grass field the GPU grows', () => {
         app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 80, sizeZ: 80, cellSize: 20, count: 300, drawDistance: 200,
             lodDistance: 60, farLevels: 1, castShadows: false, material: 7 });
         try {
+            // A worker can take boundary meshes, but this flat field samples its grids on the main thread.
+            // With no budget only the four cells touching the origin in each of the two bands can start.
+            const clock = vi.spyOn(bakesOf(app), 'hasTime').mockReturnValue(false);
+            await frames(app, 4);
+            expect(app.world.getEntitiesWithComponents([MeshRenderer])).toHaveLength(8);
+            clock.mockRestore();
             await frames(app, 60);
+            expect(run).not.toHaveBeenCalled();
             const cells = app.world.getEntitiesWithComponents([MeshRenderer]);
             expect(cells.length).toBeGreaterThan(16);
             // One patch a version (the near one and the far one), whatever the number of cells.

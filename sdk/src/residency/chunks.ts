@@ -10,8 +10,8 @@
  *          author of their lifetime, as the streamer is of cells. A layer says how it is cut, how far round its sources it is wanted
  *          and how one chunk is made, published and released; the layer never decides on its own that a chunk exists.
  *
- *            - Every frame the chunks within a layer's load radius of a source are wanted, nearest first across every layer; the
- *              immediate chunks a source stands in are made at once, and sliced work and the rest share the frame's budget (Bakes).
+ *            - Each layer requests chunks within its load radius, nearest first by default. Chunks under a source are made
+ *              at once. Sliced work and the remaining chunks share the frame's budget (Bakes).
  *            - A chunk past every source's unload radius is released: whatever it published (meshes, colliders, entities) goes with
  *              it, so a source walking for ever holds a bounded number of chunks.
  *            - A layer's `generation` names its inputs. When it changes every chunk is made again; until a chunk's new version is
@@ -94,6 +94,11 @@ export interface ChunkLayer<T> {
     waiting?: boolean;
     /** True when `make` answers later, off the main thread: the layer is then asked for every chunk it wants, at once, and is not held to the frame's time. */
     async?: boolean;
+    /**
+     * Layers with the same key share a turn starting distant chunks on the main thread. Groups take turns going first so a dense
+     * field cannot keep a larger one waiting. Nearby chunks go first. Omit to keep the usual distance order.
+     */
+    budgetGroup?: string;
     /** Makes a chunk. Null is "not yet" and is asked again later. A promise answers later, and a ChunkWork is stepped within the frame budget. */
     make(cx: number, cz: number, signal: AbortSignal): ChunkAnswer<T> | ChunkWork<T>;
     /** Puts a made chunk into the world. An older version of it, if one was published, has just been released. */
@@ -152,6 +157,41 @@ interface Layer<T> {
     walk?: { from: string; at: readonly ChunkSource[]; near: Map<string, number>; keep: Set<string>; settledFor?: ChunkGeneration };
 }
 
+interface WantedChunk {
+    layer: Layer<unknown>;
+    cx: number;
+    cz: number;
+    dist: number;
+    work?: Chunk<unknown>;
+}
+
+function nearSource(w: WantedChunk): boolean {
+    return w.dist <= Math.max(w.layer.def.sizeX, w.layer.def.sizeZ);
+}
+
+function groupedStart(w: WantedChunk): boolean {
+    return w.dist > 0 && !w.work && !w.layer.def.async && w.layer.def.budgetGroup !== undefined;
+}
+
+/** Reorder only the slots of participating layers. Sources, resumed work and unrelated layers keep their distance order. */
+function shareStarts(wanted: WantedChunk[], last: string | undefined): void {
+    const first = wanted.find(groupedStart);
+    if (!first || !wanted.some(w => groupedStart(w) && w.layer.def.budgetGroup !== first.layer.def.budgetGroup)) return;
+
+    const starts = wanted.filter(groupedStart);
+    const groups = new Set<string>();
+    for (const w of starts) if (!nearSource(w)) groups.add(w.layer.def.budgetGroup!);
+    if (!groups.size) return;
+    // Start with the closest group. After that use a stable order even when the camera moves or a field finishes.
+    const keys = [...groups];
+    if (last !== undefined) keys.sort();
+    const turn = last === undefined ? keys[0] : keys.find(key => key > last) ?? keys[0];
+    const rank = (w: WantedChunk) => nearSource(w) ? 0 : w.layer.def.budgetGroup === turn ? 1 : 2;
+    starts.sort((a, b) => rank(a) - rank(b));
+    let next = 0;
+    for (let i = 0; i < wanted.length; ++i) if (groupedStart(wanted[i]!)) wanted[i] = starts[next++]!;
+}
+
 /**
  * How far a source may move, as a share of a cell, before the cells round it are walked again. The walk is every cell within the
  * larger radius, each with a key and a distance, and then every one of them asked whether it is made: 9 ms a frame for six fields
@@ -175,6 +215,7 @@ function throwReleaseFailures(failures: unknown[], message: string): void {
 export class ProceduralChunks {
     private readonly layers_ = new Map<string, Layer<unknown>>();
     private deferredForBudget_ = false;
+    private lastBudgetGroup_?: string;
     private disposed_ = false;
     /** @internal Set by the plugin: the world's own sources, sampled once a frame. */
     sources_: () => WorldChunkSource[] = () => [];
@@ -294,6 +335,7 @@ export class ProceduralChunks {
 
     /** Lets go of every chunk of every layer. */
     clear(): void {
+        this.lastBudgetGroup_ = undefined;
         const failures: unknown[] = [];
         for (const id of [...this.layers_.keys()]) {
             try { this.remove(id); } catch (error) { failures.push(error); }
@@ -310,13 +352,13 @@ export class ProceduralChunks {
     }
 
     /**
-     * One frame: releases what no source is near, then makes what is wanted, nearest first across every layer: the chunks a source
-     * stands in immediately when the maker can answer at once, and sliced work and other local chunks while `hasTime` says so.
+     * Releases distant chunks and starts the ones under a source immediately. Sliced work and other local chunks use the
+     * remaining time while `hasTime` allows, nearest first unless layers opt into sharing turns through `budgetGroup`.
      */
     step(hasTime: () => boolean): boolean {
         this.deferredForBudget_ = false;
         const world = this.suspended ? [] : this.sources_();
-        const wanted: { layer: Layer<unknown>; cx: number; cz: number; dist: number; work?: Chunk<unknown> }[] = [];
+        const wanted: WantedChunk[] = [];
         for (const layer of this.layers_.values()) {
             const d = layer.def;
             const ground = d.cameraGround;
@@ -385,6 +427,7 @@ export class ProceduralChunks {
             layer.walk!.settledFor = unsettled ? undefined : d.generation;
         }
         wanted.sort((a, b) => a.dist - b.dist);
+        shareStarts(wanted, this.lastBudgetGroup_);
         const inFlight = new Map<Layer<unknown>, number>();
         for (const layer of this.layers_.values()) {
             let n = 0;
@@ -393,9 +436,10 @@ export class ProceduralChunks {
         }
         let nearLeft = false;
         let spent = false;
+        let tookTurn = false;
         const takeTime = (): boolean => !spent && !(spent = !hasTime());
         for (const w of wanted) {
-            const near = w.dist <= Math.max(w.layer.def.sizeX, w.layer.def.sizeZ);
+            const near = nearSource(w);
             if (w.work) {
                 if (this.advance(w.layer, w.work, w.work.making!, takeTime)) {
                     if (near) nearLeft = true;
@@ -410,6 +454,11 @@ export class ProceduralChunks {
                 continue;
             }
             if ((inFlight.get(w.layer) ?? 0) >= RuntimeConfig.chunksInFlight) continue;
+            // A frame with no time left must not cost the waiting group its turn.
+            if (!tookTurn && !near && groupedStart(w)) {
+                this.lastBudgetGroup_ = w.layer.def.budgetGroup;
+                tookTurn = true;
+            }
             const making = this.make(w.layer, w.cx, w.cz, takeTime);
             if (making) inFlight.set(w.layer, (inFlight.get(w.layer) ?? 0) + 1);
             if (making?.work && near) nearLeft = true;

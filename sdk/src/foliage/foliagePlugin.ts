@@ -609,7 +609,13 @@ export class FoliagePlugin implements Plugin {
         const far = orthographic ? 0 : farLevelsOf(data, !!built.source);
         const generation = `${built.epoch}:${revision}:${centre.x}:${centre.y}:${centre.z}:${t.worldScale.x}:${t.worldScale.y}:${t.worldScale.z}:${area.gridAxes?.join() ?? ""}:${far}`;
         built.generation = generation;
-        const away = waiting || built.loading ? null : this.awayFor(app, entity, built, revision, centre.y, area);
+        // Instance placement and the grass height grid both sample the ground here, even when workers can build meshes.
+        const instanced = !!built.source && !!getComponent('MeshInstances')
+            && (!built.instance || materialDeclaresUniform(built.instance, 'u_plantNumberFromInstance'));
+        const grid = !built.source && far > 0 && !!built.instance && materialDeclaresUniform(built.instance, 'u_grassGridOn');
+        const mode = instanced ? 'instances' : grid ? 'grid' : 'mesh';
+        const away = waiting || built.loading || instanced ? null : this.awayFor(app, entity, built, revision, centre.y, area);
+        const budgetGroup = layerOf(entity);
         const side = Math.max(1, data.cellSize);
         for (let level = 0; level <= FAR_LEVELS; level++) {
             if (level > far) { chunksOf(app).remove(layerOf(entity, level)); continue; }
@@ -618,8 +624,9 @@ export class FoliagePlugin implements Plugin {
             const only = far === 0 ? null : level;
             chunksOf(app).set<GrownCell>(layerOf(entity, level), {
                 label: 'Growing the plants',
-                // Made on the workers where they can be: the layer then takes none of the frame's budget to make, only to land.
-                async: away !== null,
+                budgetGroup,
+                // A grid can still send boundary cells to a worker after the local ground query.
+                async: mode === 'mesh' && away !== null,
                 waiting: waiting || built.loading || !!built.meshMissing,
                 ...area,
                 cameraGround: centre,
@@ -629,7 +636,7 @@ export class FoliagePlugin implements Plugin {
                 unloadRadius: reach + side * 1.5,
                 generation,
                 // Plants stand on the ground and keep out of the water: while either is still being made, they wait.
-                make: (cx, cz, signal) => (waiting || built.loading || built.meshMissing ? null : this.grow(app, entity, built, cx, cz, away, generation, signal, only)),
+                make: (cx, cz, signal) => (waiting || built.loading || built.meshMissing ? null : this.grow(app, entity, built, cx, cz, mode, away, generation, signal, only)),
                 publish: (_cx, _cz, cell) => { if (cell.entity !== null) app.world.setParent(cell.entity, entity); },
                 release: (_cx, _cz, cell) => {
                     const field = app.hasResource(FoliageRes) ? app.getResource(FoliageRes) : null;
@@ -728,8 +735,8 @@ export class FoliagePlugin implements Plugin {
      * The geometry is made on a worker where `away` can make it, and the cell lands a frame or two later; else it is made here.
      */
     private grow(app: App, parent: Entity, built: BuiltFoliage, cx: number, cz: number,
-                 away: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null = null, generation?: string, signal?: AbortSignal,
-                 only: number | null = null): GrownCell | Promise<GrownCell | null> | null {
+                 mode: 'instances' | 'grid' | 'mesh', away: ((cell: FoliageCellSpec) => Promise<MeshData[]>) | null,
+                 generation: string, signal: AbortSignal, only: number | null): GrownCell | Promise<GrownCell | null> | null {
         const world = app.world;
         if (!world.valid(parent)) return null;
         const data = built.data;
@@ -749,10 +756,7 @@ export class FoliagePlugin implements Plugin {
         const groundY = (hasTerrain ? terrains!.heightAt(worldX, worldZ) : null) ?? centre.y;
         const lift = (groundY - centre.y) / parentScale.y;
         // Plants thin, each by its own number, to what the next far version keeps before it takes over, and to none at the draw distance.
-        // A mesh plant is drawn as instances of one mesh the field shares, where its material can read a plant's number from its instance
-        // (a Foliage shader older than that takes the copies, each carrying its own).
-        const instanced = !!built.source && !!getComponent('MeshInstances')
-            && (!built.instance || materialDeclaresUniform(built.instance, 'u_plantNumberFromInstance'));
+        const instanced = mode === 'instances';
         if (built.instance) {
             const thins = !built.source || !data.farCards;
             Material.setUniform(built.instance, 'u_thinLevels', only === null ? 0 : farLevelsOf(data, !!built.source));
@@ -789,7 +793,7 @@ export class FoliagePlugin implements Plugin {
         // Where they stand is a few hundred questions of the ground, made here: no worker is needed for what is not geometry.
         if (instanced) return this.landPlants(app, built, cx, cz, localX, lift, localZ, foliageCellVersions(spec, surroundings()), spec, only);
         // Grass the GPU grows: a field whose versions are layers of their own, on a material that can stand blades by a grid.
-        if (!built.source && only !== null && built.instance && materialDeclaresUniform(built.instance, 'u_grassGridOn')) {
+        if (mode === 'grid' && only !== null) {
             const grid = grassCellGrid(spec, surroundings());
             if (!grid) return { entity: null, handles: [] };
             // Boundary cells use the regular per-blade ground query, on the worker when available.

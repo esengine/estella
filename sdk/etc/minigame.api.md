@@ -3058,6 +3058,7 @@ entities: number[]
 ## ChunkLayer — interface @experimental
 ```
 async: boolean | undefined
+budgetGroup: string | undefined
 cameraGround: Vec3 | undefined
 detached: (() => void) | undefined
 discard: ((value: T) => void) | undefined

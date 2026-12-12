@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
@@ -11,6 +11,9 @@ import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
 import { foliageCellVersions, type FoliageCellSpec } from '../src/foliage/cellBuild';
 import { buildPlacements, buildPlantMesh, plantTint, PLACEMENT_FLOATS, type Plant } from '../src/foliage/builder';
 import { WorldStreamingSource } from '../src/residency/components';
+import { chunksOf } from '../src/residency/chunks';
+import { bakesOf } from '../src/runtime/bakes';
+import * as planning from '../src/runtime/planPool';
 import { createMockModule } from './mocks/wasm';
 
 const frames = async (app: App, n: number) => { for (let i = 0; i < n; i++) { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); } };
@@ -22,6 +25,47 @@ const PLANT: MeshData = {
 };
 
 describe('a Foliage whose plant is a mesh', () => {
+    it.each([false, true])('shares main-thread starts between fields of different scales (workers available: %s)', async workers => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        let next = 1, budget = 0;
+        app.insertResource(Assets, {
+            createMesh: () => next++, releaseBuiltMesh: () => {},
+            onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+            readMeshData: async () => PLANT, pathForHandle: () => 'pine.esmesh',
+        } as never);
+        const run = vi.fn();
+        const pool = vi.spyOn(planning, 'planPool').mockReturnValue(workers ? { size: 1, run } as never : null);
+        app.addPlugin(new FoliagePlugin());
+        const chunks = chunksOf(app);
+        const clock = vi.spyOn(bakesOf(app), 'hasTime').mockImplementation(() => budget-- > 0);
+        const source = app.world.spawn();
+        app.world.insert(source, Transform); app.world.insert(source, WorldStreamingSource, { ...WorldStreamingSource._default });
+        const plant = (side: number) => {
+            const entity = app.world.spawn();
+            const position = { x: 5 * side, y: 0, z: 0 };
+            app.world.insert(entity, Transform, { position, worldPosition: position });
+            app.world.insert(entity, Foliage, { ...Foliage._default, sizeX: 6 * side, sizeZ: side, cellSize: side,
+                count: 2, drawDistance: 900, castShadows: false, mesh: 5 });
+            return () => chunks.status('foliage:' + entity)?.ready;
+        };
+        try {
+            const shrubs = plant(10), trees = plant(100);
+            await frames(app, 4);
+            expect([shrubs(), trees()]).toEqual([0, 0]);
+            for (let frame = 0; frame < 2; ++frame) {
+                budget = 1;
+                await frames(app, 1);
+            }
+            expect([shrubs(), trees()]).toEqual([1, 1]);
+            budget = 20;
+            await frames(app, 1);
+            expect([shrubs(), trees()]).toEqual([6, 6]);
+            expect(run).not.toHaveBeenCalled();
+        } finally { clock.mockRestore(); pool.mockRestore(); app.quit(); }
+    });
+
     it('draws every cell from one mesh a version, made once for the field, and lets it go with the field', async () => {
         // Each cell used to hold a copy of the plant for every plant in it: a field of an 800-vertex flower took gigabytes of
         // video memory round a camera standing in it, and the browser took the context away.

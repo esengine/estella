@@ -234,6 +234,50 @@ describe('procedural chunks', () => {
         expect(chunks.warmingUp).toBe(false);
     });
 
+    it('shares distant starts between fields, keeping their distance bands together across empty frames', () => {
+        const chunks = new ProceduralChunks(), starts: string[] = [];
+        chunks.sources_ = () => [{ x: 0, z: 0 }];
+        const field = (id: string, budgetGroup: string, originX: number, side: number) => {
+            chunks.set(id, recording({
+                budgetGroup, originX, sizeX: side, sizeZ: side, extent: [0, 0, 4, 1], loadRadius: 600, unloadRadius: 600,
+                make: cx => { starts.push(id + cx); return id + cx; },
+            }).layer);
+        };
+        field('grass', 'meadow', 20, 10);
+        field('far', 'meadow', 20, 10);
+        field('pine', 'trees', 200, 100);
+        for (let i = 0; i < 5; ++i) {
+            let budget = 1;
+            chunks.step(() => budget-- > 0);
+            chunks.step(() => false);
+        }
+        expect(starts).toEqual(['grass0', 'pine0', 'far0', 'pine1', 'grass1']);
+        chunks.step(always);
+        expect(chunks.pending).toBe(0);
+    });
+
+    it('leaves ordinary slots and worker submissions alone and serves nearby cells before rotating distant fields', () => {
+        const chunks = new ProceduralChunks(), starts: string[] = [];
+        chunks.sources_ = () => [{ x: 0, z: 0 }];
+        const add = (id: string, originX: number, over: Partial<ChunkLayer<string>>) => {
+            chunks.set(id, recording({
+                originX, extent: [0, 0, 1, 1], loadRadius: 600, unloadRadius: 600, ...over,
+                make: () => { starts.push(id); return id; },
+            }).layer);
+        };
+        add('underfoot', -5, { budgetGroup: 'pines' });
+        add('collision', 5, {});
+        add('grass', 20, { budgetGroup: 'grass' });
+        add('tiles', 25, { plane: 'xy' });
+        add('nearby', 80, { sizeX: 100, sizeZ: 100, budgetGroup: 'pines' });
+        add('distant', 300, { sizeX: 100, sizeZ: 100, budgetGroup: 'pines' });
+        add('worker', 400, { async: true, budgetGroup: 'trees' });
+        expect(chunks.step(() => false)).toBe(true);
+        expect(starts).toEqual(['underfoot', 'worker']);
+        chunks.step(always);
+        expect(starts.slice(2)).toEqual(['collision', 'nearby', 'tiles', 'grass', 'distant']);
+    });
+
     it('resumes a budgeted chunk nearest first and publishes it only when its last batch is done', () => {
         const chunks = new ProceduralChunks();
         chunks.sources_ = () => [{ x: 5, z: 5 }];
