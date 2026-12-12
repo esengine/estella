@@ -11,6 +11,17 @@ export interface PageDevice {
     atlasWhole?: boolean;
 }
 
+/** A failed draw preparation can be retried once its allocation conditions change. */
+export interface PageDrawFailure {
+    generation: number;
+    size: number;
+    reason: string;
+}
+
+export function currentPageDrawFailure(failure: PageDrawFailure | undefined, generation: number, size: number): string | undefined {
+    return failure && failure.generation === generation && failure.size === size ? failure.reason : undefined;
+}
+
 /**
  * Whether the pages are to be forgotten and made again: on a rebuilt device (its render targets come back blank), and once more when
  * that device is whole. A device after a loss is drawn on while the content it is owed comes back, so a page made in between is made

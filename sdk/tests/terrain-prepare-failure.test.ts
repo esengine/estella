@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file  A ground whose drawing material cannot be made (a shader that does not compile) has failed, like one whose heights could
- *        not be read: it asks once, says why, and asks again only when the Terrain changes. It used to ask every frame.
+ *        not be read: it asks once and says why. It retries after the terrain or graphics device changes.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
@@ -14,8 +14,18 @@ import { CollisionGeometryRes } from '../src/runtime/collisionGeometry';
 import { createMockModule } from './mocks/wasm';
 import { Terrain, TerrainPlugin, TerrainsRes } from '../src/terrain/terrainPlugin';
 import { Assets } from '../src/asset/AssetPlugin';
+import { DeviceStatus } from '../src/render/renderer';
+import { Material } from '../src/render/material';
+import * as atlases from '../src/terrain/atlases';
 import * as layerArrays from '../src/terrain/layerArrays';
 import type { Entity } from '../src/types';
+
+const device = vi.hoisted(() => ({ generation: 0, status: 0 }));
+vi.mock('../src/render/renderer', async original => ({
+    ...await original<typeof import('../src/render/renderer')>(),
+    deviceGeneration: () => device.generation,
+    getDeviceStatus: () => device.status,
+}));
 
 function boot(load: () => Promise<never>): App {
     setDefaultContext(new AppContext());
@@ -75,6 +85,48 @@ describe('a terrain whose material cannot be made', () => {
             expect(app.getResource(CollisionGeometryRes).size).toBeGreaterThan(0);
         } finally {
             app.quit();
+        }
+    });
+
+    it('releases the incomplete draw and retries an atlas refusal after the device recovers', async () => {
+        const app = boot(async () => { throw new Error('unexpected stock material load'); });
+        const terrain = spawn(app, { material: 9 });
+        const assets = { createMesh: vi.fn().mockReturnValue(11), releaseBuiltMesh: vi.fn() };
+        Object.assign(app.getResource(Assets), assets);
+        const allocate = vi.spyOn(atlases, 'createPageAtlases').mockReturnValue({ textures: [], targets: [] });
+        const instance = vi.spyOn(Material, 'createInstance').mockReturnValue(21);
+        const release = vi.spyOn(Material, 'release').mockImplementation(() => {});
+        try {
+            await tick(app, 8);
+            const ground = app.getResource(TerrainsRes);
+            expect(allocate).toHaveBeenCalledOnce();
+            expect(ground.status(terrain)).toEqual({ state: 'failed', reason: 'the engine refused the terrain atlases' });
+            expect(ground.toPrepare).toBe(0);
+            expect(ground.heightAt(0, 0)).not.toBeNull();
+            expect(assets.releaseBuiltMesh).toHaveBeenCalledWith(11);
+            expect(release).toHaveBeenCalledWith(21);
+            expect(ground.built_.get(terrain)).toMatchObject({ mesh: 0, instance: 0, heights: 0, paint: 0 });
+
+            device.generation++;
+            device.status = DeviceStatus.Recovering;
+            await tick(app, 3);
+            expect(allocate).toHaveBeenCalledOnce();
+            expect(ground.status(terrain)?.state).toBe('ready');
+            expect(ground.toPrepare).toBeGreaterThan(0);
+
+            device.status = DeviceStatus.Live;
+            await tick(app, 3);
+            expect(allocate).toHaveBeenCalledTimes(2);
+            expect(instance).toHaveBeenCalledTimes(2);
+            expect(assets.releaseBuiltMesh).toHaveBeenCalledTimes(2);
+            expect(ground.toPrepare).toBe(0);
+        } finally {
+            app.quit();
+            device.generation = 0;
+            device.status = DeviceStatus.Live;
+            allocate.mockRestore();
+            instance.mockRestore();
+            release.mockRestore();
         }
     });
 });

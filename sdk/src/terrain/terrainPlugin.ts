@@ -23,14 +23,14 @@ import {
     defineComponent, MeshRenderer, RuntimeOnly, Transform,
     type ComponentDef, type MeshRendererData, type TransformData,
 } from '../ecs/component';
-import { Assets } from '../asset/AssetPlugin';
+import { Assets, type AssetsData } from '../asset/AssetPlugin';
 import type { MaterialShaderSource } from '../asset/loaders/MaterialShaderAssetLoader';
 import { Material, MATERIAL_FORMAT_VERSION, clearMaterialUniforms, isTextureRef, materialDeclaresUniform, materialRevision, packUniformFloats, shaderDeclaresUniform } from '../render/material';
 import { DeviceStatus, Renderer, canCancelMaterialBakes, cancelMaterialBakesFor, deviceGeneration, getDeviceStatus, type RenderTargetHandle } from '../render/renderer';
 import { BlendMode } from '../render/blend';
 import { holdShaderWarmup, isShaderWarming } from '../render/shaderWarmup';
 import { createTextureFromPixels, createTextureArrayFromPixels, updateTextureSubregion } from '../runtime/runtimeAssets';
-import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
+import { getResourceManager } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
 import { onPrepareRenderView, RenderViewpoint, renderViewpoint, type Viewpoint } from '../camera/RenderViewpoint';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
@@ -81,8 +81,8 @@ import { isMiniGame } from '../platform';
 import { Quality, qualityProfileOf } from '../render/qualityRuntime';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { RuntimeConfig } from '../defaults';
-import { createPageAtlases } from './atlases';
-import { pagesOutlivedDevice } from './pageDevice';
+import { createPageAtlases, releasePageAtlases, type PageAtlases } from './atlases';
+import { currentPageDrawFailure, pagesOutlivedDevice, type PageDrawFailure } from './pageDevice';
 import { PageBaker, PageDrawPace, pageBakeFits, pageOverride, PAGE_BAKE_FIELD_LIMIT, type PageAsk, type PageDraws } from './pageBake';
 import { parseTerrainTiles, readTileOverview, TiledSource } from './tiles';
 import { coversTerrainTiles, terrainTileDocumentKey, terrainTileImageRefs, type TerrainTilesDocument } from './tileDocument';
@@ -438,7 +438,7 @@ interface Built extends GroundLayerState {
     pending: boolean;
     /** Why the ground could not be made, once it could not: nothing is drawn or answered for it. */
     failure: string | null;
-    drawFailure?: string;
+    drawFailure?: PageDrawFailure;
     /** Bumped whenever modifiers change the ground under it: a page asked for before is thrown away when it lands. */
     edits: number;
     /** The atlas of layers 5 to 8's paint, with layers. */
@@ -1021,7 +1021,7 @@ export class Terrains {
     status(entity: Entity): TerrainStatus | null {
         const built = this.built_.get(entity);
         if (!built) return null;
-        const failure = built.failure ?? built.drawFailure;
+        const failure = terrainDrawFailure(built);
         if (failure) return { state: 'failed', reason: failure };
         return { state: built.loading || !built.source ? 'loading' : 'ready' };
     }
@@ -1176,7 +1176,7 @@ export class Terrains {
         let n = 0;
         const world = this.app_?.world;
         for (const [entity, b] of this.built_) {
-            if (b.failure || b.drawFailure || !world?.isEntityActive(entity)) continue;
+            if (terrainDrawFailure(b) || !world?.isEntityActive(entity)) continue;
             n += b.wanted.size + (b.loading || !b.instance || b.packing ? 1 : 0)
                 + Number(b.surfacePreparing ?? false) + Number(b.pageJoinsPending ?? false);
         }
@@ -1194,6 +1194,10 @@ export class Terrains {
 
 /** The resource the plugin installs. @experimental */
 export const TerrainsRes = /* @__PURE__ */ defineResource<Terrains>(/* @__PURE__ */ new Terrains(), 'Terrains');
+
+function terrainDrawFailure(built: Built): string | undefined {
+    return built.failure ?? (built.drawFailure && currentPageDrawFailure(built.drawFailure, deviceGeneration(), built.requestedAtlasSize));
+}
 
 function terrainOrigin(world: World, entity: Entity): Vec3 | null {
     const transform = world.tryGet(entity, Transform);
@@ -1438,7 +1442,7 @@ export class TerrainPlugin implements Plugin {
                 }
                 this.updatePaintLayers(app, built);
                 this.collide(app, entity, built, at);
-                const drawFailure = built.failure ?? built.drawFailure;
+                const drawFailure = terrainDrawFailure(built);
                 if (built.loading || !built.source || !rendering || (drawFailure && !built.previousDraw)) continue;
                 const drawRoot = placeWorldTranslation(app.world, built.drawRoot, 'TerrainDrawRoot', at);
                 built.drawRoot = drawRoot;
@@ -1662,6 +1666,7 @@ export class TerrainPlugin implements Plugin {
     private async stock(app: App): Promise<number> {
         if (this.stock_) return this.stock_;
         const source = await app.getResource(Assets).load<MaterialShaderSource>('material-shader', 'builtin:terrain');
+        if (getDeviceStatus() !== DeviceStatus.Live) return 0;
         const shader = source.compile([]);
         if (this.stock_) return this.stock_;
         this.stock_ = Material.createFromAsset({
@@ -1675,6 +1680,7 @@ export class TerrainPlugin implements Plugin {
     private async stockLayers(app: App): Promise<number> {
         if (this.stockLayers_) return this.stockLayers_;
         const source = await app.getResource(Assets).load<MaterialShaderSource>('material-shader', 'builtin:terrain-layers');
+        if (getDeviceStatus() !== DeviceStatus.Live) return 0;
         const shader = source.compile([]);
         if (this.stockLayers_) return this.stockLayers_;
         this.stockLayers_ = Material.createFromAsset({
@@ -1703,71 +1709,85 @@ export class TerrainPlugin implements Plugin {
 
     /** Makes what the ground is drawn with: the patch, the atlases and an instance of its material. */
     private async prepare(app: App, built: Built): Promise<void> {
+        if (built.pending || getDeviceStatus() !== DeviceStatus.Live || terrainDrawFailure(built)) return;
         built.pending = true;
-        const epoch = built.epoch;
+        const epoch = built.epoch, generation = deviceGeneration();
+        let assets: AssetsData | undefined;
+        let mesh = 0, instance = 0;
+        let atlases: PageAtlases | undefined;
+        const arrays: number[] = [];
         try {
             const layered = (built.data.layers?.length ?? 0) > 0;
             const material = built.data.material || (layered ? await this.stockLayers(app) : await this.stock(app));
-            if (built.epoch !== epoch) return;
-            const assets = app.getResource(Assets);
-            built.mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS));
-            built.instance = Material.createInstance(material);
-            built.pairedPaint = layered && materialDeclaresUniform(built.instance, 'u_pairedPaint');
+            if (built.epoch !== epoch || deviceGeneration() !== generation || getDeviceStatus() !== DeviceStatus.Live) return;
+            if (!material) throw new Error('the engine refused the terrain material');
+            assets = app.getResource(Assets);
+            mesh = assets.createMesh(buildPatchMesh(PATCH_CELLS));
+            if (!mesh) throw new Error('the engine refused the terrain mesh');
+            instance = Material.createInstance(material);
+            if (!instance) throw new Error('the engine refused the terrain material instance');
+            const pairedPaint = layered && materialDeclaresUniform(instance, 'u_pairedPaint');
+            let table = built.table;
             // A paired map is twice as tall. WebGL2 also runs on devices with a 2048 texture limit.
-            if (built.pairedPaint && built.table.atlasSize > 1024) {
+            if (pairedPaint && table.atlasSize > 1024) {
                 const gl = app.wasmModule?.GL?.currentContext?.GLctx;
-                if (gl && gl.getParameter(gl.MAX_TEXTURE_SIZE) < built.table.atlasSize * 2) built.table = new PageTable(1024);
+                if (gl && gl.getParameter(gl.MAX_TEXTURE_SIZE) < table.atlasSize * 2) table = new PageTable(1024);
             }
-            const atlases = createPageAtlases(app, layered && !built.pairedPaint ? 3 : 2,
-                built.table.atlasSize, () => forgetPages(built), built.pairedPaint, RuntimeConfig.terrainPagesOnGpu && canCancelMaterialBakes());
-            [built.heights = 0, built.paint = 0, built.paint2 = 0] = atlases.textures;
-            built.targets = atlases.targets;
-            built.atlasGeneration = deviceGeneration();
-            built.atlasWhole = getDeviceStatus() === DeviceStatus.Live;
-            if (!built.mesh || !built.heights || !built.paint || !built.instance) {
-                built.drawFailure = 'the engine refused the terrain\'s mesh, atlases or material';
-                log.warn('terrain', built.drawFailure);
-                return;
-            }
-            const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(built.instance, name, value); };
-            set('u_heightPages', Material.tex(built.heights));
-            if (pageRangesFit(built.table) && materialDeclaresUniform(built.instance, 'u_terrainPageRanges')) {
-                built.pageRanges = new PageRangeRow(built.table.capacity);
-                set('u_terrainPageRanges', 1);
-            }
+            const count = layered && !pairedPaint ? 3 : 2;
+            atlases = createPageAtlases(app, count, table.atlasSize, () => forgetPages(built), pairedPaint,
+                RuntimeConfig.terrainPagesOnGpu && canCancelMaterialBakes());
+            if (atlases.textures.length !== count) throw new Error('the engine refused the terrain atlases');
+            const [heights = 0, paint = 0, paint2 = 0] = atlases.textures;
+            const set = (name: string, value: Parameters<typeof Material.setUniform>[2]): void => { Material.setUniform(instance, name, value); };
+            set('u_heightPages', Material.tex(heights));
+            const pageRanges = pageRangesFit(table) && materialDeclaresUniform(instance, 'u_terrainPageRanges')
+                ? new PageRangeRow(table.capacity) : undefined;
+            if (pageRanges) set('u_terrainPageRanges', 1);
             const base = built.source instanceof ModifiedSource ? built.source.base : built.source;
             const shadeJoins = !built.data.material
                 && (base instanceof NoiseSource || (base instanceof ProviderSource && base.provider.id === NOISE_PROVIDER));
-            if ((base instanceof TiledSource || shadeJoins) && pageJoinRows(built.table)
-                && materialDeclaresUniform(built.instance, 'u_terrainPageJoins')) {
-                built.pageJoins = new PageJoins(built.table, shadeJoins);
-                set('u_terrainPageJoins', built.pageJoins.firstRow);
-            }
-            set('u_paintPages', Material.tex(built.paint));
+            const pageJoins = (base instanceof TiledSource || shadeJoins) && pageJoinRows(table)
+                && materialDeclaresUniform(instance, 'u_terrainPageJoins') ? new PageJoins(table, shadeJoins) : undefined;
+            if (pageJoins) set('u_terrainPageJoins', pageJoins.firstRow);
+            set('u_paintPages', Material.tex(paint));
             if (layered) {
-                if (built.pairedPaint) set('u_pairedPaint', 1);
-                else set('u_paintPages2', Material.tex(built.paint2));
+                if (pairedPaint) set('u_pairedPaint', 1);
+                else set('u_paintPages2', Material.tex(paint2));
                 // Until the layers are packed the ground is one plain layer: an array left unset reads black on some devices.
-                const one = (rgba: number[], srgb: boolean): number => createTextureArrayFromPixels(app.wasmModule,
-                    { width: 1, height: 1, layers: [new Uint8Array(rgba)] }, TextureContent.Retained, { filterMode: 'linear', wrapMode: 'repeat', srgb });
-                built.arrays = [one([150, 150, 140, 255], true), one([128, 128, 255, 255], false), one([255, 230, 128, 255], false)];
-                set('u_albedoLayers', Material.tex(built.arrays[0]!));
-                set('u_normalLayers', Material.tex(built.arrays[1]!));
-                set('u_maskLayers', Material.tex(built.arrays[2]!));
+                for (const [name, rgba, srgb] of [
+                    ['u_albedoLayers', [150, 150, 140, 255], true],
+                    ['u_normalLayers', [128, 128, 255, 255], false],
+                    ['u_maskLayers', [255, 230, 128, 255], false],
+                ] as const) {
+                    const handle = createTextureArrayFromPixels(app.wasmModule,
+                        { width: 1, height: 1, layers: [new Uint8Array(rgba)] }, TextureContent.Retained, { filterMode: 'linear', wrapMode: 'repeat', srgb });
+                    if (!handle) throw new Error(`the engine refused the terrain fallback texture ${name}`);
+                    arrays.push(handle);
+                    set(name, Material.tex(handle));
+                }
                 set('u_layerCount', 1);
             }
             set('u_terrainPages', 1);
-            set('u_atlasTexels', built.table.atlasSize);
+            set('u_atlasTexels', table.atlasSize);
             set('u_pageTexels', PAGE_TEXELS);
             set('u_patchCells', PATCH_CELLS);
+            Object.assign(built, { mesh, instance, table, heights, paint, paint2, pageRanges, pageJoins, pairedPaint,
+                arrays, targets: atlases.targets, atlasGeneration: generation, atlasWhole: true, drawFailure: undefined });
         } catch (e) {
-            // What it is drawn with could not be made (a shader that does not compile, a material that does not load): the same
-            // ground asks again only when it changes, and says why until then.
-            if (built.epoch === epoch) built.drawFailure = e instanceof Error ? e.message : String(e);
-            log.error('terrain', 'preparing the terrain failed', e);
+            if (built.epoch === epoch) {
+                built.drawFailure = { generation, size: built.requestedAtlasSize, reason: e instanceof Error ? e.message : String(e) };
+                log.warn('terrain', 'preparing the terrain draw failed', e);
+            }
         } finally {
             built.pending = false;
+            if (!built.instance) {
+                if (instance) Material.release(instance);
+                if (atlases) releasePageAtlases(atlases.textures, atlases.targets);
+                releaseLayerArrays(arrays);
+                if (mesh) assets?.releaseBuiltMesh(mesh);
+            }
         }
+        if (built.instance) app.pipeline?.demand.request();
     }
 
     /**
@@ -2854,14 +2874,8 @@ export class TerrainPlugin implements Plugin {
         built.pageWork = undefined;
         built.pageReplies?.clear();
         if (built.pageDraws?.size || built.pageBakeProbe) dropPageDraws(built);
-        const rm = getResourceManager();
-        for (const handle of [built.heights, built.paint, built.paint2]) {
-            if (!handle) continue;
-            withdrawTextureContent(handle);
-            rm?.releaseTexture(handle);
-        }
+        releasePageAtlases([built.heights, built.paint, built.paint2], built.targets);
         built.heights = built.paint = built.paint2 = 0;
-        for (const target of built.targets) Renderer.releaseRenderTarget(target);
         built.targets = [];
         built.pageBaker?.release();
         built.pageBaker = undefined;

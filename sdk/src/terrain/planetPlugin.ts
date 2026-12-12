@@ -24,7 +24,6 @@ import { CullMode, Material, MATERIAL_FORMAT_VERSION } from '../render/material'
 import { BlendMode } from '../render/blend';
 import { DeviceStatus, deviceGeneration, getDeviceStatus } from '../render/renderer';
 import { updateTextureSubregion } from '../runtime/runtimeAssets';
-import { getResourceManager, withdrawTextureContent } from '../wasm/resourceManager';
 import { onPrepareRenderView, renderViewpoint } from '../camera/RenderViewpoint';
 import { v3 } from '../math/vec3';
 import { log } from '../util/logger';
@@ -44,7 +43,8 @@ import { renderWorldPosition } from '../render/renderWorldPosition';
 import { ImageRevisions, refreshGroundLayers, releaseLayerArrays, type GroundLayerState } from './layerArrays';
 import { bindLayerRepeatPhases } from './groundPhases';
 import { PLANET_MACRO_FINE_OFFSET, PLANET_MACRO_FINE_SCALE, PLANET_MACRO_HASH_SCALE } from './planetShader';
-import { createPageAtlases } from './atlases';
+import { createPageAtlases, releasePageAtlases } from './atlases';
+import { currentPageDrawFailure, type PageDrawFailure } from './pageDevice';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildSphereMesh, planetSeaWavePhases, SEA_FOAM_DEPTH_FRACTION } from './planetSea';
 import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
@@ -229,7 +229,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     pageRequestsInFlight: number;
     pending: boolean;
     failure: string | null;
-    prepareFailure?: { generation: number; size: number; reason: string };
+    prepareFailure?: PageDrawFailure;
     layerTiles?: readonly number[];
     /** The painters' revision the pages were last painted at. */
     painted: number;
@@ -252,9 +252,7 @@ interface PlanetPageBox {
 export interface PlanetStatus { state: 'loading' | 'ready' | 'failed'; reason?: string }
 
 function currentPrepareFailure(built: Built): string | undefined {
-    const failure = built.prepareFailure;
-    return failure && failure.generation === deviceGeneration() && failure.size === built.table.atlasSize
-        ? failure.reason : undefined;
+    return built.prepareFailure && currentPageDrawFailure(built.prepareFailure, deviceGeneration(), built.table.atlasSize);
 }
 
 /** The planets of an app, for what asks about them. @experimental */
@@ -1307,12 +1305,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     private releaseAtlas(atlas: PlanetAtlas): void {
-        const rm = getResourceManager();
-        for (const handle of [atlas.heights, atlas.paint]) {
-            if (!handle) continue;
-            withdrawTextureContent(handle);
-            rm?.releaseTexture(handle);
-        }
+        releasePageAtlases([atlas.heights, atlas.paint]);
         atlas.table.clear();
     }
 }

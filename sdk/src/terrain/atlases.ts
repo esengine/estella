@@ -6,7 +6,7 @@
  */
 import type { App } from '../app/app';
 import { createTextureFromPixels } from '../runtime/runtimeAssets';
-import { getResourceManager, provideTextureContent } from '../wasm/resourceManager';
+import { getResourceManager, provideTextureContent, withdrawTextureContent } from '../wasm/resourceManager';
 import { TextureContent } from '../wasm';
 import { Renderer, type RenderTargetHandle } from '../render/renderer';
 
@@ -15,6 +15,16 @@ export interface PageAtlases {
     textures: number[];
     /** One per texture, or empty: the atlases are plain textures and take uploads only. */
     targets: RenderTargetHandle[];
+}
+
+export function releasePageAtlases(textures: readonly number[], targets: readonly RenderTargetHandle[] = []): void {
+    const rm = getResourceManager();
+    for (const handle of textures) {
+        if (!handle) continue;
+        withdrawTextureContent(handle);
+        rm?.releaseTexture(handle);
+    }
+    for (const target of targets) Renderer.releaseRenderTarget(target);
 }
 
 /** Render target flags: linear filtering (2). */
