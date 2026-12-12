@@ -146,6 +146,8 @@ stateKey: string
 ```
 @internal app_: App | null
 @internal built_: Map<number, BuiltPlaced>
+@internal changed_: Set<string>
+@internal stopWatching_: (() => void) | null
 cellCount: number
 pending: number
 static new (): PlacedFoliageField

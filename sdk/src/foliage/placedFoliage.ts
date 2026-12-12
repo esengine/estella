@@ -107,10 +107,24 @@ function signatureOf(data: PlacedFoliageData): string {
     return `${JSON.stringify(rest)}|${JSON.stringify(kinds)}|${n}|${sample}`;
 }
 
+/** Every file the kinds' parts are read from: meshes, materials and textures, near and far. */
+function partPaths(kinds: readonly PlacedKind[]): string[] {
+    const paths: string[] = [];
+    for (const kind of kinds) {
+        for (const p of [...(kind.parts ?? []), ...(kind.far ?? [])]) {
+            for (const path of [p.mesh, p.lod1Mesh, p.lod2Mesh, p.material, p.texture]) if (path) paths.push(path);
+        }
+    }
+    return paths;
+}
+
 /** Run-time facts about the placed foliage. */
 export class PlacedFoliageField {
     /** @internal */ readonly built_ = new Map<Entity, BuiltPlaced>();
     /** @internal */ app_: App | null = null;
+    /** @internal The source files changed on disk since the system last looked, by their asset identity. */
+    readonly changed_ = new Set<string>();
+    /** @internal */ stopWatching_: (() => void) | null = null;
 
     /** How many meshes are still waiting to be made, across every plant in the app. */
     get pending(): number { return this.app_ ? plantGrowthOf(this.app_).pending : 0; }
@@ -141,6 +155,13 @@ export class PlacedFoliagePlugin implements Plugin {
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
+            const assets = app.getResource(Assets);
+            // A part's file written again on disk (a tree's model made again, its picture repainted) is read again. The kinds keep the
+            // handles they were prepared with and their paths do not change, so nothing else told the field: its trees kept the old bark
+            // and the old shape until the project was opened again.
+            if (!field.stopWatching_) field.stopWatching_ = assets.onSourceChanged((path) => { field.changed_.add(path); });
+            const changed = field.changed_.size > 0 ? new Set(field.changed_) : null;
+            field.changed_.clear();
             for (const [entity, built] of field.built_) {
                 if (app.world.valid(entity) && app.world.has(entity, PlacedFoliage)) continue;
                 if (app.hasResource(ProceduralChunksRes)) {
@@ -158,7 +179,8 @@ export class PlacedFoliagePlugin implements Plugin {
                 const data = app.world.get(entity, PlacedFoliage) as PlacedFoliageData;
                 const signature = signatureOf(data);
                 let built = field.built_.get(entity);
-                if (!built || built.signature !== signature) {
+                const reread = !!built && !!changed && partPaths(built.data.kinds).some((path) => changed.has(assets.sourceIdentity(path)));
+                if (!built || built.signature !== signature || reread) {
                     if (built) this.retire(built);
                     const bands = built?.bands ?? new PlacedBands(app.world);
                     built = { signature, data: { ...data }, ready: null, cells: null, bands, epoch: (built?.epoch ?? 0) + 1, retired: false };
@@ -173,6 +195,8 @@ export class PlacedFoliagePlugin implements Plugin {
     cleanup(app?: App): void {
         if (!app?.hasResource(PlacedFoliageRes)) return;
         const field = app.getResource(PlacedFoliageRes);
+        field.stopWatching_?.();
+        field.stopWatching_ = null;
         for (const [entity, built] of field.built_) {
             if (app.hasResource(ProceduralChunksRes)) {
                 app.getResource(ProceduralChunksRes).remove(layerOf(entity));
