@@ -1,0 +1,94 @@
+{
+ "version": 4,
+ "name": "oracle-height-fog-distant-camera-perspective",
+ "entities": [
+  {
+   "id": 0,
+   "name": "Camera",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 134217728,
+       "z": 0
+      },
+      "rotation": {
+       "x": 0,
+       "y": 0,
+       "z": 0,
+       "w": 1
+      }
+     }
+    },
+    {
+     "type": "Camera",
+     "data": {
+      "projectionType": 0,
+      "orthoSize": 24,
+      "nearPlane": 1,
+      "farPlane": 1000,
+      "isActive": true,
+      "priority": 0,
+      "fov": 50,
+      "clearFlags": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Look",
+   "parent": null,
+   "children": [],
+   "visible": true,
+   "components": [
+    {
+     "type": "Transform",
+     "data": {
+      "position": {
+       "x": 0,
+       "y": 0,
+       "z": 0
+      }
+     }
+    },
+    {
+     "type": "PostProcessVolume",
+     "data": {
+      "isGlobal": true,
+      "priority": 0,
+      "weight": 1,
+      "effects": [
+       {
+        "type": "heightFog",
+        "enabled": true,
+        "uniforms": {
+         "u_density": 0.005,
+         "u_heightFalloff": 0.09,
+         "u_baseHeight": 134217724.75,
+         "u_startDistance": 128,
+         "u_skyFogDistance": 240,
+         "u_skyFog": 1,
+         "u_inscatter": 0
+        },
+        "colors": {
+         "u_fogColor": {
+          "r": 0.86,
+          "g": 0.91,
+          "b": 1,
+          "a": 1
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

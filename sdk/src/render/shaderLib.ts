@@ -59,9 +59,11 @@ export const FIT_HDR_COMPOSITE_WGSL = `fn esFitHDRComposite(base : vec3f, combin
 
 /** Height above a split world altitude, in a frame drawn relative to the camera's render origin. */
 export const WORLD_HEIGHT_GLSL = `float heightAboveWorldLevel(float localY, float level, float levelLow) {
-    // Subtract the large terms before adding local height. The clamp prevents a compiler from reassociating the sum.
+    // With no rebasing, localY itself can be as large as level. Cancel those
+    // terms before adding the low parts. Clamps keep the sums in this order.
     float high = clamp(u_renderOrigin.y - level, -1e30, 1e30);
-    return high + (localY + (u_renderOriginLow.y - levelLow));
+    float relative = clamp(high + localY, -1e30, 1e30);
+    return relative + (u_renderOriginLow.y - levelLow);
 }`;
 
 /** World units per pixel in the camera plane. A perspective pixel grows with view depth. */

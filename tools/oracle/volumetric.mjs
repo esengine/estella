@@ -1034,6 +1034,46 @@ function heightFogThinExtinction() {
     about: 'Thin height fog preserves Beer–Lambert opacity when the exponential rounds close to one' };
 }
 
+// No floating origin. A float can represent the eye itself here, but not the
+// small camera-plane offsets, the fog base's fractional part or a short ray.
+function distantCameraFog(kind) {
+  const id = `oracle-height-fog-distant-camera-${kind}`;
+  const ortho = kind === 'ortho', wall = kind === 'wall';
+  const eye = wall ? [2 ** 29, 0, 0] : [0, 2 ** 27, 0];
+  const height = wall ? 0 : 3.25, half = 24, fov = 50;
+  const start = wall ? 54 : 128, end = wall ? 64 : 240;
+  const density = wall ? 0.04 : 0.005, falloff = wall ? 0 : 0.09;
+  const fog = [0.86, 0.91, 1];
+  const doc = scene(id, () => {
+    const view = camera({ projectionType: ortho ? 1 : 0, orthoSize: half, nearPlane: 1, farPlane: 1000, fov, clearFlags: 3 });
+    view.components[0] = transform(eye, { x: 0, y: 0, z: 0, w: 1 });
+    return [
+      view,
+      ...(wall ? [mesh('Flat wall', 'cube', [eye[0], 0, -end - 1], [4, 4, 0.02], [0, 0, 0], { lit: false })] : []),
+      volume([{ type: 'heightFog', enabled: true,
+        uniforms: { u_density: density, u_heightFalloff: falloff, u_baseHeight: eye[1] - height,
+          u_startDistance: start, u_skyFogDistance: end, u_skyFog: wall ? 0 : 1, u_inscatter: 0 },
+        colors: { u_fogColor: { r: fog[0], g: fog[1], b: fog[2], a: 1 } },
+      }]),
+    ];
+  });
+  const slope = Math.tan(fov * Math.PI / 360);
+  const expect = [12, 68, 127, 196, 243].flatMap(x => [30, 64, 94, 108, 124, 143, 171, 217].map(y => {
+    const u = (2 * x + 1) / SIZE - 1, v = 1 - (2 * y + 1) / SIZE;
+    const scale = Math.hypot(u * slope, v * slope, 1);
+    const rise = ortho ? 0 : v * slope / scale;
+    const atStart = height + (ortho ? v * half : rise * start);
+    const length = (wall ? end * scale : end) - start;
+    const k = falloff * rise;
+    const tau = density * Math.exp(-falloff * atStart) * (k ? -Math.expm1(-k * length) / k : length);
+    const opacity = -Math.expm1(-tau);
+    return { x: x / (SIZE - 1), y: y / (SIZE - 1), rgb: encodeLinear8(fog.map(c => srgbDecode(c) * opacity)), tol: 3 };
+  }));
+  return { id, doc, colorSpace: 'linear', expect,
+    about: wall ? 'A distant camera preserves the slant length through fog to a nearby surface'
+      : `A high ${ortho ? 'orthographic' : 'perspective'} camera preserves the height gradient above a fractional fog base` };
+}
+
 function rebasedHeightFog(volumetric, subunit = false) {
   const stem = volumetric ? 'oracle-volumetric-rebased-height' : 'oracle-height-fog-rebased-height';
   const id = subunit ? `${stem}-fractional-base` : stem;
@@ -1621,6 +1661,9 @@ export const VOLUMETRIC_SCENES = [
   volumetricFogSteepGradient(),
   heightFogThinExtinction(),
   heightFogBeyondVolume(),
+  distantCameraFog('perspective'),
+  distantCameraFog('ortho'),
+  distantCameraFog('wall'),
   rebasedHeightFog(false),
   rebasedHeightFog(true),
   rebasedHeightFog(false, true),

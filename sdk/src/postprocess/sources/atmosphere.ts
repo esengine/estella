@@ -313,12 +313,20 @@ float fogCloudTransmission(vec3 point, vec3 sun, vec3 drift) {
     return exp(-tau);
 }`;
 const FOG_DEPTH_TEXEL_GLSL = `${FOG_VIEW_DEPTH_GLSL}
-float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 target) {
+// Reconstruct the displacement itself. Adding it to a distant eye and
+// subtracting the eye again can lose whole metres of the fog path.
+vec3 fogRaySpan(vec2 uv, float depth) {
+    if (u_camera.w > 0.5) return perspectiveRayPerViewDepth(uv) * sceneViewDepth(uv, depth);
+    mat4 inv = u_inverseViewProjection;
+    return inv[2].xyz * ((depth - rayStartDepth()) * (1.0 - sceneClipNearZ()) / inv[3].w);
+}
+float fogDepthReach(vec2 uv, vec2 texel, float depth, vec3 span) {
     // Allow for the pixel footprint and one step toward the eye. A step farther
     // into the perspective depth buffer can jump across the silhouette or reach the clear value.
-    float footprint = length(worldFromDepth(uv + texel, depth) - target);
+    float footprint = u_camera.w > 0.5 ? length(fogRaySpan(uv + texel, depth) - span)
+                                      : length(fogOrthoOffset(2.0 * texel));
     float previousDepth = max(depth - 1.0 / 16777216.0, 0.0);
-    float depthStep = length(worldFromDepth(uv, previousDepth) - target);
+    float depthStep = length(fogRaySpan(uv, previousDepth) - span);
     return max(2.0 * footprint + depthStep, 1e-5);
 }`;
 const volumeScatterGlsl = (flatOnly: boolean) => `const int VOLUME_STEPS_MAX = ${qualityUniformMax('fogVolumeSteps')};
@@ -356,7 +364,7 @@ vec2 volumeVisibility(vec3 entry, vec3 dir, float len, vec2 planetShadow, ivec2 
     vec4 planetRay = spherical ? planetFogRay(entry, dir) : vec4(0.0);
     `}
     float stepRise = dir.y * ds;
-    float firstLower = flatFogHeightAboveBase(entry.y) + dir.y * u_startDistance + min(stepRise, 0.0);
+    float firstLower = flatFogStartHeight(v_texCoord, dir.y) + min(stepRise, 0.0);
     float flatSpan = ds * fogMeanDensityFactor(stepRise);
     float jitter = fract(ign(gl_FragCoord.xy) + volumeJitterShift);
     float transmit = 1.0;
@@ -433,8 +441,16 @@ float fogDensityAboveBase(float height) {
 float fogDensityAtHeight(float height) {
     return fogDensityAboveBase(height - u_baseHeight);
 }
-float flatFogHeightAboveBase(float localY) {
-    return heightAboveWorldLevel(localY, u_baseHeight, u_fogBaseHeightLow);
+vec3 fogOrthoOffset(vec2 ndc) {
+    mat4 inv = u_inverseViewProjection;
+    return (inv[0].xyz * ndc.x + inv[1].xyz * ndc.y) / inv[3].w;
+}
+float flatFogStartHeight(vec2 uv, float dirY) {
+    // Resolve the camera centre relative to the fog base before adding
+    // subpixel offsets on the camera plane or walking to the fog start.
+    float height = heightAboveWorldLevel(viewRayOrigin(vec2(0.5)).y, u_baseHeight, u_fogBaseHeightLow);
+    if (u_camera.w <= 0.5) height += fogOrthoOffset(uv * 2.0 - 1.0).y;
+    return height + dirY * u_startDistance;
 }
 float fogMeanDensityFactor(float rise) {
     float kd = u_heightFalloff * abs(rise);
@@ -1725,7 +1741,7 @@ ${SKY_FOG_LAYERS_GLSL}
 ${SKY_SUN_HORIZON_GLSL}
 
 /// Keep taps on the same side of a silhouette unless both rays marched the entire fog volume.
-bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 visibility) {
+bool upsampledVolume(float len, float depth, vec3 span, bool sky, out vec2 visibility) {
     ivec2 dsize = textureSize(u_sceneDepth, 0);
     ivec2 hsize = textureSize(u_texture, 0);
     bool fullLength = len >= u_volumeRange;
@@ -1748,10 +1764,10 @@ bool upsampledVolume(float len, float depth, vec3 target, bool sky, out vec2 vis
                 vec2 uv = uvOfTexel(t, hsize);
                 float dj = texelFetch(u_sceneDepth, fogDepthTexel(uv, dsize), 0).r;
                 if (dj <= rayStartDepth()) continue;
-                float lj = length(worldFromDepth(uv, dj) - viewRayOrigin(uv));
+                float lj = length(fogRaySpan(uv, dj));
                 // Rays that end before the fog starts hold no light for the surface behind them.
                 if (lj <= u_startDistance) continue;
-                if (depthReach == 0.0) depthReach = fogDepthReach(v_texCoord, 1.0 / vec2(hsize), depth, target);
+                if (depthReach == 0.0) depthReach = fogDepthReach(v_texCoord, 1.0 / vec2(hsize), depth, span);
                 w *= 1.0 - smoothstep(0.0, depthReach, abs(lj - len));
             }
         }
@@ -1771,11 +1787,11 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
 
     // Start at the perspective eye or at this pixel's origin on the orthographic camera plane.
     vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
+    vec3 span = sky ? vec3(0.0) : fogRaySpan(v_texCoord, depth);
     // Use the same direction for sky and surfaces. Re-normalizing a different
     // length at each depth can move a ray across the horizon of a large planet.
     vec3 dir = esViewRayDirection(v_texCoord);
-    float len = sky ? u_skyFogDistance : length(target - entry);
+    float len = sky ? u_skyFogDistance : length(span);
     if (len <= u_startDistance) return src;
 
     float fogWeight = u_maxOpacity * (sky ? u_skyFog : 1.0);
@@ -1812,7 +1828,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
     float volumeEnd = useVolume ? min(len, u_volumeRange) : u_startDistance;
     vec3 scattering;
     ${planetScattering} {
-        float height = flatFogHeightAboveBase(entry.y + dir.y * u_startDistance);
+        float height = flatFogStartHeight(v_texCoord, dir.y);
         float tau = flatFogOpticalDepth(height, dir.y, len - u_startDistance);
         float volumeTau = volumeEnd == len ? tau : flatFogOpticalDepth(height, dir.y, volumeEnd - u_startDistance);
         float opacity = fogOpacity(tau, exp(-tau));
@@ -1835,7 +1851,7 @@ vec3 fogLayer(vec3 src, float coverage, float depth, bool sky) {
         vec2 visibility = vec2(1.0);
         // A pixel no half-size ray matches (a leaf edge or a thin ridge) marches its own ray
         // at a quarter of the steps. Vary the jitter so a temporal pass can average the noise.
-        if ((shadowStrength > 0.0 || cloudShadowed) && !upsampledVolume(len, depth, target, sky, visibility)) {
+        if ((shadowStrength > 0.0 || cloudShadowed) && !upsampledVolume(len, depth, span, sky, visibility)) {
             volumeStepShare = 0.25;
             volumeJitterShift = fract(float(int(u_time.x * 60.0) & 63) * 0.6180339887);
             float unusedStep;
@@ -2045,12 +2061,12 @@ void main() {
 
     // Start at the perspective eye or at this pixel's origin on the orthographic camera plane.
     vec3 entry = viewRayOrigin(v_texCoord);
-    vec3 target = sky ? entry : worldFromDepth(v_texCoord, depth);
+    vec3 span = sky ? vec3(0.0) : fogRaySpan(v_texCoord, depth);
     vec3 dir = esViewRayDirection(v_texCoord);
-    float len = sky ? u_skyFogDistance : length(target - entry);
+    float len = sky ? u_skyFogDistance : length(span);
     if (u_volumetric <= 0.0 || u_inscatter == 0.0 || len <= u_startDistance) { fragColor = vec4(0.0); return; }
     bool perspective = u_camera.w > 0.5;
-    float viewDepth = perspective ? (u_projection * vec4(target, 1.0)).w : len;
+    float viewDepth = perspective && !sky ? sceneViewDepth(v_texCoord, depth) : len;
     // Half-float alpha uses a negative sky marker, zero for absent fog, and sqrt(axial depth) for a surface.
     float mark = sky ? -1.0 : sqrt(max(viewDepth, 0.0));
 
@@ -2077,7 +2093,7 @@ void main() {
         // Parallel sky rays leave from different points on the camera plane.
         // Follow the actual march out to its end so a change in angle can still reject history.
         vec4 prev = sky ? (perspective ? previousDirection : previousEntry + previousDirection * min(len, u_volumeRange))
-                        : prevVP * vec4(target, 1.0);
+                        : previousEntry + prevVP * vec4(span, 0.0);
         if (previousPerspective == perspective && prev.w > 1e-6 && (sky || (prev.z >= -prev.w && prev.z <= prev.w))) {
             vec2 uv = prev.xy / prev.w * 0.5 + 0.5;
             if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
@@ -2088,7 +2104,7 @@ void main() {
                         float before = perspective ? prev.w : prev.z / length(vec3(prevVP[0].z, prevVP[1].z, prevVP[2].z));
                         if (before > 0.0 && abs(before - viewDepth) <= 0.1 * viewDepth) {
                             float expected = sqrt(before);
-                            float reach = fogDepthReach(v_texCoord, 1.0 / vec2(textureSize(u_feedback, 0)), depth, target);
+                            float reach = fogDepthReach(v_texCoord, 1.0 / vec2(textureSize(u_feedback, 0)), depth, span);
                             // Convert the geometric reach into alpha units and include one half-float quantization step.
                             float tolerance = reach / (sqrt(before + reach) + expected) + expected / 1024.0;
                             reused = fogHistory(uv, false, expected, tolerance, shadowInputs, shadowStrength, past);
