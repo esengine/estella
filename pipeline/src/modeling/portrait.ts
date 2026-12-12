@@ -3,7 +3,7 @@
 /** A stylised head, drawn around the bridge of the nose. The eyelids, eye paint,
  * lashes and lips follow the same curved facial surface as the controls change. */
 import { MAX_FACES } from './modelOps';
-import type { Face, PolyMesh, Vec3 } from './polyMesh';
+import { add, faceArea, faceNormal, normalize, scale, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 
 export const portraitDefaults = {
     eyeWidth: 0,
@@ -22,6 +22,18 @@ export const portraitDefaults = {
     blush: 0,
     lipColor: 0,
     irisTone: 0,
+    eyeArc: 0,
+    lowerLid: 0,
+    gazeX: 0,
+    gazeY: 0,
+    eyeliner: 0,
+    glint: 0,
+    noseBridge: 0,
+    noseWidth: 0,
+    noseLength: 0,
+    tipWidth: 0,
+    nostril: 0,
+    faceSoftness: 0,
 };
 
 export type PortraitParams = Partial<typeof portraitDefaults> & {
@@ -125,29 +137,59 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 t * (1 - t) * h * (((1 - t) * (C[k] - A[k])) / (C[0] - A[0]) - (t * (D[k] - b)) / (D[0] - B[0])),
         );
     }
+    // Move the tip and both alae together while keeping the root at the inner canthi.
+    const lengthShift = q.noseLength * 3.15;
+    const breadth = 1 + q.noseWidth * 0.28;
+    const definition = max(0, q.nostril);
+    function nasalStation(d: number) {
+        const t = clamp((d - 96) / 14);
+        return d - lengthShift * t * t * (3 - 2 * t);
+    }
     function front(x: number, d: number, sec = section(d)) {
         x = abs(x);
-        const [, w, side, anterior, , bridge, spread] = sec,
+        const [, w, side, anterior] = sec,
             p = min(1, x / w);
         const sphere = side + (anterior - side) * sqrt(max(0, 1 - p ** (2.32 + 0.19 * G(d - 117, 23))));
         const lids = -2.13 * G(x - 17, 13.3) * G(d - 97, 6.95) + 0.48 * G(x - 18, 13) * G(d - 88, 4);
         const cheeks = (2.07 + 1.9 * q.cheeks) * G(x - 22, 11) * G(d - 108, 10) - 0.33 * G(x - 22, 10) * G(d - 122, 9);
-        const nose = (1 + q.nose * 0.4) * bridge * G(x, spread + 0.62) + 0.92 * G(x - 4.9, 2.09) * G(d - 116.95, 2.28);
+        const nd = nasalStation(d);
+        const [, , , , , bridge, spread] = lengthShift && d > 96 && d < 133 ? section(nd) : sec;
+        const radius = (spread + 0.62) * (1 + 0.38 * q.tipWidth * G(nd - 114, 6));
+        const ridge = bridge * (1 + q.nose * 0.4 + 0.51 * q.noseBridge * G(nd - 103, 7));
+        const wing = (0.92 + 0.71 * definition) * G(x - 4.9 * breadth, 2.09 * breadth) * G(nd - 116.95, 2.28);
+        const nose = ridge * G(x, radius) + wing - definition * 0.41 * G(x - 6.55 * breadth, 0.95) * G(nd - 116, 2.1);
         const mouth =
             1.03 * G(x, 11) * G(d - 128, 5.96) + 0.4 * G(x - 1.95, 1.6) * G(d - 123, 2) - 0.15 * G(x, 5.8) * G(d - 136, 2.6);
         return sphere + (lids + cheeks + nose + mouth) * min(1, (1 - p) * 6);
     }
     function complexion(x: number, d: number) {
+        const nd = nasalStation(d),
+            wingX = x / breadth;
         const cheek = 0.355 * G(x - 24, 12.6) * G(d - 108.17, 7.76);
         const shade = 0.37 * G(d - 95, 7.6) * G(x - 20, 12.4);
         const tint =
-            0.49 * G(x, 6.6) * G(d - 116, 4.2) +
-            0.24 * G(x - 5.3, 1.41) * G(d - 116.5, 2.54) +
+            (0.49 - 0.13 * definition) * G(wingX, 6.6) * G(nd - 116, 4.2) +
+            0.24 * G(wingX - 5.3, 1.41) * G(nd - 116.5, 2.54) +
             0.32 * G(x, 9) * G(d - 129, 4);
         const rosy = blend(skin, c(0.94, 0.23, 0.254), cheek * (1 + q.blush) + shade + tint);
         const socket = 0.48 * G(x - 20, 13) * G(d - 93, 4.45) + 0.095 * G(x - 26, 17) * G(d - 84, 14);
-        const shaded = blend(rosy, c(0.29, 0.067, 0.048), socket + 0.32 * G(d - 54, 10) * G(x, 36));
-        return blend(shaded, c(1, 0.92, 0.84), 0.56 * G(x, 1.65) * G(d - 113, 1.52));
+        const eyeRim =
+            max(0, q.eyeliner) * (0.16 * G(x - 21, 10) * G(d - 101, 4.1) + 0.15 * G(x - 26, 4.5) * G(d - 98, 5.8));
+        const shaded = blend(rosy, c(0.29, 0.067, 0.048), socket + eyeRim + 0.32 * G(d - 54, 10) * G(x, 36));
+        const crease = G(wingX - 6.28, 1.1) * G(nd - 116.25, 2.05);
+        const base = G(wingX - 3.12, 2.43) * G(nd - 118.3, 1.61) + 0.63 * G(wingX, 2.7) * G(nd - 120.1, 1.54);
+        const wing = G(wingX - 4.9, 1.26) * G(nd - 115.6, 1.6);
+        const philtrum = G(x, 1.8) * G(nd - 122.9, 1.6);
+        const shaped = blend(shaded, c(0.48, 0.094, 0.064), definition * (0.56 * crease + 0.49 * base + 0.15 * philtrum));
+        const gleam = (0.56 + 0.42 * definition) * G(x, 1.65 + 0.4 * q.tipWidth) * G(nd - 113, 1.52);
+        const ridge = 0.46 * definition * G(x, 2.55) * G(nd - 105.8, 8.85);
+        const alarFold = 0.25 * definition * G(wingX - 5.85, 1.95) * G(nd - 114, 3.43);
+        const plane = blend(shaped, c(0.61, 0.185, 0.123), alarFold);
+        return blend(
+            plane,
+            c(1, 0.92, 0.84),
+            gleam + ridge + 0.51 * definition * wing + 0.25 * definition * G(x, 2.2) * G(d - 124.9, 1.14),
+        );
     }
 
     const positions: Vec3[] = [],
@@ -159,7 +201,14 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         return positions.push([ox + x * width * unit, oy + (98.13 - down) * unit, oz + (s - centerDepth) * unit]) - 1;
     };
     function f(ids: number[], tag: string, color: Color, rev = false) {
-        const smoothColor = tag === 'face' || tag === 'ear' || tag === 'eyelid' || tag === 'lips' || tag === 'brow';
+        const smoothColor =
+            tag === 'face' ||
+            tag === 'ear' ||
+            tag === 'eyelid' ||
+            tag === 'lips' ||
+            tag === 'brow' ||
+            (tag === 'nostril' && q.nostril !== 0) ||
+            (tag === 'eyes' && q.eyeliner > 0);
         faces.push({ v: rev ? ids.reverse() : ids, tag: p.tag ? p.tag + '.' + tag : tag, color, smooth: true, smoothColor });
     }
     function rings(A: number[], B: number[], tag: string, col: Color | ((i: number) => Color), reverse = false) {
@@ -298,18 +347,30 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         for (let i = 0; i < count; i++) f([far, last![(i + 1) % count], last![i]], 'ear', skin, side < 0);
 
         // The soft slant comes from the eyelid curves. The iris stays round behind them.
-        const centerX = 17.22 + q.eyeSpacing * 2.25,
-            centerD = 97.64,
+        const socketX = 17.22 + q.eyeSpacing * 2.25,
+            centerX = socketX + side * 2.1 * q.gazeX,
             span = 18.85 * (1 + 0.17 * q.eyeWidth),
-            inner = centerX - span * 0.486;
+            inner = socketX - span * 0.486;
+        const liner = max(0, q.eyeliner);
         function lid(u: number, upper: boolean) {
             const h = sin(Math.PI * u) ** 0.65 * (1 + 0.32 * q.eyeHeight);
-            const edge = 99.78 - 2.76 * u + 0.74 * u ** 6 - 2.35 * q.eyeTilt * (u - 0.5);
-            return edge + (upper ? -3.86 * (0.93 + 0.15 * u) : 3.64 * (1.04 - 0.08 * u)) * h;
+            const edge =
+                99.78 -
+                2.76 * u +
+                0.74 * u ** 6 -
+                2.35 * q.eyeTilt * (u - 0.5) +
+                liner * (1.54 * (1 - u) ** 3 + 0.52 * u ** 3);
+            const arch = -3.86 * (0.93 + 0.15 * u) - q.eyeArc * (1.29 + 0.66 * (u - 0.5));
+            const lower = 3.64 * (1.04 - 0.08 * u) - q.lowerLid * (1.28 + 0.9 * (0.5 - u));
+            return edge + (upper ? arch : lower) * h;
         }
+        // Cast each iris ring from the moving pupil to the fixed rim. Keep a margin
+        // at very small openings so that the innermost ring can never turn inside out.
+        const gazeU = (centerX - inner) / span;
+        const centerD = min(lid(gazeU, false) - 0.88, max(lid(gazeU, true) + 0.88, 97.64 - 1.5 * q.gazeY));
         function eyeDepth(x: number, d: number) {
             const q = (x - inner) / span;
-            return front(x, d) + 0.24 + max(0, sin(Math.PI * q)) * (1.08 - 0.025 * (d - 98) ** 2);
+            return front(x, d) + 0.24 + max(0, sin(Math.PI * q)) * max(0, 1.08 - 0.025 * (d - 98) ** 2);
         }
         function ray(i: number) {
             const q = i / countEye,
@@ -347,9 +408,9 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 row.push(v(x * side, d, eyeDepth(x, d)));
                 const k = 0.5 - 0.5 * sin(a),
                     spark = 0.16 * sin(31 * a) + 0.07 * sin(17 * a + 0.2) + 0.045 * cos(9 * a);
-                const fiber = blend(deep, blend(sea, aqua, k + 0.09), k + 0.08 + spark * 0.33);
+                const fiber = blend(deep, blend(sea, aqua, k + 0.09), k + 0.08 + spark * (0.33 + liner * 0.37));
                 const innerRing = blend(fiber, sun, (0.63 + spark) * k);
-                const rim = blend(deep, sea, 0.76 * k);
+                const rim = blend(deep, sea, (0.76 - 0.36 * liner) * k);
                 const u = max(0, min(1, (x - inner) / span));
                 const pigment = [
                     deep,
@@ -367,16 +428,47 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                     c(0.36, 0.238, 0.25),
                     0.81 * G(d - lid(u, true), 3.07) + 0.39 * ((x - 18) / 10) ** 2,
                 );
-                tones.push(pigment ?? (r < irisRadius ? rim : white));
+                const tint = pigment ?? (r < irisRadius ? rim : white);
+                const shade = G(d - lid(u, true), 2.13);
+                const tearDuct = G(u, 0.086) + G(1 - u, 0.18);
+                const warm = blend(tint, c(0.43, 0.097, 0.076), liner * 0.94 * tearDuct);
+                tones.push(blend(warm, c(0.025, 0.007, 0.014), liner * (0.59 * shade + 0.31 * tearDuct)));
             }
             if (last) rings(last, row, 'eyes', (i) => tones[i], side < 0);
             else for (let i = 0; i < countEye; i++) f([pupil, row[i], row[(i + 1) % countEye]], 'eyes', tones[i], side < 0);
             last = row;
         }
         const gloss = (x: number, d: number) => eyeDepth(x, d) + 0.23;
-        spot('catchlight', centerX - 1.82 * side, 96.5, 1.02, 0.94, gloss, c(0.998, 0.992, 1), side, 14);
-        spot('catchlight', centerX - 2.87 * side, 97.82, 0.24, 0.23, gloss, c(0.87, 0.96, 1), side, 9);
-        spot('catchlight', centerX + 1.96 * side, 99.72, 0.32, 0.31, gloss, c(0.91, 0.98, 1), side, 8);
+        function reflection(offset: number, down: number, rx: number, ry: number, tint: Color, count: number) {
+            const x = centerX + (side * offset * irisRadius) / 4.89;
+            // Fit the entire ellipse between both polygonal lid edges, including
+            // their slope near a corner when the character looks far to one side.
+            let size = 1 + q.glint * 0.72,
+                lo = 0,
+                hi = 0;
+            for (let attempt = 0; attempt < 12; attempt++) {
+                lo = -Infinity;
+                hi = Infinity;
+                for (let i = 0; i < count; i++) {
+                    const theta = (tau * i) / count,
+                        m = countEye / 2;
+                    const t = clamp((x + rx * size * cos(theta) - inner) / span) * m;
+                    const a = min(m - 1, Math.floor(t)),
+                        f = t - a;
+                    const limit = (upper: boolean) => (1 - f) * lid(a / m, upper) + f * lid((a + 1) / m, upper);
+                    const offsetD = ry * size * sin(theta);
+                    lo = max(lo, limit(true) + offsetD + 0.11);
+                    hi = min(hi, limit(false) + offsetD - 0.11);
+                }
+                if (hi >= lo) break;
+                size *= 0.8;
+            }
+            const d = min(hi, max(lo, centerD + down));
+            spot('catchlight', x, d, rx * size, ry * size, gloss, tint, side, count);
+        }
+        reflection(-1.82, -1.14, 1.02, 0.94, blend(c(0.998, 0.992, 1), c(0.68, 0.88, 0.97), liner * 0.75), 14);
+        reflection(-2.87, 0.18, 0.24, 0.23, c(0.87, 0.96, 1), 9);
+        reflection(1.96, 2.08, 0.32, 0.31, c(0.91, 0.98, 1), 8);
         for (const upper of [true, false]) {
             const sign = upper ? -1 : 1;
             function margin(u: number) {
@@ -402,7 +494,14 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 (u, w) => {
                     const [x, b, h] = margin(u),
                         base = complexion(x, b + (upper ? -3.7 : 3.3) * w * h);
-                    return blend(base, c(0.36, 0.087, 0.054), (upper ? 0.58 : 0.25) * G(w, 0.62) * (0.64 + 0.36 * h));
+                    const crease = upper ? 0.31 * G(w - 0.73, 0.125) : 0.19 * G(w, 0.46);
+                    const shadow = (upper ? 0.58 : 0.25) * G(w, 0.62) * (0.64 + 0.36 * h);
+                    const tone = blend(
+                        base,
+                        c(0.36, 0.087, 0.054),
+                        (shadow + liner * (crease + 0.43 * u ** 3)) * (1 - liner * w ** 4),
+                    );
+                    return blend(tone, c(1, 0.9, 0.82), liner * 0.83 * G(u - 0.046, 0.082) * G(w - 0.42, 0.48));
                 },
                 side,
                 !upper,
@@ -413,13 +512,19 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 2,
                 (u, w) => {
                     const [x, b, h] = margin(u),
-                        d = b + sign * (w - 0.32) * h * (upper ? 0.83 + 1.73 * u : 0.23 + 0.31 * u);
-                    return [x, d, eyeDepth(x, b) + 0.234 + 0.06 * sin(Math.PI * w) * h];
+                        d =
+                            b +
+                            sign * (w - 0.32) * h * (upper ? 0.83 + 1.73 * u : 0.23 + 0.31 * u) * (1 + q.eyeliner * 0.71);
+                    return [
+                        x,
+                        d,
+                        eyeDepth(x, b) + 0.234 + 0.06 * sin(Math.PI * w) * h + liner * (front(x, d) - front(x, b) + 0.21),
+                    ];
                 },
                 (u, w) =>
                     upper
-                        ? blend(lash, c(0.32, 0.085, 0.065), 0.64 * G(u, 0.15) + 0.12 * w)
-                        : blend(c(0.64, 0.297, 0.255), c(0.22, 0.07, 0.075), u ** 4),
+                        ? blend(lash, c(0.32, 0.085, 0.065), 0.64 * G(u, 0.15) + 0.12 * w + 0.19 * liner * w * w)
+                        : blend(c(0.64, 0.297, 0.255), c(0.22, 0.07, 0.075), u ** 4 + liner * 0.26),
                 side,
                 !upper,
             );
@@ -431,11 +536,12 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             2,
             (u, w) => {
                 const x = inner + span - 2.5 + u * 5.63,
-                    y = lid(0.88, true) + 1.83 * u - 2.31 * u ** 3;
+                    y = lid(1 - 2.5 / span, true) - 0.31 * liner + 1.83 * u - 2.31 * u ** 3;
+                const taper = 1 - liner * 0.97 * (1 - min(1, u / 0.37)) ** 2;
                 return [
                     x,
-                    y + (w - 0.33) * (1.63 - 0.56 * u) * (1 - u * 0.99),
-                    eyeDepth(inner + span - 2.5, 0.5 + y) + 1.35 * u,
+                    y + (w - 0.33) * (1.63 - 0.56 * u) * (1 - u * 0.99) * (1 + 1.09 * liner) * taper,
+                    eyeDepth(inner + span - 2.5, 0.5 + y) + 1.35 * u + 0.17,
                 ];
             },
             lash,
@@ -451,7 +557,9 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 1,
                 (u, w) => [
                     x + (0.67 + 0.36 * i) * u,
-                    d - (1.78 + 0.86 * sin(3.2 * i) + 0.12 * i) * u ** 1.44 - 0.61 * (1 - u * 0.95) * (1 - w),
+                    d -
+                        (1.78 + 0.86 * sin(3.2 * i) + 0.12 * i) * u ** 1.44 * (1 - 0.28 * liner) -
+                        0.61 * (1 - u * 0.95) * (1 - w),
                     base + 1.4 * u,
                 ],
                 blend(lash, c(0.31, 0.16, 0.15), 0.24),
@@ -483,13 +591,28 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         panel(
             'nostril',
             14,
-            1,
+            5,
             (u, w) => {
-                const x = 2.78 + 2.41 * u,
-                    d = 118.39 - 0.43 * sin(u * Math.PI) - 0.81 * u + 0.78 * w * (0.068 + sin(Math.PI * u));
+                const x = breadth * (3.985 + 2.41 * (u - 0.5) * (1 + 0.38 * q.nostril)),
+                    d =
+                        118.39 +
+                        lengthShift -
+                        0.43 * sin(u * Math.PI) -
+                        0.81 * u +
+                        0.78 * (w + (w - 0.5) * (0.86 * q.nostril + 0.48 * definition)) * (0.068 + sin(Math.PI * u));
                 return [x, d, front(x, d) + 0.22];
             },
-            (u) => blend(c(0.49, 0.127, 0.112), skin, 0.51 * abs(2 * u - 1)),
+            (u, w) => {
+                const tone = c(0.49 - 0.12 * q.nostril, 0.127 - 0.063 * q.nostril, 0.112 - 0.033 * q.nostril);
+                const skinAtRim = blend(skin, complexion(breadth * (2.78 + 2.41 * u), 118 + lengthShift), definition);
+                return blend(
+                    tone,
+                    skinAtRim,
+                    0.51 * abs(2 * u - 1) +
+                        0.35 * max(0, -q.nostril) +
+                        definition * (0.91 * abs(2 * w - 1) ** 1.25 + 0.44 * abs(2 * u - 1) ** 2),
+                );
+            },
             side,
         );
     }
@@ -551,5 +674,34 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
             c(1, 0.508, 0.457),
         );
     }
-    return { positions, faces };
+    const mesh = { positions, faces };
+    if (q.faceSoftness !== 0) softenFeatures(mesh, [ox, oy, oz], unit, q.faceSoftness);
+    return mesh;
+}
+
+/** Blend the local relief normals towards a broad facial plane in the central
+ * part of the face. Positions, the profile and the edge of the jaw stay put. */
+function softenFeatures(mesh: PolyMesh, origin: Vec3, unit: number, amount: number) {
+    const [ox, oy, oz] = origin;
+    const normals: Vec3[] = mesh.positions.map(() => [0, 0, 0]);
+    for (const face of mesh.faces) {
+        const n = scale(faceNormal(mesh, face), faceArea(mesh, face));
+        for (const i of face.v) normals[i] = add(normals[i], n);
+    }
+    const influence = mesh.positions.map(([x, y, z], i) => {
+        const dx = (x - ox) / unit,
+            dy = (y - oy) / unit;
+        const nose = G(dx, 16) * G(dy + 12, 20);
+        const orbit = 0.81 * G(abs(dx) - 18, 14) * G(dy + 1, 10);
+        const weight = amount * max(nose, orbit) * clamp(((z - oz) / unit + 20) / 10);
+        const normal = normalize(normals[i]);
+        if (normal[2] < 0.05 || abs(weight) < 0.002) return normal;
+        const proxy = normalize([dx / 41, (dy + 7) / 83 + 0.13 * G(dx, 4) * G(dy + 9, 8), 1]);
+        return normalize(add(scale(normal, 1 - weight), scale(proxy, weight)));
+    });
+    for (const face of mesh.faces) {
+        if (face.v.some((i) => mesh.positions[i][2] > oz - 14 * unit)) {
+            face.cornerNormals = face.v.map((i) => influence[i]);
+        }
+    }
 }

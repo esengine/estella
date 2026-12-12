@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { MeshChannel } from 'esengine';
 import { applyModelEdits, bakeModel, validateModelSource } from '../src/modeling';
-import { collectEdges, faceNormal, type PolyMesh, type Vec3 } from '../src/modeling/polyMesh';
+import { collectEdges, faceArea, faceNormal, type PolyMesh, type Vec3 } from '../src/modeling/polyMesh';
 import { buildPortrait, portraitDefaults, type PortraitParams } from '../src/modeling/portrait';
 
 const source = (fields: Record<string, unknown> = {}) => ({ version: 1, steps: [{ op: 'portrait', id: 'hero', ...fields }] });
@@ -30,6 +30,56 @@ function channel(mesh: PolyMesh, tag: string, component: 0 | 1 | 2) {
     const faces = mesh.faces.filter(f => f.tag === tag);
     expect(faces.length, tag).toBeGreaterThan(0);
     return faces.reduce((sum, f) => sum + f.color![component], 0) / faces.length;
+}
+
+function projectedArea(mesh: PolyMesh, tag: string) {
+    return mesh.faces.filter(f => f.tag === tag)
+        .reduce((sum, f) => sum + faceArea(mesh, f) * faceNormal(mesh, f)[2], 0);
+}
+
+function pupils(mesh: PolyMesh) {
+    // The centre of each pupil is shared by every triangle in its fan.
+    const use = new Map<number, number>();
+    for (const f of mesh.faces) {
+        if (f.tag !== 'eyes' || f.v.length !== 3) continue;
+        for (const id of f.v) use.set(id, (use.get(id) ?? 0) + 1);
+    }
+    const centres = [...use].filter(([, n]) => n > 2).map(([id]) => mesh.positions[id]!);
+    expect(centres).toHaveLength(2);
+    return centres.sort((a, b) => a[0] - b[0]);
+}
+
+function noseSection(mesh: PolyMesh, y: number, width: number) {
+    // Compare the ridge against nearby skin. Changing the bridge can also move the eye-plane origin.
+    const skin = points(mesh, 'face').filter(p => p[2] > -0.1);
+    const depth = (x: number) => {
+        const distance = (p: Vec3) => (p[0] - x) ** 2 + (p[1] - y) ** 2;
+        return skin.reduce((a, b) => distance(a) < distance(b) ? a : b)[2];
+    };
+    return depth(0) - depth(width);
+}
+
+/** Project detail vertices onto the triangles underneath. A missing hit means the detail crossed the rim. */
+function clearance(mesh: PolyMesh, detail: string, surface: string) {
+    const samples = points(mesh, detail), depths = samples.map(() => -Infinity);
+    for (const f of mesh.faces) {
+        if (f.tag !== surface) continue;
+        const a = mesh.positions[f.v[0]!]!;
+        for (let j = 1; j + 1 < f.v.length; j++) {
+            const b = mesh.positions[f.v[j]!]!, c = mesh.positions[f.v[j + 1]!]!;
+            const dx = b[0] - a[0], dy = b[1] - a[1], ex = c[0] - a[0], ey = c[1] - a[1];
+            const det = dx * ey - dy * ex;
+            if (det <= 0) continue;
+            samples.forEach(([x, y], i) => {
+                const u = ((x - a[0]) * ey - (y - a[1]) * ex) / det;
+                const v = ((y - a[1]) * dx - (x - a[0]) * dy) / det;
+                if (u < -1e-7 || v < -1e-7 || u + v > 1.0000001) return;
+                depths[i] = Math.max(depths[i]!, a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]));
+            });
+        }
+    }
+    expect(depths.filter(z => !Number.isFinite(z)).length, detail + ' outside ' + surface).toBe(0);
+    return Math.min(...samples.map((p, i) => p[2] - depths[i]!));
 }
 
 describe('a portrait fitted to a character', () => {
@@ -71,6 +121,123 @@ describe('a portrait fitted to a character', () => {
         expect(Math.min(...eye({ eyeSpacing: 1 }).map(p => p[0]))).toBeGreaterThan(Math.min(...neutral.map(p => p[0])));
         expect(outerY(eye({ eyeTilt: 1 }))).toBeGreaterThan(outerY(neutral));
         expect(outerY(points(head({ brow: 1 }), 'brow'))).toBeGreaterThan(outerY(points(head(), 'brow')));
+    });
+
+    it('accepts eye and nose controls on the native step with neutral defaults', () => {
+        const keys = [
+            'eyeArc', 'lowerLid', 'gazeX', 'gazeY', 'eyeliner', 'glint',
+            'noseBridge', 'noseWidth', 'noseLength', 'tipWidth', 'nostril', 'faceSoftness',
+        ] as const;
+        const controls = Object.fromEntries(keys.map(k => [k, 0.5]));
+        expect(validateModelSource(source(controls)).steps[0]).toMatchObject(controls);
+        for (const key of keys) expect(portraitDefaults[key], key).toBe(0);
+    });
+
+    it('raises the upper arch and lower lid independently', () => {
+        const heights = (options: PortraitParams) => points(head(options), 'eyes').map(p => p[1]);
+        const neutral = heights({}), arch = heights({ eyeArc: 1 }), lower = heights({ lowerLid: 1 });
+        expect(Math.max(...arch)).toBeGreaterThan(Math.max(...neutral));
+        expect(Math.min(...arch)).toBeCloseTo(Math.min(...neutral), 5);
+        expect(Math.min(...lower)).toBeGreaterThan(Math.min(...neutral));
+        expect(Math.max(...lower)).toBeCloseTo(Math.max(...neutral), 5);
+    });
+
+    it('moves both pupils in viewer coordinates without moving either lid', () => {
+        const base = head(), right = head({ gazeX: 1 }), up = head({ gazeY: 1 });
+        const rest = pupils(base), lookingRight = pupils(right), lookingUp = pupils(up);
+        for (const i of [0, 1]) {
+            expect(lookingRight[i]![0]).toBeGreaterThan(rest[i]![0]);
+            expect(lookingUp[i]![1]).toBeGreaterThan(rest[i]![1]);
+            expect(lookingRight[i]![1]).toBeCloseTo(rest[i]![1], 5);
+            expect(lookingUp[i]![0]).toBeCloseTo(rest[i]![0], 5);
+        }
+        const lids = points(base, 'eyelid');
+        for (const turned of [right, up]) {
+            const other = points(turned, 'eyelid');
+            expect(other.length).toBe(lids.length);
+            expect(other.every(([x, y], i) => x === lids[i]![0] && y === lids[i]![1])).toBe(true);
+        }
+    });
+
+    it('keeps the iris facing out at the limits of a narrow eye opening', () => {
+        for (const gazeY of [-1, 1]) {
+            const mesh = head({
+                eyeHeight: -1, eyeWidth: -1, eyeArc: -1, lowerLid: 1, eyeTilt: 1,
+                gazeX: 1, gazeY, iris: 1, pupil: 1,
+            });
+            const eyes = mesh.faces.filter(f => f.tag === 'eyes');
+            expect(eyes.length).toBeGreaterThan(0);
+            expect(eyes.every(f => faceNormal(mesh, f)[2] > 0), 'gazeY ' + gazeY).toBe(true);
+        }
+    });
+
+    it('changes liner thickness and glint size without resizing the eye', () => {
+        const base = head(), lined = head({ eyeliner: 1 }), bright = head({ glint: 1 });
+        expect(projectedArea(lined, 'lash')).toBeGreaterThan(projectedArea(base, 'lash'));
+        expect(projectedArea(bright, 'catchlight')).toBeGreaterThan(projectedArea(base, 'catchlight'));
+        expect(span(points(lined, 'eyes'), 0)).toBeCloseTo(span(points(base, 'eyes'), 0), 5);
+        expect(span(points(bright, 'eyes'), 1)).toBeCloseTo(span(points(base, 'eyes'), 1), 5);
+    });
+
+    it('keeps large reflections inside the sloping lid and in front of the eye surface', () => {
+        const mesh = head({
+            lowerLid: 1, eyeArc: -1, eyeHeight: -1, glint: 1, eyeWidth: -1,
+            gazeX: -1, gazeY: -1, eyeTilt: 1, eyeliner: 1, iris: -1,
+        });
+        expect(clearance(mesh, 'catchlight', 'eyes')).toBeGreaterThan(0);
+    });
+
+    it('keeps the lower rim above the cheek surface in a wide eye opening', () => {
+        const mesh = head({
+            lowerLid: -1, eyeArc: 1, eyeHeight: 1, eyeWidth: 1,
+            eyeSpacing: -1, eyeTilt: 1, eyeliner: 1, cheeks: 1,
+        });
+        expect(clearance(mesh, 'eyes', 'face')).toBeGreaterThan(0);
+    });
+
+    it('changes bridge relief, tip roundness and alar span on the sculpted nose', () => {
+        const base = head(), bridge = head({ noseBridge: 1 }), tip = head({ tipWidth: 1 });
+        expect(noseSection(bridge, -0.05, 0.08)).toBeGreaterThan(noseSection(base, -0.05, 0.08));
+        expect(noseSection(tip, -0.125, 0.03)).toBeLessThan(noseSection(base, -0.125, 0.03));
+        expect(span(points(head({ noseWidth: 1 }), 'nostril'), 0)).toBeGreaterThan(span(points(base, 'nostril'), 0));
+    });
+
+    it('lengthens the nose downwards and adjusts nostril size and contrast', () => {
+        const base = head(), long = head({ noseLength: 1 }), defined = head({ nostril: 1 });
+        const tip = (mesh: PolyMesh) => points(mesh, 'face').reduce((a, b) => a[2] > b[2] ? a : b);
+        expect(tip(long)[1]).toBeLessThan(tip(base)[1]);
+        expect(outerY(points(long, 'nostril'))).toBeLessThan(outerY(points(base, 'nostril')));
+        expect(projectedArea(defined, 'nostril')).toBeGreaterThan(projectedArea(base, 'nostril'));
+        // A more defined nostril deepens its centre while still blending into skin at the rim.
+        const greens = (mesh: PolyMesh) => mesh.faces.filter(f => f.tag === 'nostril').map(f => f.color![1]);
+        const dark = greens(defined), neutral = greens(base);
+        expect(Math.min(...dark)).toBeLessThan(Math.min(...neutral));
+        expect(Math.max(...dark) - Math.min(...dark)).toBeGreaterThan(Math.max(...neutral) - Math.min(...neutral));
+        const narrowTip = head({ nostril: 1, noseLength: -1, noseWidth: 1, nose: 1, tipWidth: -1 });
+        expect(clearance(narrowTip, 'nostril', 'face')).toBeGreaterThan(0);
+    });
+
+    it('softens the shading normals across the nose without flattening the geometry in the bake', () => {
+        function sample(faceSoftness: number) {
+            const { data, poly } = bakeModel(source({ height: 1, faceSoftness }));
+            const view = new DataView(data.vertices.buffer, data.vertices.byteOffset, data.vertices.byteLength);
+            const offset = (semantic: number) => data.channels.find(c => c.semantic === semantic)!.offset;
+            const position = offset(MeshChannel.Position), normal = offset(MeshChannel.Normal);
+            const slopes: number[] = [];
+            for (let i = 0; i < data.vertexCount; i++) {
+                const start = i * data.vertexStride;
+                const x = Math.abs(view.getFloat32(start + position, true));
+                const y = view.getFloat32(start + position + 4, true), z = view.getFloat32(start + position + 8, true);
+                if (x > 0.01 && x < 0.055 && y > -0.145 && y < -0.08 && z > 0) {
+                    slopes.push(Math.abs(view.getFloat32(start + normal, true)));
+                }
+            }
+            expect(slopes.length).toBeGreaterThan(0);
+            return { slope: slopes.reduce((a, b) => a + b, 0) / slopes.length, shape: noseSection(poly, -0.125, 0.03) };
+        }
+        const hard = sample(-1), soft = sample(1);
+        expect(soft.slope).toBeLessThan(hard.slope);
+        expect(soft.shape).toBeCloseTo(hard.shape, 6);
     });
 
     it('adjusts cheek and jaw widths independently', () => {
