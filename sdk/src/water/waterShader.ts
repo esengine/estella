@@ -565,6 +565,20 @@ float waterNoise(vec2 p) {
     return mix(mix(waterHash(i), waterHash(i + vec2(1.0, 0.0)), f.x),
                mix(waterHash(i + vec2(0.0, 1.0)), waterHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// The normal map mips describe mean slopes. Keep the variance lost to
+// filtering in the specular lobe. Integrate three bands in each tile over
+// the pixel footprint, in the same squared-alpha space as the view filter.
+float rippleKernel(float pixel, float shelter) {
+    if (u_rippleVariance <= 0.0 || u_rippleStrength <= 0.0 || shelter <= 0.0) return 0.0;
+    vec3 span = u_rippleLength * u_rippleTile * vec3(1.0, u_rippleFineSize, u_rippleWideSize);
+    vec3 width = vec3(pixel) / max(span, vec3(1e-4));
+    vec3 loss = 0.25 * smoothstep(vec3(0.005), vec3(0.025), width)
+              + 0.50 * smoothstep(vec3(0.02), vec3(0.1), width)
+              + 0.25 * smoothstep(vec3(0.1), vec3(0.5), width);
+    vec3 weights = vec3(u_rippleWeight, u_rippleFineWeight, u_rippleWideWeight);
+    float rms = u_rippleVariance * u_rippleStrength * shelter;
+    return min(0.18, rms * rms * dot(loss, weights * weights));
+}
 /// The slope of the ripples the wind raises at p: three reads of the ripple map (u_detailMap: the engine's own, default(ripples), unless a material
 /// gives another) at sizes that share no multiple, each carried its own way downwind, so no one size's repeat shows; and gusts, slow patches where
 /// the wind ruffles the water and slicks where it does not (u_rippleGusts). px is how far p moves a pixel right and up: the map's mips flatten what a pixel cannot hold.
@@ -865,6 +879,9 @@ const WATER = `#pragma shader "Water"
 #pragma param u_rippleWideWeight float default(0.98) range(0,4) ui(slider) group(Ripples)
 #pragma param u_rippleTurn float default(25) range(0,90) ui(slider) group(Ripples)
 #pragma param u_rippleGusts float default(0.6) range(0,1) ui(slider) group(Ripples)
+// RMS slope per unit ripple weight in the unresolved bands. Zero for maps
+// authored with their filtered response already included in roughness.
+#pragma param u_rippleVariance float default(0) range(0,0.3) ui(slider) group(Ripples)
 #pragma param u_gustCalm float default(0.35) range(0,1) ui(slider) group(Ripples)
 #pragma param u_gustRuffle float default(1.45) range(1,3) ui(slider) group(Ripples)
 #pragma param u_gustSize float default(${WATER_RIPPLE_DEFAULTS.gustSize}) range(100,100000) ui(slider) unit(length) group(Ripples)
@@ -946,6 +963,13 @@ const WATER = `#pragma shader "Water"
 #pragma param u_breakerCurl float default(1) range(0,1.5) ui(slider) group(Foam)
 // Extra patches of aerated water between broken crests, confined to the surf zone.
 #pragma param u_surfTrail float default(0) range(0,1) ui(slider) group(Foam)
+// Breaker entrainment, backwash and longshore drift on the live foam grid.
+#pragma param u_surfTransport float default(0) range(0,2) ui(slider) group(Foam)
+// Lifetime of entrained air in seconds, the share of the green channel
+// describing holes in a dense sheet and the scatter from submerged bubbles.
+#pragma param u_foamHalfLife float default(2.5) range(0.1,10) ui(slider) group(Foam)
+#pragma param u_foamPorosity float default(0) range(0,1) ui(slider) group(Foam)
+#pragma param u_bubbleScatter float default(0.7) range(0,1) ui(slider) group(Foam)
 // How long, in seconds, each of the two copies of the surface the shader carries down a current lives before the other takes over.
 #pragma param u_flowCycle float default(2) range(0.2,20) ui(slider) group(Ripples)
 // How much of the waves lifts the geometry: 0 draws the surface flat and moves it only in the shading (the lite water).
@@ -1413,12 +1437,12 @@ bool waterUncoveredReceiver(vec3 surface, vec3 normal, inout vec2 uv, inout vec4
 ${WAVE_FIELD_GLSL}
 // The foam the swell leaves where it loses its energy (foamGrid.ts), from its column of the surface atlas: none outside its window, fading
 // out over the window's last twentieth.
-float waterWaveFoam(vec2 p) {
-    if (u_foamGridOn < 0.5) return 0.0;
+vec3 waterWaveFoam(vec2 p) {
+    if (u_foamGridOn < 0.5) return vec3(0.0);
     vec2 f = (p - u_foamGridAt.xy) / (u_foamGridAt.z * u_foamGridAt.w);
     float inside = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
-    if (inside <= 0.0) return 0.0;
-    return textureLod(u_rippleMap, u_foamGridRect.xy + f * u_foamGridRect.zw, 0.0).r * smoothstep(0.0, 0.05, inside);
+    if (inside <= 0.0) return vec3(0.0);
+    return textureLod(u_rippleMap, u_foamGridRect.xy + f * u_foamGridRect.zw, 0.0).rba * smoothstep(0.0, 0.05, inside);
 }
 // Two numbers in 0..1 from a cell (Hoskins' hash: no sine, which costs more and repeats on some GPUs' half-precision sin).
 vec2 waterFoamHash(vec2 h) {
@@ -1635,6 +1659,16 @@ ${SCENE_LOG_DEPTH_GLSL}
     vec2 waveBaseLow = uvWaves ? u_waterTileOriginLow : u_renderOriginLow.xz;
     vec2 wp = waveLocal + waveBaseHigh;
 
+    // Accumulate the two optical layers as transmitted + lightingWeight * lighting.
+    // Keep a single copy of the full lighting loop on drivers that inline it.
+    vec3 lightingAlbedo = vec3(0.0);
+    vec3 bodyNormal = vec3(0.0, 1.0, 0.0);
+    vec3 coatNormal = bodyNormal;
+    float coatRoughness = 0.0;
+    vec3 transmitted = vec3(0.0);
+    float lightingWeight = 1.0;
+    float opacity = 1.0;
+
     // The apron uses the open ocean's colours. It needs no shore field, optical
     // atlas, or reflection trace.
     if (farSurface) {
@@ -1645,19 +1679,19 @@ ${SCENE_LOG_DEPTH_GLSL}
         vec3 oceanNormal = normalize(vec3(-oceanSlope.x, 1.0, -oceanSlope.y));
         bool below = viewDir.y < 0.0;
         if (below) oceanNormal = -oceanNormal;
-        float roughness = viewFilteredRoughness(u_roughness, viewKernel);
+        float roughness = viewFilteredRoughness(u_roughness, viewKernel + rippleKernel(footprint, 1.0));
 #ifdef ES_SURFACE_ONLY
         fragColor = vec4(0.0);
 #else
-        SurfaceExt distant = surfaceExtNone(oceanNormal);
-        distant.misc.x = 0.0;
-        distant.coat = vec4(1.0,roughness,max(u_reflectance,1e-4),0.0);
+        coatNormal = oceanNormal;
+        coatRoughness = roughness;
+        bodyNormal = below ? -up : up;
         vec3 shallow = mix(u_shallowColor.rgb, u_oceanLook.rgb, u_oceanLook.a);
         vec3 deep = mix(u_deepColor.rgb, u_oceanLook.rgb * u_deepColor.rgb / max(u_shallowColor.rgb, vec3(1e-3)), u_oceanLook.a);
-        vec3 color = applyLightingSurface(below ? vec3(0.0) : deep, below ? -up : up, P, viewDir, 0.0, 1.0, 0.0, 1.0, distant);
+        lightingAlbedo = below ? vec3(0.0) : deep;
         if (below) {
             float fresnel = waterInterfaceFresnel(clamp(dot(oceanNormal, viewDir), 0.0, 1.0), true);
-            color += waterMediumRadiance(shallow, deep) * fresnel;
+            transmitted += waterMediumRadiance(shallow, deep) * fresnel;
             if (fresnel < 1.0) {
                 // The flat apron reads straight through to the opaque scene.
                 // The sky behind an empty ray is drawn later, so use its radiance.
@@ -1670,427 +1704,460 @@ ${SCENE_LOG_DEPTH_GLSL}
                 bool emptyRay = haveDepth && waterNeedsSky(sceneDepthAt(uv), picture);
                 if ((!haveColor || emptyRay) && dot(bent, bent) > 0.5)
                     through = envRadiance(normalize(bent), 0.0, reflectionColumn(), P);
-                color += through * (1.0 - fresnel);
+                transmitted += through * (1.0 - fresnel);
             }
         }
-        fragColor = vec4(esFitHDRTarget(color), 1.0);
 #endif
-#ifdef ES_GBUFFER
+#ifdef ES_SURFACE_ONLY
         fragSurface = packWaterSurface(oceanNormal, roughness);
         fragAlbedo = vec4(0.0);
-#endif
         return;
-    }
-    // The surface: the long waves, then the ripples they carry, flattened with distance so the far water is calm rather than aliased.
-    // The zone's water at this pixel: how far in from the shore, how deep, how high the waves, the current. The open sea past the region has it all in
-    // uniforms, and every read below is one a pixel there does not pay for (these maps have no mips, so a read at level 0 may sit in a branch).
-    // Subtract the split origins before adding a pixel's local offset. Forming
-    // an absolute float position first would round small lakes into bands.
-    vec2 zoneFrame = (u_renderOrigin.xz - u_zoneOrigin) + (u_renderOriginLow.xz - u_zoneOriginLow);
-    vec2 zonePoint = uvWaves
-        ? v_texCoord + (u_tileZoneOffset.z > 0.5 ? u_tileZoneOffset.xy : u_origin - u_zoneOrigin)
-        : P.xz + zoneFrame;
-    vec2 heightReference = vec2(u_renderOrigin.y, u_renderOriginLow.y);
-    ${waterZoneSample('heightReference')}
-    // Take gradients before neighboring fragments branch on flow or discard at shore.
-    vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
-    // The water's colour: the body's own where it has one (a river browner than the lake it runs into), blended by its share where bodies
-    // meet; the material's elsewhere. Deep water darkens the body's colour as the material's deep colour darkens its shallow one.
-    vec4 lookTex = zoneOn && zoneIn ? waterZoneLayer(zoneUv, 1.0) : vec4(u_oceanLook.rgb * u_oceanLook.a, 1.0 - u_oceanLook.a);
-    float lookOwn = clamp(1.0 - lookTex.a, 0.0, 1.0);
-    vec3 lookColor = lookOwn > 1e-3 ? lookTex.rgb / lookOwn : u_shallowColor.rgb;
-    vec3 shallowColor = mix(u_shallowColor.rgb, lookColor, lookOwn);
-    vec3 deepColor = mix(u_deepColor.rgb, lookColor * u_deepColor.rgb / max(u_shallowColor.rgb, vec3(1e-3)), lookOwn);
-    float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
-    float crest, ripFoam, rainNear, area;
-    vec3 surf;
-    vec2 toSea;
-    vec2 waterPoint = rippleWindowPoint(waveLocal, waveBaseHigh, waveBaseLow, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
-    vec2 slope = surfaceSlope(wp, waterPoint, zonePoint, waveLocal, waveBaseHigh, waveBaseLow,
-        time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
-    // Rain softens the reflection more where its rings are too fine to draw.
-    float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
-    // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
-    float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
-    float foamTile = max(u_foamTile, 1e-4);
-    vec2 swashOffset = toSea * swashTravel;
-    vec2 foamUv = waterTiledUv(wp + swashOffset, waterPoint + swashOffset, u_foamFlow * time, foamTile, u_foamTexturePhase);
-    vec4 foamPx = (px + vec4(dFdx(swashOffset), dFdy(swashOffset))) / foamTile;
-    vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
-    vec3 Ngeo = vec3(0.0, 1.0, 0.0);
-    // How much of this is a breaker's lip come over (the surface faces down there: the roof of its tube, and the sheet falling from it).
-    float lipOver = 0.0;
+#endif
+    } else {
+        // The surface: the long waves, then the ripples they carry, flattened with distance so the far water is calm rather than aliased.
+        // The zone's water at this pixel: how far in from the shore, how deep, how high the waves, the current. The open sea past the region has it all in
+        // uniforms, and every read below is one a pixel there does not pay for (these maps have no mips, so a read at level 0 may sit in a branch).
+        // Subtract the split origins before adding a pixel's local offset. Forming
+        // an absolute float position first would round small lakes into bands.
+        vec2 zoneFrame = (u_renderOrigin.xz - u_zoneOrigin) + (u_renderOriginLow.xz - u_zoneOriginLow);
+        vec2 zonePoint = uvWaves
+            ? v_texCoord + (u_tileZoneOffset.z > 0.5 ? u_tileZoneOffset.xy : u_origin - u_zoneOrigin)
+            : P.xz + zoneFrame;
+        vec2 heightReference = vec2(u_renderOrigin.y, u_renderOriginLow.y);
+        ${waterZoneSample('heightReference')}
+        // Take gradients before neighboring fragments branch on flow or discard at shore.
+        vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
+        // The water's colour: the body's own where it has one (a river browner than the lake it runs into), blended by its share where bodies
+        // meet; the material's elsewhere. Deep water darkens the body's colour as the material's deep colour darkens its shallow one.
+        vec4 lookTex = zoneOn && zoneIn ? waterZoneLayer(zoneUv, 1.0) : vec4(u_oceanLook.rgb * u_oceanLook.a, 1.0 - u_oceanLook.a);
+        float lookOwn = clamp(1.0 - lookTex.a, 0.0, 1.0);
+        vec3 lookColor = lookOwn > 1e-3 ? lookTex.rgb / lookOwn : u_shallowColor.rgb;
+        vec3 shallowColor = mix(u_shallowColor.rgb, lookColor, lookOwn);
+        vec3 deepColor = mix(u_deepColor.rgb, lookColor * u_deepColor.rgb / max(u_shallowColor.rgb, vec3(1e-3)), lookOwn);
+        float surfStep = max(u_zoneSize.x / float(textureSize(u_zoneSurfaceData, 0).x), 1e-3);
+        float crest, ripFoam, rainNear, area;
+        vec3 surf;
+        vec2 toSea;
+        vec2 waterPoint = rippleWindowPoint(waveLocal, waveBaseHigh, waveBaseLow, u_waterTextureAnchor.xy, u_waterTextureAnchor.zw);
+        vec2 slope = surfaceSlope(wp, waterPoint, zonePoint, waveLocal, waveBaseHigh, waveBaseLow,
+            time, waveSpan, px, zone, zoneOn, zoneRead, shoreDist, flow, flowPx, damp, calm, surfStep, crest, ripFoam, surf, toSea, rainNear, area);
+        // Rain softens the reflection more where its rings are too fine to draw.
+        float rainRough = clamp(u_rain, 0.0, 2.0) * mix(0.12, 0.02, rainNear);
+        float subpixel = rippleKernel(footprint, calm);
+        // The foam on a moving water sheet travels landward on the rise and back with the drawdown.
+        float swashTravel = min(0.2 * u_surfLength, 1.25 * surf.x) * (1.0 - smoothstep(0.0, max(0.65 * u_surfLength, 1e-4), shoreDist));
+        float foamTile = max(u_foamTile, 1e-4);
+        vec3 foamState = waterWaveFoam(wp);
+        vec2 foamTravel = u_surfTransport > 0.0 ? foamState.yz : vec2(0.0);
+        vec2 swashOffset = toSea * swashTravel - foamTravel;
+        vec2 foamUv = waterTiledUv(wp + swashOffset, waterPoint + swashOffset, u_foamFlow * time, foamTile, u_foamTexturePhase);
+        vec4 foamPx = (px + vec4(dFdx(swashOffset), dFdy(swashOffset))) / foamTile;
+        vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
+        vec3 Ngeo = vec3(0.0, 1.0, 0.0);
+        // How much of this is a breaker's lip come over (the surface faces down there: the roof of its tube, and the sheet falling from it).
+        float lipOver = 0.0;
 #ifdef MESH_NORMALS
-    if (managedWaveSpace) {
-        // The zone's surface: the mesh's normal is up (the hook lifts the vertices and leaves it alone, but for a breaker's lip).
-        Ngeo = normalize(v_worldNormal);
-        lipOver = 1.0 - smoothstep(-0.25, 0.15, Ngeo.y);
-        // The zone's uv runs along x and z, so the ripples' slope needs no tangent frame: it is turned by the turn that takes up to
-        // the mesh's normal (none at all but where a breaker's lip has turned it). A frame worked out from how the pixels lie across
-        // the surface (perturbNormal) is one answer a triangle on water the hook has lifted under an up normal, and each triangle of
-        // a steep face showed as a facet with a straight edge.
-        vec3 lying = normalize(vec3(-slope.x, 1.0, -slope.y)), axis = vec3(Ngeo.z, 0.0, -Ngeo.x);
-        N = normalize(lying * Ngeo.y + cross(axis, lying) + axis * (dot(axis, lying) / max(1.0 + Ngeo.y, 1e-3)));
-    }
+        if (managedWaveSpace) {
+            // The zone's surface: the mesh's normal is up (the hook lifts the vertices and leaves it alone, but for a breaker's lip).
+            Ngeo = normalize(v_worldNormal);
+            lipOver = 1.0 - smoothstep(-0.25, 0.15, Ngeo.y);
+            // The zone's uv runs along x and z, so the ripples' slope needs no tangent frame: it is turned by the turn that takes up to
+            // the mesh's normal (none at all but where a breaker's lip has turned it). A frame worked out from how the pixels lie across
+            // the surface (perturbNormal) is one answer a triangle on water the hook has lifted under an up normal, and each triangle of
+            // a steep face showed as a facet with a straight edge.
+            vec3 lying = normalize(vec3(-slope.x, 1.0, -slope.y)), axis = vec3(Ngeo.z, 0.0, -Ngeo.x);
+            N = normalize(lying * Ngeo.y + cross(axis, lying) + axis * (dot(axis, lying) / max(1.0 + Ngeo.y, 1e-3)));
+        }
 #endif
-    // Seen from below, the surface turns over, and light goes the other way through it: out of the water, into the air.
-    // A near crest can face an eye below its rest tangent. The displaced triangle determines which medium the view ray leaves.
-    bool below = managedWaveSpace ? !gl_FrontFacing : dot(viewDir, Ngeo) < 0.0;
-    if (below) { N = -N; Ngeo = -Ngeo; }
-    // A face turned away from the eye cannot be seen: the steep front of a breaker seen from behind is hidden by its crest, and only the
-    // surface's coarseness leaves a sliver of it on screen. Shaded by its own normal it mirrors the sky whole (N.V under zero is Fresnel 1),
-    // an even grey line along every breaker; shaded by the surface's own normal it is the crest in front of it.
-    if (!below) N = normalize(mix(N, Ngeo, smoothstep(-0.3, 0.1, -dot(N, viewDir))));
+        // Seen from below, the surface turns over, and light goes the other way through it: out of the water, into the air.
+        // A near crest can face an eye below its rest tangent. The displaced triangle determines which medium the view ray leaves.
+        bool below = managedWaveSpace ? !gl_FrontFacing : dot(viewDir, Ngeo) < 0.0;
+        if (below) { N = -N; Ngeo = -Ngeo; }
+        // A face turned away from the eye cannot be seen: the steep front of a breaker seen from behind is hidden by its crest, and only the
+        // surface's coarseness leaves a sliver of it on screen. Shaded by its own normal it mirrors the sky whole (N.V under zero is Fresnel 1),
+        // an even grey line along every breaker; shaded by the surface's own normal it is the crest in front of it.
+        if (!below) N = normalize(mix(N, Ngeo, smoothstep(-0.3, 0.1, -dot(N, viewDir))));
 
-    // What is behind the water: the picture and the distance, where the frame took them.
-    bool haveColor = texture(u_sceneColor, vec2(0.5)).a < 0.75;
-    bool haveDepth = haveColor && sceneDepthAt(vec2(0.5)).a < 0.75;
-    bool haveReflectionDepth = haveDepth;
-    bool haveReceiverColor = haveColor;
-    vec2 straightUv = sceneCopyUv(P);
-    vec4 straightDepth = haveDepth ? sceneDepthAt(straightUv) : vec4(0.0);
-    float behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
-    if (haveDepth && straightDepth.g <= 0.5 && behindDist < waterDist) {
-        // The resolved depth can be from foreground geometry at a partially covered MSAA pixel.
-        haveDepth = waterUncoveredReceiver(P, Ngeo, straightUv, straightDepth);
-        haveReceiverColor = haveDepth;
-        behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
-    }
-    float column0 = max(behindDist - waterDist, 0.0);
-    // Past the shore only the surf's film is water: over ground no lower than the water, within its height of the rest level (further off
-    // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
-    // waves and the light are worked out for it: a shader that may discard late is not let test depth early, and what leaves here does not pay for them.
-    // The surface is held as high as the surf's sheet ever stands there (waterSwashLift): swashLift is that height, surf.x the sheet's now.
-    float swashLift = shoreDist < 0.0 && zoneRead ? waterSwashLift(shoreDist, u_surfHeight * u_waveHeight * zone.z * zone.w * waterZoneStill(zonePoint), zone.y) : 0.0;
-    float sheetMost = max(surf.x, swashLift);
-    bool film = abs(P.y - zone.x) <= sheetMost + u_waveHeight * zone.z + 1e-3;
-    // Ground lower than the water there (a dry basin) takes no film. The picture's depth says it of this very pixel; the baked depth only
-    // of whole texels (dry is 0 and any wet one beside it raises the blend), which would cut the film in the texels' steps.
-    float under = haveDepth ? column0 * abs(viewDir.y) - 2.0 * (sheetMost + u_waveHeight * zone.z) - 1.0 : shoreDepth - 1e-3;
-    if (shoreDist < 0.0) {
-        // Without the picture's depth there is no telling the water from the ground it has left: only the sheet itself is drawn.
-        if ((haveDepth ? sheetMost : surf.x) <= 0.0 || !film) discard;
-        // On a surveyed beach an oblique eye ray may see past an entire breaker. Use the ground
-        // under this water column; the distant receiver on that ray cannot decide if the beach is wet.
-        vec2 ground = zoneRead ? waterZoneLayer(zoneUv, 2.0).ba : vec2(0.0);
-        if ((ground.y > 0.5 && ground.x < 0.05) || (ground.y <= 0.5 && under > 0.0)) discard;
-    }
+        // What is behind the water: the picture and the distance, where the frame took them.
+        bool haveColor = texture(u_sceneColor, vec2(0.5)).a < 0.75;
+        bool haveDepth = haveColor && sceneDepthAt(vec2(0.5)).a < 0.75;
+        bool haveReflectionDepth = haveDepth;
+        bool haveReceiverColor = haveColor;
+        vec2 straightUv = sceneCopyUv(P);
+        vec4 straightDepth = haveDepth ? sceneDepthAt(straightUv) : vec4(0.0);
+        float behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
+        if (haveDepth && straightDepth.g <= 0.5 && behindDist < waterDist) {
+            // The resolved depth can be from foreground geometry at a partially covered MSAA pixel.
+            haveDepth = waterUncoveredReceiver(P, Ngeo, straightUv, straightDepth);
+            haveReceiverColor = haveDepth;
+            behindDist = haveDepth ? sceneDistance(straightDepth) : waterDist + u_fallbackDepth;
+        }
+        float column0 = max(behindDist - waterDist, 0.0);
+        // Past the shore only the surf's film is water: over ground no lower than the water, within its height of the rest level (further off
+        // it is the mesh stretched between two waters' heights); the depth test cuts it where the ground rises above it. Asked here, before the
+        // waves and the light are worked out for it: a shader that may discard late is not let test depth early, and what leaves here does not pay for them.
+        // The surface is held as high as the surf's sheet ever stands there (waterSwashLift): swashLift is that height, surf.x the sheet's now.
+        float swashLift = shoreDist < 0.0 && zoneRead ? waterSwashLift(shoreDist, u_surfHeight * u_waveHeight * zone.z * zone.w * waterZoneStill(zonePoint), zone.y) : 0.0;
+        float sheetMost = max(surf.x, swashLift);
+        bool film = abs(P.y - zone.x) <= sheetMost + u_waveHeight * zone.z + 1e-3;
+        // Ground lower than the water there (a dry basin) takes no film. The picture's depth says it of this very pixel; the baked depth only
+        // of whole texels (dry is 0 and any wet one beside it raises the blend), which would cut the film in the texels' steps.
+        float under = haveDepth ? column0 * abs(viewDir.y) - 2.0 * (sheetMost + u_waveHeight * zone.z) - 1.0 : shoreDepth - 1e-3;
+        if (shoreDist < 0.0) {
+            // Without the picture's depth there is no telling the water from the ground it has left: only the sheet itself is drawn.
+            if ((haveDepth ? sheetMost : surf.x) <= 0.0 || !film) discard;
+            // On a surveyed beach an oblique eye ray may see past an entire breaker. Use the ground
+            // under this water column; the distant receiver on that ray cannot decide if the beach is wet.
+            vec2 ground = zoneRead ? waterZoneLayer(zoneUv, 2.0).ba : vec2(0.0);
+            if ((ground.y > 0.5 && ground.x < 0.05) || (ground.y <= 0.5 && under > 0.0)) discard;
+        }
 
-    if (waterManagedSurface && u_waterMeshView > 0.5) {
-        vec3 bary = vec3(v_color.ba, 1.0-v_color.b-v_color.a);
-        vec3 edge = smoothstep(vec3(0.0), max(fwidth(bary),vec3(1e-6))*1.05, bary);
-        float line = 1.0-min(edge.x,min(edge.y,edge.z));
-        fragColor = vec4(mix(vec3(0.001,0.004,0.006),vec3(0.045,0.57,0.61),line),1.0);
+        if (waterManagedSurface && u_waterMeshView > 0.5) {
+            vec3 bary = vec3(v_color.ba, 1.0-v_color.b-v_color.a);
+            vec3 edge = smoothstep(vec3(0.0), max(fwidth(bary),vec3(1e-6))*1.05, bary);
+            float line = 1.0-min(edge.x,min(edge.y,edge.z));
+            fragColor = vec4(mix(vec3(0.001,0.004,0.006),vec3(0.045,0.57,0.61),line),1.0);
 #ifdef ES_GBUFFER
-        fragSurface = vec4(0.0);
-        fragAlbedo = vec4(0.0);
+            fragSurface = vec4(0.0);
+            fragAlbedo = vec4(0.0);
 #endif
-        return;
-    }
+            return;
+        }
 #ifdef ES_SURFACE_ONLY
-    // The surface pass's program (DrawList): the record, after the discards that give the colour draw its shape, and nothing of what is
-    // seen through the water or off it, which is most of this shader. The foam's roughness is left out with the rest.
-    fragColor = vec4(0.0);
-    fragSurface = packWaterSurface(normalize(N), viewFilteredRoughness(u_roughness + rainRough, viewKernel));
-    fragAlbedo = vec4(0.0);
-    return;
+        // The surface pass's program (DrawList): the record, after the discards that give the colour draw its shape, and nothing of what is
+        // seen through the water or off it, which is most of this shader. The foam's roughness is left out with the rest.
+        fragColor = vec4(0.0);
+        fragSurface = packWaterSurface(normalize(N), viewFilteredRoughness(u_roughness + rainRough, viewKernel + subpixel));
+        fragAlbedo = vec4(0.0);
+        return;
 #endif
-    // Bent by the waves: the ray through the tilted surface against the ray through a flat one, over as much water as there is.
-    float RATIO = below ? WATER_IOR : 1.0 / WATER_IOR;
-    vec3 incident = -viewDir;
-    vec3 bentWave = refract(incident, N, RATIO);
-    vec3 bentFlat = refract(incident, Ngeo, RATIO);
-    if (below) {
-        // Only the wave normal decides whether anything gets out of the water.
-        if (dot(bentWave, bentWave) < 0.5) bentFlat = bentWave;
-        // The flat reference can reflect a ray the wave transmits. Use the original view ray as the offset's reference there.
-        else if (dot(bentFlat, bentFlat) < 0.5) bentFlat = incident;
-    }
-    // How far the bent ray runs in the water before it meets what is behind: the depth over the refracted ray's slope, which is never more than
-    // 49 degrees off straight down, not the eye's own line to the bed. Seen low across shallow water that line is many times the depth, and an
-    // offset that long threw single pixels of the shallows off the far edge of what they lie on (specks of deep water over the sand).
-    float incidence = abs(dot(viewDir, Ngeo));
-    float slantIn = sqrt(max(1.0 - incidence * incidence, 0.0)) / WATER_IOR;
-    float crossingCos = sqrt(1.0 - slantIn * slantIn);
-    float path = below ? column0 : column0 * incidence / crossingCos;
-    float reach = min(path, u_distortionRange) * u_refractionStrength;
-    // The lateral offset arrives at the opaque receiver. Projecting that offset at the
-    // interface instead magnifies it without bound as the camera approaches the water.
-    vec3 farPoint = waterReceiverAt(straightUv, behindDist);
-    vec4 offset = u_projection * vec4((bentWave - bentFlat) * reach, 0.0);
-    float clipW = (u_projection * vec4(farPoint, 1.0)).w + offset.w;
-    // Project the change relative to the known straight ray. A zero offset must
-    // leave its texel exactly where it was, even when reconstructing farPoint rounded it.
-    vec2 uv1 = straightUv + (offset.xy - (straightUv * 2.0 - 1.0) * offset.w) * (0.5 / max(clipW, 1e-4));
-    if (clipW <= 0.0 || any(lessThan(uv1, vec2(0.001))) || any(greaterThan(uv1, vec2(0.999)))) uv1 = straightUv;
-    vec3 behind = vec3(0.0);
-    float column = column0;
-    float receiverDepth = column0 * incidence;
-    if (haveReceiverColor) {
-        vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
-        float dist1 = haveDepth ? sceneDistance(depthSample) : behindDist;
-        vec3 receiver = farPoint;
-        if (haveDepth && any(notEqual(uv1, straightUv))) {
-            receiver = waterReceiverAt(uv1, dist1);
-            bool sky = depthSample.g > 0.5;
-            // The offset lands on a different view ray. Reject receivers on the
-            // viewer's side of the local surface, even if their ray is longer.
-            if (sky ? straightDepth.g < 0.5 : dot(receiver - P, Ngeo) > 0.0) {
-                uv1 = straightUv;
-                dist1 = behindDist;
-                depthSample = straightDepth;
-                receiver = farPoint;
-            }
+        // Bent by the waves: the ray through the tilted surface against the ray through a flat one, over as much water as there is.
+        float RATIO = below ? WATER_IOR : 1.0 / WATER_IOR;
+        vec3 incident = -viewDir;
+        vec3 bentWave = refract(incident, N, RATIO);
+        vec3 bentFlat = refract(incident, Ngeo, RATIO);
+        if (below) {
+            // Only the wave normal decides whether anything gets out of the water.
+            if (dot(bentWave, bentWave) < 0.5) bentFlat = bentWave;
+            // The flat reference can reflect a ray the wave transmits. Use the original view ray as the offset's reference there.
+            else if (dot(bentFlat, bentFlat) < 0.5) bentFlat = incident;
         }
-        vec4 picture = haveDepth && any(notEqual(uv1, straightUv))
-            ? waterRefractionColor(uv1, straightUv, P, Ngeo, receiver, dist1, depthSample.g > 0.5)
-            : texture(u_sceneColor, uv1);
-        behind = picture.rgb;
-        // A fully covered backdrop can leave depth clear. Only fall back to the sky
-        // along the bent ray when the grab leaves room for it.
-        if (below && haveDepth && waterNeedsSky(depthSample, picture) && dot(bentWave, bentWave) > 0.5)
-            behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
-        column = max(dist1 - waterDist, 0.0);
-        // The refracted bed lies on a different view ray. Its depth under this
-        // surface comes from the reconstructed point, in the surface's normal direction.
-        receiverDepth = haveDepth && depthSample.g < 0.5 ? max(dot(P - receiver, Ngeo), 0.0) : column * incidence;
-        // The material refracts a scene-colour texel. Its depth belongs to its own view ray:
-        // the same point that the underwater pass reconstructs when the lens crosses the surface.
-        if (!below && haveDepth && depthSample.g < 0.5 && u_causticOn > 0.5 && u_causticRect.z == 0.0) {
-            vec4 sun, sunColor;
-            ivec2 tiles;
-            waterSun(sun, sunColor, tiles);
-            if (sun.w > 0.5) {
-                ivec2 size = textureSize(u_sceneDepthMap, 0);
-                ivec2 pixel = clamp(ivec2(uv1 * vec2(size)), ivec2(0), size - ivec2(1));
-                vec3 receiverDx, receiverDy;
-                vec3 receiverN = waterReceiverNormal(pixel, size, dist1, Ngeo, receiverDx, receiverDy);
-                float depth = zoneOn ? waterZoneAt(receiver.xz + zoneFrame, heightReference).x - receiver.y : dot(P - receiver, Ngeo);
-                vec3 extinction = u_absorption.rgb * u_density;
-                vec3 light = waterReceiverLight(receiver, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction,
-                                                u_causticStrength, time, receiverDx, receiverDy);
-                if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * sunSurfaceVisibility(receiver, tiles);
-            }
-        }
-    }
-    if (haveColor && !haveReceiverColor && dot(bentWave, bentWave) > 0.5) {
-        behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
-    }
-
-    // The water in between takes the light out of it, red first, and gives back its own colour: more of it the deeper it goes.
-    // Light bends down as it enters water and is never more than 49 degrees off straight down in it: what it crosses is the depth over that
-    // slope, not the eye's own line to the bed, which seen low across the water is many times as long and would turn any sea deep.
-    float water = below ? column : receiverDepth / crossingCos;
-    vec3 transmit = exp(-u_absorption.rgb * (u_density * water));
-    // From below the water between the eye and the surface is the camera's own medium (the underwater effect fogs it), not a column behind the surface.
-    if (below) transmit = vec3(1.0);
-    float murk = 1.0 - dot(transmit, vec3(1.0 / 3.0));
-    vec3 scatterColor = mix(shallowColor, deepColor, 1.0 - exp(-water * u_density * u_deepening));
-
-    // Foam: along the shore, where the water is shallow, broken by noise that moves; and on the crests of the waves.
-    // Foam and edge softness belong to this surface point, before refraction.
-    // An opaque receiver gives the depth under this pixel even at a grazing angle.
-    // Keep the incidence floor only for the estimated depth where the scene copy has no receiver.
-    float vertical = haveDepth && straightDepth.g < 0.5
-        ? max(dot(P - farPoint, Ngeo), 0.0)
-        : column0 * max(incidence, 0.15);
-    // On the ground the surf runs up, the surface drawn is the sheet at its highest and the water may stand lower: what is under this
-    // pixel is the ground, as far under it as the picture's depth says, and the sheet covers it only if it stands that high now. bare is
-    // how far the water has fallen below this ground as a share of how high it ever comes: nothing while it is covered.
-    float bare = 0.0;
-    if (shoreDist < 0.0 && swashLift > 0.0 && haveDepth) {
-        float gap = max(swashLift - surf.x, 0.0);
-        bare = clamp((gap - vertical) / max(swashLift, 1e-4), 0.0, 1.0);
-        vertical = max(vertical - gap, 0.0);
-    }
-    float baked = haveDepth ? shoreDist : min(shoreDist, shoreDepth);
-    // Most of a sea has none of the foam below, and the noise that breaks it up need not be worked out to find that: the shore's asks for less water than
-    // its width (pulse is 1 at most), a crest's for a crest past the line.
-    float surfFoam = 0.0;
-    float foam = 0.0;
-    float crestLine = 1.0 - 0.3 * u_foamCrest;
-    // Where the swell broke or a shore took it, a concentration that thickens toward a sheet: 1 - e^-c.
-    float waveFoam = 1.0 - exp(-waterWaveFoam(wp));
-    // Where the chop squeezes the surface toward a fold the crest breaks: white from u_whitecapSqueeze of its area lost, wholly white from twice that.
-    // smoothstep(1 - squeeze, 1 - 2 squeeze, area), written out: smoothstep's edges falling is undefined.
-    float whitecapT = clamp((1.0 - u_whitecapSqueeze - area) / max(u_whitecapSqueeze, 1e-3), 0.0, 1.0);
-    float whitecap = u_whitecaps * whitecapT * whitecapT * (3.0 - 2.0 * whitecapT);
-    waveFoam = max(waveFoam, whitecap);
-    if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0
-        || waveFoam > 0.004) {
-        float foamScale = 1.0 / (u_rippleLength * ${WATER_FOAM_NOISE_WIDTH});
-        vec2 breakupPoint = waterPoint * foamScale + u_foamBreakupPhase;
-        float foamFootprint = footprint * foamScale;
-        float breakup = waterFoamBreakupNoise(breakupPoint + vec2(time * 0.07, time * 0.05), foamFootprint) * 0.6
-                      + waterFoamBreakupNoise(breakupPoint * 3.0 - vec2(time * 0.13, 0.0), foamFootprint * 3.0) * 0.4;
-        float pulse = 0.65 + 0.35 * sin(time * 0.9 + breakup * 6.0);
-        float shore = haveDepth && u_foamWidth > 0.0 ? clamp((1.0 - vertical / (u_foamWidth * pulse)) * 1.25 - breakup * 1.15, 0.0, 1.0) : 0.0;
-        // The baked shore foams too, where the depth buffer cannot say (no chain, no float targets) and along the outline the zone traced.
-        if (zoneOn && u_foamWidth > 0.0) {
-            // With the picture's depth the shallows foam by it, pixel by pixel; the baked depth then adds only the traced outline, not its texels.
-            shore = max(shore, clamp((1.0 - baked / (u_foamWidth * pulse)) * 1.25 - breakup * 1.15, 0.0, 1.0));
-            if (shore > 0.0) {
-                // How the shore takes its waves: against rock or a cliff they burst white; up a gentle beach they wash in a thin line only; and the
-                // less room the wind has to raise them (a sheltered lake), the less of either.
-                float pound = waterZoneSteep(zonePoint);
-                float swash = 1.0 - smoothstep(0.0, surfStep * 1.5, shoreDist);
-                shore *= mix(swash * 0.6, 1.0, pound) * mix(0.3, 1.0, zone.w);
-            }
-        }
-        float onCrest = u_foamCrest > 0.0 ? smoothstep(crestLine, 1.0, crest) * smoothstep(0.35, 0.75, breakup) : 0.0;
-        // A breaker whitens as much on a beach as the waves are big, but bursts whitest on rock.
-        if (surf.y > 0.0) {
-            float pitch = smoothstep(0.045, 0.17, surf.x / max(u_surfLength, 1e-4));
-            // White water is aerated wherever it is: a bore on the gentlest beach as much as a burst on rock.
-            float aeration = max(max(pitch, surf.z), zoneOn ? waterZoneSteep(zonePoint) : 1.0);
-            surfFoam = surf.y * smoothstep(0.15, 0.6, breakup + surf.y * 0.4) * mix(0.2, 1.0, aeration);
-            // A bore's white water is foam as the swell's is: a sheet behind its front, thinning into bands and clumps of bubbles
-            // toward the next one, not an even white.
-            if (surf.z > 0.0) {
-                // Its bubbles are the surf's own size, a twentieth of a breaker's length: the swell's, sized by the sea's ripples, are
-                // blots a stride across to someone standing in the surf.
-                // And it is drawn out the way the water runs, up the beach and back: read nearer the shore than it lies by four tenths
-                // of the way, a bubble is two thirds longer across the shore than along it, and thinning foam trails in streaks. By the
-                // distance to the shore, which is the same all along a crest, so the pattern does not shear where the shore turns; and
-                // only over the last breaker and a half, past which the way to the shore is too rough a guess to move a pattern by
-                // (it drew rings round every kink in it).
-                vec2 laceAt = wp - toSea * (min(shoreDist, u_surfLength * 1.5) * 0.4);
-                float cell = min(u_rippleLength * 0.8, u_surfLength * 0.05);
-                float cover = surf.y * (0.75 + 0.25 * breakup);
-                // A train of breaking waves leaves larger clumps between crests. Carry them
-                // with the swash, taper them out before the thin film on the sand and use the
-                // same filtered lace sample. surf.z only admits water churned by a real break.
-                if (u_surfTrail > 0.0) {
-                    float trail = min(u_surfTrail, 1.0) * smoothstep(0.0, 0.08, surf.y)
-                        * smoothstep(0.0, 0.18 * u_surfLength, shoreDist)
-                        * (1.0 - smoothstep(u_surfLength, 3.0 * u_surfLength, shoreDist));
-                    cover = max(cover, trail * (0.43 + 0.39 * breakup + 0.22 * surf.y));
-                    cell = mix(cell, u_surfLength * 0.18, trail);
-                    laceAt += swashOffset * trail;
+        // How far the bent ray runs in the water before it meets what is behind: the depth over the refracted ray's slope, which is never more than
+        // 49 degrees off straight down, not the eye's own line to the bed. Seen low across shallow water that line is many times the depth, and an
+        // offset that long threw single pixels of the shallows off the far edge of what they lie on (specks of deep water over the sand).
+        float incidence = abs(dot(viewDir, Ngeo));
+        float slantIn = sqrt(max(1.0 - incidence * incidence, 0.0)) / WATER_IOR;
+        float crossingCos = sqrt(1.0 - slantIn * slantIn);
+        float path = below ? column0 : column0 * incidence / crossingCos;
+        float reach = min(path, u_distortionRange) * u_refractionStrength;
+        // The lateral offset arrives at the opaque receiver. Projecting that offset at the
+        // interface instead magnifies it without bound as the camera approaches the water.
+        vec3 farPoint = waterReceiverAt(straightUv, behindDist);
+        vec4 offset = u_projection * vec4((bentWave - bentFlat) * reach, 0.0);
+        float clipW = (u_projection * vec4(farPoint, 1.0)).w + offset.w;
+        // Project the change relative to the known straight ray. A zero offset must
+        // leave its texel exactly where it was, even when reconstructing farPoint rounded it.
+        vec2 uv1 = straightUv + (offset.xy - (straightUv * 2.0 - 1.0) * offset.w) * (0.5 / max(clipW, 1e-4));
+        if (clipW <= 0.0 || any(lessThan(uv1, vec2(0.001))) || any(greaterThan(uv1, vec2(0.999)))) uv1 = straightUv;
+        vec3 behind = vec3(0.0);
+        float column = column0;
+        float receiverDepth = column0 * incidence;
+        if (haveReceiverColor) {
+            vec4 depthSample = haveDepth ? sceneDepthAt(uv1) : vec4(0.0);
+            float dist1 = haveDepth ? sceneDistance(depthSample) : behindDist;
+            vec3 receiver = farPoint;
+            if (haveDepth && any(notEqual(uv1, straightUv))) {
+                receiver = waterReceiverAt(uv1, dist1);
+                bool sky = depthSample.g > 0.5;
+                // The offset lands on a different view ray. Reject receivers on the
+                // viewer's side of the local surface, even if their ray is longer.
+                if (sky ? straightDepth.g < 0.5 : dot(receiver - P, Ngeo) > 0.0) {
+                    uv1 = straightUv;
+                    dist1 = behindDist;
+                    depthSample = straightDepth;
+                    receiver = farPoint;
                 }
-                surfFoam = mix(surfFoam, waterFoamLace(laceAt, time, cell, footprint, cover), surf.z);
             }
-            // On the beach the moving front is where a real layer of water meets the ground.
-            if (haveDepth && shoreDist < 0.0 && u_foamWidth > 0.0) {
-                float edge = 1.0 - smoothstep(0.0, u_foamWidth, vertical);
-                surfFoam = max(surfFoam, edge * smoothstep(0.05, 0.65, breakup + surf.y * 0.5)
-                    * smoothstep(0.0, 0.04 * u_surfLength, surf.x));
+            vec4 picture = haveDepth && any(notEqual(uv1, straightUv))
+                ? waterRefractionColor(uv1, straightUv, P, Ngeo, receiver, dist1, depthSample.g > 0.5)
+                : texture(u_sceneColor, uv1);
+            behind = picture.rgb;
+            // A fully covered backdrop can leave depth clear. Only fall back to the sky
+            // along the bent ray when the grab leaves room for it.
+            if (below && haveDepth && waterNeedsSky(depthSample, picture) && dot(bentWave, bentWave) > 0.5)
+                behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
+            column = max(dist1 - waterDist, 0.0);
+            // The refracted bed lies on a different view ray. Its depth under this
+            // surface comes from the reconstructed point, in the surface's normal direction.
+            receiverDepth = haveDepth && depthSample.g < 0.5 ? max(dot(P - receiver, Ngeo), 0.0) : column * incidence;
+            // The material refracts a scene-colour texel. Its depth belongs to its own view ray:
+            // the same point that the underwater pass reconstructs when the lens crosses the surface.
+            if (!below && haveDepth && depthSample.g < 0.5 && u_causticOn > 0.5 && u_causticRect.z == 0.0) {
+                vec4 sun, sunColor;
+                ivec2 tiles;
+                waterSun(sun, sunColor, tiles);
+                if (sun.w > 0.5) {
+                    ivec2 size = textureSize(u_sceneDepthMap, 0);
+                    ivec2 pixel = clamp(ivec2(uv1 * vec2(size)), ivec2(0), size - ivec2(1));
+                    vec3 receiverDx, receiverDy;
+                    vec3 receiverN = waterReceiverNormal(pixel, size, dist1, Ngeo, receiverDx, receiverDy);
+                    float depth = zoneOn ? waterZoneAt(receiver.xz + zoneFrame, heightReference).x - receiver.y : dot(P - receiver, Ngeo);
+                    vec3 extinction = u_absorption.rgb * u_density;
+                    vec3 light = waterReceiverLight(receiver, receiverN, zoneOn ? vec3(0,1,0) : Ngeo, depth, sun.xyz, sunColor, extinction,
+                                                    u_causticStrength, time, receiverDx, receiverDy);
+                    if (any(greaterThan(light, vec3(0.0)))) behind *= 1.0 + light * sunSurfaceVisibility(receiver, tiles);
+                }
             }
         }
-        // The swell's foam through its bubbles: a sheet where it is thick, holed into rounded bands and clumps where it thins.
-        float waveLace = waterFoamLace(wp, time, u_rippleLength * 0.8, footprint, waveFoam * (0.75 + 0.25 * breakup));
-        foam = clamp(max(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), waveLace), 0.0, 1.0);
-    }
-    // The texture as coverage: a texel holding c of foam shows where the foam asked for is more than 1 - c, rising to full over the rest,
-    // so thin foam keeps only the texture's densest marks and thick foam fills it. c = 1 leaves the foam as it was, and no foam stays none whatever c is.
-    if (foam > 0.0) {
-        float foamCover;
-        // Foam on a current is carried with it, as the surface is (surfaceSlope).
-        if (dot(flow, flow) > 1e-6) {
-            vec3 phase = waterFlowPhase(time);
-            vec2 along = flow / foamTile;
-            vec4 driftPx = flowPx / foamTile;
-            vec4 px0 = foamPx - driftPx * phase.x, px1 = foamPx - driftPx * phase.y;
-            foamCover = mix(textureGrad(u_foamMap, foamUv - along * phase.y, px1.xy, px1.zw).r,
-                            textureGrad(u_foamMap, foamUv - along * phase.x, px0.xy, px0.zw).r, phase.z);
-        } else {
-            foamCover = textureGrad(u_foamMap, foamUv, foamPx.xy, foamPx.zw).r;
+        if (haveColor && !haveReceiverColor && dot(bentWave, bentWave) > 0.5) {
+            behind = envRadiance(normalize(bentWave), 0.0, reflectionColumn(), P);
         }
-        foam = clamp((foam - (1.0 - foamCover)) / max(foamCover, 1e-3), 0.0, 1.0);
-    }
-    // A lip that has come over is water thrown into the air and falling: white through, whatever foam lay on it.
-    foam = max(foam, lipOver);
-    // Foam floats on top: from under the water it is a thin shadow on the light, not a white sheet.
-    if (below) foam *= 0.2;
-    // Ground the sheet has left has no water on it to foam (its waterline is where the sheet stands now, not here).
-    if (bare > 0.0) { foam = 0.0; surfFoam = 0.0; }
-    // Foam stands on the water: a layer some hundredths of a ripple thick where it is a sheet, thinning to nothing at its holes and
-    // its edge. Its surface slopes as its cover changes, and the light it takes changes with that slope: lit flat it is white paper
-    // laid on the sea. The slope is the cover's own, from one pixel to the next, turned into the world's by how the world lies across
-    // those pixels; held to a steep bank's, since a hole's edge a pixel wide would otherwise be a cliff.
-    if (foam > 0.0 && !below && u_foamRelief > 0.0) {
-        vec2 ax = px.xy, ay = px.zw;
-        float det = ax.x * ay.y - ax.y * ay.x;
-        if (abs(det) > 1e-10) {
-            float fx = dFdx(foam), fy = dFdy(foam);
-            vec2 rise = vec2(ay.y * fx - ax.y * fy, ax.x * fy - ay.x * fx) / det * (u_foamRelief * u_rippleLength * 0.04);
-            float steepness = length(rise);
-            if (steepness > 1.5) rise *= 1.5 / steepness;
-            N = normalize(N - vec3(rise.x, 0.0, rise.y) * N.y);
-        }
-    }
 
-    // Two layers, as water is: the body, lit as what is under the surface (its light does not turn with every ripple, so the ripples do not
-    // shade it in dark spots), and the surface over it, a coat of water's own reflectance that mirrors by the ripples' normal.
-    vec3 Nbody = normalize(mix(Ngeo, N, u_bodyShading));
-    SurfaceExt ext = surfaceExtNone(N);
+        // The water in between takes the light out of it, red first, and gives back its own colour: more of it the deeper it goes.
+        // Light bends down as it enters water and is never more than 49 degrees off straight down in it: what it crosses is the depth over that
+        // slope, not the eye's own line to the bed, which seen low across the water is many times as long and would turn any sea deep.
+        float water = below ? column : receiverDepth / crossingCos;
+        vec3 transmit = exp(-u_absorption.rgb * (u_density * water));
+        // From below the water between the eye and the surface is the camera's own medium (the underwater effect fogs it), not a column behind the surface.
+        if (below) transmit = vec3(1.0);
+        float murk = 1.0 - dot(transmit, vec3(1.0 / 3.0));
+        vec3 scatterColor = mix(shallowColor, deepColor, 1.0 - exp(-water * u_density * u_deepening));
+
+        // Foam: along the shore, where the water is shallow, broken by noise that moves; and on the crests of the waves.
+        // Foam and edge softness belong to this surface point, before refraction.
+        // An opaque receiver gives the depth under this pixel even at a grazing angle.
+        // Keep the incidence floor only for the estimated depth where the scene copy has no receiver.
+        float vertical = haveDepth && straightDepth.g < 0.5
+            ? max(dot(P - farPoint, Ngeo), 0.0)
+            : column0 * max(incidence, 0.15);
+        // On the ground the surf runs up, the surface drawn is the sheet at its highest and the water may stand lower: what is under this
+        // pixel is the ground, as far under it as the picture's depth says, and the sheet covers it only if it stands that high now. bare is
+        // how far the water has fallen below this ground as a share of how high it ever comes: nothing while it is covered.
+        float bare = 0.0;
+        if (shoreDist < 0.0 && swashLift > 0.0 && haveDepth) {
+            float gap = max(swashLift - surf.x, 0.0);
+            bare = clamp((gap - vertical) / max(swashLift, 1e-4), 0.0, 1.0);
+            vertical = max(vertical - gap, 0.0);
+        }
+        float baked = haveDepth ? shoreDist : min(shoreDist, shoreDepth);
+        // Most of a sea has none of the foam below, and the noise that breaks it up need not be worked out to find that: the shore's asks for less water than
+        // its width (pulse is 1 at most), a crest's for a crest past the line.
+        float surfFoam = 0.0;
+        float foam = 0.0;
+        float crestLine = 1.0 - 0.3 * u_foamCrest;
+        // Where the swell broke or a shore took it, a concentration that thickens toward a sheet: 1 - e^-c.
+        float waveFoam = 1.0 - exp(-foamState.x);
+        // Where the chop squeezes the surface toward a fold the crest breaks: white from u_whitecapSqueeze of its area lost, wholly white from twice that.
+        // smoothstep(1 - squeeze, 1 - 2 squeeze, area), written out: smoothstep's edges falling is undefined.
+        float whitecapT = clamp((1.0 - u_whitecapSqueeze - area) / max(u_whitecapSqueeze, 1e-3), 0.0, 1.0);
+        float whitecap = u_whitecaps * whitecapT * whitecapT * (3.0 - 2.0 * whitecapT);
+        waveFoam = max(waveFoam, whitecap);
+        if ((u_foamWidth > 0.0 && ((haveDepth && vertical < u_foamWidth) || (zoneOn && baked < u_foamWidth))) || (u_foamCrest > 0.0 && crest > crestLine) || ripFoam > 0.0 || surf.y > 0.0
+            || waveFoam > 0.004) {
+            float foamScale = 1.0 / (u_rippleLength * ${WATER_FOAM_NOISE_WIDTH});
+            vec2 breakupPoint = (waterPoint - foamTravel) * foamScale + u_foamBreakupPhase;
+            float foamFootprint = footprint * foamScale;
+            float breakup = waterFoamBreakupNoise(breakupPoint + vec2(time * 0.07, time * 0.05), foamFootprint) * 0.6
+                          + waterFoamBreakupNoise(breakupPoint * 3.0 - vec2(time * 0.13, 0.0), foamFootprint * 3.0) * 0.4;
+            float pulse = 0.65 + 0.35 * sin(time * 0.9 + breakup * 6.0);
+            float shore = haveDepth && u_foamWidth > 0.0 ? clamp((1.0 - vertical / (u_foamWidth * pulse)) * 1.25 - breakup * 1.15, 0.0, 1.0) : 0.0;
+            // The baked shore foams too, where the depth buffer cannot say (no chain, no float targets) and along the outline the zone traced.
+            if (zoneOn && u_foamWidth > 0.0) {
+                // With the picture's depth the shallows foam by it, pixel by pixel; the baked depth then adds only the traced outline, not its texels.
+                shore = max(shore, clamp((1.0 - baked / (u_foamWidth * pulse)) * 1.25 - breakup * 1.15, 0.0, 1.0));
+                if (shore > 0.0) {
+                    // How the shore takes its waves: against rock or a cliff they burst white; up a gentle beach they wash in a thin line only; and the
+                    // less room the wind has to raise them (a sheltered lake), the less of either.
+                    float pound = waterZoneSteep(zonePoint);
+                    float swash = 1.0 - smoothstep(0.0, surfStep * 1.5, shoreDist);
+                    shore *= mix(swash * 0.6, 1.0, pound) * mix(0.3, 1.0, zone.w);
+                }
+            }
+            float onCrest = u_foamCrest > 0.0 ? smoothstep(crestLine, 1.0, crest) * smoothstep(0.35, 0.75, breakup) : 0.0;
+            // A breaker whitens as much on a beach as the waves are big, but bursts whitest on rock.
+            if (surf.y > 0.0) {
+                float pitch = smoothstep(0.045, 0.17, surf.x / max(u_surfLength, 1e-4));
+                // White water is aerated wherever it is: a bore on the gentlest beach as much as a burst on rock.
+                float aeration = max(max(pitch, surf.z), zoneOn ? waterZoneSteep(zonePoint) : 1.0);
+                surfFoam = surf.y * smoothstep(0.15, 0.6, breakup + surf.y * 0.4) * mix(0.2, 1.0, aeration);
+                // A bore's white water is foam as the swell's is: a sheet behind its front, thinning into bands and clumps of bubbles
+                // toward the next one, not an even white.
+                if (surf.z > 0.0) {
+                    // Its bubbles are the surf's own size, a twentieth of a breaker's length: the swell's, sized by the sea's ripples, are
+                    // blots a stride across to someone standing in the surf.
+                    // And it is drawn out the way the water runs, up the beach and back: read nearer the shore than it lies by four tenths
+                    // of the way, a bubble is two thirds longer across the shore than along it, and thinning foam trails in streaks. By the
+                    // distance to the shore, which is the same all along a crest, so the pattern does not shear where the shore turns; and
+                    // only over the last breaker and a half, past which the way to the shore is too rough a guess to move a pattern by
+                    // (it drew rings round every kink in it).
+                    vec2 laceAt = wp - toSea * (min(shoreDist, u_surfLength * 1.5) * 0.4);
+                    float cell = min(u_rippleLength * 0.8, u_surfLength * 0.05);
+                    float cover = surf.y * (0.75 + 0.25 * breakup);
+                    // A train of breaking waves leaves larger clumps between crests. Carry them
+                    // with the swash, taper them out before the thin film on the sand and use the
+                    // same filtered lace sample. surf.z only admits water churned by a real break.
+                    if (u_surfTrail > 0.0) {
+                        float trail = min(u_surfTrail, 1.0) * smoothstep(0.0, 0.08, surf.y)
+                            * smoothstep(0.0, 0.18 * u_surfLength, shoreDist)
+                            * (1.0 - smoothstep(u_surfLength, 3.0 * u_surfLength, shoreDist));
+                        cover = max(cover, trail * (0.43 + 0.39 * breakup + 0.22 * surf.y));
+                        cell = mix(cell, u_surfLength * 0.18, trail);
+                        laceAt += swashOffset * trail;
+                    }
+                    surfFoam = mix(surfFoam, waterFoamLace(laceAt, time, cell, footprint, cover), surf.z);
+                }
+                // On the beach the moving front is where a real layer of water meets the ground.
+                if (haveDepth && shoreDist < 0.0 && u_foamWidth > 0.0) {
+                    float edge = 1.0 - smoothstep(0.0, u_foamWidth, vertical);
+                    // On a beach, a depth-limited bore can be thinner than
+                    // one percent of a wavelength. Track that sheet's actual
+                    // leading edge and its own maximum lift as it drains.
+                    float rim = smoothstep(0.0, 0.04 * u_surfLength, surf.x);
+                    if (u_surfTransport > 0.0 && swashLift > 0.0) {
+                        float run = smoothstep(0.05, 0.62, surf.x / swashLift);
+                        float head = 1.0 - smoothstep(0.0, max(swashLift * 0.48, 1e-4), vertical);
+                        float sheet = smoothstep(0.0, 0.003 * u_surfLength, swashLift);
+                        rim = max(rim, run * sheet * (0.24 + 0.76 * head));
+                    }
+                    surfFoam = max(surfFoam, edge * smoothstep(0.05, 0.65, breakup + surf.y * 0.5) * rim);
+                }
+            }
+            // The swell's foam through its bubbles: a sheet where it is thick, holed into rounded bands and clumps where it thins.
+            float bubbleSize = mix(u_rippleLength * 0.8, max(u_rippleLength * 0.8, u_surfLength * 0.12),
+                u_foamPorosity * surf.z);
+            float waveLace = waterFoamLace(wp - foamTravel, time, bubbleSize, footprint, waveFoam * (0.75 + 0.25 * breakup));
+            foam = clamp(max(max(max(max(shore, onCrest * u_foamCrest), ripFoam * (0.55 + 0.45 * breakup)), surfFoam), waveLace), 0.0, 1.0);
+        }
+        // The texture as coverage: a texel holding c of foam shows where the foam asked for is more than 1 - c, rising to full over the rest,
+        // so thin foam keeps only the texture's densest marks and thick foam fills it. c = 1 leaves the foam as it was, and no foam stays none whatever c is.
+        if (foam > 0.0) {
+            vec2 foamTexel;
+            // Foam on a current is carried with it, as the surface is (surfaceSlope).
+            if (dot(flow, flow) > 1e-6) {
+                vec3 phase = waterFlowPhase(time);
+                vec2 along = flow / foamTile;
+                vec4 driftPx = flowPx / foamTile;
+                vec4 px0 = foamPx - driftPx * phase.x, px1 = foamPx - driftPx * phase.y;
+                foamTexel = mix(textureGrad(u_foamMap, foamUv - along * phase.y, px1.xy, px1.zw).rg,
+                                textureGrad(u_foamMap, foamUv - along * phase.x, px0.xy, px0.zw).rg, phase.z);
+            } else {
+                foamTexel = textureGrad(u_foamMap, foamUv, foamPx.xy, foamPx.zw).rg;
+            }
+            float foamCover = foamTexel.r;
+            foam = clamp((foam - (1.0 - foamCover)) / max(foamCover, 1e-3), 0.0, 1.0);
+            // Red alone tends to an opaque sheet as the concentration approaches
+            // saturation. Green stores the open-water fraction at that limit, so
+            // even a dense raft has holes. Its mips preserve their area at range.
+            float filled = 1.0 - u_foamPorosity * foamTexel.g;
+            foam *= filled;
+            surfFoam *= filled;
+        }
+        // A lip that has come over is water thrown into the air and falling: white through, whatever foam lay on it.
+        foam = max(foam, lipOver);
+        // Foam floats on top: from under the water it is a thin shadow on the light, not a white sheet.
+        if (below) foam *= 0.2;
+        // Ground the sheet has left has no water on it to foam (its waterline is where the sheet stands now, not here).
+        if (bare > 0.0) { foam = 0.0; surfFoam = 0.0; }
+        // Foam stands on the water: a layer some hundredths of a ripple thick where it is a sheet, thinning to nothing at its holes and
+        // its edge. Its surface slopes as its cover changes, and the light it takes changes with that slope: lit flat it is white paper
+        // laid on the sea. The slope is the cover's own, from one pixel to the next, turned into the world's by how the world lies across
+        // those pixels; held to a steep bank's, since a hole's edge a pixel wide would otherwise be a cliff.
+        if (foam > 0.0 && !below && u_foamRelief > 0.0) {
+            vec2 ax = px.xy, ay = px.zw;
+            float det = ax.x * ay.y - ax.y * ay.x;
+            if (abs(det) > 1e-10) {
+                float fx = dFdx(foam), fy = dFdy(foam);
+                vec2 rise = vec2(ay.y * fx - ax.y * fy, ax.x * fy - ay.x * fx) / det * (u_foamRelief * u_rippleLength * 0.04);
+                float steepness = length(rise);
+                if (steepness > 1.5) rise *= 1.5 / steepness;
+                N = normalize(N - vec3(rise.x, 0.0, rise.y) * N.y);
+            }
+        }
+
+        // Two layers, as water is: the body, lit as what is under the surface (its light does not turn with every ripple, so the ripples do not
+        // shade it in dark spots), and the surface over it, a coat of water's own reflectance that mirrors by the ripples' normal.
+        vec3 Nbody = normalize(mix(Ngeo, N, u_bodyShading));
+        coatNormal = N;
+        bodyNormal = Nbody;
+        // Under the swell's foam the water holds the bubbles it was churned with: a paler, brighter body that the foam on top lies over.
+        float bubbles = below ? 0.0 : waveFoam * u_bubbleScatter;
+        vec3 albedo = mix(mix(scatterColor, mix(shallowColor, vec3(0.92, 0.98, 1.0), 0.45), bubbles) * mix(murk, 1.0, bubbles * 0.6), u_foamColor.rgb, foam);
+        float roughness = viewFilteredRoughness(mix(u_roughness + rainRough, 0.7, foam), viewKernel + subpixel * (1.0 - foam));
+        // The sea is seldom in shadow and its edge is lost in the waves: the sun's shadow is read as one hard edge here, not as a penumbra.
+        g_shadowHard = 1.0;
+        coatRoughness = roughness;
+        lightingAlbedo = albedo;
+        float fresnel = waterInterfaceFresnel(clamp(dot(N, viewDir), 0.0, 1.0), below);
+        vec3 down = below ? vec3(1.0) : exp(-u_absorption.rgb * (u_density * receiverDepth * u_bedShade));
+        vec3 seen = behind * transmit * down * (1.0 - fresnel) * (1.0 - foam);
+        // Both sides trace the same scene copy. Keep one call so drivers that inline the ray march only compile it once.
+        bool traceMirror = fresnel > (below ? 0.02 : 0.03) && haveReflectionDepth && u_mirror > 0.5;
+        vec4 met = vec4(0.0);
+        if (traceMirror) {
+            vec3 away = reflect(-viewDir, N);
+            // Above the surface, turn a ray that points into the water back toward the sky rather than tracing the bed.
+            if (!below) away.y = abs(away.y);
+            met = waterReflect(P, away, waterDist);
+        }
+        // From below the surface reflects the light scattered in the water. A screen
+        // hit supplies a reflection of the world under it where that is available.
+        vec3 mirror = vec3(0.0);
+        if (below && fresnel > 0.0) {
+            // Use the light from open water for rays the trace misses or skips.
+            mirror = mix(waterMediumRadiance(shallowColor, deepColor), met.rgb, met.a);
+        }
+        seen += mirror * fresnel * (1.0 - foam);
+        // Blend screen reflections into the surface lighting before adding
+        // transmission, which already accounts for Fresnel reflectance.
+        if (!below && traceMirror) {
+            float coverage = met.a * fresnel * (1.0 - foam) * 0.9;
+            lightingWeight = 1.0 - coverage;
+            seen += coverage * met.rgb;
+        }
+        vec3 color = seen;
+        // Light through the crests: a wave's top is thin, and seen against a low sun the light that came through it is the water's own colour,
+        // brightest where the eye looks into the sun and across the water (a crest seen from above is all depth), out of the sun's shadow.
+        if (!below && u_crestScatter > 0.0 && crest > 0.25) {
+            vec4 sunAt, sunLight;
+            ivec2 sunTiles;
+            waterSun(sunAt, sunLight, sunTiles);
+            float toward = max(dot(-viewDir, sunAt.xyz), 0.0);
+            if (sunAt.w > 0.5 && toward > 0.0) {
+                float glow = toward * toward * toward * toward * smoothstep(0.25, 0.9, crest) * (1.0 - abs(viewDir.y))
+                           * (1.0 - fresnel) * (1.0 - foam);
+                color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * sunSurfaceVisibility(P, sunTiles);
+            }
+        }
+        // At its edge the water thins to nothing: over the last u_edgeSoftness of depth the ground behind shows through more and more, so the
+        // water meets the shore along a soft line and not the zone's texel steps. The surf's white stays, riding up the sand.
+        if (!below && haveColor && haveDepth && u_edgeSoftness > 0.0) {
+            float thin = max(smoothstep(0.0, u_edgeSoftness, vertical), surfFoam);
+            vec3 ground = textureLod(u_sceneColor, straightUv, 0.0).rgb;
+            // Sand the surf has just left is wet: darker, and for a moment under a film of water that mirrors the sky, which drains as the
+            // water falls away from it and is back with the next wave. Toward the top of the run-up, where the sheet barely comes, less of both.
+            if (swashLift > 0.0 && shoreDist < 0.0) {
+                float reached = smoothstep(0.0, 0.25, swashLift / max(0.18 * u_surfHeight * u_waveHeight * zone.z * zone.w, 1e-4));
+                float glaze = 1.0 - smoothstep(0.0, 0.85, bare);
+                vec3 wetGround = ground * (1.0 - u_wetSand * 0.3 * reached);
+                ground = wetGround;
+                thin = mix(thin, 1.0, clamp(fresnel * (0.25 + 0.75 * glaze * glaze), 0.0, 1.0) * reached * u_wetSand);
+            }
+            color = mix(ground, color, thin);
+            lightingWeight *= thin;
+        }
+        transmitted = color;
+        opacity = haveColor ? 1.0 : 0.85;
+    }
+#ifndef ES_SURFACE_ONLY
+    SurfaceExt ext = surfaceExtNone(coatNormal);
     ext.misc.x = 0.0;
-    // Under the swell's foam the water holds the bubbles it was churned with: a paler, brighter body that the foam on top lies over.
-    float bubbles = below ? 0.0 : waveFoam * 0.7;
-    vec3 albedo = mix(mix(scatterColor, mix(shallowColor, vec3(0.92, 0.98, 1.0), 0.45), bubbles) * mix(murk, 1.0, bubbles * 0.6), u_foamColor.rgb, foam);
-    float roughness = viewFilteredRoughness(mix(u_roughness + rainRough, 0.7, foam), viewKernel);
-    // The sea is seldom in shadow and its edge is lost in the waves: the sun's shadow is read as one hard edge here, not as a penumbra.
-    g_shadowHard = 1.0;
-    ext.coat = vec4(1.0, roughness, max(u_reflectance, 1e-4), 0.0);
-    vec3 lit = applyLightingSurface(albedo, Nbody, P, viewDir, 0.0, 1.0, 0.0, 1.0, ext);
-    float fresnel = waterInterfaceFresnel(clamp(dot(N, viewDir), 0.0, 1.0), below);
-    vec3 down = below ? vec3(1.0) : exp(-u_absorption.rgb * (u_density * receiverDepth * u_bedShade));
-    vec3 seen = behind * transmit * down * (1.0 - fresnel) * (1.0 - foam);
-    // Both sides trace the same scene copy. Keep one call so drivers that inline the ray march only compile it once.
-    bool traceMirror = fresnel > (below ? 0.02 : 0.03) && haveReflectionDepth && u_mirror > 0.5;
-    vec4 met = vec4(0.0);
-    if (traceMirror) {
-        vec3 away = reflect(-viewDir, N);
-        // Above the surface, turn a ray that points into the water back toward the sky rather than tracing the bed.
-        if (!below) away.y = abs(away.y);
-        met = waterReflect(P, away, waterDist);
-    }
-    // From below the surface reflects the light scattered in the water. A screen
-    // hit supplies a reflection of the world under it where that is available.
-    vec3 mirror = vec3(0.0);
-    if (below && fresnel > 0.0) {
-        // Use the light from open water for rays the trace misses or skips.
-        mirror = mix(waterMediumRadiance(shallowColor, deepColor), met.rgb, met.a);
-    }
-    seen += mirror * fresnel * (1.0 - foam);
-    // Blend screen reflections into the surface lighting before adding
-    // transmission, which already accounts for Fresnel reflectance.
-    if (!below && traceMirror) {
-        lit = mix(lit, met.rgb, met.a * fresnel * (1.0 - foam) * 0.9);
-    }
-    vec3 color = lit + seen;
-    // Light through the crests: a wave's top is thin, and seen against a low sun the light that came through it is the water's own colour,
-    // brightest where the eye looks into the sun and across the water (a crest seen from above is all depth), out of the sun's shadow.
-    if (!below && u_crestScatter > 0.0 && crest > 0.25) {
-        vec4 sunAt, sunLight;
-        ivec2 sunTiles;
-        waterSun(sunAt, sunLight, sunTiles);
-        float toward = max(dot(-viewDir, sunAt.xyz), 0.0);
-        if (sunAt.w > 0.5 && toward > 0.0) {
-            float glow = toward * toward * toward * toward * smoothstep(0.25, 0.9, crest) * (1.0 - abs(viewDir.y))
-                       * (1.0 - fresnel) * (1.0 - foam);
-            color += sunLight.rgb * sunLight.a * shallowColor * glow * u_crestScatter * sunSurfaceVisibility(P, sunTiles);
-        }
-    }
-    // At its edge the water thins to nothing: over the last u_edgeSoftness of depth the ground behind shows through more and more, so the
-    // water meets the shore along a soft line and not the zone's texel steps. The surf's white stays, riding up the sand.
-    if (!below && haveColor && haveDepth && u_edgeSoftness > 0.0) {
-        float thin = max(smoothstep(0.0, u_edgeSoftness, vertical), surfFoam);
-        vec3 ground = textureLod(u_sceneColor, straightUv, 0.0).rgb;
-        // Sand the surf has just left is wet: darker, and for a moment under a film of water that mirrors the sky, which drains as the
-        // water falls away from it and is back with the next wave. Toward the top of the run-up, where the sheet barely comes, less of both.
-        if (swashLift > 0.0 && shoreDist < 0.0) {
-            float reached = smoothstep(0.0, 0.25, swashLift / max(0.18 * u_surfHeight * u_waveHeight * zone.z * zone.w, 1e-4));
-            float glaze = 1.0 - smoothstep(0.0, 0.85, bare);
-            vec3 wetGround = ground * (1.0 - u_wetSand * 0.3 * reached);
-            ground = mix(wetGround, color, clamp(fresnel * (0.25 + 0.75 * glaze * glaze), 0.0, 1.0) * reached * u_wetSand);
-        }
-        color = mix(ground, color, thin);
-    }
-    fragColor = vec4(esFitHDRTarget(color), haveColor ? 1.0 : 0.85);
+    ext.coat = vec4(1.0, coatRoughness, max(u_reflectance, 1e-4), 0.0);
+    vec3 lit = applyLightingSurface(lightingAlbedo, bodyNormal, P, viewDir, 0.0, 1.0, 0.0, 1.0, ext);
+    fragColor = vec4(esFitHDRTarget(lit * lightingWeight + transmitted), opacity);
 #ifdef ES_GBUFFER
-    fragSurface = packWaterSurface(normalize(N), roughness);
+    fragSurface = packWaterSurface(normalize(coatNormal), coatRoughness);
     fragAlbedo = vec4(0.0);
+#endif
 #endif
 }
 #pragma end

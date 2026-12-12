@@ -11,10 +11,49 @@ import { WAVE_SET, WAVE_SET_SIZE } from '../src/water/waves';
 import { Material } from '../src/render/material';
 import { Renderer, type RenderTargetHandle } from '../src/render/renderer';
 import { RenderTexture } from '../src/render/renderTexture';
+import { FoamGrid } from '../src/water/foamGrid';
+import { WATER_SURF_GLSL } from '../src/water/waterShader';
+import { transpileFragment } from '../src/shaders/wgsl/transpile';
+import { ENGINE_SHADER_API } from '../src/shaders/wgsl/engineApi.generated';
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('the wavelet grid', () => {
+    it('prepares foam once before allocating its grids and carries its state with the advancing window', () => {
+        const grid = new FoamGrid();
+        const compile = vi.spyOn(Material, 'compileShader').mockReturnValue(4);
+        let id = 10;
+        const create = vi.spyOn(RenderTexture, 'create').mockImplementation(({ width, height }) => {
+            const target = ++id as RenderTargetHandle;
+            return { target, _handle: target, textureId: id, texture: id, width, height, _depth: false, _filter: 'linear', _generation: 0 };
+        });
+        vi.spyOn(Material, 'create').mockImplementation(() => ++id);
+        vi.spyOn(Material, 'getUniform').mockImplementation((water, name) => name === 'u_surfTransport' ? (water === 3 ? 1.23 : undefined) : 1);
+        const set = vi.spyOn(Material, 'setUniform').mockImplementation(() => {});
+        const bake = vi.spyOn(Renderer, 'bakeMaterial').mockReturnValue(1);
+        vi.spyOn(Renderer, 'bakeState').mockReturnValue(1);
+        expect(grid.prepare()).toBe(true);
+        expect(create).not.toHaveBeenCalled();
+        const source = compile.mock.calls[0]![0];
+        expect(source).toContain(WATER_SURF_GLSL);
+        const wgsl = transpileFragment(source, ENGINE_SHADER_API);
+        expect(wgsl).toContain('mc.u_surfTransport');
+        expect(wgsl).toContain('foamStateBefore');
+        const plan = waveletPlan(1600, 8, 0, 0);
+        const moved = { ...plan, x: plan.x + plan.cell };
+        for (const p of [plan, moved]) {
+            expect(grid.step(3, { texture: 9, plan: p }, null, 1 / 60, [.9, 1, 50, 1])).toBe(true);
+        }
+        expect(compile).toHaveBeenCalledTimes(1);
+        expect(create).toHaveBeenCalledTimes(2);
+        expect(set).toHaveBeenCalledWith(13, 'u_surfTransport', 1.23);
+        expect(set).toHaveBeenCalledWith(14, 'u_foamSettings', { x: .9, y: 1, z: 50, w: 1 });
+        expect(bake.mock.calls[1]![8]).toEqual([plan.x, plan.z, plan.cell, plan.cells]);
+        expect(grid.plan).toBe(moved);
+        grid.step(4, { texture: 9, plan: moved }, null, 1 / 60, [.9, 1, 50, 1]);
+        expect(set).toHaveBeenCalledWith(13, 'u_surfTransport', 0);
+    });
+
     it('has a cell half the shortest wave summed, one band to a summed wave', () => {
         for (const count of [1, 4, WAVE_SET_SIZE]) {
             const plan = waveletPlan(1400, count, 0, 0);

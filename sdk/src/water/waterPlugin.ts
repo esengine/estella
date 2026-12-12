@@ -1935,7 +1935,11 @@ export class WaterPlugin implements Plugin {
             // Where shaders compile in the background the grids wait for their programs: a step queued before then draws nothing and is
             // counted all the same, and a zone that took its settling steps that way stood still for good (a sea with no swell in it, and
             // Waters.sample reading nothing where the waves were).
-            const compiling = this.waters_.quality.wavelets && this.wavelets_.prepare() && this.settled_.prepare() && pendingShaders(app) > 0;
+            const preparing = this.waters_.quality.wavelets && this.wavelets_.prepare() && this.settled_.prepare();
+            // Waiting until the first wavelet frame to request this program
+            // serialized its entire compilation after every scene shader.
+            if (preparing) this.foam_.prepare();
+            const compiling = preparing && pendingShaders(app) > 0;
             if (compiling) {
                 // Nothing this frame: the summed waves, as before the zone has settled.
             } else if (this.waters_.quality.wavelets) {
@@ -1959,7 +1963,9 @@ export class WaterPlugin implements Plugin {
                     live = { texture: this.wavelets_.texture, plan: this.wavelets_.plan };
                 }
                 if (live || settled) wavelets = { near: live, settled };
-                foam = !!live && this.foam_.step(s.instance, live, settled, dt, [FOAM_HALF_LIFE, 1, 0.5 * worldUnitsPerMeter(), 1]);
+                const halfLife = Material.getUniform(s.instance, 'u_foamHalfLife');
+                const lifetime = typeof halfLife === 'number' && halfLife > 0 ? halfLife : FOAM_HALF_LIFE;
+                foam = !!live && this.foam_.step(s.instance, live, settled, dt, [lifetime, 1, 0.5 * worldUnitsPerMeter(), 1]);
             } else {
                 this.wavelets_.release();
                 this.settled_.release();

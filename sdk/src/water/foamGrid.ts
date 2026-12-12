@@ -21,7 +21,7 @@ import { Material } from '../render/material';
 import { Renderer } from '../render/renderer';
 import { RenderTexture, type RenderTextureHandle } from '../render/renderTexture';
 import { WATER_ZONE_LAYER_GLSL } from '../render/waterCaustics';
-import { WATER_BEND_GLSL } from './waterShader';
+import { WATER_BEND_GLSL, WATER_SURF_GLSL, WATER_ZONE_SURF_GLSL } from './waterShader';
 import { WAVE_SET_SIZE } from './waves';
 import {
     WAVELET_COLUMNS, WAVELET_DIRECTIONS, WAVELET_READ_GLSL, WAVELET_SHORE_GLSL, setSettled, waveletExtent,
@@ -64,6 +64,10 @@ const FOAM_SHADER = `#pragma shader "Water Foam"
 #pragma param u_whitecaps float default(1)
 #pragma param u_whitecapSqueeze float default(0.2)
 #pragma param u_whitecapTrail float default(1)
+#pragma param u_surfHeight float default(0)
+#pragma param u_surfSpeed float default(1)
+#pragma param u_surfLength float default(1000)
+#pragma param u_surfTransport float default(0)
 #pragma param u_bakeA vec4 default(0,0,0,0)
 #pragma param u_bakeB vec4 default(0,0,1,128)
 #pragma fragment
@@ -73,6 +77,8 @@ ${WAVELET_READ_GLSL}
 ${WATER_ZONE_LAYER_GLSL}
 ${WAVELET_SHORE_GLSL}
 ${WATER_BEND_GLSL}
+${WATER_ZONE_SURF_GLSL}
+${WATER_SURF_GLSL}
 // The energy flux of every band and heading at p (per unit of the waves' height squared): each heading's amplitude squared, along it, at its
 // band's group velocity where the water is as deep as it is there.
 vec2 foamFlux(vec2 p) {
@@ -170,11 +176,41 @@ float foamWhitecap(vec2 p, float cell) {
     return 0.25 * white * u_whitecaps;
 }
 // The foam a step before at p, in the window it was stepped on; none past it.
-float foamBefore(vec2 p) {
+vec3 foamStateBefore(vec2 p) {
     float n = u_bakeB.w;
     vec2 f = (p - u_bakeB.xy) / u_bakeB.z;
-    if (any(lessThan(f, vec2(0.5))) || any(greaterThan(f, vec2(n - 0.5)))) return 0.0;
-    return textureLod(u_foamState, f / n, 0.0).r;
+    if (any(lessThan(f, vec2(0.5))) || any(greaterThan(f, vec2(n - 0.5)))) return vec3(0.0);
+    return textureLod(u_foamState, f / n, 0.0).rba;
+}
+float foamBefore(vec2 p) {
+    return foamStateBefore(p).x;
+}
+// Transport along the resolved shore, including the leading bore, its return flow
+// and the longshore component of oblique swell. xy in world units/s, z of the
+// result is freshly entrained foam/s. The rendered breaker supplies the phase.
+vec3 foamSurge(vec2 p, vec2 uv, float shore, vec2 n, float cell, float height) {
+    vec4 exposure = textureLod(u_zoneExposure, waterZoneTexelUv(uv, vec2(textureSize(u_zoneExposure, 0))), 0.0);
+    float h = u_surfHeight * height * exposure.r * exposure.b;
+    if (h <= 0.0 || u_surfSpeed <= 0.0) return vec3(0.0);
+    float phase = waterZoneSurf(p - u_zoneOrigin);
+    float depth = waveletWaterDepth(p);
+    vec3 breaker = waterSurf(phase, shore, h, u_time.x, depth);
+    float c = sqrt(u_waveGravity * u_surfLength / 6.2831853) * u_surfSpeed;
+    float cycle = fract((phase + c * u_time.x) / u_surfLength);
+    float crest = smoothstep(0.5, 0.95, cos(6.2831853 * (cycle - 0.06)));
+    float draw = smoothstep(0.12, 0.42, cycle) * (1.0 - smoothstep(0.62, 0.88, cycle));
+    float weight = u_surfTransport * (1.0 - smoothstep(u_surfLength, 3.0 * u_surfLength, shore));
+    float wall = max(exposure.a, depth < 1e5 ? smoothstep(0.25, 0.85, depth / max(shore, cell)) : 0.0);
+    float strike = wall * (1.0 - smoothstep(0.0, 0.65 * u_surfLength, shore));
+    vec2 wind = waveletHeading(0, 0);
+    float incidence = dot(wind, n);
+    vec2 drift = (wind - incidence * n) * (0.24 + 0.27 * strike);
+    float speed = min(c, sqrt(u_waveGravity * max(h, min(depth, 2.0 * h))) * u_surfSpeed);
+    float churning = max(breaker.z, strike) * smoothstep(0.01, 0.05, h / u_surfLength);
+    float normal = draw * (0.29 + strike * 0.44) - crest * (0.64 - strike * 0.44);
+    vec2 velocity = (drift + n * normal) * speed * churning;
+    float aerate = (breaker.y * breaker.z + strike * crest * max(0.0, -incidence)) * c / u_surfLength;
+    return vec3(velocity, aerate * 3.2) * weight;
 }
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
@@ -186,11 +222,12 @@ void main() {
     vec2 p = u_waveletAt.xy + (vec2(texel) + 0.5) * cell;
     float dt = u_bakeA.y;
     float keep = exp2(-dt / max(u_foamSettings.x, 1e-3));
-    if (waveletDepth(p) <= 0.0) {
+    float shore = waveletDepth(p);
+    if (shore <= 0.0) {
         // Land holds the foam its water neighbours do, so the foam lies up to the shoreline rather than fading out a cell short of it.
         float edge = max(max(foamBefore(p + vec2(cell, 0.0)), foamBefore(p - vec2(cell, 0.0))),
                          max(foamBefore(p + vec2(0.0, cell)), foamBefore(p - vec2(0.0, cell))));
-        fragColor = vec4(edge * keep, 0.0, 0.0, 1.0);
+        fragColor = vec4(edge * keep, 0.0, 0.0, 0.0);
         return;
     }
     // Carried by the zone's current from where it was a step ago.
@@ -199,44 +236,58 @@ void main() {
     if (u_zoneOn > 0.5 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
         flow = (waterZoneLayer(uv, 0.0).gb - 0.5) * 2.0 * u_zoneRange.z;
     }
-    float foam = foamBefore(p - flow * dt) * keep;
+    float height = waveletWaveHeightAt(p);
+    bool transport = u_surfTransport > 0.0 && u_surfHeight > 0.0 && u_zoneOn > 0.5
+        && shore + cell * 0.5 < 3.0 * u_surfLength && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+    bool impact = u_foamSettings.w > 0.0 && shore < 1.5 * cell;
+    vec2 n = vec2(0.0);
+    if (transport || impact) {
+        vec2 g = vec2(waveletDepth(p + vec2(cell, 0.0)) - waveletDepth(p - vec2(cell, 0.0)),
+                      waveletDepth(p + vec2(0.0, cell)) - waveletDepth(p - vec2(0.0, cell)));
+        if (dot(g, g) > 1e-12) n = normalize(g);
+    }
+    vec3 surge = vec3(0.0);
+    if (transport && dot(n,n) > 0.0) surge = foamSurge(p, uv, shore + 0.5 * cell, n, cell, height);
+    vec2 offset = (flow + surge.xy) * dt;
+    // A backtrace can go no further into the bank than the last wet point.
+    if (transport) offset -= n * max(dot(offset, n) - shore, 0.0);
+    vec3 carried = foamStateBefore(p - offset);
+    float foam = carried.x * keep + dt * surge.z;
+    // The other two channels carry a bounded material displacement. Let fresh
+    // bubbles displace old ones without ever accumulating an unbounded UV.
+    vec2 travel = transport ? (carried.yz + surge.xy * dt) * exp(-dt * (1.35 + surge.z)) : vec2(0.0);
     // Where the swell's energy is lost: the flux converging, over the open sea's energy, a share of it given up a second.
     float div = (foamFlux(p + vec2(cell, 0.0)).x - foamFlux(p - vec2(cell, 0.0)).x
                + foamFlux(p + vec2(0.0, cell)).y - foamFlux(p - vec2(0.0, cell)).y) / (2.0 * cell);
     float lost = max(-div, 0.0) / foamOpenEnergy();
-    float tall = clamp(waveletWaveHeightAt(p) / max(u_foamSettings.z, 1e-3), 0.0, 1.0);
+    float tall = clamp(height / max(u_foamSettings.z, 1e-3), 0.0, 1.0);
     foam += dt * lost * tall * u_foamSettings.y;
     // Where a crest breaks white it leaves its foam behind as it runs on: u_whitecapTrail a second it stays wholly white.
     if (u_whitecapTrail > 0.0 && u_waveChop > 0.0 && u_whitecaps > 0.0) foam += dt * u_whitecapTrail * foamWhitecap(p, cell);
     // Where the swell strikes a steep shore: a cliff gives the energy back, so none is lost and the flux leaves no foam, but the blow churns
     // the water at its foot. The flux carried into the face, as much as the face is steep, within a cell and a half of it; and it comes as
     // each crest arrives (the longest wave's crest at p, squared so the blow is sharp), so the foam heaves up wave by wave.
-    float shore = waveletDepth(p);
-    if (u_foamSettings.w > 0.0 && shore < 1.5 * cell) {
-        vec2 g = vec2(waveletDepth(p + vec2(cell, 0.0)) - waveletDepth(p - vec2(cell, 0.0)),
-                      waveletDepth(p + vec2(0.0, cell)) - waveletDepth(p - vec2(0.0, cell)));
-        if (dot(g, g) > 1e-12) {
-            vec2 n = normalize(g);
-            vec2 shoreline = p - n * (shore + 0.5 * cell);
-            float seaward = waveletWaterDepth(shoreline + n * cell);
-            float steep = max(waveletShore(shoreline), seaward < 1e5 ? smoothstep(0.25, 0.8, seaward / cell) : 0.0);
-            if (steep > 0.0) {
-                float k0 = 6.2831853 / (u_waveLength * WAVELET_SET[0].y);
-                float theta = k0 * dot(waveletHeading(0, 0), waterBend(p, u_waveLength).xy) - sqrt(u_waveGravity * k0) * u_waveSpeed * WAVELET_SET[0].w * u_time.x;
-                float crest = exp(sin(theta) - 1.0);
-                float near = 1.0 - smoothstep(0.0, 1.5 * cell, shore);
-                foam += dt * steep * near * foamIncoming(p, n) / (foamOpenEnergy() * cell) * crest * crest * 3.0 * tall * u_foamSettings.w;
-            }
+    if (impact && dot(n,n) > 0.0) {
+        vec2 shoreline = p - n * (shore + 0.5 * cell);
+        float seaward = waveletWaterDepth(shoreline + n * cell);
+        float steep = max(waveletShore(shoreline), seaward < 1e5 ? smoothstep(0.25, 0.8, seaward / cell) : 0.0);
+        if (steep > 0.0) {
+            float k0 = 6.2831853 / (u_waveLength * WAVELET_SET[0].y);
+            float theta = k0 * dot(waveletHeading(0, 0), waterBend(p, u_waveLength).xy) - sqrt(u_waveGravity * k0) * u_waveSpeed * WAVELET_SET[0].w * u_time.x;
+            float crest = exp(sin(theta) - 1.0);
+            float near = 1.0 - smoothstep(0.0, 1.5 * cell, shore);
+            foam += dt * steep * near * foamIncoming(p, n) / (foamOpenEnergy() * cell) * crest * crest * 3.0 * tall * u_foamSettings.w;
         }
     }
-    fragColor = vec4(min(foam, 4.0), lost, 0.0, 1.0);
+    fragColor = vec4(min(foam, 4.0), lost, travel);
 }
 #pragma end
 `;
 
 /** The names the foam reads from the zone's Water instance, as the wavelet step does (the Water material has no texture unit to spare). */
 const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneHeights', 'u_zoneExposure',
-    'u_zoneOrigin', 'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn', 'u_waveCount', 'u_waveChop', 'u_whitecaps', 'u_whitecapSqueeze', 'u_whitecapTrail'] as const;
+    'u_zoneOrigin', 'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn', 'u_waveCount', 'u_waveChop', 'u_whitecaps', 'u_whitecapSqueeze', 'u_whitecapTrail',
+    'u_surfHeight', 'u_surfLength', 'u_surfSpeed', 'u_surfTransport'] as const;
 
 /** Alternate two foam states on the live wavelet grid's window. */
 export class FoamGrid {
@@ -258,16 +309,23 @@ export class FoamGrid {
         return this.before;
     }
 
+    /** Start the foam program alongside the wavelet programs. Defer allocating
+     * either state texture until there is a complete first wavelet frame. */
+    prepare(): boolean {
+        if (this.failed) return false;
+        if (!this.shader) this.shader = Material.compileShader(FOAM_SHADER);
+        this.failed = !this.shader;
+        return !this.failed;
+    }
+
     /**
      * Steps the foam a frame over the window of `wavelets` (the live grid, stepped this frame), what lies past it from `settled`.
      * `settings`: half-life in seconds, strength, the waves' height (world units) from which the foam is full, and how strongly a
      * blow against a steep shore churns foam at its foot.
      */
     step(water: number, wavelets: WaveletInputState, settled: WaveletInputState | null, dt: number, settings: [number, number, number, number]): boolean {
-        if (this.failed || !water || !wavelets.texture) return false;
+        if (!water || !wavelets.texture || !this.prepare()) return false;
         const plan = wavelets.plan;
-        if (!this.shader) this.shader = Material.compileShader(FOAM_SHADER);
-        if (!this.shader) { this.failed = true; return false; }
         if (plan.cells !== this.side || !this.states[0]) {
             this.releaseTargets();
             this.states = [0, 1].map(() => RenderTexture.create({ width: plan.cells, height: plan.cells, depth: false, filter: 'linear', floatColor: true })) as
@@ -284,6 +342,7 @@ export class FoamGrid {
         for (const name of COPIED) {
             const value = Material.getUniform(water, name);
             if (value !== undefined) Material.setUniform(material, name, value);
+            else if (name === 'u_surfTransport') Material.setUniform(material, name, 0);
         }
         const [w, h] = waveletExtent(plan);
         Material.setUniform(material, 'u_waveletState', Material.tex(wavelets.texture));

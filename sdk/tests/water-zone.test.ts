@@ -37,6 +37,20 @@ it('encodes the same water texture bytes across checkpoints, including the last 
 describe('an incoming shore break', () => {
     const beach = (spread: number) => WaterField.bake(grid, [ocean(0)], (_x, z) => -z, 10, [], spread);
 
+    it('delays a spread crest behind a submerged shoal without moving the still shore', () => {
+        const bed = (x: number, z: number) => z > 7 && z < 15 && Math.abs(x) < 5 ? -.45 : -z;
+        const shoal = WaterField.bake(grid, [ocean(0)], bed, 10, [], 1);
+        const deep = beach(1);
+        expect(shoal.at(0, 5)!.surf).toBeLessThan(deep.at(0, 5)!.surf - .1);
+        expect(shoal.at(16, 5)!.surf).toBeCloseTo(deep.at(16, 5)!.surf, 3);
+        expect(shoal.at(0, 5)!.shore).toBe(deep.at(0, 5)!.shore);
+        // A crest must keep travelling shoreward across the final dry
+        // metre. Dry samples cannot shorten the refracted path.
+        const sand = WaterField.bake(grid, [ocean(0)], (_x, z) => -.05 * z, 10, [], 1);
+        expect(sand.at(0, 0)!.surf - sand.at(0, -1)!.surf).toBeGreaterThan(.85);
+        expect(WaterField.bake(grid, [ocean(0)], bed, 10).at(0, 5)!.surf).toBe(beach(0).at(0, 5)!.surf);
+    });
+
     it('carries swell across the still shoreline without turning dry land into deep water', () => {
         const field = beach(0), dry = field.at(0, -2)!;
         expect(dry.shore).toBeLessThan(0);

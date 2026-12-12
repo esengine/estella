@@ -905,6 +905,39 @@ function* surfDistance(field: WaterField, rivers: Float32Array, texel: number, s
     if (spread > 0 && surfLength > 0) {
         const strength = Math.min(spread, 1) * surfLength;
         const rows = rowsAStep(nx, SWEPT_A_STEP);
+        // Accumulate the phase lag across the next wavelength towards open
+        // water. For a fixed wavelength c/cDeep = sqrt(tanh(k * depth)).
+        // Limit the excess slowness where the crest has already collapsed.
+        // Reuse still before writing the river mask. Never read a normal
+        // from the field being modified, even when the job spans frames.
+        const lag = field.still;
+        const samples = 8, step = surfLength / (samples * Math.max(texel, 1e-6));
+        for (let j = 0; j < nz; j++) {
+            if (j % rows === 0) yield at;
+            for (let i = 0; i < nx; i++) {
+                const k = j * nx + i;
+                lag[k] = 0;
+                const shore = field.shore[k]!;
+                if (shore < -surfLength || shore > 4.5 * surfLength) continue;
+                const dx = field.surf[i < nx - 1 ? k + 1 : k]! - field.surf[i > 0 ? k - 1 : k]!;
+                const dz = field.surf[j < nz - 1 ? k + nx : k]! - field.surf[j > 0 ? k - nx : k]!;
+                const scale = step / Math.max(Math.hypot(dx, dz), texel * .5, 1e-6);
+                // Continue the phase lag at the strand inland. Start the
+                // integral at the waterline for points on exposed sand.
+                const offshore = Math.max(0, -shore) * samples / surfLength;
+                let excess = 0;
+                for (let q = .5; q < samples; q++) {
+                    const x = Math.round(i + (q + offshore) * dx * scale), z = Math.round(j + (q + offshore) * dz * scale);
+                    if (x < 0 || x >= nx || z < 0 || z >= nz) break;
+                    const atSea = z * nx + x;
+                    if (!wet[atSea]) continue;
+                    const kh = (2 * Math.PI / surfLength) * field.depth[atSea]!;
+                    if (kh < 4) excess += 1 / Math.sqrt(Math.max(.25, Math.tanh(kh))) - 1;
+                }
+                lag[k] = excess / samples;
+            }
+        }
+        yield* blur(lag, nx, nz, Math.round(step), at);
         for (let j = 0; j < nz; j++) {
             if (j % rows === 0) yield at;
             const z = (field.grid.minZ + j * field.grid.sizeZ / (nz - 1)) / surfLength;
@@ -913,7 +946,8 @@ function* surfDistance(field: WaterField, rivers: Float32Array, texel: number, s
                 if (Math.abs(field.shore[k]!) > 4.5 * surfLength) continue;
                 const x = (field.grid.minX + i * field.grid.sizeX / (nx - 1)) / surfLength;
                 field.surf[k]! += strength * (0.15 * Math.sin(1.73 * x + 0.67 * z)
-                    + 0.08 * Math.sin(1.19 * x - 2.13 * z) + 0.035 * Math.sin(3.61 * x - 0.57 * z));
+                    + 0.08 * Math.sin(1.19 * x - 2.13 * z) + 0.035 * Math.sin(3.61 * x - 0.57 * z)
+                    - 0.47 * lag[k]!);
             }
         }
     }
