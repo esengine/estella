@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { addPlugin, Camera, defineSystem, Input, Mut, Playthrough, Quality, Query, Res, Time, Transform } from 'esengine';
+import { previewClock } from './preview';
 
 // Camera positions and look targets are metres. The first view is authored in the scene.
 const views = [
@@ -11,12 +12,15 @@ const views = [
 addPlugin({
     name: 'headland-tour',
     build(app) {
+        const waiting = previewClock(app);
+        const preview = typeof window !== 'undefined' && window.name === 'estella-coast-preview';
         let view = 0, flying = false, elapsed = 0;
         const facts = { view, flying, mode: '', waves: 0, wavelets: false };
         app.insertResource(Playthrough, { facts });
         app.addSystem(defineSystem([Res(Input), Res(Time), Res(Quality), Query(Mut(Transform), Camera)],
             (input, time, quality, cameras) => {
-                for (const [i, mode] of (['low', 'medium', 'high'] as const).entries()) {
+                if (waiting()) return;
+                if (!preview) for (const [i, mode] of (['low', 'medium', 'high'] as const).entries()) {
                     if (input.isKeyPressed('Digit' + (i + 1))) quality?.setMode(mode);
                 }
                 const next = input.isKeyPressed('KeyC');

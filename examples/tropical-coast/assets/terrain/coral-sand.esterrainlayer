@@ -1,12 +1,13 @@
 {
   "albedo": "assets/textures/coral-sand.png",
+  "normal": "assets/textures/sand-ripples.png",
   "tint": [
     1,
     1,
     1
   ],
-  "tile": 660,
-  "roughness": 0.84,
-  "normalStrength": 0.6,
+  "tile": 780,
+  "roughness": 0.83,
+  "normalStrength": 0.72,
   "heightBlend": 0
 }

@@ -12,8 +12,27 @@ const { PNG } = createRequire(new URL('../../../pipeline/package.json', import.m
 const [dir = 'output/coast', out = 'output/coast-shots', backend = 'webgl2', mode = 'full'] = process.argv.slice(2);
 const quick = mode === 'quick';
 assert.ok(['webgpu', 'webgl2'].includes(backend));
-assert.ok(['full', 'quick', 'bench'].includes(mode));
+const reference = mode === 'reference';
+assert.ok(['full', 'quick', 'bench', 'reference'].includes(mode));
 const viewport = quick ? { width: 960, height: 600 } : { width: 1440, height: 900 };
+// First transition from blue/neutral water into warm sand along the
+// unobstructed right-hand shore. Wet sand counts too. Waiting for dry,
+// deeply coloured grains measures the stationary wet stain instead.
+// Require six pixels of continuous sand to reject gaps in the foam.
+function swashFront({ width, height, data }) {
+  const edge = [];
+  for (let x = Math.round(width * .6); x < width * .94; x += 6) {
+    let run = 0;
+    for (let y = Math.round(height * .58); y < height; y++) {
+      const i = 4 * (x + y * width);
+      run = data[i] > data[i + 2] ? run + 1 : 0;
+      if (run >= 6) { edge.push(y - 5); break; }
+    }
+  }
+  if (edge.length < width * .04) throw Error('No exposed sand in the strand view');
+  return edge.sort((a, b) => a - b)[Math.floor(edge.length * .5)];
+}
+
 const server = await serveHost(path.resolve(dir));
 const errors = [];
 let browser;
@@ -23,6 +42,45 @@ try {
     '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--enable-unsafe-webgpu'] });
   await mkdir(out, { recursive: true });
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  if (reference && backend === 'webgl2') {
+    // Time the actual asynchronous links, including the time spent in the
+    // driver's queue. Never query LINK_STATUS early (that would block).
+    await page.addInitScript(() => {
+      const proto = WebGL2RenderingContext.prototype, sources = new WeakMap(), links = new WeakMap();
+      const { shaderSource, attachShader, linkProgram, getProgramParameter } = proto;
+      window.coastPrograms = [];
+      proto.shaderSource = function(shader, src) {
+        const label = ['foamFlux', 'waveletLocalK', 'waterWaveFoam', 'waterZoneSurf', 'waveletHeading',
+          'u_leafSurface', 'u_tipColor', 'u_ssgiRays', 'u_contactShadowSteps', 'u_modelDetailPhaseS',
+          'u_heightBlends0'].find(word => src.includes(word));
+        const defines = label === 'waterWaveFoam' ? src.match(/^#define (?:ES_|WATER_|MESH|USE_)\w*.*$/gm) : undefined;
+        sources.set(shader, { label, bytes: src.length, defines });
+        return shaderSource.call(this, shader, src);
+      };
+      proto.attachShader = function(program, shader) {
+        const info = links.get(program) ?? { stages: [] };
+        info.stages.push(sources.get(shader));
+        links.set(program, info);
+        return attachShader.call(this, program, shader);
+      };
+      proto.linkProgram = function(program) {
+        const info = links.get(program);
+        if (info) info.start = performance.now();
+        return linkProgram.call(this, program);
+      };
+      proto.getProgramParameter = function(program, name) {
+        const done = getProgramParameter.call(this, program, name);
+        if (done && (name === 0x91b1 || name === this.LINK_STATUS)) {
+          const info = links.get(program);
+          if (info && info.start !== undefined) {
+            window.coastPrograms.push({ ...info, ready: performance.now() });
+            links.delete(program);
+          }
+        }
+        return done;
+      };
+    });
+  }
   if (backend === 'webgpu') {
     // Keep the queue that actually renders the game, for a fence between timing batches.
     await page.addInitScript(() => {
@@ -39,10 +97,12 @@ try {
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   page.on('console', m => {
     if (m.type() === 'error') errors.push(m.text());
-    if (['warning', 'error'].includes(m.type())) console.log(m.text().slice(0, 420));
+    if (['warning', 'error'].includes(m.type()) || m.text().startsWith('Settling')) console.log(m.text().slice(0, 620));
   });
+  const started = performance.now();
   await page.goto('http://127.0.0.1:' + server.address().port + '/?headless' + (backend === 'webgpu' ? '&webgpu' : ''));
   await page.waitForFunction(() => window.__estellaCooked?.booted, null, { timeout: 210000 });
+  const bootMs = performance.now() - started;
   const facts = await page.evaluate(() => {
     const c = window.__estellaCooked;
     c.setPaused(true);
@@ -57,7 +117,8 @@ try {
   });
   console.log(facts);
   if (backend !== facts.backend) throw Error('Requested backend unavailable');
-  const report = { ...facts, chromium: browser.version(), frames: {}, timings: {} };
+  assert.deepEqual(facts.size, [viewport.width, viewport.height], 'Unexpected internal render size');
+  const report = { ...facts, bootMs, chromium: browser.version(), frames: {}, timings: {} };
   const save = () => writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   const step = n => page.evaluate(n => window.__estellaCooked.step(n, 1 / 60), n);
   async function key(code) {
@@ -79,14 +140,25 @@ try {
     await page.evaluate(async () => {
       const c = window.__estellaCooked;
       let ready = 0;
-      for (let i = 0; i < 600; i++) {
+      const start = performance.now();
+      let nextLog = start;
+      while (performance.now() - start < 150000) {
         await c.step(2, 1 / 60);
         const counters = c.render();
         const waiting = c.pendingShaders() || counters['render.programs.pending'] || c.bakes().length || counters['render.draws.waitingForProgram']
           || counters['render.mesh.previewing'];
         if (!waiting && ++ready >= 6) return;
         if (waiting) ready = 0;
-        await new Promise(resolve => setTimeout(resolve, 35));
+        if (performance.now() >= nextLog) {
+          console.log('Settling ' + JSON.stringify({ seconds: (performance.now() - start) / 1000,
+            shaders: c.pendingShaders(), programs: counters['render.programs.pending'], bakes: c.bakes(),
+            waiting: counters['render.draws.waitingForProgram'], meshes: counters['render.mesh.previewing'],
+            triangles: counters['render.triangles'] }));
+          nextLog += 2500;
+        }
+        // Compilers can run for seconds on a cold driver. Poll them without
+        // issuing dozens of incomplete full-resolution draws every second.
+        await new Promise(resolve => setTimeout(resolve, c.pendingShaders() && !c.bakes().length ? 140 : 35));
       }
       throw Error('Coast did not settle');
     });
@@ -110,9 +182,10 @@ try {
         const gpu = c.gpu();
         if (gpu.graph > 0) gpuGraphMs.push(gpu.graph);
       }
-      return { framesPerBatch, msPerFrame, medianMs: [...msPerFrame].sort((a, b) => a - b)[2], gpuGraphMs };
+      return { framesPerBatch, msPerFrame, medianMs: [...msPerFrame].sort((a, b) => a - b)[2], gpuGraphMs,
+        lastScopes: c.gpu() };
     }, backend);
-    console.log(label, report.timings[label]);
+    console.log(label, report.timings[label].medianMs, 'ms/frame');
     await save();
   }
   async function shot(name, view = 0) {
@@ -138,6 +211,7 @@ try {
     const quality = ['low', 'medium'].includes(name) ? name : 'high';
     assert.equal(state.mode, quality);
     assert.equal(state.wavelets, quality === 'high');
+    if (reference) assert.equal(state.waves, 8);
     assert.equal(state.view, view);
     if (name === 'flight') assert.ok(state.flying && state.position.x > 100);
     else {
@@ -157,7 +231,23 @@ try {
   }
   await step(5);
   await settle();
-  await step(quick ? 60 : 180);
+  report.settledMs = performance.now() - started;
+  if (reference) report.programs = await page.evaluate(() => window.coastPrograms ?? []);
+  console.log('Cold boot and first settled render (ms)', bootMs, report.settledMs);
+  const advance = async count => {
+    // Bound the number of outstanding frames even on hosts without GPU timestamps.
+    for (let i = 0; i < count; i += 6) {
+      await step(Math.min(count - i, 6));
+      await page.evaluate(async () => {
+        if (window.coastGpu) return window.coastGpu.queue.onSubmittedWorkDone();
+        const gl = document.querySelector('canvas').getContext('webgl2');
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      });
+      if (process.env.COAST_BATCH_PAUSE_MS) await page.waitForTimeout(Number(process.env.COAST_BATCH_PAUSE_MS));
+    }
+  };
+  if (reference || process.env.COAST_BATCH_PAUSE_MS) await advance(quick ? 60 : 180);
+  else await step(quick ? 60 : 180);
   const air = await shot('air');
   if (!quick) {
     // At this point a 400 m wavelet zone may still be settling. Record that separately.
@@ -190,12 +280,35 @@ try {
     await key('KeyC');
     await settle();
     await step(24);
+  } else if (reference) {
+    await advance(240);
   } else if (mode === 'bench') {
     await step(240);
   }
   if (!quick) {
     await timeFrames('high');
     await shot('return');
+  }
+  if (reference) {
+    await key('KeyC');
+    await settle();
+    await advance(24);
+    await shot('cliff', 1);
+    await key('KeyC');
+    await settle();
+    await advance(24);
+    const front = [swashFront(await shot('beach', 2))];
+    // The authored 13.2 m gravity wave takes about 2.9 s. Cover more
+    // than a period even when shader startup changes the initial phase.
+    for (let i = 1; i <= 9; i++) {
+      await advance(24);
+      front.push(swashFront(await shot('swash-' + i, 2)));
+    }
+    report.swash = { stepSeconds: 24 / 60, front };
+    await timeFrames('strand');
+    const travel = front.slice(1).map((y, i) => y - front[i]);
+    assert.ok(Math.max(...front) - Math.min(...front) > 8 && Math.max(...travel) > 1 &&
+      Math.min(...travel) < -1, 'Swash must both advance and retreat ' + front);
   }
   if (mode === 'full') {
     await key('Digit2');

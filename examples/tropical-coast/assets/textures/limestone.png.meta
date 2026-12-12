@@ -3,7 +3,7 @@
   "version": "2.0",
   "type": "texture",
   "importer": {
-    "maxSize": 512,
+    "maxSize": 1024,
     "compress": "none",
     "mipmaps": true,
     "filterMode": "linear",

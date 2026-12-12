@@ -62,6 +62,18 @@ export function texture(name, size, pixel, use = 'colour') {
   return asset('textures/' + name + '.png', 'texture', PNG.sync.write(png), settings);
 }
 
+// Differentiate the periodic relief in metres, including across the seam.
+export function normalMap(name, size, heights, metres) {
+  const scale = size / (2 * metres);
+  const at = (x, y) => heights[((y + size) % size) * size + (x + size) % size];
+  return texture(name, size, (_, __, x, y) => {
+    const dx = (at(x - 1, y) - at(x + 1, y)) * scale;
+    const dy = (at(x, y - 1) - at(x, y + 1)) * scale;
+    const gain = 127 / Math.hypot(dx, dy, 1);
+    return [128 + dx * gain, 128 + dy * gain, 128 + gain];
+  }, 'data');
+}
+
 // Positions in the recipe are metres. All saved geometry and scene transforms are centimetres.
 export class Mesh {
   vertices = [];

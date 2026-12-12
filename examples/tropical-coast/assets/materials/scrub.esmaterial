@@ -1,14 +1,43 @@
 {
   "version": "1.0",
   "type": "material",
-  "shader": "builtin:model",
+  "shader": "builtin:foliage",
   "blendMode": 0,
   "depthTest": true,
   "depthWrite": true,
   "cull": 0,
   "properties": {
-    "u_roughness": 0.92,
-    "u_metallic": 0,
-    "u_alphaCutoff": 0.38
+    "u_albedo": "assets/textures/leaves.png",
+    "u_leafSurface": "assets/textures/leaves-surface.png",
+    "u_leafRelief": 0.96,
+    "u_useTexture": 1,
+    "u_baseColor": {
+      "r": 0.16799999999999998,
+      "g": 0.20299999999999999,
+      "b": 0.23099999999999998,
+      "a": 1
+    },
+    "u_tipColor": {
+      "r": 0.48,
+      "g": 0.58,
+      "b": 0.66,
+      "a": 1
+    },
+    "u_groundNormal": 0.13,
+    "u_roughness": 0.68,
+    "u_specular": 0.26,
+    "u_alphaCutoff": 0.35,
+    "u_translucency": 0.53,
+    "u_translucencyColor": {
+      "r": 0.96,
+      "g": 0.91,
+      "b": 0.44,
+      "a": 1
+    },
+    "u_rootOcclusion": 0.79,
+    "u_windStrength": 3.4,
+    "u_windDirection": 259,
+    "u_flutter": 1.25,
+    "u_thickness": 0.28
   }
 }

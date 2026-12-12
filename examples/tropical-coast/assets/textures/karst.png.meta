@@ -1,0 +1,13 @@
+{
+  "uuid": "efc42140-ca38-4721-93b9-97919f0846e0",
+  "version": "2.0",
+  "type": "texture",
+  "importer": {
+    "maxSize": 512,
+    "compress": "none",
+    "mipmaps": true,
+    "filterMode": "linear",
+    "wrapMode": "repeat",
+    "sRGB": false
+  }
+}

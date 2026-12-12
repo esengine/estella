@@ -7,7 +7,13 @@
   "depthWrite": true,
   "cull": 0,
   "properties": {
-    "u_roughness": 0.91,
-    "u_metallic": 0
+    "u_roughness": 0.84,
+    "u_metallic": 0,
+    "u_normalMap": "assets/textures/limestone-strata.png",
+    "u_normalScale": 1.18,
+    "u_detailMap": "assets/textures/karst.png",
+    "u_detailSize": 260,
+    "u_detailStrength": 0.94,
+    "u_detailBump": 0.79
   }
 }
