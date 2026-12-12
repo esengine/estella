@@ -159,7 +159,12 @@ export class PlacedFoliagePlugin implements Plugin {
             // A part's file written again on disk (a tree's model made again, its picture repainted) is read again. The kinds keep the
             // handles they were prepared with and their paths do not change, so nothing else told the field: its trees kept the old bark
             // and the old shape until the project was opened again.
-            if (!field.stopWatching_) field.stopWatching_ = assets.onSourceChanged((path) => { field.changed_.add(path); });
+            if (!field.stopWatching_) {
+                const stopSources = assets.onSourceChanged((path) => { field.changed_.add(path); });
+                // A material is made again when a texture it reads changes, while its own file stays as it was.
+                const stopAssets = assets.onInvalidate(({ ref }) => { field.changed_.add(assets.sourceIdentity(ref)); });
+                field.stopWatching_ = () => { stopSources(); stopAssets(); };
+            }
             const changed = field.changed_.size > 0 ? new Set(field.changed_) : null;
             field.changed_.clear();
             for (const [entity, built] of field.built_) {

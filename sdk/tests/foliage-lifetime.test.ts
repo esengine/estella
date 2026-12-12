@@ -51,6 +51,7 @@ function assetFixture(worldRules = rules) {
     let heldPath = '';
     let fail = '';
     const sourceListeners = new Set<(path: string) => void>();
+    const invalidateListeners = new Set<(e: { ref: string; type: string }) => void>();
     const acquire = async (type: string, path: string) => {
         calls.push(`${type}:${path}`);
         if (barrier && (!heldType || heldType === type) && (!heldPath || heldPath === path)) await barrier;
@@ -69,13 +70,14 @@ function assetFixture(worldRules = rules) {
         readMeshData: async () => triangle(),
         createMesh: () => { const h = next++; generated.add(h); return h; },
         releaseBuiltMesh: (h: number) => { generated.delete(h); },
-        onInvalidate: () => () => {}, sourceIdentity: (path: string) => path,
+        onInvalidate: (listener: (e: { ref: string; type: string }) => void) => { invalidateListeners.add(listener); return () => { invalidateListeners.delete(listener); }; }, sourceIdentity: (path: string) => path,
         onSourceChanged: (listener: (path: string) => void) => { sourceListeners.add(listener); return () => { sourceListeners.delete(listener); }; },
     } as unknown as AssetsApi;
     return { api, receipts, generated, calls, hold: (p: Promise<void> | undefined, type = '', path = '') => {
         barrier = p; heldType = type; heldPath = path;
     }, fail: (type: string) => { fail = type; },
-    changeSource: (path: string) => { for (const listener of sourceListeners) listener(path); } };
+    changeSource: (path: string) => { for (const listener of sourceListeners) listener(path); },
+    invalidate: (ref: string, type: string) => { for (const listener of invalidateListeners) listener({ ref, type }); } };
 }
 function boot(assets: AssetsApi) {
     setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
@@ -315,6 +317,9 @@ describe('foliage resource lifetime', () => {
         expect(reads()).toBe(1);
         f.changeSource('rock.png');await tick(app,30);expect(reads()).toBe(1);
         f.changeSource('leaf.png');await tick(app,30);expect(reads()).toBe(2);
+        // A material made again because a texture it reads changed: its own file did not.
+        const materials=()=>f.calls.filter(c=>c==='material:leaf.material').length;
+        const before=materials();f.invalidate('leaf.material','material');await tick(app,30);expect(materials()).toBe(before+1);
         expect(f.receipts.size).toBe(3);expect(f.generated.size).toBe(1);
         app.world.despawn(e);await tick(app);expect(f.receipts.size).toBe(0);expect(f.generated.size).toBe(0);
     });
