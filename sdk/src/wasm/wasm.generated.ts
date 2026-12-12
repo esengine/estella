@@ -209,6 +209,7 @@ export enum MeshInstanceRange {
     MeshBounds = 0,
     NearBand = 1,
     FarBand = 2,
+    MiddleBand = 3,
 }
 
 /**

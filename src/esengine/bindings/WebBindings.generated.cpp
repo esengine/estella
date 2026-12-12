@@ -244,7 +244,8 @@ EMSCRIPTEN_BINDINGS(esengine_enums) {
     enum_<esengine::ecs::MeshInstanceRange>("MeshInstanceRange")
         .value("MeshBounds", esengine::ecs::MeshInstanceRange::MeshBounds)
         .value("NearBand", esengine::ecs::MeshInstanceRange::NearBand)
-        .value("FarBand", esengine::ecs::MeshInstanceRange::FarBand);
+        .value("FarBand", esengine::ecs::MeshInstanceRange::FarBand)
+        .value("MiddleBand", esengine::ecs::MeshInstanceRange::MiddleBand);
 
     enum_<esengine::ecs::ParticleColliderShape>("ParticleColliderShape")
         .value("Sphere", esengine::ecs::ParticleColliderShape::Sphere)
@@ -5243,7 +5244,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "71997aea31342ba5";
+static const char* kEsAbiLayoutHash = "b548208a90f5d426";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

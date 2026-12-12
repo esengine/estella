@@ -146,13 +146,14 @@ describe('instanced meshes and billboards', () => {
         expect(view.getFloat32(2 * mesh.vertexStride + uv.offset + 4, true)).toBeCloseTo(0.5, 5);
     });
 
-    it('draws a tent, one triangle a card, when asked', () => {
+    it('grounds both triangles of a conifer at the same root as its detailed mesh', () => {
         const plant: Plant = { x: 0, y: 0, z: 0, yaw: 0, scale: 1, phase: 0, shade: 1 };
         const tent = buildBillboardMesh([plant], 4, 8, { u0: 0, v0: 0, u1: 1, v1: 1 }, null, true);
         expect(tent.vertexCount).toBe(6);
         expect(tent.indices.length / 3).toBe(2);
         expect(tent.aabbMax[1]).toBeCloseTo(8, 4);
-        expect(tent.aabbMin[1]).toBeCloseTo(0.8, 4);
+        expect(tent.aabbMin[1]).toBeCloseTo(0, 4);
+        for (const i of [0, 1, 3, 4]) expect(positionOf(tent, i)[1]).toBeCloseTo(plant.y, 4);
     });
 
     it('leans a far card with its plant: on a round world its top is along the plant\'s up, not the world\'s', () => {
@@ -160,6 +161,7 @@ describe('instanced meshes and billboards', () => {
         const plant: Plant = { x: 10, y: 0, z: 0, yaw: 0.4, scale: 1, phase: 0, shade: 1, up: [1, 0, 0] };
         const tent = buildBillboardMesh([plant], 4, 8, { u0: 0, v0: 0, u1: 1, v1: 1 }, null, true);
         const tip = positionOf(tent, 2);
+        for (const i of [0, 1, 3, 4]) expect(positionOf(tent, i)[0]).toBeCloseTo(plant.x, 4);
         expect(tip[0]).toBeCloseTo(18, 4);
         expect(tip[1]).toBeCloseTo(0, 4);
         expect(tip[2]).toBeCloseTo(0, 4);

@@ -491,7 +491,7 @@ std::string editor_getComponentSchema(const std::string& name) {
   {"key":"shadowDistance","type":"float","group":"MeshInstances"},
   {"key":"lod2Mesh","type":"asset","group":"MeshInstances"},
   {"key":"lod2Distance","type":"float","group":"MeshInstances"},
-  {"key":"distanceRange","type":"enum","group":"MeshInstances","values":["MeshBounds","NearBand","FarBand"]}
+  {"key":"distanceRange","type":"enum","group":"MeshInstances","values":["MeshBounds","NearBand","FarBand","MiddleBand"]}
         ])JSON";
     } else if (name == "MeshLightmap") {
         return R"JSON([

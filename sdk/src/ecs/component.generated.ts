@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = '71997aea31342ba5';
+export const ABI_LAYOUT_HASH = 'b548208a90f5d426';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -731,7 +731,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             shadowDistance: { tooltip: "Distance (metres) past which an instance casts no shadow. 0 = as far as it is drawn." },
             lod2Mesh: { tooltip: "The mesh used past the second LOD distance. Needs the same channels as the mesh." },
             lod2Distance: { tooltip: "Distance (metres) past which the third mesh is used. 0 = never." },
-            distanceRange: { enum: [{ label: 'MeshBounds', value: 0 }, { label: 'NearBand', value: 1 }, { label: 'FarBand', value: 2 }], tooltip: "Near Band ends at Draw Distance. Far Band starts at Min Distance. The shared boundary is measured from the placement origin." },
+            distanceRange: { enum: [{ label: 'MeshBounds', value: 0 }, { label: 'NearBand', value: 1 }, { label: 'FarBand', value: 2 }, { label: 'MiddleBand', value: 3 }], tooltip: "Measure a shared LOD boundary from the placement origin. Near Band ends at Draw Distance, Far Band starts at Min Distance, and Middle Band uses both." },
         },
     },
     MeshLightmap: {

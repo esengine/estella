@@ -20,6 +20,7 @@ import { getComponent, MeshRenderer, RuntimeOnly, Transform, type MeshRendererDa
 import { engineApi } from '../ecs/bridge/engineApi';
 import type { CppRegistry } from '../wasm';
 import { MeshInstanceRange } from '../wasm/wasm.generated';
+import { plantRange } from './instanceBands';
 import { withScratch } from '../wasm/wasmScratch';
 import { Assets } from '../asset/AssetPlugin';
 import { AssetScope, ownedAssetLease, type AssetLease } from '../asset/AssetLease';
@@ -278,7 +279,7 @@ export class PlantGrowth {
             if (!kind || !parts) continue;
             const hasFar = !!ready.far[kindIndex]?.length && kind.farDistance > 0;
             const nearDrawLimit = hasFar ? cell.nearDrawLimit : undefined;
-            const distanceRange = hasFar ? MeshInstanceRange.NearBand : MeshInstanceRange.MeshBounds;
+            const distanceRange = plantRange(false, hasFar);
             if (nearDrawLimit === 0) continue;
             // Every mesh part and LOD in this kind receives the same transforms.
             let records: Float32Array | undefined;
@@ -319,7 +320,7 @@ export class PlantGrowth {
             const kept = thinPlants(plants, kind.farKeep ?? 1, thinnedBy);
             if (kept.length === 0) continue;
             const parent = cell.drawBand?.parentOf(kindIndex) ?? entity;
-            const distanceRange = ready.kinds[kindIndex]?.length ? MeshInstanceRange.FarBand : MeshInstanceRange.MeshBounds;
+            const distanceRange = plantRange(!!ready.kinds[kindIndex]?.length, false);
             let records: Float32Array | undefined;
             const packed = () => records ??= buildPlacements(kept);
             for (const r of parts) this.track(app, cell, this.place(app, parent, `far ${kindIndex}`, r, 0,

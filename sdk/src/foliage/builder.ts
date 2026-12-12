@@ -577,10 +577,10 @@ export function buildBillboardMesh(
             const lower = paint ? paintColor(paint, 0, plant.shade) : [0, plant.phase, plant.shade * 0.6] as const;
             const upper = paint ? paintColor(paint, 1, plant.shade) : [1, plant.phase, plant.shade] as const;
             if (triangle) {
-                // A tent: wide at a tenth of the height, where a conifer's needles begin, and a point at the top.
-                const foot = h * 0.1, vMid = rect.v0 + (rect.v1 - rect.v0) * 0.1, uMid = (rect.u0 + rect.u1) / 2;
-                const t0 = corner(-cos * w, foot, sin * w, rect.u0, vMid, lower);
-                const t1 = corner(cos * w, foot, -sin * w, rect.u1, vMid, lower);
+                // The card stands alone past the handoff. Its base must reach the root even without the detailed trunk.
+                const uMid = (rect.u0 + rect.u1) / 2;
+                const t0 = corner(-cos * w, 0, sin * w, rect.u0, rect.v0, lower);
+                const t1 = corner(cos * w, 0, -sin * w, rect.u1, rect.v0, lower);
                 const t2 = corner(0, h, 0, uMid, rect.v1, upper);
                 b.idx.push(t0, t1, t2);
                 continue;

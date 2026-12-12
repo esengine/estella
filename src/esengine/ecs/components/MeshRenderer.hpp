@@ -202,6 +202,7 @@ enum class MeshInstanceRange : u8 {
     MeshBounds,
     NearBand,
     FarBand,
+    MiddleBand,
 };
 
 /**
@@ -246,7 +247,7 @@ struct MeshInstances {
     f32 lod2Distance{0.0f};
 
     /** @brief At a shared LOD boundary, use the placement origin so different meshes choose the same side. */
-    ES_PROPERTY(enum=MeshInstanceRange, optional, tooltip="Near Band ends at Draw Distance. Far Band starts at Min Distance. The shared boundary is measured from the placement origin.")
+    ES_PROPERTY(enum=MeshInstanceRange, optional, tooltip="Measure a shared LOD boundary from the placement origin. Near Band ends at Draw Distance, Far Band starts at Min Distance, and Middle Band uses both.")
     MeshInstanceRange distanceRange{MeshInstanceRange::MeshBounds};
 
     /** @brief Sixteen floats an instance: the model's three rows (translation in .w) then its tint RGBA, which is

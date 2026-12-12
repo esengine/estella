@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/app';
 import { AppContext, setDefaultContext } from '../src/ecs/context';
 import { setEditorMode, setPlayMode } from '../src/ecs/env';
-import { Transform, MeshRenderer, getComponent, ensureBuiltinComponentsRegistered, type MeshRendererData } from '../src/ecs/component';
+import { Camera, ProjectionType, Transform, MeshRenderer, getComponent, ensureBuiltinComponentsRegistered, type MeshRendererData } from '../src/ecs/component';
+import type { MeshInstancesData } from '../src/ecs/component.generated';
+import { MeshInstanceRange } from '../src/wasm/wasm.generated';
+import { prepareRenderView } from '../src/camera/RenderViewpoint';
 import { Assets } from '../src/asset/AssetPlugin';
 import { MeshChannel, type MeshData } from '../src/asset/meshFormat';
 import { Foliage, FoliagePlugin } from '../src/foliage/foliagePlugin';
@@ -14,6 +17,7 @@ import { WorldStreamingSource } from '../src/residency/components';
 import { chunksOf } from '../src/residency/chunks';
 import { bakesOf } from '../src/runtime/bakes';
 import * as planning from '../src/runtime/planPool';
+import * as materials from '../src/render/material';
 import { createMockModule } from './mocks/wasm';
 
 const frames = async (app: App, n: number) => { for (let i = 0; i < n; i++) { app.tick(1 / 60); await new Promise((r) => setTimeout(r, 0)); } };
@@ -97,9 +101,9 @@ describe('a Foliage whose plant is a mesh', () => {
             const meshes = new Set(sets.map((e) => (app.world.get(e, MeshRenderer) as MeshRendererData).mesh));
             expect([...meshes].sort()).toEqual([1, 2]);
             const near = sets.find((e) => (app.world.get(e, MeshRenderer) as MeshRendererData).mesh === 1)!;
-            expect(app.world.get(near, placements)).toMatchObject({ minDistance: 0, drawDistance: 50 });
+            expect(app.world.get(near, placements)).toMatchObject({ minDistance: 0, drawDistance: 50, distanceRange: MeshInstanceRange.NearBand });
             const cards = sets.find((e) => (app.world.get(e, MeshRenderer) as MeshRendererData).mesh === 2)!;
-            expect(app.world.get(cards, placements)).toMatchObject({ minDistance: 50, drawDistance: 200 });
+            expect(app.world.get(cards, placements)).toMatchObject({ minDistance: 50, drawDistance: 200, distanceRange: MeshInstanceRange.FarBand });
             expect(released).toHaveLength(0);
             app.world.remove(entity, Foliage);
             await frames(app, 4);
@@ -129,6 +133,92 @@ describe('the versions of a mesh field\'s cell', () => {
         const versions = foliageCellVersions(spec({ levels: 2, keep: 0.5, grow: 2, cards: false, only: 1 }), around);
         expect(versions).toHaveLength(1);
         expect(versions[0]!.level).toBe(1);
+    });
+});
+
+describe('the handoff between the instanced meshes in a field', () => {
+    it('leaves the density fade on the shader but selects independently streamed meshes once in the renderer', async () => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        const world = app.world, source = world.spawn(), entity = world.spawn();
+        let next = 1;
+        app.insertResource(Assets, {
+            createMesh: () => next++, releaseBuiltMesh: () => {},
+            onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+            readMeshData: async () => PLANT, pathForHandle: () => 'flower.esmesh',
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        world.insert(source, Transform); world.insert(source, WorldStreamingSource, { ...WorldStreamingSource._default });
+        const shader = vi.spyOn(materials, 'materialDeclaresUniform').mockImplementation((_m, name) => name === 'u_plantNumberFromInstance');
+        const material = materials.Material.create({ shader: 1 });
+        world.insert(entity, Transform);
+        world.insert(entity, Foliage, { ...Foliage._default, sizeX: 10, sizeZ: 10, cellSize: 10, count: 100,
+            drawDistance: 150, lodDistance: 50, farLevels: 3, farKeep: 0.8, farStep: 2, farCards: false, mesh: 5, material });
+        try {
+            await frames(app, 10);
+            const placements = getComponent('MeshInstances')!;
+            const sets = world.getEntitiesWithComponents([MeshRenderer, placements]);
+            const ranges = sets.map(e => world.get(e, placements) as MeshInstancesData).sort((a, b) => a.minDistance - b.minDistance);
+            expect(ranges.map(r => [r.minDistance, r.drawDistance, r.distanceRange])).toEqual([
+                [0, 50, MeshInstanceRange.NearBand], [50, 100, MeshInstanceRange.MiddleBand], [100, 150, MeshInstanceRange.FarBand],
+            ]);
+            const instance = world.get(sets[0]!, MeshRenderer).material;
+            expect(materials.Material.getUniform(instance, 'u_thinLevels')).toBe(0);
+            expect(materials.Material.getUniform(instance, 'u_thinDistance')).toBe(50);
+            expect(materials.Material.getUniform(instance, 'u_thinEnd')).toBe(150);
+        } finally { shader.mockRestore(); app.quit(); materials.Material.release(material); }
+    });
+
+    it.each([true, false])('selects one version by orthographic scale and restores per-plant distances in perspective (cards: %s)', async farCards => {
+        ensureBuiltinComponentsRegistered();
+        setDefaultContext(new AppContext()); setEditorMode(false); setPlayMode(false);
+        const app = App.new(), module = createMockModule(); app.connectCpp(module.getRegistry(), module);
+        const world = app.world;
+        let next = 1;
+        app.insertResource(Assets, {
+            createMesh: () => next++, releaseBuiltMesh: () => {},
+            onSourceChanged: () => () => {}, sourceIdentity: (p: string) => p,
+            readMeshData: async () => PLANT, pathForHandle: () => 'pine.esmesh',
+        } as never);
+        app.addPlugin(new FoliagePlugin());
+        const eye = world.spawn(), entity = world.spawn();
+        world.insert(eye, Transform);
+        world.insert(eye, Camera, { projectionType: ProjectionType.Orthographic, orthoSize: 10, isActive: true });
+        world.insert(entity, Transform);
+        world.insert(entity, Foliage, { ...Foliage._default, sizeX: 10, sizeZ: 10, cellSize: 10,
+            count: 120, drawDistance: 300, lodDistance: 50, farLevels: 3, farKeep: 0.8, farStep: 2, farCards, mesh: 5 });
+        const placements = getComponent('MeshInstances')!;
+        const version = (e: typeof entity) => world.get(e, placements) as MeshInstancesData;
+        try {
+            await frames(app, 10);
+            // Active-only queries omit the versions held in reserve for a different projection.
+            const sets = [...world.getStoredComponentEntities(placements)].sort((a, b) => version(a).minDistance - version(b).minDistance);
+            const active = () => sets.filter(e => world.isEntitySelfActive(e)).map(e => version(e).minDistance);
+            const { NearBand, MiddleBand, FarBand } = MeshInstanceRange;
+            expect(sets.map(e => version(e).distanceRange)).toEqual(farCards ? [NearBand, FarBand] : [NearBand, MiddleBand, MiddleBand, FarBand]);
+            expect(active()).toEqual([0]);
+            const view = { position: { x: 0, y: 0, z: 400 }, forward: { x: 0, y: 0, z: -1 } };
+            const zoom = (half: number) => prepareRenderView(app, { ...view, perspective: false, orthoHalfHeight: half });
+            zoom(40);
+            expect(active()).toEqual([50]);
+            zoom(80);
+            expect(active()).toEqual([farCards ? 50 : 100]);
+            zoom(220);
+            expect(active()).toEqual([farCards ? 50 : 200]);
+            prepareRenderView(app, { ...view, perspective: true });
+            expect(active()).toEqual(farCards ? [0, 50] : [0, 50, 100, 200]);
+            zoom(10);
+            expect(active()).toEqual([0]);
+            expect([...world.getStoredComponentEntities(placements)].sort()).toEqual([...sets].sort());
+            world.set(entity, Foliage, { ...world.get(entity, Foliage), drawDistance: 50 });
+            await frames(app, 8);
+            const remaining = [...world.getStoredComponentEntities(placements)];
+            expect(remaining).toHaveLength(1);
+            expect(version(remaining[0]!)).toMatchObject({ minDistance: 0, drawDistance: 50, distanceRange: MeshInstanceRange.MeshBounds });
+            zoom(220);
+            expect(world.isEntitySelfActive(remaining[0]!)).toBe(true);
+        } finally { app.quit(); }
     });
 });
 

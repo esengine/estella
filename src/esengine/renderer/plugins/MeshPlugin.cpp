@@ -1206,12 +1206,16 @@ void wantTexturesOf(const RenderFrameContext& ctx, const ecs::MeshRenderer& mesh
 
 bool placementPastDrawDistance(const ecs::MeshInstances& set, f32 centreDistance, f32 radius, f32 originDistance) {
     if (set.drawDistance <= 0.0f) return false;
-    if (set.distanceRange == ecs::MeshInstanceRange::NearBand) return originDistance >= set.drawDistance;
+    if (set.distanceRange == ecs::MeshInstanceRange::NearBand || set.distanceRange == ecs::MeshInstanceRange::MiddleBand) {
+        return originDistance >= set.drawDistance;
+    }
     return centreDistance - radius > set.drawDistance;
 }
 
 bool placementBeforeMinDistance(const ecs::MeshInstances& set, f32 centreDistance, f32 radius, f32 originDistance) {
-    if (set.distanceRange == ecs::MeshInstanceRange::FarBand) return originDistance < set.minDistance;
+    if (set.distanceRange == ecs::MeshInstanceRange::FarBand || set.distanceRange == ecs::MeshInstanceRange::MiddleBand) {
+        return originDistance < set.minDistance;
+    }
     return centreDistance + radius < set.minDistance;
 }
 

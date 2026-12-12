@@ -945,6 +945,28 @@ void testPlacementHandoff() {
         CHECK(at(51.0f) == count * 2, "the proxies' outer limit still considers their bounds");
         CHECK(at(54.0f) == 0, "proxies wholly outside their outer limit are culled");
     }
+
+    // A field can have several thinner versions of the same plant. The middle one shares both edges.
+    const auto middle = spawnMesh(registry, makeBox(resources, true, 12), {0, 0, -20}, glm::vec3(1.5f));
+    auto& middleSet = registry.emplace<ecs::MeshInstances>(middle);
+    middleSet.minDistance = 20.0f;
+    middleSet.drawDistance = 30.0f;
+    middleSet.distanceRange = ecs::MeshInstanceRange::MiddleBand;
+    registry.patch<ecs::MeshInstances>(far).minDistance = 30.0f;
+    place(registry, middle, std::vector(count, glm::vec3(0.0f)));
+    for (bool audit : {false, true}) {
+        registry.setChangeAudit(audit);
+        const auto at = [&](f32 distance) {
+            for (auto entity : {near, middle, far}) moveTo(registry, entity, {0, 0, -distance});
+            drawFrame(frame, registry, perspective);
+            return frame.stats().triangles;
+        };
+        CHECK(at(19.5f) == count * 12, "a middle band does not overlap its predecessor");
+        CHECK(at(20.0f) == count * 4, "a middle band owns its lower edge");
+        CHECK(at(29.5f) == count * 4, "a middle band draws up to its upper edge");
+        CHECK(at(30.0f) == count * 2, "a middle band hands its upper edge to the next band");
+        CHECK(at(30.5f) == count * 2, "a middle band does not overlap its successor");
+    }
 }
 
 void testPlacementCulling() {

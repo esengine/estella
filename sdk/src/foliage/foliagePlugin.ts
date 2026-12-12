@@ -8,8 +8,8 @@
  *          The cells are a layer of procedural chunks (residency/chunks.ts): grown round the streaming sources (or the eye) out to
  *          `drawDistance`, nearest first within the frame's budget, let go with their meshes past it, and grown again when a field or
  *          the ground changes, each old cell staying until its new one replaces it, so nothing is baked and nothing blinks out.
- *          Each cell is a MeshRenderer with a LODGroup (see builder.ts for what each level is), so culling and the choice of level are
- *          the engine's. If there is a Terrain, plants stand on it, avoid what is too steep and wait for it to be built.
+ *          Mesh instances switch detail per plant. Grass switches per cell, through its shader or a LODGroup.
+ *          If there is a Terrain, plants stand on it, avoid what is too steep and wait for it to be built.
  */
 import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
@@ -26,7 +26,7 @@ import type { Entity } from '../types';
 import { TerrainsRes } from '../terrain/terrainPlugin';
 import { Material, clearMaterialUniforms, materialDeclaresUniform, setRuntimeMaterialUniform } from '../render/material';
 import { holdShaderWarmup } from '../render/shaderWarmup';
-import { renderViewpoint } from '../camera/RenderViewpoint';
+import { onPrepareRenderView, renderViewpoint } from '../camera/RenderViewpoint';
 import { onRenderOriginPushed, renderOrigin } from '../render/renderOrigin';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
@@ -41,7 +41,7 @@ import { getResourceManager, provideTextureContent, withdrawTextureContent } fro
 import { TextureContent } from '../wasm';
 import { buildPlacements, buildPlantCards, buildPlantMesh, plantTint } from './builder';
 import { writeMeshInstances } from './plantGrowth';
-import { MeshInstanceRange } from '../wasm/wasm.generated';
+import { InstanceBands, plantRange } from './instanceBands';
 import { fieldArea, fieldPoint, type FieldArea } from './fieldArea';
 import { ImageRevisions, imagePixelsAt, type LayerSourceWatch } from '../terrain/layerArrays';
 import { bakesOf } from '../runtime/bakes';
@@ -319,9 +319,9 @@ const layerOf = (entity: Entity, level = 0): string => (level === 0 ? `foliage:$
  */
 const farLevelsOf = (data: FoliageData, mesh: boolean): number =>
     (data.material && (!mesh || !data.farCards) ? Math.min(Math.max(Math.floor(data.farLevels), 1), FAR_LEVELS) : 0);
-/** Where far version `level` (1 on) takes over from the one before. */
 /** How many frames a field whose mesh could not be read waits before it asks again. */
 const MESH_RETRY_FRAMES = 30;
+/** Where far version `level` (1 on) takes over from the one before. */
 const takesOverAt = (data: FoliageData, level: number): number => data.lodDistance * Math.pow(Math.max(data.farStep, 1.01), level - 1);
 
 /** Says which instance a standing cell draws with (0 when it is gone), keeping the count of cells on each. */
@@ -430,6 +430,7 @@ export class FoliagePlugin implements Plugin {
     readonly activeWhen = [Foliage];
     private clearHooks_: (() => void) | null = null;
     private images_ = new ImageRevisions();
+    private bands_!: InstanceBands;
     /** Frames the system has run: when a field waiting for its mesh asks again. */
     private frame_ = 0;
 
@@ -440,12 +441,14 @@ export class FoliagePlugin implements Plugin {
         // Cells still to be grown, or grown and not yet put in the world, draw with shaders nothing has asked for yet.
         holdShaderWarmup(app, () => (app.hasResource(Assets) ? field.pending + field.landed_.length : 0));
         const clearContacts = installFoliageContacts(app);
+        const bands = this.bands_ = new InstanceBands(app.world);
+        const stopView = onPrepareRenderView(app, view => bands.setView(view));
         const clearOrigin = onRenderOriginPushed(app.world, () => {
             for (const [entity, built] of field.built_) {
                 if (built.data.colorMap && built.data.colorMapStrength > 0) this.wash(app, entity, built);
             }
         });
-        this.clearHooks_ = () => { clearContacts(); clearOrigin(); };
+        this.clearHooks_ = () => { clearContacts(); clearOrigin(); stopView(); };
 
         app.addSystemToSchedule(Schedule.Update, defineSystem([], () => {
             if (!app.hasResource(Assets)) return;
@@ -468,7 +471,9 @@ export class FoliagePlugin implements Plugin {
             const revision = (terrains?.revision_ ?? 0) * 100003 + (water?.revision_ ?? 0);
             const waiting = !!terrains?.loading || !!water?.baking;
             const detail = qualityProfileOf(app).detailScale;
-            const orthographic = renderViewpoint(app)?.perspective === false;
+            const view = renderViewpoint(app);
+            bands.setView(view);
+            const orthographic = view?.perspective === false;
             this.frame_++;
             for (const entity of app.world.getEntitiesWithComponents([Foliage, Transform])) {
                 const authored = app.world.get(entity, Foliage) as FoliageData;
@@ -813,7 +818,9 @@ export class FoliagePlugin implements Plugin {
         const instanced = mode === 'instances';
         if (built.instance) {
             const thins = !built.source || !data.farCards;
-            Material.setUniform(built.instance, 'u_thinLevels', only === null ? 0 : farLevelsOf(data, !!built.source));
+            // Instanced plants switch at the placement origin in the renderer. Keep the shader's density fade,
+            // but do not make a second decision at the same edge with different floating point precision.
+            Material.setUniform(built.instance, 'u_thinLevels', only === null || instanced ? 0 : farLevelsOf(data, !!built.source));
             Material.setUniform(built.instance, 'u_bladeWidth', built.source ? 0 : data.bladeWidth);
             Material.setUniform(built.instance, 'u_bladeHeight', built.source ? 0 : data.bladeHeight);
             Material.setUniform(built.instance, 'u_thinGrow', Math.max(data.farGrow, 1));
@@ -987,17 +994,18 @@ export class FoliagePlugin implements Plugin {
         world.insert(cell, RuntimeOnly);
         world.insert(cell, Transform, { position: { x: localX, y: lift, z: localZ } });
         const shared: number[] = [], drawn: Entity[] = [];
-        const last = versions[versions.length - 1]!.level;
-        const far = only === null ? 0 : farLevelsOf(data, true);
+        const last = only === null ? versions[versions.length - 1]!.level : farLevelsOf(data, true);
+        const untrack: (() => void)[] = [];
         for (const version of versions) {
+            const level = version.level;
+            const from = level === 0 ? 0 : takesOverAt(data, level);
+            if (from >= data.drawDistance) break;
+            const next = level < last ? takesOverAt(data, level + 1) : Infinity;
+            const hasNext = next < data.drawDistance;
             const mesh = this.sharedMesh(app, field, built, spec, version, only);
             if (!mesh) continue;
             holdShared(field, mesh);
             shared.push(mesh);
-            // A band (its own layer) ends where the next takes over and the last at the draw distance; so does a version of a cell that holds them all.
-            const level = version.level, end = only === null ? last : far;
-            const from = level === 0 ? 0 : takesOverAt(data, level);
-            const to = level >= end ? data.drawDistance : Math.min(takesOverAt(data, level + 1), data.drawDistance);
             const e = world.spawn(version.cards ? 'cards' : `plants ${level}`);
             world.insert(e, RuntimeOnly);
             world.insert(e, Transform, {});
@@ -1007,13 +1015,15 @@ export class FoliagePlugin implements Plugin {
             } as Partial<MeshRendererData>);
             world.insert(e, placements, {
                 lod1Mesh: 0, lodDistance: 0, lod2Mesh: 0, lod2Distance: 0,
-                minDistance: from, drawDistance: to, shadowDistance: 0, distanceRange: MeshInstanceRange.MeshBounds,
+                minDistance: from, drawDistance: hasNext ? next : data.drawDistance, shadowDistance: 0,
+                distanceRange: plantRange(level > 0, hasNext),
             });
             world.setParent(e, cell);
             writeMeshInstances(app, e, buildPlacements(version.plants, (plant) => plantTint(plant, painted)));
+            if (level > 0 || hasNext) untrack.push(this.bands_.add(e, from, hasNext ? next : Infinity));
             if (built.instance) { drawWith(field, e, built.instance); drawn.push(e); }
         }
-        return { entity: cell, handles: [], shared, drawn };
+        return { entity: cell, handles: [], shared, drawn, dispose: () => { for (const stop of untrack) stop(); } };
     }
 
     /** The field's mesh for one version of its plants, made the first time a cell asks for it. */
