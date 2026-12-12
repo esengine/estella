@@ -1,0 +1,14 @@
+{
+  "frames": 100,
+  "inputs": [
+    { "frame": 4, "kind": "key_down", "code": "Digit2" },
+    { "frame": 6, "kind": "key_up", "code": "Digit2" }
+  ],
+  "expect": [
+    { "entity": "Rose glass", "component": "MeshRenderer", "op": "exists" },
+    { "entity": "Sanctuary", "component": "Transform", "op": "exists" },
+    { "entity": "Broken runner", "component": "MeshRenderer", "op": "exists" },
+    { "entity": "Votive light", "component": "Light", "field": "intensity", "op": "changed" },
+    { "entity": "Choir", "component": "Camera", "field": "priority", "op": "==", "value": 10 }
+  ]
+}

@@ -37,6 +37,7 @@ for your own game.
 | **trail-demo** | Effects | The built-in `TrailRenderer` — comet, mouse-follow and dash trails with distinct width/color/blend configs, plus `Trail.clear` on teleport. |
 | **postprocess-effects** | Effects | Full-screen post-processing: bloom, vignette, color grading. |
 | **lighting-2d** | Rendering | Dynamic 2D lights and soft shadow casters over `Sprite.lit` surfaces. |
+| **[rose-abbey](./rose-abbey/)** | 3D | A ruined Gothic abbey with a stained-glass rose, flickering braziers and four camera views. Press 1–4 or click to change views. |
 | **effects-gallery** | Rendering | The built-in material effect templates — hit flash, outline, dissolve, pixelate, UV scroll — with params driven from code. |
 | **render-texture** | Rendering | Render-to-texture — a live minimap painted with the `Draw` API into a `RenderTexture`, resolution cycling on R. |
 | **texture-canvas** | Rendering | Compose a picture at run time — a blank `TextureCanvas`, textures pasted in at pixel positions, the result shown on a `Sprite`. |

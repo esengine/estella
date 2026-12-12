@@ -1,0 +1,7759 @@
+{
+  "version": 4,
+  "name": "Rose Abbey",
+  "entities": [
+    {
+      "id": 0,
+      "name": "Views",
+      "parent": null,
+      "children": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "Gallery",
+      "parent": 0,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -665,
+              "y": 570,
+              "z": 2540
+            },
+            "rotation": {
+              "x": -0.104210690893052,
+              "y": -0.09930615722320786,
+              "z": -0.010458264331652619,
+              "w": 0.98952970837076
+            }
+          }
+        },
+        {
+          "type": "Camera",
+          "data": {
+            "projectionType": 0,
+            "fov": 60.5,
+            "nearPlane": 8,
+            "farPlane": 14500,
+            "isActive": true,
+            "priority": 10,
+            "clearFlags": 3
+          }
+        },
+        {
+          "type": "AbbeyView",
+          "data": {
+            "key": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Choir",
+      "parent": 0,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 162,
+              "z": 1560
+            },
+            "rotation": {
+              "x": 0.09423579737521078,
+              "y": 0,
+              "z": 0,
+              "w": 0.9955499055763394
+            }
+          }
+        },
+        {
+          "type": "Camera",
+          "data": {
+            "projectionType": 0,
+            "fov": 52,
+            "nearPlane": 8,
+            "farPlane": 14500,
+            "isActive": true,
+            "priority": 0,
+            "clearFlags": 3
+          }
+        },
+        {
+          "type": "AbbeyView",
+          "data": {
+            "key": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Transept",
+      "parent": 0,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 745,
+              "y": 275,
+              "z": 1145
+            },
+            "rotation": {
+              "x": 0.06623794545124259,
+              "y": 0.33935886037996893,
+              "z": -0.023963808726117985,
+              "w": 0.9380159030290185
+            }
+          }
+        },
+        {
+          "type": "Camera",
+          "data": {
+            "projectionType": 0,
+            "fov": 64,
+            "nearPlane": 8,
+            "farPlane": 14500,
+            "isActive": true,
+            "priority": 0,
+            "clearFlags": 3
+          }
+        },
+        {
+          "type": "AbbeyView",
+          "data": {
+            "key": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Vespers",
+      "parent": 0,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -245.00000000000003,
+              "y": 185,
+              "z": 670
+            },
+            "rotation": {
+              "x": 0.06397551076127626,
+              "y": -0.2025986588211311,
+              "z": 0.013265398181617497,
+              "w": 0.9770798056851835
+            }
+          }
+        },
+        {
+          "type": "Camera",
+          "data": {
+            "projectionType": 0,
+            "fov": 47,
+            "nearPlane": 8,
+            "farPlane": 14500,
+            "isActive": true,
+            "priority": 0,
+            "clearFlags": 3
+          }
+        },
+        {
+          "type": "AbbeyView",
+          "data": {
+            "key": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Camera brain",
+      "parent": 0,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {}
+        },
+        {
+          "type": "CameraBrain",
+          "data": {
+            "defaultBlend": 1.05,
+            "blendCurve": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Daybreak",
+      "parent": null,
+      "children": [
+        7,
+        8,
+        9,
+        10
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Morning sun",
+      "parent": 6,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 1000,
+              "z": 1000
+            },
+            "rotation": {
+              "x": -0.19033762790378467,
+              "y": 0.7701964153322776,
+              "z": 0.2682772710711119,
+              "w": 0.5464397268134037
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 1,
+            "enabled": true,
+            "color": {
+              "r": 1,
+              "g": 0.82,
+              "b": 0.66,
+              "a": 1
+            },
+            "intensity": 1.26,
+            "meshShadows": true,
+            "shadowExtent": 2500,
+            "shadowStrength": 0.977,
+            "shadowSoftness": 0.94
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Open sky",
+      "parent": 6,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {}
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 2,
+            "enabled": true,
+            "color": {
+              "r": 0.85,
+              "g": 0.82,
+              "b": 0.91,
+              "a": 1
+            },
+            "intensity": 0.268,
+            "hemisphere": true,
+            "groundColor": {
+              "r": 0.68,
+              "g": 0.44,
+              "b": 0.31,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Air and lens",
+      "parent": 6,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {}
+        },
+        {
+          "type": "PostProcessVolume",
+          "data": {
+            "isGlobal": true,
+            "weight": 1,
+            "priority": 0,
+            "effects": [
+              {
+                "type": "ssao",
+                "enabled": true,
+                "uniforms": {
+                  "u_radius": 75,
+                  "u_intensity": 1.32,
+                  "u_bias": 0.05,
+                  "u_power": 1.6
+                },
+                "colors": {}
+              },
+              {
+                "type": "heightFog",
+                "enabled": true,
+                "uniforms": {
+                  "u_density": 0.000095,
+                  "u_baseHeight": 0,
+                  "u_heightFalloff": 0.00025,
+                  "u_startDistance": 490,
+                  "u_maxOpacity": 0.62,
+                  "u_inscatter": 0.66,
+                  "u_skyFog": 0.1,
+                  "u_volumetric": 0.88,
+                  "u_volumeRange": 4000,
+                  "u_sunExponent": 3
+                },
+                "colors": {
+                  "u_fogColor": {
+                    "r": 0.47,
+                    "g": 0.398,
+                    "b": 0.348,
+                    "a": 1
+                  }
+                }
+              },
+              {
+                "type": "bloom",
+                "enabled": true,
+                "uniforms": {
+                  "u_threshold": 1.03,
+                  "u_intensity": 0.62,
+                  "u_radius": 1.36
+                },
+                "colors": {}
+              },
+              {
+                "type": "colorGrade",
+                "enabled": true,
+                "uniforms": {
+                  "u_exposure": -0.06,
+                  "u_contrast": 1.057,
+                  "u_saturation": 0.88
+                },
+                "colors": {}
+              },
+              {
+                "type": "vignette",
+                "enabled": true,
+                "uniforms": {
+                  "u_intensity": 0.27,
+                  "u_softness": 0.76
+                },
+                "colors": {}
+              },
+              {
+                "type": "fxaa",
+                "enabled": true,
+                "uniforms": {
+                  "u_intensity": 1
+                },
+                "colors": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Gilded dust",
+      "parent": 6,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 450,
+              "z": 975
+            }
+          }
+        },
+        {
+          "type": "ParticleEmitter",
+          "data": {
+            "enabled": true,
+            "looping": true,
+            "playOnStart": true,
+            "simulationSpace": 0,
+            "texture": "@uuid:8b8d1f81-fdee-4898-a037-b33020ed8114",
+            "shape": 2,
+            "shapeSize": {
+              "x": 1650,
+              "y": 880,
+              "z": 1550
+            },
+            "rate": 62,
+            "maxParticles": 440,
+            "lifetimeMin": 4,
+            "lifetimeMax": 7,
+            "speedMin": 0,
+            "speedMax": 0,
+            "gravity": {
+              "x": 5,
+              "y": -5,
+              "z": 1
+            },
+            "startColor": {
+              "r": 1,
+              "g": 0.78,
+              "b": 0.46,
+              "a": 0.65
+            },
+            "endColor": {
+              "r": 1,
+              "g": 0.83,
+              "b": 0.6,
+              "a": 0
+            },
+            "startSizeMin": 2,
+            "startSizeMax": 6,
+            "endSizeMin": 1,
+            "endSizeMax": 3,
+            "blendMode": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Sanctuary",
+      "parent": null,
+      "children": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        26,
+        29,
+        32,
+        35,
+        38,
+        39,
+        40,
+        43,
+        46,
+        49,
+        52,
+        55,
+        56,
+        57,
+        58
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "High gable",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:29bd511d-21cb-43a6-9fba-920ba9172538",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "North chapel",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -763,
+              "y": 0,
+              "z": -113.99999999999999
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.20356715990477797,
+              "z": 0,
+              "w": 0.9790609845195051
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:91ff441e-ae07-44b1-a8c2-ea5c62dff8d3",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "South chapel",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 763,
+              "y": 0,
+              "z": -113.99999999999999
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.20356715990477797,
+              "z": 0,
+              "w": 0.9790609845195051
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:91ff441e-ae07-44b1-a8c2-ea5c62dff8d3",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Carved tracery",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 778,
+              "z": 11.5
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 0.953,
+              "y": 0.953,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:5976d6fe-27d0-4518-8bb1-6580cbc5a59e",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "Rose glass",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 778,
+              "z": 11.5
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 0.953,
+              "y": 0.953,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:faa00af1-e4c7-460e-9501-20b61b916ccf",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 3.14,
+              "g": 3.14,
+              "b": 3.14,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "Light through the rose",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 115.99999999999999,
+              "y": 788,
+              "z": 192
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.967,
+              "b": 0.96,
+              "a": 1
+            },
+            "intensity": 6.2,
+            "radius": 623,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "name": "Reflected sky",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -209,
+              "y": 936.9999999999999,
+              "z": 204.99999999999997
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 0.85,
+              "g": 0.908,
+              "b": 1,
+              "a": 1
+            },
+            "intensity": 1.94,
+            "radius": 429,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "name": "Four steps",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:480d1c28-0d56-4597-9e9f-1ded5154e6aa",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "name": "Altar and cross",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e0633f26-19c4-4add-85b4-a5b9d0e0013c",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "name": "Gold leaf",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:fafc931c-65b9-4279-af59-b8347c4f68fe",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 4,
+              "g": 4,
+              "b": 4,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "name": "Crimson frontal",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8a668d7d-74f5-4095-bab8-e0725779f20c",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "name": "Votives -1 · 1",
+      "parent": 11,
+      "children": [
+        24,
+        25
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -121,
+              "y": 183,
+              "z": 156
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.13791939989954458,
+              "z": 0,
+              "w": 0.990443455797124
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Wax",
+      "parent": 23,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "name": "Wicks",
+      "parent": 23,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "name": "Votives -1 · 2",
+      "parent": 11,
+      "children": [
+        27,
+        28
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -234,
+              "y": 184,
+              "z": 123
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.2746799588694151,
+              "z": 0,
+              "w": 0.9615357092669499
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "name": "Wax",
+      "parent": 26,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "name": "Wicks",
+      "parent": 26,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "name": "Votives -1 · 3",
+      "parent": 11,
+      "children": [
+        30,
+        31
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -325,
+              "y": 68,
+              "z": 211
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.05391193502308068,
+              "z": 0,
+              "w": 0.9985456941282492
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "name": "Wax",
+      "parent": 29,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "name": "Wicks",
+      "parent": 29,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "name": "Votives -1 · 4",
+      "parent": 11,
+      "children": [
+        33,
+        34
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -326,
+              "y": 68,
+              "z": 273
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.07357563361516774,
+              "z": 0,
+              "w": 0.9972896400435165
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "name": "Wax",
+      "parent": 32,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "name": "Wicks",
+      "parent": 32,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "name": "Votives -1 · 5",
+      "parent": 11,
+      "children": [
+        36,
+        37
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -380,
+              "y": 17,
+              "z": 386
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.22682582338579863,
+              "z": 0,
+              "w": 0.9739353396634474
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "name": "Wax",
+      "parent": 35,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "name": "Wicks",
+      "parent": 35,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "name": "Gospel light",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -244,
+              "y": 238,
+              "z": 198
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.68,
+              "b": 0.4,
+              "a": 1
+            },
+            "intensity": 6.45,
+            "radius": 398,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 6.45,
+            "phase": 9.511654095025733
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "name": "Step light -1",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -336,
+              "y": 125,
+              "z": 323
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.69,
+              "b": 0.41,
+              "a": 1
+            },
+            "intensity": 4.1,
+            "radius": 295,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 4.1,
+            "phase": 24.406357975210994
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Votives 1 · 1",
+      "parent": 11,
+      "children": [
+        41,
+        42
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 121,
+              "y": 183,
+              "z": 156
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.21077337777426908,
+              "z": 0,
+              "w": 0.9775349524296434
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "name": "Wax",
+      "parent": 40,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "name": "Wicks",
+      "parent": 40,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "name": "Votives 1 · 2",
+      "parent": 11,
+      "children": [
+        44,
+        45
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 234,
+              "y": 184,
+              "z": 123
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.21920641719392303,
+              "z": 0,
+              "w": 0.9756785057902033
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "name": "Wax",
+      "parent": 43,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "name": "Wicks",
+      "parent": 43,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "name": "Votives 1 · 3",
+      "parent": 11,
+      "children": [
+        47,
+        48
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 325,
+              "y": 68,
+              "z": 211
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.2703699264008562,
+              "z": 0,
+              "w": 0.9627565127787999
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "name": "Wax",
+      "parent": 46,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "name": "Wicks",
+      "parent": 46,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "name": "Votives 1 · 4",
+      "parent": 11,
+      "children": [
+        50,
+        51
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 326,
+              "y": 68,
+              "z": 273
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.05543162696424235,
+              "z": 0,
+              "w": 0.9984624853904612
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Wax",
+      "parent": 49,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "name": "Wicks",
+      "parent": 49,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Votives 1 · 5",
+      "parent": 11,
+      "children": [
+        53,
+        54
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 380,
+              "y": 17,
+              "z": 386
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.12770338526897146,
+              "z": 0,
+              "w": 0.9918124043340276
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "name": "Wax",
+      "parent": 52,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:590d9738-1e10-4898-a755-2714501aff94",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Wicks",
+      "parent": 52,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:e05130ca-bd96-4020-9a63-c0ec2b2fdc30",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 12,
+              "g": 12,
+              "b": 12,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Votive light",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 244,
+              "y": 238,
+              "z": 198
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.68,
+              "b": 0.4,
+              "a": 1
+            },
+            "intensity": 6.45,
+            "radius": 398,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 6.45,
+            "phase": 3.8596634846180677
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "name": "Step light 1",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 336,
+              "y": 125,
+              "z": 323
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.69,
+              "b": 0.41,
+              "a": 1
+            },
+            "intensity": 4.1,
+            "radius": 295,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 4.1,
+            "phase": 24.73556915600784
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "name": "Gilt halo",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 385,
+              "z": 247.00000000000003
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.84,
+              "b": 0.59,
+              "a": 1
+            },
+            "intensity": 5,
+            "radius": 520,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "name": "Candle bounce",
+      "parent": 11,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 154,
+              "z": 319
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.73,
+              "b": 0.45,
+              "a": 1
+            },
+            "intensity": 2.78,
+            "radius": 326,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "name": "Nave floor",
+      "parent": null,
+      "children": [
+        60,
+        61,
+        62
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "name": "Limestone flags",
+      "parent": 59,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:7c57e8bd-503d-4eaf-badb-268b40facd3d",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "name": "Wind rose",
+      "parent": 59,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 1255
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:1a3cfbba-8ae7-4d82-b1da-cdc4e2f0a1ca",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "name": "Broken runner",
+      "parent": 59,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8940d8de-33c1-44d5-8c0f-5d46322844ec",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "name": "Arcades",
+      "parent": null,
+      "children": [
+        64,
+        101,
+        138
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "name": "North aisle",
+      "parent": 63,
+      "children": [
+        65,
+        73,
+        74,
+        75,
+        77,
+        78,
+        79,
+        87,
+        88,
+        89,
+        96,
+        97,
+        98,
+        100
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "name": "Pier -1 · 1",
+      "parent": 64,
+      "children": [
+        66,
+        67,
+        72
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 314
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "name": "Clustered shaft",
+      "parent": 65,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "name": "Brazier 1",
+      "parent": 65,
+      "children": [
+        68,
+        69,
+        70,
+        71
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 115.7,
+              "y": 258,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "name": "Forged bowl",
+      "parent": 67,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:c7b25688-4978-4aaf-8d12-acc94ad83fb2",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "name": "Live coals",
+      "parent": 67,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d4d8d538-c994-43d6-9464-eac636b285c8",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 14,
+              "g": 14,
+              "b": 14,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "name": "Embers 1",
+      "parent": 67,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 2.7,
+              "z": 0
+            }
+          }
+        },
+        {
+          "type": "ParticleEmitter",
+          "data": {
+            "enabled": true,
+            "looping": true,
+            "playOnStart": true,
+            "simulationSpace": 0,
+            "texture": "@uuid:8b8d1f81-fdee-4898-a037-b33020ed8114",
+            "shape": 2,
+            "shapeSize": {
+              "x": 26,
+              "y": 5,
+              "z": 26
+            },
+            "rate": 82,
+            "maxParticles": 65,
+            "lifetimeMin": 0.22,
+            "lifetimeMax": 0.52,
+            "speedMin": 0,
+            "speedMax": 0,
+            "gravity": {
+              "x": 27,
+              "y": 390,
+              "z": 0
+            },
+            "startColor": {
+              "r": 1,
+              "g": 0.54,
+              "b": 0.08,
+              "a": 0.96
+            },
+            "endColor": {
+              "r": 1,
+              "g": 0.16,
+              "b": 0.01,
+              "a": 0
+            },
+            "startSizeMin": 31,
+            "startSizeMax": 56,
+            "endSizeMin": 7,
+            "endSizeMax": 13,
+            "blendMode": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "name": "Brazier light 1",
+      "parent": 67,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 32,
+              "z": 4.2
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.568,
+              "b": 0.25,
+              "a": 1
+            },
+            "intensity": 13.1,
+            "radius": 530,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 13.1,
+            "phase": 10.247856530360878
+          }
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "name": "Processional banner",
+      "parent": 65,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 619.4,
+              "z": 74.7
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:9efe1cb5-4fdd-42fb-9cea-354013248a9b",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "name": "Broken rib",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 600
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d89dfc8f-8257-4b71-bba6-3b1a0f6b39be",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "name": "Clerestory 1",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -1446,
+              "y": 0,
+              "z": 314
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "name": "Pier -1 · 2",
+      "parent": 64,
+      "children": [
+        76
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 886
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "name": "Fractured shaft",
+      "parent": 75,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:40c6c4e6-000f-4a85-8f6d-3f8f0febcfbd",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 77,
+      "name": "Broken rib",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 1172
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d89dfc8f-8257-4b71-bba6-3b1a0f6b39be",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 78,
+      "name": "Clerestory 2",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -1446,
+              "y": 0,
+              "z": 886
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 79,
+      "name": "Pier -1 · 3",
+      "parent": 64,
+      "children": [
+        80,
+        81,
+        86
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 1458
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 80,
+      "name": "Clustered shaft",
+      "parent": 79,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "name": "Brazier 2",
+      "parent": 79,
+      "children": [
+        82,
+        83,
+        84,
+        85
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 115.7,
+              "y": 258,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "name": "Forged bowl",
+      "parent": 81,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:c7b25688-4978-4aaf-8d12-acc94ad83fb2",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "name": "Live coals",
+      "parent": 81,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d4d8d538-c994-43d6-9464-eac636b285c8",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 14,
+              "g": 14,
+              "b": 14,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "name": "Embers 2",
+      "parent": 81,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 2.7,
+              "z": 0
+            }
+          }
+        },
+        {
+          "type": "ParticleEmitter",
+          "data": {
+            "enabled": true,
+            "looping": true,
+            "playOnStart": true,
+            "simulationSpace": 0,
+            "texture": "@uuid:8b8d1f81-fdee-4898-a037-b33020ed8114",
+            "shape": 2,
+            "shapeSize": {
+              "x": 26,
+              "y": 5,
+              "z": 26
+            },
+            "rate": 82,
+            "maxParticles": 65,
+            "lifetimeMin": 0.22,
+            "lifetimeMax": 0.52,
+            "speedMin": 0,
+            "speedMax": 0,
+            "gravity": {
+              "x": 27,
+              "y": 390,
+              "z": 0
+            },
+            "startColor": {
+              "r": 1,
+              "g": 0.54,
+              "b": 0.08,
+              "a": 0.96
+            },
+            "endColor": {
+              "r": 1,
+              "g": 0.16,
+              "b": 0.01,
+              "a": 0
+            },
+            "startSizeMin": 31,
+            "startSizeMax": 56,
+            "endSizeMin": 7,
+            "endSizeMax": 13,
+            "blendMode": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 85,
+      "name": "Brazier light 2",
+      "parent": 81,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 32,
+              "z": 4.2
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.568,
+              "b": 0.25,
+              "a": 1
+            },
+            "intensity": 13.1,
+            "radius": 530,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 13.1,
+            "phase": 19.964162200922146
+          }
+        }
+      ]
+    },
+    {
+      "id": 86,
+      "name": "Processional banner",
+      "parent": 79,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 619.4,
+              "z": 74.7
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:9efe1cb5-4fdd-42fb-9cea-354013248a9b",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 87,
+      "name": "Ogive",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 1744.0000000000002
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:dae270fc-7c9b-4769-b4a1-c46fc028fec5",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 88,
+      "name": "Clerestory 3",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -1446,
+              "y": 0,
+              "z": 1458
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 89,
+      "name": "Pier -1 · 4",
+      "parent": 64,
+      "children": [
+        90,
+        91
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 2030
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 90,
+      "name": "Clustered shaft",
+      "parent": 89,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 91,
+      "name": "Brazier 3",
+      "parent": 89,
+      "children": [
+        92,
+        93,
+        94,
+        95
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 115.7,
+              "y": 258,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 92,
+      "name": "Forged bowl",
+      "parent": 91,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:c7b25688-4978-4aaf-8d12-acc94ad83fb2",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 93,
+      "name": "Live coals",
+      "parent": 91,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d4d8d538-c994-43d6-9464-eac636b285c8",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 14,
+              "g": 14,
+              "b": 14,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 94,
+      "name": "Embers 3",
+      "parent": 91,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 2.7,
+              "z": 0
+            }
+          }
+        },
+        {
+          "type": "ParticleEmitter",
+          "data": {
+            "enabled": true,
+            "looping": true,
+            "playOnStart": true,
+            "simulationSpace": 0,
+            "texture": "@uuid:8b8d1f81-fdee-4898-a037-b33020ed8114",
+            "shape": 2,
+            "shapeSize": {
+              "x": 26,
+              "y": 5,
+              "z": 26
+            },
+            "rate": 82,
+            "maxParticles": 65,
+            "lifetimeMin": 0.22,
+            "lifetimeMax": 0.52,
+            "speedMin": 0,
+            "speedMax": 0,
+            "gravity": {
+              "x": 27,
+              "y": 390,
+              "z": 0
+            },
+            "startColor": {
+              "r": 1,
+              "g": 0.54,
+              "b": 0.08,
+              "a": 0.96
+            },
+            "endColor": {
+              "r": 1,
+              "g": 0.16,
+              "b": 0.01,
+              "a": 0
+            },
+            "startSizeMin": 31,
+            "startSizeMax": 56,
+            "endSizeMin": 7,
+            "endSizeMax": 13,
+            "blendMode": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 95,
+      "name": "Brazier light 3",
+      "parent": 91,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 32,
+              "z": 4.2
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.568,
+              "b": 0.25,
+              "a": 1
+            },
+            "intensity": 13.1,
+            "radius": 530,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 13.1,
+            "phase": 1.0762371090240777
+          }
+        }
+      ]
+    },
+    {
+      "id": 96,
+      "name": "Ogive",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 2316
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:dae270fc-7c9b-4769-b4a1-c46fc028fec5",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 97,
+      "name": "Clerestory 4",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -1446,
+              "y": 0,
+              "z": 2030
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 98,
+      "name": "Pier -1 · 5",
+      "parent": 64,
+      "children": [
+        99
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -986,
+              "y": 0,
+              "z": 2602
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 99,
+      "name": "Clustered shaft",
+      "parent": 98,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 100,
+      "name": "Clerestory 5",
+      "parent": 64,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -1446,
+              "y": 0,
+              "z": 2602
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "name": "South aisle",
+      "parent": 63,
+      "children": [
+        102,
+        110,
+        111,
+        112,
+        114,
+        115,
+        116,
+        124,
+        125,
+        126,
+        133,
+        134,
+        135,
+        137
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "name": "Pier 1 · 1",
+      "parent": 101,
+      "children": [
+        103,
+        104,
+        109
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 314
+            },
+            "rotation": {
+              "x": 0,
+              "y": 1,
+              "z": 0,
+              "w": 6.123233995736766e-17
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "name": "Clustered shaft",
+      "parent": 102,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "name": "Brazier 4",
+      "parent": 102,
+      "children": [
+        105,
+        106,
+        107,
+        108
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 115.7,
+              "y": 258,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 105,
+      "name": "Forged bowl",
+      "parent": 104,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:c7b25688-4978-4aaf-8d12-acc94ad83fb2",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 106,
+      "name": "Live coals",
+      "parent": 104,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d4d8d538-c994-43d6-9464-eac636b285c8",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 14,
+              "g": 14,
+              "b": 14,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 107,
+      "name": "Embers 4",
+      "parent": 104,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 2.7,
+              "z": 0
+            }
+          }
+        },
+        {
+          "type": "ParticleEmitter",
+          "data": {
+            "enabled": true,
+            "looping": true,
+            "playOnStart": true,
+            "simulationSpace": 0,
+            "texture": "@uuid:8b8d1f81-fdee-4898-a037-b33020ed8114",
+            "shape": 2,
+            "shapeSize": {
+              "x": 26,
+              "y": 5,
+              "z": 26
+            },
+            "rate": 82,
+            "maxParticles": 65,
+            "lifetimeMin": 0.22,
+            "lifetimeMax": 0.52,
+            "speedMin": 0,
+            "speedMax": 0,
+            "gravity": {
+              "x": 27,
+              "y": 390,
+              "z": 0
+            },
+            "startColor": {
+              "r": 1,
+              "g": 0.54,
+              "b": 0.08,
+              "a": 0.96
+            },
+            "endColor": {
+              "r": 1,
+              "g": 0.16,
+              "b": 0.01,
+              "a": 0
+            },
+            "startSizeMin": 31,
+            "startSizeMax": 56,
+            "endSizeMin": 7,
+            "endSizeMax": 13,
+            "blendMode": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 108,
+      "name": "Brazier light 4",
+      "parent": 104,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 32,
+              "z": 4.2
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.568,
+              "b": 0.25,
+              "a": 1
+            },
+            "intensity": 13.1,
+            "radius": 530,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 13.1,
+            "phase": 25.839224694063887
+          }
+        }
+      ]
+    },
+    {
+      "id": 109,
+      "name": "Processional banner",
+      "parent": 102,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 619.4,
+              "z": -74.7
+            },
+            "rotation": {
+              "x": 0,
+              "y": 1,
+              "z": 0,
+              "w": 6.123233995736766e-17
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:9efe1cb5-4fdd-42fb-9cea-354013248a9b",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 110,
+      "name": "Ogive",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 600
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:dae270fc-7c9b-4769-b4a1-c46fc028fec5",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 111,
+      "name": "Clerestory 1",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 1446,
+              "y": 0,
+              "z": 314
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "name": "Pier 1 · 2",
+      "parent": 101,
+      "children": [
+        113
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 886
+            },
+            "rotation": {
+              "x": 0,
+              "y": 1,
+              "z": 0,
+              "w": 6.123233995736766e-17
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 113,
+      "name": "Clustered shaft",
+      "parent": 112,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 114,
+      "name": "Ogive",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 1172
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:dae270fc-7c9b-4769-b4a1-c46fc028fec5",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 115,
+      "name": "Clerestory 2",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 1446,
+              "y": 0,
+              "z": 886
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 116,
+      "name": "Pier 1 · 3",
+      "parent": 101,
+      "children": [
+        117,
+        118,
+        123
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 1458
+            },
+            "rotation": {
+              "x": 0,
+              "y": 1,
+              "z": 0,
+              "w": 6.123233995736766e-17
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 117,
+      "name": "Clustered shaft",
+      "parent": 116,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 118,
+      "name": "Brazier 5",
+      "parent": 116,
+      "children": [
+        119,
+        120,
+        121,
+        122
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 115.7,
+              "y": 258,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 119,
+      "name": "Forged bowl",
+      "parent": 118,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:c7b25688-4978-4aaf-8d12-acc94ad83fb2",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 120,
+      "name": "Live coals",
+      "parent": 118,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d4d8d538-c994-43d6-9464-eac636b285c8",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 14,
+              "g": 14,
+              "b": 14,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 121,
+      "name": "Embers 5",
+      "parent": 118,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 2.7,
+              "z": 0
+            }
+          }
+        },
+        {
+          "type": "ParticleEmitter",
+          "data": {
+            "enabled": true,
+            "looping": true,
+            "playOnStart": true,
+            "simulationSpace": 0,
+            "texture": "@uuid:8b8d1f81-fdee-4898-a037-b33020ed8114",
+            "shape": 2,
+            "shapeSize": {
+              "x": 26,
+              "y": 5,
+              "z": 26
+            },
+            "rate": 82,
+            "maxParticles": 65,
+            "lifetimeMin": 0.22,
+            "lifetimeMax": 0.52,
+            "speedMin": 0,
+            "speedMax": 0,
+            "gravity": {
+              "x": 27,
+              "y": 390,
+              "z": 0
+            },
+            "startColor": {
+              "r": 1,
+              "g": 0.54,
+              "b": 0.08,
+              "a": 0.96
+            },
+            "endColor": {
+              "r": 1,
+              "g": 0.16,
+              "b": 0.01,
+              "a": 0
+            },
+            "startSizeMin": 31,
+            "startSizeMax": 56,
+            "endSizeMin": 7,
+            "endSizeMax": 13,
+            "blendMode": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 122,
+      "name": "Brazier light 5",
+      "parent": 118,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 32,
+              "z": 4.2
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.568,
+              "b": 0.25,
+              "a": 1
+            },
+            "intensity": 13.1,
+            "radius": 530,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 13.1,
+            "phase": 10.817319934722036
+          }
+        }
+      ]
+    },
+    {
+      "id": 123,
+      "name": "Processional banner",
+      "parent": 116,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 619.4,
+              "z": -74.7
+            },
+            "rotation": {
+              "x": 0,
+              "y": 1,
+              "z": 0,
+              "w": 6.123233995736766e-17
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:9efe1cb5-4fdd-42fb-9cea-354013248a9b",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 124,
+      "name": "Ogive",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 1744.0000000000002
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:dae270fc-7c9b-4769-b4a1-c46fc028fec5",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 125,
+      "name": "Clerestory 3",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 1446,
+              "y": 0,
+              "z": 1458
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 126,
+      "name": "Pier 1 · 4",
+      "parent": 101,
+      "children": [
+        127,
+        128
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 2030
+            },
+            "rotation": {
+              "x": 0,
+              "y": 1,
+              "z": 0,
+              "w": 6.123233995736766e-17
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 127,
+      "name": "Clustered shaft",
+      "parent": 126,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 128,
+      "name": "Brazier 6",
+      "parent": 126,
+      "children": [
+        129,
+        130,
+        131,
+        132
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 115.7,
+              "y": 258,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 129,
+      "name": "Forged bowl",
+      "parent": 128,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:c7b25688-4978-4aaf-8d12-acc94ad83fb2",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 130,
+      "name": "Live coals",
+      "parent": 128,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:d4d8d538-c994-43d6-9464-eac636b285c8",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 14,
+              "g": 14,
+              "b": 14,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 131,
+      "name": "Embers 6",
+      "parent": 128,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 2.7,
+              "z": 0
+            }
+          }
+        },
+        {
+          "type": "ParticleEmitter",
+          "data": {
+            "enabled": true,
+            "looping": true,
+            "playOnStart": true,
+            "simulationSpace": 0,
+            "texture": "@uuid:8b8d1f81-fdee-4898-a037-b33020ed8114",
+            "shape": 2,
+            "shapeSize": {
+              "x": 26,
+              "y": 5,
+              "z": 26
+            },
+            "rate": 82,
+            "maxParticles": 65,
+            "lifetimeMin": 0.22,
+            "lifetimeMax": 0.52,
+            "speedMin": 0,
+            "speedMax": 0,
+            "gravity": {
+              "x": 27,
+              "y": 390,
+              "z": 0
+            },
+            "startColor": {
+              "r": 1,
+              "g": 0.54,
+              "b": 0.08,
+              "a": 0.96
+            },
+            "endColor": {
+              "r": 1,
+              "g": 0.16,
+              "b": 0.01,
+              "a": 0
+            },
+            "startSizeMin": 31,
+            "startSizeMax": 56,
+            "endSizeMin": 7,
+            "endSizeMax": 13,
+            "blendMode": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": 132,
+      "name": "Brazier light 6",
+      "parent": 128,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 32,
+              "z": 4.2
+            }
+          }
+        },
+        {
+          "type": "Light",
+          "data": {
+            "type": 0,
+            "color": {
+              "r": 1,
+              "g": 0.568,
+              "b": 0.25,
+              "a": 1
+            },
+            "intensity": 13.1,
+            "radius": 530,
+            "innerRadius": 12,
+            "falloff": 1.8,
+            "enabled": true
+          }
+        },
+        {
+          "type": "Firelight",
+          "data": {
+            "intensity": 13.1,
+            "phase": 15.804622809402645
+          }
+        }
+      ]
+    },
+    {
+      "id": 133,
+      "name": "Ogive",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 2316
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:dae270fc-7c9b-4769-b4a1-c46fc028fec5",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 134,
+      "name": "Clerestory 4",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 1446,
+              "y": 0,
+              "z": 2030
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 135,
+      "name": "Pier 1 · 5",
+      "parent": 101,
+      "children": [
+        136
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 986,
+              "y": 0,
+              "z": 2602
+            },
+            "rotation": {
+              "x": 0,
+              "y": 1,
+              "z": 0,
+              "w": 6.123233995736766e-17
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 136,
+      "name": "Clustered shaft",
+      "parent": 135,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:8e15c8a2-84db-472b-9a0c-caa5cf4d1ca4",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 137,
+      "name": "Clerestory 5",
+      "parent": 101,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 1446,
+              "y": 0,
+              "z": 2602
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.7071067811865475,
+              "z": 0,
+              "w": 0.7071067811865476
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:aa55f667-12d2-4363-9837-6f2fe856f30a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 138,
+      "name": "Vault fragments",
+      "parent": 63,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:21ff57cc-8b38-4f8e-b266-bca29203a3c6",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 139,
+      "name": "Choir stalls",
+      "parent": null,
+      "children": [
+        140,
+        141,
+        142,
+        143,
+        144,
+        145,
+        146,
+        147,
+        148,
+        149,
+        150,
+        151,
+        152,
+        153,
+        154,
+        155,
+        156,
+        157,
+        158,
+        159
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 140,
+      "name": "Oak pew -1 · 1",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -548,
+              "y": 0,
+              "z": 548
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.0799146939691727,
+              "z": 0,
+              "w": 0.9968017063026194
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 141,
+      "name": "Oak pew -1 · 5",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -585,
+              "y": 0,
+              "z": 1220
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.22310636213174545,
+              "z": 0,
+              "w": 0.9747941070689433
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 142,
+      "name": "Oak pew -1 · 6",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -585,
+              "y": 0,
+              "z": 1388
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.006931442549343442,
+              "z": 0,
+              "w": 0.9999759772635466
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 143,
+      "name": "Oak pew -1 · 7",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -585,
+              "y": 0,
+              "z": 1556
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.010604555830960366,
+              "z": 0,
+              "w": 0.9999437701169142
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 144,
+      "name": "Oak pew -1 · 8",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -548,
+              "y": 0,
+              "z": 1723.9999999999998
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.0020433574437153383,
+              "z": 0,
+              "w": 0.9999979123429994
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 145,
+      "name": "Oak pew -1 · 9",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -548,
+              "y": 0,
+              "z": 1892.0000000000002
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.005109335357603305,
+              "z": 0,
+              "w": 0.9999869472609147
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 146,
+      "name": "Oak pew -1 · 10",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -548,
+              "y": 0,
+              "z": 2060
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.008632542471332057,
+              "z": 0,
+              "w": 0.9999627389110459
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 147,
+      "name": "Oak pew -1 · 11",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -548,
+              "y": 0,
+              "z": 2228
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.010422284329367922,
+              "z": 0,
+              "w": 0.9999456865197018
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 148,
+      "name": "Oak pew -1 · 12",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -548,
+              "y": 0,
+              "z": 2396
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.0018968198012424694,
+              "z": 0,
+              "w": 0.9999982010357027
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 149,
+      "name": "Oak pew 1 · 1",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 548,
+              "y": 0,
+              "z": 548
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.0799146939691727,
+              "z": 0,
+              "w": 0.9968017063026194
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 150,
+      "name": "Oak pew 1 · 2",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 548,
+              "y": 0,
+              "z": 716
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.007320473156520055,
+              "z": 0,
+              "w": 0.9999732049773957
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 151,
+      "name": "Oak pew 1 · 3",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 585,
+              "y": 0,
+              "z": 884
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.0033910372454836095,
+              "z": 0,
+              "w": 0.999994250416671
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 152,
+      "name": "Oak pew 1 · 6",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 585,
+              "y": 0,
+              "z": 1388
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.0021046539737218798,
+              "z": 0,
+              "w": 0.9999977852133728
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 153,
+      "name": "Oak pew 1 · 7",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 585,
+              "y": 0,
+              "z": 1556
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.0010645762314897284,
+              "z": 0,
+              "w": 0.9999994333385631
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 154,
+      "name": "Oak pew 1 · 8",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 548,
+              "y": 0,
+              "z": 1723.9999999999998
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.003107059266572339,
+              "z": 0,
+              "w": 0.9999951730797074
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 155,
+      "name": "Oak pew 1 · 9",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 548,
+              "y": 0,
+              "z": 1892.0000000000002
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.009340320087161348,
+              "z": 0,
+              "w": 0.9999563782589065
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 156,
+      "name": "Oak pew 1 · 10",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 548,
+              "y": 0,
+              "z": 2060
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.005555750822635741,
+              "z": 0,
+              "w": 0.999984566697305
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 157,
+      "name": "Oak pew 1 · 11",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 548,
+              "y": 0,
+              "z": 2228
+            },
+            "rotation": {
+              "x": 0,
+              "y": -0.005094027983675103,
+              "z": 0,
+              "w": 0.9999870253552801
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 158,
+      "name": "Oak pew 1 · 12",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 548,
+              "y": 0,
+              "z": 2396
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.005592486065057174,
+              "z": 0,
+              "w": 0.9999843619275314
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 159,
+      "name": "Dislodged pew",
+      "parent": 139,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -578,
+              "y": 0,
+              "z": 998
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.1543800992911434,
+              "z": 0,
+              "w": 0.9880115307742399
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:f272fa9e-411c-4f76-8c33-7c318626127a",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 160,
+      "name": "Collapse",
+      "parent": null,
+      "children": [
+        161,
+        162,
+        163,
+        164,
+        165,
+        166,
+        167,
+        168,
+        169,
+        170,
+        171,
+        172,
+        173,
+        174
+      ],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 161,
+      "name": "Fallen vault",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -935,
+              "y": 0,
+              "z": 961.9999999999999
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:397876e3-9dcb-4718-81ab-9e23d0aac41e",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 162,
+      "name": "Scree 1",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -884,
+              "y": 0,
+              "z": 1031
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.5882590396881131,
+              "z": 0,
+              "w": -0.8086725556275661
+            },
+            "scale": {
+              "x": 1.54,
+              "y": 1.54,
+              "z": 1.54
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 163,
+      "name": "Scree 2",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -719,
+              "y": 0,
+              "z": 841
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.3650221267515693,
+              "z": 0,
+              "w": -0.9309988437059207
+            },
+            "scale": {
+              "x": 1.08,
+              "y": 1.08,
+              "z": 1.08
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 164,
+      "name": "Scree 3",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -971.0000000000001,
+              "y": 0,
+              "z": 1356
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.012770694340984202,
+              "z": 0,
+              "w": -0.9999184513579341
+            },
+            "scale": {
+              "x": 0.92,
+              "y": 0.92,
+              "z": 0.92
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 165,
+      "name": "Scree 4",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -1002.9999999999999,
+              "y": 0,
+              "z": 1536
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.8193770466358314,
+              "z": 0,
+              "w": -0.5732549654790114
+            },
+            "scale": {
+              "x": 0.8,
+              "y": 0.8,
+              "z": 0.8
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 166,
+      "name": "Scree 5",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -564,
+              "y": 0,
+              "z": 409.99999999999994
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.9964889736315663,
+              "z": 0,
+              "w": 0.08372410304510564
+            },
+            "scale": {
+              "x": 0.76,
+              "y": 0.76,
+              "z": 0.76
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 167,
+      "name": "Scree 6",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 529,
+              "y": 0,
+              "z": 405.99999999999994
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.5713493533968012,
+              "z": 0,
+              "w": -0.8207069613284983
+            },
+            "scale": {
+              "x": 0.61,
+              "y": 0.61,
+              "z": 0.61
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 168,
+      "name": "Scree 7",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 897.0000000000001,
+              "y": 0,
+              "z": 943
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.755693639238032,
+              "z": 0,
+              "w": -0.6549252809406422
+            },
+            "scale": {
+              "x": 0.57,
+              "y": 0.57,
+              "z": 0.57
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 169,
+      "name": "Scree 8",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 1183,
+              "y": 0,
+              "z": 1162
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.3861307632513036,
+              "z": 0,
+              "w": 0.9224440544938027
+            },
+            "scale": {
+              "x": 1.18,
+              "y": 1.18,
+              "z": 1.18
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 170,
+      "name": "Scree 9",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -667,
+              "y": 0,
+              "z": 1512
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.9532123973536089,
+              "z": 0,
+              "w": 0.30230138195414474
+            },
+            "scale": {
+              "x": 0.44,
+              "y": 0.44,
+              "z": 0.44
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 171,
+      "name": "Scree 10",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -300,
+              "y": 0,
+              "z": 742
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.7310317862020469,
+              "z": 0,
+              "w": 0.6823434088215734
+            },
+            "scale": {
+              "x": 0.49,
+              "y": 0.49,
+              "z": 0.49
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 172,
+      "name": "Scree 11",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 321,
+              "y": 0,
+              "z": 1667.0000000000002
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.5359986062539133,
+              "z": 0,
+              "w": 0.8442188662271547
+            },
+            "scale": {
+              "x": 0.54,
+              "y": 0.54,
+              "z": 0.54
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 173,
+      "name": "Scree 12",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": -886,
+              "y": 0,
+              "z": 1826.0000000000002
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0.9831763334144147,
+              "z": 0,
+              "w": -0.18265896477804672
+            },
+            "scale": {
+              "x": 0.57,
+              "y": 0.57,
+              "z": 0.57
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:12c8fcc0-0f27-443d-ac36-da9ecf4c95f8",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 174,
+      "name": "Beyond the arcade",
+      "parent": 160,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:a71ca7f6-5951-4ee0-ada5-a34e7234d201",
+            "enabled": true,
+            "lit": true,
+            "opaque": true,
+            "castShadows": true,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            },
+            "texture": "@uuid:4b72c44c-c531-4ea6-934b-1552d57ea000",
+            "material": "@uuid:3cfd3d63-de3e-4361-982d-222154838b36"
+          }
+        }
+      ]
+    },
+    {
+      "id": 175,
+      "name": "Dawn",
+      "parent": null,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 400,
+              "z": 1000
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:0a91e008-493d-4e04-8f4d-a03ea1ceb352",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 1.58,
+              "g": 1.58,
+              "b": 1.58,
+              "a": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 176,
+      "name": "Distant hills",
+      "parent": null,
+      "children": [],
+      "visible": true,
+      "components": [
+        {
+          "type": "Transform",
+          "data": {
+            "position": {
+              "x": 0,
+              "y": 0,
+              "z": 1000
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0,
+              "w": 1
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        },
+        {
+          "type": "MeshRenderer",
+          "data": {
+            "mesh": "@uuid:ed8c0a0c-9cfc-4dba-98be-4ef3990bd8c3",
+            "enabled": true,
+            "lit": false,
+            "opaque": true,
+            "castShadows": false,
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1,
+              "a": 1
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

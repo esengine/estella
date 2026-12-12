@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "type": "material",
+  "shader": "builtin:model",
+  "blendMode": 9,
+  "depthTest": true,
+  "depthWrite": true,
+  "cull": 0,
+  "properties": {
+    "u_normalMap": "@uuid:6c1e01b6-447e-402c-bf74-2870372f370f",
+    "u_metallic": 0,
+    "u_roughness": 0.88
+  }
+}

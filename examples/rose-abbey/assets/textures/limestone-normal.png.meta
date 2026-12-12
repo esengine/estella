@@ -1,0 +1,12 @@
+{
+  "uuid": "6c1e01b6-447e-402c-bf74-2870372f370f",
+  "version": "2.0",
+  "type": "texture",
+  "importer": {
+    "sRGB": false,
+    "maxSize": 1024,
+    "filterMode": "linear",
+    "wrapMode": "repeat",
+    "premultiplyAlpha": false
+  }
+}
