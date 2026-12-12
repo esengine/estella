@@ -206,6 +206,24 @@ describe('rock of several stones', () => {
         expect(() => bakeModel({ version: 1, steps: [{ op: 'organic', parts: [{ shape: 'rock', size: [1, 1, 1], kind: 'granite' }] }] })).toThrow(/boulder, slab/);
     });
 
+    it('beds and chips a stone part as the rock step does, from the numbers written on the part', () => {
+        // A hoodoo built by hand (a column under a cap) was clay: its stones took only a kind and a seed.
+        const column = (stone: Record<string, unknown>) => bakeModel({ version: 1, steps: [{ op: 'organic', resolution: 48, parts: [
+            { shape: 'rock', size: [2, 6, 2], kind: 'column', seed: 4, ...stone },
+        ] }] });
+        const plain = column({ strata: 0, chips: 0 }), bedded = column({ strata: 1, layers: 10, chips: 0 });
+        expect(bedded.report.openEdges).toBe(0);
+        const widths = (m: ReturnType<typeof column>) => {
+            const out = new Map<number, number>();
+            for (const [x, y, z] of m.poly.positions) { const band = Math.round(y * 4); out.set(band, Math.max(out.get(band) ?? 0, Math.hypot(x, z))); }
+            return [...out.values()];
+        };
+        const spread = (w: number[]) => Math.max(...w) - Math.min(...w);
+        expect(spread(widths(bedded))).toBeGreaterThan(spread(widths(plain)));
+        expect(() => validateModelSource({ version: 1, steps: [{ op: 'organic', parts: [{ shape: 'rock', size: [1, 1, 1], strata: 0.8, layers: 6, wear: 0.3, chips: 0.4 }] }] })).not.toThrow();
+        expect(() => validateModelSource({ version: 1, steps: [{ op: 'organic', parts: [{ shape: 'rock', size: [1, 1, 1], cuts: 2.5 }] }] })).toThrow(/cuts must be a whole number/);
+    });
+
     it('says what does not go together', () => {
         expect(() => form('heap')).toThrow(/pile, arch, overhang, stack, wall/);
         expect(() => form('arch', { count: 3 })).toThrow(/an arch is one piece/);

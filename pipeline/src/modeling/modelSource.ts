@@ -299,6 +299,17 @@ const PART_FIELDS: Record<string, (v: unknown) => string | null> = {
     mirror: (v) => (v === 'x' || v === 'y' || v === 'z' ? null : 'must be x, y or z'),
     color: (v) => (isNums(v) ? null : 'must be [r, g, b] or [r, g, b, a]'),
     noise: checkNoise,
+    // rock: its stone, as the `rock` step takes it (organic.ts STONE_KEYS), so a stone joined by hand is bedded and chipped as one a form lays.
+    cuts: (v) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 64 ? null : 'must be a whole number, 0..64'),
+    blocky: (v) => (isNum(v) ? null : 'must be a number, 0..1'),
+    wear: (v) => (isNum(v) ? null : 'must be a number, 0..1'),
+    strata: (v) => (isNum(v) ? null : 'must be a number, 0..1'),
+    layers: (v) => (isNum(v) ? null : 'must be a number'),
+    tilt: (v) => (isNum(v) ? null : 'must be degrees'),
+    chips: (v) => (isNum(v) ? null : 'must be a number, 0..1'),
+    chipSize: (v) => (isNum(v) ? null : 'must be a number'),
+    lumps: (v) => (isNum(v) ? null : 'must be a number'),
+    rough: (v) => (isNum(v) ? null : 'must be a number'),
 };
 
 const SECTION_FIELDS: Record<string, (v: unknown) => string | null> = {

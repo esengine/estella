@@ -21,6 +21,9 @@ import { curveThrough } from './surfaces';
 import { hash3 } from './hash';
 import { rockField, type RockKind, type RockParams } from './rock';
 
+/** What a stone part takes of a `rock` step's stone, written on the part: its bedding, its chips, its wear. */
+const STONE_KEYS = ['cuts', 'blocky', 'wear', 'strata', 'layers', 'tilt', 'chips', 'chipSize', 'lumps', 'rough'] as const;
+
 export type OrganicShape = 'sphere' | 'ellipsoid' | 'box' | 'torus' | 'chain' | 'outline' | 'limb' | 'rock' | 'field';
 
 /** One cross-section of a limb: an oval standing square to the line it is on. */
@@ -59,6 +62,9 @@ export interface OrganicPart {
     seed?: number;
     /** rock: the rest of what a `rock` step takes, for a step that builds with stones (outcrop.ts). */
     stone?: Partial<RockParams>;
+    /** rock: its stone written on the part itself, as on a `rock` step (STONE_KEYS): over `stone`. */
+    cuts?: number; blocky?: number; wear?: number; strata?: number; layers?: number; tilt?: number;
+    chips?: number; chipSize?: number; lumps?: number; rough?: number;
     /**
      * field: a volume a step describes itself, under 0 inside and never further from 0 than the surface is, with the box that holds
      * it: a face of cliff (outcrop.ts). Not turned by `rotate`, and not something a source can write.
@@ -190,7 +196,9 @@ export function shapeField(part: OrganicPart, cell = Infinity): { field: (x: num
         case 'rock': {
             // A stone with its cuts, chips and bedding, as the `rock` step makes it: joined to others it is a pile, carved it is an arch.
             need('size');
-            return rockField({ ...part.stone, size: part.size!, ...(part.kind !== undefined ? { kind: part.kind } : {}), ...(part.seed !== undefined ? { seed: part.seed } : {}) }, cell);
+            const own: Partial<RockParams> = {};
+            for (const key of STONE_KEYS) if (part[key] !== undefined) own[key] = part[key];
+            return rockField({ ...part.stone, ...own, size: part.size!, ...(part.kind !== undefined ? { kind: part.kind } : {}), ...(part.seed !== undefined ? { seed: part.seed } : {}) }, cell);
         }
         case 'sphere': {
             need('radius');
@@ -615,6 +623,11 @@ function settleOnto(field: Eval, q: Vec3, size: number): Vec3 {
 /** One more shell: the skin of @p params' parts, in the steps' usual outward winding. */
 export function organic(mesh: PolyMesh, params: OrganicParams): PolyMesh {
     if (!params.parts?.length) throw new Error('`parts` names nothing to build');
+    // A body of stones (and what is cut out of them) is what broke, not what grew: its skin keeps its edges, as a rock form's does.
+    // A hoodoo joined by hand from stones was a soft lump of clay with its beds rounded away.
+    if (params.sharp === undefined && params.parts.some((p) => p.shape === 'rock') && params.parts.every((p) => p.shape === 'rock' || p.subtract)) {
+        params = { ...params, sharp: true };
+    }
     const resolution = params.resolution ?? ORGANIC_DEFAULT_RESOLUTION;
     const most = params.maxResolution ?? ORGANIC_MAX_RESOLUTION;
     if (!Number.isInteger(resolution) || resolution < 8 || resolution > most) {
