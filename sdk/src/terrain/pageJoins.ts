@@ -60,7 +60,10 @@ export class PageJoins {
     private revision = -1;
     private overviewSpacing = 0;
     private clip: readonly [number, number, number, number] | null = null;
-    readonly bounds = new Map<string, readonly [number, number]>();
+    private publishedBounds = new Map<string, readonly [number, number]>();
+    private nextBounds = new Map<string, readonly [number, number]>();
+
+    get bounds(): ReadonlyMap<string, readonly [number, number]> { return this.publishedBounds; }
 
     constructor(private readonly table: PageTable, private readonly shadeOnly = false) {
         this.firstRow = table.perRow * PAGE_SIDE;
@@ -72,7 +75,8 @@ export class PageJoins {
     clear(): void {
         this.drawn = undefined;
         this.previous = undefined;
-        this.bounds.clear();
+        this.publishedBounds.clear();
+        this.nextBounds.clear();
     }
 
     sync(drawn: ReadonlyMap<string, TerrainNode>, overviewSpacing: number, upload: Upload,
@@ -81,7 +85,8 @@ export class PageJoins {
         const revision = table.revision;
         if (this.drawn === drawn && this.revision === revision && this.overviewSpacing === overviewSpacing && this.clip === clip) return;
         this.next.fill(0);
-        this.bounds.clear();
+        const bounds = this.nextBounds;
+        bounds.clear();
         const edges = new Map<string, number>();
         const corners = new Map<string, TerrainNode>();
         const record = (node: TerrainNode, x: number, z: number): void => {
@@ -134,10 +139,13 @@ export class PageJoins {
             if (!this.shadeOnly) {
                 for (let c = 0; c < 4; c++) write(4 + c, corners.get(terrainCornerKey(node, c & 1, c >> 1)));
             }
-            if (min !== page.min || max !== page.max) this.bounds.set(key, [min, max]);
+            if (min !== page.min || max !== page.max) bounds.set(key, [min, max]);
         }
         const old = this.previous;
         uploadPageJoinRows(this.firstRow, this.width, this.next, old, upload);
+        // Culling bounds and atlas records describe the same published cut.
+        this.nextBounds = this.publishedBounds;
+        this.publishedBounds = bounds;
         this.previous = this.next;
         this.next = old ?? new Uint8Array(this.next.length);
         this.drawn = drawn;

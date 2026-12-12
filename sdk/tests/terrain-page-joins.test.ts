@@ -135,19 +135,26 @@ describe('streamed terrain page joins', () => {
         const coarse: TerrainNode = { level: 1, ix: 0, iz: 0, x0: 0, z0: 0, size: 64 };
         const fine: TerrainNode = { level: 0, ix: -1, iz: 0, x0: -32, z0: 0, size: 32 };
         const drawn = new Map([['1:0:0', coarse], ['0:-1:0', fine]]);
-        table.claim('1:0:0', 0, 1);
+        table.claim('1:0:0', -20, 60);
         const firstSlotInSecondRow = Math.ceil(table.atlasSize / TERRAIN_JOIN_RECORDS);
         for (let slot = 1; slot < firstSlotInSecondRow; slot++) table.claim(`unused-${slot}`, 0, 1);
         table.claim('0:-1:0', 0, 1);
         const upload = vi.fn<(y: number, height: number, bytes: Uint8Array) => void>();
         joins.sync(drawn, 0, upload);
         expect(upload.mock.lastCall?.slice(0, 2)).toEqual([joins.firstRow, pageJoinRows(table)]);
+        expect(joins.bounds.get('0:-1:0')).toEqual([-20, 60]);
 
         const onlyFine = new Map([['0:-1:0', fine]]);
         upload.mockImplementationOnce(() => { throw new Error('upload failed'); });
         expect(() => joins.sync(onlyFine, 0, upload)).toThrow('upload failed');
+        // A camera can return to the cut with resident join records before
+        // the failed cut is retried. Its joined heights still count for culling.
+        joins.sync(drawn, 0, upload);
+        expect(upload).toHaveBeenCalledTimes(2);
+        expect(joins.bounds.get('0:-1:0')).toEqual([-20, 60]);
         joins.sync(onlyFine, 0, upload);
         expect(upload).toHaveBeenCalledTimes(3);
+        expect(joins.bounds.has('0:-1:0')).toBe(false);
         const [row, height, pixels] = upload.mock.lastCall!;
         expect([row, height]).toEqual([joins.firstRow + 1, 1]);
         expect(pixels).toEqual(new Uint8Array(table.atlasSize * 4));
