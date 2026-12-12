@@ -203,6 +203,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     draws: number;
     /** CPU copies of the six coarse pages, to populate a new or restored atlas before displaying it. */
     rootImages?: Map<string, PlanetPagePixels>;
+    refillRoots?: boolean;
     replacementAtlas?: PlanetAtlas;
     replacementGround?: Built;
     refusedAtlas?: { size: number; generation: number };
@@ -300,6 +301,7 @@ export class PlanetPlugin implements Plugin {
             for (const [entity, built] of planets.built_) {
                 if (built.failure || !app.world.isEntityActive(entity)) continue;
                 remaining += built.wanted.size + (!built.instance || built.packing ? 1 : 0);
+                if (built.refillRoots) remaining++;
                 if (built.data.sea && built.seaLoading) remaining++;
                 if (built.replacementAtlas && built.wanted.size === 0) remaining++;
             }
@@ -535,7 +537,10 @@ export class PlanetPlugin implements Plugin {
         const [heights = 0, paint = 0] = createPageAtlases(app, 2, table.atlasSize, () => {
             table.clear();
             joins?.clear();
-            if (built.table === table) this.forgetAtlasWork(built);
+            if (built.table === table) {
+                this.forgetAtlasWork(built);
+                built.refillRoots = Boolean(built.rootImages?.size);
+            }
         }).textures;
         const atlas = { table, heights, paint, joins };
         if (heights && paint) return atlas;
@@ -582,6 +587,7 @@ export class PlanetPlugin implements Plugin {
     }
 
     private resizeAtlas(app: App, built: Built, size: number): void {
+        if (built.refillRoots) return;
         const replacement = built.replacementAtlas;
         if (replacement) {
             if (replacement.table.atlasSize === size && replacement.table.size && built.table.size) return;
@@ -668,13 +674,19 @@ export class PlanetPlugin implements Plugin {
     /** Chooses the nodes for the eye, makes the pages they want within the budget, and places the nodes. */
     private draw(app: App, entity: Entity, built: Built, centre: Vec3): void {
         if (getDeviceStatus() !== DeviceStatus.Live) return;
-        if (built.table.size === 0) {
-            // A recovered atlas is blank. Restore the coarse cut that fits in
-            // it before choosing visible pages or waiting for the provider.
+        if (built.refillRoots || (built.table.size === 0 && built.rootImages?.size)) {
+            // Restore the displayed atlas first. An atlas resize can resume
+            // once the planet has a complete coarse cut again.
+            this.cancelAtlasReplacement(built);
+            built.refillRoots = false;
             for (const [key, image] of built.rootImages ?? []) {
-                if (!this.uploadPage(app, built, key, image)) break;
+                if (built.table.get(key)) continue;
+                if (!this.uploadPage(app, built, key, image)) {
+                    built.refillRoots = true;
+                    break;
+                }
             }
-            if (built.table.size > 0) app.pipeline?.demand.request();
+            app.pipeline?.demand.request();
         }
         const replacement = built.replacementAtlas;
         const atlas = replacement ?? built;
@@ -686,7 +698,9 @@ export class PlanetPlugin implements Plugin {
 
         const pageCut = resolvePlanetPageCut(table, cut, built.pageCut ??= {}, !replacement);
         built.wanted.clear();
-        for (const [key, node] of pageCut.wanted) built.wanted.set(key, node);
+        for (const [key, node] of pageCut.wanted) {
+            if (!built.refillRoots || !built.rootImages?.has(key)) built.wanted.set(key, node);
+        }
         // The old draw still names its atlas slots until the new pages and their joins are ready together.
         if (replacement && pageCut.ready === pageCut.target && pageCut.wanted.size === 0
             && this.syncAtlasJoins(app, replacement, pageCut.target, cut.levels)) {
@@ -1250,6 +1264,7 @@ export class PlanetPlugin implements Plugin {
 
     private releaseDraw(app: App, built: Built): void {
         this.forgetAtlasWork(built);
+        built.refillRoots = false;
         this.cancelAtlasReplacement(built);
         built.rootImages?.clear();
         bakesOf(app).clear(built);

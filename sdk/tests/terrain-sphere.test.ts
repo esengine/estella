@@ -512,7 +512,7 @@ describe('a planet as a cube', () => {
         }
     });
 
-    it('restores the root cut from retained pixels before asking for new pages after a device loss', async () => {
+    it.each([-1, 0, 2])('restores the root cut after device loss with refusal at upload %i', async (refused) => {
         const plugin = new PlanetPlugin();
         const table = new PageTable(PAGE_SIDE * 4);
         const eye: [number, number, number] = [0, 4410, 0];
@@ -529,8 +529,12 @@ describe('a planet as a cube', () => {
         plugin['cutOf'] = () => ({ tree: planet, eye, levels: 2, finest: 1, requestedFinest: 1, budget: 16, held: 1, nodes, share: 1 });
         plugin['pack'] = () => {};
         plugin['makePages'] = vi.fn();
-        plugin['place'] = vi.fn();
-        plugin['uploadPage'] = vi.fn((_app, atlas, key, pixels) => !!atlas.table.claim(key, pixels.min, pixels.max));
+        const place = vi.fn<PlanetPlugin['place']>();
+        plugin['place'] = place;
+        let attempts = 0;
+        const upload = vi.fn<PlanetPlugin['uploadPage']>((_app, atlas, key, pixels) =>
+            attempts++ !== refused && !!atlas.table.claim(key, pixels.min, pixels.max));
+        plugin['uploadPage'] = upload;
         let handle = 10;
         initResourceManager({
             createTextureFromBytes: () => handle++,
@@ -543,12 +547,25 @@ describe('a planet as a cube', () => {
             for (const texture of [atlas.heights, atlas.paint]) await textureRefill(texture)!();
 
             expect(table.size).toBe(0);
-            plugin['draw'](app as never, 1 as never, built, { x: 0, y: 0, z: 0 });
+            const draw = () => plugin['draw'](app as never, 1 as never, built, { x: 0, y: 0, z: 0 });
+            draw();
+            if (refused >= 0) {
+                expect(table.size).toBe(refused);
+                expect(place.mock.lastCall?.[3].size).toBe(0);
+                expect(request).toHaveBeenCalledOnce();
+                expect(built.wanted.size).toBe(0);
+                plugin['resizeAtlas'](app as never, built, 1024);
+                expect(built.table).toBe(table);
+                draw();
+            }
             expect(built.asked.size).toBe(0);
             expect(built.wanted.size).toBe(0);
             expect([...rootImages.keys()].every(key => table.get(key)?.min === image.min)).toBe(true);
-            expect(plugin['uploadPage']).toHaveBeenCalledTimes(6);
-            expect(request).toHaveBeenCalledOnce();
+            expect([...place.mock.lastCall![3].keys()]).toEqual([...rootImages.keys()]);
+            expect(upload).toHaveBeenCalledTimes(refused < 0 ? 6 : 7);
+            expect(request).toHaveBeenCalledTimes(refused < 0 ? 1 : 2);
+            draw();
+            expect(upload).toHaveBeenCalledTimes(refused < 0 ? 6 : 7);
         } finally {
             shutdownResourceManager();
         }
