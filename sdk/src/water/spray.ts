@@ -6,7 +6,7 @@
  *
  * @details The surf is a function of place and time (waterShader.ts waterSurf): at any place a crest passes once a beat, and how hard
  *          it breaks there is known from the depth, and so is the shape of its lip (the Water shader's waterCurl). So a drop needs
- *          no state. Each place on a grid round the eye throws its drops at the moment the lip's tip is over it: water shed from
+ *          no state. Each place on a grid over the visible water throws its drops at the moment the lip's tip is over it: water shed from
  *          the tip, with the lip's speed, falling from the tip's height; and, where the lip has come down, water thrown up from
  *          the surface. A drop's place a time later is where a body so thrown would be: the vertex stage works that out from the zone's own bake,
  *          and a drop that has fallen back into the water is not drawn. Nothing is simulated or kept, and what is drawn is the same
@@ -21,9 +21,9 @@ import {
     WATER_ZONE_SURF_GLSL, WATER_ZONE_SURF_WGSL,
 } from './waterShader';
 
-/** Places along a side of the grid round the eye, and how many drops each can have in the air. */
+/** Places along a side of the spray grid, and how many drops each can have in the air. */
 export const SPRAY_SIDE = 128, SPRAY_PER_PLACE = 4;
-/** How far apart the places are, metres: the grid reaches half its side times this from the eye. */
+/** Spacing in metres. The grid reaches half its side times this from its centre. */
 export const SPRAY_STEP_METRES = 0.75;
 /** A drop's width, metres; how long the shutter is open on a drop, seconds; and the longest a drop is in the air, seconds. */
 export const SPRAY_DROP_METRES = 0.06, SPRAY_MIST_METRES = 0.9, SPRAY_SHUTTER = 0.016, SPRAY_LIFE = 1.6;
@@ -33,7 +33,7 @@ export const WATER_SPRAY_SHADER = `#pragma shader "Water Spray"
 #pragma domain Lit
 #pragma lighting direct
 #pragma param u_sprayColor color default(0.95,0.97,1,1)
-// x the eye's place, y its height, z its place, w how far the grid reaches from it.
+// xz the live grid centre, y the eye height, w the grid's half extent.
 #pragma param u_sprayEye vec4 default(0,0,0,4800) ui(hidden)
 // x how far apart the places are, y places along a side, z drops a place, w how much is thrown (the zone's spray).
 #pragma param u_sprayGrid vec4 default(75,128,2,1) ui(hidden)
@@ -85,7 +85,7 @@ vec4 sprayZoneAt(vec2 uv) {
 void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float id = local.x;
     vec3 eye = u_sprayEye.xyz;
-    // A drop not in the air is a quad of no size at the eye.
+    // An inactive drop collapses to a point.
     local = eye;
     localNormal = vec3(0.0, 1.0, 0.0);
     if (u_zoneOn < 0.5 || u_surfHeight <= 0.0 || u_sprayGrid.w <= 0.0) return;
@@ -174,7 +174,7 @@ void esMaterialVertex(inout vec3 local, inout vec3 localNormal, in vec2 uv) {
     float speed = length(velocity);
     vec3 dir = speed > 1e-4 ? velocity / speed : vec3(0.0, 1.0, 0.0);
     vec3 tail = head - dir * (mist ? 0.0 : speed * u_sprayShape.y);
-    // The spray grid is centered on the eye, but the quad faces the current view ray.
+    // The quad faces the current view ray even when the spray grid is ahead of the eye.
     vec3 center = (esInstanceModel() * vec4((head + tail) * 0.5, 1.0)).xyz;
     vec3 view = -viewDirection(center);
     vec3 across = cross(dir, view);

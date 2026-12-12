@@ -16,6 +16,7 @@
  */
 import { EditorView } from '../camera/EditorView';
 import { renderViewpoint } from '../camera/RenderViewpoint';
+import { oceanDetailCentre } from './oceanDetailCentre';
 import type { WaterQueryData } from './waterQuery';
 import { riverBedModifiers } from './riverBed';
 import { BLEND_ADDITIVE, BLEND_ALPHA, BLEND_MAX, BLEND_MIN, ChannelFalloff, FALLOFF_ANGLE, FALLOFF_WIDTH, islandModifier, lakeChannelModifier, lakeFloorModifier, type ChannelSettings, type OutlineSpace } from './landShape';
@@ -1085,16 +1086,24 @@ export class WaterPlugin implements Plugin {
                 });
             }
             if (!waters.field_) return;
-            const eye = this.eye(app);
+            const view = renderViewpoint(app);
+            const eye: [number, number, number] | null = view ? [view.position.x, view.position.y, view.position.z] : null;
+            const origin = eye ?? this.middle(inputs.grid);
+            // Keep the real eye for tile LOD, optical depths and submersion. A lake or river has no
+            // unbounded rest plane to aim at, and two views cannot agree on a single centre ray.
+            const single = waterHasSingleView(app);
+            const ocean = waters.field_.ocean;
+            const detail = view && ocean && single
+                ? oceanDetailCentre(origin, view.forward, ocean.level) : [origin[0], origin[2]] as const;
             app.measureFrameScope('water.ripples', () => {
                 const zoneRipples = this.ripple(app, inputs.zone, eye, app.getResource(Time).delta);
                 const rainRipples = this.rainRipple(app, eye, app.getResource(Time).delta);
-                this.shareSurface(app, zoneRipples, rainRipples, inputs.zone, eye ?? this.middle(inputs.grid), app.getResource(Time).delta);
+                this.shareSurface(app, zoneRipples, rainRipples, inputs.zone, origin, detail, app.getResource(Time).delta);
             });
             if (!app.hasResource(Assets)) return;
             const surface = this.surface(app, inputs.zone, inputs.bodies.some((b) => b.kind === 'ocean'));
             if (surface.failure) this.prepared_ = null;
-            if (surface.instance && surface.entity) this.update(app, surface, inputs.zone, eye ?? this.middle(inputs.grid));
+            if (surface.instance && surface.entity) this.update(app, surface, inputs.zone, origin, detail, single);
         }, { name: 'WaterSystem' }));
     }
 
@@ -1136,16 +1145,6 @@ export class WaterPlugin implements Plugin {
         this.key_ = '';
         if (this.stock_) Material.release(this.stock_);
         this.stock_ = 0;
-    }
-
-    /**
-     * Where the water is looked at from: the editor's own eye while a scene is being edited, the active camera otherwise, or null where
-     * there is neither. The surface's fine cells are round this place: left on a scene's camera while the editor looked from somewhere
-     * else, a river a kilometre off was drawn by cells wider than it is, and was not there.
-     */
-    private eye(app: App): [number, number, number] | null {
-        const eye = renderViewpoint(app);
-        return eye ? [eye.position.x, eye.position.y, eye.position.z] : null;
     }
 
     /** The middle of the zone's region: where the surface and the ripples stay without a camera to follow. */
@@ -1549,7 +1548,7 @@ export class WaterPlugin implements Plugin {
         return twin;
     }
 
-    private update(app: App, s: Surface, zone: WaterZoneData, eye: [number, number, number]): void {
+    private update(app: App, s: Surface, zone: WaterZoneData, eye: [number, number, number], detail: readonly [number, number], single: boolean): void {
         const field = this.waters_.field_!;
         if (s.baked !== field) this.upload(app, s, field);
         const { layout } = s;
@@ -1568,7 +1567,6 @@ export class WaterPlugin implements Plugin {
         const lowY = Math.min(range.heightMin, field.ocean?.level ?? range.heightMin) - rise;
         const highY = Math.max(range.heightMin + range.heightSpan, field.ocean?.level ?? lowY) + rise;
         const camera = app.hasResource(UICameraInfo) ? app.getResource(UICameraInfo) : null;
-        const single = waterHasSingleView(app);
         const projection = camera?.rebasedProjection?.viewProjection ?? camera?.viewProjection;
         const planes = single && camera?.valid && projection
             ? waterViewPlanes(projection, camera.rebasedProjection?.origin) : [];
@@ -1704,7 +1702,7 @@ export class WaterPlugin implements Plugin {
         set('u_surfHeight', zone.surf);
         set('u_surfLength', zone.surfLength);
         set('u_surfSpeed', zone.waveSpeed);
-        this.throwSpray(app, s, zone, eye, q.displacement);
+        this.throwSpray(app, s, zone, eye, detail, q.displacement);
         // Both wireframe views draw only the submitted triangle edges.
         // A perspective view sees receivers ahead of the lens. Keep the lens inside the same source window
         // while spending more of the fixed texel budget on the visible bed. Orthographic and shared views stay centred.
@@ -1917,7 +1915,7 @@ export class WaterPlugin implements Plugin {
      * then the grids stepped this frame (the zone's ripples, the rain's) side by side, and tells every material where each lies. Every
      * frame: the passes end on either of a grid's targets, and a material made since (a body's own) has not been told.
      */
-    private shareSurface(app: App, zone: boolean, rain: boolean, zoneData: WaterZoneData, eye: readonly [number, number, number], dt: number): void {
+    private shareSurface(app: App, zone: boolean, rain: boolean, zoneData: WaterZoneData, eye: readonly [number, number, number], detail: readonly [number, number], dt: number): void {
         const s = this.surface_;
         if (!s) return;
         const set = (name: string, value: number | { x: number; y: number; z: number; w: number }): void => { for (const i of drawnWith(s)) Material.setUniform(i, name, value); };
@@ -1930,7 +1928,7 @@ export class WaterPlugin implements Plugin {
         const [fieldWidth, fieldHeight] = plan ? waveFieldExtent(plan) : [0, 0];
         // The swell meeting what stands in the water, stepped first so the field bakes what it makes this frame, and the foam it leaves after
         // it, so the atlas copies this frame's. The zone's settled grid first (its whole rectangle, baked a few steps a frame), then the live
-        // one about the eye, which reads past its window from it.
+        // one over the visible water, which reads past its window from it.
         let wavelets: WaveletInput | null = null;
         let foam = false;
         if (plan && s.instance) {
@@ -1945,7 +1943,7 @@ export class WaterPlugin implements Plugin {
                 // The live grid started before the zone settled holds the open sea: start it again from the settled one, which a
                 // shadow far up the swell would otherwise take minutes to cross the window from.
                 if (!!settled !== this.liveOnSettled_) { this.wavelets_.restart(); this.liveOnSettled_ = !!settled; this.liveSteps_ = 0; }
-                const near = waveletPlan(length, this.waters_.quality.waves, eye[0], eye[2]);
+                const near = waveletPlan(length, this.waters_.quality.waves, detail[0], detail[1]);
                 // A window moved far at once (a cut, a teleport) holds mostly water it has not settled: it is stepped every frame again.
                 const was = this.wavelets_.plan;
                 if (was && Math.max(Math.abs(near.x - was.x), Math.abs(near.z - was.z)) > (near.cells * near.cell) / 8) this.liveSteps_ = 0;
@@ -2035,10 +2033,10 @@ export class WaterPlugin implements Plugin {
 
     /** A Water instance made after the device was found unable to bake a wave field sums its waves too. */
     /**
-     * The spray the zone's breakers throw, drawn round the eye while the zone asks for some and the surface has its waves in its shape
+     * The spray the zone's breakers throw, drawn around the live foam while the zone asks for some and the surface has its waves in its shape
      * (a level without them has no crest to throw from).
      */
-    private throwSpray(app: App, s: Surface, zone: WaterZoneData, eye: [number, number, number], shaped: boolean): void {
+    private throwSpray(app: App, s: Surface, zone: WaterZoneData, eye: [number, number, number], detail: readonly [number, number], shaped: boolean): void {
         const spray = s.spray;
         if (!spray) return;
         // An eye under the water sees the air through the surface, which the spray is not drawn through: left in, every drop and
@@ -2066,7 +2064,7 @@ export class WaterPlugin implements Plugin {
             });
         }
         const unit = worldUnitsPerMeter(), step = SPRAY_STEP_METRES * unit, grid = s.baked!.grid;
-        Material.setUniform(spray.drops, 'u_sprayEye', { x: eye[0], y: eye[1], z: eye[2], w: step * SPRAY_SIDE * 0.5 });
+        Material.setUniform(spray.drops, 'u_sprayEye', { x: detail[0], y: eye[1], z: detail[1], w: step * SPRAY_SIDE * 0.5 });
         Material.setUniform(spray.drops, 'u_sprayGrid', { x: step, y: SPRAY_SIDE, z: SPRAY_PER_PLACE, w: amount });
         Material.setUniform(spray.drops, 'u_sprayShape', { x: SPRAY_DROP_METRES * unit, y: SPRAY_SHUTTER, z: SPRAY_MIST_METRES * unit, w: SPRAY_LIFE });
         const texels = { z: Math.max(grid.nx, 2), w: Math.max(grid.nz, 2) };

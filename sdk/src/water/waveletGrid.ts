@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    waveletGrid.ts
- * @brief   The swell meeting what stands in the water: a grid of wave amplitudes by place, heading and length about the eye, stepped on the
+ * @brief   The swell meeting what stands in the water: a grid of wave amplitudes by place, heading and length over the visible water, stepped on the
  *          GPU, after Jeschke et al., "Water Surface Wavelets" (SIGGRAPH 2018).
  *
  * @details The summed waves (waves.ts) cross rocks and run up cliffs as if they were not there. Here each summed wave is a band, and each
@@ -49,7 +49,7 @@ export interface WaveletPlan {
     bands: number;
 }
 
-/** The grid about an eye at (x, z) for the waves of `length`, `count` summed: a cell half the shortest of them, the window about the eye. */
+/** Centre the grid on (x, z). Each cell spans half the shortest of the `count` waves summed. */
 export function waveletPlan(length: number, count: number, x: number, z: number, cells = WAVELET_CELLS): WaveletPlan {
     const bands = Math.min(Math.max(Math.floor(count), 1), WAVE_SET_SIZE);
     const cell = (Math.max(length, 1e-3) * WAVE_SET[bands - 1]![1]) / 2;

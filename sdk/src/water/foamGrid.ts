@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    foamGrid.ts
- * @brief   The foam the swell leaves where it loses its energy: on the GPU, on the window of the wavelet grid about the eye.
+ * @brief   The foam the swell leaves where it loses its energy, on the GPU in the live wavelet window.
  *
  * @details Foam is what is left of a wave's energy where the wave gave it up: where it broke in the shallows, where a beach or anything
  *          else that stands in the water took it. The wavelet grid (waveletGrid.ts) carries the swell's energy by place and heading, and
@@ -10,7 +10,7 @@
  *          converges (minus its divergence) is where it is lost, and how much. That, over the open sea's energy, is a rate (a share of the
  *          open sea's energy given up a second) and the foam's source; a cliff, which gives the swell back, loses none and leaves none.
  *
- *          The foam is a concentration on the cells of the grid about the eye, stepped once a frame: carried by the zone's current, gone
+ *          The foam is a concentration on the cells of the live grid, stepped once a frame: carried by the zone's current, gone
  *          by half every u_foamSettings.x seconds, and fed by that source, the more the taller the waves are (full from u_foamSettings.z
  *          world units). A steep shore, which loses none of the swell's energy, still churns foam at its foot where the swell strikes it,
  *          wave by wave (u_foamSettings.w). Out on the open sea a crest the chop squeezes white (the Water shader's whitecaps, waves.ts
@@ -238,7 +238,7 @@ void main() {
 const COPIED = ['u_waveLength', 'u_waveHeight', 'u_waveDirection', 'u_waveSpeed', 'u_waveGravity', 'u_zoneSurfaceData', 'u_zoneHeights', 'u_zoneExposure',
     'u_zoneOrigin', 'u_zoneSize', 'u_zoneRange', 'u_zoneOn', 'u_oceanOn', 'u_waveCount', 'u_waveChop', 'u_whitecaps', 'u_whitecapSqueeze', 'u_whitecapTrail'] as const;
 
-/** The foam about the eye: two states stepped between, on the live wavelet grid's window. */
+/** Alternate two foam states on the live wavelet grid's window. */
 export class FoamGrid {
     private shader = 0;
     private materials: [number, number] = [0, 0];
