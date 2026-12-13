@@ -358,8 +358,13 @@ function orthographicLensTouchesWater({ rolled = false, dry = false } = {}) {
   Object.assign(doc.entities[0].components[0].data, {
     position: { x: 0, y: dry ? 45 : height, z: 0 }, rotation: axisAngle([0, 0, 1], rolled ? 90 : 0),
   });
-  const underwater = colour.map((v, k) => v * Math.exp(-ABSORPTION[k] * density * distance));
   const positions = rolled ? [[0.07, 0.5], [0.4, 0.5], [0.9, 0.5]] : [[0.5, 0.2], [0.5, 0.6], [0.5, 0.9]];
+  // The wall where a probe sees it, under the surface by "under": the light that reached it crossed that water too (Bed Shade). Rolled,
+  // the frame's width (twice its height) runs up the wall.
+  const wallUnder = ([x, y]) => level - height - (rolled
+    ? 2 * half * (2 * (Math.round(x * 511) + 0.5) / 512 - 1)
+    : half * (1 - 2 * (Math.round(y * (SIZE - 1)) + 0.5) / SIZE));
+  const underwaterAt = (at) => colour.map((v, k) => v * Math.exp(-ABSORPTION[k] * density * (distance + Math.max(wallUnder(at), 0))));
   // A cold WebGL2 run can spend more than the default watchdog in the water passes.
   return { id, doc, colorSpace: 'linear', steps: 12, stepWaitMs: 20, watchdogMs: 120_000,
     ...(rolled ? { width: 512, height: SIZE, originStep: 512 } : {}),
@@ -369,7 +374,7 @@ function orthographicLensTouchesWater({ rolled = false, dry = false } = {}) {
       setField: { entity: doc.entities[0].id, component: 'Transform', key: 'position.y', value: height, steps: 4 },
     } : {}),
     quality: { mode: 'low', asyncShaderCompile: false },
-    expect: positions.map(([x, y], i) => ({ x, y, rgb: encodeLinear8(!dry && (rolled ? i === 0 : i === 2) ? underwater : colour), tol: 4 })),
+    expect: positions.map(([x, y], i) => ({ x, y, rgb: encodeLinear8(!dry && (rolled ? i === 0 : i === 2) ? underwaterAt([x, y]) : colour), tol: 4 })),
     about: 'A WaterBody uses the orthographic image plane to resolve which rays start under the surface' };
 }
 
@@ -388,7 +393,8 @@ function underwaterSplitView() {
     entity('Zone', [transform([0, 0, 0]), { type: 'WaterZone', data: { sizeX: 4000, sizeZ: 4000, resolution: 64, surf: 0, ripples: 0, farDistance: false } }]),
     entity('Sea', [transform([0, 0, 0]), { type: 'WaterBody', data: { form: 0, waveHeight: 0, shoreWidth: 0 } }]),
   ]);
-  const wet = color.map((value, i) => value * Math.exp(-ABSORPTION[i] * WATER_DENSITY * faceDistance));
+  // The submerged panel is 40 under the surface, and the light that reached it crossed that water too (Bed Shade).
+  const wet = color.map((value, i) => value * Math.exp(-ABSORPTION[i] * WATER_DENSITY * (faceDistance + 40)));
   return { id, doc, colorSpace: 'linear', quality: { mode: 'low' }, warm: true, softwareWatchdogMs: 120_000, expect: [
     { x: 0.25, y: 0.5, rgb: encodeLinear8(color), tol: 4 },
     { x: 0.75, y: 0.5, rgb: encodeLinear8(wet), tol: 4 },
