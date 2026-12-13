@@ -170,7 +170,6 @@ const DISPOSITION = {
   LODMember: ['derived', 'the Groom component makes it on the strands and cards it spawns, naming the LOD entity it also spawns; a scene could author one, but its group and sphere are what a system that knows the levels computes'],
   Groom: ['owed', 'no example has a furred or long-haired character yet; the groom-strands render fixture draws one, and an example gains one when a character is groomed'],
   FoliageContact: ['owed', 'no example has a character walking through plants yet; wilds gains one when it gets a player'],
-  PlacedFoliage: ['derived', 'a generated world grows its plants through the same machinery without the component, and a project that places plants by hand writes the kinds and records with a script from its own rules; the lists are generated data, not something a scene is authored by hand with'],
   PlacedObject: ['derived', 'a generated world writes it on what it places for the game to interact with; authored, it would name a placement no rule made'],
   SceneOwner: ['derived', 'scene loading records which scene an entity came from; authoring it would claim an ownership the loader never granted'],
 

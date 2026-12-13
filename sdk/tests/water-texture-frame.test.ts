@@ -29,7 +29,7 @@ it('preserves water texture and gust phases with independent sampler wraps', () 
     const getTextureWrap = vi.fn((texture: number) => texture === 17
         ? TextureWrap.ClampToEdge | (TextureWrap.MirroredRepeat << 2)
         : TextureWrap.Repeat | (TextureWrap.ClampToEdge << 2));
-    vi.mocked(getResourceManager).mockReturnValue({ getTextureWrap } as ReturnType<typeof getResourceManager>);
+    vi.mocked(getResourceManager).mockReturnValue({ getTextureWrap } as unknown as ReturnType<typeof getResourceManager>);
     const far = 2 ** 28;
     setWaterTextureProjection(1, far + 1, -far - 3);
 

@@ -546,7 +546,7 @@ describe('on a planet', () => {
     it('walks across the up where it stands, faces the way it went standing along that up, and its camera orbits in that frame', () => {
         const world = scene(0);
         // Beside the planet, where up is +X.
-        (world.get(PLAYER, Transform) as TransformData).worldPosition = { x: 0, y: 0, z: 0 };
+        world.update(PLAYER, Transform, (t: TransformData) => { t.worldPosition = { x: 0, y: 0, z: 0 }; });
         setGravityField(world, () => ({ up: [1, 0, 0], strength: 981 }));
         // Right on the stick is the camera's right, stood along +X: -Y in the world.
         requestMotion(world, stubInput(['KeyD']), 1 / 60);

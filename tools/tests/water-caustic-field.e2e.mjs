@@ -23,7 +23,7 @@ try {
     const program = gl.createProgram();
     for (const [stage, type] of [['vertex', gl.VERTEX_SHADER], ['fragment', gl.FRAGMENT_SHADER]]) {
       const body = source.split(`#pragma ${stage}\n`)[1].split('#pragma end')[0];
-      const header = 'precision highp float;\nuniform sampler2D u_surface, u_bakeReceiverDepth, u_bakeMovingDepth, u_zoneSurfaceData;\nuniform float u_causticStrength, u_density;\nuniform vec4 u_absorption, u_causticBodyRect, u_causticBodyOcean;\nuniform vec4 u_window, u_levels, u_bakeSun, u_bakeReceiverWindow;\nuniform vec2 u_causticRectLow, u_causticBodyRectLow;\n';
+      const header = 'precision highp float;\nuniform sampler2D u_surface, u_bakeReceiverDepth, u_bakeMovingDepth, u_zoneSurfaceData;\nuniform float u_causticStrength, u_density;\nuniform vec4 u_absorption, u_causticBodyRect, u_causticBodyOcean;\nuniform vec4 u_window, u_levels, u_bakeSun, u_bakeReceiverWindow, u_bakeReceiverEncoding;\nuniform vec2 u_causticRectLow, u_causticBodyRectLow;\n';
       const shader = gl.createShader(type);
       gl.shaderSource(shader, '#version 300 es\n' + header + body);
       gl.compileShader(shader);
@@ -49,6 +49,8 @@ try {
     gl.disable(gl.DITHER);
 
     gl.uniform4f(gl.getUniformLocation(program, 'u_bakeReceiverWindow'), 0, 0, 1, 0);
+    // What the engine binds on a minus-one-to-one device with a receiver atlas: read it, depth as packed.
+    gl.uniform4f(gl.getUniformLocation(program, 'u_bakeReceiverEncoding'), 1, 1, 0, 0);
     gl.uniform1i(gl.getUniformLocation(program, 'u_bakeReceiverDepth'), 1);
     gl.uniform1i(gl.getUniformLocation(program, 'u_bakeMovingDepth'), 2);
     for (const unit of [gl.TEXTURE1, gl.TEXTURE2]) {
@@ -66,7 +68,8 @@ try {
       const reach = 15 * depth / layer, head = 1 + 0.01 * reach;
       for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
         const first = shelf && Math.abs(x - n / 2) < 10 ? depth / 2 : depth;
-        let value = 0.5 + 0.5 * (first + head) / (reach + head);
+        // A minus-one-to-one device's capture packs z * 0.5 + 0.5 of its clip depth: the depth from zero to one itself.
+        let value = (first + head) / (reach + head);
         const at = 4 * (z * n + x);
         for (let j = 0; j < 3; j++) {
           value *= 255;

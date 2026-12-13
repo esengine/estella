@@ -611,11 +611,11 @@ describe('RenderPipeline', () => {
 
         it('does not call PostProcess.resize on render()', () => {
             pipeline.render({ registry, viewProjection, width: 800, height: 600, elapsed: 0 });
-            expect(PostProcess.resize).not.toHaveBeenCalled();
+            expect(postProcessFixture.resize).not.toHaveBeenCalled();
         });
 
         it('calls PostProcess.resize in renderCamera when camera has postprocess stack', () => {
-            (PostProcess.getStack as ReturnType<typeof vi.fn>).mockReturnValue({});
+            (postProcessFixture.getStack as ReturnType<typeof vi.fn>).mockReturnValue({});
 
             pipeline.renderCamera({
                 registry,
@@ -626,7 +626,7 @@ describe('RenderPipeline', () => {
                 cameraEntity: 1 as any,
             });
 
-            expect(PostProcess.resize).toHaveBeenCalledWith(800, 600);
+            expect(postProcessFixture.resize).toHaveBeenCalledWith(800, 600);
         });
     });
 
@@ -771,9 +771,9 @@ describe('RenderPipeline', () => {
             (PostProcess as any).screenStack = null;
             pipeline.beginScreenCapture();
             pipeline.endScreenCapture();
-            expect(PostProcess._beginScreenCapture).not.toHaveBeenCalled();
-            expect(PostProcess._endScreenCapture).not.toHaveBeenCalled();
-            expect(PostProcess._executeScreenPasses).not.toHaveBeenCalled();
+            expect(postProcessFixture._beginScreenCapture).not.toHaveBeenCalled();
+            expect(postProcessFixture._endScreenCapture).not.toHaveBeenCalled();
+            expect(postProcessFixture._executeScreenPasses).not.toHaveBeenCalled();
         });
 
         it('calls screen capture when screenStack has enabled passes', () => {
@@ -781,12 +781,12 @@ describe('RenderPipeline', () => {
             (PostProcess as any).screenStack = mockStack;
 
             pipeline.beginScreenCapture();
-            expect(PostProcess._applyScreenStack).toHaveBeenCalled();
-            expect(PostProcess._beginScreenCapture).toHaveBeenCalled();
+            expect(postProcessFixture._applyScreenStack).toHaveBeenCalled();
+            expect(postProcessFixture._beginScreenCapture).toHaveBeenCalled();
 
             pipeline.endScreenCapture();
-            expect(PostProcess._endScreenCapture).toHaveBeenCalled();
-            expect(PostProcess._executeScreenPasses).toHaveBeenCalled();
+            expect(postProcessFixture._endScreenCapture).toHaveBeenCalled();
+            expect(postProcessFixture._executeScreenPasses).toHaveBeenCalled();
         });
 
         it('keeps private camera captures for linear screen composition and resets after presenting', () => {
@@ -796,15 +796,15 @@ describe('RenderPipeline', () => {
             try {
                 pipeline.beginScreenCapture(true);
                 pipeline.renderCamera({ ...camera, renderTarget: 12 });
-                expect(PostProcess.begin).not.toHaveBeenCalled();
+                expect(postProcessFixture.begin).not.toHaveBeenCalled();
                 pipeline.renderCamera(camera);
-                expect(PostProcess._beginScreenCapture).toHaveBeenCalledTimes(1);
-                expect(PostProcess.begin).toHaveBeenCalledTimes(1);
-                expect(PostProcess.setPresentRequired).toHaveBeenLastCalledWith(false);
+                expect(postProcessFixture._beginScreenCapture).toHaveBeenCalledTimes(1);
+                expect(postProcessFixture.begin).toHaveBeenCalledTimes(1);
+                expect(postProcessFixture.setPresentRequired).toHaveBeenLastCalledWith(false);
                 pipeline.endScreenCapture();
-                expect(PostProcess._executeScreenPasses).toHaveBeenCalledTimes(1);
+                expect(postProcessFixture._executeScreenPasses).toHaveBeenCalledTimes(1);
                 pipeline.renderCamera(camera);
-                expect(PostProcess.begin).toHaveBeenCalledTimes(1);
+                expect(postProcessFixture.begin).toHaveBeenCalledTimes(1);
             } finally {
                 setLinearColorSpace(false);
             }
@@ -813,10 +813,10 @@ describe('RenderPipeline', () => {
         it('initializes postprocess if not yet initialized', () => {
             const mockStack = { enabledPassCount: 1, passes: [] };
             (PostProcess as any).screenStack = mockStack;
-            (PostProcess.isInitialized as ReturnType<typeof vi.fn>).mockReturnValue(false);
+            (postProcessFixture.isInitialized as ReturnType<typeof vi.fn>).mockReturnValue(false);
 
             pipeline.beginScreenCapture();
-            expect(PostProcess.init).toHaveBeenCalledWith(1, 1);
+            expect(postProcessFixture.init).toHaveBeenCalledWith(1, 1);
         });
     });
 });

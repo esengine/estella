@@ -662,7 +662,7 @@ describe('a planet as a cube', () => {
         const built = {
             table, heights: 1, paint: 2, instance: 3, rootImages, visibleCut, tree: planet, source: { levels: 3 },
             wanted: new Map(), data: Planet._default,
-        } as Parameters<PlanetPlugin['draw']>[2];
+        } as unknown as Parameters<PlanetPlugin['draw']>[2];
         const nextTable = new PageTable(1024);
         const joins = PlanetPageJoins.create(nextTable)!;
         const sync = vi.spyOn(joins, 'sync').mockImplementation(() => {});
@@ -737,7 +737,7 @@ describe('a planet as a cube', () => {
         plugin['createAtlas'] = (_app, table) => ({ table, heights: 4, paint: 5 });
         plugin['uploadPage'] = (_app, atlas, key, image) => Boolean(atlas.table.claim(key, image.min, image.max));
         plugin['bindAtlas'] = (active, replacement) => {
-            expect(active.table).toBe(previous);
+            expect((active as unknown as { table: PageTable }).table).toBe(previous);
             for (const [key, image] of rootImages) expect(replacement.table.get(key)?.min).toBe(image.min);
         };
         const release = vi.fn();
@@ -764,11 +764,11 @@ describe('a planet as a cube', () => {
         const built = {
             table, heights: 1, paint: 2, instance: 3, rootImages, tree: planet, epoch: 1, draws: 0, painted: 0, source: { levels: 2 },
             asked: new Set(), wanted: new Map([[currentKey, current], [obsoleteKey, obsolete]]), pageRequestsInFlight: 0,
-        } as Parameters<PlanetPlugin['makePages']>[2];
+        } as unknown as Parameters<PlanetPlugin['makePages']>[2];
         const pending = new Map<string, (image: PageImage) => void>();
         plugin['pagesAway'] = () => true;
         plugin['pageOf'] = vi.fn((_app, _entity, _source, node) =>
-            new Promise(resolve => pending.set(sphereNodeKey(node), resolve)));
+            new Promise<PageImage>(resolve => pending.set(sphereNodeKey(node), resolve)));
         plugin['createAtlas'] = (_app, replacement) => ({ table: replacement, heights: 4, paint: 5 });
         plugin['uploadPage'] = (_app, atlas, key, page) => !!atlas.table.claim(key, page.min, page.max);
         plugin['bindAtlas'] = vi.fn();
@@ -1342,7 +1342,7 @@ describe('a planet node\'s page', () => {
             return { heights };
         });
         const source = src(() => 0);
-        source.provider.sample = sample;
+        source.provider.sample = sample as unknown as typeof source.provider.sample;
         const another = { ...source, seed: 2 };
         expect(samplePlanetPoint(source, 0, 1, 0)?.heights[0]).toBe(1);
         expect(samplePlanetPoint(source, 0, 1, 0)?.heights[0]).toBe(1);

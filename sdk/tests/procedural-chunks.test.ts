@@ -22,7 +22,7 @@ function recording(over: Partial<ChunkLayer<string>> = {}) {
     const layer: ChunkLayer<string> = {
         label: 'test', originX: 0, originZ: 0, sizeX: 10, sizeZ: 10, extent: null,
         loadRadius: 25, unloadRadius: 40, generation: 1,
-        make: (cx, cz) => { log.made.push(`${cx},${cz}`); return `${cx},${cz}@${layer.generation}`; },
+        make: (cx, cz) => { log.made.push(`${cx},${cz}`); return `${cx},${cz}@${String(layer.generation)}`; },
         publish: (cx, cz, v) => {
             const key = `${cx},${cz}`;
             // Never two versions of one chunk in the world.
@@ -538,7 +538,7 @@ describe('procedural chunks', () => {
         const chunks = new ProceduralChunks();
         let at: ChunkSource = { x: 5, z: 5 };
         chunks.sources_ = () => [at];
-        const answers: { cx: number; resolve: (v: string) => void; signal: AbortSignal; generation: number | string }[] = [];
+        const answers: { cx: number; resolve: (v: string) => void; signal: AbortSignal; generation: ChunkLayer<string>['generation'] }[] = [];
         const { layer, live } = recording({ loadRadius: 0, unloadRadius: 0 });
         layer.make = (cx, _cz, signal) => new Promise((resolve) => answers.push({ cx, resolve, signal, generation: layer.generation }));
         chunks.set('l', layer);

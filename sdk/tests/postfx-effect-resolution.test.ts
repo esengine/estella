@@ -304,7 +304,7 @@ describe('what the engine is told', () => {
 
     it('switches both height fog shaders when the world becomes spherical and reuses the flat pair on return', () => {
         const passesAtRadius = (radius?: number) => {
-            const settings = radius === undefined
+            const settings: Record<string, number> = radius === undefined
                 ? { u_volumetric: 0.5 }
                 : { u_volumetric: 0.5, u_planetRadius: radius };
             frame(api, ['heightFog'], { heightFog: settings });
@@ -332,6 +332,7 @@ describe('what the engine is told', () => {
         if (overlay !== 'starfield') defineSkyEffect({
             type: overlay, label: 'Test Sky Overlay', over: true,
             glsl: 'vec3 skyRadiance(vec3 dir, vec3 sun, vec3 sunColor, float env) { return vec3(0.1); }',
+            wgsl: 'fn skyRadiance(dir : vec3f, sun : vec3f, sunColor : vec3f, env : f32) -> vec3f { return vec3f(0.1); }',
         });
         for (const order of [[overlay, 'gtao', 'heightFog'], ['gtao', overlay, 'heightFog'], ['gtao', 'heightFog', overlay]]) {
             frame(api, ['skyAtmosphere', ...order], { skyAtmosphere: { u_clouds: 0 } });

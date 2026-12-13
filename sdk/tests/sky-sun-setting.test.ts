@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import { describe, it, expect } from 'vitest';
 import { applyPlanetSky, applySkySunHorizon, skySunSetting } from '../src/postprocess/skyEnvironment';
-import type { BlendedEffect } from '../src/postprocess/volumeSystem';
+import type { BlendedEffect } from '../src/postprocess/volumeBlending';
 
 const effect = (uniforms: Record<string, number> = {}): BlendedEffect =>
     ({ enabled: true, uniforms: new Map(Object.entries(uniforms)), colors: new Map(), textures: new Map() }) as unknown as BlendedEffect;

@@ -28,7 +28,7 @@ it('uses the page paint slope at a snowy crest for live and worker queries', () 
     const origin = { x: 5000, y: 80, z: -3000 };
     const live = new ModifiedSource(source, () => [], origin, cell);
     const surface = new TerrainSurface(live, cell);
-    const page = makePage(live, 0, 0, cell * PATCH_CELLS);
+    const page = makePage(live, 0, 0, cell * PATCH_CELLS) as PageImage;
     const paintAtCrest = Array.from(page.paint.subarray((PAGE_SIDE + 1) * 4, (PAGE_SIDE + 2) * 4));
     expect(paintAtCrest).toEqual([0, 0, 255, 0]);
     const hit = surface.sample(0, 0)!;

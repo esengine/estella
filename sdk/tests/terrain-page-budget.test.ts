@@ -19,7 +19,7 @@ import { NodePlacementTracker, type NodePlacement } from '../src/terrain/nodePla
 describe('incremental terrain pages', () => {
     it('budgets rejected uploads and retries them behind pages that have not had a turn', () => {
         const pixels = new Uint8Array(4);
-        const image: PageImage = { min: 0, max: 1, heights: pixels, paint: pixels };
+        const image: PageImage = { min: 0, max: 1, heights: pixels, paint: pixels, paint2: pixels };
         const replies = new Map([['blocked', image], ['ready', image]]);
         const asked = new Set(replies.keys());
         const wanted = new Map(replies);
@@ -910,7 +910,7 @@ describe('incremental terrain pages', () => {
         const built = { table, targets: [], pageRanges, pageBaker: baker, wanted, pageDrawFrame: 1, epoch: 0, edits: 0, pageDrawPace: { asked: 0 } };
         const state = vi.spyOn(Renderer, 'bakeState').mockReturnValueOnce(1).mockReturnValueOnce(0).mockReturnValue(cancel ? -1 : 1);
         try {
-            plugin['drawPages'](built as never, baker as never, source, wanted.entries().map(([key, node]) => ({ key, node })), { x: 0, z: 0 }, 1, () => true);
+            plugin['drawPages'](built as never, baker as never, source, Array.from(wanted.entries(), ([key, node]) => ({ key, node })), { x: 0, z: 0 }, 1, () => true);
             const newSlot = table.heldSlot(key);
             expect(newSlot).toBeDefined();
             expect(newSlot).not.toBe(oldSlot);

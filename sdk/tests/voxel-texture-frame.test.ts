@@ -16,6 +16,7 @@ vi.mock('../src/render/material', () => {
             getUniform: (_: number, name: string) => {
                 if (name === 'u_voxelTile') return 3;
                 if (name === 'u_voxelMap1') return { textureId: 17 };
+                return undefined;
             },
         },
         isTextureRef: (value: unknown) => typeof value === 'object' && value !== null && 'textureId' in value,
@@ -34,7 +35,7 @@ it('keeps base and material texture phases independent as wraps and render origi
     const getTextureWrap = vi.fn((texture: number) => texture === 17
         ? TextureWrap.ClampToEdge | (TextureWrap.Repeat << 2)
         : TextureWrap.Repeat | (TextureWrap.MirroredRepeat << 2));
-    vi.mocked(getResourceManager).mockReturnValue({ getTextureWrap } as ReturnType<typeof getResourceManager>);
+    vi.mocked(getResourceManager).mockReturnValue({ getTextureWrap } as unknown as ReturnType<typeof getResourceManager>);
     bindVoxelBaseTexture(1, 11);
     const world = 3 * 2 ** 26;
     setRenderOriginStep(1);

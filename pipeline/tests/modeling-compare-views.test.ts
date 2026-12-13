@@ -116,7 +116,7 @@ describe('the measured outline of a model', () => {
             expect(readFileSync(drawing)).toEqual(original);
             expect(JSON.parse(readFileSync(model, 'utf8'))).toEqual(source);
         } finally {
-            rmSync(dir, { recursive: true, force: true });
+            rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
         }
     }, 30000);
 });

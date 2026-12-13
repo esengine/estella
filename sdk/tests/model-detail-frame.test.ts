@@ -24,7 +24,7 @@ afterEach(() => {
 
 it('preserves mirror parity independently of a repeated or clamped axis', () => {
     const getTextureWrap = vi.fn().mockReturnValue(2 << 2); // Repeat S, mirror T.
-    vi.mocked(getResourceManager).mockReturnValue({ getTextureWrap } as ReturnType<typeof getResourceManager>);
+    vi.mocked(getResourceManager).mockReturnValue({ getTextureWrap } as unknown as ReturnType<typeof getResourceManager>);
     const far = 3 * 2 ** 26;
     setRenderOriginStep(1);
     followRenderOrigin(far + 4, -far - 4, far + 3);

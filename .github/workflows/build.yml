@@ -568,6 +568,10 @@ jobs:
     - name: Verify the WebGL2 render worker
       run: node tools/verify-render-thread.mjs build/wasm/web webgl2
 
+    # A mesh-first material links its batch program on first use, not when it loads.
+    - name: Verify mesh-first programs link on demand
+      run: node tools/verify-mesh-first.mjs build/wasm/web
+
     # A web build in a headset: both eyes into the session's framebuffer, a controller held and pressed. Against a
     # stand-in headset, in the Chromium installed above; it exports with the SDK built above and this job's wasm.
     - name: Verify VR presentation

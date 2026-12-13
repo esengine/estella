@@ -31,13 +31,13 @@ describe('what grows round the editor view', () => {
         const app = world();
         app.insertResource(EditorView, ORBIT);
         const eye = editorViewEye(ORBIT);
-        expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z }]);
+        expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z, eye: true }]);
     });
 
     it('follows the 2D viewport to what it is looking at', () => {
         const app = world();
         app.insertResource(EditorView, { ...DEFAULT_EDITOR_VIEW, active: true, x: 700, y: -250 });
-        expect(streamingSourcesOf(app)).toEqual([{ x: 700, y: -250, z: 0 }]);
+        expect(streamingSourcesOf(app)).toEqual([{ x: 700, y: -250, z: 0, eye: false }]);
     });
 
     it('grows round a camera the editor previews as well, till it is let go or lapses', () => {
@@ -47,7 +47,7 @@ describe('what grows round the editor view', () => {
             app.insertResource(EditorView, ORBIT);
             const eye = editorViewEye(ORBIT);
             previewViewpoint(app, 'camera:7', { x: -900, y: 10, z: -900 }, 1000);
-            expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z }, { x: -900, y: 10, z: -900 }]);
+            expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z, eye: true }, { x: -900, y: 10, z: -900, eye: true }]);
             // Named again, it stands again for as long; unnamed for longer than that, it is gone.
             vi.advanceTimersByTime(800);
             previewViewpoint(app, 'camera:7', { x: -900, y: 10, z: -900 }, 1000);
@@ -57,7 +57,7 @@ describe('what grows round the editor view', () => {
             expect(streamingSourcesOf(app)).toHaveLength(1);
             previewViewpoint(app, 'camera:7', { x: 1, y: 2, z: 3 });
             previewViewpoint(app, 'camera:7', null);
-            expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z }]);
+            expect(streamingSourcesOf(app)).toEqual([{ x: eye.x, y: eye.y, z: eye.z, eye: true }]);
         } finally {
             vi.useRealTimers();
         }
