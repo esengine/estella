@@ -45,7 +45,7 @@ import { getResourceManager, provideTextureContent, withdrawTextureContent } fro
 import { TextureContent } from '../wasm';
 import { isGroundLoadingIn, TerrainsRes } from '../terrain/terrainPlugin';
 import { PlanetRegistryRes } from '../terrain/planetQuery';
-import { setWaterQuery } from '../physics3d/waterAt';
+import { setWaterQuery } from '../runtime/waterAt';
 import { BlendMode } from '../render/blend';
 import { log } from '../util/logger';
 import { bakesOf, elsewhere, finish, type WorkJob } from '../runtime/bakes';

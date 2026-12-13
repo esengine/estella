@@ -33,7 +33,7 @@ export {
     stepMovement, moveModeOf, restingMemory, swimTarget,
     type MoveMode, type MoveIntent, type MoveEnvironment, type MoveTuning, type MoveMemory, type MoveResult,
 } from './movement';
-export { setWaterQuery, waterAt, type WaterAtPoint, type WaterQuery } from '../physics3d/waterAt';
+export { setWaterQuery, waterAt, type WaterAtPoint, type WaterQuery } from '../runtime/waterAt';
 export { setGravityField, gravityAt, type GravityAt, type GravityField } from '../physics3d/gravityField';
 
 export {

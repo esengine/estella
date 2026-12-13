@@ -18,7 +18,7 @@
  *
  * @experimental
  */
-import type { WaterAtPoint } from '../physics3d/waterAt';
+import type { WaterAtPoint } from '../runtime/waterAt';
 import { q } from '../math/quat';
 
 /** How a character is moving: on the ground, in the air, or swimming. */

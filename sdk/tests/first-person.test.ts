@@ -10,7 +10,7 @@ import {
     type FirstPersonControllerData,
 } from '../src/gameplay/FirstPersonController';
 import { look, move, installViewModels, TouchLook, swimVelocity } from '../src/gameplay/firstPersonSystems';
-import { setWaterQuery } from '../src/physics3d/waterAt';
+import { setWaterQuery } from '../src/runtime/waterAt';
 import { setGravityField } from '../src/physics3d/gravityField';
 import { standingOn } from '../src/gameplay/firstPersonSystems';
 import { q } from '../src/math/quat';

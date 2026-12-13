@@ -16,7 +16,7 @@ import { CharacterController3D, type CharacterController3DData } from '../physic
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
 import { moveModeOf, standingOn, stepMovement, swimTarget, type MoveEnvironment, type MoveIntent, type MoveMemory, type MoveTuning } from './movement';
-import { waterAt } from '../physics3d/waterAt';
+import { waterAt } from '../runtime/waterAt';
 import { gravityAt } from '../physics3d/gravityField';
 import { q } from '../math/quat';
 import {

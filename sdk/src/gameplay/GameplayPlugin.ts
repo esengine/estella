@@ -34,7 +34,7 @@ import { COMBAT_ATTACK_ACTIVE, COMBAT_INVULNERABLE, TPC_STAGGER, LOCK_KEY } from
 import { PlatformerController2D, type PlatformerController2DData } from '../physics/PlatformerController2D';
 import { q } from '../math/quat';
 import { moveModeOf, restingMemory, standingOn, stepMovement, type MoveEnvironment, type MoveMemory, type MoveTuning } from './movement';
-import { waterAt, type WaterAtPoint } from '../physics3d/waterAt';
+import { waterAt, type WaterAtPoint } from '../runtime/waterAt';
 import { worldUnitScale } from '../ecs/worldUnits';
 import { look as lookFirstPerson, move as moveFirstPerson, installViewModels, TouchLook } from './firstPersonSystems';
 import type { World } from '../ecs/world';
