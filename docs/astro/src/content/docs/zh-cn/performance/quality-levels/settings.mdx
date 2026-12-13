@@ -53,7 +53,7 @@ description: 各档位画质设置参考——分辨率与抗锯齿、视距与�
 | Atlas size | `shadowAtlasSize` | 1024 / 2048 / 4096 | 一帧所有阴影贴图打包进的纹理边长（纹素）。单张贴图最多占其一半。 |
 | Cell size | `shadowCellSize` | 256 / 512 / 1024 | 单张阴影贴图（一个级联、一盏聚光）的边长（纹素）。 |
 | Cascades | `shadowCascades` | 2 / 3 / 4 | 透视太阳阴影的级联数；每个级联都再次绘制投射者。带自身阴影范围的太阳只绘制一张贴图，不使用此项与 Distance。 |
-| Distance | `shadowDistance` | 0 / 0 / 0 | 太阳级联覆盖的场景单位；`0` 跟随相机远裁剪面。显式的光源覆盖范围不变。 |
+| Distance | `shadowDistance` | 0 / 0 / 0 | 太阳级联覆盖的场景单位；`0` 覆盖到场景几何和相机远裁剪面为止，最多 200 米。显式的光源覆盖范围不变。 |
 | 2D soft-shadow samples | `shadowSoftSamples` | 8 / 12 / 16 | 2D 软阴影在 2D 光源上的采样数；采样少时半影呈条带。3D 阴影不读取此项。 |
 | Shadow maps | `shadowTiles` | 8 / 12 / 16 | 每帧绘制的阴影贴图数。 |
 | 3D soft-shadow search samples | `shadowBlockerSamples` | 8 / 8 / 16 | 搜索遮挡像素之物的读取次数。 |

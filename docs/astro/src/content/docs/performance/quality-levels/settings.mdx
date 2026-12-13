@@ -73,7 +73,7 @@ post-process volume on the camera.
 | Atlas size | `shadowAtlasSize` | 1024 / 2048 / 4096 | Texels per side of the texture all shadow maps of a frame are packed into. A map never takes more than half of it. |
 | Cell size | `shadowCellSize` | 256 / 512 / 1024 | Texels per side of one shadow map (a cascade, a spot light). |
 | Cascades | `shadowCascades` | 2 / 3 / 4 | Cascades of a perspective sun's shadow; each redraws the casters. A sun with its own shadow extent draws one map and ignores this and the distance. |
-| Distance | `shadowDistance` | 0 / 0 / 0 | Scene units covered by sun cascades; `0` follows the camera far plane. Explicit light coverage is unchanged. |
+| Distance | `shadowDistance` | 0 / 0 / 0 | Scene units covered by sun cascades; `0` reaches as far as the scene's geometry and the camera far plane, at most 200 metres. Explicit light coverage is unchanged. |
 | 2D soft-shadow samples | `shadowSoftSamples` | 8 / 12 / 16 | Samples across a 2D light for a soft 2D shadow; fewer show the penumbra as bands. 3D shadows do not read it. |
 | Shadow maps | `shadowTiles` | 8 / 12 / 16 | Shadow maps drawn per frame. |
 | 3D soft-shadow search samples | `shadowBlockerSamples` | 8 / 8 / 16 | Reads that search for what blocks a pixel. |

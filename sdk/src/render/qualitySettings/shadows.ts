@@ -51,8 +51,8 @@ export const SHADOW_SETTINGS = [
         preference: false,
         label: { en: 'Distance', zh: '阴影距离' },
         description: {
-            en: 'Scene units. 0 follows the camera far plane. Limits perspective sun cascades; explicit light coverage stays unchanged. Wider manual coverage reduces nearby shadow detail.',
-            zh: '使用场景单位；0 沿用相机远平面。仅限制透视太阳级联，灯光手动覆盖范围保持不变。手动覆盖越大，近景阴影精度越低。',
+            en: 'Scene units. 0 reaches as far as the scene geometry and the camera far plane, but no further than 200 metres. Limits perspective sun cascades; explicit light coverage stays unchanged. Wider manual coverage reduces nearby shadow detail.',
+            zh: '使用场景单位；0 覆盖到场景几何和相机远平面为止，但最多 200 米。仅限制透视太阳级联，灯光手动覆盖范围保持不变。手动覆盖越大，近景阴影精度越低。',
         },
     },
     {

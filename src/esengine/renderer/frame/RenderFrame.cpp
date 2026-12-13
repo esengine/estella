@@ -87,6 +87,9 @@ void Frustum::extractFromMatrix(const glm::mat4& vp) {
 }
 
 namespace {
+/** How far a perspective sun's cascades reach when no shadow distance is set, in metres: Unreal's default for a movable light. */
+constexpr f32 DEFAULT_SHADOW_REACH_METERS = 200.0f;
+
 bool outsidePlane(const Plane& plane, const glm::vec3& center, const glm::vec3& halfExtents) {
     const f32 r = halfExtents.x * std::abs(plane.normal.x) +
                   halfExtents.y * std::abs(plane.normal.y) +
@@ -3261,7 +3264,10 @@ void RenderFrame::buildShadowPlan(ecs::Registry& registry) {
         // not over the whole view: a close shot of a character in a view that reaches fifty metres otherwise spends its first cascade on
         // three. Rounded up by quarter octaves so the split moves a few times as the camera does, not every frame (a continuously
         // changing split is shadow edges that swim).
-        f32 reach = shadow_distance_ > 0.0f ? shadow_distance_ : farDist;
+        // With no distance set, no further than DEFAULT_SHADOW_REACH_METERS: a planet or a whole streamed land is geometry kilometres
+        // away, and cascades spread to its far side make every texel near the camera wider than a person, so no shadow shows at all.
+        f32 reach = shadow_distance_ > 0.0f ? shadow_distance_
+            : std::min(farDist, DEFAULT_SHADOW_REACH_METERS * world_units_per_meter_);
         if (haveBounds) {
             f32 farthest = 0.0f;
             for (u32 i = 0; i < 8; ++i) {
