@@ -190,6 +190,15 @@ unchanged. Distant ground cover then costs a fraction of its near cost, and the 
 Plants stand upright and scale uniformly; records carry no tilt. Paths in `kinds` are project paths, listed so a package
 includes them.
 
+## Plants near the camera
+
+A plant right beside a third-person camera hides the character behind it. Set `u_nearFade` on the plant's material (the
+Foliage shader, Model, or a tree's material derived from Model) to the distance, in scene units, at which it is drawn
+whole. Nearer than that, fewer and fewer of its pixels are drawn in a fixed pattern over the screen, until none are drawn
+at 0.4 of the distance. Its shadow stays, and the scene's depth prepass leaves out the same pixels, so nothing behind the
+plant is cut away. The default 0 draws plants whole at any distance. For a camera about 4 m behind the character, about
+3 m works: plants beside the camera thin out, and those beside the character stay whole.
+
 ## Touching plants
 
 Only plants near something can be touched, so plants need not be entities. Add **`FoliageContact`** to a character (or

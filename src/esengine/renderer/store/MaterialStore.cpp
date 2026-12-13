@@ -302,6 +302,10 @@ u32 MaterialStore::depthProgram(u32 materialId, resource::ResourceManager& resou
     // The variant is still keyed by `tangents` so a mesh with and without them keeps its own program.
     if (skinned) features.emplace_back("SKINNED");
     features.emplace_back(scenePrepass ? "ES_SCENE_DEPTH" : "SHADOW_DEPTH");
+    // A material that thins out close to the eye leaves the same pixels out of the scene's depth; a shadow map keeps them.
+    if (scenePrepass && std::ranges::find(material.features, "ES_NEAR_FADE") != material.features.end()) {
+        features.emplace_back("ES_NEAR_FADE");
+    }
     if (hooked) {
         features.emplace_back("ES_MATERIAL_VERTEX");
         if (withUv1) features.emplace_back("MESH_UV1");
@@ -387,6 +391,7 @@ u32 MaterialStore::prepassCoverageVariant(u32 shaderId, resource::ResourceManage
     if (shape & (1ull << 33)) features.emplace_back("SKINNED");
     features.emplace_back("ES_SCENE_DEPTH");
     features.emplace_back("PREPASS_COVERAGE");
+    if (std::ranges::find(material.features, "ES_NEAR_FADE") != material.features.end()) features.emplace_back("ES_NEAR_FADE");
     if (declaresUvTransform(material)) features.emplace_back("ES_UV_TRANSFORM");
     const auto target = resources.preferredShaderTarget();
     const std::string vert = resource::ShaderParser::assembleStage(depth, resource::ShaderStage::Vertex, "", features, target);

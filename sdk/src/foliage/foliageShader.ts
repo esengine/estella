@@ -31,6 +31,8 @@ const FOLIAGE = `#pragma shader "Foliage"
 #pragma feature SHADOW_ALBEDO_COVERAGE
 #pragma feature ES_DEPTH_USES_FRAME_STATE
 #pragma feature ES_VERTEX_COVERAGE
+// Plants thin out close to the eye (u_nearFade): the scene's depth prepass leaves out the pixels this fragment leaves out.
+#pragma feature ES_NEAR_FADE
 #pragma param u_baseColor color default(0.14,0.30,0.08,1)
 #pragma param u_tipColor color default(0.55,0.72,0.25,1)
 // How far up the plant the tip's colour begins: 0 runs from the root (a blade), 0.85 keeps a stem the base colour under a head of the tip's.
@@ -95,6 +97,10 @@ ${VEGETATION_WIND_PARAMS}
 // goes (u_bladeHeight, a blade's height at scale 1, which the Foliage component writes), so a meadow ends in shorter and shorter grass and
 // not on a line where the last blades stand whole. Seen across a valley the last 15% of the way is a line; a third of it is a fade.
 #pragma param u_thinFade float default(0.35) range(0.02,1) ui(slider)
+// How close to the eye a plant is drawn whole, a length: nearer, fewer and fewer of its pixels are drawn, a fixed pattern over the
+// screen, until none are at 0.4 of it. A plant beside a third-person camera then stops hiding the character, as a leaf in front of a
+// lens does not. Its shadow stays. 0 draws plants whole at any distance.
+#pragma param u_nearFade float default(0) range(0,1000000) ui(slider) unit(length)
 #pragma param u_bladeHeight float default(0) range(0,100000) ui(slider)
 // How many far versions are layers of their own (0: none are, and a mesh is drawn at any distance): a mesh says which it is in its
 // colour's alpha, in thirds, and is drawn from where it takes over to where the next does.
@@ -618,6 +624,11 @@ void main() {
         alpha = cutoutCoverage(alpha, u_alphaCutoff, edgeA);
         if (alpha <= 0.0) discard;
         alpha = min(alpha, 1.0);
+    }
+    // After every derivative this fragment takes. The depth prepass's Mesh program does the same, pixel for pixel (ES_NEAR_FADE).
+    if (u_nearFade > 0.0 && u_camera.w > 0.5) {
+        highp float keep = smoothstep(u_nearFade * 0.4, u_nearFade, 1.0 / gl_FragCoord.w);
+        if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= keep) discard;
     }
 #if defined(MESH_NORMALS) && defined(ES_VERTEX_COVERAGE)
     alpha *= clamp(v_color.a, 0.0, 1.0);

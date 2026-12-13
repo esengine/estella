@@ -959,6 +959,11 @@ inline constexpr const char* MESH = R"esshader(#pragma shader "Mesh"
 
 
 
+#pragma feature ES_NEAR_FADE
+
+
+
+
 
 
 #pragma feature WEIGHT_HEAT
@@ -1280,6 +1285,16 @@ highp float coverageAlpha() {
 }
 #endif
 
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+
+
+bool esNearFaded() {
+    if (u_nearFade <= 0.0 || u_camera.w <= 0.5) return false;
+    highp float keep = smoothstep(u_nearFade * 0.4, u_nearFade, 1.0 / gl_FragCoord.w);
+    return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= keep;
+}
+#endif
+
 void meshFragment() {
 #ifdef ES_VELOCITY
 
@@ -1294,6 +1309,9 @@ void meshFragment() {
 #endif
     fragColor = vec4((was - now) * 0.5, depth, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+    if (esNearFaded()) discard;
+#endif
 #ifdef PREPASS_COVERAGE
 
 
@@ -1448,7 +1466,8 @@ var<private> es_vertexUv1 : vec2f;
 fn esPrevBone(joint : u32) -> mat4x4f {
     let at = 8 + i32(joint) * 3;
     let r0 = esInstanceTexel(at);
-    let r1 = esInstanceTexel(at + 1);
+)esshader"
+    R"esshader(    let r1 = esInstanceTexel(at + 1);
     let r2 = esInstanceTexel(at + 2);
     return mat4x4f(vec4f(r0.x, r1.x, r2.x, 0.0), vec4f(r0.y, r1.y, r2.y, 0.0),
                    vec4f(r0.z, r1.z, r2.z, 0.0), vec4f(r0.w, r1.w, r2.w, 1.0));
@@ -1462,8 +1481,7 @@ fn esPrevBone(joint : u32) -> mat4x4f {
 #ifdef MESH_NORMALS
     var localNormal = v.a_normal;
 #else
-)esshader"
-    R"esshader(    var localNormal = vec3f(0.0, 0.0, 1.0);
+    var localNormal = vec3f(0.0, 0.0, 1.0);
 #endif
 
 
@@ -1682,6 +1700,15 @@ fn coverageAlpha(v : VSOut) -> f32 {
 }
 #endif
 
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+
+fn esNearFaded(pos : vec4f) -> bool {
+    if (mc.u_nearFade <= 0.0 || frame.camera.w <= 0.5) { return false; }
+    let keep = smoothstep(mc.u_nearFade * 0.4, mc.u_nearFade, 1.0 / pos.w);
+    return fract(52.9829189 * fract(dot(floor(pos.xy), vec2f(0.06711056, 0.00583715)))) >= keep;
+}
+#endif
+
 #if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
 fn meshSceneDepth(pos : vec4f) -> f32 {
 #ifdef ES_SCENE_DEPTH
@@ -1740,6 +1767,9 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
 #endif
     return vec4f((was - now) * 0.5, depth, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+    if (esNearFaded(v.pos)) { discard; }
+#endif
 #ifdef PREPASS_COVERAGE
 
     let baseAlpha = coverageAlpha(v);

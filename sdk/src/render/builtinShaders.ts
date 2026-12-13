@@ -581,6 +581,11 @@ export const MODEL = `#pragma shader "Model"
 #pragma param u_alphaCutoff float default(0) range(0,1) ui(slider) group(Base)
 #pragma coverage u_alphaCutoff
 #pragma feature SHADOW_TINT_ALPHA
+// How close to the eye the surface is drawn whole, a length: nearer, fewer and fewer of its pixels are drawn, a fixed pattern over
+// the screen, until none are at 0.4 of it - a bush or a tree beside a third-person camera stops hiding the character. Its shadow
+// stays, and the scene's depth prepass leaves out the same pixels (ES_NEAR_FADE). 0 draws it whole at any distance.
+#pragma param u_nearFade float default(0) range(0,1000000) ui(slider) unit(length) group(Base)
+#pragma feature ES_NEAR_FADE
 #pragma param u_metallic float default(0) range(0,1) ui(slider) group(Base)
 #pragma param u_roughness float default(1) range(0,1) ui(slider) group(Base)
 #pragma param u_metallicRoughnessMap texture default(white) texel(data) group(Base)
@@ -740,6 +745,10 @@ ${SCENE_LOG_DEPTH_GLSL}
         alpha = cutoutCoverage(base.a, u_alphaCutoff, fwidth(base.a));
         if (alpha <= 0.0) discard;
         alpha = min(alpha, 1.0);
+    }
+    if (u_nearFade > 0.0 && u_camera.w > 0.5) {
+        highp float keep = smoothstep(u_nearFade * 0.4, u_nearFade, 1.0 / gl_FragCoord.w);
+        if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= keep) discard;
     }
 #ifdef MESH_NORMALS
     highp vec3 Ng = normalize(v_worldNormal);

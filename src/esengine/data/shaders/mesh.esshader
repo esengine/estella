@@ -57,6 +57,11 @@
 // inputs, so under alpha-to-coverage both draw the same samples and the colour pass lands on the depth this one left. With ES_SCENE_DEPTH.
 #pragma feature PREPASS_COVERAGE
 
+// The scene's depth prepass of a material that thins out close to the eye (`u_nearFade`, the distance it is whole from): the
+// depth program leaves out the pixels the colour pass leaves out, by the same pattern on the same distance, so the colour pass
+// finds no depth where it draws nothing. Never in a shadow map: a plant faded from the eye still shades the ground. With ES_SCENE_DEPTH.
+#pragma feature ES_NEAR_FADE
+
 // A skinned surface coloured by how much ONE joint moves each vertex: the weight a rig is
 // painted with, read off the surface instead of a table. The joint is the record's tint x
 // (a diagnostic draw has no tint to carry), the colour goes out through the same varying the
@@ -381,6 +386,16 @@ highp float coverageAlpha() {
 }
 #endif
 
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+// The material's own rule (see the Foliage shader): a pixel nearer the eye than u_nearFade is drawn by a share that falls to
+// none at 0.4 of it, the pixels kept picked by a fixed pattern of the screen.
+bool esNearFaded() {
+    if (u_nearFade <= 0.0 || u_camera.w <= 0.5) return false;
+    highp float keep = smoothstep(u_nearFade * 0.4, u_nearFade, 1.0 / gl_FragCoord.w);
+    return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= keep;
+}
+#endif
+
 void meshFragment() {
 #ifdef ES_VELOCITY
     // How far this pixel's surface moved in the picture since last frame, in uv, and the depth it sits at
@@ -395,6 +410,9 @@ void meshFragment() {
 #endif
     fragColor = vec4((was - now) * 0.5, depth, v_velPrev.w > 1e-6 ? 1.0 : 0.0);
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+    if (esNearFaded()) discard;
+#endif
 #ifdef PREPASS_COVERAGE
     // The colour pass's own: base alpha is the texture's times the draw's colour times the material's tint, in that order, and the cut is sharpened to
     // about a pixel. The derivative is taken before the discard, where every fragment of the quad still runs. Nothing is written but the coverage.
@@ -782,6 +800,15 @@ fn coverageAlpha(v : VSOut) -> f32 {
 }
 #endif
 
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+// See the GLSL twin.
+fn esNearFaded(pos : vec4f) -> bool {
+    if (mc.u_nearFade <= 0.0 || frame.camera.w <= 0.5) { return false; }
+    let keep = smoothstep(mc.u_nearFade * 0.4, mc.u_nearFade, 1.0 / pos.w);
+    return fract(52.9829189 * fract(dot(floor(pos.xy), vec2f(0.06711056, 0.00583715)))) >= keep;
+}
+#endif
+
 #if defined(ES_LOG_SCENE_DEPTH) && !defined(SHADOW_DEPTH)
 fn meshSceneDepth(pos : vec4f) -> f32 {
 #ifdef ES_SCENE_DEPTH
@@ -840,6 +867,9 @@ fn meshFragment(v : VSOut, front : bool) -> vec4f {
 #endif
     return vec4f((was - now) * 0.5, depth, select(0.0, 1.0, v.v_velPrev.w > 1e-6));
 #elif defined(SHADOW_DEPTH) || defined(ES_SCENE_DEPTH)
+#if defined(ES_NEAR_FADE) && !defined(SHADOW_DEPTH)
+    if (esNearFaded(v.pos)) { discard; }
+#endif
 #ifdef PREPASS_COVERAGE
     // See the GLSL twin: use the colour pass's coverage rule.
     let baseAlpha = coverageAlpha(v);
