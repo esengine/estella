@@ -1397,7 +1397,8 @@ function planetSeaShallowCoast(perspective = false, split = false) {
     [192, 127, [189, 124, 62], 5],
   ];
   const expect = pixels.map(([x, y, rgb, tol]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol }));
-  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect,
+  // A cold software GPU links the planet sea's programs past the default watchdog.
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect, softwareWatchdogMs: 120_000,
     about: split ? 'Two cameras see shallow water above each of their coasts in the same frame'
       : perspective ? 'The denser sea surface follows an oblique perspective view over shallow terrain'
       : 'A shallow coast retains water over the submerged slope even on a smaller planet' };
@@ -1801,7 +1802,7 @@ function raisedLakeSurfaces() {
       u_detailStrength0: 0, u_detailStrength1: 0, u_reflectance: 0, u_causticStrength: 0,
     },
   } };
-  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20,
+  return { id, doc, files, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20, softwareWatchdogMs: 120_000,
     quality: { mode: 'off', asyncShaderCompile: false }, expect: [
       // Above the sandbar only the higher lake is in view; below it only the lower lake remains.
       { x: 70 / 255, y: 75 / 255, rgb: [194, 151, 89], tol: 3 },
@@ -2011,7 +2012,7 @@ function waterGrazingShelf(steep = false) {
   const probes = steep
     ? [[165, 80, [221, 166, 93]], [170, 147, [178, 138, 94]], [60, 192, [156, 125, 100]]]
     : [[60, 199, [54, 73, 111]], [80, 204, [61, 74, 108]], [170, 147, [169, 133, 96]], [172, 198, [214, 162, 94]]];
-  return { id, doc, colorSpace: 'linear', warm: true, msaa: 1, steps: 72,
+  return { id, doc, colorSpace: 'linear', warm: true, msaa: 1, steps: 72, softwareWatchdogMs: 120_000,
     quality: { mode: 'off', asyncShaderCompile: false },
     files: { [foamMaterial]: material(true), [edgeMaterial]: material(false) },
     expect: probes.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 10 })),

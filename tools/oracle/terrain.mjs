@@ -3112,8 +3112,9 @@ function foliageGridShadow() {
         u_windStrength: 0, u_wakeBend: 0, u_flutter: 0, u_specular: 0, u_strandMinPx: 0,
       },
     } },
-    // The first three points receive shadows from individual blades of grass.
-    expect: [[35, 141, dark], [85, 123, dark], [88, 132, dark], [55, 138, lit], [170, 122, dark]]
+    // The first three points receive shadows from individual blades of grass, each inside a blade's shadow by a pixel all round: the
+    // edge of one moves by a part of a pixel as the cells are grown.
+    expect: [[35, 141, dark], [85, 121, dark], [88, 132, dark], [55, 138, lit], [170, 122, dark]]
       .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 8 })),
     about: 'GPU grass casts shadows from the same root positions as the visible blades, including the nearest distance band',
   };
