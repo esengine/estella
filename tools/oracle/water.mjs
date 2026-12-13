@@ -1893,9 +1893,10 @@ function distantCausticShore(wind = false) {
   return { id, doc, files, colorSpace: 'linear', originStep: wind ? 127 : 128, warm: true, steps: 36, stepWaitMs: 20, msaa: 1,
     ...(wind ? {
       watchdogMs: 120_000,
-      // At this glint the backends resolve different intensities, with identical WebGL2 captures before and after rebasing changes.
-      webgpuExpect: [{ x: 142 / 255, y: 204 / 255, rgb: [216, 222, 230], tol: 16 }],
-      webglExpect: [{ x: 142 / 255, y: 204 / 255, rgb: [198, 204, 211], tol: 16 }],
+      // At this glint GPUs resolve different intensities, each the same before and after rebasing: WebGL2 through D3D11 198, WebGL2
+      // through SwiftShader 215 and WebGPU 216. Not the backend: the GPU under it.
+      webgpuExpect: [{ x: 142 / 255, y: 204 / 255, rgb: [207, 213, 220], tol: 16 }],
+      webglExpect: [{ x: 142 / 255, y: 204 / 255, rgb: [207, 213, 220], tol: 16 }],
     } : {}),
     quality: { mode: 'low', asyncShaderCompile: false, profiles: { low: {
       waterCaustics: true, waterCausticFieldSize: 64, waterDisplacement: true,
