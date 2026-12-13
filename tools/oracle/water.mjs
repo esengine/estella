@@ -1426,7 +1426,7 @@ function planetSeaDistantFoam() {
   // foam crest shorter than one pixel. They should reflect the mean coverage.
   const pairs = [[70, 66, 71, 66], [84, 112, 85, 112], [92, 144, 93, 144], [103, 194, 104, 194]]
     .map(pair => pair.map(pixel => pixel / (SIZE - 1)));
-  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 46, stepWaitMs: 10,
+  return { id, doc, colorSpace: 'linear', msaa: 1, warm: true, steps: 46, stepWaitMs: 10, softwareWatchdogMs: 120_000,
     expect: [
       { x: 84 / (SIZE - 1), y: 112 / (SIZE - 1), rgb: [140, 163, 169], tol: 5 },
       { x: 103 / (SIZE - 1), y: 194 / (SIZE - 1), rgb: [140, 163, 169], tol: 5 },
@@ -1497,7 +1497,10 @@ function planetSeaGlint(betweenPixels, orthographic = false) {
     + noV * Math.sqrt(noL ** 2 * (1 - alphaSquared) + alphaSquared));
   const fresnel = 0.04 + 0.96 * (1 - dot(view, H)) ** 5;
   const light = intensity * noL * alphaSquared / d ** 2 * smith * fresnel * 0.5;
-  return { id, doc, size, colorSpace: 'linear', warm: true, steps: 24,
+  // A peak between four pixels is drawn the same on all four by a GPU (109 each, WebGL2 and WebGPU alike). A software rasteriser
+  // draws it off-centre, 116 in one row and 124 in the next, and still does with the pixel footprint taken out of the filter: what
+  // it shows is where its rasteriser puts the pixels, not the filter. Metal checks it.
+  return { id, doc, size, colorSpace: 'linear', warm: true, steps: 24, ...(betweenPixels && !orthographic ? { softwareGpu: false } : {}),
     expect: [{ x: 0.5, y: 0.5, rgb: encodeLinear8([light, light, light]), tol: 7 }],
     about: orthographic ? 'A curved sea filters highlights even when the viewing direction is constant'
       : 'The planetary ocean filters the sun highlight across both view direction and surface slope' };
@@ -1757,7 +1760,7 @@ function rebasedLakeShore() {
     root.children = [zone, ...pools].map(item => item.id);
     return [view, ambient(1), root, zone, ...pools];
   });
-  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20,
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, msaa: 1, steps: 36, stepWaitMs: 20, softwareWatchdogMs: 120_000,
     quality: { mode: 'off', asyncShaderCompile: false },
     expect: [
       { x: 7 / 24, y: 0.5, rgb: [119, 137, 110], tol: 8 },

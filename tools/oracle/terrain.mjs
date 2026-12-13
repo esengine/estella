@@ -459,7 +459,7 @@ for (const infinite of [false, true]) {
       } }])];
   });
   TERRAIN_SCENES.push({ id, doc, width: SIZE * 2, height: SIZE, colorSpace: 'linear', msaa: 1,
-    originStep: 512, warm: true, steps: 90, stepWaitMs: 15,
+    originStep: 512, warm: true, steps: 90, stepWaitMs: 15, softwareWatchdogMs: 120_000,
     quality: { mode: 'off', asyncShaderCompile: false },
     count: [{ rgb: [0, 0, 0], tol: 2, atMost: 0 }],
     about: 'Distant split-screen views each retain coverage from the same endless terrain' });
@@ -3193,7 +3193,7 @@ function foliageWaterDepthEdge() {
         u_refractionStrength: 0, u_edgeSoftness: 0,
       } },
   };
-  return { id, doc, files, colorSpace: 'linear', warm: true, steps: 80, msaa: 1,
+  return { id, doc, files, colorSpace: 'linear', warm: true, steps: 80, msaa: 1, softwareWatchdogMs: 120_000,
     // The first four rays lie inside the pool where blended grid density previously planted blades.
     expect: [
       [116, 50, [119, 117, 103], 8], [120, 74, [119, 117, 103], 8],
