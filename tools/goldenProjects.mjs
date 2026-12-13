@@ -1922,12 +1922,6 @@ export const SHIPPED = {
     { notCertifiable: "A sky's colour is a look, not a game act. The oracle-sky-alien-air and oracle-sky-alien-air-low-sun scenes of the render verification draw another world's air, and sdk/tests/sky-environment.test.ts holds the sky lighting following the same air." },
   "Sky Atmosphere has a Sun Glow.":
     { notCertifiable: "A sun's glow is a look, not a game act. The oracle-sky-sun-glow and oracle-sky-sun-glow-low scenes of the render verification draw it high and near the horizon, and sdk/tests/sky-sun-glow.test.ts holds its properties and the default that draws the sky as before." },
-  "Building clears and levels its ground.":
-    { notCertifiable: "No golden project builds on a planet. sdk/tests/building.test.ts holds the zone each piece reserves, which pieces level and the ground given back on removal, and sdk/tests/planet-levels.test.ts holds the levelled heights, the blend over the clearance and the pages a changed level reaches." },
-  "Plants near the camera fade out.":
-    { notCertifiable: "How close a plant is drawn is a look, not a game act. sdk/tests/near-fade.test.ts holds the parameter, off by default, and the colour pass and the depth prepass leaving out the same pixels; no check draws a camera beside a plant." },
-  "A third-person camera has views.":
-    { notCertifiable: "How a camera frames a character is a look, not a game act. sdk/tests/camera-feel.test.ts holds the view asked for, the ease between views, sprint taken by itself and a wall still drawing a view in; no golden project changes its view." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
