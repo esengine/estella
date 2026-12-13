@@ -955,6 +955,12 @@ const api = {
         const target = RenderTexture.create({ width, height, depth: true, filter: 'linear' });
         if (!target.target) return null;
         try {
+            // A preview leaves out what is still compiling, and the editor's preview draws again on its interval. One picture is taken
+            // here, so the first draw asks for the programs it needs (a camera of wide range, its logarithmic-depth variants) and the
+            // picture waits for them: a software GPU was still compiling them, and the far slopes were drawn with linear depth.
+            if (!renderCameraFrame(app, width, height, camera, target.target, { colorOnly: true })) return null;
+            syncScreenCameras(app, width, height);
+            await shadersCompiled(module);
             if (!renderCameraFrame(app, width, height, camera, target.target, { colorOnly: true })) return null;
             const pending = captureTargetPixels(module, target.target, width, height);
             syncScreenCameras(app, width, height);
