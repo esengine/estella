@@ -15,10 +15,25 @@ export const SIZE = 256;
 export const HALF = 100;
 const CAMERA_Y = 400;
 
-export function turnPlanetScene(doc, turn) {
+/**
+ * Stand the scene on a planet of radius 100000 units, turned by `turn`. A planet's sky is the planet's own: its ground is the sphere and its
+ * height is the eye's over it. `earthSky: altitudeKm` gives the planet air as thin for its size as the Earth's (`u_airScale`) and puts the
+ * camera that high over the ground in that air, so from the ground the sky is the flat world's at that `u_altitude`.
+ */
+export function turnPlanetScene(doc, turn, { earthSky } = {}) {
   const radius = 100000;
-  const center = rotate(turn, [0, -radius, 0]);
   const sky = doc.entities.flatMap(e => e.components).find(c => c.type === 'PostProcessVolume').data.effects[0];
+  let lift = 0;
+  if (earthSky !== undefined) {
+    // Said, not left to the default: that one is in the project's world units, which a host may scale.
+    const unitsPerKm = sky.uniforms.u_unitsPerKm ??= 1000;
+    const airScale = radius / unitsPerKm / 6360;
+    const eye = doc.entities.find(e => e.name === 'Camera').components.find(c => c.type === 'Transform').data.position.y;
+    // The eye's height in the planet's air is its height over the ground over the air scale.
+    lift = eye - earthSky * unitsPerKm * airScale;
+    sky.uniforms.u_airScale = airScale;
+  }
+  const center = rotate(turn, [0, lift - radius, 0]);
   Object.assign(sky.uniforms, { u_planetRadius: radius, u_planetX: center[0], u_planetY: center[1], u_planetZ: center[2] });
   for (const item of doc.entities) {
     const t = item.components.find(c => c.type === 'Transform').data;

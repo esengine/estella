@@ -568,9 +568,9 @@ function revealedSkyHistory(effect) {
   doc.entities[0].components[0] = transform([0, 0, 0]);
   const move = { entity: doc.entities[0].id, component: 'Transform', key: 'position.x' };
   const setField = [{ ...move, value: 0, steps: 24 }, { ...move, value: 0.45, steps: 1 }];
-  // TAA's bilinear sample and TSR's spatial resolve have different edge
-  // footprints. Probe the first clear sample for each, then the sky beyond it.
-  const edge = effect === 'taa' ? 120 : 119;
+  // The first column whose centre is clear of the ridge after the move (its edge falls at about 119.7), then the sky beyond it. Column
+  // 119 is still covered, by three hundredths of a pixel: it is not revealed sky under either resolve.
+  const edge = 120;
   const expect = [edge, 122, 124, 128].map(x => ({
     x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb: encodeLinear8(radiance), tol: x === edge ? 12 : 6,
   }));
@@ -716,7 +716,7 @@ function orthographicCloudSlab() {
 function southPoleSky() {
   const o = skyDome({ id: 'oracle-sky-planet-south', elevation: 40, azimuth: 40, pitch: 30, yaw: 200 });
   o.doc.entities.push(sun(sunAim(40, 40), 1));
-  turnPlanetScene(o.doc, axisAngle([1, 0, 0], 180));
+  turnPlanetScene(o.doc, axisAngle([1, 0, 0], 180), { earthSky: 0.1 });
   o.about = 'Rotating the camera and sunlight together keeps the sky facing up at the south pole';
   return o;
 }
@@ -734,8 +734,10 @@ function skyAmbient(planet) {
       u_clouds: 0, u_groundAlbedo: 0,
     } }]),
   ]);
-  if (planet === 'south') turnPlanetScene(doc, axisAngle([1, 0, 0], 180));
-  if (planet === 'side') turnPlanetScene(doc, axisAngle([0, 0, 1], -90));
+  // A planet's sky is seen from the eye's height over the planet: with air as thin for the planet as the Earth's and the eye at the flat
+  // sky's altitude, it is the same sky.
+  if (planet === 'south') turnPlanetScene(doc, axisAngle([1, 0, 0], 180), { earthSky: 0.1 });
+  if (planet === 'side') turnPlanetScene(doc, axisAngle([0, 0, 1], -90), { earthSky: 0.1 });
   const expect = [0.3, 0.5, 0.7].map(x => ({ x, y: 0.5, rgb: [110, 132, 164], tol: 4 }));
   return { id, doc, colorSpace: 'linear', expect, about: 'The same local noon sky lights the ground on a flat world and on a tilted planet' };
 }
@@ -2154,10 +2156,10 @@ function rebasedPlanetCloudShadow() {
   });
   return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 12, msaa: 1,
     quality: { mode: 'off', asyncShaderCompile: false }, expect: [
-      // Reference is the same scene translated to the world origin.
-      { x: 20 / 255, y: 0.5, rgb: [172, 172, 172], tol: 6 },
-      { x: 64 / 255, y: 0.5, rgb: [205, 205, 205], tol: 6 },
-      { x: 170 / 255, y: 0.5, rgb: [231, 231, 231], tol: 3 },
+      // Reference is the same scene translated to the world origin (`at` 0), taken again once the planet's sky became the planet's own.
+      { x: 20 / 255, y: 0.5, rgb: [151, 151, 151], tol: 6 },
+      { x: 64 / 255, y: 0.5, rgb: [163, 163, 163], tol: 6 },
+      { x: 170 / 255, y: 0.5, rgb: [152, 152, 152], tol: 3 },
     ],
     about: 'The ground beneath a planetary cloud deck has the same lighting at a distant world origin' };
 }
@@ -2322,11 +2324,11 @@ function planetCloudTangentCut() {
   });
   const edit = { entity: cameraEntity.id, component: 'Transform', key: 'position.y' };
   const setField = [{ ...edit, value: 4000, steps: 24 }, { ...edit, value: -4000, steps: 1 }];
-  // Match a full march at the destination with temporal feedback disabled.
+  // Match a full march at the destination with temporal feedback disabled (taken again once the planet's sky became the planet's own).
   const expect = [
-    [25, 45, [130, 139, 154]], [216, 84, [126, 132, 146]],
-    [55, 126, [114, 121, 135]], [193, 168, [107, 113, 127]],
-    [79, 213, [99, 105, 118]], [216, 213, [132, 132, 136]],
+    [25, 45, [105, 114, 130]], [216, 84, [112, 119, 134]],
+    [55, 126, [109, 116, 131]], [193, 168, [103, 111, 127]],
+    [79, 213, [100, 108, 123]], [216, 213, [138, 140, 147]],
   ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 5 }));
   return { id, doc, colorSpace: 'linear', setField, expect,
     about: 'A camera cut across the planet equator draws clouds in the new tangent frame on its first frame' };

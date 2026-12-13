@@ -104,7 +104,10 @@
        "g": 0.24,
        "b": 0.7,
        "a": 1
-      }
+      },
+      "macroScale": 90,
+      "seaWaveLength": 30,
+      "seaShallowDepth": 8
      }
     }
    ]
@@ -174,7 +177,10 @@
        "g": 0.24,
        "b": 0.7,
        "a": 1
-      }
+      },
+      "macroScale": 90,
+      "seaWaveLength": 30,
+      "seaShallowDepth": 8
      }
     }
    ]

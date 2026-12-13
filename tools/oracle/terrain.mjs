@@ -565,6 +565,8 @@ for (const directional of [false, true]) {
     const planet = x => entity('Planet', [transform([x, 0, 0]), { type: 'Planet', data: {
       radius: 18, cellSize: 2, detail: 0.25, provider: 'verify-flat-planet', collision: false,
       sea: true, seaLevel: 7, seaWaveSteepness: 0, seaColor: { r: 0.04, g: 0.24, b: 0.7, a: 1 },
+      // Said rather than left to the defaults, which follow the project's world units.
+      macroScale: 90, seaWaveLength: 30, seaShallowDepth: 8,
     } }]);
     const reference = planet(-50);
     const parent = entity('Rotated and scaled group', [transform([50, 0, 0], axisAngle([0, 1, 0], 28), [1.8, 0.55, 0.65])]);

@@ -80,10 +80,12 @@
          "u_intensity": 0.5,
          "u_altitude": 0.1,
          "u_sunBrightness": 40,
+         "u_unitsPerKm": 1000,
+         "u_airScale": 0.015723270440251572,
          "u_planetRadius": 100000,
          "u_planetX": 0,
-         "u_planetY": 100000,
-         "u_planetZ": -1.2246467991473532e-11
+         "u_planetY": 100001.57232704402,
+         "u_planetZ": -1.2246660546001699e-11
         }
        }
       ]

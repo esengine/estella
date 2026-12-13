@@ -1272,6 +1272,8 @@ function planetSeaSphericalBed(rebased) {
       radius: 990, cellSize: 80, detail: 0.25, provider: 'verify-flat-planet', collision: false,
       sea: true, seaLevel: 10, seaOpacity: 1, seaWaveSteepness: 0, seaShallowDepth: 100,
       seaColor: { r: 0.05, g: 0.3, b: 0.45, a: 1 },
+      // Said rather than left to the defaults, which follow the project's world units.
+      macroScale: 90, seaWaveLength: 30,
     } }]),
     mesh('Receiver beyond the sea', 'cube', [993, -165, -7], [0.25, 0.0002, 0.05], [0.65, 0.2, 0.09], { lit: false, castShadows: false }),
     mesh('Submerged shelf', 'cube', [993, -40, 7], [0.25, 0.0002, 0.05], [0.18, 0.49, 0.34], { lit: false, castShadows: false })];

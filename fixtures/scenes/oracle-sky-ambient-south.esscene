@@ -162,10 +162,12 @@
          "u_sunElevation": -45,
          "u_clouds": 0,
          "u_groundAlbedo": 0,
+         "u_unitsPerKm": 1000,
+         "u_airScale": 0.015723270440251572,
          "u_planetRadius": 100000,
          "u_planetX": 0,
-         "u_planetY": 100000,
-         "u_planetZ": -1.2246467991473532e-11
+         "u_planetY": 99601.57232704402,
+         "u_planetZ": -1.2197674674035805e-11
         }
        }
       ]
