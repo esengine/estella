@@ -1194,7 +1194,8 @@ function flareBorderFilter() {
     { x: 76 / 256, y: 0.5, rgb: [44, 60, 75], tol: 3 },
     { x: 78 / 256, y: 0.5, rgb: [148, 122, 95], tol: 5 },
     { x: 79 / 256, y: 0.5, rgb: [184, 148, 107], tol: 5 },
-    { x: 81 / 256, y: 0.5, rgb: [180, 145, 105], tol: 5 },
+    // Inside the ghost, at least what its edge reached (taken again after the output transform kept its silhouettes; it had dipped below).
+    { x: 81 / 256, y: 0.5, rgb: [191, 154, 109], tol: 5 },
   ], about: 'A bright source cut by the camera edge falls smoothly to black in reflected ghosts' };
 }
 
