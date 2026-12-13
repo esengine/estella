@@ -167,8 +167,10 @@ void foliageStrandWiden(inout vec3 local, vec3 localNormal, vec2 uv, float wider
     if (u_bladeWidth <= 0.0 || u_strandMinPx <= 0.0) return;
     float need = u_strandMinPx * 0.5 * viewPlaneWorldPerPixel((esInstanceModel() * vec4(local, 1.0)).xyz);
     float have = foliageHalfWidth(uv.y, wider);
+    // The share unclamped: a blade's width runs straight from root to tip, so the share does too and is right wherever it is read between
+    // two vertices. Clamped here, a root wider than a pixel and a thin tip drew the whole blade fainter than it is. The fragment clamps.
+    es_vertexColor.a = have / max(need, 1e-6);
     if (have >= need) return;
-    es_vertexColor.a = clamp(have / need, 0.0, 1.0);
     vec2 side = normalize(vec2(localNormal.z, -localNormal.x) + vec2(1e-6, 0.0));
     local.xz += side * ((uv.x * 2.0 - 1.0) * (need - have));
 #endif
@@ -367,8 +369,8 @@ fn foliageStrandWiden(local : ptr<function, vec3f>, localNormal : vec3f, uv : ve
     if (mc.u_bladeWidth <= 0.0 || mc.u_strandMinPx <= 0.0) { return; }
     let need = mc.u_strandMinPx * 0.5 * viewPlaneWorldPerPixel((esInstanceModel() * vec4f(*local, 1.0)).xyz);
     let have = foliageHalfWidth(uv.y, wider);
+    es_vertexColor.a = have / max(need, 1e-6);
     if (have >= need) { return; }
-    es_vertexColor.a = clamp(have / need, 0.0, 1.0);
     let side = normalize(vec2f(localNormal.z, -localNormal.x) + vec2f(1e-6, 0.0));
     let wide = side * ((uv.x * 2.0 - 1.0) * (need - have));
     (*local).x = (*local).x + wide.x;
@@ -618,7 +620,7 @@ void main() {
         alpha = min(alpha, 1.0);
     }
 #if defined(MESH_NORMALS) && defined(ES_VERTEX_COVERAGE)
-    alpha *= v_color.a;
+    alpha *= clamp(v_color.a, 0.0, 1.0);
 #endif
 #ifdef MESH_NORMALS
     if (u_colorMapStrength > 0.0) {

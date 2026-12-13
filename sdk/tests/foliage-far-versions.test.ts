@@ -271,8 +271,9 @@ describe('what a blade of grass and a leaf are given to be shaped and lit by', (
         expect(source).toContain('viewPlaneWorldPerPixel((esInstanceModel() * vec4(local, 1.0)).xyz)');
         expect(source).toContain('viewPlaneWorldPerPixel((esInstanceModel() * vec4f(*local, 1.0)).xyz)');
         expect(source).toContain('#pragma feature ES_VERTEX_COVERAGE');
-        expect(source.match(/es_vertexColor[.]a = clamp[(]have \/ need, 0.0, 1.0[)];/g)).toHaveLength(2);
-        expect(source).toContain('alpha *= v_color.a;');
+        // The share goes out unclamped, so it is right between a root wider than a pixel and a thin tip; the fragment clamps it.
+        expect(source.match(/es_vertexColor[.]a = have \/ max[(]need, 1e-6[)];/g)).toHaveLength(2);
+        expect(source).toContain('alpha *= clamp(v_color.a, 0.0, 1.0);');
         expect(source).toContain('max((u_projection * vec4(at, 1.0)).w, 1e-3)');
         expect(source).toContain('max((frame.projection * vec4f(at, 1.0)).w, 1e-3)');
     });
