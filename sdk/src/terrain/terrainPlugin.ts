@@ -240,7 +240,8 @@ export const Terrain: ComponentDef<TerrainData> = /* @__PURE__ */ defineComponen
     collision: true, collisionDistance: 6400, collisionLayer: 0, friction: 0.6,
     seed: 1, frequency: 3, octaves: 5, persistence: 0.5, ridged: 0.35, resolution: 257, warp: 0, erosion: 0,
     rockSlope: 0.35, dirtHeight: 0.62, snowHeight: 0.88,
-    layerColor0: rgb(0.28, 0.46, 0.2), layerColor1: rgb(0.45, 0.36, 0.24), layerColor2: rgb(0.93, 0.95, 0.98), layerColor3: rgb(0.4, 0.38, 0.36),
+    layerColor0: /* @__PURE__ */ rgb(0.28, 0.46, 0.2), layerColor1: /* @__PURE__ */ rgb(0.45, 0.36, 0.24),
+    layerColor2: /* @__PURE__ */ rgb(0.93, 0.95, 0.98), layerColor3: /* @__PURE__ */ rgb(0.4, 0.38, 0.36),
 }, {
     assetFields: [
         { field: 'heightmap', type: 'image' }, { field: 'tiles', type: 'terrain-tiles' },

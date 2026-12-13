@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases } from '../terrain/groundPhases';
-import { DEFAULT_LAYER_FAR_SCALE, LEGACY_TERRAIN_TILES } from '../terrain/layerSurfaceShader';
+import { bindGroundHexPhases, bindLayerBlendPhases, bindLayerMacroPhases, bindLayerRepeatPhases } from './groundPhases';
+import { DEFAULT_LAYER_FAR_SCALE, LEGACY_TERRAIN_TILES } from './layerSurfaceShader';
 import { getResourceManager } from '../wasm/resourceManager';
-import { isTextureRef, Material, materialRevision, setRuntimeMaterialUniform, type MaterialData } from './material';
-import { deviceGeneration } from './renderer';
-import { renderOrigin } from './renderOrigin';
-import { textureProjectionPhase } from './textureParams';
+import { isTextureRef, Material, materialRevision, setRuntimeMaterialUniform, type MaterialData } from '../render/material';
+import { deviceGeneration } from '../render/renderer';
+import { renderOrigin } from '../render/renderOrigin';
+import { textureProjectionPhase } from '../render/textureParams';
 
 const FRAME = 'u_groundMeshFrame';
 const ROCK_SIDE = 'u_groundMeshRockZ';

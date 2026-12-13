@@ -11,7 +11,7 @@ import { setEditorMode, setPlayMode } from '../src/ecs/env';
 import { WEATHER_CLEAR, WEATHER_NONE, WEATHER_RAIN, WEATHER_STORM, WeatherDrive } from '../src/postprocess/weather';
 import { resetWeatherSystem, weatherSystem } from '../src/postprocess/weatherSystem';
 import { followRenderOrigin, setRenderOriginStep } from '../src/render/renderOrigin';
-import { updateTerrainMeshProjection } from '../src/render/terrainMeshProjection';
+import { updateTerrainMeshProjection } from '../src/terrain/terrainMeshProjection';
 import { TextureWrap } from '../src/render/textureParams';
 
 function createMock() {

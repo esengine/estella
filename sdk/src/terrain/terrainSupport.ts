@@ -15,6 +15,8 @@ import { PLANET_SHADER_TEMPLATE } from './planetShader';
 import { PlanetPlugin } from './planetPlugin';
 import { PLANET_SEA_SHADER_TEMPLATE } from './planetSea';
 import { TerrainLayerAssetLoader } from './layers';
+import { addOriginFollower } from '../render/originFollowers';
+import { updateTerrainMeshProjection } from './terrainMeshProjection';
 
 export function registerTerrainSupport(): void {
     registerBuiltinShaderTemplate(TERRAIN_SHADER_TEMPLATE);
@@ -26,4 +28,5 @@ export function registerTerrainSupport(): void {
     addEntryPlugin('terrain', () => new TerrainPlugin());
     addEntryPlugin('planet', () => new PlanetPlugin());
     addAssetLoader('terrain', () => new TerrainLayerAssetLoader());
+    addOriginFollower(updateTerrainMeshProjection);
 }

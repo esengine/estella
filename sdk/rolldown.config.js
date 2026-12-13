@@ -158,7 +158,12 @@ export default defineConfig([
             codeSplitting: {
                 groups: [{
                     name: 'renderView',
-                    test: /[\\/]src[\\/](camera[\\/]RenderViewpoint|render[\\/]renderOrigin)\.ts$/,
+                    test: /[\\/]src[\\/](camera[\\/]RenderViewpoint|render[\\/]renderOrigin|render[\\/]originFollowers|render[\\/]lodDistance)\.ts$/,
+                    includeDependenciesRecursively: false,
+                }, {
+                    // The job pool and the worker it starts: the base runs it, and terrain, foliage and worldgen hand it work.
+                    name: 'planPool',
+                    test: /[\\/]src[\\/]runtime[\\/](planPool\.ts|planWorkerBundle\.generated\.ts)$/,
                     includeDependenciesRecursively: false,
                 }],
             },

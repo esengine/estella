@@ -58,7 +58,7 @@ import { updateVegetationWind } from '../render/vegetationWind';
 import { updateModelWetness } from '../render/modelWetness';
 import { updateTerrainWetness } from '../render/terrainWetness';
 import { updateTerrainAreaMaps } from '../render/terrainAreaMaps';
-import { updateTerrainMeshProjection } from '../render/terrainMeshProjection';
+import { runOriginFollowers } from '../render/originFollowers';
 import { updateGroundBlendProjection } from '../render/groundBlendProjection';
 import { updateVoxelTextureProjection } from '../render/voxelTextureProjection';
 import { updateModelDetailProjection } from '../render/modelDetail';
@@ -1106,7 +1106,7 @@ function prepareCameraRenderOrigin(app: App): void {
     updateModelWetness();
     updateTerrainWetness();
     updateTerrainAreaMaps();
-    updateTerrainMeshProjection();
+    runOriginFollowers();
     updateGroundBlendProjection();
     updateVoxelTextureProjection();
     updateModelDetailProjection();
