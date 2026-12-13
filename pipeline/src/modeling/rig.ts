@@ -32,6 +32,8 @@ export interface WeightAdjust {
 export interface RigSource {
     /** Hanging parts, as chains that swing. */
     drape?: DrapeSource[];
+    /** Parts that swing along a line of their own: a ponytail, a ribbon, a tail. */
+    tails?: TailSource[];
     /** Shapes on joints that swinging parts stay out of. */
     colliders?: RigCollider[];
     joints: readonly RigJointSource[];
@@ -475,6 +477,78 @@ export function drapeRig(mesh: PolyMesh, joints: readonly RigJoint[], skin: Skin
     return { joints: out, skin: { ...skin, dominant }, springs };
 }
 
+/**
+ * A part that swings along a line of its own: a ponytail, a ribbon, a tail, a scarf's end. A chain of bones down `path`, the
+ * first held to `parent`, and every vertex of `faces` within `radius` of the line bound to the two bones either side of the
+ * nearest place on it, so it bends smoothly and stays put where it meets the body.
+ */
+export interface TailSource {
+    faces: FaceSelector;
+    /** The joint it hangs from. */
+    parent: string;
+    /** Where the chain runs, from where it is held to its tip, in the model's own space: a joint at each point. At least two. */
+    path: Vec3[];
+    /** How far from the line a vertex may be and still swing with it. Default the whole part. */
+    radius?: number;
+    /** How hard it goes back to where it was, 0..1. Default 0.1. */
+    stiffness?: number;
+    /** How much speed it loses each frame, 0..1. Default 0.3. */
+    drag?: number;
+    /** Names from `rig.colliders` it stays out of. */
+    colliders?: string[];
+}
+
+/** Adds each tail's chain to the rig and binds its faces along it, leaving alone any vertex a face outside it also uses. */
+export function tailRig(mesh: PolyMesh, joints: readonly RigJoint[], skin: SkinWeights, tails: readonly TailSource[]): { joints: RigJoint[]; skin: SkinWeights; springs: RigSpring[] } {
+    const out: RigJoint[] = joints.map((j) => ({ ...j, children: [...j.children] }));
+    const springs: RigSpring[] = [];
+    const dominant = [...skin.dominant];
+    tails.forEach((tail, d) => {
+        const where = `rig.tails ${d}`;
+        if (!Array.isArray(tail.path) || tail.path.length < 2) throw new Error(`${where}: \`path\` needs at least two points, from where it is held to its tip`);
+        const parent = out.findIndex((j) => j.name === tail.parent);
+        if (parent < 0) throw new Error(`${where}: \`parent\` "${tail.parent}" is not a joint of the rig`);
+        const hit = selectFaces(mesh, tail.faces);
+        if (hit.length === 0) throw new Error(`${where}: \`faces\` ${JSON.stringify(tail.faces)} matched no face`);
+        const chosen = new Set(hit);
+        const held = new Uint8Array(mesh.positions.length);
+        mesh.faces.forEach((face, f) => { if (!chosen.has(f)) for (const v of face.v) held[v] = 1; });
+
+        const first = out.length;
+        let up = parent;
+        tail.path.forEach((at, b) => {
+            const index = out.length;
+            out.push({ name: `tail${d}.${b}`, at: [at[0], at[1], at[2]], parent: up, children: [] });
+            dominant.push(0);
+            out[up]!.children.push(index);
+            up = index;
+        });
+        springs.push({ root: first, stiffness: tail.stiffness ?? 0.1, drag: tail.drag ?? 0.3, colliders: tail.colliders ?? [] });
+
+        const reach = tail.radius ?? Infinity;
+        const segments = tail.path.length - 1;
+        for (const v of new Set(hit.flatMap((f) => mesh.faces[f]!.v))) {
+            if (held[v]) continue;
+            const p = mesh.positions[v]!;
+            // The nearest place on the line: which stretch of it, and how far along that stretch.
+            let best = Infinity, seg = 0, along = 0;
+            for (let s = 0; s < segments; s++) {
+                const a = tail.path[s]!, ab = sub(tail.path[s + 1]!, a);
+                const t = Math.min(1, Math.max(0, dot(sub(p, a), ab) / Math.max(dot(ab, ab), 1e-12)));
+                const gap = sub(p, add(a, scale(ab, t)));
+                const d2 = dot(gap, gap);
+                if (d2 < best) { best = d2; seg = s; along = t; }
+            }
+            if (best > reach * reach) continue;
+            const pairs: [number, number][] = [[first + seg, 1 - along], [first + seg + 1, along], [0, 0], [0, 0]];
+            pairs.forEach(([joint, weight], n) => { skin.joints[v * 4 + n] = joint; skin.weights[v * 4 + n] = weight; });
+            dominant[along < 0.5 ? first + seg : first + seg + 1]!++;
+        }
+    });
+    if (out.length > MAX_RIG_JOINTS) throw new Error(`rig.tails makes ${out.length} joints, and a rig holds at most ${MAX_RIG_JOINTS}: use fewer points`);
+    return { joints: out, skin: { ...skin, dominant }, springs };
+}
+
 export function adjustWeights(mesh: PolyMesh, joints: readonly RigJoint[], skin: SkinWeights, adjusts: readonly WeightAdjust[]): SkinWeights {
     if (adjusts.length === 0) return skin;
     const outJoints = skin.joints.slice();
@@ -672,7 +746,7 @@ const vec3 = (v: unknown): boolean => Array.isArray(v) && v.length === 3 && v.ev
 export function checkRig(raw: unknown): string | null {
     const r = raw as { joints?: unknown };
     if (typeof raw !== 'object' || raw === null || !Array.isArray(r.joints)) return 'rig must be { joints: [{ name, at, parent?, mirror? }] }';
-    for (const key of Object.keys(raw)) if (!['joints', 'adjust', 'goals', 'drape', 'colliders', 'worn'].includes(key)) return `rig has an unknown field "${key}"; it takes joints, adjust, goals`;
+    for (const key of Object.keys(raw)) if (!['joints', 'adjust', 'goals', 'drape', 'tails', 'colliders', 'worn'].includes(key)) return `rig has an unknown field "${key}"; it takes joints, adjust, goals, drape, tails, colliders, worn`;
     for (const [i, j] of (r.joints as Record<string, unknown>[]).entries()) {
         if (typeof j !== 'object' || j === null) return `rig joint ${i} must be an object`;
         for (const key of Object.keys(j)) if (!['name', 'at', 'parent', 'mirror'].includes(key)) return `rig joint ${i} has an unknown field "${key}"; a joint takes name, at, parent, mirror`;
@@ -714,6 +788,21 @@ export function checkRig(raw: unknown): string | null {
             if (d.colliders !== undefined) {
                 if (!Array.isArray(d.colliders)) return `rig.drape ${i}: colliders must be names from rig.colliders`;
                 for (const c of d.colliders) if (!colliderNames.has(c as string)) return `rig.drape ${i}: no collider "${String(c)}" in rig.colliders`;
+            }
+        }
+    }
+    if (rig.tails !== undefined) {
+        if (!Array.isArray(rig.tails)) return 'rig.tails must be an array of { faces, parent, path, radius?, stiffness?, drag?, colliders? }';
+        for (const [i, t] of (rig.tails as unknown as Record<string, unknown>[]).entries()) {
+            for (const key of Object.keys(t)) if (!['faces', 'parent', 'path', 'radius', 'stiffness', 'drag', 'colliders'].includes(key)) return `rig.tails ${i} has an unknown field "${key}"; it takes faces, parent, path, radius, stiffness, drag, colliders`;
+            if (t.faces === undefined) return `rig.tails ${i} needs faces`;
+            if (!names.has(t.parent as string)) return `rig.tails ${i} names no joint "${String(t.parent)}" as its parent`;
+            if (!Array.isArray(t.path) || t.path.length < 2 || t.path.length > 16 || !t.path.every(vec3)) return `rig.tails ${i}: path must be 2..16 points [x, y, z], from where it is held to its tip`;
+            if (t.radius !== undefined && !(isNum(t.radius) && t.radius > 0)) return `rig.tails ${i}: radius must be above 0`;
+            for (const key of ['stiffness', 'drag'] as const) if (t[key] !== undefined && !(typeof t[key] === 'number' && (t[key] as number) >= 0 && (t[key] as number) <= 1)) return `rig.tails ${i}: ${key} must be 0..1`;
+            if (t.colliders !== undefined) {
+                if (!Array.isArray(t.colliders)) return `rig.tails ${i}: colliders must be names from rig.colliders`;
+                for (const c of t.colliders) if (!colliderNames.has(c as string)) return `rig.tails ${i}: no collider "${String(c)}" in rig.colliders`;
             }
         }
     }
