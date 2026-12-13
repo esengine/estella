@@ -169,6 +169,7 @@ const DISPOSITION = {
   'SwayPusher.radius': ['owed', 'how far from the entity plants lean away is not outlined in the viewport yet'],
   'ContentRect.size': ['owed', 'the box an entity lays its content out in is not outlined in the viewport yet'],
   'Text.boxWidth': ['owed', 'the rectangle a world label wraps and aligns in is not outlined in the viewport yet'],
+  'BuildPiece.size': ['owed', 'the box a building piece must find clear is not outlined in the viewport yet'],
   'Text.boxHeight': ['owed', 'the rectangle a world label wraps and aligns in is not outlined in the viewport yet'],
   'FogOfWar.width': ['owed', 'the rectangle the fog covers is not outlined in the viewport yet'],
   'FogOfWar.height': ['owed', 'the rectangle the fog covers is not outlined in the viewport yet'],
