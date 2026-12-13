@@ -165,6 +165,8 @@ function planetSeaSource(): string {
 // Render-relative centre, with w set for the sphere drawn by the Planet component.
 #pragma param u_planetCenter vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaCapRotation vec4 default(0,0,0,1) ui(hidden)
+// 1 while the eye of the view being drawn is under the sphere's sea (set per view by the Planet), when its surface is seen from below.
+#pragma param u_seaEyeInside float default(0) ui(hidden)
 #pragma param u_seaWarpFoamPhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaWavePhase vec4 default(0,0,0,0) ui(hidden)
 #pragma param u_seaWavePhaseFifth float default(0) ui(hidden)
@@ -265,7 +267,10 @@ ${SCENE_LOG_DEPTH_GLSL}
     highp vec3 V = viewDirection(P);
     // Seen from under the water: the sky comes through a window overhead (within the critical angle, some 49 degrees from straight up) and
     // past it the surface mirrors the water below, dark. The underwater effect fogs it with the rest of what is seen down there.
-    if (dot(V, up) < 0.0) {
+    // A sphere's sea is drawn from both sides. From over it, what faces away from the eye is the far side, hidden as a culled back face was; a
+    // sea a material puts on other geometry keeps its own faces.
+    if (u_planetCenter.w > 0.5 && dot(V, up) < 0.0 && u_seaEyeInside < 0.5) discard;
+    if (u_planetCenter.w > 0.5 && dot(V, up) < 0.0) {
         float facing = -dot(V, up);
         float window = smoothstep(0.62, 0.8, facing);
         vec3 under = u_seaColor.rgb * mix(0.2, 2.4, window);

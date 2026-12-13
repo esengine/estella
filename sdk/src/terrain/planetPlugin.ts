@@ -244,7 +244,7 @@ interface Built extends PlanetAtlas, GroundLayerState {
     /** The painters' revision the pages were last painted at. */
     painted: number;
     /** The sea's entity, mesh and material instance, when the planet has one. */
-    sea: { entity: Entity; mesh: SeaMesh; material: number; base: number; cap: boolean; centre: Vec3; rotation?: Quat; frame?: { centre: Vec3; waveLength: number } } | null;
+    sea: { entity: Entity; mesh: SeaMesh; material: number; base: number; cap: boolean; centre: Vec3; rotation?: Quat; eyeInside?: number; frame?: { centre: Vec3; waveLength: number } } | null;
     seaLoading?: Promise<void>;
     seaFailedOn?: number;
     /** The lakes the provider's ground holds above the sea, drawn with the sea's shader: one entity, mesh and material instance a lake. */
@@ -391,8 +391,15 @@ export class PlanetPlugin implements Plugin {
             for (const [entity, built] of planets.built_) {
                 const sea = built.sea;
                 const radius = built.data.radius + built.data.seaLevel;
-                if (!sea?.cap || radius <= 0 || !app.world.isEntityActive(entity)) continue;
+                if (!sea || radius <= 0 || !app.world.isEntityActive(entity)) continue;
                 const eye = v3.sub(view.position, sea.centre);
+                // The sea is drawn from both sides for an eye under it. From over it, what faces away is its far side, which the shader leaves out.
+                const inside = Math.hypot(eye.x, eye.y, eye.z) < radius ? 1 : 0;
+                if (sea.eyeInside !== inside) {
+                    Material.setUniform(sea.material, 'u_seaEyeInside', inside);
+                    sea.eyeInside = inside;
+                }
+                if (!sea.cap) continue;
                 const target = view.perspective ? perspectiveSphereTarget(eye, view.forward, radius)
                     : orthographicSphereEye(eye, view.forward, radius, 0, view.orthoHalfDepth);
                 const rotation = seaCapRotation(target);
