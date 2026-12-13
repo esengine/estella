@@ -549,8 +549,10 @@ function riverTileWinding() {
       mesh('River bed and banks', 'cube', [0, -110, 0], [240, 1, 240], [0.27, 0.22, 0.13], { lit: false }),
     ];
   });
+  // Its water programs take minutes to compile on a software rasteriser (9 to 15 s each through D3D11 here, near three minutes in all
+  // through SwiftShader), more than a shard's budget gives one scene; Metal runs it.
   return { id, doc, width, height, colorSpace: 'linear', outputTransform: 'neutral', msaa: 1, warm: true, steps: 24,
-    quality: { mode: 'high', asyncShaderCompile: false }, softwareWatchdogMs: 120_000,
+    quality: { mode: 'high', asyncShaderCompile: false }, softwareGpu: false,
     expect: [[240, 180, [113, 128, 106]], [27, 350, [132, 118, 85]]].map(([x, y, rgb]) => ({
       x: x / (width - 1), y: y / (height - 1), rgb, tol: 5,
     })),

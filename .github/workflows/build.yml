@@ -929,12 +929,21 @@ jobs:
     # The adapter Dawn picks for itself, which here is Metal. `swiftshader` is the
     # bundled software one, kept as an explicit opt-in for a machine with no GPU.
     - name: Second backend, PR tier
+      id: second-backend-tier
       env:
         ESTELLA_VERIFY_WEBGPU_ADAPTER: ''
       # --batch: one Electron for a hundred scenes, each in a window and a renderer process of its own. Only a pass is
       # taken from it, and a scene that does not pass there is measured alone, as every scene was before. On this
       # runner the GPU is a process of its own and a scene alone is 1.4 s before it draws anything.
-      run: node tools/verify-render.mjs --tier pr --backend webgpu --host engine --no-build --batch --budget 35 --shard ${{ matrix.shard }}/2
+      # --screenshots: no machine but this one has Metal, so what a scene drew here is kept for whoever reads a failure.
+      run: node tools/verify-render.mjs --tier pr --backend webgpu --host engine --no-build --batch --budget 35 --shard ${{ matrix.shard }}/2 --screenshots build/render-shots
+    - name: Upload what the second backend drew
+      if: failure() && steps.second-backend-tier.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: second-backend-frames-${{ matrix.shard }}
+        path: build/render-shots/*.png
+        retention-days: 3
     # The four checks below are not part of the tier and are run once, beside its first half.
     - name: Check composite lifecycle and mixed shadow policies on the second backend
       if: matrix.shard == 1
