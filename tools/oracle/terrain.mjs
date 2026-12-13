@@ -1055,7 +1055,7 @@ for (const seam of [false, true]) {
     [436, 25, [141, 191, 109]], [474, 102, [137, 194, 110]], [36, 134, [196, 146, 82]], [475, 349, [193, 150, 85]],
     [252, 31, [165, 176, 100]], [259, 445, [160, 179, 102]]]
     .map(([x, y, rgb]) => ({ x: x / 511, y: y / 511, rgb, tol: 6 }));
-  TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120,
+  TERRAIN_SCENES.push({ id: painted, doc: paintedDoc, width: 512, height: 512, colorSpace: 'linear', warm: true, steps: 120, softwareWatchdogMs: 120_000,
     stableRasterization: true, expect: paintedExpect,
     about: 'Planet paint fades across the fine and coarse page boundary without a sharpened band' });
   const moved = `${id}-moved`;

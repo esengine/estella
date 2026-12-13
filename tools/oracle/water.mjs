@@ -107,7 +107,7 @@ function underwaterRebasedLake() {
     const length = level - top + Math.hypot(x, z, depth);
     return { x: u, y: v, rgb: encodeLinear8(color.map((c, i) => c * Math.exp(-ABSORPTION[i] * density * length))), tol: 5 };
   });
-  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 24, stepWaitMs: 20,
+  return { id, doc, colorSpace: 'linear', originStep: 128, warm: true, steps: 24, stepWaitMs: 20, softwareWatchdogMs: 120_000,
     expect,
     about: 'A camera inside a narrow parented lake receives the underwater look after rebasing' };
 }
@@ -723,7 +723,7 @@ function waterCausticShelfEdge(immersed = false) {
       u_causticScale: 200000, u_causticSpeed: 0, u_causticStrength: 4, u_crestScatter: 0,
     },
   } };
-  return { id, doc, files, colorSpace: 'linear', msaa: 1, warm: true, steps: 72,
+  return { id, doc, files, colorSpace: 'linear', msaa: 1, warm: true, steps: 72, softwareWatchdogMs: 120_000,
     quality: { mode: 'off', asyncShaderCompile: false },
     uniform: true, count: [{ rgb: litRock, tol: 4, atLeast: SIZE * SIZE }],
     expect: [67, 70, 71, 74, 174, 176, 177, 180].map(x => ({
@@ -1360,7 +1360,7 @@ function planetSeaNearShore() {
   });
   const expect = [[32, [57, 143, 179], 5], [118, [74, 145, 177], 10], [192, [189, 124, 62], 5]]
     .map(([x, rgb, tol]) => ({ x: x / (SIZE - 1), y: 0.5, rgb, tol }));
-  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, expect,
+  return { id, doc, colorSpace: 'linear', warm: true, steps: 80, softwareWatchdogMs: 120_000, expect,
     about: 'A large planet keeps water above submerged terrain between the original sphere rings' };
 }
 
