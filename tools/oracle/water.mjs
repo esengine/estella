@@ -41,7 +41,8 @@ function underwaterScene(id, body, density, about, nearPlane = 1) {
     if (p.x === 0 || p.x === 1 || p.y === 0 || p.y === 1) {
       throw new Error(`${id}: Patch${i} must be sampled inside the frame to measure its ray length`);
     }
-    const len = rayLength(SLOTS[i], TOPS[i]);
+    // Light travels from the surface down to the patch (Bed Shade), then along the view ray to the camera.
+    const len = LEVEL - TOPS[i] + rayLength(SLOTS[i], TOPS[i]);
     return { x: p.x, y: p.y, rgb: encodeLinear8(c.map((v, k) => v * Math.exp(-ABSORPTION[k] * density * len))), tol: 4 };
   });
   return { id, doc, colorSpace: 'linear', warm: true, expect, about };
@@ -65,7 +66,8 @@ function scaledLakeDilation() {
   ]);
   // The scaled lake begins at x = 12. Its world dilation of 20 includes the camera at x = 0.
   // Applying those 20 units before scaling would move the edge only to x = 2, leaving the camera dry.
-  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * (400 - bottom))));
+  // Down from the surface to the plate (Bed Shade), then up to the camera.
+  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * (LEVEL - bottom + 400 - bottom))));
   return { id, doc, colorSpace: 'linear', warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 4 }],
     about: 'A scaled lake applies its shoreline dilation in world units to the underwater camera' };
 }
@@ -168,7 +170,8 @@ function underwaterTargetedExclusion(inRoom) {
     return [view, floor, zone, primary, overlay, room];
   });
   const absorption = inRoom ? lowerAbsorption : upperAbsorption;
-  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-absorption[i] * density * (400 - bottom))));
+  // Down from the surface to the bottom (Bed Shade), then up to the camera.
+  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-absorption[i] * density * (LEVEL - bottom + 400 - bottom))));
   // The bottom fills the view, so one colour is the answer, within what the longer slant paths at its edges absorb.
   return { id, doc, colorSpace: 'linear', warm: true, expect: [{ x: 0.5, y: 0.5, rgb, tol: 5 }], uniform: true, count: [{ rgb, tol: 10, atLeast: SIZE * SIZE }],
     about: inRoom ? 'A targeted exclusion removes only the excluded body’s underwater look inside the room'
@@ -184,8 +187,8 @@ function underwaterLensEntry() {
     volume([{ type: 'underwater', enabled: true, uniforms: { u_planeD: surface, u_density: density } }]),
   ]);
   // The eye is 50 units above the water and the near clip is 150 units below it.
-  // Only the 350 units from the surface to the bottom absorb the middle ray.
-  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * surface)));
+  // Only the 350 units from the surface to the bottom absorb the middle ray, and the light that reached the bottom crossed as much.
+  const rgb = encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * 2 * surface)));
   return { id, doc, colorSpace: 'linear', expect: [{ x: 0.5, y: 0.5, rgb, tol: 3 }],
     about: 'A submerged near plane preserves the underwater path and excludes the air between camera and surface' };
 }
@@ -214,8 +217,10 @@ function underwaterLensExit(nearPlane = 1, managed = false) {
     const slopeX = (x + 0.5) * 2 / SIZE - 1, slopeY = 1 - (y + 0.5) * 2 / SIZE;
     const exit = slopeY > 0 ? depth / slopeY : Infinity;
     const submerged = Math.min(exit, wallDistance) * Math.hypot(slopeX, slopeY, 1);
+    // The wall under the waterline was lit through the water over it.
+    const receiverDepth = Math.max(depth - slopeY * wallDistance, 0);
     return { x: x / (SIZE - 1), y: y / (SIZE - 1),
-      rgb: encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * submerged))), tol: 3 };
+      rgb: encodeLinear8(colour.map((v, i) => v * Math.exp(-ABSORPTION[i] * density * (submerged + receiverDepth)))), tol: 3 };
   });
   return { id, doc, colorSpace: 'linear', originStep: 1000, expect,
     ...(managed ? { steps: 12, stepWaitMs: 20, watchdogMs: 120_000, quality: { mode: 'low', asyncShaderCompile: false } } : {}),
@@ -1169,7 +1174,10 @@ function waterDepthlessBackdrop(sky = true) {
     { x, y: 0.16, rgb: [255, 255, 255], tol: 5 },
     { x, y: 0.5, rgb: sky ? encodeLinear8(colors[i].map((c, j) => 0.98 * c + 0.02 * sea[j] + 0.02)) : [255, 255, 255], tol: 5 },
   ]);
-  return { id, doc, files, colorSpace: 'linear', warm: true, expect,
+  // With no backdrops every pixel looks up through one of the two waters at the sky (with the waters hidden the frame is the black
+  // clear): one colour is the answer, so it is declared.
+  const uniform = sky ? {} : { uniform: true, count: [{ rgb: [255, 255, 255], tol: 5, atLeast: Math.floor(SIZE * SIZE * 0.95) }] };
+  return { id, doc, files, colorSpace: 'linear', warm: true, expect, ...uniform,
     about: sky ? 'Opaque painted backdrops without depth stay visible from under the tiled water and its ocean apron'
       : 'The opaque camera clear does not replace the sky seen through either water surface',
   };
@@ -1633,7 +1641,8 @@ function planetSeaForegroundFoam() {
       material: `/scenes/${material}`, opaque: false, castShadows: false,
     }),
   ]);
-  const shelf = [243, 101, 39], sea = [158, 181, 193];
+  // The open sea in u_seaColor's own colour: taken again once a colour written as a list was read (it had been the default).
+  const shelf = [243, 101, 39], sea = [155, 174, 197];
   const edge = encodeLinear8(shelf.map((v, i) => 0.5 * (srgbDecode(v / 255) + srgbDecode(sea[i] / 255))));
   const expect = [[127, shelf], [128, edge], [129, sea]].map(([x, rgb]) => ({
     x: x / (SIZE - 1), y: 128 / (SIZE - 1), rgb, tol: 4,

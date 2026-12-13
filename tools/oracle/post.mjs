@@ -406,9 +406,10 @@ function underwater(id, ambientIntensity) {
     // The camera looks straight down. What the water along the ray gives back is summed along it: each place scatters sigma of the
     // light there, which came down through the water above it on a slant of 0.8 (so it dims by sigma / 0.8 a unit of depth), and
     // loses exp(-sigma s) on the way back up. With the depth going as the distance, the sum is (1 - exp(-2.25 sigma L)) / 2.25.
+    // What lies under the water was lit through the water over it (Bed Shade, 1): dimmed by exp(-sigma d), d its depth under the surface.
     out: (c, i) => c.map((v, k) => {
       const sigma = absorption[k] * density, length = 400 - FOG_TOPS[i];
-      const transmit = Math.exp(-sigma * length);
+      const transmit = Math.exp(-sigma * length) * Math.exp(-sigma * (450 - FOG_TOPS[i]));
       return v * transmit + ambientIntensity * srgbDecode(scatter[k]) * -Math.expm1(-2.25 * sigma * length) / 2.25;
     }),
     about: ambientIntensity ? 'Ambient light scattered through water at eight depths' : 'Underwater transmission with no incident light',

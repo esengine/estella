@@ -2695,7 +2695,10 @@ function rebasedPlanetHorizon() {
     ridge.parent = anchor.id;
     anchor.children = [ridge.id];
     return [view, anchor, ridge, volume([{ type: 'skyAtmosphere', enabled: true, uniforms: {
-      u_planetRadius: 24, u_planetY: -24, u_planetZ: at - 3.25,
+      // The eye stands on the ground (its height over a planet is the sky's altitude), under air as thin for this planet as the
+      // Earth's for the Earth: the Earth's sky, with the planet's up 7.8 degrees from the world's.
+      u_planetRadius: 24, u_planetY: -Math.sqrt(24 * 24 - 3.25 * 3.25), u_planetZ: at - 3.25,
+      u_unitsPerKm: 24 / 6.36, u_airScale: 0.001,
       u_altitude: 0, u_sunElevation: pitch, u_sunAzimuth: 180, u_sunSize: 5, u_sunBrightness: 150,
       u_intensity: 0.8, u_clouds: 0, u_moon: 0, u_stars: 0, u_followSun: 0, u_temporal: 0,
     } }])];

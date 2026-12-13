@@ -130,8 +130,10 @@
         "enabled": true,
         "uniforms": {
          "u_planetRadius": 24,
-         "u_planetY": -24,
+         "u_planetY": -23.778929748834365,
          "u_planetZ": 99999996.75,
+         "u_unitsPerKm": 3.773584905660377,
+         "u_airScale": 0.001,
          "u_altitude": 0,
          "u_sunElevation": 4,
          "u_sunAzimuth": 180,
