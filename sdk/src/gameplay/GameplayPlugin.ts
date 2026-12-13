@@ -48,6 +48,7 @@ import {
     TPC_SPEED, TPC_GROUNDED, TPC_DODGE, TPC_ATTACK, TPC_JUMP, TPC_SPRINT, type MoveBasis,
 } from './ThirdPersonController';
 import { spendStamina } from './Stamina';
+import { modelFront } from './modelFront';
 import {
     ThirdPersonCamera, type ThirdPersonCameraData,
     orbitOffset, cameraGroundBasis, dampFactor, clampPitch, thirdPersonFraming, blendFraming, type ThirdPersonFraming,
@@ -290,7 +291,7 @@ export function requestMotion(
             let along = 1;
             let back = false;
             if (amount > 0 && world.has(entity, Transform)) {
-                const facing = headingIn(frame, (world.get(entity, Transform) as TransformData).rotation);
+                const facing = headingIn(frame, (world.get(entity, Transform) as TransformData).rotation) + modelFront(world, entity);
                 const error = shortestAngleDelta(facing, facingYaw(direction)) * Math.PI / 180;
                 back = Math.cos(error) < 0;
                 along = back ? 1 + Math.cos(error) : 1;
@@ -400,8 +401,9 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
             if (wish.amount <= 0) continue;
             const wanted = facingYaw({ x: wish.x, y: 0, z: wish.z });
             world.update(entity, Transform, (t: TransformData) => {
-                const turned = turnToward(headingIn(frame, t.rotation), wanted, data.rotationSpeed, dt);
-                const yaw = facingIn(frame, turned);
+                const front = modelFront(world, entity);
+                const turned = turnToward(headingIn(frame, t.rotation) + front, wanted, data.rotationSpeed, dt);
+                const yaw = facingIn(frame, turned - front);
                 t.rotation.w = yaw.w; t.rotation.x = yaw.x; t.rotation.y = yaw.y; t.rotation.z = yaw.z;
             });
             continue;
@@ -433,7 +435,8 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
             if (Math.hypot(gap.x, gap.z) > 1e-6) {
                 const toward = facingYaw({ x: gap.x, y: 0, z: gap.z });
                 world.update(entity, Transform, (t: TransformData) => {
-                    const yaw = facingIn(frame, turnToward(headingIn(frame, t.rotation), toward, data.rotationSpeed, dt));
+                    const front = modelFront(world, entity);
+                    const yaw = facingIn(frame, turnToward(headingIn(frame, t.rotation) + front, toward, data.rotationSpeed, dt) - front);
                     t.rotation.w = yaw.w; t.rotation.x = yaw.x; t.rotation.y = yaw.y; t.rotation.z = yaw.z;
                 });
             }
@@ -445,8 +448,9 @@ export function observeMotion(world: World, animator: AnimatorControllerAPI | nu
         if (speed < data.idleThreshold) continue;
         const wanted = facingYaw({ x: moved.x, y: 0, z: moved.z });
         world.update(entity, Transform, (t: TransformData) => {
-            const turned = turnToward(headingIn(frame, t.rotation), wanted, data.rotationSpeed, dt);
-            const yaw = facingIn(frame, turned);
+            const front = modelFront(world, entity);
+            const turned = turnToward(headingIn(frame, t.rotation) + front, wanted, data.rotationSpeed, dt);
+            const yaw = facingIn(frame, turned - front);
             t.rotation.w = yaw.w; t.rotation.x = yaw.x; t.rotation.y = yaw.y; t.rotation.z = yaw.z;
         });
     }

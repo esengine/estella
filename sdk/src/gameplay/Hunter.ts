@@ -34,6 +34,7 @@ import {
     TPC_SPEED, TPC_GROUNDED,
 } from './ThirdPersonController';
 import { COMBAT_ATTACK_ACTIVE } from './vocabulary';
+import { modelFront } from './modelFront';
 import { MeshRenderer, Sprite, Children } from '../ecs/component';
 import type { Color } from '../types';
 
@@ -170,8 +171,9 @@ function face(world: World, entity: Entity, wanted: Vec3, degreesPerSecond: numb
     if (Math.hypot(wanted.x, wanted.z) < 1e-6 || !world.has(entity, Transform)) return;
     const to = facingYaw({ x: wanted.x, y: 0, z: wanted.z });
     world.update(entity, Transform, (t: TransformData) => {
-        const turned = turnToward(yawOfQuaternion(t.rotation), to, degreesPerSecond, dt);
-        const yaw = yawQuaternion(turned);
+        const front = modelFront(world, entity);
+        const turned = turnToward(yawOfQuaternion(t.rotation) + front, to, degreesPerSecond, dt);
+        const yaw = yawQuaternion(turned - front);
         t.rotation.w = yaw.w; t.rotation.x = yaw.x; t.rotation.y = yaw.y; t.rotation.z = yaw.z;
     });
 }
