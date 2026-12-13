@@ -1013,7 +1013,7 @@ for (const seam of [false, true]) {
       } }]),
     ];
   });
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 96, stepWaitMs: 15,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', warm: true, steps: 96, stepWaitMs: 15, softwareWatchdogMs: 120_000,
     expect: [
       { x: 0.275, y: 0.5, rgb: encodeLinear8([0.144, 0.144, 0.144]), tol: 6 },
       { x: 0.725, y: 0.5, rgb: [178, 178, 178], tol: 8 },
@@ -2054,9 +2054,9 @@ function terrainVirtualTextureMinification() {
   Object.assign(doc.entities.find(e => e.name === 'Relief ground').components[1].data, {
     sizeX: 144, sizeZ: 900, cellSize: 1, detail: 5, material: `/scenes/${material}`, layers: [`/scenes/${soil}`],
   });
-  return { ...source, id, doc, steps: 145, uniform: true,
+  // Ran past 120 s twice on the CI runner's software rasteriser, as the virtual texture scene it starts from: checked where there is a GPU.
+  return { ...source, id, doc, steps: 145, uniform: true, softwareGpu: false,
     quality: { mode: 'high', asyncShaderCompile: false, profiles: { high: { terrainSurfaceTexels: 128 } } },
-    softwareWatchdogMs: 120_000,
     countersMin: { 'render.bakes.drawn': 80 },
     files: {
       [material]: { ...source.files['oracle-terrain-virtual-texture-relief.esmaterial'],
@@ -2622,7 +2622,7 @@ for (const mode of ['live', 'baked', 'legacy']) {
     [138, 186, lit], [139, 186, dark], [185, 186, dark], [186, 186, lit],
     [160, 162, lit], [160, 163, dark], [160, 205, dark], [160, 206, lit],
   ];
-  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 16, msaa: 1, runtimeTextures: true, warm: true, steps: 64,
+  TERRAIN_SCENES.push({ id, doc, colorSpace: 'linear', originStep: 16, msaa: 1, runtimeTextures: true, warm: true, steps: 64, softwareWatchdogMs: 120_000,
     expect: samples.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 6 })),
     ...(baked ? { countersMin: { 'render.bakes.drawn': 4 } } : {}),
     files: {
@@ -3077,10 +3077,12 @@ function foliageStrandCoverage() {
         u_bladeWidth: 0.85, u_bladeHeight: 28, u_strandMinPx: 2,
       },
     } },
+    // The tip is left out: its coverage is a share of a pixel, and how a share becomes samples (alpha to coverage) is the GPU's own —
+    // a software rasteriser drops the top six rows a D3D GPU keeps and Metal keeps one more. Mid-blade every sample is covered.
     expect: [
-      [128, 123, [50, 121, 58]], [128, 130, [45, 111, 53]], [212, 130, [45, 111, 53]], [212, 121, [0, 0, 0]],
+      [128, 130, [45, 111, 53]], [212, 130, [45, 111, 53]], [128, 133, [43, 106, 50]], [212, 115, [0, 0, 0]], [128, 115, [0, 0, 0]],
     ].map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 6 })),
-    twins: { pairs: [121, 123, 126, 130, 133, 137].map(y => [128, y, 212, y].map(v => v / (SIZE - 1))), tol: 2 },
+    twins: { pairs: [115, 129, 130, 133, 136, 145].map(y => [128, y, 212, y].map(v => v / (SIZE - 1))), tol: 2 },
     about: 'Blade coverage follows the vertex widening in the same cell, even away from the centre of the camera',
   };
 }
