@@ -443,7 +443,8 @@ function underwaterFarPlane() {
       }, colors: { u_scatterColor: { r: 0, g: 0, b: 0, a: 1 } } }])];
   });
   // With only shafts lighting the empty pixels, a ray at the far plane matches the same ray with a 2000-unit clip plane.
-  const expect = [[82, 128, [186, 128, 99]], [128, 128, [75, 102, 106]], [200, 128, [71, 97, 100]], [128, 200, [48, 72, 76]]]
+  // The control block is 125 under the surface and lit through that water (Bed Shade, exp(-sigma 125) taken out of the reference).
+  const expect = [[82, 128, [169, 126, 98]], [128, 128, [75, 102, 106]], [200, 128, [71, 97, 100]], [128, 200, [48, 72, 76]]]
     .map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 4 }));
   return { id, doc, colorSpace: 'linear', originStep: 1000, warm: true, steps: 12, expect,
     about: 'Underwater shafts keep their direction for empty pixels at a distant far plane' };
@@ -570,7 +571,8 @@ function underwaterWideDepthRange() {
         u_planeD: 200000, u_density: density, u_shaftStrength: 0,
       } }])];
   });
-  const transmitted = receiver.map((color, channel) => color * Math.exp(-ABSORPTION[channel] * density * distance));
+  // Along the view to the receiver, and down from the surface (200000 over it) to it: the light it has came through that water (Bed Shade).
+  const transmitted = receiver.map((color, channel) => color * Math.exp(-ABSORPTION[channel] * density * (distance + 200000)));
   return { id, doc, colorSpace: 'linear', counters: { 'render.depth.logarithmic': 1 },
     expect: [{ x: 0.5, y: 0.5, rgb: encodeLinear8(transmitted), tol: 5 }],
     about: 'Underwater absorption reads the distance to a receiver at a wide perspective clip range' };

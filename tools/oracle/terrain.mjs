@@ -4011,14 +4011,22 @@ for (const rises of [true, false]) {
     const mix = a * (b + 33.33) + b * (a + 33.33);
     return fract((a + b + 2 * mix) * (a + mix));
   };
+  // The noise repeats over 10000 cells (layerSurfaceShader GROUND_NOISE_PERIOD).
+  const period = 10000, wrap = x => x - Math.floor((x + period / 2) / period) * period;
   const noise = (x, z) => {
     const i = Math.floor(x), j = Math.floor(z);
     const u = smoothstep(0, 1, fract(x)), v = smoothstep(0, 1, fract(z));
-    return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v)
-      + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+    const [i0, i1, j0, j1] = [wrap(i), wrap(i + 1), wrap(j), wrap(j + 1)];
+    return (hash(i0, j0) * (1 - u) + hash(i1, j0) * u) * (1 - v)
+      + (hash(i0, j1) * (1 - u) + hash(i1, j1) * u) * v;
   };
+  // The world's own pattern: the world position over the cell the GPU divides by, tile times span in single precision. Over 4.5
+  // million units that cell's rounding moves the pattern by a part of a cell, so the offset is not a whole number of periods.
   const weighted = (x, z, tile, index) => {
-    const octave = (span, seed) => noise(x / (tile * span) + seed, z / (tile * span) + seed);
+    const octave = (span, seed) => {
+      const cell = Math.fround(Math.fround(tile) * Math.fround(span));
+      return noise(wrap((offset + x) / cell) + seed, wrap((z - offset) / cell) + seed);
+    };
     const wander = octave(2.3, index * 11 + 3) * 0.5 + octave(0.45, index * 7 + 17) * 0.3 + octave(0.11, index * 5 + 29) * 0.2;
     return (0.35 + 1.3 * wander) ** 5;
   };
