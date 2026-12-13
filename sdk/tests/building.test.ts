@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     BuildGhost, BuildPiece, BuildSocket, groundPose, linkPiece, mateFrame, matesOf, builtSockets, pieceBlockers, pieceBox, removePiece,
-    snapPiece, socketsFit, composeFrame, type BuildPieceData, type SocketSpec,
+    snapPiece, socketsFit, composeFrame, pieceZone, type BuildPieceData, type SocketSpec,
 } from '../src/gameplay/building';
 import { Children, Parent, Transform } from '../src/ecs/component';
 import { q } from '../src/math/quat';
@@ -112,7 +112,7 @@ describe('snapping a held piece', () => {
     });
 
     it('shrinks the body box by the inset and turns it with the piece', () => {
-        const piece: BuildPieceData = { size: { x: 400, y: 20, z: 300 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 5 };
+        const piece: BuildPieceData = { size: { x: 400, y: 20, z: 300 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 5, clearance: 0, level: false };
         const box = pieceBox(groundPose({ x: 0, y: 0, z: 0 }, [1, 0, 0], 0), piece);
         close(box.halfExtents, { x: 195, y: 5, z: 145 });
         close(box.centre, { x: 10, y: 0, z: 0 });
@@ -146,7 +146,7 @@ function makeWorld() {
     return world as any;
 }
 
-const PIECE: BuildPieceData = { size: { x: 400, y: 20, z: 400 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 10 };
+const PIECE: BuildPieceData = { size: { x: 400, y: 20, z: 400 }, centre: { x: 0, y: 10, z: 0 }, grounded: true, inset: 10, clearance: 0, level: false };
 
 /** A floor piece at `at`, its sockets children numbered from `id + 1`. */
 function addFloor(world: any, id: number, at: Vec3) {
@@ -202,5 +202,27 @@ describe('a built base', () => {
         const blockers = pieceBlockers(world, queries as any, groundPose({ x: 0, y: 0, z: 0 }, null, 0), PIECE, new Set([5]));
         expect(blockers.sort()).toEqual([10, 77]);
         expect((asked[0] as unknown[])[3]).toBeDefined();
+    });
+});
+
+describe('the ground a piece reserves', () => {
+    const FOUNDATION: BuildPieceData = { size: { x: 400, y: 40, z: 400 }, centre: { x: 0, y: 20, z: 0 }, grounded: true, inset: 10, clearance: 150, level: true };
+
+    it('is the footprint at the base of its box, turned with it, kept clear out to its clearance', () => {
+        const zone = pieceZone('build:7', { position: { x: 100, y: 50, z: 0 }, rotation: q.axis('y', Math.PI / 2) }, FOUNDATION, true)!;
+        expect(zone.shape.x).toBeCloseTo(100, 4);
+        expect(zone.shape.y).toBeCloseTo(50, 4);
+        expect(zone.shape.halfX).toBe(200);
+        expect(zone.falloff).toBe(150);
+        expect(zone.excludes).toEqual(['*']);
+        expect(zone.flatten).toBe('at');
+        // A quarter turn about up points the piece's x along -z.
+        expect(zone.shape.facing[2]).toBeCloseTo(-1, 6);
+        expect(zone.shape.yaw).toBeCloseTo(-Math.PI / 2, 6);
+    });
+
+    it('levels only when asked, and is none for a piece that keeps nothing off and levels nothing', () => {
+        expect(pieceZone('a', { position: { x: 0, y: 0, z: 0 }, rotation: q.create() }, FOUNDATION, false)!.flatten).toBeUndefined();
+        expect(pieceZone('a', { position: { x: 0, y: 0, z: 0 }, rotation: q.create() }, { ...FOUNDATION, clearance: 0 }, false)).toBeNull();
     });
 });

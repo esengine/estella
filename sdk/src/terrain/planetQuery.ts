@@ -38,7 +38,7 @@ export interface PlanetFacts {
     /** The lakes over its sea, once they are made: what is laid out on the planet keeps out of them as it keeps out of the sea. */
     lakes?: readonly PlanetLake[];
     /** What a worker needs to read this planet's ground itself: its provider's module text, and what it is asked with. Null where the provider has none. */
-    worker?: { source: string; seed: number; version: number; world: string } | null;
+    worker?: { source: string; seed: number; version: number; world: string; levels?: readonly import('./planetLevels').PlanetLevel[] } | null;
 }
 
 /**

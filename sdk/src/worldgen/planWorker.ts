@@ -27,6 +27,7 @@ import type { TerrainSource } from '../terrain/source';
 import { WaterQuery, type WaterQueryData } from '../water/waterQuery';
 import type { PlanetFacts } from '../terrain/planetQuery';
 import type { PlanetProvider } from '../terrain/planetProvider';
+import { levelledPlanetProvider, type PlanetLevel } from '../terrain/planetLevels';
 import type { PlanetPainter } from '../terrain/planetQuery';
 import { faceOf, type SphereNode } from '../terrain/sphere';
 import { makePlanetPage, type PlanetPageSource } from '../terrain/planetPages';
@@ -52,7 +53,7 @@ export interface PlanSpec {
     /** The zones over the face, in its plane. */
     zones: ZoneDef[];
     /** The planet's provider: the text of a module whose default export is it, and what it is asked with. */
-    provider: { source: string; seed: number; version: number; world: string };
+    provider: { source: string; seed: number; version: number; world: string; levels?: readonly PlanetLevel[] };
     limits?: WorldgenLimits;
 }
 
@@ -109,6 +110,12 @@ function providerOf(source: string, load: ProviderLoader): Promise<PlanetProvide
     return p;
 }
 
+/** The provider a request names, with the plots its planet levels laid over it as the main thread lays them (planetLevels.ts). */
+async function groundOf(named: { source: string; levels?: readonly PlanetLevel[] }, load: ProviderLoader): Promise<PlanetProvider> {
+    const base = await providerOf(named.source, load);
+    return named.levels?.length ? levelledPlanetProvider(base, named.levels) : base;
+}
+
 function makePlane(spec: PlaneSpec): Made {
     const zones = new Zones();
     for (const z of spec.zones) zones.set(z);
@@ -123,7 +130,7 @@ function makePlane(spec: PlaneSpec): Made {
 }
 
 async function makeFor(spec: PlanSpec, load: ProviderLoader): Promise<Made> {
-    const provider = await providerOf(spec.provider.source, load);
+    const provider = await groundOf(spec.provider, load);
     const facts: PlanetFacts = {
         centre: spec.centre, radius: spec.radius, gravity: 0, height: null, paint: null, layers: spec.layers, fieldNames: spec.fieldNames, fieldsAt: null,
         sampleMany: (directions, count) => {
@@ -183,14 +190,14 @@ export interface PageRequest {
     radius: number;
     minHeight: number;
     maxHeight: number;
-    provider: { source: string; seed: number; version: number; world: string };
+    provider: { source: string; seed: number; version: number; world: string; levels?: readonly PlanetLevel[] };
     paintKeys: string[] | null;
     specs: (PlanSpec | null)[];
 }
 
 /** The page of a planet's node: heights, normals and paint, the paint by the biomes of the world when it is painted by one. @internal */
 export async function page(r: PageRequest, load: ProviderLoader = blobLoader): Promise<{ result: PageImage; transfer: ArrayBuffer[] }> {
-    const provider = await providerOf(r.provider.source, load);
+    const provider = await groundOf(r.provider, load);
     let painter: PlanetPainter | null = null;
     if (r.paintKeys) {
         const keys = r.paintKeys;

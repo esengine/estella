@@ -47,8 +47,9 @@ import { createPageAtlases, releasePageAtlases } from './atlases';
 import { currentPageDrawFailure, type PageDrawFailure } from './pageDevice';
 import { PlanetRegistry, PlanetRegistryRes } from './planetQuery';
 import { buildLakeMesh, buildSphereMesh, planetSeaWavePhases, SEA_FOAM_DEPTH_FRACTION } from './planetSea';
-import { removePlanetCollision, updatePlanetCollision } from './planetCollision';
+import { invalidatePlanetCollision, removePlanetCollision, updatePlanetCollision } from './planetCollision';
 import { planetProvider, type PlanetLake, type PlanetProvider } from './planetProvider';
+import { baseOfProvider, changedPlanetLevels, levelReachesNode, levelledPlanetProvider, levelsOfProvider, planetLevelOfZone, type PlanetLevel } from './planetLevels';
 import { checkPlanetRecipe, planetRecipeProvider, type PlanetRecipe } from './planetRecipe';
 import { preparePlanetPage, type PlanetPageSource } from './planetPages';
 import { firstSend, forgetSent, planPool } from '../runtime/planPool';
@@ -340,6 +341,7 @@ class PlanetRecipes {
 }
 
 export class PlanetPlugin implements Plugin {
+    private readonly levelled_ = new Map<Entity, { base: PlanetProvider; asked: string; key: string; provider: PlanetProvider }>();
     name = 'planet';
     /** No planet, no work; the frame after the last one goes still lets it go. */
     readonly activeWhen = [Planet];
@@ -414,8 +416,14 @@ export class PlanetPlugin implements Plugin {
             for (const entity of entities) {
                 const data = app.world.get(entity, Planet) as PlanetData;
                 const signature = signatureOf(data);
-                const provider = (data.recipe ? this.recipes_.provider(app, data.recipe) : planetProvider(data.provider)) ?? null;
+                const base = (data.recipe ? this.recipes_.provider(app, data.recipe) : planetProvider(data.provider)) ?? null;
+                const provider = base ? this.levelled(app, entity, data, base) : null;
                 let built = planets.built_.get(entity);
+                // Only the plots levelled changed: the ground they reach is made again in place, and the rest of it stays.
+                if (built && provider && built.provider && built.provider !== provider && built.source && !built.replacementGround
+                    && built.signature === signature && baseOfProvider(built.provider) === baseOfProvider(provider)) {
+                    this.relevel(app, entity, built, provider);
+                }
                 if (!built || built.signature !== signature
                     || (built.provider !== provider && !built.replacementGround && !built.visibleCut?.nodes.size)) {
                     if (built) this.dropPlanet(app, planets, registry, entity);
@@ -447,6 +455,34 @@ export class PlanetPlugin implements Plugin {
         const syncActivity = () => this.syncActivity(app, planets, registry);
         app.addSystemToSchedule(Schedule.FixedPreUpdate, defineSystem([], syncActivity, { name: 'PlanetPhysicsActivity' }));
         app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], syncActivity, { name: 'PlanetActivity', runWhenPaused: true }));
+    }
+
+    /**
+     * The planet's provider with the plots its world's zones level laid over it (planetLevels.ts): the same object while those zones stay as they
+     * are, and another when one levelling changes, which `relevel` takes in place.
+     */
+    private levelled(app: App, entity: Entity, data: PlanetData, base: PlanetProvider): PlanetProvider {
+        const gens = app.getResourceByName?.('WorldGens') as { zones?(world?: string): { revision: number; all(): Iterable<Parameters<typeof planetLevelOfZone>[0]> } } | undefined;
+        const zones = gens?.zones?.(data.world || undefined) ?? null;
+        const last = this.levelled_.get(entity);
+        if (!zones) {
+            if (last) this.levelled_.delete(entity);
+            return base;
+        }
+        const t = app.world.get(entity, Transform) as TransformData;
+        const at = renderWorldPosition(app.world, entity, t);
+        const asked = `${zones.revision}:${at.x}:${at.y}:${at.z}:${data.radius}`;
+        if (last && last.base === base && last.asked === asked) return last.provider;
+        const levels: PlanetLevel[] = [];
+        for (const zone of zones.all()) {
+            const level = planetLevelOfZone(zone, [at.x, at.y, at.z], data.radius);
+            if (level) levels.push(level);
+        }
+        const key = JSON.stringify(levels);
+        // A zone that changed without levelling anything (one that keeps plants out) leaves the ground, and the provider, as they were.
+        const provider = last && last.base === base && last.key === key ? last.provider : levelledPlanetProvider(base, levels);
+        this.levelled_.set(entity, { base, asked, key, provider });
+        return provider;
     }
 
     cleanup(app?: App): void {
@@ -557,6 +593,29 @@ export class PlanetPlugin implements Plugin {
         if (!next) return;
         built.replacementGround = undefined;
         this.destroy(app, next);
+    }
+
+    /**
+     * Takes a provider that levels other plots than the planet's did. The pages and collision tiles a changed plot reaches are made again from it,
+     * each standing until its replacement is ready; the pages asked for before are asked again, so a reply made from the old ground is let go.
+     */
+    private relevel(app: App, entity: Entity, built: Built, provider: PlanetProvider): void {
+        const changed = changedPlanetLevels(levelsOfProvider(built.provider!) ?? [], levelsOfProvider(provider) ?? []);
+        built.provider = provider;
+        const source = built.source = { ...built.source!, provider };
+        if (!changed.length) return;
+        if (built.asked.size > 0) built.asked = new Set();
+        built.pageWork = undefined;
+        built.pageJobs?.clear();
+        built.pageReplies?.clear();
+        built.rootImages?.clear();
+        built.table.markStale((key) => {
+            const [face, level, ix, iz] = key.split(':').map(Number) as [number, number, number, number];
+            const node = { face, level, ix, iz };
+            return changed.some((l) => levelReachesNode(l, source.levels, node, source.radius));
+        });
+        invalidatePlanetCollision(app, entity, source, changed);
+        app.pipeline?.demand.request();
     }
 
     /** Keep the resident geometry and paint until each page can take its new paint in place. */
@@ -1167,7 +1226,7 @@ export class PlanetPlugin implements Plugin {
         const keys = remote ? [...remote.keys] : null;
         const request: PageRequest = {
             id: 0, type: 'page', node, levels: src.levels, radius: src.radius, minHeight: src.minHeight, maxHeight: src.maxHeight,
-            provider: { source: provider.workerSource!, seed: src.seed, version: src.version, world: src.world },
+            provider: { source: provider.workerSource!, seed: src.seed, version: src.version, world: src.world, ...(levelsOfProvider(provider) ? { levels: levelsOfProvider(provider) } : {}) },
             paintKeys: keys, specs: keys ? keys.map((k, f) => (firstSend(worker, k) ? remote!.spec(f) as PageRequest['specs'][number] : null)) : [],
         };
         return pool.run<PageImage>(worker, request as unknown as Record<string, unknown>, [], true).catch((e: unknown) => {
@@ -1398,7 +1457,7 @@ export class PlanetPlugin implements Plugin {
                 const got = source.provider.sample({ world: source.world, seed: source.seed, version: source.version, radius: source.radius, directions, count });
                 return got instanceof Promise ? null : got;
             },
-            worker: source.provider.workerSource ? { source: source.provider.workerSource, seed: source.seed, version: source.version, world: source.world } : null,
+            worker: source.provider.workerSource ? { source: source.provider.workerSource, seed: source.seed, version: source.version, world: source.world, ...(levelsOfProvider(source.provider) ? { levels: levelsOfProvider(source.provider) } : {}) } : null,
             fieldNames: source.provider.fields ?? [],
             fieldsAt: source.provider.fields ? (dx, dy, dz) => { const got = samplePlanetPoint(source, dx, dy, dz); return got?.fields ? Array.from(got.fields) : null; } : null,
             layers: built.data.layers.map((ref, i) => (ref.split('/').pop() ?? '').replace(/\.[^.]*$/, '') || `layer${i}`),
@@ -1431,6 +1490,7 @@ export class PlanetPlugin implements Plugin {
         const built = planets.built_.get(entity);
         if (!built) return;
         planets.built_.delete(entity);
+        this.levelled_.delete(entity);
         registry?.planets.delete(entity);
         this.destroy(app, built);
         removePlanetCollision(app, entity);

@@ -38,6 +38,13 @@ export interface BuildPieceData {
     grounded: boolean;
     /** How far in from the box's faces the clear test starts, so a neighbour that only touches it, or ground it sinks into, does not count. */
     inset: number;
+    /**
+     * How far round its footprint what grows and lies on the ground (plants, grass, stones placed by a generated world) is kept off, thinning out
+     * to this distance; 0 keeps nothing off. Needs a Builder handed the world's zones.
+     */
+    clearance: number;
+    /** Levels the ground under it to its base, blending back over `clearance` (a foundation): set on the ground or beside another that levels. */
+    level: boolean;
 }
 
 /** A piece to build with: the root of a prefab whose {@link BuildSocket}s are where neighbours fit. @experimental */
@@ -46,13 +53,17 @@ export const BuildPiece: ComponentDef<BuildPieceData> = defineComponent<BuildPie
     centre: { x: 0, y: 10, z: 0 },
     grounded: true,
     inset: 10,
+    clearance: 0,
+    level: false,
 }, {
-    worldUnitFields: ['size', 'centre', 'inset'],
+    worldUnitFields: ['size', 'centre', 'inset', 'clearance'],
     fields: {
         size: { tooltip: 'The box the piece fills, in its own frame. Placement asks that nothing else is in it.' },
         centre: { tooltip: 'Where the box\'s centre is, from the piece\'s origin.' },
         grounded: { tooltip: 'May stand on the ground by itself. Off, it only fits to a built piece.' },
         inset: { min: 0, advanced: true, tooltip: 'How far in from the box\'s faces the clear test starts: a neighbour that only touches it, or ground it sinks into, does not count.' },
+        clearance: { min: 0, tooltip: 'How far round its footprint plants, grass and stones of a generated world are kept off, thinning out to this distance. 0 keeps nothing off.' },
+        level: { tooltip: 'Levels the ground under it to its base, blending back over the clearance: a foundation. Only on the ground, or beside another piece that levels at the same height.' },
     },
 });
 
@@ -354,7 +365,8 @@ export function linkPiece(world: World, piece: Entity, tolerance = 2): number {
 }
 
 /** Takes a built piece away, opening the sockets of its neighbours that were joined to it. */
-export function removePiece(world: World, piece: Entity): void {
+export function removePiece(world: World, piece: Entity, zones?: BuildZones | null): void {
+    zones?.delete(pieceZoneId(piece));
     for (const own of socketsOf(world, piece)) {
         const link = world.get(own.socket, BuildSocket).link;
         if (link && world.valid(link) && world.has(link, BuildSocket) && world.get(link, BuildSocket).link === own.socket) {
@@ -362,6 +374,48 @@ export function removePiece(world: World, piece: Entity): void {
         }
     }
     world.despawn(piece);
+}
+
+/**
+ * Where a generated world's zones are kept (worldgen/zones.ts), as much of them as building needs: a piece reserves its footprint there, so
+ * plants stay off it and, when it levels, the ground under it is brought to its base. @experimental
+ */
+export interface BuildZones {
+    set(zone: BuildZone): void;
+    delete(id: string): void;
+}
+
+/** The zone a piece reserves: a turned box at its base, in a generated world's own terms (worldgen ZoneDef). @experimental */
+export interface BuildZone {
+    id: string;
+    kind: string;
+    shape: { type: 'rect'; x: number; y: number; z: number; halfX: number; halfZ: number; yaw: number; facing: [number, number, number] };
+    falloff: number;
+    priority: number;
+    excludes: string[];
+    flatten?: 'at';
+}
+
+/** The id of the zone a built piece reserves. @experimental */
+export function pieceZoneId(piece: Entity): string {
+    return `build:${piece}`;
+}
+
+/**
+ * The zone a piece set at `frame` reserves: its footprint at the base of its box, kept clear of what a generated world places out to
+ * `clearance`, and levelled to that base when `level`. Null for a piece that keeps nothing off and levels nothing. @experimental
+ */
+export function pieceZone(id: string, frame: BuildFrame, piece: BuildPieceData, level: boolean): BuildZone | null {
+    const clearance = Math.max(piece.clearance ?? 0, 0);
+    if (clearance <= 0 && !level) return null;
+    const base = composeFrame(frame, { position: { x: piece.centre.x, y: piece.centre.y - piece.size.y / 2, z: piece.centre.z }, rotation: { w: 1, x: 0, y: 0, z: 0 } }).position;
+    const ax = q.rotate(frame.rotation, { x: 1, y: 0, z: 0 });
+    return {
+        id, kind: 'building',
+        shape: { type: 'rect', x: base.x, y: base.y, z: base.z, halfX: piece.size.x / 2, halfZ: piece.size.z / 2, yaw: Math.atan2(ax.z, ax.x), facing: [ax.x, ax.y, ax.z] },
+        falloff: clearance, priority: 10, excludes: clearance > 0 ? ['*'] : [],
+        ...(level ? { flatten: 'at' as const } : {}),
+    };
 }
 
 /** What a {@link Builder} aimed at: where the held piece would go, and whether it may. @experimental */
@@ -391,6 +445,8 @@ export interface BuilderOptions {
     blockedTint?: { r: number; g: number; b: number; a: number };
     /** A turn of a piece stood on the ground, radians. */
     turnStep?: number;
+    /** The zones of the generated world built on (`WorldGens.zones()`): a piece set down reserves its footprint there. None leaves the world as it is. */
+    zones?: () => BuildZones | null;
 }
 
 const PHYSICS_PARTS = /(Collider3D|RigidBody3D|CharacterController3D|Joint3D|Hitboxes|Breakable)$/;
@@ -410,12 +466,14 @@ export class Builder {
     private readonly clearTint_: { r: number; g: number; b: number; a: number };
     private readonly blockedTint_: { r: number; g: number; b: number; a: number };
     private readonly turnStep_: number;
+    private readonly zones_: (() => BuildZones | null) | null;
 
     constructor(private readonly world_: World, private readonly prefabs_: PrefabServer,
                 private readonly queries_: () => Pick<Physics3DQueries, 'overlapBox'> | null, options: BuilderOptions = {}) {
         this.clearTint_ = options.clearTint ?? { r: 0.45, g: 1, b: 0.6, a: 0.45 };
         this.blockedTint_ = options.blockedTint ?? { r: 1, g: 0.3, b: 0.25, a: 0.45 };
         this.turnStep_ = options.turnStep ?? Math.PI / 12;
+        this.zones_ = options.zones ?? null;
     }
 
     /** The see-through copy of what is held, or 0. */
@@ -489,8 +547,37 @@ export class Builder {
         const { root } = this.prepared_.spawn();
         this.world_.update(root, Transform, (t) => { t.position = { ...aim.snap.pose.position }; t.rotation = { ...aim.snap.pose.rotation }; });
         linkPiece(this.world_, root);
+        this.reserve(root, aim.snap);
         this.last_ = null;
         return root;
+    }
+
+    /** Takes `piece` down, and the ground it reserved with it. */
+    remove(piece: Entity): void {
+        removePiece(this.world_, piece, this.zones_?.() ?? null);
+    }
+
+    /**
+     * Reserves a set-down piece's footprint in the world's zones. It levels on the ground, or fitted to a piece that levels with its base at the
+     * same height (the next floor along a slope); a foundation set on a wall's top does not raise the ground to it.
+     */
+    private reserve(root: Entity, snap: BuildSnap): void {
+        const zones = this.zones_?.();
+        const piece = this.piece_;
+        if (!zones || !piece) return;
+        let level = piece.level;
+        if (level && snap.target) {
+            const other = pieceOf(this.world_, snap.target.piece);
+            const data = other && this.world_.has(other, BuildPiece) ? this.world_.get(other, BuildPiece) as BuildPieceData : null;
+            if (!data?.level) level = false;
+            else {
+                const mine = pieceZone('', snap.pose, piece, true)!.shape, theirs = pieceZone('', pieceFrame(this.world_, other), data, true)!.shape;
+                const up = q.rotate(snap.pose.rotation, { x: 0, y: 1, z: 0 });
+                level = Math.abs((mine.x - theirs.x) * up.x + (mine.y - theirs.y) * up.y + (mine.z - theirs.z) * up.z) < 1;
+            }
+        }
+        const zone = pieceZone(pieceZoneId(root), snap.pose, piece, level);
+        if (zone) zones.set(zone);
     }
 
     /** Lets go of what is held. */

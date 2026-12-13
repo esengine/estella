@@ -17,6 +17,7 @@ import { collisionGeometryOf } from '../runtime/collisionGeometry';
 import { movers } from './movers';
 import { direction, facePlace, nodeRect, writeNodeDirections, type SphereNode } from './sphere';
 import type { PlanetPageSource } from './planetPages';
+import { reachOf, type PlanetLevel } from './planetLevels';
 import { copyCollisionPatchIndices, TERRAIN_PATCH_CELLS as TILE_CELLS } from './patchTopology';
 
 /** How a planet's ground collides: whether it does, how far round a mover its tiles are built, its layer and friction, and its cells. */
@@ -97,6 +98,23 @@ export function updatePlanetCollision(app: App, entity: Entity, src: PlanetPageS
             },
             release: (_ix, _iz, tile) => geometry.delete(tile.key),
         });
+    }
+}
+
+/** Makes again the collision tiles round each level, in place: each stands until the tile made from the levelled ground replaces it. */
+export function invalidatePlanetCollision(app: App, entity: Entity, src: PlanetPageSource, around: readonly PlanetLevel[]): void {
+    const chunks = chunksOf(app);
+    const nodes = 2 ** (src.levels - 1);
+    const leaf = (src.radius * Math.PI / 2) / nodes;
+    for (const level of around) {
+        const r = reachOf(level) / leaf + 1;
+        const [dx, dy, dz] = level.centre;
+        for (let face = 0; face < 6; face++) {
+            const at = facePlace(face, dx, dy, dz);
+            if (!at) continue;
+            const x = (at.u + 1) / 2 * nodes, z = (at.v + 1) / 2 * nodes;
+            chunks.invalidate(layerOf(entity, face), x - r, z - r, x + r, z + r);
+        }
     }
 }
 

@@ -717,7 +717,8 @@ export class WorldGenPlugin implements Plugin {
 
     /** Levels a zone's ground, or (the ground under its centre not known yet) keeps it to level once it is. */
     private level(terrains: Terrains, gens: WorldGens, built: BuiltWorld, zone: ZoneDef): void {
-        const height = zone.flatten === 'ground' ? terrains.heightBeneathAt(zone.shape.x, zone.shape.z) : zone.flatten;
+        const height = zone.flatten === 'ground' ? terrains.heightBeneathAt(zone.shape.x, zone.shape.z)
+            : zone.flatten === 'at' ? zone.shape.y ?? terrains.heightBeneathAt(zone.shape.x, zone.shape.z) : zone.flatten;
         if (height === null || height === undefined) { built.levelling.add(zone.id); return; }
         const signature = JSON.stringify([zone.shape, zone.falloff, height]);
         let held = gens.levelled_.get(zone.id);

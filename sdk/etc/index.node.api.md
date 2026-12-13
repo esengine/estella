@@ -16872,7 +16872,7 @@ biome: string | undefined
 excludes: readonly string[]
 falloff: number
 fields: Readonly<Record<string, number>> | undefined
-flatten: number | "ground" | undefined
+flatten: number | "at" | "ground" | undefined
 id: string
 kind: string
 priority: number

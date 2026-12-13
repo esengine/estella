@@ -32,10 +32,12 @@ export interface ZoneDef {
     /** Fields it sets over its area. */
     fields?: Readonly<Record<string, number>>;
     /**
-     * Levels the terrain under it: to this world height, or ('ground') to the ground's height at its centre as the ground was made,
-     * blending back over its falloff. Live plane generators hold the modifier; it is released when the zone or its last consumer goes.
+     * Levels the ground under it, blending back over its falloff: to this height, to the ground's height at its centre as the ground was made
+     * ('ground'), or to the height of the zone's own point, its shape's `y` ('at'), which is how a building levels the plot it stands on. On a plane
+     * a height is a world y; on a planet it is the height above the planet's radius, and 'at' the height of the point (x, y, z) above it. Live
+     * plane generators hold the modifier and a planet lays it over its ground (terrain/planetLevels.ts); it goes when the zone does.
      */
-    flatten?: number | 'ground';
+    flatten?: number | 'ground' | 'at';
 }
 
 /** How far (x, z) is outside a zone's outline: negative inside. */

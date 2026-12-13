@@ -1,6 +1,6 @@
 ---
 title: Building from Pieces
-description: Snap-together building — BuildPiece and BuildSocket on a prefab, how a held piece finds where it fits, the clear test, the Builder loop a build mode runs, and building round a planet.
+description: Snap-together building — BuildPiece and BuildSocket on a prefab, how a held piece finds where it fits, the clear test, the Builder loop a build mode runs, the ground a piece clears and levels, and building round a planet.
 ---
 
 A base, a bridge or a vehicle can be built from pieces that snap together. Each piece is a prefab: its root carries a
@@ -8,9 +8,11 @@ A base, a bridge or a vehicle can be built from pieces that snap together. Each 
 A piece held up to a built one fits where a socket of each meets, facing each other.
 
 ```typescript
-import { Builder, pieceOf, removePiece } from 'esengine/gameplay';
+import { Builder, pieceOf } from 'esengine/gameplay';
+import { WorldGenRes } from 'esengine/worldgen';
 
-const builder = new Builder(world, prefabs, () => physics);
+// zones: a piece set down keeps the generated world's plants off its footprint, and a foundation levels the ground.
+const builder = new Builder(world, prefabs, () => physics, { zones: () => app.getResource(WorldGenRes).zones() });
 await builder.hold('assets/build/wall.esprefab');
 
 // every frame, where the camera points:
@@ -18,6 +20,7 @@ const hit = physics.raycast(eye, forward);
 if (hit) builder.aim(hit, { ground: pieceOf(world, hit.entity) ? undefined : hit.entity });
 if (input.isKeyPressed('KeyR')) builder.turn();
 if (input.isKeyPressed('KeyF')) builder.place();
+if (input.isKeyPressed('KeyX') && hit && pieceOf(world, hit.entity)) builder.remove(pieceOf(world, hit.entity));
 ```
 
 ## BuildPiece
@@ -30,6 +33,8 @@ The root of a piece.
 | `centre` | Vec3 | `{0, 10, 0}` | Where that box's centre is, from the piece's origin. |
 | `grounded` | boolean | `true` | May stand on the ground by itself. Off, it only fits to a built piece (a window to a wall). |
 | `inset` | number | `10` | How far in from the box's faces the clear test starts, so a neighbour that only touches it does not count. |
+| `clearance` | number | `0` | How far round its footprint the plants, grass and stones of a generated world are kept off, thinning out to this distance. 0 keeps nothing off. |
+| `level` | boolean | `false` | Levels the ground under it to its base, blending back over `clearance`: a foundation. |
 
 ## BuildSocket
 
@@ -73,6 +78,22 @@ into it, as a foundation sinks into a slope. Nor does anything you pass in `igno
 
 The turned box query is `Physics3DQueries.overlapBox(centre, halfExtents, layers, rotation)`, answered by both physics
 backends.
+
+## The ground a piece clears
+
+A `Builder` handed the generated world's zones (`zones` in its options) reserves the footprint of each piece it sets down:
+a zone `build:<entity>` at the base of the piece's box, turned with it. What the world places there (plants, grass,
+stones) is kept off, and thins back in over `clearance`, so a base does not stand in a meadow or under a tree.
+`builder.remove(piece)` takes the piece down and gives its ground back.
+
+A piece with `level` also levels the ground under it to its base, blending back to the ground's own height over
+`clearance`. It levels when it stands on the ground, or when it fits beside another piece that levels with its base at
+the same height, so the second floor along a slope levels too and a foundation set on a wall's top does not raise the
+ground to it. On a plane terrain the zone lays a modifier on the terrain; on a planet the planet lays the level over what
+its generator answers (`terrain/planetLevels.ts`), and only the ground pages and collision tiles the plot reaches are made
+again, each standing until its replacement is ready.
+
+`pieceZone(id, frame, piece, level)` is the zone itself, for a game that keeps its own.
 
 ## BuildGhost
 
