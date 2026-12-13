@@ -61,6 +61,8 @@ world.insert(rig, ThirdPersonCamera, { target: player, distance: 420 });
 
 移动输入在相机的地面平面中读取，因此即使相机陡峭俯视，角色仍沿地面移动；俯仰角不会传给角色。
 
+控制器转动实体，使它的 **-Z** 指向行走方向；`yaw` 为 0 的 `ThirdPersonCamera` 位于它的 +Z 一侧，即身后。面朝 **+Z** 的模型（glTF 的约定，也是建模工具产出的朝向）放在这个实体上会倒着走：把模型放进一个绕 Y 转 180° 的子实体（旋转 `{ x: 0, y: 1, z: 0, w: 0 }`）。
+
 ### `ThirdPersonController`
 
 | 属性 | 默认值 | 说明 |

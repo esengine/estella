@@ -70,6 +70,10 @@ world.insert(rig, ThirdPersonCamera, { target: player, distance: 420 });
 The movement input is read in the camera's ground plane, so a camera angled steeply down still moves the character
 across the floor; pitch never reaches the character.
 
+The controller turns the entity so that its **-Z** points the way it walks, and a `ThirdPersonCamera` at `yaw` 0 stands
+on its +Z side, behind it. A model that faces **+Z** (the glTF convention, and what the modeling tools make) walks
+backwards on that entity: put the model in a child entity turned 180° about Y (rotation `{ x: 0, y: 1, z: 0, w: 0 }`).
+
 ### `ThirdPersonController`
 
 | Property | Default | Description |
