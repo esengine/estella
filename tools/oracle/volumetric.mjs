@@ -738,8 +738,9 @@ function volumetricFogStartHistory({ closeSurfaces = false, perspective = false 
     return { x, y: 0.5, rgb: encodeLinear8([lit, lit, lit]), tol: 3 };
   });
   const setField = { entity: doc.entities[2].id, component: 'Transform', key: 'position.x', value: 300, steps: 1 };
-  // After the move, parallel orthographic rays see only the uniform distant slope.
-  const uniformFrame = perspective ? {} : { uniform: true, count: [{ rgb: expect[2].rgb, tol: 3, atLeast: SIZE * SIZE }] };
+  // After the move, parallel orthographic rays see only the uniform distant slope. A perspective view sees it too, its longer
+  // corner rays a few levels from the centre: a frame that close to one colour is declared, not left to read as a bare clear.
+  const uniformFrame = { uniform: true, count: [{ rgb: expect[2].rgb, tol: perspective ? 7 : 3, atLeast: SIZE * SIZE }] };
   return { id, doc, colorSpace: 'linear', expect, setField, ...uniformFrame, about: closeSurfaces
     ? 'Nearby foreground and background surfaces keep separate fog history'
     : 'An uncovered distant surface receives fog on the first frame after a foreground object moves away' };
