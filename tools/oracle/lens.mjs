@@ -365,14 +365,16 @@ function wallRivuletWorldProjection(originStep, angle = 0) {
     wall.components[0].data.rotation = axisAngle([0, 1, 0], angle);
     return [view, wall, volume([fx('rain', {
       u_intensity: 2, u_wetness: 1, u_wetDarken: 1, u_wetGlint: 0, u_puddles: 0,
-      u_rivulets: 2, u_rivuletWidth: 0.035, u_rivuletSpacing: 0.18, u_rivuletSpeed: 0.55,
+      u_rivulets: 2, u_rivuletWidth: 0.035, u_rivuletSpacing: 0.18, u_rivuletSpeed: 0,
       u_streakBrightness: 0, u_splashSize: 0, u_shelterRange: 900,
     })])];
   });
+  // The streams stand still (speed 0), so the check reads where they run and not the moment the frame caught their gaps in.
+  // Each point is wet or dry over its 3x3 neighbours on WebGL2, software WebGL2 and WebGPU alike.
   const wet = [134, 122, 106], dry = [165, 152, 133];
   const points = angle === 0
-    ? [[55, 54, dry], [146, 91, wet], [20, 154, wet], [188, 225, dry]]
-    : [[84, 113, dry], [91, 108, wet], [77, 205, wet], [164, 153, dry]];
+    ? [[75, 67, dry], [174, 74, wet], [124, 170, wet], [207, 183, dry]]
+    : [[75, 67, dry], [62, 57, wet], [162, 190, wet], [151, 187, dry]];
   return { id, doc, colorSpace: 'linear', originStep, msaa: 1, steps: 40,
     expect: points.map(([x, y, rgb]) => ({ x: x / (SIZE - 1), y: y / (SIZE - 1), rgb, tol: 9 })),
     count: [{ rgb: dry, tol: 10, atMost: Math.floor(SIZE * SIZE * 0.93) }],

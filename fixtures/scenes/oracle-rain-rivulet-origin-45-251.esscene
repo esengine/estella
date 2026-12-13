@@ -121,7 +121,7 @@
          "u_rivulets": 2,
          "u_rivuletWidth": 0.035,
          "u_rivuletSpacing": 0.18,
-         "u_rivuletSpeed": 0.55,
+         "u_rivuletSpeed": 0,
          "u_streakBrightness": 0,
          "u_splashSize": 0,
          "u_shelterRange": 900

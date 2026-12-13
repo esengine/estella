@@ -29,6 +29,15 @@ export function rivuletOriginUniforms({ x, y, z }: Vec3, metre: number, spacing:
 }
 
 export const RIVULET_GLSL = `
+// Columns run to thousands. A sine hash takes the sine of a large number there, and a float hash grows its rounding, so GPUs
+// disagreed on which columns run; an integer hash of the column is the same bits on every GPU.
+float rivuletHash(float column, uint salt) {
+    highp uint h = uint(int(column) + 8192) * 2654435769u + salt * 2246822519u;
+    h = (h ^ (h >> 16u)) * 2246822507u;
+    h = (h ^ (h >> 13u)) * 3266489909u;
+    h = h ^ (h >> 16u);
+    return float(h >> 8u) * (1.0 / 16777216.0);
+}
 // Vertical oscillations complete a whole number of turns per repeat, so wrapping the height introduces no seam.
 float rivuletTurns(float frequency) {
     return floor(frequency * ${HEIGHT_METRES}.0 + 0.5);
@@ -39,7 +48,8 @@ vec3 wallRivuletLayer(float u, float heightPhase, float time, float pixel, float
     const float period = ${PERIODIC_NOISE2D_CELLS}.0;
     const float tau = 6.2831853;
     float column = mod(floor(u) + 0.5 * period, period) - 0.5 * period;
-    float h1 = hash11(column * 1.731 + seed), h2 = hash11(column * 3.117 + 11.3 + seed), h3 = hash11(column * 0.917 + 27.9 + seed);
+    uint salt = seed > 0.0 ? 4u : 1u;
+    float h1 = rivuletHash(column, salt), h2 = rivuletHash(column, salt + 1u), h3 = rivuletHash(column, salt + 2u);
     float runs = step(0.3, h1);
     float slow = fract(heightPhase * rivuletTurns((1.5 + 4.0 * h3) / tau) + h2);
     float fast = fract(heightPhase * rivuletTurns((9.0 + 9.0 * h1) / tau) + h3);
