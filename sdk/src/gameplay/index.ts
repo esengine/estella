@@ -47,7 +47,11 @@ export {
     cameraGroundBasis,
     dampFactor,
     clampPitch,
+    thirdPersonFraming,
+    blendFraming,
     type ThirdPersonCameraData,
+    type ThirdPersonView,
+    type ThirdPersonFraming,
 } from './ThirdPersonCamera';
 
 export {

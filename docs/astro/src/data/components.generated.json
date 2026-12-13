@@ -10923,6 +10923,26 @@
           "range": "≥ 0"
         },
         {
+          "key": "views",
+          "type": "array",
+          "default": "empty",
+          "doc": "Ways of framing the character a game asks for by name: each may change the distance, the shoulder, the height and the field of view. One named sprint is taken by itself while the character sprints."
+        },
+        {
+          "key": "view",
+          "type": "string",
+          "default": "empty",
+          "doc": "The view asked for, by name. Empty is the framing the camera has of its own."
+        },
+        {
+          "key": "viewDamping",
+          "type": "number",
+          "default": "5",
+          "doc": "How fast the camera moves from one view to the next, per second. 0 = at once.",
+          "range": "≥ 0, step 0.5",
+          "advanced": true
+        },
+        {
           "key": "enabled",
           "type": "boolean",
           "default": "true"
@@ -10950,7 +10970,8 @@
         "sprintFov",
         "fovDamping",
         "recenterDelay",
-        "hitShake"
+        "hitShake",
+        "viewDamping"
       ]
     },
     {

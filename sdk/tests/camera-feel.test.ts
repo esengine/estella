@@ -165,6 +165,61 @@ describe('the field of view', () => {
     });
 });
 
+describe('views', () => {
+    const views = [
+        { name: 'aim', distance: 2, shoulder: 0.8, targetOffset: { x: 0, y: 1.5, z: 0 }, fov: -15 },
+        { name: 'sprint', distance: 8 },
+    ];
+
+    it('frames the target as the view asked for says, keeping what it leaves out', () => {
+        const world = scene({ shoulder: 0.5, views, view: 'aim', viewDamping: 0 });
+        world.insert(CAMERA, Camera, { fov: 60 });
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).x).toBeCloseTo(0.8, 5);
+        expect(eye(world).y).toBeCloseTo(1.5, 5);
+        expect(eye(world).z).toBeCloseTo(2, 5);
+        expect((world.get(CAMERA, Camera) as { fov: number }).fov).toBeCloseTo(45, 5);
+        // Back to its own framing, and the field of view the game set is given back.
+        world.update(CAMERA, ThirdPersonCamera, (c: ThirdPersonCameraData) => { c.view = ''; });
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).x).toBeCloseTo(0.5, 5);
+        expect(eye(world).z).toBeCloseTo(6, 5);
+        expect((world.get(CAMERA, Camera) as { fov: number }).fov).toBeCloseTo(60, 5);
+    });
+
+    it('eases from one view to the next', () => {
+        const world = scene({ views, viewDamping: 5 });
+        updateCameras(world, keys(), noWall, DT);
+        world.update(CAMERA, ThirdPersonCamera, (c: ThirdPersonCameraData) => { c.view = 'aim'; });
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).z).toBeLessThan(6);
+        expect(eye(world).z).toBeGreaterThan(5);
+        for (let i = 0; i < 180; i++) updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).z).toBeCloseTo(2, 2);
+    });
+
+    it('takes the view named sprint while the character sprints, unless another is asked for', () => {
+        const world = scene({ views, viewDamping: 0, sprintFov: 0 });
+        requestMotion(world, keys([DODGE_KEY, 'KeyW']), DT);
+        for (let i = 0; i < 30; i++) requestMotion(world, keys([DODGE_KEY, 'KeyW']), DT);
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).z).toBeCloseTo(8, 5);
+        world.update(CAMERA, ThirdPersonCamera, (c: ThirdPersonCameraData) => { c.view = 'aim'; });
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).z).toBeCloseTo(2, 5);
+        // A name no view has is the camera's own framing.
+        world.update(CAMERA, ThirdPersonCamera, (c: ThirdPersonCameraData) => { c.view = 'drive'; });
+        updateCameras(world, keys(), noWall, DT);
+        expect(eye(world).z).toBeCloseTo(6, 5);
+    });
+
+    it('draws a view in to a wall as it does its own framing', () => {
+        const world = scene({ views, view: 'sprint', viewDamping: 0 });
+        updateCameras(world, keys(), wallBehind, DT);
+        expect(eye(world).z).toBeCloseTo(4, 5);
+    });
+});
+
 describe('left alone', () => {
     it('swings round behind a character that is going somewhere, after its delay', () => {
         const world = scene({ recenterDelay: 0.5 });

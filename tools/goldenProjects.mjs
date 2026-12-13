@@ -1926,6 +1926,8 @@ export const SHIPPED = {
     { notCertifiable: "No golden project builds on a planet. sdk/tests/building.test.ts holds the zone each piece reserves, which pieces level and the ground given back on removal, and sdk/tests/planet-levels.test.ts holds the levelled heights, the blend over the clearance and the pages a changed level reaches." },
   "Plants near the camera fade out.":
     { notCertifiable: "How close a plant is drawn is a look, not a game act. sdk/tests/near-fade.test.ts holds the parameter, off by default, and the colour pass and the depth prepass leaving out the same pixels; no check draws a camera beside a plant." },
+  "A third-person camera has views.":
+    { notCertifiable: "How a camera frames a character is a look, not a game act. sdk/tests/camera-feel.test.ts holds the view asked for, the ease between views, sprint taken by itself and a wall still drawing a view in; no golden project changes its view." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */

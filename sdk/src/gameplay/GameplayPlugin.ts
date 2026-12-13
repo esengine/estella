@@ -50,7 +50,7 @@ import {
 import { spendStamina } from './Stamina';
 import {
     ThirdPersonCamera, type ThirdPersonCameraData,
-    orbitOffset, cameraGroundBasis, dampFactor, clampPitch,
+    orbitOffset, cameraGroundBasis, dampFactor, clampPitch, thirdPersonFraming, blendFraming, type ThirdPersonFraming,
 } from './ThirdPersonCamera';
 import { Camera } from '../ecs/component';
 import type { CameraData } from '../ecs/component.generated';
@@ -479,6 +479,10 @@ interface CameraFeel {
     distance: number | null;
     fovKick: number;
     idle: number;
+    /** Where the views have taken the framing so far, on its way to the one asked for; null before the first frame. */
+    framing: ThirdPersonFraming | null;
+    /** The degrees of field of view the views have added. */
+    viewFov: number;
 }
 
 const cameraFeels = new WeakMap<World, Map<Entity, CameraFeel>>();
@@ -487,7 +491,7 @@ function cameraFeelOf(world: World, entity: Entity): CameraFeel {
     let byEntity = cameraFeels.get(world);
     if (!byEntity) { byEntity = new Map(); cameraFeels.set(world, byEntity); }
     let feel = byEntity.get(entity);
-    if (!feel) { feel = { distance: null, fovKick: 0, idle: 0 }; byEntity.set(entity, feel); }
+    if (!feel) { feel = { distance: null, fovKick: 0, idle: 0, framing: null, viewFov: 0 }; byEntity.set(entity, feel); }
     return feel;
 }
 
@@ -593,14 +597,21 @@ export function updateCameras(
             });
         }
 
-        const lift = outOf(frame, data.targetOffset);
+        // The view asked for (aim, build, carry, drive...), eased into from where the last one left the eye.
+        const sprinting = feels.get(world)?.get(data.target)?.sprinting ?? false;
+        const goal = thirdPersonFraming(data, sprinting);
+        const framing = feel.framing === null ? goal : blendFraming(feel.framing, goal, dampFactor(data.viewDamping ?? 0, dt));
+        feel.framing = framing;
+        const framed: ThirdPersonCameraData = { ...data, distance: framing.distance, shoulder: framing.shoulder, targetOffset: framing.targetOffset };
+
+        const lift = outOf(frame, framed.targetOffset);
         let pivot = {
             x: here.x + lift.x,
             y: here.y + lift.y,
             z: here.z + lift.z,
         };
         // Over the shoulder: the pivot stands aside, and no further than a wall beside it allows.
-        let side = data.shoulder ?? 0;
+        let side = framed.shoulder ?? 0;
         if (side !== 0) {
             const right = outOf(frame, cameraGroundBasis(yaw).right);
             if (data.obstruction && queries) {
@@ -612,7 +623,7 @@ export function updateCameras(
         }
         const offset = outOf(frame, orbitOffset(yaw, pitch));
         // In at once, so nothing stands between; back out eased, so a pillar passed does not snap the view.
-        const clear = clearDistance(queries, data, pivot, offset);
+        const clear = clearDistance(queries, framed, pivot, offset);
         const distance = feel.distance === null || clear < feel.distance
             ? clear
             : feel.distance + (clear - feel.distance) * dampFactor(data.recoverDamping ?? 0, dt);
@@ -642,10 +653,17 @@ export function updateCameras(
             t.rotation.z = r.z;
         });
 
+        // A view widens or narrows the field of view by its own degrees, as it moves the eye. Like the sprint's, the
+        // change is this camera's own, so a field of view the game sets is kept under it.
+        if ((framing.fov !== 0 || feel.viewFov !== 0) && world.has(entity, Camera)) {
+            const delta = framing.fov - feel.viewFov;
+            if (delta !== 0) world.update(entity, Camera, (c: CameraData) => { c.fov += delta; });
+            feel.viewFov = framing.fov;
+        }
+
         // A sprint widens the view. The widening is this camera's own, so a field of view the game sets is kept under it.
         const sprintFov = data.sprintFov ?? 0;
         if ((sprintFov > 0 || feel.fovKick !== 0) && world.has(entity, Camera)) {
-            const sprinting = feels.get(world)?.get(data.target)?.sprinting ?? false;
             const goal = sprinting ? sprintFov : 0;
             const kick = Math.abs(goal - feel.fovKick) < 1e-3 ? goal : feel.fovKick + (goal - feel.fovKick) * dampFactor(data.fovDamping ?? 0, dt);
             if (kick !== feel.fovKick) {

@@ -19,6 +19,23 @@ import { defineComponent, type ComponentDef } from '../ecs/component';
 import type { Entity } from '../types';
 import type { Vec3 } from '../types';
 
+/**
+ * One way of framing the target: what changes when the player aims, sprints, builds, carries a load or drives. A field
+ * left out keeps the camera's own value. @experimental
+ */
+export interface ThirdPersonView {
+    /** What a game sets `view` to, to ask for it. `sprint` is also taken by itself while the target sprints and nothing else is asked. */
+    name: string;
+    /** How far back the eye sits, world units. */
+    distance?: number;
+    /** How far right of the target the eye sits, world units (negative: left). */
+    shoulder?: number;
+    /** Lifted off the target's origin, world units. */
+    targetOffset?: Vec3;
+    /** Degrees added to the camera's field of view: narrower to aim (negative), wider to drive. */
+    fov?: number;
+}
+
 /** The fields of the `ThirdPersonCamera` component. @experimental */
 export interface ThirdPersonCameraData {
     /** What it orbits. 0 = inert. */
@@ -68,6 +85,12 @@ export interface ThirdPersonCameraData {
     recenterDelay?: number;
     /** How far the view is thrown when its target takes a blow, world units (half when its target lands one). 0 = none. */
     hitShake?: number;
+    /** The ways of framing the target a game can ask for by name (aim, build, carry, drive...). */
+    views?: ThirdPersonView[];
+    /** The view asked for, by name; empty is the camera's own framing (or `sprint` while the target sprints, if there is one). */
+    view?: string;
+    /** How fast the eye moves from one view to the next, per second. 0 = at once. */
+    viewDamping?: number;
     enabled: boolean;
 }
 
@@ -99,6 +122,9 @@ export const ThirdPersonCamera: ComponentDef<ThirdPersonCameraData> =
         fovDamping: 5,
         recenterDelay: 0,
         hitShake: 0,
+        views: [] as ThirdPersonView[],
+        view: '',
+        viewDamping: 5,
         enabled: true,
     }, {
     // World lengths and speeds: written at 100 units a metre, scaled to the project (ecs/worldUnits.ts).
@@ -122,6 +148,9 @@ export const ThirdPersonCamera: ComponentDef<ThirdPersonCameraData> =
             fovDamping: { min: 0, step: 0.5, advanced: true, tooltip: 'How fast the field of view follows, per second.' },
             recenterDelay: { min: 0, step: 0.1, unit: 's', tooltip: 'Seconds without turning the camera before it swings round behind a moving character. 0 = never.' },
             hitShake: { min: 0, tooltip: 'How far the view is thrown when the character takes a blow (half when it lands one). 0 = none.' },
+            views: { tooltip: 'Ways of framing the character a game asks for by name: each may change the distance, the shoulder, the height and the field of view. One named sprint is taken by itself while the character sprints.' },
+            view: { tooltip: 'The view asked for, by name. Empty is the framing the camera has of its own.' },
+            viewDamping: { min: 0, step: 0.5, advanced: true, tooltip: 'How fast the camera moves from one view to the next, per second. 0 = at once.' },
         },
     });
 
@@ -167,4 +196,41 @@ export function clampPitch(pitch: number, min: number, max: number): number {
     const lo = Math.min(min, max);
     const hi = Math.max(min, max);
     return Math.min(Math.max(pitch, lo), hi);
+}
+
+/** Where a view puts the eye: the camera's own framing with what the view changes laid over it. */
+export interface ThirdPersonFraming {
+    distance: number;
+    shoulder: number;
+    targetOffset: Vec3;
+    /** Degrees added to the field of view. */
+    fov: number;
+}
+
+/**
+ * The framing a camera asks for now: the view named by `view`, or with none asked for, the one named `sprint` while
+ * @p sprinting. A name no view has is the camera's own framing.
+ */
+export function thirdPersonFraming(data: ThirdPersonCameraData, sprinting: boolean): ThirdPersonFraming {
+    const views = data.views ?? [];
+    const asked = data.view ?? '';
+    const view = views.find((v) => v.name === (asked || (sprinting ? 'sprint' : ''))) ?? null;
+    const offset = view?.targetOffset ?? data.targetOffset;
+    return {
+        distance: view?.distance ?? data.distance,
+        shoulder: view?.shoulder ?? data.shoulder ?? 0,
+        targetOffset: { x: offset.x, y: offset.y, z: offset.z },
+        fov: view?.fov ?? 0,
+    };
+}
+
+/** @p from moved toward @p to by the share @p k of the way, a new framing. */
+export function blendFraming(from: ThirdPersonFraming, to: ThirdPersonFraming, k: number): ThirdPersonFraming {
+    const mix = (a: number, b: number): number => a + (b - a) * k;
+    return {
+        distance: mix(from.distance, to.distance),
+        shoulder: mix(from.shoulder, to.shoulder),
+        targetOffset: { x: mix(from.targetOffset.x, to.targetOffset.x), y: mix(from.targetOffset.y, to.targetOffset.y), z: mix(from.targetOffset.z, to.targetOffset.z) },
+        fov: mix(from.fov, to.fov),
+    };
 }

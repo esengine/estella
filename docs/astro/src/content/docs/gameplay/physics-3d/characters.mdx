@@ -130,7 +130,30 @@ pulling in when something solid stands between them. It moves only itself.
 | `sprintFov` / `fovDamping` | `7` / `5` | Degrees the `Camera` field of view widens while the target sprints, and how fast it follows. A field of view the game sets is kept under it. |
 | `recenterDelay` | `0` | Seconds without the pointer turning it before the view swings round behind a moving target; `0` never. |
 | `hitShake` | `0` | How far the view is thrown when the target takes a blow, world units (half when it lands one); `0` none. |
+| `views` | `[]` | Ways of framing the target a game asks for by name: `{ name, distance?, shoulder?, targetOffset?, fov? }`. A field left out keeps the camera's own value; `fov` is degrees added to the `Camera` field of view. |
+| `view` | `''` | The view asked for. Empty is the camera's own framing, or the view named `sprint` while the target sprints. A name no view has is the camera's own framing. |
+| `viewDamping` | `5` | How fast the eye moves from one view to the next, per second; `0` at once. |
 | `enabled` | `true` | `false` stops the camera. |
+
+#### Views
+
+A game frames the character differently by what the player is doing: close over the shoulder and narrower to aim, further
+out and higher to build, further still to carry a load or drive. List those as `views` and set `view` when the state
+changes; the camera eases the distance, the shoulder, the height and the field of view to the new view, and a wall still
+draws it in as it does the camera's own framing.
+
+```ts
+world.insert(camera, ThirdPersonCamera, {
+    target: player, distance: 400, shoulder: 75, targetOffset: { x: 0, y: 115, z: 0 },
+    views: [
+        { name: 'aim', distance: 180, shoulder: 60, targetOffset: { x: 0, y: 150, z: 0 }, fov: -15 },
+        { name: 'sprint', distance: 480 },
+        { name: 'build', distance: 650, targetOffset: { x: 0, y: 220, z: 0 } },
+    ],
+});
+// While the right mouse button is held:
+world.update(camera, ThirdPersonCamera, (c) => { c.view = aiming ? 'aim' : ''; });
+```
 
 ## First person
 

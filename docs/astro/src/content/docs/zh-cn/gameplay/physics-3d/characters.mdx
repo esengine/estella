@@ -119,7 +119,28 @@ world.insert(rig, ThirdPersonCamera, { target: player, distance: 420 });
 | `sprintFov` / `fovDamping` | `7` / `5` | 目标冲刺时 `Camera` 视角放大的度数，以及跟随的速度。游戏自己设置的视角保持为底值。 |
 | `recenterDelay` | `0` | 多少秒没有用鼠标转动后，镜头慢慢转到移动中的目标身后；`0` 为从不。 |
 | `hitShake` | `0` | 目标挨打时镜头晃动的幅度，世界单位（目标打中别人时减半）；`0` 为不晃。 |
+| `views` | `[]` | 游戏按名字切换的取景方式：`{ name, distance?, shoulder?, targetOffset?, fov? }`。没写的字段沿用相机自己的值；`fov` 是在 `Camera` 视角上增加的度数。 |
+| `view` | `''` | 当前要用的取景。为空时用相机自己的取景；目标冲刺时若有名为 `sprint` 的取景则用它。找不到这个名字时用相机自己的取景。 |
+| `viewDamping` | `5` | 从一种取景过渡到另一种的速度，每秒；`0` 为立即切换。 |
 | `enabled` | `true` | 为 `false` 时相机停止工作。 |
+
+#### 取景切换
+
+游戏会按玩家在做什么换一种取景：瞄准时贴近肩后、视角收窄，建造时拉远抬高，背货或驾驶时拉得更远。把这些写进
+`views`，状态变化时设置 `view`；相机会平滑过渡距离、偏肩、高度和视角，碰到墙时照样推近，与相机自己的取景一样。
+
+```ts
+world.insert(camera, ThirdPersonCamera, {
+    target: player, distance: 400, shoulder: 75, targetOffset: { x: 0, y: 115, z: 0 },
+    views: [
+        { name: 'aim', distance: 180, shoulder: 60, targetOffset: { x: 0, y: 150, z: 0 }, fov: -15 },
+        { name: 'sprint', distance: 480 },
+        { name: 'build', distance: 650, targetOffset: { x: 0, y: 220, z: 0 } },
+    ],
+});
+// 按住鼠标右键时：
+world.update(camera, ThirdPersonCamera, (c) => { c.view = aiming ? 'aim' : ''; });
+```
 
 ## 第一人称
 
