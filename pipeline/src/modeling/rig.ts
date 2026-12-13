@@ -177,6 +177,34 @@ export function computeWornWeights(mesh: PolyMesh, joints: readonly RigJoint[], 
     return { joints: outJoints, weights: outWeights, dominant: found.dominant };
 }
 
+/** Rays a bone's sample sends out to ask whether a piece is round it: the axes and the corners between them. */
+const ENCLOSE_RAYS: readonly Vec3[] = [
+    [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+    ...[-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z): Vec3 => [x / Math.sqrt(3), y / Math.sqrt(3), z / Math.sqrt(3)]))),
+];
+
+/** Whether most rays out from @p p meet the triangles: a piece is round the point, closed or open at its ends. */
+function enclosedBy(positions: readonly Vec3[], triangles: readonly number[], p: Vec3): boolean {
+    let hits = 0;
+    for (let r = 0; r < ENCLOSE_RAYS.length; r++) {
+        const d = ENCLOSE_RAYS[r]!;
+        for (let t = 0; t < triangles.length; t += 3) {
+            const a = positions[triangles[t]!]!, b = positions[triangles[t + 1]!]!, c = positions[triangles[t + 2]!]!;
+            const e1 = sub(b, a), e2 = sub(c, a), q = cross(d, e2), det = dot(e1, q);
+            if (Math.abs(det) < 1e-12) continue;
+            const f = 1 / det, o = sub(p, a), u = dot(o, q) * f;
+            if (u < 0 || u > 1) continue;
+            const k = cross(o, e1), w = dot(d, k) * f;
+            if (w < 0 || u + w > 1) continue;
+            if (dot(e2, k) * f > 0) { hits++; break; }
+        }
+        // More than half meet it: the rest cannot change that, nor can enough of them when too few are left.
+        if (hits * 2 > ENCLOSE_RAYS.length) return true;
+        if ((hits + ENCLOSE_RAYS.length - 1 - r) * 2 <= ENCLOSE_RAYS.length) return false;
+    }
+    return false;
+}
+
 export function computeWeights(mesh: PolyMesh, joints: readonly RigJoint[]): SkinWeights {
     const count = mesh.positions.length;
     const neighbours: number[][] = Array.from({ length: count }, () => []);
@@ -204,19 +232,53 @@ export function computeWeights(mesh: PolyMesh, joints: readonly RigJoint[]): Ski
 
     const { min, max } = boundsOf(mesh);
     const soft = length(sub(max, min)) * 0.004;
-    const distances = joints.map((j) => {
-        // A joint owns the bones running to its children; a tip owns only its point.
+    // Each piece's triangles and the box round them, to ask which pieces a bone runs inside of.
+    const boxMin: Vec3[] = Array.from({ length: shells }, () => [Infinity, Infinity, Infinity]);
+    const boxMax: Vec3[] = Array.from({ length: shells }, () => [-Infinity, -Infinity, -Infinity]);
+    for (let v = 0; v < count; v++) {
+        const p = mesh.positions[v]!, s = shell[v]!;
+        boxMin[s] = [Math.min(boxMin[s]![0], p[0]), Math.min(boxMin[s]![1], p[1]), Math.min(boxMin[s]![2], p[2])];
+        boxMax[s] = [Math.max(boxMax[s]![0], p[0]), Math.max(boxMax[s]![1], p[1]), Math.max(boxMax[s]![2], p[2])];
+    }
+    const trianglesOf: number[][] = Array.from({ length: shells }, () => []);
+    for (const face of mesh.faces) {
+        const list = trianglesOf[shell[face.v[0]!]!]!;
+        for (let i = 1; i + 1 < face.v.length; i++) list.push(face.v[0]!, face.v[i]!, face.v[i + 1]!);
+    }
+    // A joint owns the bones running to its children; a tip owns only its point. Seeded where the bone is nearest the skin,
+    // sample by sample along it: one seed band for the whole bone would miss a limb's thick end, and one drawn wide enough to
+    // catch it reaches the next leg through the air.
+    const seeds = joints.map((j) => {
         const ends = j.children.length ? j.children.map((c) => joints[c]!.at) : [j.at];
-        // Seeded where the bone is nearest the skin, sample by sample along it: one seed band for the whole bone would miss a
-        // limb's thick end, and one drawn wide enough to catch it reaches the next leg through the air.
         const samples: Vec3[] = [];
         for (const end of ends) {
             for (let i = 0; i < SEED_SAMPLES; i++) samples.push(add(j.at, scale(sub(end, j.at), i / (SEED_SAMPLES - 1))));
         }
+        return { ends, samples };
+    });
+    // A bone that runs through the air beside a piece - a root standing on the ground between the feet, its bone up to the
+    // hips between the legs - is nearer the inside of each leg than the leg's own bones are, and would hold that side still
+    // while the leg swings. A sample of a bone is inside a piece when the piece is round it: most rays out from it meet the
+    // piece, as they do from a shin in a boot open at both ends, and from a root beside the boot only those toward it do. It
+    // seeds only the pieces it is inside of, where a piece has any bone or tip inside it; a piece none is inside of (a sole,
+    // a buckle, an eye) is given the weights of the skin it lies on, below.
+    const inside = new Uint8Array(shells);
+    const within = seeds.map(({ samples }) => samples.map((sample) => {
+        const hold = new Uint8Array(shells);
+        for (let s = 0; s < shells; s++) {
+            const lo = boxMin[s]!, hi = boxMax[s]!;
+            if (sample[0] < lo[0] || sample[1] < lo[1] || sample[2] < lo[2] || sample[0] > hi[0] || sample[1] > hi[1] || sample[2] > hi[2]) continue;
+            if (enclosedBy(mesh.positions, trianglesOf[s]!, sample)) { hold[s] = 1; inside[s] = 1; }
+        }
+        return hold;
+    }));
+    const distances = joints.map((j, ji) => {
+        const { ends, samples } = seeds[ji]!;
         const dist = new Float64Array(count).fill(Infinity);
         const heap = new Heap();
         const air = new Float64Array(count);
-        for (const sample of samples) {
+        samples.forEach((sample, si) => {
+            const hold = within[ji]![si]!;
             const nearest = new Float64Array(shells).fill(Infinity);
             for (let v = 0; v < count; v++) {
                 const d = length(sub(mesh.positions[v]!, sample));
@@ -224,11 +286,12 @@ export function computeWeights(mesh: PolyMesh, joints: readonly RigJoint[]): Ski
                 if (d < nearest[shell[v]!]!) nearest[shell[v]!] = d;
             }
             for (let v = 0; v < count; v++) {
+                if (inside[shell[v]!] && !hold[shell[v]!]) continue;
                 if (air[v]! > nearest[shell[v]!]! * 1.1 + soft) continue;
                 const d = pointToBones(mesh.positions[v]!, j.at, ends);
                 if (d < dist[v]!) { dist[v] = d; heap.push(d, v); }
             }
-        }
+        });
         while (heap.size) {
             const [d, v] = heap.pop();
             if (d > dist[v]!) continue;
@@ -259,8 +322,46 @@ export function computeWeights(mesh: PolyMesh, joints: readonly RigJoint[]): Ski
             outJoints[v * 4 + i] = r.j;
             outWeights[v * 4 + i] = r.w / total;
         });
-        dominant[keep[0]!.j]!++;
     }
+    // A piece no bone or tip is inside of - a sole, a buckle, an eye - moves with the skin it lies on: each vertex takes the
+    // weights of the nearest vertex of a piece a bone is inside of. Seeded from the bones round it instead, a sole between the
+    // feet takes some of the other foot and some of a root standing between them, and is pulled apart at every step.
+    const held: number[] = [];
+    for (let v = 0; v < count; v++) if (inside[shell[v]!]) held.push(v);
+    if (held.length && held.length < count) {
+        const cell = Math.max(soft * 4, 1e-6);
+        const keyOf = (x: number, y: number, z: number) => `${x},${y},${z}`;
+        const grid = new Map<string, number[]>();
+        for (const v of held) {
+            const p = mesh.positions[v]!;
+            const k = keyOf(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
+            const list = grid.get(k);
+            if (list) list.push(v); else grid.set(k, [v]);
+        }
+        for (let v = 0; v < count; v++) {
+            if (inside[shell[v]!]) continue;
+            const p = mesh.positions[v]!;
+            const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell);
+            let best = -1, bestD = Infinity;
+            // Rings of cells outward, until the best found is nearer than any cell further out can hold.
+            for (let r = 0; best < 0 || (r - 1) * cell < bestD; r++) {
+                if (r > 4096) break;
+                for (let x = cx - r; x <= cx + r; x++) for (let y = cy - r; y <= cy + r; y++) for (let z = cz - r; z <= cz + r; z++) {
+                    if (Math.max(Math.abs(x - cx), Math.abs(y - cy), Math.abs(z - cz)) !== r) continue;
+                    for (const w of grid.get(keyOf(x, y, z)) ?? []) {
+                        const d = length(sub(mesh.positions[w]!, p));
+                        if (d < bestD) { bestD = d; best = w; }
+                    }
+                }
+            }
+            if (best < 0) continue;
+            for (let k = 0; k < 4; k++) {
+                outJoints[v * 4 + k] = outJoints[best * 4 + k]!;
+                outWeights[v * 4 + k] = outWeights[best * 4 + k]!;
+            }
+        }
+    }
+    for (let v = 0; v < count; v++) dominant[outJoints[v * 4]!]!++;
     return { joints: outJoints, weights: outWeights, dominant };
 }
 

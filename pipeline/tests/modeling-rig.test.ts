@@ -64,6 +64,48 @@ describe('weights', () => {
         expect(crossed).toBe(0);
     });
 
+    it('a root standing between the feet holds no leg, and a sole no bone is inside of goes with the leg it is under', () => {
+        // Two legs as pieces of their own, a sole under each, and a root on the ground between them whose bone runs up to the
+        // hips through the gap: nearer the inside of each leg than the leg's own bone is.
+        const steps: ModelStep[] = [-1, 1].flatMap((side): ModelStep[] => [
+            { op: 'cylinder', radius: 0.11, height: 1.7, at: [0.13 * side, 1.0, 0], tag: side > 0 ? 'leg.L' : 'leg.R' },
+            { op: 'box', size: [0.24, 0.08, 0.36], at: [0.13 * side, 0.08, 0.05], tag: side > 0 ? 'sole.L' : 'sole.R' },
+        ]);
+        const rig: RigSource = { joints: [
+            { name: 'root', at: [0, 0, 0] },
+            { name: 'hips', at: [0, 1.9, 0], parent: 'root' },
+            { name: 'leg', at: [0.13, 1.8, 0], parent: 'hips', mirror: 'x' },
+            { name: 'foot', at: [0.13, 0.2, 0], parent: 'leg', mirror: 'x' },
+            { name: 'toe', at: [0.13, 0.1, 0.2], parent: 'foot', mirror: 'x' },
+        ] };
+        const swing: AnimationSource = { name: 'swing', duration: 1, loop: false, tracks: [{ joint: 'leg.L', rotate: [[0, 0, 0, 0], [1, -40, 0, 0]] }] };
+        const m = bake([swing], rig, steps);
+        const names = m.rig!.joints.map((j) => j.name);
+        const { joints, weights } = m.rig!.skin;
+        let checked = 0;
+        for (const f of m.poly.faces) {
+            if (!f.tag?.endsWith('.L')) continue;
+            for (const v of f.v) {
+                checked++;
+                for (let k = 0; k < 4; k++) {
+                    if (weights[v * 4 + k]! <= 0.01) continue;
+                    const name = names[joints[v * 4 + k]!]!;
+                    expect(name === 'root' || name.endsWith('.R'), `${f.tag} vertex ${v} takes ${name}`).toBe(false);
+                }
+            }
+        }
+        expect(checked).toBeGreaterThan(50);
+        // Swung forward, the sole keeps its shape: no edge of it is drawn out toward where the leg stood.
+        const posed = pose(m, swing, 1);
+        const d = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+        for (const f of m.poly.faces.filter((x) => x.tag === 'sole.L')) {
+            f.v.forEach((a, i) => {
+                const b = f.v[(i + 1) % f.v.length]!;
+                expect(d(posed[a]!, posed[b]!)).toBeCloseTo(d(m.poly.positions[a]!, m.poly.positions[b]!), 2);
+            });
+        }
+    });
+
     it('a separate shell follows the bone nearest it, rigidly', () => {
         const m = bake([], limbRig, [limb, { op: 'sphere', radius: 0.1, at: [0.4, 1.6, 0], tag: 'eye' }]);
         const midIndex = m.rig!.joints.findIndex((j) => j.name === 'mid');
