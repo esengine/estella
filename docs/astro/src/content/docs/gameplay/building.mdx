@@ -1,0 +1,86 @@
+---
+title: Building from Pieces
+description: Snap-together building — BuildPiece and BuildSocket on a prefab, how a held piece finds where it fits, the clear test, the Builder loop a build mode runs, and building round a planet.
+---
+
+A base, a bridge or a vehicle can be built from pieces that snap together. Each piece is a prefab: its root carries a
+`BuildPiece` that says how big a body it stands in, and entities under it carry a `BuildSocket` where a neighbour fits.
+A piece held up to a built one fits where a socket of each meets, facing each other.
+
+```typescript
+import { Builder, pieceOf, removePiece } from 'esengine/gameplay';
+
+const builder = new Builder(world, prefabs, () => physics);
+await builder.hold('assets/build/wall.esprefab');
+
+// every frame, where the camera points:
+const hit = physics.raycast(eye, forward);
+if (hit) builder.aim(hit, { ground: pieceOf(world, hit.entity) ? undefined : hit.entity });
+if (input.isKeyPressed('KeyR')) builder.turn();
+if (input.isKeyPressed('KeyF')) builder.place();
+```
+
+## BuildPiece
+
+The root of a piece.
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `size` | Vec3 | `{400, 20, 400}` | The box the piece's body fills, in its own frame. Nothing else may be in it where it is set down. |
+| `centre` | Vec3 | `{0, 10, 0}` | Where that box's centre is, from the piece's origin. |
+| `grounded` | boolean | `true` | May stand on the ground by itself. Off, it only fits to a built piece (a window to a wall). |
+| `inset` | number | `10` | How far in from the box's faces the clear test starts, so a neighbour that only touches it does not count. |
+
+## BuildSocket
+
+Where a piece meets a neighbour, on an entity under the piece. Its **+Z points out of the piece**, toward where the
+neighbour lies, and its **+Y is the up** the two agree on. Two sockets fit when each names the other's kind among its
+mates.
+
+| Property | Type | Default | Description |
+|---|---|---|---|
+| `kind` | string | `'edge'` | What this socket is, such as `floor-edge` or `wall-top`. |
+| `mates` | string | `''` | The kinds it fits, comma separated. Empty fits its own kind. |
+| `link` | entity | `0` | Written when a piece is set down: the socket it was first joined to. |
+
+A socket is not used up by what fits to it. A floor's edge holds the next floor and the wall along it at once, so
+whether something may still go there is decided by the clear test, not by the socket.
+
+A typical set:
+
+| Piece | Socket | Kind | Mates |
+|---|---|---|---|
+| Floor | each edge, along its top, facing out | `floor-edge` | `floor-edge,wall-base,wall-top` |
+| Wall | its base line, facing either side | `wall-base` | `floor-edge,wall-top` |
+| Wall | its top line, facing either side | `wall-top` | `floor-edge,wall-base` |
+| Wall | each side, facing out | `wall-side` | (its own kind) |
+
+## Where a held piece goes
+
+`snapCandidates` lists every way the held piece fits the built sockets within reach of the aim. The one that puts the
+piece's body nearest the aim comes first, so aiming past a floor's edge puts the next floor out there and not on top.
+Where two ways put it in the same place, the one that keeps it square with the piece it fits to comes first.
+`snapPiece` takes the first way the clear test allows, so an edge that already holds a floor offers the wall along it.
+`turn` steps through the other ways to fit the same socket: a wall by its other face, a ramp up or down.
+
+When nothing is in reach and the piece is `grounded`, it stands on the ground where it is aimed.
+
+## The clear test
+
+`pieceBlockers` asks the physics world what overlaps the piece's box, turned as the piece is turned and shrunk by its
+`inset`. It names each blocker by the piece it belongs to. Ground never blocks: a planet or a terrain lets a piece sink
+into it, as a foundation sinks into a slope. Nor does anything you pass in `ignore`. A held ghost never blocks.
+
+The turned box query is `Physics3DQueries.overlapBox(centre, halfExtents, layers, rotation)`, answered by both physics
+backends.
+
+## BuildGhost
+
+This marks the see-through copy a `Builder` holds. A ghost has no body, its sockets are not offered to fit to, and
+`blocked` says whether the last aim was clear. The `Builder` tints the ghost green where it may go and red where it may
+not.
+
+## On a planet
+
+Up is the world's up. A piece set on the ground stands along the planet's up at that place. A piece fitted to a built
+one takes that piece's up, so a base stays square to the foundation it grew from.

@@ -355,7 +355,7 @@ getMass: (entity: Entity) => number | null
 getMassData: (entity: Entity) => { mass: number; centre: { x: number; y: number; z: number; }; inertia: { x: number; y: number; z: number; }; } | null
 hasBody: (entity: Entity) => boolean
 isAwake: (entity: Entity) => boolean
-overlapBox: (centre: { x: number; y: number; z: number; }, halfExtents: { x: number; y: number; z: number; }, layerMask?: number) => Overlap3DHit[]
+overlapBox: (centre: { x: number; y: number; z: number; }, halfExtents: { x: number; y: number; z: number; }, layerMask?: number, rotation?: { x: number; y: number; z: number; w: number; }) => Overlap3DHit[]
 overlapSphere: (centre: { x: number; y: number; z: number; }, radius: number, layerMask?: number) => Overlap3DHit[]
 raycast: (origin: { x: number; y: number; z: number; }, direction: { x: number; y: number; z: number; }, layerMask?: number, options?: { characters?: boolean; }) => Cast3DHit | null
 raycastAll: (origin: { x: number; y: number; z: number; }, direction: { x: number; y: number; z: number; }, layerMask?: number, maxHits?: number) => RaycastAll3DHit[]
@@ -428,6 +428,7 @@ _physics3d_moveCharacter: (characterId: number, vx: number, vy: number, vz: numb
 _physics3d_optimize: () => void
 _physics3d_overlapBox: (px: number, py: number, pz: number, hx: number, hy: number, hz: number, layerMask: number) => number
 _physics3d_overlapSphere: (px: number, py: number, pz: number, radius: number, layerMask: number) => number
+_physics3d_overlapTurnedBox: ((px: number, py: number, pz: number, hx: number, hy: number, hz: number, qx: number, qy: number, qz: number, qw: number, layerMask: number) => number) | undefined
 _physics3d_queryResult: () => number
 _physics3d_queryResultBytes: () => number
 _physics3d_raycast: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, layerMask: number) => number

@@ -515,6 +515,17 @@ check('and names them', names.length === 2 && names[0] === LEFT && names[1] === 
 check('a box overlap finds them too',
       m._physics3d_overlapBox(80, 1, 0, 0.4, 0.5, 1, MASK) === 2);
 
+// A turned box: a plank along x fits the gap, and turned a quarter about y it spans it and meets both.
+if (m._physics3d_overlapTurnedBox) {
+    const S = Math.SQRT1_2;
+    check('a turned box along the gap finds nothing',
+          m._physics3d_overlapTurnedBox(80, 1, 0, 2, 0.5, 0.25, 0, 0, 0, 1, MASK) === 0);
+    const across = m._physics3d_overlapTurnedBox(80, 1, 0, 2, 0.5, 0.25, 0, S, 0, S, MASK);
+    check('turned across it, it meets both', across === 2, `found ${across}`);
+} else {
+    check('the binary has a turned box overlap', false);
+}
+
 // Layers narrow a query: nothing else lives on layer 6.
 check('a query only sees the layers it asked for',
       m._physics3d_overlapSphere(80, 1, 0, 0.6, 1 << 6) === 0);

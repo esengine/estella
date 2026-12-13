@@ -1000,13 +1000,12 @@ int collideCharacters(const Shape* shape, RMat44Arg transform,
     return found;
 }
 
-/// Everything overlapping `shape` at `position`, into the query buffer.
-int collideShape(const Shape* shape, float px, float py, float pz, uint32_t layerMask) {
+/// Everything overlapping `shape` placed by `transform`, into the query buffer.
+int collideShapePlaced(const Shape* shape, RMat44Arg transform, uint32_t layerMask) {
     g().queryBuffer.clear();
     if (!g().isValid() || shape == nullptr) return 0;
     AllHitCollisionCollector<CollideShapeCollector> collector;
     const CollideShapeSettings settings;
-    const RMat44 transform = RMat44::sTranslation(RVec3(px, py, pz));
     const MaskLayerFilter filter(layerMask);
     g().system->GetNarrowPhaseQuery().CollideShape(
         shape, Vec3::sReplicate(1.0f), transform, settings, RVec3::sZero(), collector,
@@ -1016,6 +1015,18 @@ int collideShape(const Shape* shape, float px, float py, float pz, uint32_t laye
     }
     return static_cast<int>(collector.mHits.size())
         + collideCharacters(shape, transform, settings, layerMask);
+}
+
+/// Everything overlapping `shape` at `position`, unturned.
+int collideShape(const Shape* shape, float px, float py, float pz, uint32_t layerMask) {
+    return collideShapePlaced(shape, RMat44::sTranslation(RVec3(px, py, pz)), layerMask);
+}
+
+/// A turn that is not one - zero, or not a number - is no turn.
+Quat unitTurn(float qx, float qy, float qz, float qw) {
+    const Quat q(qx, qy, qz, qw);
+    const float length = q.Length();
+    return std::isfinite(length) && length > 1e-6f ? q / length : Quat::sIdentity();
 }
 
 }  // namespace
@@ -1039,6 +1050,18 @@ int physics3d_overlapBox(float px, float py, float pz, float hx, float hy, float
     if (hx <= 0.0f || hy <= 0.0f || hz <= 0.0f) { g().queryBuffer.clear(); return 0; }
     const BoxShape shape(Vec3(hx, hy, hz));
     return collideShape(&shape, px, py, pz, layerMask);
+}
+
+/**
+ * @brief The same for a box turned by (qx, qy, qz, qw): what a piece set down on a slope or round a planet
+ *        stands in, which a box along the world's axes would over- or under-reach.
+ */
+EMSCRIPTEN_KEEPALIVE
+int physics3d_overlapTurnedBox(float px, float py, float pz, float hx, float hy, float hz,
+                               float qx, float qy, float qz, float qw, uint32_t layerMask) {
+    if (!(hx > 0.0f) || !(hy > 0.0f) || !(hz > 0.0f)) { g().queryBuffer.clear(); return 0; }
+    const BoxShape shape(Vec3(hx, hy, hz), std::min({0.05f, hx, hy, hz}));
+    return collideShapePlaced(&shape, RMat44::sRotationTranslation(unitTurn(qx, qy, qz, qw), RVec3(px, py, pz)), layerMask);
 }
 
 /**

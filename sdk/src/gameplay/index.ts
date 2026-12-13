@@ -25,6 +25,11 @@ export {
     type MoveBasis,
 } from './ThirdPersonController';
 export {
+    BuildPiece, BuildSocket, BuildGhost, Builder,
+    matesOf, socketsFit, composeFrame, mateFrame, groundPose, snapCandidates, snapPiece, pieceBox, pieceOf, pieceBlockers, isGround, pieceFrame, socketsOf, builtSockets, linkPiece, removePiece,
+    type BuildPieceData, type BuildSocketData, type BuildFrame, type SocketSpec, type BuiltSocket, type BuildSnap, type BuildAim, type BuildAimOptions, type BuilderOptions,
+} from './building';
+export {
     stepMovement, moveModeOf, restingMemory, swimTarget,
     type MoveMode, type MoveIntent, type MoveEnvironment, type MoveTuning, type MoveMemory, type MoveResult,
 } from './movement';

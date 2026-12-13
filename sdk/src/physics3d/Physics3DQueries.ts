@@ -378,14 +378,27 @@ export class Physics3DQueries {
         return this.readOverlaps_(count);
     }
 
-    /** The same for a box, given its half-extents. */
+    /**
+     * The same for a box, given its half-extents, and turned by `rotation` or not at all: a piece set down on a slope
+     * or round a planet stands in a turned box. A binary without the turned query is asked for the box along the
+     * world's axes that holds the turned one, which finds all it would and perhaps more.
+     */
     overlapBox(centre: { x: number; y: number; z: number },
                halfExtents: { x: number; y: number; z: number },
-               layerMask = 0): Overlap3DHit[] {
+               layerMask = 0,
+               rotation?: { x: number; y: number; z: number; w: number }): Overlap3DHit[] {
         const p = this.ppu_;
+        const turned = rotation && Math.abs(rotation.w) < 1 - 1e-7;
+        if (turned && this.module_._physics3d_overlapTurnedBox) {
+            const count = this.module_._physics3d_overlapTurnedBox(
+                centre.x / p, centre.y / p, centre.z / p,
+                halfExtents.x / p, halfExtents.y / p, halfExtents.z / p,
+                rotation.x, rotation.y, rotation.z, rotation.w, layerMask);
+            return this.readOverlaps_(count);
+        }
+        const h = turned ? boundsOfTurnedBox(halfExtents, rotation) : halfExtents;
         const count = this.module_._physics3d_overlapBox(
-            centre.x / p, centre.y / p, centre.z / p,
-            halfExtents.x / p, halfExtents.y / p, halfExtents.z / p, layerMask);
+            centre.x / p, centre.y / p, centre.z / p, h.x / p, h.y / p, h.z / p, layerMask);
         return this.readOverlaps_(count);
     }
 
@@ -421,4 +434,16 @@ export class Physics3DQueries {
         }
         return out;
     }
+}
+
+/** The half-extents along the world's axes of a box with these half-extents turned by `r`. */
+function boundsOfTurnedBox(h: { x: number; y: number; z: number }, r: { x: number; y: number; z: number; w: number }): { x: number; y: number; z: number } {
+    const { x, y, z, w } = r;
+    const m = [
+        1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+        2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+        2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
+    ];
+    const row = (i: number) => Math.abs(m[i]!) * h.x + Math.abs(m[i + 1]!) * h.y + Math.abs(m[i + 2]!) * h.z;
+    return { x: row(0), y: row(3), z: row(6) };
 }

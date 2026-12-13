@@ -1,0 +1,74 @@
+---
+title: 模块化建造
+description: 拼接式建造：预制体上的 BuildPiece 与 BuildSocket，手里的零件怎样找到吸附位置，放置检查，建造模式用的 Builder 循环，以及在星球上建造。
+---
+
+基地、桥、载具都可以用能拼在一起的零件搭出来。每个零件是一个预制体：根实体带 `BuildPiece`，写明零件本体占多大的空间；它下面的实体带
+`BuildSocket`，标出邻居接在哪里。把手里的零件靠近已经建好的零件，两边各有一个接口对上、面对面，就吸附上了。
+
+```typescript
+import { Builder, pieceOf, removePiece } from 'esengine/gameplay';
+
+const builder = new Builder(world, prefabs, () => physics);
+await builder.hold('assets/build/wall.esprefab');
+
+// 每帧，镜头指向哪里：
+const hit = physics.raycast(eye, forward);
+if (hit) builder.aim(hit, { ground: pieceOf(world, hit.entity) ? undefined : hit.entity });
+if (input.isKeyPressed('KeyR')) builder.turn();
+if (input.isKeyPressed('KeyF')) builder.place();
+```
+
+## BuildPiece
+
+零件的根实体。
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `size` | Vec3 | `{400, 20, 400}` | 零件本体占的盒子，在零件自己的坐标系里。放下的地方，盒子里不能有别的东西。 |
+| `centre` | Vec3 | `{0, 10, 0}` | 盒子中心相对零件原点的位置。 |
+| `grounded` | boolean | `true` | 能否单独立在地面上。关掉的话，只能接到已建的零件上，比如窗户只能装在墙上。 |
+| `inset` | number | `10` | 放置检查从盒子各面往里缩多少，这样只是贴着它的邻居不算挡住。 |
+
+## BuildSocket
+
+零件和邻居的接合点，放在零件下面的实体上。它的 **+Z 朝零件外**，指向邻居所在的方向；**+Y 是两边共用的上方**。两个接口互相把对方的种类列在
+`mates` 里，才能对接。
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `kind` | string | `'edge'` | 接口的种类，比如 `floor-edge`、`wall-top`。 |
+| `mates` | string | `''` | 能接哪些种类，用逗号分隔。留空表示只接同种类。 |
+| `link` | entity | `0` | 零件放下时写入，记录它最先连上的那个接口。 |
+
+接口不会被接上的东西占掉。一条地板边可以同时接下一块地板和沿边立的墙，还能不能再放东西，由放置检查决定，不看接口。
+
+常见的一套：
+
+| 零件 | 接口 | kind | mates |
+|---|---|---|---|
+| 地板 | 每条边，沿顶面，朝外 | `floor-edge` | `floor-edge,wall-base,wall-top` |
+| 墙 | 底边，朝两侧各一个 | `wall-base` | `floor-edge,wall-top` |
+| 墙 | 顶边，朝两侧各一个 | `wall-top` | `floor-edge,wall-base` |
+| 墙 | 左右两侧，朝外 | `wall-side` | （同种类） |
+
+## 手里的零件放在哪
+
+`snapCandidates` 列出手里零件在瞄准点附近、对接范围内每一种接法。零件本体离瞄准点最近的排在最前，所以瞄过地板边缘时，下一块地板会接在外面，不会叠到上面。两种接法位置相同时，和被接零件方向一致的排在前面。
+`snapPiece` 取第一个通过放置检查的接法，所以一条已经接了地板的边会改成提供沿边立墙的位置。`turn` 在接同一个接口的其他接法之间切换，比如墙换另一面朝外，斜坡换成朝上或朝下。
+
+对接范围内什么都没有、零件又是 `grounded` 时，它就立在瞄准的地面上。
+
+## 放置检查
+
+`pieceBlockers` 向物理世界查询哪些东西和零件的盒子重叠。盒子按零件的朝向转好，再按 `inset` 往里缩。挡住的东西按所属零件报告。地面不算挡住：星球和地形允许零件陷进去，就像地基陷进斜坡。`ignore` 里列出的东西也不算，手里的预览也永远不算。
+
+转向盒子的查询是 `Physics3DQueries.overlapBox(centre, halfExtents, layers, rotation)`，两个物理后端都支持。
+
+## BuildGhost
+
+标记 `Builder` 手里那个半透明的预览。预览没有碰撞体，它的接口不会提供给别的零件对接，`blocked` 表示上一次瞄准的位置能不能放。能放的地方 `Builder` 把它染成绿色，不能放的染成红色。
+
+## 在星球上
+
+上方以世界为准。立在地面上的零件沿该处星球的上方站立。接到已建零件上的零件沿用那块零件的上方，所以整座基地和最初那块地基保持方正。

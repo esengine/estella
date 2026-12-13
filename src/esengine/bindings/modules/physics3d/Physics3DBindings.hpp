@@ -192,6 +192,9 @@ int physics3d_sphereCast(float px, float py, float pz, float radius,
 int physics3d_overlapSphere(float px, float py, float pz, float radius, uint32_t layerMask);
 int physics3d_overlapBox(float px, float py, float pz, float hx, float hy, float hz,
                          uint32_t layerMask);
+// A box turned by (qx, qy, qz, qw), as a piece set down on a slope or round a planet stands.
+int physics3d_overlapTurnedBox(float px, float py, float pz, float hx, float hy, float hz,
+                               float qx, float qy, float qz, float qw, uint32_t layerMask);
 
 // Readback. A pointer crosses as an integer, the same way the 2D module's
 // getters do: the caller reads `*Bytes()` from the module and copies exactly

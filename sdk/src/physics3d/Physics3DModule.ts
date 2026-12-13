@@ -174,6 +174,9 @@ export interface Physics3DWasmModule {
     /** Optional for older binaries: a turned box or an upright capsule swept, written as a sphere cast is. */
     _physics3d_boxCast?(px: number, py: number, pz: number, hx: number, hy: number, hz: number,
                         qx: number, qy: number, qz: number, qw: number, dx: number, dy: number, dz: number, layerMask: number): number;
+    /** Optional for older binaries: everything overlapping a turned box, written as an overlap is. */
+    _physics3d_overlapTurnedBox?(px: number, py: number, pz: number, hx: number, hy: number, hz: number,
+                                 qx: number, qy: number, qz: number, qw: number, layerMask: number): number;
     _physics3d_capsuleCast?(px: number, py: number, pz: number, radius: number, halfHeight: number,
                             qx: number, qy: number, qz: number, qw: number, dx: number, dy: number, dz: number, layerMask: number): number;
     _physics3d_contactExits(): number;

@@ -265,6 +265,9 @@ export const COMPONENT_DOCS: Record<string, ComponentDoc> = {
   Marker: { category: 'world', summary: 'A named point or region of gameplay interest — spawn point, waypoint, trigger zone — queryable like any component.', doc: 'gameplay/markers', anchor: 'the-marker-component', anchorZh: 'marker-组件' },
 
   // ── Gameplay ───────────────────────────────────────────────────────────────
+  BuildPiece: { category: 'gameplay', summary: 'The root of a piece to build with: the box its body fills, and whether it may stand on the ground by itself.', doc: 'gameplay/building', anchor: 'buildpiece', anchorZh: 'buildpiece' },
+  BuildSocket: { category: 'gameplay', summary: 'Where a piece meets a neighbour: +Z out of the piece, +Y the shared up, and the kinds it fits.', doc: 'gameplay/building', anchor: 'buildsocket', anchorZh: 'buildsocket' },
+  BuildGhost: { category: 'gameplay', summary: 'The see-through copy a Builder holds: no body, its sockets not offered, and whether the last aim was clear.', doc: 'gameplay/building', anchor: 'buildghost', anchorZh: 'buildghost' },
   NavAgent: { category: 'gameplay', summary: 'Steers an entity along a path found on the navigation grid.', doc: 'gameplay/ai/navigation/agents', anchor: 'navagent', anchorZh: 'navagent' },
   NavVolume: { category: 'gameplay', summary: 'The box a navigation mesh is baked over, out of the scene\u2019s own collision geometry.', doc: 'gameplay/ai/navigation/navmesh', anchor: 'navvolume', anchorZh: 'navvolume' },
   NavObstacle: { category: 'gameplay', summary: 'A box that blocks without being geometry \u2014 a door, a gate, a placed building.', doc: 'gameplay/ai/navigation/navmesh', anchor: 'navobstacle', anchorZh: 'navobstacle' },

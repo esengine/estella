@@ -722,6 +722,88 @@
       ]
     },
     {
+      "name": "BuildGhost",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "blocked",
+          "type": "boolean",
+          "default": "false",
+          "readonly": true
+        }
+      ]
+    },
+    {
+      "name": "BuildPiece",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "size",
+          "type": "Vec3",
+          "default": "(400, 20, 400)",
+          "doc": "The box the piece fills, in its own frame. Placement asks that nothing else is in it."
+        },
+        {
+          "key": "centre",
+          "type": "Vec3",
+          "default": "(0, 10, 0)",
+          "doc": "Where the box's centre is, from the piece's origin."
+        },
+        {
+          "key": "grounded",
+          "type": "boolean",
+          "default": "true",
+          "doc": "May stand on the ground by itself. Off, it only fits to a built piece."
+        },
+        {
+          "key": "inset",
+          "type": "number",
+          "default": "10",
+          "doc": "How far in from the box's faces the clear test starts: a neighbour that only touches it, or ground it sinks into, does not count.",
+          "range": "≥ 0",
+          "advanced": true
+        }
+      ],
+      "animatable": [
+        "size.x",
+        "size.y",
+        "size.z",
+        "centre.x",
+        "centre.y",
+        "centre.z",
+        "inset"
+      ]
+    },
+    {
+      "name": "BuildSocket",
+      "source": "ts",
+      "fields": [
+        {
+          "key": "kind",
+          "type": "string",
+          "default": "\"edge\"",
+          "doc": "What this socket is, such as floor-edge or wall-top."
+        },
+        {
+          "key": "mates",
+          "type": "string",
+          "default": "empty",
+          "doc": "The kinds it fits, comma separated. Empty fits its own kind."
+        },
+        {
+          "key": "link",
+          "type": "Entity",
+          "default": "none",
+          "doc": "The socket it is joined to; 0 while open. Written when a piece is set down.",
+          "readonly": true,
+          "advanced": true
+        }
+      ],
+      "animatable": [
+        "link"
+      ]
+    },
+    {
       "name": "Camera",
       "source": "cpp",
       "fields": [

@@ -229,14 +229,15 @@ void pushHit(uint32_t entity, const PxVec3& point) {
     g().queryBuffer.insert(g().queryBuffer.end(), {static_cast<float>(entity), point.x, point.y, point.z});
 }
 
-/// Everything overlapping `geometry` at `center`, into the query buffer.
-int overlap(const PxGeometry& geometry, const PxVec3& center, uint32_t layerMask) {
+/// Everything overlapping `geometry` placed at `place`, into the query buffer.
+int overlap(const PxGeometry& geometry, const PxTransform& place, uint32_t layerMask) {
     g().queryBuffer.clear();
     if (!g().isValid()) return 0;
+    const PxVec3 center = place.p;
     PxOverlapHit hits[256];
     PxOverlapBuffer buffer(hits, 256);
     LayerFilter filter(layerMask, true, nullptr, true);
-    if (!g().scene->overlap(geometry, PxTransform(center), buffer, queryData(true), &filter)) return 0;
+    if (!g().scene->overlap(geometry, place, buffer, queryData(true), &filter)) return 0;
     const PxU32 count = buffer.getNbTouches();
     for (PxU32 i = 0; i < count; ++i) {
         const PxOverlapHit& hit = buffer.getTouch(i);
@@ -250,6 +251,11 @@ int overlap(const PxGeometry& geometry, const PxVec3& center, uint32_t layerMask
         pushHit(px3::entityOf(hit.actor), closest);
     }
     return static_cast<int>(count);
+}
+
+/// Everything overlapping `geometry` at `center`, unturned.
+int overlap(const PxGeometry& geometry, const PxVec3& center, uint32_t layerMask) {
+    return overlap(geometry, PxTransform(center), layerMask);
 }
 
 }  // namespace
@@ -424,6 +430,16 @@ EMSCRIPTEN_KEEPALIVE
 int physics3d_overlapBox(float px, float py, float pz, float hx, float hy, float hz, uint32_t layerMask) {
     if (!(hx > 0.0f && hy > 0.0f && hz > 0.0f)) { g().queryBuffer.clear(); return 0; }
     return overlap(PxBoxGeometry(hx, hy, hz), PxVec3(px, py, pz), layerMask);
+}
+
+EMSCRIPTEN_KEEPALIVE
+int physics3d_overlapTurnedBox(float px, float py, float pz, float hx, float hy, float hz,
+                               float qx, float qy, float qz, float qw, uint32_t layerMask) {
+    if (!(hx > 0.0f && hy > 0.0f && hz > 0.0f)) { g().queryBuffer.clear(); return 0; }
+    PxQuat turn(qx, qy, qz, qw);
+    const float length = turn.magnitude();
+    turn = std::isfinite(length) && length > 1e-6f ? turn * (1.0f / length) : PxQuat(PxIdentity);
+    return overlap(PxBoxGeometry(hx, hy, hz), PxTransform(PxVec3(px, py, pz), turn), layerMask);
 }
 
 EMSCRIPTEN_KEEPALIVE
