@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isRulesFile, parseWorldRules } from '../src/worldgen/rulesAsset';
+import { expandPlants } from '../src/worldgen/plants';
 
 const good = {
     id: 'game:wilds', versions: [1],
@@ -50,6 +51,29 @@ describe('plants in a world rules file', () => {
         delete r.recipes[0].anchor.mesh;
         return r;
     };
+
+    it('keeps contact, collision and harvest settings through tint expansion', () => {
+        const r = withPlants();
+        r.plants.stump = { parts: [{ mesh: 'stump.esmesh' }], drawDistance: 500 };
+        const settings = r.plants.oak.interaction = {
+            activationDistance: 1100, radius: 160, height: 900, bend: 0, health: 3,
+            fallSeconds: 0, fallAngle: 80, lieSeconds: 5, felledKind: 'stump',
+            yields: 3, harvestedKind: 0, regrowSeconds: 60,
+        };
+        const plants = parseWorldRules(r).plants!;
+        expect(plants.oak!.interaction).toEqual(settings);
+        expect(plants.stump!.interaction).toBeUndefined();
+        const { kinds } = expandPlants(plants);
+        for (const kind of kinds.slice(0, 2)) expect(kind.interaction).toMatchObject({ ...settings, felledKind: 2 });
+    });
+
+    it.each([null, [], { radius: -1 }, { height: Infinity }, { activationDistance: '300' },
+        { yields: 0.5 }, { harvestedKind: -1 }, { felledKind: 'missing' }, { felledKind: 2 }])(
+        'rejects invalid interaction %j at the plant', interaction => {
+            const r = withPlants();
+            r.plants.oak.interaction = interaction;
+            expect(() => parseWorldRules(r, 'wilds.esworld')).toThrow(/wilds\.esworld\.plants\.oak\.interaction/);
+        });
 
     it('names the plants a member is, with their parts, far version and colourings', () => {
         const rules = parseWorldRules(withPlants(), 'wilds.esworld');

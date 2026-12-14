@@ -11,7 +11,7 @@
  *          a world from half of it.
  */
 import type { AssetLoader, LoadContext } from '../asset/AssetLoader';
-import type { PlantKind } from '../foliage/plantKind';
+import type { PlantInteractionDef, PlantKind } from '../foliage/plantKind';
 import type { BiomeDef, PlacementLayer, Recipe, RecipeMember, WorldRules } from './rules';
 import { validateGrounding, type GroundingOptions } from './grounding';
 
@@ -104,6 +104,22 @@ function part(v: unknown, where: string): PlantKind['parts'][number] {
     };
 }
 
+function plantInteraction(value: unknown, where: string): PlantInteractionDef {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail(where, 'an interaction object');
+    const o = value as Record<string, unknown>;
+    const result: PlantInteractionDef = {};
+    for (const key of ['activationDistance', 'radius', 'height', 'bend', 'health', 'fallSeconds',
+        'fallAngle', 'lieSeconds', 'regrowSeconds', 'yields'] as const) {
+        if (o[key] !== undefined) result[key] = num(o[key], `${where}.${key}`, 0);
+    }
+    if (result.yields !== undefined && !Number.isInteger(result.yields)) fail(`${where}.yields`, 'a whole count');
+    for (const key of ['felledKind', 'harvestedKind'] as const) {
+        const ref = o[key];
+        if (ref !== undefined) result[key] = typeof ref === 'string' ? str(ref, `${where}.${key}`) : num(ref, `${where}.${key}`, 0);
+    }
+    return result;
+}
+
 function plant(v: unknown, where: string): PlantKind {
     if (!v || typeof v !== 'object') fail(where, 'a plant, an object');
     const o = v as Record<string, unknown>;
@@ -128,6 +144,7 @@ function plant(v: unknown, where: string): PlantKind {
         ...(tints ? { tints, tintScale: num(o.tintScale ?? 1300, `${where}.tintScale`, 1e-6) } : {}),
         ...(o.sink === undefined ? {} : { sink: num(o.sink, `${where}.sink`) }),
         ...(o.unit === undefined ? {} : { unit: num(o.unit, `${where}.unit`, 1e-9) }),
+        ...(o.interaction === undefined ? {} : { interaction: plantInteraction(o.interaction, `${where}.interaction`) }),
     };
 }
 
@@ -154,6 +171,17 @@ export function parseWorldRules(json: unknown, file = 'world rules'): WorldRules
         if (!r.plants || typeof r.plants !== 'object' || Array.isArray(r.plants)) fail(`${file}.plants`, 'an object of plants by name');
         plants = {};
         for (const [name, v] of Object.entries(r.plants as Record<string, unknown>)) plants[name] = plant(v, `${file}.plants.${name}`);
+        // Forward references are legal. Numeric indices address the expanded tint variants.
+        const count = Object.values(plants).reduce((n, p) => n + (p.tints?.length ?? 1), 0);
+        for (const [name, p] of Object.entries(plants)) {
+            for (const key of ['felledKind', 'harvestedKind'] as const) {
+                const ref = p.interaction?.[key];
+                if (ref === undefined) continue;
+                if (typeof ref === 'string' ? !Object.prototype.hasOwnProperty.call(plants, ref) : !Number.isInteger(ref) || ref >= count) {
+                    fail(`${file}.plants.${name}.interaction.${key}`, 'a plant name or a valid kind index');
+                }
+            }
+        }
     }
     for (const [i, rc] of recipes.entries()) {
         for (const m of [rc.anchor, ...(rc.members ?? [])]) {

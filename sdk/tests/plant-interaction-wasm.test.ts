@@ -27,6 +27,7 @@ import { CapsuleCollider3D, CharacterController3D, RigidBody3D, BoxCollider3D } 
 import { expandPlants } from '../src/worldgen/plants';
 import { WorldGen, WorldGenPlugin } from '../src/worldgen/worldgenPlugin';
 import type { WorldRules } from '../src/worldgen/rules';
+import { parseWorldRules } from '../src/worldgen/rulesAsset';
 import type { Physics3DWasmModule } from '../src/physics3d/Physics3DModule';
 import type { Entity } from '../src/types';
 import type { ESEngineModule } from '../src/wasm';
@@ -709,7 +710,7 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
     });
 
     describe('in a world\'s rules', () => {
-        it('grows plants that can be felled, known by their places in the plan', async () => {
+        it.each(['code', 'file'])('grows and fells plants by placement id from %s rules', async source => {
             const rules: WorldRules = {
                 id: 'test:plants', versions: [1],
                 plants: { oak: { ...TREE, interaction: { ...TREE.interaction, felledKind: 'stump' } }, stump: STUMP },
@@ -717,7 +718,7 @@ describe.skipIf(!HAS_WASM)('plants that can be touched', () => {
                 recipes: [{ id: 'oak', version: 1, anchor: { id: 'oak', plant: 'oak', footprint: 0.1 } }],
                 layers: [{ id: 'plants', spacing: 10, drawDistance: 60, chunkSize: 16 }],
             } as WorldRules;
-            const s = await scene({ rules });
+            const s = await scene({ rules: source === 'file' ? parseWorldRules(rules, 'forest.esworld') : rules });
             s.app.addPlugin(new WorldGenPlugin());
             const e = s.world.spawn();
             s.world.insert(e, Transform, {});
