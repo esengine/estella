@@ -12736,4 +12736,154 @@ export const NOTED = {
     { note: "Planar placements stay on the sampled ground when the generator moves." },
   "fix(worldgen): release old chunks across unfinished rules changes":
     { note: "Generated scenery clears when its generator is removed during a rules load." },
+  "fix(sdk): a blank mini-game package carries no terrain again - the camera reached the terrain modules for its mesh re-anchoring, and the job pool and LOD distance shared a chunk with the terrain plugin, so every package took about 20 KB of terrain it never drew":
+    { note: "A mini-game package that uses no terrain no longer carries terrain code." },
+  "feat(gameplay): a built piece keeps the generated world off its footprint and a foundation levels the ground under it - BuildPiece clearance and level, a Builder handed the world's zones reserves each piece it sets down, and a planet lays levelled plots over its generator, making again only the ground pages and collision tiles a plot reaches":
+    { note: "Building clears and levels its ground." },
+  "feat(gameplay): building from pieces that snap together - BuildPiece and BuildSocket on a prefab, a solver that fits a held piece to the built sockets nearest the aim and keeps it square, a turned-box clear test that ground never fails, and a Builder that shows a see-through copy, turns it and sets it down joined to its neighbours, on flat worlds and round planets":
+    { note: "Building from pieces." },
+  "feat(editor): link the building components' details headers to their reference entries - BuildPiece, BuildSocket and BuildGhost open the new Building from Pieces guide":
+    { note: "Building from pieces." },
+  "feat(physics3d): a character walks on a planet - each character controller can be given its own up and gravity (setCharacterFrame, Jolt and PhysX), the planet's where it stands; the movement mechanism moves across that up and jumps and falls along it, and a first-person player stands along it":
+    { note: "Characters walk on planets." },
+  "feat(editor): teach model tools to trace character sheets and edit control meshes":
+    { note: "Build a character from measured front and profile views and place it in a scene with its rig." },
+  "feat(modeling): trace character views and bake rigged prefabs from the CLI":
+    { note: "Build a character from measured front and profile views and place it in a scene with its rig." },
+  "fix(gameplay): a character whose model faces +Z walks facing the way it goes - ThirdPersonController and Hunter read which way the model faces from where its toe bones point, so a glTF model or one the modeling tools made no longer walks backwards":
+    { note: "A character whose model faces +Z no longer walks backwards." },
+  "fix(foliage): a blade thinner than a pixel at its tip and wider at its root is drawn with its true coverage again - the vertex clamped the share it hands the fragment, so the blend across the blade made distant meadows fainter than they are":
+    { note: "Distant grass is as dense as it should be again." },
+  "fix(render): preserve perspective meshes far from the world origin":
+    { note: "Perspective cameras keep buildings and thin details visible far from the world origin." },
+  "perf(foliage): a far version of a field's plants is grown only where it is drawn - each version's cells were grown, kept and drawn from under the eye outward though each shows only past where it takes over, and one taking over past the draw distance never showed at all":
+    { note: "Turning the editor's view over a large field of grass and water stutters far less." },
+  "perf(render): the editor links its post-process copies in the background - the depth and colour copies water reads were compiled and linked on the frame a lake first came into view, holding that frame 20 to 50 ms":
+    { note: "Turning the editor's view over a large field of grass and water stutters far less." },
+  "perf(viewport): the gizmo lists read each component's own entities - they walked every entity of the world asking each about each component, a dozen lists again each time the count of entities changed, and grass streaming round the eye changed it every few frames: a tenth of the main thread while the view was turned in a large field":
+    { note: "Turning the editor's view over a large field of grass and water stutters far less." },
+  "fix(foliage): preserve tiered conifer silhouettes and distinct far cards":
+    { note: "Distant pines keep their trunk and layered crown as the camera pulls back." },
+  "fix(foliage): share the frame budget between fields of different scales":
+    { note: "Distant forests appear sooner when a dense meadow is loading." },
+  "fix(foliage): draw one plant detail level at each distance and ground conifer cards":
+    { note: "A field of trees no longer draws both the tree and its distant card at the same time." },
+  "fix(foliage): refresh distance bands when the ground moves under a stationary camera":
+    { note: "Grass and trees stay visible when the ground changes height." },
+  "feat(foliage): Curved Blades To - grass the GPU grows can draw its near blades straight past a distance, one triangle where a curved blade is five, and a field's cells of an older version past where it is grown are let go rather than drawn beside their replacement":
+    { note: "Grass can draw its far-off near blades as single triangles." },
+  "perf(foliage): a grass cell's grid of the ground is made on the workers - each cell asked a thousand questions of the ground on the main thread, a bicubic read and a normal each, in the frame the cell came into reach":
+    { note: "Turning the editor's view over a large field of grass and water stutters far less." },
+  "perf(foliage): share grass ground samples and textures across distance bands":
+    { note: "Grass fills in sooner as a field loads." },
+  "fix(pipeline): park automatic draws while a headless driver owns the frame clock":
+    { note: "Headless captures can take full control of the frame clock." },
+  "fix(render): keep height fog smooth far from the world origin":
+    { note: "Height fog now fades smoothly far from the world origin." },
+  "fix(render): height fog can be lit by the sky - its colour was the light it gave, as bright at midnight as at noon, so at night a glowing veil flattened every shape in the land to the same pale cut-out":
+    { note: "Height fog can be lit by the sky." },
+  "fix(editor): an editor run hidden for an agent keeps unsaved copies from an earlier session without asking - the recovery question covered the window every capture reads and no one was there to answer it":
+    { note: "An editor run hidden for an agent no longer stops on the recovery question." },
+  "fix(land): applying a land again keeps what the scene changed of what the last apply made - it rebuilt the land's subtree from its source, so a meadow tuned in the scene (shorter, thinner, a palette of its own) went back to the land's numbers":
+    { note: "Applying a land again keeps your scene edits." },
+  "fix(land): a land's stands keep out of what already stands - applied to a scene, a stand was put wherever its ground let it, so a mushroom stood half inside a rock set by hand and a bulb inside a boulder the land itself had stood there":
+    { note: "A land's stands no longer stand inside other things." },
+  "feat(render): light leaf surfaces and keep indirect light on its receiver":
+    { note: "Foliage can use a leaf normal and transmission map." },
+  "perf(runtime): advance bake jobs between frames and pace shader warmup":
+    { note: "Loading screens can advance scene bakes while waiting for a frame." },
+  "fix(material): a vector or a colour written as a list of numbers is read - a material's [x, y, z] was dropped with a note in the diagnostics, so a sky planet was lit about the world's origin and drew flat; the inspector showed it as zeros":
+    { note: "A material vector or colour can be written as a list." },
+  "perf(render): link the batch shader of mesh-first materials on demand":
+    { note: "Water scenes avoid compiling an unused shader during WebGL startup." },
+  "perf(render): skip unused stock mesh colour programs when materials supply their own":
+    { note: "Meshes with their own materials spend less time compiling shaders on first use." },
+  "feat(gameplay): one movement mechanism under every character controller - an intent (what it wants), an environment (floor, gravity, water) and a mode (ground, air, swim) stepped by one function; the first- and third-person controllers only turn their input into an intent, so jump forgiveness and swimming are written once and a third-person character swims too":
+    { note: "One movement mechanism under every character controller." },
+  "fix(water): follow the visible ocean with breaker foam and spray":
+    { note: "Oblique aerial views keep breaker foam and spray over the sea in the shot." },
+  "feat(modeling): a stone part of an organic body takes a rock's bedding and chips, and a body of stones keeps its edges - a hoodoo joined by hand from a column and a cap could only be given a kind and a seed, and its skin rounded every ledge away, so it stood as a lump of clay":
+    { note: "Stones joined by hand are bedded and chipped like a rock." },
+  "fix(foliage): placed plants read a material again when a texture it reads changes - its own file stays as it was, so only the material's rebuild says so":
+    { note: "Placed plants follow their files when they change on disk." },
+  "fix(foliage): placed plants read their files again when one is written on disk - a tree model made again or its picture repainted left every placed tree with the old shape and bark until the project was opened again":
+    { note: "Placed plants follow their files when they change on disk." },
+  "feat(terrain): lakes on a planet - a recipe's lakes fill some of its craters toward their lowest rim, drawn on the sea's shader each as a disc on its own sphere closed in by the ground, and the world laid out on the planet keeps out of them as it does the sea, the height over the water read on islands and shores":
+    { note: "Lakes on a planet." },
+  "feat(terrain): a planet's ground can be a recipe - a .planet.json of shape steps (noise, ridges, craters, terraces, dunes) and paint rules, made by a generator the engine carries, so a planet shows in the editor and an agent can write one; a provider was only code a running game registered":
+    { note: "Planets from a recipe." },
+  "fix(editor): a component's json field loads in the editor - a planet recipe (or any game data a component names) was refused with no live loader for its slot, though the game read it fine":
+    { note: "Planets from a recipe." },
+  "fix(render): a planet's sea seen from over it draws no far side - drawn from both sides for an eye under it, the half of the sphere facing away painted itself over the near water as the view from below, a flat bright sheet over every sea seen from above":
+    { note: "A planet's sea looks right from above again." },
+  "feat(water): a planet's sea is water - what floats, the camera and a swimmer find it where they find a water body: the underwater view fogs and lights under it, its surface is drawn from below, a Floating body is held up against the planet's pull, and a FirstPersonController swims in water to its chest":
+    { note: "A planet's sea is water you can go into." },
+  "fix(terrain): a Planet's and a WorldGen's lengths are world units, and their defaults follow the project's units - written in metres for a project of a unit a metre, a new planet in a project of a hundred a metre (the default) was forty metres across on centimetre cells":
+    { note: "A new planet is the same size in any project." },
+  "feat(render): plants thin out close to the eye - u_nearFade on the Foliage shader and Model draws fewer and fewer of a surface's pixels as the camera comes near, and the scene's depth prepass leaves out the same ones, so a bush beside a third-person camera stops hiding the character and leaves no hole":
+    { note: "Plants near the camera fade out." },
+  "feat(editor): add offline portrait and fabric editors":
+    { note: "Fit a character's face and clothing to a drawing." },
+  "feat(modeling): shape faces and cloth and check silhouettes against reference sheets":
+    { note: "Fit a character's face and clothing to a drawing." },
+  "feat(editor): compare eyes and nose in synchronized portrait closeups":
+    { note: "Fine-tune a character's eyes and nose against a drawing." },
+  "feat(modeling): refine portrait gaze, eyelids, nose shape and shading":
+    { note: "Fine-tune a character's eyes and nose against a drawing." },
+  "feat(editor): inspect lips and compare portrait edits against the original":
+    { note: "Shape a smile against your reference in the offline face editor." },
+  "feat(modeling): shape the lips and smile on a continuous portrait surface":
+    { note: "Shape a smile against your reference in the offline face editor." },
+  "fix(editor): a project whose scene crashed the editor opens again - the window ran out of memory on the scene it last had open, and Reload, Safe Mode and a relaunch all opened that scene again and crashed again; a crash is now held against the project, whose next open (and every Safe Mode open) starts on an empty scene with a notice to open the remembered one":
+    { note: "A project whose scene crashed the editor can be opened again." },
+  "feat(modeling): a ponytail, a ribbon or a tail swings along a line of its own - rig.tails puts a spring chain at each point of a path and binds the part's faces to the line it follows":
+    { note: "A ponytail, a ribbon or a tail swings along a line of its own." },
+  "feat(editor): the drape topic teaches rig.tails - a ponytail, a ribbon or a tail swings along a path of joints, bound to the line it follows":
+    { note: "A ponytail, a ribbon or a tail swings along a line of its own." },
+  "fix(modeling): a bone that runs through the air beside a piece no longer weights it, and a piece no bone is inside of takes the weights of the skin it lies on - a root standing between the feet held the inside of each leg and boot still, so a walk pulled sheets of skin between the feet":
+    { note: "Legs and boots no longer tear when a modelled character walks." },
+  "fix(render): rain runs down the same columns of a wall on every GPU - the columns were picked by the sine of a number in the thousands, which software and Apple GPUs round differently, so a wall streamed in other places there; an integer hash of the column is the same on all of them":
+    { note: "Rain runs down the same streaks of a wall on every GPU." },
+  "feat(examples): refine the light and framing in Rose Abbey":
+    { note: "Rose Abbey now opens with a wider view down the nave." },
+  "feat(examples): add Rose Abbey, a candlelit 3D church with four camera views":
+    { note: "Explore the ruined nave in the new Rose Abbey 3D example." },
+  "fix(mcp): apply_scene_ops refuses a key an op does not read - a create given `prefab` made an empty entity and said nothing; the reply now names what the op takes and what was meant, and the tool text says a prefab is placed with template \"prefab:<path>\"":
+    { note: "apply_scene_ops says when an op is given a key it does not read." },
+  "feat(render): Air Scale on a Sky Atmosphere thins its air against the Earth's, so a small planet wears a shell of air as thin for its size as the Earth's is - from its ground the sky is the same, from over it the air is a band at the limb; the sun's glow is drawn only where a ray goes through air and the clouds go with the air, so space past it is black":
+    { note: "Air Scale for a Sky Atmosphere." },
+  "fix(render): a sky that lights the scene puts its directional lights out below its horizon - a sun turned under the ground lit two-sided grass and leaves from beneath a night sky, through the land":
+    { note: "A sun below the sky's horizon stops lighting the land." },
+  "fix(render): a Sky Atmosphere on a planet is that planet's sky - its ground is the planet's sphere and it is seen from the eye's height over it; with the Earth's ground under a small planet it drew its own ground at eye level over the real one, and a camera that rose stayed at the height the effect was given, so space never came":
+    { note: "A Sky Atmosphere on a planet follows the planet." },
+  "feat(render): a sky can take the ground's bounce off the faces turned from the sun - the nine coefficients hold the ground as one sunlit floor round every point, so a backlit rock was lit as much from below as from the sky and every face of its shaded side read alike":
+    { note: "Backlit rocks and walls keep their shape." },
+  "fix(app): a stepped frame lets work handed to a worker answer before the next - stepFrames awaited microtasks alone, so a tool stepping a game held back every worker reply: the water's bake stood still, the plants that wait for it never grew and the ground stayed untextured however many frames were stepped":
+    { note: "Stepping a game lets its background work finish." },
+  "fix(render): a sun's cascades reach no further than 200 metres when no shadow distance is set - a planet or a streamed land put geometry kilometres away, the cascades spread to its far side and every texel near the camera grew wider than a person, so no shadow showed":
+    { note: "A sun casts shadows in a world kilometres wide." },
+  "feat(water): expose foam trails between breaking waves":
+    { note: "Water materials can keep patches of foam between successive breakers." },
+  "fix(terrain): draw newly covered ground and stream noise detail on workers":
+    { note: "Terrain fills gaps as soon as neighbouring pages reach the atlas." },
+  "fix(editor): terrain_write's description fits a client's budget again, and Rose Abbey and Tropical Coast have their Chinese gallery text":
+    { note: "An agent reading `terrain_write` gets its whole description again." },
+  "fix(editor): terrain_write lists the land kernel's ops in its own words again - the smooth op's advice had been cut from the list to fit the budget, so the tool no longer named the ops as the kernel runs them; the description's layer syntax points at its topic instead":
+    { note: "An agent reading `terrain_write` gets its whole description again." },
+  "feat(gameplay): a third-person camera frames its target by the view a game asks for - ThirdPersonCamera views (distance, shoulder, height and field of view by name), view and viewDamping, eased from one to the next, with a view named sprint taken while the target sprints":
+    { note: "A third-person camera has views." },
+  "feat(gameplay): a third-person character and its camera on a planet - the stick, the heading, the root-motion drive, the lock and the camera's orbit are worked out in the frame that stands along the planet's up where the character is, and turned out into the world":
+    { note: "Third person on a planet." },
+  "feat(examples): rebuild Tropical Coast with a sculpted shelf and manual offline preview":
+    { note: "Explore Tropical Coast from the ridge to the breaking waves." },
+  "feat(examples): extend the coastal reef around bends in the cliff":
+    { note: "Tropical Coast now has a submerged ledge around the back of the headland." },
+  "feat(examples): add a tropical coast with three moving camera views":
+    { note: "Explore a sunlit 3D headland in the Tropical Coast example." },
+  "feat(water): carry breaking foam across shoals and share ocean lighting":
+    { note: "Breaking waves carry foam around obstacles and back down the beach." },
+  "refactor(sdk): the water query a swimmer reads lives in runtime/ - it sat in physics3d/, so the water module reached into an optional subsystem's solver for a hook that depends on nothing":
+    { internal: "The water query moved between SDK folders; esengine/gameplay exports the same names, and nothing a project calls or sees changes." },
+  "fix(worldgen): a world on a planet that is taken down to be built again waits for it again - it went on making chunks on a planet that was no longer there, and each failed until the plan changed, so a planet whose ground came from a recipe lost the chunks made in the moment it was rebuilt":
+    { note: "A WorldGen on a planet survives the planet being rebuilt." },
 };

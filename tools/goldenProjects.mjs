@@ -1922,6 +1922,54 @@ export const SHIPPED = {
     { notCertifiable: "A sky's colour is a look, not a game act. The oracle-sky-alien-air and oracle-sky-alien-air-low-sun scenes of the render verification draw another world's air, and sdk/tests/sky-environment.test.ts holds the sky lighting following the same air." },
   "Sky Atmosphere has a Sun Glow.":
     { notCertifiable: "A sun's glow is a look, not a game act. The oracle-sky-sun-glow and oracle-sky-sun-glow-low scenes of the render verification draw it high and near the horizon, and sdk/tests/sky-sun-glow.test.ts holds its properties and the default that draws the sky as before." },
+  "Building clears and levels its ground.":
+    { notCertifiable: "No golden project builds on a planet. sdk/tests/building.test.ts holds the zone each piece reserves, which pieces level and the ground given back on removal, and sdk/tests/planet-levels.test.ts holds the levelled heights, the blend over the clearance and the pages a changed level reaches." },
+  "Building from pieces.":
+    { notCertifiable: "No golden project builds. sdk/tests/building.test.ts holds how pieces snap by their sockets and are set down and removed, and sdk/tests/physics3d-smoke.mjs that a set piece collides." },
+  "Characters walk on planets.":
+    { notCertifiable: "No golden project walks on a planet. sdk/tests/movement.test.ts and sdk/tests/first-person.test.ts hold walking with gravity toward the planet's centre, and sdk/tests/physics3d-smoke.mjs the controller on the physics backend." },
+  "Build a character from measured front and profile views":
+    { notCertifiable: "Making a character through the modeling tools is authoring, not a game act. pipeline/tests/modeling-turnaround.test.ts, modeling-cage.test.ts and modeling-files.test.ts hold the build from the two views, and desktop/tests/model-tools.test.ts the tool an agent reaches it by; whether it matches the drawings is a judgement no check makes." },
+  "Grass can draw its far-off near blades as single triangles.":
+    { notCertifiable: "How far grass is drawn is a look, not a game act. sdk/tests/foliage-gpu-grass.test.ts holds the blade patch and the single-triangle blades." },
+  "Height fog can be lit by the sky.":
+    { notCertifiable: "How fog is lit is a look, not a game act. sdk/tests/time-of-day.test.ts holds the sky colour the fog is handed; no check draws sky-lit fog." },
+  "One movement mechanism under every character controller.":
+    { notCertifiable: "A refactor every controller stands on, not a game act of its own. sdk/tests/movement.test.ts holds the shared mechanism; the golden projects that move a character still pass on it." },
+  "Stones joined by hand are bedded and chipped like a rock.":
+    { notCertifiable: "Shaping stone is authoring, not a game act. pipeline/tests/modeling-rock.test.ts holds the bedding and chipping of joined parts." },
+  "Lakes on a planet.":
+    { notCertifiable: "How a planet is laid out is authoring, not a game act. sdk/tests/planet-recipe.test.ts holds which craters fill, how far, and the world kept out of them; no check draws a lake." },
+  "Planets from a recipe.":
+    { notCertifiable: "Writing a planet is authoring, not a game act. sdk/tests/planet-recipe.test.ts holds what a recipe makes, and desktop/tests/asset-slots.test.ts the slot a recipe is picked in." },
+  "A planet's sea is water you can go into.":
+    { notCertifiable: "No golden project swims in a planet's sea. sdk/tests/planet-sea-water.test.ts holds the depth, buoyancy and underwater reading of the sea, and sdk/tests/first-person.test.ts a controller in it." },
+  "Plants near the camera fade out.":
+    { notCertifiable: "How close a plant is drawn is a look, not a game act. sdk/tests/near-fade.test.ts holds the parameter, off by default, and the colour pass and the depth prepass leaving out the same pixels; no check draws a camera beside a plant." },
+  "Fit a character's face and clothing to a drawing.":
+    { notCertifiable: "Fitting a character is authoring, not a game act. pipeline/tests/modeling-portrait.test.ts, modeling-fabric.test.ts and modeling-compare-views.test.ts hold the fit and the views it is compared in, and desktop/tests/model-tools.test.ts the tools; a likeness is a judgement no check makes." },
+  "Fine-tune a character's eyes and nose against a drawing.":
+    { notCertifiable: "Fitting a face is authoring, not a game act. pipeline/tests/modeling-portrait.test.ts holds the eye and nose controls; a likeness is a judgement no check makes." },
+  "Shape a smile against your reference in the offline face editor.":
+    { notCertifiable: "Fitting a face is authoring, not a game act. pipeline/tests/modeling-portrait.test.ts holds the lip controls; a likeness is a judgement no check makes." },
+  "A ponytail, a ribbon or a tail swings along a line of its own.":
+    { notCertifiable: "Rigging a model is authoring, not a game act. pipeline/tests/modeling-tails.test.ts holds the spring chain along the path and the faces bound to it." },
+  "Explore the ruined nave in the new Rose Abbey 3D example.":
+    { notCertifiable: "An example is content, not a capability, and no test names it." },
+  "Air Scale for a Sky Atmosphere.":
+    { notCertifiable: "How thick a sky's air is drawn is a look, not a game act. sdk/tests/sky-environment.test.ts holds the field and what it hands the sky." },
+  "Backlit rocks and walls keep their shape.":
+    { notCertifiable: "How a shaded side is lit is a look, not a game act. sdk/tests/sky-environment.test.ts holds the parameter, off by default, and tests/renderer/test_light_layers.cpp the uniform it reaches the shader by." },
+  "Water materials can keep patches of foam between successive breakers.":
+    { notCertifiable: "How foam looks is a look, not a game act. sdk/tests/water-material-params.test.ts holds the material's parameters; no check draws a surf trail." },
+  "A third-person camera has views.":
+    { notCertifiable: "How a camera frames a character is a look, not a game act. sdk/tests/camera-feel.test.ts holds the view asked for, the ease between views, sprint taken by itself and a wall still drawing a view in; no golden project changes its view." },
+  "Third person on a planet.":
+    { notCertifiable: "No golden project plays in third person on a planet. sdk/tests/thirdPerson.test.ts holds the controller and camera taking up from the planet's centre." },
+  "Explore a sunlit 3D headland in the Tropical Coast example.":
+    { notCertifiable: "An example is content, not a capability, and no test names it." },
+  "Breaking waves carry foam around obstacles and back down the beach.":
+    { notCertifiable: "How foam looks is a look, not a game act. sdk/tests/water-wavelet-grid.test.ts, water-zone.test.ts, water-reflection-surface.test.ts and water-material-params.test.ts hold the foam's field, its zones and parameters; no check draws a breaker's foam." },
 };
 
 /** Numeric compare of two `x.y.z` strings. */
