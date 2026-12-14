@@ -23,7 +23,7 @@ import { stripUtf8Bom } from '../../../sdk/src/util/utf8';
 import { sourceProductWriter, type SourceFileLocation } from './sourceProducts';
 import {
     encodeImportedMesh, assembleModelPrefab, materialProducts, applyLightmapUV, importedImageSettings,
-    capTriangles, clusterMeshes, generateLods, buildSkins, lodName, encodeGeneratedLod, orderHairTriangles, IMPORTED_MATERIAL_IMAGE_SLOTS,
+    capTriangles, clusterMeshes, generateLods, buildSkins, lodName, encodeGeneratedLod, orderHairTriangles, IMPORTED_MATERIAL_IMAGE_SLOTS, LOD_MIN_TRIANGLES,
     type ImportedMesh, type ImportedNode, type SpecularMapReading,
     trimClipLeadIn,
 } from './modelImport';
@@ -101,7 +101,7 @@ export function modelSettings(absSource: string): ModelImportSettings {
             lightmapUV: imp?.lightmapUV === true,
             specularMap: imp?.specularMap === 'orm' ? 'orm' : 'color',
             lodLevels: typeof levels === 'number' ? Math.min(3, Math.max(0, Math.floor(levels))) : 0,
-            lodMinTriangles: typeof minTriangles === 'number' && minTriangles >= 0 ? minTriangles : 256,
+            lodMinTriangles: typeof minTriangles === 'number' && minTriangles >= 0 ? minTriangles : LOD_MIN_TRIANGLES,
             maxTriangles: typeof imp?.maxTriangles === 'number' && imp.maxTriangles > 0 ? Math.floor(imp.maxTriangles) : 0,
             clusterLod: imp?.clusterLod === true,
             characters: imp?.characterMaterials === 'auto',

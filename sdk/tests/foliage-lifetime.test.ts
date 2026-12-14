@@ -13,6 +13,8 @@ import { PlacedFoliage, PlacedFoliagePlugin } from '../src/foliage/placedFoliage
 import { PlacedBands } from '../src/foliage/placedBands';
 import { buildPlacements, PLACEMENT_FLOATS, type Plant } from '../src/foliage/builder';
 import { prepareKinds, releaseKinds, PlantGrowth, type GrownCell } from '../src/foliage/plantGrowth';
+import { PLANT_LEVELS, plantLevelDistance } from '../src/foliage/plantLevels';
+import { GENERATED_LOD_SIZES, lodSizeAtDistance } from '../src/render/lodDistance';
 import type { PlacedKind } from '../src/foliage/plantKind';
 import { WorldGen, WorldGenPlugin, WorldGenRes } from '../src/worldgen/worldgenPlugin';
 import type { WorldRules } from '../src/worldgen/rules';
@@ -184,6 +186,87 @@ describe('foliage resource lifetime', () => {
         expect(uploads).toEqual(cell.sets!.map(({ entity }) => ({ entity, data: buildPlacements(plants.slice(1)) })));
         growth.release(app, cell);
         releaseKinds(ready);
+    });
+    describe('a world plant that names no cheaper mesh', () => {
+        const rock: PlacedKind = {
+            parts: [{ mesh: 'rock.mesh', lod1Mesh: '', material: 'rock.material', texture: '', tint: [1, 1, 1, 1], opaque: true }],
+            lodDistance: 0, drawDistance: 600, far: [], farDistance: 0,
+        };
+        const grow = (app: App, kinds: PlacedKind[], ready: Awaited<ReturnType<typeof prepareKinds>>) => {
+            const growth = new PlantGrowth();
+            const parent = app.world.spawn();
+            app.world.insert(parent, Transform, {});
+            const cell: GrownCell = { entity: parent, handles: [], dead: false, sets: [] };
+            growth.observer_ = { placementsOf: () => [], removeCell: () => {} };
+            growth.growCell(app, cell, kinds, ready, new Map([[0, [{ x: 0, y: 0, z: 0, yaw: 0, scale: 1, phase: 0, shade: 1 }]]]));
+            growth.step(app);
+            return app.world.get(cell.sets![0]!.entity, getComponent('MeshInstances')!);
+        };
+        const radius = Math.hypot(1, 1, 0) / 2;
+
+        it('draws the levels a build baked for it, from where its size says, and casts shadows as its kind says', async () => {
+            ensureBuiltinComponentsRegistered();
+            const f = assetFixture(), app = boot(f.api);
+            const [nearLevel, farLevel] = PLANT_LEVELS;
+            const builtLevels = [{ mesh: 'rock.level1.esmesh', level: nearLevel }, { mesh: 'rock.level3.esmesh', level: farLevel }];
+            const baked = [{ ...rock, parts: [{ ...rock.parts[0]!, builtLevels }] }];
+            const ready = await prepareKinds(f.api, baked);
+            const part = ready.kinds[0]![0]!;
+            expect(f.calls).toContain('mesh:rock.level1.esmesh');
+            expect(f.calls).toContain('mesh:rock.level3.esmesh');
+            const near = plantLevelDistance(radius, nearLevel), far = plantLevelDistance(radius, farLevel);
+            expect(part.levelsAt).toEqual([near, far]);
+            expect(near).toBeLessThan(far);
+            expect(lodSizeAtDistance(radius, near)).toBeCloseTo(GENERATED_LOD_SIZES[nearLevel]!);
+            expect(lodSizeAtDistance(radius, far)).toBeCloseTo(GENERATED_LOD_SIZES[farLevel]!);
+            expect(grow(app, baked, ready)).toMatchObject({ lod1Mesh: part.lod1, lodDistance: near, lod2Mesh: part.lod2, lod2Distance: far, shadowDistance: 0 });
+            releaseKinds(ready);
+        });
+
+        it('takes over from where the level it has says, when only the far one was worth making', async () => {
+            const f = assetFixture();
+            const farLevel = PLANT_LEVELS[1];
+            const ready = await prepareKinds(f.api, [rock], async () => [{ mesh: triangle(), level: farLevel }]);
+            expect(ready.kinds[0]![0]!.levelsAt).toEqual([plantLevelDistance(radius, farLevel), 0]);
+            expect(ready.kinds[0]![0]!.lod2).toBeUndefined();
+            releaseKinds(ready);
+        });
+
+        it('makes them with the maker a host lends, once for every kind that shares the mesh, and gives them back', async () => {
+            const f = assetFixture();
+            const make = vi.fn(async () => PLANT_LEVELS.map(level => ({ mesh: triangle(), level })));
+            const ready = await prepareKinds(f.api, [rock, rock], make);
+            expect(make).toHaveBeenCalledTimes(1);
+            const part = ready.kinds[0]![0]!;
+            expect(part.lod1).not.toBe(0);
+            expect(part.lod2).not.toBe(part.lod1);
+            expect(ready.kinds[1]![0]!.lod1).toBe(part.lod1);
+            expect(ready.kinds[1]![0]!.lod2).toBe(part.lod2);
+            expect(part.levelsAt).toEqual(PLANT_LEVELS.map(level => plantLevelDistance(radius, level)));
+            expect(f.generated.size).toBe(2);
+            releaseKinds(ready);
+            expect(f.generated.size).toBe(0);
+        });
+
+        it('keeps the distance its kind gives, and the cheaper mesh a part names', async () => {
+            ensureBuiltinComponentsRegistered();
+            const f = assetFixture(), app = boot(f.api);
+            const make = vi.fn(async () => [{ mesh: triangle(), level: PLANT_LEVELS[0] }]);
+            const near = [{ ...rock, lodDistance: 15 }];
+            const ready = await prepareKinds(f.api, near, make);
+            expect(grow(app, near, ready)).toMatchObject({ lodDistance: 15, lod2Mesh: 0, shadowDistance: 30 });
+            releaseKinds(ready);
+            await prepareKinds(f.api, [{ ...rock, parts: [{ ...rock.parts[0]!, lod1Mesh: 'rock-low.mesh' }] }], make);
+            expect(make).toHaveBeenCalledTimes(1);
+        });
+
+        it('draws it whole where nothing made or baked its levels', async () => {
+            const f = assetFixture();
+            const ready = await prepareKinds(f.api, [rock]);
+            expect(ready.kinds[0]![0]).toMatchObject({ lod1: 0 });
+            expect(ready.kinds[0]![0]!.levelsAt).toBeUndefined();
+            releaseKinds(ready);
+        });
     });
     it('shares assets and softened geometry across tint variants, then returns every acquisition', async () => {
         const f=assetFixture(), ready=await prepareKinds(f.api,[kind,kind]);

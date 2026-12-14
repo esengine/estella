@@ -152,6 +152,11 @@ material cannot express.
   so it is lit as a rounded crown rather than a flat board), and `castShadows` (`false` for ground cover too small to be
   worth a shadow-map draw).
 - `lodDistance`: beyond it the cheaper meshes are drawn. `drawDistance`: beyond it the plant is not drawn as itself.
+- A part that names no `lod1Mesh` gets cheaper meshes made for it, the way a model import makes its levels: one with
+  about half the triangles and a far one with a fourteenth, each kept only where it sheds enough to be worth a swap. They
+  take over where the mesh covers 40% and 7% of the screen's height, unless the plant gives its own `lodDistance`. Play
+  makes them as it reads the rules, and an export bakes the same meshes beside the one they were made from. A part that
+  names its own `lod1Mesh` keeps it.
 - `far`: the far version (a tree's crossed cards, baked to an atlas of their own), drawn from `drawDistance` out to
   `farDistance`.
 

@@ -7,7 +7,8 @@ export {
     PlacedFoliage, PlacedFoliageField, PlacedFoliageRes, PlacedFoliagePlugin, placedFoliagePlugin,
     type PlacedFoliageData,
 } from './placedFoliage';
-export { PlantGrowth, PlantGrowthRes, plantGrowthOf } from './plantGrowth';
+export { PlantGrowth, PlantGrowthRes, plantGrowthOf, PlantLevelSource } from './plantGrowth';
+export { PLANT_LEVELS, plantLevelDistance, type PlantLevel, type PlantLevelMaker } from './plantLevels';
 export { PLACED_STRIDE, type PlacedKind, type PlacedPart, type PlantKind, type PlantInteractionDef } from './plantKind';
 export {
     FoliageContact, PlantProxy, PlantInteraction, PlantInteractionRes, plantInteractionOf,

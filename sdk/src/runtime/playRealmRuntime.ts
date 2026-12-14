@@ -17,6 +17,8 @@
  */
 import type { ParsedTextureImportSettings } from '../asset/textureImportSettings';
 import type { App } from '../app/app';
+import { PlantLevelSource } from '../foliage/plantGrowth';
+import type { PlantLevelMaker } from '../foliage/plantLevels';
 import type { ESEngineModule } from '../wasm';
 import { initRuntime } from './runtimeLoader';
 import { runtimeProjectSettings, type RuntimeProjectSettings } from './projectSettings';
@@ -86,6 +88,11 @@ export interface PlayRealmRuntimeConfig extends RuntimeProjectSettings {
      * stand for: right to look at, and as heavy as the whole world loaded.
      */
     simplifyFarProxy?: FarProxyHost['simplify'];
+    /**
+     * Makes the cheaper meshes of a world's plant that names none, as a build bakes them. Without one Play draws those plants whole at
+     * every distance, which a package does not.
+     */
+    makePlantLevels?: PlantLevelMaker;
 }
 
 /**
@@ -349,6 +356,7 @@ export async function initPlayRealmRuntime(config: PlayRealmRuntimeConfig): Prom
         made.bytes.set(resolveRef(path), bytes);
     }
     applyAssetRefResolvers(app, resolveRef);
+    if (config.makePlantLevels) app.insertResource(PlantLevelSource, { make: config.makePlantLevels });
     const entryName = config.entrySceneName ?? '__play';
     await initRuntime({
         app,

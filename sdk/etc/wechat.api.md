@@ -9032,6 +9032,7 @@ compressedTexture: ((path: string) => Promise<Uint8Array | "pending" | null>) | 
 enableStats: boolean | undefined
 entrySceneName: string | undefined
 extraScenes: { name: string; data?: SceneData; path?: string; }[] | undefined
+makePlantLevels: PlantLevelMaker | undefined
 manifest: AddressableManifest | null | undefined
 module: ESEngineModule
 persistUpdateKey: string | undefined

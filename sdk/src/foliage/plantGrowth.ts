@@ -34,9 +34,25 @@ import { holdShaderWarmup } from '../render/shaderWarmup';
 import type { Entity } from '../types';
 import { buildPlacements, PLACEMENT_FLOATS, softenNormals, thinPlants, type Plant } from './builder';
 import type { PlacedKind, PlacedPart } from './plantKind';
+import type { MeshData } from '../asset/meshFormat';
+import { lodSphereRadius } from '../render/lodDistance';
+import { plantLevelDistance, type PlantLevel, type PlantLevelMaker } from './plantLevels';
+
+/**
+ * Where a host lends its `PlantLevelMaker`: the editor sets it on Play's app, so the plants of a world's rules have the cheaper meshes there
+ * that a build bakes for the package. An app without it draws a part that names no cheaper mesh whole, as it always did.
+ *
+ * @experimental
+ */
+export const PlantLevelSource = defineResource<{ make: PlantLevelMaker | null }>({ make: null }, 'PlantLevelSource');
+
 
 /** A part with what it needs in hand: the handles of its meshes (shared by every cell) and of its material and texture. */
-export interface ReadyPart { part: PlacedPart; mesh: number; lod1: number; lod2?: number; material: number; texture: number }
+export interface ReadyPart {
+    part: PlacedPart; mesh: number; lod1: number; lod2?: number; material: number; texture: number;
+    /** Where the levels made for a part that names none take over (`plantLevelDistance`), for a kind that gives no distance of its own. */
+    levelsAt?: [number, number];
+}
 
 /** Every kind's parts in hand, and the parts that stand for each far off; `owned` are the meshes made here, which `releaseKinds` gives back. */
 export interface ReadyKinds { kinds: ReadyPart[][]; far: ReadyPart[][]; owned: number[]; lease: AssetLease<AssetScope> }
@@ -74,7 +90,7 @@ export interface PlacementObserver {
  * Loads the meshes, materials and textures of every part of every kind, once. A part whose normals are turned toward up (`soft`) is a mesh of its own,
  * made here, and a part whose geometry cannot be read is left out.
  */
-export async function prepareKinds(assets: AssetsApi, kinds: readonly PlacedKind[]): Promise<ReadyKinds> {
+export async function prepareKinds(assets: AssetsApi, kinds: readonly PlacedKind[], makeLevels?: PlantLevelMaker | null): Promise<ReadyKinds> {
     const owned: number[] = [];
     const scope = new AssetScope();
     const handles = new Map<string, Promise<number>>();
@@ -110,6 +126,40 @@ export async function prepareKinds(assets: AssetsApi, kinds: readonly PlacedKind
             return made;
         });
     };
+    // The cheaper meshes of a part that names none: the ones a build baked, or ones made now where the host lends a maker. Where they take over
+    // follows from the size of the mesh, as a model's levels do.
+    const builtLevels = async (part: PlacedPart, mesh: number): Promise<{ lod1: number; lod2: number; levelsAt: [number, number] } | null> => {
+        const source = await assets.readMeshData(mesh);
+        if (!source) return null;
+        const radius = lodSphereRadius([source]);
+        const soft = part.soft ?? 0;
+        let levels: PlantLevel<number>[];
+        if (part.builtLevels?.length) {
+            levels = [];
+            for (const built of part.builtLevels.slice(0, 2)) levels.push({ mesh: await handleOf(built.mesh, soft), level: built.level });
+        } else {
+            levels = await shared(`levels:${soft}:${part.mesh}`, async () => {
+                const own = (data: MeshData): number => {
+                    const handle = assets.createMesh(soft ? softenNormals(data, soft) : data);
+                    if (handle === 0) return 0;
+                    owned.push(handle);
+                    scope.add(ownedAssetLease(`levels:${part.mesh}:${handle}`, handle, handle, h => assets.releaseBuiltMesh(h), 'mesh'));
+                    return handle;
+                };
+                const made = (await makeLevels!(source)).slice(0, 2).map(({ mesh: data, level }) => ({ mesh: own(data), level }));
+                const kept = made.filter(({ mesh: handle }) => handle !== 0);
+                madeLevels.set(kept[0]?.mesh ?? 0, kept);
+                return kept[0]?.mesh ?? 0;
+            }).then(first => madeLevels.get(first) ?? []);
+        }
+        const [first, second] = levels;
+        if (!first || first.mesh === 0) return null;
+        return {
+            lod1: first.mesh, lod2: second?.mesh ?? 0,
+            levelsAt: [plantLevelDistance(radius, first.level), second ? plantLevelDistance(radius, second.level) : 0],
+        };
+    };
+    const madeLevels = new Map<number, PlantLevel<number>[]>();
     const ready = async (part: PlacedPart, withLod: boolean): Promise<ReadyPart | null> => {
         // Drawn on meshes, though no scene names them: their textures start small and stream, as a scene's mesh textures do.
         // Asked only where the host says it: it saves memory, and a plant must grow without it. Once a surface, as loads are.
@@ -137,8 +187,13 @@ export async function prepareKinds(assets: AssetsApi, kinds: readonly PlacedKind
                 lod2 = 0;
             }
         }
+        let levelsAt: [number, number] | undefined;
+        if (withLod && !part.lod1Mesh && (part.builtLevels?.length || makeLevels)) {
+            const made = await builtLevels(part, mesh).catch(() => null);
+            if (made) ({ lod1, lod2, levelsAt } = made);
+        }
         return {
-            part, mesh, lod1, ...(lod2 ? { lod2 } : {}),
+            part, mesh, lod1, ...(lod2 ? { lod2 } : {}), ...(levelsAt ? { levelsAt } : {}),
             material: part.material ? await load('material', part.material) : 0,
             texture: part.texture ? await load('texture', part.texture) : 0,
         };
@@ -209,6 +264,11 @@ export class PlantGrowth {
         const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
         const detail = quality && quality.enabled ? quality.profile.detailScale : 1;
         const shadowDistance = (shadow ?? (lod > 0 ? lod * 2 : 0)) * detail;
+        // Levels made for a part that names none take over where its size says, unless the kind gives its own distances; its shadows reach as the kind says.
+        if (part.levelsAt) {
+            if (!(lod > 0)) lod = part.levelsAt[0];
+            if (!(lod2 > 0)) lod2 = part.levelsAt[1];
+        }
         lod *= detail; lod2 *= detail; from *= detail;
         // The far version costs the same at any distance, so only where it begins moves, not where it ends.
         if (to > 0 && !far) to *= detail;

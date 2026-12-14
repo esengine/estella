@@ -50,6 +50,7 @@ import { animatorMotionFile, findDocumentAsset, resolveDocumentRef } from '../..
 import { bitmapFontMetricsField, type BitmapFontDocument } from '../../../sdk/src/asset/bitmapFontDocument';
 import { mapGroomAssetRefs } from '../../../sdk/src/groom/groomFormat';
 import { mapWorldRuleAssetRefs } from '../../../sdk/src/worldgen/rulesAsset';
+import { bakePlantLevels } from './plantLevels';
 import { isSoundEventPath, mapSoundEventClipRefs } from '../../../sdk/src/audio/soundEventRefs';
 import { isSpriteLibraryPath, mapSpriteLibraryTextureRefs } from '../../../sdk/src/spritelib/spriteLibraryRefs';
 import { assetRefId } from '../../../sdk/src/asset/AssetRegistry';
@@ -640,6 +641,7 @@ export async function cookAssets(
     : inside.map((e) => (numbers.has(e.path) ? { ...e, importer: { ...e.importer, use: 'data' } } : e));
   const byUuid = new Map(shippable.map((e) => [e.uuid, e]));
   const byPath = new Map(shippable.map((e) => [e.path, e]));
+  const plantLevelsMade = new Map<string, Promise<{ mesh: string; level: number }[]>>();
   // Asset-delivery config: which folders are remote (CDN) / subpackage groups.
   const groupsConfig = await loadAssetGroups(root);
 
@@ -1181,6 +1183,26 @@ export async function cookAssets(
             changed ||= resolved !== ref;
             return resolved;
           });
+          // The plants that name no cheaper mesh draw the levels Play makes for them (plantLevels.ts), baked beside the package's files.
+          const levels = await bakePlantLevels(rules, async (ref) => {
+            if (!/\.esmesh$/i.test(ref)) return null;
+            try { return new Uint8Array(await readFile(path.join(root, ref.replace(/^\/+/, '')))); } catch { return null; }
+          }, async (ref, bytes, mesh, level) => {
+            const at = ref.replace(/^\/+/, '');
+            if (staged.has(at)) return;
+            staged.add(at);
+            await mkdir(path.dirname(path.join(absOut, at)), { recursive: true });
+            await writeFile(path.join(absOut, at), bytes);
+            // An asset of the package like any other, named after the mesh it was made from, so the game finds it by its path.
+            const { name: levelGroup, delivery: levelDelivery } = resolveAssetGroup(at, groupsConfig);
+            const meshEntry = byPath.get(mesh.replace(/^\/+/, ''));
+            manifestEntries.push({
+              uuid: `${meshEntry?.uuid ?? at}-level${level + 1}`, path: at, sourcePath: at, type: 'mesh',
+              contentHash: contentHashHex(bytes), size: bytes.byteLength, group: levelGroup, groupMode: levelDelivery,
+            });
+          }, plantLevelsMade);
+          warnings.push(...levels.warnings.map((w) => `${entry.path}: ${w}`));
+          changed ||= levels.changed;
           if (changed) data = new TextEncoder().encode(JSON.stringify(rules, null, 2) + '\n');
         } catch (err) {
           warnings.push(`${entry.path}: world rule ref rewrite failed — ${err instanceof Error ? err.message : String(err)}`);

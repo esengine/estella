@@ -26,6 +26,11 @@ export interface PlacedPart {
     soft?: number;
     /** False for a part that casts no shadow (default true): the ground cover that is a hand's width tall, which is drawn into the shadow map for nothing. */
     castShadows?: boolean;
+    /**
+     * @internal The cheaper meshes a build made of `mesh` for a part of a world's plant that names none (`lod1Mesh` empty), nearest first, each
+     * with the level it is (`PLANT_LEVELS`). Package paths; a project's own rules never carry them.
+     */
+    builtLevels?: { mesh: string; level: number }[];
 }
 
 /**

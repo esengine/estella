@@ -101,6 +101,8 @@ function part(v: unknown, where: string): PlantKind['parts'][number] {
         opaque: p.opaque !== false,
         ...(p.soft === undefined ? {} : { soft: Math.min(Math.max(num(p.soft, `${where}.soft`), 0), 1) }),
         ...(p.castShadows === false ? { castShadows: false } : {}),
+        ...(Array.isArray(p.builtLevels) ? { builtLevels: p.builtLevels.filter((built): built is { mesh: string; level: number } =>
+            !!built && typeof built === 'object' && typeof built.mesh === 'string' && built.mesh !== '' && typeof built.level === 'number') } : {}),
     };
 }
 

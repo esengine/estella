@@ -20,6 +20,7 @@ import {
 import { canSimplify, simplifyMesh, type SimplifierFlag, canReduce, reduceMesh } from './meshSimplify';
 import { CLUSTER_MAX_TRIANGLES, withClusters } from './clusterLod';
 import { SPARSE_LIGHTMAP_UV, OVERLAPPING_LIGHTMAP_UV } from '../../../sdk/src/lightmap/atlas';
+import { GENERATED_LOD_SIZES } from '../../../sdk/src/render/lodDistance';
 import type { CompoundColliderPart3D } from 'esengine/physics3d';
 
 /** One primitive's worth of geometry, named for the file it will be written to. */
@@ -540,7 +541,7 @@ export function applyLightmapUV(meshes: ImportedMesh[]): string[] {
 
 /** What a generated level keeps and where it takes over — each level is cheaper than the last. */
 const LOD_RATIOS = [0.5, 0.2, 0.07];
-const LOD_SIZES = [0.4, 0.18, 0.07];
+const LOD_SIZES = GENERATED_LOD_SIZES;
 /** A level that sheds less than this share of the one above is not worth a draw swap. */
 const LOD_MIN_SAVING = 0.15;
 /** The collapse may move the surface this far, relative to the mesh's extent. */
@@ -604,6 +605,19 @@ export async function clusterMeshes(meshes: ImportedMesh[]): Promise<string[]> {
     return warnings;
 }
 
+/** A mesh with fewer triangles than this has nothing worth swapping for a cheaper level. */
+export const LOD_MIN_TRIANGLES = 256;
+
+/**
+ * Level `level` (0 the first cheaper one) of `data` as an import makes it, collapsed from the original: null where the mesh cannot be
+ * simplified or the collapse would not shed enough of `above` triangles to be worth a swap.
+ */
+export async function generatedLodLevel(data: MeshData, level: number, above: number): Promise<{ data: MeshData; triangles: number } | null> {
+    const made = await simplifyMesh(data, { ratio: LOD_RATIOS[level]!, maxError: LOD_ERROR[level]!, flags: LOD_FLAGS[level]! });
+    if (!made || made.triangles > above * (1 - LOD_MIN_SAVING)) return null;
+    return { data: made.data, triangles: made.triangles };
+}
+
 /**
  * Makes the cheaper stand-ins a `LODGroup` swaps in, and says what it left alone.
  * Mutates in place, after any unwrap: a level is a collapse of the mesh as it will
@@ -627,8 +641,8 @@ export async function generateLods(meshes: ImportedMesh[], options: LodOptions):
         let above = mesh.triangleCount;
         for (let level = 0; level < levels; level++) {
             // Collapse from the ORIGINAL each time: stacking collapses compounds their error.
-            const made = await simplifyMesh(mesh.data, { ratio: LOD_RATIOS[level]!, maxError: LOD_ERROR[level]!, flags: LOD_FLAGS[level]! });
-            if (!made || made.triangles > above * (1 - LOD_MIN_SAVING)) break;
+            const made = await generatedLodLevel(mesh.data, level, above);
+            if (!made) break;
             out.push({ data: made.data, triangleCount: made.triangles, size: LOD_SIZES[level]! });
             above = made.triangles;
         }

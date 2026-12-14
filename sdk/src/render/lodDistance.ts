@@ -11,6 +11,17 @@ export const LOD_REFERENCE_FOV_DEG = 60;
 
 const HALF_VIEW = Math.tan((LOD_REFERENCE_FOV_DEG / 2) * Math.PI / 180);
 
+/**
+ * The share of the screen's height at which each level a build makes of a mesh takes over: the first cheaper level, the second, the
+ * third. One policy for a model's LODGroup and for a world's plants that name no cheaper mesh of their own.
+ */
+export const GENERATED_LOD_SIZES: readonly [number, number, number] = [0.4, 0.18, 0.07];
+
+/** Where a sphere of `radius` shrinks to `size` of the screen's height in the reference view: `lodSizeAtDistance` turned round. */
+export function lodDistanceAtSize(radius: number, size: number): number {
+    return radius / (Math.max(size, 1e-6) * HALF_VIEW);
+}
+
 /** Distance in the reference view that would produce the orthographic view's scale. */
 export function orthographicLodDistance(halfHeight: number | undefined): number | undefined {
     return halfHeight !== undefined && halfHeight > 0 && Number.isFinite(halfHeight) ? halfHeight / HALF_VIEW : undefined;

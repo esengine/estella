@@ -41,7 +41,7 @@ import { ChunkWork, chunksOf, ProceduralChunksRes, streamingSourcesOf, type Chun
 import { holdShaderWarmup } from '../render/shaderWarmup';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { dropWorldTranslation, placeWorldTranslation } from '../render/worldTranslation';
-import { plantGrowthOf, prepareKinds, type GrownCell, type ReadyKinds } from '../foliage/plantGrowth';
+import { plantGrowthOf, prepareKinds, PlantLevelSource, type GrownCell, type ReadyKinds } from '../foliage/plantGrowth';
 import { plantInteractionOf } from '../foliage/plantInteraction';
 import { PlanetRegistryRes, type PlanetFacts, type PlanetPainter } from '../terrain/planetQuery';
 import { faceOf } from '../terrain/sphere';
@@ -576,7 +576,7 @@ export class WorldGenPlugin implements Plugin {
                 }
             }
             if (built.inputs.size) this.watchInputs(app, gens);
-            void retried(() => prepareKinds(app.getResource(Assets), set.kinds)).then((ready) => {
+            void retried(() => prepareKinds(app.getResource(Assets), set.kinds, app.hasResource(PlantLevelSource) ? app.getResource(PlantLevelSource).make : null)).then((ready) => {
                 if (built.retired || gens.built_.get(entity) !== built) { ready.lease.release(); return; }
                 built.assets.value.add(ready.lease);
                 built.plantsReady = ready;
