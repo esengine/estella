@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    scalar.ts
- * @brief   Scalar math helpers — the single TS source for the clamp/lerp/remap
- *          family game code previously re-implemented inline. Exposed as the
- *          `scalar` namespace (e.g. `scalar.lerp(a, b, t)`).
+ * @brief   Scalar math: clamp, lerp, remap, smoothstep and angles.
  */
 
 const DEG2RAD = Math.PI / 180;
@@ -24,19 +22,37 @@ export function shortestAngleDelta(from: number, to: number): number {
     return delta;
 }
 
+/** Clamp `x` to [min, max]. */
+export function clamp(x: number, min: number, max: number): number {
+    return x < min ? min : x > max ? max : x;
+}
+
+/** Clamp `x` to [0, 1]. */
+export function clamp01(x: number): number {
+    return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+/** Linear interpolate a→b by t (t is not clamped). */
+export function lerp(a: number, b: number, t: number): number {
+    return a + (b - a) * t;
+}
+
+/** `x` less its floor, in [0, 1). */
+export function fract(x: number): number {
+    return x - Math.floor(x);
+}
+
+/** Hermite smoothstep of `x` from `edge0` to `edge1` (clamped, the edges in either order); equal edges are a step. */
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+    if (edge0 === edge1) return x < edge0 ? 0 : 1;
+    const t = clamp01((x - edge0) / (edge1 - edge0));
+    return t * t * (3 - 2 * t);
+}
+
 export const scalar = {
-    /** Clamp `x` to [min, max]. */
-    clamp(x: number, min: number, max: number): number {
-        return x < min ? min : x > max ? max : x;
-    },
-    /** Clamp `x` to [0, 1]. */
-    clamp01(x: number): number {
-        return x < 0 ? 0 : x > 1 ? 1 : x;
-    },
-    /** Linear interpolate a→b by t (t is not clamped). */
-    lerp(a: number, b: number, t: number): number {
-        return a + (b - a) * t;
-    },
+    clamp,
+    clamp01,
+    lerp,
     /** Inverse of lerp: the t for which lerp(a,b,t)===value (0 if a===b). */
     inverseLerp(a: number, b: number, value: number): number {
         return a === b ? 0 : (value - a) / (b - a);
@@ -51,11 +67,7 @@ export const scalar = {
     approximately(a: number, b: number, epsilon = 1e-6): boolean {
         return Math.abs(a - b) <= epsilon;
     },
-    /** Hermite smoothstep of `x` across the [edge0, edge1] edge (clamped). */
-    smoothstep(edge0: number, edge1: number, x: number): number {
-        const t = scalar.clamp01(edge0 === edge1 ? 0 : (x - edge0) / (edge1 - edge0));
-        return t * t * (3 - 2 * t);
-    },
+    smoothstep,
     /** Euclidean modulo — result has the sign of `n` (unlike JS `%`). */
     mod(x: number, n: number): number {
         return ((x % n) + n) % n;

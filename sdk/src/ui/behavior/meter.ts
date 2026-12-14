@@ -64,14 +64,14 @@ export interface MeterShown {
     fell: number;
 }
 
-const clamp01 = (v: number): number => (Number.isFinite(v) ? (v < 0 ? 0 : v > 1 ? 1 : v) : 0);
+const finite01 = (v: number): number => (Number.isFinite(v) ? (v < 0 ? 0 : v > 1 ? 1 : v) : 0);
 
 /**
  * One step of a meter: where its fill and ghost stand after @p dt seconds toward @p d.value. Pure. With no @p shown (a meter seen
  * for the first time) both stand at the value.
  */
 export function stepMeter(shown: MeterShown | undefined, d: Pick<UIMeterData, 'value' | 'holdTime' | 'fallTime' | 'riseTime'>, dt: number): MeterShown {
-    const v = clamp01(d.value);
+    const v = finite01(d.value);
     if (!shown) return { fill: v, ghost: v, hold: 0, from: v, fell: 0 };
     let { fill, ghost, hold, from, fell } = shown;
     const step = Math.max(0, dt);

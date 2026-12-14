@@ -27,8 +27,7 @@ export type BlendCurve = (typeof BlendCurve)[keyof typeof BlendCurve];
 
 export function applyCurve(curve: number, t: number): number {
   const x = t < 0 ? 0 : t > 1 ? 1 : t;
-  // BlendCurve 0..3 aligns with Easing's Linear/EaseInQuad/EaseOutQuad/EaseInOutQuad
-  // (identical formulas) — delegate so the easing math lives in one place.
+  // BlendCurve 0..3 is Easing's Linear, EaseInQuad, EaseOutQuad and EaseInOutQuad.
   return applyEasing(curve as EasingType, x);
 }
 
@@ -49,12 +48,8 @@ function povQuat(p: CameraPOV): Quat {
 }
 
 /**
- * Interpolate two POVs. Continuous fields lerp; discrete ones snap to the target.
- *
- * A camera turned off the 2D plane is drawn from its `tilt`, not its Z angle, so a blend where either end has one
- * carries a tilt the whole way: the slerp of the two orientations. Without it every frame of the blend was drawn
- * looking straight down -Z, and the view jumped back to the target's turn when the blend ended. An `orbit` (the editor
- * view's) blends when both ends have one, and is the target's from the midpoint otherwise, as a projection is.
+ * Interpolate two POVs: continuous fields lerp, discrete ones snap. A `tilt` on either end is slerped through the
+ * whole blend; an `orbit` blends only when both ends have one, else it switches at the midpoint.
  */
 export function lerpPOV(a: CameraPOV, b: CameraPOV, t: number): CameraPOV {
   const l = (x: number, y: number) => x + (y - x) * t;
@@ -106,14 +101,13 @@ export interface ActiveShake {
 export interface CameraDirectorState {
   /** Committed view-target entity, or -1 → fall back to the active/priority camera. */
   target: number;
-  // Pending setViewTarget request, applied on the next resolve.
+  // A setViewTarget request, applied on the next resolve.
   hasPending: boolean;
   pendingTarget: number;
   pendingTime: number; // seconds
   pendingCurve: number;
   /** A view command the renderer has yet to see. */
   frameRequested: boolean;
-  // Active blend.
   blending: boolean;
   from: CameraPOV | null;
   startTime: number; // seconds (engine elapsed clock)
@@ -262,11 +256,8 @@ function directorOf(host: CameraDirectorHost): CameraDirectorState {
 }
 
 /**
- * Switch the active view target, optionally blending over `time` seconds with an
- * easing `curve`. Records intent; the director applies it on the next frame
- * (snapshotting the current view as the blend start). `time<=0` (or no prior
- * view) is an instant cut. Pass the App from host code, or the
- * `Res(CameraDirector)` state from inside a system.
+ * Switch the view target, optionally blending over `time` seconds with `curve`; applied on the next frame.
+ * `time <= 0` or no prior view cuts. Pass the App, or the `Res(CameraDirector)` state inside a system.
  */
 export function setViewTarget(
   host: CameraDirectorHost,
@@ -377,8 +368,7 @@ function shakeOffset(s: ViewShake, e: number): { x: number; y: number; roll: num
 function offsetPOV(pov: CameraPOV, ox: number, oy: number, orot: number): CameraPOV {
   if (ox === 0 && oy === 0 && orot === 0) return pov;
   if (!pov.tilt) return { ...pov, x: pov.x + ox, y: pov.y + oy, rotation: pov.rotation + orot };
-  // A turned camera shakes in its own frame: across its screen, and rolled about where it looks. In world x and y a
-  // camera looking along x would move toward what it sees and show no shake, and a 3D view never reads the Z angle.
+  // Shake in the camera's own frame: in world x/y a camera looking along x would not visibly move.
   const right = q.rotate(pov.tilt, { x: 1, y: 0, z: 0 });
   const up = q.rotate(pov.tilt, { x: 0, y: 1, z: 0 });
   const roll = q.mul(pov.tilt, q.axis('z', orot));
@@ -485,7 +475,7 @@ export function resolveMainPOV(
   dir.lastNow = now;
   noteActivations(dir, candidates);
 
-  // Apply a pending setViewTarget — snapshot the current view as the blend start.
+  // The blend starts from a snapshot of the current view.
   const asked = dir.hasPending;
   if (dir.hasPending) {
     dir.hasPending = false;
@@ -519,8 +509,7 @@ export function resolveMainPOV(
     (dir.target >= 0 ? candidates.find((c) => c.entity === dir.target) : undefined) ??
     pickActive(candidates, dir.activation);
 
-  // The live camera changed with nothing asking: blend into it as the brain says for this change (its custom blend, else
-  // its default), from wherever the view is now (a blend under way included, so a second change mid-blend does not jump).
+  // A live camera that changed by itself blends as the brain says, from the view as it is now.
   const blend = !asked && dir.lastLive >= 0 && targetPOV.entity !== dir.lastLive ? blendFor(dir, dir.lastLive, targetPOV.entity) : null;
   if (blend && blend.time > 0 && dir.currentMain) {
     dir.blendFrom = dir.blending ? -1 : dir.lastLive;
@@ -530,7 +519,7 @@ export function resolveMainPOV(
     dir.duration = blend.time;
     dir.curve = blend.curve;
   } else if (blend) {
-    // A cut: a blend under way into the camera left behind ends here too.
+    // A cut also ends any blend into the camera left behind.
     dir.blending = false;
     dir.from = null;
   }
@@ -558,8 +547,7 @@ export function resolveMainPOV(
     main = targetPOV;
   }
 
-  // currentMain stays the pre-shake view (blend snapshot + screen<->world use it);
-  // shake is a render-only transient offset on top.
+  // Shake is render-only: `currentMain` stays the pre-shake view that blends and screen/world queries use.
   dir.currentMain = main;
   return applyShakes(dir, main, now);
 }

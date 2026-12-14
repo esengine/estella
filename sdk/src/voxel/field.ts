@@ -11,6 +11,8 @@
  *          surface needs to know its distance only close by.
  */
 
+import { lerp } from '../math/scalar';
+
 /** How many layers of material a volume has. */
 export const VOXEL_MATERIALS = 4;
 
@@ -362,7 +364,6 @@ export class VoxelField {
         const fx = x / cell, fy = y / cell, fz = z / cell;
         const gx = Math.floor(fx), gy = Math.floor(fy), gz = Math.floor(fz);
         const tx = fx - gx, ty = fy - gy, tz = fz - gz;
-        const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
         const n = this.chunkCells, side = this.side;
         const cx = Math.floor(gx / n), cy = Math.floor(gy / n), cz = Math.floor(gz / n);
         const x0 = gx - cx * n + 1, y0 = gy - cy * n + 1, z0 = gz - cz * n + 1;

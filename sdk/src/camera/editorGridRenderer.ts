@@ -2,32 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    editorGridRenderer.ts
- * @brief   Infinite world-space editor grid, drawn on the plane the view is about.
+ * @brief   Infinite editor grid drawn on the view's grid plane, before the scene.
  *
- * `installEditorGrid(app)` registers a pre-scene draw callback (see customDraw /
- * RenderPipeline): each editor frame, when `EditorGrid.enabled` and the
- * `EditorView` is active, it draws one full-screen quad whose fragment shader
- * intersects that pixel's world ray with the plane the view is about
- * (`editorViewGridPlane` — the ground in a 3D view, the 2D plane in a flat one,
- * at every angle) and paints minor / major / axis lines there. Because it runs in
- * the pre-scene pass, scene entities draw over it.
- *
- * The ray is built from the view's own basis rather than from a matrix inverse:
- * four vec4 params carry the eye, the two screen axes scaled to what the view
- * sees, and the forward reach, and one `w` flag decides whether a screen offset
- * moves the ray's origin (orthographic) or turns its direction (perspective). So
- * both projections run the same three lines, and the grid is bounded by nothing
- * — line width and the legibility fade come from `fwidth` of the plane
- * coordinate, which is what makes a tilted ground plane fade out at its horizon
- * instead of aliasing or ending at a quad edge.
- *
- * The shader is a dual-language `.esshader` (GLSL + WGSL twins) on the reflected
- * `#pragma param` seam: parameters ride the MaterialConstants UBO and the draw
- * goes through `Draw.drawMeshWithMaterial`'s reflected path, so the grid renders
- * on every backend.
- *
- * Frontends just install this once and flip the `EditorGrid` resource — the web
- * editor and the headless render host (pixel verification) get the grid for free.
+ * The ray comes from the view basis (four vec4 params), so one shader path serves both projections; fading uses
+ * `fwidth`. Call `installEditorGrid(app)` once and toggle the `EditorGrid` resource.
  */
 import type { App } from '../app/app';
 import { Draw } from '../render/draw';
@@ -63,8 +41,7 @@ layout(location = 0) in vec2 a_position;
 out vec2 v_ndc;
 
 void main() {
-    // Clip space directly: the quad is the screen, and where the world is behind
-    // each pixel is the fragment stage's question.
+    // The quad is the screen in clip space.
     v_ndc = a_position;
     gl_Position = vec4(a_position, 1.0, 1.0);
 }
@@ -98,25 +75,21 @@ vec4 over(vec4 top, vec4 bot) {
 }
 
 void main() {
-    // One ray for both projections: the w flags say which of the two the screen
-    // offset belongs to.
+    // The w flags choose which projection the screen offset belongs to.
     vec3 off = u_rayRight.xyz * v_ndc.x + u_rayUp.xyz * v_ndc.y;
     vec3 ro = u_rayOrigin.xyz + off * u_rayOrigin.w;
     vec3 rd = u_rayForward.xyz + off * u_rayForward.w;
 
     vec3 n = cross(u_planeU.xyz, u_planeV.xyz);
     float denom = dot(rd, n);
-    // Parallel meets the plane nowhere; a finite huge t leaves the fade below to
-    // remove it, where a division by zero would hand it a NaN.
+    // A parallel ray gets a huge finite t for the fade to remove, not a NaN.
     float t = -dot(ro, n) / (abs(denom) < 1e-6 ? 1e-6 : denom);
     vec3 hit = ro + rd * t;
 
     vec2 p = vec2(dot(hit, u_planeU.xyz), dot(hit, u_planeV.xyz));
     vec2 wpp = fwidth(p);
 
-    // Orthographic sees the plane on both sides of the eye; perspective only in
-    // front of it, and the eye's OWN point is not in front. An eye lying IN the
-    // plane meets it at t = 0 on every ray: one point's coordinate on every pixel.
+    // Perspective sees only in front of the eye; an eye lying in the plane (t = 0) sees nothing.
     float inFront = max(t > 0.0 ? 1.0 : 0.0, 1.0 - u_rayForward.w);
 
     float sp = u_gridParams.x;
@@ -149,7 +122,7 @@ struct VSOut {
     var out : VSOut;
     out.v_ndc = v.a_position;
     out.pos = vec4f(v.a_position, 1.0, 1.0);
-    // Clip y turned over: a target's rows land bottom-up, as GL lays them (see WebGPUDevice::ensurePipeline).
+    // Flip clip y: target rows land bottom-up as in GL (see WebGPUDevice::ensurePipeline).
     out.pos.y = -out.pos.y;
     return out;
 }
@@ -265,9 +238,7 @@ export function installEditorGrid(app: App): void {
     const basis = editorViewBasis(view);
     const eye = editorViewEye(view);
 
-    // What the view sees at the focus, which is the half-extent the screen axes
-    // span there — the reach a perspective ray turns through, and the offset an
-    // orthographic one is displaced by.
+    // Half-extent of the view at the focus, which bounds the screen axes.
     const halfH = editorViewHalfHeight(view);
     const halfW = halfH * (width / height);
     const perspective = view.perspective ? 1 : 0;

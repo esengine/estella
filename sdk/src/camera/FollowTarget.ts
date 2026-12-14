@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    FollowTarget.ts
- * @brief   Per-camera follow behaviour — the procedural half of the camera
- *          modifier layer. A camera with a FollowTarget
- *          component damps its Transform toward a target each frame, with a dead
- *          zone (the target can roam within it without the camera moving) and
- *          frame-rate-independent damping. State lives in the camera's Transform
- *          (the ECS-native place), so the director simply blends already-followed
- *          POVs. Runs in play mode only.
+ * @brief   Damps a camera toward a target, with a dead zone.
+ *
+ * Writes the camera's Transform. Play mode only.
  */
 import { defineComponent, Transform } from '../ecs/component';
 import type { World } from '../ecs/world';
@@ -45,8 +41,7 @@ export const FollowTarget = defineComponent<FollowTargetData>('FollowTarget', {
   deadzone: 0,
   damping: 0.25,
 }, {
-  // Named so a scene's reference to the followed entity is carried to the entity it loads as; before, only a target a
-  // script set at run time was followed.
+  // Lets a scene's reference to the target resolve on load.
   entityFields: ['target'],
   fields: {
     target: { tooltip: 'The transform this camera follows.' },
@@ -56,14 +51,8 @@ export const FollowTarget = defineComponent<FollowTargetData>('FollowTarget', {
 });
 
 /**
- * One damped follow step. Pure: given the camera position, the desired position
- * (target + offset), the dead zone, the damping time-constant, and dt, returns
- * the camera's next position. Moves the camera only by the part of the gap that
- * exceeds the dead zone, eased by a frame-rate-independent damping factor.
- *
- * Three-dimensional, and the dead zone with it: a sphere, so a target circling a
- * 3D camera at the dead-zone radius stays inside it the whole way round. A flat
- * scene hands in equal z on both sides and gets exactly what it always did.
+ * One damped follow step toward `target + offset`, pure and frame-rate independent. Only the part of the gap
+ * outside the spherical dead zone is closed.
  */
 export function followStep(
   cam: Vec3,
@@ -91,9 +80,7 @@ export function followUpdate(world: World, dt: number): void {
     if (ft.target <= 0 || !world.valid(target) || !world.has(target, Transform)) continue;
     const camT = world.get(e, Transform);
     const at = renderWorldPosition(world, target, world.get(target, Transform));
-    // In the world, where the offset is said to be: under a parent the camera's own position is in the parent's space, and an
-    // offset added there was turned and scaled with it. A camera that does not follow depth is asked for the depth it already
-    // has, so the step's own arithmetic leaves it there — no second code path.
+    // The offset is in world space, so work in world space. Without depth follow the desired z is the current one.
     const now = renderWorldPosition(world, e, camT);
     const desiredZ = ft.followZ ? at.z + ft.offsetZ : now.z;
     const next = followStep(

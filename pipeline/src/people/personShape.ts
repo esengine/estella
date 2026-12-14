@@ -10,6 +10,7 @@
  *        and the rest are sliders named in the data.
  */
 import type { BaseMesh, MakeHumanData, Modifier, RigBone } from './makehumanData';
+import { clamp01 } from '../../../sdk/src/math/scalar';
 
 export interface PersonShape {
     /** 0 a woman, 1 a man. Default 0.5. */
@@ -53,7 +54,6 @@ export interface PersonStroke {
     mirror?: boolean;
 }
 
-const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 /** MakeHuman's age slider for an age in years: 1 at 0, 25 at a half, 90 at 1. */
 export function ageSlider(years: number): number {

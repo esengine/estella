@@ -2,19 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PositionComposer.ts
- * @brief   Moves a camera, without turning it, so its target sits at a chosen point of the screen,
- *          for a 2D camera and a 3D one alike.
+ * @brief   Moves a camera, without turning it, so its target sits at a chosen screen point (2D and 3D).
  *
- * @details The composition is said on the screen, as LookAtTarget's is, and with the same field names, so the editor's
- *          guides draw and drag either: a screen point, a dead zone around it the target may wander in with the camera
- *          still, and a soft zone beyond that, inside which the camera catches up eased by `damping`. A target past the
- *          soft zone is brought to its edge at once: the zone is as far off the point as a shot ever lets it get.
- *
- *          The camera moves across its own screen plane (its right and up), so a turned camera slides as a dolly would;
- *          a 3D camera also keeps `cameraDistance` from the target along where it looks, eased by `depthDamping`. An
- *          orthographic camera's screen is its `orthoSize` tall at any depth, and depth is left alone.
- *
- *          A position stage (CameraRig.ts): it runs where FollowTarget and CameraDolly do, and a camera uses one of them.
+ * A position stage with a dead zone and soft zone, fields named as LookAtTarget's so the editor guides edit both.
+ * A perspective camera also holds `cameraDistance`.
  */
 import { defineComponent, Transform, Camera, type CameraData } from '../ecs/component';
 import type { World } from '../ecs/world';
@@ -22,6 +13,7 @@ import { INVALID_ENTITY, type Entity } from '../types';
 import { cameraAspect, type CameraAspectInput } from './cameraAspect';
 import { placeCamera } from './cameraPlace';
 import { renderWorldPosition } from '../render/renderWorldPosition';
+import { q } from '../math/quat';
 
 type Vec3 = { x: number; y: number; z: number };
 type Quat = { x: number; y: number; z: number; w: number };
@@ -83,15 +75,7 @@ export const PositionComposer = defineComponent<PositionComposerData>('PositionC
   },
 });
 
-const rotate = (q: Quat, v: Vec3): Vec3 => {
-  const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
-  return { x: v.x + q.w * tx + (q.y * tz - q.z * ty), y: v.y + q.w * ty + (q.z * tx - q.x * tz), z: v.z + q.w * tz + (q.x * ty - q.y * tx) };
-};
-const conjugate = (q: Quat): Quat => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
-const normalize = (q: Quat): Quat => {
-  const n = Math.hypot(q.x, q.y, q.z, q.w) || 1;
-  return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
-};
+const { rotate, conjugate } = q;
 
 /**
  * How far along one screen axis the camera moves this frame, as a share of the screen: the target is `at`, held at
@@ -125,15 +109,15 @@ function screenSpan(camera: CameraData, aspect: number, depth: number): { w: num
 export function composeStep(
   eye: Vec3, rotation: Quat, point: Vec3, camera: CameraData, aspect: number, data: PositionComposerData, dt: number,
 ): Vec3 {
-  const q = normalize(rotation);
-  const v = rotate(conjugate(q), { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z });
+  const turn = q.normalize(rotation);
+  const v = rotate(conjugate(turn), { x: point.x - eye.x, y: point.y - eye.y, z: point.z - eye.z });
   const perspective = camera.projectionType === 0;
-  // Depth first, so the screen is measured at the distance the camera is going to.
+  // Depth first: the screen is measured at the destination distance.
   let moveZ = 0;
   let depth = -v.z;
   if (perspective && data.cameraDistance > 0) {
     const kz = data.depthDamping > 0 ? 1 - Math.exp(-dt / data.depthDamping) : 1;
-    // Moving the camera forward by m (its -Z) brings the point m nearer.
+    // Moving forward by m brings the point m nearer.
     const m = (depth - data.cameraDistance) * kz;
     moveZ = -m;
     depth -= m;
@@ -145,7 +129,7 @@ export function composeStep(
   const mx = composeAxis(at.x, data.screenX, data.deadzoneWidth, data.softzoneWidth, k) * span.w;
   const my = composeAxis(at.y, data.screenY, data.deadzoneHeight, data.softzoneHeight, k) * span.h;
   if (mx === 0 && my === 0 && moveZ === 0) return eye;
-  const d = rotate(q, { x: mx, y: my, z: moveZ });
+  const d = rotate(turn, { x: mx, y: my, z: moveZ });
   return { x: eye.x + d.x, y: eye.y + d.y, z: eye.z + d.z };
 }
 

@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    EditorViewShading.ts
- * @brief   How the editor viewport shades its meshes — view state, beside EditorViewLighting.
+ * @brief   Clay or albedo shading for the editor viewport.
  *
- * @details Clay and albedo are questions asked of the scene while it is authored: "is this
- *          the right shape", "is this the right texture". Like the view's lighting it is
- *          no scene entity and is never serialized, and it reaches the engine only while
- *          the editor view is the one drawing, so play mode and a packaged build always
- *          render each mesh as authored.
+ * View state only: reaches the engine while the editor view draws.
  */
 import { defineResource } from '../ecs/resource';
 import { Renderer, type ViewShading } from '../render/renderer';

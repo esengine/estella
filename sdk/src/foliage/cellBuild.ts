@@ -375,11 +375,11 @@ export function grassPatchBlades(patch: MeshData): GrassPatchBlades | null {
 /** The Foliage shader's grassHash, in the shader's 32-bit floats: a blade's own number from its root. */
 function grassHash(x: number, y: number): number {
     const f = Math.fround;
-    const fract = (v: number) => f(v - Math.floor(v));
-    let qx = fract(f(x * f(0.1031))), qy = fract(f(y * f(0.1031))), qz = qx;
+    const fract32 = (v: number) => f(v - Math.floor(v));
+    let qx = fract32(f(x * f(0.1031))), qy = fract32(f(y * f(0.1031))), qz = qx;
     const d = f(f(f(qx * f(qy + f(33.33))) + f(qy * f(qz + f(33.33)))) + f(qz * f(qx + f(33.33))));
     qx = f(qx + d); qy = f(qy + d); qz = f(qz + d);
-    return fract(f(f(qx + qy) * qz));
+    return fract32(f(f(qx + qy) * qz));
 }
 
 /**

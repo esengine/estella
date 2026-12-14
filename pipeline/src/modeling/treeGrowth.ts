@@ -16,6 +16,7 @@
  */
 import { add, cross, dot, length, normalize, scale, sub, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 import { BARK_AT, BARK_INSET, BARK_STEP, SOLID_AT, TUFT, dice, reads } from './treeLayout';
+import { lerp as mix } from '../../../sdk/src/math/scalar';
 
 export const TREE_SPECIES = ['oak', 'maple', 'birch', 'poplar', 'willow', 'acacia', 'spruce', 'pine', 'palm', 'shrub', 'fern'] as const;
 export type TreeSpecies = typeof TREE_SPECIES[number];
@@ -191,7 +192,6 @@ const swings = (stem: Stem, t: number): number => (stem.level < 0 ? 0 : Math.min
 
 const pair = (v: number | readonly number[] | undefined, standing: number): readonly [number, number] =>
     (v === undefined ? [standing, standing] : typeof v === 'number' ? [v, v] : [v[0]!, v[1] ?? v[0]!]);
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const rgba = (c: readonly number[]): readonly [number, number, number, number] => [c[0]!, c[1]!, c[2]!, c[3] ?? 1];
 
 function at(stem: Stem, t: number): { point: Vec3; radius: number; way: Vec3 } {

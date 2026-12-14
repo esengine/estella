@@ -2,18 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CameraImpulse.ts
- * @brief   Shakes that happen somewhere: an impulse fired at a place, felt by the cameras that listen, more the nearer
- *          they are. An impulse source and its listeners.
+ * @brief   Located camera shakes: an impulse source, felt by listening cameras according to distance.
  *
- * @details `shakeCamera` shakes the drawn view wherever it is. An explosion is not like that: a camera beside it jolts, one
- *          across the level barely trembles, and with a propagation speed the far one feels it a moment later. A
- *          `CameraImpulseSource` describes the jolt (how far and how much it turns the view, how fast it trembles, its
- *          attack, sustain and decay, and how it fades with distance); `fireImpulse` sets one off where the source is,
- *          as does setting its `fire` flag (for a timeline, a visual script, or the inspector in play). A
- *          `CameraImpulseListener` on a camera says which channels it feels and how strongly.
- *
- *          The jolt moves only what is drawn, per camera before the blend, as noise does (CameraNoise.ts): it never
- *          touches a camera's Transform, so it always settles.
+ * `fireImpulse` or a source's `fire` flag sets one off; a propagation speed delays distant cameras. Only the drawn
+ * view moves, never the Transform.
  */
 import { defineComponent, Transform } from '../ecs/component';
 import type { World } from '../ecs/world';
@@ -197,7 +189,7 @@ export function applyCameraImpulses(world: World, povs: CameraPOV[], now: number
     for (const imp of list) view = impulsedPOV(view, imp, listener, now - imp.start);
     povs[i] = view;
   }
-  // Gone once it has died away at the farthest place it reaches.
+  // An impulse is gone once it has died away at the farthest place it reaches.
   const alive = list.filter((imp) => {
     const d = imp.def;
     const reach = d.propagationSpeed > 0 ? (d.radius + d.dissipation) / d.propagationSpeed : 0;

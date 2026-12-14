@@ -17,6 +17,8 @@
  *          when it has them and the curve's otherwise), `linear` (straight) or `constant` (it holds at the point and steps to the next).
  */
 
+import { lerp } from '../math/scalar';
+
 /** How a curve runs from a point to the next. */
 export type SplinePointType = 'curve' | 'customTangent' | 'linear' | 'constant';
 export const SPLINE_POINT_TYPES: readonly SplinePointType[] = ['curve', 'customTangent', 'linear', 'constant'];
@@ -230,7 +232,6 @@ export class SplineCurve {
     }
 }
 
-function lerp(a: number, b: number, t: number): number { return a + (b - a) * t; }
 
 /** The curve from p1 to p2 (`t` 0 to 1), as p1's type says: through p0 and p3 for a curve, along tangents, straight, or held. */
 function segmentAt(p0: SplinePoint, p1: SplinePoint, p2: SplinePoint, p3: SplinePoint, t: number): [number, number, number] {

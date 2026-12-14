@@ -14,6 +14,7 @@ import {
 import { spawnUIEntity, FILL_AXIS, type UINodeInit, type UIVisualInit, type LinearFillDirection } from '../core/compose';
 import { themeColors } from '../theme/tokens';
 import { markThemed } from '../theme/theme-style';
+import { clamp01 } from '../../math/scalar';
 
 export interface ProgressOptions {
     world: World;
@@ -98,6 +99,3 @@ export function createProgress(opts: ProgressOptions): ProgressHandle {
     };
 }
 
-function clamp01(v: number): number {
-    return v < 0 ? 0 : v > 1 ? 1 : v;
-}

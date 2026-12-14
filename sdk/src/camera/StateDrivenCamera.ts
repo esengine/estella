@@ -2,17 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    StateDrivenCamera.ts
- * @brief   Which camera is live, by what an Animator is doing: a state-driven camera.
+ * @brief   Picks the live camera from an Animator's state.
  *
- * @details A character walking is seen by one camera, sprinting by a lower, wider one, aiming by one over its shoulder.
- *          A `StateDrivenCamera` names the Animator to watch and, per state, the camera that goes with it. The cameras it
- *          names are switched on and off (`Camera.isActive`) so that only the one for the state is, and the brain blends
- *          into it as into any camera that goes live: its default blend or a custom blend between those two cameras,
- *          and a CameraEvent says so. A rule can wait before switching, so a state passed through on the way to another
- *          does not flick the view, and a camera can be held at least a while once live.
- *
- *          Cameras are named, as the brain's custom blends name them. A state with no rule, or an empty state, takes the
- *          default camera; with none named, the view stays as it is.
+ * Toggles `Camera.isActive` among the named cameras and lets the director blend. Rules may delay a switch or hold
+ * a camera; a state without a rule takes the default camera.
  */
 import { defineComponent, getComponent, Camera, Name } from '../ecs/component';
 import type { World } from '../ecs/world';
@@ -114,7 +107,7 @@ export function stateDrivenCameraUpdate(world: World, dt: number): void {
     let run = all.get(m);
     const ask = cameraForState(data, state);
     if (!run) {
-      // The first frame: whatever the state asks for, at once.
+      // The first frame switches at once.
       run = { live: ask?.camera ?? '', heldFor: 0, pending: null, state };
       all.set(m, run);
     } else {
@@ -134,7 +127,7 @@ export function stateDrivenCameraUpdate(world: World, dt: number): void {
       }
     }
     if (!run.live) continue;
-    // Every camera the manager names is on only while it is the one: the brain then blends into it.
+    // A managed camera is on only while chosen, so the brain blends into it.
     const named = new Set([...data.rules.map((r) => r.camera), data.defaultCamera].filter(Boolean));
     for (const n of named) {
       const e = cameraNamed(world, cameras, n);

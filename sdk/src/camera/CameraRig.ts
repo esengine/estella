@@ -2,24 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CameraRig.ts
- * @brief   The camera pipeline: what moves each camera this frame, in a fixed order, and the brain that picks the view.
+ * @brief   The per-camera pipeline that runs before the director picks the view.
  *
- * @details Every Camera entity is a virtual camera: a view the scene describes. One of them is drawn, the live one, chosen
- *          and blended into by the director (CameraDirector.ts). This file is the procedural half
- *          each camera runs before it, in these stages:
- *
- *            1. position  where the camera stands    FollowTarget, CameraDolly, PositionComposer (a camera uses one)
- *            2. rotation  where it looks             LookAtTarget
- *            3. finalize  limits on the result       GroupFraming (size the shot to a CameraTargetGroup),
- *                                                   CameraDeoccluder (keep the target in sight), CameraBounds
- *            4. noise     drift on the drawn view    CameraNoise, CameraImpulseListener (CameraPlugin, on the view,
- *                                                   before the blend)
- *
- *          A stage decides in the world and writes through the camera's parent (cameraPlace.ts), the world value beside the
- *          local one, so a stage reads what the stages before it wrote this frame: a camera that follows and looks at one
- *          target aims from where it stands now. Noise and shake move what is drawn and never the camera's Transform:
- *          noise per camera before the director blends, shake on
- *          the blended view after it.
+ * Stages, in order: position (FollowTarget, CameraDolly or PositionComposer), rotation (LookAtTarget), finalize
+ * (GroupFraming, CameraDeoccluder, CameraBounds), then noise and shake on the drawn view only.
+ * Each stage writes local and world values (cameraPlace.ts), so later stages see this frame's result.
  */
 import type { CameraAspectInput } from './cameraAspect';
 import { defineComponent, Name } from '../ecs/component';
@@ -174,14 +161,13 @@ export function cameraRigUpdate(
   collision: CameraCollisionProbe | null = null,
 ): void {
   if (director) syncCameraBrain(world, director);
-  // Which cameras are on, by what an Animator is doing, before anything moves them: the director picks among them.
+  // State-driven switching runs before anything moves the cameras.
   stateDrivenCameraUpdate(world, dt);
-  // Last frame's corrections (the deoccluder's pull, the group framing's dolly) are theirs, not the rig's: taken back
-  // first, in the reverse of the order they were made, so the stages work from where the rig wants each camera.
+  // Undo last frame's deoccluder and group-framing corrections, in reverse order, before the rig stages.
   deoccluderRestore(world);
   groupFramingRestore(world);
   world.ensureTransformsComposed();
-  // Groups stand where their members are before anything frames them.
+  // Groups move to their members before anything frames them.
   targetGroupUpdate(world);
   followUpdate(world, dt);
   dollyUpdate(world, dt);
@@ -190,6 +176,6 @@ export function cameraRigUpdate(
   groupFramingUpdate(world, dt, screen);
   deoccluderUpdate(world, dt, collision);
   cameraBoundsUpdate(world, screen);
-  // Impulse sources asked to fire (their flag set by a timeline, a visual script or the inspector) go off where they are.
+  // Fire impulse sources whose flag a timeline, script or inspector set.
   impulseSourceUpdate(world);
 }

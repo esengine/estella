@@ -3,13 +3,11 @@
 import type { TerrainSource } from './source';
 import { TerrainSurface, TILE_CELLS, surfaceRayInterval, type SurfaceTile } from './surface';
 import type { TerrainTileEntry, TiledSource } from './tiles';
+import { clamp } from '../math/scalar';
 
 type Bounds = NonNullable<TerrainSource['bounds']>;
 type Ray = Parameters<TerrainSurface['raycast']>;
 
-function clamp(value: number, min: number, max: number): number {
-    return Math.min(Math.max(value, min), max);
-}
 
 /** One authored rectangle cut out of the common collision lattice. */
 class TiledRegionSurface extends TerrainSurface {

@@ -32,6 +32,7 @@ import type { World } from '../ecs/world';
 import { rootPlacementAt } from './timelineRootMotion';
 import { getComponent } from '../ecs/component';
 import type { Entity } from '../types';
+import { clamp01 } from '../math/scalar';
 
 interface TimelinePoses {
     pool: Pose[];
@@ -74,7 +75,6 @@ export interface AnimationClipWeight {
     local: number;
 }
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** Seconds into `clip`'s animation at track time `time`, for an animation `length` seconds long (0: unknown). */
 export function clipLocalTime(clip: AnimationClipItem, time: number, length: number): number {

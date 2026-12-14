@@ -2,17 +2,14 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CameraNoise.ts
- * @brief   Per-camera noise: the drift of a camera held by hand, or the slow sway of one on a boat, as smooth random motion.
+ * @brief   Per-camera handheld drift from six channels of 1D gradient noise.
  *
- * @details Six channels of 1D gradient (Perlin) noise, each its own: three move the
- *          view across, up and along itself, three turn it about the same axes, so the camera drifts and nods rather than buzzing. It
- *          moves what is drawn and never the camera's Transform, as a camera shake does: the pipeline
- *          (CameraRig.ts) aims and follows from where the camera really is, and nothing builds up from one frame to the next. It is
- *          applied to each camera before the director blends between them, so a blend from a shaky camera to a still one settles.
+ * Applied to the drawn view before the director blends, never to the Transform, so nothing accumulates.
  */
 import { defineComponent } from '../ecs/component';
 import type { World } from '../ecs/world';
 import type { CameraPOV } from './CameraPlugin';
+import { q } from '../math/quat';
 
 export interface CameraNoiseData {
   /** How far the view drifts, in world units: across, up and along the view. 0 keeps it in place. */
@@ -75,10 +72,7 @@ const multiply = (a: Quat, b: Quat): Quat => ({
   w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
 });
 
-const rotate = (q: Quat, x: number, y: number, z: number) => {
-  const tx = 2 * (q.y * z - q.z * y), ty = 2 * (q.z * x - q.x * z), tz = 2 * (q.x * y - q.y * x);
-  return { x: x + q.w * tx + (q.y * tz - q.z * ty), y: y + q.w * ty + (q.z * tx - q.x * tz), z: z + q.w * tz + (q.x * ty - q.y * tx) };
-};
+const rotate = (turn: Quat, x: number, y: number, z: number) => q.rotate(turn, { x, y, z });
 
 /** A small turn about the view's own right (pitch), up (yaw) and back (roll) axes, in radians. */
 const localTurn = (pitch: number, yaw: number, roll: number): Quat => {

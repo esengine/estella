@@ -2,20 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    EditorView.ts
- * @brief   Editor viewport camera — a dedicated, editor-only eye on the scene.
+ * @brief   The editor-only viewport camera, never serialized or part of the scene.
  *
- * This is NOT a scene entity: it is never serialized, never on the undo stack,
- * and never part of the saved scene. When `active`, the camera system renders
- * the framebuffer through this view and drives all screen<->world queries from
- * it (CameraView / UICameraInfo) INSTEAD of the scene's game Camera entities —
- * so editor navigation (pan / zoom / frame / orbit) moves only this view and never
- * the scene's camera. In play mode it is deactivated, so the viewport shows the
- * real game camera (the true "Game" view). The editor mutates the focus, the zoom
- * and the angles the eye stands at; the head-on 2D view is all of them at zero.
- *
- * The view's view-projection is built from the SAME math primitives as scene
- * cameras (see CameraPlugin) — there is one source of view-projection math; only
- * the camera *configuration* (full-frame, raw orthoSize) differs.
+ * While `active` it replaces the scene's cameras for drawing and screen/world queries. All angles zero is the
+ * head-on 2D view.
  */
 import { defineResource } from '../ecs/resource';
 import { invertViewOrbit } from '../math/mat4';
@@ -78,19 +68,13 @@ export interface EditorViewData {
 
 export const DEFAULT_EDITOR_VIEW: EditorViewData = {
   active: false, x: 0, y: 0, z: 0, orthoSize: 360, uiPreviewAspect: 0, parallaxPreview: true,
-  // Off by default: an existing project opens on exactly the view it always had.
+  // Off by default so existing projects open on the same view.
   perspective: false, fov: 60, distance: 1000, yaw: 0, pitch: 0,
 };
 
 /**
- * Half-height, in world units, of what the view sees on the z = 0 plane — where
- * 2D content lives and where the grid, the framing and the minimap all measure.
- *
- * Orthographically this IS `orthoSize`. In perspective the visible extent is the
- * frustum's cross-section at the focus plane, `tan(fov/2) · distance` — merely
- * proportional to the zoom value, not equal to it. Everything that needs "how
- * much world is on screen" asks here rather than reading `orthoSize`, which
- * answers for one of the two projections and silently mis-scales the other.
+ * Half-height in world units of what the view sees on the z = 0 plane: `orthoSize` when orthographic, the
+ * frustum cross-section at the focus in perspective. Use this rather than `orthoSize`.
  */
 export function editorViewHalfHeight(view: EditorViewData): number {
   return view.perspective
@@ -121,8 +105,7 @@ export function editorViewWorldPerPixel(
   const eye = editorViewEye(view);
   const f = editorViewBasis(view).forward;
   const along = (at.x - eye.x) * f.x + (at.y - eye.y) * f.y + (at.z - eye.z) * f.z;
-  // Behind the eye there is no size to report; the focus's own scale is the
-  // nearest honest answer and keeps a marker there clickable rather than infinite.
+  // Behind the eye, fall back to the focus's scale so a marker stays clickable.
   return along > 0 ? base * (along / standoff) : base;
 }
 
@@ -170,7 +153,7 @@ export interface ScreenAxis {
  */
 export function editorViewAxes(view: EditorViewData): { x: ScreenAxis; y: ScreenAxis; z: ScreenAxis } {
   const m = orbitMatrix(view);
-  // Column c of the view matrix is a world axis expressed in view space.
+  // Column c of the view matrix is a world axis in view space.
   const axis = (c: number): ScreenAxis => ({ dx: m[c], dy: -m[c + 1], depth: m[c + 2] });
   return { x: axis(0), y: axis(4), z: axis(8) };
 }
@@ -297,13 +280,8 @@ export interface EditorWorkPlane {
 }
 
 /**
- * The plane this view is ABOUT: the ground under a 3D scene (perspective is the
- * editor's word for looking at one), the plane 2D content lives on otherwise.
- *
- * Answered by the view alone, at every angle — what the GRID draws. A grid is the
- * frame the eye judges the scene against, so one that changes plane partway
- * through an orbit moves the frame itself; edge-on it converges into the horizon
- * and the shader's fade takes it.
+ * The plane the grid is drawn on: ground for a perspective view, the 2D content plane otherwise. It depends on the
+ * view mode only, so it never changes during an orbit.
  */
 export function editorViewGridPlane(view: EditorViewData): EditorWorkPlane {
   return view.perspective
@@ -344,7 +322,7 @@ export function screenWorkAxes(
   const screen = editorViewAxes(view);
   const of = (a: WorldAxis): ScreenAxis => (a === 0 ? screen.x : a === 1 ? screen.y : screen.z);
   const candidates: WorldAxis[] = [plane.u, plane.v];
-  // Screen y runs down, so pointing up the screen is a negative dy.
+  // Screen y runs down: up is negative dy.
   const score = (a: WorldAxis, sign: number, dir: 'right' | 'up'): number =>
     sign * (dir === 'right' ? of(a).dx : -of(a).dy);
   const best = (axes: WorldAxis[], dir: 'right' | 'up'): { axis: WorldAxis; sign: number } => {

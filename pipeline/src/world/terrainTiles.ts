@@ -5,6 +5,7 @@
  * @brief   One area's ground cut into the tiles and overview of a `.esterrain`.
  */
 import { HeightmapFormat, type Heightfield, type TerrainTilesDocument } from 'esengine';
+import { clamp } from '../../../sdk/src/math/scalar';
 
 export interface TerrainSplat { width: number; height: number; pixels: Uint8Array }
 
@@ -27,7 +28,6 @@ export interface SplitTerrain {
     images: Map<string, TerrainImageOut>;
 }
 
-const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
 
 function heightsPng(field: Heightfield, width: number, height: number, uAt: (i: number) => number, vAt: (j: number) => number): TerrainImageOut {
     const out = new Uint8Array(width * height * 4);

@@ -31,6 +31,7 @@ import { IGN_GLSL, PHASE_HG_GLSL, SUN_MESH_SHADOW_GLSL } from '../render/shaderL
 import { FOG_VIEW_DEPTH_GLSL, RAY_START_GLSL, SKY_FOG_LAYERS_GLSL, SKY_FOG_LAYERS_PARAMS,
     VIEW_RAY_DIRECTION_GLSL } from '../postprocess/sources/shared';
 import { MOST_WATER_CAUSTIC_LAYERS, MOST_WATER_SHAFT_STEPS } from '../render/qualitySettings/water';
+import { smoothstep } from '../math/scalar';
 
 export const UNDERWATER_SHADER = `#pragma shader "PP Underwater"
 #pragma version 300 es
@@ -144,7 +145,7 @@ vec3 underwaterLayer(vec3 src, float coverage, float depth, bool sky) {
     // An emerging ray still crosses water when its near-plane sample is dry.
     bool risingFromWater = managed ? !ortho && entryDepth > 0.0 && lensDepth < entryDepth : descent < 0.0;
     float maskDepth = risingFromWater ? max(immersion, entryDepth) : immersion;
-    float wet = smoothstep(-u_band, u_band, maskDepth);
+    float wet = smoothstep(0, 1, -u_band, u_band, maskDepth);
     if (wet <= 0.0 || u_amount <= 0.0) return src;
 
     // The lens mask lives at the near plane, but light also crossed the water in
@@ -422,10 +423,6 @@ function mixLook(a: UnderLook, b: UnderLook, t: number): UnderLook {
     return { absorption: m3(a.absorption, b.absorption), density: m(a.density, b.density), shallow: m3(a.shallow, b.shallow), deep: m3(a.deep, b.deep), caustics: m(a.caustics, b.caustics), bedShade: m(a.bedShade, b.bedShade) };
 }
 
-function smoothstep(t: number): number {
-    const c = Math.min(Math.max(t, 0), 1);
-    return c * c * (3 - 2 * c);
-}
 
 /** The water's optical state at a specific view's eye. */
 function sampleUnderwater(app: App, eye: Vec3, near: number, orthographicHalfSpan?: number): UnderwaterState | null {
@@ -450,7 +447,7 @@ function sampleUnderwater(app: App, eye: Vec3, near: number, orthographicHalfSpa
         const body = bodyOf(b.entity);
         if (body && body.underwaterEnabled === false) return null;
         const radius = body?.underwaterBlendRadius ?? 0;
-        const fade = b.inside >= 0 ? 1 : radius > 0 ? smoothstep(1 + b.inside / radius) : 0;
+        const fade = b.inside >= 0 ? 1 : radius > 0 ? smoothstep(0, 1, 1 + b.inside / radius) : 0;
         return { look: lookOf(body, instance), material: body?.underwaterMaterial ?? 0, weight: Math.min(Math.max(body?.underwaterBlendWeight ?? 1, 0), 1) * fade,
             priority: body?.underwaterPriority ?? 0, last: b.entity === sample.entity ? 1 : 0 };
     }).filter((l): l is NonNullable<typeof l> => l !== null && l.weight > 0)

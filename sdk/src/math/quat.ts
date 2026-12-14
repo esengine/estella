@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    quat.ts
- * @brief   Quaternion helpers operating on the canonical `Quat` ({w,x,y,z})
- *          type. Pure: every op returns a new Quat. Exposed as the `q` namespace.
+ * @brief   Pure quaternion helpers, exposed as `q`.
  *
- * A rotation is a quaternion everywhere it is stored, and every place that lets
- * someone name one in a friendlier way — a Z angle in a 2D scene, three euler
- * degrees in the inspector, a rotation channel in a timeline — is a way IN, not
- * a second representation. Each such entry point that rebuilt the whole
- * quaternion from its own axis flattened the other two; keeping the conversions
- * here is what lets those entries compose instead of overwrite.
+ * A rotation is stored only as a quaternion; angle and euler inputs convert through here.
  */
 
 import type { Quat, Vec3 } from '../types';
@@ -104,8 +98,7 @@ export const q = {
         const r21 = 2 * (y * z + w * x);
         const r22 = 1 - 2 * (x * x + y * y);
         const pitch = Math.asin(Math.max(-1, Math.min(1, -r20)));
-        // At a pole the outer two axes name the same turn; charge it all to Z,
-        // so the one a 2D scene uses survives a round trip through the pole.
+        // At a pole the outer axes coincide; charge the turn to Z, the one 2D scenes use.
         if (Math.abs(r20) > 0.999999) {
             const r01 = 2 * (x * y - w * z);
             const r11 = 1 - 2 * (x * x + z * z);
@@ -143,9 +136,7 @@ export const q = {
         const t = { x: to.x / tl, y: to.y / tl, z: to.z / tl };
         const d = f.x * t.x + f.y * t.y + f.z * t.z;
         if (d >= 1 - 1e-9) return { w: 1, x: 0, y: 0, z: 0 };
-        // Opposite: every axis perpendicular to `from` is a half turn taking it to
-        // `to`, so pick one that exists for any `from` rather than a fixed axis it
-        // could be parallel to.
+        // Opposite directions: half-turn about any axis perpendicular to `from`.
         if (d <= -1 + 1e-9) {
             const axis = Math.abs(f.x) > 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
             const px = f.y * axis.z - f.z * axis.y;

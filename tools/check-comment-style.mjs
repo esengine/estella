@@ -13,7 +13,7 @@
  * a whole-tree gate would be noise nobody could act on. Checking added lines
  * makes it actionable on exactly the code being written.
  *
- *   node tools/check-comment-style.mjs           added lines vs origin/master
+ *   node tools/check-comment-style.mjs           added lines vs origin/master, plus every line of the CLEAN directories
  *   node tools/check-comment-style.mjs --all     whole tree (reporting only)
  */
 import { readFileSync } from 'node:fs';
@@ -31,6 +31,9 @@ const SKIP = /(^|\/)(node_modules|dist|build|third_party|\.git)\/|\.generated\.|
  * non-obvious decision, so it gets the convention's "add a line"; a doc block
  * states a contract and may need a few more.
  */
+/** Directories whose old comments are already cleaned up, so they are held whole. */
+const CLEAN = ['sdk/src/math/', 'sdk/src/camera/'];
+
 const MAX_INLINE_LINES = 3;
 const MAX_DOC_LINES = 4;
 
@@ -273,8 +276,19 @@ function scan(byFile) {
   return findings;
 }
 
+/** Added lines, with each file under a CLEAN directory read whole. */
+function gatedLines() {
+  const byFile = addedLines();
+  for (const root of ROOTS) {
+    for (const f of trackedFiles(root)) {
+      if (CLEAN.some((dir) => f.startsWith(dir)) && SOURCE.test(f) && !SKIP.test(f)) wholeFile(byFile, f);
+    }
+  }
+  return byFile;
+}
+
 const all = process.argv.includes('--all');
-const lines = all ? allLines() : addedLines();
+const lines = all ? allLines() : gatedLines();
 const findings = scan(lines);
 
 /** What the run READ, so "clean" is attached to a corpus rather than to silence. */

@@ -12,6 +12,7 @@
 import { boundsOf, compact, dot, faceArea, faceNormal, normalize, selectFaces, type Face, type FaceSelector, type PolyMesh, type Vec3 } from './polyMesh';
 import { hash3 } from './hash';
 import { triangulateFace } from './triangulate';
+import { lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
 
 export const DISPLACE_PATTERNS = ['bumps', 'wrinkles', 'cracks', 'scales', 'pores', 'ribs', 'weave', 'scratches', 'pleats', 'folds'] as const;
 export type DisplacePattern = typeof DISPLACE_PATTERNS[number];
@@ -57,11 +58,6 @@ const GRADIENTS: readonly Vec3[] = [
 ];
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-const smooth = (lo: number, hi: number, x: number): number => {
-    const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
-    return t * t * (3 - 2 * t);
-};
 /** A hash in 0..1. */
 const unit = (x: number, y: number, z: number, seed: number): number => hash3(x, y, z, seed) * 0.5 + 0.5;
 

@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    vec2.ts
- * @brief   Vec2 helpers — the single TS source for 2D vector math, operating on
- *          the canonical `Vec2` ({x,y}) type. Pure: every op returns a new Vec2.
- *          Exposed as the `v2` namespace (e.g. `v2.add(a, b)`).
+ * @brief   Pure `Vec2` helpers, exposed as `v2`.
  */
 
 import type { Vec2 } from '../types';

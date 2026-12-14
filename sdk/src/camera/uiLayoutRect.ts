@@ -73,33 +73,15 @@ export interface WorldRect {
 }
 
 /**
- * World anchor of the editor's UI box — the origin. The design frame is a fixed
- * place in the world, not something glued to the navigation view: anchored here it
- * stays concentric with the viewport's design-frame overlay, and pans/zooms with
- * the scene like every other piece of content. (In play the box tracks the camera
- * instead; see {@link uiLayoutRect}.)
+ * World anchor of the editor's UI box: the origin, so it pans and zooms with the scene. In play the box follows
+ * the camera (see {@link uiLayoutRect}).
  */
 export const EDITOR_UI_ANCHOR = { x: 0, y: 0 } as const;
 
 /**
- * The world-space box the UI subtree is laid out within (UINode `px` are world
- * units in this box), for the primary camera. Its SIZE is the area UI lays out in;
- * its CENTER is where that area sits in the world, which places screen roots (a UI
- * root with no transform parent) — so in play the HUD tracks the camera.
- *
- * A scene camera's extents carry its zoom (`orthoSize` fitted to the screen), so
- * under a fit its box is the design resolution fitted to the camera's aspect and
- * centred on the camera — UINode px map 1:1 to design px and a zoom does not reflow
- * the UI. Without a fit the box is the camera's extents. The editor view instead renders the world at a *free
- * zoom* with a raw orthoSize (editorCameraInfo passes a null fit, for predictable
- * navigation), so laying UI out in its zoomed extents would rescale and reflow every
- * element on each zoom. For it, recover the *fixed* design-resolution box from the
- * fit and anchor it at {@link EDITOR_UI_ANCHOR}: the UI then lays out identically at
- * any zoom or pan, and still scales visually with the scene because it renders
- * through the same zoomed viewProjection.
- *
- * With no fit (no Canvas and no project fit) the editor falls back to its own
- * extents — there is nothing to lay out, so it doesn't matter.
+ * The world-space box UI lays out in (`UINode` px are its units) and where screen roots sit. A scene camera uses
+ * the design resolution fitted to its aspect, so zoom never reflows UI; the editor view uses that box anchored at
+ * {@link EDITOR_UI_ANCHOR}. Without a fit, the camera's extents.
  */
 export function uiLayoutRect(
     cam: CameraExtents,
@@ -114,10 +96,7 @@ export function uiLayoutRect(
     let centerY = cam.cameraY;
 
     if (cam.entity !== EDITOR_VIEW_ENTITY && fit && cam.halfH > 0) {
-        // A scene camera's extents carry its zoom (orthoSize), which UI must not
-        // follow: the box is the design resolution fitted to the camera's aspect,
-        // centred where the camera looks. At orthoSize = designResolution.y / 2 it
-        // is exactly the camera's extents, as it always was.
+        // Zoom (orthoSize) must not reflow UI: fit the design resolution to the camera aspect, centred on its view.
         const camAspect = cam.halfW / cam.halfH;
         const designAspect = fit.designResolution.x / fit.designResolution.y;
         halfH = computeEffectiveOrthoSize(
@@ -125,13 +104,8 @@ export function uiLayoutRect(
         );
         halfW = halfH * camAspect;
     } else if (cam.entity === EDITOR_VIEW_ENTITY && fit && width > 0 && height > 0) {
-        // Lay UI out against the *preview screen*, independent of the editor panel's aspect —
-        // so the editor is WYSIWYG with the design-frame overlay. `previewAspect > 0` fits the
-        // design resolution into a simulated device's aspect (the device simulator: UI adapts
-        // per scaleMode, exactly as the letterbox/device frame shows); `0` uses the design
-        // aspect, where every scaleMode collapses to the exact authored box (edge-anchored UI
-        // at the design-resolution corners). The free editor camera renders this fixed box
-        // through its zoomed viewProjection, so UI scales with zoom without reflowing.
+        // Lay out against the previewed screen, not the panel: `previewAspect > 0` simulates a device, 0 uses the
+        // design aspect.
         const designAspect = fit.designResolution.x / fit.designResolution.y;
         const aspect = previewAspect > 0 ? previewAspect : designAspect;
         halfH = computeEffectiveOrthoSize(

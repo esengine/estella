@@ -17,6 +17,7 @@
  */
 import { NO_DEPTH, cardAxes, cardPixel, type MeshCards } from './cardFormat';
 import type { GlobalSdf } from './globalSdf';
+import { smoothstep } from '../math/scalar';
 
 export interface CardInstance {
     id: number;
@@ -63,7 +64,6 @@ export function lightReach(light: PointLight, distance: number): number {
     return Math.pow(ramp, Math.max(light.falloff ?? 1, 1e-3));
 }
 
-const smoothstep = (a: number, b: number, x: number): number => { const t = Math.min(Math.max((x - a) / (b - a || 1e-9), 0), 1); return t * t * (3 - 2 * t); };
 
 export interface LightOptions {
     sun?: SunLight;

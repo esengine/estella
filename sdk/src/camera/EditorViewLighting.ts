@@ -2,18 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    EditorViewLighting.ts
- * @brief   The editor viewport's own lighting and exposure — view state, like EditorView.
+ * @brief   The editor viewport's own lighting and exposure.
  *
- * @details "Scene lighting" shows the scene by the lights it carries. "Studio preview"
- *          replaces them, for the eye only, with a neutral sky, a key and a fill, so a
- *          model the scene left dark can be read while it is authored. The exposure is
- *          a second, independent control: a stop count applied where the frame is
- *          written out, the same exp2(EV) the post-process exposure uses.
- *
- *          None of it is a scene entity, none of it is serialized, and it reaches the
- *          engine only while the editor view is active — a packaged build never inserts
- *          the view, never calls the engine setters, and so renders by the scene's own
- *          settings. Play mode deactivates the view and with it every override here.
+ * Studio preview swaps the scene's lights for a neutral sky, key and fill; exposure is in stops. Reaches the
+ * engine only while the editor view is active, and is never serialized.
  */
 import { defineResource } from '../ecs/resource';
 import type { ESEngineModule } from '../wasm';
@@ -62,7 +54,7 @@ export function resetEditorViewLighting(data: EditorViewLightingData): EditorVie
 export function editorViewLightingArgs(data: EditorViewLightingData, viewActive: boolean): {
     mode: number; rotation: number; key: number; fill: number; sky: number; showSky: boolean; exposure: number;
 } {
-    // An inactive view (play mode, a packaged build) carries no override at all.
+    // An inactive view (play mode, a shipped build) overrides nothing.
     if (!viewActive) return { mode: 0, rotation: 0, key: 0, fill: 0, sky: 1, showSky: false, exposure: 0 };
     const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
     return {
@@ -88,8 +80,7 @@ export function pushEditorViewLighting(
 ): string {
     const a = editorViewLightingArgs(data, viewActive);
     const key = `${a.mode}|${a.rotation}|${a.key}|${a.fill}|${a.sky}|${a.showSky}|${a.exposure}`;
-    // A module that does not carry the setters (an older core) is simply not
-    // overridden; the key still advances so it is not asked every frame.
+    // An older core lacks the setters; still advance the key so it is not retried every frame.
     if (key === lastKey || !module) return lastKey;
     module.renderer_setViewLighting?.(a.mode, a.rotation, a.key, a.fill, a.sky, a.showSky);
     module.postprocess_setViewExposure?.(a.exposure);

@@ -2,19 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    presentPlan.ts
- * @brief   Where the scene is rendered, and where that image lands on the surface.
+ * @brief   Where the scene is rendered and where that image lands on the surface.
  *
- * A quad that scales itself can only clamp at its OWN texture's edge — the
- * neighbouring sprite is a different texture — so every boundary breaks and N
- * sprites give N candidate seams. Scaling one whole image has no interior
- * boundary to break, which is why these are two numbers and not one.
- *
- * The invariant every policy but {@link RenderResolution.Surface} holds:
- * `renderHeight === worldHeight`, so one world unit is one rendered pixel and
- * every sprite samples 1:1.
- *
- * NO IMPORTS, no engine state: a build tool and a test read this the same way the
- * render loop does.
+ * One whole image is scaled, so sprites never seam. Every policy but {@link RenderResolution.Surface} keeps
+ * `renderHeight === worldHeight`. No imports: build tools and tests read it too.
  */
 
 /** How the scene's own resolution is chosen. */
@@ -93,12 +84,10 @@ function clampDim(v: number): number {
 }
 
 /**
- * Plan a frame's render target and its present rect.
+ * Plan a frame's render target and present rect.
  *
- * @param worldHeight World units the camera shows vertically — `2 *` the
- *   effective ortho size, AFTER the scale mode adapted it to the aspect.
- * @param surfaceWidth Destination width in px: the camera's viewport, which is
- *   the window for a full-screen camera and a slice of it for split-screen.
+ * @param worldHeight World units shown vertically (twice the effective ortho size).
+ * @param surfaceWidth Width in px of the camera's viewport.
  */
 export function planPresent(
     policy: RenderResolution,
@@ -109,23 +98,17 @@ export function planPresent(
     const sw = clampDim(surfaceWidth);
     const sh = clampDim(surfaceHeight);
 
-    // A surface-sized render, and a world height nobody asked to match, are the
-    // same answer: draw where you present. Also the fallback for a nonsense
-    // world height, because a zero-tall render target is not a picture.
+    // Surface policy, or no usable world height: draw at the present size.
     if (policy === RenderResolution.Surface || !(worldHeight > 0)) {
         return { renderWidth: sw, renderHeight: sh, x: 0, y: 0, width: sw, height: sh, oneToOne: true };
     }
 
-    // The render target keeps the SURFACE's aspect, not the design resolution's:
-    // the scale mode has already decided how much world a wide window shows, and
-    // letterboxing here as well would crop what it just widened.
+    // The target keeps the surface's aspect; the scale mode already chose how much world to show.
     const renderHeight = clampDim(worldHeight);
     const renderWidth = clampDim(renderHeight * (sw / sh));
 
     if (policy === RenderResolution.IntegerMultiple) {
-        // The largest whole multiple that still fits. Below 1 there is none and a
-        // downscale cannot be whole-pixel, so it falls back to filling — the rect
-        // stops being a whole multiple, which is the engine reading the truth.
+        // Largest whole multiple that fits; below 1 it fills instead.
         const k = Math.floor(Math.min(sw / renderWidth, sh / renderHeight));
         if (k >= 1) {
             const w = renderWidth * k;

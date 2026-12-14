@@ -18,6 +18,7 @@ import { Input, InputState, GamepadAxis, GamepadButton, xrPadIndex, type XRButto
 import { Storage } from '../util/storage';
 import type { Vec2 } from '../types';
 import { actionEdges, type ActionEdge } from './actionEdges';
+import { clamp } from '../math/scalar';
 
 // =============================================================================
 // Binding model (plain, serializable — also the rebind / persistence format)
@@ -291,7 +292,6 @@ function evalVec(b: Binding, input: InputState): Vec2 {
     }
 }
 
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 // =============================================================================
 // InputMap

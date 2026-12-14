@@ -2,17 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    keyframes.ts
- * @brief   A curve as authored: keys, tangents, and the one function that samples them.
+ * @brief   Authored curves: keys, tangents and the sampler shared by timelines and particles.
  *
- * There were two curves. A timeline channel had tangents and six interpolations and an
- * editor that could draw it; a particle's size-over-life had `{t, v}` pairs, straight
- * lines, and no way to author one at all. Nothing about "a value that changes over a
- * span" is particular to either, so the shape and the sampler live here and both ask.
- *
- * Where `time` runs is the caller's: seconds for a timeline, 0..1 of a particle's life.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * `time` is in the caller's unit.
  */
 
 /** How a key reaches the NEXT one. Set per key, so one curve can mix them. */
@@ -87,7 +79,7 @@ export function loadKeyframes(raw: readonly StoredKeyframe[]): Keyframe[] {
     const keys = raw.map(key => {
         ordered = ordered && previousTime <= key.time;
         previousTime = key.time;
-        // Missing Hermite tangents on hand-authored keys mean zero slope.
+        // Missing Hermite tangents mean zero slope.
         return { ...key, inTangent: key.inTangent ?? 0, outTangent: key.outTangent ?? 0 };
     });
     if (keys.length > LINEAR_SEARCH_LIMIT) orderedCurves.set(keys, ordered);
@@ -103,7 +95,7 @@ export function adoptDecodedKeyframes(raw: StoredKeyframe[]): Keyframe[] {
             key.inTangent ??= 0;
             key.outTangent ??= 0;
         } else {
-            // Match the object-input reader for a non-record entry in an older file.
+            // As the object-input reader does for a non-record entry.
             raw[i] = { ...key, inTangent: key.inTangent ?? 0, outTangent: key.outTangent ?? 0 };
         }
     }
@@ -113,8 +105,7 @@ export function adoptDecodedKeyframes(raw: StoredKeyframe[]): Keyframe[] {
 }
 
 function denseSearchStart(keys: readonly Keyframe[], at: number): number {
-    // The first few keys are already close enough to scan. An unordered legacy
-    // curve must always start at zero to preserve its first-later-key behavior.
+    // Near keys are scanned; unordered legacy curves start at zero to keep first-later-key behaviour.
     if (at < keys[LINEAR_SEARCH_WINDOW].time || !hasOrderedTimes(keys)) return 0;
 
     let left = 0;
@@ -128,12 +119,9 @@ function denseSearchStart(keys: readonly Keyframe[], at: number): number {
 }
 
 /**
- * @brief The value @p keys hold at @p at. Endpoints CLAMP — a curve states what it
- *        states and nothing beyond, which is what lets a caller sample any time.
+ * @brief The value of @p keys at @p at, clamped to the end keys.
  *
- * @details Keys are expected in ascending time; an empty curve is 0 and a single key is
- *          that key everywhere. Hermite is the default: a key states tangents, so
- *          ignoring them would be a silent straight line.
+ * @details Keys ascend in time; an empty curve is 0. Interpolation is Hermite by default.
  */
 export function sampleKeyframes(keys: readonly Keyframe[], at: number): number {
     if (!keys || keys.length === 0) return 0;

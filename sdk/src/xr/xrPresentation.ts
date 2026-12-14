@@ -16,6 +16,7 @@
  */
 import type { App } from '../app/app';
 import { invertViewQuat, multiply } from '../math/mat4';
+import { q } from '../math/quat';
 
 export interface Vec3Like { x: number; y: number; z: number }
 export interface QuatLike { x: number; y: number; z: number; w: number }
@@ -102,14 +103,7 @@ export function headingOf(q: QuatLike): number {
     return Math.atan2(-fx, -fz);
 }
 
-function multiplyQuat(a: QuatLike, b: QuatLike): QuatLike {
-    return {
-        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-    };
-}
+const { mul: multiplyQuat } = q;
 
 /** Where the rig stands: a position in world units and a heading in radians about +Y. */
 export interface XRRig {

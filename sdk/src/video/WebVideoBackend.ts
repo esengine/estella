@@ -14,10 +14,10 @@ import {
     applyBoundTextureSampling,
 } from '../asset/glTextureUpload';
 import { log } from '../util/logger';
+import { clamp01 } from '../math/scalar';
 
 let nextId_ = 1;
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 class WebVideoStreamHandle implements VideoStreamHandle {
     readonly id = nextId_++;

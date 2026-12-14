@@ -46,7 +46,7 @@ export function isFullFrame(vp: CameraData['viewport']): boolean {
 function wholePixelHalfHeight(halfH: number, pixels: number): number {
     if (!(halfH > 0) || !(pixels > 0)) return halfH;
     const pixelsPerUnit = pixels / (2 * halfH);
-    // Keep exact ratios that float division left a hair under an integer.
+    // Keeps exact ratios that float division left just under an integer.
     return pixelsPerUnit >= 1
         ? pixels / (2 * Math.floor(pixelsPerUnit + 1e-9))
         : pixels * Math.ceil(1 / pixelsPerUnit - 1e-9) / 2;
@@ -59,7 +59,7 @@ export function orthographicFrame(camera: CameraViewport & Pick<CameraData, 'ort
     const aspect = gridW / gridH;
     let halfH = camera.orthoSize;
     if (fit && !camera.renderTarget && isFullFrame(camera.viewport)) {
-        // Fit the camera's own zoom to the design. The UI layout keeps the design's separate box.
+        // Fit the camera zoom to the design; UI layout keeps its own box.
         halfH = computeEffectiveOrthoSize(halfH, fit.designResolution.x / fit.designResolution.y, aspect,
             fit.scaleMode, fit.matchWidthOrHeight);
     }

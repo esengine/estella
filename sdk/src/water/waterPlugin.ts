@@ -91,6 +91,7 @@ import { buildSprayDrops, SPRAY_DROP_METRES, SPRAY_LIFE, SPRAY_MIST_METRES, SPRA
 import { currentWeather, currentWeatherDrive, WeatherDrive } from '../postprocess/weather';
 import { defaultQualityProfile, type QualityProfile } from '../render/quality';
 import { isMiniGame } from '../platform';
+import { q } from '../math/quat';
 
 /**
  * What a body of water is. A river follows the `Spline` on its own entity; an island is land, raised out of the water inside its outline; an
@@ -725,10 +726,11 @@ const RAIN_FALLS_PER_CELL = 1.05;
 type Quat = { x: number; y: number; z: number; w: number };
 
 /** `v` turned by `q`. */
-function rotate(q: Quat, vx: number, vy: number, vz: number): [number, number, number] {
-    const tx = 2 * (q.y * vz - q.z * vy), ty = 2 * (q.z * vx - q.x * vz), tz = 2 * (q.x * vy - q.y * vx);
-    return [vx + q.w * tx + (q.y * tz - q.z * ty), vy + q.w * ty + (q.z * tx - q.x * tz), vz + q.w * tz + (q.x * ty - q.y * tx)];
+function rotate(turn: Quat, x: number, y: number, z: number): [number, number, number] {
+    const r = q.rotate(turn, { x, y, z });
+    return [r.x, r.y, r.z];
 }
+
 
 /** What every body tells the zone beside its shape: its waves' calming depth, how far its water is grown out, and its colour's priority. */
 function commonOf(d: WaterBodyData, scale: number): ZoneBodyCommon {

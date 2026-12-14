@@ -71,7 +71,7 @@ export function renderViewpoint(app: App): Viewpoint | null {
     }
     if (app.hasResource(RenderViewpoint)) return app.getResource(RenderViewpoint);
 
-    // A simulation can install terrain and water without installing the camera renderer.
+    // A simulation may have terrain and water without the camera renderer.
     for (const entity of app.world.getEntitiesWithComponents([Camera, Transform])) {
         const camera = app.world.get(entity, Camera);
         if (!camera.isActive) continue;

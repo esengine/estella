@@ -176,7 +176,7 @@ function canvasEntityOf(
         }
         return roots[0] ?? -1;
     }
-    // A core built before the enumeration answers only the single-Canvas question.
+    // An older core only answers the single-Canvas question.
     const own = reg.getCanvasEntity;
     if (own) return own.call(registry);
     return module?.registry_getCanvasEntity(registry) ?? -1;
@@ -235,12 +235,8 @@ function runningScenes(app: App): Set<string> | undefined {
 // =============================================================================
 
 /**
- * A camera's authored point-of-view — the view *parameters*, separate from the
- * computed view-projection matrix. This is the seam a camera director will blend
- * over (interpolating x / y / rotation / orthoSize between two POVs) before one
- * view is built and handed to the renderer. The POV holds only authored values;
- * `buildCameraInfo` applies presentation (canvas design-resolution scaling, the
- * projection, the rotation) when turning a POV into the renderer-facing CameraInfo.
+ * A camera's authored view parameters, before presentation. The director blends these; `buildCameraInfo` turns one
+ * into the renderer-facing CameraInfo (canvas scaling, projection, rotation).
  */
 export interface CameraPOV {
     entity: number; // source entity, or -1 for a synthetic POV (e.g. the editor view)
@@ -334,8 +330,7 @@ function readCameraPOV(
         y: position.y,
         z: position.z,
         rotation: 2 * Math.atan2(q.z, q.w), // quaternion → Z angle (2D convention)
-        // Kept whole only when it says something the Z angle cannot: a camera
-        // that looks at 3D content from anywhere but straight down -Z.
+        // Kept only when the Z angle cannot express it: a camera not looking straight down -Z.
         tilt: (q.x !== 0 || q.y !== 0) ? { x: q.x, y: q.y, z: q.z, w: q.w } : undefined,
         projection: camera.projectionType,
         orthoSize: camera.orthoSize,
@@ -346,7 +341,7 @@ function readCameraPOV(
         clearFlags: camera.clearFlags,
         priority: camera.priority,
         pixelPerfect: camera.pixelPerfect,
-        // A core built before the field answers undefined; that camera drew everything.
+        // An older core answers undefined and drew every layer.
         cullingMask: camera.cullingMask ?? 0xFFFFFFFF,
         renderTarget: camera.renderTarget ?? 0,
     };
@@ -366,8 +361,7 @@ export function buildCameraInfo(
     index: number,
     policy: RenderResolution = RenderResolution.Surface,
 ): CameraInfo {
-    // Projection and pixel snapping must use the same surface the render pass
-    // uses; a portrait target on a landscape window otherwise stretches the view.
+    // Projection and pixel snapping use the render pass's surface, or a portrait target stretches the view.
     const viewport = cameraViewportPixels(pov, { width, height });
     const aspect = Math.max(1, viewport.w) / Math.max(1, viewport.h);
     let projection: Float32Array;
@@ -375,8 +369,7 @@ export function buildCameraInfo(
     let halfH = 0;
     let clipFar = cameraFarPlane(pov.far);
     let clipNear = -clipFar;
-    // Pixel-perfect is orthographic only (a perspective pixel grid is ill-defined), and is
-    // exact for the unrotated 2D case. The snapped eye also drives cameraX/Y.
+    // Pixel-perfect is orthographic only. The snapped eye also drives cameraX/Y.
     let camX = pov.x;
     let camY = pov.y;
 
@@ -387,23 +380,19 @@ export function buildCameraInfo(
         halfH = frame.halfH;
         projection = ortho(-halfW, halfW, -halfH, halfH, clipNear, clipFar);
         if (pov.pixelPerfect) {
-            // The view's EDGES go on the grid, not its centre: an odd pixel count puts a
-            // centred eye half a pixel off every texel edge.
+            // Snap the view's edges, not its centre: an odd pixel count would put texels half a pixel off.
             camX = snapToPixelGrid(pov.x - halfW, (2 * halfW) / gridW) + halfW;
             camY = snapToPixelGrid(pov.y - halfH, (2 * halfH) / gridH) + halfH;
         }
     } else {
-        // A zero near plane collapses every perspective depth to the clear value.
-        // Use the component defaults for invalid bounds while preserving a valid authored plane.
+        // A zero near plane collapses all perspective depth, so invalid bounds take the component defaults.
         clipNear = Number.isFinite(pov.near) && pov.near > 0
             ? pov.near : Math.min(Camera._default.nearPlane, clipFar / 2);
         if (clipFar <= clipNear) clipFar = Math.max(Camera._default.farPlane, clipNear * 2);
         projection = perspective(pov.fov * Math.PI / 180, aspect, clipNear, clipFar);
     }
 
-    // Three ways to say where the eye is, one view: an orbit turns around a focus
-    // (editor navigation), a tilt is the camera's own transform inverted (a scene
-    // camera on 3D content), and 2D is the rotation-about-Z, untouched.
+    // Orbit (editor navigation), tilt (a scene camera on 3D content), or the 2D rotation about Z.
     const view = pov.orbit
         ? invertViewOrbit(camX, camY, pov.orbit.focusZ, pov.orbit.yaw, pov.orbit.pitch, pov.z)
         : pov.tilt
@@ -419,7 +408,7 @@ export function buildCameraInfo(
     if (origin.x === 0 && origin.y === 0 && origin.z === 0) {
         cam.renderViewProjection.set(cam.viewProjection);
     } else {
-        // The same view with the eye measured from the origin; the projection is the same.
+        // The same view with the eye at the origin.
         const near = pov.orbit
             ? invertViewOrbit(camX - origin.x, camY - origin.y, pov.orbit.focusZ - origin.z, pov.orbit.yaw, pov.orbit.pitch, pov.z)
             : pov.tilt
@@ -449,10 +438,8 @@ export function buildCameraInfo(
 const _frustumPool: CameraInfo[] = [];
 
 /**
- * The eight world-space corners of what a camera sees — near face then far, in
- * the order {@link frustumCornersWorld} documents. Built through the same POV →
- * CameraInfo path a frame is, so it carries the projection, the tilt and the
- * design-resolution framing. @p width / @p height are the frame it renders into.
+ * The eight world-space corners of what a camera sees, near face then far (order of {@link frustumCornersWorld}),
+ * for a `width` x `height` frame.
  *
  * @beta
  */
@@ -500,8 +487,7 @@ function collectCameraPOVs(
 
     const out: CameraPOV[] = [];
     for (const e of filtered) {
-        // Through the world when there is one: it reads the two out of the engine's memory, where the registry's getters
-        // build each as a new object field by field, and this runs twice a frame for every camera.
+        // Read through the world: the registry getters allocate an object per field, twice a frame per camera.
         if (world) {
             const entity = e as Entity;
             const transform = world.get(entity, Transform);
@@ -543,11 +529,8 @@ export function collectCameras(
 // =============================================================================
 
 /**
- * Build a full-frame CameraInfo from the editor view, reusing the SAME VP math
- * primitives (ortho / invertTranslation / multiply) as scene cameras — only the
- * camera *configuration* differs (full-frame viewport, raw orthoSize, no canvas
- * design-resolution scaling). This is what makes the editor view a first-class
- * peer of scene cameras rather than a separate view-math implementation.
+ * CameraInfo for the editor view: the same view-projection path as scene cameras, with a full-frame viewport and
+ * raw orthoSize.
  */
 export function editorCameraInfo(
     view: EditorViewData,
@@ -555,20 +538,16 @@ export function editorCameraInfo(
     height: number,
     pool: CameraInfo[],
 ): CameraInfo {
-    // The editor view is just another POV (synthetic entity, full-frame).
-    // null canvas → raw orthoSize (no design-resolution scaling) for predictable
-    // world-zoom; UI layout gets the fixed design box separately (see uiLayoutRect).
+    // A synthetic full-frame POV; a null canvas keeps the raw orthoSize (UI gets its box from uiLayoutRect).
     const pov: CameraPOV = {
         entity: EDITOR_VIEW_ENTITY,
         isActive: true,
         x: view.x,
         y: view.y,
-        // How far back the eye stands, which is what a perspective projection
-        // needs and what an orbit swings around.
+        // The eye's distance, which perspective projects from and an orbit turns at.
         z: editorViewStandoff(view),
         rotation: 0,
-        // Always an orbit: at yaw = pitch = 0 invertViewOrbit IS the head-on 2D
-        // view, so the editor has one way to stand rather than two.
+        // Always an orbit: at yaw = pitch = 0 it is the head-on 2D view.
         orbit: {
             yaw: (view.yaw ?? 0) * Math.PI / 180,
             pitch: (view.pitch ?? 0) * Math.PI / 180,
@@ -583,8 +562,7 @@ export function editorCameraInfo(
         clearFlags: ClearFlags.ColorAndDepth,
         priority: 0,
         pixelPerfect: false, // editor navigation pans/zooms freely — no pixel snapping
-        // The editor's own eye is not a game camera: it shows every layer, so a
-        // culled scene camera never hides content from authoring.
+        // The editor's eye shows every layer.
         cullingMask: 0xFFFFFFFF,
         renderTarget: 0,
     };
@@ -592,23 +570,12 @@ export function editorCameraInfo(
 }
 
 /**
- * The cameras to render + sync this frame, as ONE shared decision (so what's
- * drawn and what screen<->world resolves to can't diverge):
- *  1. the editor view, if active (a single full-frame camera); else
- *  2. the camera director's resolved MAIN view (the active full-frame camera,
- *     or a view-target blend) at index 0, plus any sub-viewport overlay cameras.
- * `advance` ticks the director's blend; the early UICameraInfo sync peeks (false)
- * so it doesn't double-advance the same frame's blend.
+ * The cameras to render and sync this frame, one answer for drawing and screen/world queries: the editor view if
+ * active, else the director's main view followed by any sub-viewport cameras. `advance` ticks the director's blend.
  */
 /**
- * The design-resolution fit: the project screen fit (ScreenScaling) when it opts in
- * (scaleMode ≥ 0), else the scene's UI Canvas, else null (raw orthoSize). The project
- * fit works WITHOUT a Canvas and, when set, is authoritative.
- *
- * The camera and UI layout both resolve their fit here — one screen, one answer. They
- * used to disagree: the camera preferred ScreenScaling while the editor's UI box read
- * the Canvas alone, so a project fit whose design resolution differed from the scene's
- * Canvas laid UI out in one box while authoring and another once it shipped.
+ * The design-resolution fit: project ScreenScaling when `scaleMode >= 0`, else the scene's UI Canvas, else null.
+ * Camera and UI layout both resolve it here.
  */
 function resolveFitSource(app: App, canvas: CanvasScale | null): CanvasScale | null {
     if (app.hasResource(ScreenScaling)) {
@@ -680,23 +647,20 @@ function resolveCameras(
     }
 
     const povs = collectCameraPOVs(module, cppRegistry, width, height, world, activeScenes);
-    // Each camera's handheld drift, on the view it gives and not its Transform, before the director picks and blends: a blend
-    // from a shaky camera to a still one settles. Play mode only, as the rest of the camera pipeline.
+    // Handheld drift applies to the view, not the Transform, before the director picks and blends. Play mode only.
     if (world && playModeOnly()) {
         applyCameraNoise(world, povs, now);
-        // Impulses fired somewhere, felt by each listening camera by its distance: on the drawn view, before the blend.
+        // Impulses shake each listening camera by its distance, on the drawn view, before the blend.
         applyCameraImpulses(world, povs, now);
     }
     const canvas = frameCanvas.fit;
-    // A camera drawing into a texture is not a candidate for the screen: it does
-    // not compete with the main view, and it renders BEFORE it, because what it
-    // draws is usually what the main view is about to sample.
+    // Texture cameras do not compete for the screen and render first: the main view usually samples them.
     const offscreen = povs.filter((p) => p.renderTarget !== 0).sort((a, b) => a.priority - b.priority);
     const onScreen = povs.filter((p) => p.renderTarget === 0);
     const { fullFrame, overlays } = splitOnScreenCameras(onScreen);
     const director = app.hasResource(CameraDirector) ? app.getResource(CameraDirector) : null;
     if (world && director) includeDirectedCameras(fullFrame, director, world, activeScenes);
-    // Resolve the presented view before anchoring the frame, including cuts, blends and shakes.
+    // Resolve the presented view before anchoring the frame.
     let mainViews = fullFrame;
     if (director) {
         const main = resolveMainPOV(director, fullFrame, now, advance);
@@ -708,13 +672,12 @@ function resolveCameras(
         const eye = mainViews[0] ?? overlays[0];
         if (eye) followRenderOrigin(eye.x, eye.y, eye.z);
     }
-    // The one project-level render policy the frame presents with (see renderCamera): a camera's projection is that
-    // target's exact size, so building the view and drawing it cannot disagree about the pixel grid.
+    // The present policy sizes a camera's target, so projection and drawing share one pixel grid.
     const policy = presentPolicy(app);
     const out: CameraInfo[] = [];
     for (const p of offscreen) out.push(buildCameraInfo(p, width, height, canvas, pool, out.length, policy));
     for (const p of mainViews) out.push(buildCameraInfo(p, width, height, canvas, pool, out.length, policy));
-    // Sub-viewport cameras render on top (minimaps, picture-in-picture).
+    // Sub-viewport cameras (minimaps, picture-in-picture) render on top.
     for (const p of overlays) {
         out.push(buildCameraInfo(p, width, height, canvas, pool, out.length, policy));
     }
@@ -722,11 +685,8 @@ function resolveCameras(
 }
 
 /**
- * Where the editor's view measures parallax from, or null when the drawing camera should (a game, or play mode).
- * Parallax is the GAME camera's effect: measured from the editor's own eye, layers slid as the view panned or
- * zoomed and stood still while the game camera moved. With the preview on, the anchor is the scene camera the
- * game would open on (the active one, then the highest priority, as the director picks at rest); with it off, or
- * with no camera in the scene, it is the world origin, where every layer sits as authored.
+ * Where the editor view measures parallax from, or null to use the drawing camera (play mode). With the preview
+ * on, the scene camera the game would open on; otherwise the world origin.
  */
 export function editorParallaxAnchor(
     app: App,
@@ -940,13 +900,10 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
     if (cam) {
         uiCam.viewProjection.set(cam.viewProjection);
         copyRebasedProjection(uiCam, cam);
-        // In the same statement group as the write it names: a revision published
-        // apart from the matrix is a reader's chance to see one without the other.
+        // Publish the revision together with the matrix it names.
         uiCam.revision++;
         const box = cam.viewport;
-        // ...and then where the image actually lands inside it, which is the same
-        // rect only while the present does not letterbox. screenToWorld maps a
-        // point through THIS, so it has to be the picture's rect, not the camera's.
+        // screenToWorld maps through the rect the picture lands in, which letterboxing makes differ from the camera's.
         const policy = app.hasResource(ScreenScaling)
             ? app.getResource(ScreenScaling).renderPolicy
             : undefined;
@@ -955,9 +912,7 @@ function syncUICameraInfo(app: App, frameCanvas: FrameCanvas, width: number, hei
         uiCam.vpY = box.y + (shown?.y ?? 0);
         uiCam.vpW = shown?.width ?? box.w;
         uiCam.vpH = shown?.height ?? box.h;
-        // The box UI lays out within, from the fit the camera was built from (the frame's Canvas). The editor's free-zoom
-        // view gets the fixed design box so UI doesn't reflow with the zoom (see uiLayoutRect), and a selected device
-        // preset overrides its aspect (uiPreviewAspect; 0 in a shipped game keeps the design aspect).
+        // The UI layout box. The editor view keeps a fixed design box so zooming does not reflow UI (see uiLayoutRect).
         const previewAspect = app.hasResource(EditorView) ? app.getResource(EditorView).uiPreviewAspect : 0;
         const rect = uiLayoutRect(cam, frameCanvas.fit, width, height, previewAspect);
         uiCam.worldLeft = rect.left;
@@ -990,9 +945,7 @@ function publishScreenOverlay(
     const overlay = app.getResource(ScreenOverlay);
     overlay.surfaceW = width;
     overlay.surfaceH = height;
-    // A layer any camera shows, this frame shows. `Camera.cullingMask` is a
-    // statement about layers rather than about geometry, so it survives the
-    // screen leaving the cameras' passes.
+    // A layer any camera shows is shown this frame.
     let mask = 0;
     let hasScreenCamera = false;
     for (const cam of cameras) {
@@ -1004,7 +957,7 @@ function publishScreenOverlay(
     const primary = primaryScreenCamera(cameras);
 
     if (primary?.entity === EDITOR_VIEW_ENTITY && app.hasResource(EditorView) && app.getResource(EditorView).screenUi === false) {
-        // A still of the world from the editor's eye: the screen's UI is no part of it (EditorView.screenUi).
+        // A still from the editor's eye leaves out the screen UI (EditorView.screenUi).
         overlay.active = false;
         return;
     }
@@ -1038,7 +991,7 @@ function publishScreenOverlay(
  */
 function drawEyes(app: App, pipeline: RenderPipeline, xr: XRPresentationState, rig: CameraInfo, registry: CppRegistry,
     elapsed: number, clearColor: { x: number; y: number; z: number; w: number } | undefined): void {
-    // Named for the controllers and the head, which are placed through the same rig next frame.
+    // Controllers and head are placed through this rig next frame.
     xr.rigEntity = rig.entity;
     const t = app.world.tryGet(rig.entity as Entity, Transform) as CameraTransformFields | null;
     const camera = app.world.tryGet(rig.entity as Entity, Camera) as CameraFields | null;
@@ -1050,15 +1003,14 @@ function drawEyes(app: App, pipeline: RenderPipeline, xr: XRPresentationState, r
     const heading = t ? headingOf(t.worldRotation) : 0;
     const unitsPerMeter = worldUnitsPerMeter();
     const origin = renderOrigin();
-    // One shadow plan for both eyes: the view that sees what either sees. Per eye, the second's cascades are the first's stale
-    // ones and the atlas is drawn twice a frame and kept by neither.
+    // Both eyes share one shadow plan; per eye, the atlas would be drawn twice and kept by neither.
     const shared = sharedEyeView({ position, heading }, xr.views, unitsPerMeter, origin);
     if (shared) Renderer.setShadowView(shared);
-    // And one collect: the first eye culls and collects for the view both share, the others draw that list from their own.
+    // Likewise one collect for the shared view.
     if (shared) Renderer.setCollectView(shared);
     for (let i = 0; i < xr.views.length; i++) {
         const eye = xr.views[i]!;
-        // Each eye its own history: one shared, a temporal pass blends the left eye's picture into the right's.
+        // Each eye has its own temporal history.
         Renderer.setTemporalView(i + 1);
         const placed = placeEye({ position, heading }, eye, unitsPerMeter, origin);
         prepareRenderView(app, { position: placed.position, perspective: true,
@@ -1078,7 +1030,7 @@ function drawEyes(app: App, pipeline: RenderPipeline, xr: XRPresentationState, r
             replay: i > 0 && shared !== null,
         });
     }
-    // The cameras after the eyes (into textures) plan for their own views, and are their targets' only view.
+    // Later texture cameras are their targets' only view.
     Renderer.setTemporalView(0);
     if (shared) { Renderer.setShadowView(null); Renderer.setCollectView(null); }
 }
@@ -1122,49 +1074,37 @@ export function cameraPlugin(
         name: 'camera',
         profileDomain: 'render',
         build(app: App) {
-            // Null on the native core: the two engine queries this plugin makes are
-            // answered by the registry there (see canvasEntityOf / cameraEntitiesOf),
-            // and the frame itself goes through the Renderer's backend.
+            // Null on the native core, where the registry answers (see canvasEntityOf / cameraEntitiesOf).
             const module = app.wasmModule;
             const cppRegistry = app.world.getCppRegistry()!;
             const pipeline = app.pipeline!;
-            // Per-App scratch pool for collectCameras — one per plugin instance,
-            // so two Apps running at once never clobber each other's CameraInfo.
+            // Per plugin instance, so two Apps never share CameraInfo scratch.
             const cameraInfoPool: CameraInfo[] = [];
-            // The early UI peek must never overwrite the last submitted views.
+            // The early UI peek must not overwrite the last submitted views.
             let nextDemandPool: CameraInfo[] = [], drawnDemandPool: CameraInfo[] = [];
             let drawnDemandViews: readonly CameraInfo[] = [];
             let drawnDemandPolicy: RenderResolution | undefined;
-            // Last size pushed to the renderer — resize only when it actually
-            // changes (the C++ viewport state persists across frames), so a stable
-            // viewport pays no per-frame WASM crossing. Mirrors RenderPipeline.render.
+            // Last size sent to the renderer; resize only on change.
             let lastResizeW = 0;
             let lastResizeH = 0;
 
-            // The editor view is inactive by default — shipped games never touch
-            // it; the editor activates it in edit mode (see desktop EngineHost).
+            // Inactive by default; the editor activates it in edit mode.
             app.insertResource(EditorView, { ...DEFAULT_EDITOR_VIEW });
-            // Its lighting is the view's too: untouched, the scene renders by its own.
+            // Untouched view lighting leaves the scene's own.
             app.insertResource(EditorViewLighting, { ...DEFAULT_EDITOR_VIEW_LIGHTING });
             let lastViewLighting = '';
-            // And its shading: clay or albedo for the eye alone, shaded for everything else.
+            // Untouched view shading renders shaded.
             app.insertResource(EditorViewShading, { ...DEFAULT_EDITOR_VIEW_SHADING });
             let lastViewShading: ViewShading | null = null;
             let lastViewWeights = '';
             let lastViewSelection = '';
-            // Where the engine measures parallax from: '' is the drawing camera, as a fresh engine starts.
+            // '' means the drawing camera, the engine's default.
             let lastParallaxAnchor = '';
-            // The camera director: by default it just tracks the active camera;
-            // games call setViewTarget(app, entity, {time, curve}) to blend, or
-            // shakeCamera(app, {...}) to shake. Fresh state (own arrays) per App.
+            // Fresh director state per App; see setViewTarget and shakeCamera.
             app.insertResource(CameraDirector, createDirectorState());
-            // The camera queries belong to the plugin that resolves the camera,
-            // not to one core's bootstrap: the native core never runs corePlugin,
-            // and publishing them there left both null on every device.
+            // Published by this plugin, not the core bootstrap: the native core never runs corePlugin.
             app.insertResource(CameraView, new CameraViewAPI(app));
-            // Published beside it, not instead of it: a system inside the frame
-            // wants the camera being resolved, and an overlay on the picture wants
-            // the one that drew it. Two questions, so two resources.
+            // CameraView is the camera being resolved; PresentedCameraView is the one that drew the picture.
             app.insertResource(PresentedCameraView, presentedCameraView(app));
 
             const viewport = getViewportSize ?? (() => {
@@ -1183,8 +1123,7 @@ export function cameraPlugin(
                 _fn: () => {
                     const { width, height } = viewport();
                     const now = app.getResource(Time).elapsed;
-                    // Peek (advance=false): the render system's tick of the director's blend is the authoritative one.
-                    // Same scenes and Canvas as that render: the UI lays out in between, from what this publishes.
+                    // Peek without advancing the blend, with the same scenes and Canvas the render will use.
                     const activeScenes = runningScenes(app);
                     const frameCanvas = resolveFrameCanvas(app, module, cppRegistry, app.world, activeScenes);
                     const cameras = resolveCameras(app, module, cppRegistry, width, height, app.world, activeScenes, frameCanvas, cameraInfoPool, now, 'peek');
@@ -1198,11 +1137,11 @@ export function cameraPlugin(
                 _params: [],
                 _fn: () => {
                     if (!pipeline.renderingEnabled) return;
-                    // In a headset the screen is the session's framebuffer, both eyes side by side.
+                    // In a headset the screen is the session framebuffer, both eyes side by side.
                     const xr = xrPresentation(app);
                     const { width, height } = xr ? { width: xr.framebufferWidth, height: xr.framebufferHeight } : viewport();
                     if (width === 0 || height === 0) return;
-                    // Materials and camera motion share gameplay's clock, including pause, time scale and explicit stepping.
+                    // Materials and camera motion run on gameplay's clock.
                     const elapsed = app.getResource(Time).elapsed;
                     const activeScenes = runningScenes(app);
                     const frameCanvas = resolveFrameCanvas(app, module, cppRegistry, app.world, activeScenes);
@@ -1214,8 +1153,7 @@ export function cameraPlugin(
                         return app.measureFrameScope('render.resolveCameras', () =>
                             resolveCameras(app, module, cppRegistry, width, height, app.world, activeScenes, frameCanvas, pool, elapsed, 'tick'));
                     };
-                    // Render demand checks the final camera state after game and rig
-                    // updates. Resolve once, and only open a GPU frame if needed.
+                    // Render demand compares the final camera state; a GPU frame opens only if needed.
                     const onDemand = !xr && pipeline.demand.enabled;
                     let demandViews: CameraInfo[] | undefined;
                     if (onDemand) {
@@ -1223,8 +1161,7 @@ export function cameraPlugin(
                             pipeline.demand.request();
                         }
                         demandViews = resolveFrameCameras(nextDemandPool);
-                        // Design and integer scaling can have the same camera matrix
-                        // and render size but put the picture in different rectangles.
+                        // Two policies can share a matrix and size yet place the picture differently.
                         if (drawnDemandPolicy !== renderPolicy || !sameCameraViews(drawnDemandViews, demandViews)) {
                             pipeline.demand.request();
                         }
@@ -1248,8 +1185,7 @@ export function cameraPlugin(
 
                     pipeline.setActiveScenes(activeScenes ?? null);
 
-                    // The editor view's lighting reaches the engine only while that view is
-                    // the one drawing; play mode and shipped games push the neutral state.
+                    // Parallax in the editor view follows the game camera. Sent only on change.
                     lastViewLighting = pushEditorViewLighting(
                         module, app.getResource(EditorViewLighting),
                         app.hasResource(EditorView) && app.getResource(EditorView).active,
@@ -1282,9 +1218,7 @@ export function cameraPlugin(
                     app.measureFrameScope('render.uiCameraSync', () =>
                         syncUICameraInfo(app, frameCanvas, width, height, cameras));
 
-                    // The JS-side dispatch of the frame — pairs with the engine's
-                    // cpp.render.* scopes (submit/finalize) and gpu.* to separate the
-                    // orchestration cost from the actual draw-list + GPU cost.
+                    // JS-side frame dispatch, to tell orchestration apart from the cpp.render.* and gpu.* scopes.
                     app.measureFrameScope('render.submit', () => {
                         if (cameras.length === 0) {
                             pipeline.render({
@@ -1292,8 +1226,7 @@ export function cameraPlugin(
                                 viewProjection: IDENTITY,
                                 width, height, elapsed,
                                 clearColor,
-                                // Already opened above. Opening it twice ages the
-                                // render-target pool twice in one frame.
+                                // Opening the frame twice would age the render-target pool twice.
                                 frameAlreadyBegun: true,
                             });
                         } else {
@@ -1302,7 +1235,7 @@ export function cameraPlugin(
                             pipeline.beginScreenCapture(independentScreenDepth && screenCamerasShareColor(cameras));
                             for (const cam of cameras) {
                                 if (xr && cam.renderTarget === 0) {
-                                    // A headset shows one camera, through both eyes; another drawing to the screen has no screen there.
+                                    // A headset shows one camera through both eyes; other screen cameras have no screen there.
                                     if (cam === xrRig) drawEyes(app, pipeline, xr, cam, cppRegistry, elapsed, clearColor);
                                     continue;
                                 }
@@ -1324,8 +1257,7 @@ export function cameraPlugin(
                                     clearColor: cameraClearColor(cam.entity as Entity, clearColor),
                                     cullingMask: cam.cullingMask,
                                     renderTarget: target,
-                                    // The world the camera shows vertically is what the
-                                    // render size matches, so worldPerPixel lands on 1.
+                                    // Matching render size to world height keeps worldPerPixel at 1.
                                     worldHeight: 2 * cam.halfH,
                                     renderPolicy,
                                     pixelArt: cam.pixelPerfect,
@@ -1335,28 +1267,22 @@ export function cameraPlugin(
                             Renderer.setViewport(0, 0, width, height);
                         }
 
-                        // Last, and outside the camera branch: a frame with no
-                        // camera still has a screen. After the post stack, since a
-                        // HUD is not world content for an effect to grade.
-                        // Not in a headset: a HUD pinned to a screen has no screen to pin to there (a world-space UI does).
+                        // Screen overlay comes last, after post effects, even with no camera. A headset has no screen to pin it to.
                         if (!xr && app.hasResource(ScreenOverlay)) {
                             pipeline.renderScreenOverlay({ _cpp: cppRegistry },
                                                          app.getResource(ScreenOverlay));
                         }
-                        // Over the screen's UI too: what an editor draws to work the scene with.
+                        // Editor tools draw over the screen UI.
                         if (!xr) pipeline.renderOverScreen();
                         if (xr) {
                             xr.drawnFrames++;
                             if (!xr.frameActive) xr.missedFrames++;
                         }
-                        // ...and now the frame is over, which is when a borrowed
-                        // swapchain image goes back.
+                        // Returns the borrowed swapchain image.
                         pipeline.endFrame();
                     }, { remainder: 'wait' });
 
-                    // The frame is drawn; say which camera drew it. After the
-                    // submit, so nothing can publish a commit for a picture that
-                    // then failed to render.
+                    // Commit after submit, so a failed render publishes nothing.
                     if (demandViews) {
                         const available = drawnDemandPool;
                         drawnDemandPool = nextDemandPool;
@@ -1368,13 +1294,12 @@ export function cameraPlugin(
                 },
             };
 
-            // Every camera's pipeline (CameraRig.ts): position, rotation, their limits, then the brain's blend to the
-            // director. After Update, so a target moved this frame is framed where it is now (in Update a fast one runs
-            // past the soft zone); before camera collection, so the director blends moved cameras. Play mode only.
+            // Camera rigs run after Update, so targets are framed where they are now, and before camera collection, so the
+            // director blends moved cameras. Play mode only.
             app.addSystemToSchedule(Schedule.PostUpdate, defineSystem(
                 [Res(Time)],
                 (time: TimeData) => {
-                    // Each rig measures its own viewport from the full surface. The primary camera can itself be split-screen.
+                    // Each rig measures its own viewport; the primary camera may be split-screen.
                     const view = app.getResource(UICameraInfo);
                     const cpp = app.world.getCppRegistry();
                     const fit = cpp && app.world.getEntitiesWithComponents([CameraBounds]).length > 0
@@ -1382,28 +1307,25 @@ export function cameraPlugin(
                     const screen = { width: view.screenW, height: view.screenH, fit, policy: presentPolicy(app) };
                     const director = app.hasResource(CameraDirector) ? app.getResource(CameraDirector) : null;
                     const collision = app.hasResource(CameraCollision) ? app.getResource(CameraCollision) : null;
-                    // The targets' world poses are resolved when the frame draws; read before that they are the previous
-                    // frame's, and every stage framed a moving target a frame late. Resolving them now is the pass the
-                    // render system makes again, which then finds nothing to do.
+                    // Resolve world poses now, or every stage frames a moving target one frame late.
                     if (cpp) Renderer.updateTransforms({ _cpp: cpp });
                     cameraRigUpdate(app.world, time.delta, screen, director, collision);
                 },
                 { name: 'CameraRigSystem' },
             ), { runIf: playModeOnly, activeWhen: [FollowTarget, CameraDolly, PositionComposer, LookAtTarget, CameraTargetGroup, GroupFraming, CameraDeoccluder, CameraBounds, CameraBrain, CameraImpulseSource, StateDrivenCamera] });
 
-            // Hands and head where the headset says, after Update has moved the rig: a hand placed before it trails a walking player.
+            // Hands and head follow after Update has moved the rig.
             app.addSystemToSchedule(Schedule.PostUpdate, defineSystem([], () => {
                 if (!xrPresentation(app)) return;
                 const cpp = app.world.getCppRegistry();
-                // The rig's world pose as Update left it, not as last frame drew it.
+                // Take the rig's pose as Update left it.
                 if (cpp) Renderer.updateTransforms({ _cpp: cpp });
                 syncXRPoses(app);
             }, { name: 'XRPoseSystem' }), { activeWhen: [XRController, XRHead] });
 
             app.addSystemToSchedule(Schedule.First, uiCameraSyncSystem);
             app.addSystemToSchedule(Schedule.Last, renderSystem);
-            // What the director decided as the frame was drawn, onto the CameraEvent bus: a game's systems read it the
-            // next frame. After the render, which is where the view is resolved.
+            // The director's decisions reach the CameraEvent bus after rendering; systems read them next frame.
             app.addEvent(CameraEvent);
             app.addSystemToSchedule(Schedule.Last, defineSystem(
                 [Res(CameraDirector), EventWriter(CameraEvent)],
@@ -1418,11 +1340,10 @@ export function cameraPlugin(
     };
 }
 
-/** Draw a camera's current world without stepping gameplay or changing authored cameras. With a `target` (a render target of
- * width x height) the frame goes into it and the screen is left as it was: the host restores the screen's camera state with
- * {@link syncScreenCameras} rather than drawing the screen again. Color-only captures may use a separate depth attachment
- * while drawing and leave the target's depth unused. False with a target while a screen-level effect stack is on,
- * which only the screen can hold. */
+/**
+ * Draw a camera's current world without stepping gameplay. With `target` the screen is left as it was (restore its
+ * camera state with {@link syncScreenCameras}). False with a target while a screen-level effect stack is on.
+ */
 export function renderCameraFrame(app: App, width: number, height: number, entity?: number, target?: number,
     options?: { colorOnly?: boolean }): boolean {
     const pipeline = app.pipeline;
@@ -1484,7 +1405,7 @@ export function renderCameraFrame(app: App, width: number, height: number, entit
     } finally {
         pipeline.endFrame();
     }
-    // A redraw uses the override previously pushed by the regular render system.
+    // A redraw keeps the parallax override the render system pushed.
     if (presented) commitCamera(app, presented, app.getResource(UICameraInfo), anchor);
     return drewCamera;
 }

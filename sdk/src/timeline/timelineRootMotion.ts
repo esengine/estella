@@ -23,43 +23,25 @@
 import type { AnimationClipItem, AnimationExtrapolation, AnimationTrack, TimelineAsset } from './TimelineTypes';
 import { createRootPlacement, sampleRootPlacement, type RootPlacement } from './TimelineEvaluator';
 import type { animationClipWeights, extrapolatedTime } from './timelineAnimation';
+import { q } from '../math/quat';
 
-type Vec3 = { x: number; y: number; z: number };
 type Quat = { w: number; x: number; y: number; z: number };
 
 const IDENTITY = (): RootPlacement => ({ position: { x: 0, y: 0, z: 0 }, rotation: { w: 1, x: 0, y: 0, z: 0 } });
 
-function mulQ(a: Quat, b: Quat): Quat {
-    return {
-        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-    };
-}
-const conj = (q: Quat): Quat => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });
-function rotate(q: Quat, v: Vec3): Vec3 {
-    const r = mulQ(mulQ(q, { w: 0, x: v.x, y: v.y, z: v.z }), conj(q));
-    return { x: r.x, y: r.y, z: r.z };
-}
-function normalize(q: Quat): Quat {
-    const n = Math.hypot(q.w, q.x, q.y, q.z) || 1;
-    return { w: q.w / n, x: q.x / n, y: q.y / n, z: q.z / n };
-}
-
 /** `a` then `b` in `a`'s frame. */
 export function composePlacement(a: RootPlacement, b: RootPlacement): RootPlacement {
-    const p = rotate(a.rotation, b.position);
+    const p = q.rotate(a.rotation, b.position);
     return {
         position: { x: a.position.x + p.x, y: a.position.y + p.y, z: a.position.z + p.z },
-        rotation: normalize(mulQ(a.rotation, b.rotation)),
+        rotation: q.normalize(q.mul(a.rotation, b.rotation)),
     };
 }
 
 /** The placement that undoes `a`. */
 export function invertPlacement(a: RootPlacement): RootPlacement {
-    const r = conj(normalize(a.rotation));
-    const p = rotate(r, a.position);
+    const r = q.conjugate(q.normalize(a.rotation));
+    const p = q.rotate(r, a.position);
     return { position: { x: -p.x, y: -p.y, z: -p.z }, rotation: r };
 }
 
@@ -78,7 +60,7 @@ export function blendPlacements(parts: readonly { placement: RootPlacement; weig
         rot.w += q.w * s; rot.x += q.x * s; rot.y += q.y * s; rot.z += q.z * s;
     }
     if (total <= 0) return parts[0]?.placement ?? IDENTITY();
-    return { position: { x: pos.x / total, y: pos.y / total, z: pos.z / total }, rotation: normalize(rot) };
+    return { position: { x: pos.x / total, y: pos.y / total, z: pos.z / total }, rotation: q.normalize(rot) };
 }
 
 /** Where `anim`'s root is at `t` relative to where it is at 0, or nowhere at all when it has no root track. */

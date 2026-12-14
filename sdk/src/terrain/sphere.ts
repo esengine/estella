@@ -355,8 +355,8 @@ export function fitSphereRange(p: SphereTreeParams, eye: readonly [number, numbe
 /** The node of `level` on `face` that holds (u, v). */
 export function nodeAt(levels: number, face: number, level: number, u: number, v: number): SphereNode {
     const n = 2 ** (levels - 1 - level);
-    const clamp = (x: number) => Math.min(Math.max(Math.floor((x + 1) / 2 * n), 0), n - 1);
-    return { face, level, ix: clamp(u), iz: clamp(v) };
+    const toCell = (x: number) => Math.min(Math.max(Math.floor((x + 1) / 2 * n), 0), n - 1);
+    return { face, level, ix: toCell(u), iz: toCell(v) };
 }
 
 /** A key that names a node, for the pages and the children a terrain keeps by it. */

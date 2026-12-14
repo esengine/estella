@@ -19,11 +19,11 @@ import { withScratch } from '../wasm/wasmScratch';
 import { installBlobShadows } from './blobShadow';
 
 function packRgba(colors: number[], v: number): number {
-    const clamp = (x: number) => Math.max(0, Math.min(255, Math.round(x * 255)));
-    return (clamp(colors[v * 4 + 0] ?? 1)
-        | (clamp(colors[v * 4 + 1] ?? 1) << 8)
-        | (clamp(colors[v * 4 + 2] ?? 1) << 16)
-        | (clamp(colors[v * 4 + 3] ?? 1) << 24)) >>> 0;
+    const toByte = (x: number) => Math.max(0, Math.min(255, Math.round(x * 255)));
+    return (toByte(colors[v * 4 + 0] ?? 1)
+        | (toByte(colors[v * 4 + 1] ?? 1) << 8)
+        | (toByte(colors[v * 4 + 2] ?? 1) << 16)
+        | (toByte(colors[v * 4 + 3] ?? 1) << 24)) >>> 0;
 }
 
 /** The inline vertices are the codec's, not a field's — known before the plugin builds (scene.ts declares them as well). */

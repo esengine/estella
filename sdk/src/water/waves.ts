@@ -17,6 +17,7 @@
  */
 
 import { worldGravity, worldUnitsPerMeter } from '../ecs/worldUnits';
+import { fract } from '../math/scalar';
 
 /** Gravitational acceleration in the project's length units per second squared: the project's gravity (its 3D physics'). */
 export function waterGravity(): number {
@@ -285,9 +286,6 @@ export function surfEnvelope(shore: number, reach: number): number {
     return shoal * runUp;
 }
 
-function fract(x: number): number {
-    return x - Math.floor(x);
-}
 
 function smooth01(t: number): number {
     const c = Math.min(Math.max(t, 0), 1);

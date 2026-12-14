@@ -10,13 +10,8 @@ import { cameraScreenToWorld, projectCameraPoint, projectDirectionAt, nearPlaneS
     createInvVPCache, cameraScreenRay, type WorldCameraProjection, type WorldRay } from '../ui/util/math';
 
 /**
- * Per-App camera-space query API: screen<->world conversions, the world-space
- * mouse position, and the active camera's world bounds.
- *
- * Reads the per-App {@link UICameraInfo} resource. Each App holds its own
- * instance (published as the {@link CameraView} resource) and its own
- * inverse-view-projection cache, so two Apps running at once never share a
- * single cached `app` or clobber each other's cache.
+ * Per-App camera queries: screen/world conversion, the world mouse position and the view's world bounds. Each App
+ * holds its own instance and matrix cache.
  */
 /** How far inside a cut lands, as a fraction of the retained segment. */
 const CLIP_NUDGE = 1e-4;
@@ -46,11 +41,8 @@ export class CameraViewAPI {
     private readonly invVPCache = createInvVPCache();
 
     /**
-     * @param lens_ Which camera this view answers for. The default is the one
-     *              being resolved — what a system inside the frame wants.
-     *              Anything aligning to the PICTURE wants
-     *              {@link PresentedCameraView}: the live one moves mid-frame and
-     *              can hold a state no frame was drawn from.
+     * @param lens_ Which camera to answer for: the one being resolved by default; pass {@link PresentedCameraView}
+     * to align to the drawn picture.
      */
     constructor(
         private readonly app_: App,
@@ -74,17 +66,8 @@ export class CameraViewAPI {
     }
 
     /**
-     * Where a screen point lands on the world plane at @p planeZ.
-     *
-     * @p screenX / @p screenY are FRAMEBUFFER pixels, y growing up from the
-     * bottom edge. For the pointer use {@link pointerToWorld}, which takes
-     * `input.mouseX` / `input.mouseY` as they come.
-     *
-     * A screen point is a ray. Orthographically its x/y do not vary along it, so
-     * the plane is irrelevant and the default answers for everyone. Under a
-     * perspective camera it decides the answer, and the right plane is the one
-     * the thing being hit or dragged actually sits on — z = 0 would place a
-     * sprite at z = -400 wherever its shadow on the 2D plane happens to fall.
+     * Where a screen point (framebuffer pixels, y up) lands on the world plane at `planeZ`. The plane matters only
+     * under perspective, where it must be the one the target sits on. For the pointer use {@link pointerToWorld}.
      */
     screenToWorld(screenX: number, screenY: number, planeZ = 0): { x: number; y: number } | null {
         const cam = this.cam();
@@ -92,15 +75,7 @@ export class CameraViewAPI {
         return cameraScreenToWorld(cam, this.invVPCache, screenX, screenY, planeZ);
     }
 
-    /**
-     * Where the POINTER lands on the world plane at @p planeZ, taking the
-     * coordinates {@link Input} reports (`input.mouseX` / `input.mouseY`, a
-     * touch's x / y): CSS pixels, y down from the top.
-     *
-     * `screenToWorld` takes framebuffer pixels with y UP — what the renderer and
-     * the editor viewport work in. Feeding it the pointer directly mirrors the
-     * answer about the viewport's centre; this is the call a game wants.
-     */
+    /** Where the pointer (`input.mouseX/Y` or a touch: CSS pixels, y down) lands on the world plane at `planeZ`. */
     pointerToWorld(pointerX: number, pointerY: number, planeZ = 0): { x: number; y: number } | null {
         const s = this.pointerScreen(pointerX, pointerY);
         return s ? this.screenToWorld(s.x, s.y, planeZ) : null;
@@ -119,12 +94,8 @@ export class CameraViewAPI {
     }
 
     /**
-     * The world ray a screen point names — what `screenToWorld` intersects with
-     * the z plane. Callers that drag along an arbitrary plane (an editor moving
-     * along a world axis, a pick against the ground) need the ray itself: a
-     * z-keyed answer cannot express a plane that is not z-keyed.
-     * The origin is on the near plane. A finite far plane supplies the maximum
-     * distance for visibility-sensitive queries such as entity picking.
+     * The world ray through a screen point, for dragging or picking against an arbitrary plane. It starts on the near
+     * plane; a finite far plane gives its maximum distance.
      */
     screenRay(screenX: number, screenY: number): WorldRay | null {
         const cam = this.cam();
@@ -133,15 +104,8 @@ export class CameraViewAPI {
     }
 
     /**
-     * Where the world point lands on screen — the inverse of `screenToWorld`,
-     * taking the same third dimension. Under a perspective camera a point at
-     * @p worldZ projects nowhere near its shadow on the 2D plane, so anything
-     * drawing an overlay ON an entity (an outline, a gizmo, a screen rect) has to
-     * pass the entity's z or it draws where the entity is not.
-     *
-     * Null means the point has NO screen position: no camera, or it stands at or
-     * behind the eye, where the divide mirrors it to the far side of the view.
-     * Outside the viewport is NOT that, and keeps its coordinates.
+     * Where a world point lands on screen, the inverse of `screenToWorld`. Pass the entity's z under perspective.
+     * Null when there is no camera or the point is at or behind the eye; off-screen points keep their coordinates.
      */
     worldToScreen(worldX: number, worldY: number, worldZ = 0): { x: number; y: number } | null {
         const cam = this.cam();
@@ -151,12 +115,8 @@ export class CameraViewAPI {
     }
 
     /**
-     * The part of segment @p a → @p b inside the requested depth planes.
-     *
-     * @details One end behind the eye still leaves a visible part, and dropping the
-     *          whole segment is what makes a wireframe come apart as the eye moves
-     *          into it. Set `clipFarPlane` to also cut at the far plane, for
-     *          overlays that must match the rendered depth range.
+     * The part of segment `a`→`b` in front of the near plane, so a segment with one end behind the eye stays visible.
+     * `clipFarPlane` also cuts at the far plane, for overlays that must match the rendered depth range.
      */
     clipSegment(a: Vec3, b: Vec3, clipFarPlane = false): { a: Vec3; b: Vec3 } | null {
         const cam = this.cam();
@@ -225,11 +185,7 @@ export class CameraViewAPI {
 export const CameraView = defineResource<CameraViewAPI>(null!, 'CameraView');
 
 /**
- * The same queries, against the camera the last frame was actually drawn with.
- *
- * One implementation, two sources: a second projection written over the commit
- * would be a second near-plane cut to keep in step, and a wireframe cut by one
- * and drawn by the other comes apart exactly where a segment leaves the view.
+ * The same queries against the camera the last frame was drawn with: one implementation, two sources.
  * @beta
  */
 export const PresentedCameraView = defineResource<CameraViewAPI>(null!, 'PresentedCameraView');

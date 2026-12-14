@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    vec3.ts
- * @brief   Vec3 helpers operating on the canonical `Vec3` ({x,y,z}) type. Pure:
- *          every op returns a new Vec3. Exposed as the `v3` namespace.
+ * @brief   Pure `Vec3` helpers, exposed as `v3`. `tuple3` is the `[x, y, z]` form.
  */
 
 import type { Vec3 } from '../types';

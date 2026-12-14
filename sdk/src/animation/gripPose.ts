@@ -25,6 +25,7 @@ import { q } from '../math/quat';
 import type { Entity } from '../types';
 import { leanQuat } from './quatMix';
 import { boneDistance, closeFinger, surfacesUnder, type PlacedSurface } from './gripContact';
+import { v3 } from '../math/vec3';
 
 /** How one finger is held. @experimental */
 export interface GripFinger {
@@ -150,12 +151,9 @@ const CLOSED = [Math.PI / 2, (100 * Math.PI) / 180, (70 * Math.PI) / 180];
 const SPREAD = (15 * Math.PI) / 180;
 const FAN: Record<FingerName, number> = { thumb: 0, index: 1, middle: 0.15, ring: -0.6, pinky: -1 };
 
-const add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
-const scale = (a: Vec3, k: number): Vec3 => ({ x: a.x * k, y: a.y * k, z: a.z * k });
-const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
-const norm = (a: Vec3): Vec3 => { const l = Math.hypot(a.x, a.y, a.z); return l < 1e-9 ? { x: 0, y: 0, z: 0 } : scale(a, 1 / l); };
+const { add, sub, dot, scale, cross } = v3;
+/** Unit vector; one shorter than 1e-9 is zero. */
+const norm = (a: Vec3): Vec3 => { const l = v3.len(a); return l < 1e-9 ? v3.create() : v3.scale(a, 1 / l); };
 const axisAngle = (axis: Vec3, radians: number): Quat => {
     const s = Math.sin(radians / 2);
     return { w: Math.cos(radians / 2), x: axis.x * s, y: axis.y * s, z: axis.z * s };
@@ -198,7 +196,7 @@ const clampTo = (v: number, lo: number, hi: number): number => (v > lo ? (v < hi
 
 /** A finger's three joint bends and its lean, in radians: a bend by joint where it says one, else its curl and base. */
 function anglesOf(name: FingerName, finger: GripFinger | undefined): [number, number, number, number] {
-    const curl = clamp01(finger?.curl ?? 0), base = clamp01(finger?.base ?? finger?.curl ?? 0);
+    const curl = clamp01OrZero(finger?.curl ?? 0), base = clamp01OrZero(finger?.base ?? finger?.curl ?? 0);
     const bend = (i: number, fallback: number): number => {
         const deg = finger?.bend?.[i];
         return typeof deg === 'number' && Number.isFinite(deg) ? clampTo(deg, -45, 130) * RAD : fallback;
@@ -216,12 +214,12 @@ function numbersOf(pose: GripPoseDef | null, out: Float64Array): void {
         const angles = name === 'thumb' ? [0, 0, 0, 0] : anglesOf(name, pose?.[name]);
         for (const a of angles) out[i++] = a;
     }
-    out[REACH] = clamp01(pose?.thumb?.opposition ?? 0);
+    out[REACH] = clamp01OrZero(pose?.thumb?.opposition ?? 0);
     out[TO_INDEX] = pose?.thumb?.to === 'index' ? 1 : 0;
     out[GAP] = Math.max(0, pose?.thumb?.gap ?? 0);
 }
 
-const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
+const clamp01OrZero = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 
 /**
  * A pose with every finger said joint by joint, in degrees: what an editor starts from when a preset is to be changed one joint at a time. It holds
@@ -237,7 +235,7 @@ export function gripPoseByJoint(pose: GripPoseDef): GripPoseDef {
         return { curl: finger?.curl ?? 0, bend: [deg(a0), deg(a1), deg(a2)], fan: side ? deg(lean / side) : 0 };
     };
     const out: GripPoseDef = {
-        thumb: { opposition: clamp01(pose.thumb?.opposition ?? 0), to: pose.thumb?.to === 'index' ? 'index' : 'fingers', gap: Math.max(0, pose.thumb?.gap ?? 0) },
+        thumb: { opposition: clamp01OrZero(pose.thumb?.opposition ?? 0), to: pose.thumb?.to === 'index' ? 'index' : 'fingers', gap: Math.max(0, pose.thumb?.gap ?? 0) },
         index: byJoint('index', pose.index), middle: byJoint('middle', pose.middle), ring: byJoint('ring', pose.ring), pinky: byJoint('pinky', pose.pinky),
     };
     if (pose.trigger) out.trigger = byJoint('index', pose.trigger);
@@ -680,8 +678,8 @@ function holdHand(world: World, state: HandState, poseName: string, def: GripPos
         if (pose) state.wanted.set(state.posed);
         state.settled = false;
     }
-    const wantedWeight = pose ? clamp01(weight) : 0;
-    const press = pose?.trigger ? clamp01(trigger) : 0;
+    const wantedWeight = pose ? clamp01OrZero(weight) : 0;
+    const press = pose?.trigger ? clamp01OrZero(trigger) : 0;
     if (press !== state.trigger) { state.trigger = press; state.settled = false; }
     if (wantedWeight !== state.weight) state.settled = false;
     if (state.settled && !moved && standsAsWritten(world, state)) return;

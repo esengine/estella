@@ -34,6 +34,7 @@ import {
     type UIControllerData,
 } from './ui-controller';
 import { UIGear, type UIGearData } from './ui-gear';
+import { lerp } from '../../math/scalar';
 
 // ─── Pure field/value helpers ───────────────────────────────────────────────
 
@@ -49,9 +50,6 @@ export function isLerpable(v: unknown): boolean {
     return false;
 }
 
-function lerp(a: number, b: number, t: number): number {
-    return a + (b - a) * t;
-}
 
 /**
  * Interpolate between two gear values at `t`. Handles number, Color (r/g/b/a),

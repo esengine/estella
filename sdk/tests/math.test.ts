@@ -35,6 +35,8 @@ describe('scalar', () => {
         expect(scalar.smoothstep(0, 1, -1)).toBe(0);
         expect(scalar.smoothstep(0, 1, 2)).toBe(1);
         expect(scalar.smoothstep(0, 1, 0.5)).toBe(0.5);
+        expect([scalar.smoothstep(2, 2, 1), scalar.smoothstep(2, 2, 2)]).toEqual([0, 1]);
+        expect(scalar.smoothstep(1, 0, 0.75)).toBeCloseTo(0.15625);
     });
     it('mod is euclidean (sign of divisor)', () => {
         expect(scalar.mod(-1, 4)).toBe(3);

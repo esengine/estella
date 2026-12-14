@@ -11,6 +11,7 @@
 import { erodeHeightfield } from '../../../sdk/src/terrain/heightfield';
 import { growGrid, landHollow, landHorizon, landRivers, landSky, landWater, shrinkGrid, wearLand, workSide, type LandHorizon } from './landDrainage';
 import { LandBuildError, landInWorldUnits, validateLandSource, type LandLayer, type LandMap, type LandStand, type LandSource, type LandStep, type LinePoint, type Point2, type Where } from './landSource';
+import { clamp, lerp as mix, smoothstep as smooth } from '../../../sdk/src/math/scalar';
 
 export interface BakedRiver {
     name: string;
@@ -181,9 +182,6 @@ export function wornNoise(x: number, z: number, seed: number, octaves: number, w
 }
 /** How hard a slope holds the finer folds off it when `worn` is 1. */
 const WORN_HOLD = 1.6;
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x));
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-const smooth = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const ridged = (v: number): number => 1 - Math.abs(2 * v - 1);
 
 // ---- lines and outlines ----------------------------------------------------------
@@ -671,7 +669,8 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
                         }
                     }
                     const lo = Math.max(y[from]! - most * (s - from), y[to]! - most * (to - s)), hi = Math.min(y[from]! + most * (s - from), y[to]! + most * (to - s));
-                    y[s] = clamp(sum / got, lo, hi);
+                    // The bounds cross where the ends are too far apart for the grade: `hi` wins.
+                    y[s] = Math.min(hi, Math.max(lo, sum / got));
                 }
                 for (let s = from + 1; s < to; s++) y[s] = clamp(y[s]!, y[s - 1]! - most, y[s - 1]! + most);
                 for (let s = to - 1; s > from; s--) y[s] = clamp(y[s]!, y[s + 1]! - most, y[s + 1]! + most);
@@ -1131,7 +1130,7 @@ function runStep(g: Grid, step: LandStep, index: number, source: LandSource, out
             return;
         }
         case 'clamp':
-            each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, clamp(h[k]!, step.min ?? -Infinity, step.max ?? Infinity), m); });
+            each(whole, (i, j, k) => { const m = mask(i, j); if (m > 0) h[k] = mix(h[k]!, Math.min(step.max ?? Infinity, Math.max(step.min ?? -Infinity, h[k]!)), m); });
             return;
         default:
             throw new LandBuildError(`there is no op "${String((step as { op: string }).op)}"`);

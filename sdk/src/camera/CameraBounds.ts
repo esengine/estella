@@ -2,15 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CameraBounds.ts
- * @brief   The world rectangle an orthographic camera may not look outside of —
- *          what keeps a level's edge at the edge of the screen instead of
- *          showing the void beyond it.
+ * @brief   The world rectangle an orthographic camera may not look outside of.
  *
- * A constraint on where the camera IS, not on what moved it: a followed camera,
- * a scripted one and a blended one all end their frame inside the same
- * rectangle, because the clamp runs after they have all had their say. Each
- * axis is independent and opts in by naming a real interval (max > min), so a
- * component left at its defaults constrains nothing.
+ * Clamps after follow, script and blend. Each axis opts in with max > min.
  */
 import { defineComponent, Transform, Camera, ProjectionType } from '../ecs/component';
 import { cameraAspect, cameraViewportPixels, orthographicFrame, type CameraAspectInput } from './cameraAspect';
@@ -54,9 +48,7 @@ export function clampCameraAxis(
 export function cameraBoundsUpdate(world: World, screen: CameraAspectInput = 0): void {
     for (const e of world.getEntitiesWithComponents([CameraBounds, Camera, Transform])) {
         const camera = world.get(e, Camera);
-        // The half extents of a perspective camera depend on how far away the
-        // thing being framed is, which is not a property of the camera; leaving
-        // it alone beats clamping it against a number that means nothing here.
+        // A perspective camera's extents depend on the framed distance, so there is nothing to clamp against.
         if (camera.projectionType !== ProjectionType.Orthographic) continue;
         const bounds = world.get(e, CameraBounds);
         const transform = world.get(e, Transform);

@@ -102,7 +102,7 @@ function footprintOf(m: RecipeMember, scale: number): number {
         m.grounding ? Math.hypot(...m.grounding.size) * Math.abs(scale) / 2 : 0);
 }
 
-const lerp = (range: readonly [number, number] | undefined, t: number, fallback: number): number =>
+const lerpRange = (range: readonly [number, number] | undefined, t: number, fallback: number): number =>
     range ? range[0] + (range[1] - range[0]) * t : fallback;
 
 /** Pack common cells into a small integer. Outside that range the key carries the full coordinates. */
@@ -314,8 +314,8 @@ export class WorldPlan {
             const count = m.count ? m.count[0] + Math.floor(h(0, 0) * (m.count[1] - m.count[0] + 1)) : 1;
             for (let k = 0; k < count; k++) {
                 if (m.chance !== undefined && h(1, k) >= m.chance) continue;
-                const angle = lerp(m.arc, h(2, k), h(2, k) * 360) * Math.PI / 180;
-                const dist = lerp(m.ring, h(3, k), 0);
+                const angle = lerpRange(m.arc, h(2, k), h(2, k) * 360) * Math.PI / 180;
+                const dist = lerpRange(m.ring, h(3, k), 0);
                 const x = c.x + Math.cos(angle) * dist, z = c.z + Math.sin(angle) * dist;
                 const p = this.place(groupId, layer.def, r, m, k, x, z, c.biome, h(4, k));
                 if (typeof p === 'string') continue;
@@ -335,7 +335,7 @@ export class WorldPlan {
         const why = this.standing(field, m);
         if (why) return why;
         const h = hash01(this.worldHash_, hashString(group), hashString(m.id), k, 7);
-        const yaw = (turn || h) * Math.PI * 2, scale = lerp(m.scale, hash01(this.worldHash_, hashString(group), k, 11), 1);
+        const yaw = (turn || h) * Math.PI * 2, scale = lerpRange(m.scale, hash01(this.worldHash_, hashString(group), k, 11), 1);
         let grounding: GroundFit | undefined;
         if (m.grounding) {
             const result = fitGroundFootprint(this.env.inputs, x, z, yaw, scale, m.grounding, m);

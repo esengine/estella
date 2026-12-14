@@ -24,6 +24,7 @@ import { log } from '../util/logger';
 import { q, slerpQuat } from '../math/quat';
 import type { Entity } from '../types';
 import { askHeldHands, findHand, gripPose, gripPoseFromJson, palmFrameOf, releaseGripPoses, type GripPoseDef, type HeldHand } from './gripPose';
+import { v3 } from '../math/vec3';
 
 interface Vec3 { x: number; y: number; z: number }
 interface Quat { w: number; x: number; y: number; z: number }
@@ -152,12 +153,9 @@ export function captureFingerPose(world: World, hand: Entity): FingerPoseDef {
 /** A place, a turn and an even scale. */
 interface Pose3 { p: Vec3; r: Quat; s: number }
 
-const add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const scale = (a: Vec3, k: number): Vec3 => ({ x: a.x * k, y: a.y * k, z: a.z * k });
-const len = (a: Vec3): number => Math.hypot(a.x, a.y, a.z);
-const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
-const norm = (a: Vec3): Vec3 => { const l = len(a); return l < 1e-12 ? { x: 0, y: 0, z: 0 } : scale(a, 1 / l); };
+const { add, sub, scale, len, dot } = v3;
+/** Unit vector; one shorter than 1e-12 is zero. */
+const norm = (a: Vec3): Vec3 => { const l = v3.len(a); return l < 1e-12 ? v3.create() : v3.scale(a, 1 / l); };
 const then = (a: Pose3, b: Pose3): Pose3 => ({ p: add(a.p, q.rotate(a.r, scale(b.p, a.s))), r: q.normalize(q.mul(a.r, b.r)), s: a.s * b.s });
 const inverse = (a: Pose3): Pose3 => { const r = q.conjugate(a.r), s = 1 / a.s; return { p: scale(q.rotate(r, a.p), -s), r, s }; };
 

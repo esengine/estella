@@ -2,16 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CameraTargetGroup.ts
- * @brief   Several targets framed as one: a target group and its framing.
+ * @brief   Frames several targets as one.
  *
- * @details A `CameraTargetGroup` stands where its members are: each frame its entity is put at their centre, so any
- *          stage that takes one target (FollowTarget, LookAtTarget, PositionComposer, CameraDolly) frames the group by
- *          being given the group's entity. Members count by their weight; one of weight 0 is left out.
- *
- *          `GroupFraming` on a camera then sizes the shot to the group: the box that holds every member (each a sphere
- *          of the group's `radius`), seen from the camera, is made to fill `framingSize` of the screen. A camera zooms to
- *          do it (its orthoSize, or its field of view) or dollies, moving along where it looks; a dolly that reaches its
- *          range zooms for the rest. A finalize stage (CameraRig.ts): it runs after the camera is placed and aimed.
+ * A `CameraTargetGroup` entity sits at the weighted centre of its members, so single-target stages can follow it.
+ * `GroupFraming` zooms or dollies until the members' box fills `framingSize` of the screen.
  */
 import { defineComponent, Transform, Camera, type CameraData } from '../ecs/component';
 import type { World } from '../ecs/world';
@@ -22,6 +16,8 @@ import { FollowTarget } from './FollowTarget';
 import { LookAtTarget } from './LookAtTarget';
 import { PositionComposer } from './PositionComposer';
 import { renderWorldPosition } from '../render/renderWorldPosition';
+import { clamp } from '../math/scalar';
+import { q } from '../math/quat';
 
 type Vec3 = { x: number; y: number; z: number };
 type Quat = { x: number; y: number; z: number; w: number };
@@ -130,16 +126,7 @@ export const GroupFraming = defineComponent<GroupFramingData>('GroupFraming', {
   },
 });
 
-const rotate = (q: Quat, v: Vec3): Vec3 => {
-  const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
-  return { x: v.x + q.w * tx + (q.y * tz - q.z * ty), y: v.y + q.w * ty + (q.z * tx - q.x * tz), z: v.z + q.w * tz + (q.x * ty - q.y * tx) };
-};
-const conjugate = (q: Quat): Quat => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
-const normalize = (q: Quat): Quat => {
-  const n = Math.hypot(q.x, q.y, q.z, q.w) || 1;
-  return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
-};
-const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const { rotate, conjugate } = q;
 
 /** The members of a group that count, with their world positions and weights. */
 export function groupMembers(world: World, group: CameraTargetGroupData): { at: Vec3; weight: number }[] {
@@ -188,7 +175,7 @@ export function targetGroupUpdate(world: World): void {
 export function groupBoxInView(
   eye: Vec3, rotation: Quat, center: Vec3, members: readonly { at: Vec3 }[], radius: number,
 ): { halfW: number; halfH: number; near: number; far: number; centerDepth: number } {
-  const inv = conjugate(normalize(rotation));
+  const inv = conjugate(q.normalize(rotation));
   const c = rotate(inv, { x: center.x - eye.x, y: center.y - eye.y, z: center.z - eye.z });
   let halfW = 0, halfH = 0, near = Infinity, far = -Infinity;
   for (const m of members) {
@@ -316,17 +303,15 @@ export function groupFramingUpdate(world: World, dt: number, screen: CameraAspec
     }
 
     const tanHalf = Math.tan((clamp(originalLens(world, e, camera, 'fov'), 1, 179) * Math.PI) / 360);
-    // How far the near face of the box is in front of the group's centre.
+    // From the group's centre to the near face of its box.
     const nearOffset = box.centerDepth - box.near;
     let nearFace = box.near;
     if (framing.adjustment === FramingAdjustment.DollyThenZoom && box.centerDepth > 0) {
-      // Stand where the lens as it is shows the box filling the shot, within the dolly's range; the lens takes the rest.
-      // The move is held apart from where the rig put the camera, and eased, so a rig that places the camera afresh
-      // each frame (a FollowTarget) is not walked along a step a frame.
+      // Dolly within range and let the lens take the rest. The move is eased separately from the rig's position.
       const want = clamp(need / tanHalf + nearOffset, framing.minDistance, framing.maxDistance);
       const was = held.get(world)?.get(e)?.offset ?? 0;
       const offset = was + (box.centerDepth - want - was) * k;
-      const f = rotate(normalize(camT.worldRotation), { x: 0, y: 0, z: -1 });
+      const f = rotate(q.normalize(camT.worldRotation), { x: 0, y: 0, z: -1 });
       const p = { x: eye.x + f.x * offset, y: eye.y + f.y * offset, z: eye.z + f.z * offset };
       const correction = applyCameraCorrection(world, e, camT, eye, p);
       let cams = held.get(world);

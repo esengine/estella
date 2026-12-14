@@ -20,6 +20,7 @@ import { parentEntity } from '../ecs/hierarchy';
 import { worldUnitsPerMeter } from '../ecs/worldUnits';
 import type { Entity } from '../types';
 import { headingOf, placePose, xrPresentation, type QuatLike, type Vec3Like, type XRPoseLike } from './xrPresentation';
+import { q } from '../math/quat';
 
 /** Which of a controller's two poses an entity follows. @experimental */
 export enum XRControllerPose {
@@ -53,23 +54,7 @@ export const XRController = defineComponent<XRControllerData>('XRController', {
 /** Places its entity at the player's head each frame while a headset presents. @experimental */
 export const XRHead = defineTag('XRHead');
 
-function multiplyQuat(a: QuatLike, b: QuatLike): QuatLike {
-    return {
-        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-    };
-}
-const conjugate = (q: QuatLike): QuatLike => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
-function rotate(q: QuatLike, v: Vec3Like): Vec3Like {
-    const r = multiplyQuat(multiplyQuat(q, { x: v.x, y: v.y, z: v.z, w: 0 }), conjugate(q));
-    return { x: r.x, y: r.y, z: r.z };
-}
-function normalize(q: QuatLike): QuatLike {
-    const n = Math.hypot(q.x, q.y, q.z, q.w) || 1;
-    return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
-}
+const { mul: multiplyQuat, conjugate, rotate } = q;
 
 interface TransformLike {
     position: Vec3Like;
@@ -84,18 +69,18 @@ function placeAt(app: App, entity: Entity, position: Vec3Like, orientation: Quat
     const world = app.world;
     const t = world.get(entity, Transform);
     const parent = parentEntity(world, entity);
-    let local = { position, rotation: normalize(orientation) };
+    let local = { position, rotation: q.normalize(orientation) };
     if (parent !== undefined && world.valid(parent) && world.has(parent, Transform)) {
         const p = world.get(parent, Transform) as TransformLike;
-        const inv = conjugate(normalize(p.worldRotation));
+        const inv = conjugate(q.normalize(p.worldRotation));
         const d = rotate(inv, { x: position.x - p.worldPosition.x, y: position.y - p.worldPosition.y, z: position.z - p.worldPosition.z });
         const s = p.worldScale;
         local = {
             position: { x: s.x ? d.x / s.x : 0, y: s.y ? d.y / s.y : 0, z: s.z ? d.z / s.z : 0 },
-            rotation: normalize(multiplyQuat(inv, orientation)),
+            rotation: q.normalize(multiplyQuat(inv, orientation)),
         };
     }
-    world.set(entity, Transform, { ...t, position: local.position, rotation: local.rotation, worldPosition: position, worldRotation: normalize(orientation) });
+    world.set(entity, Transform, { ...t, position: local.position, rotation: local.rotation, worldPosition: position, worldRotation: q.normalize(orientation) });
 }
 
 /**

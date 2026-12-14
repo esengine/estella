@@ -12,6 +12,7 @@
  *          discrete values hold until their sample time passes.
  */
 import type { FieldShape } from './codec';
+import { lerp } from '../../math/scalar';
 
 // Render-clock soft-sync decay, per server tick. Chosen so that at ~1 tick/frame
 // (a 60 fps client on a 60 Hz sim) one frame bends ~10% toward the target; the
@@ -30,9 +31,6 @@ function isQuatKeys(keys: string[]): boolean {
     return set.has('x') && set.has('y') && set.has('z') && set.has('w');
 }
 
-function lerp(a: number, b: number, t: number): number {
-    return a + (b - a) * t;
-}
 
 function nlerpQuat(a: Record<string, number>, b: Record<string, number>, t: number): Record<string, number> {
     // Component-wise lerp toward the nearer cover (negate on negative dot),

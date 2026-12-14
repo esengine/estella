@@ -13,6 +13,7 @@ import type { AudioAPI } from './Audio';
 import type { BusDuckRule } from './AudioMixer';
 import { parseBusEffects, type BusEffectDef } from './BusEffects';
 import type { AudioLoadType } from './PlatformAudioBackend';
+import { clamp01 } from '../math/scalar';
 
 export interface AudioBusDecl {
     name: string;
@@ -42,7 +43,6 @@ export interface AudioProjectConfig {
     encoded?: Record<string, { seconds: number; lead: number }>;
 }
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /** Normalize arbitrary JSON into a valid config (tolerant; drops junk). */
 export function parseAudioProjectConfig(raw: unknown): AudioProjectConfig {

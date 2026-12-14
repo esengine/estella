@@ -9,8 +9,8 @@
  */
 import { blurMask, fractalNoise, parseColor } from './imageNoise';
 import type { ImageAdjust, ImageFilterName } from './imageSource';
+import { clamp01 } from '../math/scalar';
 
-const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 export const lightnessOf = (r: number, g: number, b: number): number => r * 0.2126 + g * 0.7152 + b * 0.0722;
 

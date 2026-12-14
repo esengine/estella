@@ -4,6 +4,7 @@
  * lashes and lips follow the same curved facial surface as the controls change. */
 import { MAX_FACES } from './modelOps';
 import { add, faceArea, faceNormal, normalize, scale, type Face, type PolyMesh, type Vec3 } from './polyMesh';
+import { clamp01 } from '../../../sdk/src/math/scalar';
 
 export const portraitDefaults = {
     eyeWidth: 0,
@@ -86,10 +87,9 @@ export function portrait(mesh: PolyMesh, p: PortraitParams): PolyMesh {
 const { cos, sin, exp, sqrt, abs, max, min, hypot } = Math;
 const tau = Math.PI * 2;
 const G = (x: number, w: number) => exp(-((x / w) ** 2));
-const clamp = (t: number) => min(1, max(0, t));
 const c = (r: number, g: number, b: number): Color => [r, g, b, 1];
 function blend(a: Color, b: Color, t: number): Color {
-    const k = clamp(t);
+    const k = clamp01(t);
     return c(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
 }
 // Vertical station, half breadth, ear plane, front and rear depths, bridge relief and spread.
@@ -152,7 +152,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     const breadth = 1 + q.noseWidth * 0.28;
     const definition = max(0, q.nostril);
     function nasalStation(d: number) {
-        const t = clamp((d - 96) / 14);
+        const t = clamp01((d - 96) / 14);
         return d - lengthShift * t * t * (3 - 2 * t);
     }
     const halfLip = 11.65 + 2.7 * q.mouthWidth;
@@ -230,7 +230,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     const centerDepth = front(0, 98.13);
     const project = (x: number, d: number) => {
         const width = 1 + (0.138 * q.cheeks * G(d - 114, 19) + 0.171 * q.jaw * G(d - 129, 15)) * (1 - G(x, 16));
-        const down = d + q.chin * 4.2 * clamp((d - 130) / 18.6) ** 1.45;
+        const down = d + q.chin * 4.2 * clamp01((d - 130) / 18.6) ** 1.45;
         return [ox + x * width * unit, oy + (98.13 - down) * unit] as const;
     };
     const v = (x: number, d: number, s: number) => {
@@ -490,7 +490,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
                 for (let i = 0; i < count; i++) {
                     const theta = (tau * i) / count,
                         m = countEye / 2;
-                    const t = clamp((x + rx * size * cos(theta) - inner) / span) * m;
+                    const t = clamp01((x + rx * size * cos(theta) - inner) / span) * m;
                     const a = min(m - 1, Math.floor(t)),
                         f = t - a;
                     const limit = (upper: boolean) => (1 - f) * lid(a / m, upper) + f * lid((a + 1) / m, upper);
@@ -719,7 +719,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
     function lipPaint(t: number, row: number): [string, Color] {
         const { x, centre, halfGap, top, bottom } = lipColumn(t);
         const a = abs(t);
-        const end = clamp((a - 0.93 + 0.033 * softness) / (0.05 + 0.033 * softness));
+        const end = clamp01((a - 0.93 + 0.033 * softness) / (0.05 + 0.033 * softness));
         if (row > upperRows && row < lastSeam) {
             const w = (2 * (row - upperRows)) / seamRows - 1;
             const gleam = G(t + 0.024, 0.18) * (0.35 + 0.08 * q.lipGloss);
@@ -732,7 +732,7 @@ export function buildPortrait(p: PortraitParams = {}): PolyMesh {
         const d = centre + (upper ? -halfGap - w * top : halfGap + w * bottom);
         // Fade the red into the actual surrounding complexion, including the
         // warm skin beneath the lower lip. A broader fade makes a softer edge.
-        const fade = clamp(1 - (1 - w) / (0.15 + 0.47 * softness));
+        const fade = clamp01(1 - (1 - w) / (0.15 + 0.47 * softness));
         const edge = fade * fade * (3 - 2 * fade);
         const ink = stain(upper ? upperTone : lowerTone);
         const fold = (upper ? 0.43 : 0.35) * G(w, 0.28) + 0.39 * G(a - 0.9, 0.094) * G(w, 0.65);
@@ -774,7 +774,7 @@ function softenFeatures(mesh: PolyMesh, origin: Vec3, unit: number, amount: numb
         const nose = G(dx, 16) * G(dy + 12, 20);
         const orbit = G(abs(dx) - 18, 15) * G(dy + 1, 12);
         const lips = G(dx, 24) * G(dy + 31, 12);
-        const weight = amount * max(nose, orbit, lips) * clamp(((z - oz) / unit + 20) / 10);
+        const weight = amount * max(nose, orbit, lips) * clamp01(((z - oz) / unit + 20) / 10);
         const normal = normalize(normals[i]);
         if (normal[2] < 0.05 || abs(weight) < 0.002) return normal;
         const proxy = normalize([dx / 41, (dy + 7) / 83 + 0.13 * G(dx, 4) * G(dy + 9, 8), 1]);

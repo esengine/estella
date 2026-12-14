@@ -5,6 +5,7 @@
  * @brief   What a volume is before anyone digs in it: hills with caves through them, or any height field given a body.
  */
 import type { VoxelSample, VoxelSource } from './field';
+import { lerp } from '../math/scalar';
 
 /** The material of each part of the stock ground. @experimental */
 export const VoxelMaterial = { Topsoil: 0, Soil: 1, Rock: 2, Ore: 3 } as const;
@@ -20,7 +21,6 @@ function noise3(x: number, y: number, z: number, seed: number): number {
     const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
     const fx = x - ix, fy = y - iy, fz = z - iz;
     const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
-    const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
     const at = (dx: number, dy: number, dz: number): number => hash3(ix + dx, iy + dy, iz + dz, seed);
     return lerp(
         lerp(lerp(at(0, 0, 0), at(1, 0, 0), u), lerp(at(0, 1, 0), at(1, 1, 0), u), v),

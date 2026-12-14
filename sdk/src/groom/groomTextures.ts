@@ -26,6 +26,7 @@ import { captureTargetPixels } from '../render/framePixels';
 import type { ESEngineModule } from '../wasm';
 import { linearColorSpace } from '../ecs/env';
 import type { CurveSet, GroomCurves } from './groomFormat';
+import { cross, dot, length as len, normalizeOr, scale, sub } from '../math/tuple3';
 
 type V3 = [number, number, number];
 
@@ -136,12 +137,7 @@ export function meshSurface(mesh: MeshData, placement: MeshPlacement, uvChannel 
     return { ...surface, bvh: buildBvh(surface.corners, kept) };
 }
 
-const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const scale = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s];
-const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const len = (a: V3): number => Math.sqrt(dot(a, a));
-const norm = (a: V3): V3 => { const l = len(a); return l > 1e-14 ? scale(a, 1 / l) : [0, 0, 0]; };
+const norm = (a: V3): V3 => normalizeOr(a, [0, 0, 0], 1e-14);
 
 // ─── The nearest point on the mesh ──────────────────────────────────────────────────────────────────────────────────────────
 

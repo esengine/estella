@@ -2,19 +2,18 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    LookAtTarget.ts
- * @brief   Per-camera aim: turn a 3D camera so a target sits where the shot puts it on screen.
+ * @brief   Turns a perspective camera so its target sits at a chosen screen point.
  *
- * @details The rotation stage of a camera rig (CameraRig.ts), after its position stage: FollowTarget says where a camera
- *          stands, this says where it looks:
- *          the target is held at a point of the screen, may drift inside a dead zone around it without the camera
- *          turning, and is caught up to with a damping time. The camera is turned about world up and its own right, so
- *          it never rolls. A perspective camera only: an orthographic one draws a plane, and turning it shows its edge.
+ * The rotation stage (CameraRig.ts), with a dead zone and damping. Yaws about world up and pitches about the
+ * camera's right, so it never rolls.
  */
 import { defineComponent, Transform, Camera } from '../ecs/component';
 import type { World } from '../ecs/world';
 import { renderWorldPosition } from '../render/renderWorldPosition';
 import { INVALID_ENTITY, type Entity } from '../types';
 import { cameraAspect, type CameraAspectInput } from './cameraAspect';
+import { clamp } from '../math/scalar';
+import { q } from '../math/quat';
 
 export interface LookAtTargetData {
   /** Entity to look at (0 = none). */
@@ -74,32 +73,14 @@ const SOLVE_ROUNDS = 6;
 
 const quatYawPitch = (yaw: number, pitch: number): Quat => {
   const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2);
-  // A turn about world up, then about the turned right: yaw * pitch.
+  // Yaw about world up, then pitch about the turned right axis.
   return { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
 };
 
-const rotate = (q: Quat, v: Vec3): Vec3 => {
-  const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
-  return {
-    x: v.x + q.w * tx + (q.y * tz - q.z * ty),
-    y: v.y + q.w * ty + (q.z * tx - q.x * tz),
-    z: v.z + q.w * tz + (q.x * ty - q.y * tx),
-  };
-};
+const { rotate, conjugate, mul: multiply } = q;
 
-const conjugate = (q: Quat): Quat => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
 
-const multiply = (a: Quat, b: Quat): Quat => ({
-  x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-  y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-  z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-  w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-});
 
-const normalize = (q: Quat): Quat => {
-  const n = Math.hypot(q.x, q.y, q.z, q.w) || 1;
-  return { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n };
-};
 
 /** Whether two orientations are the same turn, to the precision a 32-bit Transform stores (q and -q are one turn). */
 const sameTurn = (a: Quat, b: Quat): boolean => {
@@ -107,7 +88,6 @@ const sameTurn = (a: Quat, b: Quat): boolean => {
   return dot > 1 - 1e-10;
 };
 
-const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
 const shortAngle = (from: number, to: number): number => {
   const TWO_PI = Math.PI * 2;
@@ -139,14 +119,13 @@ function solveAim(eye: Vec3, point: Vec3, sx: number, sy: number, lens: AimLens)
   const len = Math.hypot(d.x, d.y, d.z);
   let yaw = Math.atan2(-d.x, -d.z);
   let pitch = Math.asin(clamp(d.y / len, -1, 1));
-  // From straight at it, turn away by the angle the screen point is off centre; a target held off centre on both axes
-  // is off by a little more than either alone, which the rounds below take out.
+  // Offset from dead centre by the screen point's angle; the rounds below remove the two-axis error.
   yaw += Math.atan((2 * sx - 1) * lens.tanHalfFov * lens.aspect);
   pitch -= Math.atan((2 * sy - 1) * lens.tanHalfFov);
   for (let round = 0; round < SOLVE_ROUNDS; round++) {
     const at = screenPointOf(eye, yaw, clamp(pitch, -MAX_PITCH, MAX_PITCH), point, lens);
     if (!at) break;
-    // Turning left (more yaw) moves what is seen to the right; looking up (more pitch) moves it down.
+    // More yaw moves the picture right; more pitch moves it down.
     yaw += Math.atan(2 * (at.x - sx) * lens.tanHalfFov * lens.aspect) * -1;
     pitch += Math.atan(2 * (at.y - sy) * lens.tanHalfFov);
   }
@@ -205,13 +184,12 @@ export function lookAtUpdate(world: World, dt: number, screen: CameraAspectInput
     };
     const lens = aimLens(camera.fov, cameraAspect(camera, screen));
     const next = aimStep(renderWorldPosition(world, e, camT), camT.worldRotation, point, lens, aim, dt);
-    // Aimed already, to what a Transform holds: not written, so a still shot stamps no change every frame.
+    // Skip an unchanged aim so a still shot stamps no change.
     if (!next || sameTurn(next, camT.worldRotation)) continue;
-    // worldRotation = parent * rotation, so the rotation that gives the world turn wanted is parent⁻¹ * wanted. Each
-    // normalised: a 32-bit store is a hair off unit length, and taken through a conjugate the hair is squared every
-    // frame, until the rotation is 1e29 long and nothing is drawn.
-    const parent = normalize(multiply(normalize(camT.worldRotation), conjugate(normalize(camT.rotation))));
-    const local = normalize(multiply(conjugate(parent), next));
+    // local = parent⁻¹ * world. Normalise each term: float32 error squares through the conjugate every frame and
+    // diverges.
+    const parent = q.normalize(multiply(q.normalize(camT.worldRotation), conjugate(q.normalize(camT.rotation))));
+    const local = q.normalize(multiply(conjugate(parent), next));
     world.set(e, Transform, { ...camT, rotation: local, worldRotation: next });
   }
 }

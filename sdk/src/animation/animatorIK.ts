@@ -30,6 +30,7 @@ import { q } from '../math/quat';
 import { leanQuat } from './quatMix';
 import type { Pose } from './pose';
 import type { MotionParams } from './motion';
+import { v3 } from '../math/vec3';
 
 /** What an IK constraint does to the joint it names. */
 export type AnimatorIKKind = 'two-bone' | 'look-at' | 'foot-plant' | 'stride-warp' | 'orientation-warp';
@@ -117,13 +118,7 @@ const AXIS: Record<'x' | 'y' | 'z', Vec3> = {
     x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 }, z: { x: 0, y: 0, z: 1 },
 };
 
-const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-const len = (v: Vec3): number => Math.hypot(v.x, v.y, v.z);
-const cross = (a: Vec3, b: Vec3): Vec3 => ({
-    x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x,
-});
-const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+const { add, sub, len, cross, dot, scale } = v3;
 
 /** Any direction perpendicular to `v`. Seeded off the component `v` leans on
  *  LEAST, so the cross never collapses. */
@@ -236,7 +231,6 @@ const normalized = (v: Vec3): Vec3 => {
     return l < 1e-9 ? { x: 0, y: 0, z: 0 } : { x: v.x / l, y: v.y / l, z: v.z / l };
 };
 
-const scale = (v: Vec3, k: number): Vec3 => ({ x: v.x * k, y: v.y * k, z: v.z * k });
 
 /**
  * Two-bone IK — the tip and the two joints above it — CONSTRUCTED, not corrected.

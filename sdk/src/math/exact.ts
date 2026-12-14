@@ -2,23 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    exact.ts
- * @brief   Trigonometry that answers the same bits everywhere.
+ * @brief   Trigonometry that returns the same bits everywhere.
  *
- * @details `Math.sin` is implementation-defined: two engines may both be right
- *          and disagree in the last bit. That is fine until a system is
- *          COMPILED, because then the interpreted build and the shipped one are
- *          two implementations, and a pixel gate goes red on trigonometry
- *          rather than on a bug.
- *
- *          So these are specified rather than delegated: one range reduction,
- *          one polynomial, one order of operations — written twice, in this file
- *          and in the compiler's runtime header, and held together by a
- *          bit-for-bit differential. `exact.sin` is what a system that wants to
- *          compile calls; `Math.sin` stays refused, and says so.
- *
- *          Determinism is the promise, not accuracy. The reduction is two-step
- *          Cody-Waite, so a very large argument loses digits — identically on
- *          both sides, which is the property that matters here.
+ * `Math.sin` is implementation-defined, so compiled systems use these. The algorithm is mirrored in the compiler's
+ * runtime header and checked bit for bit. Determinism is the promise, not accuracy.
  */
 
 /** π/2 in two pieces, so `x - n·π/2` keeps the bits a single constant loses. */
@@ -44,10 +31,7 @@ const C5 = 2.0875723212981748e-09;
 const C6 = -1.1359647557788195e-11;
 
 /**
- * Every constant the algorithm IS, under the name both sides call it. The
- * compiler writes the C half's coefficients from here: what is implemented
- * twice is the STRUCTURE, which a differential compares. Retyping a 17-digit
- * decimal is not a second implementation — it is a copy that drifts in silence.
+ * The algorithm's constants under the names both halves use; the compiler writes the C coefficients from here.
  *
  * @internal
  */
@@ -58,10 +42,7 @@ export const EXACT_COEFFICIENTS = {
 } as const;
 
 /**
- * The same, as a list the digest takes exactly — the ORDER is in the hash, so
- * reordering the record above is an ABI change and not a tidy-up. Sampling
- * answers alone would not do: a 1-ulp `S3` moved none of 250 probed answers
- * (measured) while still being arithmetic a long run disagrees on.
+ * The constants as an ordered list for the digest: reordering the record is an ABI change.
  *
  * @internal
  */

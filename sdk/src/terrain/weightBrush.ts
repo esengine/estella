@@ -3,6 +3,7 @@
 import { gradientNoise } from '../image/imageNoise';
 import type { Brush, Dirty, PaintDab } from './sculpt';
 import type { Splat } from './source';
+import { clamp } from '../math/scalar';
 
 export type PaintTool = 'paint' | 'smooth' | 'flatten' | 'noise';
 export type PaintDirection = 'both' | 'raise' | 'lower';
@@ -24,7 +25,6 @@ export interface TerrainPaintSettings {
     inverse?: boolean;
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const paintKernel = (s?: TerrainPaintSettings): number => s?.tool === 'smooth' ? clamp(Math.round(s.kernel ?? 1), 1, 8) : 1;
 
 /** @internal Skip a dab that is entirely outside a positive selection before loading or seeding its maps. */

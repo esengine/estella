@@ -16,6 +16,7 @@
  */
 import type { BlendedEffect, Rgba } from './volumeBlending';
 import { getEffectDef } from './effects';
+import { lerp as mix } from '../math/scalar';
 
 export interface TimeOfDayState {
     /** The hour this is the state of, 0..24. */
@@ -63,7 +64,6 @@ const smooth = (a: number, b: number, x: number): number => {
     const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
     return t * t * (3 - 2 * t);
 };
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const mix3 = (a: [number, number, number], b: [number, number, number], t: number): [number, number, number] =>
     [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 

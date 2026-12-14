@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    index.ts
- * @brief   Math module barrel — the single TS source for scalar / Vec2 / Vec3
- *          helpers, operating on the canonical types in `../types`.
+ * @brief   Math module barrel.
  */
 
 export { exact } from './exact';

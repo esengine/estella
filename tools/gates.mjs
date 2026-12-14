@@ -331,6 +331,8 @@ export const GATES = [
   { id: 'comment-style', run: 'node tools/check-comment-style.mjs' },
   // Code that reads as minified (unspaced operators, a loop and its body on one line) fails here; `--fix` spaces it.
   { id: 'code-spacing', run: 'node tools/check-code-spacing.mjs' },
+  // clamp, lerp and smoothstep were copied into dozens of files, each with its own edge cases.
+  { id: 'math-helpers', run: 'node tools/check-math-helpers.mjs' },
   // A comment, a string or a path says what Estella does, not whose engine does it that way.
   { id: 'engine-names', run: 'node tools/check-engine-names.mjs' },
   { id: 'silent-writes', run: 'node tools/mutation-census.mjs --gate' },

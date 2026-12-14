@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 import type { Vec2 } from '../../types';
 import { log } from '../../util/logger';
+import { clamp } from '../../math/scalar';
 
 export interface ScrollContainerOptions {
     viewportSize: Vec2;
@@ -294,6 +295,3 @@ export class ScrollContainerRegistry {
     }
 }
 
-function clamp(value: number, lo: number, hi: number): number {
-    return value < lo ? lo : value > hi ? hi : value;
-}

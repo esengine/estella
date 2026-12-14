@@ -11,6 +11,7 @@
 import type { TerrainModifier } from '../terrain/source';
 import { polygonSdf, type Point2 } from './shore';
 import { gradientNoise } from '../image/imageNoise';
+import { clamp01, smoothstep } from '../math/scalar';
 
 /** An outline on a body's own plane and how a world (x, z) is put into that plane; `scale` turns a distance there into world units. */
 export interface OutlineSpace {
@@ -20,10 +21,6 @@ export interface OutlineSpace {
     scale: number;
 }
 
-const smoothstep = (t: number): number => {
-    const c = Math.min(Math.max(t, 0), 1);
-    return c * c * (3 - 2 * c);
-};
 
 /** The world square the outline covers, grown by `margin` world units. */
 function boundsOf(space: OutlineSpace, margin: number): [number, number, number, number] {
@@ -53,7 +50,7 @@ export function lakeFloorModifier(id: string, space: OutlineSpace, level: number
         apply(x, z, h) {
             const d = inside(space, x, z);
             if (d <= 0) return h;
-            return Math.min(h, level - depth * smoothstep(d / reach));
+            return Math.min(h, level - depth * smoothstep(0, 1, d / reach));
         },
         heights: [level - depth, level],
     };
@@ -114,7 +111,6 @@ export const ChannelBlend = { Min: BLEND_MIN, Max: BLEND_MAX, AlphaBlend: BLEND_
 export const FALLOFF_WIDTH = 0, FALLOFF_ANGLE = 1;
 export const ChannelFalloff = { Width: FALLOFF_WIDTH, Angle: FALLOFF_ANGLE } as const;
 
-const clamp01 = (t: number): number => Math.min(Math.max(t, 0), 1);
 
 /** A smooth minimum, rounding the corner where `a` and `b` cross over `k`; exact once they are `k` apart. */
 function smin(a: number, b: number, k: number): number {
@@ -130,7 +126,7 @@ function terraced(y: number, s: ChannelSettings, alpha: number): number {
     const k = Math.floor(y / s.terraceSpacing), f = y / s.terraceSpacing - k;
     // A smooth step whose edge widens with smoothness: 0 a sheer step, 1 the plain slope.
     const w = clamp01(s.terraceSmoothness);
-    const edge = w >= 1 ? f : f < 1 - w ? 0 : smoothstep((f - (1 - w)) / Math.max(w, 1e-6));
+    const edge = w >= 1 ? f : f < 1 - w ? 0 : smoothstep(0, 1, (f - (1 - w)) / Math.max(w, 1e-6));
     const stepped = (k + edge) * s.terraceSpacing;
     return y + (stepped - y) * Math.min(alpha, 1);
 }
@@ -140,7 +136,7 @@ function terraceMask(out: number, s: ChannelSettings): number {
     const len = s.terraceMaskLength ?? 0;
     if (!(len > 0)) return 1;
     const start = s.terraceMaskStart ?? 0, soft = len * 0.1;
-    return smoothstep((out - start + soft) / soft) * smoothstep((start + len + soft - out) / soft);
+    return smoothstep(0, 1, (out - start + soft) / soft) * smoothstep(0, 1, (start + len + soft - out) / soft);
 }
 
 /** The cut at `d` in from the shore, before any smoothing along it: the shape laid over the ground `g` by the blend mode. */
@@ -157,7 +153,7 @@ function laidAt(d: number, surface: number, depth: number, g: number, s: Channel
         // allows; it fades back over the last fifth of its reach where it never met the ground.
         const reach = Math.max(s.falloff, 0);
         if (!(reach > 0) && e > 0) return g;
-        const fade = reach > 0 ? 1 - smoothstep((e - reach * 0.8) / (reach * 0.2)) : 1;
+        const fade = reach > 0 ? 1 - smoothstep(0, 1, (e - reach * 0.8) / (reach * 0.2)) : 1;
         if (!(fade > 0)) return g;
         const rise = Math.tan(Math.min(Math.max(s.falloffAngle ?? 45, 1), 89) * Math.PI / 180) * e;
         const up = terraced(top + rise, s, alpha), down = terraced(top - rise, s, alpha);
@@ -166,7 +162,7 @@ function laidAt(d: number, surface: number, depth: number, g: number, s: Channel
         return g + (met - g) * fade;
     }
     if (!(s.falloff > 0) ? e > 0 : e >= s.falloff) return g;
-    const w = s.falloff > 0 ? 1 - smoothstep(e / s.falloff) : 1;
+    const w = s.falloff > 0 ? 1 - smoothstep(0, 1, e / s.falloff) : 1;
     return g + (lay(terraced(top, s, alpha)) - g) * w;
 }
 
@@ -270,7 +266,7 @@ export function islandModifier(id: string, space: OutlineSpace, top: number, fal
             const d = inside(space, x, z);
             if (d >= 0) return Math.max(h, top);
             if (falloff <= 0 || -d >= falloff) return h;
-            const w = smoothstep(1 + d / falloff);
+            const w = smoothstep(0, 1, 1 + d / falloff);
             return Math.max(h, h + (top - h) * w);
         },
         heights: [top, top],

@@ -22,6 +22,7 @@ import type { Entity } from '../types';
 import type { Pose } from './pose';
 import { Transform } from '../ecs/component';
 import { q } from '../math/quat';
+import { v3 } from '../math/vec3';
 
 interface Vec3 { x: number; y: number; z: number }
 interface Quat { w: number; x: number; y: number; z: number }
@@ -78,9 +79,7 @@ export function inertiaCurve(x0: number, v0: number, duration: number, t: number
     return inertiaAt(curve(x0, v0, duration), t);
 }
 
-const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
-const len = (v: Vec3): number => Math.hypot(v.x, v.y, v.z);
+const { sub, dot, len } = v3;
 
 /** A rotation as an axis and an angle, the angle in 0..π. */
 function axisAngle(r: Quat): { axis: Vec3; angle: number } {

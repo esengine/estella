@@ -15,6 +15,7 @@
  */
 import type { BlendedEffect, Rgba } from './volumeBlending';
 import { getEffectDef, uniformInUnits } from './effects';
+import { lerp as mix } from '../math/scalar';
 
 export interface WeatherState {
     /** × the directional lights' strength. */
@@ -160,7 +161,6 @@ export function weatherPresetNames(): string[] {
 
 const ease = (t: number): number => t * t * (3 - 2 * t);
 
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 function weatherStateOf(preset: number): WeatherState {
     return (registry.get(preset) ?? registry.get(WEATHER_CLEAR)!).state;

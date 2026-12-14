@@ -128,6 +128,12 @@ std::vector<int> values = {1, 2, 3, 4, 5};
 std::unique_ptr<Shader> shader = std::make_unique<Shader>();
 ```
 
+### Math
+
+Scalar, vector and quaternion formulas live in `sdk/src/math`: `scalar`, `v2`, `v3` (`{x, y, z}`), `tuple3` (`[x, y, z]`)
+and `q`. Import them; do not declare a local copy (`tools/check-math-helpers.mjs` holds the scalar names). A variant that
+means something else takes a name that says so.
+
 ### Comments
 
 ```cpp

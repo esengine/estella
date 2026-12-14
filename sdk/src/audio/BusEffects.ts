@@ -8,6 +8,8 @@
  *          backends never see them (AudioAPI gates on a live mixer).
  */
 
+import { clamp01 } from '../math/scalar';
+
 export interface FilterEffectDef {
     type: 'filter';
     filter: 'lowpass' | 'highpass' | 'bandpass' | 'lowshelf' | 'highshelf' | 'peaking' | 'notch';
@@ -45,7 +47,6 @@ export interface EffectNodes {
     output: AudioNode;
 }
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /**
  * Procedural impulse response: stereo noise with an exponential decay tail.

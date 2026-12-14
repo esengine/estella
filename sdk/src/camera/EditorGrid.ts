@@ -2,20 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    EditorGrid.ts
- * @brief   Editor viewport reference grid — an editor-only render feature.
+ * @brief   Settings of the editor viewport grid, a resource that is never serialized or shipped enabled.
  *
- * Like EditorView, this is NOT a scene entity: never serialized, never on the
- * undo stack, never part of a shipped game (which leaves `enabled` false and so
- * never pays for it). The editor flips `enabled` / `spacing` from its Show-Flags
- * and Snap controls; the grid renderer (installEditorGrid) draws an infinite
- * world-space grid through the editor camera's view-projection in the pre-scene
- * pass — so it pans / zooms with the view and is occluded by scene entities,
- * exactly like a scene grid in an editor.
- *
- * Colors are straight-alpha RGBA in 0..1. `spacing` is the minor line spacing in
- * world units; every `majorEvery`-th line is a heavier major line. The two world
- * axes that run in the plane are drawn in their own colors, so the origin and
- * which way the axes point read at a glance.
+ * Colors are straight-alpha RGBA; `spacing` is in world units and every `majorEvery`-th line is major.
  */
 import { defineResource } from '../ecs/resource';
 

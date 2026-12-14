@@ -13,6 +13,7 @@
 import { FACE_LANDMARKS } from './faceFit';
 import type { BaseMesh } from './makehumanData';
 import { padTexels, usedTexels } from './skinTexels';
+import { clamp01, smoothstep as smooth } from '../../../sdk/src/math/scalar';
 
 /** Colours here are as a picture stores them (sRGB), 0..1. */
 type Rgb = readonly [number, number, number];
@@ -40,8 +41,6 @@ export interface SkinPaint {
     lips?: FaceLayer & { /** How much darker the lips are where they meet, 0..1. Default 0.35. */ depth?: number };
 }
 
-const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
-const smooth = (a: number, b: number, x: number): number => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** A repeatable value in 0..1 for a place, smooth between the corners of a grid `cell` across. */
 function valueNoise(x: number, y: number, z: number, cell: number): number {

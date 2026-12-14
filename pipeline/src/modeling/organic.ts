@@ -20,6 +20,7 @@ import { add, type Face, type PolyMesh, type Vec3 } from './polyMesh';
 import { curveThrough } from './surfaces';
 import { hash3 } from './hash';
 import { rockField, type RockKind, type RockParams } from './rock';
+import { lerp as mix } from '../../../sdk/src/math/scalar';
 
 /** What a stone part takes of a `rock` step's stone, written on the part: its bedding, its chips, its wear. */
 const STONE_KEYS = ['cuts', 'blocky', 'wear', 'strata', 'layers', 'tilt', 'chips', 'chipSize', 'lumps', 'rough'] as const;
@@ -128,7 +129,6 @@ type Eval = (x: number, y: number, z: number) => number;
 // ---- Noise: value noise, seeded and platform-independent, so a bake is the same everywhere ----
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 function valueNoise(x: number, y: number, z: number, seed: number): number {
     const [ix, iy, iz] = [Math.floor(x), Math.floor(y), Math.floor(z)];

@@ -16,6 +16,8 @@
  *        Deterministic: the same recipe and seed grow the same hair on every device. Positions are in metres, Y up, as a curves file's.
  */
 import type { CurveGroup, CurveSet, GroomCurves } from './groomFormat';
+import { add, dot, length as len, normalizeOr, scale, sub } from '../math/tuple3';
+import { clamp01, smoothstep } from '../math/scalar';
 
 export type Vec3 = [number, number, number];
 
@@ -107,17 +109,8 @@ function rng(seed: number): () => number {
     };
 }
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const len = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
-function norm(a: Vec3, fallback: Vec3 = [0, -1, 0]): Vec3 {
-    const l = len(a);
-    return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : fallback;
-}
-const smooth = (x: number): number => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
-const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
+const norm = (a: Vec3, fallback: Vec3 = [0, -1, 0]): Vec3 => normalizeOr(a, fallback, 1e-12);
+const smooth = (x: number): number => smoothstep(0, 1, x);
 
 function num(v: unknown, fallback: number, min: number, max: number): number {
     return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;

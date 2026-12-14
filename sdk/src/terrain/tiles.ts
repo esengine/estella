@@ -17,6 +17,7 @@ import { overlappingTerrainTiles, terrainTileSizeError, type TerrainTileEntry, t
 import type { TerrainData } from './terrainPlugin';
 import type { LayerWeights, Splat, TerrainRegionOptions, TerrainRegionSamples, TerrainSource } from './source';
 import { log } from '../util/logger';
+import { clamp } from '../math/scalar';
 
 export { parseTerrainTiles, type TerrainTileEntry, type TerrainTilesDocument } from './tileDocument';
 
@@ -922,7 +923,6 @@ export class TiledSource implements TerrainSource {
     }
 }
 
-const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
 
 interface CurveGrid { ix0: number; iz0: number; ix1: number; iz1: number }
 

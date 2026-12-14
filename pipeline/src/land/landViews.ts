@@ -11,6 +11,7 @@
 import { landBend, landWorked, type BakedLand } from './landBake';
 import { landHorizon, landSky, landWater } from './landDrainage';
 import type { Point2 } from './landSource';
+import { clamp, lerp as mix } from '../../../sdk/src/math/scalar';
 
 export interface LandPictureOut { width: number; height: number; rgba: Uint8Array }
 
@@ -48,8 +49,6 @@ export interface LandViewOptions {
     pitch?: number;
 }
 
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x));
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 type Rgb = readonly [number, number, number];
 const ramp = (stops: readonly (readonly [number, Rgb])[], t: number): Rgb => {

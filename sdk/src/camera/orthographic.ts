@@ -7,13 +7,11 @@ export function orthographicGroundPoint(eye: Vec3, forward: Vec3, center: Vec3, 
     const { x, y, z } = forward;
     const relativeY = eye.y - center.y;
     const closest = -((eye.x - center.x) * x + relativeY * y + (eye.z - center.z) * z);
-    // Near parallel, blend toward the ray's nearest point to the layer, so
-    // intersecting the plane cannot send the anchor to the horizon.
+    // Near parallel, blend toward the ray's closest point to the layer so the anchor stays off the horizon.
     const minVertical = 0.1;
     let along = Math.abs(y) >= minVertical ? -relativeY / y
         : closest - (relativeY + closest * y) * y / (minVertical * minVertical);
-    // Take XZ from the visible segment of the ray. Projecting the clip plane onto
-    // the ground instead would throw the anchor far sideways under a steep view.
+    // Take XZ from the visible part of the ray; projecting the clip plane throws the anchor sideways.
     if (clipHalfDepth !== undefined && clipHalfDepth > 0) {
         along = Math.min(Math.max(along, -clipHalfDepth), clipHalfDepth);
     }

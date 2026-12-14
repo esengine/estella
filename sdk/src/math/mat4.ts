@@ -98,7 +98,7 @@ export function invertViewQuat(
     const xx = qx * qx, yy = qy * qy, zz = qz * qz;
     const xy = qx * qy, xz = qx * qz, yz = qy * qz;
     const wx = qw * qx, wy = qw * qy, wz = qw * qz;
-    // The rotation's own basis; the view takes its transpose (an inverse rotation).
+    // The view takes the transpose of this basis.
     const r00 = 1 - 2 * (yy + zz), r01 = 2 * (xy - wz), r02 = 2 * (xz + wy);
     const r10 = 2 * (xy + wz), r11 = 1 - 2 * (xx + zz), r12 = 2 * (yz - wx);
     const r20 = 2 * (xz - wy), r21 = 2 * (yz + wx), r22 = 1 - 2 * (xx + yy);
@@ -128,21 +128,18 @@ export function invertViewOrbit(
     yaw: number, pitch: number, distance: number,
 ): Float32Array {
     const cp = Math.cos(pitch);
-    // The camera's own axis, pointing FROM the focus TOWARD the eye (+z of the
-    // view basis, since a camera looks down its -z).
+    // The camera's +z, from the focus toward the eye.
     const zx = Math.sin(yaw) * cp;
     const zy = Math.sin(pitch);
     const zz = Math.cos(yaw) * cp;
 
-    // World up is +y; at the poles it is parallel to the view axis, so the right
-    // vector is taken from the yaw alone there rather than from a zero cross.
+    // At the poles world up is parallel to the view axis, so take right from the yaw.
     let rx = zz, ry = 0, rz = -zx;
     const rl = Math.hypot(rx, rz);
     if (rl < 1e-6) { rx = Math.cos(yaw); ry = 0; rz = -Math.sin(yaw); }
     else { rx /= rl; rz /= rl; }
 
-    // up = z × right (right-handed): the other order flips the world upside down,
-    // which reads as a working camera until anything is compared to the 2D view.
+    // up = z × right; the other order flips the image.
     const ux = zy * rz - zz * ry;
     const uy = zz * rx - zx * rz;
     const uz = zx * ry - zy * rx;
@@ -286,9 +283,7 @@ const _invVP = new Float32Array(16);
 export function frustumCornersWorld(viewProjection: Float32Array,
                                     result?: Float32Array): Float32Array {
     const out = result ?? new Float32Array(24);
-    // Cleared first because a singular matrix leaves the inverse untouched, and
-    // the scratch would then still hold the LAST camera's — corners that look
-    // like a frustum and belong to something else.
+    // Cleared first: a singular matrix leaves the scratch holding the last camera's inverse.
     const inv = invertMatrix4(viewProjection, _invVP.fill(0));
     for (let i = 0; i < 8; i++) {
         const x = (i & 1) ? 1 : -1;
@@ -296,7 +291,7 @@ export function frustumCornersWorld(viewProjection: Float32Array,
         const z = (i & 4) ? 1 : -1;
         const w = inv[3] * x + inv[7] * y + inv[11] * z + inv[15];
         const s = w !== 0 ? 1 / w : 0;
-        // Corner order runs bl, br, tr, tl per face — the ring a line strip walks.
+        // Each face runs bl, br, tr, tl, the order a line strip walks.
         const at = (i & 4 ? 12 : 0) + [0, 3, 9, 6][i & 3]!;
         out[at] = (inv[0] * x + inv[4] * y + inv[8] * z + inv[12]) * s;
         out[at + 1] = (inv[1] * x + inv[5] * y + inv[9] * z + inv[13]) * s;
@@ -317,8 +312,7 @@ export function perspectiveFrustumCornersWorld(viewProjection: Float32Array, eye
     if (!Number.isFinite(determinant) || determinant === 0) return frustumCornersWorld(p, result);
 
     const out = result ?? new Float32Array(24);
-    // Solve clip X, Y and W for the ray, as in perspectiveRayPerViewDepth.
-    // The Z row encodes clip planes in float32 and can lose the far distance.
+    // Solve clip X, Y, W only; the float32 Z row can lose the far distance.
     for (let i = 0; i < 4; i++) {
         const ndcX = i === 1 || i === 2 ? 1 : -1;
         const ndcY = i >= 2 ? 1 : -1;

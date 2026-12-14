@@ -2,20 +2,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CameraDeoccluder.ts
- * @brief   Keeps what a camera frames in sight: when something solid comes between them, the camera moves up to it.
+ * @brief   Moves a camera in front of whatever blocks its view of the target.
  *
- * @details A deoccluder that pulls the camera forward past what blocks it. A sphere is swept from the
- *          point the camera looks at back to where the rig put the camera; when it meets something, the camera is drawn
- *          in along that line to just short of it, so the wall is behind the camera and the target in front. Along that
- *          line the target stays where the composition held it.
- *
- *          The correction is the stage's own and is taken back before the next frame's stages run, an offset kept
- *          apart from the camera's state: the position stages work from where the rig wants the
- *          camera, not from where the wall pushed it, so the camera comes back out when the wall is gone. It is eased:
- *          in at `dampingWhenOccluded` (0, at once, so the wall is never seen through) and back out at `damping`.
- *
- *          Physics is asked through {@link CameraCollision}, a probe the 3D physics plugin installs; the camera module
- *          knows nothing of physics. Without it, the stage does nothing.
+ * A sphere is swept from the look-at point to the rig's position. The correction is undone before next frame's
+ * stages and eased by `dampingWhenOccluded` in, `damping` out. Physics is reached only through
+ * {@link CameraCollision}; without it the stage does nothing.
  */
 import { defineComponent, Transform } from '../ecs/component';
 import { defineResource } from '../ecs/resource';

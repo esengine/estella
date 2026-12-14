@@ -2,22 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TrailerDirector.ts
- * @brief   A trailer of the real game: shots a camera of its own flies through, and a stand-in player that walks, runs
- *          and fights, both on the game clock.
+ * @brief   Scripted trailer shots of the real game, plus a stand-in player driven through normal input.
  *
- * @details Each shot is a few seconds: where the eye goes (points it passes through, eased; held still with one), what it
- *          looks at (a place, or an entity and a lift above it), and its field of view. The eye can ride along with an
- *          entity, the points then being offsets from it. The view is the director's own camera, put live through the
- *          camera director as a timeline would, so the game's cameras go on doing what they do and a hit still shakes
- *          the picture.
- *
- *          The stand-in plays through the same input the player would: it holds the keys a ThirdPersonController or a
- *          PlatformerController2D reads, turns the game's own camera so "forward" is where it wants to go, attacks the
- *          nearest foe and rolls when a Hunter's windup is most of the way through. What the game does with that is the
- *          game's: nothing is moved by hand.
- *
- *          The camera is placed in PostUpdate at the game time of the frame, so it moves as smoothly as the game does;
- *          the stand-in decides once per call of `act`, before the frame it is for.
+ * Shots run on the game clock through the director's own camera, so game cameras and shakes keep working.
+ * The camera is placed in PostUpdate; call `act` once before each frame.
  */
 
 import type { App } from '../app/app';
@@ -190,7 +178,7 @@ export function clearEye(eye: V3, look: V3, physics: SphereCaster | null, radius
     if (!physics) return eye;
     const delta = { x: eye[0] - look[0], y: eye[1] - look[1], z: eye[2] - look[2] };
     const hit = physics.sphereCast({ x: look[0], y: look[1], z: look[2] }, radius, delta, 0);
-    // A probe that starts inside something (a point looked at on the ground) has met nothing between: it is not a wall.
+    // A probe starting inside something has not met a wall.
     if (!hit || hit.entity === lookedAt || hit.fraction >= 1 || hit.fraction <= 1e-4) return eye;
     const f = Math.max(0, hit.fraction);
     return [look[0] + delta.x * f, look[1] + delta.y * f, look[2] + delta.z * f];
@@ -223,7 +211,7 @@ export class TrailerDirector {
         const world = app_.world;
         this.player_ = trailerPlayer(world);
         this.press_ = inputEventCallbacks(app_.getResource(Input));
-        // A camera of its own, lensed like the game's main one so its far plane suits the world.
+        // Its own camera, with the main game camera's lens so the far plane fits the world.
         const lens = this.gameLens_();
         this.gameNear_ = lens.nearPlane ?? 0;
         this.camera_ = world.spawn();
@@ -289,7 +277,7 @@ export class TrailerDirector {
     act(dt: number): void {
         if (this.ended_) return;
         const world = this.app_.world;
-        // A tap of the dodge key is down one frame and up the next.
+        // A dodge tap is down one frame and up the next.
         if (this.dodgeUp_) { this.hold_(KEY.dodge, false); this.dodgeUp_ = false; }
         const { index, local } = shotAt(this.plan, this.time_);
         const acts = (this.plan.shots[index]!.act ?? []).filter((a) => local >= (a.at ?? 0) && local < (a.until ?? Infinity));

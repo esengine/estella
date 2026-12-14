@@ -10,6 +10,8 @@
  *        two faces agree on (a bevel needs that; a triangle soup cannot say it).
  */
 
+import * as tuple3 from '../../../sdk/src/math/tuple3';
+
 export type Vec3 = readonly [number, number, number];
 
 export interface Face {
@@ -101,18 +103,12 @@ export interface PolyMesh {
     whole?: PolyMesh;
 }
 
-export const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-export const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
-export const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const cross = (a: Vec3, b: Vec3): Vec3 => [
-    a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0],
-];
-export const length = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
-export const normalize = (a: Vec3): Vec3 => {
-    const l = length(a);
-    return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
-};
+export const add: (a: Vec3, b: Vec3) => Vec3 = tuple3.add;
+export const sub: (a: Vec3, b: Vec3) => Vec3 = tuple3.sub;
+export const scale: (a: Vec3, s: number) => Vec3 = tuple3.scale;
+export const cross: (a: Vec3, b: Vec3) => Vec3 = tuple3.cross;
+export const normalize: (a: Vec3) => Vec3 = tuple3.normalize;
+export const { dot, length } = tuple3;
 
 /** Newell's normal, length twice the polygon's area: holds for a concave or slightly non-planar loop. */
 function areaVector(mesh: PolyMesh, face: Face): Vec3 {

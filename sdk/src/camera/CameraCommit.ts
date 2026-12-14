@@ -3,19 +3,9 @@
 /**
  * @file    CameraCommit.ts
  * @brief   The camera the picture on screen was drawn from.
- * @details Anything that draws OVER the canvas — an editor's gizmo overlay, a
- *          DOM label pinned to a world point — has to project through the same
- *          camera the canvas did, or it lands somewhere the picture never was.
  *
- *          {@link UICameraInfo} cannot answer that. Its matrix is rewritten in
- *          place twice a frame (an early peek, then the authoritative resolve),
- *          so a reader on its own clock samples at an arbitrary phase and can
- *          get a camera no frame was ever drawn with — not stale, a third state.
- *
- *          This is a COPY, published once, after the draw. A reader holding it
- *          holds a moment rather than a view onto memory somebody else is still
- *          writing, and `revision` says which moment, so an overlay can be held
- *          to having used the same one.
+ * Overlays project through this copy, published once after the draw; {@link UICameraInfo} is rewritten twice a
+ * frame and can hold a state no frame used. `revision` names the frame.
  */
 import { defineResource } from '../ecs/resource';
 import type { Vec2 } from '../types';
@@ -32,7 +22,7 @@ export interface CameraCommitData {
     rebasedProjection?: RebasedProjection;
     /** World-space parallax override used by the editor view for this frame. */
     parallaxAnchor?: Readonly<Vec2>;
-    /** Sorting-layer mask used to draw the committed screen camera. */
+    /** Sorting-layer mask of the committed screen camera. */
     cullingMask?: number;
     /** Where the picture landed, in window pixels. */
     vpX: number;
@@ -50,7 +40,7 @@ export function cameraParallaxCenter(camera: Readonly<CameraCommitData>): Vec2 |
     const anchor = camera.parallaxAnchor;
     if (anchor) return { x: anchor.x - (rebased?.origin.x ?? 0), y: anchor.y - (rebased?.origin.y ?? 0) };
 
-    // Match computeCameraView: average the two opposite corners at clip-space z = 0.
+    // Matches computeCameraView: the average of two opposite corners at clip z = 0.
     const m = invertMatrix4(rebased?.viewProjection ?? camera.viewProjection);
     const bottomW = m[15] - m[3] - m[7], topW = m[15] + m[3] + m[7];
     const x = ((m[12] - m[0] - m[4]) / bottomW + (m[12] + m[0] + m[4]) / topW) * 0.5;
@@ -59,12 +49,7 @@ export function cameraParallaxCenter(camera: Readonly<CameraCommitData>): Vec2 |
 }
 
 /**
- * Told when the committed camera CHANGES — not when one is published.
- *
- * A commit happens on every drawn frame, so "a commit happened" says nothing
- * about what is on screen. Told the other question instead: looking for it on a
- * clock of one's own is a poll that never sleeps, or a change that lands late.
- * The camera plugin supplies its app's resource, including when it becomes invalid.
+ * Called when the committed camera changes, not on every commit, so a listener need not poll.
  * @beta
  */
 export type CameraCommitListener = (source?: Readonly<CameraCommitData>) => void;

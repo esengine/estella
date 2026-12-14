@@ -34,6 +34,7 @@ import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
 import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, skyCloudOvercast, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
+import { clamp01, fract, lerp as mix, smoothstep } from '../math/scalar';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -96,13 +97,6 @@ const H_R = 8;
 const H_M = 1.2;
 const SUN_I = 22;
 const SKY_GLOW = 0.03;
-const fract = (x: number): number => x - Math.floor(x);
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-const clamp01 = (x: number): number => Math.min(Math.max(x, 0), 1);
-const smoothstep = (a: number, b: number, x: number): number => {
-    const t = clamp01((x - a) / (b - a));
-    return t * t * (3 - 2 * t);
-};
 const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 

@@ -13,6 +13,7 @@
 import type { TerrainModifier } from '../terrain/source';
 import type { RiverStation } from './zone';
 import { channelAt, channelHeights, channelReach, type ChannelSample, type ChannelSettings } from './landShape';
+import { smoothstep } from '../math/scalar';
 
 /** Stations to a modifier: a stretch a few widths long. */
 const STRETCH = 24;
@@ -33,10 +34,6 @@ export function softMin(a: number, b: number, k: number): number {
 /** How wide the roll where a bank meets the ground is, in half-widths of the river. */
 const CREST = 0.5;
 
-const smoothstep = (a: number, b: number, x: number): number => {
-    const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
-    return t * t * (3 - 2 * t);
-};
 
 /** The height the bed would have at (x, z) by the stations of one stretch, and how much of it holds there (0 past its banks). */
 function bedAt(stations: readonly RiverStation[], from: number, to: number, depth: number, x: number, z: number):
