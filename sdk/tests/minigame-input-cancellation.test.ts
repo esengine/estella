@@ -18,9 +18,23 @@ function setup() {
     }
     const adapter = new MiniGamePlatformAdapter({ id: 'test', hostLabel: 'Test', global: host as unknown as MiniGameGlobal });
     const input = new InputState(); adapter.bindInputEvents(inputEventCallbacks(input));
-    const touch = (kind: string, id: number) => handlers.get(kind)?.({ changedTouches: [{ identifier: id, clientX: 5, clientY: 5 }] } as MiniGameTouchEvent);
+    const touch = (kind: string, id: number, clientX = 5, clientY = 5) =>
+        handlers.get(kind)?.({ changedTouches: [{ identifier: id, clientX, clientY }] } as MiniGameTouchEvent);
     return { adapter, input, handlers, touch };
 }
+it('keeps the final position of a flick when the next contact is cancelled', () => {
+    const { adapter, input, touch } = setup();
+    try {
+        touch('TouchStart', 7, 10, 20);
+        const [press] = input.getTouchesStarted();
+        touch('TouchEnd', 7, 40, 22);
+        touch('TouchStart', 7, 200, 30);
+        const replacement = input.getTouch(7)!;
+        touch('TouchCancel', 7);
+        expect(input.getTouchEnd(press)).toEqual({ id: 7, x: 40, y: 22 });
+        expect(input.getTouchEnd(replacement)).toBeNull();
+    } finally { adapter.unbindInputEvents(); }
+});
 it('cancels hidden input and lets a new finger become primary after showing', () => {
     const { adapter, input, handlers, touch } = setup();
     handlers.get('KeyDown')?.({ code: 'KeyD' }); touch('TouchStart', 1);

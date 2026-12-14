@@ -12,6 +12,7 @@ import type { Entity } from '../types';
 import { Camera, Children, Transform, type ChildrenData, type TransformData } from '../ecs/component';
 import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
 import type { InputState, TouchPoint } from '../input/input';
+import { touchEndPress, touchReleases } from '../input/touchEdges';
 import { controllerDragOrigin, controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
@@ -76,15 +77,27 @@ function cameraOf(world: World, entity: Entity, data: FirstPersonControllerData)
 /** Fingers dragging to look: the ones that began far enough across the screen, and where each was last seen. */
 export class TouchLook {
     // The same id may have both an old release and a new press this frame.
-    private readonly last_ = new WeakMap<TouchPoint, { x: number; y: number }>();
+    private readonly last_ = new WeakMap<TouchPoint, { x: number; y: number } | null>();
 
     reset(input: InputState): void {
-        for (const point of input.touches.values()) this.last_.delete(point);
+        for (const point of input.touches.values()) this.last_.set(point, null);
+        for (const point of touchReleases(input)) this.last_.set(point, null);
     }
 
     /** How far the looking fingers moved since the last call. */
     delta(input: InputState, from: number): { x: number; y: number } {
         let dx = 0, dy = 0;
+        // A host can deliver the last movement only on lift, or fit a whole
+        // flick between frames. Match it to its own press before reading live ids.
+        for (const end of touchReleases(input)) {
+            let was = this.last_.get(end);
+            if (was === undefined) {
+                const press = touchEndPress(end, input.touchesStarted.get(end.id));
+                if (press && press.x >= from) was = press;
+            }
+            if (was) { dx += end.x - was.x; dy += end.y - was.y; }
+            this.last_.set(end, null);
+        }
         for (const t of input.touches.values()) {
             const start = input.touchesStarted.get(t.id);
             if (start && start.x >= from && !this.last_.has(t)) this.last_.set(t, { x: start.x, y: start.y });

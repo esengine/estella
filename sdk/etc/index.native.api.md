@@ -6406,6 +6406,7 @@ getMousePosition: () => { x: number; y: number; }
 getScrollDelta: () => { x: number; y: number; }
 getTouch: (id: number, press?: TouchPoint) => TouchPoint | null
 getTouchCount: () => number
+getTouchEnd: (contact: TouchPoint) => TouchPoint | null
 getTouches: () => TouchPoint[]
 getTouchesEnded: () => TouchPoint[]
 getTouchesStarted: () => TouchPoint[]

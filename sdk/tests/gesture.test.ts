@@ -60,6 +60,24 @@ describe('GestureDetector', () => {
         expect(gesture.onSwipe).toHaveBeenCalledWith('left', 1000);
     });
 
+    it('matches a release to the captured point or same-frame press, never to a recycled id', () => {
+        const fingers = createPrimaryPointer(inputEventCallbacks(input));
+        fingers.start(5, 40, 10);
+        const point = input.getTouch(5)!;
+        input.clearFrameState();
+        fingers.end(5, 60, 15);
+        fingers.start(5, 100, 20);
+        fingers.end(5, 125, 24);
+        fingers.start(5, 300, 20);
+        const [flick, held] = input.getTouchesStarted();
+        expect(input.getTouchEnd(point)).toBe(point);
+        expect(input.getTouchEnd(flick)).toEqual({ id: 5, x: 125, y: 24 });
+        expect(input.getTouchEnd(held)).toBeNull();
+        input.clearFrameState();
+        expect(input.getTouchEnd(point)).toBeNull();
+        expect(input.getTouchEnd(flick)).toBeNull();
+    });
+
     it('associates a live drag only with its own press edge', () => {
         const fingers = createPrimaryPointer(inputEventCallbacks(input));
         fingers.start(7, 10, 0);

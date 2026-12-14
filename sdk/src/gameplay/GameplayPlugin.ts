@@ -15,8 +15,8 @@ import type { App, Plugin } from '../app/app';
 import { defineSystem, Schedule } from '../ecs/system';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { playModeOnly } from '../ecs/env';
-import { Input, inputCancellationVersion, type InputState } from '../input/input';
-import { controllerDragOrigin, controllerJumpHeld, isControllerInputBlocked } from './controllerInput';
+import { Input, inputCancellationVersion, pointerDragEnds, type InputState } from '../input/input';
+import { controllerDragOrigin, controllerJumpHeld, isControllerInputBlocked, isPanelDrag } from './controllerInput';
 import { Transform, type TransformData } from '../ecs/component';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import { Physics3D, Physics3DRuntime } from '../physics3d/Physics3DPlugin';
@@ -495,6 +495,7 @@ interface CameraFeel {
     pointer?: { x: number; y: number };
     primaryDrag?: object;
     secondaryDrag?: object;
+    lastRelease?: object;
     distance: number | null;
     fovKick: number;
     idle: number;
@@ -585,9 +586,6 @@ export function updateCameras(
         const secondary = controllerDragOrigin(input, 2);
         const previous = primary && primary !== feel.primaryDrag ? primary
             : secondary && secondary !== feel.secondaryDrag ? secondary : feel.pointer;
-        feel.primaryDrag = primary ?? undefined;
-        feel.secondaryDrag = secondary ?? undefined;
-        feel.pointer = { x: pointer.x, y: pointer.y };
         // Only while a button is held: a free pointer over the window is not
         // someone turning the camera.
         const controller = world.has(data.target, ThirdPersonController) ? world.get(data.target, ThirdPersonController) : null;
@@ -596,11 +594,32 @@ export function updateCameras(
             || (secondary !== null && input.isMouseButtonDown(2)))
             && !(controller?.virtualMove && input.getTouchCount());
         let { yaw, pitch } = data;
-        const turned = !!previous && dragging && (pointer.x !== previous.x || pointer.y !== previous.y);
-        if (previous && dragging) {
+        let dx = previous && dragging ? pointer.x - previous.x : 0;
+        let dy = previous && dragging ? pointer.y - previous.y : 0;
+        const ends = pointerDragEnds(input);
+        if (ends) {
+            // A touch host synthesizes a mouse release. A virtual stick game
+            // already owns the raw touch, including the final sample.
+            const custom = controller?.virtualMove && input.touchesEnded.size > 0;
+            for (let i = ends.length - 1; i >= 0; i--) {
+                const end = ends[i];
+                if (end === feel.lastRelease) break;
+                if (blocked || custom || isPanelDrag(end.origin)) continue;
+                const held = end.origin === feel.primaryDrag || end.origin === feel.secondaryDrag;
+                const from = held && feel.pointer ? feel.pointer : end.origin;
+                dx += end.x - from.x;
+                dy += end.y - from.y;
+            }
+            feel.lastRelease = ends[ends.length - 1];
+        }
+        feel.primaryDrag = primary ?? undefined;
+        feel.secondaryDrag = secondary ?? undefined;
+        feel.pointer = { x: pointer.x, y: pointer.y };
+        const turned = dx !== 0 || dy !== 0;
+        if (turned) {
             // Locked, the foe decides where the view looks round; the pointer still tips it up and down.
-            if (!lockTarget) yaw -= (pointer.x - previous.x) * data.sensitivity;
-            pitch = clampPitch(pitch + (pointer.y - previous.y) * data.sensitivity,
+            if (!lockTarget) yaw -= dx * data.sensitivity;
+            pitch = clampPitch(pitch + dy * data.sensitivity,
                                data.minPitch, data.maxPitch);
         }
         feel.idle = turned ? 0 : feel.idle + dt;

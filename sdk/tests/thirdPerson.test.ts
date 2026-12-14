@@ -118,6 +118,30 @@ it('keeps orbit deltas local to the world even when camera ids match', () => {
     expect(game.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-1);
 });
 
+it('applies the unsampled tail and a second complete flick once per default camera', () => {
+    const world = scene(), input = new InputState();
+    const pointer = createPrimaryPointer(inputEventCallbacks(input));
+    pointer.start(1, 600, 200);
+    pointer.move(1, 610, 200);
+    updateCameras(world, input, null, 1 / 60);
+    input.clearFrameState();
+    pointer.end(1, 615, 200);
+    pointer.start(1, 200, 200);
+    pointer.end(1, 220, 200);
+    updateCameras(world, input, null, 1 / 60);
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBeCloseTo(-7);
+});
+
+it('leaves touch releases to the custom look control when using a virtual stick', () => {
+    const world = scene(0, { virtualMove: 'move' }), input = new InputState();
+    const pointer = createPrimaryPointer(inputEventCallbacks(input));
+    pointer.start(1, 100, 200);
+    pointer.end(1, 140, 200);
+    updateCameras(world, input, null, 1 / 60);
+    expect(world.get(CAMERA, ThirdPersonCamera).yaw).toBe(0);
+});
+
 it('starts orbit at touch down and preserves the first same-frame motion', () => {
     const world = scene(), input = new InputState();
     const pointer = createPrimaryPointer(inputEventCallbacks(input));

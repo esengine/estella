@@ -87,7 +87,15 @@ describe('createNativeApp', () => {
         const input = app.getResource(Input);
         expect(input.getMousePosition()).toEqual({ x: 150, y: 250 });
 
+        const drag = input.getTouch(0)!;
+        l!.onTouchEnd(0, 172, 251);
+        expect(input.getTouchEnd(drag)).toEqual({ id: 0, x: 172, y: 251 });
+        l!.onTouchStart(0, 300, 200);
+        const next = input.getTouch(0)!;
+        l!.onTouchMove(0, 310, 202);
         l!.onTouchEnd(0);
+        expect(input.getTouchEnd(next)).toEqual({ id: 0, x: 310, y: 202 });
+        expect(input.getTouchEnd(drag)).toBe(drag);
         await app.tick(1 / 60);
         app.quit();
     });

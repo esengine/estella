@@ -20,6 +20,32 @@ import { createPrimaryPointer } from '../src/platform/primaryPointer';
 import { setControllerInputBlocked } from '../src/gameplay';
 
 describe('touch look across recycled finger ids', () => {
+    it('includes the release delta once, even when the next flick finishes before sampling', () => {
+        const input = new InputState(), pointer = createPrimaryPointer(inputEventCallbacks(input));
+        const look = new TouchLook();
+        pointer.start(1, 600, 200);
+        pointer.move(1, 615, 210);
+        expect(look.delta(input, 480)).toEqual({ x: 15, y: 10 });
+        input.clearFrameState();
+        pointer.end(1, 620, 215);
+        pointer.start(1, 700, 100);
+        pointer.end(1, 730, 90);
+        pointer.start(1, 200, 100);
+        pointer.end(1, 700, 100);
+        expect(look.delta(input, 480)).toEqual({ x: 35, y: -5 });
+        expect(look.delta(input, 480)).toEqual({ x: 0, y: 0 });
+    });
+
+    it('discards the movement of a cancelled look', () => {
+        const input = new InputState(), pointer = createPrimaryPointer(inputEventCallbacks(input));
+        const look = new TouchLook();
+        pointer.start(1, 600, 200);
+        look.delta(input, 480);
+        input.clearFrameState();
+        pointer.move(1, 660, 200);
+        pointer.cancel(1);
+        expect(look.delta(input, 480)).toEqual({ x: 0, y: 0 });
+    });
     it.each(['cancel', 'hide', 'end'])('never transfers look to a movement finger after %s', reason => {
         const input = new InputState(), host = inputEventCallbacks(input);
         const pointer = createPrimaryPointer(host), look = new TouchLook();

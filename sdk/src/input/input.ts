@@ -10,7 +10,7 @@ import { InputBinding } from '../platform/listeners';
 import type { GamepadSnapshot, InputEventCallbacks } from '../platform/types';
 import { inputRouter } from './inputRouter';
 import { cancelPrimaryPointer, takePrimaryPointerCancellation } from './pointerCancellation';
-import { appendTouchEdge, cancelTouchStart, clearTouchEdges, recordTouchEnd, touchPresses, touchReleases } from './touchEdges';
+import { appendTouchEdge, cancelTouchStart, clearTouchEdges, recordTouchEnd, touchEndPress, touchPresses, touchReleases } from './touchEdges';
 import { recordActionEdge, discardActionEdges, clearActionEdges, beginFixedActionEdges, endFixedActionEdges, cancelActionEdges } from './actionEdges';
 import type { Vec2 } from '../types';
 import { RuntimeConfig } from '../defaults';
@@ -230,6 +230,16 @@ export class InputState {
     }
 
     noteMouseUp(button: number): void {
+        if (button === 0 || button === 2) {
+            const origin = pointerDragOrigin(this, button);
+            // Both buttons drive one pointer. If the other is held it continues
+            // that drag and will already account for this movement.
+            if (origin && !this.isMouseButtonDown(button === 0 ? 2 : 0)) {
+                let ends = dragEnds.get(this);
+                if (!ends) dragEnds.set(this, ends = []);
+                ends.push({ origin, x: this.mouseX, y: this.mouseY });
+            }
+        }
         if (this.mouseButtons.has(button)) recordActionEdge(this, button, false);
         this.mouseButtons.delete(button);
         this.mouseButtonsReleased.add(button);
@@ -268,6 +278,16 @@ export class InputState {
     /** Fingers that came up this frame, at the position they came up at. */
     getTouchesEnded(): TouchPoint[] {
         return [...touchReleases(this)];
+    }
+
+    /** This frame's release of a captured live point or a same-frame press.
+     * A cancellation or a different contact with the same id returns null. */
+    getTouchEnd(contact: TouchPoint): TouchPoint | null {
+        if (!this.touchesEnded.has(contact.id)) return null;
+        for (const end of touchReleases(this)) {
+            if (end === contact || touchEndPress(end, undefined) === contact) return end;
+        }
+        return null;
     }
 
     /** Retire a touch after a normal release, retaining its position and press edge. */
@@ -572,6 +592,7 @@ export class InputState {
     }
 
     clearFrameState(): void {
+        dragEnds.delete(this);
         mousePresses.delete(this);
         wheelFrames.delete(this);
         clearActionEdges(this);
@@ -623,6 +644,11 @@ const mousePresses = new WeakMap<InputState, Vec2>();
 // A fresh object distinguishes a release and re-press at the same coordinates.
 const primaryDrags = new WeakMap<InputState, Vec2>();
 const secondaryDrags = new WeakMap<InputState, Vec2>();
+interface DragEnd extends Vec2 { origin: Vec2 }
+const dragEnds = new WeakMap<InputState, DragEnd[]>();
+export function pointerDragEnds(state: InputState): readonly DragEnd[] | undefined {
+    return dragEnds.get(state);
+}
 export function pointerDragOrigin(state: InputState, button: 0 | 2): Vec2 | undefined {
     return state.isMouseButtonDown(button) ? (button === 0 ? primaryDrags : secondaryDrags).get(state) : undefined;
 }

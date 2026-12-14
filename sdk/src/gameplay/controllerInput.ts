@@ -6,6 +6,10 @@ const blockers = new WeakMap<InputState, Set<object>>();
 const suppressedJump = new WeakSet<InputState>();
 const panelDrags = new WeakSet<object>();
 
+export function isPanelDrag(origin: object): boolean {
+    return panelDrags.has(origin);
+}
+
 // A drag begun in gameplay can resume. A press on a panel belongs to
 // the panel until release, even after the panel itself has closed.
 export function controllerDragOrigin(input: InputState, button: 0 | 2) {
