@@ -910,6 +910,10 @@ target_include_directories(test_caster_cache PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/glm
 )
 add_test(NAME test_caster_cache COMMAND test_caster_cache)
+
+add_executable(test_placement_fade renderer/test_placement_fade.cpp)
+target_include_directories(test_placement_fade PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME test_placement_fade COMMAND test_placement_fade)
 add_test(NAME test_batch_builder COMMAND test_batch_builder)
 
 # GfxDevice compressed-texture entry (RC6-A). Header-only: drives MockGfxDevice to

@@ -5,6 +5,7 @@
  * @brief   Collect mesh geometry for scene, shadow, depth and motion passes.
  */
 #include "MeshPlugin.hpp"
+#include "PlacementFade.hpp"
 #include "../draw/BatchBuilder.hpp"
 #include "../store/MaterialStore.hpp"
 #include "../store/MorphConstants.hpp"
@@ -1177,12 +1178,14 @@ void wantTexturesOf(const RenderFrameContext& ctx, const ecs::MeshRenderer& mesh
     if (material) for (const auto& b : material->textures) if (b.texture.isValid()) ctx.frame->wantTextureSide(b.texture.id(), side);
 }
 
-bool placementPastDrawDistance(const ecs::MeshInstances& set, f32 centreDistance, f32 radius, f32 originDistance) {
+bool placementPastDrawDistance(const ecs::MeshInstances& set, f32 centreDistance, f32 radius, f32 originDistance, u32 index) {
     if (set.drawDistance <= 0.0f) return false;
     if (set.distanceRange == ecs::MeshInstanceRange::NearBand || set.distanceRange == ecs::MeshInstanceRange::MiddleBand) {
         return originDistance >= set.drawDistance;
     }
-    return centreDistance - radius > set.drawDistance;
+    // Thinned toward the draw distance only where nothing takes over there: a near band thinned would leave holes before its far one.
+    return centreDistance - radius > set.drawDistance
+        || placement_fade::placementFadedOut(set.fadeShare, set.drawDistance, centreDistance, index);
 }
 
 bool placementBeforeMinDistance(const ecs::MeshInstances& set, f32 centreDistance, f32 radius, f32 originDistance) {
@@ -1227,7 +1230,7 @@ void emitPlacements(const RenderFrameContext& ctx, RenderCollectContext& collect
         f32 centreDistance = 0.0f;
         if (readsCentreDistance) {
             centreDistance = glm::distance(centre, ctx.view_eye);
-            if (placementPastDrawDistance(set, centreDistance, radius, originDistance)) { ++tooFar; continue; }
+            if (placementPastDrawDistance(set, centreDistance, radius, originDistance, i)) { ++tooFar; continue; }
             if (placementBeforeMinDistance(set, centreDistance, radius, originDistance)) continue;
             if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - radius > set.shadowDistance) continue;
         }
@@ -1345,7 +1348,7 @@ const typename Proxy::PlacementSelection* selectKeptPlacements(const RenderFrame
             f32 centreDistance = 0.0f;
             if (readsCentreDistance) {
                 centreDistance = glm::distance(inst.centre, ctx.view_eye);
-                if (placementPastDrawDistance(set, centreDistance, inst.radius, originDistance)) { ++selection.tooFar; continue; }
+                if (placementPastDrawDistance(set, centreDistance, inst.radius, originDistance, i)) { ++selection.tooFar; continue; }
                 if (placementBeforeMinDistance(set, centreDistance, inst.radius, originDistance)) continue;
                 if (shadowDepth && set.shadowDistance > 0.0f && centreDistance - inst.radius > set.shadowDistance) continue;
             }

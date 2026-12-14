@@ -799,6 +799,7 @@ export interface MeshInstances {
     lod2Mesh: number;
     lod2Distance: number;
     distanceRange: number;
+    fadeShare: number;
 }
 
 export interface MeshLightmap {

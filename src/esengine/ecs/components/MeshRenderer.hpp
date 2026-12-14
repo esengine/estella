@@ -219,6 +219,12 @@ struct MeshInstances {
     ES_PROPERTY(enum=MeshInstanceRange, optional, tooltip="Measure a shared LOD boundary from the placement origin. Near Band ends at Draw Distance, Far Band starts at Min Distance, and Middle Band uses both.")
     MeshInstanceRange distanceRange{MeshInstanceRange::MeshBounds};
 
+    /** @brief The last share of @ref drawDistance over which the placements thin out, 0..1, each going at its own distance, down to
+     *         none at the draw distance; 0 = all drawn to the end. A meadow cut all at once ends in a line across the ground. Mesh
+     *         Bounds sets only: a band that hands over to a far one would thin into holes before it. */
+    ES_PROPERTY(min=0, max=1, step=0.01, optional, tooltip="Share of the draw distance, at its end, over which instances thin out instead of all stopping at once. 0 = off. Mesh Bounds range only.")
+    f32 fadeShare{0.0f};
+
     /** @brief Sixteen floats an instance: the model's three rows (translation in .w) then its tint RGBA, which is
      *         multiplied into the renderer's colour. Set by meshInstances_set, not by reflection. */
     std::vector<f32> transforms;

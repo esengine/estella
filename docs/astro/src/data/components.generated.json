@@ -5406,6 +5406,13 @@
             "FarBand",
             "MiddleBand"
           ]
+        },
+        {
+          "key": "fadeShare",
+          "type": "number",
+          "default": "0",
+          "doc": "Share of the draw distance, at its end, over which instances thin out instead of all stopping at once. 0 = off. Mesh Bounds range only.",
+          "range": "0–1, step 0.01"
         }
       ]
     },

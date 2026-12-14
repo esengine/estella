@@ -39,6 +39,7 @@ export function expandPlants(plants: Readonly<Record<string, PlantKind>>): Plant
                 ...(p.lod2Distance === undefined ? {} : { lod2Distance: p.lod2Distance }),
                 ...(p.shadowDistance === undefined ? {} : { shadowDistance: p.shadowDistance }),
                 drawDistance: p.drawDistance, far: p.far.map(tint), farDistance: p.farDistance,
+                ...(p.fadeShare === undefined ? {} : { fadeShare: p.fadeShare }),
                 ...(p.farKeep === undefined ? {} : { farKeep: p.farKeep }), ...(p.interaction ? { interaction: p.interaction } : {}),
             });
         }

@@ -81,6 +81,11 @@ export interface PlacedKind {
     /** Past this the kind is not drawn as itself. */
     drawDistance: number;
     /**
+     * The last share of `drawDistance` over which its plants thin out, 0 to 1 (default 0: all drawn to the end): ground cover cut all at
+     * once ends in a line across the land, and thinned it ends as a meadow does. Not with a far version, which begins where the kind ends.
+     */
+    fadeShare?: number;
+    /**
      * The hierarchical level of detail: what stands for the kind from `drawDistance` out to `farDistance`, once the plants themselves are too small to
      * draw: parts of their own (a tree's crossed cards, with the atlas they were baked to), merged a cell at a time like the plants are. Empty has none.
      */

@@ -358,6 +358,7 @@ export const PTR_LAYOUTS: Record<string, PtrLayout> = {
             { name: 'lod2Mesh', type: 'u32', offset: 20 },
             { name: 'lod2Distance', type: 'f32', offset: 24 },
             { name: 'distanceRange', type: 'u8', offset: 28 },
+            { name: 'fadeShare', type: 'f32', offset: 32 },
         ],
     },
     MeshLightmap: {

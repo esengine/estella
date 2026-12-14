@@ -177,6 +177,7 @@ ResourceDef<PlacedFoliageField>
 ## PlacedKind — interface @experimental
 ```
 drawDistance: number
+fadeShare: number | undefined
 far: PlacedPart[]
 farDistance: number
 farKeep: number | undefined
@@ -297,6 +298,7 @@ ResourceDef<PlantInteraction>
 ## PlantKind — interface @experimental
 ```
 drawDistance: number
+fadeShare: number | undefined
 far: PlacedPart[]
 farDistance: number
 farKeep: number | undefined

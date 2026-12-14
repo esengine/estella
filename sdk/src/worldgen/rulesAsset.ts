@@ -141,6 +141,7 @@ function plant(v: unknown, where: string): PlantKind {
         ...(o.lod2Distance === undefined ? {} : { lod2Distance: num(o.lod2Distance, `${where}.lod2Distance`, 0) }),
         ...(o.shadowDistance === undefined ? {} : { shadowDistance: num(o.shadowDistance, `${where}.shadowDistance`, 0) }),
         drawDistance: num(o.drawDistance, `${where}.drawDistance`, 0),
+        ...(o.fadeShare === undefined ? {} : { fadeShare: Math.min(num(o.fadeShare, `${where}.fadeShare`, 0), 1) }),
         far, farDistance: far.length > 0 ? num(o.farDistance, `${where}.farDistance`, 0) : 0,
         ...(o.farKeep === undefined ? {} : { farKeep: num(o.farKeep, `${where}.farKeep`, 1e-3) }),
         ...(tints ? { tints, tintScale: num(o.tintScale ?? 1300, `${where}.tintScale`, 1e-6) } : {}),

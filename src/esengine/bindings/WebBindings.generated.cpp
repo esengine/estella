@@ -911,6 +911,7 @@ struct MeshInstancesJS {
     u32 lod2Mesh;
     f32 lod2Distance;
     i32 distanceRange;
+    f32 fadeShare;
 };
 
 void meshinstancesApplyJS(esengine::ecs::MeshInstances& c, const MeshInstancesJS& js) {
@@ -922,6 +923,7 @@ void meshinstancesApplyJS(esengine::ecs::MeshInstances& c, const MeshInstancesJS
     c.lod2Mesh = resource::MeshHandle(js.lod2Mesh);
     c.lod2Distance = js.lod2Distance;
     c.distanceRange = static_cast<MeshInstanceRange>(js.distanceRange);
+    c.fadeShare = js.fadeShare;
 }
 
 esengine::ecs::MeshInstances meshinstancesFromJS(const MeshInstancesJS& js) {
@@ -940,6 +942,7 @@ MeshInstancesJS meshinstancesToJS(const esengine::ecs::MeshInstances& c) {
     js.lod2Mesh = c.lod2Mesh.id();
     js.lod2Distance = c.lod2Distance;
     js.distanceRange = static_cast<i32>(c.distanceRange);
+    js.fadeShare = c.fadeShare;
     return js;
 }
 
@@ -2261,7 +2264,8 @@ EMSCRIPTEN_BINDINGS(esengine_components) {
         .field("shadowDistance", &MeshInstancesJS::shadowDistance)
         .field("lod2Mesh", &MeshInstancesJS::lod2Mesh)
         .field("lod2Distance", &MeshInstancesJS::lod2Distance)
-        .field("distanceRange", &MeshInstancesJS::distanceRange);
+        .field("distanceRange", &MeshInstancesJS::distanceRange)
+        .field("fadeShare", &MeshInstancesJS::fadeShare);
 
     value_object<MeshLightmapJS>("MeshLightmap")
         .field("lightmap", &MeshLightmapJS::lightmap)
@@ -4933,6 +4937,7 @@ static_assert(offsetof(esengine::ecs::MeshInstances, shadowDistance) == 16, "ABI
 static_assert(offsetof(esengine::ecs::MeshInstances, lod2Mesh) == 20, "ABI offset drift: esengine::ecs::MeshInstances.lod2Mesh (EHT expected 20)");
 static_assert(offsetof(esengine::ecs::MeshInstances, lod2Distance) == 24, "ABI offset drift: esengine::ecs::MeshInstances.lod2Distance (EHT expected 24)");
 static_assert(offsetof(esengine::ecs::MeshInstances, distanceRange) == 28, "ABI offset drift: esengine::ecs::MeshInstances.distanceRange (EHT expected 28)");
+static_assert(offsetof(esengine::ecs::MeshInstances, fadeShare) == 32, "ABI offset drift: esengine::ecs::MeshInstances.fadeShare (EHT expected 32)");
 static_assert(offsetof(esengine::ecs::MeshLightmap, lightmap) == 0, "ABI offset drift: esengine::ecs::MeshLightmap.lightmap (EHT expected 0)");
 static_assert(offsetof(esengine::ecs::MeshLightmap, scaleOffset) == 4, "ABI offset drift: esengine::ecs::MeshLightmap.scaleOffset (EHT expected 4)");
 static_assert(offsetof(esengine::ecs::MeshRenderer, texture) == 0, "ABI offset drift: esengine::ecs::MeshRenderer.texture (EHT expected 0)");
@@ -5244,7 +5249,7 @@ static_assert(offsetof(esengine::ecs::Velocity, angular) == 12, "ABI offset drif
 // ABI Hash -- runtime handshake against the SDK bundle
 // =============================================================================
 
-static const char* kEsAbiLayoutHash = "b548208a90f5d426";
+static const char* kEsAbiLayoutHash = "5acfcdbbb886b81a";
 
 std::string esengineGetAbiLayoutHash() {
     return std::string(kEsAbiLayoutHash);

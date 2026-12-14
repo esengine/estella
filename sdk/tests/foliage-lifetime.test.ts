@@ -268,6 +268,34 @@ describe('foliage resource lifetime', () => {
             releaseKinds(ready);
         });
     });
+    it('thins a kind out over the end of its reach when asked, and not where a far version takes over there', async () => {
+        ensureBuiltinComponentsRegistered();
+        const f = assetFixture(), app = boot(f.api);
+        const cover = { ...kind, fadeShare: 0.3 };
+        const ready = await prepareKinds(f.api, [cover]);
+        const growth = new PlantGrowth();
+        const parent = app.world.spawn();
+        app.world.insert(parent, Transform, {});
+        const cell: GrownCell = { entity: parent, handles: [], dead: false, sets: [] };
+        growth.observer_ = { placementsOf: () => [], removeCell: () => {} };
+        const plants: Plant[] = [{ x: 0, y: 0, z: 0, yaw: 0, scale: 1, phase: 0, shade: 1 }];
+        growth.growCell(app, cell, [cover], ready, new Map([[0, plants]]));
+        growth.step(app);
+        expect(app.world.get(cell.sets![0]!.entity, getComponent('MeshInstances')!)).toMatchObject({ fadeShare: 0.3, drawDistance: 30 });
+        growth.growFar(app, cell, [{ ...cover, far: cover.parts, farDistance: 90 }], { ...ready, far: ready.kinds }, new Map([[0, plants]]));
+        const farSet = cell.sets!.at(-1)!.entity;
+        expect(app.world.get(farSet, getComponent('MeshInstances')!)?.fadeShare ?? 0).toBe(0);
+        releaseKinds(ready);
+    });
+
+    it("reads a plant's fade from the rules and keeps it through every colouring", async () => {
+        const { parseWorldRules } = await import('../src/worldgen/rulesAsset');
+        const { expandPlants } = await import('../src/worldgen/plants');
+        const parsed = parseWorldRules({ ...rules, plants: { leaf: { ...kind, fadeShare: 0.4, tints: [[1, 1, 1], [0.9, 0.8, 0.7]] } } });
+        expect(parsed.plants!.leaf!.fadeShare).toBe(0.4);
+        expect(expandPlants(parsed.plants!).kinds.map(k => k.fadeShare)).toEqual([0.4, 0.4]);
+    });
+
     it('shares assets and softened geometry across tint variants, then returns every acquisition', async () => {
         const f=assetFixture(), ready=await prepareKinds(f.api,[kind,kind]);
         expect(f.calls).toEqual(['surface:leaf.material|leaf.png','mesh:leaf.mesh','material:leaf.material','texture:leaf.png']);

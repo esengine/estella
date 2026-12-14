@@ -1310,6 +1310,7 @@ export interface MeshInstancesPtrData {
     lod2Mesh: number;
     lod2Distance: number;
     distanceRange: number;
+    fadeShare: number;
 }
 
 export function fillMeshInstances(
@@ -1324,6 +1325,7 @@ export function fillMeshInstances(
     out.lod2Mesh = u32[(ptr + 20) >> 2];
     out.lod2Distance = f32[(ptr + 24) >> 2];
     out.distanceRange = u8[ptr + 28];
+    out.fadeShare = f32[(ptr + 32) >> 2];
 }
 
 export function writeMeshInstances(
@@ -1338,6 +1340,7 @@ export function writeMeshInstances(
     u32[(ptr + 20) >> 2] = data.lod2Mesh;
     f32[(ptr + 24) >> 2] = data.lod2Distance;
     u8[ptr + 28] = data.distanceRange;
+    f32[(ptr + 32) >> 2] = data.fadeShare;
 }
 
 export function createMeshInstancesData(): MeshInstancesPtrData {
@@ -1350,6 +1353,7 @@ export function createMeshInstancesData(): MeshInstancesPtrData {
         lod2Mesh: 0,
         lod2Distance: 0,
         distanceRange: 0,
+        fadeShare: 0,
     };
 }
 

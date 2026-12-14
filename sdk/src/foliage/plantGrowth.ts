@@ -258,7 +258,7 @@ export class PlantGrowth {
      * from the eye between which a plant is drawn (0 for no limit); `lod` is the distance past which the part's cheaper mesh stands in, and `shadow` the one past which it casts no shadow. All of them are scaled by the quality level's `detailScale`.
      */
     private place(app: App, parent: Entity, name: string, part: ReadyPart, lod: number, from: number, to: number, shadow?: number,
-                  far = false, lod2 = 0, nearDrawLimit?: number, distanceRange = MeshInstanceRange.MeshBounds): Entity {
+                  far = false, lod2 = 0, nearDrawLimit?: number, distanceRange = MeshInstanceRange.MeshBounds, fadeShare = 0): Entity {
         const world = app.world;
         // The quality level's share of the kind's distances: a weaker device changes to the cheaper mesh sooner and draws less far.
         const quality = app.hasResource(Quality) ? app.getResource(Quality) : null;
@@ -290,6 +290,7 @@ export class PlantGrowth {
             lod1Mesh: part.lod1, lodDistance: part.lod1 ? lod : 0,
             lod2Mesh: part.lod2 ?? 0, lod2Distance: part.lod2 ? lod2 : 0,
             minDistance: from, drawDistance: to, shadowDistance, distanceRange,
+            ...(fadeShare > 0 && !far ? { fadeShare } : {}),
         });
         world.setParent(e, parent);
         return e;
@@ -321,7 +322,8 @@ export class PlantGrowth {
         if (!kind || !parts || parent === null || !app.world.valid(parent)) return;
         const drawParent = cell.drawBand?.parentOf(kindIndex) ?? parent;
         parts.forEach((r, j) => {
-            const e = this.place(app, drawParent, `turned ${kindIndex}:${j}`, r, kind.lodDistance, 0, kind.drawDistance, kind.shadowDistance);
+            const e = this.place(app, drawParent, `turned ${kindIndex}:${j}`, r, kind.lodDistance, 0, kind.drawDistance, kind.shadowDistance,
+                false, 0, undefined, MeshInstanceRange.MeshBounds, kind.fadeShare ?? 0);
             this.track(app, cell, e, kindIndex, [], true);
         });
     }
@@ -353,7 +355,7 @@ export class PlantGrowth {
                     try {
                         const parent = cell.drawBand?.parentOf(kindIndex) ?? entity;
                         const mesh = this.place(app, parent, `${kindIndex}:${j}`, r, kind.lodDistance, 0,
-                            kind.drawDistance, kind.shadowDistance, false, kind.lod2Distance ?? 0, nearDrawLimit, distanceRange);
+                            kind.drawDistance, kind.shadowDistance, false, kind.lod2Distance ?? 0, nearDrawLimit, distanceRange, kind.fadeShare ?? 0);
                         this.track(app, cell, mesh, kindIndex, plants, false, packed);
                     } catch (error) {
                         failed = true;

@@ -5,7 +5,7 @@ Symbols: 115 public · 170 beta · 2558 experimental · 3 deprecated
 
 ## ABI_LAYOUT_HASH — const @experimental
 ```
-"b548208a90f5d426"
+"5acfcdbbb886b81a"
 ```
 
 ## ANCHOR_AXES — const @experimental

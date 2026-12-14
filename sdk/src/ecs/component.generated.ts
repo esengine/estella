@@ -15,7 +15,7 @@ import type { AlignContent, AlignItems, AlignSelf, BillboardMode, BodyType, Canv
  * getAbiLayoutHash(); BuiltinBridge.connect() compares them and refuses to
  * run on mismatch, because mismatched offsets read the wrong heap bytes.
  */
-export const ABI_LAYOUT_HASH = 'b548208a90f5d426';
+export const ABI_LAYOUT_HASH = '5acfcdbbb886b81a';
 
 /**
  * One asset-valued field of a component: which field, and what kind of
@@ -718,6 +718,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             lod2Mesh: 0,
             lod2Distance: 0,
             distanceRange: 0,
+            fadeShare: 0,
         },
         assetFields: [{ field: 'lod1Mesh', type: 'mesh' as AssetFieldType }, { field: 'lod2Mesh', type: 'mesh' as AssetFieldType }],
         entityFields: [],
@@ -732,6 +733,7 @@ export const COMPONENT_META: Record<string, ComponentMetaEntry> = {
             lod2Mesh: { tooltip: "The mesh used past the second LOD distance. Needs the same channels as the mesh." },
             lod2Distance: { tooltip: "Distance (metres) past which the third mesh is used. 0 = never." },
             distanceRange: { enum: [{ label: 'MeshBounds', value: 0 }, { label: 'NearBand', value: 1 }, { label: 'FarBand', value: 2 }, { label: 'MiddleBand', value: 3 }], tooltip: "Measure a shared LOD boundary from the placement origin. Near Band ends at Draw Distance, Far Band starts at Min Distance, and Middle Band uses both." },
+            fadeShare: { min: 0, max: 1, step: 0.01, tooltip: "Share of the draw distance, at its end, over which instances thin out instead of all stopping at once. 0 = off. Mesh Bounds range only." },
         },
     },
     MeshLightmap: {
@@ -1941,6 +1943,7 @@ export interface MeshInstancesData {
     lod2Mesh: number;
     lod2Distance: number;
     distanceRange?: MeshInstanceRange;
+    fadeShare?: number;
 }
 
 export interface MeshLightmapData {
