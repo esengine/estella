@@ -16,7 +16,7 @@ import { defineSystem, Schedule } from '../ecs/system';
 import { Res, Time, type TimeData } from '../ecs/resource';
 import { playModeOnly } from '../ecs/env';
 import { Input, inputCancellationVersion, pointerDragEnds, type InputState } from '../input/input';
-import { controllerDragOrigin, controllerJumpHeld, isControllerInputBlocked, isPanelDrag } from './controllerInput';
+import { controllerDragOrigin, controllerJumpHeld, controllerMoveInput, isControllerInputBlocked, isPanelDrag } from './controllerInput';
 import { Transform, type TransformData } from '../ecs/component';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import { Physics3D, Physics3DRuntime } from '../physics3d/Physics3DPlugin';
@@ -167,15 +167,6 @@ function payForDashes(world: World): void {
 /** What the stick last asked of each character that walks by its animation: a ground direction, how hard (0..1), and the speed the animator is told, which follows it at the controller's rates. */
 const wishes = new Map<Entity, { x: number; z: number; amount: number; speed: number; back: boolean }>();
 
-/** Combine keyboard and optional analog input, keeping partial stick deflection. */
-function readStick(input: InputState, id?: string): { x: number; y: number } {
-    const stick = id ? input.getVirtual(id) : null;
-    const x = (stick?.x ?? 0) + (input.isKeyDown('KeyD') ? 1 : 0) - (input.isKeyDown('KeyA') ? 1 : 0);
-    const y = (stick?.y ?? 0) + (input.isKeyDown('KeyW') ? 1 : 0) - (input.isKeyDown('KeyS') ? 1 : 0);
-    const length = Math.hypot(x, y);
-    return length > 1 ? { x: x / length, y: y / length } : { x, y };
-}
-
 /**
  * The frame a character stands in: the turn that stands +Y along the up where it is (a planet's, from the gravity field) and its inverse. On a flat
  * world it is no turn at all, and everything below reads as it always did; on a planet the stick, the heading, the camera's orbit and the lock are
@@ -247,7 +238,7 @@ export function requestMotion(
             feel.jumpWasDown = feel.dodgeWasDown = feel.exhausted = false;
             feel.dodgeHeld = feel.move.jumpBuffered = 0;
         }
-        const stick = blocked ? { x: 0, y: 0 } : readStick(input, data.virtualMove);
+        const stick = controllerMoveInput(input, data);
 
         // With a sprint, the dodge key is two things: held it sprints, and a tap goes out as a dodge when it is let
         // go. Read from the key's level, which every fixed step sees, rather than its edges.

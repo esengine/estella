@@ -6,6 +6,25 @@ const blockers = new WeakMap<InputState, Set<object>>();
 const suppressedJump = new WeakSet<InputState>();
 const panelDrags = new WeakSet<object>();
 
+/**
+ * Read WASD and optional arrow keys or a virtual stick in controller space.
+ * Positive Y means forward. Preserve partial deflection, limit diagonal speed
+ * and return zero while a panel owns input. @experimental
+ */
+export function controllerMoveInput(input: InputState, bindings?: { virtualMove?: string; arrowKeys?: boolean }): { x: number; y: number } {
+    if (isControllerInputBlocked(input)) return { x: 0, y: 0 };
+    const stick = bindings?.virtualMove ? input.getVirtual(bindings.virtualMove) : null;
+    const arrows = bindings?.arrowKeys;
+    const x = (stick?.x ?? 0)
+        + (input.isKeyDown('KeyD') || (arrows && input.isKeyDown('ArrowRight')) ? 1 : 0)
+        - (input.isKeyDown('KeyA') || (arrows && input.isKeyDown('ArrowLeft')) ? 1 : 0);
+    const y = (stick?.y ?? 0)
+        + (input.isKeyDown('KeyW') || (arrows && input.isKeyDown('ArrowUp')) ? 1 : 0)
+        - (input.isKeyDown('KeyS') || (arrows && input.isKeyDown('ArrowDown')) ? 1 : 0);
+    const length = Math.hypot(x, y);
+    return length > 1 ? { x: x / length, y: y / length } : { x, y };
+}
+
 export function isPanelDrag(origin: object): boolean {
     return panelDrags.has(origin);
 }

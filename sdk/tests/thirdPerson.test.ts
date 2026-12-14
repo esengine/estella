@@ -19,7 +19,7 @@ import {
 import { Transform, type TransformData } from '../src/ecs/component';
 import { q } from '../src/math/quat';
 import { setGravityField } from '../src/physics3d/gravityField';
-import { isControllerInputBlocked, isControllerMouseButtonDown, setControllerInputBlocked } from '../src/gameplay';
+import { controllerMoveInput, isControllerInputBlocked, isControllerMouseButtonDown, setControllerInputBlocked } from '../src/gameplay';
 import { InputState, inputEventCallbacks } from '../src/input/input';
 import { createPrimaryPointer } from '../src/platform/primaryPointer';
 
@@ -288,6 +288,26 @@ it('does not auto-recenter toward a strafe when facing the camera heading', () =
 });
 
 describe('the stick is read in the camera ground plane', () => {
+    it('shares movement intent with gameplay including partial deflection, opposing inputs and focus', () => {
+        const input = new InputState(), panel = {}, stick = {};
+        const controls = { virtualMove: 'move' };
+        input.setVirtualSource(stick, 'move', 0.3, 0.4);
+        expect(controllerMoveInput(input, controls)).toEqual({ x: 0.3, y: 0.4 });
+        input.setVirtualSource(stick, 'move', 0, -1);
+        input.noteKeyDown('KeyW');
+        expect(controllerMoveInput(input, controls)).toEqual({ x: 0, y: 0 });
+        input.noteKeyDown('ArrowRight');
+        expect(controllerMoveInput(input)).toEqual({ x: 0, y: 1 });
+        const diagonal = controllerMoveInput(input, { arrowKeys: true });
+        expect(diagonal.x).toBeCloseTo(Math.SQRT1_2);
+        expect(diagonal.y).toBeCloseTo(Math.SQRT1_2);
+        input.noteKeyDown('KeyD');
+        setControllerInputBlocked(input, panel, true);
+        expect(controllerMoveInput(input, controls)).toEqual({ x: 0, y: 0 });
+        setControllerInputBlocked(input, panel, false);
+        expect(controllerMoveInput(input, controls)).toEqual({ x: 1, y: 0 });
+    });
+
     it('walks along -Z with the camera behind the player', () => {
         const world = scene(0);
         requestMotion(world, stubInput(['KeyW']), 1 / 60);

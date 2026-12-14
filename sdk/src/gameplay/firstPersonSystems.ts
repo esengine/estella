@@ -13,7 +13,7 @@ import { Camera, Children, Transform, type ChildrenData, type TransformData } fr
 import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
 import type { InputState, TouchPoint } from '../input/input';
 import { touchEndPress, touchReleases } from '../input/touchEdges';
-import { controllerJumpHeld, isControllerInputBlocked, isControllerMouseButtonDown } from './controllerInput';
+import { controllerJumpHeld, controllerMoveInput, isControllerInputBlocked, isControllerMouseButtonDown } from './controllerInput';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
@@ -26,13 +26,7 @@ import {
     type FirstPersonControllerData, type FirstPersonViewModelData,
 } from './FirstPersonController';
 
-/** The keys a keyboard stands in for a stick with. */
-function stickOf(input: InputState): { x: number; y: number } {
-    const x = ((input.isKeyDown('KeyD') || input.isKeyDown('ArrowRight')) ? 1 : 0) - ((input.isKeyDown('KeyA') || input.isKeyDown('ArrowLeft')) ? 1 : 0);
-    const y = ((input.isKeyDown('KeyW') || input.isKeyDown('ArrowUp')) ? 1 : 0) - ((input.isKeyDown('KeyS') || input.isKeyDown('ArrowDown')) ? 1 : 0);
-    const length = Math.hypot(x, y);
-    return length > 1 ? { x: x / length, y: y / length } : { x, y };
-}
+const WALK_KEYS = { arrowKeys: true };
 
 const wantsCrouch = (input: InputState): boolean => input.isKeyDown('ControlLeft') || input.isKeyDown('KeyC');
 /** Up (Space) less down (the crouch keys), for a swimmer: 1, 0 or -1. */
@@ -221,7 +215,7 @@ export function move(world: World, input: InputState, queries: Physics3DQueries 
         }
         if (data.standHalfHeight <= 0) world.update(entity, FirstPersonController, (c: FirstPersonControllerData) => { c.standHalfHeight = standHalf; });
 
-        const stick = blocked ? { x: 0, y: 0 } : stickOf(input);
+        const stick = controllerMoveInput(input, WALK_KEYS);
         const sprint = !blocked && input.isKeyDown('ShiftLeft') ? data.sprintMultiplier : 1;
         const walk = walkDirection(stick, data.yaw);
         const intent: MoveIntent = {
