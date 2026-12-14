@@ -102,6 +102,35 @@ function fakeWorld(entities: { id: number; at: [number, number, number]; marker?
 }
 
 describe('what is nearest', () => {
+    it.each(['xy', 'xz'] as const)('keeps the stable %s prefix across ties, filters and descending distances', plane => {
+        const grove = fakeWorld(Array.from({ length: 2524 }, (_, i) => ({
+            id: i + 1, at: [Math.floor((2524 - i) / 9), i % 3, i % 5] as [number, number, number],
+            marker: { type: i % 7 ? 'tree' : 'stone' }, off: i % 19 === 0,
+        })));
+        const from = { x: 2, y: 1 };
+        const options = { plane, elevation: 1, type: 'tree', radius: 245 };
+        const all = nearestMarkers(grove, from, options);
+        expect(all.length).toBeGreaterThan(1000);
+        for (const limit of [-1, 0, 1, 2, 3.9, 100, 501, 3000, Infinity, NaN]) {
+            expect(nearestMarkers(grove, from, { ...options, limit }))
+                .toEqual(all.slice(0, Math.max(0, limit)));
+        }
+    });
+
+    it('keeps earlier equal-distance matches and calls filters in query order even past the limit', () => {
+        const grove = fakeWorld([9, 7, 6, 3, 1].map(id => ({
+            id, at: [id === 1 ? 1 : 2, 0, 0] as [number, number, number], marker: { type: 'tree' },
+        })));
+        for (const limit of [0, 1, 2]) {
+            const seen: Entity[] = [];
+            const hits = nearestEntities(grove, Marker, { x: 0, y: 0 }, {
+                limit, filter: id => { seen.push(id); return true; },
+            });
+            expect(hits.map(hit => hit.entity)).toEqual([e(1), e(9)].slice(0, limit));
+            expect(seen).toEqual([9, 7, 6, 3, 1].map(e));
+        }
+    });
+
     const world = fakeWorld([
         { id: 1, at: [10, 0, 0], marker: { type: 'door' } },
         { id: 2, at: [3, 4, 0], marker: { type: 'tree', properties: { kind: 'oak' } } },

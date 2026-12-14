@@ -32,7 +32,7 @@ export interface NearEntity {
 export interface NearestOptions<D> {
     /** The farthest an entity may be and still be found, in world units (default: any distance). */
     radius?: number;
-    /** The most entities returned, nearest first (default: all of them). */
+    /** The most entities returned, nearest first. Ties retain world query order. Defaults to all. */
     limit?: number;
     /** Whether an entity counts: asked with its component's data, after the radius. */
     filter?(entity: Entity, data: D): boolean;
@@ -47,11 +47,28 @@ export function nearestEntities<D>(
     world: World, component: ComponentDef<D>, from: { x: number; y: number }, options: NearestOptions<D> = {},
 ): NearEntity[] {
     const found: NearEntity[] = [];
+    const limit = options.limit === undefined ? Infinity : Math.max(0, Math.trunc(options.limit) || 0);
+    const byDistance = (a: NearEntity, b: NearEntity) => a.distance - b.distance;
+    let cutoff = Infinity;
     visitNearbyEntities(world, component, from, (entity, distance, x, y) => {
+        if (!limit || (found.length >= limit && distance >= cutoff)) return;
+        if (limit === 1) {
+            cutoff = distance;
+            found[0] = { entity, distance, x, y };
+            return;
+        }
         found.push({ entity, distance, x, y });
+        // Compact in batches. Stable sorting keeps earlier ties ahead of new
+        // ones, so no later match at the cutoff can displace a retained hit.
+        if (found.length === 2 * limit) {
+            found.sort(byDistance);
+            found.length = limit;
+            cutoff = found[limit - 1].distance;
+        }
     }, options);
-    found.sort((a, b) => a.distance - b.distance);
-    return options.limit !== undefined ? found.slice(0, Math.max(options.limit, 0)) : found;
+    if (found.length > 1) found.sort(byDistance);
+    if (found.length > limit) found.length = limit;
+    return found;
 }
 
 /**
