@@ -770,9 +770,26 @@ bool MeshPlugin::castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u6
             || registry.anyChangedSince<ecs::MeshLightmap>(since) || registry.anyChangedSince<ecs::LODMember>(since)) {
             why |= 16u;
         }
-        if (why == 0 && registry.countOf<ecs::MeshSkin>() > 0) {
-            if (registry.anyChangedSince<ecs::Transform>(since)) why |= 32u;
-        } else if (why == 0) {
+        if (why == 0 && registry.countOf<ecs::MeshSkin>() > 0 && registry.anyChangedSince<ecs::Transform>(since)) {
+            // A skinned mesh is moved by its joints, whose transforms are not its own, so the walk below cannot see it move. It is a mover
+            // whenever anything moves: drawn again each frame on its own while the held casters stay held. (Every caster was taken as
+            // changed whenever a skinned mesh was in the scene and anything moved, so one walking character drew every shadow again
+            // every frame.)
+            auto skins = registry.view<ecs::MeshSkin, ecs::MeshRenderer>();
+            for (Entity e : skins) {
+                const auto& mesh = skins.get<ecs::MeshRenderer>(e);
+                if (!mesh.castShadows && !ctx.rainCover && !ctx.causticReceivers) continue;
+                why |= 64u;
+                const u32 index = e.index();
+                if (index >= cast_changed_at_.size()) cast_changed_at_.resize(static_cast<usize>(index) + 1, 0);
+                cast_changed_at_[index] = (static_cast<u64>(e.id()) << 32) | cast_look_;
+                if (!isMover(e)) {
+                    addMover(e);
+                    heldMoved = true;
+                }
+            }
+        }
+        if (why == 0 || why == 64u) {
             constexpr u32 kRecentLooks = 8;
             registry.anyChangedSinceWhere<ecs::Transform>(since, [&](Entity e) {
                 // A mesh that casts nothing moves no shadow: a field of drifting rocks beside one ship that casts left her

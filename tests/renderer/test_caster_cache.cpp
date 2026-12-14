@@ -1363,6 +1363,28 @@ void main() { fragColor = vec4(1.0); }
     CHECK(counter("render.mesh.castMovers") == 0.0, "moved once after that, it is not a mover again");
     CHECK(taken.shadowHeldBuilds == rested.shadowHeldBuilds + 1, "it is a held caster: moving it rebuilds the held casters");
 
+    // A skinned mesh is moved by its joints: a walking character. While its joint moves every frame, the held casters stay held
+    // and the character is drawn on its own, as a mover.
+    const Entity skinned = spawnMesh(registry, box, glm::vec3(-4.0f, 1.0f, -20.0f), glm::vec3(1.0f));
+    const Entity joint = registry.create();
+    ecs::Transform jointAt;
+    jointAt.position = jointAt.worldPosition = glm::vec3(-4.0f, 1.0f, -20.0f);
+    registry.emplace<ecs::Transform>(joint, jointAt);
+    ecs::MeshSkin skin;
+    skin.joints = {joint};
+    registry.emplace<ecs::MeshSkin>(skinned, skin);
+    drawFrame(frame, registry, vpSettle);
+    drawFrame(frame, registry, vpSettle);
+    const auto beforeWalk = frame.casterCacheStats();
+    for (int i = 0; i < 6; ++i) {
+        moveTo(registry, joint, glm::vec3(-4.0f, 1.0f + 0.05f * static_cast<f32>(i + 1), -20.0f));
+        drawFrame(frame, registry, vpSettle);
+    }
+    const auto walked = frame.casterCacheStats();
+    CHECK(counter("render.mesh.castMovers") == 1.0, "a skinned mesh whose joints move is a mover");
+    CHECK(walked.shadowHeldBuilds <= beforeWalk.shadowHeldBuilds + 1,
+          "its joints moving every frame do not draw the held casters again every frame");
+
     CHECK(coverOn, "the rain cover was asked for, so its checks ran");
     FrameProfiler::get().setEnabled(false);
     frame.shutdown();
