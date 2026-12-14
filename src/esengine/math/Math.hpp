@@ -38,6 +38,8 @@
 // GLM Includes
 // =============================================================================
 
+#include <cmath>
+
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -159,6 +161,14 @@ inline T clamp(const T& value, const T& min, const T& max) {
 // =============================================================================
 // Comparisons
 // =============================================================================
+
+/** The sRGB transfer function's inverse, per channel. */
+inline glm::vec3 srgbToLinear(const glm::vec3& c) {
+    const auto channel = [](float v) {
+        return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+    };
+    return {channel(c.r), channel(c.g), channel(c.b)};
+}
 
 /**
  * @brief Checks if two floats are approximately equal

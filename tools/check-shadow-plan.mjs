@@ -16,12 +16,13 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, read } from './lib/repo.mjs';
+import { renderFrameSource } from './lib/engineSources.mjs';
 
 const FRAME = 'src/esengine/renderer/frame/RenderFrame.cpp';
 const PLAN = 'src/esengine/renderer/store/ShadowPlan.hpp';
 
 const problems = [];
-const frame = read(FRAME);
+const frame = renderFrameSource();
 const plan = read(PLAN);
 
 // 1. One door. `claimTiles` is the only thing that writes a grant, so a claim made

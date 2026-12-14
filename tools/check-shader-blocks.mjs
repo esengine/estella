@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './lib/repo.mjs';
 import { sceneDepthShaderSource } from './lib/sceneDepthShaderSource.mjs';
+import { shaderParserSource } from './lib/engineSources.mjs';
 
 const PARSER = path.join('src', 'esengine', 'resource', 'ShaderParser.cpp');
 
@@ -33,7 +34,7 @@ const BLOCKS = {
     PlanarConstants: 'src/esengine/renderer/store/PlanarConstants.hpp',
 };
 
-const parser = readFileSync(path.join(ROOT, PARSER), 'utf8');
+const parser = shaderParserSource();
 
 /**
  * The headers this compares. Everything else in the parser is a fragment for one

@@ -342,7 +342,8 @@ describe('the indirect half of a bake', () => {
     });
 
     it('is decoded by the shader with the range it was encoded with', () => {
-        const src = readFileSync(path.resolve(__dirname, '../../src/esengine/resource/ShaderParser.cpp'), 'utf8');
+        const src = ['GLSL', 'WGSL']
+            .map((l) => readFileSync(path.resolve(__dirname, `../../src/esengine/resource/ShaderHeaders${l}.cpp`), 'utf8')).join('');
         const ranges = [...src.matchAll(/return c \* c \* ([\d.]+);/g)].map((m) => Number(m[1]));
         expect(ranges).toHaveLength(2);
         for (const r of ranges) expect(r).toBe(LIGHTMAP_RANGE);

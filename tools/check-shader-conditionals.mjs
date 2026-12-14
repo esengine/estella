@@ -18,6 +18,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { corpusRoots, censusFindings, sourceFiles } from './lib/sourceCensus.mjs';
 import path from 'node:path';
 import { ROOT } from './lib/repo.mjs';
+import { shaderParserSource } from './lib/engineSources.mjs';
 
 const problems = [];
 // The census, which spans the submodules holding our source and the files not yet
@@ -86,7 +87,7 @@ for (const file of files) {
 const BUILDER = 'src/esengine/resource/ShaderParser.cpp';
 let builders = 0;
 {
-    const cpp = readFileSync(path.join(ROOT, BUILDER), 'utf8');
+    const cpp = shaderParserSource();
     // Literal contents, by the function that holds them. A hand-rolled scan
     // because a comment on the way may carry a quote of its own.
     for (const fn of cpp.matchAll(/^std::string (\w+)\([^)]*\)\s*\{$([\s\S]*?)^\}$/gm)) {

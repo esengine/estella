@@ -368,7 +368,7 @@ fn lookup(point : vec3f, dir : vec3f) -> vec3f {
     return best;
 }
 
-// The frame falloff of a light over a distance (distanceFalloff in ShaderParser.cpp): held at full to the inner radius, ramped to the reach
+// The frame falloff of a light over a distance (distanceFalloff in ShaderHeadersWGSL.cpp): held at full to the inner radius, ramped to the reach
 // raised to the power fy; or, for fy < 0, 1 / d^2 in metres (-fy world units to one) let go over the reach.
 fn lightFalloff(dist : f32, reach : f32, inner : f32, fy : f32) -> f32 {
     let ramp = clamp((reach - dist) / max(reach - inner, 1e-4), 0.0, 1.0);

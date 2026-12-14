@@ -12,6 +12,9 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/core/Log.cpp
     ${ESENGINE_ROOT}/src/esengine/resource/ResourceManager.cpp
     ${ESENGINE_ROOT}/src/esengine/resource/ShaderParser.cpp
+    ${ESENGINE_ROOT}/src/esengine/resource/ShaderCanonicalStages.cpp
+    ${ESENGINE_ROOT}/src/esengine/resource/ShaderHeadersGLSL.cpp
+    ${ESENGINE_ROOT}/src/esengine/resource/ShaderHeadersWGSL.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderThread.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderContext.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RippleNormals.cpp
@@ -26,6 +29,13 @@ set(ESENGINE_SOURCES
     ${ESENGINE_ROOT}/src/esengine/renderer/graph/TargetPool.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/graph/RenderGraph.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrame.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/Frustum.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFramePreview.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameOcclusion.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameLights.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameShadow.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameMaterialBake.cpp
+    ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameBatchShader.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameMask.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameShadow2D.cpp
     ${ESENGINE_ROOT}/src/esengine/renderer/frame/RenderFrameRadiance2D.cpp

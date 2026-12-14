@@ -22,7 +22,8 @@ import path from 'node:path';
 import { ROOT, read } from './lib/repo.mjs';
 
 const FRAME_H = 'src/esengine/renderer/frame/RenderFrame.hpp';
-const FRAME_C = 'src/esengine/renderer/frame/RenderFrame.cpp';
+const FRAME_C = 'src/esengine/renderer/frame/RenderFramePreview.cpp';
+const SCENE_C = 'src/esengine/renderer/frame/RenderFrame.cpp';
 const BINDINGS_H = 'src/esengine/bindings/RendererBindings.hpp';
 
 const missing = [FRAME_H, FRAME_C, BINDINGS_H].filter((f) => !existsSync(path.join(ROOT, f)));
@@ -40,7 +41,7 @@ const RULES = [
         rule: 'No renderer state says which preview is the current one. A begin/end pair makes what a submit reaches depend on the calls around it, which is correct until two callers exist.',
         holds: () => {
             const bad = [];
-            for (const file of [FRAME_H, FRAME_C, BINDINGS_H]) {
+            for (const file of [FRAME_H, FRAME_C, SCENE_C, BINDINGS_H]) {
                 const text = strip(read(file));
                 for (const m of text.matchAll(/\b(current|active|in)_?[Pp]review\w*\b/g)) {
                     bad.push(`${file} declares ${m[0]}`);

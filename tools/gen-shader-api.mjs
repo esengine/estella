@@ -15,6 +15,7 @@ import { loadTwinModule, liveAt } from './gen-shader-twins.mjs';
 import { importSdkSource } from './lib/sdkSource.mjs';
 import { engineSamplers } from './lib/engineSamplers.mjs';
 import { sceneDepthShaderSource } from './lib/sceneDepthShaderSource.mjs';
+import { shaderParserSource } from './lib/engineSources.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'sdk/src/shaders/wgsl/engineApi.generated.ts');
@@ -44,7 +45,7 @@ const arraySize = (a) => (a ? (a.k === 'num' ? Number(a.v) : 0) : null);
 
 /** The engine's WGSL, including the depth helpers shared with compute shaders. */
 function wgslHeader() {
-  const cpp = fs.readFileSync(path.join(ROOT, 'src/esengine/resource/ShaderParser.cpp'), 'utf8');
+  const cpp = shaderParserSource();
   const text = cpp.replace(/R"\(|\)"/g, '\n').replace(/"((?:[^"\\]|\\.)*)"/g, (_, s) => s.replace(/\\n/g, '\n').replace(/\\"/g, '"')) + '\n' + sceneDepthShaderSource();
   const fns = {};
   const returns = {};
@@ -89,7 +90,7 @@ function engineSamplerUnits() {
 
 /** The VSOut a fullscreen pass hands its fragment, from wgslPPVSOut in ShaderParser.cpp. */
 function postProcessVaryings() {
-  const cpp = fs.readFileSync(path.join(ROOT, 'src/esengine/resource/ShaderParser.cpp'), 'utf8');
+  const cpp = shaderParserSource();
   const body = /std::string wgslPPVSOut\(\)\s*\{([\s\S]*?)\n\}/.exec(cpp)?.[1] ?? '';
   return Object.fromEntries([...body.matchAll(/(?:@\w+(?:\([^)]*\))?\s*)*(\w+)\s*:\s*([\w<>]+)\s*,/g)].map((m) => [m[1], m[2]]));
 }
@@ -97,10 +98,10 @@ function postProcessVaryings() {
 const FRAGMENT_HEADERS = { Lit: ['kLitHeaderWGSL'], Unlit: [], PostProcess: [] };
 
 function handoffs(domain, canonicalVaryings) {
-  const cpp = fs.readFileSync(path.join(ROOT, 'src/esengine/resource/ShaderParser.cpp'), 'utf8');
+  const cpp = shaderParserSource();
   const privates = new Set(FRAGMENT_HEADERS[domain].flatMap((name) => {
-    const body = new RegExp(`const char\\*\\s+${name}\\s*=\\s*R"\\(([\\s\\S]*?)\\)";`).exec(cpp)?.[1];
-    if (body === undefined) throw new Error(`gen-shader-api: ${name} is not in ShaderParser.cpp`);
+    const body = new RegExp(`const char\\*(?: const)?\\s+${name}\\s*=\\s*R"\\(([\\s\\S]*?)\\)";`).exec(cpp)?.[1];
+    if (body === undefined) throw new Error(`gen-shader-api: ${name} is not in the shader parser sources`);
     return [...body.matchAll(/var<private>\s+g_(\w+)/g)].map((m) => m[1]);
   }));
   const out = {};

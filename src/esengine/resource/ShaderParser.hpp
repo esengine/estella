@@ -61,12 +61,9 @@ struct SourceLine {
 // =============================================================================
 
 /**
- * @brief Target language for stage assembly (REARCH_WGSL dual emission).
- * @details Both languages assemble from one ParsedShader: GLSL stages carry the
- *          authored GLSL bodies; WGSL stages carry the file's `#pragma vertex
- *          wgsl` / `#pragma fragment wgsl` twin sections. The injected headers
- *          (TimeConstants/MaterialConstants/texture params/Lit) and the
- *          canonical 2D vertex stage are emitted per language.
+ * @brief Target language for stage assembly.
+ * @details One ParsedShader assembles both: WGSL takes the `#pragma ... wgsl` twin sections and its own
+ *          injected headers and canonical vertex stage.
  */
 enum class ShaderTargetLanguage : u8 {
     GLSL_ES300 = 0,
@@ -175,10 +172,8 @@ struct ParsedShader {
     /// `#pragma scenedepth <param>`: the shader reads `u_sceneDepthMap` only while that float param is above zero, so a material
     /// holding it at zero costs the frame no copy of the scene's distances. Such a copy is taken even in a view with no effects.
     std::string sceneDepthParam;
-    /// `#pragma hairshadow <param>`: while that float param is above zero, meshes drawn with the material are hair —
-    /// the frame fits a shadow cascade to them alone (so their layers are not lost in a texel of the view's own
-    /// cascades), and the shader reads the shadow as a density along the light (a strand layer lets part of the
-    /// light through) in place of a hard compare. The value is the density, in opacity per world unit.
+    /// `#pragma hairshadow <param>`: while the float param is above zero, meshes are hair, with a shadow cascade of
+    /// their own read as density (opacity per world unit).
     std::string hairShadowParam;
     /// `#pragma gbuffer`: a post-process shader reads the scene's surface record (normal, roughness,
     /// metalness) at unit kGBufferUnit, so the frame must draw one for it.
@@ -190,10 +185,8 @@ struct ParsedShader {
     /// `#pragma highprecision`: what this post-process shader writes is a measurement, not a picture, so its target is
     /// a float one whenever the device can render to one — even in a chain of 8-bit pictures.
     bool highPrecision = false;
-    /// `#pragma vertexoffset`: the body of `esMaterialVertex(inout local, inout localNormal, uv)`,
-    /// run on a resident mesh's local-space vertex before it is posed and placed. It is the
-    /// material's own, so the canonical mesh vertex stage calls it and a material without one
-    /// assembles exactly as before. The WGSL twin takes pointers instead of `inout`.
+    /// `#pragma vertexoffset`: the body of `esMaterialVertex(inout local, inout localNormal, uv)`, run on a mesh
+    /// vertex before it is posed. The WGSL twin takes pointers.
     std::string vertexHook;
     std::string wgslVertexHook;
     /// Each #pragma depthinput names a texture affecting a vertex hook's silhouette.
@@ -229,13 +222,8 @@ struct ParsedShader {
     std::unordered_map<ShaderStage, std::vector<SourceLine>> stageLineMaps;
 
     /**
-     * @brief WGSL twin stage bodies (`#pragma vertex wgsl` / `#pragma fragment
-     *        wgsl` sections), keyed like stages[].
-     *
-     * A 2D-domain shader with a WGSL fragment but no WGSL vertex gets the
-     * canonical 2D vertex injected here at parse (wgslVertexIsCanonical).
-     * An empty map means the shader has no WGSL twin: assembling for the WGSL
-     * target reports a descriptive error.
+     * @brief WGSL twin bodies, keyed like stages[]; empty when there is no twin. A 2D shader with only a WGSL
+     *        fragment gets the canonical WGSL vertex.
      */
     std::unordered_map<ShaderStage, std::string> wgslStages;
 
@@ -243,12 +231,8 @@ struct ParsedShader {
     std::unordered_map<ShaderStage, std::vector<SourceLine>> wgslStageLineMaps;
 
     /**
-     * @brief Stages whose WGSL twin is a SELF-CONTAINED program (`#pragma vertex
-     *        wgsl full` / `#pragma fragment wgsl full`): assembly skips every
-     *        injected header — the body carries its own declarations at the
-     *        engine's binding conventions (group 0 UBO slots, group-1
-     *        texture/sampler unit map). The shape a cook-time GLSL→WGSL
-     *        conversion emits, since a translator returns whole programs.
+     * @brief Stages whose twin is `wgsl full`: a whole program that takes no injected headers, as cook-time
+     *        GLSL→WGSL conversion emits.
      */
     std::unordered_map<ShaderStage, bool> wgslStageFull;
 
@@ -275,33 +259,8 @@ struct ParsedShader {
 // =============================================================================
 
 /**
- * @brief Parser for .esshader unified shader format
- *
- * @details Parses shader files that contain multiple stages in a single file.
- *          Uses #pragma directives to separate sections.
- *
- * File format:
- * @code
- * #pragma shader "MyShader"
- * #pragma version 300 es
- *
- * #pragma properties
- * uniform sampler2D u_texture;  // @property(type=texture)
- * #pragma end
- *
- * #pragma vertex
- * // vertex shader code (GLSL)
- * #pragma end
- *
- * #pragma fragment
- * // fragment shader code (GLSL)
- * #pragma end
- *
- * #pragma fragment wgsl
- * // WGSL twin of the fragment stage (assembled for the WGSL target;
- * // fragment-only 2D shaders get the canonical WGSL vertex + VSOut injected)
- * #pragma end
- * @endcode
+ * @brief Parser for the `.esshader` format: several stages in one file, separated by `#pragma` directives
+ *        (`shader`, `version`, `properties`, `vertex`, `fragment [wgsl]`, `end`).
  */
 class ShaderParser {
 public:
@@ -313,10 +272,8 @@ public:
     static ParsedShader parse(const std::string& source);
 
     /**
-     * @brief Parses shader source with #include "path" expansion
-     * @param source The complete .esshader file content
-     * @param resolver Callback used to fetch included file contents
-     * @return Parsed shader data with valid flag indicating success
+     * @param resolver Fetches included file contents
+     * @return Parsed shader data; `valid` flags success
      */
     static ParsedShader parse(const std::string& source,
                               const ShaderIncludeResolver& resolver);
@@ -411,19 +368,10 @@ public:
                                           ShaderTargetLanguage target = ShaderTargetLanguage::GLSL_ES300);
 
     /**
-     * @brief Rewrites GL compile-log line references back to original files
+     * @brief Rewrites `0:N:` and `0(N)` references in a GL compile log to `file:line:`.
      *
-     * Scans @p log for `0:N:` and `0(N)` patterns (the two common vendor
-     * prefixes) and rewrites each occurrence to `file:origLine:`. Lines
-     * before @p headerLineOffset are treated as synthetic header (e.g.
-     * `#version`, sharedCode) and left unchanged.
-     *
-     * @param log GL driver log (from glGetShaderInfoLog / glGetProgramInfoLog)
-     * @param stageMap Per-stage line map from ParsedShader::stageLineMaps
-     * @param headerLineOffset Line count prepended by assembleStage before
-     *        the stage body (typically 1 for `#version` + sharedCode line
-     *        count)
-     * @return Log with line references rewritten to original locations
+     * @param headerLineOffset Lines prepended before the stage body, left unchanged
+     * @return The rewritten log
      */
     static std::string remapCompilerLog(const std::string& log,
                                         const std::vector<SourceLine>& stageMap,

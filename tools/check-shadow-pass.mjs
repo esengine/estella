@@ -28,6 +28,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { stripComments } from './lib/repo.mjs';
+import { renderFrameSource } from './lib/engineSources.mjs';
 
 const FRAME = 'src/esengine/renderer/frame/RenderFrame.cpp';
 
@@ -39,7 +40,7 @@ if (!existsSync(FRAME)) {
  * Code only: the prose above names begin(), openPass() and beginRenderPass(),
  * and describing the boundary must not read as crossing it.
  */
-const src = stripComments(readFileSync(FRAME, 'utf8'));
+const src = stripComments(renderFrameSource());
 
 /** Body text of every `RenderFrame::name(...) { ... }` in the file. */
 function methodBodies(text) {

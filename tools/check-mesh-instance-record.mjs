@@ -23,6 +23,7 @@
  * Run: node tools/check-mesh-instance-record.mjs
  */
 import { read } from './lib/repo.mjs';
+import { shaderParserSource } from './lib/engineSources.mjs';
 
 const SHADER = 'src/esengine/data/shaders/mesh.esshader';
 const PARSER = 'src/esengine/resource/ShaderParser.cpp';
@@ -50,7 +51,7 @@ const problems = [];
 // Claim 1: nothing takes the slots back. Both languages, both sources — a
 // declaration in either one is a layout the other cannot serve anyway.
 for (const file of [SHADER, PARSER]) {
-    const text = read(file);
+    const text = file === PARSER ? shaderParserSource() : read(file);
     for (const [, loc, name] of text.matchAll(/layout\(location\s*=\s*(\d+)\)\s*in\s+\w+\s+(\w+)/g)) {
         if (Number(loc) >= FIRST_FREE_SLOT) {
             problems.push(`${file} declares GLSL attribute "${name}" at location ${loc};`
@@ -67,13 +68,13 @@ for (const file of [SHADER, PARSER]) {
 
 // Claim 2: every helper a shader reaches for is one the header defines. The
 // header is built in PARSER, so its own text answers both halves.
-const parser = read(PARSER);
+const parser = shaderParserSource();
 const defined = new Set([
     ...[...parser.matchAll(/highp \w+ (esInstance\w+)\(/g)].map((m) => m[1]),
     ...[...parser.matchAll(/fn (esInstance\w+)\(/g)].map((m) => m[1]),
 ]);
 for (const file of [SHADER, PARSER]) {
-    for (const [, name] of read(file).matchAll(/\b(esInstance\w+)\s*\(/g)) {
+    for (const [, name] of (file === PARSER ? shaderParserSource() : read(file)).matchAll(/\b(esInstance\w+)\s*\(/g)) {
         if (!defined.has(name)) {
             problems.push(`${file} names ${name}(), which the injected header does not define`);
         }

@@ -17,13 +17,14 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, read } from './lib/repo.mjs';
+import { renderFrameSource } from './lib/engineSources.mjs';
 
 const FRAME = 'src/esengine/renderer/frame/RenderFrame.cpp';
 const SURFACE = 'desktop/src/engine/EditorControlSurface.ts';
 const DECORATORS = 'desktop/src/panels/inspector/componentDecorators.tsx';
 
 const problems = [];
-const frame = read(FRAME);
+const frame = renderFrameSource();
 
 // 1. The identities, not the count. Recorded between the sort and the resize,
 //    which is the one moment the frame knows who it is about to stop carrying.

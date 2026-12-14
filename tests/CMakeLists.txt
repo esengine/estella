@@ -595,6 +595,9 @@ add_executable(test_texture_cache
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/GfxDevice.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/resource/ResourceManager.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderCanonicalStages.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersGLSL.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersWGSL.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/text/BitmapFont.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/Shader.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/Texture.cpp
@@ -649,6 +652,9 @@ add_executable(test_mesh_recovery
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/GfxDevice.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/resource/ResourceManager.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderCanonicalStages.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersGLSL.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersWGSL.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/text/BitmapFont.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/Shader.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/renderer/rhi/Texture.cpp
@@ -669,6 +675,9 @@ add_test(NAME test_mesh_recovery COMMAND test_mesh_recovery)
 add_executable(test_shader_variant
     renderer/test_shader_variant.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderCanonicalStages.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersGLSL.cpp
+    ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersWGSL.cpp
     ${CMAKE_SOURCE_DIR}/src/esengine/core/Log.cpp
 )
 target_include_directories(test_shader_variant PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -779,6 +788,9 @@ if(EMSCRIPTEN)
         ${CMAKE_SOURCE_DIR}/src/esengine/core/Log.cpp
         # The twins assemble from the embedded .esshaders (WGSL target).
         ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderParser.cpp
+        ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderCanonicalStages.cpp
+        ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersGLSL.cpp
+        ${CMAKE_SOURCE_DIR}/src/esengine/resource/ShaderHeadersWGSL.cpp
     )
     target_include_directories(webgpu_bringup PRIVATE
         ${CMAKE_SOURCE_DIR}/src
