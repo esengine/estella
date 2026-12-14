@@ -31,11 +31,12 @@ export const SKY_SUN_HORIZON_GLSL = `float skySunHorizonWeight(vec4 sceneSun) {
     return u_skyHorizonWeight;
 }
 
-float skySunVisibility(vec3 sun, float weight) {
+float skySunVisibility(vec3 sun, float weight, float transmission) {
     if (weight <= 0.0) return 1.0;
     float height = dot(sun, vec3(u_skyUpX, u_skyUpY, u_skyUpZ));
     float visible = smoothstep(u_skyHorizonMin, u_skyHorizonMax, height);
-    return mix(1.0, visible, weight);
+    // Apply horizon and sky attenuation together so the retained background is counted only once.
+    return mix(1.0, visible * transmission, weight);
 }`;
 
 export const SCENE_ALPHA_COVERAGE_PARAM = '#pragma param u_sceneAlphaIsCoverage float default(0) ui(hidden)';

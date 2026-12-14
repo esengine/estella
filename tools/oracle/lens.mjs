@@ -599,7 +599,7 @@ function shaftWeight(start, end, decay) {
 }
 
 function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity = 1, wall = true, scale = 1, nearPlane = 1,
-  width = SIZE, sceneSun, decay = 0.96, quality }) {
+  width = SIZE, sceneSun, decay = 0.96, quality, visibility = 1 }) {
   const REACH = 0.6, FOV = 70;
   const doc = scene(id, () => [
     camera(ortho ? {} : { projectionType: 0, fov: FOV, nearPlane, farPlane: 2000 * scale }),
@@ -624,7 +624,7 @@ function lightShafts({ id, ortho, sunElevation, tint = [1, 0.85, 0.6], intensity
       const orthographicWalk = 0.5 * REACH * Math.min(1, d);
       const available = sunElevation > 0 ? 1 - up : up;
       const reach = ortho && orthographicWalk > 0 ? Math.min(1, available / orthographicWalk) : 1;
-      const add = tintLinear.map((c) => c * shaftWeight(0, reach, decay) * fall(d) * intensity * (sceneSun ?? 1));
+      const add = tintLinear.map((c) => c * shaftWeight(0, reach, decay) * fall(d) * intensity * (sceneSun ?? 1) * visibility);
       expect.push({ x: across, y: 1 - up, rgb: encodeLinear8(add), tol: 3 });
     }
   }
@@ -651,6 +651,22 @@ function lightShaftsFollowIntensity(strength) {
   return { ...test, about: strength === 0
     ? 'Turning off the scene sun removes its screen-space shafts'
     : 'A dimmed scene sun contributes proportionally dimmer screen-space shafts' };
+}
+
+function lightShaftsOvercast(overcast, panorama = 0, independent = false) {
+  const id = 'oracle-shafts-overcast' + (independent ? '-independent' : panorama ? '-blend' : '');
+  // Only the procedural part of the background hides its sun. Keep both skies black to measure the shafts alone.
+  const visibility = independent ? 1 : panorama + (1 - panorama) * (1 - overcast);
+  // The blended case has two matching authored directions. The other two compare against the rendered scene light.
+  const test = lightShafts({ id, ortho: false, sunElevation: 20, sceneSun: panorama ? undefined : 1, visibility });
+  test.doc.entities.at(-1).components[1].data.effects.unshift(fx('skyAtmosphere', {
+    u_followSun: 0, u_sunAzimuth: independent ? 130 : 180, u_sunElevation: 20,
+    u_overcast: overcast, u_panorama: panorama, u_intensity: 0, u_sunBrightness: 0,
+    u_cloudBrightness: 0, u_cloudShadow: 0, u_moon: 0, u_stars: 0,
+  }));
+  return { ...test, about: independent ? 'A separately aimed shaft source stays visible under an overcast sky'
+    : panorama ? 'Overcast fades only the procedural share of the authored sun shafts'
+      : 'A scene light aligned with the hidden sky sun casts no shafts in full overcast' };
 }
 
 function lightShaftsThroughClouds(above = false, manual = false) {
@@ -1479,6 +1495,9 @@ export const LENS_SCENES = [
   lightShaftsAtSkyHorizon(0, false, 0, true),
   lightShaftsAtSkyHorizon(0, false, 0, true, true),
   lightShaftsAtSkyHorizon(20, false, 0, true),
+  lightShaftsOvercast(1),
+  lightShaftsOvercast(0.5, 0.25),
+  lightShaftsOvercast(1, 0, true),
   lightShaftsThroughClouds(),
   lightShaftsThroughClouds(true),
   lightShaftsThroughClouds(false, true),

@@ -33,7 +33,7 @@ import type { ESEngineModule } from '../wasm';
 import { withScratch } from '../wasm/wasmScratch';
 import { log } from '../util/logger';
 import { CUSTOM_SKY_HEIGHT, CUSTOM_SKY_WIDTH, decodeSkyCapture } from './customSky';
-import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
+import { cloudAnchorOf, cloudExtinction, cloudSlabAbove, skyCloudOvercast, CLOUD_MIN_COVERAGE, CLOUD_SHADOW_FULL_SUN_HEIGHT, CLOUD_SHADOW_MIN_SUN_HEIGHT, CLOUD_SUN_TWILIGHT_END, OVERCAST_CLOUD_COVERAGE, UPPER_CLOUD_BASE_FADE_END, UPPER_CLOUD_QUADRATURE, UPPER_CLOUD_SUN_SAMPLE_LIMIT_KM, UPPER_CLOUD_TOP_FADE_START } from './cloudShadowParams';
 
 /** What the sky is made from: the effect's resolved parameters and the direction toward the sun. */
 export interface SkyEnvironmentInput {
@@ -765,7 +765,10 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
     const shafts = effects.get('lightShafts');
     if (!fog?.enabled && !shafts?.enabled) return;
     const lit = [['lightShafts', shafts], ['heightFog', fog]] as const;
-    if (shafts?.enabled) shafts.uniforms.set('u_shaftSunRadius', SKY_SUN_RADIUS_DEGREES);
+    if (shafts?.enabled) {
+        shafts.uniforms.set('u_shaftSunRadius', SKY_SUN_RADIUS_DEGREES);
+        shafts.uniforms.set('u_shaftOvercast', 0);
+    }
     for (const [, effect] of lit) {
         if (!effect?.enabled) continue;
         effect.uniforms.set('u_skyHorizonWeight', 0);
@@ -803,7 +806,10 @@ export function applySkySunHorizon(effects: Map<string, BlendedEffect>, eye: Non
         // Shafts that follow a scene light are disabled in that case.
         const sharesFallbackSun = (matchesAuthoredSun && (effect === fog || !followsSceneSun)) || previewFog;
         if (!sharesSceneSun && !sharesFallbackSun && !compareSceneSun) continue;
-        if (effect === shafts) effect.uniforms.set('u_shaftSunRadius', radiusDegrees);
+        if (effect === shafts) {
+            effect.uniforms.set('u_shaftSunRadius', radiusDegrees);
+            effect.uniforms.set('u_shaftOvercast', skyCloudOvercast(sky.uniforms));
+        }
         if (sharesSceneSun) effect.uniforms.set('u_skyHorizonWeight', weight);
         if (sharesFallbackSun) effect.uniforms.set('u_skyHorizonFallbackWeight', weight);
         if (compareSceneSun) {

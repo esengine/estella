@@ -1747,6 +1747,7 @@ void main() {
 #pragma param u_reach float default(0.6) range(0.1,1)
 #pragma param u_followSun float default(1) range(0,1)
 #pragma param u_shaftSunRadius float default(${SKY_SUN_RADIUS_DEGREES}) ui(hidden)
+#pragma param u_shaftOvercast float default(0) ui(hidden)
 ${SKY_SUN_HORIZON_PARAMS}
 ${sourceOnly ? '' : SKY_GEOMETRY_PASS_PARAMS}
 ${sourceOnly ? '#pragma highprecision' : qualityUniformParam('lightShaftSamples')}
@@ -1974,7 +1975,7 @@ void main() {
     if (follow && (lightDir.w <= 0.5 || lightColor.a <= 0.0)) { fragColor = unlit; return; }
     vec3 sun = shaftSunDirection(lightDir, follow);
     float horizonWeight = skySunHorizonWeight(lightDir);
-    float sunVisibility = skySunVisibility(sun, horizonWeight);
+    float sunVisibility = skySunVisibility(sun, horizonWeight, 1.0 - u_shaftOvercast);
     if (follow && sunVisibility > 0.0 && u_shadowParams.x > 0.5) {
         // The cloud atlas already records the light reaching this view's altitude.
         int slot = int(u_shadowParams.z) - 1;

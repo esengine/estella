@@ -678,6 +678,29 @@ describe('the effects the scene resolves for an eye that is not a camera entity'
         expect(resolve(0).get('u_skyHorizonFallbackWeight')).toBe(0);
     });
 
+    it('passes resolved overcast to the shared sun shafts only while the sky applies', async () => {
+        const { effectsAt } = await import('../src/postprocess/volumeSystem');
+        const bounds = { priority: 0, weight: 1, blendDistance: 0, shape: 'box' as const, size: { x: 10, y: 10, z: 10 } };
+        const tx = { x: 0, y: 0, z: 0 };
+        const shafts = { u_followSun: 0, u_sunAzimuth: 180, u_sunElevation: 20 };
+        const sky = { ...shafts, u_overcast: 1, u_panorama: 0 };
+        const volumes = [
+            { tx, data: { ...bounds, isGlobal: true, effects: [{ type: 'lightShafts', enabled: true, uniforms: shafts }] } },
+            { tx, data: { ...bounds, isGlobal: false, effects: [{ type: 'skyAtmosphere', enabled: true, uniforms: sky }] } },
+        ];
+        const resolve = (x = 0) => effectsAt(volumes, x, 0, 0).get('lightShafts')!.uniforms.get('u_shaftOvercast');
+        expect(resolve()).toBe(1);
+        expect(resolve(20)).toBe(0);
+        sky.u_overcast = 0.5;
+        sky.u_panorama = 0.25;
+        expect(resolve()).toBe(0.5);
+        sky.u_panorama = 1;
+        expect(resolve()).toBe(0);
+        sky.u_panorama = 0;
+        shafts.u_sunAzimuth = 90;
+        expect(resolve()).toBe(0);
+    });
+
     it('enables cloud-mask sampling only while the texture is available', async () => {
         const { effectsAt, setVolumeTextureResources } = await import('../src/postprocess/volumeSystem');
         const { PostProcessAPI } = await import('../src/postprocess/PostProcessAPI');
