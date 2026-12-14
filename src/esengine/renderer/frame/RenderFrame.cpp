@@ -87,7 +87,7 @@ void Frustum::extractFromMatrix(const glm::mat4& vp) {
 }
 
 namespace {
-/** How far a perspective sun's cascades reach when no shadow distance is set, in metres: Unreal's default for a movable light. */
+/** How far a perspective sun's cascades reach when no shadow distance is set, in metres: a common default reach for a movable light's cascades. */
 constexpr f32 DEFAULT_SHADOW_REACH_METERS = 200.0f;
 
 bool outsidePlane(const Plane& plane, const glm::vec3& center, const glm::vec3& halfExtents) {

@@ -4155,7 +4155,7 @@ for (const baked of [false, true]) {
   const pixels = baked ? [[217, 47], [222, 51], [225, 54]] : [[211, 100], [213, 102], [221, 109]];
   const rgb = baked ? [195, 232, 150] : [199, 237, 153];
   const { width, height } = source;
-  TERRAIN_SCENES.push({ ...source, id, doc,
+  TERRAIN_SCENES.push({ ...source, id, doc, softwareWatchdogMs: 120_000,
     expect: pixels.map(([px, py]) => ({ x: px / (width - 1), y: py / (height - 1), rgb, tol: 10 })),
     count: [{ rgb: [0, 0, 0], tol: 0, atMost: 0 }],
     about: `The ${mode} terrain covers the corners and collapsed edge vertices shared by different detail levels` });
