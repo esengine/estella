@@ -18,6 +18,21 @@ import type { Quat, Vec3 } from '../types';
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 
+/** Interpolate unit rotations along the shorter arc. Normalize the result even
+ * for large turns because sampled animation keys can carry float32 rounding. */
+export function slerpQuat(a: Quat, b: Quat, t: number): Quat {
+    const dot = q.dot(a, b);
+    const sign = dot < 0 ? -1 : 1;
+    const d = Math.abs(dot);
+    let wa = 1 - t, wb = t * sign;
+    if (d <= 0.9995) {
+        const angle = Math.acos(d), sine = Math.sin(angle);
+        wa = Math.sin((1 - t) * angle) / sine;
+        wb = Math.sin(t * angle) / sine * sign;
+    }
+    return q.normalize({ w: a.w * wa + b.w * wb, x: a.x * wa + b.x * wb, y: a.y * wa + b.y * wb, z: a.z * wa + b.z * wb });
+}
+
 export const q = {
     create(w = 1, x = 0, y = 0, z = 0): Quat { return { w, x, y, z }; },
     clone(a: Quat): Quat { return { w: a.w, x: a.x, y: a.y, z: a.z }; },

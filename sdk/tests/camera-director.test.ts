@@ -5,6 +5,9 @@
  *        logic (inject `now`), so deterministic and WASM-free.
  */
 import { describe, it, expect } from 'vitest';
+import { q } from '../src/math/quat';
+import { slerpQuat } from '../src/animation/gripHold';
+
 import {
   applyCurve,
   lerpPOV,
@@ -22,6 +25,16 @@ import {
 } from '../src/camera/CameraDirector';
 import type { CameraPOV } from '../src/camera/CameraPlugin';
 import { ProjectionType, ClearFlags } from '../src/ecs/component';
+
+it('keeps a short grip or camera blend on the unit sphere across equivalent quaternion signs', () => {
+  const a = q.axis('y', Math.PI * 0.9);
+  const b = q.axis('y', -Math.PI * 0.9);
+  const mid = slerpQuat(a, b, 0.5);
+  expect(Math.abs(mid.y)).toBeCloseTo(1, 10);
+  expect(Math.abs(q.dot(a, slerpQuat(a, q.neg(a), 0.5)))).toBeCloseTo(1, 10);
+  const sampled = slerpQuat(a, { ...b, y: Math.fround(b.y) }, 0.6);
+  expect(q.dot(sampled, sampled)).toBeCloseTo(1, 12);
+});
 
 const mkPOV = (over: Partial<CameraPOV>): CameraPOV => ({
   entity: 0,

@@ -21,7 +21,7 @@ import { resolveChildEntity } from '../ecs/childPath';
 import { fxPreviewOrPlayMode } from '../ecs/env';
 import { SystemLabel } from '../ecs/systemLabels';
 import { log } from '../util/logger';
-import { q } from '../math/quat';
+import { q, slerpQuat } from '../math/quat';
 import type { Entity } from '../types';
 import { askHeldHands, findHand, gripPose, gripPoseFromJson, palmFrameOf, releaseGripPoses, type GripPoseDef, type HeldHand } from './gripPose';
 
@@ -161,19 +161,7 @@ const norm = (a: Vec3): Vec3 => { const l = len(a); return l < 1e-12 ? { x: 0, y
 const then = (a: Pose3, b: Pose3): Pose3 => ({ p: add(a.p, q.rotate(a.r, scale(b.p, a.s))), r: q.normalize(q.mul(a.r, b.r)), s: a.s * b.s });
 const inverse = (a: Pose3): Pose3 => { const r = q.conjugate(a.r), s = 1 / a.s; return { p: scale(q.rotate(r, a.p), -s), r, s }; };
 
-/** Spherical interpolation, the shorter way: what a weight between a clip and a grip means. */
-export function slerpQuat(a: Quat, b: Quat, t: number): Quat {
-    let d = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
-    const sign = d < 0 ? -1 : 1;
-    d = Math.abs(d);
-    if (d > 0.9995) {
-        const k = 1 - t;
-        return q.normalize({ w: a.w * k + b.w * t * sign, x: a.x * k + b.x * t * sign, y: a.y * k + b.y * t * sign, z: a.z * k + b.z * t * sign });
-    }
-    const theta = Math.acos(d), sinT = Math.sin(theta);
-    const wa = Math.sin((1 - t) * theta) / sinT, wb = (Math.sin(t * theta) / sinT) * sign;
-    return { w: a.w * wa + b.w * wb, x: a.x * wa + b.x * wb, y: a.y * wa + b.y * wb, z: a.z * wa + b.z * wb };
-}
+export { slerpQuat };
 
 /** An entity's place in the world as it stands, from the composed transform. */
 function worldOf(world: World, e: Entity): Pose3 {
