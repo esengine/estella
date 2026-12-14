@@ -211,7 +211,7 @@ vec3 waterMomentRay(vec4 moment) {
     return normalize(vec3(h.x,sqrt(max(1.0-dot(h,h),1e-5)),h.y));
 }
 vec2 causticCornerInFrame(vec2 high, vec2 low) {
-    return (high - u_renderOrigin.xz) + (low - u_renderOriginLow.xz);
+    return clamp(high - u_renderOrigin.xz, vec2(-1e30), vec2(1e30)) + (low - u_renderOriginLow.xz);
 }
 float causticHeightInFrame(float height) {
     return (u_causticHeightOrigin - u_renderOrigin.y) + (height - u_renderOriginLow.y);

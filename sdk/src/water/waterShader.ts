@@ -2136,7 +2136,7 @@ void main() {
     vec2 wp = u_bakeA.xy + (u_causticRectLow + offset);
     float time = u_bakeA.w;
     vec4 px = vec4(dFdx(v_texCoord), dFdy(v_texCoord)) * u_bakeA.z;
-    vec2 zonePoint = (u_bakeA.xy - u_zoneOrigin) + (u_causticRectLow - u_zoneOriginLow) + offset;
+    vec2 zonePoint = clamp(u_bakeA.xy - u_zoneOrigin, vec2(-1e30), vec2(1e30)) + (u_causticRectLow - u_zoneOriginLow) + offset;
     ${waterZoneSample('vec2(u_waterHeightOrigin, 0.0)')}
     vec4 flowPx = vec4(dFdx(flow), dFdy(flow));
     if (shoreDist < 0.0) { fragColor = vec4(0.0); return; }
