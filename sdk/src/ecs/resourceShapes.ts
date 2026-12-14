@@ -2,30 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    resourceShapes.ts
- * @brief   The built-in resources a compiled system can read, and their layout.
- *
- * @details A compiled system reaches a resource by ADDRESS, so it needs a
- *          layout, and a layout needs exactly one author. This is that author:
- *          `resource.ts` builds `Time` from it, the AOT compiler derives offsets
- *          from it, and the runtime mirrors a resource into a block shaped by it.
- *
- *          A member is a SCALAR or a BIT SET. Scalars are the fields a system
- *          reads by name. A bit set is how a SERVICE becomes memory: a method
- *          whose argument is a compile-time key is one bit, so `isKeyDown('KeyW')`
- *          is a load and a mask rather than a call the contract has no way to
- *          make. `methods` is that mapping, and it is the only thing that makes
- *          such a call lowerable.
- *
- *          Order is the layout, in both directions: adding a member moves every
- *          member after it, and adding a key renumbers every key after it.
- *
- *          `fields` carries a value per scalar. For `Time` that value IS the
- *          default the resource is built with; for a service the resource builds
- *          itself, and the value only says which of the two scalar types the
- *          field is. `resource-shape.test.ts` holds the declaration against the
- *          real object either way.
- *
- *          NO IMPORTS. A build tool reads this without pulling in the engine.
+ * @brief   Layouts of the built-in resources compiled systems read, shared with the compiler and runtime.
+ * @details Members are scalars or bit sets (`methods` lowers `isKeyDown('KeyW')` to a bit). Order is the layout.
  */
 
 /**

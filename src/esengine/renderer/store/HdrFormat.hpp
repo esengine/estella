@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    HdrFormat.hpp
- * @brief   What a linear project ASKED its intermediates to be, and what the
- *          device let them be.
- *
- * @details The choice was a function nobody kept the answer to: it read the
- *          colour-space flag and the device's float capability every time it was
- *          asked. So a project set to linear on a backend without renderable
- *          float targets ran the whole chain at 8-bit precision, correctly, and
- *          with nothing anywhere recording that it had.
+ * @brief   What intermediates a linear project asked for and what the device allowed.
  */
 #pragma once
 
@@ -36,14 +29,7 @@ inline const char* hdrRefusalName(HdrRefusal why) {
     return "none";
 }
 
-/**
- * @brief A pixel format as a word.
- *
- * @details Named HERE rather than mirrored in TypeScript: the enum crosses as a
- *          bare number, and a second spelling of its ORDER is what
- *          check-enum-twins exists to refuse. A reader that wants to show the
- *          format asks for the word.
- */
+/** @brief A pixel format's name, kept in C++ so TypeScript does not mirror the enum order. */
 inline const char* pixelFormatName(GfxPixelFormat format) {
     switch (format) {
         case GfxPixelFormat::RGB8:             return "RGB8";

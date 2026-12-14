@@ -2,24 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Component.hpp
- * @brief   Unified header for all built-in ECS components
- * @details This header aggregates all component types for convenience.
- *          Individual component headers can be included separately for
- *          reduced compile times in larger projects.
- *
- * Component files:
- * - components/Transform.hpp  - Transform, TransformDirty, TransformStatic
- * - components/Hierarchy.hpp  - Parent, Children, HierarchyDepth
- * - components/Sprite.hpp     - Sprite
- * - components/Camera.hpp     - Camera, ProjectionType
- * - components/Velocity.hpp   - Velocity
- * - components/Common.hpp     - Name, UUID, Active, Visible, Static, MainEntity
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Aggregates the built-in ECS component headers.
  */
 #pragma once
 

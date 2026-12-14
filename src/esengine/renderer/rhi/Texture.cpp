@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Texture.cpp
- * @brief   Texture implementation (device-backed)
- * @details Thin RAII handle over a GPU texture. All GL is delegated to GfxDevice;
- *          this file contains no GL calls and no platform ifdefs — textures work
- *          on every platform the device backs (web and native alike).
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Texture over GfxDevice, on every platform.
  */
 
 #include "./Texture.hpp"

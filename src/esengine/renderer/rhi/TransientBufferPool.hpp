@@ -18,17 +18,7 @@ namespace esengine {
 /** Canonical two-triangle quad winding shared by batch geometry. */
 inline constexpr u32 BATCH_QUAD_INDICES[6] = {0, 1, 2, 2, 3, 0};
 
-/**
- * Per-frame vertex/index staging with one independent VBO+EBO+vertex-layout per stream.
- *
- * Design note: heterogeneous vertex formats (BatchVertex 20B, ShapeVertex 48B,
- * ...) cannot safely share a single VBO because each plugin computes
- * `baseVertex = byteOffset / sizeof(OwnVertex)`. Once a prior plugin writes a
- * non-multiple of the next plugin's vertex size, the next plugin's baseVertex
- * truncates and the GPU reads garbage vertices. Giving each layout its own
- * stream makes every offset "vertex 0" for that layout by construction — no
- * alignment discipline needed at call sites, no cross-plugin coupling.
- */
+/** One stream per vertex format: sharing a VBO would truncate another format's baseVertex. */
 class TransientBufferPool {
 public:
     explicit TransientBufferPool(GfxDevice& device);

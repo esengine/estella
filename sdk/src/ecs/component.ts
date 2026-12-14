@@ -19,10 +19,7 @@ import { COMPONENT_META, type AssetFieldMeta, type SkeletalFieldMeta } from './c
 import { isFileAssetRef } from '../asset/documentRef';
 import { tilemapLayerTilesetRefs } from '../tilemap/layerTilesetRefs';
 export type { AssetFieldMeta, SkeletalFieldMeta };
-// C++-backed component data shapes, generated from the ES_COMPONENT structs (single
-// source — a TS field can no longer drift from C++). Re-exported below so the public
-// `esengine` import site is unchanged; Camera/ParticleEmitter add TS-only fields by
-// extending the generated base.
+// C++ component shapes generated from ES_COMPONENT, re-exported; Camera and ParticleEmitter add TS-only fields.
 import type {
     TransformData, SpriteData, ShapeRendererData, LightData, ShadowCaster2DData, Emitter2DData, GlobalIllumination2DData, DraggableData,
     SortingGroupData, GroupOpacityData, SpriteMaskData, LightProbeVolumeData, OccluderData,
@@ -32,11 +29,7 @@ import type {
     CameraData as CameraDataCpp, ParticleEmitterData as ParticleEmitterDataCpp,
     MeshRendererData as MeshRendererDataCpp,
 } from './component.generated';
-// Builtin enums whose values come from C++ ES_ENUMs — imported from the generated
-// module (single source) and re-exported below, so a TS const cannot drift from the
-// C++ enum and the editor dropdowns derive from the same values. ScaleMode's
-// canonical values come from CanvasScaleMode (only its Cocos-compat aliases
-// ShowAll/NoBorder are TS-side).
+// Enums generated from C++ ES_ENUMs and re-exported; ScaleMode adds only the Cocos aliases.
 import { ProjectionType, ClearFlags, EmitterShape, SimulationSpace, SubEmitterTrigger, ForceFieldType, ParticleColliderShape, LightType, CanvasScaleMode, ShapeType, ParticleEasing, ParticleCollisionMode, ParticleCollisionFallback, ParticleRenderMode, ReflectionAxis, ReflectionQuality, ReflectionUpdate, SpriteMaskInteraction, SpriteDrawMode, BillboardMode } from '../wasm/wasm.generated';
 import { BlendMode } from '../render/blend';
 import { getDefaultContext } from './context';
@@ -73,13 +66,7 @@ export function namedFieldDiscovery(fields: readonly AssetFieldMeta[] | undefine
 }
 
 /**
- * Per-field editor presentation metadata — the engine's UPROPERTY analog. A
- * component declares it once at its definition site; the editor's inspector reads
- * it via {@link getComponentFieldMeta} and renders the matching control, falling
- * back to value-shape inference for any field without metadata. None of this is
- * read by the runtime (which stores raw values); it is purely authoring policy
- * co-located with the component so the inspector and the data never diverge.
- *
+ * Per-field editor presentation metadata, read by the inspector only.
  * @public
  */
 export interface FieldMeta {
@@ -194,11 +181,7 @@ export interface ComponentMetadata {
     fields?: Record<string, FieldMeta>;
     /** Keyframeable fields (Sequencer tracks); auto-derived from numeric fields if omitted. */
     animatableFields?: string[];
-    /**
-     * Fields the network replication layer syncs (RC11). Whole-field granularity;
-     * omitted = the component never replicates. Builtins author this at the C++
-     * ES_PROPERTY site (`replicated`) instead — same single-source rule as fieldMeta.
-     */
+    /** Fields replication syncs; omitted means never. Builtins mark `replicated` on the C++ ES_PROPERTY. */
     replicatedFields?: string[];
     /**
      * Engine-COMPUTED output fields (Transform's world-space fields), authored
@@ -213,15 +196,7 @@ export interface ComponentMetadata {
      * asset refs (e.g. code-registered FSM/BT names).
      */
     discoverAssets?: (data: Record<string, unknown>) => AssetRef[];
-    /**
-     * Runtime-only state that must never persist: a transient component is
-     * skipped by {@link serializeScene} (e.g. per-frame pointer/drag/hover state
-     * that its driving system rebuilds each frame). Systems still
-     * read/write it normally; only scene save omits it.
-     *
-     * Builtins author this at the C++ `ES_COMPONENT(transient)` site — same
-     * single-source rule as fieldMeta.
-     */
+    /** Runtime-only state that scene save skips. Builtins use `ES_COMPONENT(transient)`. */
     transient?: boolean;
     /** Session fields omitted from scene snapshots and ignored when loading older snapshots. */
     transientFields?: string[];
@@ -262,11 +237,7 @@ export function enumOptions(
 // =============================================================================
 
 /**
- * A component type, as {@link defineComponent} returns it. Pass it to queries,
- * `world.get`/`world.insert` and `Commands`; the reflection members below are
- * what the editor and the asset cook read, derived from the metadata given at
- * definition. The underscored members are engine plumbing.
- *
+ * A component type from {@link defineComponent}; its reflection members serve the editor and cook.
  * @public
  */
 export interface ComponentDef<T> {
@@ -408,14 +379,7 @@ function classifyKeys(obj: object): { flatKeys: string[]; objectKeys: string[]; 
     return hasNested ? { flatKeys, objectKeys, arrayKeys } : null;
 }
 
-// User component identity is interned by name: the same name always maps to the same
-// _id symbol, module-globally (like builtins, which are defined once at load). The
-// World keys storage/queries/change-tracking by _id, so a stable-by-name id lets a
-// re-imported project bundle (hot reload) resolve to the live World's existing
-// component storage instead of minting a fresh identity that silently misses every
-// existing entity. Component DATA stays isolated per-App at the World/storage layer,
-// not at the id, so sharing ids by name across contexts is safe — the same reason
-// builtins share one global id across every App.
+// Ids are interned by name, so a re-imported project bundle finds the live World's storage.
 const componentIdRegistry = new Map<string, symbol>();
 function componentId(name: string): symbol {
     let id = componentIdRegistry.get(name);
@@ -431,13 +395,7 @@ function createComponentDef<T extends object>(
     defaults: T,
     metadata?: ComponentMetadata,
 ): ComponentDef<T> {
-    // TypeScript already refuses the wrong shapes — but a project's declarations
-    // are BUNDLED, not type-checked, on the path the editor extracts schemas
-    // through. So `defineComponent({ name: 'Piece', fields: {...} })`, the shape
-    // this reads like, sails through and stores an OBJECT as the component's
-    // name. Nothing notices until something sorts by it, a stack away and a
-    // second later, as "e.name.localeCompare is not a function" — naming neither
-    // the component nor the call. Say it here, where the mistake is.
+    // Bundled project code is not type-checked, so reject a non-string name here rather than fail far away.
     if (typeof name !== 'string' || name === '') {
         const got = name === null ? 'null'
             : Array.isArray(name) ? 'an array'
@@ -513,12 +471,8 @@ function userComponents() {
 }
 
 /**
- * Declare a component type from its name and the defaults every instance starts
- * with. `name` is the identity a scene file stores, so it is what a saved entity
- * is rebound by; defining the same name twice returns the first definition
- * rather than replacing it, so a hot reload cannot orphan live entities.
- *
- * @throws if `name` is already taken by a built-in engine component.
+ * Declare a component with its defaults. `name` is what scenes store; redeclaring returns the first definition.
+ * @throws if the name is a built-in's.
  * @public
  */
 export function defineComponent<T extends object>(
@@ -556,11 +510,7 @@ export function defineComponent<T extends object>(
 }
 
 /**
- * Declare a component with no fields — a marker a query filters on. Returning
- * the existing definition for a name already declared is deliberate: a tag
- * carries no data, so re-declaring one cannot conflict with itself the way
- * {@link defineComponent} can.
- *
+ * Declare a field-less marker component; redeclaring returns the existing one.
  * @public
  */
 export function defineTag(name: string): ComponentDef<{}> {
@@ -591,13 +541,7 @@ export function unregisterComponent(name: string): void {
     userComponents().delete(name);
 }
 
-// The engine's own `defineComponent`s (AI, animation, audio, physics joints, UI
-// text, tilemap, timeline…) register at SDK module load into the per-app user
-// registry. A hot reload only re-imports the PROJECT bundle — the cached `esengine`
-// module does NOT re-run — so `clearUserComponents()` would drop these engine
-// components with nothing to put them back. The SDK entry snapshots them once as a
-// baseline; the hot-reload probe and app build re-seed it so engine components
-// survive a reload (and the hot-swap fast path can match fingerprints).
+// Snapshot of the engine's own `defineComponent`s, re-seeded after a hot reload clears user components.
 let engineComponentBaseline_: Map<string, AnyComponentDef> | null = null;
 
 /** Snapshot the currently-registered components as the engine baseline. Called
@@ -747,15 +691,7 @@ export function getUserComponentNamesById(): ReadonlyMap<symbol, string> {
     return userComponents().namesById;
 }
 
-/**
- * A stable digest of the current context's user component schemas — each component's
- * name plus its default field shape (keys + value types, recursively). The hot-reload
- * fast path compares this across a project-bundle re-import: an unchanged digest means
- * only system logic changed (hot-swap, keep the live World); a changed digest means a
- * component's fields changed and the live data no longer matches the new schema, so the
- * realm must full-reload. Builtins are excluded (their C++-backed shape never changes).
- * Default *values* are intentionally not hashed — only the shape gates a rebuild.
- */
+/** Digest of user component shapes (not default values): unchanged means hot-swap, changed means full reload. */
 export function getUserComponentFingerprint(): string {
     const comps = userComponents();
     return [...comps.keys()].sort()
@@ -859,10 +795,7 @@ function detectColorKeys(defaults: unknown): readonly string[] {
     return keys;
 }
 
-// Keyframeable fields for a user component (the Sequencer animates one number per
-// track): top-level numbers plus one level of nested numbers (vec / color channels
-// as dot-paths). So defineComponent('Patrol', { speed: 60 }) is animatable with no
-// boilerplate; metadata.animatableFields overrides this.
+// Animatable fields of a user component: numbers and one level of nested ones, unless `animatableFields` says.
 function numericAnimatableFields(defaults: unknown): string[] {
     if (defaults === null || typeof defaults !== 'object') return [];
     const out: string[] = [];
@@ -912,19 +845,7 @@ export function defineBuiltin<T>(name: string, defaults: T, metadata?: Component
     return def;
 }
 
-/**
- * Register every engine component in COMPONENT_META that doesn't already have a
- * typed builtin const below. COMPONENT_META is EHT-generated from the C++
- * `ES_COMPONENT` structs, so it is the single source of truth for *which*
- * components exist; this guarantees each one is registered — and therefore
- * loadable from a scene — even before someone hand-writes its typed
- * `export const`. Without this backstop a newly-added C++ component had metadata
- * + a binding but no registry entry, so `loadSceneData` silently dropped it.
- *
- * Idempotent (defineBuiltin no-ops on an already-registered builtin). The typed
- * consts below remain the ergonomic, type-checked overlay; this only fills gaps.
- * Called once from the package entry (index.ts / index.wechat.ts).
- */
+/** Register every COMPONENT_META component lacking a typed const below, so new C++ components load from scenes. */
 export function ensureBuiltinComponentsRegistered(): void {
     for (const name of Object.keys(COMPONENT_META)) {
         if (!builtinRegistry.has(name)) {
@@ -937,10 +858,7 @@ export function ensureBuiltinComponentsRegistered(): void {
 // Camera / Canvas Enums
 // =============================================================================
 
-// Single-sourced from C++ ES_ENUMs (see import above). ProjectionType, ClearFlags,
-// EmitterShape, SimulationSpace, LightType and ShapeType are re-exported from the
-// generated module; their values and the editor dropdowns built from them now have
-// one source.
+// Re-exported C++ ES_ENUMs.
 export { ProjectionType, ClearFlags, EmitterShape, SimulationSpace, SubEmitterTrigger, ForceFieldType, ParticleColliderShape, LightType, ShapeType, SpriteMaskInteraction, SpriteDrawMode };
 
 // Canonical values single-sourced from the C++ CanvasScaleMode enum (generated);
@@ -1006,10 +924,7 @@ export interface SceneOwnerData {
 // Builtin Component Instances
 // =============================================================================
 
-// Creation defaults = C++ ctor values ⊕ `editor_default=` annotation overrides
-// (both EHT-generated) ⊕ TS-only-field overrides from the call site. This is the
-// single place authoring defaults are assembled — a builtin's _default carries
-// the merged result.
+// Creation defaults: C++ ctor, then `editor_default=`, then TS-only overrides.
 function metaDefaults<T>(name: string, overrides?: Partial<T>): T {
     const meta = COMPONENT_META[name];
     return {
@@ -1019,11 +934,7 @@ function metaDefaults<T>(name: string, overrides?: Partial<T>): T {
     } as T;
 }
 
-// Field presentation metadata (min/max/tooltip/category/…) is authored at the C++
-// ES_PROPERTY site and flows in via COMPONENT_META.fields (RC9-1). Only metadata that
-// can't be a static annotation — `enum`/`flags` built from a runtime TS constant, or a
-// TS-only field with no C++ backing — stays here as a per-field override (deep-merged
-// over the generated base by defineBuiltin).
+// Field metadata comes from the C++ ES_PROPERTY site; override here only TS constants or TS-only fields.
 /**
  * Where an entity is. `position`/`rotation`/`scale` are the authoring inputs,
  * relative to the parent; `worldPosition`/`worldRotation`/`worldScale` are what
@@ -1048,11 +959,8 @@ export const WorldTransform = Transform;
 // size's authoring default (100×100 vs the {1,1} ctor value) is authored at the
 // C++ ES_PROPERTY site (editor_default=) and merged in by metaDefaults.
 /**
- * A textured quad. `size` is in world units and is the drawn extent — the texture
- * is stretched into it rather than deciding it — and `pivot` says where in that
- * rectangle the entity's position sits. `layer` is the painter order between
- * sprites; within a layer, storage order decides.
- *
+ * A textured quad: `size` in world units is the drawn extent, `pivot` the position within it; `layer` orders
+ * sprites.
  * @public
  */
 export const Sprite = defineBuiltin<SpriteData>('Sprite',
@@ -1106,11 +1014,7 @@ export const PlanarReflection = defineBuiltin<PlanarReflectionData>('PlanarRefle
 );
 
 /**
- * A box inside which reflections come from a bake rather than from the sky: the
- * specular half of what LightProbeVolume answers. The atlas is the SCENE's and
- * `slot` says which column of it is here, so a room full of shiny things is still
- * one draw — a texture per probe would be a bind per draw.
- *
+ * A box whose reflections come from a baked atlas column (`slot`) rather than the sky.
  * @experimental
  */
 export const ReflectionProbe = defineBuiltin<ReflectionProbeData>('ReflectionProbe',
@@ -1118,11 +1022,8 @@ export const ReflectionProbe = defineBuiltin<ReflectionProbeData>('ReflectionPro
 );
 
 /**
- * A box sight does not pass through: what stands behind it is not collected, and
- * the picture is unchanged. Authored, not taken from the geometry beside it — the
- * box has to lie INSIDE the wall, and bounds that contain a mesh claim the air at
- * its corners, where things would stop being drawn in front of the player.
- *
+ * An authored box that hides what is behind it; it must lie inside the wall, or the air at its corners would hide
+ * things.
  * @experimental
  */
 export const Occluder = defineBuiltin<OccluderData>('Occluder',
@@ -1157,18 +1058,10 @@ export const GroupOpacity = defineBuiltin<GroupOpacityData>('GroupOpacity',
     metaDefaults<GroupOpacityData>('GroupOpacity')
 );
 
-// The authoring defaults that differ from the C++ ctor (an active Orthographic
-// at orthoSize 540 vs a Perspective/inactive runtime default) are authored at
-// the C++ ES_PROPERTY sites (editor_default=) and merged in by metaDefaults.
-// Only the TS-only field's default stays here.
+// Editor defaults live on the C++ ES_PROPERTY sites; only the TS-only field's default is here.
 /**
- * What a viewport draws and from where. One camera per render target;
- * `priority` breaks the tie and `isActive` takes one out.
- *
- * `@beta`: `clearFlags` is a bitmask whose C++ enum has no TypeScript spelling,
- * and `cullingMask` names layers no exported constant identifies — so two of
- * these fields are typed `number` for want of the vocabulary, not by design.
- *
+ * What a viewport draws and from where; `priority` breaks ties. `clearFlags` and `cullingMask` are untyped
+ * numbers.
  * @beta
  */
 export const Camera = defineBuiltin<CameraData>('Camera',
@@ -1192,10 +1085,7 @@ export const Camera = defineBuiltin<CameraData>('Camera',
     }
 );
 
-// All Canvas creation defaults (designResolution 1920×1080 / pixelsPerUnit 100 /
-// scaleMode FixedHeight) match the C++ ctor, so they come straight from
-// COMPONENT_META — no TS override to drift when C++ changes. scaleMode's dropdown
-// is likewise generated from the C++ CanvasScaleMode enum.
+// Creation defaults match the C++ ctor via COMPONENT_META.
 export const Canvas = defineBuiltin<CanvasData>('Canvas',
     metaDefaults<CanvasData>('Canvas')
 );
@@ -1257,10 +1147,7 @@ export interface MeshRendererGeometry {
     indices: number[];
 }
 
-// MeshRenderer = the generated C++ field shape + one out-of-band TS-only field: the
-// variable-size geometry payload has no fixed ABI offset, so it never crosses as a
-// component field — it is uploaded through meshRenderer_setGeometry (see meshRendererPlugin's
-// scene codec).
+// The generated shape plus TS-only geometry, uploaded via meshRenderer_setGeometry.
 export interface MeshRendererData extends MeshRendererDataCpp {
     geometry: MeshRendererGeometry;
 }
@@ -1306,11 +1193,7 @@ export const ParticleCollider = defineBuiltin<ParticleColliderData>('ParticleCol
 );
 
 /**
- * One layer of a tile lattice: `cellSize` is its step in world units, and
- * `orientation` with the stagger fields cover isometric and hex, so it is not
- * only a square grid. The tiles are in a referenced `.estileset` rather than
- * here — render, collision and tile animation all derive from that.
- *
+ * One tile lattice layer (square, isometric or hex); tiles come from a referenced `.estileset`.
  * @beta
  */
 export const TilemapLayer = defineBuiltin<TilemapLayerData>('TilemapLayer',
@@ -1345,11 +1228,7 @@ export { ParticleEasing, ParticleCollisionMode, ParticleCollisionFallback, Parti
 // =============================================================================
 
 /**
- * The generated C++ field shape plus two the simulation has no member for:
- * `colorGradient` and `sizeCurve` are authored in TypeScript and baked to a LUT
- * the sim reads (see particlePlugin's scene codec), which is why they live here
- * and not in the generated interface.
- *
+ * The generated shape plus `colorGradient` and `sizeCurve`, baked to a LUT.
  * @beta
  */
 export interface ParticleEmitterData extends ParticleEmitterDataCpp {
@@ -1371,21 +1250,14 @@ export interface ParticleEmitterData extends ParticleEmitterDataCpp {
 }
 
 /**
- * A particle system on an entity. `colorGradient` and `sizeCurve` OVERRIDE the
- * start/end pairs when they carry stops or keys and fall back to them when
- * empty; `simulationSpace` decides whether particles follow the entity or are
- * left behind by it. Integration is C++, over the whole system at once.
- *
+ * A particle system simulated in C++; gradient and curve override start/end when set; `simulationSpace` follows
+ * or not.
  * @beta
  */
 export const ParticleEmitter = defineBuiltin<ParticleEmitterData>('ParticleEmitter',
     metaDefaults<ParticleEmitterData>('ParticleEmitter', { colorGradient: { stops: [] }, sizeCurve: { keys: [] }, bursts: [] }),
     {
-        // Most field metadata is authored at the C++ ES_PROPERTY site (categories,
-        // min/step, and the shape/simulationSpace/easing enum dropdowns via `enum=`).
-        // Only what an annotation can't express stays here: the blendMode dropdown
-        // (BlendMode is a renderer enum with no component ES_ENUM), and the two
-        // TS-only editor fields (sizeCurve / colorGradient / bursts have no C++ member).
+        // Metadata comes from C++; here only the blendMode dropdown and TS-only fields.
         fields: {
             blendMode: { enum: enumOptions(BlendMode) },
             sizeCurve: { curve: true, category: 'Size' },
@@ -1404,11 +1276,7 @@ export const ParticleEmitter = defineBuiltin<ParticleEmitterData>('ParticleEmitt
 export const Disabled = defineTag('Disabled');
 
 /**
- * Marks a world-only DERIVED entity — one a system (re)builds from source data
- * (the child layer entities a `Tilemap.source` projects, runtime tile
- * colliders, …). Scene serialization skips tagged entities entirely:
- * persisting one would duplicate it against the next derivation.
- *
+ * Marks derived entities a system rebuilds; serialization skips them.
  * @public
  */
 export const RuntimeOnly = defineTag('RuntimeOnly');
@@ -1436,13 +1304,7 @@ export interface MarkerData {
     properties: Record<string, string>;
 }
 
-/**
- * A named point/region of gameplay interest, placed in the editor as a real entity.
- * On its own (Transform + Marker) it's a spawn point / waypoint / location marker; add a
- * sensor collider (the Trigger Area preset) and it's a trigger zone. Pure ECS — no
- * parallel "object layer" structure — so it serializes, shows in the Inspector, and is
- * `Query`-able like any component. The converged target for imported `.tmj` object groups.
- */
+/** A named gameplay point, or a trigger with a sensor collider; the target of imported `.tmj` object groups. */
 export const Marker = defineComponent<MarkerData>('Marker', { type: '', properties: {} }, {
     // `properties` is an arbitrary string→string map — opt into the map editor (value-shape
     // inference would otherwise drop it as an unknown object).
@@ -1529,12 +1391,8 @@ const WEATHER_PRESET_OPTIONS = [
 ];
 
 /**
- * The weather of a scene: one of a few presets, a turn toward another, and an optional cycle between them.
- *
- * @details A preset is a handful of multipliers on what the scene already has — the sun at a fraction of its strength,
- *          the fog thicker, the picture a little greyer — and a few absolute levels (how hard it rains, how wet the ground
- *          is), so the same weather fits any project. The component drives the scene's lights (in play), the post-process
- *          effects its volumes resolve (rain, fog, grade, exposure, reflections) and the sound of the rain.
+ * The scene's weather: a preset of multipliers and levels, with transitions and an optional cycle.
+ * @details Drives lights (in play), volume effects and rain sound.
  */
 export const Weather = defineComponent<WeatherData>('Weather', {
     preset: 0,
@@ -1577,12 +1435,8 @@ export interface TimeOfDayData {
 }
 
 /**
- * The time of day of a scene: where the sun and the moon are, and what the light, the sky and the fog are because of it.
- *
- * @details The sun crosses the sky along the path its latitude and the season give it; the scene's directional light is aimed
- *          at it (at the moon by night) and scaled by a day's curve — warm and weak near the horizon, gone once it is down — and
- *          the ambient light follows. A Sky Atmosphere effect draws the sun, a dusk glow, a moon and stars where it stands,
- *          and the fog is lit as the day is. It composes with Weather: both scale the same lights from what the author set.
+ * The time of day: sun and moon placement driving the directional light, ambient, sky and fog; composes with
+ * Weather.
  */
 export const TimeOfDay = defineComponent<TimeOfDayData>('TimeOfDay', {
     hour: 12,

@@ -2,26 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GpuParticles.hpp
- * @brief   Particles simulated by a compute kernel, drawn from the buffer the kernel wrote (WebGPU), or by vertex
- *          stages whose outputs are kept where a device has no compute (WebGL2, GpuParticleFeedback.hpp).
- *
- * @details An emitter that asks for it keeps its particles in a ring of GPU slots: a state buffer the kernel advances and an
- *          instance buffer it writes in the layout the particle draw already reads. The CPU decides only how many are born
- *          and how long the step is, so what costs a CPU emitter per particle per frame costs this one a dispatch: hundreds
- *          of thousands of particles are an ordinary emitter. Nothing is read back; the draw binds the instance buffer as it
- *          lies, which is why a storage buffer here is also a vertex buffer.
- *
- *          One compute pass per frame, declared into the render graph ahead of the scene pass it feeds. It carries every
- *          emitter the frame's collect asked to step, each with its own block of parameters.
- *
- *          It can collide with what the camera last saw (the depth a frame leaves is copied where next frame's kernel can read
- *          it, with the view it was seen by) and with the distance functions of ParticleCollider. It can tell other kernels:
- *          what an emitter fires is appended to a buffer, and a child emitter's kernel spawns from it with no trip to the CPU.
- *
- *          What it is not: the particles are not sorted (an additive or cut-out look is exact, a deep alpha-blended pile
- *          draws in slot order), and a scene query is not something a kernel can ask. Where the device cannot compute,
- *          ParticleSystem simulates the same emitter on the CPU, capped. Where it can only run vertex feedback, an emitter
- *          that fires events, draws a trail or collides with depth is simulated on the CPU the same way.
+ * @brief   GPU-simulated particles: compute on WebGPU, transform feedback on WebGL2 (GpuParticleFeedback.hpp).
+ * @details A state ring plus an instance buffer drawn as is; the CPU only sets births and step. Nothing is read
+ *          back.
  */
 #pragma once
 
@@ -59,13 +42,9 @@ public:
     void beginFrame();
 
     /**
-     * @brief Queues the step an emitter needs and says where its particles are. The step is committed to the emitter only
-     *        once the kernel has run it; an emitter already queued this frame is not queued twice.
-     * @param drawCount How many slots may hold a live particle once the step has run.
-     * @param eye Where the frame is seen from, as FrameConstants::camera has it: what a trail's quads are turned to face.
-     * @param instances The buffer to draw them from.
-     * @param segments The buffer to draw its trails from, and how many; untouched where it has none.
-     * @return false when there is nothing to draw (no compute, no memory).
+     * @brief Queue an emitter's step (once a frame); committed only when the kernel runs.
+     * @param drawCount Slots that may hold live particles. @param eye As FrameConstants::camera.
+     * @return False when there is nothing to draw.
      */
     bool submit(Entity entity, const ecs::ParticleEmitter& emitter, const ecs::Transform& transform,
                 const particle::GpuStep& step, const glm::vec4& eye,

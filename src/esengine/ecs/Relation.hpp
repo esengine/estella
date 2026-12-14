@@ -2,28 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Relation.hpp
- * @brief   A relationship between entities, stored as one: (Relation, target) pairs in the manner of Flecs
- * @details An exclusive relation gives an entity at most one target (ChildOf: one parent). It is kept in flat arrays indexed
- *          by entity index, struct of arrays, rather than as a component holding a list:
- *
- *            target   the entity's one target, or none
- *            first    the first entity that names this one as its target (its first child)
- *            last     the last such entity
- *            next     the next entity with the same target (the next sibling)
- *            prev     the previous one
- *            count    how many entities name this one
- *            depth    how many links lie between the entity and the root of its tree
- *
- *          The sibling links take constant work to splice. When a move changes depth, the moved subtree is visited once
- *          to update its depths. Walking an entity's sources follows `next` through one array. The arrays are plain u32
- *          in linear memory, so a script can read them where they lie instead of asking for a copy.
- *
- *          Flecs stores a pair as part of an archetype's type, which suits its table storage; this engine stores components
- *          in sparse sets, where the answer to "the sources of this target, in order" is an intrusive list, and the answer to
- *          "this entity's target" is one array read.
- *
- *          A slot belongs to whichever entity holds that index now: the registry clears an entity's slots when it destroys
- *          the entity (onDestroy), so no slot outlives its entity and none needs a generation check on read.
+ * @brief   Entity relations in flat arrays (target, first, last, next, prev, count, depth), as Flecs does.
+ * @details Splicing is constant time; a depth change visits the moved subtree once.
  */
 #pragma once
 
@@ -264,13 +244,7 @@ public:
         u32 slot;
     };
 
-    /**
-     * @brief Every tree of the relation, each in cascade order: Flecs' cascade, one array per tree
-     * @details A walk from the front of a tree sees a parent before any of its children, so a caller that needs the parent's
-     *          result reads it by `parent` from what it wrote earlier in the same walk. Kept per tree so an edit rebuilds only
-     *          the trees it touched (the one an entity left and the one it joined), in O(their size), not every tree.
-     *          Skip the entries whose tree is not alive. Only entities in a tree are listed: a root with no sources is not.
-     */
+    /** @brief Every tree in cascade order (parents before children), rebuilt only where edited; skip dead trees. */
     const std::vector<CascadeTree>& cascade() const {
         refreshCascade();
         return trees_;

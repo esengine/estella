@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Emitter2D.hpp
- * @brief   A 2D shape that gives out light to the scene's global illumination.
- * @details Read only while a GlobalIllumination2D is in the scene. The shape is placed the way a
- *          ShadowCaster2D's is: its own outline, or a box of its own size, at the Transform and
- *          turned with it. Light leaves every edge of it, so a lamp's glass, a lava pool or a
- *          neon sign lights what is near in its own shape, and a wall (a ShadowCaster2D) between
- *          them shades it. It draws nothing itself: the sprite that shows the lamp is the
- *          artwork, this is the light it gives.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   A 2D shape emitting light into global illumination, shaded by walls; draws nothing.
  */
 #pragma once
 

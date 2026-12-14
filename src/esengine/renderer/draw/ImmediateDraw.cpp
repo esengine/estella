@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ImmediateDraw.cpp
- * @brief   Immediate mode 2D drawing implementation
- * @details Generates BatchVertex geometry into a TransientBufferPool and draws it
- *          through a GfxDevice pipeline — the same path RenderFrame uses. Primitives
- *          are batched per texture and flushed in submission order.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Immediate-mode 2D drawing through the frame's buffer and pipeline path.
  */
 
 #include "./ImmediateDraw.hpp"

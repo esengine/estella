@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Light.hpp
- * @brief   2D light source component for the Lit material domain.
- * @details A scene's Light components are gathered by the render collect path into the
- *          per-frame LightConstants UBO (binding 2); Lit-domain material shaders read them
- *          via the injected applyLighting2D() helper. Point/Directional/Spot lights occupy a
- *          light slot; Ambient lights sum into the ambient term. This component carries only
- *          the light's intrinsic parameters. Where a light sits and where it aims are the
- *          entity's Transform: Point/Spot read their world position from it (and are skipped
- *          without one), and Directional/Spot aim along the entity's forward — its rotation
- *          applied to -Z, which is what an unrotated light has always shone along.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   2D lights for the Lit material domain.
+ * @details Collected into LightConstants (binding 2); position and aim come from the Transform (-Z forward).
  */
 #pragma once
 
@@ -51,16 +38,7 @@ enum class LightPulse : i32 {
     Flicker = 2,
 };
 
-/**
- * @brief A 2D light contributing to Lit-shaded materials.
- *
- * @code
- * auto& light = registry.emplace<Light>(e);
- * light.type = static_cast<i32>(LightType::Directional);
- * light.color = {0, 1, 0};   // green
- * light.intensity = 1.0f;
- * @endcode
- */
+/** @brief A light contributing to Lit-shaded materials. */
 ES_COMPONENT(renderable=enabled)
 struct Light {
     /** @brief Light kind: 0 = Point, 1 = Directional, 2 = Ambient (see LightType). */
@@ -113,11 +91,10 @@ struct Light {
                 tooltip="Falloff shape: 1 = linear, higher pools near the light, lower reaches further.")
     f32 falloff{1.0f};
 
-    /** @brief Falls off as the inverse square of the distance, in metres, as a real light does (glTF's and
-     *         three.js's point lights): `intensity` is then what reaches a surface one metre
-     *         away, and @ref radius is only where it is let go — the last of it eased to nothing over the far end — so
-     *         a lamp pools under itself rather than washing a room evenly. Off, the light ramps from @ref innerRadius to
-     *         @ref radius by @ref falloff. Point and Spot only. */
+    /**
+     * @brief Inverse-square falloff in metres (as glTF), with `radius` only fading the end; off ramps from
+     * innerRadius. Point and Spot.
+     */
     ES_PROPERTY(shown_when=type:Point|Spot,
                 tooltip="Fall off as 1/distance² in metres (a real lamp): intensity is the light 1 m away, radius only where it ends.")
     bool inverseSquare{false};
@@ -131,11 +108,7 @@ struct Light {
                 tooltip="How much of this light its shadows remove (1 = all of it).")
     f32 shadowStrength{1.0f};
 
-    /** @brief The lowest sprite layer this light reaches. A sprite on a layer below it is not lit by this light,
-     *         which is what keeps a lamp inside a room from lighting the roof drawn over it (a layer above the
-     *         lamp's @ref layerMax). The default, with @ref layerMax, is every layer. Ambient lights reach every
-     *         layer whatever these say: they are the scene's own sky, not a lamp somebody stands beside. Only
-     *         sprites carry a layer to test; a mesh, a tilemap, a particle or a skeleton is lit as it always was. */
+    /** @brief Lowest sprite layer lit (with @ref layerMax); Ambient ignores it, and only sprites have layers. */
     ES_PROPERTY(min=-128, max=127, step=1, optional, shown_when=type:Point|Directional|Spot,
                 tooltip="The lowest sprite layer this light reaches (default: every layer).")
     i32 layerMin{-128};
@@ -145,11 +118,7 @@ struct Light {
                 tooltip="The highest sprite layer this light reaches (default: every layer).")
     i32 layerMax{127};
 
-    /** @brief A texture whose ALPHA is this light's shape — a lantern's glow, a window's
-     *         shaft. Drawn at the light's own place, turned by its Transform, and
-     *         multiplied into what the light gives a pixel; the colour is not read,
-     *         because a light's colour is the light's. Four shaped lights fit a frame,
-     *         and past that a light lights without a shape. */
+    /** @brief A texture whose alpha is the light's shape; at most four shaped lights a frame. */
     ES_PROPERTY(asset = texture, shown_when=type:Point|Spot,
                 tooltip="A texture whose alpha shapes this light (a cookie).")
     resource::TextureHandle cookie;
@@ -170,11 +139,10 @@ struct Light {
     ES_PROPERTY(animatable, min=0, max=180, unit="°", advanced, shown_when=type:Spot)
     f32 outerAngle{45.0f};
 
-    /** @brief Shadow penumbra softness = the light source's half-extent in world units; 0 is a
-     *         hard edge (default). It widens a penumbra the way a bigger source does, and the edge
-     *         sharpens as a caster nears what it falls on. Read by the 2D shadow pass, which
-     *         draws the shadow once per sample across a source that has width, and by a mesh
-     *         shadow map only where the light HAS a position (Point/Spot). */
+    /**
+     * @brief Source half-extent for soft shadows (0 hard). 2D shadows sample the source; mesh maps only for
+     * positioned lights.
+     */
     ES_PROPERTY(animatable, min=0, shown_when=type:Point|Directional|Spot,
                 tooltip="Shadow softness (light-source size); 0 = hard edge.")
     f32 shadowSoftness{0.0f};
@@ -221,29 +189,20 @@ struct Light {
                 tooltip="The least light a grazed surface is treated as facing, which caps the extra bias it gets: lower clears acne on walls the light skims, higher keeps their shadows attached.")
     f32 shadowSlopeFloor{0.15f};
 
-    /** @brief Be the sun of the frame's environment. The direction and strength come
-     *         from the panorama, turned with it; @ref color and @ref intensity scale
-     *         what it gives and the Transform's aim is not read. The environment then
-     *         lights with its sky alone, since the sun is this light's to cast. A
-     *         panorama without a sun leaves the light out of the frame, and says so. */
+    /**
+     * @brief Act as the environment panorama's sun; colour and intensity scale it. A panorama without a sun drops
+     * the light.
+     */
     ES_PROPERTY(shown_when=type:Directional,
                 tooltip="Take direction and strength from the environment's sun, and light the sky without it.")
     bool followEnvironmentSun{false};
 
-    /** @brief With @ref followEnvironmentSun, aim this light by its own Transform instead of
-     *         by where the panorama's sun is. The panorama still gives the light its colour
-     *         and strength and still loses its sun in the lighting; only the direction is
-     *         the scene's. What a time of day needs: a sun that crosses the sky over a
-     *         panorama that was photographed with it in one place. */
+    /** @brief With followEnvironmentSun, aim by this Transform while keeping the panorama's colour. */
     ES_PROPERTY(shown_when=type:Directional, advanced,
                 tooltip="With Follow Environment Sun: aim by this light's Transform, not by the panorama.")
     bool aimFollowedSun{false};
 
-    /** @brief What this Ambient light IS, when it is more than one colour: a baked
-     *         panorama's irradiance and reflection. Without one the light stays the
-     *         flat term it has always been — the same lighting, at order zero.
-     *         @ref color and @ref intensity scale it. Ignored by the other types;
-     *         the first Ambient light that carries one is the frame's environment. */
+    /** @brief Baked environment (irradiance and reflection) for this Ambient light; the first one is the frame's. */
     ES_PROPERTY(asset = environment, shown_when=type:Ambient,
                 tooltip="Baked environment (.esenv) this Ambient light casts.")
     resource::EnvironmentHandle environment;
@@ -272,11 +231,7 @@ struct Light {
                 tooltip="Scale what baked reflection probes show (1 = as baked).")
     f32 reflectionScale{1.0f};
 
-    /** @brief What the light this Ambient light's environment gives a surface (its diffuse half, the sky's
-     *         irradiance) is multiplied by, apart from what a surface reflects of it: a scene can be lit warmer
-     *         or brighter than its sky looks. 1 = as the sky gives
-     *         it. A flat or Hemisphere ambient light has nothing to reflect apart from its Color, so this is its
-     *         environment's alone. */
+    /** @brief Multiplies the environment's diffuse light separately from reflections; Ambient environment only. */
     ES_PROPERTY(min=0, animatable, shown_when=type:Ambient,
                 tooltip="Scale the light the environment gives surfaces, not what they reflect of it (1 = as the sky gives it).")
     f32 diffuseScale{1.0f};
@@ -292,11 +247,7 @@ struct Light {
                 tooltip="How much colour baked reflection probes keep (0 = grey).")
     f32 reflectionSaturation{1.0f};
 
-    /** @brief What baked INDIRECT light (a lightmap, a probe volume) is multiplied by. A bake
-     *         holds the light of one moment, and a lightmapped surface takes all of its
-     *         indirect light from it, so a scene that moves through a day or a weather scales
-     *         and tints the bake here — the way it scales this light. 1 = as baked. Read from
-     *         the frame's Ambient light. */
+    /** @brief Multiplies baked indirect light (lightmaps, probes); read from the Ambient light. */
     ES_PROPERTY(shown_when=type:Ambient, advanced,
                 tooltip="Multiply baked indirect light (lightmaps, probe volumes) by this colour (1 = as baked).")
     glm::vec4 bakedTint{1.0f, 1.0f, 1.0f, 1.0f};
@@ -320,14 +271,7 @@ struct Light {
     bool enabled{true};
 };
 
-/**
- * @brief A box of baked irradiance: the light for what a bake cannot hold still.
- *
- * @details A draw standing inside takes its indirect light from the eight probes
- *          around it rather than from the frame's one environment. The box is
- *          AXIS-ALIGNED on the entity's world position; rotation and scale are not
- *          read, because a grid solved on world axes cannot be sampled on others.
- */
+/** @brief A box of baked probe irradiance for moving draws; axis-aligned, rotation and scale ignored. */
 ES_COMPONENT()
 struct LightProbeVolume {
     /** @brief The grid this box is read through. Invalid = nothing baked yet, which

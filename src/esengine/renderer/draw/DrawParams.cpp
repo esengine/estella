@@ -74,13 +74,7 @@ std::vector<std::string> tokenize(const std::string& line) {
     return tokens;
 }
 
-/**
- * Collects liftable loose uniform declarations. Line-based: a declaration must
- * be `uniform [precision] <type> <name>;` on one line (matches how every
- * in-tree and SDK-authored shader writes them). Lines inside block comments and
- * text after `//` are ignored; anything the grammar doesn't cover is left
- * loose (safe: GL keeps handling loose uniforms).
- */
+/** Collect one-line loose uniform declarations outside comments; anything else stays loose. */
 std::vector<LooseDecl> collectLooseDecls(const std::string& src) {
     std::vector<LooseDecl> out;
     bool inBlockComment = false;

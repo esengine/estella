@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Shader.cpp
- * @brief   Shader program implementation
- * @details Thin RAII handle over a GPU program. All GL is delegated to GfxDevice
- *          (compile/link via createProgram, uniforms via setUniform*, reflection
- *          via getActiveUniforms) — this file contains no GL calls.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Shader program over GfxDevice; no GL here.
  */
 
 #include "./Shader.hpp"

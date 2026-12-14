@@ -437,10 +437,8 @@ fn rayRadiance(origin : vec3f, d : vec3f) -> vec3f {
 }
 )WGSL";
 
-// One workgroup relights one card pixel: its 64 threads are the 64 rays (one a thread, so the GPU is kept busy where one thread tracing
-// 64 in turn left it waiting on its own chain of reads), reduced in shared memory. Only a slice of the cards is relit each frame, round
-// robin. The cards are updated in place (a ray that reads a card another workgroup is rewriting sees the old or the new light, either
-// of which is a frame of the right answer), so radIn is declared read-write here.
+// One workgroup relights one card pixel with 64 rays, a slice of cards per frame, in place; a reader may see old
+// or new light.
 const char* kCardLight = R"WGSL(
 var<workgroup> cardSum : array<vec3f, 64>;
 var<workgroup> cardSun : array<vec2f, 64>;
@@ -662,10 +660,8 @@ fn main(@builtin(workgroup_id) wg : vec3u, @builtin(local_invocation_id) lid3 : 
         let k = 2.0 / 64.0;
         var vr = shR[0] * k; var vg = shG[0] * k; var vb = shB[0] * k;
         let base = vec2i(i32(wg.x) * 3, i32(wg.y));
-        // The last frames agree where the probe still looks at the same surface (its distance from the eye is the key, kept in w).
-        // And the probes round it agree with it where they stand on the same surface (as far from the eye, facing the same way: the normal
-        // is kept in the w of the other two texels). What is mixed in is the last frame of the nine, the middle one counting for most: 32
-        // rays a frame toward a sun patch a few of them find is grain a probe wide, and the neighbours are the rays it did not trace.
+        // Blend with history where the probe and its neighbours see the same surface (eye distance in w, normals in
+        // the other texels): 32 rays a frame is too grainy alone.
         let hr = textureLoad(probeHist, base, 0);
         // A probe whose own last frame is of another surface (the camera moved and the tile now lies across an edge) still has the
         // neighbours that are on this one: without them it shows the 32 rays of one frame, a bright or a dark blob beside every moving edge.
@@ -730,11 +726,9 @@ fn probeTerm(tile : vec2i, q : vec2f, radius : f32, pos : vec3f, n : vec3f, eye 
     let vg = textureLoad(probes, base + vec2i(1, 0), 0).xyz;
     let vb = textureLoad(probes, base + vec2i(2, 0), 0).xyz;
     *e = max(vec3f(dot(vr, n), dot(vg, n), dot(vb, n)), vec3f(0.0));
-    // What the probe gets itself, for a pixel whose own normal no probe agrees with: a pixel on the edge two walls share, where the
-    // resolved G-buffer holds a normal that is neither wall's and may face along both.
+    // `own` is the probe's own light, for pixels on an edge whose resolved normal matches neither surface.
     *own = max(vec3f(dot(vr, geo1.xyz), dot(vg, geo1.xyz), dot(vb, geo1.xyz)), vec3f(0.0));
-    // The less the probe faces the pixel's way, the more of what it gets itself: a pixel whose normal is wrong (see the probes) is not let
-    // weigh the light by it.
+    // A probe facing another way weighs `own` more, so a wrong pixel normal does not weigh the light.
     *e = mix(*own, *e, wNormal);
     *w = vec2f(wPlane * wNormal, wPlane);
     return true;

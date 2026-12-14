@@ -2,10 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WebGPUDevice.cpp
- * @brief   WebGPU backend (REARCH_WGSL Phase 2): resources + the live render
- *          path — surface, pass encoding with depth-stencil attachments, lazy
- *          per-DS-shape pipelines, texture/sampler bind groups, draws, and the
- *          internal clear-triangle emulations.
+ * @brief   WebGPU backend: surface, passes, pipelines, bind groups, draws and clear emulations.
  */
 #include "WebGPUDevice.hpp"
 #ifdef ES_ENABLE_METAL_ASYNC_COMPUTE
@@ -415,11 +412,7 @@ bool WebGPUDevice::configureSurface(const char* selector, u32 width, u32 height)
 #endif  // __EMSCRIPTEN__
 
 #if !defined(__EMSCRIPTEN__)
-// The native (iOS/Android) surface source: the same instance + swapchain as the web
-// path, but the surface is created from a native window handle instead of a canvas
-// selector. Dawn's Metal/Android surface descriptors replace the emscripten one; the
-// host owns the CAMetalLayer / ANativeWindow lifetime. Compiled only in a native Dawn
-// build (emscripten's emdawnwebgpu has no native window source).
+// Native surfaces come from a window handle; the host owns its lifetime. Native Dawn builds only.
 bool WebGPUDevice::configureSurface(const NativeSurface& window, u32 width, u32 height) {
     if (!device_ || !instance_) {
         ES_LOG_ERROR("WebGPUDevice::configureSurface(native): no device/instance");
@@ -430,11 +423,8 @@ bool WebGPUDevice::configureSurface(const NativeSurface& window, u32 width, u32 
         return false;
     }
 
-    // The SAME window, a new size — a rotation, insets changing, the system bars
-    // leaving — is a reconfigure, not a new surface. Creating a second surface for
-    // a window the first one still holds leaves every getCurrentTexture in error
-    // on Vulkan (the old swapchain owns it), which is a black screen with nothing
-    // else wrong.
+    // Same window at a new size reconfigures; a second surface would leave the swapchain owned (black screen on
+    // Vulkan).
     if (surface_ && surface_window_ == window.handle) {
         endFrame();   // a held texture belongs to the swapchain being replaced
         return configureSwapchain(width, height);
@@ -554,14 +544,7 @@ bool WebGPUDevice::surfaceBytesAreBGRA() const {
         || surface_format_ == WGPUTextureFormat_BGRA8UnormSrgb;
 }
 
-/**
- * The fastest present mode this surface actually advertises.
- *
- * Immediate FIRST, and the order is load-bearing: Dawn's Metal backend clears
- * `displaySyncEnabled` for Immediate ALONE (`SwapChainMTL.mm`), so a surface
- * offering both hands back a Mailbox that is still vsynced — measured, every
- * span pinned to 16.6 ms. Fifo is the fallback, and then the frame is throttled.
- */
+/** Prefer Immediate: Dawn Metal disables vsync only for it, not Mailbox. */
 WGPUPresentMode WebGPUDevice::pickUncappedPresentMode() const {
 #if !defined(__EMSCRIPTEN__)
     if (surface_ && adapter_) {
@@ -590,14 +573,8 @@ bool WebGPUDevice::configureSwapchain(u32 width, u32 height) {
     surface_format_ = prefer_surface_bgra_ ? WGPUTextureFormat_BGRA8Unorm
                                            : WGPUTextureFormat_RGBA8Unorm;
 #if !defined(__EMSCRIPTEN__)
-    // A native surface may accept nothing of the sort — a CAMetalLayer offers only
-    // BGRA8Unorm, while Vulkan happens to take RGBA8 — and configuring a format the
-    // surface does not advertise leaves every getCurrentTexture in error rather
-    // than failing here. So ask, and take the surface's preferred (first) format.
-    //
-    // Of the formats it advertises, take a NON-sRGB one: the engine hands the
-    // surface values that are already display-encoded (the shaders in gamma
-    // mode, the final blit in linear), so an *Srgb surface encodes them twice.
+    // Use the surface's preferred non-sRGB format: unsupported ones fail at getCurrentTexture, and sRGB would encode
+    // twice.
     if (adapter_) {
         WGPUSurfaceCapabilities caps{};
         if (wgpuSurfaceGetCapabilities(surface_, adapter_, &caps) == WGPUStatus_Success
@@ -621,10 +598,7 @@ bool WebGPUDevice::configureSwapchain(u32 width, u32 height) {
     if (surface_readback_) cfg.usage |= WGPUTextureUsage_CopySrc;
     cfg.width = width;
     cfg.height = height;
-    // Auto, not Opaque: let the backend pick a mode the surface advertises. A
-    // browser canvas supports Opaque, but a native Vulkan surface may not (e.g.
-    // Adreno on Android only offers Inherit/PreMultiplied) — Configure() rejects
-    // an unsupported mode outright.
+    // Auto alpha mode: native Vulkan surfaces may reject Opaque.
     cfg.alphaMode = WGPUCompositeAlphaMode_Auto;
     // Fifo is the only mode every surface must support, and the only one a shipped
     // game should want. setPresentUncapped asks for a measurable frame instead —
@@ -649,13 +623,7 @@ bool WebGPUDevice::configureSwapchain(u32 width, u32 height) {
     return ensureSurfaceDepth(width, height);
 }
 
-/**
- * The default target's companion depth-stencil planes — the WebGL canvas has
- * them implicitly, and engine stencil masks / depth-tested draws target the
- * backbuffer expecting both. Recreated whenever the size it must match changes;
- * a pass whose attachments disagree is rejected outright, and every draw after
- * that is dropped.
- */
+/** The default target's depth-stencil, recreated with its size; mismatched attachments drop the pass. */
 bool WebGPUDevice::ensureSurfaceDepth(u32 width, u32 height) {
     if (surface_depth_view_ && width == surface_depth_width_ && height == surface_depth_height_
         && surface_depth_samples_ == surface_samples_) {
@@ -776,11 +744,7 @@ bool WebGPUDevice::acquireFrameView() {
 #endif
     frame_texture_ = st.texture;
     frame_view_ = wgpuTextureCreateView(frame_texture_, nullptr);
-    // The texture the surface hands back is the truth about its size: a
-    // native surface may ignore the configured extent (a window mid-
-    // rotation still reports the old one), and a depth companion built
-    // for the size we ASKED for is then the wrong shape, which invalidates
-    // the pass and takes the whole frame with it.
+    // Size by the returned texture: a native surface may ignore the configured extent.
     const u32 texW = wgpuTextureGetWidth(frame_texture_);
     const u32 texH = wgpuTextureGetHeight(frame_texture_);
     if (texW > 0 && texH > 0) {
@@ -1637,10 +1601,7 @@ WGPURenderPipeline WebGPUDevice::ensurePipeline(const PipelineDesc& desc, Pipeli
     // The surface pass's draw writes the record and leaves the colour its colour draw wrote.
     targets[0].writeMask = (writesStencil(desc.stencil) || !desc.colorWrite || desc.surfaceOverlay) ? WGPUColorWriteMask_None
                                                                                                     : WGPUColorWriteMask_All;
-    // The second attachment, when the pass has one: written by a shader that has the output, and
-    // declared with an empty write mask by every other — WebGPU asks the pipeline to account for
-    // every attachment of the pass, and a shader with one output may not be given a mask that
-    // would write the second. Never blended: a normal averaged with what was there is neither's.
+    // The second attachment: write mask empty unless the shader writes it, never blended.
     targets[1].format = WGPUTextureFormat_RGBA8Unorm;
     targets[1].writeMask = (desc.gbuffer && desc.colorWrite && !writesStencil(desc.stencil)) ? WGPUColorWriteMask_All
                                                                          : WGPUColorWriteMask_None;
@@ -1656,10 +1617,7 @@ WGPURenderPipeline WebGPUDevice::ensurePipeline(const PipelineDesc& desc, Pipeli
     fragment.targets = targets;
 
     WGPURenderPipelineDescriptor pd{};
-    // Explicit layout from the program's binding masks — the same cached
-    // objects flushBindGroup builds bind groups against, so declared-but-
-    // unbound bindings are legal (dummy backfill) and group compatibility
-    // holds by identity.
+    // Explicit layout from binding masks, shared with flushBindGroup, so unbound declarations are legal.
     pd.layout = pipelineLayoutFor(progIt->second);
     built.uniformLayout = progIt->second.uniformLayout;
     built.textureLayout = progIt->second.textureLayout;
@@ -1754,13 +1712,7 @@ WGPUSampler WebGPUDevice::samplerFor(u8 key) {
     return sampler;
 }
 
-// =============================================================================
-// Depth resolve — the half WebGPU does not do: a depth attachment has no
-// resolveTarget, so a fullscreen pass writes the nearest covered sample into
-// the single-sample twin. The clear value is farthest, so a partially covered
-// pixel keeps a surface depth regardless of which samples were covered.
-// Stencil does not come along; a shader cannot write it.
-// =============================================================================
+// Depth resolve by a fullscreen pass, taking the nearest covered sample; stencil is not resolved.
 
 WGPURenderPipeline WebGPUDevice::ensureDepthResolvePipeline(WGPUTextureFormat format) {
     const u32 key = static_cast<u32>(format);
@@ -2066,13 +2018,7 @@ void WebGPUDevice::resolveDepthAttachment(u32 msaaDepth, u32 resolveDepth) {
     wgpuBindGroupRelease(group);
 }
 
-// =============================================================================
-// Internal clear family — the two clears WebGPU load-ops cannot spell: a
-// region-scoped pass clear and a mid-pass stencil reset. A fullscreen triangle
-// at z=1 (GL's clear depth) writes exactly the attachments requested: color via
-// the write mask, depth via depthWriteEnabled + Always, stencil via
-// Replace + the encoder's stencil reference.
-// =============================================================================
+// Scoped clears and stencil reset as fullscreen triangles at z = 1.
 
 WGPURenderPipeline WebGPUDevice::ensureClearPipeline(bool color, bool depth, bool stencil) {
     // The sample count is part of the key for the same reason the formats are:
@@ -2643,12 +2589,7 @@ void WebGPUDevice::invalidateTextureGroups() {
 }
 
 WGPUBindGroup WebGPUDevice::resolveTextureGroup(const ProgramRec& program) {
-    // Group 1: the texture units through the unit→binding convention (engine
-    // units 0..7 at texture bindings 0..7 / samplers 8..15, material units
-    // 8..15 at 16..23 / 24..31; sampler i carries texture i's filter/wrap
-    // params via the sampler cache). Every declared binding gets an entry —
-    // the bound unit's view/sampler or the 1x1 white dummy — so the group
-    // always matches the explicit layout, textures bound or not.
+    // Group 1 maps units to texture and sampler bindings per convention, with dummies for unbound ones.
     const TextureRec* dummy = dummy_texture_.texture ? &dummy_texture_ : nullptr;
     const TextureRec* depthDummy = dummy_depth_texture_.texture ? &dummy_depth_texture_ : nullptr;
     const TextureRec* arrayDummy = dummy_array_texture_.texture ? &dummy_array_texture_ : nullptr;
@@ -2681,10 +2622,7 @@ WGPUBindGroup WebGPUDevice::resolveTextureGroup(const ProgramRec& program) {
             const bool isArray = rec->array;
             const TextureRec* src = rec;
             if (wantsDepth && !isDepthFormat(src->format)) src = depthDummy;
-            // And the other way: a colour declaration handed a depth texture. The scene's depth stays bound on its unit
-            // after the post chain reads it, and the next program that declares that unit as a colour texture (the
-            // sprite batch, a mesh, the sky) would take it, which WebGPU refuses with the frame's whole command buffer.
-            // GL samples it as a number and nothing reads it; here it is the dummy, as an unbound unit is.
+            // A colour slot holding a depth texture (still bound after post) gets the dummy.
             else if (!wantsDepth && isDepthFormat(src->format)) src = dummy;
             else if (wantsVolume) src = rec->volume ? rec : volumeDummy;
             else if (wantsArray && !isArray) src = arrayDummy;

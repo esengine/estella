@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Impostor.hpp
- * @brief   A picture of a mesh, taken from many directions, drawn in its place once it is small.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Multi-angle pictures of a mesh drawn in its place once small.
  */
 #pragma once
 
@@ -18,15 +12,9 @@
 namespace esengine::ecs {
 
 /**
- * @brief Stands a card in for the MeshRenderer beside it once the object covers less than @ref screenSize of the view.
+ * @brief Draws an impostor card once the object covers less than @ref screenSize of the view.
  *
- * @details The mesh is photographed from `frames` x `frames` directions over the upper half of a sphere into one atlas, as it is
- *          lit when the pictures are taken. Each view then draws the picture taken nearest its own direction to the object, on a
- *          card facing it, and every impostor that shares an atlas is drawn with the others: a forest on the horizon is a handful of
- *          draws. The atlas is shared by every entity with the same mesh, material, texture and colour.
- *
- *          What it cannot do: the light is the light at the time of the pictures, the picture changes in steps as the view moves
- *          round, a card casts no shadow and is not seen from below.
+ * @details Atlas of frames x frames views, shared per mesh and material; lighting is baked in, no shadows.
  */
 ES_COMPONENT(stability=beta)
 struct Impostor {

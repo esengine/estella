@@ -2,22 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    entityEvents.ts
- * @brief   EntityEventQueue — the entity-scoped, string-named event channel.
- *
- * The engine has two event channels and they answer different questions.
- * `event.ts` is the GLOBAL, statically-typed bus: `defineEvent<T>()` gives a
- * symbol-keyed, double-buffered stream that systems read as a batch ("all
- * damage events this frame"). This file is the per-ENTITY one: an open string
- * key ("click", "trigger_enter") dispatched synchronously to handlers
- * subscribed for that entity, with bubbling to ancestors. It is what "this
- * button was clicked" means, and it is the channel {@link EventBinding} wires
- * authored data onto.
- *
- * It grew up inside `ui/` (as UIEventQueue) because widgets were its first
- * producer, but nothing in it is UI-specific — the type strings are open and
- * the queue never looks at a component. It lives here so non-UI producers and
- * the core binding layer can speak it without importing `ui/`. The `ui/core/
- * events.ts` names remain as aliases of these very objects.
+ * @brief   EntityEventQueue: per-entity, string-named events with bubbling ({@link EventBinding} wires onto it).
+ * @details The typed frame bus is event.ts.
  */
 import { defineResource } from './resource';
 import type { Entity } from '../types';
@@ -56,15 +42,7 @@ export interface EntityEventObservation {
 export type EntityEventHandler<TData = unknown> = (event: EntityEvent<TData>) => void;
 export type Unsubscribe = () => void;
 
-/**
- * The event objects handed to handlers.
- *
- * A class rather than an object literal because the literal's two methods were
- * fresh closures on every emit. Under a JIT that costs nothing; on the
- * interpreter a device runs, a busy frame (physics republishes every contact to
- * both participants) allocated them by the tens of thousands and threw them
- * straight away. On the prototype they are allocated once.
- */
+/** A class so its methods are not reallocated per emit, which costs on an interpreter. */
 class EmittedEvent<TData> implements EntityEvent<TData> {
     propagationStopped = false;
     defaultPrevented = false;
@@ -108,16 +86,8 @@ class BubbledEvent<TData> extends EmittedEvent<TData> {
 }
 
 /**
- * Entity event queue: pub/sub with bubbling support.
- *
- * @example
- * ```ts
- * const events = new EntityEventQueue();
- * world.onDespawn(e => events.removeAll(e));   // one-time wiring
- *
- * events.on(buttonEntity, 'click', e => console.log('clicked'));
- * events.emit(buttonEntity, 'click');
- * ```
+ * Entity event queue: pub/sub with bubbling.
+ * @example events.on(button, 'click', handler); events.emit(button, 'click');
  */
 export class EntityEventQueue {
     private readonly entityHandlers_ = new Map<
@@ -125,10 +95,7 @@ export class EntityEventQueue {
         Map<string, Set<EntityEventHandler>>
     >();
     private readonly globalHandlers_ = new Map<string, Set<EntityEventHandler>>();
-    // How many handlers exist per type, entity-specific and global together. Kept as a
-    // count rather than derived on demand so {@link hasListenersFor} is O(1): a producer
-    // that has to WATCH for its events (visibility, proximity — anything not already
-    // computed) asks every frame, and should cost nothing while nobody is listening.
+    // Handler count per type, so {@link hasListenersFor} is O(1).
     private readonly typeCounts_ = new Map<string, number>();
     private pending_: EntityEvent[] = [];
     private readonly activeKeys_ = new Set<string>();
@@ -215,14 +182,7 @@ export class EntityEventQueue {
         else this.typeCounts_.delete(type);
     }
 
-    /**
-     * Is anyone subscribed to this event type, for any entity?
-     *
-     * For producers that must LOOK for their events rather than being handed them: a
-     * visibility watcher walks the UI tree, a proximity watcher measures distances, and
-     * neither should do that work into an empty room. Emitting is unaffected — an event
-     * with no handlers still queues for `drain()`.
-     */
+    /** Whether anyone listens for this type, for producers that must look for events; emits still queue for `drain()`. */
     hasListenersFor(type: string): boolean {
         return this.typeCounts_.has(type);
     }
@@ -256,14 +216,7 @@ export class EntityEventQueue {
         return event;
     }
 
-    /**
-     * Emit a bubbled event to an ancestor. Shares propagation state with
-     * the root event: calling stopPropagation on the bubbled event marks
-     * the root as stopped so callers can halt the bubbling walk.
-     *
-     * Callers are responsible for walking the parent chain; this queue
-     * does not know about hierarchy.
-     */
+    /** Emit to an ancestor, sharing stop-propagation with the root. The caller walks the parents. */
     emitBubbled(ancestor: Entity, rootEvent: EntityEvent): EntityEvent {
         if (rootEvent.propagationStopped) return rootEvent;
 
@@ -365,24 +318,10 @@ export class EntityEventQueue {
     }
 }
 
-/**
- * Shared EntityEventQueue resource. A plugin inserts the authoritative
- * instance on startup; systems access it via `Res(EntityEvents)`.
- *
- * The default value exists only so the resource is well-typed before
- * the owning plugin constructs the real queue. Consumers should never
- * see the placeholder at runtime — UIInteractionPlugin inserts its
- * queue during `build()`.
- */
+/** Placeholder until a plugin inserts the real queue (UIInteractionPlugin). */
 export const EntityEvents = defineResource<EntityEventQueue>(new EntityEventQueue(), 'EntityEvents');
 
-/**
- * The app's queue, creating it on first ask. Every producer and consumer — the
- * UI hit-test, the physics bridge, the binding dispatcher — goes through here
- * instead of inserting its own, so plugin build order cannot decide who wins and
- * a late plugin can never replace the queue earlier subscribers captured.
- * Despawn cleanup is wired once, with the queue.
- */
+/** The app's queue, created on first ask so plugin order cannot replace it; despawn cleanup is wired once. */
 export function ensureEntityEvents(app: App): EntityEventQueue {
     if (!app.hasResource(EntityEvents)) {
         const queue = new EntityEventQueue();

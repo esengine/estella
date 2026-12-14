@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GLDevice.cpp
- * @brief   OpenGL ES / WebGL implementation of GfxDevice
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   OpenGL ES / WebGL implementation of GfxDevice.
  */
 
 #include "./GLDevice.hpp"
@@ -450,12 +444,8 @@ void GLDevice::init() {
     GLint drawBuffers = 0, colorAttachments = 0;
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawBuffers);
     glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &colorAttachments);
-    // Not through Direct3D (loop_floor_, known since captureDeviceIdentity above): there a program that writes a second colour is
-    // compiled twice, and the second time on the thread that draws. ANGLE compiles a program's pixel shader in the background for
-    // its first output alone, and meets any other set of draw buffers by compiling it again where the draw is. Every program
-    // mirrors its colour for a checkpoint, so every program a scene brought in stopped the frame for as long as it had taken to
-    // compile (17 s for the water's, seen in a GPU trace). There a checkpoint is the copy it stands in for, and a program has
-    // the one output it was compiled with.
+    // No colour checkpoints through Direct3D: ANGLE recompiles each program on the draw thread for a second output
+    // (seconds per program).
     color_checkpoints_supported_ = !loop_floor_ && drawBuffers >= 4 && colorAttachments >= 4;
 #endif
     ES_LOG_DEBUG("GLDevice initialized");
@@ -651,13 +641,7 @@ void GLDevice::shutdown() {
 bool GLDevice::pollDeviceLost() {
     if (!isDeviceUsable()) return false;
 #ifdef __EMSCRIPTEN__
-    // Asked directly rather than waited for: a `webglcontextlost` listener
-    // attached after the loss never fires, and a renderer that missed the event
-    // would submit into a dead context forever.
-    //
-    // The handle has to be the CURRENT context, not 0. Zero is not "whichever
-    // context is bound" — it is no context, which reports itself lost, and every
-    // frame would then be thrown away as a loss that never happened.
+    // Ask the context directly, by the current handle (0 reports lost), since a late listener never fires.
     const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = emscripten_webgl_get_current_context();
     if (ctx != 0 && emscripten_is_webgl_context_lost(ctx)) {
         markDeviceLost(GfxDeviceLostReason::ContextLost,
@@ -697,11 +681,7 @@ void GLDevice::clear(bool color, bool depth, bool stencil) {
     if (stencil) mask |= GL_STENCIL_BUFFER_BIT;
     if (mask == 0) return;
 
-    // Load-op semantics, same as beginRenderPass: glClear honors write masks, so a
-    // restrictive mask left by the previous pipeline would silently veto the clear.
-    // Force the cleared attachments' masks open and drop the cached pipeline (the
-    // next setPipeline re-applies its own masks). The scissor rectangle is honored —
-    // the TS multi-camera flow clears per-camera regions through it.
+    // Open write masks for load-op clears and drop the cached pipeline; the scissor is kept.
     if (color)   setColorMask(true, true, true, true);
     if (depth)   setDepthWrite(true);
     if (stencil) setStencilMask(0xFF);
@@ -769,10 +749,7 @@ void GLDevice::setBlendMode(BlendMode mode, bool layerAlpha) {
         glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         break;
     case BlendMode::None:
-        // A pipeline asking for None disables GL_BLEND (PipelineDesc::blendEnabled),
-        // so this function is never sampled. Setting the default anyway keeps the
-        // cached state honest: current_blend_ is keyed on the mode, and a later
-        // pipeline that re-enables blending must not inherit whatever was left here.
+        // Set a default blend for None pipelines too, keeping the cache honest.
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         break;
     }
@@ -1569,14 +1546,7 @@ void GLDevice::backendSetPipeline(u32 id, const PipelineDesc& desc) {
     current_layout_ = static_cast<u32>(desc.vertexLayout);
 }
 
-/**
- * @brief Set the raster depth offset for this surface.
- *
- * @details Both terms take it: the constant separates coplanar surfaces head-on,
- *          the slope-scaled one keeps them separated at a grazing angle, where a
- *          constant offset spans less depth than one pixel of the surface does.
- *          The prepass adds one constant unit so the color draw can claim the real depth.
- */
+/** @brief Set depth bias, constant plus slope-scaled. */
 void GLDevice::setDepthBias(i16 bias, i32 extraUnits) {
     const i32 units = static_cast<i32>(bias) + extraUnits;
     if (bias == current_depth_bias_ && units == current_depth_bias_units_) return;
@@ -2419,11 +2389,7 @@ void GLDevice::beginRenderPass(const RenderPassDesc& desc) {
     }
     if (desc.clearStencil) setClearStencil(desc.clearStencilValue);
 
-    // Load-op clears are self-contained: a scoped clear rides its OWN scissor
-    // rect, an unscoped one forces the scissor OFF (a real load-op covers the
-    // whole attachment — it must not be vetoed by whatever scissor the previous
-    // frame's last draw left enabled). Scissor ends disabled either way; the
-    // next draw's command state re-applies its own.
+    // Load-op clears set their own scissor or disable it, never inheriting the last draw's.
     const bool scoped = desc.clearW != 0;
     if (scoped) {
         setScissorTest(true);

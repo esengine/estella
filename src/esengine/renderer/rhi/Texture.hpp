@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Texture.hpp
- * @brief   GPU texture abstraction for 2D images
- * @details Provides cross-platform texture handling for OpenGL ES/WebGL
- *          including creation, binding, and pixel data management.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   2D textures.
  */
 #pragma once
 
@@ -56,21 +48,7 @@ enum class TextureFormat {
 // Texture Specification
 // =============================================================================
 
-/**
- * @brief Texture creation parameters
- *
- * @details Specifies all properties for texture creation including
- *          dimensions, format, filtering, and wrapping.
- *
- * @code
- * TextureSpecification spec;
- * spec.width = 256;
- * spec.height = 256;
- * spec.format = TextureFormat::RGBA8;
- * spec.minFilter = TextureFilter::Nearest;
- * auto texture = Texture::create(spec);
- * @endcode
- */
+/** @brief Size, format, filtering and wrapping. */
 struct TextureSpecification {
     /** @brief Texture width in pixels */
     u32 width = 1;
@@ -100,21 +78,7 @@ struct TextureSpecification {
 // Texture Class
 // =============================================================================
 
-/**
- * @brief 2D texture for GPU rendering
- *
- * @details Encapsulates an OpenGL/WebGL texture object. Supports
- *          creation from pixel data, files, or empty specifications.
- *
- * @code
- * // Create from pixel data
- * std::vector<u8> pixels = {...}; // RGBA data
- * auto texture = Texture::create(64, 64, std::span(pixels));
- *
- * // Bind for rendering
- * texture->bind(0); // Bind to texture unit 0
- * @endcode
- */
+/** @brief A 2D texture. */
 class Texture {
 public:
     Texture() = default;
@@ -130,38 +94,16 @@ public:
     // Creation
     // =========================================================================
 
-    /**
-     * @brief Creates an empty texture from specification
-     * @param spec Texture parameters
-     * @return Unique pointer to the texture
-     *
-     * @details Creates a texture with uninitialized pixel data.
-     *          Use setData() to upload pixels later.
-     */
+    /** @brief An empty texture, filled with setData(). */
     static Unique<Texture> create(GfxDevice& device, GfxContent content, const TextureSpecification& spec);
 
-    /**
-     * @brief Creates a texture from a span of pixel data
-     * @param width Texture width in pixels
-     * @param height Texture height in pixels
-     * @param pixels Pixel data (size must match width*height*channels)
-     * @param format Pixel format (default RGBA8)
-     * @return Unique pointer to the texture
-     */
+    /** @brief A texture from width x height x channels bytes. */
     static Unique<Texture> create(GfxDevice& device, GfxContent content, u32 width, u32 height,
                                    std::span<const u8> pixels,
                                    TextureFormat format = TextureFormat::RGBA8,
                                    bool flipY = false);
 
-    /**
-     * @brief Creates a texture from pixel vector
-     * @param width Texture width in pixels
-     * @param height Texture height in pixels
-     * @param pixels Pixel data (size must match width*height*channels)
-     * @param format Pixel format (default RGBA8)
-     * @param flipY Flip vertically on upload (for web image data)
-     * @return Unique pointer to the texture
-     */
+    /** @brief A texture from a pixel vector, optionally flipped. */
     static Unique<Texture> create(GfxDevice& device, GfxContent content, u32 width, u32 height,
                                    const std::vector<u8>& pixels,
                                    TextureFormat format = TextureFormat::RGBA8,
@@ -213,17 +155,7 @@ public:
      */
     void setData(const std::vector<u8>& pixels);
 
-    /**
-     * @brief Uploads pixel data to a sub-rectangle of the texture.
-     *
-     * Lets the dynamic glyph atlas pack glyphs one-by-one
-     * without re-uploading the whole atlas. The sub-rect must lie fully inside
-     * the texture and `data` must be tightly packed in this texture's format.
-     *
-     * @param xoffset,yoffset top-left of the sub-rect, in texels
-     * @param width,height    sub-rect size, in texels
-     * @param data,sizeBytes  pixel buffer matching the texture's format
-     */
+    /** @brief Upload a tightly packed sub-rectangle (glyph atlas packing), fully inside the texture. */
     bool updateSubRegion(u32 xoffset, u32 yoffset, u32 width, u32 height,
                          const void* data, u32 sizeBytes, bool flipY = false);
 
@@ -259,14 +191,7 @@ public:
     // Raw API for internal use only
     // =========================================================================
 
-    /**
-     * @brief Creates a texture from raw pixel pointer (internal use)
-     * @param width Texture width in pixels
-     * @param height Texture height in pixels
-     * @param data Pointer to pixel data
-     * @param format Pixel format (default RGBA8)
-     * @return Unique pointer to the texture
-     */
+    /** @brief A texture from a raw pixel pointer. */
     static Unique<Texture> createRaw(GfxDevice& device, GfxContent content, u32 width, u32 height,
                                       const void* data,
                                       TextureFormat format = TextureFormat::RGBA8,
@@ -305,13 +230,7 @@ public:
     void setDataRaw(const void* data, u32 sizeBytes, bool flipY = false);
 
 private:
-    /**
-     * @brief Initializes the texture on GPU
-     * @param spec Texture parameters
-     * @param pixels Optional initial pixel data
-     * @param flipY Vertical flip on the initial upload
-     * @return True on success
-     */
+    /** @brief Create the GPU texture. @return True on success. */
     bool initialize(const TextureSpecification& spec, GfxContent content, const void* pixels, bool flipY);
 
     GfxDevice* device_ = nullptr;  ///< Set by the create* factories; all GL goes through it.

@@ -231,12 +231,8 @@ export function queryDepIds(
 export type { AssetFieldResolver } from './pendingAssetFields';
 
 /**
- * The entity store, as `GetWorld()` hands it to a system — the escape hatch for
- * work the declared parameters cannot express. Prefer `Query`/`Res`/`Commands`:
- * those declare their access, so the scheduler can see it and the cache can serve
- * them. The frozen surface here is what a game does with entities; what the frame
- * runner, the query cache and the editor's projection need is `@internal`.
- *
+ * The entity store from `GetWorld()`; prefer Query/Res/Commands, which declare access. Frame-runner and editor
+ * internals are `@internal`.
  * @public
  */
 export class World {
@@ -473,11 +469,9 @@ export class World {
     }
 
     /**
-     * @internal An identity for a spawn {@link Commands} will apply later — what
-     * `cmds.spawn(...).id()` answers while a query is running. Allowed mid-iteration
-     * because it touches no component storage: a bare id is in no query. The spawn
-     * itself (name, components, spawn callbacks) happens at
-     * {@link commitReservedSpawn}, when the commands flush.
+     * Reserve an id for a spawn applied later; safe mid-iteration since no storage is touched.
+     *
+     * @internal
      */
     reserveEntity(): Entity {
         if (this.speculation_) {
@@ -963,12 +957,9 @@ export class World {
     }
 
     /**
-     * @internal Set the guard aside for a system suspended at an `await`, and
-     * give it back when that system resumes.
+     * Suspend the iteration guard across a system's `await`, so its depth is not charged to the next system.
      *
-     * The depth is the WORLD's, and a system parked mid-query would otherwise
-     * lend its iteration to whoever runs next: their spawn is refused for an
-     * iteration that is not theirs, and their reset frees a query still walking.
+     * @internal
      */
     suspendIteration(): number {
         const depth = this.iterationDepth_;
@@ -1010,21 +1001,8 @@ export class World {
     }
 
     /**
-     * Reorder the world's storage so every iteration follows `entities`.
-     *
-     * Within a sorting layer the renderer draws in the order it walks the ECS —
-     * so an entity that iterates later lands on top. That order is storage order,
-     * which a scene gets for free by spawning in its authored order and which this
-     * re-establishes on a world that is already populated: the picture a reload
-     * would give, without respawning anything (entity ids, component values and
-     * every subsystem keyed on them survive untouched).
-     *
-     * Entities left out of `entities` keep their relative order after the listed
-     * ones. Both halves of the world move together — the engine's component pools
-     * and the JS-side storages the SDK's own queries walk — so an editor's outliner
-     * drag and a game's "bring this card to the front" mean one thing.
-     *
-     * @param entities the desired iteration order (first iterates first, draws first)
+     * Reorder both engine pools and JS storages so iteration (and painter order) follows `entities`; others keep
+     * their order after.
      */
     /** @internal */
     applyEntityOrder(entities: readonly Entity[]): void {
@@ -1051,12 +1029,9 @@ export class World {
     }
 
     /**
-     * Place many entities in one call into the engine, for a crowd one system moves: `poses` holds x, y and the angle
-     * in radians for each of `entities`, in order. The rotation becomes that angle about z; position z and scale are
-     * left as they are. An entity that is gone or has no Transform is skipped, and `Changed(Transform)` sees every
-     * entity named, moved or not.
-     *
-     * @param count How many of `entities` to place; all of them when omitted.
+     * Set x, y and z-rotation for many entities in one engine call; missing ones are skipped and all count as
+     * changed.
+     * @param count Defaults to all.
      */
     setPoses2D(entities: ArrayLike<number>, poses: ArrayLike<number>, count: number = entities.length): void {
         if (!(count > 0)) return;
@@ -1428,15 +1403,8 @@ export class World {
     }
 
     /**
-     * An engine-backed component's asset fields hold handles, and the engine
-     * cannot store a string there: written straight through, `texture` read
-     * back as the path while the engine held 0, and nothing drew. A string in
-     * one is a path to load — the same ref a scene file carries — so it leaves
-     * the data here (the field takes its default until the load lands) and goes
-     * to the resolver. An empty string is no path: it names nothing, so it is the
-     * default and nobody is asked to load it (`authored` is null when that is all
-     * there was). Sent to the resolver it came back unresolved, was written again
-     * as a string, and asked for itself for good.
+     * A string in an engine asset field is a path to load: keep it out of the component and send it to the resolver.
+     * Empty means default.
      */
     private takeAssetRefs_(
         component: AnyComponentDef, data: Record<string, unknown> | undefined,
@@ -1980,11 +1948,9 @@ export class World {
     }
 
     /**
-     * @internal The same walk, with the cache key, dependency ids and predicate
-     * filter supplied by the caller. `QueryInstance` computes those once per
-     * query so a cache hit allocates nothing — which is why they are not
-     * parameters of the frozen door above: they are the cache's shape, and
-     * freezing them would freeze it.
+     * The query walk with the caller's precomputed cache key, ids and filter, so cache hits allocate nothing.
+     *
+     * @internal
      */
     queryEntities(
         components: AnyComponentDef[],
@@ -2574,12 +2540,10 @@ export class World {
     }
 
     /**
-     * @internal The open speculation's undo log, or null.
+     * The open speculation's undo log. Pre-images are taken when a handle leaves (`get` too), since storage hands out
+     * the stored object (docs/MUTATION_CONTRACT.md).
      *
-     * The pre-image is taken where the HANDLE leaves, not where the write
-     * arrives: script storage hands out the stored object itself, so by `set`
-     * the old value is gone (docs/MUTATION_CONTRACT.md). Hence `get`/`tryGet`
-     * ask here too, and only a component's first touch is kept.
+     * @internal
      */
     private speculation_: { record(world: World, entity: Entity, component: AnyComponentDef): void } | null = null;
 
@@ -2614,22 +2578,19 @@ export class World {
     }
 
     /**
-     * @internal `component`'s bytes for `entity`, in the memory compiled code
-     * reads: an engine component through the bridge, a script one through its
-     * pool. Undefined where there are no flat bytes. The resolver is cached per
-     * component — finding it walks a generated table, and this is asked once per
-     * entity per frame.
+     * A component's address in compiled code's memory, or undefined; the resolver is cached per component.
+     *
+     * @internal
      */
     addressOfComponent(component: AnyComponentDef, entity: Entity): number | undefined {
         return this.addressResolver(component)(entity);
     }
 
     /**
-     * @internal One number for "could any component have moved since you last
-     * asked": the engine's pools (`Registry::layoutEpoch`) plus this SDK's own (a
-     * claimed, released or grown script row). Null where the engine cannot be
-     * asked, which means re-resolve. It says nothing about which entities MATCH;
-     * that is the query cache's answer, and a caller needing both asks both.
+     * One number for "could any component have moved" (engine plus script pools); null means re-resolve. It says
+     * nothing about matching.
+     *
+     * @internal
      */
     layoutEpoch(): number | null {
         const engine = this.builtin_.layoutEpoch();

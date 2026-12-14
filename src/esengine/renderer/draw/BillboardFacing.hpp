@@ -47,12 +47,8 @@ inline ViewAxes viewAxes(const glm::mat4& viewProjection) {
 }
 
 /**
- * @brief The rotation a card standing at @p position is drawn with in this view.
- *
- * @param mode           0 lies flat in the view plane; 1 turns about world up only.
- * @param viewProjection The view's, which is where the view plane comes from.
- * @param eye            The view's eye in FrameConstants::camera's convention: a position when w = 1, the direction toward the viewer when
- *                       w = 0 (an orthographic view, which has no position).
+ * @brief A billboard's rotation in this view.
+ * @param mode 0 flat in the view plane, 1 turns about world up. @param eye Position (w = 1) or direction (w = 0).
  */
 inline glm::quat facing(i32 mode, const glm::mat4& viewProjection, const glm::vec4& eye, const glm::vec3& position) {
     const ViewAxes axes = viewAxes(viewProjection);

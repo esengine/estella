@@ -7,16 +7,8 @@
 import type { AnyComponentDef } from './component';
 
 /**
- * Surface the engine exposes to an attached editor host.
- *
- * `registerComponent` is called eagerly during `defineComponent` so the
- * editor knows the full component catalogue. The `on*` callbacks are all
- * optional — an editor that only needs the catalogue (no live inspector)
- * can leave them unset and avoid any per-mutation overhead.
- *
- * All entity values are the engine's numeric Entity handle. Component
- * identification is by the string name that was passed to
- * `registerComponent` / `defineComponent`.
+ * What an editor host attaches to: `registerComponent` on every definition, optional `on*` callbacks. Entities
+ * are numeric handles, components named.
  */
 export interface EditorBridge {
     registerComponent(name: string, defaults: Record<string, unknown>, isTag: boolean): void;
@@ -103,14 +95,7 @@ export class AppContext {
     editorBridge: EditorBridge | null = null;
     readonly wasmError: WasmErrorState = { handler: null, lastReportTime: 0, suppressedCount: 0 };
 
-    /**
-     * Run mode. `editorMode` = an editor host is attached (vs a standalone
-     * runtime); `playMode` = within an editor, gameplay is running. Gameplay
-     * systems gate on these via {@link playModeOnly} (`env.ts`). Kept here so
-     * all app-scoped mutable state lives on one context (with componentRegistry
-     * / editorBridge / pendingSystems) rather than in a separate module global,
-     * so isolated Apps get isolated run modes.
-     */
+    /** `editorMode` (editor attached) and `playMode`, per context so isolated Apps have their own. */
     editorMode = false;
     playMode = false;
 
@@ -147,16 +132,7 @@ export class AppContext {
     }
 }
 
-/**
- * Module-level default context.
- *
- * Multi-app note: this default is shared across all consumers that call
- * `getDefaultContext()` without first installing their own context. If you
- * run multiple isolated Apps in one process, each must call
- * `setDefaultContext(new AppContext())` on its own entry path — the lazy
- * singleton here will otherwise leak state (component registry, pending
- * systems, wasm-error throttle) between them.
- */
+/** The shared default context: isolated Apps must each call `setDefaultContext(new AppContext())`. */
 let defaultContext_: AppContext | null = null;
 
 export function getDefaultContext(): AppContext {

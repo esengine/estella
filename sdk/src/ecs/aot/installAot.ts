@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    installAot.ts
- * @brief   Take a built module and let the scheduler call it.
- *
- * @details The one entry point a shipping runtime needs: instantiate the wasm a
- *          build produced, check what it baked in, and hand the runner the twins.
- *          Everything it assembles has been tested on its own — this is the
- *          wiring that was waiting for the handshake to be decided.
- *
- *          The module IMPORTS the engine's memory, so there is nothing to link
- *          and no engine change: it reads the components where they already
- *          are.
- *
- *          Refuses rather than degrades. A module built for other offsets does
- *          not produce a wrong answer, it produces a read of a different field,
- *          and a runtime that fell back to the interpreter on a mismatch would
- *          hide exactly the thing worth knowing.
+ * @brief   Instantiate a built wasm module against the engine's memory and hand the runner its twins.
+ * @details A digest mismatch refuses rather than falling back to the interpreter.
  */
 
 import { platformInstantiateWasm } from '../../platform';

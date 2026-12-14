@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ShadowAtlas.hpp
- * @brief   Who owns which square of the one shadow texture.
- * @details The RHI has no array textures, so every shadow map a frame renders shares
- *          one atlas — and something has to say where each lands. That was four
- *          hard-coded quadrants, which is why exactly one light could cast.
- *
- *          A tile's rect leaves here as DATA the shader indexes, not an expression it
- *          recomputes, so tiles of different sizes cost the shader nothing: what a
- *          light reads is an origin and a side either way.
+ * @brief   Allocates squares of the one shadow texture; shaders index the rects as data.
  */
 #pragma once
 
@@ -76,18 +69,7 @@ public:
         used_.assign(used_.size(), false);
     }
 
-    /**
-     * @brief Claims @p count tiles of @p cells x @p cells cells each.
-     * @param why Set to the reason on a refusal, @ref AtlasRefusal::None otherwise.
-     * @return The first tile's index, or -1 when the atlas or the tile budget has no
-     *         room for all of them — all or nothing, so a caller never renders half a
-     *         cascade set and leaves the rest reading someone else's depths.
-     *
-     * @details The reason is an OUT PARAMETER rather than something a caller may ask
-     *          for: every refusal here is a light that silently stops casting, and a
-     *          signature nobody had to read is how that went unrecorded for as long
-     *          as it did.
-     */
+    /** @brief Claim `count` tiles all or nothing. @param why The refusal reason. @return First index or -1. */
     i32 allocate(u32 count, u32 cells, AtlasRefusal& why) {
         why = AtlasRefusal::None;
         if (count == 0 || cells == 0 || cells > cols_) {
@@ -132,13 +114,7 @@ public:
         return size;
     }
 
-    /**
-     * @brief Tile @p index as a fraction of the atlas: (origin.x, origin.y, side, 0).
-     * @param textureSize Physical texture side; zero uses the allocation budget.
-     * @details The origin is the low corner in the convention the atlas is RENDERED
-     *          in, which is GL's. A backend that samples the other way up turns it
-     *          over where it samples — see the WGSL twin of shadowFactor3D.
-     */
+    /** @brief Tile rect as an atlas fraction, origin in GL's render convention (flipped by WGSL sampling). */
     glm::vec4 unitRect(u32 index, u32 textureSize = 0) const {
         const ShadowTile& t = tiles_[index];
         const f32 inv = 1.0f / static_cast<f32>(textureSize > 0 ? textureSize : size_);

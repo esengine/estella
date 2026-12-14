@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    LODGroup.hpp
- * @brief   The cheaper geometry that may stand in for a MeshRenderer once it is small.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Cheaper stand-in geometry for a small MeshRenderer.
  */
 #pragma once
 
@@ -18,14 +12,7 @@
 
 namespace esengine::ecs {
 
-/**
- * @brief Stand-in geometry chosen by how much of the screen the object covers.
- *
- * @details The MeshRenderer beside it stays level 0; this says what may be drawn
- *          instead as it shrinks. Thresholds are fractions of the viewport HEIGHT,
- *          which hold across resolutions, fields of view and both projections where
- *          a distance holds across none. Selection belongs to the VIEW, not the entity.
- */
+/** @brief Stand-in geometry by screen-height fraction; the MeshRenderer is level 0. Chosen per view. */
 ES_COMPONENT(stability=beta)
 struct LODGroup {
     /** @brief Geometry drawn once the object is smaller than @ref lod1Size. */

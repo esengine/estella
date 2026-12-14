@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ParticleForceField.hpp
- * @brief   A scene-placed force zone that pushes every world-space particle near it.
- * @details Where the emitter's Noise module is a per-emitter turbulence, a force
- *          field is an *external* influence: drop one in the scene (wind gust, black
- *          hole, whirlpool, drag pocket) and it acts on the particles of every
- *          emitter within range. Pure CPU — the ParticleSystem gathers the active
- *          fields each frame and folds them into the same velocity integration as
- *          gravity, so there is no new subsystem and nothing platform-specific.
+ * @brief   A scene force zone acting on world-space particles of every emitter in range (CPU).
  */
 #pragma once
 
@@ -18,11 +12,8 @@
 
 namespace esengine::ecs {
 
-// Directional: a constant push along `direction` (wind). Point: pull toward
-// (strength > 0) or push from (strength < 0) the field. Vortex: swirl tangentially
-// around the field. Drag: damp velocity inside the zone (still air / water pocket).
-// NOTE: keep these descriptions here, not as inline `//` comments on the values —
-// the EHT enum parser treats trailing words as extra enum members.
+// Directional pushes along `direction`; Point pulls (>0) or pushes; Vortex swirls; Drag damps. Keep notes here:
+// EHT reads inline comments as enum members.
 ES_ENUM()
 enum class ForceFieldType : i32 {
     Directional = 0,

@@ -2,24 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    DragonBonesAnimation.hpp
- * @brief   A DragonBones armature on an entity.
- *
- * @details Declared here rather than in TypeScript for the same reason
- *          SpineAnimation is: this table is the authority the editor's inspector,
- *          the Create menu and the serializer all read through EHT, so a component
- *          that skipped it would need each of them told about it separately.
- *
- *          It reads almost exactly like SpineAnimation, and the one field that
- *          differs is the point. A Spine file IS a skeleton; a DragonBones file is
- *          a project holding several armatures, so `armature` names which one —
- *          there is nothing to derive it from, and an entity that does not say
- *          gets the first in the file.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   A DragonBones armature; `armature` picks one in the file (default first).
  */
 #pragma once
 

@@ -2,19 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    MeshRenderer.hpp
- * @brief   Arbitrary-geometry 2D mesh renderable (deformed sprites, polygons, water
- *          surfaces, procedural shapes).
- * @details Vertices live in component-local space and stream through the unified
- *          Batch face each frame (CPU-transformed like every 2D renderable), so a
- *          mesh participates in sorting, clipping, and multi-texture merging exactly
- *          like a sprite. Geometry is set via meshRenderer_setGeometry (bulk upload with
- *          index validation), not per-field reflection.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Arbitrary 2D geometry batched like sprites; set via meshRenderer_setGeometry.
  */
 #pragma once
 
@@ -107,12 +95,7 @@ struct MeshRenderer {
     ES_PROPERTY(asset = mesh)
     resource::MeshHandle mesh;
 
-    // -------------------------------------------------------------------------
-    // Geometry payload — set via meshRenderer_setGeometry, streamed by MeshPlugin.
-    // Deliberately un-annotated: variable-size data has no fixed ABI offset, so it
-    // stays out of the EHT reflection/pointer layout (all annotated fields above
-    // keep their asserted offsets because these members come last).
-    // -------------------------------------------------------------------------
+    // Geometry, unannotated since variable-size data has no ABI offset; kept last so offsets hold.
 
     /** @brief Local-space vertices (triangle list, indexed). */
     std::vector<MeshVertex2D> vertices;
@@ -144,14 +127,7 @@ enum class SkinCacheMode : i32 {
     Enabled = 2,
 };
 
-/**
- * @brief What deforms a @ref MeshRenderer: the entities its Joints channel indexes.
- *
- * @details Its own component because MeshRenderer says WHAT is drawn and this says
- *          what moves it; entry i drives joint i of the mesh's own bind
- *          matrices. A skinned mesh's own transform is ignored (glTF requires
- *          it) — the joints are placed in the world, so the vertices are too.
- */
+/** @brief The joints that deform a MeshRenderer, in bind-matrix order; the mesh's own transform is ignored (glTF). */
 ES_COMPONENT()
 struct MeshSkin {
     /** @brief Joint entities, in the order the mesh's bind matrices are stored. */
@@ -173,14 +149,7 @@ struct MeshSkin {
 // MeshMorph Component
 // =============================================================================
 
-/**
- * @brief What SHAPE a @ref MeshRenderer is in: how far it is blended towards each
- *        of the shapes its mesh carries.
- *
- * @details The third of the trio, for the reason the second exists: MeshRenderer
- *          says what is drawn and MeshSkin what moves it. Entry i weights target
- *          i — positional, because a name lives with the geometry.
- */
+/** @brief Morph target weights of a MeshRenderer, positional. */
 ES_COMPONENT()
 struct MeshMorph {
     /** @brief Weight per target, 0 leaving the mesh as authored. Not clamped: a
@@ -267,14 +236,7 @@ struct MeshInstances {
 // MeshLightmap Component
 // =============================================================================
 
-/**
- * @brief Where a @ref MeshRenderer's BAKED light comes from: the atlas, and the
- *        rectangle of it this object occupies.
- *
- * @details Per ENTITY and not part of the mesh because of the rectangle: one mesh
- *          placed twice is lit twice, in two patches of one atlas. Needs a mesh
- *          carrying TexCoord1 — one without draws as before.
- */
+/** @brief The lightmap atlas and this entity's rectangle in it; needs TexCoord1. */
 ES_COMPONENT()
 struct MeshLightmap {
     /** @brief The baked atlas. Invalid = this object has no bake, which is not

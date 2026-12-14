@@ -90,19 +90,13 @@ void TilemapRenderPlugin::rebuildChunk(
             const auto center = grid.center(tx, ty);
             const f32 worldX = center.x, worldY = center.y;
 
-            // Base tile UV rect (GL v increases upward, so vBottom < vTop), with
-            // the atlas margin + spacing folded into offset/step so a Tiled tileset
-            // with gaps samples the right cell. `inset` is zero on an extruded
-            // atlas and half a texel on a packed one — see where it is resolved.
+            // Tile UV with margin and spacing folded in (v up); `inset` half a texel on packed atlases.
             f32 uMin = rs.uvOffsetX + static_cast<f32>(tileCol) * rs.uvStepX + rs.insetU;
             f32 uMax = uMin + uvTileW - 2.0f * rs.insetU;
             f32 vBottom = 1.0f - rs.uvOffsetY - static_cast<f32>(tileRow) * rs.uvStepY - uvTileH + rs.insetV;
             f32 vTop = vBottom + uvTileH - 2.0f * rs.insetV;
 
-            // Map a corner's normalized (s,t) in {0,1}^2 to its texture UV, applying
-            // the tile flip flags. Tiled order — diagonal (transpose) first, then H,
-            // then V — so the standard 90°/270° combos (H|D, V|D) come out as true
-            // rotations. H/V-only reduce to the previous behavior exactly.
+            // Corner UV under flips, diagonal first then H, V (Tiled's order), so H|D and V|D are rotations.
             auto cornerUV = [&](f32 s, f32 t) -> glm::vec2 {
                 tilemap::applyTileFlip(s, t, flipH, flipV, flipD);
                 return glm::vec2{ uMin + s * (uMax - uMin), vBottom + t * (vTop - vBottom) };
@@ -235,11 +229,7 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
             cachedLayer = layerCaches.end();
         }
         if (registry.valid(entity) && !registry.isEntityActive(entity)) continue;
-        // The TilemapLayer component is the single source of a layer's visual
-        // metadata — the renderer reads it live each frame (so animated
-        // tint/opacity need no sync). Every scene-driven layer has one (Tiled
-        // imports project REAL child entities); only a code-driven TilemapAPI
-        // layer without a component entity still reads LayerData metadata.
+        // Layer visuals come from the TilemapLayer component, else LayerData for code-made layers.
         const ecs::TilemapLayer* comp = registry.tryGet<ecs::TilemapLayer>(entity);
 
         bool visible;
@@ -380,16 +370,8 @@ void TilemapRenderPlugin::collect(RenderCollectContext& collect_ctx) {
         f32 adjOriginX = originX + parallaxOffsetX + originOffset.x;
         f32 adjOriginY = originY + parallaxOffsetY + originOffset.y;
 
-        // Visible chunk window. A chunk's screen position is only cx*CHUNK*tw /
-        // cy*CHUNK*th for an orthogonal grid; iso couples cx and cy, and
-        // staggered/hex advance by half a tile — so the orthogonal linear formula
-        // dropped on-screen chunks when an iso/hex map was scrolled. Invert the
-        // real tile placement instead: map the camera rect's four corners to tile
-        // coords with the orientation-aware worldToTile, take their bounding box,
-        // and grow it to whole chunks. worldToTile is affine for iso (a rect maps
-        // to a parallelogram, whose corner bbox contains it) and box-approximate
-        // for stagger/hex — a one-tile margin absorbs the half-tile shift and any
-        // tile whose center is off-screen while its body still overlaps.
+        // Visible chunk window: map the camera corners through worldToTile and grow to whole chunks, with a one-tile
+        // margin for staggered and hex grids.
         i32 chunkSize = static_cast<i32>(tilemap::CHUNK_SIZE);
         i32 cornerTx[4], cornerTy[4];
         const auto cornerToTile = [&](f32 x, f32 y, i32& tx, i32& ty) {

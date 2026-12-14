@@ -42,12 +42,8 @@ export interface CommandsDescriptor {
 }
 
 /**
- * Ask a system for a command queue: spawning, despawning and adding or removing
- * components, recorded now and applied together.
- *
- * It flushes when the system returns — on a throw too, and after an async body's
- * await — so structural edits never land mid-iteration of that system's queries.
- *
+ * A deferred queue of spawns, despawns and component edits, flushed when the system returns, throw or async
+ * included.
  * @public
  */
 export function Commands(): CommandsDescriptor {
@@ -105,12 +101,8 @@ type Command =
 // =============================================================================
 
 /**
- * One entity's share of a {@link CommandsInstance}: chain `insert`/`remove` and
- * let the queue apply them. Asking {@link EntityCommands.id} for a spawn's
- * entity materialises it early, because an id has to exist to be answered —
- * except inside a running query, where the id is reserved and the spawn still
- * lands at the flush.
- *
+ * One entity's chained commands. Reading {@link EntityCommands.id} materialises the spawn early, or reserves it
+ * inside a query.
  * @public
  */
 export class EntityCommands {
@@ -214,11 +206,7 @@ export class EntityCommands {
 // =============================================================================
 
 /**
- * The command queue a system declared with {@link Commands}. Records structural
- * work — spawn, despawn, add or remove a component, install a resource — and
- * applies it when the system returns, so nothing moves under a running query.
- * If the world restarts during the run, the outgoing queue discards its remaining work.
- *
+ * The command queue of a system: structural work applied when it returns; a world restart discards the rest.
  * @public
  */
 export class CommandsInstance {

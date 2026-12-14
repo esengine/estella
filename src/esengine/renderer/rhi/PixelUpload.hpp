@@ -2,18 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PixelUpload.hpp
- * @brief   Row arithmetic shared by the backends' texture uploads
- * @details A backend's texel size need not match the layout the caller allocated
- *          (WebGPU has no 3-channel format, so RGB8 sources land in RGBA8
- *          textures). Sizing a read of caller-owned pixels with the DESTINATION
- *          row is an out-of-bounds read, so the conversion lives here, in one
- *          testable place, rather than inline in each backend.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Row arithmetic for uploads whose device texel size differs (RGB8 into RGBA8).
  */
 #pragma once
 

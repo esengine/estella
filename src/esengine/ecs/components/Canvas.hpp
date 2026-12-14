@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Canvas.hpp
- * @brief   Canvas component for 2D game resolution management
- * @details Provides Canvas component for defining design resolution,
- *          pixels-per-unit, and screen scaling behavior.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Canvas component: design resolution, pixels per unit and screen scaling.
  */
 #pragma once
 
@@ -45,27 +37,8 @@ enum class CanvasScaleMode : u8 {
 // =============================================================================
 
 /**
- * @brief Canvas component for 2D game resolution management
- *
- * @details Defines the design resolution and scaling behavior for 2D games.
- *          The Canvas works with the Camera component to ensure consistent
- *          rendering across different screen resolutions.
- *
- * @code
- * Entity canvas = registry.create();
- * auto& c = registry.emplace<Canvas>(canvas);
- * c.designResolution = {1920, 1080};
- * c.pixelsPerUnit = 100.0f;  // 100 pixels = 1 world unit
- * c.scaleMode = CanvasScaleMode::FixedHeight;
- * @endcode
- *
- * Workflow:
- * 1. Artist creates assets at design resolution (e.g., 1920x1080)
- * 2. World units are design pixels: a 100x200 texture spawns a 100x200 sprite,
- *    and the default scene camera shows designResolution.y world units of height
- *    (orthoSize = designResolution.y / 2)
- * 3. pixelsPerUnit is the physics scale: world pixels per Box2D meter
- * 4. At runtime, scaleMode fits the design resolution to the actual screen
+ * @brief Design resolution and scaling; world units are design pixels and orthoSize = designResolution.y / 2.
+ * pixelsPerUnit is the physics scale.
  */
 ES_COMPONENT()
 struct Canvas {

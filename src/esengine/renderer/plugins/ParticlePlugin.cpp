@@ -210,10 +210,7 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
             d.align = align;
         });
 
-        // A material owns shading fully: its program is this one compiled for the
-        // particle vertex source, so the author's fragment sees the same quad the
-        // built-in one does. A handle nothing registered draws plainly.
-        // Multiply and Screen take the colour as it is: the built-in fragment premultiplies for them (see particle_premultiplied_id_).
+        // A material replaces the program with one for the particle vertex source; unknown handles draw plainly.
         const bool takesColourAsIs = blendMode == BlendMode::Multiply || blendMode == BlendMode::Screen;
         u32 shaderId = takesColourAsIs && particle_premultiplied_id_ != 0 ? particle_premultiplied_id_ : particle_shader_id_;
         u32 materialId = 0;
@@ -271,10 +268,8 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
             pushBatchDraw(draw_list, clips, 0, 0, 0, 6, segmentKey);
         }
 
-        // --- Per-particle trails --------------------------------------------------
-        // Each live particle drags a tapering ribbon along its recorded path. Built on
-        // the CPU and streamed through the Batch face (triangle strip), exactly like the
-        // standalone TrailRenderer — no new GPU path. Off unless the emitter opts in.
+        // --- Per-particle trails ---
+        // A CPU ribbon per particle through the Batch face, as TrailRenderer; opt-in.
         if (!state->gpu && emitter.trailEnabled && emitter.trailWidth > 0.0f &&
             state->trail_count.size() == state->pool.particles().size()) {
             BatchDrawKey trailKey{
@@ -306,10 +301,7 @@ void ParticlePlugin::collect(RenderCollectContext& collect_ctx) {
                 const int n = static_cast<int>(trail_center_.size());
                 if (n < 2) continue;
 
-                // 2 verts per point: t runs 0 at the faded zero-width tail (oldest) → 1
-                // at the full-width head carrying the particle's current colour.
-                // Widened along ribbonSide, so a trail whose centreline leaves the
-                // XY plane still presents its width to the viewer.
+                // Two verts per point, t 0 at the faded tail to 1 at the head, widened along ribbonSide.
                 trail_verts_.clear();
                 glm::vec3 lastTangent(1.0f, 0.0f, 0.0f);
                 glm::vec3 lastSide(0.0f, 1.0f, 0.0f);

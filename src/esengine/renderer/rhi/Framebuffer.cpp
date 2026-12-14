@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Framebuffer.cpp
- * @brief   Framebuffer implementation (device-backed)
- * @details Thin RAII handle over a GPU framebuffer + its attachments. All GL is
- *          delegated to GfxDevice; this file contains no GL calls.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Framebuffer over GfxDevice; no GL here.
  */
 
 #include "./Framebuffer.hpp"

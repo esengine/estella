@@ -210,10 +210,7 @@ void PassTimer::beginFrame() {
         }
     }
     ++counter_;
-    // Every slot still waiting on the device: this frame is not timed, and the device answers for the ones it has. Overwriting
-    // the oldest instead, a renderer that hands the device frames faster than it finishes them (a GPU-bound game, a page with no
-    // frame cap) dropped every frame before its answer came, and read the first frame's times for as long as it ran. A slot the
-    // device has not answered in a long while is given up on, so a lost query does not stop the timer.
+    // When every query slot is pending, skip timing this frame rather than overwrite, and drop long-unanswered ones.
     const u32 next = (cur_ + 1) % kFrames;
     if (frames_[next].inflight && counter_ - frameNo_[next] < kGiveUpFrames) {
         timing_ = false;

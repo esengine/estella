@@ -2,19 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    BatchPlugin.hpp
- * @brief   Base class for render-type plugins that emit textured quads into the Batch stream.
- * @details Sprite and UI rendering build the same rotated/unrotated quad and the same 3x3
- *          nine-slice grid; only their pivot convention, border source type, and RenderType
- *          differ. This base owns the shared geometry construction (parameterized over those
- *          differences) and the batch shader id, leaving each plugin only its ECS query and
- *          per-entity attribute resolution. Submission goes through BatchBuilder, so there is
- *          one quad-emitting path for the renderer keystone to target.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Base for plugins emitting textured quads (Sprite, UI): shared quad and nine-slice geometry.
  */
 #pragma once
 
@@ -121,20 +109,7 @@ protected:
                        const glm::vec2& uvOffset, const glm::vec2& uvScale,
                        const glm::vec4& color, const BatchDrawKey& key);
 
-    /**
-     * @brief Emits a centered angular wedge (Radial Filled): a triangle fan from
-     *        the box center out to its perimeter, swept clockwise from @p startAngle
-     *        over @p sweep radians.
-     * @details The wedge boundary follows the rectangle exactly — box corners
-     *          crossed by the sweep become fan vertices, so edges stay straight
-     *          and corners sharp (≤5 triangles, no per-frame tessellation).
-     *          One BatchVertex stream, same shader as emitQuad — a radial gauge
-     *          batches with every other UI quad. Radial90/180/360 differ only in
-     *          the caller's @p sweep (fillAmount times the mode arc); the geometry
-     *          is identical.
-     * @param startAngle Sweep start in radians, box-local (before @p turn rotation).
-     * @param sweep Total swept angle in radians, [0, 2π].
-     */
+    /** @brief A radial fill wedge following the rectangle's edge, from `startAngle` over `sweep` radians. */
     void emitRadialFill(TransientBufferPool& buffers, DrawList& draw_list, const ClipState& clips,
                         const glm::vec3& center, const glm::vec2& size, const glm::vec2& turn,
                         f32 startAngle, f32 sweep,

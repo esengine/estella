@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PipelineState.hpp
- * @brief   Immutable GPU pipeline state — the backend-agnostic unit of "how to draw".
- * @details A PipelineState bundles everything that is fixed for a draw and that WebGPU
- *          bakes into an immutable GPURenderPipeline: the shader program, the vertex
- *          layout, blend, depth, stencil compare/op, and culling. The renderer resolves
- *          a PipelineDesc to an opaque PipelineHandle once (cached) and thereafter binds
- *          it with GfxDevice::setPipeline. Per-draw dynamic state — scissor rectangle and
- *          stencil reference — stays out of the pipeline (see setScissor/setStencilReference),
- *          mirroring WebGPU's split. This is the keystone abstraction that lets a WebGPU
- *          backend slot in beside the WebGL2 one.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Immutable pipeline state (program, layout, blend, depth, stencil, cull), cached by handle.
+ * @details Scissor and stencil reference stay dynamic, as in WebGPU.
  */
 #pragma once
 

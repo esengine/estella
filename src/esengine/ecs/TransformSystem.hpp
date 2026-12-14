@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TransformSystem.hpp
- * @brief   System for computing hierarchical world transforms
- * @details Computes world-space position/rotation/scale from local transform
- *          fields, respecting parent-child hierarchy.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Composes world transforms from local ones down the hierarchy.
  */
 #pragma once
 
@@ -38,13 +30,7 @@ public:
 
     void update(World& world) override { compose(world.registry); }
 
-    /**
-     * @brief Compose if anything changed since the last one; O(1) if not
-     * @details Consumers call this rather than update(), so a renderer and a
-     *          replication sample in one generation pay for one composition.
-     * @note The registry's identity is part of the comparison — a second world
-     *       holding the same epoch number has not been composed.
-     */
+    /** @brief Compose only if something changed; consumers call this so one composition serves all. Keyed by registry. */
     void ensureComposed(Registry& registry) {
         if (registry.entitySetId() == composedSet_
             && transformMutationEpoch() == composedEpoch_) return;
@@ -79,13 +65,7 @@ public:
      */
     const std::vector<Entity>& pendingChanges() const { return changed_; }
 
-    /**
-     * @brief Whether the pending set was dropped for being bigger than a rebuild
-     * @details Once more entities have changed than there are Transforms, reading
-     *          them all again is cheaper than replaying the list — so it is
-     *          dropped and the consumer is told to rebuild instead of handed a
-     *          set that costs more than the thing it saves.
-     */
+    /** @brief Whether the pending set was dropped because rebuilding is cheaper. */
     bool changesOverflowed() const { return overflowed_; }
 
     /** @brief Acknowledge the pending set: it is applied, and starts again. */
@@ -138,13 +118,7 @@ private:
         }
     }
 
-    /**
-     * @brief One composition, whoever asked for it
-     * @details The serial advances here and nowhere else, so "a composition ran"
-     *          and "the changed set describes it" cannot come apart — a caller
-     *          that composed through update() would otherwise move the serial
-     *          past a set nobody collected.
-     */
+    /** @brief One composition; only here does the serial advance, keeping it matched to the changed set. */
     void compose(Registry& registry) {
         visited_ = 0;
         if (tracking_ && composedSet_ && composedSet_ != registry.entitySetId()) {
@@ -545,13 +519,7 @@ inline bool moveChildBefore(Registry& registry, Entity child, Entity parent, Ent
     return true;
 }
 
-/**
- * @brief Applies a scene's authored entity order to the whole world
- * @param order Entities in the desired order (first draws first, i.e. behind)
- * @param count How many entries @p order holds
- * @details One order reaches both readers of it: component storage (the renderer's painter order) and each parent's children
- *          (UI layout and draw order), as a reload would. Entities left out keep their relative order, after the listed ones.
- */
+/** @brief Apply an authored entity order to component storage and children lists; others keep relative order. */
 inline void applySceneEntityOrder(Registry& registry, const Entity* order, usize count) {
     if (!order || count == 0) return;
     const std::vector<u32> rank = registry.buildEntityRank(order, count);

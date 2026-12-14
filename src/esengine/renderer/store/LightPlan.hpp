@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    LightPlan.hpp
- * @brief   Which lights reached the frame, and who was turned away.
- *
- * @details The cap logged a COUNT and dropped the rest. "Three lights exceed the
- *          cap" tells a creator that something went dark and not which thing, so
- *          the only way to find out was to delete lights until one came back.
- *
- *          Named alongside ShadowPlanReport rather than folded into it: they are
- *          two different contentions over two different resources, and a light
- *          that lost its shadow tile is still lighting the scene.
+ * @brief   Which lights made the frame and which were dropped by the cap.
  */
 #pragma once
 

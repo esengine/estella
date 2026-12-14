@@ -9,17 +9,7 @@
 
 namespace esengine::ecs {
 
-/**
- * @brief How a UIVisual fills its UINode box. Replaces the old UIRenderer
- *        visualType + Image imageType pair: a single draw mode,
- *        so the renderer derives the sampled UV at draw time and no frame-late
- *        Image->UIRenderer copy system is needed.
- *
- * None = invisible; SolidColor = tinted white quad; Image = textured quad
- * (uvOffset/uvScale select a sprite sub-region); NineSlice = 9-slice via
- * sliceBorder; Tiled = texture repeated by box/tileSize; Filled = texture
- * cropped to fillAmount along fillMethod/fillOrigin.
- */
+/** @brief How a UIVisual fills its box: None, SolidColor, Image, NineSlice, Tiled or Filled. */
 ES_ENUM(stability=beta)
 enum class UIVisualType : u8 {
     None,
@@ -30,13 +20,7 @@ enum class UIVisualType : u8 {
     Filled
 };
 
-/**
- * @brief Fill mode for a Filled UIVisual. Horizontal/Vertical are linear crops
- *        along the axis; the Radial modes are an angular clockwise sweep starting
- *        from the fillOrigin edge (12/3/6/9 o'clock), where fillAmount scales the
- *        wedge from 0 to the mode's arc (90/180/360 degrees) — cooldown rings,
- *        speedometer arcs, corner meters.
- */
+/** @brief Filled mode: linear Horizontal/Vertical, or Radial 90/180/360 clockwise from fillOrigin. */
 ES_ENUM(stability=beta)
 enum class UIFillMethod : u8 {
     Horizontal,
@@ -54,14 +38,7 @@ enum class UIFillOrigin : u8 {
     Top
 };
 
-/**
- * @brief How the texture is fitted into the node's box — CSS `object-fit`.
- *        Fill stretches to the box (the default, and what a 9-slice or a tiled
- *        visual always wants). Contain scales the image down until it fits
- *        WHOLE inside the box, letterboxing the remainder — the "don't squash
- *        my artwork" mode. Cover scales up until the box is covered and crops
- *        the overflow, so the box is filled with no distortion.
- */
+/** @brief CSS `object-fit`: Fill stretches, Contain letterboxes, Cover crops. */
 ES_ENUM(stability=beta)
 enum class UIVisualFit : u8 {
     Fill,
@@ -69,17 +46,7 @@ enum class UIVisualFit : u8 {
     Cover
 };
 
-/**
- * @brief UIVisual — the single UI visual component, merging the
- *        former low-level UIRenderer (what the renderer drew) and high-level
- *        Image (Simple/Sliced/Tiled/Filled intent that used to be copied into a
- *        UIRenderer each frame). One component authored directly; UIElementPlugin
- *        reads it and computes the effective UV inline — the deferred copy is gone.
- *
- * Geometry comes from the sibling UINode (computed_size_, pivot 0.5). `uvOffset`/
- * `uvScale` are the base sub-region (identity = whole texture); Tiled/Filled
- * derive their final UV from this base at draw time.
- */
+/** @brief The one UI visual; UIElementPlugin derives UVs from `uvOffset`/`uvScale`. Geometry is the UINode's. */
 ES_COMPONENT(renderable=enabled, stability=beta)
 struct UIVisual {
     ES_PROPERTY()

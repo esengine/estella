@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    LightConstants.hpp
- * @brief   Per-frame 2D lighting constants — the third tier of the engine's constant-buffer
- *          layering (after per-frame FrameConstants at 0 and per-material MaterialConstants at 1).
- * @details A Lit-domain material shader (#pragma domain Lit) gets a `layout(std140) uniform
- *          LightConstants { ... }` block auto-injected by ShaderParser, and Shader::compile links
- *          it to LIGHT_CONSTANTS_BINDING. LightStore (owned by RenderContext) collects the scene's
- *          Light components into this CPU mirror each frame and uploads it once. The GLSL struct
- *          layout MUST match this std140 mirror exactly — a mismatch silently corrupts lighting.
+ * @brief   Per-frame 2D lighting UBO for Lit shaders; the std140 layout must match the injected GLSL exactly.
  */
 #pragma once
 
@@ -41,13 +35,7 @@ inline constexpr u32 MAX_SHAPE_2D_LIGHTS = 4;
 /// Channels one 2D shadow mask carries: an RGBA8 target has four.
 inline constexpr u32 SHADOW_2D_MASK_CHANNELS = 4;
 
-/**
- * @brief Channels of the 2D shadow mask: the lights that MEET one another and cast at once (see ShadowChannels2D.hpp).
- * @details Eight: a second mask, which takes the shape mask's texture unit (6) because every unit above it is the first mask's and
- *          every one below is spoken for. A frame with a light that has a cookie needs that unit for the shape mask, and has the first
- *          mask's four. A light past the channels still lights the scene and stops shadowing, which is the failure a 2D scene can look
- *          at and understand.
- */
+/** @brief Channels of the 2D shadow mask; a light past them lights without shadowing. */
 inline constexpr u32 MAX_SHADOW_2D_LIGHTS = 8;
 
 /**
@@ -65,13 +53,7 @@ inline constexpr u32 MAX_SHADOW_CASCADES = 4;
  */
 inline constexpr u32 SHADOW_CUBE_FACES = 6;
 
-/**
- * @brief Max shadow tiles one frame's atlas hands out — the shader's array bound.
- * @details Not the same number as the cascades above: a cascade is one reason to want
- *          a tile and a spot light is another, and the atlas does not care which asked.
- *          Sixteen because a point light's map is a cube — six of them — and eight
- *          could not hold one beside a sun's cascades.
- */
+/** @brief Shadow tiles per atlas, shared by cascades, spots and point-light cube faces. */
 inline constexpr u32 MAX_SHADOW_TILES = 16;
 
 inline f32 packShadowBias(f32 texels, f32 slopeFloor) {
@@ -166,11 +148,7 @@ struct LightConstants {
     /// of the environment. Kept out of the coefficients so the reflection — sampled
     /// from a texture the light does not own — is tinted by the same number.
     glm::vec4 envTint{0.0f};
-    /// x = how many COLUMNS the bound atlas holds, the environment's included, so
-    /// one texture serves the sky and every baked room; y = how bright a baked
-    /// column shows and z how much colour it keeps (1 = as baked); w = what a flat
-    /// (2D) surface multiplies the 2D scene's gathered light by, 0 where the frame has none. One
-    /// column is the environment alone, which is what a scene with no bake has always been.
+    /// x atlas columns including the environment, y baked brightness, z baked colour, w the 2D GI multiplier (0 none).
     glm::vec4 reflParams{1.0f, 1.0f, 1.0f, 0.0f};
     /// The world box column i answers inside: [2i] = min, [2i+1] = max. Column 0
     /// is the environment and has none — a sky is not somewhere. The shader
@@ -188,16 +166,10 @@ struct LightConstants {
     /// x = how many tiled lights there are (0 = the loop does not run), y = tile columns, z = tile rows.
     /// w = flags for which halves of the fourth word can exclude a light: 1 for 2D, 2 for 3D.
     glm::vec4 tileInfo{0.0f};
-    /// rgb = what the ambient term moves by between a surface facing up and one facing down: ground minus
-    /// sky, so zero (no hemisphere light) leaves `ambient` as the flat term, pixel for pixel. w = how far past the
-    /// view the 2D gathered light reaches (u_radiance2D), as a share of the view on each side. Last, because a
-    /// block that does not read it is free not to declare it.
+    /// rgb ground minus sky ambient (hemisphere light), w GI reach past the view. Last so blocks may omit it.
     glm::vec4 ambientGround{0.0f};
-    /// The view the tile masks were marked through (LightStore::markLoopLights). A lit 3D surface finds its tile through THIS,
-    /// not through the camera drawing it: a point a light reaches lands inside that light's tiles under the view that marked
-    /// them, whichever camera draws it, so a reflection or a probe face skips only lights that cannot reach. A point outside
-    /// that view finds no tile and skips nothing. Last, after a member a block may leave off, so a block that does not read it
-    /// need not declare it.
+    /// The view tile masks were marked through; lit 3D finds its tile here, so other cameras skip only unreachable
+    /// lights.
     glm::mat4 tileView{1.0f};
     // Render-relative optical window and depth decoder. A zero span disables it.
     glm::vec4 waterRect{};
@@ -212,12 +184,8 @@ struct LightConstants {
 };
 
 /**
- * @brief Which of the loop's lights can reach a lit quad rides in the same vertex lane as its layer: `-(layer + 129 + 512 * reach)`.
- * @details A lit pixel used to work every light of the frame out, the ones across the level included, and that arithmetic is the whole
- *          cost of 2D lighting (docs/GPU_PERFORMANCE_OPTIONS.md, section 9). The quad's box is known where it is submitted, so which
- *          lights reach it is settled there and the fragment skips the rest. NEGATIVE says the lane carries a reach at all: a lane
- *          written by anything older, or by a draw that does not know, is the bare layer and every light is worked out as before.
- *          Fifteen bits, because 9 bits of layer and 15 of reach is what a float carries whole; the sixteenth light is always worked out.
+ * @brief Lights reaching a lit quad ride its layer lane: -(layer + 129 + 512 * reach); non-negative means all
+ * lights. 9 + 15 bits fit a float.
  */
 inline constexpr f32 SPRITE_LIGHT_REACH_STEP = 512.0f;
 inline constexpr u32 SPRITE_LIGHT_REACH_BITS = 15;

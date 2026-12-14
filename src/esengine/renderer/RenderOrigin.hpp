@@ -2,12 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    RenderOrigin.hpp
- * @brief   The point the frame is drawn relative to: a world far from zero loses precision in single floats, so positions go to the GPU as
- *          offsets from a point near the camera.
- *
- * @details The view-projection a frame is begun with is built by the host for the same origin (the camera near zero), and every world position
- *          the renderer hands the GPU is taken from it first, so the product on the GPU is the same and the numbers in it are small. Zero is
- *          the default and changes nothing. One origin serves the whole frame, a shadow pass's draws included, so it is set between frames.
+ * @brief   The point a frame is drawn relative to, so far worlds keep float precision; zero changes nothing.
+ * @details The host builds the view-projection for the same origin. One per frame, set between frames.
  */
 #pragma once
 

@@ -2,24 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TargetPool.hpp
- * @brief   The render targets a frame borrows from, keyed by shape — owned by
- *          the frame, not by any one graph that draws from it.
- *
- * A RenderGraph is a CHAIN, and a frame holds several of them: one per camera
- * and one for the screen-level stack. While the pool lived inside the graph,
- * every `begin()` handed every target back, so nothing could be borrowed across
- * two chains — which is why the shadow atlas had to be a framebuffer of its own,
- * created on the first shadowed frame and held for the rest of the run.
- *
- * Splitting it out makes the lifetime the borrower's to state: a chain's
- * transient goes back at its last read, the atlas goes back at the end of the
- * frame, and both come out of the same physical targets on the next one.
- *
- * Handles carry a generation. A slot outlives the target in it — evicting frees
- * the memory and leaves the slot to be refilled — so an index alone would let a
- * handle taken before an eviction name whatever landed in that slot afterwards,
- * and a frame holding the atlas across a window resize would draw its shadows
- * into a post-process target. The generation makes a stale handle name nothing.
+ * @brief   Frame-owned render targets keyed by shape, shared by every graph chain, with generation handles.
  */
 #pragma once
 
@@ -91,14 +74,7 @@ public:
     TextureHandle gbufferTextureOf(TargetHandle handle) const;
     TextureHandle albedoTextureOf(TargetHandle handle) const;
 
-    /**
-     * @brief One tick of the clock every borrowed target is aged against.
-     *
-     * @details Called once per graph. A target out on loan does not age; one
-     *          nothing has borrowed for {@link kIdleTicksBeforeEvict} ticks is
-     *          memory held against a chain that was turned off, or a scene that
-     *          stopped casting shadows, and is destroyed.
-     */
+    /** @brief Ages unborrowed targets once per graph, destroying those idle past {@link kIdleTicksBeforeEvict}. */
     void age();
 
     /** Drop everything. For shutdown and for device loss, after which the
@@ -112,14 +88,7 @@ public:
      *  count of things with no common size. */
     u64 bytes() const;
 
-    /**
-     * @brief Ticks a target may go unborrowed before the pool destroys it.
-     *
-     * @details High on purpose: acquire() resets it, so this bounds only how
-     *          long a target NOTHING asks for is kept against being asked for
-     *          again. At a small number a target used by one of several chains
-     *          would thrash on the ticks the others take.
-     */
+    /** @brief Idle ticks before destruction; high, or targets of alternating chains would thrash. */
     static constexpr u32 kIdleTicksBeforeEvict = 120;
 
     /** @brief Bytes of unborrowed targets the pool keeps, whatever their age: past it the longest idle are destroyed. */

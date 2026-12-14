@@ -16,17 +16,8 @@ enum class ScrollMovement : u8 {
 };
 
 /**
- * A scrollable viewport, authored in the scene.
- *
- * The behaviour lives in the SDK's UI behaviour plugin, which attaches a
- * ScrollContainer to any entity carrying this component: wheel and drag move
- * `content` inside this node's box, which clips it (pair with a UIMask — the
- * ScrollView template does).
- *
- * It exists because scrolling used to be reachable only by CONSTRUCTING the
- * ScrollView widget from game code. A scene could describe the parts of a
- * scroll area — the clipped box, the oversized child — but not the fact that it
- * scrolls, so a ScrollView dropped from the editor's Create menu sat there.
+ * A scrollable viewport authored in the scene; the SDK behavior plugin attaches a ScrollContainer. Pair with
+ * UIMask.
  */
 ES_COMPONENT()
 struct UIScroll {

@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Buffer.hpp
- * @brief   GPU buffer abstractions for vertex and index data
- * @details VertexBuffer and IndexBuffer are thin RAII handles over GfxDevice.
- *          They hold no GL state directly — every GPU operation is delegated
- *          to the device, so this layer has zero GL dependency.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   RAII vertex and index buffer handles over GfxDevice.
  */
 #pragma once
 
@@ -36,12 +27,7 @@ class GfxDevice;
 // Shader Data Types
 // =============================================================================
 
-/**
- * @brief Vertex attribute data types
- *
- * @details Used to describe the data type of each vertex attribute
- *          in the vertex layout. Maps to OpenGL/WebGL types.
- */
+/** @brief Vertex attribute data types. */
 enum class ShaderDataType {
     None = 0,
     Float,   ///< Single 32-bit float
@@ -109,20 +95,7 @@ struct VertexAttribute {
 // Vertex Layout
 // =============================================================================
 
-/**
- * @brief Describes the layout of vertex data in a buffer
- *
- * @details Specifies the attributes that make up each vertex and their
- *          arrangement in memory. Used to configure vertex attribute pointers.
- *
- * @code
- * VertexLayout layout = {
- *     {ShaderDataType::Float3, "a_position"},
- *     {ShaderDataType::Float2, "a_texCoord"},
- *     {ShaderDataType::Float4, "a_color"}
- * };
- * @endcode
- */
+/** @brief The attributes of each vertex and their arrangement. */
 class VertexLayout {
 public:
     /** @brief Default constructor (empty layout) */
@@ -200,13 +173,7 @@ public:
     // Type-Safe Creation Methods
     // =========================================================================
 
-    /**
-     * @brief Creates a static buffer from a span
-     * @tparam T Vertex type
-     * @param device Graphics device
-     * @param data Span of vertex data
-     * @return Unique pointer to the buffer
-     */
+    /** @brief A static buffer from a span. */
     template<typename T>
     static Unique<VertexBuffer> create(GfxDevice& device, GfxContent content, std::span<const T> data) {
         return createRaw(device, content, data.data(), static_cast<u32>(data.size_bytes()));
@@ -228,14 +195,7 @@ public:
         return create(device, content, std::span<const T>(data, N));
     }
 
-    /**
-     * @brief Creates a dynamic buffer of specified size
-     * @param device Graphics device
-     * @param sizeBytes Buffer size in bytes
-     * @return Unique pointer to the buffer
-     *
-     * @details Use setData() to upload data later.
-     */
+    /** @brief A dynamic buffer of `sizeBytes`, filled with setData(). */
     static Unique<VertexBuffer> create(GfxDevice& device, GfxContent content, u32 sizeBytes);
 
     // =========================================================================
@@ -289,13 +249,7 @@ public:
     // Raw API for internal use only
     // =========================================================================
 
-    /**
-     * @brief Creates a buffer from raw data pointer for internal use
-     * @param device Graphics device
-     * @param data Pointer to vertex data
-     * @param sizeBytes Size of data in bytes
-     * @return Unique pointer to the buffer
-     */
+    /** @brief A buffer from raw bytes. */
     static Unique<VertexBuffer> createRaw(GfxDevice& device, GfxContent content, const void* data, u32 sizeBytes);
 
     /**
@@ -323,17 +277,7 @@ private:
 // Index Buffer
 // =============================================================================
 
-/**
- * @brief GPU buffer for index data
- *
- * @details Wraps a GfxDevice element buffer object. Supports both 16-bit and
- *          32-bit indices.
- *
- * @code
- * std::vector<u32> indices = {0, 1, 2, 2, 3, 0};
- * auto ebo = IndexBuffer::create(device, GfxContent::retained(), std::span(indices));
- * @endcode
- */
+/** @brief An index buffer, 16 or 32 bit. */
 class IndexBuffer {
 public:
     IndexBuffer() = default;

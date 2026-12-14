@@ -348,10 +348,8 @@ fn trace(origin : vec3f, dir : vec3f) -> vec3f {
         // The area aged the way every word is (a frame adds `a`, the sum settles at a / (1 - keep)), so one frame's worth of it is the
         // sum times (1 - keep). Two surfaces in one voxel (a corner) add past one face, which is a voxel fully covered.
         let covered = min(f32(atomicLoad(&grid[base + 7u])) / AREA * (1.0 - gi.a.y), 1.0);
-        // What a ray meets is what it brings, however far it went: distance is already in how few rays reach a far surface. A fade over
-        // the last stretch of the range only, so the edge of what a ray can see does not draw a line. (A falloff over the whole range had
-        // darkened every bounce by its distance: 40% at 4 m with 12 cm voxels.)
-        // A voxel a surface only partly fills lets the rest of the ray through to what stands behind it.
+        // No distance falloff (distance shows in ray counts), only a fade over the last range to avoid an edge;
+        // partial voxels let the rest of the ray through.
         acc = acc + trans * covered * radiance * clamp((range - t) / (range * 0.15), 0.0, 1.0);
         trans = trans * (1.0 - covered);
         if (trans < 0.05) { return acc; }

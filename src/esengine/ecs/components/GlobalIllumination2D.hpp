@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GlobalIllumination2D.hpp
- * @brief   Turns on the 2D scene's global illumination: light from Emitter2D shapes, shaded by ShadowCaster2D walls.
- * @details One per scene; the first enabled one is read. Each frame the camera's view is drawn small (emitters in their
- *          colour, casters black), and the light reaching every point is gathered over every direction by radiance
- *          cascades: short rays near each point and longer, fewer rays further out, merged into what each point
- *          receives. A Lit 2D surface adds that to its ambient light, so an emitter lights what is near in its own shape,
- *          with the soft shadow a wide source casts, whatever the number of emitters. Without one of these nothing is
- *          drawn and Emitter2D shapes give nothing.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Enables 2D global illumination from Emitter2D shapes and ShadowCaster2D walls (first one read).
+ * @details Radiance cascades; Lit 2D surfaces add the result to ambient.
  */
 #pragma once
 
@@ -63,11 +55,8 @@ struct GlobalIllumination2D {
     bool smooth{false};
 
     /**
-     * @brief How much of a sprite's glow lights the scene: what its material adds as emissive (Lit's emissive colour, strength
-     *        and map), times this. 0 leaves glowing sprites out of the gather.
-     * @details A glowing pixel is an emitter of its own glow, as an Emitter2D is, and stands in the light's way as one does; a
-     *          pixel whose glow is too faint to light anything is left out. The sprite is placed as its plain quad: a tiled or
-     *          sliced sprite gives its picture stretched over its box, and one with a parallax other than 1 is left out.
+     * @brief Multiplies sprites' emissive contribution to GI; 0 leaves them out. Placed as a plain quad; parallax
+     * sprites are skipped.
      */
     ES_PROPERTY(animatable, min=0, optional, tooltip="How much of a sprite's glow (its material's emissive) lights the scene around it. 0 leaves glowing sprites out.")
     f32 emissive{1.0f};

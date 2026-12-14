@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AotRuntime.ts
- * @brief   What the runner needs to call a twin instead of a closure.
- *
- * @details Three things, and no more: which twins exist, what the manifest's
- *          names mean here, and one arena to lay a call out in.
- *
- *          A COMPONENT's address is deliberately absent: `AotDispatch` asks the
- *          world for a resolver once per system and calls it per row, and a
- *          second door onto the same fact is a second thing to keep true.
- *          A resource's is here because a resource has no address of its own
- *          until something mirrors it, and that something is per world.
+ * @brief   The twins, the manifest's names and a layout arena the runner needs; component addresses come from
+ *          AotDispatch.
  */
 
 import type { AnyComponentDef } from '../component';

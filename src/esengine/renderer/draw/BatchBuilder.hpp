@@ -2,22 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    BatchBuilder.hpp
- * @brief   The single submission face: the ONLY place a DrawCommand is assembled.
- * @details Every render path — the batch-quad plugins (sprite/UI/text), the dedicated
- *          streams (shape/particle/tilemap), and RenderFrame's spine/text/tile direct
- *          submits — describes its draw as a BatchDrawKey plus geometry, and this face
- *          does the rest: append vertices, offset indices by baseVertex, build the sort
- *          key, assemble the DrawCommand, apply clip state, push into the DrawList.
- *          Renderers only *generate* commands; sorting, merging, and GfxDevice submission
- *          live unified in DrawList. The invariant is CI-enforced
- *          (tools/check-draw-command-boundary.mjs): DrawCommand assembly outside this
- *          translation unit fails the build.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The only place a DrawCommand is assembled; renderers describe a BatchDrawKey plus geometry.
+ * @details CI enforces it (tools/check-draw-command-boundary.mjs).
  */
 #pragma once
 
@@ -169,25 +155,13 @@ struct BatchDrawKey {
 bool batchEntityVisible(const DrawList& drawList, const ClipState& clips,
                         Entity entity, i32 layer, u32 cullBit = 0);
 
-/**
- * @brief Atomic primitive: assemble + clip + push one DrawCommand for an index range ALREADY
- *        written into (or, for instanced draws, static in) the key's stream.
- * @details The single piece every render path used to duplicate. Use directly when the caller
- *          streams both vertices and indices in place, or for instanced draws over a static
- *          index range (the particle emitter's unit quad).
- */
+/** @brief Assemble, clip and push one command for an index range already in the stream (or static). */
 void pushBatchDraw(DrawList& drawList, const ClipState& clips,
                    u32 vertexByteOffset, u32 vertexCount, u32 indexOffset, u32 indexCount,
                    const BatchDrawKey& key, std::span<const Entity> members = {},
                    std::span<const u32> textures = {});
 
-/**
- * @brief Pushes a DrawCommand for vertices ALREADY resident in the Batch stream at @p vertexByteOffset.
- * @details Offsets @p localIndices (0-based within the primitive) by the stream's baseVertex,
- *          appends them, then delegates to pushBatchDraw. Use when the caller formatted vertices
- *          in place via allocVertices()+vertexData() (the spine path). The u16/u32 overloads
- *          cover both index source widths.
- */
+/** @brief Push a command for vertices already in the Batch stream, offsetting local indices by baseVertex. */
 void pushBatchCommand(TransientBufferPool& pool, DrawList& drawList, const ClipState& clips,
                       u32 vertexByteOffset, u32 vertexCount, const u32* localIndices, u32 indexCount,
                       const BatchDrawKey& key);
@@ -195,13 +169,7 @@ void pushBatchCommand(TransientBufferPool& pool, DrawList& drawList, const ClipS
                       u32 vertexByteOffset, u32 vertexCount, const u16* localIndices, u32 indexCount,
                       const BatchDrawKey& key);
 
-/**
- * @brief Copies raw vertices into the key's stream, then pushes one DrawCommand spanning them.
- * @details The layout-generic bulk form: @p verts must be @p vertexCount records of the
- *          stream's vertex stride (TransientBufferPool::vertexStride). This is the whole
- *          face a renderer with its own vertex format needs (shape today; any future
- *          trail/mesh2d stream).
- */
+/** @brief Copy vertices into the key's stream and push one command; `verts` must match the stream's stride. */
 void appendIndexedDraw(TransientBufferPool& pool, DrawList& drawList, const ClipState& clips,
                        const void* verts, u32 vertexCount,
                        const u32* localIndices, u32 indexCount,

@@ -44,12 +44,8 @@ function resourceId(name: string): symbol {
 }
 
 /**
- * Declare a resource: one value the whole world shares. A NAMED one is addressed
- * by its name, so two declarations of one name are one resource; an unnamed one
- * is addressed by the definition, and two calls answer two.
- *
- * An empty slot materialises the LATEST declaration's `defaultValue`.
- *
+ * Declare a world resource. Named ones are identified by name, unnamed by definition; empty slots take the latest
+ * default.
  * @public
  */
 export function defineResource<T>(defaultValue: T, name?: string): ResourceDef<T> {
@@ -72,10 +68,7 @@ const builtinByName = new Map<string, ResourceDef<unknown>>();
 const declaredByName = new Map<string, ResourceDef<unknown>>();
 
 /**
- * The engine resource a manifest's NAME refers to, or undefined when the module
- * that declared it was never loaded — a trimmed build without the input plugin
- * would be one, and a twin reading a resource with no address is not something
- * to discover at the first row.
+ * The resource a manifest name refers to, or undefined when its module was never loaded.
  *
  * @internal
  */
@@ -127,12 +120,7 @@ export interface ResMutDescriptor<T> {
 }
 
 /**
- * Ask a system for read access to a resource: the world's single instance of
- * `resource`, passed to the system body as the stored value itself.
- *
- * Not a copy — an object resource's fields are reachable through it. Replacing
- * the value, and the change tick recording it, is what {@link ResMut} is for.
- *
+ * Read access to a resource's stored value (not a copy); use {@link ResMut} to replace it with change tracking.
  * @public
  */
 export function Res<T>(resource: ResourceDef<T>): ResDescriptor<T> {
@@ -349,14 +337,8 @@ export interface TimeData {
      */
     fixedTick: number;
     /**
-     * Multiplier on `delta` and on the fixed-step accumulation; negatives clamp
-     * to 0. At 0 the frame still runs — systems tick and a menu draws — while
-     * everything advancing by `delta` (movement, navigation, behaviour trees,
-     * the physics step) advances by nothing.
-     *
-     * Read once at the top of the frame, before any system runs, so a write
-     * takes effect from the next frame: a game that pauses in `Update`
-     * integrates that frame in full and freezes from the one after.
+     * Scales `delta` and fixed-step time; negatives clamp to 0, and 0 still runs systems. Read at the top of the
+     * frame.
      */
     scale: number;
     /** Real frame time, unaffected by `scale`, for whatever must keep moving. */

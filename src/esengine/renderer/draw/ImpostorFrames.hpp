@@ -2,15 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ImpostorFrames.hpp
- * @brief   Which direction each picture of an impostor atlas is taken from, and which picture a view is shown.
- *
- * @details The pictures cover the upper half of a sphere on a hemi-octahedral grid: the square folds onto the hemisphere with its
- *          centre straight above and its edges round the horizon, so every grid point is a usable direction and the pictures are
- *          spread evenly. Frame (i, j) is taken from the grid point at (i, j) / (frames - 1), so the horizon is in the set. The SDK's
- *          bake places its cameras by the same rule (`impostorFrameDirection` in sdk/src/render/impostor.ts); the two are held to each
- *          other by tests on both sides.
- *
- *          Header-only and free of the renderer: a direction and a frame count are the whole input.
+ * @brief   Impostor atlas directions on a hemi-octahedral grid, horizon included.
+ * @details Matches `impostorFrameDirection` in sdk/src/render/impostor.ts, held by tests on both sides.
  */
 #pragma once
 

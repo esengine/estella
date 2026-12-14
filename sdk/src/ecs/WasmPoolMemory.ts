@@ -2,20 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WasmPoolMemory.ts
- * @brief   Component rows on the engine's wasm heap, where compiled code is.
- *
- * @details A compiled system runs inside the engine's module and reads memory by
- *          offset. Rows on the JS heap are as unreachable to it as the objects
- *          they replaced, so on web they come from `_malloc` instead — one
- *          linear memory, one set of offsets, and `ScriptPool.address` is
- *          already the address the compiled code wants.
- *
- *          The trap is growth: `_malloc` may grow the heap, and growing DETACHES
- *          every ArrayBuffer view of it. The bytes survive at the same offsets —
- *          it is the same linear memory — but a held `Float64Array` stops
- *          working, silently returning undefined rather than throwing. So a
- *          block is identified by its OFFSET and the buffer is fetched fresh,
- *          which is the same thing emscripten does for its own HEAP views.
+ * @brief   Component rows on the engine's wasm heap, where compiled code reads them.
+ * @details Heap growth detaches views, so a block is named by offset and its view fetched fresh.
  */
 
 import type { PoolBlock, PoolMemory } from './ScriptPool';

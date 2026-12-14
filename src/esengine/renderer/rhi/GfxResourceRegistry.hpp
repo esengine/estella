@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GfxResourceRegistry.hpp
- * @brief   Every GPU object a device has issued, described well enough to build again.
- *
- * @details The device's one record of what exists. A handle is an id in these
- *          tables, never a backend object, so it outlives any number of device
- *          losses; the backend keeps only a map from id to whatever its API calls
- *          the object this generation. Ids are never reused: a stale handle has to
- *          find nothing rather than someone else's object.
+ * @brief   Every GPU object's description, to rebuild after loss. Handles are never reused.
  */
 #pragma once
 
@@ -117,14 +111,7 @@ struct GfxTimerQueryRecord {
     bool realized = false;
 };
 
-/**
- * @brief One kind of object, by id, in creation order.
- *
- * @details Ids are handed out in order and never reused, so a record lives at the index its id names: finding one is an
- *          index, not a search. A draw finds its pipeline, its layout and its textures by id every time it is issued,
- *          and a tree there cost a pointer chase per level per lookup. A deque, so a record a caller holds stays where
- *          it is while others are added after it, as a map's did; an erased record leaves an empty slot behind.
- */
+/** @brief Records by sequential id in a deque: lookup is an index and references stay stable. */
 template <typename Record>
 class GfxRecordTable {
 public:

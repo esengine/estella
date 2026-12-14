@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Framebuffer.hpp
- * @brief   GPU framebuffer abstraction for render-to-texture
- * @details Provides off-screen rendering targets with color and depth attachments
- *          for OpenGL ES/WebGL.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Off-screen render targets with colour and depth attachments.
  */
 #pragma once
 
@@ -29,20 +21,7 @@ class GfxDevice;
 // Framebuffer Specification
 // =============================================================================
 
-/**
- * @brief Framebuffer creation parameters
- *
- * @details Specifies the dimensions and attachment configuration
- *          for an off-screen rendering target.
- *
- * @code
- * FramebufferSpec spec;
- * spec.width = 1280;
- * spec.height = 720;
- * spec.samples = 1; // No multisampling
- * auto fbo = Framebuffer::create(spec);
- * @endcode
- */
+/** @brief Framebuffer size and attachment configuration. */
 struct FramebufferSpec {
     /** @brief Framebuffer width in pixels */
     u32 width = 1280;
@@ -67,30 +46,7 @@ struct FramebufferSpec {
 // Framebuffer Class
 // =============================================================================
 
-/**
- * @brief Off-screen rendering target
- *
- * @details Encapsulates an OpenGL/WebGL framebuffer object with
- *          color and optional depth attachments. Supports render-to-texture
- *          for scene views, post-processing, and shadow maps.
- *
- * @code
- * // Create framebuffer
- * FramebufferSpec spec;
- * spec.width = 800;
- * spec.height = 600;
- * auto fbo = Framebuffer::create(spec);
- *
- * // Render to texture
- * fbo->bind();
- * device.clear(true, true, false);
- * // ... render scene ...
- * fbo->unbind();
- *
- * // Use color texture
- * TextureHandle texture = fbo->getColorAttachment();
- * @endcode
- */
+/** @brief An off-screen target for scene views, post-processing and shadow maps. */
 class Framebuffer {
 public:
     Framebuffer() = default;
@@ -106,14 +62,7 @@ public:
     // Creation
     // =========================================================================
 
-    /**
-     * @brief Creates a framebuffer from specification
-     * @param spec Framebuffer parameters
-     * @return Unique pointer to the framebuffer
-     *
-     * @details Creates framebuffer with color attachment and optional
-     *          depth/stencil attachment based on spec.
-     */
+    /** @brief Create a framebuffer from a spec. */
     static Unique<Framebuffer> create(GfxDevice& device, const FramebufferSpec& spec);
 
     // =========================================================================
@@ -133,14 +82,7 @@ public:
      */
     void unbind() const;
 
-    /**
-     * @brief Resizes the framebuffer
-     * @param width New width in pixels
-     * @param height New height in pixels
-     *
-     * @details Recreates all attachments with new dimensions.
-     *          Existing content is lost.
-     */
+    /** @brief Recreate the attachments at a new size; contents are lost. */
     void resize(u32 width, u32 height);
 
     // =========================================================================

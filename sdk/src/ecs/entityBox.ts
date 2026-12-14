@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    entityBox.ts
- * @brief   How much room an entity takes up in the world, and where.
- *
- * The box an editor outlines, hit-tests and drags is the box the renderer
- * draws, so both have to be derived from one description of it. Two of them
- * agree until a pivot or a parent scale is involved, and then a selection
- * outline sits beside the sprite it claims to be around.
+ * @brief   An entity's world box, the one description behind outlines, picking and dragging.
  */
 import type { Entity, Quat, Vec2, Vec3 } from '../types';
 import type { World } from './world';
@@ -28,12 +23,7 @@ import { renderWorldPosition } from '../render/renderWorldPosition';
 export type ReadableWorld = Pick<World, 'valid' | 'has' | 'get'>;
 
 /**
- * An oriented box in world units: a centre, half-extents along its own three
- * axes, and the rotation that turns those axes into the world's.
- *
- * A sprite, a UI node and any other quad have `hd` zero — they are flat, and a
- * box given thickness they do not have is hit by a ray that passes in front.
- *
+ * An oriented world box; flat quads have `hd` 0.
  * @experimental
  */
 export interface EntityBox {
@@ -67,13 +57,8 @@ export interface EntityBoxOptions {
     /** The presented camera's parallax centre, relative to its render origin. */
     parallaxCenter?: Readonly<Vec2>;
     /**
-     * World half-size for an entity that draws nothing of its own — a camera, a
-     * light, an empty. Zero (the default) reports no box for those; an editor
-     * that wants them clickable passes the size of the icon it drew.
-     *
-     * A function when that size is not a world size: an icon drawn at a fixed
-     * number of PIXELS covers a world extent that depends on where it is, and the
-     * caller is handed the entity's world position to answer for it.
+     * World half-size for entities that draw nothing (camera, light); 0 reports none. A function when the icon is a
+     * pixel size.
      */
     iconHalf?: number | ((at: Vec3) => number);
     /**
@@ -98,12 +83,7 @@ function flatWorldRot(t: TransformData): Quat {
 }
 
 /**
- * The world box of `entity`, or null when it has none.
- *
- * Size scaled by the WORLD scale, centred by the pivot, turned by the world
- * rotation — the three fields the renderer composes. UI nodes get null: they
- * live in the layout's own screen space and are hit-tested there.
- *
+ * The entity's world box from size, pivot, world scale and rotation; null for UI nodes.
  * @experimental
  */
 export function entityWorldBox(world: ReadableWorld, entity: Entity, opts?: EntityBoxOptions): EntityBox | null {
@@ -114,11 +94,7 @@ export function entityWorldBox(world: ReadableWorld, entity: Entity, opts?: Enti
 }
 
 /**
- * The drawn world bounds and origin translation for a selection overlay.
- * An enabled mesh takes precedence, followed by enabled flat draws and
- * the caller's fallback geometry. The translation applies to the transform
- * origin independently of the bounds' pivot or local centre.
- *
+ * World bounds and origin translation for a selection overlay: mesh, then flat draws, then the fallback.
  * @experimental
  */
 export function entityWorldSelectionGeometry(
@@ -418,11 +394,7 @@ function meshLocalBounds(world: LayoutWorld, entity: Entity): LocalBounds | null
 }
 
 /**
- * The world box of a MeshRenderer's geometry — {@link entityWorldBox} for a mesh,
- * whose extent is in its vertices rather than in a size field. The engine
- * answers: only it knows whether the live geometry is the resident one or the
- * inline payload. Null for anything else, and for a mesh that draws nothing.
- *
+ * The world box of a MeshRenderer's geometry, answered by the engine; null if it draws nothing.
  * @experimental
  */
 export function meshWorldBox(world: LayoutWorld, entity: Entity, parallaxCenter?: Readonly<Vec2>): EntityBox | null {
@@ -562,12 +534,7 @@ export function extendEntityBoxBoundsInFrame(
 }
 
 /**
- * How far along @p dir a ray from @p origin travels to meet the box, or null
- * when it misses.
- *
- * The slab test in the box's own frame. Zero half-extent is a flat box rather
- * than a degenerate one: a ray parallel to it hits only from within its plane.
- *
+ * Ray distance to the box by the slab test, or null. A flat box is hit only within its plane.
  * @experimental
  */
 export function entityBoxRayHit(b: EntityBox, origin: Vec3, dir: Vec3): number | null {

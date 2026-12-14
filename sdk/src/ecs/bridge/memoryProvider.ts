@@ -1,22 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-//
-// Backend-neutral fast-path component memory.
-//
-// The generated ptrAccessors (ptrAccessors.generated.ts) read and write a
-// component's fields against three typed-array views + a base byte offset. Where
-// those views come from is the one thing that differs between backends, so it is
-// the only thing abstracted here — the accessor logic itself is shared verbatim:
-//
-//   * web  (WasmMemoryProvider):   the whole wasm HEAP as F32/U32/U8 views, and a
-//     per-entity byte offset from the wasm-exported ptr function.
-//   * native (NativeMemoryProvider): a zero-copy ArrayBuffer over one native ECS
-//     component (the host's generated `es_<Component>_buffer(entity)` binding),
-//     viewed as F32/U32/U8, with offset 0.
-//
-// The native host exposes a buffer only when its compiler proves all accessed
-// offsets agree with wasm32 and the component is trivially copyable. Otherwise
-// resolution returns null and BuiltinBridge uses generated member bindings.
+/**
+ * @file    memoryProvider.ts
+ * @brief   How component storage memory is reached on the web (wasm heap) and on native.
+ * @details A native buffer is exposed only for trivially copyable components whose offsets match wasm32;
+ *          otherwise the generated member bindings are used.
+ */
 
 import type { Entity } from '../../types';
 import type { CppRegistry, ESEngineModule } from '../../wasm';

@@ -759,11 +759,7 @@ void MaterialStore::bindForDraw(u32 materialId, u32 samplerUnits) {
         device_->setUniformBuffer(MATERIAL_CONSTANTS_BINDING, rec.ubo);
     }
 
-    // Texture params — bound to their sampler units: MATERIAL_TEXTURE_UNIT_BASE upward, then any
-    // unit below it the shader never reads from the draw (ShaderParser::materialOverflowUnits), which
-    // is why the draw binds its own units first. Iterate the shader's layout (not just the material's explicit bindings)
-    // so an unset param binds its declared default (white/black/flatnormal) instead of sampling
-    // whatever stale texture is at the unit.
+    // Bind every declared texture param (defaults for unset), up from the base and in unread units below it.
     if (layout) {
         for (const auto& slot : layout->textures) {
             if (slot.unit < 32 && !((samplerUnits >> slot.unit) & 1u)) continue;

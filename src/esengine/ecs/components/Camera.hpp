@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Camera.hpp
- * @brief   Camera component for rendering viewpoints
- * @details Provides Camera component supporting perspective and orthographic projections.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Camera component, perspective or orthographic.
  */
 #pragma once
 
@@ -51,21 +44,7 @@ enum class ClearFlags : u8 {
 // Camera Component
 // =============================================================================
 
-/**
- * @brief Camera component for rendering viewpoints
- *
- * @details Defines a camera that can be used to render the scene.
- *          Supports both perspective and orthographic projections.
- *
- * @code
- * Entity camera = registry.create();
- * registry.emplace<Transform>(camera, glm::vec3(0, 0, 10));
- * auto& cam = registry.emplace<Camera>(camera);
- * cam.projectionType = ProjectionType::Perspective;
- * cam.fov = 60.0f;
- * cam.isActive = true;
- * @endcode
- */
+/** @brief A view the scene renders from. */
 ES_COMPONENT()
 struct Camera {
     /** @brief Projection type */

@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ReflectionProbe.hpp
- * @brief   What a shiny surface standing HERE reflects, when the sky is not it.
- *          LightProbeVolume answers the same question for the diffuse half.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Local specular reflections, the counterpart of LightProbeVolume.
  */
 #pragma once
 
@@ -21,14 +14,7 @@
 
 namespace esengine::ecs {
 
-/**
- * @brief A box inside which reflections come from a bake rather than from the sky.
- *
- * @details The atlas is the SCENE's and this says which column is here, which is
- *          what lets a room full of shiny things still merge into one draw.
- *          Axis-aligned about the entity, like LightProbeVolume: the box is what
- *          a reflection is PROJECTED onto, and a turned one costs a pixel more.
- */
+/** @brief A box using a baked reflection column; axis-aligned, so draws still merge. */
 ES_COMPONENT(stability=beta)
 struct ReflectionProbe {
     /** @brief The scene's baked reflections — an `.esenv` whose atlas holds a

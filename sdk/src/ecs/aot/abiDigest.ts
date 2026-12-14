@@ -2,30 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    abiDigest.ts
- * @brief   What a compiled module baked in, as two numbers it can be asked for.
- *
- * @details A compiled system reads memory at offsets fixed when it was built. It
- *          reads the WRONG THING — not an error, a different field — if anything
- *          those offsets came from has changed since. So a loader compares.
- *
- *          Two digests, not one, because the mismatches have different fixes:
- *
- *          - `engineAbi` is everything about the ENGINE the module baked in:
- *            EHT's struct offsets, the resource shapes, the sizes of the four
- *            ABI structs, the specified trigonometry and the width of an
- *            address. A mismatch means rebuild
- *            the module against this engine.
- *          - `projectShapes` is the `defineComponent` shapes it compiled
- *            against, scoped to the components it actually names. A mismatch
- *            means the project's components changed — rebuild the project.
- *
- *          A system's PARAMETER ORDER is deliberately in neither. It cannot
- *          drift: the manifest is what drives the layout at run time, so it is
- *          the instruction being followed rather than an input to compare.
- *
- *          This file is the ONE author, imported by the SDK that checks and by
- *          the compiler that writes. It has only leaf imports for that reason —
- *          a build tool reads it without pulling in the engine.
+ * @brief   The two digests a compiled module bakes in.
+ * @details `engineAbi` (struct offsets, resource shapes, ABI structs, trig, address width): rebuild the module.
+ *          `projectShapes` (the named script components): the project changed.
  */
 
 import { PTR_LAYOUTS } from '../../wasm/ptrLayouts.generated';
@@ -82,10 +61,7 @@ function bitsOf(x: number): string {
 }
 
 /**
- * Two halves because one alone misses: the CONSTANTS exactly, so a coefficient
- * change counts whether or not it moves a sampled answer, and the ANSWERS for
- * what the constants are not — quadrant choice, the reduction's tie, summation
- * order. A parameter so a test can nudge one constant and watch this move.
+ * Hashes both the constants and sampled answers, since either alone misses changes.
  *
  * @internal
  */

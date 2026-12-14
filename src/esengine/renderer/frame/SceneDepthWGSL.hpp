@@ -46,7 +46,7 @@ fn sceneViewDepthFromLogDepth(depth : f32, clipPlanes : vec2f) -> f32 {
     return exp2(mix(log2(clipPlanes.x), log2(clipPlanes.y), depth));
 }
 
-// Keep the value used to clear the depth attachment exclusive to empty space.
+// Keep the depth clear value exclusive to empty space.
 // A prepass with explicit fragment depth must add its bias after encoding.
 fn sceneLogDepthForRaster(viewDepth : f32, clipPlanes : vec2f, prepass : bool) -> f32 {
     if (viewDepth >= clipPlanes.y) { return 1.0; }

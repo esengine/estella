@@ -2,17 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    entityUtils.ts
- * @brief   Showing / hiding an entity, and taking it out of the frame.
- *
- * Two different questions that read alike. `visible` is about drawing: the
- * entity is still simulated, still hit by queries, just not on screen.
- * `active` is about existing at all: a `Disabled` entity is skipped by the
- * systems that respect the tag.
- *
- * WHICH components hiding reaches is not decided here: each declares itself
- * `renderable=<field>` at its ES_COMPONENT site, and {@link renderableComponents}
- * answers from the registry. Scene sleep/wake and the editor's eye read the same
- * declaration, so a renderer cannot be visible to one and invisible to another.
+ * @brief   `visible` (not drawn) and `active` (`Disabled`, skipped by systems).
+ * @details What hiding reaches comes from each component's `renderable=` declaration.
  */
 import type { Entity } from '../types';
 import type { World } from './world';
@@ -78,15 +69,7 @@ export function hasVisibility(world: World, entity: Entity): boolean {
     return entityVisibilitySource(world.getComponentTypes(entity)) !== undefined;
 }
 
-/**
- * Show or hide an entity.
- *
- * A UI node hides through `display`, which the layout pass resolves down the
- * tree — hiding a panel hides everything under it, and that is what hiding a UI
- * element means. Nothing else has hierarchical visibility in the runtime, so
- * for the rest the write lands on this entity's own renderers and its children
- * keep drawing.
- */
+/** Show or hide: a UI node via `display` (hides its subtree); otherwise only this entity's renderers. */
 export function setEntityVisible(world: World, entity: Entity, visible: boolean): void {
     const types = world.getComponentTypes(entity);
     const index = entityVisibilityIndex();

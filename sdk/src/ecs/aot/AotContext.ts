@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AotContext.ts
- * @brief   The host half of the ABI, in the language that owns the maps.
- *
- * @details The ABI gives the host four jobs: pack the rows, resolve the resource
- *          addresses, ready the command buffer, and fill a SysCtx. On web that host is TypeScript rather than C++, and not by
- *          preference — the query's candidate set and the script pools' slot
- *          maps are both here, so anything else would have to call back across
- *          the boundary once per entity per frame, which is the cost AOT exists
- *          to remove.
- *
- *          Everything it writes goes into the ENGINE's linear memory, because
- *          that is where the compiled code reads. The arena is rebuilt per call:
- *          a row array has a one-call lifetime, and reusing the block rather
- *          than the contents is what keeps that free.
+ * @brief   The web host half of the AOT ABI: pack rows, resolve resources, fill a SysCtx in engine memory.
+ * @details In TypeScript because queries and pool slot maps live here. The arena is reused per call.
  */
 
 import type { PoolBlock, PoolMemory } from '../ScriptPool';
@@ -59,14 +48,7 @@ export class AotContext {
         if (block) this.memory.release(block);
     }
 
-    /**
-     * Lay out one call and answer the ctx address.
-     *
-     * The rows arrive packed — every query's, back to back, in query order —
-     * because the caller wrote them there as it walked. `offsets[k]`/`counts[k]`
-     * locate the k-th Query's; `resources[j]` is the j-th Res. One `set` copies
-     * the block, where a row at a time was a word at a time (bench/aot-frame).
-     */
+    /** Lay out one call and return the ctx address. Rows arrive packed in query order; `resources[j]` is the j-th Res. */
     build(
         rows: Uint32Array,
         rowWords: number,

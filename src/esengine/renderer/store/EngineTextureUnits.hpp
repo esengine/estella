@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    EngineTextureUnits.hpp
- * @brief   The samplers the engine injects into a shader, and the texture unit each is pinned to.
- * @details One table for the three that act on it: Shader::compile pins the samplers, BatchBuilder fills a draw's units with what
- *          they read, and ShaderParser hands a material texture only a unit its shader does not read from here. Dependency free,
- *          so the parser and its native harness take it without the renderer's math.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Engine-injected samplers and their pinned units, shared by compile, batching and the parser.
  */
 #pragma once
 
@@ -33,13 +27,7 @@ inline constexpr u32 ENV_MAP_TEXTURE_UNIT = 3;
 inline constexpr const char* MORPH_DELTA_SAMPLER = "u_morphDeltas";
 inline constexpr u32 MORPH_DELTA_TEXTURE_UNIT = 4;
 
-/**
- * @brief The baked-light atlas, and the unit a lightmapped mesh samples it from.
- * @details Unit 5 and not 4: the morph deltas hold that one and 6/7 are the
- *          frame's 2D masks, so this is the last a draw's own stream can claim.
- *          A lit fragment ADDS the bake as its indirect term; an unlit one takes
- *          it as the whole of its light.
- */
+/** @brief The baked-light atlas on unit 5, the last a draw's stream can claim. */
 inline constexpr const char* LIGHTMAP_SAMPLER = "u_lightmap";
 inline constexpr u32 LIGHTMAP_TEXTURE_UNIT = 5;
 
@@ -64,14 +52,7 @@ inline constexpr u32 WATER_SUN_TEXTURE_UNIT = 16;
 inline constexpr const char* RADIANCE_2D_SAMPLER = "u_radiance2D";
 inline constexpr u32 RADIANCE_2D_TEXTURE_UNIT = 16;
 
-/**
- * @brief The frame's screen layers (RenderFrame::prepareFrameScreen), and the unit every Lit shader samples them from.
- * @details One RGBA8 2D array the size of the target, a layer per kind of per-pixel data the engine hands lit shading: layer 0 the
- *          2D shadow mask (a channel per casting light), layer 1 the light-shape mask or, in a frame with no cookie, the shadow mask
- *          of lights 5 to 8. A fragment reads the texel it was drawn over. One unit for all of them, so a new kind is a layer and not
- *          one more of the 16 textures a fragment stage has. A frame texture like the water's field: bound once for the pass
- *          (RenderFrame::drawScene), above the batch stream's eight, which keep every slot for the merge.
- */
+/** @brief Screen-space layers in one RGBA8 array on one unit: layer 0 2D shadows, layer 1 shapes or more shadows. */
 inline constexpr const char* FRAME_SCREEN_SAMPLER = "u_frameScreen";
 inline constexpr u32 FRAME_SCREEN_TEXTURE_UNIT = 17;
 
@@ -89,12 +70,9 @@ struct EngineSampler {
 };
 
 /**
- * @brief Every sampler the engine injects, the one list the rest is read from.
- * @details Shader::compile pins these units (GLSL ES 300 has no layout(binding)); tools/lib/engineSamplers.mjs reads this table for
- *          the WGSL twin generator and the shader API table, so a sampler added here is known to all three and one added anywhere
- *          else is not. Two names may share a unit when no program declares both (see each). What a fullscreen pass binds of its
- *          own (u_sceneDepth, u_gbuffer) is PostProcessPipeline's and is not here. Each entry costs a unit in every program that
- *          declares it: tools/check-texture-budget.mjs counts what the built-in shaders read against the 16 every device has.
+ * @brief Every engine sampler, read by compile, the twin generator and the API table.
+ * @details Names may share a unit if no program declares both; tools/check-texture-budget.mjs holds the 16-unit
+ *          limit.
  */
 inline constexpr EngineSampler ENGINE_SAMPLERS[] = {
     {SHADOW_MAP_SAMPLER, SHADOW_MAP_TEXTURE_UNIT},

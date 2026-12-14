@@ -27,13 +27,7 @@ struct MeshRenderer;
 struct Transform;
 }  // namespace ecs
 
-/**
- * @brief Scene-level 2D mesh renderer (MeshRenderer component).
- * @details Streams component-local geometry through the unified Batch face each
- *          frame — CPU-transformed like every 2D renderable — so meshes sort, clip,
- *          light, and multi-texture-merge exactly like sprites. The whole plugin is
- *          "vertices + BatchDrawKey + append": no bottom-layer changes.
- */
+/** @brief MeshRenderer geometry streamed through the Batch face, sorting and lighting like sprites. */
 class MeshPlugin : public RenderTypePlugin {
 public:
     void init(RenderFrameContext& ctx) override;
@@ -111,12 +105,8 @@ private:
         return ctx.motion_key * 0x9E3779B97F4A7C15ull ^ static_cast<u64>(entity.id());
     }
     /**
-     * @brief What one entity's draw is derived from that no view changes: where it stands, its world box and matrices, its
-     *        material's say over culling, its program facts. Kept between walks, and rebuilt when what it was derived from
-     *        changes: the entity's Transform or MeshRenderer written (their change stamps), its mesh realized again or its
-     *        material store changed (their revisions), a component that rules keeping out added or removed, or the render
-     *        origin moved.
-     *
+     * @brief Per-entity draw derivation that views do not change, rebuilt on Transform, MeshRenderer, mesh, material,
+     * component or origin changes.
      */
     struct PlacedInstance {
         glm::vec3 at{0.0f};

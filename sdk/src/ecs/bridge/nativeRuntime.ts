@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-//
-// Boot the real SDK ECS World over the native (embedded-Dawn) core.
-//
-// On web the World is connected to the wasm module's embind Registry; here it is
-// connected to the native registry + memory backend, both composed from the host's
-// generated bindings (createNativeRegistry / NativeMemoryProvider). The result is
-// the SAME World class the web build uses — spawn / insert / get / query / parent
-// authoring runs in the JS engine, writing the native C++ ECS, which the native
-// host renders. No wasm module: entity generations fall back to World's JS path.
+/**
+ * @file    nativeRuntime.ts
+ * @brief   Boots the same App over the native core and platform.
+ */
 
 import { constructApp, setAppSurfaceSize, type App } from '../../app/app';
 import { World } from '../world';
@@ -106,17 +101,7 @@ export function createNativeWorld(
     return world;
 }
 
-/**
- * Boot a native App — the SAME App class the web build uses, over the native core
- * and the native platform. This is the system-binding layer on top of the ECS
- * (Stage B): `installNativePlatform(bridge)` routes the SDK's platform (input, and
- * later assets / audio) to the host's `NativeBridge`; the app runs the standard
- * plugins (input to start) against native ECS. No wasm module and no render plugin
- * — the native C++ host owns rendering and reads the ECS the app authors.
- *
- * The game authors through `app.world` and reads resources like `Input`; drive it
- * with `app.tick(dt)` each frame from the host loop.
- */
+/** Boot the same App class over the native core and platform. The host owns the frame loop: `app.tick(dt)`. */
 export function createNativeApp(
     bridge: NativeBridge,
     scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
@@ -136,11 +121,7 @@ export function createNativeApp(
         // a fetched wasm side module, through the same acquirer the web realms use — so
         // the runtime's own self-gating installs them without knowing the difference.
         app.setSideModules(createNativeSideModules(scope), { owned: true });
-        // The same order the web app builds in (see _createWebApp): the frame first,
-        // then assets, then the gameplay stack. assetPlugin is the one plugin that
-        // cannot be shared as-is — it wires the wasm heap — so installNativeAssets
-        // builds the equivalent over the native ResourceManager; prefabs and scene
-        // loading declare Assets as a required resource, so it precedes them.
+        // The web build order: frame, assets, gameplay. Native assets replace assetPlugin, which wires the wasm heap.
         installNativeEngine(scope);
         // What the project declares about its frame, at the same moments the web app applies it (renderOptions.ts).
         const api = engineApi(app);
@@ -154,12 +135,7 @@ export function createNativeApp(
         app.addPlugin(breakablePlugin);
         app.addPlugin(sceneManagerPlugin);
         app.addPlugins(headlessBasePlugins());
-        // The presentation stack — the same list the web factory installs. These used to
-        // be absent on a device, which is why a scene's tilemaps, particles, trails,
-        // meshes and post-process volumes did nothing there: not because the engine
-        // cannot draw them (it is the same C++) but because the plugins that drive them
-        // reached the core as `app.wasmModule`. They go through `engineApi(app)` now, and
-        // each one reports a core that compiles its subsystem out.
+        // The same presentation plugins as web, reaching the core through `engineApi(app)`.
         installNativeCoreApis(app);
         // Ordered with the base set, exactly as the web factory does it: every
         // optional subsystem reaches an App through `entryPlugins`, and a factory
@@ -169,16 +145,7 @@ export function createNativeApp(
     });
 }
 
-/**
- * The core-API facets `corePlugin` binds on the web — draw, geometry, material,
- * post-process — need the API connected to the core before the plugins that use
- * them build. A
- * native app does not run corePlugin, so wire the ones this core compiles here,
- * each guarded by an entry point it defines so a core built without one is skipped
- * rather than half-connected. draw/geometry malloc their scratch buffers through
- * the host arena the engine api carries as its heap (installNativeEngine), so the
- * ESEngineModule they expect is satisfied at runtime.
- */
+/** Connect the draw, geometry, material and post-process APIs corePlugin would, only where the core has them. */
 function installNativeCoreApis(app: App): void {
     const engine = engineApi(app);
     if (!engine) return;
@@ -201,43 +168,15 @@ function installNativeCoreApis(app: App): void {
 }
 
 /**
- * Install the native asset channel — the same `Assets` class the web build uses,
- * over the native core. The native analog of the AssetPlugin / runtimeLoader
- * wiring: no wasm module (the {@link createNativeResourceManager} uploads texture
- * bytes directly), a filesystem backend that reads packaged files through the
- * host `NativeBridge`, and the pixel-decode channel (`bridge.loadImagePixels`)
- * wechat / playable also use — so `Assets.loadTexture(path)` returns a handle the
- * native ResourceManager tracks, replacing hand-rolled host texture creation.
- *
- * Kept deliberately lean (no KTX2 side-module / import-settings / ref-counter
- * wiring yet) — those arrive with the cooked-asset manifest in the export
- * pipeline. Same-signature loaders, so it never diverges from the web channel.
+ * The web `Assets` class over the native ResourceManager, host filesystem and pixel decode. No KTX2 or import
+ * settings yet.
  */
 /**
- * Install the frame — the same `CameraPlugin` + `RenderPipeline` the web build
- * runs, over the native core.
- *
- * The native host used to write its own frame in C++: one hard-coded projection,
- * collect, flush, present. Every decision the SDK makes about a frame — which
- * cameras exist, their viewport rects and clear flags, the design-resolution fit,
- * y-sort layers, which scenes are active, what draws just before the flush —
- * either had to be written a second time in C++ or was simply absent on device.
- *
- * With the renderer bindings in place the frame is the SDK's one implementation
- * on both platforms, and the host keeps only what is genuinely its own: the
- * swapchain and the present. Gated on the host having bound the whole surface, so
- * a host that still drives its own frame keeps working.
+ * The web `CameraPlugin` + `RenderPipeline` over the native core, gated on the full renderer surface; the host
+ * keeps only the swapchain.
  */
 function installNativeEngine(scope: Record<string, unknown>): void {
-    // The engine entry points, by the names the wasm module uses — generated from
-    // the same C++ declarations embind registers (nativeEngineApi.generated.ts).
-    // With this installed, a plugin that calls uiLayout_update / uiHitTest_* /
-    // uiRenderOrder_update reaches the native core without knowing it is native.
-    //
-    // The heap rides along: an entry point that takes a `…Ptr` needs somewhere for
-    // the caller to write the bytes, and on this core that is the host's arena
-    // (nativeHeap.ts). Together they make the two cores interchangeable for the
-    // subsystems that marshal buffers — tilemaps, particles, post-processing.
+    // Engine entry points under their wasm names, with the host arena as heap.
     setNativeEngineApi({ ...createNativeEngineApi(scope), ...(createNativeHeap(scope) ?? {}) });
 }
 
@@ -259,21 +198,7 @@ function installNativeRenderer(app: App, scope: Record<string, unknown>): void {
     scope[HOST_FLAGS.ownsFrame] = true;
 }
 
-/**
- * Install the UI — the same `uiPlugin` the web build runs: layout, masks, safe
- * area, text, interaction, behavior, drag, focus and render order.
- *
- * The plugins drive the engine through {@link engineApi}, which answers with the
- * native host's bindings here and with the wasm module on the web, so none of
- * them had to learn about a second core. Two things text cannot take from the
- * web are the glyph source (the device has no 2D canvas — the host's font stack
- * answers through `PlatformAdapter.rasterizeGlyph`) and the batch submit (no wasm
- * heap — the host takes the typed arrays and calls `RenderFrame::submitTextBatch`
- * itself); everything between, atlas through batching, is one implementation.
- *
- * Gated on the host having bound the text surface: one that has not draws no
- * text, exactly as a host without an audio device stays silent.
- */
+/** Install the same `uiPlugin` as web over the engine api. */
 function installNativeUI(app: App, scope: Record<string, unknown>): void {
     if (!hasTextBindings(scope)) {
         // Named, because what this drops is the whole UI plugin — layout, masks,
@@ -285,10 +210,7 @@ function installNativeUI(app: App, scope: Record<string, unknown>): void {
         return;
     }
 
-    // The engine's own renderer_submitTextBatch, generated for QuickJS: same
-    // argument list as the wasm call in ui/text/submit.ts, because it IS that
-    // call — the typed arrays stand in for the heap pointers, and the entry
-    // point's BoundarySpan check runs on the far side either way.
+    // The generated `renderer_submitTextBatch`, same arguments as the wasm call with typed arrays for heap pointers.
     const submit = scope[TEXT_BINDINGS.submitTextBatch] as (
         vertices: Float32Array, vertexCount: number, indices: Uint16Array, indexCount: number,
         textureId: number, transform: Float32Array, entity: number, layer: number,

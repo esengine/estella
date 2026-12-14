@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PostProcessPipeline.cpp
- * @brief   Post-processing effects pipeline implementation
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Post-processing effect chains.
  */
 
 #include "./PostProcessPipeline.hpp"
@@ -1354,10 +1348,7 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
         }
     }
 
-    // #pragma-param effects: params ride the reflected MaterialConstants block
-    // (binding 1) exactly like a material's — compileEsshader registered the
-    // layout when the effect compiled. u_viewport describes the scene, and a
-    // pass can declare u_passSize to read the size of its own target.
+    // `#pragma param` effects use the reflected MaterialConstants block; u_passSize gives the pass target size.
     const MaterialUniformLayout* layout = context_.materials().layoutFor(pass.shader);
     // The cloud-shadow pass runs before the scene. The previous scene's resource
     // ID can name the atlas being drawn into now.
@@ -1566,11 +1557,7 @@ void PostProcessPipeline::renderPass(PostProcessPass& pass, const rg::PassContex
             if (gpu != TextureHandle::Invalid) device->bindTexture(slot.unit, gpu);
         }
     } else if (glsl) {
-        // Legacy loose-uniform path for raw-GLSL passes (addPass with a
-        // hand-created shader): resolution, in-order extra textures, and the
-        // DrawParams block lifted at creation.
-        // The pass's own size, not the screen's: a chain link that runs at a
-        // fraction of the reference size must sample by ITS texel grid.
+        // Raw-GLSL passes: loose resolution, ordered textures and DrawParams; sized by the pass, not the screen.
         if (shader->hasUniform("u_resolution")) {
             shader->setUniform("u_resolution", glm::vec2(static_cast<f32>(ctx.width), static_cast<f32>(ctx.height)));
         }
@@ -1994,10 +1981,7 @@ void PostProcessPipeline::runChain(std::vector<PostProcessPass>& passes, rg::Res
         // (bloom's and SSAO's last link) lays its result over — not the untouched
         // scene, which would discard every effect earlier in the chain.
         node.reads = {input, effectInput};
-        // Every pass samples the scene's depth, so the scene target has to outlive
-        // the last pass that reads its colour: returned to the pool any earlier,
-        // an SSAO behind a colour grade found no depth and occluded nothing.
-        // Added to, not assigned: the `u_pass_` targets above are dependencies too, and must outlive this pass.
+        // The scene target outlives every pass reading its depth; added to, so `u_pass_` dependencies remain.
         if (scene_has_depth_) node.dependencies.push_back(scene);
         // The motion pass wrote a target this one reads by name, not by unit: the graph owes it ordering
         // (and the pass its place in the culled set), and the pipeline binds it.

@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    transaction.ts
- * @brief   Undo/redo primitive for editor-driven mutation gestures
- *
- * The editor wraps one user gesture (a property edit, a drag, a paste) in
- * a Transaction. Each op in the transaction carries both its forward and
- * reverse closures so the pair can be replayed in either direction without
- * re-deriving state. TransactionManager holds the undo/redo stacks.
+ * @brief   Undo/redo for editor gestures: each op holds forward and reverse closures.
  */
 
 import { log } from '../util/logger';

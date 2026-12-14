@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpineAnimation.hpp
- * @brief   Spine skeletal animation component
- * @details Provides SpineAnimation component for 2D skeletal animation
- *          using the Spine runtime.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Spine 2D skeletal animation.
  */
 #pragma once
 
@@ -31,21 +23,7 @@ namespace esengine::ecs {
 // SpineAnimation Component
 // =============================================================================
 
-/**
- * @brief Spine skeletal animation component
- *
- * @details Contains all data needed to render a Spine skeleton including
- *          skeleton/atlas paths, animation state, and rendering options.
- *
- * @code
- * Entity e = registry.create();
- * auto& spine = registry.emplace<SpineAnimation>(e);
- * spine.skeletonPath = "assets/spine/character.skel";
- * spine.atlasPath = "assets/spine/character.atlas";
- * spine.animation = "idle";
- * spine.loop = true;
- * @endcode
- */
+/** @brief Spine skeleton, atlas, animation state and render options. */
 ES_COMPONENT(renderable=enabled, stability=beta)
 struct SpineAnimation {
     /** @brief Path to skeleton data file (.skel or .json) */

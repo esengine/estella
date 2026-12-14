@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    RenderContext.cpp
- * @brief   Rendering context implementation
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Rendering context implementation.
  */
 
 #include "./RenderContext.hpp"
@@ -181,21 +175,14 @@ void RenderContext::initFrameUbo() {
         GfxContent::retained(), &time);
     device_.setUniformBuffer(TIME_CONSTANTS_BINDING, timeUbo_);
 
-    // Zeroed fallback for the shared per-draw params slot: a shader whose loose
-    // uniforms were lifted into a DrawParams block but whose draw path never
-    // commits (e.g. a raw material shader drawn by the batch path) must still
-    // find a buffer covering its block there — members then read zero, exactly
-    // what their loose-uniform ancestors read.
+    // Zeroed fallback for DrawParams slots no draw path commits.
     const std::vector<u8> zeros(DRAW_PARAMS_FALLBACK_SIZE, 0);
     drawParamsFallback_ = device_.createBuffer(
         {GfxBufferUsage::Uniform, DRAW_PARAMS_FALLBACK_SIZE, /*dynamic=*/false},
         GfxContent::retained(), zeros.data());
     device_.setUniformBuffer(DRAW_PARAMS_BINDING, drawParamsFallback_);
 
-    // A pose, the indirect light where a draw stands, and where its entry is. A POOL
-    // each and not one buffer each, because a block rewritten between two draws of
-    // one pass is read by both — see PerDrawBlocks. A draw's shapes are not one: they
-    // are texels of the record texture its entry names (InstanceConstants.hpp).
+    // Per-draw blocks come from pools: rewriting one buffer between draws of a pass is read by both.
     skinBlocks_.init(device_, static_cast<u32>(sizeof(SkinConstants)));
     // A run per instance, not one for the draw: the block is what a merged draw
     // says about every object in it, and GL wants the whole declared block bound.
@@ -314,10 +301,7 @@ void RenderContext::setFrameTime(f32 elapsedSec, u32 viewportW, u32 viewportH) {
     };
     device_.updateBuffer(timeUbo_, 0, &time, sizeof(time));
 
-    // The backbuffer follows the viewport from the same size source the frame
-    // clock carries: GL tracks the canvas implicitly (no-op), WebGPU
-    // reconfigures its fixed-size swapchain when the size changes. Called at
-    // the top of the frame, before any pass opens.
+    // Resize the backbuffer to the viewport before any pass (needed by WebGPU).
     device_.resizeBackbuffer(viewportW, viewportH);
 }
 

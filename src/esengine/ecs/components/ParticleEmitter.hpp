@@ -102,10 +102,8 @@ struct ParticleEmitter {
     ES_PROPERTY(min=1, step=1, category=Emission)
     i32 maxParticles{1000};
 
-    // Simulated by a compute kernel (WebGPU) or by vertex feedback (WebGL2, mini-games); elsewhere the emitter runs on the CPU,
-    // capped. Gravity, damping, noise, force fields, over-life curves, the floor plane, depth and distance-function
-    // collision, sub-emitters and trails apply; on WebGL2 depth collision, collision events, sub-emitters and trails
-    // keep the emitter on the CPU. A Physics2D/Physics3D scene query is CPU-only.
+    // Simulated on the GPU (compute or feedback), else capped on CPU. Depth collision, events, sub-emitters and
+    // trails stay on CPU under WebGL2; scene queries are CPU only.
     ES_PROPERTY(category=Emission, tooltip="Simulate on the GPU: a compute kernel on WebGPU, vertex feedback on WebGL2 and in mini-games. Falls back to a capped CPU simulation where neither runs, and on WebGL2 for sub-emitters, trails, depth collision and collision events. Physics2D and Physics3D collision is CPU-only.")
     bool gpuSimulation{false};
 
@@ -280,14 +278,8 @@ struct ParticleEmitter {
     ES_PROPERTY()
     bool enabled{true};
 
-    // Sub-emitter — on each parent particle's birth or death, fire the referenced
-    // child emitter's burst at that particle's position. The child is an ordinary
-    // ParticleEmitter entity used as a template (typically rate=0, playOnStart=false
-    // so it only emits when triggered); its burstCount sets the sub-burst size.
-    // `subEmitter` is the child entity's raw id (0 = none). It is stored as u32
-    // rather than Entity so the pointer layout keeps a heap accessor (Entity is
-    // truncated out of the layout); the entity_ref tag still drives the editor
-    // picker and the scene/prefab editor→runtime id remapping.
+    // On a parent particle's birth or death, burst the child emitter entity there. Stored as u32 (0 none) to keep a
+    // heap accessor.
     ES_PROPERTY(enum=SubEmitterTrigger, category=SubEmitter)
     i32 subEmitterTrigger{static_cast<i32>(SubEmitterTrigger::Death)};
 
@@ -300,11 +292,7 @@ struct ParticleEmitter {
     ES_PROPERTY(entity_ref, category=SubEmitter)
     u32 subEmitter{0};
 
-    // Per-particle trail — each particle drags a tapering ribbon along its recent
-    // path (comet tails, sparks, magic streaks). The ribbon reuses the same
-    // triangle-strip batch path as the standalone TrailRenderer; its head takes the
-    // particle's current colour and `trailWidth`, fading to a transparent point at
-    // the tail. Off by default (no history is recorded when disabled).
+    // Each particle drags a ribbon of its path in its colour, `trailWidth` at the head; off records nothing.
     ES_PROPERTY(category=Trail)
     bool trailEnabled{false};
 

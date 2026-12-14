@@ -77,10 +77,7 @@ u32 mulColor(u32 a, u32 b) {
  */
 u32 skinnedBy(const Mesh& mesh, usize joints, bool& warnedBones) {
     if (!mesh.isSkinned() || joints != mesh.inverseBind.size()) return 0;
-    // Posing the first MESH_MAX_BONES leaves the rest indexing a matrix this
-    // draw never uploads — the wrong-matrix read the count check above already
-    // rejects, so it takes the same answer. A chunked skin is drawn a chunk at a
-    // time, each with at most that many, so it may have any number.
+    // Over MESH_MAX_BONES would index unuploaded matrices, so reject; chunked skins stay within it per chunk.
     if (joints > MESH_MAX_BONES && !mesh.isChunked()) {
         if (!warnedBones) {
             warnedBones = true;
@@ -142,15 +139,7 @@ u32 skinPose(ecs::Registry& registry, Entity entity, const Mesh& mesh,
     return count;
 }
 
-/**
- * @brief The world box a skinned mesh can be in, for culling: around its joints, not around its entity.
- *
- * @details A skinned mesh's own transform is not read, so the box its entity would give says nothing once the bones have
- *          carried it elsewhere: an animation that walks a body off its root, or a raised arm, is drawn outside it. A vertex
- *          stays as far from a joint as it was bound, so each joint reaches as far as the bind box does from it.
- *
- * @return False when the entity draws unskinned, and the entity's own box is the answer.
- */
+/** @brief Cull bounds of a skinned mesh around its joints. @return False if unskinned. */
 bool skinnedWorldBounds(ecs::Registry& registry, Entity entity, const Mesh& mesh, bool& warnedBones,
                         glm::vec3& centre, glm::vec3& half) {
     const u32 count = skinJointCount(registry, entity, mesh, warnedBones);
@@ -177,14 +166,8 @@ bool skinnedWorldBounds(ecs::Registry& registry, Entity entity, const Mesh& mesh
 }
 
 /**
- * @brief The shapes this entity is in, as the block one draw is deformed by.
- *
- * @details Only the heaviest MESH_MAX_ACTIVE_MORPHS are taken, and a weight left
- *          out reads as zero — which is what a weight an author never moved
- *          already means. Zero weights are dropped first, so the budget is spent
- *          on shapes that are saying something.
- *
- * @return False when the entity is in the shape the mesh was authored in.
+ * @brief The morph block of a draw: the heaviest nonzero MESH_MAX_ACTIVE_MORPHS.
+ * @return False when in the authored shape.
  */
 bool morphShapes(ecs::Registry& registry, Entity entity, const Mesh& mesh,
                  MorphConstants& out) {
@@ -247,14 +230,7 @@ u32 meshVariant(bool normals, bool lit, bool normalMapped, bool skinned, bool de
          | (motion ? 512u : 0u) | (tangents ? 1024u : 0u) | (direct ? 2048u : 0u);
 }
 
-/**
- * @brief The variant one renderable will be asked for, under this frame's
- *        configuration and this pass's purpose.
- *
- * @details The single derivation, and it hands back the normal-map id it resolved
- *          so the caller does not resolve it twice. A second copy of these facts
- *          drifts the day the key gains another.
- */
+/** @brief The one derivation of a renderable's variant, returning the resolved normal map. */
 /// The surface of a wireframe view and the ink of its edges. Neutral, so a wireframe says
 /// nothing about anyone's colours.
 constexpr glm::vec4 kWireFill{0.075f, 0.075f, 0.08f, 1.0f};
@@ -263,13 +239,7 @@ constexpr glm::vec4 kWireInk{0.9f, 0.9f, 0.9f, 1.0f};
 /// them it would win every pixel and the wireframe would be a handful of dashes.
 constexpr i16 kWireFillBias = 4;
 
-/**
- * @brief What a mesh is drawn as when its view overrides the look: the authored
- *        material, normal map and (for clay) texture and colour are set aside, and
- *        the plain description left drives the same draw path as any other mesh.
- * @details One place, so a mode cannot be half-applied: the variant, the draw key and
- *          the instance record all read the SAME overridden description.
- */
+/** @brief View look overrides (clay, wireframe) applied once, so variant, key and record agree. */
 void applyShading(ecs::MeshRenderer& mesh, ShadingMode mode) {
     mesh.material = 0;
     mesh.normalMap = {};
@@ -373,14 +343,7 @@ lod::LevelSet memberLevelSet(const ecs::LODGroup& group) {
     return lod::levelsFromSizes(sizes, group.cullSize, group.hysteresis);
 }
 
-/**
- * @brief The level @p member's group is drawn at in this collect's view.
- *
- * @details Chosen once per view per frame, by whichever member is collected first, and remembered under the GROUP entity as an
- *          LODGroup's level is under its own: every member of the group reads the same answer, a shadow cast for the view follows
- *          what the view settled on, and an editor's preview of the group holds all its members. A collect that does not select
- *          draws level 0, as it draws an LODGroup's own mesh.
- */
+/** @brief The level a member's LOD group draws in this view, decided once and shared by the group. */
 template <class Collect, class Context>
 u8 memberGroupLevel(ecs::Registry& registry, Collect& collect_ctx, const Context& ctx, const ecs::LODMember& member) {
     const Entity g = Entity::fromRaw(member.group);
@@ -771,10 +734,7 @@ bool MeshPlugin::castInputs(RenderFrameContext& ctx, ecs::Registry& registry, u6
             why |= 16u;
         }
         if (why == 0 && registry.countOf<ecs::MeshSkin>() > 0 && registry.anyChangedSince<ecs::Transform>(since)) {
-            // A skinned mesh is moved by its joints, whose transforms are not its own, so the walk below cannot see it move. It is a mover
-            // whenever anything moves: drawn again each frame on its own while the held casters stay held. (Every caster was taken as
-            // changed whenever a skinned mesh was in the scene and anything moved, so one walking character drew every shadow again
-            // every frame.)
+            // Skinned meshes move by joints, so each is its own mover whenever anything moves; other casters stay held.
             auto skins = registry.view<ecs::MeshSkin, ecs::MeshRenderer>();
             for (Entity e : skins) {
                 const auto& mesh = skins.get<ecs::MeshRenderer>(e);
@@ -1180,12 +1140,8 @@ void emitImpostorCard(RenderCollectContext& collect, const RenderFrame::Impostor
 }
 
 /**
- * @brief Writes the placements of a MeshInstances as instances of one draw per level of detail.
- *
- * @details Each placement is judged on its own: past `drawDistance` from the eye it is not drawn, outside the view it is not drawn, and
- *          past `lodDistance` it is the cheaper mesh. The eye is the SCENE camera's whatever pass this is, so a shadow map is cut
- *          by the distance from the camera and not from the light. What stays is a record each (the entity's model times the
- *          placement, its tint, its normal matrix) and one draw a level.
+ * @brief MeshInstances placements as one instanced draw per level, culled by distance from the scene camera
+ * (also for shadows) and frustum.
  */
 /**
  * @brief How close the nearest drawn placement of a MeshInstances came, as its size over its distance.
@@ -1685,10 +1641,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
         };
     }
 
-    // The walk is timed whole: two clock reads a walk. A clock read is a call out to the page (performance.now), and read at
-    // every phase of every mesh it was four of every ten samples of a profiled frame and most of the time it reported - the
-    // collect looked several times dearer than it was. The split by phase is a build option (ES_PROFILE_COLLECT_PHASES) for
-    // whoever needs it and accepts that the clock is then in the number; a profile with function names says more.
+    // Time the walk whole: per-phase clock reads dominated the profile (ES_PROFILE_COLLECT_PHASES splits).
     const bool timing = FrameProfiler::get().enabled();
 #ifdef ES_PROFILE_COLLECT_PHASES
     constexpr bool phases = true;
@@ -2316,10 +2269,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                     if (volume || slot != 0) key.probeIndex = draw_list.addProbe(probe);
                 }
 
-                // A program still compiling in the background, the material's or the mesh's own: the draw takes the preview
-                // program meanwhile (texture, colour and bake, compiled in place), rather than being left out until the compile
-                // ends. A scene opens with every shape there, lit by its bake, and each surface takes its own shading the frame its
-                // program is ready. It takes no prepass: a prepass left out while its colour draw tests depth for equality is no draw.
+                // While a program compiles, draw with the preview program and skip the prepass, which would leave nothing.
                 bool readyForPrepass = true;
                 if (checkPrograms && key.shaderId != 0) {
                     GfxDevice& device = buffers.device();
@@ -2398,10 +2348,7 @@ void MeshPlugin::collectMeshes(RenderCollectContext& primary, RenderCollectConte
                 key.instanceStride = MESH_INSTANCE_STRIDE;
                 const bool wire = shading == ShadingMode::Wireframe;
                 if (wire) key.depthBias = kWireFillBias;
-                // One draw of `count` records from `offset`, of the geometry `geo`. A cutout that asks for tips gets its soft outer band
-                // as a second, blended draw of the same instances: no depth written, sorted with the other blended draws, and no
-                // surface record.
-                // The indices a draw of `geo` reads: its own, or the cut a clustered mesh is drawn through.
+                // One draw of `count` records; alpha-to-tip cutouts add a blended second draw without depth or surface.
                 BufferHandle cutBuffer = BufferHandle::Invalid;
                 u32 cutIndexCount = 0;
                 // One draw of the run `firstIndex`, `indexCount` of what `emit` would draw: the whole of it, or a skin chunk.

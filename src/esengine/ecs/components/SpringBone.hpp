@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpringBone.hpp
- * @brief   Secondary motion for a chain of bones: hair, tails, cords, cloth edges.
- * @details A SpringBone on the ROOT of a chain makes every entity below it a spring: the
- *          animation still says where each bone would be, and the chain lags behind that pose
- *          by inertia, falls with gravity, and is pulled back toward it. The root itself is
- *          not simulated (it is what the animation or the body drives). The simulation lives
- *          in SpringBoneSystem, keyed by the root entity, so this component stays pure
- *          configuration and scene serialization never sees the transient state.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Secondary motion for a bone chain (hair, tails, cloth) below the root it is on.
+ * @details Simulation state lives in SpringBoneSystem, not in the component.
  */
 #pragma once
 

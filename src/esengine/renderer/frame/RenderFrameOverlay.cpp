@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    RenderFrameOverlay.cpp
- * @brief   The frame's screen-space overlay — one graph pass, no camera.
- *
- * @details The geometry is already in the layout domain when it arrives here
- *          (UILayoutSystem places screen roots in pixels about the origin); this
- *          pass says only how that domain reaches the framebuffer, and it is
- *          TOLD — the projection is an input, so no camera can leak in.
- *
- *          It runs inside the RenderGraph like every other pass. Drawing after
- *          graph_.execute() would be simpler and would break the one rule that
- *          keeps this renderer explicable: the graph is the whole frame.
+ * @brief   The screen overlay, one graph pass with a given projection and no camera.
  */
 #include "./RenderFrame.hpp"
 #include "../draw/ImmediateDraw.hpp"

@@ -80,8 +80,7 @@ MaskScreenBox computeMaskScreenBox(
     }
     if (box.size.x <= 0.0f || box.size.y <= 0.0f) return {};
     auto& transform = registry.get<ecs::Transform>(entity);
-    // The world TRS below is decomposed on demand, so a mask whose transform no
-    // other pass has read this frame would be clipped to where it used to be.
+    // World TRS is decomposed on demand, or a mask clips to its old place.
     transform.ensureDecomposed();
 
     if (transform.worldScale.x == 0 || transform.worldScale.y == 0

@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ShadowPlan.hpp
- * @brief   What each caster asked the shadow atlas for, and what it got.
- *
- * @details A caster the atlas could not fit kept no tiles and cast nothing, and
- *          the frame counted the tiles it DID hand out. So "why does this object
- *          have no shadow" had no answer anywhere in the engine — not a missing
- *          panel, a missing fact.
- *
- *          Header-only and free of the renderer, like LodSelection.hpp: the
- *          giving-way rule is the part worth holding to a criterion, and it
- *          needs no device to be wrong.
+ * @brief   What each caster asked of the atlas and got; testable without a device.
  */
 #pragma once
 
@@ -91,15 +82,7 @@ enum class ShadowClaim : u8 {
     AllowFewer,
 };
 
-/**
- * @brief Claim a complete shadow map, or explicitly allow fewer cascades.
- *
- * @details A sun settles for fewer rather than costing a positional light the map
- *          it cannot shorten. Giving way and RECORDING what it gave way from are
- *          one function, so a caller cannot take the first without the second.
- *          A point light needs all six faces: a partial cube leaves directions
- *          unshadowed and consumes tiles that another complete map could use.
- */
+/** @brief Claim a whole map, recording what gave way: suns accept fewer cascades, point lights need all six faces. */
 inline ShadowGrant claimTiles(ShadowAtlas& atlas, Entity light, u32 want, u32 cells,
                               i32& outFirst, ShadowClaim policy = ShadowClaim::AllOrNothing) {
     ShadowGrant grant{light, want, 0, AtlasRefusal::None};

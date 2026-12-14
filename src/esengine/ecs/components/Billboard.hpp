@@ -3,12 +3,6 @@
 /**
  * @file    Billboard.hpp
  * @brief   A mesh that turns to whoever looks at it.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
  */
 #pragma once
 
@@ -26,12 +20,9 @@ enum class BillboardMode : i32 {
 };
 
 /**
- * @brief Turns the MeshRenderer beside it to face each view that draws it.
+ * @brief Turns the MeshRenderer to face each view (+Z to the viewer, +Y up).
  *
- * @details The rotation is the VIEW's, worked out while the view collects what it draws, so two cameras each see the card face on and the
- *          entity's own Transform is never written: scripts, physics and the editor read the rotation that was authored. The mesh's +Z is
- *          turned toward the viewer and its +Y up, which is how a builtin quad stands; position and scale are the entity's. A shadow map
- *          is a view too, so a card turns to the light there and casts its whole outline.
+ * @details Per view, so the Transform is never written; shadow maps turn it to the light.
  */
 ES_COMPONENT(stability=beta)
 struct Billboard {

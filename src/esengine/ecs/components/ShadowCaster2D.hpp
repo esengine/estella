@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ShadowCaster2D.hpp
- * @brief   Marks an entity as a 2D shadow occluder for the Lit lighting path.
- * @details The render collect path turns each enabled caster into a world-space ring — its
- *          own outline, or the four edges of a box — placed by its Transform, and the 2D
- *          shadow pass DRAWS what that ring
- *          hide from each casting light into a screen-space mask. A Lit fragment then reads
- *          its light's channel of that mask. Drawn rather than solved per pixel, which is what
- *          lets a scene hold as many occluders as it has walls.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   A 2D shadow occluder: its outline or box, drawn per light into a screen mask that Lit reads.
  */
 #pragma once
 
@@ -34,13 +25,7 @@ struct ShadowCaster2D {
     ES_PROPERTY(animatable, min=0, tooltip="Occluder box size in world units (centred on the entity, turning with it). Unused when the caster has an outline.")
     glm::vec2 size{32.0f, 32.0f};
 
-    /**
-     * @brief The occluder's outline in local units, or empty for @ref size's box.
-     * @details Three points or more, in order round the shape; where it sits and how
-     *          it is turned is the Transform's, exactly as the box's is. Traced from
-     *          the sprite's own alpha in the editor, which is where a shape that
-     *          matches the artwork comes from.
-     */
+    /** @brief Outline points (3+) in local units, or empty for the box. */
     ES_PROPERTY()
     std::vector<glm::vec2> path;
 

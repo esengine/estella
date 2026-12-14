@@ -55,10 +55,7 @@ private:
         u32 glTexId = 0;
         f32 uvW = 0.0f;
         f32 uvH = 0.0f;
-        // Atlas margin (border before the first tile) and per-tile step
-        // (tileSize + spacing), in UV units. For a gapless atlas offset=0 and
-        // step==uvW/uvH; a Tiled tileset with margin/spacing shifts each cell so
-        // it samples its own texels instead of the adjacent tile's.
+        // Atlas margin and tile step (size + spacing) in UV.
         f32 uvOffsetX = 0.0f;
         f32 uvStepX = 0.0f;
         f32 uvOffsetY = 0.0f;
@@ -89,11 +86,7 @@ private:
 
     using ChunkMap = std::unordered_map<tilemap::ChunkCoord, ChunkCache, tilemap::ChunkCoordHash>;
 
-    // Geometry the GPU keeps between frames. A layer whose grid sits where it did (no parallax, same tint, same place) draws from here, so a frame
-    // in which no chunk changed uploads nothing and copies no vertex. The unit is a STRIP: one row of chunks, thirty-two of them wide, in
-    // world space. A strip rather than a block of chunks because the merged draw this replaces laid tiles out chunk row by chunk row, and
-    // tiles that overlap (a tall tile over its neighbour, an isometric map) are drawn in that order: strips drawn row by row, slot by slot,
-    // reproduce it, and a square block of chunks would not.
+    // GPU-kept strips (one row of chunks, 32 wide) for unchanged layers; strips keep the tile overlap draw order.
     static constexpr i32 STRIP_CHUNKS = 32;
     // A strip makes a frame with no change free and a frame with one dear: one tile dug is the whole row uploaded again, over a megabyte
     // when the row is full. So a strip whose chunks change is cut into pieces this many chunks wide, of which a change uploads one, until

@@ -67,13 +67,7 @@ inline constexpr u32 kShadowAtlasSize = 2048;
 inline constexpr u32 kShadowCellSize = 512;
 inline constexpr u32 kShadowCascadeCells = 2;
 
-/**
- * @brief The shape a light's map has to cover — the one thing a shadow pass differs by.
- * @details A box of the world for a sun, one cone for a spot, and for a point light six
- *          cones at right angles, because a point lights every direction and no single
- *          projection covers that. Each face is a tile like any other, so the atlas, the
- *          collect, the vertex stage and the depth packing are shared by all three.
- */
+/** @brief What a light's shadow map covers: a box (sun), a cone (spot) or six cones (point). */
 enum class ShadowShape : u8 { Box, Cone, Cube };
 
 enum class BatchVariant : u8 { Plain, Lit, AlphaClip, PremultipliedColor, DisplayOutput, Count };
@@ -128,10 +122,7 @@ public:
     /// How many samples across a light source a soft 2D shadow is drawn with: the quality level's say on the penumbra's smoothness and cost.
     void setShadow2DSoftSamples(u32 samples);
     bool setQualityValue(const std::string& name, f32 value);
-    /// Draws the opaque scene twice, depth alone first (see DrawList::DrawPass). Off unless asked: where a GPU already shades each pixel once
-    /// (a tiled one), the second pass is geometry paid for twice. Enabling takes effect at the next scene collect.
-    /// The horizon a sky that lights the scene draws (its up, and the heights toward a light between which the sun's disc sets), and how
-    /// much it counts: a directional light below it is behind the ground, as the sky's own sun is, and goes out with it. Weight 0 off.
+    /// Horizon of a lighting sky: a directional light below it goes out with the sun. Weight 0 off.
     void setSkyHorizon(const glm::vec3& up, f32 setsBelow, f32 risenAbove, f32 weight) {
         sky_horizon_ = glm::vec4(up, std::clamp(weight, 0.0f, 1.0f));
         sky_horizon_range_ = glm::vec2(setsBelow, std::max(risenAbove, setsBelow + 1e-6f));
@@ -211,28 +202,14 @@ public:
         bool data = false;
     };
 
-    /**
-     * @brief Opens the FRAME, once, before any of its cameras.
-     *
-     * @details begin()/end() bracket one CAMERA, so a decision that must hold
-     *          steady across a frame cannot be made there. The scene's depth
-     *          requirement is rolled forward and applied here
-     *          (@ref applySceneDepthNeed), once, for every camera in the frame.
-     */
+    /** @brief Opens the frame once, before its cameras, applying frame-wide decisions such as scene depth. */
     void beginFrame();
     void setPlanarTime(f32 seconds) { planar_elapsed_ = seconds; }
     /// The frame clock, in seconds: what a light's pulse is read at (LightPulse.hpp).
     void setElapsed(f32 seconds) { elapsed_ = seconds; }
     f32 elapsed() const { return elapsed_; }
 
-    /**
-     * @brief Closes the FRAME, once, after every camera and every overlay.
-     *
-     * @details The pair of beginFrame, and the only place a backend that borrows
-     *          the swapchain image gives it back. Releasing it in end(), which
-     *          runs per CAMERA, leaves the post stack and the overlay drawing
-     *          into an image the surface has taken away.
-     */
+    /** @brief Closes the frame after all cameras and overlays; the only place a swapchain image is released. */
     void endFrame();
 
     void begin(const glm::mat4& view_projection, RenderTargetManager::Handle target = 0);
@@ -310,11 +287,7 @@ public:
     void setScreenOverlayEffect(u32 material);
     void endScreenOverlay(RenderTargetManager::Handle target);
 
-    /** @brief Draws the immediate geometry collected since the screen overlay over
-     *         everything the frame shows, its UI included, in the pixel rect
-     *         @p vpX/@p vpY/@p vpW/@p vpH, through the view-projection it was
-     *         collected with: an editor's handles, which the scene and its UI
-     *         must never cover. Nothing collected draws nothing. */
+    /** @brief Draw editor handles collected after the overlay over everything, in the given rect. */
     void drawOverScreen(i32 vpX, i32 vpY, u32 vpW, u32 vpH, RenderTargetManager::Handle target);
 
     /** @brief Whether the overlay is open — what routes a host's submissions. */
@@ -369,14 +342,7 @@ public:
         u32 waiting = 0;
     };
 
-    /**
-     * @brief Skeletal geometry a caller holds until it renders, owning its bytes.
-     *
-     * @details A scene's batches go straight into the frame being built. A
-     *          preview's cross the ABI, wait for a render call, and are replayed
-     *          — so they cannot be spans into the caller's scratch. Owning the
-     *          bytes is what lets `submit` return and the caller reuse its buffer.
-     */
+    /** @brief Skeletal preview geometry that owns its bytes until rendered. */
     struct PendingSkeletalBatch {
         std::vector<f32> vertices;
         std::vector<u16> indices;
@@ -391,16 +357,8 @@ public:
     };
 
     /**
-     * @brief Batch vertices posed by a skeletal runtime, drawn as one entity's geometry.
-     * @details Serves every such runtime — Spine and DragonBones both arrive here — and
-     *          links none of them: what crosses is x,y,u,v,r,g,b,a per vertex. @p materialId
-     *          is the entity's material, resolved the way a Sprite's is (0 = the batch shader).
-     *
-     *          A skeleton a Canvas holds paints by its place in the tree, like the controls round
-     *          it (unless its author named a layer), and one a SCREEN Canvas holds is drawn by the
-     *          screen overlay and by no camera: each call lands only in the collect it belongs to.
-     *          @p treeAlpha is the opacity the UI tree above it multiplies in, and @p cullBit its
-     *          Canvas' layer bit, as text carries them (0 = drawn by every camera).
+     * @brief Skeletal vertices (x,y,u,v,rgba) drawn as one entity (Spine, DragonBones).
+     * @details Screen Canvas skeletons go to the overlay collect only. @param cullBit 0 is every camera.
      */
     void submitSkeletalBatch(
         const f32* vertices, i32 vertexCount,
@@ -427,10 +385,7 @@ public:
     RenderTargetManager& targetManager() { return target_manager_; }
 
     /**
-     * @brief Draws material @p material through @p shader (a PostProcess-domain shader) into the rect (x, y, w, h) of render target
-     *        @p target, before the next frame's scene: a surface baked into a texture, a material drawn to a render target.
-     * @details The shader takes the material's values by name (MaterialStore::bindThrough), with @p a and @p b as its params
-     *          `u_bakeA` and `u_bakeB`: what this one draw is of. A bake whose program is still compiling waits for it.
+     * @brief Bake a material through a PostProcess shader into a target rect before the next frame.
      * @return A ticket for materialBakeState.
      */
     u32 queueMaterialBake(u32 material, u32 shader, u32 target, u32 x, u32 y, u32 w, u32 h, const glm::vec4& a, const glm::vec4& b);
@@ -472,14 +427,7 @@ public:
     // steps left here. Switch before projection rounding can reach clear depth.
     static constexpr u32 widePerspectiveDepthRatio() { return 1u << 21; }
 
-    /**
-     * @brief The LOD decision @p view last made about @p entity: the level, what
-     *        the bare thresholds asked for, the stand-ins reachable, the size.
-     *
-     * @details A read of what was RECORDED where the choice was made: an editor
-     *          explaining a level has to agree with the frame that drew it, and
-     *          the only way to be sure is to not compute it twice.
-     */
+    /** @brief The recorded LOD decision `view` last made for `entity`. */
     /** @brief What the last frames drew of `entity`'s Cluster LOD mesh (see RenderTypePlugin::clusterInspect). */
     bool clusterInspect(Entity entity, u32& outTriangles, u32& outClusters) const {
         for (const auto& plugin : plugins_) {
@@ -500,14 +448,7 @@ public:
         return state && state->fading(view, entity, lod::kFadeSeconds, outFrom, outProgress);
     }
 
-    /**
-     * @brief Show @p level for @p entity in @p view instead of the level that
-     *        view chose; @ref lod::kNoPreview goes back to choosing.
-     *
-     * @details View state, never component state: a group is authored policy and
-     *          is the same everywhere. The choice is still made and remembered
-     *          while a preview stands, so leaving one obeys the selector again.
-     */
+    /** @brief Preview `level` in `view`; lod::kNoPreview returns to automatic. View state only. */
     void setLodPreview(u32 view, Entity entity, u8 level, ecs::Registry* registry = nullptr) {
         lod_worlds_.preview(registry, view, entity, level);
     }
@@ -600,17 +541,7 @@ public:
     const LightCapReport& lightCap() const { return light_cap_; }
     glm::vec4 primarySun() const { return context_.lights().primarySun(); }
 
-    /**
-     * @brief The editor view's own lighting, in place of the scene's.
-     *
-     * @details VIEW state, not scene state: nothing here is a component, nothing is
-     *          saved, and a host that never calls the setter (every packaged build)
-     *          lights the scene by its own lights exactly as before. In studio mode
-     *          the frame ignores the scene's lights and lights with a neutral sky,
-     *          a key and a fill, so a model the scene left dark can be read. The
-     *          scene's environment may still be drawn as the BACKGROUND (`showSky`):
-     *          seeing the sky and being lit by it are separate questions.
-     */
+    /** @brief The editor view's lighting in place of the scene's (studio rig); view state, never saved. */
     struct ViewLighting {
         bool studio = false;
         /// Degrees about +Y that the key and fill turn together.
@@ -627,13 +558,7 @@ public:
     /// Whether the frame found a scene environment it could draw as the background.
     bool sceneSkyAvailable() const { return scene_sky_available_; }
 
-    /**
-     * @brief Switch the frame to linear-light rendering (project colorSpace).
-     * @details Sets the global ES_LINEAR shader input, linearizes CPU-side
-     *          authored colors (lights, clears), and forces the post-process
-     *          capture+blit so the final OETF encode always runs. Call before
-     *          shaders compile; a later flip requires a reload.
-     */
+    /** @brief Linear-light rendering (ES_LINEAR); set before shaders compile. */
     void setColorSpace(bool linear);
     bool linearColor() const { return linear_color_; }
 
@@ -651,33 +576,18 @@ public:
     u32 getSnapshotWidth() const { return snapshot_w_; }
     u32 getSnapshotHeight() const { return snapshot_h_; }
 
-    /**
-     * Lands the replay snapshot's async readback: 0 = still pending (poll again
-     * after yielding to the event loop), 1 = pixels are in the snapshot buffer
-     * (getSnapshot* serve them), 2 = no readback in flight / it failed.
-     * GL completes at request time, so the first poll reports 1 — callers use
-     * one polling loop for both backends.
-     */
+    /** Snapshot readback: 0 pending, 1 ready, 2 none or failed. */
     i32 pollSnapshotReadback();
 
     /**
-     * Render @p registry once to an offscreen @p w×@p h target with @p viewProjection and read
-     * the RGBA pixels back (queried via getPreview*). A self-contained mini-frame (no
-     * post-process) reusing the real collect+execute path, so a material preview matches the
-     * viewport exactly. The projection is relative to @p origin, independent of the viewport's
-     * origin. Clobbers the transient draw list/pool, which the next real frame rebuilds.
+     * Render a registry once offscreen and read it back (getPreview*), through the real collect path. `origin`
+     * relative; clobbers the transient lists.
      */
     bool renderToTarget(ecs::Registry& registry, const glm::mat4& viewProjection, u32 w, u32 h,
                         const glm::dvec3& origin = glm::dvec3(0.0));
     /**
-     * A whole world into the same preview target: @p registry as a camera with
-     * @p worldViewProjection sees it, then — when @p screenProjection is given —
-     * its screen-space UI over it, as the overlay pass draws it. @p uiData is that
-     * registry's laid-out UI; the frame's own binding, overlay projection and
-     * render origin are restored afterwards, so the viewport's next frame is
-     * untouched. @p lighting is the picture's own — the studio rig, or the
-     * registry's lights — never whatever the viewport happens to be set to.
-     * What a prefab preview draws: an instance in a world of its own.
+     * @brief Render a registry (world, then its screen UI) to the preview target with its own lighting, restoring
+     * the frame's state.
      */
     bool renderRegistryToTarget(ecs::Registry& registry, Shared<const ecs::UIRenderData> uiData,
                                 const glm::mat4& worldViewProjection, const glm::mat4* screenProjection,
@@ -738,14 +648,7 @@ public:
 
     void addPlugin(std::unique_ptr<RenderTypePlugin> plugin);
 
-    /**
-     * @brief Make ready the programs @p entities will need, drawing nothing.
-     *
-     * @details Ordinary renderer code, reachable by anything inside the engine —
-     *          a residency lifecycle that wants a cell render-ready before it is
-     *          seen would call THIS. The only thing gated to test builds is the
-     *          WASM adapter that lets a driver call it from outside.
-     */
+    /** @brief Ready the programs `entities` need without drawing. */
     RenderPrewarmResult prewarmPrograms(ecs::Registry& registry, const Entity* entities, u32 count);
 
     /** @brief The same readiness, from a prepared cell's own description — no
@@ -758,14 +661,7 @@ public:
     /** @brief The vertex bytes staged for @p layout since the last begin(). */
     u32 stagedVertexBytes(LayoutId layout) const { return pool_.vertexBytesUsed(layout); }
 
-    /**
-     * @brief Whether the camera being rendered right now would draw something of
-     *        @p layer at these world bounds.
-     *
-     * @details The frame's OWN frustum and culling mask, both set by `begin`
-     *          for the camera in hand — asked rather than reimplemented, so
-     *          geometry from outside `collect` is culled by the same fact.
-     */
+    /** @brief Whether the current camera would draw this layer at these bounds (its frustum and mask). */
     bool visibleToCamera(i32 layer, const glm::vec3& center, const glm::vec3& halfExtents) const;
 
     u32 batchProgram(BatchVariant variant);
@@ -849,13 +745,8 @@ private:
     /// The other half of this camera's cull, rebuilt from the scene each collect.
     OcclusionView occlusion_;
     /**
-     * @brief Depth occlusion (QualityValue::DepthOcclusion): what a view drew, as an occluder for the frames after it.
-     *
-     * @details A pass after the scene reduces its depth to a grid of farthest depths (OcclusionView::kSize a side), read back
-     *          without waiting; when it lands, the next collects of that view take it into the occlusion grid beside the
-     *          declared boxes (OcclusionView::addDepthGrid). Per view, because a grid says what ONE eye saw. Only a grid
-     *          at most kDepthOcclusionMaxAge renders of that view old is used: what moved in the scene since is the one thing
-     *          it cannot know, and a few frames bound how late something stepping out from behind a mover can appear.
+     * @brief Depth occlusion: a view's reduced farthest depths, read back and used as occluders by its later frames.
+     * Only grids at most kDepthOcclusionMaxAge old.
      */
     struct DepthOcclusionGrid {
         ReadbackHandle readback = ReadbackHandle::Invalid;
@@ -1050,14 +941,7 @@ private:
     /// the list. Runs inside the graph, like every other pass's draw.
     void drawScreenOverlay();
 
-    /**
-     * @brief Tells the capture whether to carry a depth attachment.
-     *
-     * @details Chosen when the capture is BUILT, before this frame has collected,
-     *          so the PREVIOUS frame answers and an unanswered one (boot) gets
-     *          depth. Released once a frame proves nothing needs it, latched on
-     *          once anything does — culling would make a per-frame answer flap.
-     */
+    /** @brief Whether the capture needs depth, answered by the previous frame and latched on so it does not flap. */
     void applySceneDepthNeed();
     /// Gathers the scene's enabled Light components into the per-frame LightConstants UBO
     /// (point/directional into the light array, ambient summed). Run each frame in collectAll;
@@ -1145,31 +1029,15 @@ private:
     rg::ResourceId planar_resource_ = rg::kNoResource;
     void releasePlanarCaptures();
 
-    /// Makes this ambient light the frame's environment, when it names one that is
-    /// loaded; `scale` (colour times intensity) is folded into the coefficients.
-    /// @p withoutSun lights with the sky alone, where a light casts its sun.
-    /// @return false when it names none, leaving the caller to add a flat term.
+    /// Make this ambient light the frame's environment if it names a loaded one, folding in `scale`.
+    /// @return false when it names none.
     bool collectEnvironment(const ecs::Light& light, const glm::vec3& scale, bool withoutSun);
     /// The environment an Ambient light lights with: its own, else the sky's (setSkyEnvironment).
     resource::EnvironmentHandle environmentOf(const ecs::Light& light) const;
     resource::EnvironmentHandle sky_environment_{};
-    /**
-     * @brief Decides what the shadow pass will draw, without drawing any of it.
-     *
-     * @details Runs in collectAll, where nothing may touch the GPU: it allocates
-     *          the squares, builds each projection and drops the ones whose frustum
-     *          misses the scene. The tiles are published before the scene collects,
-     *          because the atlas id travels into every receiving draw's key.
-     */
+    /** @brief Plan shadow tiles without touching the GPU, publishing them before the scene collects. */
     void buildShadowPlan(ecs::Registry& registry);
-    /**
-     * @brief Declares the pass that fills the atlas, ahead of the scene that reads it.
-     *
-     * @details Ordering is the graph's to know, not a matter of this call coming
-     *          first: the scene names the atlas, so the graph keeps this pass alive
-     *          and runs it before the one that samples it. @p registry is captured
-     *          for the collect the pass does, and outlives execute().
-     */
+    /** @brief Declare the atlas pass; the graph orders it before the scene that reads the atlas. */
     void declareShadowPass(ecs::Registry& registry);
     /// The queued material bakes, as passes before the scene (queueMaterialBake).
     void declareMaterialBakes(ecs::Registry& registry);
@@ -1196,10 +1064,7 @@ private:
     ReceiverMaps declareCausticReceivers(ecs::Registry& registry, const MaterialBake& bake, const glm::vec4& sun,
                                        glm::dvec2 lowerCorner, f64 heightOrigin, usize index);
 #endif
-    /// Collects every planned square's occluders into its list, and answers what they would draw as one number
-    /// (shadow_drawn_key_): the squares, their views, the draws, their records and their materials. False when
-    /// something in them can change without the number changing (a material that moves its vertices, records a
-    /// compute pass wrote), and the atlas must be drawn whatever the number says.
+    /// Collect every planned square's casters and hash what they draw; false when something can change unhashed.
     enum class ShadowTextureChange : u8 { None, Contents, Binding };
     bool collectShadowViews(ecs::Registry& registry, u64 inputs, bool vouched, u64 heldInputs, bool heldVouched,
                             ShadowTextureChange textureChange, u64& key);
@@ -1209,14 +1074,7 @@ private:
     /// The shadow pass's body: the lists collectShadowViews made, drawn. The graph has bound and cleared the atlas.
     void executeShadowPass();
 
-    /**
-     * @brief Gathers the frame's 2D occluders and hands the casting lights a mask channel.
-     *
-     * @details Runs inside collectLights, where nothing may touch the GPU: it turns each
-     *          enabled ShadowCaster2D into world-space edges and picks which lights the
-     *          mask can carry. A light past the cap keeps lighting the scene and stops
-     *          shadowing — said out loud in the plan rather than silently.
-     */
+    /** @brief Turn 2D casters into world edges and assign mask channels; lights past the cap light without shadowing. */
     void collectShadow2D(ecs::Registry& registry);
     /// The edges of the painted cells of each tilemap layer that casts 2D shadows, as open segments in shadow_rings_2d_.
     void collectTileShadows2D(ecs::Registry& registry);
@@ -1238,14 +1096,8 @@ private:
     void releaseShadow2DResources();
 
     /**
-     * @brief The frame's screen-space layers: one RGBA8 2D array the size of the target, which every lit program reads at one unit.
-     *
-     * @details What the engine hands lit shading per pixel of the screen (the 2D shadow mask, the 2D light-shape mask, and what comes
-     *          later) is a layer of this array rather than a texture on a unit of its own, so a new kind costs a layer and not one
-     *          of the 16 textures a fragment stage has on every device. Layer 0 is the first 2D shadow mask; layer 1 the shape mask,
-     *          or in a frame with no cookie the second shadow mask (lights 5 to 8). Called once the collects have said which this
-     *          frame draws, before any pass is declared: every layer of the frame is imported from one array, and one that grew
-     *          after a layer was imported would leave that layer drawing into the old one.
+     * @brief Screen-space layers in one RGBA8 array read at one unit, sized before any pass is declared.
+     * @details Layer 0 the first 2D shadow mask, layer 1 the shape mask or the second shadow mask.
      */
     void prepareFrameScreen();
     /// The graph resource a pass draws layer @p layer of the frame's array through.
@@ -1331,14 +1183,7 @@ private:
     const resource::ShaderHandle& batchVariantHandle(const std::vector<std::string>& features);
     resource::ShaderHandle compileBatchVariant(const std::vector<std::string>& features);
 
-    /**
-     * @brief What a light needs a shadow map FOR — everything the pass differs by.
-     *
-     * @details A sun's map covers a stretch of the view, a spot's its cone and a point's
-     *          every direction, so the three build different projections and share the
-     *          pass after that. A description rather than a flag on the light, because
-     *          the cap sort reorders those and this has to survive it.
-     */
+    /** @brief What a shadow map is needed for (sun, spot or point), kept apart from the reorderable light list. */
     struct ShadowCaster {
         u32 slot = 0;
         /// The light that asked. Carried for the same reason `slot` is — the cap sort
@@ -1479,14 +1324,7 @@ private:
     FramebufferHandle scene_fbo_ = FramebufferHandle::Default;
     /// The camera's rect within its target; the scene pass carries it.
     GfxDevice::Viewport scene_viewport_{};
-    /**
-     * @brief One occluder's outline in @ref shadow_points_2d_ — what a shadow is cast from.
-     *
-     * @details A ring rather than loose edges: a shadow is thrown by the SILHOUETTE —
-     *          the two points of the outline a light sees the edges of — and what lies
-     *          behind it is one shadow. Per edge, the shadows of one box overlap, and
-     *          the overlap is a question a ring never raises.
-     */
+    /** @brief An occluder outline: rings, since a silhouette casts one shadow where loose edges overlap. */
     struct ShadowRing2D {
         u32 first = 0;
         u32 count = 0;
@@ -1717,14 +1555,7 @@ private:
     /// What the pass will draw, in atlas order. Empty = nothing asked for a map, and
     /// no pass is declared.
     std::vector<ShadowView> shadow_views_;
-    /**
-     * @brief The shadow pass's own transient buffers and draw list.
-     *
-     * @details Not the scene's. By the time the graph runs the pass, flush() has
-     *          finalized and uploaded the scene's list, and the scene pass is still to
-     *          come — a shadow collect through the same pool would overwrite the
-     *          vertices the scene is about to draw from.
-     */
+    /** @brief The shadow pass's own buffers and list: the scene's are uploaded and not yet drawn. */
     TransientBufferPool shadow_pool_;
     /**
      * @brief The motion pass's own buffers and draw list, for the same reason as the shadow pass's:

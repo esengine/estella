@@ -41,14 +41,7 @@ class MaterialStore;
 class RenderFrame;
 class SkinCache;
 
-/**
- * @brief What a collect is FOR — the phase, not a feature the geometry has.
- *
- * @details A shadow collect draws the scene's meshes from somewhere else for a
- *          different answer: depth only, no material, no light. A bool per phase
- *          would multiply as the frame gains passes, and two could be set at
- *          once — which no phase ever is.
- */
+/** @brief What a collect is for (a phase, never two at once): shadow collects need depth only. */
 enum class RenderPurpose : u8 {
     Scene,
     ShadowDepth,
@@ -138,12 +131,8 @@ struct CameraView {
 };
 
 /**
- * @brief Where parallax is measured from, when it is not the camera drawing the frame.
- * @details A parallax layer is placed by where the camera is, which is the game's camera in a game. The
- *          editor draws the scene through its own eye, and measuring from that made layers slide whenever
- *          the view panned or zoomed, while moving the game's camera moved nothing. The editor sets this to
- *          the game camera's centre (or to the world origin, where layers sit as authored); a game leaves it
- *          unset. World units; one anchor serves every collect of the frame, so it is set between frames.
+ * @brief Where parallax is measured from when not the drawing camera: the editor anchors it on the game camera.
+ * World units, one per frame.
  */
 struct ParallaxAnchor {
     bool set = false;
@@ -247,14 +236,7 @@ struct RenderPrewarmResult {
         }
     }
 
-    /**
-     * @brief A stable name for the SET of program requirements described here.
-     *
-     * @details Order-independent and duplicate-insensitive, because the question
-     *          is which programs are needed and not how often each was asked
-     *          for. Two derivations of the same content therefore agree, and a
-     *          requirement arriving or leaving is what changes the answer.
-     */
+    /** @brief An order-independent, duplicate-insensitive digest of the required programs. */
     u64 requirementDigest() const {
         std::vector<u64> sorted(materialKeys);
         std::sort(sorted.begin(), sorted.end());
@@ -373,14 +355,7 @@ struct RenderCollectContext {
         return index < screen_root_by_index->size() && (*screen_root_by_index)[index] == only_root;
     }
 
-    /**
-     * @brief Whether a renderable bounded by @p centre / @p halfExtents is drawn.
-     *
-     * @details TWO questions, one answer: outside the view, and inside it behind
-     *          something solid. @p depthTested admits the second — an occluder may
-     *          refuse only a draw a DEPTH TEST would have hidden anyway, since one
-     *          that ignores depth paints over the wall and really is seen.
-     */
+    /** @brief Whether a renderable is drawn: in view and, if depth-tested, not behind an occluder. */
     bool visible(const glm::vec3& centre, const glm::vec3& halfExtents, bool depthTested,
                  u32 planesToCheck = Frustum::kAllPlanes) {
         // A screen element is on the screen by construction, with no camera to be
@@ -408,24 +383,10 @@ struct RenderCollectContext {
         return isOverlay() ? 0.0f : camera.viewDepth(worldPos);
     }
 
-    /**
-     * @brief How many renderables this collect's frustum rejected.
-     *
-     * @details Written by the plugins at their `continue`: a cull leaves no draw
-     *          and no pixel, so where it happens is the only place to count it.
-     *          Counts THIS collect — a shadow face has a context of its own, and
-     *          what its frustum skipped is `render.shadow.collects`.
-     */
+    /** @brief Renderables this collect's frustum rejected, counted where plugins cull. */
     u32 culled = 0;
 
-    /**
-     * @brief How many of those @ref culled an OCCLUDER refused.
-     *
-     * @details A subset, not a second total: the plugin counts the cull where it
-     *          happens and this says which question rejected it. One number for
-     *          both cannot tell an occluder that stopped working from a camera
-     *          that turned away.
-     */
+    /** @brief The subset of @ref culled that an occluder refused. */
     u32 occluded = 0;
 
     /**
@@ -435,14 +396,7 @@ struct RenderCollectContext {
      */
     u32 lightsSpared = 0;
 
-    /**
-     * @brief Which view is looking, where its level choices are kept, and where
-     *        the selections it makes are counted.
-     *
-     * @details A null `state` is what a collect that must not select says: the
-     *          shadow pass draws level 0 rather than borrowing a camera's answer,
-     *          which would make the answer the entity's rather than the view's.
-     */
+    /** @brief The collecting view and its level choices; a null `state` (shadow pass) draws level 0. */
     struct LodView {
         u32 view = 0;
         lod::LodViewState* state = nullptr;
@@ -476,13 +430,7 @@ inline glm::vec3 towardViewer(const glm::vec3& worldPos, const CameraView& camer
     return camera.eye.w < 0.5f ? glm::vec3(camera.eye) : glm::vec3(camera.eye) - worldPos;
 }
 
-/**
- * @brief The side vector a ribbon widens along: perpendicular to both its path and
- *        the viewer, so the strip faces the eye instead of lying in one plane.
- * @details @p lastSide carries a segment aimed straight at the viewer — no width it
- *          could see, so no side of its own. Flat scenes are the degenerate case:
- *          the eye direction is +Z and this reduces to the XY perpendicular.
- */
+/** @brief A ribbon's width direction, facing the eye; `lastSide` covers segments aimed at it. */
 inline glm::vec3 ribbonSide(const glm::vec3& tangent, const glm::vec3& worldPos,
                             const CameraView& camera, const glm::vec3& lastSide) {
     const glm::vec3 side = glm::cross(towardViewer(worldPos, camera), tangent);
@@ -524,14 +472,7 @@ inline glm::vec2 flatTurnZ(const glm::quat& rotation) {
     return {(w * w - z * z) / n, 2.0f * w * z / n};
 }
 
-/**
- * @brief The world AABB of a turned box: its centre and half-extents, from a local
- *        box and the position, rotation and scale that place it.
- *
- * @details Each axis takes |R| * halfExtents, which is exact for a box. One function
- *          because two things derive it — a mesh's cull and a shadow map's fit — and
- *          a rotation dropped from either bounds a model by a box smaller than itself.
- */
+/** @brief World AABB of a turned box (|R| * halfExtents), shared by mesh culling and shadow fitting. */
 inline void orientedWorldAabb(const glm::vec3& position, const glm::quat& rotation,
                               const glm::vec3& scale, const glm::vec3& localMin,
                               const glm::vec3& localMax, glm::vec3& outCentre,
@@ -567,21 +508,11 @@ public:
     /** The preceding pass has released its draw list. Retired GPU buffers may be recycled. */
     virtual void beginPass() {}
 
-    /**
-     * @brief Whether what this plugin draws belongs in a shadow map.
-     *
-     * @details A map holds depth written from the light, and only geometry drawn
-     *          through the depth-only variant writes any. Anything else reaches
-     *          the atlas as COLOUR, which every receiver then reads back as a
-     *          depth — so the default is no, and a plugin that casts says so.
-     */
+    /** @brief Whether this plugin draws depth into shadow maps; other output would be read back as depth. */
     virtual bool castsShadows() const { return false; }
     /**
-     * @brief For a plugin that casts: one number for everything its depth collect reads apart from the shadow views and the
-     *        frame's camera, so a frame whose number, views and camera match those of the frame that drew the shadow map
-     *        need not collect it again.
-     * @return False when it cannot vouch for what it would read (the frame then collects). Asked once a frame, before the
-     *         shadow collect; a plugin may keep what it needs between calls.
+     * @brief A number for everything a plugin's depth collect reads besides views and camera, so unchanged shadows
+     * are not recollected. @return False if it cannot vouch.
      */
     virtual bool castInputs(RenderFrameContext& /*ctx*/, ecs::Registry& /*registry*/, u64& /*key*/) { return false; }
     virtual bool castHeldInputs(u64& /*key*/) const { return false; }
@@ -610,14 +541,7 @@ public:
         collect(moving);
     }
 
-    /**
-     * @brief Make ready the programs @p entities will be asked for, drawing none.
-     *
-     * @details What it readies is derived by the SAME rule the collect derives it
-     *          by, so a caller cannot ready a variant the draw will not ask for.
-     *          `shadowPasses` says whether this scene also renders depth, which
-     *          needs its own variant. The default readies nothing.
-     */
+    /** @brief Ready the programs `entities` need by the collect's own rule, without drawing. */
     /**
      * @brief Puts this type's skinned renderables that go through the skin cache into this frame's schedule: once a frame,
      *        before any view collects, so every pass of the frame draws what one dispatch posed. The default has none.

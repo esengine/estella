@@ -2,19 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    FrameConstants.hpp
- * @brief   Per-frame shader constants shared via a single Uniform Buffer Object.
- * @details The engine's per-frame data (the view-projection) lives in exactly one
- *          UBO, bound once per frame at FRAME_CONSTANTS_BINDING. Every engine shader
- *          declares `layout(std140) uniform FrameConstants { mat4 u_projection; };`
- *          and Shader::compile auto-links that block to the binding point — there is
- *          no loose per-shader u_projection upload. This is the first non-texture
- *          resource of the eventual BindGroup model.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The one per-frame UBO (view-projection and friends), bound at FRAME_CONSTANTS_BINDING.
  */
 #pragma once
 
@@ -30,11 +18,8 @@
 namespace esengine {
 
 /**
- * @brief CPU mirror of the GLSL FrameConstants block (std140).
- * @details A mat4 at 0, a vec4 at 64 and a mat4 at 80 need no std140 padding.
- *          Append future fields here and in ShaderParser's injected block in the
- *          same order. camera: w = 1 means xyz is the eye's world position
- *          (perspective), w = 0 that xyz points at the viewer.
+ * @brief CPU mirror of the std140 FrameConstants block; append here and in ShaderParser's block in the same
+ * order. camera: w = 1 is the eye position, w = 0 the direction to the viewer.
  */
 struct SceneDistanceFog {
     // Near distance, far distance and intensity. Zero intensity keeps the
@@ -106,14 +91,7 @@ inline glm::mat4 jitterViewProjection(const glm::mat4& viewProjection, const glm
     return jittered;
 }
 
-/**
- * @brief The projection @p p as a device keeping @p range wants it.
- *
- * @details The engine builds for [-1, 1], so MinusOneToOne returns @p p itself and
- *          such a device is handed the matrix bit for bit. ZeroToOne averages row 2
- *          with row 3, which is that remap written as a matrix; the viewpoint
- *          cameraFromViewProjection reads is invariant under it.
- */
+/** @brief The projection for a device's clip depth range; [-1, 1] passes through unchanged. */
 inline glm::mat4 toClipDepthRange(const glm::mat4& p, ClipDepthRange range) {
     if (range == ClipDepthRange::MinusOneToOne) return p;
     glm::mat4 out = p;

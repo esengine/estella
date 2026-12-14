@@ -2,20 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    installNativeAot.ts
- * @brief   Compiled systems on a host that loads a library, not a wasm module.
- *
- * @details The web road hands the module the engine's memory and packs the rows
- *          here. A native host IS the engine's process: an address is a pointer
- *          nothing in JS can hold, so the host packs them and this says only
- *          which system to run (`es_aot_*`, native/host/bindings/AotBindings.cpp).
- *
- *          What stays on this side is what only this side knows. Where a script
- *          component's rows are, because the pool is ours and it MOVES them; and
- *          the Changed ticks, because compiled code never calls back and the
- *          host has no idea who is watching.
- *
- *          Refuses rather than degrades, exactly as the wasm road does: the
- *          handshake is checked here too, at the width a loading host runs at.
+ * @brief   AOT on a native host, which packs rows itself; this side supplies pool row locations and Changed ticks.
+ * @details Refuses on a handshake mismatch, as the web road does.
  */
 
 import { getComponent, isBuiltinComponent, type AnyComponentDef } from '../component';
@@ -167,11 +155,7 @@ export function installNativeAot(opts: InstallNativeAotOptions): AotRuntime | nu
             if (at >= 0) byName.set(decl.name, at);
         }
 
-        // The handshake at the loading width, over the WHOLE manifest — that is
-        // what the module is. The exports throw because the host holds the function
-        // pointers here, so a twin's `call` reaching one is a bug, loudly.
-        // The artifact is the host's to read here, so the pairing comes back from
-        // it rather than off an export this side can reach.
+        // Handshake the whole manifest at the loading address width; the host owns the function pointers and artifact.
         const paired = bindings.contract?.() ?? '';
         systems.install(opts.manifest, exports, (name) => getComponent(name), {
             addressBytes: NATIVE_ADDRESS_BYTES,
@@ -301,13 +285,8 @@ class NativeAotDispatch implements AotDispatcher {
         }
         this.reportPools_(lifetime);
         if (this.world.entityLifetime !== lifetime) return true;
-        // The epoch goes with the call: the host keeps last frame's row table
-        // when nothing moved, and only this side can say whether a script pool
-        // gained or lost a row.
-        //
-        // Negative means the host still cannot name everything this system
-        // reads — a pool with no rows yet, a resource nothing has written.
-        // The interpreter keeps it this frame and it is asked again next.
+        // Pass the layout epoch so the host can reuse its row table. Negative: something is still unnameable, so
+        // interpret this frame.
         if (this.bindings.run(at, this.world.scriptLayoutEpoch()) < 0) return this.world.entityLifetime !== lifetime;
         // The counter `App.compiledSystems` reports to say installed is not RAN.
         // It was web-only, so on the road whose fallback is by design the

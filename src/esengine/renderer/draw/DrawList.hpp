@@ -84,16 +84,8 @@ public:
     /// the same list is executed into other targets, which have no second output to take.
     void setGBufferPass(bool on) { gbuffer_pass_ = on; }
 
-    // Each merged command resolves to an immutable pipeline (program + layout + blend +
-    // depth + stencil + cull) bound via GfxDevice::setPipeline; per-draw dynamic state
-    // (scissor, stencil ref, textures) is applied directly. Per-frame constants come from
-    // the FrameConstants UBO bound by RenderContext; per-material constants from each
-    // command's material UBO, bound here via MaterialStore::bindForDraw.
-    // white_texture_id fills a Batch draw's unused sampler slots — a STABLE texture
-    // so those slots stay pinned across draws and the bind cache dedups them
-    // (filling with the draw's own tex re-pointed all 8 units on every tex change).
-    /// Which of the list's draws an execute makes. A draw whose material reads the picture behind it (`u_sceneColor`) has to be
-    /// made after a copy of that picture is taken, so the frame executes the list twice: the rest, then those.
+    // Each command binds an immutable pipeline; scissor, stencil ref and textures are dynamic. white_texture_id fills
+    // unused slots stably for bind caching. Phase selects draws that need the scene copy.
     enum class Phase : u8 { All, WithoutSceneColor, SceneColorOnly, OpaqueOnly, BlendedOnly, ScreenColorOnly };
     /// What a run of the list is for. A depth prepass draws the opaque surfaces that have a depth program, into the depth buffer alone; the colour
     /// pass that follows (`ColorAfterPrepass`) draws those same surfaces where their depth is equal to what is there, so a pixel is shaded once, for
@@ -186,11 +178,8 @@ public:
     u64 contentHash(u64 seed) const;
 
     /**
-     * @brief contentHash with the instance records each command reads from @p pool in place of where they lie in it: two lists
-     *        that draw the same records hash the same wherever another list's records pushed them. For one list among several
-     *        filling a pool.
-     * @param trusted Cleared when a command reads what this cannot hash: records a compute pass wrote, or vertices with no
-     *        stride to measure them by.
+     * @brief contentHash by instance record contents instead of positions, for lists sharing a pool.
+     * @param trusted Cleared when something cannot be hashed.
      */
     u64 contentHashOfRecords(u64 seed, TransientBufferPool& pool, bool& trusted) const;
     const DrawCommand& command(u32 index) const { return commands_[index]; }
@@ -201,10 +190,7 @@ public:
     void setYSortMask(u32 mask) { ysort_mask_ = mask; }
     u32 ySortMask() const { return ysort_mask_; }
 
-    // Bit i set ⇒ layer i (0..31) is painted in TREE order: its draws sort by where their entity stands in the hierarchy (a preorder walk,
-    // children in their list order), whatever they are — a sprite, a label, a shape. That is how a scene of nodes is stacked in an authoring
-    // tool that has no per-material or per-depth ordering, and it is the only order in which a panel can cover the text of the panel
-    // beneath it: ordered by shader, every label would land above every image of the layer.
+    // Layers in this mask paint in tree order (preorder hierarchy), as authoring tools stack nodes.
     void setTreeMask(u32 mask) { tree_mask_ = mask; }
     u32 treeMask() const { return tree_mask_; }
     std::vector<u32>& treeSequence() { return tree_sequence_; }
@@ -219,14 +205,7 @@ public:
     void setDepthMask(u32 mask) { depth_mask_ = mask; }
     u32 depthMask() const { return depth_mask_; }
 
-    /**
-     * @brief Whether a frame holding these draws has to be handed a depth buffer.
-     *
-     * @details Two things resolve by depth and they are ONE question: a layer the
-     *          project declared depth-resolved, and a draw that declared it for
-     *          ITSELF (an opaque mesh). A depth test with no attachment behind it
-     *          PASSES, and opaque sorts front-to-back — the furthest paints last.
-     */
+    /** @brief Whether these draws need a depth buffer: a depth layer or a self-declared opaque draw. */
     bool needsDepth() const { return depth_mask_ != 0 || depth_required_; }
 
     // Bit i set ⇒ the camera being rendered draws layer i. A camera property, not a
@@ -249,15 +228,8 @@ public:
     enum class LayerOrder : u8 { Painter, YSort, Depth, Tree };
 
     /**
-     * @brief The one answer for @p layer, from two masks that are two spellings of
-     *        the same question.
-     *
-     * @details Y-sort is a depth PROJECTED from world Y and depth is the real thing;
-     *          a layer declaring both has said two contradictory things, and there is
-     *          no order that satisfies them. Y-sort wins so that a project which had
-     *          it before renders exactly as it did — the resolution belongs here, in
-     *          one pure function, rather than in each caller's idea of precedence.
-     *          Layers outside 0..31 have no bit and are therefore painter-ordered.
+     * @brief A layer's order from the y-sort and depth masks; y-sort wins when both are set. Layers outside 0..31 are
+     * painter-ordered.
      */
     LayerOrder layerOrder(i32 layer) const {
         if (layer < 0 || layer >= 32) return LayerOrder::Painter;

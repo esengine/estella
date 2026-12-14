@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Shader.hpp
- * @brief   GPU shader program abstraction
- * @details Provides a cross-platform shader abstraction for OpenGL ES/WebGL
- *          including compilation, linking, and uniform management.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Shader compile, link and uniforms.
  */
 #pragma once
 
@@ -51,14 +43,7 @@ enum class ShaderStageFailure : u8 {
 // Forward declare Shader for the outcome struct.
 class Shader;
 
-/**
- * @brief Result returned by Shader::createEx when you need the raw driver log.
- *
- * On success `shader` is non-null and `failedStage == None`. On failure
- * `shader` is null, `failedStage` identifies which step rejected the source,
- * and `log` carries the GL info log verbatim (ready to feed into
- * ShaderParser::remapCompilerLog).
- */
+/** @brief createEx's result: on failure the failed stage and raw log, for remapCompilerLog. */
 struct ShaderCompileOutcome {
     Unique<Shader> shader;
     ShaderStageFailure failedStage = ShaderStageFailure::None;
@@ -69,20 +54,7 @@ struct ShaderCompileOutcome {
 // Shader Class
 // =============================================================================
 
-/**
- * @brief GPU shader program for rendering
- *
- * @details Encapsulates an OpenGL/WebGL shader program consisting of
- *          a vertex shader and fragment shader. Provides uniform setting
- *          with location caching for performance.
- *
- * @code
- * auto shader = Shader::create(vertexSource, fragmentSource);
- * shader->bind();
- * shader->setUniform("u_projection", projectionMatrix);
- * shader->setUniform("u_color", glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
- * @endcode
- */
+/** @brief A linked shader program with cached uniform locations. */
 class Shader {
 public:
     Shader() = default;
@@ -109,13 +81,7 @@ public:
     static Unique<Shader> create(GfxDevice& device, const std::string& vertexSrc, const std::string& fragmentSrc,
                                  GfxShaderLanguage language = GfxShaderLanguage::GLSL_ES300);
 
-    /**
-     * @brief Creates a shader with explicit attribute bindings applied before linking
-     * @param vertexSrc Vertex shader GLSL source
-     * @param fragmentSrc Fragment shader GLSL source
-     * @param bindings Attribute location bindings
-     * @return Unique pointer to the shader, or nullptr on failure
-     */
+    /** @brief Create with attribute bindings applied before link; nullptr on failure. */
     static Unique<Shader> createWithBindings(GfxDevice& device,
                                               const std::string& vertexSrc, const std::string& fragmentSrc,
                                               std::initializer_list<AttribBinding> bindings,
@@ -203,13 +169,7 @@ public:
 
     i32 getUniformLocation(const std::string& name) const;
 
-    /**
-     * @brief True if the linked program declares this uniform.
-     * @details Silent probe (no "not found" warning), for call sites that
-     *          intentionally supply a superset of uniforms — e.g. the
-     *          post-process pipeline applies a whole effect's uniform set to
-     *          each of its sub-pass shaders, which each use only a subset.
-     */
+    /** @brief Whether the program declares a uniform, without warning. */
     bool hasUniform(const std::string& name) const;
 
     /** @brief Returns reflected metadata for every active uniform, populated at link time */
@@ -219,25 +179,13 @@ public:
     // DrawParams (per-draw parameter block)
     // =========================================================================
 
-    /**
-     * @brief Adopts the layout rewriteLooseUniforms produced for this program.
-     * @details Allocates the zeroed CPU shadow, so unset members read 0 — the
-     *          same value their loose-uniform ancestors read. From here on the
-     *          name-based setUniform overloads write into the shadow instead of
-     *          issuing loose uniform uploads; commitParams() flushes it.
-     */
+    /** @brief Adopt the lifted DrawParams layout; setUniform then writes a zeroed CPU shadow. */
     void adoptDrawParams(DrawParamsLayout layout);
 
     /** @brief True when this program carries a DrawParams block. */
     bool hasDrawParams() const { return !drawParams_.empty(); }
 
-    /**
-     * @brief Uploads the shadow (when dirty) and binds this shader's params UBO
-     *        at DRAW_PARAMS_BINDING.
-     * @details Call before any draw with this shader — the binding slot is
-     *          shared, so the previous committer's buffer is bound otherwise.
-     *          No-op for shaders without a DrawParams block.
-     */
+    /** @brief Upload the shadow if dirty and bind it; call before drawing. */
     void commitParams();
 
     // =========================================================================

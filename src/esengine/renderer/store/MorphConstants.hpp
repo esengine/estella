@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    MorphConstants.hpp
- * @brief   The shapes one draw is blended towards: which targets, and how far.
- *
- * @details Per DRAW. The DELTAS are not here: they are per vertex per target,
- *          which is megabytes, so they live in a texture the mesh owns and this
- *          says where in it to look. What is here is the part that changes every
- *          frame: the weights.
- *
- *          The draw list writes them into the frame's record texture beside the
- *          draw's entry, `info` first and then one texel per live shape, and the
- *          entry's z names the first (see InstanceConstants.hpp). A texel fetch and
- *          not a uniform block: the vertex stage loops over the shapes, and a loop
- *          indexing a uniform array is one Adreno 6xx drivers fail to link.
+ * @brief   Per-draw morph weights; deltas live in the mesh's texture.
+ * @details Written to the record texture and texel-fetched: Adreno 6xx cannot link indexed uniform arrays.
  */
 #pragma once
 

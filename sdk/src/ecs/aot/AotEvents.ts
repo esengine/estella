@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AotEvents.ts
- * @brief   A frame's payloads, as memory a compiled system can walk.
- *
- * @details An event is a JS object on a bus, and compiled code reads addresses.
- *          So each payload this frame is flattened into a block laid out in the
- *          order the manifest declares — the same order the code reads at — and
- *          the reader is handed one row per payload.
- *
- *          Sending is the same trade backwards: the code appended numbers, and
- *          the object is rebuilt from that field list before it goes on the bus.
+ * @brief   A frame's event payloads flattened into memory in manifest order, and sent events rebuilt from it.
  */
 import { POOL_SLOT_BYTES, type PoolBlock, type PoolMemory } from '../ScriptPool';
 import { disposeAll } from '../../util/disposeAll';

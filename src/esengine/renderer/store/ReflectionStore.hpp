@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ReflectionStore.hpp
- * @brief   Which baked reflection a point stands in — the specular half of the
- *          question ProbeStore answers for irradiance.
- *
- * @details The frame's ReflectionProbe components as boxes plus the column each
- *          one owns in the scene's atlas. Filled during collection and read
- *          during it; nothing here outlives the frame that gathered it.
- *
- *          ONE atlas per frame, and the environment is column 0 of it. That is
- *          what keeps a reflection a per-instance number instead of a per-draw
- *          texture bind — a bind is what stopped a hundred objects in a room
- *          from merging into one draw.
+ * @brief   Which reflection column a point uses; one atlas per frame (0 the environment), so draws still merge.
  */
 #pragma once
 

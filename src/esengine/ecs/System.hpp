@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    System.hpp
- * @brief   ECS System base class and execution group
- * @details Provides the System base class for implementing game logic
- *          and SystemGroup for organizing and executing systems in order.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   ECS System base class and SystemGroup.
  */
 #pragma once
 
@@ -34,28 +26,7 @@ class Registry;
 // System Base Class
 // =============================================================================
 
-/**
- * @brief Base class for all ECS systems
- *
- * @details Systems contain the logic that operates on entities with
- *          specific component configurations. Derive from this class
- *          and override update() to implement game logic.
- *
- * @code
- * class MovementSystem : public System {
- * public:
- *     void update(World& world) override {
- *         world.registry.each<Transform, Velocity>(
- *             [&](Entity e, Transform& t, Velocity& v) {
- *                 t.position += v.linear * world.deltaTime;
- *             });
- *     }
- * };
- *
- * // Usage:
- * systemGroup.createSystem<MovementSystem>();
- * @endcode
- */
+/** @brief Base class for systems: override update(). */
 class System {
 public:
     /** @brief Virtual destructor for proper cleanup */
@@ -135,31 +106,7 @@ protected:
 // System Group
 // =============================================================================
 
-/**
- * @brief Container for organizing and executing systems
- *
- * @details Manages a collection of systems, executing them in priority
- *          order during update. Systems with lower priority values
- *          execute first.
- *
- * @code
- * SystemGroup systems;
- *
- * // Create systems with different priorities
- * auto& physics = systems.createSystem<PhysicsSystem>();
- * physics.setPriority(0);  // Runs first
- *
- * auto& render = systems.createSystem<RenderSystem>();
- * render.setPriority(100); // Runs last
- *
- * // In game loop:
- * systems.init(registry);
- * while (running) {
- *     systems.update(registry, deltaTime);
- * }
- * systems.shutdown(registry);
- * @endcode
- */
+/** @brief Runs systems in priority order, lower first. */
 class SystemGroup {
 public:
     /**
@@ -174,18 +121,7 @@ public:
         sortSystems();
     }
 
-    /**
-     * @brief Creates and adds a system to the group
-     * @tparam T The system type to create
-     * @tparam Args Constructor argument types
-     * @param args Arguments forwarded to T's constructor
-     * @return Reference to the created system
-     *
-     * @code
-     * auto& mySystem = group.createSystem<MySystem>(arg1, arg2);
-     * mySystem.setPriority(10);
-     * @endcode
-     */
+    /** @brief Creates and adds a system, returning it. */
     template<typename T, typename... Args>
     T& createSystem(Args&&... args) {
         auto system = makeUnique<T>(std::forward<Args>(args)...);
@@ -207,14 +143,7 @@ public:
         }
     }
 
-    /**
-     * @brief Updates all enabled systems
-     * @param registry Reference to the ECS registry
-     * @param deltaTime Time since last frame in seconds
-     *
-     * @details Calls update() on each enabled system in priority order.
-     *          Disabled systems are skipped.
-     */
+    /** @brief Updates enabled systems in priority order. */
     void update(World& world) {
         for (auto& system : systems_) {
             if (system->isEnabled()) {

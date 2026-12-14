@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    View.hpp
- * @brief   ECS View for querying entities with specific components
- * @details Provides efficient iteration over entities that have a specific
- *          set of components. Views are the primary way to query the ECS.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Views iterating entities with a set of components.
  */
 #pragma once
 
@@ -36,15 +28,7 @@ class Registry;
 // ViewIterator
 // =============================================================================
 
-/**
- * @brief Iterator for multi-component views
- *
- * @tparam Components The component types required
- *
- * @details Iterates over entities from the smallest pool while filtering
- *          for entities that have all required components. Automatically
- *          skips entities that don't match the full component set.
- */
+/** @brief Iterates the smallest pool, skipping entities missing a component. */
 template<typename... Components>
 class ViewIterator {
 public:
@@ -70,11 +54,7 @@ public:
      * @return The current entity ID
      */
     Entity operator*() const {
-        // Kept as ES_ASSERT (not ES_VERIFY) deliberately: this is the ECS query
-        // hot path, and entities_ is structurally non-null for any iterator the
-        // View API hands out (begin()/end() always pass a live pointer). Only a
-        // manually default-constructed iterator violates it — a pure-logic
-        // misuse, not a runtime-data boundary — so no per-deref branch here.
+        // ES_ASSERT, not ES_VERIFY: hot path, and only a hand-built iterator can have null entities_.
         ES_ASSERT(entities_ != nullptr, "Dereferencing null ViewIterator");
         return (*entities_)[index_];
     }
@@ -154,32 +134,7 @@ private:
 // Multi-Component View
 // =============================================================================
 
-/**
- * @brief View for iterating entities with multiple required components
- *
- * @tparam Components The component types that entities must have
- *
- * @details Provides iteration over all entities that have ALL of the
- *          specified component types. Optimizes by iterating over the
- *          smallest pool and filtering by other components.
- *
- * @code
- * // Iterate entities with Position AND Velocity
- * auto view = registry.view<Position, Velocity>();
- *
- * // Range-based for loop
- * for (Entity e : view) {
- *     auto& pos = view.get<Position>(e);
- *     auto& vel = view.get<Velocity>(e);
- *     pos.x += vel.x * dt;
- * }
- *
- * // Each with callback
- * view.each([&](Entity e, Position& p, Velocity& v) {
- *     p.x += v.x * dt;
- * });
- * @endcode
- */
+/** @brief A view over entities with all components, driven by the smallest pool. */
 template<typename... Components>
 class View {
 public:
@@ -372,27 +327,7 @@ private:
 // Single-Component View Specialization
 // =============================================================================
 
-/**
- * @brief Optimized view for single-component queries
- *
- * @tparam T The single component type
- *
- * @details When querying for only one component type, no filtering is
- *          needed. This specialization directly iterates the component
- *          pool for maximum efficiency.
- *
- * @code
- * // Iterate all entities with Position
- * for (Entity e : registry.view<Position>()) {
- *     auto& pos = registry.get<Position>(e);
- * }
- *
- * // Direct component iteration (most efficient)
- * registry.view<Position>().each([](Entity e, Position& p) {
- *     p.x += 1.0f;
- * });
- * @endcode
- */
+/** @brief Single-component view: iterates the pool directly. */
 template<typename T>
 class View<T> {
 public:
@@ -459,17 +394,7 @@ public:
      */
     usize sizeHint() const { return size(); }
 
-    /**
-     * @brief Executes a function for each entity
-     * @tparam Func Callback type
-     * @param func The callback to invoke
-     *
-     * @details Optimized direct iteration without any filtering.
-     *          Callback signatures:
-     *          - `void(Entity, T&)` - entity and component
-     *          - `void(T&)` - component only
-     *          - `void(Entity)` - entity only
-     */
+    /** @brief Calls func for each entity: `(Entity, T&)`, `(T&)` or `(Entity)`. */
     template<typename Func>
     void each(Func&& func) {
         if (!pool_) return;

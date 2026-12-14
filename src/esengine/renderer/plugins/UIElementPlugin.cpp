@@ -139,11 +139,7 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
 
         glm::vec2 finalSize = glm::vec2(w, h) * glm::vec2(scale);
 
-        // object-fit. Contain shrinks the QUAD until the whole image fits (the
-        // box keeps its layout size; the image just stops filling it), Cover
-        // keeps the quad and crops the UV instead — so neither ever distorts the
-        // artwork. NineSlice and Tiled opt out: adapting to the box IS their job,
-        // and a ratio-preserving 9-slice is a contradiction.
+        // object-fit: Contain shrinks the quad, Cover crops UVs; NineSlice and Tiled opt out.
         if (renderer.fit != ecs::UIVisualFit::Fill && !useNineSlice
             && renderer.visualType != ecs::UIVisualType::Tiled
             && texSize.x > 0.0f && texSize.y > 0.0f
@@ -169,13 +165,7 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
         const bool isRadialFill = renderer.visualType == ecs::UIVisualType::Filled
                                && isRadialMethod(renderer.fillMethod);
 
-        // Filled derives its own UV/geometry, so 9-slice never applies. Linear
-        // fills crop the box in lockstep with the UV crop above: the box shrinks
-        // to fillAmount along the axis, anchored at fillOrigin, its center shifting
-        // toward that edge by half the removed extent (rotated into world space to
-        // match the pivot bake). A UV-only crop would no-op on a solid colour and
-        // stretch a texture; cropping geometry too makes both reveal. Radial fills
-        // are emitted as a wedge fan instead (below), so they skip the box crop.
+        // Filled linear fills crop geometry with the UVs toward fillOrigin; radial fills are wedge fans.
         if (renderer.visualType == ecs::UIVisualType::Filled) {
             useNineSlice = false;
             if (!isRadialFill) {
@@ -213,10 +203,7 @@ void UIElementPlugin::collect(RenderCollectContext& collect_ctx) {
             .type = RenderType::UIElement,
         };
 
-        // A stencil mask with a cutoff clips to the SHAPE it draws, not its box:
-        // the mask pass runs this same draw with color writes off, so it needs
-        // the variant that discards transparent fragments — otherwise the whole
-        // quad writes stencil and a circular mask clips a rectangle.
+        // A cutoff stencil mask clips to its drawn shape, so it needs the discard variant.
         if (writesStencil && mask->alphaCutoff > 0.0f) {
             key.shaderId = ctx.frame->batchProgram(BatchVariant::AlphaClip);
         }

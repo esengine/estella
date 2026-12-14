@@ -23,13 +23,7 @@ enum class AlignSelf : u8 {
     Stretch
 };
 
-/**
- * @brief Box positioning scheme. Absolute takes the node out of flex flow and
- *        places it by `inset` against the parent's box — this is how anchor /
- *        stretch (the old RectTransform use cases) are expressed in the CSS
- *        model: e.g. inset 0 on all edges = stretch
- *        to fill; top+right set = anchor to the top-right corner.
- */
+/** @brief Relative is in flex flow; Absolute is placed by `inset`, which covers anchoring and stretching. */
 ES_ENUM()
 enum class UIPositionType : u8 {
     Relative,
@@ -62,18 +56,8 @@ enum class UIPointerEvents : u8 {
 };
 
 /**
- * @brief UINode — the CSS box-model layout input (the CSS/Flex
- *        primary layout model).
- *
- * Replaces the RectTransform anchor/offset/pivot model (UIRect) as the primary
- * way to author UI geometry: every size is a Dimension (px / percent / auto), fed
- * straight into the single-pass Yoga solver. Anchors live on the optional
- * UIAnchors component for holdouts. `unit` literals below: 0=Px, 1=Percent,
- * 2=Auto (mirrors the TS DimensionUnit enum).
- *
- * Container properties (direction/justify/align/gap) stay on FlexContainer
- * (folded into UILayout in F4). Absolute positioning (position + inset) is added
- * when the layout pass implements it.
+ * @brief CSS box-model layout input solved by Yoga; dimensions are px, percent or auto (0, 1, 2). Container
+ * properties are on FlexContainer.
  */
 ES_COMPONENT()
 struct UINode {
@@ -84,13 +68,7 @@ struct UINode {
     ES_PROPERTY(tooltip="None removes this node and its whole subtree from layout, rendering and input.")
     UIDisplay display{UIDisplay::Flex};
 
-    /**
-     * Subtree opacity, multiplied down the tree like CSS `opacity` — the one
-     * knob that fades a whole panel. It multiplies into each descendant's own
-     * alpha (it does NOT composite the subtree offscreen first), so overlapping
-     * children show through one another mid-fade; that is the cheap, universal
-     * behaviour, and the same trade every UI toolkit's group-alpha makes.
-     */
+    /** Subtree opacity multiplied into descendants' alpha (no offscreen composite). */
     ES_PROPERTY(min=0, max=1, tooltip="Subtree opacity, multiplied down the tree. Fades this node and everything under it.")
     f32 opacity{1.0f};
 
@@ -151,10 +129,7 @@ struct UINode {
     // hit-testing so the whole subtree disappears from all three.
     bool hidden_in_tree_{false};
 
-    // Computed (not serialized), same pass and same contract as hidden_in_tree_:
-    // the product of this node's `opacity` and every ancestor's, and whether any
-    // ancestor (or this node) turned pointer events off. Rendering multiplies the
-    // first in; hit-testing skips on the second. Consumers stay tree-unaware.
+    // Computed in the same pass as hidden_in_tree_: opacity product and pointer events off in any ancestor.
     f32 alpha_in_tree_{1.0f};
     bool pointer_blocked_in_tree_{false};
 

@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GfxEnums.hpp
- * @brief   Backend-agnostic graphics enumerations
- * @details Replaces raw GL enum constants in the GfxDevice interface so that
- *          upper-layer code has zero dependency on OpenGL headers.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Backend-neutral graphics enums, free of GL headers.
  */
 #pragma once
 
@@ -101,10 +93,7 @@ enum class LayoutId : u8 {
 
 static constexpr u32 LAYOUT_COUNT = 5;
 
-/// One per-object record for a resident mesh, in texels of the frame's RGBA32F
-/// instance texture. FIXED at one shape for every variant, so no stride has to be
-/// derived by the layout, the allocation and the packer separately.
-/// @see MESH_INSTANCE_TEXEL_MODEL and the offsets below.
+/// One fixed-shape per-object record in the RGBA32F instance texture. @see MESH_INSTANCE_TEXEL_MODEL.
 static constexpr u32 MESH_INSTANCE_TEXELS = 8;
 /// The model matrix's three ROWS, translation in .w. Its fourth row is (0,0,0,1)
 /// on every transform a Transform can state, so it is not sent.
@@ -131,10 +120,7 @@ static constexpr u32 MESH_INSTANCE_MAX_RECORDS =
 /// own stream can claim, because it is FRAME state; and the TOP of what remains,
 /// since a material's textures are handed units upward from unit 8.
 static constexpr u32 MESH_INSTANCE_TEXTURE_UNIT = 15;
-/// Bone matrices one skinned draw may carry. 256 mat4 is exactly the 16KB a WebGL2 uniform
-/// block is guaranteed, and a draw stages only the matrices it has, so a small rig pays nothing
-/// for the room. A skin with more is split into chunks of at most this many at import, one draw
-/// each; one with more and no chunks is drawn static.
+/// Bones per skinned draw: 256 mat4 is the guaranteed 16 KB block; larger skins are chunked at import.
 static constexpr u32 MESH_MAX_BONES = 256;
 /// Morph targets one draw may blend AT ONCE; past it the heaviest are taken. The shader
 /// loops over only the live ones, each a texture read or two per vertex, so an unused
@@ -152,13 +138,7 @@ static constexpr u32 MESH_VARIANTS = 8192;
 static constexpr u32 MESH_VARIANT_SURFACE = 4096;
 // A depth-only mesh cannot write the G-buffer surface, so their combined bits identify the camera's prepass.
 static constexpr u32 MESH_VARIANT_PREPASS = 16u | MESH_VARIANT_SURFACE;
-/**
- * @brief What a mesh vertex channel MEANS, and the attribute location it binds to.
- * @details One vocabulary for the file format, the layout and the shaders: a
- *          channel's semantic IS its location. The first three match the 2D batch
- *          layout exactly, so one attribute vocabulary serves both vertex sources.
- *          Values are serialized in .esmesh — append only.
- */
+/** @brief Vertex channel semantics, which are attribute locations; serialized in .esmesh, append only. */
 enum class MeshChannel : u8 {
     Position  = 0,
     Color     = 1,
@@ -317,20 +297,7 @@ inline u32 gfxBytesPerPixel(GfxPixelFormat fmt) {
 // Compressed Texture Format (GPU-compressed internal formats)
 // =============================================================================
 
-/**
- * @brief GPU-compressed texture internal formats for createCompressedTexture.
- *
- * @details Decoded textures stay compressed in VRAM (4–8× smaller than RGBA8),
- *          the key constraint on mobile. Tiering:
- *          - **ETC2/EAC** — core in the WebGL2 / GLES3 spec; available wherever
- *            WebGL2 is, no extension. The safe baseline.
- *          - **ASTC** — `WEBGL_compressed_texture_astc` (iOS A8+, most modern
- *            Android); best quality/size. Query before use.
- *          - **S3TC/DXT** — `WEBGL_compressed_texture_s3tc` (desktop GPUs).
- *
- *          Always gate ASTC/S3TC behind GfxDevice::supportsCompressedFormat and
- *          fall back to the uncompressed RGBA8 path.
- */
+/** @brief Compressed texture formats: ETC2 is the WebGL2 baseline; ASTC and S3TC need a support check. */
 enum class GfxCompressedFormat : u8 {
     ETC2_RGB8,         ///< GL_COMPRESSED_RGB8_ETC2 (core)
     ETC2_RGBA8,        ///< GL_COMPRESSED_RGBA8_ETC2_EAC (core)
@@ -433,10 +400,8 @@ struct TextureDesc {
     /// Writable from a compute shader as a storage texture. RGBA8, RGBA16F and RGBA32F only, and only on a device
     /// that supportsCompute(); a texture asked for this elsewhere is created without it.
     bool storage = false;
-    /// A 2D array has this many layers, sampled through `sampler2DArray` /
-    /// `texture_2d_array`. Its pixels are the layers back to back, each width * height texels. Colour and single-sample:
-    /// never a storage target or compressed, and `flipY` does not apply. One layer at a time can be a framebuffer's first
-    /// colour attachment (FramebufferDesc::color0Layer), so a pass draws into it.
+    /// Array layers sampled as sampler2DArray, pixels back to back; single-sample colour only, one layer attachable at
+    /// a time.
     u32 layers = 1;
     /// A 3D texture, `layers` deep, sampled through `sampler3D` / `texture_3d`: filtered across its depth as well as its
     /// rows, which an array never is. Its pixels are its slices back to back, as an array's layers are, and it carries
@@ -487,16 +452,7 @@ struct FramebufferDesc {
     u32 color0Layer = 0;
 };
 
-/**
- * @brief One render pass: a target, which attachments to clear on entry, and the
- *        clear values — full load-op semantics, no sticky device clear state.
- * @details Clears ignore write masks a prior pipeline left restrictive (the masks
- *          are forced open). An optional clear region scopes the clear to a
- *          viewport rectangle (clearW == 0 = full target): the multi-camera flow
- *          clears each camera's region on the shared default target. A WebGPU
- *          backend maps the full-target case to a real load-op and emulates the
- *          scoped case (first-pass load-op or a scissored clear-quad).
- */
+/** @brief A render pass with full load-op clears (masks forced open); clearW 0 clears the whole target. */
 struct RenderPassDesc {
     FramebufferHandle target = FramebufferHandle::Default;
     bool clearColor = false;
@@ -539,14 +495,7 @@ enum class GfxIntParam : u8 {
 // Device Loss
 // =============================================================================
 
-/**
- * @brief Whether the device can still be drawn to.
- *
- * @details Every backend can lose its device: WebGL fires `webglcontextlost`,
- *          WebGPU resolves its lost future, a native driver resets under us. The
- *          states make "lost" a value the renderer branches on, not a condition
- *          it discovers by drawing into a dead device.
- */
+/** @brief Device liveness, so loss is a state the renderer branches on. */
 enum class GfxDeviceStatus : u8 {
     Live,        ///< Normal operation.
     Lost,        ///< Every handle issued before is dead; submission has stopped.
@@ -566,14 +515,7 @@ enum class GfxDeviceLostReason : u8 {
     Internal,      ///< The backend failed inside itself and said no more than that.
 };
 
-/**
- * @brief What a device's clip volume does with depth.
- *
- * @details The engine builds every projection for [-1, 1], which its frustum
- *          extraction and its published frustum-corner API also speak. A device
- *          keeping [0, 1] is handed the same projection in its own terms by
- *          RenderContext::updateCameraConstants, the only place that happens.
- */
+/** @brief A device's clip z range; engine projections are [-1, 1], converted only in updateCameraConstants. */
 enum class ClipDepthRange : u8 {
     MinusOneToOne,  ///< OpenGL / OpenGL ES / WebGL.
     ZeroToOne,      ///< WebGPU, and every native API behind it.
@@ -586,14 +528,7 @@ enum class ClipDepthRange : u8 {
  *          that says only "the context was lost" is what this type exists to
  *          replace.
  */
-/**
- * @brief Who a device IS, captured at init() and true whether or not it still lives.
- *
- * @details A lost backend cannot be asked who it was (glGetString returns null
- *          once the context is gone), so this is read while the device works.
- *          Its own type because a device has an identity for its whole life,
- *          while a loss report exists only after one.
- */
+/** @brief The device's identity captured at init, since a lost one cannot be asked. */
 struct GfxDeviceIdentity {
     std::string backend;   ///< "WebGL2", "WebGPU".
     std::string vendor;
@@ -659,13 +594,7 @@ inline std::string gfxFormatDeviceLost(const GfxDeviceLostInfo& info) {
 // Shader Program Creation
 // =============================================================================
 
-/**
- * @brief Shader source language a backend consumes.
- * @details GLDevice accepts GLSL ES 300; a WebGPU backend accepts WGSL. Queried
- *          via GfxDevice::supportsShaderLanguage, so the RHI itself is
- *          language-neutral and a caller fails fast instead of feeding a backend
- *          text it cannot compile (REARCH_WGSL Phase 1 seam).
- */
+/** @brief Shader language a backend consumes (GLSL ES 300 or WGSL), queried with supportsShaderLanguage. */
 enum class GfxShaderLanguage : u8 {
     GLSL_ES300 = 0,
     WGSL       = 1,
@@ -696,13 +625,8 @@ struct GfxComputeSource {
 };
 
 /**
- * @brief One resource a compute dispatch binds, at `@group(0) @binding(binding)`.
- *
- * @details The bind-group layout is built from the list itself, so the shader's declarations have to say the
- *          same thing: `Uniform` is `var<uniform>`, `StorageRead` is `var<storage, read>`, `Storage` is
- *          `var<storage, read_write>`, `Texture` is a `texture_2d<f32>` (or `texture_depth_2d` for a depth
- *          texture) read with `textureLoad`, `StorageTexture` is a `texture_storage_2d<FORMAT, write>` whose
- *          format is the texture's, and `Sampler` is a `sampler`.
+ * @brief A compute binding at group 0; the layout is built from the list, so shader declarations must match kind
+ * and format.
  */
 struct GfxComputeBinding {
     enum class Kind : u8 { Uniform, StorageRead, Storage, Texture, StorageTexture, Sampler, DepthTexture };

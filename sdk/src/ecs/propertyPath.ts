@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    propertyPath.ts
- * @brief   Address a component field by `"Component.dot.path"` and read/write it.
- *
- * The generic reflection writer: UI gears drive per-page values through it, and
- * the `property.set` action lets authored data write any field of any component.
- * It grew up under `ui/util/` but nothing in it is UI — it speaks the component
- * registry — so it lives here, where a core action can reach it.
- *
- * UI writes preserve the authored value. Timeline curves share the field lookup
- * and convert numbers for boolean destinations. TimelineEvaluator handles fields
- * such as Transform.rotation.angle with their component-specific writer.
+ * @brief   Read and write a component field by `"Component.dot.path"`: gears, `property.set` and timelines.
  */
 import type { World } from './world';
 import type { Entity } from '../types';

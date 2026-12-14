@@ -2,20 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WebGPUMappings.hpp
- * @brief   Pure RHI-enum → WebGPU translations (REARCH_WGSL Phase 2).
- * @details Every GfxEnums/PipelineState concept the GL backend consumes has its
- *          WebGPU spelling here, as free functions with no device dependency — so
- *          the mapping layer is unit-testable long before a live adapter exists,
- *          and WebGPUDevice stays a thin orchestration shell over these.
- *
- *          Compiled only under ES_ENABLE_WEBGPU (emdawnwebgpu port supplies
- *          <webgpu/webgpu.h>); never part of the GL build.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Pure RHI-enum to WebGPU translations, unit-testable without a device.
  */
 #pragma once
 
@@ -318,13 +305,7 @@ inline u32 toWGPUStencilWriteMask(GfxStencilMode mode) {
     return writesStencil(mode) ? 0xFFu : 0x00u;
 }
 
-/**
- * @brief A pipeline's full depth-stencil state against a pass attachment format.
- * @details GL semantics carried over exactly: a disabled depth test neither
- *          compares NOR writes (glDepthMask only applies while GL_DEPTH_TEST is
- *          on); an enabled one compares with GL's default Less func. Stencil
- *          faces/masks come from the same tables applyStencilMode uses.
- */
+/** @brief Depth-stencil state matching GL: no write when depth test is off, Less when on. */
 inline WGPUDepthStencilState toWGPUDepthStencil(const PipelineDesc& desc, WGPUTextureFormat format) {
     WGPUDepthStencilState ds{};
     ds.format = format;

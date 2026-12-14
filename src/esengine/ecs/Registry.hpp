@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Registry.hpp
- * @brief   Central ECS registry for entity and component management
- * @details The Registry is the core container for the ECS system. It manages
- *          entity creation/destruction, component storage, and provides
- *          query functionality through Views.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The ECS registry: entity lifetime, component storage and views.
  */
 #pragma once
 
@@ -49,26 +40,9 @@ namespace esengine::ecs {
 // =============================================================================
 
 /**
- * @brief Central container for all entities and components
+ * @brief Entities, SparseSet component pools and views over them.
  *
- * @details The Registry provides:
- * - Entity lifecycle management (create, destroy, recycle)
- * - Component storage with O(1) access via SparseSet pools
- * - View-based queries for iterating entities with specific components
- *
- * @code
- * Registry registry;
- *
- * // Create entities and add components
- * Entity player = registry.create();
- * registry.emplace<Position>(player, 0.0f, 0.0f);
- * registry.emplace<Velocity>(player, 1.0f, 0.0f);
- *
- * // Query and iterate
- * registry.each<Position, Velocity>([&](Entity e, Position& pos, Velocity& vel) {
- *     pos.x += vel.x * deltaTime;
- * });
- * @endcode
+ * @code registry.each<Position, Velocity>([&](Entity e, Position& p, Velocity& v) { p.x += v.x * dt; }); @endcode
  */
 class Registry {
 public:
@@ -153,17 +127,8 @@ public:
         entity_changes_.record(entity.id(), flags, component);
     }
 
-    // =========================================================================
-    // Change Detection
-    // =========================================================================
-    //
-    // Every component carries the tick of its last write. A write stamps the tick that is current; a reader asks
-    // beginChangeRead(), which hands back the tick it read at and moves the clock on, and next time takes as changed whatever is
-    // stamped after that. A write made after a reader looked is stamped later than what it read at, so it is seen the next time,
-    // whichever frame it happened in.
-    //
-    // What writes says so: patch<T>() (a mutable reference that stamps), markChanged<T>() (after writing through a reference
-    // already held), add, replace and remove. get<T>() announces nothing; setChangeAudit() reports what changed without saying.
+    // Change detection: every write stamps the current tick; beginChangeRead() returns the read tick and advances.
+    // patch, markChanged, add, replace and remove stamp; get does not (see setChangeAudit).
 
     /** @brief The tick a write made now is stamped with. */
     u32 changeTick() const { return change_tick_; }
@@ -366,14 +331,7 @@ public:
     // Entity Management
     // =========================================================================
 
-    /**
-     * @brief Creates a new entity
-     * @return A valid entity ID
-     *
-     * @details Recycles previously destroyed entities when available.
-     *          New entities are allocated sequentially when no recycled
-     *          entities exist.
-     */
+    /** @brief Creates an entity, recycling destroyed ones first. */
     Entity create() {
         u32 index;
         while (!recycled_.empty()) {
@@ -408,10 +366,7 @@ public:
      * @return The newly created Entity, or INVALID_ENTITY if index is already alive
      */
     Entity restore(u32 index) {
-        // Release-safe: reject a deserialized index beyond the addressable range
-        // up front, before mutating next_index_ below (activateIndex would also
-        // refuse, but only after next_index_ was already advanced, leaving the
-        // registry unable to allocate fresh indices).
+        // Reject an out-of-range deserialized index before next_index_ moves.
         ES_VERIFY(index <= Entity::INDEX_MASK, return INVALID_ENTITY);
         if (index < entityValid_.size() && entityValid_[index]) {
             return INVALID_ENTITY;
@@ -462,18 +417,13 @@ public:
 
         const u32 idx = entity.index();
 
-        // Mark invalid up-front so a re-entrant destroy(entity) from an onDestroy
-        // callback short-circuits at valid() above. Otherwise the teardown below
-        // runs twice: entity_count_ underflows and idx is pushed onto recycled_
-        // twice, later aliasing two distinct entities to the same index.
+        // Invalidate first so a re-entrant destroy from onDestroy cannot recycle the index twice.
         entityValid_[idx] = false;
         const bool hadDisabled = disabled_count_ != 0;
         if (disabled_[idx]) { disabled_[idx] = 0; --disabled_count_; }
         if (hadDisabled) ++activity_epoch_;
 
-        // Signal handles re-entrant connect/disconnect during publish; its RAII
-        // Connection (via Sink::connect) keeps subscriber lifetimes safe in both
-        // teardown orders — Registry-first or system-first (RC12, fixes A12).
+        // Signal handles re-entrant connect and disconnect, and the RAII Connection makes either teardown order safe.
         const u64 set = entitySetId();
         on_destroy_signal_.publishWhile([&] { return entitySetId() == set; }, entity);
         if (entitySetId() != set) return;
@@ -516,11 +466,7 @@ public:
 
     /**
      * @brief Subscribe to entity destruction.
-     * @return An RAII Connection. The callback stays registered for as long as
-     *         the returned Connection is alive; on its destruction the callback
-     *         is removed. The Connection is also safe to outlive the Registry —
-     *         it no-ops against a destroyed signal — so subscribers and the
-     *         Registry can tear down in either order without a dangling callback.
+     * @return A Connection that keeps the callback; it may outlive the Registry.
      */
     [[nodiscard]] Connection onDestroy(DestroyCallback callback) {
         return sink(on_destroy_signal_).connect(std::move(callback));
@@ -618,17 +564,7 @@ public:
     // Component Management
     // =========================================================================
 
-    /**
-     * @brief Adds a component to an entity with in-place construction
-     * @tparam T The component type
-     * @tparam Args Constructor argument types
-     * @param entity The target entity
-     * @param args Arguments forwarded to T's constructor
-     * @return Reference to the newly created component
-     *
-     * @note An invalid entity is fatal in every build; the component already
-     *       being there degrades to the existing one (see SparseSet::emplace).
-     */
+    /** @brief Constructs a component in place. An invalid entity is fatal; an existing component is returned. */
     template<typename T, typename... Args>
     T& emplace(Entity entity, Args&&... args) {
         // An invalid entity would index component_masks_ out of bounds below (the
@@ -642,16 +578,7 @@ public:
         return result;
     }
 
-    /**
-     * @brief Adds or replaces a component on an entity
-     * @tparam T The component type
-     * @tparam Args Constructor argument types
-     * @param entity The target entity
-     * @param args Arguments forwarded to T's constructor
-     * @return Reference to the component
-     *
-     * @details If the entity already has the component, it is replaced.
-     */
+    /** @brief Adds or replaces a component. */
     template<typename T, typename... Args>
     T& emplaceOrReplace(Entity entity, Args&&... args) {
         ES_VERIFY_FATAL(valid(entity), invalidEntityMessage("emplaceOrReplace", entity));
@@ -692,16 +619,7 @@ public:
         }
     }
 
-    /**
-     * @brief Gets a component from an entity (must exist)
-     * @tparam T The component type
-     * @param entity The target entity
-     * @return Reference to the component
-     *
-     * @note A missing component is fatal in every build — the contract is that the
-     *       caller knows it is there. Use tryGet() where absence is expected and
-     *       getOrEmplace() where the component should be created.
-     */
+    /** @brief Returns a component that must exist; missing is fatal. See tryGet() and getOrEmplace(). */
     template<typename T>
     T& get(Entity entity) {
         auto* pool = getPool<T>();
@@ -736,14 +654,7 @@ public:
         return pool ? pool->tryGet(entity) : nullptr;
     }
 
-    /**
-     * @brief Gets an existing component or creates a new one
-     * @tparam T The component type
-     * @tparam Args Constructor argument types (for new component)
-     * @param entity The target entity
-     * @param args Arguments forwarded to T's constructor if creating
-     * @return Reference to the component
-     */
+    /** @brief Returns the component, constructing it if missing. */
     template<typename T, typename... Args>
     T& getOrEmplace(Entity entity, Args&&... args) {
         auto& pool = assurePool<T>();
@@ -797,22 +708,8 @@ public:
     // =========================================================================
 
     /**
-     * @brief Creates a view for iterating entities with specific components
-     * @tparam Components The component types to query
-     * @return A View for iterating matching entities
-     *
-     * @code
-     * // Single component view
-     * for (auto entity : registry.view<Position>()) {
-     *     auto& pos = registry.get<Position>(entity);
-     * }
-     *
-     * // Multi-component view: range-for yields the entities that have them all
-     * auto view = registry.view<Position, Velocity>();
-     * for (Entity e : view) {
-     *     view.get<Position>(e).x += view.get<Velocity>(e).x * dt;
-     * }
-     * @endcode
+     * @brief A view over entities with all of `Components`.
+     * @code for (Entity e : registry.view<Position, Velocity>()) { ... } @endcode
      */
     template<typename... Components>
     View<Components...> view() {
@@ -868,21 +765,9 @@ public:
     }
 
     /**
-     * @brief Reorders every component pool to follow the given entity order
-     * @param order    Entities in the desired iteration order (first iterates first)
-     * @param count    How many entries @p order holds
+     * @brief Reorder every pool to `order`, which is painter order within a layer.
      *
-     * @details Component storage order IS iteration order, and iteration order is
-     *          the renderer's painter order within a sorting layer — so a scene's
-     *          authored entity order only reaches the draw list because a load
-     *          happens to spawn in that order. This applies an order to a registry
-     *          that is already populated: the same picture, without respawning
-     *          anything (entity ids, component values, and every subsystem keyed on
-     *          them survive untouched).
-     *
-     *          Entities absent from @p order keep their relative order after the
-     *          listed ones. Pools already in the requested order are left alone, so
-     *          a redundant call costs a scan and bumps no pool version.
+     * @details Unlisted entities keep relative order after listed ones; already ordered pools are untouched.
      */
     void applyEntityOrder(const Entity* order, usize count) {
         if (!order || count == 0) return;
@@ -910,15 +795,7 @@ public:
         return rank;
     }
 
-    /**
-     * @brief Sum of every pool's version — one number for "did anything move"
-     * @return Equal across two reads ⇒ no stored component changed address
-     *
-     * @details A holder of RAW ADDRESSES (the AOT row table) needs one cheap
-     *          question, and one that covers pools it never asked about: a C++
-     *          insert moves that pool with no JS call in it. u64 so it cannot
-     *          wrap onto a value already seen; double because JS takes that.
-     */
+    /** @brief Sum of pool versions: equal across two reads means no component moved (for raw-address holders). */
     double layoutEpoch() const {
         u64 sum = 0;
         for (const auto& pool : pools_) {
@@ -934,18 +811,7 @@ public:
         }
     }
 
-    /**
-     * @brief Executes a function for each entity with specified components
-     * @tparam Components The required component types
-     * @tparam Func The callback type
-     * @param func Callback receiving (Entity, Component&...)
-     *
-     * @code
-     * registry.each<Position, Velocity>([](Entity e, Position& p, Velocity& v) {
-     *     p.x += v.x;
-     * });
-     * @endcode
-     */
+    /** @brief Call `func(Entity, Components&...)` for each entity with all of them. */
     template<typename... Components, typename Func>
     void each(Func&& func) {
         view<Components...>().each(std::forward<Func>(func));
@@ -960,15 +826,7 @@ public:
         view<Components...>().eachLive(std::forward<Func>(func));
     }
 
-    /**
-     * @brief Sorts components by a comparison function
-     * @tparam T The component type to sort
-     * @tparam Compare The comparison function type
-     * @param compare Comparison function returning true if first < second
-     *
-     * @details Sorts the component pool so iteration order matches
-     *          the comparison result.
-     */
+    /** @brief Sort a component pool, which sets its iteration order. */
     template<typename T, typename Compare>
     void sort(Compare compare) {
         auto* pool = getPool<T>();
@@ -988,14 +846,7 @@ public:
         pool->permute(perm);
     }
 
-    /**
-     * @brief The entities that carry T, densely
-     * @return The pool's dense entity array, or an empty span where no pool exists
-     *
-     * @details What {@link View} narrows to internally, opened for a caller that
-     *          assembles its query at run time from NAMES, as the AOT host does.
-     *          Empty means nobody has it — never "ask everybody".
-     */
+    /** @brief The dense entity array of a pool, empty if none (never "everybody"). */
     template<typename T>
     std::span<const Entity> entitiesWith() const {
         const auto* pool = getPool<T>();
@@ -1070,12 +921,8 @@ private:
      * @brief Activates an entity index: resizes arrays, bumps generation, returns packed Entity
      */
     Entity activateIndex(u32 index) {
-        // Release-safe: an index past the index field would silently alias an
-        // existing slot via Entity::make's mask (ES_ASSERT is stripped in
-        // release). Refuse before any state mutation. restore() passes a
-        // deserialized index here, so this also guards scene loading. Say it out
-        // loud: running out is a state someone has to be able to see, and slot
-        // retirement below spends this space to buy handle uniqueness.
+        // Refuse an index past the field before mutating: masking would alias a live slot, and restore() passes loaded
+        // indices here.
         if (index > Entity::INDEX_MASK) {
             ES_LOG_ERROR("Registry: entity index space exhausted ({} slots, {} retired to "
                          "generation wrap); create() returns an invalid entity from here on",

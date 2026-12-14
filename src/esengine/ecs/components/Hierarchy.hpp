@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Hierarchy.hpp
- * @brief   Hierarchy components for parent-child relationships
- * @details Provides Parent and Children components for building scene graphs.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Parent and Children components.
  */
 #pragma once
 
@@ -28,20 +21,7 @@ namespace esengine::ecs {
 // Parent Component
 // =============================================================================
 
-/**
- * @brief Parent reference component
- *
- * @details Links an entity to its parent in the scene hierarchy.
- *          Used together with Children component to form a tree structure.
- *
- * @code
- * Entity parent = registry.create();
- * Entity child = registry.create();
- *
- * registry.emplace<Parent>(child, parent);
- * registry.get<Children>(parent).entities.push_back(child);
- * @endcode
- */
+/** @brief Link to the parent; kept with the parent's Children. */
 ES_COMPONENT(stability=public)
 struct Parent {
     /** @brief Parent entity ID */

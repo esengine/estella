@@ -98,10 +98,8 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         return spared;
     };
 
-    // Kept draws (SpriteProxy). Everything every proxy was derived from moves the epoch; what each one was derived from is asked by
-    // its change stamps, before anything of its Transform is read: a kept sprite is not looked at past its stamps. The components
-    // that reach a sprite's draw from elsewhere (a parent, a group's opacity, a mask, a UI node, a collapsed plane) are asked as a
-    // whole: any change to one of them rebuilds every proxy. Under the change audit every proxy is derived afresh and compared.
+    // Kept sprite proxies: rebuilt per sprite by its stamps, or all of them when a shared input (parent, opacity,
+    // mask, UI node) changes. The audit re-derives and compares.
     const u32 now = registry.beginChangeRead();
     const bool auditing = registry.changeAuditEnabled();
     {
@@ -135,11 +133,8 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
     };
     proxies_kept_ = proxies_built_ = runs_pushed_ = 0;
 
-    // Kept sprites the merge would join anyway - consecutive, one key, on a layer drawn in painter's order, with no clip and no
-    // sorting group, all quads or all outlines - are gathered and pushed as one command standing for each of them, so their
-    // draws are not pushed, sorted and merged one by one. The sort keeps equal keys in the order they came, and nothing else is
-    // pushed between them, so the run is drawn exactly as its members' draws would have been. A sprite that cannot join pushes
-    // the run first, keeping the order every draw came in.
+    // Consecutive sprites that would merge (same key, painter layer, no clip or group) are pushed as one run command,
+    // preserving order.
     run_verts_.clear();
     run_indices_.clear();
     run_members_.clear();
@@ -453,11 +448,8 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
                 vertices[i].position = position + basisX * delta.x + basisY * delta.y;
             }
         }
-        // A lit sprite hands its layer to the fragment stage in the batch layout's last lane (text spends it on an outline, and a sprite
-        // is never SDF text), where a light's range of layers is tested against it. See SPRITE_LAYER_BIAS in LightConstants.hpp.
-        // ...and with it, which of the frame's lights can reach each quad, so a pixel works out the lamps near it and not every
-        // lamp in the level (packSpriteLightLane). Quad by quad: a tiled floor is one sprite and hundreds of quads, and it is
-        // the floor that is lit. The lights were collected before any plugin ran, so the slots are the ones the loop reads.
+        // A lit sprite passes its layer and the lights reaching each quad in the last lane (SPRITE_LAYER_BIAS in
+        // LightConstants.hpp).
         const u32 vertexEnd = buffers.vertexBytesUsed(LayoutId::Batch);
         auto* vertices = reinterpret_cast<BatchVertex*>(buffers.vertexData(LayoutId::Batch));
         const u32 first = vertexStart / sizeof(BatchVertex);
@@ -504,12 +496,7 @@ void SpritePlugin::collect(RenderCollectContext& collect_ctx) {
         ++proxies_built_;
     };
 
-    // Chunks (SpriteChunk): the sprites in the Sprite pool's order - the order the walk meets them - laid out in stretches, each
-    // one's draws kept and replayed while none of its sprites changed, so a frame does not walk what it drew last frame.
-    // Only for a camera that looks one way at every sprite (orthographic: depth is a sprite's position along the view, wherever
-    // the camera stands) and for a collect of the world as a camera sees it: an overlay, a selection or a shadow face walks
-    // every sprite as before (a sprite is never asked of an occluder, so a view that has one keeps its chunks). Under the change
-    // audit a chunk that would be replayed is laid down again instead, and what it draws now is compared with what was kept.
+    // Sprite chunks replay unchanged runs, only for orthographic world collects; the audit rebuilds and compares.
     chunks_replayed_ = chunks_built_ = 0;
     const auto spriteOrder = registry.entitiesWith<ecs::Sprite>();
     // Why a collect is walked whole, one bit each (render.sprite.chunks.why): 2 overlay, 4 perspective, 8 selection or an

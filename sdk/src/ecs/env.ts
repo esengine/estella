@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    env.ts
- * @brief   Run-mode accessors (editor vs runtime, edit vs play).
- *
- * State lives on {@link AppContext} (see context.ts) so it is app-scoped and
- * isolates with `setDefaultContext`, rather than as a module global. These
- * functions are the stable public surface; gameplay systems gate on
- * {@link playModeOnly}.
+ * @brief   Editor/play mode accessors over {@link AppContext}.
  */
 import { getDefaultContext, type AppContext } from './context';
 
@@ -46,13 +41,7 @@ export function playsInContext(ctx: AppContext): boolean {
     return !ctx.editorMode || ctx.playMode;
 }
 
-// FX authoring preview: the ONE exception to the edit-mode freeze — effect
-// simulations (particles, motion trails) may advance in edit mode so they are
-// live while being tuned. Deliberately a module global rather than AppContext
-// state: only an editor's edit realm ever flips it (play realms and shipped
-// runtimes are separate module instances where it stays false and playModeOnly
-// rules alone), and it must survive a context reset (the editor re-syncs its
-// own toggle, not the context lifecycle).
+// Lets particles and trails advance in edit mode for authoring. A module global, so play realms stay false.
 let fxEditPreview = false;
 
 /** Editor-only: advance FX simulations (particles, trails) in edit mode. */

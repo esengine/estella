@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SkinCache.hpp
- * @brief   Skinned meshes posed once a frame by a compute shader, into vertices every pass then draws as they are.
- *
- * @details Without it a skinned mesh is posed in the vertex stage of every draw of it: each shadow cascade, the depth prepass,
- *          the colour pass. With it a compute shader poses the mesh once, before the frame's passes, into a copy of its own
- *          vertices in which the position, the normal and the tangent are rewritten in world space; every pass then draws that
- *          copy as unskinned geometry, so any program a static mesh has draws it, a material's included, and a skin of any
- *          number of bones is one draw. A device without compute (WebGL2) poses in the vertex stage as before.
- *
- *          The project decides which meshes go through it (SkinCacheSettings: on or off, every mesh unless it opts out or none
- *          unless it opts in) and how much memory it may hold; a mesh's own MeshSkin says Auto, Disabled or Enabled. Meshes
- *          enter first come, first served, and one that would take the cache past its budget is posed in the vertex stage.
- *          The motion pass still poses in the vertex stage: it needs last frame's pose beside this one.
+ * @brief   Skinned meshes posed once a frame by compute into world vertices every pass draws as unskinned.
+ * @details WebGL2 poses in the vertex stage; SkinCacheSettings chooses meshes.
  */
 #pragma once
 

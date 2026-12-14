@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    OpenGLHeaders.hpp
- * @brief   Platform-specific OpenGL header includes
- * @details Provides correct OpenGL header paths for different platforms
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Platform OpenGL header includes.
  */
 #pragma once
 
@@ -17,10 +10,7 @@
 // OpenGL Headers
 // =============================================================================
 
-// Web/wasm targets OpenGL ES 3.0 (WebGL 2.0); a native host that draws through GLES
-// (ES_NATIVE_GLES: Android, on a device whose Vulkan driver costs more than it gives)
-// compiles the same GLDevice against the platform's GLES 3 headers. Elsewhere a
-// native build has no GL at all and only the constant fallbacks below are provided.
+// WebGL 2 and Android (ES_NATIVE_GLES) use GLES 3 headers; other native builds get only constant fallbacks.
 #if defined(__EMSCRIPTEN__)
 #include <GLES3/gl3.h>
 #elif defined(ES_NATIVE_GLES)

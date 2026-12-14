@@ -528,11 +528,8 @@ void DrawList::stageBlocks(const PerDrawBlockSet& blocks, bool drawRuns) {
                                              cmd.skin_count * static_cast<u32>(sizeof(glm::mat4)));
         }
 
-        // WHERE this draw's instances read their irradiance, not what it is: the
-        // coefficients are in the frame's texture, one run per instance, so a
-        // merged draw holding objects in many places still says one thing here.
-        // A run no probe lights reads the zero block, which says the same thing, rather than zeroes of its own: staging
-        // them filled and uploaded up to sixteen kilobytes a draw, and gave every draw a range of its own to bind.
+        // Probe irradiance is referenced by run in the frame texture, so merged draws share one block; unlit runs read
+        // the zero block.
         if (blocks.probe && cmd.probe_base != 0) {
             // Every instance of this run, in the order it draws them, capped at
             // what the block holds — a longer run carries no irradiance at all,
@@ -810,12 +807,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
             readyProgram = ShaderHandle::Invalid;
             desc.program = ShaderHandle{materials.outputProgram(cmd.shader_id, premultiply, softClip)};
         }
-        // Opaque is a blend mode, not a second switch beside one: a material that
-        // says None is asking for the source to replace the destination, and any
-        // other value is asking to read it. Keeping it in the same field is what
-        // stops "Additive, blending off" from being expressible at all — and the
-        // sort key and canMergeWith already carry blend, so nothing else has to
-        // learn about this.
+        // Opaque is a blend mode, so "additive, blending off" cannot be expressed and sorting needs nothing new.
         desc.blendEnabled = cmd.blend_mode != BlendMode::None;
         desc.layerAlpha = layer_alpha_ && desc.blendEnabled;
         desc.depthTest = cmd.depth_test;
@@ -921,10 +913,7 @@ void DrawList::execute(GfxDevice& device, TransientBufferPool& buffers,
                 }
             }
 
-            // Per-material constants (binding 1) and textures: upload-if-dirty + bind this draw's material UBO. A no-op for material 0 and
-            // for materials whose shader declares no params. After the draw's own units, because a material past seven textures takes units
-            // below the base that its shader never reads from the draw (ShaderParser::materialOverflowUnits): the material's binding is the
-            // one this draw samples there.
+            // Material UBO and textures, bound after the draw's units since large materials borrow units below the base.
             if (cmd.material_id != 0) {
                 materials.bindForDraw(cmd.material_id, sampled);
             }

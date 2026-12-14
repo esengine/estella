@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-//
-// The native component registry — the embedded-Dawn sibling of the embind-bound
-// C++ Registry. It presents the exact surface BuiltinBridge.getBuiltinMethods
-// consumes (add<Name> / get<Name> / has<Name> / remove<Name> per component), so
-// the real SDK component API runs on the native core unchanged.
-//
-// The host exposes a zero-copy buffer only for trivially copyable components
-// whose actual compiler offsets match the generated wasm32 accessors. Other
-// components cross through generated C++ member getters/setters, preserving
-// native string/vector ownership and layout. The color shape bridge remains —
-// embind marshals colors as {x,y,z,w}, ptrAccessors as {r,g,b,a} — handled by the
-// same convertForWasm/convertFromWasm the web methods path uses, keyed off
-// COMPONENT_META.colorFields.
+/**
+ * @file    nativeRegistry.ts
+ * @brief   The CppRegistry surface over a native host's bindings, so World runs on the native ECS unchanged.
+ * @details Components without a zero-copy buffer cross through generated accessors; colours convert per
+ *          COMPONENT_META.colorFields.
+ */
 
 import type { CppRegistry } from '../../wasm';
 import type { Entity } from '../../types';
@@ -53,12 +46,7 @@ function hostCallOpt(scope: Record<string, unknown>, name: string, args: unknown
     return (fn as (...a: unknown[]) => unknown)(...args);
 }
 
-/** Present a JS array as the embind VectorEntity interface World.getChildren
- *  returns (size()/get(i)/delete()), so despawn iterates it the same on both
- *  backends. Native memory is JS-owned here, so delete() is a no-op. Also iterable
- *  (`for...of`): consumers like the timeline/animator child-path resolver walk the
- *  children with a for-of and type the field as `Entity[]`, so the shim must
- *  answer Symbol.iterator too, not only the vector methods. */
+/** A JS array as embind's VectorEntity (size/get/delete), also iterable since consumers use for-of. */
 function vectorEntity(
     arr: readonly Entity[],
 ): { size(): number; get(i: number): Entity; delete(): void; [Symbol.iterator](): Iterator<Entity> } {
@@ -70,14 +58,7 @@ function vectorEntity(
     };
 }
 
-/**
- * Build the full CppRegistry over the host's native bindings — entity lifecycle +
- * hierarchy (the generated REGISTRY_OPS, es_getChildren / …) plus, per
- * component, the generated es_<Component>_buffer / _has / _remove. `scope` holds
- * those globals (the QuickJS global object on a device; a plain object in tests).
- * Only components whose three bindings are present get component methods, so a host
- * that binds a subset still connects.
- */
+/** The CppRegistry over the host bindings; a component gets methods only when all three of its bindings exist. */
 export function createNativeRegistry(
     scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
 ): CppRegistry {
@@ -86,10 +67,7 @@ export function createNativeRegistry(
     for (const [method, binding] of Object.entries(INSPECTION_BINDINGS)) {
         if (typeof scope[binding] === 'function') reg[method] = (...args: unknown[]) => hostCall(scope, binding, args);
     }
-    // The Registry's entity ops, every one the web has: the list is generated
-    // from the table embind is generated from, and `assertNativeBindings`
-    // requires each at boot, so a missing op is a boot error rather than a
-    // TypeError in whichever system first calls it (#114 was `valid`).
+    // Every web Registry entity op, generated and required at boot.
     for (const [method, binding] of Object.entries(REGISTRY_OPS)) {
         reg[method] = (...args: unknown[]) => hostCall(scope, binding, args);
     }
@@ -97,11 +75,7 @@ export function createNativeRegistry(
         if (typeof scope[binding] === 'function') reg[method] = (...args: unknown[]) => hostCall(scope, binding, args);
     }
 
-    // Entity hierarchy reads and the module-level epochs — the native siblings of
-    // what embind answers through the Parent/Children components and free functions.
-    // Required like the rest of the set, and `assertNativeBindings` says so at
-    // boot: a host that cannot date its world makes every holder of an address
-    // re-resolve it every frame, silently.
+    // Hierarchy reads and module epochs, required at boot so layout changes are dated.
     reg.layoutEpoch = (): number => hostCall(scope, REGISTRY_BINDINGS.layoutEpoch, []) as number;
     reg.hasParent = (e: Entity): boolean => !!hostCall(scope, REGISTRY_BINDINGS.hasParent, [e]);
     reg.removeParent = (e: Entity): void => { hostCall(scope, REGISTRY_BINDINGS.removeParent, [e]); };
@@ -110,11 +84,7 @@ export function createNativeRegistry(
         entities: vectorEntity((hostCall(scope, REGISTRY_BINDINGS.getChildren, [e]) as Entity[] | undefined) ?? []),
     });
 
-    // Parent/Children are hierarchy components, not POD ptr components, so they are
-    // not in PTR_ACCESSORS. The embind Registry still exposes them the component way
-    // (add/get/has/remove), and readers like the physics and hierarchy systems reach
-    // them through BuiltinBridge.getBuiltinMethods, which needs all four to exist.
-    // Present that surface here over the native entity-ops so both backends match.
+    // Present Parent/Children in the component form (add/get/has/remove) that BuiltinBridge expects.
     reg.getParent = (e: Entity): { entity: Entity } => ({
         entity: (hostCall(scope, REGISTRY_BINDINGS.getParent, [e]) as Entity),
     });
@@ -209,11 +179,7 @@ export function createNativeRegistry(
         reg[`remove${cppName}`] = remove;
     }
 
-    // The scene queries the wasm module answers as module-level functions. There is
-    // no module here, so the registry answers them — the camera plugin asks the
-    // registry first and falls through to the module on web (see canvasEntityOf).
-    // Optional on the host: a host that binds neither simply has no cameras, which
-    // the plugin already treats as "nothing to render".
+    // Scene queries the wasm module answers as free functions; a host binding none has no cameras.
     reg.getCanvasEntity = (): number =>
         (hostCallOpt(scope, SCENE_QUERY_BINDINGS.canvasEntity, []) as number | undefined) ?? -1;
     reg.getCameraEntities = (): number[] =>

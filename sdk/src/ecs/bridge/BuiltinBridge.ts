@@ -363,13 +363,8 @@ export interface BridgeVerification {
      */
     readonly sdkOnly: readonly string[];
     /**
-     * Set when the WASM module reports an ABI layout hash
-     * (`getAbiLayoutHash`) that differs from the SDK bundle's
-     * {@link ABI_LAYOUT_HASH}. A mismatch means the loaded WASM and this SDK
-     * were generated from different component schemas, so the byte offsets the
-     * SDK uses for fast pointer access read the wrong memory. This is always
-     * fatal — never tolerated even in non-strict mode. Null when the hashes
-     * match or the module predates the handshake (no `getAbiLayoutHash`).
+     * Set when the module's `getAbiLayoutHash` differs from {@link ABI_LAYOUT_HASH}: always fatal. Null when they
+     * match or the module predates it.
      */
     readonly abiMismatch: { readonly sdk: string; readonly wasm: string } | null;
 }
@@ -377,12 +372,8 @@ export interface BridgeVerification {
 /** Options for {@link BuiltinBridge.connect}. */
 export interface BridgeConnectOptions {
     /**
-     * When true (recommended for production), verify every component in
-     * COMPONENT_META against the registry at connect time and throw a single
-     * aggregated diagnostic if any bindings are missing. When false (default,
-     * legacy-compatible), pre-populate the method cache for whatever bindings
-     * exist and let per-component lookups throw on demand — this keeps
-     * partial mock registries used in unit tests working unchanged.
+     * True: verify every COMPONENT_META binding at connect and throw one aggregated error. False (default): fail per
+     * component on use, for partial mock registries.
      */
     readonly strict?: boolean;
 
@@ -493,19 +484,7 @@ export class BuiltinBridge {
 
     get disconnecting(): boolean { return this.disconnecting_; }
 
-    /**
-     * Bind to a C++ Registry.
-     *
-     * Production call sites should pass `{ strict: true }` so the bridge
-     * verifies that every component declared in COMPONENT_META has its four
-     * bindings (add/get/has/remove) and throws a single aggregated diagnostic
-     * if any are missing. This surfaces drift between the WASM build and the
-     * generated metadata at startup rather than on first component use.
-     *
-     * In non-strict mode (default, used by unit tests with partial mock
-     * registries) the cache is pre-populated for whatever bindings exist and
-     * individual `getBuiltinMethods()` calls throw lazily on missing ones.
-     */
+    /** Bind to a C++ Registry. Pass `{ strict: true }` in production to surface metadata drift at startup. */
     connect(
         cppRegistry: CppRegistry,
         module?: ESEngineModule,
@@ -555,12 +534,7 @@ export class BuiltinBridge {
         }
 
         const verification = this.verifyAgainst_(cppRegistry, module);
-        // An ABI hash mismatch is ALWAYS fatal, even in non-strict mode: the
-        // loaded WASM and this SDK disagree on byte layout, so any fast-path
-        // pointer access silently corrupts memory. Other drift (missing
-        // bindings) is only fatal under strict mode so partial mock registries
-        // in unit tests keep working. Mock registries never expose
-        // getAbiLayoutHash, so they never hit the fatal path.
+        // An ABI hash mismatch corrupts memory, so it is fatal even without strict; mocks have no hash.
         if (verification.abiMismatch || (options.strict && !verification.ok)) {
             throw new Error(formatBridgeDiagnostic(verification));
         }
@@ -759,11 +733,7 @@ export class BuiltinBridge {
             sdkOnly = Object.keys(COMPONENT_META).filter(n => !wasmSet.has(n));
         }
 
-        // ABI layout-hash handshake. The WASM module exposes the digest EHT
-        // baked into both sides from one schema parse; if it disagrees with the
-        // SDK's ABI_LAYOUT_HASH, the pointer offsets the SDK ships do not match
-        // the loaded binary and fast-path reads/writes would corrupt memory.
-        // Modules built before the handshake (no getAbiLayoutHash) skip it.
+        // ABI layout handshake against ABI_LAYOUT_HASH; modules without getAbiLayoutHash skip it.
         let abiMismatch: { sdk: string; wasm: string } | null = null;
         const hashFn = (module as unknown as { getAbiLayoutHash?: () => string } | undefined)
             ?.getAbiLayoutHash;
@@ -808,10 +778,7 @@ export class BuiltinBridge {
                 `Expected: add${cppName}, get${cppName}, has${cppName}, remove${cppName}`,
             );
         }
-        // Gate every boundary call through the module-abort guard at this single
-        // chokepoint: refuse to call a dead module (pre-check), and if a call
-        // itself aborts the module, surface it as a fatal WasmModuleAborted
-        // rather than letting the corpse return undefined memory.
+        // Every boundary call goes through the module-abort guard, before and on abort.
         const guard = <A extends unknown[], R>(op: string, fn: (...a: A) => R): ((...a: A) => R) => {
             return (...a: A): R => {
                 throwIfModuleAborted(this.module_, `${op}${cppName}`);

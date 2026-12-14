@@ -2,17 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AotSystems.ts
- * @brief   The compiled twins a build produced, and how a system finds its own.
- *
- * @details When a twin is used is settled: the editor's preview always
- *          interprets, and AOT is a shipping mode. So the runner has one rule —
- *          call the twin if there IS one — and the decision lives in who
- *          installs, which is the build, once, at load.
- *
- *          Installing verifies the handshake first. A module whose
- *          contract hash disagrees is REFUSED, not warned about: mismatched
- *          offsets do not produce an error, they produce a read of a different
- *          field.
+ * @brief   The compiled twins a build produced; the runner calls a twin if one is installed.
+ * @details A module whose contract hash differs is refused: wrong offsets read other fields silently.
  */
 
 import type { AnyComponentDef } from '../component';
@@ -135,14 +126,7 @@ export class AotSystems {
         this.calls_++;
     }
 
-    /**
-     * Take a built module, after checking what it baked in against what is here.
-     *
-     * `resolve` turns a component NAME into the definition this world uses,
-     * because the manifest carries names — a build cannot know a runtime's ids.
-     * It is also how the project digest is recomputed: the shapes the module
-     * named, as this runtime has them now.
-     */
+    /** Install a module after checking its digests. `resolve` maps component names to this world's definitions. */
     install(
         manifest: AotManifest,
         exports: Readonly<Record<string, unknown>>,

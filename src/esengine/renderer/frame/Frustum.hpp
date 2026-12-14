@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Frustum.hpp
- * @brief   The six planes a projection bounds, and the box test against them.
- *
- * @details Its own header because both sides of the collect need it: the frame
- *          builds one, and the collect context each plugin is handed answers
- *          "is this visible" with it. Left inside RenderFrame.hpp those two
- *          could not both see it — RenderFrame.hpp includes RenderTypePlugin.hpp,
- *          so the plugin side only ever had a forward declaration.
+ * @brief   The six frustum planes and box tests, in a header both the frame and plugins include.
  */
 #pragma once
 

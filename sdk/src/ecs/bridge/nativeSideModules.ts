@@ -2,23 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ecs/nativeSideModules.ts
- * @brief   The optional subsystems, as a native host answers them.
- *
- * On the web, physics / spine / the KTX2 transcoder / the video decoder ship as
- * standalone emscripten modules that a realm fetches, inlines or hands over
- * (`SideModuleHost`). A native app has no dynamic-linking story and no reason for
- * one: the same C sources are compiled into the host binary, and their entry points
- * are registered on the JS global object by the generated wrappers.
- *
- * So the "module" here is a VIEW of those globals in the shape the SDK's consumers
- * already expect — `_physics_step(…)` resolves to the host's `es_physics_step` —
- * merged with the heap they marshal buffers through (see nativeHeap.ts). Nothing
- * downstream changes: the runtime's own self-gating installs the physics plugin from
- * `app.sideModules` exactly as it does in a browser.
- *
- * A host that did not compile a subsystem in simply does not answer its entry
- * points, and this reports that as unavailability rather than handing back an object
- * whose first call is a TypeError.
+ * @brief   Optional subsystems on a native host, compiled in and viewed as side modules.
+ * @details `_physics_step` resolves to `es_physics_step`, merged with the arena heap (nativeHeap.ts).
  */
 
 import { createSideModuleHost, SideModuleAbsent, type SideModuleHost, type SideModule } from '../../sideModules/host';
@@ -30,11 +15,8 @@ import { createNativeHeap, type NativeHeap } from './nativeHeap';
 import { encodeUtf8, decodeUtf8 } from '../../util/utf8';
 
 /**
- * The prefix a native host binds one Spine release's surface under: `spine38_`
- * for 3.8. Every vendored runtime implements the one `spine_*` surface, and a host
- * carries them all side by side, each renamed (native/CMakeLists.txt), so the
- * release a skeleton was exported from is the one that reads it — as on the web,
- * where each version is a side module of its own.
+ * The host prefix of a Spine release (`spine38_`): every runtime implements `spine_*`, renamed in
+ * native/CMakeLists.txt.
  */
 export function nativeSpinePrefix(version: string): string {
     return `spine${version.replace('.', '')}_`;
@@ -66,11 +48,8 @@ export const NATIVE_SIDE_MODULE_PROBES: Partial<Record<SideModuleId, string>> = 
 };
 
 /**
- * A module whose C surface the host binds under another prefix. PhysX and Jolt
- * implement the one `physics3d_*` surface and share a binary, so the host's build
- * renames PhysX's copy to `physx3d_*` (build-tools/tasks/native.js, PHYSX_ALIAS)
- * and this maps the emscripten names the SDK calls back onto it:
- * `_physics3d_step` → `es_physx3d_step`.
+ * Modules bound under another prefix: PhysX shares a binary with Jolt, so `_physics3d_step` maps to
+ * `es_physx3d_step`.
  */
 export const NATIVE_PREFIX_ALIASES: Partial<Record<SideModuleId, readonly [from: string, to: string]>> = {
     'physics3d:physx': ['physics3d_', 'physx3d_'],
@@ -118,13 +97,7 @@ function nativeCModule(
 ): SideModule {
     const resolved: Record<string, unknown> = {
         ...heap,
-        /**
-         * emscripten's `cwrap`, as a passthrough. It exists to convert JS strings to
-         * C strings and back around a raw export; the generated wrapper already takes
-         * and returns JS strings where the declaration says `const char*`, so there is
-         * nothing left to convert — the argument types are the caller's statement about
-         * a surface that already agrees with them.
-         */
+        /** emscripten's `cwrap` as a passthrough: the generated wrapper already takes JS strings. */
         cwrap: (ident: string): unknown => scope[hostGlobal(`_${ident}`, alias)],
         /** The heap's string helpers, in the same terms emscripten states them. */
         UTF8ToString: (ptr: number): string => readUtf8(heap, ptr),

@@ -2,19 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ImmediateDraw.hpp
- * @brief   Immediate mode 2D drawing API
- * @details Provides simple, immediate mode drawing primitives (lines, rectangles,
- *          circles, polygons) with automatic batching for efficient rendering.
- *          All draw commands are cleared each frame.
- *
- *          Backed by the same TransientBufferPool + GfxDevice pipeline machinery
- *          as RenderFrame — there is no separate batch renderer.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Immediate-mode 2D primitives, batched per texture and cleared each frame.
  */
 #pragma once
 
@@ -39,24 +27,7 @@ namespace resource {
     class ResourceManager;
 }
 
-/**
- * @brief Immediate mode 2D drawing API
- *
- * @details Provides a simple API for drawing 2D primitives. All commands
- *          submitted between begin() and end() are batched (per texture) and
- *          drawn in submission order. The buffer is cleared each frame.
- *
- * @code
- * ImmediateDraw draw(device, state, context, resourceManager);
- * draw.init();
- *
- * draw.begin(viewProjection);
- * draw.line({0, 0}, {100, 100}, {1, 0, 0, 1});
- * draw.rect({50, 50}, {30, 30}, {0, 1, 0, 1});
- * draw.circle({150, 150}, 25, {0, 0, 1, 1});
- * draw.end();
- * @endcode
- */
+/** @brief Primitives between begin() and end(), batched per texture in submission order. */
 class ImmediateDraw {
 public:
     /**
@@ -129,13 +100,7 @@ public:
     void line(const glm::vec2& from, const glm::vec2& to,
               const glm::vec4& color, f32 thickness = 1.0f);
 
-    /**
-     * @brief A line between two points in SPACE, widened across the view.
-     * @details Widened along `cross(direction, view forward)` rather than in a
-     *          plane, so it reads as a line from wherever the camera is.
-     *          Thickness is in WORLD units, so a distant line thins out with the
-     *          geometry beside it.
-     */
+    /** @brief A 3D line widened across the view; thickness in world units. */
     void line3D(const glm::vec3& from, const glm::vec3& to,
                 const glm::vec4& color, f32 thickness = 1.0f);
 
@@ -184,12 +149,8 @@ public:
     void polygon(std::span<const glm::vec2> vertices, const glm::vec4& color);
 
     /**
-     * @brief Triangles with a colour at every vertex, in one call: a shape tessellated once and drawn as often as asked.
-     *
-     * @details `positions` holds an x, y pair a vertex, `colors` an r, g, b, a quadruple a vertex (null: white), `indices` three a
-     *          triangle. Every colour is multiplied by `tint`, and every point is moved by the 2D affine `xform`
-     *          (x' = xform[0] x + xform[2] y + xform[4], y' = xform[1] x + xform[3] y + xform[5]), so one shape is drawn where and as
-     *          faded as this frame says without being built again. A call naming a vertex it does not hold draws nothing.
+     * @brief Per-vertex coloured triangles, tinted and moved by a 2D affine, so one tessellation is reused.
+     * Out-of-range indices draw nothing.
      */
     void triangles(const f32* positions, u32 vertexCount, const f32* colors, const u32* indices, u32 indexCount,
                    const glm::vec4& tint, const f32 xform[6]);

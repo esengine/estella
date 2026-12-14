@@ -35,8 +35,7 @@ const SKIP = /(^|\/)(node_modules|dist|build|third_party|\.git)\/|\.generated\.|
 const CLEAN = [
     'sdk/src/math/', 'sdk/src/camera/', 'sdk/src/asset/', 'sdk/src/render/',
     'sdk/src/water/', 'sdk/src/terrain/', 'sdk/src/postprocess/', 'sdk/src/ui/',
-    ...['RenderFrame', 'RenderFrameLights', 'RenderFrameOcclusion', 'RenderFrameShadow', 'RenderFrameMaterialBake',
-        'RenderFramePreview', 'RenderFrameBatchShader', 'Frustum'].map((n) => `src/esengine/renderer/frame/${n}.cpp`),
+    'sdk/src/ecs/', 'src/esengine/ecs/', 'src/esengine/renderer/',
     'src/esengine/resource/Shader',
 ];
 
@@ -142,7 +141,8 @@ function allLines() {
   return byFile;
 }
 
-const COMMENT = /^\s*(\/\/|\*|\/\*)/;
+// A `*` continues a block comment only before a space or `/`; `*out = x` in an embedded shader is code.
+const COMMENT = /^\s*(\/\/|\*(?=\s|\/|$)|\/\*)/;
 /**
  * Delimiters, section rules and structured tags carry no prose to measure.
  * `@details` is deliberately absent: it is where prose hides. The release tags

@@ -2,23 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    MaterialStore.hpp
- * @brief   Engine-side material registry — the resolved "how to draw" for a material handle.
- * @details A material is a first-class engine object: the SDK pushes its resolved render
- *          state here (defineMaterial) when the material is created or edited, and the
- *          render path looks it up by the handle a component carries (e.g. Sprite::material).
- *          This replaces the dead pull-callback + cache, where C++ called back into JS per
- *          material and the resolved data never reached a draw.
- *
- *          Per-material shader parameters live in a std140 MaterialConstants UBO (binding 1):
- *          a shader authored with `#pragma param` registers its layout here, and setUniform
- *          packs named values into the material's byte buffer by reflected offset. The render
- *          path uploads (when dirty) and binds that UBO per draw via bindForDraw.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Engine material registry: the resolved render state and std140 params by handle, uploaded per draw.
  */
 #pragma once
 
@@ -258,9 +242,7 @@ struct MaterialUniformLayout {
     }
 };
 
-/**
- * @brief A material's resolved render state (P0) plus its packed std140 constants (P1).
- */
+/** @brief A material's render state and packed constants. */
 struct MaterialRecord {
     /// The identity: what the layout is filed under, and what survives the
     /// program being rebuilt. `shader` below caches what it currently resolves
@@ -367,11 +349,8 @@ public:
         }
     }
 
-    /// The program that draws @p materialId on resident geometry of this shape, compiled
-    /// once and cached; 0 when the source was never kept or the variant fails, so the
-    /// caller falls back rather than drawing it wrong. With @p surfaceOnly, the surface pass's program: it writes the
-    /// G-buffer (ES_GBUFFER) with the lighting taken out (ES_SURFACE_ONLY); 0 for a shader that writes no G-buffer.
-    /// With @p build false, only one already made is answered (0 otherwise).
+    /// The program drawing `materialId` on resident geometry of this shape, cached; 0 if it fails, so callers fall
+    /// back. surfaceOnly: the G-buffer pass. build false: only if made.
     u32 meshProgram(u32 materialId, resource::ResourceManager& resources,
                     bool withNormals = false, bool skinned = false,
                     bool envMapped = false, bool lightmapped = false, bool gbuffer = false,
@@ -518,11 +497,7 @@ public:
     /// engine vertex stage; 0 on the same terms as {@link meshProgram}.
     u32 particleProgram(u32 materialId, resource::ResourceManager& resources) const;
 
-    /// Registers (or replaces) a shader's MaterialConstants layout — called when a shader
-    /// authored with #pragma param is compiled, so materials on it can pack their uniforms.
-    /// Filed under the HANDLE, not the program id: rebuilding the program (a
-    /// device loss, a shader reload) changes the id, and a layout filed under the
-    /// old one would be unreachable from the material that still names it.
+    /// Register a shader's param layout under its handle, which survives program rebuilds.
     void registerLayout(resource::ShaderHandle shader, MaterialUniformLayout layout) {
         if (!shader.isValid()) return;
         layout.resolveNamed();
@@ -753,12 +728,8 @@ public:
     void bindForDraw(u32 materialId, u32 samplerUnits = 0xFFFFFFFFu);
 
     /**
-     * @brief Binds a material's values for a draw through another shader (a bake into a texture, a material drawn to a render target).
-     * @details Matched by NAME, so the two need not lay their params out alike: each param of @p shader takes the material's value of
-     *          the param of the same name (else its own default), each texture the material's texture of the same name (else its
-     *          default). @p overrides then replace vec4 params for this draw alone. The block goes into scratch buffer @p scratch, one
-     *          per draw of a frame: on WebGPU a buffer rewritten between draws of one frame holds its last contents for all of them.
-     * @return False when the material or the shader's layout is unknown.
+     * @brief Bind a material's values through another shader, matched by name, with per-draw `overrides`, into a
+     * per-draw scratch buffer. @return False if unknown.
      */
     bool bindThrough(u32 materialId, resource::ShaderHandle shader,
                      const std::vector<std::pair<std::string, glm::vec4>>& overrides, u32 scratch);
@@ -844,11 +815,7 @@ private:
     };
     std::unordered_map<u32, ShaderSource> sources_;
     bool lighting_direct_ = false;
-    /// (Handle, vertex source) → the program compiled for it (0 = tried and
-    /// failed). Mutable because compiling it is memoization: the collect path
-    /// asks a read-only store, and the answer is the same every time.
-    // Indexed first by source shader: retirement touches only its own variants.
-    // Handles resolve to the current device program, including after recovery.
+    /// Per source shader, then (handle, vertex source) → program (0 failed); handles survive device recovery.
     mutable std::unordered_map<u32, std::unordered_map<u64, resource::ShaderHandle>> mesh_programs_;
     mutable std::unordered_map<u32, std::unordered_map<u64, resource::ShaderHandle>> variant_sources_;
     void releaseVariants(const std::unordered_map<u64, resource::ShaderHandle>& variants);

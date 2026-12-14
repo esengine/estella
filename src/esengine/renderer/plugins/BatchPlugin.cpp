@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    BatchPlugin.cpp
- * @brief   Shared quad / nine-slice geometry construction for batch render-type plugins.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Quad and nine-slice geometry for batch plugins.
  */
 #include "BatchPlugin.hpp"
 #include "../rhi/Texture.hpp"
@@ -133,11 +127,7 @@ void BatchPlugin::emitNineSlice(
     if (uvScale.x < 0.0f) std::swap(L, R);
     if (uvScale.y < 0.0f) std::swap(T, B);
 
-    // Fit destination borders when the box is smaller than their sum, by ONE
-    // factor for both axes — the rule CSS applies to border radii. Fitting each
-    // axis on its own squeezes a short panel's corners into ellipses: a 20px
-    // round corner on a 30px-tall box became 20x15. Source UV borders still
-    // sample the original texture region.
+    // Shrink borders by one factor for both axes (the CSS border-radius rule), so corners stay round.
     const f32 directionX = std::copysign(1.0f, size.x);
     const f32 directionY = std::copysign(1.0f, size.y);
     const f32 fitX = L + R > 0.0f ? std::abs(size.x) / (L + R) : 1.0f;
@@ -228,10 +218,7 @@ void BatchPlugin::emitRadialFill(
     f32 hx = absSize.x * 0.5f, hy = absSize.y * 0.5f;
     if (sweep <= 0.0001f || hx <= 0.0f || hy <= 0.0f) return;
 
-    // Sample angles are the two endpoints plus any box corner the sweep crosses,
-    // measured as a clockwise distance from startAngle. Because the box edge
-    // between two corners is straight, a fan vertex at each corner reproduces the
-    // rectangle boundary exactly — no faceting.
+    // Sweep endpoints plus crossed corners reproduce the rectangle edge exactly.
     f32 deltas[6];
     u32 n = 0;
     deltas[n++] = 0.0f;

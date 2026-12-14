@@ -2,23 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ecs/nativeHeap.ts
- * @brief   The heap a native core marshals bulk data through.
- *
- * Half the engine's surface passes bulk data as an offset plus a count: tile
- * arrays, polygon vertices, body transforms, spine meshes. On the web that offset
- * addresses wasm's linear memory, which the SDK writes through `module.HEAPF32`
- * and hands over as a number. A native core had no such memory, so every one of
- * those calls was web-only — which is why physics, tilemaps and spine could not
- * run on a device even though their C++ compiles natively.
- *
- * The host now reserves one arena and exposes it as a single `ArrayBuffer`
- * (`native/host/heap.hpp`). This builds the same views over it that an emscripten
- * module exposes, so a subsystem's module interface — `HEAPF32` + `_malloc` +
- * a `…Ptr` argument — is satisfied by the same SDK code on both platforms.
- *
- * One difference, in the native build's favour: the arena never moves, so these
- * views stay valid for the process lifetime instead of being invalidated by heap
- * growth.
+ * @brief   The host's shared ArrayBuffer arena (native/host/heap.hpp) exposed like an emscripten heap.
+ * @details Lets `HEAPF32` + `_malloc` + pointer arguments work for physics, tilemaps and spine on native.
  */
 
 /** The heap members a subsystem module interface asks for. */

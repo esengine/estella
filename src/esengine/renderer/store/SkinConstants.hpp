@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SkinConstants.hpp
- * @brief   The pose one skinned draw is deformed by: a bone matrix per joint.
- *
- * @details Per DRAW, unlike the frame's lights and the material's parameters, so
- *          it is uploaded and bound immediately before the draw that reads it —
- *          the same shape the engine's other blocks have, at the next binding
- *          point. A uniform block rather than a texture because a bind group's
- *          textures are visible to the fragment stage alone on WebGPU, while its
- *          buffers are already visible to both.
- *
- *          Each matrix is `jointWorld * inverseBind`: world space, because a
- *          skinned mesh's own transform is ignored (glTF requires it) — the
- *          joints are already placed, so the vertices they move are too.
+ * @brief   Per-draw bone matrices (world space, jointWorld * inverseBind).
+ * @details A uniform block, since WebGPU textures are fragment-only here.
  */
 #pragma once
 

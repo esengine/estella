@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PostProcessPipeline.hpp
- * @brief   Post-processing effects pipeline
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Post-processing effects pipeline.
  */
 #pragma once
 
@@ -41,14 +35,7 @@ namespace resource {
     class ResourceManager;
 }
 
-/**
- * @brief What the last pass of a chain does to scene values on the way out.
- *
- * @details A tonemap is the OUTPUT transform, not an effect: it runs exactly once
- *          and last — after the effects, which want scene values, and before the
- *          OETF, which is a transfer function. `None` by default: a flat frame in
- *          linear light wants an exact round trip, and a filmic curve is not one.
- */
+/** @brief The output transform of the last pass, after effects and before the OETF; None by default. */
 enum class OutputTransform : u8 {
     None = 0,  ///< Encode only. Values above 1 clip, which is what LDR content means.
     ACES = 1,  ///< Narkowicz ACES filmic curve, for a scene that carries HDR radiance.
@@ -64,10 +51,7 @@ struct PostProcessPass {
     bool enabled = true;
     std::unordered_map<std::string, f32> floatUniforms;
     std::unordered_map<std::string, glm::vec4> vec4Uniforms;
-    /// Effect-declared textures (LUTs, masks): sampler uniform name -> GL
-    /// texture id. #pragma-param shaders bind them at their reflected material
-    /// units; the legacy loose path binds in order above the two engine units
-    /// (0 = input, 1 = scene).
+    /// Effect textures by sampler name, bound at reflected units (raw passes: in order after input and scene).
     std::vector<std::pair<std::string, u32>> textureUniforms;
 
     /// Set by the chain when the pass keeps its output for the next frame (its
@@ -118,14 +102,7 @@ struct PostProcessPass {
     bool paramDirty = true;
 };
 
-/**
- * @brief Post-processing effects pipeline
- *
- * @details Owns the scene capture and the effect chains; the chains themselves
- *          are declared to a RenderGraph, which decides what physical targets
- *          they cost. The per-camera and screen-level chains are the same shape
- *          and go through the same builder.
- */
+/** @brief Scene capture and effect chains, declared to a RenderGraph. */
 class PostProcessPipeline {
 public:
     /**
@@ -174,15 +151,9 @@ public:
      */
     u32 addPass(const std::string& name, resource::ShaderHandle shader);
     /**
-     * @brief Adds a pass that is a compute shader over the picture instead of a draw.
-     * @details The WGSL is handed these, at group 0: `@binding(0)` the image so far (`texture_2d<f32>`), `@binding(1)`
-     *          the image it writes (`texture_storage_2d<rgba16float, write>`, the same size), `@binding(2)` a uniform
-     *          block of @p params as f32s in that order, `@binding(3)` the size as `vec4f(w, h, 1/w, 1/h)`, `@binding(4)`
-     *          the scene's depth (`texture_depth_2d`), `@binding(5)` a linear clamp sampler. A shader declares the ones it
-     *          uses. It is dispatched over the whole image in groups of @p workgroupX x @p workgroupY, which it declares.
-     *          Compute needs a device that supportsCompute(): on one that does not the pass is left out of the chain, and
-     *          the picture goes through as it was.
-     * @return Index of the added pass.
+     * @brief Add a compute pass over the image (WebGPU only; otherwise skipped).
+     * @details Group 0: input, rgba16float output, params as f32s, size vec4, depth, linear sampler; dispatched in
+     * workgroupX x workgroupY groups. @return The pass index.
      */
     u32 addComputePass(const std::string& name, const std::string& wgsl, const std::vector<std::string>& params,
                        u32 workgroupX, u32 workgroupY);
@@ -265,14 +236,7 @@ public:
     /** Closes the capture once the graph has run it. */
     void chainDone();
 
-    /**
-     * @brief Whether this frame's chain holds a temporal effect.
-     *
-     * @details An effect is temporal when its shader declares a `u_history` texture:
-     *          the engine then keeps the pass's last output for it and shifts the
-     *          picture by a sub-pixel amount each frame. The pass list is the
-     *          answer, so there is no flag to disagree with it.
-     */
+    /** @brief Whether an effect declares `u_history`, which keeps its output and jitters the frame. */
     bool temporalActive();
 
     /**
@@ -308,15 +272,8 @@ public:
     void reduceOcclusionDepth(TextureHandle sceneDepth);
 
     /**
-     * @brief Whether the scene is to be cleared to nothing (all four channels zero) so that its alpha says how much of each pixel geometry covers.
-     *
-     * @details A sky drawn after the scene (the Sky Atmosphere effect) replaces every pixel whose depth is the far plane. Depth is resolved from
-     *          one sample of a multisampled target, so a wire narrower than a pixel — covered at some samples, not at the one depth keeps — is
-     *          painted over wherever that sample missed, and a line becomes dashes. With a clear of (0,0,0,0) the resolved colour is the
-     *          geometry's share premultiplied and the alpha is its coverage, which is exactly what the sky has to be laid UNDER.
-     *          An enabled pass asks for it by declaring `u_sceneCoverage`, unless it keeps the scene's own background (`u_panorama` above zero):
-     *          there the cleared pixels are what the picture shows, and they must stay the camera's colour.
-     *          If the camera already clears to transparent black, coverage readers can also use its alpha without changing the clear.
+     * @brief Whether to clear the scene to zero so alpha is geometry coverage, for a sky composited under it.
+     * @details Requested by `u_sceneCoverage` unless the pass keeps the scene background.
      */
     bool sceneCoverageWanted(bool alreadyTransparent = false);
 
@@ -396,14 +353,7 @@ public:
         return true;
     }
 
-    /**
-     * @brief Whether this frame's scene target carries a second attachment for the surface's material.
-     *
-     * @details Decided when the capture opens, from the passes: an effect whose shader says
-     *          `#pragma gbuffer` reads what a surface IS (normal, roughness, metalness), which the
-     *          scene's own shaders write beside the colour. A frame with no such effect makes none, so
-     *          the cost is paid only by the project that asked for it.
-     */
+    /** @brief Whether the scene writes a surface attachment, because some effect declares `#pragma gbuffer`. */
     SceneDistanceFog sceneDistanceFog() const;
     void setSceneDistanceFogApplied(bool applied) { scene_distance_fog_applied_ = applied; }
 
@@ -459,27 +409,13 @@ public:
                                 || presentScales() || present_required_ || compute_needs_depth_ || selection_wanted_);
     }
 
-    /**
-     * @brief Whether the chain's own size differs from the rect it lands in.
-     *
-     * @details Inferred rather than flagged: the chain size and the output rect
-     *          are already two separate calls, so "they disagree" needs no third
-     *          piece of state to go stale. A scene rendered at one resolution and
-     *          presented at another is a scale, and a scale needs the blit.
-     */
+    /** @brief Whether the chain size differs from its output rect, which needs a scaling blit. */
     bool presentScales() const {
         return output_vp_w_ > 0 && output_vp_h_ > 0
             && (output_vp_w_ != width_ || output_vp_h_ != height_);
     }
 
-    /**
-     * @brief The caller has decided this frame needs a present.
-     *
-     * @details A DECISION, not a rect — which is why it is set rather than
-     *          inferred like presentScales(). A 1x letterbox and a split-screen
-     *          viewport are the same geometry, same size and offset, and differ
-     *          only in intent; the two rects cannot say which is which.
-     */
+    /** @brief The frame needs a present even at 1x (letterbox versus split-screen). */
     /// A compute pass reads the scene's depth, which only a scene drawn into a target of the graph's has.
     void setComputeNeedsDepth(bool needs) { compute_needs_depth_ = needs; }
     void setPresentRequired(bool required) { present_required_ = required; }
@@ -489,27 +425,13 @@ public:
     /** @brief An editor selection is outlined this frame: a screen effect, so the scene is drawn where its depth can be read. */
     void setSelectionWanted(bool wanted) { selection_wanted_ = wanted; }
 
-    /**
-     * @brief This camera keeps the colour under it: its present composites over the target by coverage.
-     *
-     * @details A camera that does not clear colour (a first-person view model, any overlay) still goes through a capture when
-     *          the frame is linear or has an output transform, and the capture starts empty. Copied over the target as it
-     *          was, it replaced the camera underneath with black. Set by the frame when it opens such a camera's pass (its
-     *          capture is then cleared to transparent); cleared when the camera's chain is done.
-     */
+    /** @brief This camera keeps the colour below, compositing by coverage (cameras that do not clear colour). */
     void setPresentOver(bool over) { present_over_ = over; }
     bool presentsOver() const { return present_over_; }
 
     void setBackgroundSky(bool drawn) { background_sky_ = drawn; }
 
-    /**
-     * @brief Whether the present is a whole-multiple upscale of the chain.
-     *
-     * @details Inferred from the two rects, for the reason presentScales() is:
-     *          the rect is the one authority, and a filter beside it is a second
-     *          one to disagree with. A whole multiple copies exactly, and
-     *          interpolating it blurs a picture that needed no resampling.
-     */
+    /** @brief Whether the present is a whole-multiple upscale, which copies without filtering. */
     /// A present that stretches the chain's picture over a bigger rect by a factor that is not a whole number: where a
     /// bilinear copy would blur it, and the blit resamples with a sharper filter instead.
     bool presentUpscales() const {
@@ -527,14 +449,7 @@ public:
         return output_vp_w_ / width_ == output_vp_h_ / height_;
     }
 
-    /**
-     * @brief Skip the EFFECTS, not the chain.
-     *
-     * @details It gates the authored passes and nothing else. The linear encode,
-     *          the output transform and a scaling present all still engage —
-     *          none of them is an effect, they are how the image reaches the
-     *          screen, and a camera with no stack still needs them.
-     */
+    /** @brief Skip authored effects only; encode, output transform and scaling still run. */
     void setBypass(bool bypass) { bypass_ = bypass; }
 
     /**
@@ -553,15 +468,7 @@ public:
      */
     const HdrFormatDecision& hdrFormat() const { return frame_format_; }
 
-    /**
-     * @brief Whether the scene target needs a depth attachment.
-     *
-     * @details A depth buffer is per-frame memory and clear bandwidth (≈8MB at 1080p),
-     *          which a project with no depth layer should not pay for a feature it does
-     *          not use. A flag and nothing more: the scene target is declared to the
-     *          graph at every begin(), so the next frame asks the pool for the shape
-     *          this answer describes and the old one is simply never handed out again.
-     */
+    /** @brief Whether the scene target needs depth, to save its memory when no depth layer uses it. */
     void setSceneNeedsDepth(bool needs) { scene_needs_depth_ = needs; }
     bool linearOutput() const { return linear_output_; }
 
@@ -574,13 +481,8 @@ public:
      */
     void setOutputTransform(OutputTransform transform) { output_transform_ = transform; }
     /**
-     * @brief A graded look the final pass applies to the picture as the display will show it.
-     *
-     * @details The display stage of the last pass: after the output transform and the transfer function, from a 32x32x32 table laid out as
-     *          a 1024x32 strip (slice along x is blue). It is a variant of that shader, so it costs one texture read and no pass. It belongs
-     *          to the chain that set it, and is let go with the passes (clearPasses): a camera that wants it says so each time.
-     * @param glTexture The table's texture, or 0 for none.
-     * @param amount How far the picture moves toward the table's answer, 0 to 1.
+     * @brief A 32^3 LUT (1024x32 strip) applied in the final pass after the transfer function; dropped by
+     * clearPasses. @param glTexture 0 for none. @param amount 0..1.
      */
     void setDisplayLut(u32 glTexture, f32 amount) {
         display_lut_texture_ = glTexture;
@@ -662,11 +564,8 @@ public:
     FramebufferHandle currentSceneFBO() const;
 
     /**
-     * @brief Draws pass @p passName once more, next frame, into a @p width x @p height RGBA8 target with its float param
-     *        `u_skyCapture` at 1, and reads it back: a sky effect's panorama (see the SDK's defineSkyEffect).
-     * @details The pass is drawn from a copy with a parameter buffer of its own — the same buffer written twice in one
-     *          frame is one write on WebGPU. A request while one is in flight replaces it.
-     *          An empty pass name cancels without scheduling a capture.
+     * @brief Draw pass `passName` once into an RGBA8 target with `u_skyCapture` = 1 and read it back (a sky
+     * panorama). A new request replaces one in flight; empty cancels.
      */
     void requestSkyCapture(const std::string& passName, u32 width, u32 height);
     /** @brief Draws the texture on unit 0 into the bound target as RGBM over 8 (alpha 0 kept for nothing drawn): a probe
@@ -695,11 +594,8 @@ public:
     };
     const PostProcessPass* cloudShadowCaster(CloudShadowSettings& settings) const;
     /**
-     * @brief Draws the caster's cloud shadow into the tile at @p rect of the bound target: what of the sun is left in the alpha, white above.
-     * @details @p rect is the tile as the sun reads it (origin and side, in the target's texture coordinates), and @p inverse takes the
-     *          tile's corners (clip x and y, -1 to 1) back to the world. The pass covers the target and finds the tile by the same
-     *          coordinates the lookup uses, so the two agree on either backend whatever its viewport convention. Called from a graph pass
-     *          that writes the shadow atlas before the scene, so the atlas is not bound for reading while it is drawn.
+     * @brief Draw a sky's cloud shadow into the atlas tile `rect`, mapped to the world by `inverse`, before the
+     * scene.
      */
     void drawCloudShadow(const glm::mat4& inverse, const glm::vec4& rect, const rg::PassContext& ctx);
     /// What the caster's cloud shadow is drawn from: the clouds' drift (both layers), evolution and weather, which move a little every frame,
@@ -774,14 +670,7 @@ private:
     resource::ShaderHandle compileBlit(const std::vector<std::string>& features);
     /// Frees a pass's GPU-side param UBO (clearPasses/shutdown).
     void releasePassResources(PostProcessPass& pass);
-    /**
-     * @brief A params block of `bytes` holding `data`: one a cleared chain left behind, if any is that size, or a new one.
-     *
-     * A camera's chain is said again every frame (clearPasses, then its passes), and each pass made and deleted a uniform buffer
-     * of its own each time: seventeen a frame for a lake scene's effects. The buffers of a cleared chain are kept for a few
-     * clears (a frame clears once per camera, and a camera with no effects sits between two frames of one with them), and one
-     * nothing took over in that time is deleted.
-     */
+    /** @brief A params UBO of `bytes`, reusing one a cleared chain left, so per-frame chains do not allocate. */
     BufferHandle takeParamUbo(u32 bytes, const void* data);
     void dropSpareParamUbos();
     struct SpareParamUbo { BufferHandle handle; u32 bytes; u32 clears; };

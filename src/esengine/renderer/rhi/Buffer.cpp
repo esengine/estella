@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Buffer.cpp
- * @brief   GPU buffer implementations (device-backed)
- * @details VertexBuffer and IndexBuffer delegate every GPU operation to
- *          GfxDevice. This file contains no GL calls.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   VertexBuffer and IndexBuffer over GfxDevice; no GL here.
  */
 
 #include "./Buffer.hpp"

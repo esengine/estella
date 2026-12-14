@@ -19,19 +19,7 @@ inline constexpr f32 kFadeSeconds = 0.35f;
 /** @brief A preview slot holding no level, so the view's own choice is drawn. */
 inline constexpr u8 kNoPreview = 0xFEu;
 
-/**
- * @brief Levels remembered per (view, entity) pair.
- *
- * @details Keyed by the view because a level is an answer to "how big does it look
- *          from HERE": a minimap and a main camera looking at one object in one
- *          frame must be able to disagree. Kept on the entity it would be one
- *          answer, and whichever camera drew last would decide for all of them.
- *
- *          The entry carries the whole DECISION, not just its outcome: the size
- *          measured, and what that size asks for with no memory behind it. An
- *          editor explaining a level then reads facts recorded where the choice
- *          was made rather than running the selector a second time.
- */
+/** @brief Level decisions per (view, entity), with the measured size and unbiased answer for the editor. */
 class LodViewState {
 public:
     /** @brief How many frames an untouched pair is kept before it is dropped. */
@@ -67,14 +55,7 @@ public:
         return true;
     }
 
-    /**
-     * @brief Record a decision: what was chosen, what the bare thresholds asked
-     *        for, how many stand-ins were reachable, and the size all of it read.
-     *
-     * @details `chosen` and `unbiased` differing IS hysteresis holding a level,
-     *          which is the one explanation a creator cannot reconstruct from the
-     *          component: the numbers on screen would say the other level.
-     */
+    /** @brief Record a decision; `chosen` differing from `unbiased` is hysteresis holding. */
     void remember(u32 view, Entity entity, u8 chosen, u8 unbiased, u8 levels, f32 size) {
         auto [it, inserted] = views_[view].entries.try_emplace(entity);
         auto& entry = it->second;
@@ -103,14 +84,7 @@ public:
         return true;
     }
 
-    /**
-     * @brief Hold @p level up for inspection in this view, or @ref kNoPreview to
-     *        stop.
-     *
-     * @details Deliberately NOT on the component. Written to the entity it would
-     *          reach a shipped game, a second camera and the shadow pass, none of
-     *          which anybody asked to change.
-     */
+    /** @brief Preview a level in one view (kNoPreview stops), not on the component. */
     void preview(u32 view, Entity entity, u8 level) {
         if (level != kNoPreview) {
             views_[view].previews[entity] = level;
@@ -128,14 +102,7 @@ public:
         return held == camera->second.previews.end() ? kNoPreview : held->second;
     }
 
-    /**
-     * @brief What to DRAW: the preview if one names a level this group reaches,
-     *        otherwise @p chosen.
-     *
-     * @details A preview past the last stand-in is ignored rather than clamped: a
-     *          clamp would answer LOD1 to a request for LOD3 and look like the
-     *          selector had spoken, and the level asked for does not exist.
-     */
+    /** @brief The level to draw: a reachable preview, else `chosen`; unreachable previews are ignored. */
     u8 drawn(u32 view, Entity entity, u8 chosen, u8 levels) const {
         const u8 held = previewOf(view, entity);
         return held != kNoPreview && held <= levels ? held : chosen;

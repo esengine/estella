@@ -2,39 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AotDispatch.ts
- * @brief   One call of the contract, in place of the closure.
- *
- * @details `REARCH_AOT_ABI.md` §2.1 gives the host four jobs around a compiled
- *          system: pack the rows, resolve the resources, ready the command
- *          buffer, apply what came back. This is that host on web, and what it
- *          costs is not a detail — `bench/aot-frame` measured the packing at
- *          ~110 ns per entity per frame, the same for a three-multiply body and
- *          for one with four unrolled integration steps. A compiled system's
- *          cost today IS this file.
- *
- *          So everything a call does twice is done once. A PLAN per system holds
- *          what cannot change between frames: the resolved components, one
- *          address resolver each, and the query cache's key and dependency ids —
- *          the same two the interpreted `QueryInstance` precomputes, through the
- *          same door, so the two paths cannot disagree about what a query means.
- *
- *          Rows are written straight into a flat scratch and handed over as one
- *          block. The nested `[entity, addr, addr]` arrays this replaced were two
- *          allocations per entity per frame and then a word-by-word copy of the
- *          same numbers.
- *
- *          And then they are KEPT. A row table is a function of two things: which
- *          entities match, and where their components are. Each has an authority
- *          that already answers cheaply — the query cache hands back the very same
- *          array while its answer stands, and `World.layoutEpoch` is one number
- *          over every pool's own version. When neither moved, last frame's rows
- *          are this frame's rows, and packing is the cost that disappears
- *          (bench/aot-frame: 27.5 ns per entity per frame to under 2).
- *
- *          A world that cannot answer the second question — an engine artifact
- *          with no epoch binding — repacks every frame. Trusting an address
- *          because nobody could tell us it moved is how a compiled system reads
- *          somebody else's bytes.
+ * @brief   One compiled system call: pack rows, resolve resources, ready commands, apply the results.
+ * @details This is the cost of a compiled system, so anything fixed is planned once per system.
  */
 
 import { isBuiltinComponent, type AnyComponentDef } from '../component';
@@ -62,7 +31,7 @@ interface QueryPlan {
     readonly mutated: AnyComponentDef[];
     readonly key: string;
     readonly depIds: symbol[];
-    /** `1 + comps.length`: the entity, then one address each (§2.2). */
+    /** `1 + comps.length`: the entity, then one address each. */
     readonly width: number;
     /** False when a name in the manifest is not a component of this world; such
      *  a query matches nothing rather than reading address zero. */

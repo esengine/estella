@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WgslBindings.hpp
- * @brief   What a texture unit is called in WGSL, and what a WGSL source says about
- *          the group-1 bindings it holds.
- * @details One author for a convention three places acted on: the shader assembler
- *          emits these declarations, the WebGPU backend builds its bind-group layouts
- *          from them, and the twin generator writes them into a cooked shader. Backend
- *          neutral on purpose — the assembler runs in a build with no WebGPU in it.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   WGSL names of texture units and scanning of group-1 bindings, shared by assembler, backend and twins.
  */
 #pragma once
 
@@ -34,13 +26,7 @@ inline constexpr u32 samplerBindingForUnit(u32 unit) { return unit < 8 ? unit + 
 /** @brief Units a `tN` / `sN` name can carry — the batch stream and a material's own. */
 inline constexpr u32 WGSL_MAX_TEXTURE_UNITS = 18;
 
-/**
- * @brief Bit mask of the `@group(N) @binding(i)` indices a WGSL source declares.
- * @details Declarations drive the backend's EXPLICIT bind-group layouts: every declared
- *          binding gets a layout entry and a bound resource (or a dummy backfill), so a
- *          declared-but-unused binding is as legal as it is in GLSL. Bindings >= 64 are
- *          ignored.
- */
+/** @brief Mask of the @group/@binding indices a WGSL source declares; 64 and up ignored. */
 inline u64 scanWGSLBindingMask(const char* source, u32 group) {
     if (!source) return 0;
     u64 mask = 0;
@@ -62,19 +48,7 @@ inline u64 scanWGSLBindingMask(const char* source, u32 group) {
     return mask;
 }
 
-/**
- * @brief The `tN` / `sN` names a WGSL source REACHES, by unit.
- * @details The other half of the question {@link scanWGSLBindingMask} asks: what a
- *          stage names, as against what it declares. A name reached and not declared is
- *          an unresolved identifier, which WebGPU reports as an invalid PIPELINE with no
- *          shader named anywhere in it — so the assembler completes the set instead.
- *
- *          A name the source makes its own is not a unit: `let s2`, `var t0` in a
- *          function, a parameter or a field `s1 : f32`. Three colours kept in s0..s3
- *          once counted as four units read, and a material's eighth texture was told
- *          there was no unit left for it. A `var` after an attribute's `)` is a
- *          binding's own declaration, which does name the unit.
- */
+/** @brief Units whose tN / sN names a source reaches (not its own locals), so the assembler declares them all. */
 inline void scanWGSLReachedUnits(const char* source, u32& textures, u32& samplers) {
     textures = 0;
     samplers = 0;

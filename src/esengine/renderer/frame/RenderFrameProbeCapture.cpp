@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    RenderFrameProbeCapture.cpp
- * @brief   The scene as seen from a point, all round, for a probe volume filled at run time.
- *
- * @details Six faces, one a frame: each is the scene collected and drawn from the point (as the planar reflection draws
- *          it from a mirrored camera), lit as the frame lights it, with no post-processing, into a small target of its own;
- *          then packed as RGBM into its slot of one 8-bit atlas the SDK reads back. One a frame because a frame writes its
- *          transient vertices and its frame constants once: six faces in one frame would all draw what the last wrote.
- *          A pixel nothing was drawn on (the sky, which post-processing paints) keeps alpha 0 for the reader to fill.
+ * @brief   Six faces from a point, one a frame, packed as RGBM for the SDK's runtime probe volume.
+ * @details One per frame since transients and constants are written once per frame; unhit pixels keep alpha 0.
  */
 #include "RenderFrame.hpp"
 #ifdef ES_ENABLE_POSTPROCESS

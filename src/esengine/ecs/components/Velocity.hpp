@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Velocity.hpp
- * @brief   Velocity component for physics simulation
- * @details Provides Velocity component for linear and angular motion.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Velocity component.
  */
 #pragma once
 
@@ -28,14 +21,8 @@ namespace esengine::ecs {
 // =============================================================================
 
 /**
- * @brief Velocity component for simple kinematic motion
- *
- * @details Stores linear and angular velocity. The SDK's VelocitySystem
- *          integrates it into Transform every Update in play mode; entities
- *          owned by the physics solver (RigidBody2D) are skipped so the two
- *          never double-move an entity.
- *
- * @note Angular velocity is in radians per second around each axis.
+ * @brief Linear and angular (rad/s) velocity, integrated into Transform in play; physics-owned entities are
+ * skipped.
  */
 ES_COMPONENT()
 struct Velocity {

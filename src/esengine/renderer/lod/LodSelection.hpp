@@ -62,14 +62,7 @@ inline void boundingSphere(const glm::vec3& position, const glm::quat& rotation,
     outRadius = glm::length(scaledHalf);
 }
 
-/**
- * @brief How much of the viewport's HEIGHT a sphere covers: 1 = one screen high.
- *
- * @details The gradient of NDC y with respect to world position, times the radius;
- *          NDC spans 2, so that ratio IS the fraction. Both projections are in the
- *          matrix, so one expression answers for both. A fraction of the height is
- *          free of the viewport's pixel count and of its aspect.
- */
+/** @brief Fraction of the viewport height a sphere covers, from the matrix for either projection. */
 inline f32 screenRelativeSize(const glm::mat4& viewProjection, const glm::vec3& centre,
                               f32 radius) {
     const glm::vec4 clip = viewProjection * glm::vec4(centre, 1.0f);
@@ -98,14 +91,7 @@ inline LevelSet levelsFromSizes(const f32 (&sizes)[kMaxStandIns], f32 cull, f32 
     return set;
 }
 
-/**
- * @brief The level @p size asks for, given the one shown last.
- *
- * @details Each boundary is asymmetric — `takeOver * (1 + hysteresis)` to come back
- *          toward the fine side, the bare threshold to go coarse — because a
- *          boundary that is not a wall flips every frame for a breathing camera.
- *          @p current biases by one band only, so a stale one costs a frame.
- */
+/** @brief The level for `size` with hysteresis toward the fine side, biased one band by `current`. */
 inline u8 selectLevel(const LevelSet& set, f32 size, u8 current) {
     u8 level = 0;
     for (u8 i = 0; i < set.count && i < kMaxStandIns; ++i) {

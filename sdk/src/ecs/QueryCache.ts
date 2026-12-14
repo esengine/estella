@@ -39,10 +39,7 @@ export class QueryCache {
         return this.structuralVersion_;
     }
 
-    // A monotonic "something structural happened" counter exposed as the world
-    // version for coarse external gates (e.g. physics reconcile). It deliberately
-    // does NOT invalidate cached queries — invalidation is per-component below, so
-    // churn of unrelated entities never drops an unrelated query's result.
+    // World version for coarse gates (physics reconcile). It does not invalidate queries; that is per component.
     markStructuralChange(): void {
         this.structuralVersion_++;
     }

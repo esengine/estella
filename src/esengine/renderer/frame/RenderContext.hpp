@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    RenderContext.hpp
- * @brief   Rendering context containing all renderer state
- * @details Replaces global renderer state with an injectable context object
- *          that owns shader and geometry resources for basic 2D rendering.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Injectable renderer state: shared shaders and geometry.
  */
 #pragma once
 
@@ -42,25 +34,7 @@ namespace esengine {
 // RenderContext Class
 // =============================================================================
 
-/**
- * @brief Rendering context containing shared renderer state
- *
- * @details Owns the resources and state needed for basic 2D rendering,
- *          including the quad VAO, color shader, and view-projection matrix.
- *          Replaces global static state with dependency injection.
- *
- * @code
- * RenderContext context;
- * context.init();
- *
- * Renderer renderer(context);
- * renderer.beginFrame();
- * renderer.drawQuad({100, 100}, {50, 50}, {1, 0, 0, 1});
- * renderer.endFrame();
- *
- * context.shutdown();
- * @endcode
- */
+/** @brief Shared renderer resources and view-projection state. */
 class GfxDevice;
 
 class RenderContext {
@@ -105,23 +79,10 @@ public:
     // Program readiness
     // =========================================================================
 
-    /**
-     * @brief Which generation of renderer PROGRAM readiness is current.
-     * @details A record stamped with an older epoch names programs that may no
-     *          longer exist, so it is re-derived rather than trusted. Distinct
-     *          from the device generation, which says which device the GPU work
-     *          happened on rather than whether readiness survived.
-     */
+    /** @brief Program readiness generation; records stamped older are re-derived. Not the device generation. */
     u64 programEpoch() const { return program_epoch_; }
 
-    /**
-     * @brief Declares that programs which WERE ready have gone cold.
-     *
-     * @details Renderer-wide, not stock-only: ANY operation that can make a
-     *          previously-ready program requirement cold owes this call — a
-     *          cache emptied after a device rebuild, a pipeline flush, a shader
-     *          hot reload. Skipping it leaves a stamp vouching for nothing.
-     */
+    /** @brief Any operation that can make ready programs cold must call this. */
     void advanceProgramEpoch() { ++program_epoch_; }
 
     // =========================================================================
@@ -160,31 +121,16 @@ public:
      *          the device's. This is the one place that conversion happens.
      */
     void updateCameraConstants(const glm::mat4& viewProjection);
-    /**
-     * @brief The same, with the picture shifted by @p jitterNdc (a fraction of the
-     *        clip square) — what temporal anti-aliasing samples a different
-     *        sub-pixel position with each frame.
-     * @details Only the UPLOADED matrix moves. The engine's own copy, which culling
-     *          and the camera position are read from, is the unshifted one.
-     */
+    /** @brief Camera constants with a sub-pixel jitter for TAA; culling keeps the unjittered matrix. */
     void updateCameraConstants(const glm::mat4& viewProjection, const glm::vec2& jitterNdc, const glm::vec4& raster = glm::vec4(0.0f),
                                const SceneDistanceFog& distanceFog = {}, const glm::vec4& perspectiveClipPlanes = glm::vec4(0.0f));
 
-    /**
-     * @brief Point the frame at a pass whose projection already suits the device.
-     * @details The shadow cascades: theirs spans exactly the occluders it draws,
-     *          so it lands inside either clip volume untouched, and converting it
-     *          would move the depths it writes away from the copy of the matrix
-     *          the receiving shader compares against.
-     */
+    /** @brief Frame constants for a pass whose projection already suits the device (shadow cascades), unconverted. */
     void updateFrameConstants(const glm::mat4& viewProjection);
 
     /**
-     * @brief Frame constants for @p viewProjection in a buffer the CALLER owns, bound.
-     * @details For a pass that draws several views. A buffer write is a queue
-     *          operation and does not land between draws already recorded into an
-     *          open pass, so views sharing one UBO all read the last write. One
-     *          buffer each makes the BINDING, an encoder command, what varies.
+     * @brief Bind frame constants from a caller-owned buffer, one per view, since buffer writes do not interleave
+     * with recorded draws.
      */
     void useFrameConstants(BufferHandle ubo, const glm::mat4& viewProjection,
                            std::optional<glm::vec4> sceneCamera = std::nullopt);

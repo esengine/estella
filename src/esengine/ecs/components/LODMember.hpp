@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    LODMember.hpp
- * @brief   A MeshRenderer that is one level of a group whose levels are whole entities, not one mesh swapped for another.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   A MeshRenderer that is one level of a group whose levels are entities.
  */
 #pragma once
 

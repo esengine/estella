@@ -2,21 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    AotResources.ts
- * @brief   A resource's bytes, for code that reaches it by address.
- *
- * @details A resource is a host record — a JS object with no address — and a
- *          compiled system reads one at `base + offset` like anything else. So
- *          each resource a twin declares gets a block in the engine's memory and
- *          its values are written there before the call.
- *
- *          That IS a copy, and it is the one copy this design keeps. The reason
- *          it is affordable is the shape of it: one small record per resource
- *          per system call, not one per component per entity per frame, which is
- *          the per-row cost AOT exists to delete.
- *
- *          The layout is `resourceShapes.ts`, which is also what the compiler
- *          reads. Order is the layout, so a second list here would be a second
- *          answer — `pool-layout.test.ts` holds the two together.
+ * @brief   Copies each resource a twin declares into engine memory, one small record per call.
+ * @details Layout is resourceShapes.ts, shared with the compiler.
  */
 
 import { POOL_SLOT_BYTES, type PoolBlock, type PoolMemory } from '../ScriptPool';

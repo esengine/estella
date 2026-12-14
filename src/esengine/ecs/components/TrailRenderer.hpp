@@ -2,21 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TrailRenderer.hpp
- * @brief   World-space motion trail renderable (sword swipes, projectile/dash
- *          streaks, ribbon effects).
- * @details The trail records the entity's world position over time into a point
- *          history owned by TrailSystem (per-frame gameplay sim, like the particle
- *          system) — this component is PURE CONFIG. TrailPlugin turns that history
- *          into a triangle-strip ribbon each frame and streams it through the unified
- *          Batch face (CPU-generated verts, exactly like MeshRenderer), so a trail sorts,
- *          clips, and multi-texture-merges like every other 2D renderable. No new GPU
- *          path, no line-strip topology — a ribbon is triangles.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Motion trail config; TrailSystem keeps history and TrailPlugin streams a ribbon.
  */
 #pragma once
 

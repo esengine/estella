@@ -36,12 +36,8 @@ export interface MutWrapper<T extends AnyComponentDef> {
 }
 
 /**
- * Ask a {@link Query} for write access to `component`.
- *
- * An unwrapped engine component is yielded as a copy, so assigning to it changes
- * nothing. Wrapped, the yielded data is written back to the world as iteration
- * leaves the entity, and the component is marked changed for `Changed()`.
- *
+ * Ask a {@link Query} for write access: unwrapped engine components are copies; wrapped ones are written back
+ * and marked changed.
  * @public
  */
 export function Mut<T extends AnyComponentDef>(component: T): MutWrapper<T> {
@@ -114,13 +110,7 @@ export function isChangedWrapper(value: unknown): value is ChangedWrapper<AnyCom
  */
 export type QueryArg = AnyComponentDef | MutWrapper<AnyComponentDef> | AddedWrapper<AnyComponentDef> | ChangedWrapper<AnyComponentDef>;
 
-// =============================================================================
-// Filter Expression Tree
-// =============================================================================
-// Composable filter predicates. `With`/`Without` remain as flat shortcuts on
-// the QueryBuilder for the common case (AND of positive/negative predicates);
-// `filter(expr)` accepts arbitrary combinations of And/Or/Not for cases the
-// flat API can't express, e.g. `Or(With(A), Without(B))`.
+// Filter expression trees (And/Or/Not) for what flat `With`/`Without` cannot express.
 
 /**
  * A composable match expression for {@link QueryBuilder.filter}, built with
@@ -324,12 +314,8 @@ function createQueryDescriptor<C extends readonly QueryArg[]>(
 // =============================================================================
 
 /**
- * Match the entities carrying every one of `components`, yielding the entity
- * followed by each component's data in the order asked for.
- *
- * Read-only unless an argument is wrapped in {@link Mut}; narrow further with
- * the builder's `with`/`without`, or per-component with `Added()`/`Changed()`.
- *
+ * Match entities carrying all `components`, yielding entity then data; read-only unless {@link Mut}; narrow with
+ * `with`/`without`/`Added()`/`Changed()`.
  * @public
  */
 export function Query<C extends QueryArg[]>(...components: C): QueryBuilder<C> {
@@ -398,11 +384,8 @@ interface MutableSlot {
 }
 
 /**
- * A live query, as a system body receives it. Iterate it — each step yields the
- * entity followed by its components — or use `forEach`, `single`, `toArray`,
- * `count` and `isEmpty`. Any {@link Mut} argument is written back and marked
- * changed as iteration leaves each entity, so leaving the loop early is safe.
- *
+ * A live query in a system body: iterate, or `forEach`, `single`, `toArray`, `count`, `isEmpty`. Mut args are
+ * written back on leaving each entity.
  * @public
  */
 export class QueryInstance<C extends readonly QueryArg[]> implements Iterable<QueryResult<C>> {
@@ -580,17 +563,8 @@ export class QueryInstance<C extends readonly QueryArg[]> implements Iterable<Qu
     }
 
     /**
-     * Write buffered Mut() data back to storage for one entity and record a
-     * Changed tick for each mutated component. This is the single write-back path
-     * shared by the iterator and forEach — keeping the three former copies from
-     * drifting apart.
-     *
-     * Builtin (wasm-backed) components write through a direct ptr / embind setter
-     * that pokes component storage without going through world.set(), so the
-     * change must be recorded here explicitly to keep Changed()/Added() detection
-     * consistent with script components and with world.set(). recordChanged()
-     * self-gates on whether any query is actually tracking the component, so on
-     * the hot path with nothing listening this is a Set.has() + return.
+     * The one write-back path: Mut data is stored and its Changed tick recorded, which builtin pointer writes would
+     * skip.
      */
     private writeMutBack_(entity: Entity, row: readonly unknown[]): void {
         const world = this.world_;
@@ -646,17 +620,10 @@ export class QueryInstance<C extends readonly QueryArg[]> implements Iterable<Qu
     }
 
     /**
-     * @internal Write the Mut rows this query's iterator handed out once more,
-     * now that the system has returned. Called by the runner, before the
-     * system's Commands flush.
+     * Write the kept iterator rows again after the system returns, so edits made after the loop land for engine
+     * components too.
      *
-     * The iterator's rows are the ones a caller may KEEP, and keeping them is
-     * how a system edits after the loop: collect, sort, then change the nearest.
-     * A script component's row is its stored object, so that edit already landed;
-     * an engine-backed one (Transform, Sprite) is a copy written back as the loop
-     * advanced, and an edit made after that was silently dropped. Until the
-     * system returns a kept row stays live. The lent rows of {@link forEach} are
-     * not tracked and cost nothing here.
+     * @internal
      */
     settleKeptRows(): void {
         const kept = this.kept_;

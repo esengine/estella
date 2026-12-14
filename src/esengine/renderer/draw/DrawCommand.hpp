@@ -216,10 +216,8 @@ struct DrawCommand {
     static_assert(static_cast<u32>(RenderStage::Overlay) <= 3,
                   "RenderStage outgrew the sort key's 2-bit field — re-lay the key out");
 
-    // `geometry`, when nonzero, is a hash of the mesh an instanced opaque draw repeats. It takes the top bits of the opaque depth field, so draws
-    // of one mesh that share a material sort together and merge into one instanced draw rather than alternating with another mesh's by depth. A
-    // batching hint like the material: a collision costs a merge, never a wrong draw. Opaque draws are order-independent, so only the coarse
-    // front-to-back order inside a mesh's run is spent.
+    // `geometry` (nonzero) hashes an instanced opaque mesh into the depth bits, so its draws sort together and
+    // merge. A collision only costs a merge.
     static u64 buildSortKey(RenderStage stage, i32 layer, u32 shaderId,
                             BlendMode blend, u16 stateFlags, f32 depth, u32 materialId = 0,
                             i32 order = 0, u32 geometry = 0) {
@@ -272,14 +270,7 @@ struct DrawCommand {
         return static_cast<u64>(std::clamp(order + 128, 0, 255)) << 40;
     }
 
-    /**
-     * @brief Re-stamps a member's own order into a key whose top fields a SortingGroup
-     *        has taken over.
-     *
-     * @details [37:30] is the only field directly under stage in ALL three packings, and
-     *          it must be one field or two members of a group are incomparable. Costs
-     *          those bits' projection (depth, shader, worldY) inside a group only.
-     */
+    /** @brief Stamp a member's order into a key a SortingGroup owns, in bits [37:30] common to all packings. */
     static u64 withGroupOrder(u64 key, i32 memberOrder) {
         constexpr u64 field = 0xFFull << 30;
         return (key & ~field) | (static_cast<u64>(std::clamp(memberOrder + 128, 0, 255)) << 30);
@@ -341,19 +332,10 @@ struct DrawCommand {
         return stageKey | layerKey | orderBits(order) | sequenceKey | shaderKey | blendKey | flagsKey;
     }
 
-    /** @brief Finds @p texId in this command's texture set, adds it (returns its slot), or
-     *         -1 if the set is full. Used by the merge to assign per-vertex sampler slots.
-     *         @p limit is how many slots the merge may spend: a frame with a 2D shadow
-     *         mask keeps the top one for it, and a merge that took it would bind a
-     *         sprite where every Lit fragment reads its shadow. */
+    /** @brief Slot of `texId` in the texture set, or -1 when full; `limit` reserves slots such as the 2D shadow mask. */
     /**
-     * How many sprite textures a merged run headed by this draw may carry.
-     *
-     * The Batch stream merges draws of different textures by giving each its own
-     * sampler slot and stamping the slot on its vertices — which only the engine's
-     * own batch program reads. A material that only sets render state keeps that
-     * program. An authored shader samples the sprite at slot 0, so that run
-     * stays with one texture.
+     * Textures a merged run may sample: only the engine batch program reads per-vertex slots, so authored shaders get
+     * one.
      */
     u8 textureSlotBudget() const {
         if (material_id != 0 && !batch_texture_slots) return 1;
@@ -466,15 +448,7 @@ struct DrawCommand {
         // Same material handle => same uniforms/textures; different ones must not
         // coalesce. material_id 0 (no material) shares the path's defaults, so they still merge.
         if (material_id != next.material_id || batch_texture_slots != next.batch_texture_slots) return BatchBreak::Material;
-        // Depth state is checked on its own rather than trusted to follow from the
-        // material. It used to: every draw resolved its depth from a material, so equal
-        // material_id implied equal state, and material_id 0 meant one shared set of
-        // defaults. Once a layer derives depth from the stage instead, two material-0
-        // draws in the same layer can differ — one opaque and writing depth, one blended
-        // and not — and merging them would silently give one of them the other's state.
-        // The symptom would be a blended sprite occasionally clipping what is behind it,
-        // depending on whether the two happened to land adjacent. Compared here as render
-        // state, not as stage: the stage is the reason, these three are the effect.
+        // Compare depth state itself: layers that derive depth from the stage let material-0 draws differ.
         if (depth_test != next.depth_test) return BatchBreak::Depth;
         if (depth_write != next.depth_write) return BatchBreak::Depth;
         if (cull != next.cull) return BatchBreak::Cull;

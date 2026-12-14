@@ -2,13 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ClusterSelection.hpp
- * @brief   Which clusters of a mesh's hierarchy one eye draws.
- *
- * @details A clustered mesh carries its triangles at every level of detail, cut into clusters (pipeline/src/assets/clusterLod.ts
- *          builds them). Each cluster has two bounds, its own and its group's: a sphere and an error in mesh units. A view
- *          draws a cluster when its own error is small enough on screen and its group's is not. A group's sphere holds its
- *          clusters' and its error is no smaller, so from any eye the group measures at least what its clusters do, and of a
- *          surface's levels exactly one is drawn everywhere. Header-only and free of the renderer, like LodSelection.hpp.
+ * @brief   Which clusters of a clustered mesh a view draws: own error small enough and its group's not.
+ * @details Built by pipeline/src/assets/clusterLod.ts; group errors bound members, so one level is drawn.
  */
 #pragma once
 

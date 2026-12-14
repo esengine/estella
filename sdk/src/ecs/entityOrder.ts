@@ -2,16 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ecs/entityOrder.ts
- * @brief   Permute the JS-side entity containers to a caller-supplied order.
- *
- * @details Iteration order is painter order: the engine walks its component pools
- *          and the SDK walks these Maps/Sets, and within a sorting layer whichever
- *          entity is visited last lands on top. Both sides are insertion-ordered,
- *          so "apply this order" means re-inserting in rank order — which is what
- *          {@link World.applyEntityOrder} does through these two helpers.
- *
- *          Ranking is stable: an entity the caller did not rank keeps its position
- *          relative to the other unranked ones, after every ranked one.
+ * @brief   Re-insert entity containers in a given order: iteration order is painter order.
+ * @details Unranked entities keep their relative order after ranked ones.
  */
 
 import type { Entity } from '../types';

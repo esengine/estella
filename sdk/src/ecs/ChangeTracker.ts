@@ -15,14 +15,8 @@ import type { Entity } from '../types';
 import type { AnyComponentDef } from './component';
 
 /**
- * Per-component history with per-component retention: rows exist only while a
- * reader holds the component, pruned to the LOWEST claim on it. Two of these
- * exist — removal history and membership topology — because a consumer of one
- * must not keep the other alive; the ownership rule is written once.
- *
- * A reader is a LEASE: it must advance or be disposed. Nothing prunes past a
- * parked one, deliberately — it is indistinguishable from one about to catch up
- * — so a holder that can go idle advances anyway.
+ * Per-component history kept only while a reader holds the component, pruned to the lowest claim. A reader is a
+ * lease: advance or dispose it, or pruning stops.
  */
 class ReaderOwnedJournal {
     private rows_ = new Map<symbol, Array<{ entity: Entity; tick: number; sequence?: number }>>();
@@ -558,11 +552,7 @@ export class ChangeTracker {
         if (!this.trackedComponents_.has(componentId)) return;
         this.componentAddedTicks_.get(componentId)?.delete(entity);
         this.componentChangedTicks_.get(componentId)?.delete(entity);
-        // Losing a component IS a change to it. Without this, `anyChangedSince`
-        // — which reads only this watermark — says nothing happened, and a
-        // consumer that gates work on it never learns the component is gone.
-        // The UI layout did exactly that: removing a FlexContainer left its
-        // padding and justification laying the node out for the rest of the run.
+        // Removal is a change: `anyChangedSince` reads only this watermark, so gated consumers would miss it.
         this.componentLastChangedTick_.set(componentId, this.worldTick_);
     }
 

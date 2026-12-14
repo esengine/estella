@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    BatchBuilder.cpp
- * @brief   Implementation of the single submission face — the only DrawCommand producer.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The single submission face, the only DrawCommand producer.
  */
 #include "./BatchBuilder.hpp"
 
@@ -26,10 +20,7 @@ bool batchEntityVisible(const DrawList& drawList, const ClipState& clips,
 
 namespace {
 
-// Reused across calls so offsetting local indices into the target stream costs no
-// per-call heap allocation. The renderer collects single-threaded and each call fully
-// consumes the scratch before returning, so a file-local buffer is safe — and it amortizes
-// the allocation across the frame, mirroring DrawList::sorted_scratch_.
+// Reused index scratch; safe because collection is single-threaded.
 std::vector<u32> g_indexScratch;
 
 template <typename IndexT>
@@ -74,14 +65,8 @@ void pushBatchDraw(DrawList& drawList, const ClipState& clips,
     DrawCommand cmd{};
     const auto resolve = drawList.layerOrder(layer);
 
-    // A depth layer decides its own stage and depth state; every other layer takes
-    // what the caller resolved from the material. The rule is the physical one, so
-    // it is derived rather than declared: an opaque draw may write depth and sorts
-    // front-to-back (the key inverts its depth bits for the Opaque stage, which is
-    // what makes early-z pay off), while a blended draw MUST NOT write — writing is
-    // how translucent sprites clip each other into black edges — so it only tests,
-    // and stays in back-to-front painter's order. Nobody should have to declare a
-    // fact about alpha compositing per material.
+    // A depth layer derives stage and depth state: opaque writes depth front-to-back, blended only tests in painter
+    // order.
     RenderStage stage = key.stage;
     bool depthTest = key.depthTest;
     bool depthWrite = key.depthWrite;

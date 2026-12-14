@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
- * @file  The 2D scene's global illumination, by radiance cascades.
- *
- *        What gives light (Emitter2D) and what stops it (ShadowCaster2D) is drawn for this camera into a small target. Jump
- *        flooding then finds, for every texel, the nearest texel that holds anything, which is how far a ray may skip. The
- *        light is gathered by cascades of probes: the lowest has a probe every two texels and four directions marching a
- *        short way; each one up has probes half as dense, four times the directions and a stretch four times as long, so
- *        every cascade costs the same and together they reach across the view. Merged from the top down, each ray that
- *        reaches the end of its stretch open takes what the cascade above found beyond it; the lowest cascade's directions,
- *        averaged, are the light at each of its probes, which a Lit 2D surface adds to its ambient light.
+ * @file  2D global illumination by radiance cascades.
+ * Emitters and casters are drawn to a small target, jump flood gives skip distances, and cascades merge
+ * top down into per-probe light.
  */
 #include "./RenderFrame.hpp"
 #include "../../core/Log.hpp"
@@ -125,10 +119,8 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
     if (!settings || settings->intensity <= 0.0f) return;
     if (!device_.supportsFloatTargets() || scene_viewport_.w <= 0 || scene_viewport_.h <= 0) return;
 
-    // The size: the view's, scaled, then rounded up so the top cascade's probes divide it, which is what lets every cascade
-    // be the same texture. Enough cascades that the top one's stretch ends past the far corner.
-    // The gather covers the view and a margin round it, drawn through the camera with clip space shrunk to fit: an emitter or a
-    // wall just off screen lights and shades what is on it.
+    // Size the view rounded to the top probes, enough cascades to pass the far corner, plus a margin so off-screen
+    // emitters still count.
     const f32 share = std::clamp(settings->resolution, 0.125f, 1.0f);
     const f32 margin = std::clamp(settings->margin, 0.0f, 1.0f);
     const f32 grow = 1.0f + 2.0f * margin;
@@ -344,12 +336,7 @@ void RenderFrame::collectRadiance2D(ecs::Registry& registry) {
         if (read != rg::kNoResource) sceneReads.push_back(read);
     }
     radiance_2d_passes_.push_back({kRcScene, sceneReads, scene, 0, sceneVertices, "radiance-2d-scene"});
-    // The seeds and the jumps hold a point each, two numbers: half the bytes of the scene's targets, which the cascades read at
-    // every step of every ray.
-    //
-    // The jumps answer where everything that fills the gather stands, and nothing of how bright it is: what fills it is every
-    // wall, emitter and glowing sprite drawn into the scene, and where it lands is the view and the size. A frame where all of
-    // that is as it was, byte for byte, reads the last frame's answer instead of jumping again.
+    // Seeds and jumps store positions only; with unchanged fillers, view and size the last frame's answer is reused.
     std::vector<f32>& fieldOf = radiance_2d_field_of_;
     fieldOf.clear();
     const auto put = [&fieldOf](const void* data, usize bytes) {

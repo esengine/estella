@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    worldUnits.ts
- * @brief   What one world unit is, and the defaults that follow it.
- *
- * @details A 3D project says how many world units make a metre (Project Settings → Physics → 3D, `world3d.unitsPerMeter`):
- *          100 — a unit is a centimetre — unless it says otherwise, and 1 for a scene in metres such as an imported glTF.
- *          Every default that is a length, a speed or an acceleration is written once, at that reference of 100 a metre,
- *          and is scaled by the project's own: a character controller is a 1.6 m person, a first-person walk 3.2 m/s and a
- *          particle half a metre across in either kind of project. Before, those defaults were written in whichever unit
- *          their author had in mind — the character's in metres under a solver that reads centimetres, a 3 mm capsule; the
- *          first person's in centimetres in a metre scene, a 3.2 km/s walk.
- *
- *          A value a scene states is never scaled: only what a default fills in is.
+ * @brief   What a world unit is (`world3d.unitsPerMeter`, default 100) and scaling of length defaults to it.
  */
 
 /** The scale every world-unit default is written at: 100 units a metre, a unit a centimetre. */

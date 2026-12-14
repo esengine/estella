@@ -14,12 +14,7 @@ namespace esengine {
 
 /**
  * @file  RetainedText.hpp
- * @brief Glyph geometry the engine keeps between frames, and the clipping of it against a view.
- *
- * @details The text system lays a label out in TS (it rasterizes glyphs through a canvas) and used to hand the quads back to the engine every
- *          frame, with the label's matrix, opacity, order and clip all asked of the engine one embind call at a time. A label that has not changed
- *          is the same quads next frame, so TS now hands them over once and the engine submits them itself, reading what it needs of the entity
- *          from the registry. TS comes back only for a label whose text, style or box changed.
+ * @brief Glyph quads the engine keeps and submits between frames; TS returns only when a label changes.
  */
 
 /// Quads in one bounds block: a view that misses the whole block does not look at its quads.

@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpriteMaskRange.hpp
- * @brief   Which SpriteMask, if any, cuts a sprite — the rule, apart from the frame.
- * @details A mask reaches FORWARD: it cuts what is drawn after it, because that is the
- *          order the stencil is written in and the order the author already arranges by
- *          layer and order. Pure so it can be held to cases directly; a frame can only
- *          show that some mask won, never which one the rule chose.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Which SpriteMask cuts a sprite: masks reach forward in draw order. Pure.
  */
 #pragma once
 

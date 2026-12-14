@@ -2,29 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    executorCapabilities.ts
- * @brief   What a road can carry out of a call, and what a system needs carried.
- *
- * @details A twin is only a twin where the road can do everything the closure
- *          did. Two of those turned out not to be true of every road, and both
- *          failed silently in their own way:
- *
- *          - EVENTS. A loading host hands the call `events = 0` and the emitted
- *            C dereferences it in the prologue, so a writer's twin faults on a
- *            frame where the system would have done nothing.
- *          - COMMANDS. The C++ host applies a despawn to its Registry inside
- *            the call and nothing tells the SDK's World, so the entity stays in
- *            every query, its children are never torn down and its script rows
- *            are never freed. Measured: four entities, eight frames, the
- *            interpreted road counts 3,2,1,0 and the compiled one counts 4.
- *
- *          Queries and resources are deliberately NOT here. A host that cannot
- *          name a component leaves the system unbound at the first call, which
- *          is a per-frame answer about this world rather than a standing fact
- *          about the road — and the fallback already covers it.
- *
- *          An unsupported capability is a FALLBACK, never a half-support: the
- *          interpreter still has the closure, and running it is the correct
- *          answer rather than the degraded one.
+ * @brief   What each execution road can carry out of a call, against what a system needs.
+ * @details Events and despawn commands are not supported everywhere, and fail silently where not.
  */
 import type { AotSystemDecl } from './AotSystems';
 

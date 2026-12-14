@@ -1,20 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-//
-// The native RendererBackend — the embedded-Dawn sibling of the wasm renderer
-// bindings the SDK's frame runs on.
-//
-// Before this, the native host wrote its own frame in C++: one hard-coded
-// orthographic projection, collect, flush, present. Everything the SDK decides
-// about a frame — which cameras exist, their viewport rects, clear flags and
-// ortho size, y-sort layers, which scenes are active, what draws just before the
-// flush — lived only on the web side, so each of those had to be re-implemented
-// natively or go missing.
-//
-// The frame is now ONE implementation (CameraPlugin -> RenderPipeline ->
-// Renderer) over two backends: the wasm module marshals through its heap, this
-// one calls the host's es_renderer_* bindings with the typed arrays as they are.
-// The C++ host keeps what only it can do: the swapchain and the present.
+/**
+ * @file    nativeRenderer.ts
+ * @brief   The RendererBackend over the host's frame bindings; the native counterpart of the wasm renderer calls.
+ */
 
 import { readLodDecision } from '../../render/lodDecision';
 import type { CppRegistry } from '../../wasm';
@@ -34,14 +23,7 @@ function hostCall(scope: Record<string, unknown>, name: string, args: unknown[])
     return (fn as (...a: unknown[]) => unknown)(...args);
 }
 
-/**
- * Build the RendererBackend over the host's frame bindings. `scope` holds the
- * globals (the QuickJS global object on a device; a plain object in tests).
- *
- * The registry argument every wasm call carries is implicit here: a native host
- * has exactly one C++ registry, the one it created the World over, so the
- * bindings take none.
- */
+/** The RendererBackend over the host's frame bindings; the host has one registry, so none is passed. */
 /** A host entry point that may not exist, as a callable or null. */
 function optional(
     scope: Record<string, unknown>,

@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    childPath.ts
- * @brief   Address a descendant by its `"a/b/c"` path of names, and walk a subtree.
- *
- * A rig's joints ARE its entity hierarchy here, so this is how an animation clip
- * reaches the bone it animates and how a layer mask names the part of the body it
- * is allowed to write. It grew up under `timeline/` because clips asked first,
- * but nothing in it is a timeline — it speaks Children and Name — so it lives
- * where anything addressing a rig can reach it without importing that module.
+ * @brief   Address a descendant by its `"a/b/c"` name path and walk subtrees (rigs, clips, layer masks).
  */
 import type { World } from './world';
 import type { Entity } from '../types';

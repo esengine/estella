@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    CustomGeometry.hpp
- * @brief   Custom geometry for user-defined mesh rendering
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   User-defined mesh geometry.
  */
 #pragma once
 
@@ -37,13 +31,7 @@ public:
     CustomGeometry(CustomGeometry&&) = default;
     CustomGeometry& operator=(CustomGeometry&&) = default;
 
-    /**
-     * @brief Initializes geometry with vertex data and layout
-     * @param vertices Pointer to vertex data
-     * @param vertexCount Number of floats in vertex data
-     * @param layout Vertex attribute layout
-     * @param dynamic If true, allows vertex updates
-     */
+    /** @brief Initialise from vertex data (`vertexCount` floats) and a layout; `dynamic` allows updates. */
     void init(GfxDevice& device, const f32* vertices, u32 vertexCount, const VertexLayout& layout, bool dynamic = false);
 
     /**

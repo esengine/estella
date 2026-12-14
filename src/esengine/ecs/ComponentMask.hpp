@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ComponentMask.hpp
- * @brief   Dynamic bitset for tracking entity component membership
- * @details Uses small-buffer optimization with 128 bits stored inline.
- *          Heap allocation occurs only when component type IDs exceed 128.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   An entity's component membership bitset, 128 bits inline.
  */
 #pragma once
 

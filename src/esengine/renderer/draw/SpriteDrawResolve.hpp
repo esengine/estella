@@ -2,12 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpriteDrawResolve.hpp
- * @brief   Which geometry a Sprite draws — the rule, apart from the frame.
- * @details Pure so it can be held to cases directly: a frame shows that SOME
- *          geometry was emitted, never which rule chose it.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Which geometry a Sprite draws, as a pure testable rule.
  */
 #pragma once
 

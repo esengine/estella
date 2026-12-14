@@ -3,37 +3,15 @@
 /**
  * @file    nativeBindings.ts
  * @brief   The names a native host binds on the JS global, declared once.
- * @details Half of this contract is generated — `es_set_<C>` / `es_<C>_buffer`
- *          and friends come out of the same reflection pass that emits the web
- *          bindings, so neither side can misspell them. The hand-written half
- *          (entities, hierarchy, textures, the platform primitives) had no such
- *          guarantee: the host spelled each name in C++, the SDK spelled it again
- *          in a string literal at the call site, and a mismatch surfaced whenever
- *          that particular call first ran.
- *
- *          These constants are the one spelling. The call sites read them, and
- *          {@link assertNativeBindings} checks the whole set at boot.
- *
- *          A name starting `es_rm_` or `es_renderer_` is GENERATED: the host binds
- *          it from the same `bindings/*.hpp` declaration embind registers on the
- *          web, so both platforms run one implementation of that entry point (and
- *          both get its BoundarySpan validation). The rest are the host's own —
- *          either native-only (KTX2 transcode, glyph rasterization) or a shape the
- *          generator cannot marshal (an `emscripten::val` result). Those, and only
- *          those, are hand-written in `native/host/bindings/`.
+ * @details `es_rm_*` / `es_renderer_*` and component accessors are generated; {@link assertNativeBindings} checks
+ *          the set at boot.
  */
 
 import { REGISTRY_OPS } from './registryOps.generated';
 
 export { REGISTRY_OPS, type RegistryOp } from './registryOps.generated';
 
-/**
- * The hierarchy reads and the other entity-level entry points that are not
- * Registry methods on the web. The Registry's own entity ops (create, destroy,
- * valid, activity, destruction ownership, setParent) are {@link REGISTRY_OPS},
- * generated from the one table embind is generated from, so a host cannot bind
- * fewer of them than the web has.
- */
+/** Entity reads that are not Registry methods on web; entity ops are {@link REGISTRY_OPS}. */
 export const REGISTRY_BINDINGS = {
     // Embind answers these through the Parent/Children component methods; a
     // native host has no such component surface, so they are entity ops here.
@@ -67,13 +45,8 @@ export const COMPOSITION_BINDINGS = {
 } as const;
 
 /**
- * The native ResourceManager surface the asset pipeline uploads through.
- *
- * `createTexture` and `releaseTexture` are the engine's own `rm_*` entry points,
- * generated — the same ones embind exposes as methods on the web ResourceManager,
- * so a texture is created by one implementation on both platforms. The other two
- * cannot be: KTX2 transcoding is native-only (the web path is WebGL2 + a wasm
- * transcoder), and the dimensions query returns an `emscripten::val`.
+ * The native ResourceManager surface for uploads: texture create/release are generated `rm_*`; KTX2 transcode and
+ * dimensions are native-only.
  */
 export const RESOURCE_BINDINGS = {
     createTexture: 'es_rm_createTextureEx',
@@ -92,20 +65,8 @@ export const RESOURCE_BINDINGS = {
 } as const;
 
 /**
- * Text rendering, which on native crosses the seam twice: the host rasterizes a
- * glyph (it owns the font stack — there is no 2D canvas) and the host submits the
- * laid-out quads (there is no wasm heap to marshal them through). Everything
- * between those two calls — atlas, layout, batching — is the same SDK code the
- * web runs.
- *
- * Only the glyph source is genuinely the host's: rasterization has no engine entry
- * point to generate from, because on the web a 2D canvas does it. The other three
- * ARE engine entry points, generated — the submit even regains the boundary
- * validation a hand-written copy used to skip.
- *
- * OPTIONAL, like {@link AUDIO_BINDINGS}: a host that has not bound its font stack
- * simply draws no text, rather than failing to boot. {@link hasTextBindings} is
- * the gate.
+ * Text on native: the host rasterizes glyphs and submits quads; layout and batching are shared. Optional, gated
+ * by {@link hasTextBindings}.
  */
 export const TEXT_BINDINGS = {
     rasterizeGlyph: 'es_rasterizeGlyph',
@@ -124,15 +85,8 @@ export function hasTextBindings(
 }
 
 /**
- * The frame. These are the engine calls the SDK's own render pipeline makes on
- * web through the wasm module (`renderer_*`), bound here for a core that has no
- * heap to marshal through — so the CAMERAS, viewports, clear flags, y-sort and
- * pre-flush draws are decided by one implementation on both platforms, and the
- * native host owns only its swapchain.
- *
- * Required as a set (a host that renders binds all of them); {@link
- * hasRendererBindings} gates whether the SDK drives the frame at all, since a
- * host may still own it while this lands.
+ * The frame's `renderer_*` calls, so both platforms share the SDK pipeline. Bound as a set, gated by
+ * {@link hasRendererBindings}.
  */
 export const RENDERER_BINDINGS = {
     resize: 'es_renderer_resize',
@@ -161,29 +115,12 @@ export const RENDERER_STATS_BINDINGS = {
     culled: 'es_renderer_getCulled',
 } as const;
 
-/**
- * What the SDK declares back to the host, on the same global object.
- *
- * A host predates these bindings gracefully: it keeps a fallback frame (one
- * full-viewport pass) for a game script that never drives one. `ownsFrame` is how
- * it learns to stop — set once the SDK's render pipeline is installed, so the two
- * never both draw (which would look like the SDK's frame silently vanishing, since
- * the host's pass would clear and re-collect over it).
- */
+/** Flags the SDK sets for the host: `ownsFrame` stops the host's fallback frame once the SDK pipeline renders. */
 export const HOST_FLAGS = {
     ownsFrame: 'es_jsOwnsFrame',
 } as const;
 
-/**
- * Renderer entry points a host may legitimately NOT have, and which therefore
- * must stay out of `hasRendererBindings`.
- *
- * That probe is an all-or-nothing gate on the SDK driving the frame, so adding an
- * entry to RENDERER_BINDINGS retroactively declares every host built before it
- * rendererless — the SDK would hand the frame back and the game would go blank
- * on a shell that was working. A capability added after a host shipped belongs
- * here and is called through the optional path.
- */
+/** Renderer entry points a host may lack; keep them out of RENDERER_BINDINGS, which is all-or-nothing. */
 export const RENDERER_OPTIONAL_BINDINGS = {
     setAsyncComputeEnabled: 'es_renderer_setAsyncComputeEnabled',
     supportsAsyncCompute: 'es_renderer_supportsAsyncCompute',
@@ -270,13 +207,7 @@ export const PLATFORM_BINDINGS = {
     utf8Decode: 'es_utf8Decode',
 } as const;
 
-/**
- * The native audio engine surface (a host with a sound device binds it). Unlike
- * the sets above this one is OPTIONAL: a host with no audio omits every name and
- * the audio system falls back to the silent Null backend, so it is not part of
- * {@link assertNativeBindings}' required set — {@link hasAudioBindings} decides
- * whether {@link NativeAudioBackend} is wired at all.
- */
+/** The native audio surface, optional: without it {@link NativeAudioBackend} is not wired. */
 export const AUDIO_BINDINGS = {
     load: 'es_audioLoad',
     unload: 'es_audioUnload',

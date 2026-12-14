@@ -2,20 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    DynamicGI.hpp
- * @brief   Diffuse global illumination from the scene's distance field and surface cache, run as compute passes (WebGPU).
- *
- * @details The design is docs/GI_LUMEN_DESIGN.md and the CPU reference is sdk/src/gi (globalSdf, surfaceCache, screenProbes), checked against
- *          Cycles in pipeline/tests/gi-lab.test.ts. This is the GPU form of that reference.
- *
- *          What the scene is comes from script: the SDK composes the scene's distance field and lays out its surface cards, and hands
- *          them over through `setScene` (the bindings' gi_setScene) whenever they change. The engine keeps them in storage buffers and
- *          runs three passes a frame:
- *            card light   every card pixel: the sun (shadowed by a ray through the field) plus the light 64 rays bring from the other
- *                         cards, times its albedo, plus what it emits. Run every frame, it converges on many bounces.
- *            probe        one probe per 8 x 8 pixels of the picture: 64 rays from the surface there through the field into the cards,
- *                         reduced to the vector that integrates them against any normal (see kProbe).
- *            apply        every pixel takes the light of the four probes around it, weighted by depth and normal, times its albedo.
- *          Needs a device with a compute stage; elsewhere the pass is left out of the chain, as the voxel GI is.
+ * @brief   Diffuse GI from the scene's distance field and surface cache in WebGPU compute passes.
+ * @details Design in docs/GI_LUMEN_DESIGN.md, CPU reference in sdk/src/gi. The SDK supplies the field and cards
+ *          through `setScene`.
  */
 #pragma once
 

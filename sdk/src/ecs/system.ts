@@ -30,11 +30,8 @@ import type { AotTwin } from './aot/AotSystems';
 // =============================================================================
 
 /**
- * When in a frame a system runs, in the order listed; `Startup` runs once before
- * the first frame. The `Fixed*` three are the simulation's cadence, running zero
- * or more times per frame as `Time.fixedDelta` accumulates — where anything that
- * must be deterministic belongs.
- *
+ * When a system runs, in listed order; `Startup` once. `Fixed*` run per `Time.fixedDelta` step, for
+ * deterministic work.
  * @public
  */
 export enum Schedule {
@@ -101,11 +98,7 @@ export type SystemParam =
 // =============================================================================
 
 /**
- * One parameter's declaration resolved to the value a system body receives.
- * {@link InferParams} maps this over a whole list; a request this does not
- * recognise resolves to `never`, which is what makes a bad parameter a type
- * error at the definition rather than a surprise at the call.
- *
+ * A parameter declaration's value type; unknown requests are `never`, so mistakes fail at definition.
  * @public
  */
 export type InferParam<P> =
@@ -198,11 +191,8 @@ export interface SystemOptions {
 }
 
 /**
- * What a system reaches for outside its declared parameters — a {@link GetWorld}
- * user's claim about the escape hatch, without which the scheduler assumes it
- * touches everything. By component NAME: the reason to reach through the World
- * is usually a type registered later than the system.
- *
+ * What a system touches beyond its parameters (via {@link GetWorld}), by component name; otherwise it is assumed
+ * to touch everything.
  * @public
  */
 export interface SystemTouches {
@@ -218,13 +208,7 @@ export interface SystemTouches {
 }
 
 /**
- * Declare a system: what it reads and writes, and the function to run.
- *
- * Ordering declared here travels with the definition, so it applies wherever
- * the system is registered — including the top-level {@link addSystem}, which
- * takes no options of its own. Edges given again at the registration site (or
- * on the enclosing {@link SystemSet}) are added to these, not replaced.
- *
+ * Declare a system. Ordering edges given here apply wherever it is registered, plus any added at registration.
  * @public
  */
 export function defineSystem<P extends readonly SystemParam[]>(
@@ -280,15 +264,8 @@ export function mergeOrderingEdges(
 // =============================================================================
 
 /**
- * A named group of systems. When registered via `App.addSystemSet`, every
- * member gets the set's `runIf` and its `runBefore` / `runAfter` edges — the
- * group's ordering written once instead of per system. Other
- * systems or sets may also reference the set's *name* in their own edges; the
- * scheduler expands such a reference to every member of the set.
- *
- * Build one with {@link defineSystemSet}; the underscore-prefixed fields are
- * the scheduler's, not an authoring surface.
- *
+ * A named group sharing `runIf` and ordering edges; its name in edges means every member. See
+ * {@link defineSystemSet}.
  * @public
  */
 export interface SystemSet {
@@ -324,20 +301,7 @@ export interface SystemSetOptions {
 }
 
 /**
- * Group systems under one name so ordering and run conditions are written once.
- *
- * ```ts
- * const physics = defineSystemSet('physics', {
- *     systems: [applyForces, integrateVelocity],
- *     runBefore: ['render'],
- *     runIf: () => !paused,
- * });
- * app.addSystemSetToSchedule(Schedule.FixedUpdate, physics);
- * ```
- *
- * Members keep the order they are listed in; anything constraining `'physics'`
- * constrains all of them.
- *
+ * Group systems under one name with shared ordering and run condition; members keep listed order.
  * @public
  */
 export function defineSystemSet(name: string, options: SystemSetOptions): SystemSet {
@@ -376,11 +340,7 @@ export function addStartupSystem(system: SystemDef): void {
 }
 
 /**
- * Register a system in a {@link Schedule}. This is how a project bundle's
- * systems reach the loop: the call records them, and the app drains what was
- * recorded when it starts, so module-level registration works before an `App`
- * exists.
- *
+ * Register a system in a {@link Schedule}; recorded until an app starts, so module-level registration works.
  * @public
  */
 export function addSystemToSchedule(schedule: Schedule, system: SystemDef): void {
@@ -521,16 +481,7 @@ export class SystemRunner {
         const lastRunTick = state.lastRunTick;
         const lastChangeSequence = state.lastChangeSequence;
 
-        // Published only once every param resolved. Building a system's first set
-        // of query instances can throw — an unregistered component reaches
-        // resolveGetter, and that is exactly when it says so — and a cache
-        // published up front kept whatever had been built before the throw. The
-        // next frame then read `firstRun === false` against a SHORT array, found
-        // `undefined` where a later query belonged, and reported
-        // "cannot read properties of undefined (reading 'resetTick')" forever:
-        // the true error scrolls away and every frame after it names the runner.
-        // Commit at the end instead, so a failed setup is simply not cached and
-        // the following frame re-raises the real one.
+        // Cache query instances only after all params resolve, so a failed setup re-raises the real error next frame.
         const firstRun = state.queries === null;
         const queries = overlapping ? [] : (state.queries ?? []);
         const removeds = firstRun ? [] : state.removeds;

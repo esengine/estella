@@ -2,18 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    RigidBody3D.hpp
- * @brief   A body the 3D world simulates, and the shapes that give it extent.
- * @details Its own components rather than a third dimension bolted onto the 2D
- *          ones: a 2D scene keeps the solver, the units and the feel it already
- *          has, and pays nothing for a world it never asks for. A scene picks one
- *          of the two — an entity carrying both is served by the 2D one, which was
- *          there first.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   3D bodies and shapes, separate from 2D; an entity with both uses 2D.
  */
 #pragma once
 
@@ -24,14 +13,7 @@
 
 namespace esengine::ecs {
 
-/**
- * @brief A body in the 3D world.
- *
- * @code
- * auto& body = registry.emplace<RigidBody3D>(e);
- * body.bodyType = BodyType::Dynamic;
- * @endcode
- */
+/** @brief A body in the 3D world. */
 ES_COMPONENT()
 struct RigidBody3D {
     /** @brief Static never moves, Kinematic is moved by hand, Dynamic is solved. */
@@ -64,11 +46,7 @@ struct RigidBody3D {
     ES_PROPERTY(min=0, max=15, advanced)
     u32 layer{0};
 
-    /** @brief Checks the whole path a step covers rather than where the body ended
-     *         up. What a bullet needs: discrete collision only asks where a body IS,
-     *         so anything crossing more than its own thickness in one step arrives
-     *         on the far side of a wall having never touched it. Costs more, which
-     *         is why it is off. */
+    /** @brief Continuous collision along the whole step, for fast bodies. */
     ES_PROPERTY(advanced)
     bool continuousCollision{false};
 
@@ -124,13 +102,7 @@ struct SphereCollider3D {
     bool enabled{true};
 };
 
-/**
- * @brief An upright capsule — the shape a character is.
- * @details Total height is `2*(halfHeight + radius)`: @ref halfHeight is the
- *          cylinder's half, and a cap of @ref radius sits on each end. Stated
- *          because the two are easy to swap and their SUM still holds a body at
- *          the same height, so a swap shows up only in how wide it is.
- */
+/** @brief Upright capsule, total height 2*(halfHeight + radius). */
 ES_COMPONENT()
 struct CapsuleCollider3D {
     ES_PROPERTY(min=0)
@@ -156,14 +128,7 @@ struct CapsuleCollider3D {
     bool enabled{true};
 };
 
-/**
- * @brief Imported geometry, used as it is, for a level to collide against.
- *
- * @details What a box or a capsule cannot say: a terrain, a staircase, a room.
- *          ALWAYS STATIC whatever the RigidBody3D says — a triangle soup has no
- *          inertia tensor, so there is nothing for a solver to push. Its triangles
- *          are also ONE-SIDED: reversed winding stops nothing.
- */
+/** @brief Mesh collider for level geometry: always static, triangles one-sided. */
 ES_COMPONENT()
 struct MeshCollider3D {
     /** @brief The geometry to collide against. Its triangles are used directly. */
@@ -184,14 +149,7 @@ struct MeshCollider3D {
     bool enabled{true};
 };
 
-/**
- * @brief The convex hull of imported geometry — a shape a solver can push.
- *
- * @details What MeshCollider3D cannot be: a triangle soup has no inertia tensor,
- *          so it can only ever be scenery. A hull is the tightest convex volume
- *          around the same vertices, which a rigid-body solver handles as easily
- *          as a box — a rock, a crate with a chamfer, a barrel that rolls.
- */
+/** @brief Convex hull of a mesh, usable by dynamic bodies. */
 ES_COMPONENT()
 struct ConvexCollider3D {
     /** @brief Geometry whose hull is the shape. Its concave detail is filled in. */
@@ -212,12 +170,8 @@ struct ConvexCollider3D {
 };
 
 /**
- * @brief A kinematic mover for a 3D player or NPC.
- *
- * @details Swept against the world rather than solved in it, which is what lets it
- *          climb a step without inheriting the momentum of what it stands on. Set
- *          @ref velocity each step; the vertical component is carried for you, so a
- *          zero there means "walk". REPLACES a RigidBody3D rather than joining one.
+ * @brief Kinematic character mover, swept; set @ref velocity each step (vertical is carried). Replaces
+ * RigidBody3D.
  */
 ES_COMPONENT()
 struct CharacterController3D {
@@ -251,11 +205,7 @@ struct CharacterController3D {
     ES_PROPERTY(min=0, advanced)
     f32 mass{70.0f};
 
-    /** @brief How hard it can shove what it walks into, in newtons. A character is
-     *         swept rather than solved, so nothing moves out of its way unless it
-     *         is given the strength to move it — and the force a solver needs to
-     *         get a crate going is well above the one that would hold it there.
-     *         0 pushes nothing at all. */
+    /** @brief Newtons it can push with; 0 pushes nothing. */
     ES_PROPERTY(min=0, advanced)
     f32 pushForce{5000.0f};
 

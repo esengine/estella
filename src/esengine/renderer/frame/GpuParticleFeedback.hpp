@@ -2,19 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GpuParticleFeedback.hpp
- * @brief   The particle kernel as WebGL2 runs it: two vertex stages whose outputs are kept (transform feedback).
- *
- * @details GpuParticles.cpp's WGSL kernel advances a particle and writes its instance in one invocation. A vertex stage
- *          can write one record into one buffer, so here it is two: the step reads a particle's state and writes its
- *          next state into the other buffer of a pair, then the look reads that state and writes the instance the
- *          particle draw reads. Both read the same Params block, laid out as the WGSL one (vec4s only, std140).
- *
- *          What the step leaves out is what a vertex stage cannot do: append an event (child emitters, collision
- *          reports), keep a trail of earlier points, and read the depth a frame left. An emitter that needs one of
- *          those is simulated on the CPU on such a device (ParticleSystem::gpuSimulates).
- *
- *          Size and colour over life are read at the age after a collision's lifetime loss, where the WGSL kernel
- *          reads them at the age before it: the frame a particle bounces, it may look one step older.
+ * @brief   The particle kernel on WebGL2 via two transform-feedback vertex stages (step, then look).
+ * @details Same Params block as the WGSL kernel; events, trails and depth collision need the CPU.
  */
 #pragma once
 

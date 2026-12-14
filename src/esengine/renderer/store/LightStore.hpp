@@ -2,18 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    LightStore.hpp
- * @brief   Engine-side 2D light registry — the per-frame LightConstants UBO and its CPU mirror.
- * @details The render collect path clears this each frame, then accumulates the scene's enabled
- *          Light components into it (point/directional into the lights array, ambient summed
- *          into the ambient term). flush() uploads the mirror once and binds it at
- *          LIGHT_CONSTANTS_BINDING, so every Lit shader reads the same lighting UBO. Owned by
- *          RenderContext so both the render path and any future SDK push reach one store / one UBO.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The CPU mirror and UBO of per-frame lights, owned by RenderContext.
  */
 #pragma once
 
@@ -104,20 +93,8 @@ public:
     }
 
     /**
-     * @brief Says, per screen tile, which of the LOOP's sixteen lights can reach a flat lit surface there: the masks' spare fourth word.
-     * @details A lit sprite or tile works out every light in the loop for every pixel, and that arithmetic is what 2D lighting costs
-     *          (docs/GPU_PERFORMANCE_OPTIONS.md, section 9). With this a pixel skips the lights that cannot reach its tile, and a
-     *          tilemap's strips, which stay on the GPU, need nothing written into them when a light moves. `tileInfo.w` tells each
-     *          surface whether its half excludes any lights. Call once the loop's lights are all added.
-     *
-     *          A flat surface measures a light in the plane's XY alone, whatever its depth, so a tile is only a sound answer where
-     *          the view keeps depth out of the picture's x and y: an orthographic camera looking down the plane's normal. Through
-     *          any other the word is all ones and nothing is skipped. A directional light reaches every tile.
-     *
-     *          The word's upper half is the same question for a 3D surface (bits 16-31), which measures a light in space: a light's
-     *          sphere (its radius, past which its ramp is zero) is marked on the tiles it covers through @p viewProjection, any view,
-     *          and that view goes with the masks (tileView) for the surface to find its tile through. Every light of the
-     *          loop is worked out for every lit 3D pixel without it; a city at night has a dozen lamps, and most reach little of it.
+     * @brief Mark per screen tile which loop lights can reach flat lit surfaces (orthographic only), after all are
+     * added.
      */
     void markLoopLights(const glm::mat4& viewProjection) {
         auto* masks = reinterpret_cast<u32(*)[4]>(data_.tileMask);
@@ -233,10 +210,7 @@ public:
         dirty_ = true;
     }
 
-    /// The frame's environment. The FIRST ambient light carrying one wins — several
-    /// do not sum the way flat terms do. `yaw` turns it about +Y in RADIANS and rides
-    /// in the tint's alpha, which std140 pads into existence whether it is used or not.
-    /// @return false when one was already set this frame.
+    /// The first ambient light's environment wins; `yaw` in radians in the tint alpha. @return false if already set.
     bool setEnvironment(const glm::vec3* irradiance, const glm::vec4& params,
                         const glm::vec3& tint, f32 yaw) {
         if (hasEnvironment_) return false;
@@ -258,14 +232,7 @@ public:
         dirty_ = true;
     }
 
-    /**
-     * @brief Points the frame at a BAKED atlas: its format, and a box per column.
-     *
-     * @details Overwrites `envParams` because the atlas the frame binds is this
-     *          one — the columns past 0 are the scene's rooms, and column 0 is the
-     *          sky as the bake saw it. The irradiance and the tint stay the ambient
-     *          light's: the diffuse half is not what a reflection atlas holds.
-     */
+    /** @brief Point at a baked reflection atlas (column 0 the sky); irradiance stays the ambient light's. */
     void setReflections(const glm::vec4& params, const glm::vec4* boxes, u32 count) {
         data_.envParams = params;
         data_.reflParams.x = static_cast<f32>(count) + 1.0f;
@@ -283,13 +250,7 @@ public:
     }
 
     /// What baked indirect light is multiplied by this frame: the day's or the weather's say on a bake of one moment.
-    /**
-     * @brief Keeps one part of the light: @p direct the lights alone, otherwise everything that is not a light.
-     * @details For a view that splits lighting (ShadingMode::DirectLighting / IndirectLighting). Direct zeroes the
-     *          ambient, the environment's both halves (its tint scales the reflection too), the baked columns' and
-     *          the bake's tint, which together are every term indirectIrradiance and envRadiance read. Indirect drops
-     *          every light, tiled ones included.
-     */
+    /** @brief Keep only direct light, or everything but lights, for split lighting views. */
     void isolate(bool direct) {
         if (direct) {
             data_.ambient = glm::vec4(0.0f, 0.0f, 0.0f, data_.ambient.w);

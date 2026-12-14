@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Sprite.hpp
- * @brief   2D sprite rendering component
- * @details Provides Sprite component for 2D rendering with texture handles.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   2D sprite rendering.
  */
 #pragma once
 
@@ -29,12 +22,8 @@ namespace esengine::ecs {
 // =============================================================================
 
 /**
- * @brief How a Sprite fills its box.
- *
- * @details Auto infers it: tileSize decides tiling, the texture's slice border
- *          decides 9-slice. The other three are the author overriding that, and
- *          an override cannot invent data — Tiled with no tileSize and NineSlice
- *          with no border both draw the plain quad.
+ * @brief How a Sprite fills its box: Auto infers from tileSize and slice border; an override without that data
+ * draws a plain quad.
  */
 /* Public because a public component names it: `Sprite.drawMode` is @public, and a
    frozen field whose TYPE can still change is a promise with a hole in it. The
@@ -47,21 +36,7 @@ enum class SpriteDrawMode : u8 {
     NineSlice
 };
 
-/**
- * @brief 2D sprite component for rendering
- *
- * @details Contains all data needed to render a 2D sprite including
- *          texture handle, color tint, size, UV coordinates, and
- *          sorting layer.
- *
- * @code
- * Entity e = registry.create();
- * auto& sprite = registry.emplace<Sprite>(e);
- * sprite.texture = resourceManager.loadTexture("player.png");
- * sprite.color = glm::vec4(1.0f, 0.5f, 0.5f, 1.0f); // Red tint
- * sprite.layer = 10; // Render on top
- * @endcode
- */
+/** @brief Texture, tint, size, UVs and sorting layer of a 2D sprite. */
 /**
  * @brief What a `SpriteMask` reaching this sprite does to it.
  * @details Opt-in per sprite: a mask cuts only what asks to be cut, so adding a mask to a

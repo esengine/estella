@@ -2,15 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Transform.hpp
- * @brief   Unified Transform component with local and world-space data
- * @details Single component storing both local (user-controlled) and world-space
- *          (system-computed) transforms. Uses quaternions for rotation.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Local transform and system-computed world transform, with quaternions.
  */
 #pragma once
 
@@ -23,24 +15,7 @@
 
 namespace esengine::ecs {
 
-/**
- * @brief Unified transform component
- *
- * @details Contains both local (relative to parent) and world-space transforms.
- *          Local fields (position, rotation, scale) are user-controlled.
- *          World fields (worldPosition, worldRotation, worldScale) are computed
- *          by TransformSystem each frame.
- *
- * @code
- * Entity e = registry.create();
- * registry.emplace<Transform>(e, glm::vec3(10.0f, 0.0f, 0.0f));
- *
- * auto& transform = registry.get<Transform>(e);
- * transform.position.x = 5.0f;  // set local
- * // After TransformSystem runs:
- * // transform.worldPosition contains final world-space position
- * @endcode
- */
+/** @brief Local position, rotation, scale; TransformSystem computes the world ones each frame. */
 ES_COMPONENT(stability=public)
 struct Transform {
     ES_PROPERTY(animatable, anim_override, replicated, tooltip="Local position in world units, relative to the parent.")

@@ -1,19 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
-//
-// The native ResourceManager — the embedded-Dawn sibling of the embind-bound C++
-// ResourceManager. It presents the CppResourceManager surface the SDK's asset
-// pipeline consumes (createTexture / releaseTexture / getTextureDimensions), so
-// the real Assets channel + TextureLoader run on the native core unchanged.
-//
-// The one wasm-specific op in the texture path — marshal RGBA into the wasm heap,
-// then call embind createTexture(ptr) — becomes createTextureFromBytes here: the
-// native host can upload directly from the JS-owned bytes through the shared
-// texture creation implementation. This mirrors how createNativeRegistry composes
-// the ECS over es_* host globals; the same single generated/marshalling
-// philosophy, one more backend. The upload helpers (runtimeAssets, TextureLoader)
-// prefer this byte method when present, so web (embind, no such method) stays
-// byte-identical.
+/**
+ * @file    nativeResourceManager.ts
+ * @brief   The ResourceManager surface over a native host's bindings, backing the shared Assets channel.
+ */
 
 import { TextureContent, type CppResourceManager } from '../../wasm';
 import { RESOURCE_BINDINGS, TEXT_BINDINGS } from './nativeBindings';
@@ -49,11 +39,7 @@ export function createNativeResourceManager(
     scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
 ): CppResourceManager {
     const rm: Partial<CppResourceManager> = {
-        // Prefer the host's direct byte upload. Older hosts use the generated
-        // wrapper around the heap-based entry point.
-        // Absent import settings mean the defaults the plain `rm_createTexture`
-        // path applies — Linear filtering, ClampToEdge wrap (Texture::create's
-        // pixel overload) — so a texture with no settings uploads identically.
+        // Prefer the host's byte upload; no settings means Linear and ClampToEdge, as `rm_createTexture` does.
         createTextureFromBytes: (
             width, height, pixels, format, flipY, content, filterMode, wrapMode,
         ): number => {
@@ -98,10 +84,7 @@ export function createNativeResourceManager(
                 [handle, x, y, width, height, pixels, pixels.length]) !== false;
         },
 
-        // The id a draw command binds a texture by. Named for GL because that is
-        // where it started, but the engine returns `Texture::getId()` on every
-        // backend — the glyph atlas passes it straight to the text batch. The
-        // host reads it off the same ResourceManager it created the texture in.
+        // The id a draw binds a texture by: `Texture::getId()` on every backend.
         getTextureGLId: (handle): number =>
             hostCall(scope, TEXT_BINDINGS.getTextureRenderId, [handle]) as number,
 

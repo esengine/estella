@@ -2,18 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GfxDevice.hpp
- * @brief   Abstract graphics device interface
- * @details The render backend boundary (RHI). Upper-layer code (DrawList,
- *          RenderFrame, plugins) depends only on this interface: typed resource
- *          handles created from descriptors, immutable pipelines, and draw
- *          submission. Concrete backends (GLDevice today; WebGPU and native APIs
- *          later) own every API-specific concept behind it.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The render hardware interface: typed handles, immutable pipelines and draws.
  */
 #pragma once
 
@@ -48,12 +37,8 @@ static constexpr u32 GFX_INVALID_UNIFORM_BLOCK = 0xFFFFFFFFu;
 static constexpr u32 GFX_UNIFORM_OFFSET_ALIGNMENT = 256;
 
 /**
- * @brief GPU objects the device has created and not yet destroyed.
- *
- * @details ResourceManager reports a strict subset — render targets, the
- *          transient pool and plugin-created textures bypass it.
- * @note    Conserved: buffers, textures, programs, renderTargets. Caches that
- *          plateau: layouts, pipelines. `readbacks` is a queue, empty at rest.
+ * @brief Live GPU objects, a superset of ResourceManager's. Buffers, textures, programs and targets are
+ * conserved; layouts and pipelines plateau.
  */
 struct GfxLiveObjects {
     u32 buffers = 0;
@@ -65,14 +50,7 @@ struct GfxLiveObjects {
     u32 readbacks = 0;
 };
 
-/**
- * @brief Abstract graphics device interface
- *
- * @details The device owns its state: setPipeline binds an immutable pipeline and skips
- *          re-applying it when unchanged, so the renderer no longer micro-manages GL state
- *          through an external tracker. Per-draw dynamic state (scissor, stencil ref,
- *          textures) is applied directly; sorted+merged draws already group it coarsely.
- */
+/** @brief Abstract device that owns its state and skips unchanged pipeline binds. */
 class GfxDevice {
 public:
     virtual ~GfxDevice() = default;
@@ -101,13 +79,7 @@ public:
     /** @brief Strictly Live: recovered but still-refilling counts as false. */
     bool isDeviceLive() const { return device_status_ == GfxDeviceStatus::Live; }
 
-    /**
-     * @brief Whether work may be submitted — the one check the guards make.
-     * @details True while Recovering as well as Live. A device that has been
-     *          rebuilt but whose textures are still being re-uploaded must draw:
-     *          refusing would leave the screen frozen for the whole reload
-     *          instead of filling in as the content lands.
-     */
+    /** @brief Whether work may be submitted: Live or Recovering, so recovery fills in on screen. */
     bool isDeviceUsable() const {
         return device_status_ == GfxDeviceStatus::Live ||
                device_status_ == GfxDeviceStatus::Recovering;
@@ -143,13 +115,7 @@ public:
      */
     const GfxDeviceIdentity& deviceIdentity() const { return identity_; }
 
-    /**
-     * @brief The clip volume this device keeps along z.
-     * @details Pure: a backend that does not state this is a backend whose
-     *          projections silently mean something else, which is the bug this
-     *          exists to make impossible. It is not read off `deviceIdentity`,
-     *          whose backend name is a label rather than a capability.
-     */
+    /** @brief The backend's clip-space z range, pure so each backend must state it. */
     virtual ClipDepthRange clipDepthRange() const = 0;
 
     /// Copies colour without resolving, leaving the destination's depth and stencil intact.
@@ -166,13 +132,7 @@ public:
 
     virtual bool copyFramebufferColor(FramebufferHandle source, TextureHandle dst) { (void)source; (void)dst; return false; }
 
-    /**
-     * @brief Declares the device lost from outside the backend.
-     * @details The host observes losses the backend cannot: a browser firing
-     *          `webglcontextlost`, a shell told by the OS that the adapter is
-     *          gone. Idempotent — the FIRST reason wins, because it is the one
-     *          that explains the rest.
-     */
+    /** @brief Report a loss the backend cannot see; the first reason wins. */
     void notifyDeviceLost(GfxDeviceLostReason reason, std::string message = {},
                           std::string context = {}) {
         markDeviceLost(reason, std::move(message), std::move(context));
@@ -243,36 +203,16 @@ public:
         device_status_ = GfxDeviceStatus::Dead;
     }
 
-    /**
-     * @brief Takes a replacement device from the host, for backends that cannot
-     *        make their own.
-     * @details A WebGPU device is created by the page, so only the page can
-     *          replace a lost one; GL rebuilds itself and has no use for this.
-     *          The next recovery attempt picks up whatever was handed over.
-     */
+    /** @brief Accept a host-made replacement device (WebGPU). */
     virtual bool provideReplacementDevice(void* nativeDevice) {
         (void)nativeDevice;
         return false;
     }
 
-    /**
-     * @brief Pumps backend-native loss detection.
-     * @details Backends whose loss arrives as a callback (WebGPU) or a status
-     *          query (GL robustness) surface it here. Default: the backend
-     *          cannot detect loss itself and depends entirely on
-     *          notifyDeviceLost.
-     * @return True when THIS call is the one that observed the loss.
-     */
+    /** @brief Poll native loss detection. @return True when this call observed it. */
     virtual bool pollDeviceLost() { return false; }
 
-    /**
-     * @brief Opens a frame: polls for loss, and numbers the frame a report is stamped with.
-     * @details The one place the renderer asks "may I draw at all". Everything a
-     *          frame does afterwards — passes, post-process, readbacks — is
-     *          predicated on this having returned true, which is why it is a
-     *          single question at the top rather than a check per submission.
-     * @return True when the frame may proceed (see {@link isDeviceUsable}).
-     */
+    /** @brief Open a frame, polling for loss. @return Whether it may proceed. */
     bool beginDeviceFrame() {
         ++device_frame_;
         if (isDeviceUsable()) pollDeviceLost();
@@ -312,13 +252,7 @@ public:
     // Dynamic Per-Draw State (deliberately outside the pipeline; see PipelineState.hpp)
     // =========================================================================
 
-    /**
-     * @brief Mid-pass stencil reset (the one clear that isn't a pass load-op).
-     * @details The mask pass wipes the stencil attachment of the CURRENT target
-     *          before rebuilding mask refs — it must not restart the pass (the
-     *          scene may be rendering into a post-process capture). GL clears the
-     *          attachment; a WebGPU backend emulates with a stencil-write quad.
-     */
+    /** @brief Mid-pass stencil clear of the current target, without restarting the pass. */
     virtual void clearStencil(i32 value) = 0;
 
     /** @brief Enables or disables scissor test */
@@ -402,14 +336,8 @@ public:
     TextureHandle createTexture(const TextureDesc& desc, GfxContent content, const void* pixels);
 
     /**
-     * @brief Creates a texture from pre-compressed GPU block data.
-     * @details The caller must first confirm the backend supports `format`
-     *          (see supportsCompressedFormat) and fall back to an uncompressed
-     *          createTexture otherwise. Data is uploaded as-is; no CPU-side decode.
-     * @param data All @p mipLevels concatenated, level 0 (base) first, each block-
-     *             aligned (`gfxCompressedPyramidBytes`). Level i has size
-     *             `max(1, width>>i) x max(1, height>>i)`.
-     * @param mipLevels Number of mip levels present (1 = base only).
+     * @brief A texture from compressed blocks; check supportsCompressedFormat first.
+     * @param data All mip levels concatenated, level 0 first.
      */
     TextureHandle createCompressedTexture(const TextureDesc& desc, GfxContent content,
                                           GfxCompressedFormat format, const void* data,
@@ -477,31 +405,16 @@ public:
      */
     virtual bool supportsCompressedFormat(GfxCompressedFormat format) = 0;
 
-    /**
-     * @brief Whether RGBA16F color attachments are renderable.
-     * @details WebGL2 gates float-target rendering behind EXT_color_buffer_float
-     *          (sampling half-float textures is core); WebGPU always supports it.
-     *          Probe this before creating an HDR framebuffer and fall back to
-     *          SRGB8_ALPHA8/RGBA8.
-     */
+    /** @brief Whether RGBA16F targets are renderable (EXT_color_buffer_float on WebGL2). */
     virtual bool supportsFloatTargets() = 0;
 
     /**
-     * @brief Whether a blended draw can write the surface record's second attachment unblended.
-     * @details The surface record is never blended: a normal averaged with the one under it is neither's. A draw that
-     *          composes the scene behind itself (water, glass reading the scene's colour) is still blended into the
-     *          first attachment, and owns the pixel's record all the same. WebGPU sets blend per target; WebGL2 needs
-     *          OES_draw_buffers_indexed. Where this is false such a draw leaves the record as the opaque scene wrote it.
+     * @brief Whether blended draws can leave the surface record unblended (per-target blend; OES_draw_buffers_indexed
+     * on WebGL2).
      */
     virtual bool supportsUnblendedSurfaceTarget() const { return false; }
 
-    /**
-     * @brief Most samples an offscreen colour attachment may carry; 1 = none.
-     * @details The engine owns its own multisampling: a target the scene draws
-     *          into is created with this many samples and resolves itself. Ask
-     *          before requesting samples — a backend answering 1 has no MSAA to
-     *          give, and a target that asks anyway would resolve from nothing.
-     */
+    /** @brief Maximum offscreen samples; 1 means no MSAA. */
     virtual u32 maxSamples() = 0;
     virtual bool supportsProgrammableSampleMask() const { return false; }
 
@@ -526,14 +439,9 @@ public:
     // =========================================================================
 
     /**
-     * @brief Compiles and links a GPU program from GLSL sources.
-     * @param vertexSrc   Vertex shader GLSL source (null-terminated).
-     * @param fragmentSrc Fragment shader GLSL source (null-terminated).
-     * @param bindings    Attribute location bindings applied before link (may be null if count==0).
-     * @param bindingCount Number of entries in @p bindings.
-     * @param outLog      Optional; receives the driver info log on failure.
-     * @param outFailedStage Optional; receives the stage that rejected the source.
-     * @return The linked program handle, or Invalid on failure.
+     * @brief Compile and link a GLSL program with attribute bindings.
+     * @param outLog Driver log on failure. @param outFailedStage The rejecting stage.
+     * @return The program or Invalid.
      */
     ShaderHandle createProgram(const GfxShaderSource& source,
                                const GfxAttribBinding* bindings, u32 bindingCount,
@@ -612,14 +520,8 @@ public:
     void deleteCompute(ComputeHandle program);
 
     /**
-     * @brief Runs @p program over @p groupsX x @p groupsY x @p groupsZ workgroups, with these resources bound.
-     *
-     * @details Outside a render pass. Normally ordered on the graphics queue. Inside an async job the caller
-     *          waits on its fence before consuming or overwriting its resources on graphics. A storage buffer
-     *          or texture is bound for write only by the bindings listed; the rest of the device's state is
-     *          untouched.
-     * @return false when nothing ran: the device does not compute, a resource named is gone, a render pass is
-     *         open, or a count is zero or over the device's limit.
+     * @brief Dispatch compute outside a render pass; async jobs fence before graphics use.
+     * @return False if nothing ran.
      */
     bool dispatchCompute(ComputeHandle program, const GfxComputeBinding* bindings, u32 bindingCount,
                          u32 groupsX, u32 groupsY = 1, u32 groupsZ = 1);
@@ -811,16 +713,7 @@ public:
     /** @brief Ends the current pass, restoring the default framebuffer */
     virtual void endRenderPass() = 0;
 
-    /**
-     * @brief The frame is over — everything drawn for it has been submitted.
-     * @details A backend that borrows the swapchain image for the duration of a
-     *          frame gives it back here (WebGPU hands one out per frame and takes
-     *          it back at present), which is why the boundary has to be stated
-     *          rather than inferred from the last pass: a frame may open several
-     *          passes on the swapchain — a post-process blit over the captured
-     *          scene, a second camera — and each of those is NOT the end.
-     *          Default: nothing to do (GL presents through the platform).
-     */
+    /** @brief End of the frame, when a backend returns the swapchain image. */
     virtual void endFrame() {}
 
     /**
@@ -831,13 +724,7 @@ public:
      */
     virtual void present() {}
 
-    /**
-     * @brief The CPU time the last present() ran on the calling thread, in ms; 0 when not known.
-     * @details Not its wall time: a driver builds and flushes the GPU's commands inside the present on some devices (a
-     *          GLES swap, Adreno's Vulkan queue), and that work belongs to the frame's own run as much as any system's,
-     *          while a present that BLOCKS for the display or the GPU does not. Dynamic resolution adds this to the run so
-     *          that a frame held up by the driver's CPU is not taken for one held up by the GPU.
-     */
+    /** @brief CPU time of the last present() on this thread (driver work, not blocking), for dynamic resolution. */
     virtual f32 presentWorkMs() const { return 0.0f; }
 
     /**
@@ -848,14 +735,7 @@ public:
      */
     virtual bool framePending() { return false; }
 
-    /**
-     * @brief Resizes the default backbuffer to the viewport size.
-     * @details GL tracks the canvas drawing buffer implicitly (default no-op);
-     *          WebGPU swapchains are fixed-size, so its backend reconfigures
-     *          the surface + companion depth-stencil when the size changes.
-     *          Called once per frame with the current viewport (cheap when
-     *          unchanged); must not be called inside a render pass.
-     */
+    /** @brief Resize the default backbuffer; needed for WebGPU swapchains. Outside passes. */
     virtual void resizeBackbuffer(u32 width, u32 height) {
         (void)width;
         (void)height;
@@ -866,25 +746,13 @@ public:
     // =========================================================================
 
     /**
-     * @brief Requests an RGBA8 readback of a framebuffer's color attachment.
-     * @details Backend-neutral contract: GL reads synchronously (the first poll
-     *          reports Ready); WebGPU records a texture→staging copy and resolves
-     *          when the buffer map lands, so callers must poll across event-loop
-     *          turns. Must be called OUTSIDE a render pass. Rows land bottom-up
-     *          (the GL convention every capture consumer assumes). The WebGPU
-     *          backend reads offscreen targets only — the surface texture is not
-     *          copyable — so a Default-target request returns Invalid there.
-     * @return A handle to poll, or Invalid when the request cannot be issued.
+     * @brief RGBA8 readback of a colour attachment, rows bottom-up, outside passes. WebGPU resolves later and reads
+     * offscreen targets only.
+     * @return A handle to poll, or Invalid.
      */
     virtual ReadbackHandle requestReadback(FramebufferHandle target, u32 w, u32 h) = 0;
 
-    /**
-     * @brief Whether taking a Ready readback costs the CPU nothing: a frame may then read one back every few frames, unseen.
-     * @details WebGPU maps the copy when it has landed. A browser's WebGL answers the copy out of a pixel-pack buffer through its
-     *          GPU process, behind every command queued before it: measured on Bistro, a whole GPU frame (about 25 ms) each,
-     *          a fence passed or not. Something read back now and then (a capture) may pay that; something read back all the
-     *          time (depth occlusion) may not.
-     */
+    /** @brief Whether readbacks are free enough to do continuously (WebGL costs about a GPU frame). */
     virtual bool readsBackWithoutWaiting() const { return false; }
 
     /** @brief The state of an in-flight readback; pumps backend completion events.
@@ -912,12 +780,8 @@ public:
     }
 
     /**
-     * @brief Draws what goes to the screen into a framebuffer the platform owns instead, or back into the default one.
-     * @details An immersive XR session hands the page a framebuffer of its own (an `XRWebGLLayer`'s) that the headset shows; a
-     *          frame drawn to the screen then has to land there. `nativeName` is the backend's own name for it (a GL
-     *          framebuffer name), never one the device made, and the device never deletes it; 0 is the default framebuffer.
-     *          Answers whether this backend can draw there: one with no such framebuffer (a swapchain) answers false for any
-     *          other name.
+     * @brief Draw screen output into a platform framebuffer (XR), 0 for the default.
+     * @return False if unsupported.
      */
     virtual bool setScreenTarget(u32 nativeName) { return nativeName == 0; }
 
@@ -1109,13 +973,7 @@ protected:
     /// Backends record what they were last handed; see @ref viewport.
     Viewport viewport_;
 
-    /**
-     * @brief Records who this backend is, so a later loss report can name it.
-     * @details Called from init() while the backend still answers, and again
-     *          after a recovery: a rebuilt device can be a DIFFERENT GPU, and a
-     *          report naming the one that is gone sends the reader hunting the
-     *          wrong hardware. Implementations call setDeviceIdentity.
-     */
+    /** @brief Record the backend's identity for loss reports, again after recovery. */
     virtual void captureDeviceIdentity() {}
 
     /**
@@ -1144,13 +1002,7 @@ protected:
     bool markDeviceLost(GfxDeviceLostReason reason, std::string message = {},
                         std::string context = {});
 
-    /**
-     * @brief Release what only this backend can name, while the dead device is
-     *        still the current one.
-     * @details The window matters: on a lost device these releases are silent
-     *          no-ops, whereas after the rebuild the same calls hand a NEW
-     *          device objects belonging to the old one.
-     */
+    /** @brief Release backend-only objects while the lost device is current. */
     virtual void onDeviceLost() {}
 
 private:

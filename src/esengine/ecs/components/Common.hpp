@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Common.hpp
- * @brief   Common tag and identifier components
- * @details Provides Name, UUID, and various tag components for entity metadata.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Name, UUID and tag components.
  */
 #pragma once
 
@@ -74,17 +67,7 @@ struct Folder {};
 // Name Component
 // =============================================================================
 
-/**
- * @brief Name component for debugging and identification
- *
- * @details Attaches a human-readable name to an entity for debugging,
- *          editor display, or lookup purposes.
- *
- * @code
- * Entity player = registry.create();
- * registry.emplace<Name>(player, "Player");
- * @endcode
- */
+/** @brief A human-readable name for debugging, the editor and lookup. */
 struct Name {
     /** @brief The entity's name */
     std::string value;

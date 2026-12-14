@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SparseSet.hpp
- * @brief   Sparse set data structure for efficient ECS component storage
- * @details Implements a sparse set providing O(1) insertion, deletion,
- *          and lookup while maintaining cache-friendly dense iteration.
- *          This is the core data structure behind the ECS component pools.
- *
- * @author  ESEngine Team
- * @date    2025
- *
- * @copyright Copyright (c) 2025 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   Paged sparse-set component storage with dense iteration.
  */
 #pragma once
 
@@ -90,28 +81,14 @@ public:
     virtual const std::vector<Entity>& entities() const = 0;
 
     /**
-     * @brief Monotonic version, bumped whenever stored components may have
-     *        moved in memory (buffer reallocation on growth, or swap-and-pop
-     *        relocation on removal).
-     * @details Single source of truth for the cross-boundary pointer-staleness
-     *          guard: a raw component pointer handed to JS (e.g. getTransformPtr)
-     *          is only valid while this value is unchanged. Replaces the old
-     *          SchemaComponentPool::poolVersion (which lived in a now-deleted
-     *          parallel store and, notably, was not bumped on remove).
+     * @brief Bumped whenever components may move (growth or swap-and-pop); raw pointers held by JS are valid only
+     * while unchanged.
      */
     virtual u32 version() const = 0;
 
     /**
-     * @brief Permutes storage so iteration follows @p rank
-     * @param rank Rank per ENTITY INDEX (Entity::index()); lower ranks iterate first
-     *
-     * @details Storage order is iteration order, and iteration order is the
-     *          renderer's within-layer painter order, so this is how a scene's
-     *          authored entity order reaches the draw list without respawning
-     *          anything. Entities with no rank (index past the end, or the
-     *          UNRANKED sentinel) keep their relative order after the ranked
-     *          ones — the sort is stable. A no-op reorder leaves storage (and
-     *          therefore every handed-out component pointer) untouched.
+     * @brief Stable sort of storage by rank per entity index; unranked keep order after. A no-op leaves pointers
+     * valid.
      */
     virtual void reorderBy(const std::vector<u32>& rank) = 0;
 
@@ -135,10 +112,8 @@ public:
     /** @brief The component type's name, for what the audit says. */
     virtual std::string_view typeName() const = 0;
 
-    // ---- The audit -------------------------------------------------------------------------------------------------------------
-    // A write that left no stamp is a consumer that will never see it (a renderer drawing the old state). The audit keeps a copy
-    // of every component and reports each one that changed since the copy while its stamp did not move: by its bytes where they
-    // are its value (trivially copyable), by == where it says what equal is; a component that is neither is listed as unchecked.
+    // The audit copies every component and reports changes without a stamp; types with neither trivial copy nor ==
+    // are listed unchecked.
 
     /** @brief What the audit kept of a pool: its entities and their components' bytes, as they were at @p tick. */
     struct AuditCopy {
@@ -211,47 +186,7 @@ inline bool tickAfter(u32 a, u32 b) {
 // SparseSet
 // =============================================================================
 
-/**
- * @brief Sparse set container for efficient entity-component storage
- *
- * @tparam T The component type to store
- *
- * @details The sparse set uses a paged sparse array and dense arrays:
- *          - **Paged sparse array**: Maps entity IDs to dense array indices
- *            Divided into fixed-size pages (4096 entities each) allocated
- *            on-demand to avoid unbounded memory growth for sparse entity IDs.
- *          - **Dense array**: Stores entities and components contiguously
- *
- *          This provides:
- *          - O(1) insertion, deletion, and lookup
- *          - Cache-friendly iteration over components
- *          - Stable component pointers during iteration
- *          - Bounded memory usage even with sparse entity IDs
- *
- *          The "swap and pop" deletion strategy maintains density
- *          without gaps, at the cost of unstable ordering.
- *
- *          **Memory efficiency**: With paging, entity ID 1,000,000 only
- *          allocates 244 pages (~16KB) instead of 4MB.
- *
- * @code
- * SparseSet<Position> positions;
- *
- * // Add components
- * positions.emplace(entity1, 0.0f, 0.0f);
- * positions.emplace(entity2, 10.0f, 5.0f);
- *
- * // Access component
- * if (positions.contains(entity1)) {
- *     Position& pos = positions.get(entity1);
- * }
- *
- * // Iterate all
- * for (Entity e : positions) {
- *     Position& pos = positions.get(e);
- * }
- * @endcode
- */
+/** @brief Sparse set storage: a paged sparse array (4096 per page, on demand) and dense arrays. */
 template<typename T>
 class SparseSet : public SparseSetBase {
 public:
@@ -283,28 +218,13 @@ public:
     // Lookup Operations
     // =========================================================================
 
-    /**
-     * @brief Checks if an entity has a component in this set
-     * @param entity The entity to check
-     * @return True if the entity has a component
-     *
-     * @details O(1) complexity. Validates the sparse-dense mapping.
-     *          Uses paged lookup to avoid unbounded memory growth.
-     */
+    /** @brief Whether the entity has a component here (sparse-dense check). */
     bool contains(Entity entity) const override {
         u32 di = denseIndexOf(entity);
         return di != INVALID_INDEX && dense_[di] == entity;
     }
 
-    /**
-     * @brief Gets the component for an entity (must exist)
-     * @param entity The entity
-     * @return Reference to the component
-     *
-     * @note A miss is fatal in every build: there is no valid `T&` to return, and
-     *       a stand-in would be written through silently. tryGet() is the checked
-     *       path, getUnchecked() the one for callers that proved membership.
-     */
+    /** @brief The component, which must exist; a miss is fatal. tryGet() checks, getUnchecked() assumes. */
     T& get(Entity entity) {
         const u32 di = denseIndexOf(entity);
         ES_VERIFY_FATAL(di != INVALID_INDEX && dense_[di] == entity, missMessage(entity));
@@ -431,19 +351,7 @@ public:
     // Modification Operations
     // =========================================================================
 
-    /**
-     * @brief Adds a component to an entity with in-place construction
-     * @tparam Args Constructor argument types
-     * @param entity The entity to add a component to
-     * @param args Arguments forwarded to T's constructor
-     * @return Reference to the newly created component
-     *
-     * @note Asserts if the entity already has a component
-     *
-     * @details O(1) amortized complexity. Allocates pages on-demand.
-     *          Memory usage is bounded: O(num_pages * SPARSE_PAGE_SIZE) where
-     *          num_pages = ceil(max_entity_id / SPARSE_PAGE_SIZE).
-     */
+    /** @brief Constructs a component in place; asserts if the entity already has one. */
     template<typename... Args>
     T& emplace(Entity entity, Args&&... args) {
         // Release-safe: a duplicate emplace would append a second dense slot and
@@ -467,10 +375,7 @@ public:
         (*pages_[pageIndex])[offset] = static_cast<u32>(dense_.size());
         dense_.push_back(entity);
 
-        // Bump the version only when the component buffer actually reallocates
-        // (base pointer moves) — that is exactly when previously-handed-out raw
-        // pointers into components_ become stale. A non-reallocating append
-        // leaves existing component addresses intact, so no bump is needed.
+        // Bump only on reallocation, when handed-out pointers go stale.
         const T* before = components_.data();
         const u32* stampsBefore = changed_.data();
         components_.emplace_back(std::forward<Args>(args)...);
@@ -481,14 +386,7 @@ public:
         return components_.back();
     }
 
-    /**
-     * @brief Removes a component from an entity
-     * @param entity The entity whose component to remove
-     *
-     * @details O(1) complexity using swap-and-pop. The last element
-     *          is moved to fill the gap, maintaining density.
-     *          No-op if the entity doesn't have a component.
-     */
+    /** @brief Swap-and-pop removal; no-op if absent. */
     void remove(Entity entity) override {
         if (!contains(entity)) return;
 
@@ -646,14 +544,7 @@ public:
     const std::vector<Entity>& entities() const override { return dense_; }
 
 
-    /**
-     * @brief Gets the component array for direct iteration
-     * @return Reference to component vector
-     *
-     * @details Allows iterating components directly without
-     *          looking up by entity. Components are stored in
-     *          the same order as entities().
-     */
+    /** @brief The dense component array, in entities() order. */
     std::vector<T>& components() { return components_; }
 
     /** @copydoc components() */

@@ -33,16 +33,8 @@ export interface EventDef<T> {
 }
 
 /**
- * Declare an event type. The bus is double-buffered: an event sent this frame is
- * readable for exactly the next one, so a reader that misses a frame misses the
- * event — events are for this-frame signalling, not a queue.
- *
- * `payload` is a default of the shape `T`, the way a component declares its
- * fields. Optional, and needed only where a `@compiled` system reads or writes
- * the event: `T` is erased at run time, so without it nothing on this side can
- * say what layout the compiled code baked in. The compiler asks for it by name
- * and line when a promise depends on it.
- *
+ * Declare a double-buffered event, readable for exactly the next frame. `payload` gives `T`'s layout, needed
+ * only for `@compiled` systems.
  * @public
  */
 export function defineEvent<T>(name: string, payload?: T & object): EventDef<T> {

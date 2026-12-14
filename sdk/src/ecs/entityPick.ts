@@ -110,12 +110,7 @@ export interface EntityPickOptions {
 }
 
 /**
- * Entities the ray meets, topmost first.
- *
- * A camera ray is bounded by its near and far planes. The layer rules decide which hit is on
- * top, because that is what the renderer stacked them by and a click that ranked
- * them any other way selects something the person cannot see.
- *
+ * Entities the ray meets, topmost first by the renderer's layer rules.
  * @experimental
  */
 export function pickEntitiesByRay(

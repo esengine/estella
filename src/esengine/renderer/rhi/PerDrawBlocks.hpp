@@ -2,18 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    PerDrawBlocks.hpp
- * @brief   A uniform range per draw, so two draws never write into one block.
- *
- * @details A queue write lands where the pass is SUBMITTED, not where it was
- *          called, so a block shared between two draws is read by both with what
- *          the last wrote. Ranges are handed out per FRAME and not per pass: one
- *          submission stands behind a frame's several passes.
- *
- *          The ranges are carved from a few large pages rather than a buffer each,
- *          and a pass stages all of its draws' blocks before it uploads them once
- *          per page: creating a buffer costs the GPU process far more than writing
- *          one, and a first frame of eight thousand draws once spent half a minute
- *          creating them.
+ * @brief   A uniform range per draw, since a queue write lands at submit.
+ * @details Ranges are per frame, carved from large pages uploaded once; creating buffers is costly.
  */
 #pragma once
 
@@ -72,14 +62,7 @@ public:
         used_ = 0;
     }
 
-    /**
-     * @brief Copies @p size bytes of @p bytes into a range of this frame's, to reach
-     *        the GPU at the next upload(); a block it cannot hold stages nothing.
-     *
-     * @details The next range starts after the bytes staged: a draw reads only
-     *          what it was given, so the rest of its binding may be the next
-     *          draw's. Grows rather than wraps, which would share a range.
-     */
+    /** @brief Stage bytes into this frame's next range for upload(); too large stages nothing. Grows, never wraps. */
     Range stage(const void* bytes, u32 size) {
         if (!device_ || !bytes || size == 0 || size > blockSize_) return {};
         if (page_ < pages_.size() && cursor_ + blockSize_ > pageBytes_) {

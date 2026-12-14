@@ -2,32 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    WebGPUDevice.hpp
- * @brief   WebGPU (Dawn / emdawnwebgpu) backend for GfxDevice (REARCH_WGSL Phase 2).
- * @details The live render path: a canvas surface (configureSurface) with a
- *          companion depth-stencil texture, per-pass command encoding
- *          (beginRenderPass applies the RenderPassDesc load-ops on color AND
- *          depth-stencil; endRenderPass submits), lazy WGPURenderPipeline builds
- *          from the retained PipelineDesc + layout + shader modules — one variant
- *          per pass depth-stencil shape, since WebGPU validates that coupling —
- *          EXPLICIT bind-group layouts built from each program's binding masks
- *          (group 0 = UBO slots, group 1 = texture/sampler pairs per the
- *          WebGPUMappings unit→binding convention, with dummy backfill for
- *          declared-but-unbound bindings — GL's tolerance for unused
- *          declarations, which the dual-language emitter's uniform injection
- *          relies on), indexed/instanced draw recording, and an internal
- *          clear-triangle family that emulates region-scoped clears and
- *          mid-pass stencil resets (the two clears WebGPU load-ops cannot spell).
- *          The class stays null-device safe: constructed without a WGPUDevice it
- *          degrades every entry point to a logged no-op, so handle bookkeeping
- *          and the language gate are testable without an adapter.
- *
- *          Compiled only under ES_ENABLE_WEBGPU; never part of the GL build.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   GfxDevice on WebGPU: surface, pass encoding, lazy pipelines per depth-stencil shape and explicit bind
+ *          group layouts.
  */
 #pragma once
 
@@ -56,11 +32,7 @@ public:
      *         against the pass it draws into (GL has no such coupling). */
     enum DsVariant : u32 { kDsNone = 0, kDsDepthOnly = 1, kDsDepthStencil = 2, kDsVariantCount = 3 };
 
-    /** @brief Color attachment format of a pass — like DsVariant, WebGPU
-     *         validates the pipeline's color target format against the pass, and
-     *         BGRA is a DIFFERENT format from RGBA to that check even though both
-     *         are 8-bit unorm: a surface is usually the former, a render target
-     *         the latter, so they cannot share a slot. */
+    /** @brief A pass's colour format, part of the pipeline key; BGRA and RGBA differ. */
     enum ColorVariant : u32 {
         kColorRgba8 = 0, kColorBgra8 = 1, kColorSrgb8 = 2, kColorRgba16f = 3, kColorRgba32f = 4, kColorRg16f = 5,
         kColorVariantCount = 6,
@@ -80,12 +52,10 @@ public:
      *         another is a pipeline handed to a pass that rejects it. */
     static u32 colorVariantOf(WGPUTextureFormat format);
 
-    /** @brief @p device may be null for bookkeeping-only use (tests, bring-up).
-     *  @param instance  The host's WGPUInstance to share. Web/emscripten passes
-     *         null and the device creates its own (the emscripten singleton). A
-     *         native shell that already built the instance to acquire the
-     *         adapter/device passes it here so the surface is created on the SAME
-     *         instance — native Dawn ties a surface to its creating instance. */
+    /**
+     * @brief `device` may be null for bookkeeping. @param instance Native Dawn's instance, so the surface is made on
+     * it.
+     */
     /** @param adapter Native hosts pass theirs so the swapchain can ask the surface
      *                 which formats it supports; omitting it assumes RGBA8. */
     explicit WebGPUDevice(WGPUDevice device = nullptr, WGPUInstance instance = nullptr,
@@ -144,13 +114,7 @@ public:
      *  ({@link resolveDepthAttachment}), since WebGPU's depth attachment has no
      *  resolve target. Either way nothing above the RHI knows. */
     bool resolvesDepth() const override { return true; }
-    /**
-     * @brief How many samples a SURFACE pass draws with — a frame with no post
-     *        chain draws straight to the backbuffer.
-     * @details A WebGL canvas is created antialiased; a WebGPU surface texture
-     *          never is, so the backbuffer gets a multisampled companion that
-     *          resolves into it. The change lands on the next frame.
-     */
+    /** @brief Samples for surface passes, via a multisampled companion; next frame. */
     void setSurfaceSamples(u32 samples) override {
         surface_samples_ = samples > 1 ? kMsaaSamples : 1;
     }
@@ -256,13 +220,7 @@ public:
 
     bool hasDevice() const { return device_ != nullptr; }
 
-    /**
-     * @brief Binds a canvas as the default render target (bring-up entry, not part
-     *        of the GfxDevice interface). @p selector is a CSS selector the
-     *        emscripten surface source resolves, e.g. "#canvas". The web build's
-     *        surface source; a native Dawn build reaches the surface through the
-     *        {@link NativeSurface} overload instead.
-     */
+    /** @brief Bind a canvas (CSS selector) as the default target; web only. */
 #if defined(__EMSCRIPTEN__)
     bool configureSurface(const char* selector, u32 width, u32 height);
 #endif
@@ -331,25 +289,12 @@ public:
     /// Worker passes can span browser tasks. Acquire their expiring canvas texture at present.
     void setLateSurfaceAcquire(bool enabled) { late_surface_acquire_ = enabled; }
 
-    /**
-     * @brief Present as fast as the surface allows instead of waiting for the
-     *        display. Set BEFORE the surface is configured; off by default.
-     *
-     * For MEASUREMENT only: under Fifo every frame reads as the refresh interval
-     * or a multiple of one, and a cost quantised to the panel is not a cost.
-     * Best effort — Mailbox, then Immediate, then Fifo.
-     */
+    /** @brief Present uncapped for measurement, set before configure: Mailbox, Immediate, then Fifo. */
     void setPresentUncapped(bool enabled) { present_uncapped_ = enabled; }
 
     /**
-     * @brief Copy the next completed frame's swapchain image into a readback.
-     *
-     * Books the copy; endFrame performs it, because the renderer gives the
-     * swapchain image back there and every caller outside runs too late. This is
-     * the whole reason the seam is virtual: a GL default framebuffer can be read
-     * on demand, and this one cannot.
-     *
-     * Invalid without {@link setSurfaceReadback}, or with a capture in flight.
+     * @brief Copy the next frame's swapchain image into a readback, performed in endFrame. Invalid without
+     * setSurfaceReadback.
      */
     ReadbackHandle captureNextFrame(u32 w, u32 h) override;
 
@@ -418,12 +363,7 @@ private:
     struct ProgramRec {
         WGPUShaderModule vertex = nullptr;
         WGPUShaderModule fragment = nullptr;
-        /** @brief `@group(0/1) @binding(i)` masks scanned from the WGSL (both
-         *         stages). They drive the program's EXPLICIT bind-group and
-         *         pipeline layouts: group 0 = which UBO slots the program
-         *         declares, group 1 = which texture/sampler bindings. Declared
-         *         bindings with no bound resource are backfilled with dummies,
-         *         so an unused declaration is as legal as in GLSL. */
+        /** @brief Binding masks scanned from the WGSL, driving the explicit layouts. */
         u32 group0Mask = 0;
         u64 group1Mask = 0;
         u32 sampledUnits = 0;
@@ -492,11 +432,7 @@ private:
                       const void* pixels, bool flipY, u32 layer = 0);
     /** @brief Releases a texture's views and storage, dropping bind groups that name them. */
     void releaseTexture(TextureRec& rec);
-    /** @brief Returns the cached explicit bind-group layout for a binding mask.
-     *         Group 0 entries are uniform buffers at their slot; group 1 entries
-     *         are texture_2d/sampler pairs per the WebGPUMappings unit→binding
-     *         convention (engine units 0..7 at 0..7/8..15, material units 8..15
-     *         at 16..23/24..31). */
+    /** @brief Cached bind-group layout for a mask: group 0 uniform slots, group 1 texture and sampler pairs. */
     WGPUBindGroupLayout groupLayoutFor(u32 group, u64 mask, u64 depthMask = 0,
                                        u64 vertexMask = 0, u64 arrayMask = 0, u64 volumeMask = 0, u64 fragmentMask = 0);
     /** @brief Returns the cached explicit pipeline layout for a program's masks.
@@ -508,12 +444,7 @@ private:
      *         unbound bindings (GL reads an unbound block/unit without
      *         validation errors; here it reads zeros/white). */
     void ensureDummies();
-    /** @brief (Re)creates the bind groups against the program's explicit
-     *         layouts: group 0 = UBO slots, group 1 = texture units mapped
-     *         through the unit→binding convention, sampler i carrying texture
-     *         i's filter/wrap params (GL's combined texture+sampler state
-     *         de-combined). Every declared binding gets an entry — bound
-     *         resource or dummy — so the groups always match the layouts. */
+    /** @brief Rebuild bind groups against the explicit layouts, binding resources or dummies. */
     void flushBindGroup();
     /** @brief Returns the cached sampler for packed filter/wrap params. */
     WGPUSampler samplerFor(u8 key);

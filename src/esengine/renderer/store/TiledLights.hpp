@@ -2,17 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    TiledLights.hpp
- * @brief   Which screen tiles a light can reach — the half of tiled forward lighting that is decided on the CPU.
- *
- * @details The lighting UBO holds sixteen lights a fragment loops over, which a street at night overruns on its own. The rest of
- *          a frame's point and spot lights (up to MAX_TILED_LIGHTS) ride in the same block with a bitmask per screen tile: bit
- *          i of tile t says light i can reach a pixel in that tile. A fragment finds its tile from where it lands on the
- *          screen and shades only the lights whose bit is set, so the cost follows the lights near a pixel and not the lights
- *          in the scene.
- *
- *          The grid is in NORMALIZED DEVICE coordinates — x and y in [-1, 1], y up — which both backends and every camera share:
- *          a fragment recovers them from the projection it was drawn through, so there is no viewport size, no framebuffer
- *          origin and no sub-rect of a shared surface for the two sides to disagree about.
+ * @brief   Per-screen-tile light bitmasks in NDC (y up) for lights beyond the sixteen looped.
  */
 #pragma once
 
@@ -33,12 +23,7 @@ inline constexpr u32 TILE_ROWS = 12;
 /// Lights a frame can carry through tiles, past the sixteen the loop reads directly. Three words of mask: the fourth is spare.
 inline constexpr u32 MAX_TILED_LIGHTS = 96;
 
-/// Sets bit @p index in every tile of @p masks that the sphere (@p center, @p radius), seen through @p viewProjection, can reach.
-///
-/// @details Conservative: the sphere is boxed, the box's eight corners projected, and the tiles the projected rectangle covers get the
-///          bit. A corner at or behind the eye makes the projection meaningless, so a light that straddles the camera plane
-///          marks every tile — wrongly lit tiles cost a loop iteration, wrongly unlit ones are a visible hole. A light wholly
-///          off the screen marks none.
+/// @brief Set `index` in the tiles the sphere can reach, conservatively: straddling the eye marks all.
 inline void markLightTiles(const glm::mat4& viewProjection, const glm::vec3& center, f32 radius, u32 index,
                            u32 (*masks)[4]) {
     const u32 word = index >> 5;

@@ -55,7 +55,7 @@ public:
     RenderTargetManager() = default;
     ~RenderTargetManager() = default;
 
-    /** @brief Binds the device used to create render targets. Call once at setup. */
+    /** @brief The device that creates render targets; set once. */
     void setDevice(GfxDevice& device) { device_ = &device; }
 
     Handle create(u32 width, u32 height, bool depth = true, bool linearFilter = false, bool floatColor = false);

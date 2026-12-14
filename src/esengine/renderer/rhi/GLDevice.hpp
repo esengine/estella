@@ -2,16 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    GLDevice.hpp
- * @brief   OpenGL ES / WebGL implementation of GfxDevice
- * @details Implements the backend primitives with OpenGL ES 3.0 calls. A handle is
- *          the registry's id; the GL name behind it belongs to one generation of
- *          the context and lives only in this backend's maps.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   GfxDevice on OpenGL ES 3.0; GL names live only in per-context maps.
  */
 #pragma once
 
@@ -243,10 +234,7 @@ private:
     // very binds that re-establish state.
     void resetStateCache();
 
-    // Applies the current pipeline's vertex layout to the pending buffer bindings:
-    // the layout's lazily-created VAO is bound, and any slot whose buffer/offset
-    // differs from what the VAO has baked is re-pointed. WebGL2 has no explicit
-    // vertex-input object, so the VAO is purely a backend cache here.
+    // Bind the layout's cached VAO, re-pointing slots whose buffer or offset changed.
     void prepareVertexState();
     bool compileProgram(u32 id, const GfxShaderSource& source, const GfxAttribBinding* bindings, u32 bindingCount,
                         std::string* outLog, GfxShaderStage* outFailedStage, bool optional);
@@ -404,10 +392,8 @@ private:
         u32 bakedOffset[MAX_VERTEX_BUFFER_SLOTS] = {};
         u32 bakedIbo = 0;
     };
-    // A vertex array object per (layout, the buffers it reads from): it holds the attribute pointers, which name their buffer, so one VAO shared by
-    // every buffer of a layout re-pointed all of them at each draw that changed buffer (a tilemap's strips, a mesh's own vertices). Slots the
-    // layout does not read are 0 in the key, so a stale handle left in one does not make a second VAO. Offsets are not in the key: a draw that
-    // moves along a buffer (instance records) re-points just that slot, as before.
+    // One VAO per (layout, buffers), ignoring unread slots and offsets, so switching buffers does not re-point a
+    // shared VAO.
     struct VaoKey {
         u32 layout = 0;
         u32 vbo[MAX_VERTEX_BUFFER_SLOTS] = {};

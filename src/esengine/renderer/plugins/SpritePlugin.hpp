@@ -75,11 +75,8 @@ private:
     static constexpr u32 kChunkSprites = 256;
 
     /**
-     * @brief A stretch of the sprites in the order they are walked, and what the walk drew for them, kept while none of them
-     *        changed: its vertices, indices and draws as they were pushed, replayed by copying them in.
-     * @details Drawn whole and culled whole: its draws are worked out without the view's frustum, so the camera can move
-     *          over them, and a chunk the view does not reach is left out. One that held something a draw cannot be kept
-     *          for (a clip, a tree-ordered layer, a sprite placed by the camera) is walked each frame instead.
+     * @brief A replayed stretch of sprites' vertices, indices and draws, culled whole; chunks needing clips, tree
+     * order or camera placement are walked.
      */
     struct SpriteChunk {
         u32 first = 0;

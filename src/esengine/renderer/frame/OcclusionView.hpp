@@ -2,26 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    OcclusionView.hpp
- * @brief   What this view already has something solid in front of.
- *
- * @details The other half of the cull, beside Frustum: one says what is outside
- *          the view, this says what is inside it and hidden. Both are asked
- *          through one predicate (RenderCollectContext::visible) so a renderable
- *          cannot be judged by one of them and not the other.
- *
- *          A DEPTH GRID, not a query: the collect may not touch the device
- *          (RenderFrame's first invariant), and a GPU occlusion query answers a
- *          frame late through a readback the WebGL2 path would stall on. Solid
- *          boxes an author declared are rasterised onto a small grid here, and
- *          every bound is tested against it before it becomes a draw.
- *
- *          Conservative in one direction ON PURPOSE. Claiming too little costs
- *          draws that were already being paid; claiming too much makes objects
- *          vanish in front of the player, which no counter shows and no gate
- *          catches. Everything below rounds towards drawing: only texels a face
- *          covers WHOLE take a depth, that depth is the face's farthest point
- *          over the texel, and a box that reaches behind the eye is dropped
- *          rather than approximated.
+ * @brief   A software depth grid of declared occluders that hides bounds, the other half of culling.
+ * @details No GPU queries, since collect may not touch the device. Errs toward drawing.
  */
 #pragma once
 
@@ -39,14 +21,7 @@
 
 namespace esengine {
 
-/**
- * @brief The depths this view is blocked at, and the test a bound asks it.
- *
- * @details `begin`, an `addBox` per declared occluder, `finish`, then `hidden`
- *          until the next `begin`. The stored view-projection serves both halves:
- *          a tester holding its own copy is how a raster and a test come to
- *          disagree about where something is.
- */
+/** @brief Blocked depths of this view: `begin`, `addBox` per occluder, `finish`, then `hidden`. */
 class OcclusionView {
 public:
     /** @brief Grid resolution of the coarsest useful answer. A texel is ~1.5% of
@@ -93,15 +68,7 @@ public:
         grid_ = false;
     }
 
-    /**
-     * @brief Takes one solid box — @p half world half-extents about @p centre,
-     *        turned by @p rotation — as something sight does not pass through.
-     *
-     * @return Whether it was taken. A refusal is not an error: a box reaching
-     *         behind the eye plane is dropped whole rather than clipped, because
-     *         everything this class may get wrong must be got wrong towards
-     *         drawing.
-     */
+    /** @brief Rasterise a solid box; refused (false) if it reaches behind the eye, erring toward drawing. */
     bool addBox(const glm::vec3& centre, const glm::quat& rotation, const glm::vec3& half) {
         glm::vec3 corners[8];
         if (!projectBox(centre, rotation, half, corners)) return false;
@@ -141,31 +108,8 @@ public:
     }
 
     /**
-     * @brief Takes what a frame already drew as something sight does not pass through: a grid of
-     *        @p side x @p side blocks over that frame's view, each the FARTHEST depth drawn in it.
-     *
-     * @details @p depth is row by row from the bottom, with the source encoding remapped to [-1, 1]; 1 or more
-     *          is a block where nothing was drawn (the sky). @p sourceViewProjection is the view that frame was
-     *          drawn through. A block is a flat quad at its farthest depth: behind everything the frame drew in it,
-     *          so whatever the quad hides was hidden then too.
-     *
-     *          Asked texel by texel of THIS grid, not block by block: a texel looks back along its four corner rays
-     *          into the frame that drew the blocks, and is blocked only where every block it lands on drew
-     *          something, at the farthest of their quads. Turned, the blocks no longer line up with the texels and
-     *          no one of them covers a texel whole; looked up this way the seams between them cost nothing.
-     *
-     *          Moved, a flat quad is not what the frame drew: seen from elsewhere, something standing in front of it
-     *          hides a different stretch of what is behind. How far that can be off is how far the eye moved
-     *          (@p eyeMoved, world units) against how wide a block is where it stands, so a block is trusted only
-     *          while the eye moved under half its width, and the look back is widened by half a block for it: a far
-     *          block survives a walk, a near one waits for the eye to stop. Turning is exact. What moved in the
-     *          scene since the frame was drawn is the one thing this cannot know: the caller says how old a grid it
-     *          trusts.
-     *
-     *          @p movers, when given, marks the blocks something that moves stood in when the frame was drawn (non-zero):
-     *          they are never taken. What moved away left only its own depth there, and what stood behind it is seen now.
-     *
-     * @return How many texels of this grid it blocked.
+     * @brief Use a previous frame's farthest-depth block grid as occluders, reprojected into this view.
+     * @param depth Rows from the bottom in [-1, 1]; 1 or more is sky.
      */
     u32 addDepthGrid(const f32* depth, u32 side, const glm::mat4& sourceViewProjection, f32 eyeMoved,
                      const u8* movers = nullptr, const glm::vec4& sourceClipPlanes = {}) {
@@ -422,15 +366,7 @@ private:
         {0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3},
     };
 
-    /**
-     * @brief Projects a box's eight corners into grid space with depth.
-     *
-     * @return False when any corner is at or behind the eye plane. Rejecting the
-     *         whole box is what keeps the arithmetic honest: a projection is only
-     *         monotone in depth where w stays positive, and the eye INSIDE an
-     *         occluder is this same case — a box whose every ray would be called
-     *         blocked.
-     */
+    /** @brief Project a box into grid space. @return False if any corner is at or behind the eye. */
     bool projectBox(const glm::vec3& centre, const glm::quat& rotation, const glm::vec3& half,
                     glm::vec3 (&out)[8]) const {
         const glm::mat3 basis = glm::mat3_cast(rotation);

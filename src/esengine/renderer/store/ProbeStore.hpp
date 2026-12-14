@@ -2,24 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ProbeStore.hpp
- * @brief   Which baked grid a point stands in, and what it says there.
- *
- * @details The frame's LightProbeVolume components, as bounds plus the grid each
- *          one reads. Filled during collection and read during collection — a
- *          volume is borrowed, not copied, so nothing here outlives the frame
- *          that gathered it.
- *
- *          Two ways a draw reads one. Per object: the nine coefficients where the
- *          draw stands, read here on the CPU — one value for the whole mesh. Per
- *          pixel: the grid itself, packed into the frame's probe atlas, and the
- *          draw's run says where in it — so one merged mesh spanning a shed and
- *          the yard outside is dark under the roof and lit in the open.
- *
- *          The atlas is a 3D texture of BRICKS, the shape a sparse volumetric lightmap takes: a grid is cut into
- *          blocks of kBrickCells cells a side, each stored kBrickTexels texels a side so that a brick carries the
- *          probes on its far faces too and the hardware's trilinear filter never reaches past it. An indirection
- *          cell per brick says where its brick sits. A dense grid is every brick at one size; a sparse one will
- *          point a run of indirection cells at one coarse brick (the span its indirection texel carries).
+ * @brief   Which baked grid a point is in, per object (CPU read) or per pixel (brick atlas), for one frame.
  */
 #pragma once
 
@@ -120,13 +103,7 @@ public:
     }
 
 
-    /**
-     * @brief The irradiance at @p p, read trilinearly. False = no volume holds it.
-     * @details Probes sit on the box's CORNERS, so a volume's own bounds are
-     *          covered by its own probes and a read never extrapolates. Where two
-     *          volumes overlap the SMALLER wins: a room inside a hall was baked to
-     *          say something the hall's spacing could not.
-     */
+    /** @brief Trilinear irradiance at `p` (false if outside all volumes); the smaller of overlapping volumes wins. */
     bool sample(const glm::vec3& p, ProbeConstants& out, bool perPixel = false) const {
         const Volume* best = nullptr;
         f32 bestSize = 0.0f;
@@ -195,13 +172,7 @@ public:
         return true;
     }
 
-    /**
-     * @brief The volume a whole object stands in, by its world box rather than its origin.
-     * @details An imported level's meshes keep their origin where the file put it — often the world's origin, far from
-     *          the walls they draw — so asking at the origin leaves a shed's walls in no volume at all. The box's centre
-     *          is asked first; a box whose centre is in none reads the smallest volume it overlaps, at the point of that
-     *          volume nearest its centre. Per pixel, every pixel then reads the grid where it stands anyway.
-     */
+    /** @brief The volume for a whole object, by its world box centre, else the smallest overlapping one. */
     bool sampleBox(const glm::vec3& centre, const glm::vec3& half, ProbeConstants& out, bool perPixel = false) const {
         if (sample(centre, out, perPixel)) return true;
         const Volume* best = nullptr;
@@ -219,13 +190,8 @@ public:
     }
 
     /**
-     * @brief Places every volume's grid in the atlas. True when the atlas's texels changed and want uploading.
-     *
-     * @details The atlas is kAtlasPages pages side by side along x, each pageWidth() texels wide: page c holds
-     *          coefficient c of every brick (rgb, and the sky's visibility in a), at the same place in each page,
-     *          and the last page holds the indirection cells. Brick slots fill a page x first, then y, then z; each
-     *          grid's indirection block is stacked down z in the last page. A grid that would push any side past
-     *          @p maxSide keeps the per-object read. Two volumes reading the same grid share its bricks.
+     * @brief Lay grids into the atlas pages (coefficient pages plus indirection); grids past `maxSide` keep the
+     * per-object read. @return True if texels changed.
      */
     bool layoutAtlas(u32 maxSide) {
         const i32 side = static_cast<i32>(maxSide);
@@ -389,11 +355,8 @@ public:
 
 private:
     /**
-     * @brief A run that says where the grid is rather than what it holds; the shaders' probeGridIrradiance reads it.
-     * @details [0].w = 2 marks it. [1] = the box's min and the grid's last probe index along x, [2] = probes per world
-     *          unit along each axis (resolution less one over the box's size; 0 on a flat axis) and the last index along
-     *          y, [3] = the grid's first indirection texel and the last index along z, [4] = the atlas's inverse size
-     *          and the page width. The reflection column and the sky flag stay where a per-object run has them.
+     * @brief A run that locates the grid for the shaders' probeGridIrradiance ([0].w = 2), with box, scale, first
+     * texel and atlas size.
      */
     void writeGridRun(const Volume& v, ProbeConstants& out) const {
         const ProbeVolume& g = *v.grid;

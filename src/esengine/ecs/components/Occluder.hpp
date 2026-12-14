@@ -2,14 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    Occluder.hpp
- * @brief   A box sight does not pass through, so what stands behind it is not drawn.
- *          ShadowCaster2D answers where LIGHT stops; this answers where sight does.
- *
- * @author  ESEngine Team
- * @date    2026
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   A box sight does not pass through (ShadowCaster2D is for light).
  */
 #pragma once
 
@@ -20,14 +13,7 @@
 
 namespace esengine::ecs {
 
-/**
- * @brief Declares a solid box a camera cannot see through.
- *
- * @details AUTHORED, not taken from the geometry: bounds CONTAIN a mesh, and a box
- *          claiming more than the surface fills makes things vanish in front of the
- *          player. World units about the entity, turned by its rotation; scale is
- *          not read — what every other extent here does, and what the gizmo draws.
- */
+/** @brief A solid box cameras cannot see through, authored inside the geometry, rotated but unscaled. */
 ES_COMPONENT(stability=beta)
 struct Occluder {
     /** @brief Half the box, in world units, from the entity's position. The

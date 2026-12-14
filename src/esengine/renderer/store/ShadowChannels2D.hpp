@@ -2,13 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    ShadowChannels2D.hpp
- * @brief   Which channel of the 2D shadow mask each casting light draws into, so lights that never meet can share one.
- * @details The mask is one screen-sized RGBA8 target, four channels, and a Lit fragment reads the channel of each light that reaches it.
- *          A channel is only wrong where two lights could both be there: a fragment that a light reaches reads that light's channel, and
- *          what ELSE was drawn into it, by a light whose shadow lands on the same fragment, would be read as this light's. So two lights
- *          may share a channel when neither's reach (where it is read) touches the other's shadow (where it is written). A scene of
- *          torches spread round a camp is then as many casting lights as it has torches, and only lights that overlap pay a channel each.
- *          Header-only and device-free, so the answer is pinned by a test and not by a frame.
+ * @brief   Assigns 2D shadow mask channels; lights whose reach and shadows never meet share one.
  */
 #pragma once
 

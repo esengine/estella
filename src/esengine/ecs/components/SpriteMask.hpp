@@ -2,20 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2024-present ESEngine Team
 /**
  * @file    SpriteMask.hpp
- * @brief   Turns this entity's Sprite into a stencil the sprites drawn after it can be cut by.
- * @details The mask is a SPRITE, not a shape of its own: the same entity's `Sprite` supplies
- *          the texture, size, pivot, flips and 9-slice, and is drawn with colour writes off.
- *          A second geometry field would be a second thing to keep in step with what the
- *          author sees, and there is nothing a mask needs that a sprite cannot already say.
- *
- *          Reach is a RANGE, not a subtree. What a 2D mask cuts is rarely its own children —
- *          a hole in a fog layer is drawn over scenery that belongs to no part of it — so the
- *          mask reaches the sprites drawn after it, which is the order the author already
- *          arranges by layer and order. `UIMask` keeps the subtree rule, because a UI tree
- *          IS its containment.
- *
- * @copyright Copyright (c) 2026 ESEngine Team
- *            Licensed under the Apache License, Version 2.0.
+ * @brief   The entity's Sprite used as a stencil for sprites drawn after it (not just children).
  */
 #pragma once
 
