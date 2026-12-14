@@ -15,6 +15,37 @@ import { setGravityField } from '../src/physics3d/gravityField';
 import { standingOn } from '../src/gameplay/firstPersonSystems';
 import { q } from '../src/math/quat';
 import { HAS_WASM, loadWasmModule } from './helpers/loadWasm';
+import { InputState, inputEventCallbacks } from '../src/input/input';
+import { createPrimaryPointer } from '../src/platform/primaryPointer';
+
+describe('touch look across recycled finger ids', () => {
+    it.each(['cancel', 'hide', 'end'])('never transfers look to a movement finger after %s', reason => {
+        const input = new InputState(), host = inputEventCallbacks(input);
+        const pointer = createPrimaryPointer(host), look = new TouchLook();
+        pointer.start(1, 600, 200);
+        look.delta(input, 480);
+        input.clearFrameState();
+        if (reason === 'hide') { pointer.cancelAll(); host.onInputCancel?.(); }
+        else if (reason === 'end') pointer.end(1);
+        else pointer.cancel(1);
+        pointer.start(1, 100, 300);
+        pointer.move(1, 520, 310);
+        expect(look.delta(input, 480)).toEqual({ x: 0, y: 0 });
+    });
+
+    it('keeps a new look drag when the previous release is still in the frame', () => {
+        const input = new InputState(), pointer = createPrimaryPointer(inputEventCallbacks(input));
+        const look = new TouchLook();
+        pointer.start(1, 100, 300);
+        pointer.end(1);
+        pointer.start(1, 600, 200);
+        pointer.move(1, 615, 216);
+        expect(look.delta(input, 480)).toEqual({ x: 15, y: 16 });
+        input.clearFrameState();
+        pointer.move(1, 618, 213);
+        expect(look.delta(input, 480)).toEqual({ x: 3, y: -3 });
+    });
+});
 
 describe('looking', () => {
     it('turns right and up as the pointer goes right and up, and keeps the yaw in a turn', () => {

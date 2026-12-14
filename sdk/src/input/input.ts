@@ -244,6 +244,8 @@ export class InputState {
         return this.touches.size;
     }
 
+    /** The live point is updated in place until release or cancellation. A new
+     * contact gets a new object even when the host immediately reuses its id. */
     getTouch(id: number): TouchPoint | null {
         return this.touches.get(id) ?? null;
     }

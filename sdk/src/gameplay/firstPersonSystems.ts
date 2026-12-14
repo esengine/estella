@@ -11,7 +11,7 @@ import type { World } from '../ecs/world';
 import type { Entity } from '../types';
 import { Camera, Children, Transform, type ChildrenData, type TransformData } from '../ecs/component';
 import { ClearFlags, ProjectionType } from '../wasm/wasm.generated';
-import type { InputState } from '../input/input';
+import type { InputState, TouchPoint } from '../input/input';
 import { CharacterController3D, type CharacterController3DData } from '../physics3d/Physics3DComponents';
 import type { Physics3DQueries } from '../physics3d/Physics3DQueries';
 import { Device } from '../device';
@@ -74,19 +74,20 @@ function cameraOf(world: World, entity: Entity, data: FirstPersonControllerData)
 
 /** Fingers dragging to look: the ones that began far enough across the screen, and where each was last seen. */
 export class TouchLook {
-    private readonly last_ = new Map<number, { x: number; y: number }>();
+    // The same id may have both an old release and a new press this frame.
+    private readonly last_ = new WeakMap<TouchPoint, { x: number; y: number }>();
 
     /** How far the looking fingers moved since the last call. */
     delta(input: InputState, from: number): { x: number; y: number } {
         let dx = 0, dy = 0;
-        for (const t of input.getTouchesStarted()) if (t.x >= from) this.last_.set(t.id, { x: t.x, y: t.y });
-        for (const t of input.getTouches()) {
-            const was = this.last_.get(t.id);
+        for (const t of input.touches.values()) {
+            const start = input.touchesStarted.get(t.id);
+            if (start && start.x >= from && !this.last_.has(t)) this.last_.set(t, { x: start.x, y: start.y });
+            const was = this.last_.get(t);
             if (!was) continue;
             dx += t.x - was.x; dy += t.y - was.y;
             was.x = t.x; was.y = t.y;
         }
-        for (const t of input.getTouchesEnded()) this.last_.delete(t.id);
         return { x: dx, y: dy };
     }
 }
